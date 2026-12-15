@@ -10,6 +10,7 @@ import { CheckMail } from "./screens/CheckMail/CheckMail.tsx";
 import { ChildName } from "./screens/ChildName/ChildName.tsx";
 import { Code } from "./screens/Code/Code.tsx";
 import { Consent } from "./screens/Consent/Consent.tsx";
+import { ConsentKeep } from "./screens/Consent/ConsentKeep.tsx";
 import { Entry } from "./screens/Entry/Entry.tsx";
 import { FamilyAccount } from "./screens/FamilyAccount/FamilyAccount.tsx";
 import { FamilyBilling } from "./screens/FamilyBilling/FamilyBilling.tsx";
@@ -28,6 +29,7 @@ export const ROOTS: Readonly<Record<string, ComponentType>> = {
   p01: Entry,
   p03: Code,
   p04: Consent,
+  "p04-keep": ConsentKeep,
   "p10-name": ChildName,
   p14: CheckMail,
   p15: WriteUs,

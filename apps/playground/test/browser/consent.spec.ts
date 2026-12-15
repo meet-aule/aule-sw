@@ -1,4 +1,5 @@
-// A synthetic family adds a child. Only the name screen may send the answers.
+// A synthetic family adds a child: the consent, then what is kept on a screen of its own (D61).
+// Only the name screen may send the answers.
 import { expect, test, type Page } from "@playwright/test";
 
 async function openConsent(page: Page, language: "es" | "en") {
@@ -20,29 +21,43 @@ async function openConsent(page: Page, language: "es" | "en") {
 }
 
 for (const [language, keepOnSave] of [["es", false], ["en", true]] as const) {
-  test(`in ${language}, the name screen sends both retention choices as last chosen by the guardian`, async ({ page }) => {
+  test(`in ${language}, the consent comes alone, then what is kept, and the name screen sends the guardian's last answer`, async ({ page }) => {
     const saved = await openConsent(page, language);
     const permission = page.locator("#consent");
-    const keep = page.locator("#keep");
     const next = page.locator("#consent-ok");
+    const yes = page.locator("#keep-yes");
+    const no = page.locator("#keep-no");
+    // One box on P04, and nothing of what is kept yet.
+    await expect(page.locator("#consent-form").getByRole("checkbox")).toHaveCount(1);
     await expect(page.locator("#consent-form").getByText(language === "es" ? "Qué guardamos" : "What we keep", { exact: true })).toHaveCount(0);
-    await expect(keep).toBeVisible();
     await expect(permission).not.toBeChecked();
-    await expect(keep).not.toBeChecked();
     await expect(next).toBeDisabled();
-    // Opting in to retention alone cannot authorize creating the child.
-    await keep.press("Space");
+    // Sending the form without the box authorizes nothing.
     await page.locator("#consent-form").evaluate((form: HTMLFormElement) => form.requestSubmit());
     await expect(next).toBeVisible();
     await expect(next).toBeDisabled();
     await permission.press("Space");
     await next.click();
+    // What is kept: a question and two answers, neither chosen for the parent.
+    await expect(page.locator("#p04-keep-title")).toHaveText(
+      language === "es" ? "¿Quieres que Aule recuerde lo que aprende?" : "Would you like Aule to remember what they learn?",
+    );
+    await expect(yes).toHaveText(language === "es" ? "Sí, recordar" : "Yes, remember");
+    await expect(no).toHaveText(language === "es" ? "Ahora no" : "Not now");
+    for (const answer of [yes, no]) await expect(answer).not.toHaveAttribute("aria-pressed");
+    await expect(page.locator('section[data-screen="p04-keep"] .keep-card').getByRole("link")).toBeVisible();
+    // A first answer, then Back and the other one: the last answer is the one saved.
+    await (keepOnSave ? no : yes).click();
     await expect(page.locator("#child-name")).toBeVisible();
     await page.goBack();
+    await expect(page.locator("#p04-keep-title")).toBeVisible();
+    await (keepOnSave ? yes : no).click();
+    await expect(page.locator("#child-name")).toBeVisible();
+    // Back to P04 keeps the consent given; Forward goes on again.
+    await page.goBack();
+    await page.goBack();
     await expect(permission).toBeChecked();
-    await expect(keep).toBeChecked();
-    // A change after accepting must also apply when using the browser's Forward button.
-    if (!keepOnSave) await keep.press("Space");
+    await page.goForward();
     await page.goForward();
     await page.locator("#child-name").fill("Luz");
     expect(saved).toEqual([]);
@@ -52,7 +67,6 @@ for (const [language, keepOnSave] of [["es", false], ["en", true]] as const) {
     expect(saved[0]).toMatchObject({ consent: true, remembers: keepOnSave, keeps_transcripts: keepOnSave });
     await page.locator("#add-student").click();
     await expect(permission).not.toBeChecked();
-    await expect(keep).not.toBeChecked();
     await expect(next).toBeDisabled();
   });
 }
@@ -60,17 +74,15 @@ for (const [language, keepOnSave] of [["es", false], ["en", true]] as const) {
 test("revoking permission blocks Forward, and leaving an unfinished profile clears the draft", async ({ page }) => {
   const saved = await openConsent(page, "es");
   const permission = page.locator("#consent");
-  const card = page.locator(".keep-card");
-  await expect(card.getByRole("checkbox")).not.toBeChecked();
-  await expect(card.getByRole("link", { name: "Política de privacidad" })).toBeVisible();
   await permission.press("Space");
   await page.locator("#consent-ok").click();
-  await expect(page.locator("#child-name")).toBeVisible();
+  const card = page.locator('section[data-screen="p04-keep"] .keep-card');
+  await expect(card.getByRole("link", { name: "Política de privacidad" })).toBeVisible();
   await page.goBack();
-  await expect(card.getByRole("checkbox")).toBeVisible();
+  await expect(page.locator("#p04-title")).toBeVisible();
   await permission.press("Space");
   await expect(page.locator("#consent-ok")).toBeDisabled();
-  // Ticking again without submitting leaves the name screen guarded.
+  // Ticking again without submitting leaves the next screens guarded.
   await permission.press("Space");
   await expect(page.locator("#consent-ok")).toBeEnabled();
   await page.goForward();
@@ -79,7 +91,5 @@ test("revoking permission blocks Forward, and leaving an unfinished profile clea
   await permission.press("Space");
   await page.reload();
   await expect(permission).not.toBeChecked();
-  await expect(page.locator("#keep")).not.toBeChecked();
-  await expect(card.getByRole("link")).toBeVisible();
   expect(saved).toEqual([]);
 });

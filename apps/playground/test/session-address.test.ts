@@ -2,7 +2,7 @@
 // with the functions of home.js and app.js that say each screen's address, run
 // against a stand-in for the browser's history.
 import assert from "node:assert/strict";
-import { functionSource as source, pageScript } from "./support/page-code.ts";
+import { functionSource as source, pageScript, statementSource } from "./support/page-code.ts";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
@@ -85,10 +85,11 @@ function page(address: string, recovery: Error | { available: boolean; [key: str
   const studied: string[] = [];
   const browser = runInNewContext(
     `${screens}
-    let sessionId = null, recoverable = null, room = null, resumable = null, joiningLobby = false;
+    let sessionId = null, recoverable = null, room = null, resumable = null, joiningLobby = false, lobbyStep = "pet";
     ${home.match(/\nlet opened = [^\n]*\n/)?.[0]}
     ${["openedSession", "findResumable"].map((name) => source(home, name)).join("\n")}
-    ${["showRecoverable", "offerRecovery", "screenAddress"].map((name) => source(app, name)).join("\n")}
+    ${statementSource(app, "const STEP_TITLES ")}
+    ${["showLobbyStep", "showRecoverable", "offerRecovery", "screenAddress"].map((name) => source(app, name)).join("\n")}
     // home.js's study(), for the student whose session a reload left open: A05.
     function study(id) {
       studied.push(id);
@@ -103,6 +104,7 @@ function page(address: string, recovery: Error | { available: boolean; [key: str
     ({
       go,
       current,
+      restep,
       setAccount,
       familyPage,
       offered: () => recoverable,
@@ -182,6 +184,19 @@ test("a microphone retry is available even at the preceding tap's position", () 
   assert.equal(browser.click("student-go", 1500, 120, 500), true);
   browser.go("a05");
   assert.equal(browser.click("mic-retry", 1600, 120, 500, 1, "touch"), true);
+});
+
+test("a step A05 moves to in place keeps a repeat tap from landing on it, as a screen that shows does (D61)", () => {
+  const browser = page("https://playground.meetaule.com/session/");
+  browser.setAccount({ signed_in: true });
+  browser.go("home");
+  browser.go("a05");
+  // Long after A05 showed, a tap on a face chooses it, and the lobby moves to the microphone's step.
+  assert.equal(browser.click("pet-cuy", 5000, 120, 500, 1, "touch"), true);
+  browser.restep("mic");
+  assert.equal(browser.click("lobby-mic", 5150, 121, 501, 1, "touch"), false, "the same finger again");
+  assert.equal(browser.click("lobby-mic", 5200, 300, 500, 1, "touch"), true, "a tap elsewhere is a new choice");
+  assert.equal(browser.click("lobby-next", 7000, 120, 500, 1, "touch"), true, "and later, the same place too");
 });
 
 test("returning straight to a recoverable session has no preceding tap to suppress", () => {

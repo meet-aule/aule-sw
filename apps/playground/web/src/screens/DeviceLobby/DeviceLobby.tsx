@@ -1,29 +1,26 @@
 import styles from "../../Playground.module.css";
 import { MascotChoices } from "./MascotChoices.tsx";
 
+// A05 in three steps, one decision each (FIGMA.md D61): who keeps the student company, the
+// microphone, then «Empezar la sesión». app.ts shows one step at a time; each keeps the title,
+// which says the step it is.
 export function DeviceLobby() {
   return (
     <div className="ink-frame">
       <div className="ink-body">
         <h2 className="ink-title" id="a05-title" tabIndex={-1}>Antes de empezar</h2>
-        {/* One sentence (D33), first-steps.js's a05_line in the student's language, as A05's other words are. */}
-        <p className="ink-text" id="a05-text"></p>
-        {/* Figma: web-only state of A05 (260:654), for a session a reload left open: the title asks
-             «¿Seguimos donde nos quedamos?», this line takes the place of the paragraph above, and the
-             foot offers Botón/Negro 190:834 «Seguir con la sesión» and a device link (410:1375) to start
-             another. The words are session-messages.js's, in the session's language. The line is
-             never hidden, only empty, so a screen reader reads its words as they arrive. */}
-        <p className="ink-text" id="recovery-note" role="status"></p>
-        {/* Figma: web-only state of A05 (AUL-11): who keeps the student company in this session. Aule's face
+        {/* Step 1. Figma: web-only state of A05 (AUL-11): who keeps the student company in this session. Aule's face
              takes the shape chosen here from the mascot catalogue. The student's last choice is already selected,
-             so «Empezar la sesión» keeps it; a tap on another changes the session's faces at once, and its face hops, as every face does when
-             it is tapped. Each face is drawn in pixels like the cuy; only the chosen one moves, the others
+             so «Seguir» keeps it; a tap on a face chooses it and goes on to the microphone, where the check's face
+             is the one chosen. Each face is drawn in pixels like the cuy; only the chosen one moves, the others
              being stills (faces.js); where faces cannot be drawn, the names alone. The radio buttons are the
-             browser's, so arrows move between them. The words are first-steps.js's, in the student's language. */}
+             browser's, so arrows move between them and choose only. The words are first-steps.js's, in the
+             student's language. */}
         <fieldset className="pets" id="pets">
           <MascotChoices />
         </fieldset>
-        <div className="device-rows">
+        {/* Step 2: the microphone alone. The browser is asked for it as this step shows, not before. */}
+        <div className="device-rows" id="lobby-check" hidden>
           {/* Figma: Botón/Micrófono 193:709 (Encendido 193:705, Apagado 193:708); its Apagado when it is off;
                disabled, with a dashed border (D14), while the microphone cannot be used */}
           <div className="device-row">
@@ -39,8 +36,8 @@ export function DeviceLobby() {
               <p className="level-line" id="level-line"></p>
             </div>
             {/* Figma: web-only state of A05 (260:654): the check. A status line, with Aule's face (the
-                 session's cuy) beside it, says «Te escucho.» once a voice is heard, a hint at a
-                 time when none is, or why the microphone cannot be used; then «Intentar otra vez» (the
+                 session's mascot, the one chosen) beside it, says «Te escucho.» once a voice is heard, a hint
+                 at a time when none is, or why the microphone cannot be used; then «Intentar otra vez» (the
                  device link 410:1375). The words are first-steps.js's, in the student's language. */}
             <div className="mic-check" id="mic-check">
               <div className="check-face face-box">
@@ -55,36 +52,33 @@ export function DeviceLobby() {
               </div>
             </div>
           </div>
-          {/* The web's camera, in César's pattern: Ícono/videocam 410:1468 and videocam_off 410:1471. It
-               starts off, and the browser is asked for it only when it is turned on (D12). */}
-          <div className={`device-row ${styles.cameraRow}`}>
-            <button type="button" className={`round-toggle ${styles.round88}`} id="lobby-cam" aria-pressed="false" aria-label="Cámara" aria-describedby="lobby-cam-text">
-              <span className="icon" data-icon="videocam_off" aria-hidden="true"></span>
-            </button>
-            <div className="device-says">
-              <p className="round-text" id="lobby-cam-text" data-on="cam_on" data-off="cam_off">Tu cámara está apagada.</p>
-              <p className="device-note" id="lobby-cam-note"></p>
-            </div>
-            {/* What the camera sees, while it is on; off, the sentence says so. */}
-            <div className="preview" id="preview-frame" hidden>
-              <video id="preview" autoPlay muted playsInline></video>
-            </div>
-          </div>
+          {/* Figma: web-only state of A05 (260:654): the sound test, a device link (410:1375) by «Volver» that plays
+               the chime Aule joins with; this line says so once it has. */}
+          <p className="device-note sound-line" id="sound-line" role="status"></p>
         </div>
-        {/* Figma: web-only state of A05: the sound test, a device link (410:1375) by «Volver» that plays
-             the chime Aule joins with; this line says so once it has. */}
-        <p className="device-note sound-line" id="sound-line" role="status"></p>
-        <p id="lobby-note" className={styles.inkNote} role="status"></p>
-        <p id="join-status" className="ink-text" role="status"></p>
+        {/* Step 3: one line, and «Empezar la sesión» under it. */}
+        <div id="lobby-ready" hidden>
+          {/* One sentence (D33), first-steps.js's a05_line in the student's language, as A05's other words are. */}
+          <p className="ink-text" id="a05-text"></p>
+          {/* Figma: web-only state of A05 (260:654), for a session a reload left open: the title asks
+               «¿Seguimos donde nos quedamos?», this line takes the place of the paragraph above, and the
+               foot offers Botón/Negro 190:834 «Seguir con la sesión» and a device link (410:1375) to start
+               another. The words are session-messages.js's, in the session's language. The line itself is
+               never hidden, only empty, so a screen reader reads its words as they arrive on this step. */}
+          <p className="ink-text" id="recovery-note" role="status"></p>
+          <p id="join-status" className="ink-text" role="status"></p>
+        </div>
       </div>
       <div className="ink-foot">
         <div className={styles.inkLinks}>
-          <button type="button" className="ink-link" id="lobby-back" data-back="">Volver</button>
-          <button type="button" className="ink-link" id="sound-test">Probar el sonido</button>
+          {/* One step back; on the first, A05's own way back. */}
+          <button type="button" className="ink-link" id="lobby-back">Volver</button>
+          <button type="button" className="ink-link" id="sound-test" hidden>Probar el sonido</button>
           {/* The web-only state's second way: the open session is closed first, then a new one starts. */}
           <button type="button" className="ink-link" id="restart" hidden>Empezar otra sesión</button>
         </div>
-        <button type="button" className="ink-button" id="join">Empezar la sesión</button>
+        <button type="button" className="ink-button" id="lobby-next">Seguir</button>
+        <button type="button" className="ink-button" id="join" hidden>Empezar la sesión</button>
         <button type="button" className="ink-button" id="resume" hidden>Seguir con la sesión</button>
       </div>
     </div>

@@ -41,6 +41,8 @@ const SETTLE_MS = { a05: 1200 };
 const REPEAT_TAP_RADIUS_PX = 16;
 
 let showing: string | null = null;
+// The step of the screen showing, for one that changes in place (A05's, restep); "" for none.
+let step = "";
 let shownAt = 0;
 let lastTap: { screen: string; at: number; x: number; y: number } | null = null;
 // The history entry the screen showing belongs to, to tell Back from Forward.
@@ -232,6 +234,7 @@ function show(id: string | null, direction: Direction) {
   // The one message line goes where this screen shows it.
   if (message) (section.querySelector("[data-message]") ?? section.querySelector(".screen-body, .ink-body") ?? section).append(message);
   shownAt = performance.now();
+  step = "";
   for (const handler of shownHandlers.get(id) ?? []) handler();
   readdress();
   animate(section, direction);
@@ -321,8 +324,10 @@ document.addEventListener(
     if (!showing || !sections.get(showing)?.contains(target)) return;
     const now = performance.now();
     const pointer = event.detail > 0 || ("pointerType" in event && Boolean(event.pointerType));
+    // A step of a screen is a place of its own: a tap from the step before is a repeat tap, as one from the screen before is.
+    const here = step ? `${showing}#${step}` : showing;
     if (SCREENS[showing]?.surface === "ink" && now - shownAt < (showing === "a05" ? SETTLE_MS.a05 : INK_SETTLE_MS)) {
-      const repeatTap = pointer && lastTap && lastTap.screen !== showing && now - lastTap.at < SETTLE_MS.a05
+      const repeatTap = pointer && lastTap && lastTap.screen !== here && now - lastTap.at < SETTLE_MS.a05
         && Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) <= REPEAT_TAP_RADIUS_PX;
       if (showing !== "a05" || (repeatTap && !target?.closest?.("#mic-retry"))) {
         event.preventDefault();
@@ -331,10 +336,21 @@ document.addEventListener(
         return;
       }
     }
-    lastTap = pointer ? { screen: showing, at: now, x: event.clientX, y: event.clientY } : null;
+    // A label passes a tap on to its control as a click with no pointer of its own (A05's faces): the same tap.
+    const passedOn = !pointer && lastTap !== null && now - lastTap.at < 50 && Boolean(target?.closest?.("label"));
+    if (!passedOn) lastTap = pointer ? { screen: here, at: now, x: event.clientX, y: event.clientY } : null;
   },
   true,
 );
+
+/**
+ * The screen showing moved to another of its steps in place (A05's, FIGMA.md D61): for a moment
+ * a tap where the last one was is taken as a repeat, as it is when a screen shows.
+ */
+export function restep(name: string) {
+  step = name;
+  shownAt = performance.now();
+}
 
 /** The screen showing now, or null. */
 export function current() {

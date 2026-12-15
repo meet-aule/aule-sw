@@ -188,7 +188,7 @@ test("A05's web-only state is named again to a screen reader: the open session i
   const closed = Promise.withResolvers<void>();
   const answer = { available: true, student_id: "student", session_id: "open" };
   const state = {
-    $, document, recoverable: null, room: null, joiningLobby: false, lobbyShown: 1,
+    $, document, recoverable: null, room: null, joiningLobby: false, lobbyShown: 1, lobbyStep: "ready",
     current: () => "a05",
     sessionRequest: () => ({ student_id: "student" }),
     showRecoverable: (shown: Recovery | null) => order.push(shown ? "shown" : "none"),
@@ -211,6 +211,11 @@ test("A05's web-only state is named again to a screen reader: the open session i
   await offered;
   assert.deepEqual(order, ["none", "fetch api/session/recovery", "shown"]);
   assert.deepEqual($("a05-title").log, ["blur", "focus"]);
+  // On an earlier step the title does not change with it (D61), so it is not named again.
+  Object.assign(state, { lobbyStep: "pet", closing: async () => undefined });
+  $("a05-title").log.length = 0;
+  await offerRecovery();
+  assert.deepEqual($("a05-title").log, []);
 });
 
 // --- The microphone check on A05 ------------------------------------------------------------
@@ -706,7 +711,7 @@ test("words of session-messages.js and first-steps.js are marked with the langua
 test("A05's status line is never hidden, only empty, so a screen reader hears the open session as it is drawn", () => {
   const $ = elements();
   const state = {
-    $, recoverable: null, readdress() {},
+    $, recoverable: null, readdress() {}, lobbyStep: "ready",
     write: (element: Control, text: string) => {
       element.textContent = text;
     },
@@ -715,16 +720,26 @@ test("A05's status line is never hidden, only empty, so a screen reader hears th
     },
     recoveryText: (key: string) => recoveryMessage(key, "es"),
   };
-  const { showRecoverable } = runInNewContext(`${functionSource(app, "showRecoverable")}\n({ showRecoverable })`, state);
+  const { showRecoverable } = runInNewContext(
+    `${declaration(app, "STEP_TITLES")}\n${functionsSource(app, ["showLobbyStep", "showRecoverable"])}\n({ showRecoverable })`, state,
+  );
   showRecoverable({ session_id: "open" });
   assert.equal($("recovery-note").textContent, recoveryMessage("available", "es"));
   assert.equal($("recovery-note").hidden, false);
+  assert.equal($("a05-title").textContent, recoveryMessage("resume_title", "es"));
   assert.deepEqual([$("join").hidden, $("resume").hidden, $("restart").hidden], [true, false, false]);
   showRecoverable(null);
   assert.equal($("recovery-note").textContent, "");
   assert.equal($("recovery-note").hidden, false);
   assert.equal(state.recoverable, null);
+  assert.equal($("a05-title").textContent, words("ready_title", "es"));
   assert.deepEqual([$("join").hidden, $("resume").hidden, $("restart").hidden], [false, true, true]);
+  // The open session is the last step's: before it, each step shows its own title and «Seguir» (D61).
+  state.lobbyStep = "pet";
+  showRecoverable({ session_id: "open" });
+  assert.equal($("a05-title").textContent, words("a05_title", "es"));
+  assert.deepEqual([$("join").hidden, $("resume").hidden, $("restart").hidden, $("lobby-next").hidden], [true, true, true, false]);
+  assert.deepEqual([$("pets").hidden, $("lobby-check").hidden, $("lobby-ready").hidden], [false, true, true]);
 });
 
 // --- Forgetting -------------------------------------------------------------------------------
