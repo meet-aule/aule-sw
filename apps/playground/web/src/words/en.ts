@@ -175,7 +175,7 @@ export default {
     email_required: "Enter your email address.",
     email_invalid: "Check the email: it does not look like a valid address.",
     send: "Send me a code",
-    open_in_browser: "For Aule to hear you, open this link in Chrome or Safari: tap ⋯ and choose “Open in external browser”.",
+    open_in_browser: "So Aule can hear you, open this link in Chrome or Safari: tap the menu (⋯ or ⋮) and choose to open it in your browser.",
     privacy_lead: "By continuing, you confirm that you are familiar with",
     privacy_link: "Aule’s Privacy Policy",
     google_failed: "Google’s button could not be loaded.",

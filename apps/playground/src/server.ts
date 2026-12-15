@@ -560,7 +560,11 @@ export function createPlayground(
     // The others come back to this page, so they need its public address.
     const providers: string[] = settings.publicUrl ? CODE_PROVIDERS.filter((provider) => ids[provider]) : [];
     if (ids.email) providers.push("email");
-    if (!token) return reply({ google_client_id: clientId, providers, signed_in: false });
+    // Signed out, the page also learns whether a new family would wait for the team: it then offers no free
+    // session (web/src/screens/Entry/opened.ts). Said only when it is so.
+    const closed = ids.closedBeta ? { closed_beta: true } : {};
+    const signedOut = { google_client_id: clientId, providers, ...closed, signed_in: false };
+    if (!token) return reply(signedOut);
     try {
       const who = await account(settings, token);
       const students = await readStudents(settings, token, who.students);
@@ -580,10 +584,7 @@ export function createPlayground(
     } catch (error) {
       if (!(error instanceof PlatformError)) throw error;
       // A session the platform no longer knows: the page starts over signed out.
-      return reply(
-        { google_client_id: clientId, providers, signed_in: false },
-        { "Set-Cookie": signedOutCookie(settings.basePath) },
-      );
+      return reply(signedOut, { "Set-Cookie": signedOutCookie(settings.basePath) });
     }
   }
 

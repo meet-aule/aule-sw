@@ -189,7 +189,7 @@ export default {
     send: "Enviarme un código",
     // Over the card in Facebook's or Instagram's own browser (social-browser.ts), where Google refuses to sign in
     // and the microphone is unreliable: the way out their menu gives.
-    open_in_browser: "Para que Aule te escuche, abre este enlace en Chrome o Safari: toca ⋯ y elige «Abrir en el navegador».",
+    open_in_browser: "Para que Aule te escuche, abre este enlace en Chrome o Safari: toca el menú (⋯ o ⋮) y elige abrir en el navegador.",
     privacy_lead: "Al continuar, confirmas que conoces la",
     privacy_link: "Política de privacidad de Aule",
     google_failed: "No se pudo cargar el botón de Google.",
@@ -239,7 +239,7 @@ export default {
   // No length is promised: a session's length depends on the grade.
   campaign: {
     eyebrow: "Sesión gratuita de diagnóstico",
-    // To a browser that signed in before, which is not told the session is free.
+    // Where the session is not said to be free: to a browser that signed in before, or while the beta is closed.
     eyebrow_back: "Sesión de diagnóstico",
     title: "Descubre qué temas necesita reforzar tu hijo este verano",
     title_back: "Descubre qué temas necesita reforzar tu hijo este verano",

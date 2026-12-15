@@ -56,7 +56,9 @@ export function Entry() {
   const [eyebrow, setEyebrow] = useState<string | null>(null);
   // Where the entry was opened (opened.ts, FIGMA.md D60), read as it shows, as the eyebrow's line is picked.
   const drawnAs = useContext(DrawnAs);
-  const [opened, setOpened] = useState<Opened>(drawnAs);
+  const [shown, setShown] = useState<Opened>(drawnAs);
+  // Whether the beta is closed comes with the account, which may change while the entry shows.
+  const opened: Opened = { ...shown, closedBeta: shown.closedBeta || account.closed_beta === true };
   const campaign = opened.campaign;
   const said = campaignKeys(opened);
   const title = campaign ? said.title : "entry.title";
@@ -65,8 +67,8 @@ export function Entry() {
   const ways = shownWays(waysFor(account, state.googleFailed), opened, ROWS.map(({ provider }) => provider));
 
   useOnShow("p01", () => {
-    const now: Opened = { campaign: openedFromCampaign(), returning: returning(), social: openedInSocialBrowser() };
-    setOpened(now);
+    const now: Opened = { campaign: openedFromCampaign(), returning: returning(), social: openedInSocialBrowser(), closedBeta: false };
+    setShown(now);
     setEyebrow(greeting(now.returning, t));
     // Google refuses to sign in inside Facebook's or Instagram's browser: its script is not even loaded there.
     if (now.social) return;

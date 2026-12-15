@@ -176,6 +176,9 @@ async fn a_closed_beta_keeps_a_family_out_until_the_team_accepts_it(pool: PgPool
     let mut app = app(pool);
     // Closed, and access free: the closed beta comes first.
     set_access(&mut app, true, true);
+    // Signed out, the page learns it, and offers no free session.
+    let (_, providers) = app.call(Method::GET, "/v1/auth/providers", None, None).await;
+    assert_eq!(providers["closed_beta"], true, "{providers}");
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
     let ana = app.sign_in("ana@example.org", "Ana").await;

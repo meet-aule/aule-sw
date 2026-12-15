@@ -6,8 +6,12 @@
 // the one it always was.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 
+import { readSettings } from "../src/config.ts";
+import { createPlayground } from "../src/server.ts";
 import { sourceCode } from "../src/signin.ts";
 import { campaignFrom } from "../web/src/campaign.ts";
 import { AS_WRITTEN, type Opened, campaignKeys, saysFree, shownWays } from "../web/src/screens/Entry/opened.ts";
@@ -15,6 +19,7 @@ import { CODE_PROVIDERS } from "../web/src/signin.ts";
 import { socialBrowser } from "../web/src/social-browser.ts";
 import en from "../web/src/words/en.ts";
 import es from "../web/src/words/es.ts";
+import { COMPLETE } from "./fixtures.ts";
 
 const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
 const { entryOpened }: { entryOpened(opened: Opened, language?: string): string } =
@@ -67,13 +72,15 @@ test("the ways in: D01's Google and email from a campaign, never Google in a soc
   assert.deepEqual(shownWays(ways, opened({ campaign: true, social: true }), all), { google: false, rows: [], links: ways.links, email: true, or: false });
 });
 
-test("only a browser that has not signed in before is told, from a campaign, that the session is free", () => {
+test("only a browser that has not signed in before is told, from a campaign and with the beta open, that the session is free", () => {
   assert.equal(saysFree(opened({ campaign: true })), true);
   assert.equal(saysFree(opened({ campaign: true, returning: true })), false);
+  assert.equal(saysFree(opened({ campaign: true, closedBeta: true })), false);
   assert.equal(saysFree(opened({ returning: false })), false);
   // Nor in the eyebrow or the title; and in Facebook's or Instagram's browser the first step names the email alone.
   assert.deepEqual(campaignKeys(opened({ campaign: true })), { eyebrow: "campaign.eyebrow", title: "campaign.title", step_1: "campaign.step_1" });
   assert.deepEqual(campaignKeys(opened({ campaign: true, returning: true })), { eyebrow: "campaign.eyebrow_back", title: "campaign.title_back", step_1: "campaign.step_1" });
+  assert.deepEqual(campaignKeys(opened({ campaign: true, closedBeta: true })), { eyebrow: "campaign.eyebrow_back", title: "campaign.title_back", step_1: "campaign.step_1" });
   assert.deepEqual(campaignKeys(opened({ campaign: true, social: true })), { eyebrow: "campaign.eyebrow", title: "campaign.title", step_1: "campaign.step_1_email" });
   for (const words of [es, en]) {
     for (const back of [words.campaign.eyebrow_back, words.campaign.title_back]) assert.ok(!/gratu|gratis|free/i.test(back), back);
@@ -107,9 +114,15 @@ test("from a campaign's link the entry is D01: eyebrow, title, help, how it goes
     assert.ok(!entry.includes('data-i18n="entry.title"'), language);
     assert.ok(!entry.includes('class="entry-browser"'), language);
   }
-  // A browser that signed in before sees the same entry, with nothing that says it is free.
-  for (const [language, words] of [["es", es], ["en", en]] as const) {
-    const back = entryOpened(opened({ campaign: true, returning: true }), language);
+  // A browser that signed in before, or anyone while the beta is closed, sees the same entry with nothing that says
+  // it is free.
+  for (const [language, words, as] of [
+    ["es", es, opened({ campaign: true, returning: true })],
+    ["en", en, opened({ campaign: true, returning: true })],
+    ["es", es, opened({ campaign: true, closedBeta: true })],
+    ["en", en, opened({ campaign: true, closedBeta: true })],
+  ] as const) {
+    const back = entryOpened(as, language);
     assert.ok(back.includes(`data-i18n="campaign.eyebrow_back">${words.campaign.eyebrow_back}<`), language);
     assert.ok(back.includes(`data-i18n="campaign.title_back">${words.campaign.title_back}</h2>`), language);
     for (const key of ["campaign.eyebrow", "campaign.title", "campaign.free"]) assert.ok(!back.includes(`data-i18n="${key}"`), `${language}: ${key}`);
@@ -154,4 +167,25 @@ test("the words promise only what the product does", () => {
   // The summary names the topics only for Spanish speakers, and never why.
   assert.ok(!/por qué/.test(es.campaign.step_4));
   assert.ok(!/topic/i.test(Object.values(en.campaign).join(" ")));
+});
+
+test("signed out, the page learns that the beta is closed only when it is", async () => {
+  for (const closed of [true, false]) {
+    const platform = createServer((request, response) => {
+      response.writeHead(request.url === "/v1/auth/providers" ? 200 : 404, { "Content-Type": "application/json" });
+      response.end(JSON.stringify(request.url === "/v1/auth/providers" ? { google: null, github: null, meta: null, apple: null, email: true, closed_beta: closed } : {}));
+    });
+    await new Promise<void>((resolve) => platform.listen(0, "127.0.0.1", resolve));
+    const server = createPlayground(
+      readSettings({ ...COMPLETE, AULE_PLATFORM_URL: `http://127.0.0.1:${(platform.address() as AddressInfo).port}`, AULE_ADMIN_TOKEN: "admin" }),
+    );
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const answer = await (await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/playground/api/account`)).json();
+      assert.deepEqual(answer, { google_client_id: null, providers: ["email"], ...(closed ? { closed_beta: true } : {}), signed_in: false });
+    } finally {
+      server.close();
+      platform.close();
+    }
+  }
 });
