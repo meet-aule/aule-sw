@@ -1,5 +1,5 @@
 import styles from "../Playground.module.css";
-import { Metadata } from "./Document.tsx";
+import { Footer, Metadata } from "./Document.tsx";
 
 export function Resources() {
   return (
@@ -58,6 +58,7 @@ export function Resources() {
             <a className="link" href="./" data-i18n="resources.home">Volver a Aule</a>
           </footer>
         </main>
+        <Footer translated />
         <script type="module" src="resources.js"></script>
       </body>
     </html>

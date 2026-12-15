@@ -159,6 +159,12 @@
   font-weight: 600;
 }
 
+/* Under a finger each of these is a whole target (D21). */
+@media (pointer: coarse) {
+  :local(.resourceGuide) article summary { min-height: 44px; padding-block: 10px; }
+  :local(.guideFoot) > a:not(.primary) { display: inline-flex; align-items: center; min-height: 44px; }
+}
+
 :local(.resourceActions) {
   display: flex;
   align-items: center;

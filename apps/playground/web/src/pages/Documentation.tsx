@@ -1,5 +1,5 @@
 import documentationStyles from "./Documentation.module.css";
-import { BuildMetadata, Metadata } from "./Document.tsx";
+import { BuildMetadata, Footer, Metadata } from "./Document.tsx";
 
 const fractionBarsExample = `{
   "kind": "fraction_bars",
@@ -106,6 +106,7 @@ export function Documentation() {
               </div>
             </section>
           </main>
+          <Footer translated />
         </div>
         <dialog className="docs-search-dialog" id="docs-search" aria-labelledby="docs-search-title" closedby="any">
           <div className={documentationStyles.docsSearchHeading}>

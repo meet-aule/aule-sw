@@ -966,11 +966,12 @@ test("the code step says the code comes every time and is not a password (AUL-10
   }
 });
 
-test("family and student greetings use the landing's handwriting and the footer contains only navigation", () => {
+test("family and student greetings use the landing's handwriting and the footer contains only navigation", async () => {
   assert.match(html, /class="question-step greeting" id="hello"/);
   assert.match(html, /class="ink-text greeting" id="a04-hello"/);
   assert.match(css, /\.question \.greeting,\s*\.purpose-heading \.greeting,\s*\.entry \.question-step \{\s*font: 600 22px\/1\.3 var\(--hand\)/);
-  for (const page of [html, ...Object.values(guides)]) {
+  // Every page has it, the documentation and the activities too: the way to the Libro de Reclamaciones.
+  for (const page of [html, ...Object.values(guides), await read("docs.html"), await read("resources.html")]) {
     const footer = page.match(/<footer class="site-footer">([\s\S]*?)<\/footer>/)?.[1];
     assert.ok(footer);
     assert.doesNotMatch(footer, /mailto:|@meetaule\.com/);
