@@ -5,6 +5,11 @@ html:is([data-screen="a05"], [data-screen="session"], [data-screen="session-end"
   --device-paper: var(--surface);
   background-color: var(--surface);
 }
+/* The ruled paper reaches the foot of the window however short the lobby's step is (FIGMA.md D61). */
+html:is([data-screen="a05"], [data-screen="session-end"]) body {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
 @media screen and (forced-colors: none) and (prefers-contrast: no-preference) {
   html:is([data-screen="a05"], [data-screen="session-end"]) body {
     background-image: repeating-linear-gradient(to bottom, transparent 0 27px, rgb(85 122 158 / 0.12) 27px 28px);

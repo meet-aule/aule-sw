@@ -8,6 +8,7 @@ import { readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 
 import { expect, test, type Page } from "@playwright/test";
+import { toTheStart } from "./lobby.ts";
 
 const SESSION = "00000000-0000-4000-8000-0000000000a1";
 const standIn = readFile(new URL("../../evals/board/stand-in-room.ts", import.meta.url), "utf8").then((source) => stripTypeScriptTypes(source));
@@ -167,6 +168,7 @@ test.describe("in a session", () => {
     const sent = await reportsTo(page);
     await page.goto("./", { waitUntil: "load" });
     await page.locator(".student-go").first().click();
+    await toTheStart(page);
     await page.locator("#join:enabled").waitFor();
     await page.waitForFunction(() => document.getElementById("lobby-mic")?.getAttribute("aria-pressed") === "true");
     // A05 ignores taps for 1.2 s after it shows (D20); its button is pressed as a keyboard presses it.

@@ -1,11 +1,13 @@
-// A05's mascots in each browser of playwright.config.ts (AUL-11, FIGMA.md D53): the
-// mascot of the student's latest session is chosen already; a tap or the arrow keys
-// choose another, which the session's faces wear at once and which the platform is
-// asked to keep as the session starts; each face is drawn and hops when it is tapped where WebGL2 draws faces, and the
+// A05's mascots in each browser of playwright.config.ts (AUL-11, FIGMA.md D53), on A05's
+// first step (D61): the mascot of the student's latest session is chosen already; a tap
+// chooses another and goes on to the microphone, and the arrow keys choose without going
+// on; the session's faces wear it at once, and the platform is asked to keep it as the
+// session starts; each face is drawn and hops when it is tapped where WebGL2 draws faces, and the
 // names alone do the job where it does not. Of the faces only the chosen one moves, the others
 // being stills, and no face of a screen that does not show is drawn (public/faces.js). In Spanish and
 // in English, as the student reads them. The platform is stood in for by routes, as a signed-in family sees it.
 import { expect, test, type Page } from "@playwright/test";
+import { toTheStart } from "./lobby.ts";
 
 const MASCOTS = ["cuy", "rex", "miso", "hop", "bao", "axolotl", "spinosaurus", "velociraptor", "hummingbird", "platypus"];
 const NAMES = {
@@ -122,18 +124,29 @@ for (const language of ["es", "en"] as const) {
     await expect(dino).toBeChecked();
     expect(seen.kept).toEqual([]);
 
-    // A tap on another, on its name.
-    await page.locator("#pet-name-hop").click();
-    await expect(pets.getByRole("radio", { name: NAMES[language][3], exact: true })).toBeChecked();
-
-    // The arrows move between them, as between any radio buttons.
-    await pets.getByRole("radio", { name: NAMES[language][3], exact: true }).focus();
+    // The arrows move between them, as between any radio buttons, and stay on this step.
+    await dino.focus();
     await page.keyboard.press("ArrowRight");
-    await expect(pets.getByRole("radio", { name: NAMES[language][4], exact: true })).toBeChecked();
+    await expect(pets.getByRole("radio", { name: NAMES[language][2], exact: true })).toBeChecked();
+    await expect(pets).toBeVisible();
+    // Enter goes on with the one chosen, and «Volver» comes back to it.
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#lobby-check")).toBeVisible();
+    await expect(page.locator("#a05-title")).toBeFocused();
+    await page.locator("#lobby-back").press("Enter");
+    await expect(pets.getByRole("radio", { name: NAMES[language][2], exact: true })).toBeChecked();
+
+    // A tap on another, on its name, chooses it and goes on to the microphone.
+    await page.locator("#pet-name-hop").click();
+    await expect(page.locator("#lobby-check")).toBeVisible();
+    await expect(pets).toBeHidden();
+    await expect(page.locator("#a05-title")).toHaveText(language === "es" ? "Prueba tu micrófono" : "Try your microphone");
+    await expect.poll(() => page.evaluate(() => document.querySelector<HTMLInputElement>("#pets :checked")?.value)).toBe("hop");
     // Choosing keeps nothing yet; starting the session does.
     expect(seen.kept).toEqual([]);
-    await page.locator("#join").click();
-    await expect.poll(() => seen.kept).toEqual([{ student_id: "synthetic", mascot: "bao" }]);
+    await page.locator("#lobby-next").press("Enter");
+    await page.locator("#join").press("Enter");
+    await expect.poll(() => seen.kept).toEqual([{ student_id: "synthetic", mascot: "hop" }]);
     expect(seen.errors).toEqual([]);
   });
 }
@@ -152,6 +165,10 @@ test("each mascot is drawn on A05, hops when it is tapped, and the session's fac
   expect(models).toEqual(MASCOTS.map(id => ({ id, built: true })));
   for (const id of MASCOTS) {
     await page.locator(`#pet-${id}`).click();
+    // The tap goes on to the microphone, where the check's face is the one chosen; «Volver» comes back.
+    await expect(page.locator("#lobby-check")).toBeVisible();
+    await page.locator("#lobby-back").press("Enter");
+    await expect(page.locator("#pets")).toBeVisible();
     const selection = await page.evaluate(() => ({
       choice: document.querySelector<HTMLInputElement>("#pets :checked")?.value,
       faces: ["check-face", "mascot", "ended-face"].map(id =>
@@ -169,8 +186,11 @@ test("on A05 only the chosen mascot's tile moves, the others are stills, and no 
   test.skip(!(await drawsFaces(page)), "no WebGL2 here: no face is drawn");
   // The latest session's mascot moves; each of the others was drawn once, and rests.
   await expect.poll(() => tiles(page), { timeout: ALL_DRAWN_MS }).toEqual(MASCOTS.map(id => id === "hop" ? "moves" : "still"));
-  // A tap on another: that one moves, and the one that moved rests again.
+  // A tap on another: that one moves, and the one that moved rests again. The tap went on to the
+  // microphone, and «Volver» comes back to the faces.
   await page.locator("#pet-miso").click();
+  await expect(page.locator("#lobby-check")).toBeVisible();
+  await page.locator("#lobby-back").press("Enter");
   await expect(page.locator('#pets input[value="miso"]')).toBeChecked();
   await expect.poll(() => tiles(page)).toEqual(MASCOTS.map(id => id === "miso" ? "moves" : "still"));
   // Chosen with the keys, the same.
@@ -184,7 +204,9 @@ test("on A05 only the chosen mascot's tile moves, the others are stills, and no 
     page.evaluate((faces) => faces.map((id) => Boolean((document.getElementById(id) as Face | null)?.mascot?.ready)), ids);
   expect(await sessionFace(page)).toBe("rex");
   expect(await drawn(["mascot", "ended-face", "entry-face"])).toEqual([false, false, false]);
-  // A05's check wears the chosen mascot, and moves while A05 shows.
+  // A05's check, on the next step, wears the chosen mascot, and moves while it shows.
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#lobby-check")).toBeVisible();
   await page.locator("#check-face").scrollIntoViewIfNeeded();
   await expect.poll(() => page.evaluate(() => (document.getElementById("check-face") as Face | null)?.mascot?.active ?? false)).toBe(true);
   expect(seen.errors).toEqual([]);
@@ -199,6 +221,8 @@ test("with less motion asked for, A05's tiles are drawn and none goes on moving;
   await expect.poll(() => tiles(page), { timeout: ALL_DRAWN_MS }).toEqual(rest);
   const pokes = await hearPokes(page);
   await page.locator("#pet-bao").click();
+  await expect(page.locator("#lobby-check")).toBeVisible();
+  await page.locator("#lobby-back").press("Enter");
   await expect(page.locator('#pets input[value="bao"]')).toBeChecked();
   await expect.poll(pokes).toEqual(["pet-bao"]);
   await expect.poll(() => sessionFace(page)).toBe("bao");
@@ -220,8 +244,11 @@ test("where faces cannot be drawn, the names alone choose the mascot", async ({ 
   await expect(page.locator(".pet-face").first()).toBeHidden();
   await expect(page.getByRole("radio", { name: "Cat", exact: true })).toBeChecked();
   await page.getByText("Axolotl", { exact: true }).click();
-  await expect(page.getByRole("radio", { name: "Axolotl", exact: true })).toBeChecked();
-  await page.locator("#join").click();
+  await expect(page.locator("#lobby-check")).toBeVisible();
+  // The faces' step is hidden now, and its radio buttons out of the accessibility tree with it.
+  await expect(page.locator('#pets input[value="axolotl"]')).toBeChecked();
+  await page.locator("#lobby-next").press("Enter");
+  await page.locator("#join").press("Enter");
   await expect.poll(() => seen.kept).toEqual([{ student_id: "synthetic", mascot: "axolotl" }]);
   expect(seen.errors).toEqual([]);
 });
@@ -237,10 +264,18 @@ const WAYS: [string, Way, string][] = [
   ["starting another while one is open", { open: true }, "#restart"],
 ];
 for (const [name, way, button] of WAYS) {
-  test(`${name}: A05 offers the mascots, and starting with the cuy keeps the cuy`, async ({ page }) => {
+  test(`${name}: A05 has the mascots, and starting with the cuy keeps the cuy`, async ({ page }) => {
     const seen = await openLobby(page, "es", way);
-    await expect(page.getByRole("group", { name: "¿Quién te acompaña hoy?" })).toBeVisible();
-    await expect(page.getByRole("radio", { name: "Cuy", exact: true })).toBeChecked();
+    if (way.open) {
+      // A session left open goes straight to the last step (D61), with the mascot it had.
+      await expect(page.locator("#a05-title")).toHaveText("¿Seguimos donde nos quedamos?");
+      await expect(page.locator("#pets")).toBeHidden();
+      await expect(page.locator('#pets input[value="cuy"]')).toBeChecked();
+    } else {
+      await expect(page.getByRole("group", { name: "¿Quién te acompaña hoy?" })).toBeVisible();
+      await expect(page.getByRole("radio", { name: "Cuy", exact: true })).toBeChecked();
+      await toTheStart(page);
+    }
     await expect(page.locator(button)).toBeVisible();
     expect(seen.kept).toEqual([]);
     await page.locator(button).click();
