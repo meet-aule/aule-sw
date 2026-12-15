@@ -347,6 +347,16 @@ html[data-screen="session"] body {
   display: none;
 }
 
+/* Where the approved homework's tile stands in the board's corner (D59: two columns, over 500 px
+   tall), the strip stops short of it, by the tile's 92 px and 12 px on each side: the tile stood
+   over «Volver al directo», the way back to the board as it is now. Where :has() is missing the
+   strip is as it was. */
+@media (min-width: 901px) and (min-height: 501px) {
+  .whiteboard:has(> .board-swap:not([hidden])) .work > .board-controls {
+    padding-inline-end: 116px;
+  }
+}
+
 /* ---- The tab and the tools ---------------------------------------------------------- */
 
 /* The tab hangs from the frame's bottom edge, in the frame's own grey, over the frame and
