@@ -239,10 +239,15 @@ export default {
   // No length is promised: a session's length depends on the grade.
   campaign: {
     eyebrow: "Sesión gratuita de diagnóstico",
+    // To a browser that signed in before, which is not told the session is free.
+    eyebrow_back: "Sesión de diagnóstico",
     title: "Descubre qué temas necesita reforzar tu hijo este verano",
+    title_back: "Descubre qué temas necesita reforzar tu hijo este verano",
     help: "Cuando un año de matemática sale mal, muchas veces es porque quedaron dudas de temas anteriores. En una sesión, Aule le pone retos a tu hijo y ve en qué temas le cuesta más.",
     how: "Cómo funciona",
     step_1: "Entras con Google o con tu correo, sin contraseña.",
+    // In Facebook's or Instagram's browser, where Google's row is hidden.
+    step_1_email: "Entras con tu correo, sin contraseña.",
     step_2: "Autorizas la sesión y nos dices cómo llamar a tu hijo.",
     step_3: "Tu hijo trabaja con Aule desde esta pantalla. Primero lo conoce; después le pone retos. No le da las respuestas.",
     step_4: "Al terminar, te llega por correo un resumen con los temas que conviene reforzar.",

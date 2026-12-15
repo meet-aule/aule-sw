@@ -219,10 +219,13 @@ export default {
   // never topics.
   campaign: {
     eyebrow: "Free first session",
+    eyebrow_back: "Maths session",
     title: "Try a free maths session with Aule this summer",
+    title_back: "Try a maths session with Aule this summer",
     help: "Your child practises maths with Aule by voice, and you get a summary of the session by email.",
     how: "How it works",
     step_1: "Sign in with Google or your email, without a password.",
+    step_1_email: "Sign in with your email, without a password.",
     step_2: "Give your consent for the session and tell us what to call your child.",
     step_3: "Your child works with Aule on this screen. First it gets to know them; then it sets them challenges. It does not give them the answers.",
     step_4: "When it ends, you get a summary of the session by email.",

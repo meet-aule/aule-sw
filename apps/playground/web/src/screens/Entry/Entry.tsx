@@ -17,7 +17,7 @@ import { useStore } from "../../store.ts";
 import { googleTrouble, needGoogle, renderGoogle } from "./google.ts";
 import { entryHelp } from "./help.ts";
 import { greeting } from "./lines.ts";
-import { DrawnAs, type Opened, saysFree, shownWays } from "./opened.ts";
+import { DrawnAs, type Opened, campaignKeys, saysFree, shownWays } from "./opened.ts";
 
 // The rows of GitHub, Apple and Facebook, with their marks.
 const ROWS: { provider: CodeProvider; mark: ComponentChild }[] = [
@@ -47,8 +47,6 @@ const ROWS: { provider: CodeProvider; mark: ComponentChild }[] = [
   },
 ];
 
-// D01's «Cómo funciona», in its order.
-const STEPS = ["step_1", "step_2", "step_3", "step_4"] as const;
 
 export function Entry() {
   const t = useT();
@@ -60,7 +58,10 @@ export function Entry() {
   const drawnAs = useContext(DrawnAs);
   const [opened, setOpened] = useState<Opened>(drawnAs);
   const campaign = opened.campaign;
-  const title = campaign ? "campaign.title" : "entry.title";
+  const said = campaignKeys(opened);
+  const title = campaign ? said.title : "entry.title";
+  // D01's «Cómo funciona», in its order.
+  const steps = [said.step_1, "campaign.step_2", "campaign.step_3", "campaign.step_4"];
   const ways = shownWays(waysFor(account, state.googleFailed), opened, ROWS.map(({ provider }) => provider));
 
   useOnShow("p01", () => {
@@ -115,9 +116,12 @@ export function Entry() {
         <ol className="progress" aria-label={t("progress.label")} data-i18n-attr="aria-label:progress.label"></ol>
       </header>
       <div className="screen-body">
+        {/* In Facebook's or Instagram's browser, first on the screen, before anything else is read or tried: how to
+            open the link where Aule can hear and Google can sign in (D60). */}
+        {opened.social && <p className="entry-browser" data-i18n="entry.open_in_browser">{t("entry.open_in_browser")}</p>}
         <div className={campaign ? "question campaign" : "question"}>
           {campaign
-            ? <p className="question-step" id="entry-greeting" data-i18n="campaign.eyebrow">{t("campaign.eyebrow")}</p>
+            ? <p className="question-step" id="entry-greeting" data-i18n={said.eyebrow}>{t(said.eyebrow)}</p>
             : <p className="question-step" id="entry-greeting" data-i18n="lines.welcome">{eyebrow ?? t("lines.welcome")}</p>}
           <h2 className="question-title" id="p01-title" tabIndex={-1} data-i18n={title}>{t(title)}</h2>
           {campaign && <p className="question-help" data-i18n="campaign.help">{t("campaign.help")}</p>}
@@ -127,12 +131,10 @@ export function Entry() {
           <section className="campaign-how" aria-labelledby="campaign-how">
             <h3 id="campaign-how" data-i18n="campaign.how">{t("campaign.how")}</h3>
             <ol>
-              {STEPS.map((step) => <li key={step} data-i18n={`campaign.${step}`}>{t(`campaign.${step}`)}</li>)}
+              {steps.map((step) => <li key={step} data-i18n={step}>{t(step)}</li>)}
             </ol>
           </section>
         )}
-        {/* In Facebook's or Instagram's browser, before the card: how to open the link where Aule can hear (D60). */}
-        {opened.social && <p className="entry-browser" data-i18n="entry.open_in_browser">{t("entry.open_in_browser")}</p>}
         {/* The card (D45, D46): the ways in, each a row of the same size, then the email field and its action. */}
         <div className="controls ways entry-card">
           {/* Figma: Botón/Google 168:991. Google's own button is drawn by Google's script in a frame of its own, at
