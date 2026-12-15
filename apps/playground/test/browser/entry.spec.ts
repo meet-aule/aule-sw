@@ -59,6 +59,21 @@ async function openEntry(page: Page, address = "./"): Promise<Seen> {
 // The browser's own languages would pick English; the page starts in Spanish, as most families see it.
 test.use({ locale: "es-PE" });
 
+test("under a finger, each of the footer's links is a target of 44 px", async ({ page }) => {
+  const seen = await openEntry(page);
+  test.skip(!(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)), "a pointer, not a finger, here");
+  const links = page.locator(".site-footer a");
+  await expect(links).toHaveCount(4);
+  const small = await links.evaluateAll((all) =>
+    all.flatMap((link) => {
+      const { width, height } = link.getBoundingClientRect();
+      return width < 44 || height < 44 ? [`${link.textContent} ${Math.round(width)}×${Math.round(height)}`] : [];
+    }),
+  );
+  expect(small).toEqual([]);
+  expect(seen.errors).toEqual([]);
+});
+
 test("the entry draws in Spanish with no page error and no console error", async ({ page }) => {
   const seen = await openEntry(page);
   await expect(page.locator("#p01-title")).toHaveText("Entra a Aule");

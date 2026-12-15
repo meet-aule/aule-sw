@@ -90,6 +90,17 @@ html[data-surface="ink"] .cookie-notice {
   color: var(--muted);
 }
 
+/* Under a finger each link is a target of 44 px, as every other control is: as tall, and 8 px
+   wider on each side, which its margins give back, so the words stay where they were. Their own
+   height spaces the rows, so the rows' gap goes. The session's end has a footer of its own. */
+@media (pointer: coarse) {
+  .site-footer { row-gap: 0; }
+  html:not([data-screen="session-end"]) .site-footer a {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-inline-size: 44px; min-block-size: 44px; padding-inline: 8px; margin-inline: -8px;
+  }
+}
+
 html[data-screen="session"] .site-footer {
   display: none;
 }
