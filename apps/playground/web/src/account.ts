@@ -32,6 +32,8 @@ export type Account = {
   signed_in: boolean;
   google_client_id?: string | null;
   providers?: string[];
+  /** Signed out: a new family would wait for the team before its sessions (closed beta). Absent when it would not. */
+  closed_beta?: boolean;
   name?: string;
   students?: Student[];
   subjects?: string[] | null;

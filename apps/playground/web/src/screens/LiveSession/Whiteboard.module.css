@@ -1081,6 +1081,33 @@ html[data-screen="session"] body {
   border-radius: 16px;
   background: var(--surface);
   color: var(--ink);
+  /* Its height is its row's, never its lines': the rules below can ask how tall it is. */
+  container: chat / size;
+}
+
+/* Where the board has taken the conversation's room (the camera, an answer on the board) the card
+   is at its least, and its list was a strip of 40 px that cut its last line in half. Under 140 px
+   the card is its box to type in alone, at its foot. The list stays in the page, so a screen
+   reader hears Aule's lines as they come, and it comes back at its newest words (app.ts follows
+   it as its box changes height); «Reportar» and «Ir al último mensaje» wait with it, out of the
+   keyboard's way. Safari 15 has no container queries: at the card's least, 86 px, it shows the
+   foot of the list's own padding, which is blank. */
+@container chat (max-height: 140px) {
+  /* Named from the conversation's own box, to stand over the list's and the box's rules below. */
+  .talking .session-chat #transcript {
+    flex: 0 0 0px;
+    min-height: 0;
+    padding-block: 0;
+    overflow: hidden;
+  }
+
+  .talking .session-chat :is(.report-line, .chat-latest, .chat-empty) {
+    visibility: hidden;
+  }
+
+  .talking .session-chat .type {
+    margin-top: auto;
+  }
 }
 
 /* «Ir al último mensaje» shows over the list's corner when the student has gone up in it. */
@@ -1421,8 +1448,10 @@ html[data-screen="session"] body {
     max-height: 100%;
   }
 
+  /* The conversation's least is then its box to type in with the card's padding round it, 86 px:
+     its list is out of sight there (the rule on the card's own height, above). */
   .screen[data-screen="session"][data-board-panel] {
-    --chat-least: 112px;
+    --chat-least: 86px;
   }
 
   /* The camera and its chooser must fit the frame even when the phone turns. The minimum
@@ -1452,7 +1481,7 @@ html[data-screen="session"] body {
      newest words, and the widget and its «Listo» show (board-answer.ts marks the page, since
      Safari 15.0 to 15.3 have no :has). */
   html[data-answering] .screen[data-screen="session"] {
-    --chat-least: 112px;
+    --chat-least: 86px;
   }
 }
 

@@ -99,6 +99,17 @@ impl Llm for ScriptedLlm {
                     }
                 })
             }
+            // A student who says "Me equivoqué" is read as answering wrong.
+            "session_review" if request.user.contains("Me equivoqué") => json!({
+                "guardian_summary": "Practicó sumas de fracciones y le costaron.",
+                "next_step": "Try unlike denominators.",
+                "evidence": [
+                    { "skill_id": "fractions.add", "correct": false },
+                    { "skill_id": "fractions.add", "correct": false }
+                ],
+                "memories": [{ "kind": "struggle", "content": "Forgets to find a common denominator." }],
+                "flags": ["struggling"]
+            }),
             "session_review" => json!({
                 "guardian_summary": "Practicó sumas de fracciones y mejoró con una pista.",
                 "next_step": "Try unlike denominators.",
@@ -5201,7 +5212,14 @@ async fn a_guardian_signs_in_with_github_into_the_family_of_that_address(pool: P
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         providers,
-        json!({ "google": GOOGLE_CLIENT, "github": "pretend-github", "meta": null, "apple": null, "email": true })
+        json!({
+            "google": GOOGLE_CLIENT,
+            "github": "pretend-github",
+            "meta": null,
+            "apple": null,
+            "email": true,
+            "closed_beta": false
+        })
     );
 
     // A provider that is not set up, a refused code, an outage and bad requests.

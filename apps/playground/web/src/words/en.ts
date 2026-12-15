@@ -176,10 +176,11 @@ export default {
     help_label: "Sign-in help",
     or: "or",
     email: "Your email",
-    email_placeholder: "Enter your email address",
+    email_placeholder: "Your email address",
     email_required: "Enter your email address.",
     email_invalid: "Check the email: it does not look like a valid address.",
     send: "Send me a code",
+    open_in_browser: "So Aule can hear you, open this link in Chrome or Safari: tap the menu (⋯ or ⋮) and choose to open it in your browser.",
     privacy_lead: "By continuing, you confirm that you are familiar with",
     privacy_link: "Aule’s Privacy Policy",
     google_failed: "Google’s button could not be loaded.",
@@ -216,6 +217,24 @@ export default {
     write_us: "Write to",
     mail_subject: "I am not getting the code",
     mail_body: "I tried to sign in with",
+  },
+
+  // The first summary names topics to work on only for Spanish-speaking parents (the catalogue's
+  // names are Spanish), so in English the entry promises a free first session and its summary,
+  // never topics.
+  campaign: {
+    eyebrow: "Free first session",
+    eyebrow_back: "Maths session",
+    title: "Try a free maths session with Aule this summer",
+    title_back: "Try a maths session with Aule this summer",
+    help: "Your child practises maths with Aule by voice, and you get a summary of the session by email.",
+    how: "How it works",
+    step_1: "Sign in with Google or your email, without a password.",
+    step_1_email: "Sign in with your email, without a password.",
+    step_2: "Give your consent for the session and tell us what to call your child.",
+    step_3: "Your child works with Aule on this screen. First it gets to know them; then it sets them challenges. It does not give them the answers.",
+    step_4: "When it ends, you get a summary of the session by email.",
+    free: "Free, no card.",
   },
 
   lines: {

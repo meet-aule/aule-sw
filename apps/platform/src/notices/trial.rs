@@ -1,30 +1,60 @@
-//! Add practice suggestions to the first summary and email a family once
-//! when its trial ends. No sales message is stored in the child's history.
+//! Add the family's free sessions and what to reinforce to a student's early
+//! summaries, and email a family once when its trial ends. No sales message is
+//! stored in the child's history.
 
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+use std::collections::BTreeSet;
+
+use sea_orm::{ConnectionTrait, DbBackend, Statement};
 use time::Duration;
 use uuid::Uuid;
 
 use super::{greeted, links, recipients};
-use crate::entity::{guardian, session};
+use crate::entity::guardian;
 use crate::error::ApiResult;
 use crate::plans::{self, Plan};
 use crate::state::AppState;
 use crate::{billing, learning, when};
 
-pub(super) struct FirstSummary {
-    topics: Vec<String>,
+/// What a session's answers show to reinforce, when they show nothing.
+const NOTHING_TO_REINFORCE: &str = "En los retos de hoy no encontramos temas por reforzar.";
+/// What the first summary says while the student has answered nothing yet.
+const TO_REINFORCE_LATER: &str =
+    "Cuando resuelva retos con Aule, te enviaremos los temas que conviene reforzar.";
+
+/// What a summary email says on what to reinforce. Spanish only: the
+/// catalog's names are.
+enum Reinforce {
+    /// From the first summarised session with answers: empty when they show nothing.
+    Topics(Vec<String>),
+    /// With the first summary, while the student has answered nothing yet.
+    Later,
+}
+
+/// What a summary email adds to the summary in the app.
+pub(super) struct Extras {
+    reinforce: Option<Reinforce>,
+    /// The family's free sessions left, with the student's first summary.
     left: Option<i64>,
 }
 
-impl FirstSummary {
+impl Extras {
     pub(super) fn append(&self, language: &str, text: &mut String) {
-        // Catalog names exist in Spanish only.
-        if language == "es" && !self.topics.is_empty() {
-            text.push_str("\n\nPara reforzar");
-            for topic in &self.topics {
-                text.push_str(&format!("\n• {topic}"));
+        match (language, &self.reinforce) {
+            ("es", Some(Reinforce::Later)) => {
+                text.push_str("\n\n");
+                text.push_str(TO_REINFORCE_LATER);
             }
+            ("es", Some(Reinforce::Topics(topics))) if topics.is_empty() => {
+                text.push_str("\n\n");
+                text.push_str(NOTHING_TO_REINFORCE);
+            }
+            ("es", Some(Reinforce::Topics(topics))) => {
+                text.push_str("\n\nPara reforzar");
+                for topic in topics {
+                    text.push_str(&format!("\n• {topic}"));
+                }
+            }
+            _ => {}
         }
         if let Some(left) = self.left {
             let line = match (language, left) {
@@ -41,54 +71,86 @@ impl FirstSummary {
     }
 }
 
-/// The first session belongs to the student, the remaining allowance to
-/// the family. Order by the session itself even if events arrive out of order.
-pub(super) async fn first_summary(
+/// The extras of a summary of one of the student's own sessions (a team
+/// member's session with the child carries none):
+/// - The free sessions left go with the student's first summary, whichever
+///   session it tells of. A session the child said nothing in has no summary.
+/// - What to reinforce goes once, with the first summary of a session the
+///   student answered in. A summary with no answers leaves it for a later one.
+///   While no session of the student's has answers, their first summary says
+///   it will come.
+///
+/// Each is taken only while no other summary qualifies. Under read committed
+/// a summary's notice is in before this reads, so two summaries made at once
+/// can both leave an extra out, but never both carry it.
+pub(super) async fn summary_extras(
     state: &AppState,
     session_id: Uuid,
     child_id: Uuid,
     family_id: Uuid,
-    grade: Option<&str>,
     recipients: &[guardian::Model],
-) -> ApiResult<Option<FirstSummary>> {
+) -> ApiResult<Option<Extras>> {
     let db = &state.db;
-    let first: Option<Uuid> = session::Entity::find()
-        .filter(session::Column::ChildId.eq(child_id))
-        .filter(session::Column::Audience.eq("child"))
-        .filter(session::Column::StartedAt.is_not_null())
-        .order_by_asc(session::Column::StartedAt)
-        .order_by_asc(session::Column::Id)
-        .select_only()
-        .column(session::Column::Id)
-        .into_tuple()
-        .one(db)
+    let row = db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "with summarised as (
+                 select notices.session_id,
+                        exists (select 1 from attempts
+                                where attempts.child_id = $1 and attempts.session_id = notices.session_id
+                                  and attempts.source <> 'review') as answered
+                 from notices join sessions on sessions.id = notices.session_id
+                 where notices.child_id = $1 and notices.kind = 'session_summary'
+                   and sessions.child_id = $1 and sessions.audience = 'child'
+             )
+             select exists (select 1 from summarised where session_id = $2) as own,
+                    exists (select 1 from summarised where session_id = $2 and answered) as answered,
+                    exists (select 1 from summarised where session_id <> $2) as summarised_before,
+                    exists (select 1 from summarised where session_id <> $2 and answered) as answered_before,
+                    exists (select 1 from attempts join sessions on sessions.id = attempts.session_id
+                            where attempts.child_id = $1 and attempts.source <> 'review'
+                              and sessions.audience = 'child') as answered_ever",
+            [child_id.into(), session_id.into()],
+        ))
         .await?;
-    if first != Some(session_id) {
+    let Some(row) = row else { return Ok(None) };
+    let flag = |column: &str| row.try_get::<bool>("", column);
+    if !flag("own")? {
         return Ok(None);
     }
     let now = when::now();
-    let standing = plans::standing(state, family_id, now).await?;
-    let left = match standing.plan {
-        Plan::Trial | Plan::None => standing.left(),
-        _ => None,
+    let first = !flag("summarised_before")?;
+    let left = if first {
+        let standing = plans::standing(state, family_id, now).await?;
+        match standing.plan {
+            Plan::Trial | Plan::None => standing.left(),
+            _ => None,
+        }
+    } else {
+        None
     };
-    let mut topics = Vec::new();
-    if recipients.iter().any(|recipient| recipient.language == "es") {
+    let spanish = recipients.iter().any(|recipient| recipient.language == "es");
+    let reinforce = if spanish && flag("answered")? && !flag("answered_before")? {
+        let missed: BTreeSet<String> = db
+            .query_all_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "select distinct skill_id from attempts
+                 where child_id = $1 and session_id = $2 and source <> 'review' and not correct",
+                [child_id.into(), session_id.into()],
+            ))
+            .await?
+            .iter()
+            .map(|row| row.try_get::<String>("", "skill_id"))
+            .collect::<Result<_, _>>()?;
         let trace = learning::trace_child(db, child_id, now).await?;
         let catalog = learning::catalog(db).await?;
-        for candidate in learning::candidates(&trace.skills, &catalog, grade, now) {
-            if let Some(name) = candidate.name
-                && !name.trim().is_empty()
-                && !topics.contains(&name)
-            {
-                topics.push(name);
-                if topics.len() == 3 {
-                    break;
-                }
-            }
-        }
-    }
-    Ok(Some(FirstSummary { topics, left }))
+        Some(Reinforce::Topics(learning::to_reinforce(&trace.skills, &missed, &catalog, 3)))
+    } else if spanish && first && !flag("answered_ever")? {
+        Some(Reinforce::Later)
+    } else {
+        None
+    };
+    Ok(Some(Extras { reinforce, left }))
 }
 
 fn trial_end(language: &str, tier: &plans::Terms) -> (&'static str, String, &'static str) {

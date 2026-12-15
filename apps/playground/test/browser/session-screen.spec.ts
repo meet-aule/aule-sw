@@ -523,6 +523,39 @@ test("on a short phone and on a phone on its side the tools open whole on the bo
   await context.close();
 });
 
+// Regression: on a phone, while the board took an answer that needs the conversation's room, the
+// conversation was a strip of 40 px that cut its last line in half. At its least it is its box to
+// type in alone, and its list comes back at its newest words; with room to spare it stays as it is.
+test("on a phone the conversation at its least is its box to type in alone, and its list comes back at its newest words", async ({ browser }, info) => {
+  const context = await browser.newContext({ baseURL: info.project.use.baseURL, viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await session(page, { width: 375, height: 812 });
+  for (const line of ["Uno.", "Dos.", "Tres.", "Cuatro.", "Cinco.", "Y esta es la última línea."]) await page.evaluate((text) => window.standIn.says(text), line);
+  const list = page.locator("#transcript");
+  const height = async () => (await list.boundingBox())?.height ?? 0;
+  // A number line leaves the conversation room: its lines stay.
+  await shows(page, LINE);
+  await page.locator(".board-answer-done").waitFor();
+  expect(await height()).toBeGreaterThan(60);
+  // A number to write takes the board and the conversation's room with its keys.
+  await shows(page, { kind: "numeric_input", lines: ["1/2 + 1/4"], prefix: "=", labelText: "la suma", size: "small", respond: { mode: "typed" } });
+  await page.locator(".board-answer .keypad-field").waitFor();
+  await expect.poll(height).toBe(0);
+  // The card is the box and its padding: no empty band over it.
+  expect((await page.locator(".session-chat").boundingBox())!.height).toBeLessThanOrEqual(88);
+  for (const control of ["#typed", "#type-send", "#talk", ".board-answer-done"]) await expect(page.locator(control), control).toBeInViewport({ ratio: 0.99 });
+  // No «Reportar» takes the keyboard's place out of sight, and Aule's next line is still in the list.
+  expect(await page.locator("#transcript .ai-report-open").evaluateAll((all) => all.filter((one) => getComputedStyle(one).visibility !== "hidden").length)).toBe(0);
+  await page.evaluate(() => window.standIn.says("Mientras respondes, sigo aquí."));
+  await expect(list).toContainText("Mientras respondes, sigo aquí.");
+  // A drawing that takes no answer gives the conversation its room back, at its newest words.
+  await shows(page, CIRCLE);
+  await expect.poll(height).toBeGreaterThan(60);
+  await expect.poll(() => list.evaluate((one) => Math.round(one.scrollHeight - one.scrollTop - one.clientHeight))).toBeLessThanOrEqual(2);
+  await expect(page.locator('#transcript li[data-who="tutor"]').last()).toBeInViewport();
+  await context.close();
+});
+
 test("the tools, the tab, the camera's title and the bar are in the student's language", async ({ page }) => {
   await session(page, { language: "en" });
   await shows(page, CIRCLE);

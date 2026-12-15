@@ -70,10 +70,12 @@ export type Providers = {
   apple: string | null;
   /** Whether a sign-in code can be sent by email. */
   email: boolean;
+  /** Whether a new family waits for the team before its sessions (the platform's AULE_CLOSED_BETA). */
+  closedBeta: boolean;
 };
 
 export async function signInProviders(settings: Settings): Promise<Providers> {
-  const none = { google: null, github: null, meta: null, apple: null, email: false };
+  const none = { google: null, github: null, meta: null, apple: null, email: false, closedBeta: false };
   try {
     const answer = (await platform(settings, "/v1/auth/providers")) as Record<string, unknown>;
     const id = (value: unknown) => (typeof value === "string" && value ? value : null);
@@ -83,6 +85,7 @@ export async function signInProviders(settings: Settings): Promise<Providers> {
       meta: id(answer.meta),
       apple: id(answer.apple),
       email: answer.email === true,
+      closedBeta: answer.closed_beta === true,
     };
   } catch (error) {
     if (error instanceof PlatformError) return none;
