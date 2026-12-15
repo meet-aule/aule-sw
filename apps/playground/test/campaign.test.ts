@@ -166,6 +166,8 @@ test("the words promise only what the product does", () => {
   }
   // The summary names the topics only for Spanish speakers, and never why.
   assert.ok(!/por qué/.test(es.campaign.step_4));
+  // And only after a session with challenges: a first session spent getting to know the child lists none.
+  assert.match(es.campaign.step_4, /Cuando tu hijo resuelve retos/);
   assert.ok(!/topic/i.test(Object.values(en.campaign).join(" ")));
 });
 
