@@ -3715,6 +3715,7 @@ class Tutor(Agent):
                 language=self._language,
                 pictures=bool(turn.view and turn.view.counter_icons),
                 wanted=turn.wanted,
+                drew=self._drew,
             )
         try:
             while True:

@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 from livekit.agents import ModelSettings, llm
 from livekit.agents.types import NOT_GIVEN
-from test_backing import CHOSEN_SHOW, LOOK, Model, conversation, step, words
+from test_backing import CHOSEN_SHOW, LOOK, Model, calls, conversation, step, words
 from test_board import Screen, counter_view
 from test_tutor import (
     ALLOW,
@@ -503,13 +503,14 @@ def test_an_amount_to_see_is_kept_as_said(text, found):
             (1, 4),
         ),
         ("¿Qué es un cuarto?", "es", "circles", {"kind": "circles", "rows": [[3, 4]]}, None),
-        # A clock's time is no amount, and a drawing that is not of fractions may
-        # show an amount its own way.
+        # A clock's time is no amount.
         ("¿Me muestras un cuarto para las tres?", "es", None, None, None),
         ("¿Qué es un cuarto para las cuatro?", "es", None, None, None),
         ("Muéstrame en el reloj las tres menos cuarto.", "es", None, None, None),
         ("Show me a quarter to three on the clock.", "en", None, None, None),
-        ("¿Y si nos comemos dos tercios?", "es", "number_line", NUMBER_LINE, None),
+        # Regression: a number line that was up passed as showing any amount. Only one
+        # drawn for the request may show it its own way (``shows``).
+        ("¿Y si nos comemos dos tercios?", "es", "number_line", NUMBER_LINE, (2, 3)),
     ],
 )
 def test_one_amount_asked_for_that_the_drawing_does_not_show_is_wanted(
@@ -927,3 +928,316 @@ async def test_nothing_is_wanted_with_an_exercise_open_after_a_stop_or_with_the_
     plain._showing, plain._drawn = "counters", dict(PICTURED_APPLES)
     assert await hear(plain, Session(), BALLS_FOR_APPLES)
     assert plain._turn.wanted is None
+
+
+# --- the requests and the answers of the second pass (AUL-52) -----------------
+# The first fixes read a request only in the words after its form, and took any
+# drawing that is not of fractions for one that shows the amount. Both lists are
+# held here, whole: what must be read as a request, and what must not.
+
+THREE_FOURTHS_BARS = {"kind": "fraction_bars", "fractions": [{"numerator": 3, "denominator": 4}]}
+PLAIN_COUNTERS = {"kind": "counters", "groups": [{"count": 4}, {"count": 4}]}
+NOT_OF_FRACTIONS = [
+    PLAIN_COUNTERS,
+    PICTURED_APPLES,
+    NUMBER_LINE,
+    {"kind": "rectangle", "width": 4, "height": 1},
+    {"kind": "polygon", "sides": 4},
+    {"kind": "dot_array", "rows": 2, "columns": 4},
+    {"kind": "exercise", "title": "", "lines": []},
+]
+AN_AMOUNT_ASKED_FOR = [
+    ("¿Me muestras dos tercios de una pizza?", "es", (2, 3)),
+    ("Muéstrame dos tercios", "es", (2, 3)),
+    ("¿Y si nos comemos dos tercios?", "es", (2, 3)),
+    ("¿Cómo se ven dos cuartos?", "es", (2, 4)),
+    # A courtesy or a hesitation between commas.
+    ("Muéstrame, por favor, dos tercios.", "es", (2, 3)),
+    ("¿Y si nos comemos, no sé, dos tercios?", "es", (2, 3)),
+    ("Could you show me, please, two thirds?", "en", (2, 3)),
+    # The amount said first, and a form that points back at it.
+    ("Dos cuartos, ¿me los muestras?", "es", (2, 4)),
+    ("Dos cuartos, ¿cómo se ven?", "es", (2, 4)),
+    ("¿Dos cuartos cómo se ven?", "es", (2, 4)),
+    # Bare «muestra» with the board named, and a negative question.
+    ("Muestra dos tercios en la pizarra.", "es", (2, 3)),
+    ("¿No me muestras dos tercios?", "es", (2, 3)),
+    ("¿Por qué no me muestras dos tercios?", "es", (2, 3)),
+    ("¿No puedes dibujar dos tercios?", "es", (2, 3)),
+    # One amount in place of another.
+    ("En vez de un tercio, dos tercios.", "es", (2, 3)),
+    ("Mejor dos tercios en vez de un tercio.", "es", (2, 3)),
+    ("Two thirds instead of one third.", "en", (2, 3)),
+    # A part to eat is another amount, also over a drawing cut in as many.
+    ("¿Y si nos comemos solo un cuarto?", "es", (1, 4)),
+]
+# A comparison names two amounts: it asks for the one the drawing up does not show.
+THE_SAME = "Is two fourths the same as one half?"
+HALF = {"kind": "circles", "rows": [[1, 2]]}
+AN_ANSWER_OR_A_REFUSAL = [
+    ("Tres cuartos.", "es"),
+    ("¿Son tres cuartos?", "es"),
+    ("Creo que son tres cuartos.", "es"),
+    ("Tres cuartos, ¿me explicas?", "es"),
+    ("Tres cuartos, ¿y ahora?", "es"),
+    ("¿Qué es eso, tres cuartos?", "es"),
+    ("Tres cuartos, porfa explícame.", "es"),
+    ("dos tercios me explicas", "es"),
+    ("¿Y si fuera un medio?", "es"),
+    ("¿Puedo poner dos tercios?", "es"),
+    ("¿Y si te digo que son dos tercios?", "es"),
+    ("How about two thirds?", "en"),
+    ("What about one half?", "en"),
+    ("Does it look like one half?", "en"),
+    ("Three fourths, can you explain why?", "en"),
+    ("What is left, one fourth?", "en"),
+    ("Is it two thirds?", "en"),
+    # What they do not want, and a statement of what cannot be done.
+    ("No quiero ver dos tercios.", "es"),
+    ("Ya no quiero ver la mitad.", "es"),
+    ("No puedes dibujar dos tercios.", "es"),
+]
+AN_OBJECT_ASKED_FOR = [
+    ("¿Y si contamos pelotas?", "es", "⚽"),
+    ("¿Y si fueran pelotas?", "es", "⚽"),
+    ("¿Y si ahora son pelotas?", "es", "⚽"),
+    ("Muéstrame pelotas.", "es", "⚽"),
+    ("Quiero ver pelotas.", "es", "⚽"),
+    ("¿Me muestras pelotas?", "es", "⚽"),
+    ("Pelotas en vez de manzanas.", "es", "⚽"),
+    ("¿Podemos contar pelotas en vez de manzanas?", "es", "⚽"),
+    ("Bueno, ¿y con pelotas?", "es", "⚽"),
+    ("Pon globos.", "es", "🎈"),
+    ("¿Me dibujas estrellas?", "es", "⭐"),
+    ("Now make them balloons", "en", "🎈"),
+    ("Show me balloons.", "en", "🎈"),
+    ("What about balloons?", "en", "🎈"),
+    ("Can you show me balls instead?", "en", "⚽"),
+    ("What if they were balloons?", "en", "🎈"),
+    ("I want to see balloons.", "en", "🎈"),
+]
+TALK_THAT_NAMES_AN_OBJECT = [
+    # A possessive: a reward of their own, not what the counters picture.
+    ("¿Y cuándo me das mis estrellas?", "es"),
+    ("¿Y mis estrellas?", "es"),
+    ("Quiero ver mis estrellas.", "es"),
+    ("And where are my stars?", "en"),
+    ("I want to see my stars", "en"),
+    # A verb that neither shows, draws, changes nor counts it.
+    ("¿Y si jugamos a las cartas?", "es"),
+    ("¿Puedes explicarme las monedas?", "es"),
+    ("¿Y si las manzanas son dulces?", "es"),
+]
+
+
+@pytest.mark.parametrize("drawn", [CIRCLES_THIRD, THREE_FOURTHS_BARS, *NOT_OF_FRACTIONS, None])
+@pytest.mark.parametrize("words,language,amount", AN_AMOUNT_ASKED_FOR)
+def test_an_amount_asked_for_is_wanted_over_whatever_does_not_show_it(
+    words, language, amount, drawn
+):
+    showing = drawn["kind"] if drawn else None
+
+    found = depiction.wanted(words, language, showing, drawn, pictures=True)
+
+    assert found == Wanted(amount=amount)
+    # Only over a drawing of fractions does it take the drawing's place at the first step.
+    assert depiction.replaces(found, showing) is (showing in depiction.FRACTIONS)
+
+
+@pytest.mark.parametrize(
+    "drawn,amount",
+    [
+        (HALF, (2, 4)),
+        ({"kind": "fraction_circle", "fractions": [{"numerator": 1, "denominator": 2}]}, (2, 4)),
+        # Neither is up: two things are asked for, and no one of them is drawn first.
+        (CIRCLES_THIRD, None),
+        (PLAIN_COUNTERS, None),
+        (None, None),
+    ],
+)
+def test_a_comparison_of_two_amounts_asks_for_the_one_the_drawing_does_not_show(drawn, amount):
+    showing = drawn["kind"] if drawn else None
+
+    found = depiction.wanted(THE_SAME, "en", showing, drawn, pictures=True)
+
+    assert found == (None if amount is None else Wanted(amount=amount))
+
+
+@pytest.mark.parametrize(
+    "drawn,amount,held",
+    [
+        ({"kind": "bars", "rows": [[3, 6]]}, (1, 2), True),
+        ({"kind": "circles", "rows": [[1, 2]]}, (2, 4), False),
+        ({"kind": "circles", "rows": [[1, 4]]}, (3, 4), False),
+        ({"kind": "diagram", "items": []}, (2, 3), True),
+        (None, (1, 2), False),
+        *[(drawn, (1, 2), False) for drawn in NOT_OF_FRACTIONS],
+    ],
+)
+def test_a_drawing_already_up_shows_an_amount_only_as_one_of_fractions_does(drawn, amount, held):
+    showing = drawn["kind"] if drawn else None
+
+    assert depiction.holds(showing, drawn, amount) is held
+    # Drawn for the request, a kind that is not of fractions may show it its own way.
+    if drawn in NOT_OF_FRACTIONS:
+        assert depiction.shows(showing, drawn, Wanted(amount=amount), "es")
+
+
+@pytest.mark.parametrize("drawn", [EIGHTHS, PLAIN_COUNTERS, NUMBER_LINE, None])
+@pytest.mark.parametrize("words,language", AN_ANSWER_OR_A_REFUSAL)
+def test_an_answer_a_guess_or_a_refusal_wants_nothing_over_any_drawing(words, language, drawn):
+    showing = drawn["kind"] if drawn else None
+
+    assert depiction.wanted(words, language, showing, drawn, pictures=True) is None
+
+
+@pytest.mark.parametrize(
+    "said,asked,language",
+    [
+        ("la mitad de 10", "¿Me muestras la mitad de 10?", "es"),
+        ("un cuarto de hora", "Muéstrame un cuarto de hora.", "es"),
+        ("un cuarto para las tres", "¿Me muestras un cuarto para las tres?", "es"),
+        ("las tres menos cuarto", "Muéstrame las tres menos cuarto.", "es"),
+        ("quarter to three", "Show me a quarter to three.", "en"),
+    ],
+)
+def test_a_part_of_a_number_or_of_an_hour_is_no_amount_to_see(said, asked, language):
+    assert depiction.amounts(said) == () == depiction.amounts(asked)
+    for drawn in (EIGHTHS, PLAIN_COUNTERS, None):
+        showing = drawn["kind"] if drawn else None
+        assert depiction.wanted(asked, language, showing, drawn) is None
+
+
+@pytest.mark.parametrize("words,language,icon", AN_OBJECT_ASKED_FOR)
+def test_an_object_asked_for_is_wanted_over_pictured_counters_of_another(words, language, icon):
+    found = depiction.wanted(words, language, "counters", PICTURED_APPLES, pictures=True)
+
+    assert found is not None and found.amount is None
+    assert found.counted is not None and found.counted.icon == icon
+    assert depiction.replaces(found, "counters")
+    # Plain counters stand for anything, and a screen that pictures nothing wants none.
+    assert depiction.wanted(words, language, "counters", PLAIN_COUNTERS, pictures=True) is None
+    assert depiction.wanted(words, language, "counters", PICTURED_APPLES) is None
+
+
+@pytest.mark.parametrize("words,language", TALK_THAT_NAMES_AN_OBJECT)
+def test_talk_that_names_an_object_asks_nothing_of_the_counters(words, language):
+    assert depiction.wanted(words, language, "counters", PICTURED_APPLES, pictures=True) is None
+
+
+def test_what_about_asks_for_an_object_over_counters_and_never_for_an_amount():
+    asked = "What about balloons?"
+    balloons = depiction.wanted(asked, "en", "counters", PICTURED_APPLES, pictures=True)
+    assert balloons is not None and balloons.counted is not None
+    assert balloons.counted.icon == "🎈"
+    # After a question about the drawing, the same words with an amount are an answer.
+    for drawn in (EIGHTHS, PICTURED_APPLES):
+        guess = depiction.wanted("What about one half?", "en", drawn["kind"], drawn, pictures=True)
+        assert guess is None
+    # Over a drawing of fractions there are no counters to change.
+    assert depiction.wanted(asked, "en", "circles", EIGHTHS, pictures=True) is None
+
+
+@pytest.mark.parametrize(
+    "scene,words,language,amount",
+    [*[(CIRCLES_THIRD, *row) for row in AN_AMOUNT_ASKED_FOR], (HALF, THE_SAME, "en", (2, 4))],
+)
+async def test_an_amount_asked_for_over_fractions_of_another_chooses_show_first(
+    scene, words, language, amount
+):
+    screen = board_with(scene)
+    tutor = Tutor(
+        language=language,
+        gates=ScriptedGates(ALLOW),
+        show=AsyncMock(),
+        board_exchange=screen.exchange,
+    )
+    assert await hear(tutor, Session(), words)
+
+    assert tutor._turn.wanted == Wanted(amount=amount)
+    assert await choices_of(tutor) == [CHOSEN_SHOW, NOT_GIVEN]
+
+
+@pytest.mark.parametrize("words,language", AN_ANSWER_OR_A_REFUSAL)
+async def test_an_answer_a_guess_or_a_refusal_chooses_no_tool_and_keeps_the_drawing(
+    words, language
+):
+    screen = board_with(EIGHTHS)
+    tutor = Tutor(
+        language=language,
+        gates=ScriptedGates(ALLOW, ALLOW),
+        show=AsyncMock(),
+        board_exchange=screen.exchange,
+    )
+    question = "¿Qué fracción está pintada?" if language == "es" else "What fraction is shaded?"
+    await tutor.update_chat_ctx(conversation(("assistant", question)))
+    assert await hear(tutor, Session(), words)
+
+    assert tutor._turn.wanted is None
+    assert await choices_of(tutor) == [NOT_GIVEN, NOT_GIVEN] and screen.actions == 0
+    mark = {"kind": "board_step", "change": {"action": "mark", "part": "r1c1"}}
+    assert "wait" in await tool(tutor, "show")(mark) and screen.actions == 1
+
+
+async def apples_up(language):
+    """A tutor whose board pictures seven apples, drawn in an earlier turn."""
+    before, apples = str(uuid4()), str(uuid4())
+    exchange = AsyncMock(
+        side_effect=[counter_view(before), counter_view(apples, applied=True), counter_view(apples)]
+    )
+    gates = ScriptedGates(*[ALLOW] * 6)
+    tutor = Tutor(language=language, gates=gates, show=AsyncMock(), board_exchange=exchange)
+    assert await hear(tutor, Session(), "Pon en la pizarra siete manzanas para contarlas.")
+    assert await tool(tutor, "show")({"kind": "count_objects", "count": 7, "icon": "🍎"}) == SHOWN
+    return tutor
+
+
+@pytest.mark.parametrize("words,language,icon", AN_OBJECT_ASKED_FOR)
+async def test_an_object_asked_for_over_counters_of_another_chooses_show_first(
+    words, language, icon
+):
+    tutor = await apples_up(language)
+    assert await hear(tutor, Session(), words)
+
+    wanted = tutor._turn.wanted
+    assert wanted is not None and wanted.counted is not None and wanted.counted.icon == icon
+    assert await choices_of(tutor) == [CHOSEN_SHOW, NOT_GIVEN]
+
+
+@pytest.mark.parametrize("words,language", TALK_THAT_NAMES_AN_OBJECT)
+async def test_talk_that_names_an_object_chooses_no_tool_over_the_counters(words, language):
+    tutor = await apples_up(language)
+    assert await hear(tutor, Session(), words)
+
+    assert tutor._turn.wanted is None
+    assert await choices_of(tutor) == [NOT_GIVEN, NOT_GIVEN]
+
+
+# Regression: with counters up, «¿Me muestras dos tercios de una pizza?» was read as
+# shown already, and the reply told of two thirds over the counters. A drawing that
+# was up shows an amount only as a drawing of fractions does.
+async def test_an_amount_asked_for_over_counters_is_drawn_before_the_reply_speaks_of_it():
+    gates = ScriptedGates(*[ALLOW] * 6)
+    tutor = Tutor(language="es", gates=gates, show=AsyncMock(return_value=None))
+    tutor._showing, tutor._drawn = "counters", dict(PLAIN_COUNTERS)
+    asked = "¿Me muestras dos tercios de una pizza?"
+    assert await hear(tutor, Session(), asked)
+    assert tutor._turn.wanted == Wanted(amount=(2, 3))
+    told = "Aquí tienes dos tercios de la pizza."
+    circle = {
+        "kind": "fraction_circle",
+        "fractions": [{"numerator": 2, "denominator": 3, "labelled": False}],
+    }
+    model = Model(told, circle)
+
+    first = await step(tutor, model, conversation(("user", asked)))
+
+    # Nothing of the reply was said: the step was asked again with show chosen.
+    assert calls(first) == ["show"] and told not in words(first)
+    (_, auto), (again, chosen) = model.asked
+    assert (auto, chosen) == (NOT_GIVEN, CHOSEN_SHOW)
+    assert "speaks of 2/3" in again.notes and "show(kind=fraction_circle)" in again.notes
+    # The circle goes up, and the reply about it is said.
+    assert await tool(tutor, "show")(circle) == SHOWN
+    said = await step(tutor, Model(told), conversation(("user", asked)))
+    assert words(said) == told

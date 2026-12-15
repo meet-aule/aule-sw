@@ -10,8 +10,11 @@ student changed the apples for balls, and the board kept the apples).
 
 What a student asks to see is read here too (``wanted``): one amount as they
 said it, or one object to count, that the drawing up does not show. The tutor
-then draws it before it speaks of it. Only a drawing of fractions is held to
-an amount: a number line, a rectangle or counters may show it their own way.
+then draws it before it speaks of it. Two questions are kept apart. Whether
+the drawing already up shows an amount (``holds``): only a drawing of
+fractions can, by its value. And whether a drawing made for the request shows
+it (``shows``): one of fractions by its value, while a number line, a
+rectangle or counters may show it their own way and are never refused.
 """
 
 import re
@@ -296,6 +299,27 @@ _WHAT_IT_IS = re.compile(
     r"\bque (?:es|son)\b|\bcomo se ve(?:n|ria|rian)?\b|\bcomo serian?\b"
     r"|\bwhat(?: is|'s| are)\b|\blooks? like\b"
 )
+# Before an object, whose it is: «mis estrellas» are the student's own, a
+# reward they are owed, and not what the counters picture.
+_THEIR_OWN = re.compile(r"\b(?:mis|tus|sus|nuestr[oa]s|my|your|our|his|her|their)(?: \w+)? $")
+
+
+def _in_rows(drawn: Mapping[str, object] | None, amount: tuple[int, int]) -> bool:
+    """Whether a drawing of fractions has a row of the amount's value cut in
+    a multiple of its parts (three sixths show «la mitad»; a half does not
+    show «dos cuartos»): never what a row leaves unshaded."""
+    top, bottom = amount
+    value = Fraction(top, bottom)
+    return any(Fraction(n, d) == value and d % bottom == 0 for n, d in rows(drawn))
+
+
+def holds(showing: str | None, drawn: Mapping[str, object] | None, amount: tuple[int, int]) -> bool:
+    """Whether the drawing already up shows an amount, before anything is
+    drawn for it: only a drawing of fractions can, by a row of its value.
+    Counters, a number line or an exercise that were up for something else
+    show nothing of it, and neither does an empty screen. A diagram may show
+    anything."""
+    return showing == "diagram" or (showing in FRACTIONS and _in_rows(drawn, amount))
 
 
 def shows(
@@ -304,22 +328,18 @@ def shows(
     wanted: Wanted,
     language: str | None,
 ) -> bool:
-    """Whether the drawing shows what is wanted, as far as code reads it. A
-    diagram may show anything. An amount is read only in a drawing of
-    fractions: shown by a row of its value cut in a multiple of its parts
-    (three sixths show «la mitad»; a half does not show «dos cuartos»), never
-    by what is left unshaded. Any other drawing may show it its own way (a
-    number line, a clock, a rectangle, counters), and nothing up shows
-    nothing. An object is shown by counters that picture it, or by plain
-    counters, which stand for anything."""
+    """Whether a drawing made for what is wanted shows it, as far as code
+    reads it. A diagram may show anything. An amount is read only in a
+    drawing of fractions, by a row of its value. Any other drawing may show
+    it its own way (a number line, a clock, a rectangle, counters) and is
+    never refused for it; nothing drawn shows nothing. An object is shown by
+    counters that picture it, or by plain counters, which stand for anything."""
     if showing == "diagram":
         return True
     if wanted.amount is not None:
         if showing not in FRACTIONS:
             return showing is not None
-        top, bottom = wanted.amount
-        value = Fraction(top, bottom)
-        return any(Fraction(n, d) == value and d % bottom == 0 for n, d in rows(drawn))
+        return _in_rows(drawn, wanted.amount)
     if wanted.counted is not None:
         return showing == "counters" and pictured(showing, drawn, language) in (
             None,
@@ -337,11 +357,12 @@ def wanted(
     pictures: bool = False,
 ) -> Wanted | None:
     """What the student's words ask to see that the drawing up does not
-    show, when that is one thing: read only in the clauses a request governs
-    (``board.asked``), an amount as said or, after a verb that changes or
-    draws the counters, an object other than the one they picture. A part
-    asked about as such is shown by a row cut in as many. An object only on
-    a screen that pictures objects (``pictures``). Nothing while a clock is up."""
+    show (``holds``), when that is one thing: an amount as said, read only in
+    the clauses a request governs (``board.asked``), or an object other than
+    the one the counters picture, read only where a request names it for them
+    (``board.asked_to_count``) and never as someone's own. A part asked about
+    as such is shown by a row cut in as many. An object only on a screen that
+    pictures objects (``pictures``). Nothing while a clock is up."""
     if showing == "clock":
         return None
     seen = pictured(showing, drawn, language) if pictures else None
@@ -350,19 +371,18 @@ def wanted(
     for sentence in SENTENCE.findall(words):
         for clause in board.asked(sentence):
             for top, bottom in amounts(clause):
-                one = Wanted(amount=(top, bottom), own_drawing=own)
                 a_part = (
                     top == 1
                     and _WHAT_IT_IS.search(clause) is not None
                     and any(cut == bottom for _, cut in rows(drawn))
                 )
-                if not a_part and not shows(showing, drawn, one, language):
-                    found[one] = None
-            change = board.CHANGES.search(clause) if seen is not None else None
-            if change is not None:
-                for other in counted(clause[change.end() :], language):
-                    if other != seen:
-                        found[Wanted(counted=other)] = None
+                if not a_part and not holds(showing, drawn, (top, bottom)):
+                    found[Wanted(amount=(top, bottom), own_drawing=own)] = None
+        for span in board.asked_to_count(sentence) if seen is not None else ():
+            for other in COUNTED:
+                named = other.at(span, language)
+                if other != seen and any(not _THEIR_OWN.search(span[:at]) for at in named):
+                    found[Wanted(counted=other)] = None
     return next(iter(found)) if len(found) == 1 else None
 
 

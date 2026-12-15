@@ -132,10 +132,13 @@ In free talk, what a reply says is held to what the session holds
 pattern in Spanish and English and each with the state it needs. A request to
 look at, observe or point to something needs a matching drawing on the screen
 (a clock for the clock's hands); a fraction told of needs its value drawn,
-unless its sentence speaks of the whole or of a part as such («cada parte es un
-quinto» over three fifths); an object counted, in the bare question «¿cuántas
-pelotas hay?» or a sentence that tells the screen, on a screen that pictures
-objects needs counters that picture it, or plain ones; a goodbye, the day summed
+unless it is the whole, a part spoken of as such («cada parte es un quinto» over
+three fifths) or the part left unshaded and said to be so («falta un cuarto»),
+and always when it is the one said to be shaded or eaten; an object counted, in
+a question of how many there are, are seen or are counted («¿cuántas pelotas
+hay?», never a word problem's «¿cuántas necesitas?») or a sentence that tells
+the screen, on a screen that pictures objects needs counters that picture it, or
+plain ones; a goodbye, the day summed
 up or the session said to be over needs the clock to have said the end is near.
 The checks stay on after the tutor's own line said while a tool works ("Let me
 see.") and when the student asks or says what something looks like: neither
@@ -158,14 +161,16 @@ amount as they said it, «dos cuartos», or one object to count on a screen that
 pictures objects) is read in code once their turn has passed every input gate,
 and only in the clause a request governs («¿y si nos comemos dos tercios?», "now
 make them balloons"; never an answer, «¿son tres cuartos?», «tres cuartos, ¿me
-explicas?»), an object only after a verb that changes or draws the counters.
-With a drawing of its kind up, the turn's first step is asked with `show`
-chosen, as for a drawing asked for by name. A drawing of fractions that shows
-another amount, or one that does not picture the object, is refused once a turn,
-with a tool output that says so in numbers, kinds and icons; any other drawing
-may show the amount its own way. A reply that speaks of it while the turn can
-still draw is asked again once, with a note before the language rule, and is
-never cut for it. No sentence of the policy was added.
+explicas?»), an object only as what a verb shows, draws, changes or counts and
+never as the student's own («mis estrellas»). Of a drawing already up, only one
+of fractions shows an amount, by its value. With a drawing of its kind up, the
+turn's first step is asked with `show` chosen, as for a drawing asked for by
+name. A drawing made for the request is refused once a turn when it is of
+fractions and shows another amount, or does not picture the object, with a tool
+output that says so in numbers, kinds and icons; of any other kind it may show
+the amount its own way. A reply that speaks of it while the turn can still draw
+is asked again once, with a note before the language rule, and is never cut for
+it. No sentence of the policy was added.
 
 A student ends a session by asking. A goodbye or a request to stop that is all
 of a turn is read by rule ([farewell.py](src/aule_agent/farewell.py)) and

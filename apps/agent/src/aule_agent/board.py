@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 import textwrap
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import cache
@@ -106,11 +106,14 @@ _OPENS = (
 _PRONOUN = r"(?:(?:me|te|se|nos)(?:lo|la|los|las)?|lo|la|los|las|le|les)"
 _CLITICS = _PRONOUN + "?"
 _VERBS_EN = r"(?:show|draw|shade|colou?r|paint|change|make|turn|teach|explain|put)"
+_BOARD = r"(?:pizarra|pizarron|pantalla|board|whiteboard|screen)"
 _ASKS = re.compile(
     "|".join(
         (
-            # With its pronoun: «muestra dos tercios» also says what a drawing shows.
+            # With its pronoun, or with the board to show it on: alone, «muestra
+            # dos tercios» also says what a drawing shows, an answer.
             _OPENS + r"(?:muestra|ensena)" + _PRONOUN + r"\b",
+            _OPENS + rf"(?:muestra|ensena)\b(?=[^,;:]*\b{_BOARD}\b)",
             _OPENS + r"(?:explica|dibuja|pinta|pon|marca|cambia|convierte|haz)" + _CLITICS + r"\b",
             _OPENS + _VERBS_EN + r"\b",
             # «¿me lo muestras?», «¿puedes dibujar…?», «quiero ver», "can you show".
@@ -119,7 +122,7 @@ _ASKS = re.compile(
             r"\bme (?:(?:lo|la|los|las) )?(?:muestras|ensenas|explicas|dibujas|pintas|pones"
             r"|marcas|haces|cambias)\b",
             r"\b(?:puedes|podrias|podemos) (?:(?:me|nos|lo|la|los|las) )?(?:mostrar|ensenar"
-            r"|explicar|dibujar|pintar|poner|marcar|hacer|cambiar|ver)" + _CLITICS + r"\b",
+            r"|explicar|dibujar|pintar|poner|marcar|hacer|cambiar|contar|ver)" + _CLITICS + r"\b",
             r"\b(?:puedo|quiero|quisiera|me gustaria) ver\b",
             rf"\b(?:can|could|would|will) you (?:please )?{_VERBS_EN}\b",
             r"\bcan (?:i|we) see\b|\bi(?: would|'d)? (?:want|like) to see\b",
@@ -157,42 +160,146 @@ _ANSWERS = re.compile(
 )
 # A question put only by a closing check is an answer offered: «…, ¿verdad?».
 _CHECKED = re.compile(r",\s*¿?\s*(?:verdad|no|cierto|right|correct|isn'?t it)\s*\?$")
-# Before a form, what makes it no request: «no quiero ver dos tercios».
+# Before a form, what makes it no request in a statement: «no quiero ver dos
+# tercios». A question asks that way too: «¿no me muestras dos tercios?».
 _REFUSED = re.compile(r"\b(?:no|nunca|tampoco)\s+$")
 _CLAUSE_ENDS = re.compile(r"[,;:]")
-# Of those forms, the ones that change or draw what is counted: «cambia las
-# manzanas por pelotas», «pon globos», «¿y con pelotas?», "make them balloons".
-# The object asked for follows one; «quiero ver mis estrellas» is talk.
-CHANGES = re.compile(
-    r"\b(?:dibuj(?:a|as|ar|amos|emos)|pon(?:es|er|emos|gamos)?|cambi(?:a|as|ar|amos|emos)"
-    r"|conviert(?:e|es)|convertir|haz|hac(?:es|er|emos)|hagamos)" + _CLITICS + r"\b"
-    r"|\b(?:draw|change|make|turn|put)\b|\b(?:y con|and with)\b"
+# A courtesy or a hesitation set between commas ends no clause: «muéstrame,
+# por favor, dos tercios», «¿y si nos comemos, no sé, dos tercios?».
+_ASIDE = re.compile(
+    r",\s*(?:por favor|porfa|porfis|no se|o sea|digamos|a ver|este|please|i don'?t know"
+    r"|let'?s say|i mean|um+|uh+|eh+|mm+)\s*,\s*"
 )
+# A form that points back at what was said before it, and so governs that too:
+# a verb of showing with its object pronoun («dos cuartos, ¿me los muestras?»),
+# or how it looks with nothing after it («¿dos cuartos cómo se ven?»). «Tres
+# cuartos, ¿me explicas?» points at nothing: an answer, then a question.
+_POINTS_BACK = re.compile(
+    r"\b(?:lo|la|los|las) (?:muestras|ensenas|dibujas|pintas|pones)\b"
+    r"|\b(?:muestra|ensena|dibuja|pinta|pon)(?:me|nos)?(?:lo|la|los|las)\b"
+    r"|\b(?:show|draw)(?: me| us)? (?:it|them)\b"
+    r"|\bcomo se ve(?:n|ria|rian)?\W*$|\b(?:it|they) looks? like\W*$"
+)
+# One thing in place of another: «dos tercios en vez de un tercio», "balls
+# instead". What stands before it in its clause is asked for, never what
+# follows it; when it opens its clause («en vez de un tercio, dos tercios»),
+# the clause after that one. Not when those words say what is not wanted.
+_INSTEAD = re.compile(r"\ben (?:vez|lugar) de\b|\binstead(?: of)?\b")
+_NOT_WANTED = re.compile(r"\b(?:no|nunca|tampoco|not|don'?t|never)\b")
+# The forms that ask only of counters: what they would be («¿y si fueran
+# pelotas?», "what if they were balloons?") and "what about balloons?". With
+# an amount the same words guess, or answer a question about the drawing («¿y
+# si fuera un medio?», "what about one half?"): ``asked`` reads none of them.
+_ASKS_OF_COUNTERS = (
+    r"\by si (?:(?:ahora|ya|mejor|entonces) )?(?:son|fueran|fuesen|sean)\b"
+    r"|\bwhat if (?:they|these|those) (?:were|are|become|became)\b|\bwhat if they'?re\b"
+    r"|\b(?:what|how) about\b"
+)
+# In a clause that asks, what makes an object the one the counters should
+# picture: a verb that shows or sees it, draws, puts, changes or makes it, or
+# counts it («muéstrame pelotas», «pon globos», «¿y si contamos pelotas?»,
+# "make them balloons"), «¿y con pelotas?», or one of the forms above. After
+# any other verb the object is talked of: «¿y si jugamos a las cartas?»,
+# «¿puedes explicarme las monedas?».
+_OF_COUNTERS = re.compile(
+    r"\b(?:muestr(?:a|as|en)|mostrar|ensen(?:a|as|ar|en)|dibuj(?:a|as|ar|amos|emos)"
+    r"|pon(?:es|er|emos|gamos)?|cambi(?:a|as|ar|amos|emos)|conviert(?:e|es)|convertir|haz"
+    r"|hac(?:es|er|emos)|hagamos)" + _CLITICS + r"\b"
+    # Without a pronoun: «contarme un cuento con estrellas» tells, and counts nothing.
+    r"|\b(?:cuent(?:a|as)|cont(?:ar|amos|emos)|ver)\b"
+    r"|\b(?:show|see|draw|change|make|turn|put|count)\b|\b(?:y con|and with)\b"
+    r"|" + _ASKS_OF_COUNTERS
+)
+# An object named after one of these belongs to another noun, which is what
+# the verb governs: «una película de dinosaurios», "a song about stars".
+_OF_ANOTHER = re.compile(r"\b(?:de|del|sobre|of|about)\b")
+
+
+def _read(sentence: str) -> tuple[str, bool]:
+    """A sentence as the forms read it, without accents nor an aside between
+    commas; and whether it is a question, not one put only by a closing check."""
+    read = _ASIDE.sub(" ", plain(sentence).strip())
+    question = read.endswith("?") or read.startswith("¿")
+    return read, question and _CHECKED.search(read) is None
+
+
+def _governed(read: str, forms: Iterable[re.Match[str]], question: bool) -> list[str]:
+    """The clause each form governs: from the form to the next comma, and
+    from the start of the sentence when the form points back. None for a form
+    said after «no», unless the form stands in the question itself. Forms
+    that end in one clause share it: the first of them governs it all."""
+    spans: dict[int, int] = {}
+    for form in forms:
+        asks_so = question and "¿" not in read[form.end() :]
+        if _REFUSED.search(read[: form.start()]) and not asks_so:
+            continue
+        ends = _CLAUSE_ENDS.search(read, form.end())
+        end = ends.start() if ends else len(read)
+        start = 0 if _POINTS_BACK.search(read[form.start() : end]) else form.start()
+        spans[end] = min(start, spans.get(end, start))
+    return [read[start:end].strip(" ¿¡,;:") for end, start in sorted(spans.items())]
+
+
+def _in_place(read: str) -> list[str]:
+    """What a sentence puts in place of another thing, for the first «en vez
+    de» of a clause: the words before it in its clause or, when it opens its
+    clause, the clause after. All that follows it in its clause is replaced."""
+    kept: list[str] = []
+    last = -1
+    for form in _INSTEAD.finditer(read):
+        start = max(read.rfind(mark, 0, form.start()) for mark in ",;:") + 1
+        if start <= last:
+            continue
+        last = form.start()
+        before = read[start : form.start()].strip(" ¿¡")
+        ends = None if before else _CLAUSE_ENDS.search(read, form.end())
+        if ends is not None:
+            after = _CLAUSE_ENDS.search(read, ends.end())
+            before = read[ends.end() : after.start() if after else None].strip(" ¿¡,;:")
+        if before and not _NOT_WANTED.search(before):
+            kept.append(before)
+    return kept
 
 
 def asked(sentence: str) -> tuple[str, ...]:
     """What a sentence of the student's asks to see drawn, read without
     accents: for each form of a request, the clause it governs, from the form
-    to the next comma. What is said before the form or after that comma is
-    not asked for: «tres cuartos, ¿me explicas?» and «¿qué es eso, tres
-    cuartos?» are an answer with a question. Nothing for an answer («creo que
-    son tres cuartos», «¿son tres cuartos?», "is it three fourths?") nor for
-    a form said after «no» («no quiero ver dos tercios»). The forms an answer
-    can also take («¿y si…?», «¿es lo mismo…?», «¿y dos cuartos?») count only
-    in a question."""
-    read = plain(sentence).strip()
+    to the next comma, an aside between commas apart («muéstrame, por favor,
+    dos tercios»). What is said before the form or after that comma is not
+    asked for («tres cuartos, ¿me explicas?» and «¿qué es eso, tres cuartos?»
+    are an answer with a question), unless the form points back at it («dos
+    cuartos, ¿me los muestras?»). Also what is put in place of another («dos
+    tercios en vez de un tercio»). Nothing for an answer («creo que son tres
+    cuartos», «¿son tres cuartos?», "is it three fourths?") nor for a form
+    said after «no» in a statement («no quiero ver dos tercios»; «¿no me
+    muestras dos tercios?» asks). The forms an answer can also take («¿y
+    si…?», «¿es lo mismo…?», «¿y dos cuartos?») count only in a question."""
+    read, question = _read(sentence)
     if _ANSWERS.search(read):
         return ()
     forms = list(_ASKS.finditer(read))
-    if (read.endswith("?") or read.startswith("¿")) and not _CHECKED.search(read):
+    if question:
         forms += _ASKS_IN_A_QUESTION.finditer(read)
-    clauses = []
-    for form in forms:
-        if _REFUSED.search(read[: form.start()]):
-            continue
-        ends = _CLAUSE_ENDS.search(read, form.end())
-        clauses.append(read[form.start() : ends.start() if ends else None].strip(" ¿¡,;:"))
-    return tuple(clauses)
+    return tuple(_governed(read, forms, question) + _in_place(read))
+
+
+def asked_to_count(sentence: str) -> tuple[str, ...]:
+    """Where a sentence of the student's names an object it asks the counters
+    to picture, read without accents: what follows the verb that makes it so,
+    in a clause that asks (``asked``) or in a question about what the counters
+    would be, up to a word that gives it to another noun («una película de
+    dinosaurios»); and what is put in place of another («pelotas en vez de
+    manzanas»)."""
+    read, question = _read(sentence)
+    clauses = list(asked(sentence))
+    if question:
+        clauses += _governed(read, re.finditer(_ASKS_OF_COUNTERS, read), question)
+    spans = [
+        clause[verb.end() :]
+        for clause in clauses
+        if (verb := _OF_COUNTERS.search(clause)) is not None
+    ]
+    return tuple(_OF_ANOTHER.split(span, maxsplit=1)[0] for span in spans + _in_place(read))
 
 
 def asks_for_drawing(sentence: str) -> bool:
