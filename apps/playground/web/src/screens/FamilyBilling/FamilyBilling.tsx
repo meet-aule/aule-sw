@@ -45,7 +45,7 @@ export function FamilyBilling() {
                 </span>
               </label>
             </fieldset>
-            <label id="billing-renewal" hidden><input type="checkbox" id="billing-consent" />{" "}<span id="billing-consent-words"></span></label>
+            <label id="billing-renewal" className="check" hidden><input type="checkbox" id="billing-consent" /><span className="box" aria-hidden="true"></span><span id="billing-consent-words"></span></label>
             <button className="primary" type="button" id="billing-subscribe" disabled data-i18n="billing.subscribe">{t("billing.subscribe")}</button>
           </div>
           <button className="link" type="button" id="billing-cancel" hidden data-i18n="billing.cancel">{t("billing.cancel")}</button>

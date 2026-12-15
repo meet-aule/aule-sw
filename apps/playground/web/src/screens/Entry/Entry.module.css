@@ -8,7 +8,6 @@ html[data-screen="p03"] {
   --entry-way: #ebe4d3; /* a provider's button, the pill under the card */
   --entry-way-over: #e2dac6;
   --entry-field: #f1ecdf; /* the email field and the digits, between the card and a button */
-  --entry-link: #2b5c8a;
   --entry-sheet: #fbfaf6; /* the picture's sheet */
   --entry-logo: url("aule-logo.svg"); /* Aule's logo, its letters in brown */
 }
@@ -34,7 +33,6 @@ html[data-screen="p03"] {
     --entry-way: #262624;
     --entry-way-over: #302f2c;
     --entry-field: #1f1e1d;
-    --entry-link: #8ab4e8;
     --entry-sheet: #1d1c1b;
     --entry-logo: url("aule-logo-dark.svg"); /* its letters in cream; the cuy keeps its colours */
     color-scheme: dark;
@@ -467,7 +465,7 @@ html[data-screen="p03"] main {
 }
 
 /* The small print (D46): that continuing is with the privacy policy known, the policy
-   linked in the entry's soft blue. */
+   linked in ink, as every link is (Enlace/Base). */
 .entry-legal {
   margin-top: 6px;
   font: 400 13px/1.5 var(--sans);
@@ -476,7 +474,7 @@ html[data-screen="p03"] main {
 }
 
 .entry-legal a {
-  color: var(--entry-link);
+  color: var(--ink);
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 2px;
@@ -500,10 +498,6 @@ html[data-screen="p03"] main {
   flex-flow: row wrap;
   justify-content: center;
   gap: 0 28px;
-}
-
-.entry-card .link:not(:disabled) {
-  color: var(--entry-link);
 }
 
 /* The one action under the card: «← Atrás» on the code step. */
