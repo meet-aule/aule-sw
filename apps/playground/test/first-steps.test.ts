@@ -95,7 +95,6 @@ const SPEC_KEYS = [
   "intro_parent",
   // Not the spec's: the talk button the coach speaks of, and «Mostrar mi tarea», in both languages.
   "talk_hold",
-  "talk_hold_key",
   "talk_listening",
   "talk_off",
   "coach",
@@ -426,8 +425,6 @@ test("the talk button's words are the page's own, and the line «Mostrar mi tare
   const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
   // The label index.html starts with is the Spanish one app.js writes.
   assert.ok(html.includes(`<span id="talk-label">${words("talk_hold", "es")}</span>`));
-  assert.ok(words("talk_hold_key", "es").startsWith(words("talk_hold", "es")));
-  assert.ok(words("talk_hold_key", "en").startsWith(words("talk_hold", "en")));
   // The bar under the board, in the words of the owner's sketch of 12 Dec (D55; «presionado» until then, AUL-9).
   assert.equal(words("talk_hold", "es"), "Mantén pulsado para hablar");
   assert.equal(words("talk_hold", "en"), "Hold to talk");

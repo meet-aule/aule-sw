@@ -1922,9 +1922,6 @@ if (typeof CSS !== "undefined" && !CSS.supports("height", "100dvh")) {
   addEventListener("resize", fit);
 }
 
-// A phone has no space bar to mention.
-const touchOnly = matchMedia("(pointer: coarse)").matches && !matchMedia("(pointer: fine)").matches;
-
 // A student who joined by typing can turn the microphone on explicitly.
 function showTalk() {
   const holdToTalk = manualTurns && wanted.mic;
@@ -1936,12 +1933,7 @@ function showTalk() {
   $("talk").setAttribute("aria-pressed", String(talking));
   // The label has a span of its own: the level bar sits next to it, in the
   // button. In the student's language, like the coach above it.
-  const said = !wanted.mic ? "talk_off" : talking ? "talk_listening" : touchOnly ? "talk_hold" : "talk_hold_key";
-  // On a keyboard the space bar's way is an aside after the action, set apart (the style sheet's).
-  const spoken = sessionLanguage(), action = words("talk_hold", spoken);
-  writeWords($("talk-label"), said === "talk_hold_key" ? "talk_hold" : said);
-  $("talk-key").textContent = said === "talk_hold_key" ? words("talk_hold_key", spoken).slice(action.length) : "";
-  $("talk-key").lang = spoken;
+  writeWords($("talk-label"), !wanted.mic ? "talk_off" : talking ? "talk_listening" : "talk_hold");
   // The line under Aule's face follows the hold: «Tu turno», then «Te escucho».
   setTutorState();
   showCoach();

@@ -58,7 +58,7 @@ export function Documentation() {
               <a href="#first-session" data-i18n="docs.first">Primera tutoría</a>
               <a href="#conversation" data-i18n="docs.conversation">Voz y escritura</a>
               <a href="#whiteboard" data-i18n="docs.board">Pizarra y cuaderno</a>
-              <a href="#progress" data-i18n="docs.progress">Resúmenes del estudiante</a>
+              <a href="#progress" data-i18n="docs.progress">Resúmenes del alumno</a>
               <a href="#developers" data-i18n="docs.developers">Para desarrolladores</a>
             </nav>
           </div>
@@ -72,15 +72,15 @@ export function Documentation() {
             <section aria-labelledby="first-session">
               <h2 id="first-session" tabIndex={-1} data-i18n="docs.first">Primera tutoría</h2>
               <ol>
-                <li data-i18n="docs.sign_in">Entra en Aule con tu cuenta familiar. Si es la primera vez, registra al estudiante con el nombre que prefiere y revisa las opciones de consentimiento.</li>
-                <li data-i18n="docs.choose">Elige al estudiante y abre su sesión. Puede traer una tarea, preparar una evaluación, revisar una que ya dio o explorar un tema nuevo.</li>
-                <li data-i18n="docs.start">En «Antes de empezar», prueba el micrófono. También puedes empezar escribiendo si prefieres usar el teclado.</li>
+                <li data-i18n="docs.sign_in">Entra a Aule con tu cuenta familiar. La primera vez, revisa tu autorización, toca «Autorizo» y escribe el nombre o apodo del alumno.</li>
+                <li data-i18n="docs.choose">Elige al alumno y abre su sesión. Puede traer una tarea, preparar una evaluación, revisar una que ya dio o explorar un tema nuevo.</li>
+                <li data-i18n="docs.start">En «Antes de empezar», elige el animal que te acompaña, como el cuy o el gato; en «Prueba tu micrófono», habla y mira que la barra se mueva. También puedes empezar escribiendo si prefieres usar el teclado.</li>
               </ol>
             </section>
             <section aria-labelledby="conversation">
               <h2 id="conversation" tabIndex={-1} data-i18n="docs.conversation">Voz y escritura</h2>
               <p data-i18n="docs.talk">Para pedir una pista, cuéntale a Aule qué intentaste y en qué paso te quedaste. Si aparece la barra «Mantén pulsado para hablar», mantenla pulsada mientras explicas tu idea.</p>
-              <p data-i18n="docs.type">Puedes escribir en el chat durante la tutoría. Desplázate hacia arriba para releer una respuesta y usa el enlace al último mensaje para seguir la conversación.</p>
+              <p data-i18n="docs.type">Durante la tutoría también puedes escribir en la caja «Escríbele a Aule…». Desplázate hacia arriba para releer una respuesta y toca «Ir al último mensaje» para seguir la conversación.</p>
             </section>
             <section aria-labelledby="whiteboard">
               <h2 id="whiteboard" tabIndex={-1} data-i18n="docs.board">Pizarra y cuaderno</h2>
@@ -90,8 +90,8 @@ export function Documentation() {
               <a href="resources" data-docs-link="" data-i18n="docs.practice">Abrir una actividad de fracciones</a>
             </section>
             <section aria-labelledby="progress">
-              <h2 id="progress" tabIndex={-1} data-i18n="docs.progress">Resúmenes del estudiante</h2>
-              <p data-i18n="docs.read_summary">Al terminar, vuelve a la pantalla familiar y elige «Ver resúmenes» junto al nombre del estudiante. Allí puedes revisar lo que practicó y el siguiente paso sugerido antes de empezar otra sesión.</p>
+              <h2 id="progress" tabIndex={-1} data-i18n="docs.progress">Resúmenes del alumno</h2>
+              <p data-i18n="docs.read_summary">Al terminar, vuelve a «Inicio» y toca «Ver resúmenes» bajo las sesiones del alumno. Allí puedes revisar lo que practicó y el siguiente paso sugerido antes de empezar otra sesión.</p>
             </section>
             <section aria-labelledby="developers">
               <h2 id="developers" tabIndex={-1} data-i18n="docs.developers">Para desarrolladores</h2>
