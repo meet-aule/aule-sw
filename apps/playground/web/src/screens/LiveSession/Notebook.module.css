@@ -32,7 +32,8 @@ html[data-screen="session-end"] .screen[data-screen="session-end"]:not([hidden])
   display: grid;
   place-items: center;
   min-height: auto;
-  padding: clamp(24px, 6vw, 76px);
+  /* The card stands off the screen's edges as the cards before the session do. */
+  padding: clamp(14px, 3vw, 38px);
 }
 .screen .farewell {
   display: grid;
