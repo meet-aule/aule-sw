@@ -469,7 +469,8 @@ class WatchTests(unittest.TestCase):
                 with self.subTest(tutor=tutor):
                     harness.settings["tutor"] = tutor
                     self.assertEqual(harness.run().returncode, 0)
-                    self.assertEqual(harness.state.read_text().strip(), "")
+                    # Nothing failed, so nothing was mailed or recorded.
+                    self.assertFalse(harness.state.exists())
             self.assertEqual(harness.deliveries(), [])
             # The model is asked from a slot that is running and healthy.
             self.assertEqual(
