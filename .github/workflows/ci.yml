@@ -313,6 +313,11 @@ jobs:
   # ghcr.io/<owner>/aule-<app> tagged with the commit's first 12 characters and with main, and
   # given a signed provenance attestation, which the server checks before it runs the image
   # (infra/server/aule-images.sh). This job alone may write packages and sign.
+  #
+  # When the repository variable GCP_REGISTRY is set, the same image (same digest) is also
+  # pushed to that private Artifact Registry and attested under its name there. CI signs in
+  # through Workload Identity Federation (variables GCP_WIF_PROVIDER and GCP_CI_SERVICE_ACCOUNT),
+  # which accepts only this organization's main branch: there is no stored key.
   publish:
     name: Publish (${{ matrix.app }})
     needs: [required]
@@ -341,15 +346,23 @@ jobs:
         env:
           APP: ${{ matrix.app }}
           OWNER: ${{ github.repository_owner }}
+          GCP_REGISTRY: ${{ vars.GCP_REGISTRY }}
         run: |
           commit=${GITHUB_SHA::12}
           name="ghcr.io/${OWNER,,}/aule-$APP"
+          gcp_name=${GCP_REGISTRY:+$GCP_REGISTRY/aule-$APP}
           {
             echo "commit=$commit"
             echo "name=$name"
+            echo "gcp_name=$gcp_name"
+            echo "gcp_host=${GCP_REGISTRY%%/*}"
             echo 'tags<<EOF'
             echo "$name:$commit"
             echo "$name:main"
+            if [ -n "$gcp_name" ]; then
+              echo "$gcp_name:$commit"
+              echo "$gcp_name:main"
+            fi
             echo 'EOF'
           } >> "$GITHUB_OUTPUT"
       - name: Sign in to GitHub's registry
@@ -358,6 +371,23 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Google token for Artifact Registry
+        if: steps.image.outputs.gcp_name != ''
+        id: gcp
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_CI_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_lifetime: 900s
+          create_credentials_file: false
+      - name: Sign in to Artifact Registry
+        if: steps.image.outputs.gcp_name != ''
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ steps.image.outputs.gcp_host }}
+          username: oauth2accesstoken
+          password: ${{ steps.gcp.outputs.access_token }}
       # The images job's build, from the cache it wrote for this commit, under the registry's names.
       - name: Publish
         id: push
@@ -380,6 +410,14 @@ jobs:
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
           # The organization's list of linked artifacts, which nothing here reads.
+          create-storage-record: false
+      - name: Provenance in Artifact Registry
+        if: steps.image.outputs.gcp_name != ''
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.image.outputs.gcp_name }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
           create-storage-record: false
 
   # The server's own check, run on what was just published: each image's digest under the
