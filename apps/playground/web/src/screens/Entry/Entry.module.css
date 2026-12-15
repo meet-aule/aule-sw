@@ -128,17 +128,12 @@ html[data-screen="p03"] main {
   overflow-wrap: anywhere;
 }
 
-.entry .question-title {
-  font: 400 40px/1.08 var(--serif);
+/* The entry's statement, «Entra a Aule», is the one title set larger than a screen's: the brand
+   site's large serif statement (D46). The code step's title and a campaign's are sentences, and
+   take the screens' title. */
+.screen[data-screen="p01"] .question:not(.campaign) > .question-title {
+  font: 400 var(--text-display)/1.08 var(--serif);
   letter-spacing: -0.025em;
-  text-wrap: balance;
-}
-
-/* The code step's title is a sentence: smaller, so it keeps to two lines on a phone,
-   and set as the brand site's section titles are (500, less tight). */
-.screen[data-screen="p03"] .question-title {
-  font: 500 30px/1.12 var(--serif);
-  letter-spacing: -0.01em;
 }
 
 /* S12's line carries the address the code went to, which has no spaces: a long one breaks
@@ -153,10 +148,6 @@ html[data-screen="p03"] main {
    code step's is; then «Cómo funciona», a copper label over four numbered steps, read from
    the left in a block as wide as its longest line and centred under the title; and under
    the card, that it is free. */
-.entry .campaign .question-title {
-  font: 500 30px/1.12 var(--serif);
-  letter-spacing: -0.01em;
-}
 
 .campaign-how {
   width: fit-content;
@@ -600,19 +591,6 @@ html[data-screen="p03"] .entry-picture.ready {
 
   .entry .question {
     gap: 12px;
-  }
-
-  .entry .question-title {
-    font-size: 64px;
-    line-height: 1.08;
-  }
-
-  .screen[data-screen="p03"] .question-title {
-    font-size: 40px;
-  }
-
-  .entry .campaign .question-title {
-    font-size: 40px;
   }
 
   /* The campaign's column is taller than the entry's: centred where it fits, it starts under

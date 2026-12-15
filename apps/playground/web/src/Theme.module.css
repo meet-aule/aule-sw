@@ -42,7 +42,8 @@
   --text-small: 14px;
   --text-body: 16px;
   --text-subtitle: 22px;
-  --text-title: 28px;
+  --text-title: 28px; /* a screen's or a page's title; 40 from 1024 px */
+  --text-display: 40px; /* the entry's statement alone; 64 from 960 px, where it has its half */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -58,6 +59,18 @@
 @media (min-width: 800px) {
   :root {
     --k: 1;
+  }
+}
+
+@media (min-width: 960px) {
+  :root {
+    --text-display: 64px;
+  }
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --text-title: 40px;
   }
 }
 

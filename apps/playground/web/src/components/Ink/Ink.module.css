@@ -26,8 +26,10 @@
 
 .ink-title {
   margin: 0;
-  font: 600 calc(34px * var(--k)) / calc(46px * var(--k)) var(--sans);
+  font: 500 var(--text-title)/1.12 var(--serif);
+  letter-spacing: -0.01em;
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 .ink-text {
@@ -303,11 +305,6 @@ html:is([data-screen="a02"], [data-screen="a04"], [data-screen="a04-details"]) b
 }
 .purpose-heading { margin-bottom: clamp(20px, 3.5vw, 36px); }
 .purpose-heading .ink-text { margin: 0 0 4px; }
-.purpose-heading .ink-title {
-  margin: 0;
-  font: 600 clamp(30px, 5.1vw, 54px)/1.08 var(--serif);
-  letter-spacing: -.035em;
-}
 :local(.purposeSheet) > .ink-link { margin: -8px 0 14px; padding-inline: 4px; }
 :local(.purposePage) :local(.choiceGrid) {
   display: grid;

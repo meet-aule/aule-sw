@@ -122,11 +122,15 @@
   color: var(--copper);
 }
 
+/* The title of a screen or a page is set once, here and in .ink-title, the guide's and the
+   documentation's h1: the brand site's section title (D46), at the scale's step (D62). */
 .question-title {
   margin: 0;
-  font: 500 28px/34px var(--serif);
+  font: 500 var(--text-title)/1.12 var(--serif);
+  letter-spacing: -0.01em;
   color: var(--ink);
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 .question-help {
@@ -291,11 +295,6 @@
     align-items: start;
     gap: clamp(28px, 5vw, 64px);
     padding: clamp(24px, 5vh, 48px) 0 0;
-  }
-
-  :local(.interview) .question-title {
-    font-size: clamp(28px, 3.2vw, 36px);
-    line-height: 1.15;
   }
 
   :local(.interview) .options.wrap {

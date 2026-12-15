@@ -104,10 +104,10 @@
 }
 .docs-copy button:hover { border-color: var(--copper); }
 .docs-copy span { font-size: 14px; color: var(--muted); }
-.docs-article h1, .docs-article h2 { text-wrap: balance; font-family: var(--serif); }
-.docs-article h1 { margin: -0.1em 0 16px; font-size: clamp(38px, 4.3vw, 64px); line-height: 1.06; font-weight: 550; letter-spacing: -.035em; }
+.docs-article h1, .docs-article h2 { text-wrap: balance; }
+.docs-article h1 { margin: -0.1em 0 16px; font: 500 var(--text-title)/1.12 var(--serif); letter-spacing: -0.01em; }
 .docs-article :local(.docsLead) { margin: 0 0 32px; font: 400 clamp(18px, 1.5vw, 22px)/1.55 var(--sans); color: #4f4a40; }
-.docs-article h2 { margin: 0 0 14px; font-size: clamp(26px, 2.5vw, 34px); font-weight: 550; line-height: 1.18; letter-spacing: -.025em; }
+.docs-article h2 { margin: 0 0 14px; font: 500 var(--text-subtitle)/1.3 var(--serif); }
 .docs-article section { padding-block: 29px; border-top: 1px solid var(--line); }
 .docs-article p, .docs-article li { font-size: 16px; line-height: 1.7; }
 .docs-article p + p, .docs-article p + a, :local(.docsLinks) { margin-top: 14px; }
@@ -198,7 +198,7 @@
 .docs-search-dialog:not([open]) { display: none; }
 .docs-search-dialog::backdrop { background: rgb(28 22 18 / .4); overflow: hidden; overscroll-behavior: contain; }
 :local(.docsSearchHeading) { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
-:local(.docsSearchHeading) h2 { margin: 0; font: 600 clamp(22px, 4vw, 29px)/1.15 var(--serif); }
+:local(.docsSearchHeading) h2 { margin: 0; font: 500 var(--text-subtitle)/1.3 var(--serif); }
 .docs-search-close { width: 44px; flex: none; font-size: 24px; }
 #docs-query { box-sizing: border-box; width: 100%; min-height: 46px; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; font: inherit; color: var(--ink); background: var(--surface); }
 #docs-results { margin: 12px 0 0; padding: 0; list-style: none; }
