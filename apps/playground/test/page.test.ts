@@ -978,6 +978,31 @@ test("family and student greetings use the landing's handwriting and the footer 
   }
 });
 
+test("the student's screens before and after the session are the session's flat page (D63)", () => {
+  // They were a notebook's sheet with ruled lines, a copper band and a doubled edge, a second ruled
+  // paper for the lobby, and three browns for words and buttons: three looks in five screens.
+  const last = (found: string) => found.split("\n").at(-1)?.trim() ?? "";
+  const body = (selector: RegExp) => rules(css).filter(([found]) => selector.test(last(found))).map(([, rule]) => rule).join("\n");
+  const page = body(/^html:is\(\[data-screen="a02"\], \[data-screen="a04"\], \[data-screen="a04-details"\], \[data-screen="a05"\], \[data-screen="session-end"\]\) body$/);
+  assert.match(page, /--device-ink: var\(--ink\);\s*--device-paper: var\(--surface\);[\s\S]*background: var\(--bg\);/);
+  // No page is ruled: the family's fibres are the only pattern left on a paper.
+  assert.deepEqual([...css.matchAll(/repeating-linear-gradient\([^;]*;/g)].map(([found]) => found).filter((found) => !found.includes("--fibre")), []);
+  // One card, the session's: no band over it and no relief under it.
+  for (const card of [/purposeSheet[\w-]*$/, /^\.screen\[data-screen="a05"\] \.ink-frame$/, /^\.screen \.farewell$/]) {
+    assert.match(body(card), /border: 1px solid var\(--line\);\s*border-radius: var\(--radius-card\);/, String(card));
+    assert.match(body(card), /background: var\(--surface\);/, String(card));
+    assert.doesNotMatch(body(card), /box-shadow|border-top/, String(card));
+  }
+  assert.match(css, /--radius-card: 16px;/);
+  // The choices are the family's Opción/Grande, and the main action its Botón/Principal.
+  assert.match(body(/purposePage[\w-]* \.choice$/), /border: 1\.5px solid var\(--ink\);\s*border-radius: var\(--radius\);\s*background: transparent;\s*color: var\(--ink\);/);
+  for (const id of ["lobby-next", "join", "resume", "ended-resume", "ended-home"]) {
+    assert.match(html, new RegExp(`<button type="button" class="primary" id="${id}"`), id);
+  }
+  // The session's board keeps its own ink (its palette is a decision of its own).
+  assert.match(body(/^html\[data-screen="session"\] body$/), /--device-ink: #482e25;/);
+});
+
 test("a screen's or a page's title is set once, from the scale's step (D62)", async () => {
   // Ten rules set it before: 28 px fixed, three clamps, 30, 32 and 38 to 64 px, in four weights.
   const type = /\bfont(?:-size|-weight|-family)?:|line-height:|letter-spacing:/;

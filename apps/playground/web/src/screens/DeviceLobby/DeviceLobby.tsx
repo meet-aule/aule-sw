@@ -78,9 +78,9 @@ export function DeviceLobby() {
           {/* The web-only state's second way: the open session is closed first, then a new one starts. */}
           <button type="button" className="ink-link" id="restart" hidden>Empezar otra sesión</button>
         </div>
-        <button type="button" className="ink-button" id="lobby-next">Seguir</button>
-        <button type="button" className="ink-button" id="join" hidden>Empezar la sesión</button>
-        <button type="button" className="ink-button" id="resume" hidden>Seguir con la sesión</button>
+        <button type="button" className="primary" id="lobby-next">Seguir</button>
+        <button type="button" className="primary" id="join" hidden>Empezar la sesión</button>
+        <button type="button" className="primary" id="resume" hidden>Seguir con la sesión</button>
       </div>
     </div>
   );

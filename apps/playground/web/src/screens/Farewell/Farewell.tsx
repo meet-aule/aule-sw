@@ -25,8 +25,8 @@ export function Farewell() {
              went (agent_lost): «Empezar otra sesión» in the same place, which leads to A05. */}
         <span id="ended-spacer" hidden={end.onward}></span>
         <button type="button" className="ink-link" id="ended-back" data-back="" hidden={!end.onward} data-i18n="session.back">{t("session.back")}</button>
-        <button type="button" className="ink-button" id="ended-resume" hidden={!end.onward} lang={end.language} onClick={() => go("a05")}>{end.action || recoveryMessage("resume", "es")}</button>
-        <button type="button" className="ink-button" id="ended-home" hidden={end.onward} data-back="" data-i18n="session.back">{t("session.back")}</button>
+        <button type="button" className="primary" id="ended-resume" hidden={!end.onward} lang={end.language} onClick={() => go("a05")}>{end.action || recoveryMessage("resume", "es")}</button>
+        <button type="button" className="primary" id="ended-home" hidden={end.onward} data-back="" data-i18n="session.back">{t("session.back")}</button>
       </div>
     </div>
   );

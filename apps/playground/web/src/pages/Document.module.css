@@ -90,10 +90,6 @@ html[data-surface="ink"] .cookie-notice {
   color: var(--muted);
 }
 
-html[data-surface="ink"] .site-footer a {
-  color: var(--device-ink);
-}
-
 html[data-screen="session"] .site-footer {
   display: none;
 }

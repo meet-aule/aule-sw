@@ -7,10 +7,21 @@
   max-width: 760px;
   margin-inline: auto;
   min-height: auto;
-  padding: clamp(20px, 5vw, 44px);
+  padding: var(--space-4);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
+}
+@media (min-width: 768px) {
+  .screen[data-screen="a05"] .ink-frame { padding: var(--space-8); }
+}
+/* The card stands off the screen's edges, as the questions' card before it does; and its links are
+   the farewell's, beside a button of 16 px, not the device's 22. */
+.screen[data-screen="a05"]:not([hidden]) { padding: clamp(14px, 3vw, 38px); }
+.screen[data-screen="a05"] .ink-link { min-height: 44px; font: 500 16px/1.4 var(--sans); }
+/* In the foot's row the links' words are level with the button's. */
+@media (min-width: 800px) and (min-height: 480px) {
+  .screen[data-screen="a05"] .ink-foot { align-items: center; }
 }
 #a05-title {
   display: flex;

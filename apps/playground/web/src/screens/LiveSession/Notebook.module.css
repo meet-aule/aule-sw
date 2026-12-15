@@ -1,19 +1,11 @@
-/* The lobby and the farewell use the brand site's ruled paper, and the session its ink. The session's
-   own page is plain, with a whiteboard on it (Whiteboard.module.css, FIGMA.md D55). */
-html:is([data-screen="a05"], [data-screen="session"], [data-screen="session-end"]) body {
+/* The session's board keeps its own ink. Its page is plain, with a whiteboard on it
+   (Whiteboard.module.css, FIGMA.md D55); the lobby's and the farewell's are too (Ink.module.css, D63). */
+html[data-screen="session"] body {
   --device-ink: #482e25;
   --device-paper: var(--surface);
   background-color: var(--surface);
 }
-/* The ruled paper reaches the foot of the window however short the lobby's step is (FIGMA.md D61). */
-html:is([data-screen="a05"], [data-screen="session-end"]) body {
-  min-height: 100vh;
-  min-height: 100dvh;
-}
 @media screen and (forced-colors: none) and (prefers-contrast: no-preference) {
-  html:is([data-screen="a05"], [data-screen="session-end"]) body {
-    background-image: repeating-linear-gradient(to bottom, transparent 0 27px, rgb(85 122 158 / 0.12) 27px 28px);
-  }
   .board:not(.device) .board-paper { fill: transparent; }
 }
 .session-actions .compact {
@@ -34,16 +26,14 @@ html:is([data-screen="a05"], [data-screen="session-end"]) body {
 html[data-screen="session-end"] body {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
-  min-height: 100dvh;
-  background: #f8f5ee;
 }
 html[data-screen="session-end"] main { flex: 1; display: grid; }
 html[data-screen="session-end"] .screen[data-screen="session-end"]:not([hidden]) {
   display: grid;
   place-items: center;
   min-height: auto;
-  padding: clamp(24px, 6vw, 76px);
+  /* The card stands off the screen's edges as the cards before the session do. */
+  padding: clamp(14px, 3vw, 38px);
 }
 .screen .farewell {
   display: grid;
@@ -52,10 +42,13 @@ html[data-screen="session-end"] .screen[data-screen="session-end"]:not([hidden])
   width: min(100%, 980px);
   min-height: 0;
   gap: 28px clamp(24px, 5vw, 64px);
-  padding: clamp(28px, 5vw, 58px);
-  border: 1px solid #dcd4c6;
-  border-radius: 18px;
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
   background: var(--surface);
+}
+@media (min-width: 768px) {
+  .screen .farewell { padding: var(--space-8); }
 }
 .screen[data-screen="session-end"] .farewell .ink-body {
   grid-area: copy;
@@ -63,8 +56,7 @@ html[data-screen="session-end"] .screen[data-screen="session-end"]:not([hidden])
   text-align: left;
   gap: 14px;
 }
-.farewell .ink-title { color: #382d26; }
-.farewell .ink-text { margin: 0; color: #615448; font: 400 18px/1.55 var(--sans); }
+.farewell .ink-text { margin: 0; color: var(--muted); font: 400 18px/1.55 var(--sans); text-wrap: pretty; }
 :local(.farewellArt) {
   grid-area: art;
   position: relative;
@@ -72,9 +64,9 @@ html[data-screen="session-end"] .screen[data-screen="session-end"]:not([hidden])
   place-items: center;
   align-self: stretch;
   min-height: 240px;
-  background-color: #f3e9db;
-  background-image: repeating-linear-gradient(to bottom, transparent 0 25px, rgb(153 107 72 / 0.12) 25px 26px);
-  border-radius: 6px;
+  /* The ground the session gives what the camera sees. */
+  background: var(--picked);
+  border-radius: var(--radius);
 }
 :local(.farewellArt)::before {
   content: "";
@@ -83,23 +75,24 @@ html[data-screen="session-end"] .screen[data-screen="session-end"]:not([hidden])
   background: url("open-book.svg") center / contain no-repeat;
 }
 :local(.farewellArt) .ended-face { position: absolute; width: 54px; height: 54px; right: 12px; bottom: 6px; }
-.farewell .ink-foot { grid-area: actions; flex-flow: row wrap; align-items: center; justify-content: start; gap: 16px; }
+.farewell .ink-foot { grid-area: actions; }
 .farewell #ended-spacer { display: none; }
-.farewell .ink-button {
-  min-width: 112px; min-height: 46px; margin: 0;
-  border: 0; border-radius: 8px; background: #974c33; color: #fff;
-  font: 600 16px/1.25 var(--sans);
-}
-.farewell .ink-button:hover { background: #793d29; }
 .farewell .ink-link { align-self: center; min-height: 44px; font: 500 16px/1.4 var(--sans); }
+/* Beside the picture the button is its words' and the link stands by it; on a phone the button
+   takes the card's width, as on every screen of one column. */
+@media (min-width: 641px) {
+  .farewell .ink-foot { flex-flow: row wrap; align-items: center; justify-content: start; gap: 16px; }
+  .farewell .ink-foot .primary { width: auto; min-width: 160px; }
+}
 html[data-screen="session-end"] .site-footer {
   align-items: center; gap: 6px 24px;
-  width: min(100% - 48px, 1100px); margin: 0 auto;
-  border-top: 1px solid #d5cbbb; padding: 14px 0;
+  /* As far from the screen's edges as the card over it. */
+  width: min(100% - 2 * clamp(14px, 3vw, 38px), 1100px); margin: 0 auto;
+  border-top: 1px solid var(--line); padding: 14px 0;
 }
 html[data-screen="session-end"] .site-footer a {
   display: inline-flex; align-items: center;
-  min-height: 44px; color: #584b41; text-underline-offset: 3px;
+  min-height: 44px; text-underline-offset: 3px;
 }
 html[data-screen="session-end"] .site-footer a:first-child {
   width: 85px; margin-right: auto;
@@ -109,7 +102,7 @@ html[data-screen="session-end"] .site-footer a:first-child {
 @media (max-width: 640px) {
   .screen .farewell {
     grid-template: "art" auto "copy" auto "actions" auto / minmax(0, 1fr);
-    gap: 22px; padding: 22px;
+    gap: 22px;
   }
   :local(.farewellArt) { min-height: 146px; }
   :local(.farewellArt)::before { width: 142px; }
@@ -117,7 +110,6 @@ html[data-screen="session-end"] .site-footer a:first-child {
   html[data-screen="session-end"] .site-footer { justify-content: flex-start; gap: 0 18px; }
 }
 @media (forced-colors: active), (prefers-contrast: more), print {
-  :local(.farewellArt) { background-image: none; }
   html[data-screen="session-end"] .site-footer a:first-child { background: none; font-size: 1rem; }
 }
 
