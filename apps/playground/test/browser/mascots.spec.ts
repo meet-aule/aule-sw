@@ -264,11 +264,17 @@ const WAYS: [string, Way, string][] = [
   ["starting another while one is open", { open: true }, "#restart"],
 ];
 for (const [name, way, button] of WAYS) {
-  test(`${name}: A05 offers the mascots, and starting with the cuy keeps the cuy`, async ({ page }) => {
+  test(`${name}: A05 has the mascots, and starting with the cuy keeps the cuy`, async ({ page }) => {
     const seen = await openLobby(page, "es", way);
-    await expect(page.getByRole("group", { name: "¿Quién te acompaña hoy?" })).toBeVisible();
-    await expect(page.getByRole("radio", { name: "Cuy", exact: true })).toBeChecked();
-    await toTheStart(page);
+    if (way.open) {
+      // A session left open goes straight to the last step (D61), with the mascot it had.
+      await expect(page.locator("#lobby-ready")).toBeVisible();
+      await expect(page.locator('#pets input[value="cuy"]')).toBeChecked();
+    } else {
+      await expect(page.getByRole("group", { name: "¿Quién te acompaña hoy?" })).toBeVisible();
+      await expect(page.getByRole("radio", { name: "Cuy", exact: true })).toBeChecked();
+      await toTheStart(page);
+    }
     await expect(page.locator(button)).toBeVisible();
     expect(seen.kept).toEqual([]);
     await page.locator(button).click();

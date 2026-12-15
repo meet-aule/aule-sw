@@ -504,7 +504,8 @@ test("A05 asks for the microphone alone and has no camera; a session never turns
   assert.doesNotMatch(sessions, /video|Camera/);
   // A05 shows its first step, the faces, without asking: the browser's question waits for the microphone's step.
   assert.doesNotMatch(bodyOf(app, "openLobby"), /getUserMedia|askMicrophone/);
-  assert.match(bodyOf(app, "goLobbyStep"), /if \(wanted\.mic && !micAsked\) \{\s*micAsked = true;\s*askMicrophone\(\);/);
+  assert.match(bodyOf(app, "askForMicrophone"), /if \(!wanted\.mic \|\| micAsked\) return false;\s*micAsked = true;\s*askMicrophone\(\);/);
+  assert.match(bodyOf(app, "enterLobbyStep"), /if \(step === "pet"\) return;\s*if \(!askForMicrophone\(\)/);
   // The microphone starts on, and A05 has no camera of its own: no button, no preview.
   const wanted = app.match(/\nconst wanted = ([^;]*);/)?.[1];
   assert.ok(wanted, "what A05 starts with");

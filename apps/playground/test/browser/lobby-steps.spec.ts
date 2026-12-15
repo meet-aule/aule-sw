@@ -6,7 +6,7 @@
 // here it hangs on how long the test browsers take to draw the check's face.
 import { expect, test, type Page } from "@playwright/test";
 
-async function openLobby(page: Page, microphone: "granted" | "refused") {
+async function openLobby(page: Page, microphone: "granted" | "refused", open = false) {
   await page.addInitScript((refused) => {
     const counted = window as unknown as { asks: number };
     counted.asks = 0;
@@ -22,7 +22,9 @@ async function openLobby(page: Page, microphone: "granted" | "refused") {
     route.fulfill({ json: { signed_in: true, students: [{ id: "synthetic", name: "Prueba", language: "es", mascot: "cuy" }] } }),
   );
   await page.route("**/api/student/sessions", (route) => route.fulfill({ json: { sessions: [] } }));
-  await page.route("**/api/session/recovery", (route) => route.fulfill({ json: { available: false } }));
+  await page.route("**/api/session/recovery", (route) =>
+    route.fulfill({ json: open ? { available: true, student_id: "synthetic", session_id: "synthetic-session" } : { available: false } }),
+  );
   await page.route("**/api/student/mascot", (route) => route.fulfill({ json: {} }));
   // No session starts here: the day's sessions are used up, as the server says.
   await page.route("**/api/session", (route) => route.fulfill({ status: 429, json: { error: "daily_limit" } }));
@@ -69,6 +71,16 @@ test("A05 asks one thing a step, and the microphone only on its own step", async
   await expect(page.locator("#join")).toHaveText("Empezar la sesión");
   await expect(page.locator("#join")).toBeEnabled();
 
+  // The browser's Back and Forward go between the steps as «Volver» and «Seguir» do.
+  await page.goBack();
+  await expect(title).toHaveText("Prueba tu micrófono");
+  await page.goBack();
+  await expect(title).toHaveText("Antes de empezar");
+  await page.goForward();
+  await expect(title).toHaveText("Prueba tu micrófono");
+  await next.press("Enter");
+  await expect(title).toHaveText("Todo está listo");
+
   // «Volver» one step at a time; the microphone already checked is not asked for again.
   await back.press("Enter");
   await expect(title).toHaveText("Prueba tu micrófono");
@@ -94,4 +106,21 @@ test("a refused microphone says so on its step, and the session starts by typing
   await expect(page.locator("#a05-title")).toHaveText("Todo está listo");
   await expect(page.locator("#join")).toHaveText("Empezar escribiendo");
   await expect(page.locator("#join")).toBeEnabled();
+});
+
+test("a session left open goes straight to the last step, to carry it on", async ({ page }) => {
+  await openLobby(page, "granted", true);
+  await expect(page.locator("#a05-title")).toHaveText("¿Seguimos donde nos quedamos?");
+  await expect(page.locator("#pets")).toBeHidden();
+  await expect(page.locator("#resume")).toBeVisible();
+  await expect(page.locator("#restart")).toBeVisible();
+  await expect(page.locator("#join")).toBeHidden();
+  // Said where a screen reader hears it, outside every step.
+  await expect(page.locator("#recovery-note")).not.toBeEmpty();
+  expect(await page.locator("#recovery-note").evaluate((line) => Boolean(line.closest("[hidden]")))).toBe(false);
+  // The microphone is asked for there, the step before it never having shown.
+  await expect.poll(() => asks(page)).toBe(1);
+  // «Volver» leaves A05 at once.
+  await page.locator("#lobby-back").press("Enter");
+  await expect(page.locator('section[data-screen="a05"]')).toBeHidden();
 });

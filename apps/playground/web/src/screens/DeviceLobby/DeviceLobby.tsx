@@ -60,14 +60,15 @@ export function DeviceLobby() {
         <div id="lobby-ready" hidden>
           {/* One sentence (D33), first-steps.js's a05_line in the student's language, as A05's other words are. */}
           <p className="ink-text" id="a05-text"></p>
-          {/* Figma: web-only state of A05 (260:654), for a session a reload left open: the title asks
-               «¿Seguimos donde nos quedamos?», this line takes the place of the paragraph above, and the
-               foot offers Botón/Negro 190:834 «Seguir con la sesión» and a device link (410:1375) to start
-               another. The words are session-messages.js's, in the session's language. The line itself is
-               never hidden, only empty, so a screen reader reads its words as they arrive on this step. */}
-          <p className="ink-text" id="recovery-note" role="status"></p>
-          <p id="join-status" className="ink-text" role="status"></p>
         </div>
+        {/* Figma: web-only state of A05 (260:654), for a session a reload left open, on the last step, which
+             A05 goes straight to: the title asks «¿Seguimos donde nos quedamos?», this line takes the place
+             of A05's, and the foot offers Botón/Negro 190:834 «Seguir con la sesión» and a device link
+             (410:1375) to start another. The words are session-messages.js's, in the session's language.
+             The status lines are outside every step and never hidden, only empty, so a screen reader reads
+             their words as they arrive. */}
+        <p className="ink-text" id="recovery-note" role="status"></p>
+        <p id="join-status" className="ink-text" role="status"></p>
       </div>
       <div className="ink-foot">
         <div className={styles.inkLinks}>

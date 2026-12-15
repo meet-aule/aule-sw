@@ -10,7 +10,7 @@ import { mountConversation } from "./screens/LiveSession/hydrate.tsx";
 import { mountMascotChoices } from "./screens/DeviceLobby/hydrate.tsx";
 import { LobbyEntry, connectFromLobby } from "./lobby-entry.ts";
 import { firstRun, openedSession, purposeAsked, sessionRequest } from "./home.ts";
-import { addressFor, back, current, getAccount, go, need, onAccount, onHide, onShow, readdress, restep, sessionAddress } from "./screens.ts";
+import { addressFor, back, current, getAccount, go, goStep, leaveScreen, need, onAccount, onHide, onShow, onStep, readdress, sessionAddress } from "./screens.ts";
 import { TOPIC as VISUAL_TOPIC, renderVisual, selectVisualPart } from "./visuals.ts";
 import { mountControls } from "./visuals/tools.ts";
 import { setupBoardFocus } from "./board-focus.ts";
@@ -25,7 +25,7 @@ import { hearRightAnswers } from "./right-answer.ts";
 import { TutorGone } from "./tutor-gone.ts";
 import { browserFamily, followLink } from "./link-stats.ts";
 import { endedMessage, languageOf, recoveryMessage, sessionClock } from "./session-messages.ts";
-import { COACH_HOLD_MS, HINTS_MS, VOICE, WINDOW_MS, cameraProblem, heard, isTap, levelOf, micProblem, words } from "./first-steps.ts";
+import { BAR_MOVES, BAR_STILL_MS, COACH_HOLD_MS, HINTS_MS, VOICE, WINDOW_MS, cameraProblem, heard, isTap, levelOf, micProblem, words } from "./first-steps.ts";
 import { customCharacters } from "./characters/index.ts";
 import { cuy } from "./cuy.ts";
 import { Faces } from "./faces.ts";
@@ -63,7 +63,7 @@ type ChoiceControls = ReturnType<typeof choicesItem>;
 type BoardQuestion = { current: boolean; key: string; offerKey: string; controls: ChoiceControls; card: HTMLElement };
 type LobbyCheck = {
   levels: { at: number; level: number }[];
-  since: number; voiceAt: number | null; heard: boolean; quietUntil: number;
+  since: number; voiceAt: number | null; movedAt: number | null; heard: boolean; quietUntil: number;
 };
 type Meter = ReturnType<typeof startMeter>;
 type SynthOptions = {
@@ -319,6 +319,8 @@ async function sessionAction(action: "end" | "resume", body: SessionActionBody):
 function showRecoverable(answer: RecoveryOffer | null | undefined) {
   recoverable = answer;
   const open = Boolean(answer);
+  // A session left open is carried on from the last step: A05 goes straight there.
+  if (open && lobbyStep !== "ready") toLobbyReady();
   $("a05-text").hidden = open;
   // The status line is never hidden, only empty, so it is in the accessibility
   // tree before its words arrive and a screen reader reads them as they come
@@ -347,11 +349,10 @@ async function offerRecovery() {
     const answer: RecoveryResponse = await response.json();
     if (stale()) return;
     if (answer.available && answer.student_id === student) {
-      // On the last step the title had the focus with the words it has without
-      // a session open: it takes it again, so a screen reader names the state
-      // A05 is in now. The other steps' titles do not change.
+      // The title had the focus with the words it has without a session open:
+      // it takes it again, so a screen reader names the state A05 is in now.
       const title = $("a05-title");
-      const focused = document.activeElement === title && lobbyStep === "ready";
+      const focused = document.activeElement === title;
       showRecoverable(answer);
       if (focused) {
         title.blur();
@@ -2668,7 +2669,7 @@ let checkLine: string | null = null;
 let faceSpeaksUntil = 0;
 
 function startCheck() {
-  check = { levels: [], since: performance.now(), voiceAt: null, heard: false, quietUntil: 0 };
+  check = { levels: [], since: performance.now(), voiceAt: null, movedAt: null, heard: false, quietUntil: 0 };
 }
 
 function onLobbyLevel(level: number, now: number) {
@@ -2678,6 +2679,7 @@ function onLobbyLevel(level: number, now: number) {
   check.levels.push({ at: now, level: counted });
   while (check.levels.length && check.levels[0].at < now - WINDOW_MS - 200) check.levels.shift();
   if (counted >= VOICE) check.voiceAt = now;
+  if (counted >= BAR_MOVES) check.movedAt = now;
   if (!check.heard && heard(check.levels, now)) {
     check.heard = true;
     faceSpeaksUntil = Math.max(faceSpeaksUntil, now + FACE_SPEAKS_MS);
@@ -2693,7 +2695,10 @@ function showCheck(now = performance.now()) {
   else if (!mediaReady && wanted.mic) key = "mic_permission";
   else if (check && wanted.mic) {
     const quiet = now - (check.voiceAt ?? check.since);
+    // No hint while the bar moves: something is heard, if not yet a voice.
+    const moving = check.movedAt != null && now - check.movedAt < BAR_STILL_MS;
     if (check.heard) key = "check_heard";
+    else if (moving) key = "check_prompt";
     else if (quiet >= HINTS_MS[1]) key = "check_other_app";
     else if (quiet >= HINTS_MS[0]) key = "check_quiet";
     else key = "check_prompt";
@@ -2851,22 +2856,44 @@ function showLobbyStep(step: LobbyStep) {
   $("restart").hidden = !open;
 }
 
-/** Moves to another step as a screen change would: to the top, with the title focused, and a repeat tap not taken. */
+/**
+ * Goes on to another step as a screen change would: with an entry of its own in the history, so the
+ * browser's Back comes back as «Volver» does (onStep below), to the top, with the title focused, and
+ * a repeat tap not taken.
+ */
 function goLobbyStep(step: LobbyStep) {
   if (current() !== "a05" || joiningLobby || step === lobbyStep) return;
+  goStep(step === "pet" ? "" : step);
+  enterLobbyStep(step);
+}
+
+/** Shows a step that was gone to, or that Back or Forward came back to. */
+function enterLobbyStep(step: LobbyStep) {
   showLobbyStep(step);
-  restep(step);
   window.scrollTo(0, 0);
   $("a05-title").focus({ preventScroll: true });
-  if (step !== "mic") return;
-  if (wanted.mic && !micAsked) {
-    micAsked = true;
-    askMicrophone();
-  } else if (check && !check.heard) {
+  if (step === "pet") return;
+  if (!askForMicrophone() && step === "mic" && check && !check.heard) {
     check.since = performance.now();
     check.voiceAt = null;
+    check.movedAt = null;
   }
   showCheck();
+}
+
+/** The microphone, asked for once a showing of A05 (the steps after the faces need it); whether it was asked now. */
+function askForMicrophone() {
+  if (!wanted.mic || micAsked) return false;
+  micAsked = true;
+  askMicrophone();
+  return true;
+}
+
+/** A05 on its last step in place of the step showing, for a session left open: one way back, «Volver», off A05. */
+function toLobbyReady() {
+  goStep("ready", { replace: true });
+  lobbyStep = "ready";
+  askForMicrophone();
 }
 
 function openLobby() {
@@ -3388,12 +3415,14 @@ $("lobby-mic").addEventListener("click", () => {
 
 $("mic-retry").addEventListener("click", () => askMicrophone());
 
-// A05's steps: «Seguir» goes on; «Volver» goes one step back, and on the first
-// step, or while the session opens, it is A05's own way back, as before.
+// A05's steps: «Seguir» goes on; «Volver» goes one step back, as the browser's
+// Back does, and on the first step, or while the session opens, leaves A05.
 $("lobby-next").addEventListener("click", () => goLobbyStep(lobbyStep === "pet" ? "mic" : "ready"));
-$("lobby-back").addEventListener("click", () => {
-  if (lobbyStep === "pet" || joiningLobby) return back();
-  goLobbyStep(lobbyStep === "ready" ? "mic" : "pet");
+$("lobby-back").addEventListener("click", () => (joiningLobby ? leaveScreen() : back()));
+// Back and Forward between A05's steps; while the session opens, Back leaves A05, as «Volver» does.
+onStep("a05", (step) => {
+  if (joiningLobby) return leaveScreen();
+  enterLobbyStep((step || "pet") as LobbyStep);
 });
 // A tap on a face, or on its name, chooses it and goes on, once the browser has
 // checked its radio button. The arrows and the space bar only choose (their

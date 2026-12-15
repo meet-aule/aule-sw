@@ -20,7 +20,8 @@ export type Direction = "forward" | "back" | "none";
 export type Tone = "error" | "info";
 type NavigationOptions = { replace?: boolean; fresh?: boolean; message?: string; tone?: Tone; direction?: Direction };
 type AddressOf = (id: string | null) => string | undefined;
-type VisitState = { visit: string; screen: string | null; n: number };
+// step, base: on an entry of a screen that changes in place by steps (goStep), its step and the entry it showed at.
+type VisitState = { visit: string; screen: string | null; n: number; step?: string; base?: number };
 type HideHandler = (next: string | null) => void;
 type AccountWatcher = (account: Account) => void;
 
@@ -31,6 +32,7 @@ const message = document.getElementById("message");
 const firstVisits = new Map<string, () => void>();
 const shownHandlers = new Map<string, (() => void)[]>();
 const hiddenHandlers = new Map<string, HideHandler[]>();
+const stepHandlers = new Map<string, (step: string) => void>();
 const needs = new Map<string, () => boolean>();
 const watchers: AccountWatcher[] = [];
 
@@ -38,6 +40,9 @@ const watchers: AccountWatcher[] = [];
 // appears under the finger. Allow a little movement between the two taps.
 const INK_SETTLE_MS = 300;
 const SETTLE_MS = { a05: 1200 };
+// A family's screens take every tap, but the second of a double click where the last screen's
+// button was: «Sí, guardar» comes up where «Autorizo» was (FIGMA.md D61).
+const PAPER_SETTLE_MS = 600;
 const REPEAT_TAP_RADIUS_PX = 16;
 
 let showing: string | null = null;
@@ -47,6 +52,8 @@ let shownAt = 0;
 let lastTap: { screen: string; at: number; x: number; y: number } | null = null;
 // The history entry the screen showing belongs to, to tell Back from Forward.
 let shownN = 0;
+// The entry the screen showing was shown at: its steps' entries are above it.
+let baseN = 0;
 let account: Account = { signed_in: false };
 // This load of the page. An entry from an earlier load is not stepped back into.
 const visit = Math.random().toString(36).slice(2);
@@ -235,6 +242,7 @@ function show(id: string | null, direction: Direction) {
   if (message) (section.querySelector("[data-message]") ?? section.querySelector(".screen-body, .ink-body") ?? section).append(message);
   shownAt = performance.now();
   step = "";
+  baseN = shownN;
   for (const handler of shownHandlers.get(id) ?? []) handler();
   readdress();
   animate(section, direction);
@@ -304,7 +312,22 @@ addEventListener("popstate", (event) => {
   }
   shownN = state?.n ?? 1;
   setMessage("");
+  // A step of the screen showing: only the step changes. Of another screen (Forward into it): the
+  // screen shows, then its step.
+  const stepped = target ? stepHandlers.get(target) : undefined;
+  const at = stepped && !behind && state?.screen === target ? state : null;
+  if (at && target === showing) {
+    baseN = at.base ?? at.n;
+    restep(at.step ?? "");
+    window.scrollTo(0, 0);
+    return stepped!(at.step ?? "");
+  }
   show(target, direction);
+  if (at?.step) {
+    baseN = at.base ?? at.n;
+    restep(at.step);
+    stepped!(at.step);
+  }
 });
 
 // «← Atrás» and «Volver» on any screen.
@@ -326,9 +349,14 @@ document.addEventListener(
     const pointer = event.detail > 0 || ("pointerType" in event && Boolean(event.pointerType));
     // A step of a screen is a place of its own: a tap from the step before is a repeat tap, as one from the screen before is.
     const here = step ? `${showing}#${step}` : showing;
+    const repeatTap = pointer && lastTap && lastTap.screen !== here && now - lastTap.at < SETTLE_MS.a05
+      && Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) <= REPEAT_TAP_RADIUS_PX;
+    if (SCREENS[showing]?.surface === "paper" && repeatTap && now - shownAt < PAPER_SETTLE_MS) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
     if (SCREENS[showing]?.surface === "ink" && now - shownAt < (showing === "a05" ? SETTLE_MS.a05 : INK_SETTLE_MS)) {
-      const repeatTap = pointer && lastTap && lastTap.screen !== here && now - lastTap.at < SETTLE_MS.a05
-        && Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) <= REPEAT_TAP_RADIUS_PX;
       if (showing !== "a05" || (repeatTap && !target?.closest?.("#mic-retry"))) {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -351,6 +379,33 @@ document.addEventListener(
 export function restep(name: string) {
   step = name;
   shownAt = performance.now();
+}
+
+/** A screen that changes in place by steps: `handler` shows the step Back or Forward lands on ("" for the first). */
+export function onStep(id: string, handler: (step: string) => void) {
+  stepHandlers.set(id, handler);
+}
+
+/**
+ * The screen showing goes on to its step `name` with an entry of its own in the history, so the
+ * browser's Back comes back to the step before, as the screen's «Volver» does; replace: in place
+ * of the step showing.
+ */
+export function goStep(name: string, { replace = false } = {}) {
+  const at = ours(history.state);
+  if (!showing || !at) return restep(name);
+  const n = replace ? at.n : at.n + 1;
+  const state: VisitState = { visit, screen: showing, n, step: name, base: baseN };
+  if (replace) history.replaceState(state, "");
+  else history.pushState(state, "");
+  shownN = n;
+  restep(name);
+}
+
+/** Leaves the screen showing and all its steps at once, to the step before it. */
+export function leaveScreen() {
+  if (baseN > floor && shownN > baseN) return history.go(baseN - 1 - shownN);
+  back();
 }
 
 /** The screen showing now, or null. */

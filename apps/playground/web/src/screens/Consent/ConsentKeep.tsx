@@ -1,7 +1,8 @@
 import styles from "../../Playground.module.css";
 // Figma: S13's Panel/Qué guardamos 1184:160, on a screen of its own after the consent (FIGMA.md D61): its
 // one optional choice asked as two buttons of the same weight, Botón/Principal 160:1392, under
-// Pregunta/Base 161:2101. Nothing is chosen for the parent (D5): either answer goes on to the name.
+// Pregunta/Base 161:2101. Nothing is chosen for the parent (D5): either answer goes on to the name. The
+// question names both things the answer keeps or not, what is learnt and the written conversations.
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { consent } from "../../consent.ts";
 import { useT } from "../../hooks.ts";
@@ -22,7 +23,8 @@ export function ConsentKeep() {
       <div className="screen-body">
         <div className="question">
           <h2 className="question-title" id="p04-keep-title" tabIndex={-1} data-i18n="consent.keep_title">{t("consent.keep_title")}</h2>
-          <p className="question-help">
+          {/* What either answer is to: both buttons are described by it. */}
+          <p className="question-help" id="keep-help">
             <strong data-i18n="consent.keep_optional">{t("consent.keep_optional")}</strong>{" "}
             <span data-i18n="consent.keep_learning">{t("consent.keep_learning")}</span>{" "}
             <strong data-i18n="consent.keep_written">{t("consent.keep_written")}</strong>{" "}
@@ -38,8 +40,8 @@ export function ConsentKeep() {
         </div>
       </div>
       <div className={styles.screenFoot}>
-        <button type="button" className="primary" id="keep-yes" onClick={() => answer(true)} data-i18n="consent.keep_yes">{t("consent.keep_yes")}</button>
-        <button type="button" className="primary" id="keep-no" onClick={() => answer(false)} data-i18n="consent.keep_no">{t("consent.keep_no")}</button>
+        <button type="button" className="primary" id="keep-yes" aria-describedby="keep-help" onClick={() => answer(true)} data-i18n="consent.keep_yes">{t("consent.keep_yes")}</button>
+        <button type="button" className="primary" id="keep-no" aria-describedby="keep-help" onClick={() => answer(false)} data-i18n="consent.keep_no">{t("consent.keep_no")}</button>
       </div>
     </div>
   );

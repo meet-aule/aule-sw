@@ -40,9 +40,12 @@ for (const [language, keepOnSave] of [["es", false], ["en", true]] as const) {
     await next.click();
     // What is kept: a question and two answers, neither chosen for the parent.
     await expect(page.locator("#p04-keep-title")).toHaveText(
-      language === "es" ? "¿Quieres que Aule recuerde lo que aprende?" : "Would you like Aule to remember what they learn?",
+      language === "es"
+        ? "¿Quieres que Aule recuerde lo que aprende y guarde por escrito sus conversaciones?"
+        : "Would you like Aule to remember what they learn and keep a written record of their conversations?",
     );
-    await expect(yes).toHaveText(language === "es" ? "Sí, recordar" : "Yes, remember");
+    await expect(yes).toHaveText(language === "es" ? "Sí, guardar" : "Yes, keep them");
+    for (const answer of [yes, no]) await expect(answer).toHaveAttribute("aria-describedby", "keep-help");
     await expect(no).toHaveText(language === "es" ? "Ahora no" : "Not now");
     for (const answer of [yes, no]) await expect(answer).not.toHaveAttribute("aria-pressed");
     await expect(page.locator('section[data-screen="p04-keep"] .keep-card').getByRole("link")).toBeVisible();
@@ -91,5 +94,20 @@ test("revoking permission blocks Forward, and leaving an unfinished profile clea
   await permission.press("Space");
   await page.reload();
   await expect(permission).not.toBeChecked();
+  expect(saved).toEqual([]);
+});
+
+test("a double click on «Autorizo» leaves the question of what is kept unanswered", async ({ page }) => {
+  const saved = await openConsent(page, "es");
+  await page.locator("#consent").press("Space");
+  // The second click lands where «Sí, guardar» comes up, on the screens wide enough to put it there.
+  await page.locator("#consent-ok").dblclick();
+  await expect(page.locator("#p04-keep-title")).toBeVisible();
+  await page.waitForTimeout(700);
+  await expect(page.locator("#p04-keep-title")).toBeVisible();
+  await expect(page.locator("#child-name")).toBeHidden();
+  // Answered on purpose, it goes on.
+  await page.locator("#keep-no").click();
+  await expect(page.locator("#child-name")).toBeVisible();
   expect(saved).toEqual([]);
 });

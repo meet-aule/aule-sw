@@ -89,7 +89,8 @@ function page(address: string, recovery: Error | { available: boolean; [key: str
     ${home.match(/\nlet opened = [^\n]*\n/)?.[0]}
     ${["openedSession", "findResumable"].map((name) => source(home, name)).join("\n")}
     ${statementSource(app, "const STEP_TITLES ")}
-    ${["showLobbyStep", "showRecoverable", "offerRecovery", "screenAddress"].map((name) => source(app, name)).join("\n")}
+    ${["showLobbyStep", "toLobbyReady", "showRecoverable", "offerRecovery", "screenAddress"].map((name) => source(app, name)).join("\n")}
+    function askForMicrophone() {}
     // home.js's study(), for the student whose session a reload left open: A05.
     function study(id) {
       studied.push(id);
@@ -99,6 +100,7 @@ function page(address: string, recovery: Error | { available: boolean; [key: str
     need("student", () => true);
     need("session", () => room !== null);
     need("ended", () => true);
+    need("consent", () => true);
     onShow("home", () => findResumable());
     onShow("a05", () => offerRecovery());
     ({
@@ -197,6 +199,18 @@ test("a step A05 moves to in place keeps a repeat tap from landing on it, as a s
   assert.equal(browser.click("lobby-mic", 5150, 121, 501, 1, "touch"), false, "the same finger again");
   assert.equal(browser.click("lobby-mic", 5200, 300, 500, 1, "touch"), true, "a tap elsewhere is a new choice");
   assert.equal(browser.click("lobby-next", 7000, 120, 500, 1, "touch"), true, "and later, the same place too");
+});
+
+test("on a family's screen, the second click of a double click where the last screen's button was is not taken (D61)", () => {
+  const browser = page("https://playground.meetaule.com/session/");
+  browser.setAccount({ signed_in: true });
+  browser.go("p04");
+  // «Autorizo», then «Sí, guardar» comes up under the same pointer.
+  assert.equal(browser.click("consent-ok", 5000, 400, 600), true);
+  browser.go("p04-keep");
+  assert.equal(browser.click("keep-yes", 5120, 401, 601, 2), false, "the double click's second");
+  assert.equal(browser.click("keep-yes", 5200, 400, 700), true, "another place");
+  assert.equal(browser.click("keep-yes", 5900, 400, 600), true, "the same place, once the screen has settled");
 });
 
 test("returning straight to a recoverable session has no preceding tap to suppress", () => {

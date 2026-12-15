@@ -39,6 +39,9 @@ export const TAP_MS = 400;
 export const COACH_HOLD_MS = 600;
 /** When A05 says the first hint and the second, without a voice since. */
 export const HINTS_MS = Object.freeze([8000, 16000]);
+/** A level the check's bar visibly moves at, and how long after it last did the bar counts as still: no hint while it moves. */
+export const BAR_MOVES = 0.05;
+export const BAR_STILL_MS = 1000;
 // A meter's frame stands for the time until the next one, and never for more
 // than this: a page in the background draws no frames.
 const FRAME_MS = 100;

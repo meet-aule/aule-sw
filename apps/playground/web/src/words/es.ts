@@ -302,8 +302,8 @@ export default {
     agree_notebook: "las imágenes de su cuaderno",
     agree_purpose: "para revisar sus ejercicios.",
     // The optional choice on a screen of its own (D61): its question and its two answers, neither chosen for the parent.
-    keep_title: "¿Quieres que Aule recuerde lo que aprende?",
-    keep_yes: "Sí, recordar",
+    keep_title: "¿Quieres que Aule recuerde lo que aprende y guarde por escrito sus conversaciones?",
+    keep_yes: "Sí, guardar",
     keep_no: "Ahora no",
     keep_optional: "Opcional: recordar entre sesiones",
     keep_learning: "lo que aprende y lo que le gusta, y",
