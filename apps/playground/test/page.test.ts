@@ -1406,6 +1406,8 @@ test("the session is the screen's height: the board's page scrolls inside its fr
   const short = block("(max-width: 900px), (max-height: 500px)");
   assert.match(short, /\.mascot \{\s*width: 56px;\s*height: 56px;/);
   assert.match(short, /\.board-swap:not\(\[hidden\]\) \{\s*top: calc\(100% - var\(--frame\)\);/);
+  // As a tile in the board's corner it would stand over the end of the steps' strip, which stops short of it.
+  assert.match(css, /@media \(min-width: 901px\) and \(min-height: 501px\) \{\s*\.whiteboard:has\(> \.board-swap:not\(\[hidden\]\)\) \.work > \.board-controls \{\s*padding-inline-end: 116px;/);
   assert.equal(block("(max-width: 900px), (max-height: 639px)"), "");
   // On a screen up to 900 px tall A16's lines step aside for an exercise's card.
   assert.match(block("(max-width: 900px), (max-height: 900px)"), /:has\(#card:not\(\[hidden\]\)\) \.session-intro:not\(:empty\),/);
