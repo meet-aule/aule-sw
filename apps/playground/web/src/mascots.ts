@@ -9,9 +9,12 @@ import { MASCOTS as studentMascots, type Mascot } from "./contracts/student.ts";
 export const MASCOTS = Object.freeze(studentMascots);
 export type MascotId = Mascot;
 
+/** The mascots that are the engine's own characters; the others are Aule's (characters/). */
+export const STOCK_MASCOTS: readonly Mascot[] = Object.freeze(["miso", "hop", "bao"]);
+
 /** The engine starts a custom character on a stock element until its model is installed. */
 export function tileCharacter(id: Mascot): string {
-  return id === "miso" || id === "hop" || id === "bao" ? id : "mochi";
+  return STOCK_MASCOTS.includes(id) ? id : "mochi";
 }
 
 /** The mascot a student has before choosing one. */

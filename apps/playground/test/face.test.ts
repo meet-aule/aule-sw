@@ -12,9 +12,9 @@ import { runInNewContext } from "node:vm";
 
 import type { WobnimoMascotElement } from "wobnimo/element";
 import { testWindow } from "./support/dom.ts";
-import { customCharacters } from "../web/src/characters/index.ts";
+import { aule, customCharacters } from "../web/src/characters/index.ts";
 import { cuy } from "../web/src/cuy.ts";
-import { DEFAULT_MASCOT, MASCOTS } from "../web/src/mascots.ts";
+import { DEFAULT_MASCOT, MASCOTS, STOCK_MASCOTS } from "../web/src/mascots.ts";
 import { levelOf } from "../web/src/first-steps.ts";
 import { SPRITE, canDrawFaces, drawWhole, leaveOut, pixelsFor } from "../web/src/pixels.ts";
 import { functionSource, pageScript, statementSource } from "./support/page-code.ts";
@@ -92,7 +92,8 @@ function voicePage({ apple = false } = {}) {
   return { ...run, page, audio, face: () => $("mascot").getAttribute("state") };
 }
 
-for (const id of Object.keys(customCharacters)) {
+// Aule's own characters: the engine's three are checked in its package.
+for (const id of Object.keys(customCharacters).filter((id) => !(STOCK_MASCOTS as readonly string[]).includes(id))) {
   const path = id === "cuy" || id === "axolotl" ? id : "characters/" + id;
   test(`the ${id} passes the engine's own check, with no error and no warning`, async () => {
     const cli = join(dirname(createRequire(import.meta.url).resolve("wobnimo/package.json")), "dist", "cli.js");
@@ -106,6 +107,21 @@ for (const id of Object.keys(customCharacters)) {
     assert.equal(report.ok, true);
   });
 }
+
+test("a face that looks at you talks without the engine's speech marks, which on its cheeks read as tears; one in profile keeps them (D67)", () => {
+  for (const id of ["cuy", "axolotl", "miso", "hop", "bao"] as const) {
+    const fx = customCharacters[id]?.fx;
+    assert.deepEqual(fx?.syllable, [], id);
+    assert.ok(fx?.replace?.includes("syllable"), id);
+  }
+  for (const id of ["rex", "spinosaurus", "velociraptor", "hummingbird", "platypus"] as const) {
+    assert.equal(customCharacters[id]?.fx?.replace?.includes("syllable") ?? false, false, id);
+  }
+  // Every mascot is drawn from the page's own copy, the engine's three included; Aule's face is the cuy's.
+  assert.deepEqual(MASCOTS.filter((id) => !customCharacters[id]), []);
+  assert.equal(aule, customCharacters.cuy);
+  assert.equal(aule.id, cuy.id);
+});
 
 test("the cuy acts out every state the page asks its face for", () => {
   assert.equal(cuy.id, "cuy");
@@ -187,7 +203,7 @@ async function loadFaces(webgl2: boolean) {
   const start = app.match(/\nif \(canDrawFaces\(\)\) \{[^]*?\n\}\n/)?.[0];
   assert.ok(start, "the faces' start");
   runInNewContext(start, {
-    $, cuy, customCharacters, MASCOTS, DEFAULT_MASCOT,
+    $, aule, customCharacters, MASCOTS, DEFAULT_MASCOT,
     worn: "rex",
     wear: (mascot: string) => { seen.worn.push(mascot); seen.did.push("wear"); },
     faces: { still: (id: string) => seen.stills.push(id), draw: () => seen.did.push("draw") },
@@ -209,7 +225,7 @@ test("with WebGL2 the four faces are the cuy, given before their pixels, and the
   assert.equal(faces.asked, 1, "asked once");
   const pets = MASCOTS.map((id) => `pet-${id}`);
   assert.deepEqual(faces.pixelated.map(([id]) => id), ["mascot", "check-face", "ended-face", "entry-face", ...pets]);
-  for (const [id, spec] of faces.pixelated.slice(0, 4)) assert.equal(spec, cuy, id);
+  for (const [id, spec] of faces.pixelated.slice(0, 4)) assert.equal(spec, aule, id);
   for (const [id, spec] of faces.pixelated.slice(4)) {
     const mascot = MASCOTS.find((name) => id === `pet-${name}`);
     assert.ok(mascot, id);
