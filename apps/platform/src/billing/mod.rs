@@ -177,6 +177,7 @@ async fn save_agreement(
     if row.cancelled_at.is_some() && value.status != "cancelled" {
         return Ok(row);
     }
+    let first_cancel = row.cancelled_at.is_none();
     let mut model = row.into_active_model();
     model.provider_id = Set(Some(value.id));
     model.status = Set(value.status.clone());
@@ -184,7 +185,12 @@ async fn save_agreement(
     model.updated_at = Set(crate::when::now());
     model.checked_at = Set(Some(crate::when::now()));
     if value.status == "cancelled" {
-        model.cancelled_at = Set(Some(crate::when::now()));
+        // The first time the provider says so is when it was cancelled. A later check keeps that
+        // date: moved to each check's time, the 90 days `schedule` keeps checking a cancelled plan
+        // never ran out, and it was asked about every 15 minutes for ever.
+        if first_cancel {
+            model.cancelled_at = Set(Some(crate::when::now()));
+        }
         model.active_family_id = Set(None);
     }
     let updated = model.update(&txn).await?;

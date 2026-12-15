@@ -243,6 +243,25 @@ async fn billing_recovers_ambiguous_creation_and_cancellation_keeps_paid_time(po
     assert!(state.cancelled_at.is_some());
 }
 #[sqlx::test(migrations = false)]
+async fn a_cancelled_plan_keeps_the_day_it_was_cancelled_when_checked_again(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let (app, _) = configured(pool);
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    let row = subscribe(&app, &token).await;
+    assert_eq!(
+        app.call(Method::POST, "/v1/me/billing/cancel", Some(&token), Some(json!({}))).await.0,
+        StatusCode::OK
+    );
+    let first = checkout::Entity::find_by_id(row.id).one(&app.state.db).await.unwrap().unwrap();
+    assert!(first.cancelled_at.is_some());
+    // The schedule checks a cancelled plan for 90 days after it was cancelled: a check that moved the
+    // date to its own time kept a cancelled plan asked about every 15 minutes, with no end.
+    billing::reconcile_checkout(&app.state, row.id).await.unwrap();
+    let again = checkout::Entity::find_by_id(row.id).one(&app.state.db).await.unwrap().unwrap();
+    assert_eq!(again.status, "cancelled");
+    assert_eq!(again.cancelled_at, first.cancelled_at);
+}
+#[sqlx::test(migrations = false)]
 async fn billing_refuses_account_erasure_until_remote_renewal_has_stopped(pool: PgPool) {
     aule_platform::migrate(&pool).await.unwrap();
     let (app, provider) = configured(pool);
