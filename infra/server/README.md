@@ -4,7 +4,7 @@ What runs on aule-prod outside the containers, kept here so a new server can be 
 
 | File | On the server | What it does |
 |---|---|---|
-| `aule-compose.sh` | `/etc/aule/aule-compose.sh` | `docker compose` for this repository with the server's settings: `sudo -u aule-admin /etc/aule/aule-compose.sh up -d --build <service>`, or CI's images once `/etc/aule/images.env` is there ([Deploying from CI's images](#deploying-from-cis-images)). It passes the console and the device bridge their own env files once they are there |
+| `aule-compose.sh` | `/etc/aule/aule-compose.sh` | `docker compose` for this repository with the server's settings: `sudo -u aule-admin /etc/aule/aule-compose.sh up -d --build <service>`, or CI's images once `/etc/aule/images.env` is there ([Deploying from CI's images](#deploying-from-cis-images)). The tutor is deployed with `agent-swap`, which ends no session ([Deploying the tutor](#deploying-the-tutor)). It passes the console and the device bridge their own env files once they are there |
 | `aule-smoke.sh` | (run from the checkout, `/opt/aule-sw/infra/server/aule-smoke.sh`) | What to run right after a deploy: every service up and answering, the worker on the platform's image, and a name read as a child's name is ([After a deploy](#after-a-deploy)) |
 | `aule-origin-guard.sh`, `aule-origin-guard.service` | `/etc/aule/aule-origin-guard.sh`, `/etc/systemd/system/aule-origin-guard.service` | Keeps this repository's ports behind the Cloudflare Tunnel (8090, 8092) closed to everyone but this machine, from boot; `--cloudflare` is the way back. The store's port (8080) is ufw's |
 | `aule-backup.sh` | `/etc/aule/aule-backup.sh` | Compressed, unencrypted backup of the database, every six hours |
@@ -16,8 +16,97 @@ What runs on aule-prod outside the containers, kept here so a new server can be 
 
 Each image carries the commit it is built from ([RELEASING.md](../../RELEASING.md)), so
 after any new commit a rebuilt service restarts even when its own code did not change.
-Name only the services that changed. Restarting `agent` ends the sessions in progress,
-so name it, or no service (which rebuilds them all), only when no session is open.
+Name only the services that changed. The tutor is never named: `agent-swap` deploys it,
+with sessions open ([Deploying the tutor](#deploying-the-tutor)). No service named, `up`
+rebuilds them all, the tutor's two slots included: only when no session is open.
+
+### Deploying the tutor
+
+The tutor runs in one of two slots of `compose.yaml`, `agent` and `agent-b` (containers
+`aule-sw-agent-1` and `aule-sw-agent-b-1`). They are one definition: the same image,
+settings and agent name, with the second's health endpoint on port 8082 instead of 8081,
+since both listen on the host's network. LiveKit gives each new session to a worker
+registered under that name, so while both run, both take sessions.
+
+A worker that is stopped tells LiveKit it is full, refuses every new session and lets each
+one in progress end (LiveKit Agents' drain). It stops by itself after its last session, at
+once if it has none, or after `DRAIN_SECONDS` in `apps/agent/src/aule_agent/worker.py`
+(2 h 15 min: the longest a session can run, 120 minutes, and a margin), closing those
+left. `stop_grace_period` (2 h 16 min) is how long Docker waits before it kills it.
+
+With sessions open or not:
+
+```sh
+sudo -u aule-admin bash -c 'umask 002; /etc/aule/aule-compose.sh <the -f files of every command here> agent-swap'
+```
+
+It takes no argument after `agent-swap`; Compose's own options go before it. In order, it:
+
+1. refuses while both slots run: the one the last swap stopped still drains
+   (`docker ps --filter name=aule-sw-agent`). Swap once one of them has stopped;
+2. refuses when the two slots, as Compose makes them from the files given, differ in
+   more than their names, health ports and image names: a file that gives `agent` a
+   setting and not `agent-b`. Neither is printed;
+3. pulls the other slot's image (CI's images), or builds it here;
+4. runs `python -m aule_agent.worker check` in a one-off container of it: its settings,
+   and both safety gates answering. If it fails, nothing has changed;
+5. starts it and waits up to three minutes for it to be healthy, that is, registered with
+   LiveKit. If it is not, it stops it, and the slot that ran goes on serving;
+6. stops the slot that ran, in the background: it takes no new session and stops once its
+   last one has ended. Its lines go to the system log, `journalctl -t aule-agent-swap`.
+
+The command ends there, a minute or two after it started. `aule-compose.sh` refuses `up`,
+`create` and `restart` that name `agent` or `agent-b`: done in place, they would leave no
+worker for a new session until the last one in progress ends. `stop agent` drains the slot
+as the swap does, but waits for it. Of the two slots, a stopped one stays stopped through a
+reboot, as any service stopped by hand.
+
+After the swap, `aule-smoke.sh` ([After a deploy](#after-a-deploy)) names the slots that
+serve: one, or both while the other drains. The [watch](../watch/README.md) reads the
+same.
+
+**The way back** is another swap, to the previous commit: with CI's images,
+
+```sh
+sudo -u aule-admin env AULE_IMAGE_TAG=<previous commit> bash -c 'umask 002; /etc/aule/aule-compose.sh <the -f files> agent-swap'
+```
+
+and building here, the checkout brought back to it, then the swap. While the slot the last
+swap stopped still drains, no swap runs. To go back before it has drained, end its
+sessions first, which the children on it hear as a dropped session:
+`/etc/aule/aule-compose.sh <the -f files> stop --timeout 30 <the draining slot>`, then the
+swap.
+
+**Memory.** Each slot has the same limit, `AULE_AGENT_MEMORY` (6g in `aule-compose.sh`). A
+worker takes about 900 MB idle and about 110 MB more for each session. One slot runs most of
+the time, as one worker did before; while one drains, both run, which is about 900 MB more
+than one worker for as long as the drain lasts, and each session where it is. The two limits
+together are more than the server has: they bound each slot, not both. Check that
+`free -m` leaves at least a gigabyte available before the first swap.
+
+**The first time** on a server that ran a single `agent`:
+
+1. Each file given with `-f` on this server that names `agent` gives `agent-b` the same
+   (step 2 above checks it). A YAML anchor keeps them one:
+
+   ```yaml
+   services:
+     agent: &tutor
+       environment:
+         AULE_EXAMPLE_SETTING: "1"
+     agent-b: *tutor
+   ```
+
+2. Nothing listens on port 8082: `ss -ltn 'sport = :8082'` prints its header alone.
+3. This `aule-compose.sh` into `/etc/aule/`, the previous copy kept, from the checkout at the
+   merged commit: `sudo cp -p /etc/aule/aule-compose.sh /etc/aule/aule-compose.sh.before-agent-swap && sudo cp infra/server/aule-compose.sh /etc/aule/aule-compose.sh`.
+4. The swap. `agent`, started before it had a grace period, gets agent-b's from the swap;
+   its image predates `DRAIN_SECONDS` and drains for LiveKit's default hour, so a session
+   still running an hour after this swap is closed.
+5. `aule-smoke.sh`, then the watch from this commit (`infra/watch/README.md`), which reads
+   the slots' health checks: the first `agent` had none, and the watch passes over it.
+
+The next deploy swaps back to `agent`, and so on.
 
 ### Deploying from CI's images
 
@@ -49,8 +138,8 @@ sudo -u aule-admin bash -c 'umask 002; /etc/aule/aule-compose.sh pull <services>
 ```
 
 `pull` fetches while the services run; `up` then only swaps them. A deploy's rules stay: only
-the services that changed, `platform worker` together, `agent` with no session open, and
-`aule-smoke.sh` after. Elsewhere in this page, `up -d --build <service>` becomes this line.
+the services that changed, `platform worker` together, the tutor with `agent-swap`
+([Deploying the tutor](#deploying-the-tutor)), and `aule-smoke.sh` after. Elsewhere in this page, `up -d --build <service>` becomes this line.
 `"commit"` in `curl -s 127.0.0.1:8091/healthz` names the platform's commit, and
 `docker inspect -f '{{.Config.Image}}' aule-sw-<service>-1` the image a service runs.
 
@@ -153,7 +242,7 @@ Keep names, contact details and access information in the private notes.
 
 | Check | What the incoming operator verifies |
 |---|---|
-| Open tutoring sessions | Open **En vivo** in the team console and refresh. Record the count only. Before restarting a tutoring service, confirm `select count(*) from sessions where status <> 'ended'` is zero. Defer the restart if the result is unavailable or positive. |
+| Open tutoring sessions | Open **En vivo** in the team console and refresh. Record the count only. Before restarting a tutoring service, confirm `select count(*) from sessions where status <> 'ended'` is zero. Defer the restart if the result is unavailable or positive. The tutor itself needs no such wait: `agent-swap` ends no session ([Deploying the tutor](#deploying-the-tutor)). |
 | Inside and outside observations | With existing read access, check the contents and modification time of `~/.local/state/aule/watch.failing.observed` on the primary as the watch user and `~/.local/state/aule/watch-outside.failing.observed` on the outside host as its watch user. Both update every five minutes. A fresh blank observation means its checks passed. Escalate a stale or missing observation or a named failure using the [watch guide](../watch/README.md). |
 | Restore and offsite copy | On the primary, read the epoch in `/home/aule-admin/.local/state/aule/restore.ok`. A successful [weekly restore](#weekly-restore) must be less than eight days old. On the offsite host, as the watch user, run `python3 ~/.local/lib/aule/offsite-health.py check /var/tmp/aule-backup-health/latest.json`. Exit zero confirms the [copy's integrity and freshness](#offsite-copy-health) were verified within 26 hours. Escalate failures or a missing or future restore stamp. Beside the restore stamp, `backup-fetch.ok` holds the epoch of the [home server's last fetch](#the-home-servers-fetch): less than 26 hours old, or that host is not coming for the backups. |
 

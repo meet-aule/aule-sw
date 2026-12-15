@@ -98,6 +98,30 @@ same_image() {
   return 1
 }
 
+# The tutor runs in one of two slots, agent and agent-b, and in both while the one a deploy
+# left drains its sessions (README.md: Deploying the tutor). Its health check passes once
+# LiveKit has registered it: one slot at least must pass, and none that runs may fail. A
+# slot without a check is one started before compose.yaml gave it one.
+tutor() {
+  local slot status serving=()
+  for slot in agent agent-b; do
+    running "aule-sw-$slot-1" >/dev/null || continue
+    status=$(docker inspect -f '{{.State.Health.Status}}' "aule-sw-$slot-1" 2>/dev/null)
+    case "$status" in
+      healthy) serving+=("$slot") ;;
+      unhealthy)
+        echo "$slot is unhealthy"
+        return 1
+        ;;
+    esac
+  done
+  if [ "${#serving[@]}" = 0 ]; then
+    echo "no slot is running and healthy"
+    return 1
+  fi
+  echo "${serving[*]}"
+}
+
 # The readers of a child's name, asked in the platform's container with its own
 # settings. Its lines say which readers there are and what each name was read
 # as; other lines, which could be a log, are left out.
@@ -116,7 +140,7 @@ check "worker" running aule-sw-worker-1
 check "worker on the platform's image" same_image
 check "session page" answers http://127.0.0.1:8090/session/healthz
 check "team console" answers http://127.0.0.1:8092/healthz
-check "tutor (voice agent)" answers http://127.0.0.1:8081/
+check "tutor (voice agent)" tutor
 # No default: an address the platform does not use would pass or fail for nothing.
 if [ -n "${AULE_LIVEKIT_PROBE_URL:-}" ]; then
   check "LiveKit" answers "$AULE_LIVEKIT_PROBE_URL"

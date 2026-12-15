@@ -239,6 +239,8 @@ still waits.
 
 The platform sets every session's length when it opens the room, and sends it in the dispatch as `limit_minutes`: the deployment's length, a primary pupil's plan with its extra minutes, or less when that is all a family has left. The agent ends a session it was dispatched by the platform at that limit, or at its own `AULE_SESSION_MAX_MINUTES` ceiling when that is shorter, and says beforehand that the end is near: five minutes before, or two in a session shorter than ten minutes. A dispatch without a whole number of minutes from 1 to 120 gets the ceiling, and the log says `the platform's session limit is not used`, as a warning, with why (`missing` or `malformed`) and the minutes used instead; never what the dispatch said.
 
+Stopped (SIGTERM, as a deploy stops it), the worker takes no new session and lets each one in progress end, for at most the longest a session runs (120 minutes) and 15 minutes more, `DRAIN_SECONDS` in `worker.py`; then it closes those left. A deploy starts a second worker first, so that a new session always finds one ([infra/server/README.md](../../infra/server/README.md#deploying-the-tutor)).
+
 ### Primary pupils
 
 For pupils in grades P1–P6, the team sets the planned minutes and optional extra minutes in the admin panel. The platform sends the two deadlines when it opens the room. These settings apply to new sessions. The agent respects its own `AULE_SESSION_MAX_MINUTES` ceiling as well.
