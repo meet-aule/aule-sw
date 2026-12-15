@@ -127,8 +127,10 @@ test("Back keeps an unfinished name and grade until the family returns home", as
   await page.locator("#child-name-form").evaluate((form: HTMLFormElement) => form.requestSubmit());
   await page.locator("#consent").press("Space");
   await page.locator("#child-name-form").evaluate((form: HTMLFormElement) => form.requestSubmit());
-  await page.locator("#consent-ok").click();
-  await page.locator("#keep-no").click();
+  // By the keyboard: on a phone «Ahora no» sits where «Autorizo» was (D20).
+  await page.locator("#consent-ok").press("Enter");
+  await expect(page.locator("#p04-keep-title")).toBeVisible();
+  await page.locator("#keep-no").press("Enter");
   await expect(name).toHaveValue("Mati_Luz");
   await expect(grade).toHaveValue("P3");
   await page.goBack();
