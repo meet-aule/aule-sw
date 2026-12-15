@@ -1305,7 +1305,7 @@ test("the board gives a drawing and the camera the room they need, and the camer
   // screen leaves, up to a square, the card waits and the conversation keeps its newest words.
   const one = block("(max-width: 900px) and (min-height: 640px), (max-width: 559px)");
   assert.match(one, /\.stage\[data-shows="camera"\] > \.camera-view \{\s*height: clamp\(160px, min\(calc\(100vw - 2 \* \(var\(--edge\) \+ var\(--frame\) \+ 1px\) - 32px\), calc\(100vh - 520px\)\), 520px\);/);
-  assert.match(one, /\.screen\[data-screen="session"\]\[data-board-panel\] \{\s*--chat-least: 112px;/);
+  assert.match(one, /\.screen\[data-screen="session"\]\[data-board-panel\] \{\s*--chat-least: 86px;/);
   // On a short phone the conversation steps aside while the child aims: what the camera sees is 160 px or more.
   const short = block("(max-width: 559px) and (max-height: 620px)");
   // There the conversation keeps 160 px, so the rows fit a 375 × 553 screen and the board shows its drawing.
@@ -1314,7 +1314,10 @@ test("the board gives a drawing and the camera the room they need, and the camer
   assert.match(short, /\.stage\[data-shows="camera"\] > \.camera-view \{\s*height: clamp\(160px, calc\(100vh - 400px\), 520px\);/);
   // While the board takes an answer it has the same room; the page marks it, as :has() is missing
   // before Safari 15.4 (board-answer.ts). test/browser/board-finger.spec.ts measures it.
-  assert.match(one, /html\[data-answering\] \.screen\[data-screen="session"\] \{\s*--chat-least: 112px;/);
+  assert.match(one, /html\[data-answering\] \.screen\[data-screen="session"\] \{\s*--chat-least: 86px;/);
+  // At its least the conversation is its box to type in alone: a strip of its list cut its last line.
+  assert.match(css, /\.session-chat \{[^}]*container: chat \/ size;/);
+  assert.match(css, /@container chat \(max-height: 140px\) \{[^{}]*\.talking \.session-chat #transcript \{\s*flex: 0 0 0px;\s*min-height: 0;\s*padding-block: 0;\s*overflow: hidden;/);
   assert.match(one, /\.stage\[data-shows="camera"\] ~ \.card \{\s*display: none;/);
   // Under 901 px, and on a screen up to 900 px tall, A16's lines step aside while a drawing or the
   // camera shows: out of sight, not out of the tree, since the first is a status.
