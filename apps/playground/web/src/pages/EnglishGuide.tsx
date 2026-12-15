@@ -53,9 +53,9 @@ export function EnglishGuide() {
           <li>With your account open, choose your child and what they want to do today: finish homework, review for a test or learn something new.</li>
           <li>Before starting, the browser asks to use the microphone. If the bar moves when your child talks, Aule can hear them.</li>
           <li>The camera is optional, and the browser asks for it only when it is turned on: it lets your child show their notebook to Aule.</li>
-          <li>Your child talks with Aule by voice. If <span lang="es">«Mantén pulsado para hablar»</span> (hold to talk) appears, they hold that red button while they speak. They can also type.</li>
+          <li>Your child talks with Aule by voice. If the bar <span lang="es">«Mantén pulsado para hablar»</span> (hold to talk) appears, they hold it while they speak. They can also type.</li>
           <li>Aule shows exercises on the screen and gives hints, without giving away the answer.</li>
-          <li>The session ends when your child says goodbye or presses <span lang="es">«Terminar»</span> (end), or when the time is up.</li>
+          <li>The session ends when your child says goodbye, when they tap <span lang="es">«Herramientas»</span> (tools), then <span lang="es">«Salir»</span> (leave) and confirm with <span lang="es">«Terminar»</span> (end), or when the time is up.</li>
           <li>Afterwards, tap <span lang="es">«Ver resúmenes»</span> (see summaries) beside your child to read their latest sessions and what to work on next, without opening their settings.</li>
         </ul>
         <h3>What your child needs</h3>

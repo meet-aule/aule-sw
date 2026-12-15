@@ -375,6 +375,26 @@ test("every «…» a guide quotes is the page's own words, and the English guid
   assert.doesNotMatch(guides.en, /asks to use the microphone and the camera/);
 });
 
+test("the guides and the documentation name the session's controls as the screen has them", () => {
+  // They sent a family to «ese botón rojo», to «Terminar» alone, to «Tómale foto a tu cuaderno o
+  // libro» and to arrows under the board: controls the session's screen has not shown since D58.
+  // Their words were still among the page's, so the test above could not tell.
+  for (const guide of Object.values(guides)) assert.doesNotMatch(guide, /botón rojo|red button/);
+  for (const [guide, words] of [[guides.es, es], [guides.en, es]] as const) {
+    for (const key of ["talk_hold", "tools", "tool_exit", "end_session"] as const) assert.ok(guide.includes(`«${words.first[key]}»`), key);
+  }
+  const quoted = { es: (label: string) => `«${label}»`, en: (label: string) => `“${label}”` };
+  for (const [lang, words] of [["es", es], ["en", en]] as const) {
+    const says = (sentence: string, keys: readonly (keyof typeof es.first)[]) => {
+      for (const key of keys) assert.ok(sentence.includes(quoted[lang](words.first[key])), `${lang} ${key}: ${sentence}`);
+    };
+    says(words.docs.talk, ["talk_hold"]);
+    says(words.docs.board_review, ["tools", "tool_replay", "tool_expand", "tool_print"]);
+    says(words.docs.photo, ["tools", "cam_label", "camera_send", "camera_cancel"]);
+    assert.ok(!words.docs.photo.includes(words.first.show_work), `${lang}: the photo is taken from the tools`);
+  }
+});
+
 test("the guide says the plan in the landing's words, and the child's needs", () => {
   const text = (page: string) => page.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
   const es = text(guides.es);

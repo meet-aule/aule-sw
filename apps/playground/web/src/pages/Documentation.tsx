@@ -79,14 +79,14 @@ export function Documentation() {
             </section>
             <section aria-labelledby="conversation">
               <h2 id="conversation" tabIndex={-1} data-i18n="docs.conversation">Voz y escritura</h2>
-              <p data-i18n="docs.talk">Para pedir una pista, cuéntale a Aule qué intentaste y en qué paso te quedaste. Si aparece el botón para hablar, mantenlo pulsado mientras explicas tu idea.</p>
+              <p data-i18n="docs.talk">Para pedir una pista, cuéntale a Aule qué intentaste y en qué paso te quedaste. Si aparece la barra «Mantén pulsado para hablar», mantenla pulsada mientras explicas tu idea.</p>
               <p data-i18n="docs.type">Puedes escribir en el chat durante la tutoría. Desplázate hacia arriba para releer una respuesta y usa el enlace al último mensaje para seguir la conversación.</p>
             </section>
             <section aria-labelledby="whiteboard">
               <h2 id="whiteboard" tabIndex={-1} data-i18n="docs.board">Pizarra y cuaderno</h2>
               <p data-i18n="docs.draw">Cuando Aule dibuje una figura, toca la parte que te interesa y pregunta por ella. Si estás comparando dos rectángulos, mueve el ancho para ver cómo cambia la forma con el mismo perímetro.</p>
-              <p data-i18n="docs.board_review">Usa las flechas bajo la pizarra para volver a un paso. Puedes ampliarlo, reproducir la explicación o preguntarle a Aule por ese dibujo. Para guardar los pasos y sus explicaciones, elige el botón de imprimir antes de terminar la sesión.</p>
-              <p data-i18n="docs.photo">Para consultar un ejercicio en papel, elige «Tómale foto a tu cuaderno o libro». Encuadra la página en la vista previa y pulsa «Listo» cuando quieras mostrársela a Aule. «Cancelar» cierra la cámara.</p>
+              <p data-i18n="docs.board_review">Para volver a un paso de la pizarra, toca «Herramientas» y luego «Repetir»: las flechas te llevan al paso, y puedes reproducir la explicación o preguntarle a Aule por ese dibujo. «Agrandar» lo muestra más grande. Para guardar los pasos y sus explicaciones, toca «Imprimir» antes de terminar la sesión.</p>
+              <p data-i18n="docs.photo">Para consultar un ejercicio en papel, toca «Herramientas» y luego «Cámara», y elige si tomas la foto con este equipo o con tu celular. Encuadra la página y toca «Listo» cuando quieras mostrársela a Aule. «Cancelar» cierra la cámara.</p>
               <a href="resources" data-docs-link="" data-i18n="docs.practice">Abrir una actividad de fracciones</a>
             </section>
             <section aria-labelledby="progress">
