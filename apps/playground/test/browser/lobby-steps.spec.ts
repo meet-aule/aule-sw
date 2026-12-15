@@ -58,15 +58,22 @@ test("A05 asks one thing a step, and the microphone only on its own step", async
   await expect(title).toHaveText("Así hablas con Aule");
   await expect(title).toBeFocused();
   await expect(page.locator("#pets")).toBeHidden();
-  await expect(page.locator("#lobby-teach")).toHaveText(/barra espaciadora|el botón/);
+  const teach = page.locator("#lobby-teach");
+  await expect(teach).toHaveText(/barra\sespaciadora|el\sbotón/);
+  await expect(teach).toBeVisible();
   const talk = page.locator("#lobby-talk");
   await expect(talk).toBeEnabled();
   await expect(talk).toHaveAttribute("aria-pressed", "false");
   await expect(page.locator("#check-status")).toHaveText("");
   // The space bar holds it, wherever the focus is, and letting go ends it.
+  const bar = (await talk.boundingBox())!;
   await page.keyboard.down("Space");
   await expect(talk).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("#check-status")).toHaveText("Sigue pulsando mientras hablas.");
+  // The check's line takes the teaching line's place while it has one, so the bar stays where it was. The
+  // fake microphone's tone can be heard as soon as it is held.
+  await expect(page.locator("#check-status")).toHaveText(/^(Sin soltar, di «Hola,\sAule»\.|Te escucho\.)$/);
+  await expect(teach).toBeHidden();
+  expect((await talk.boundingBox())!.y).toBe(bar.y);
   await page.keyboard.up("Space");
   await expect(talk).toHaveAttribute("aria-pressed", "false");
   await expect(page.locator("#mic-retry")).toBeHidden();

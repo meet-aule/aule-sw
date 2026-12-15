@@ -629,6 +629,10 @@ test("a microphone A05 cannot use is said in a status line, and its talk button 
   assert.match(talk, /\bdisabled\b/);
   assert.match(talk, /<span class="talk-level" aria-hidden="true"><span id="lobby-level"><\/span><\/span>/);
   assert.match(css, /\.talk:disabled \{\s*background: var\(--line\);/);
+  // The check's line takes the teaching line's place, right above the bar, while it has one (D66).
+  assert.match(html, /<div class="lobby-say"><p class="ink-text lobby-teach" id="lobby-teach"><\/p><p class="check-status" id="check-status" role="status"><\/p><\/div>/);
+  assert.ok(html.indexOf('id="check-status"') < html.indexOf('id="lobby-talk"'), "above the bar");
+  assert.match(css, /\.lobby-say:has\(\.check-status:not\(:empty\)\) \.lobby-teach \{\s*visibility: hidden;/);
   assert.match(html, /id="join-status"[^>]*role="status"/);
 });
 

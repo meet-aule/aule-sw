@@ -31,7 +31,13 @@ export function DeviceLobby() {
             <div className="check-face face-box">
               <wobnimo-mascot id="check-face" character="mochi" state="idle" floor="0" aria-hidden="true"></wobnimo-mascot>
             </div>
-            <p className="ink-text lobby-teach" id="lobby-teach"></p>
+            {/* The line that teaches, and in its place the check's while it has one: right above the bar, as
+                 the session's coach is, where a thumb on the bar does not cover it, and in one place, so the
+                 bar does not move under it when the check speaks. */}
+            <div className="lobby-say">
+              <p className="ink-text lobby-teach" id="lobby-teach"></p>
+              <p className="check-status" id="check-status" role="status"></p>
+            </div>
           </div>
           <button type="button" className="talk" id="lobby-talk" aria-pressed="false" aria-keyshortcuts="Space" disabled>
             <span className="icon" data-icon="mic" aria-hidden="true"></span>
@@ -39,7 +45,6 @@ export function DeviceLobby() {
             <span className="talk-level" aria-hidden="true"><span id="lobby-level"></span></span>
           </button>
           <div className="check-words">
-            <p className="check-status" id="check-status" role="status"></p>
             {/* What an adult can do about a microphone that cannot be used: under the child's line, in
                  smaller type, and not a live region, since the line above is one (D33). */}
             <p className="device-note check-help" id="check-help"></p>

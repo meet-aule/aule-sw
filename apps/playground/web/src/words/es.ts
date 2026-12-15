@@ -723,8 +723,8 @@ export default {
     // A05 in steps (D61): the second's title and the third's, and «Seguir» from one to the next.
     // The microphone's step teaches the session's way to talk (AUL-59, D66).
     mic_title: "Así hablas con Aule",
-    hold_key: "Mantén presionada la barra espaciadora y di «Hola, Aule».",
-    hold_touch: "Mantén pulsado el botón y di «Hola, Aule».",
+    hold_key: "Mantén presionada la barra\u00a0espaciadora y di «Hola,\u00a0Aule».",
+    hold_touch: "Mantén pulsado el\u00a0botón y di «Hola,\u00a0Aule».",
     ready_title: "Todo está listo",
     lobby_next: "Seguir",
     // A05's mascots (AUL-11): the question over them and each animal's name (mascots.js MASCOTS).
@@ -747,7 +747,7 @@ export default {
     mic_off_short: "Micrófono apagado",
     cam_label: "Cámara",
     // A05's check, which hears only while the button is held: what the status line says.
-    check_prompt: "Sigue pulsando mientras hablas.",
+    check_prompt: "Sin soltar, di «Hola,\u00a0Aule».",
     check_heard: "Te escucho.",
     check_quiet: "Acércate un poco y habla como siempre.",
     check_other_app: "Si otra app está usando el micrófono, ciérrala y toca «Intentar otra vez».",

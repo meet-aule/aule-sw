@@ -27,7 +27,8 @@
 .screen[data-screen="a05"] .ink-text { font: 400 1.125rem/1.5 var(--sans); }
 .screen[data-screen="a05"] .device-rows { grid-template-columns: minmax(0, 1fr); gap: 20px; }
 /* The microphone's step (D66): Aule's face, the one chosen, large over the line that teaches the session's way
-   to talk; then the session's own talk bar, and the check under it. */
+   to talk, whose place the check's line takes while it has one; then the session's own talk bar, and under it
+   what an adult can do when the microphone cannot be used. */
 .screen[data-screen="a05"] .mic-check {
   display: grid;
   justify-items: center;
@@ -36,11 +37,12 @@
   text-align: center;
 }
 .screen[data-screen="a05"] .check-face { width: 144px; height: 144px; }
-.screen[data-screen="a05"] .lobby-teach { max-width: 32ch; text-wrap: balance; }
+.screen[data-screen="a05"] .lobby-say { display: grid; place-items: center; }
+.screen[data-screen="a05"] .lobby-say > * { grid-area: 1 / 1; max-width: 32ch; text-wrap: balance; }
+.screen[data-screen="a05"] .lobby-say:has(.check-status:not(:empty)) .lobby-teach { visibility: hidden; }
 .screen[data-screen="a05"] #lobby-talk { --bar: 56px; }
-.screen[data-screen="a05"] :is(.device-note, .check-status) {
-  font: 400 1rem/1.5 var(--sans);
-}
+.screen[data-screen="a05"] .device-note { font: 400 1rem/1.5 var(--sans); }
+.screen[data-screen="a05"] .check-status { font: 400 1.125rem/1.5 var(--sans); }
 .screen[data-screen="a05"] .check-words { justify-items: center; text-align: center; }
 @media (min-width: 768px) {
   .screen[data-screen="a05"] .check-face { width: 176px; height: 176px; }
