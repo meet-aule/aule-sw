@@ -1,5 +1,6 @@
 //! Add the family's free sessions and what to reinforce to a student's early
-//! summaries, and email a family once when its trial ends. No sales message is
+//! summaries, and a diagnosis asked again to the summary of the session that
+//! asked it; email a family once when its trial ends. No sales message is
 //! stored in the child's history.
 
 use std::collections::BTreeSet;
@@ -12,6 +13,7 @@ use super::{greeted, links, recipients};
 use crate::entity::guardian;
 use crate::error::ApiResult;
 use crate::plans::{self, Plan};
+use crate::practice::recheck;
 use crate::state::AppState;
 use crate::{billing, learning, when};
 
@@ -32,6 +34,9 @@ enum Reinforce {
 
 /// What a summary email adds to the summary in the app.
 pub(super) struct Extras {
+    /// The diagnoses this session asked again, by the catalog's name of
+    /// their skill. Spanish only, like what to reinforce.
+    measured: Vec<(String, recheck::Measured)>,
     reinforce: Option<Reinforce>,
     /// The family's free sessions left, with the student's first summary.
     left: Option<i64>,
@@ -39,6 +44,13 @@ pub(super) struct Extras {
 
 impl Extras {
     pub(super) fn append(&self, language: &str, text: &mut String) {
+        if language == "es" && !self.measured.is_empty() {
+            text.push_str("\n\nCon las mismas preguntas de su diagnóstico");
+            for (name, measured) in &self.measured {
+                let recheck::Measured { asked, before, after, .. } = measured;
+                text.push_str(&format!("\n• {name}: antes {before} de {asked}, hoy {after} de {asked}"));
+            }
+        }
         match (language, &self.reinforce) {
             ("es", Some(Reinforce::Later)) => {
                 text.push_str("\n\n");
@@ -150,7 +162,20 @@ pub(super) async fn summary_extras(
     } else {
         None
     };
-    Ok(Some(Extras { reinforce, left }))
+    let measured = if spanish {
+        let found = recheck::measured_in(&recheck::probes(db, child_id).await?, session_id);
+        let catalog = if found.is_empty() { Vec::new() } else { learning::catalog(db).await? };
+        found
+            .into_iter()
+            .filter_map(|measured| {
+                let name = catalog.iter().find(|skill| skill.id == measured.skill_id)?.name.trim();
+                (!name.is_empty()).then(|| (name.to_string(), measured))
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    Ok(Some(Extras { measured, reinforce, left }))
 }
 
 fn trial_end(language: &str, tier: &plans::Terms) -> (&'static str, String, &'static str) {

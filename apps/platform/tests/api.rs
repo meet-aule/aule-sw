@@ -1194,6 +1194,50 @@ async fn the_tutor_gets_what_the_teacher_guides_say_of_each_planned_skill(pool: 
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_planned_skill_whose_diagnosis_went_wrong_starts_with_the_same_questions(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool);
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    let earlier = app.past_session(&child, "2 days", 12).await;
+    for (expression, status) in [("1/2 + 1/4", "failed"), ("3/4 - 1/2", "correct")] {
+        sqlx::query(
+            "insert into session_exercises (session_id, skill_id, expression, answer, probe, status)
+             values ($1::uuid, 'fractions.add', $2, '', true, $3)",
+        )
+        .bind(&earlier)
+        .bind(expression)
+        .bind(status)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    }
+    let (_, token) = app.session(&child).await;
+    eventually("the plan was written", || async {
+        app.count("select count(*) from session_briefs").await == 1
+    })
+    .await;
+
+    // The plan works on fractions.add: it starts with the diagnosis, not the supervisor's question.
+    let expected = "- Work on fractions.add: Started last week. Start with: exactly these questions to find \
+their level, one at a time: 1/2 + 1/4; 3/4 - 1/2";
+    let (status, start) = app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK, "{start}");
+    let instructions = start["instructions"].as_str().unwrap();
+    assert!(instructions.contains(expected), "{instructions}");
+    assert!(!instructions.contains("Half a pitch plus a quarter?"), "{instructions}");
+    // The stored plan stays the supervisor's.
+    let stored: Value =
+        sqlx::query_scalar("select brief from session_briefs").fetch_one(&app.state.pool).await.unwrap();
+    assert!(!stored.to_string().contains("1/2 + 1/4"), "{stored}");
+    // A plan finished after the tutor started carries it the same way.
+    sqlx::query("update session_briefs set sent_at_start = false").execute(&app.state.pool).await.unwrap();
+    let (_, late) =
+        app.call(Method::POST, "/v1/agent/session/turns", Some(&token), Some(json!({ "turns": [] }))).await;
+    assert!(late["plan"].as_str().unwrap().contains(expected), "{late}");
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_problem_the_student_brings_is_told_right_and_gives_the_learner_model_nothing(pool: PgPool) {
     aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
