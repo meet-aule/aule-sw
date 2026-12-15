@@ -305,7 +305,7 @@ test("one wide bar under the board talks, held by a pointer or the space bar, th
   await expect(talk).toHaveCSS("background-color", COPPER);
   await expect(page.locator("#tutor-state")).toHaveText("Te escucho");
   // Its level is a line 4 px tall inside it, at its foot.
-  const level = (await page.locator(".talk-level").boundingBox())!;
+  const level = (await page.locator("#talk .talk-level").boundingBox())!;
   expect(level.height).toBe(4);
   expect(level.y).toBeGreaterThan(bar.y + bar.height / 2);
   expect(level.y + level.height).toBeLessThan(bar.y + bar.height);
