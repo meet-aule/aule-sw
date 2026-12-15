@@ -179,13 +179,21 @@ class PublishedImagesWrapperTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         root = Path(folder.name)
-        self.etc, checkout, bin_dir = root / "etc", root / "checkout", root / "bin"
-        for path in (self.etc, checkout, bin_dir):
+        self.etc, checkout, bin_dir, pins = root / "etc", root / "checkout", root / "bin", root / "pins"
+        for path in (self.etc, checkout, bin_dir, pins):
             path.mkdir()
         text = (ROOT / "infra" / "server" / "aule-compose.sh").read_text()
         self.assertIn("/etc/aule/images.env", text)
         self.wrapper = root / "aule-compose.sh"
-        self.wrapper.write_text(text.replace("/etc/aule/", f"{self.etc}/").replace("/opt/aule-sw", str(checkout)))
+        self.wrapper.write_text(
+            text.replace("/etc/aule/", f"{self.etc}/")
+            .replace("/opt/aule-sw", str(checkout))
+            .replace("/var/lib/aule/images", str(pins))
+        )
+        # Both tags these tests run, verified as aule-images.sh leaves them (test_images.py).
+        apps = ("ADMIN", "AGENT", "DEVICE_BRIDGE", "PLAYGROUND", "PLATFORM")
+        for tag in ("0123456789ab", "fedcba987654"):
+            (pins / f"{tag}.env").write_text("".join(f"AULE_IMAGE_DIGEST_{app}=sha256:{'0' * 64}\n" for app in apps))
         docker = bin_dir / "docker"
         docker.write_text(
             "#!/bin/sh\n"
@@ -392,7 +400,13 @@ class SwapHarness(unittest.TestCase):
         (self.etc / "aule.env").write_text("# synthetic\nAULE_AGENT_NAME=aule-tutor\n")
         text = (ROOT / "infra" / "server" / "aule-compose.sh").read_text()
         self.wrapper = self.root / "aule-compose.sh"
-        self.wrapper.write_text(text.replace("/etc/aule/", f"{self.etc}/").replace("/opt/aule-sw", str(checkout)))
+        self.pins = self.root / "pins"
+        self.pins.mkdir()
+        self.wrapper.write_text(
+            text.replace("/etc/aule/", f"{self.etc}/")
+            .replace("/opt/aule-sw", str(checkout))
+            .replace("/var/lib/aule/images", str(self.pins))
+        )
         fakes = {
             "docker": f"#!{sys.executable}\n{SWAP_DOCKER}",
             # The drain runs in the background as on the server, in this test's session.
@@ -464,6 +478,13 @@ class AgentSwapTests(SwapHarness):
     def test_with_ci_s_images_it_pulls_and_builds_nothing(self) -> None:
         (self.etc / "images.env").write_text("")
         self.state = {"running": ["agent"]}
+        # Not before aule-images.sh has verified the commit's images, as for `pull` and `up`.
+        result = self.swap()
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("aule-images.sh", result.stderr)
+        self.assertFalse((self.root / "calls.jsonl").exists())
+        apps = ("ADMIN", "AGENT", "DEVICE_BRIDGE", "PLAYGROUND", "PLATFORM")
+        (self.pins / "0123456789ab.env").write_text("".join(f"AULE_IMAGE_DIGEST_{app}=sha256:{'a' * 64}\n" for app in apps))
         result = self.swap()
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.calls(stops=1)
