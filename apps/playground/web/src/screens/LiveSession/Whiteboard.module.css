@@ -253,7 +253,8 @@ html[data-screen="session"] body {
 
 /* On one column the board is the screen's width less the frame and its fillet, at 800 × 480's
    shape, and what a drawing has under it (a hint, a widget's «Listo») adds its own rows: the
-   drawing is never made smaller for them (PHONE_SCALE, visuals/design.ts). The page scrolls. */
+   drawing is never made smaller for them (PHONE_SCALE, visuals/design.ts), but while a widget is
+   up on a board too short for it, where the drawing fits the board (Notebook.module.css). */
 .work > .stage {
   flex: none;
   min-height: calc((100vw - 2 * (var(--edge) + var(--frame) + 1px)) * 0.6);
@@ -897,8 +898,9 @@ html[data-screen="session"] body {
   }
 }
 
-/* A phone on its side has two columns but less space for the drawing than an upright tablet. */
-@media (max-width: 900px), (max-height: 639px) {
+/* A phone on its side has two columns but less space for the drawing than an upright tablet.
+   A laptop's short window (1366 × 768 under a browser's bars) is not one: it keeps the tile. */
+@media (max-width: 900px), (max-height: 500px) {
   .homework-big:not([hidden]) {
     padding-bottom: 24px;
   }
@@ -984,7 +986,7 @@ html[data-screen="session"] body {
   }
 
   .homework-title {
-    font-size: 17px;
+    font-size: var(--text-body);
   }
 }
 
@@ -1249,11 +1251,13 @@ html[data-screen="session"] body {
   }
 }
 
-/* ---- Aule's card where room is short: one column, and a short screen ---------------- */
+/* ---- Aule's card where room is short: one column, and a phone on its side ----------- */
 
 /* A strip: Aule's face on the left, the chip beside it with the clock at the row's end, and
-   under the chip the title, or Aule's latest line once it has said one. */
-@media (max-width: 900px), (max-height: 639px) {
+   under the chip the title, or Aule's latest line once it has said one. From 901 px wide it
+   is for a screen up to 500 px tall: a laptop's short window keeps the sketch's card, and
+   the conversation under it still has 250 px. */
+@media (max-width: 900px), (max-height: 500px) {
   .avatar-card {
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
@@ -1475,6 +1479,30 @@ html[data-screen="session"] body {
   }
 }
 
+/* A short phone held upright. The conversation keeps a line of Aule's and its box to type in, 160 px,
+   where it kept 208: at 375 × 553 the rows did not fit the screen (Aule's card was squeezed and
+   the bar stood on the screen's edge), and the board cut the foot of its drawing.
+   While the child aims the conversation steps aside, its box to type in too, so that what the
+   camera sees is 160 px tall or more and the page can be made out in it; with the conversation's
+   least it was a thumbnail of 64 px. The bar to talk stays. */
+@media (max-width: 559px) and (max-height: 620px) {
+  .screen[data-screen="session"] {
+    --chat-least: 160px;
+  }
+
+  .screen[data-screen="session"][data-board-panel="camera"] {
+    --chat-least: 0px;
+  }
+
+  .screen[data-screen="session"][data-board-panel="camera"] .talking {
+    display: none;
+  }
+
+  .stage[data-shows="camera"] > .camera-view {
+    height: clamp(160px, calc(100vh - 400px), 520px);
+  }
+}
+
 /* A small phone on its side shares its width with the conversation. Keep both camera
    choices, their captions and the camera controls inside the remaining frame. */
 @media (min-width: 560px) and (max-width: 760px) and (max-height: 639px), (max-height: 440px) {
@@ -1494,21 +1522,26 @@ html[data-screen="session"] body {
   }
 
   .photo-phone figcaption {
-    font-size: 13px;
+    font-size: var(--text-small);
   }
 }
 
-@media (max-height: 400px) {
+/* A board too short for two rows of square tiles (a phone on its side, a short phone held
+   upright): the rows share the surface's height, down to a finger's 44 px, and a tile's icon and
+   word are smaller. The board does not grow for the tools there, so the tab stays under the
+   finger that opened them. */
+@media (max-height: 440px), (max-width: 559px) and (max-height: 620px) {
   .board-tools {
-    --tile: 22vh;
+    grid-template-rows: repeat(2, minmax(44px, var(--tile)));
     gap: 8px;
     padding: 6px;
   }
 
   .board-tool {
+    aspect-ratio: auto;
     gap: 2px;
     padding: 2px;
-    font-size: 12px;
+    font-size: var(--text-caption);
   }
 
   :local(.toolIcon) {

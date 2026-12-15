@@ -268,6 +268,17 @@ test.describe("the photo on a touch screen", () => {
       await expect(page.locator("#cam-send")).toBeInViewport({ ratio: 0.99 });
       await expect(page.locator("#cam-cancel")).toBeInViewport({ ratio: 0.99 });
     }
+    // Regression: on a short phone held upright what the camera sees was a thumbnail, 64 px tall at
+    // 375 × 553, so the page could not be made out before «Listo». The conversation steps aside while
+    // the child aims, and it is 160 px or more, with «Listo», «Cancelar» and the bar to talk in sight.
+    for (const [width, height] of [[375, 553], [360, 584], [320, 568]]) {
+      await page.setViewportSize({ width, height });
+      expect((await page.locator("#camera-view").boundingBox())!.height, `${width} × ${height}`).toBeGreaterThanOrEqual(160);
+      for (const control of ["#cam-send", "#cam-cancel", "#talk", "#tools-tab"]) await expect(page.locator(control), `${control} at ${width} × ${height}`).toBeInViewport({ ratio: 0.99 });
+      await expect(page.locator(".session-chat")).toBeHidden();
+    }
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect(page.locator(".session-chat")).toBeVisible();
     await page.locator("#cam-cancel").tap();
     await page.locator("#tools-tab").tap();
     await page.locator('#tools [data-tool="camera"]').tap();
@@ -318,5 +329,15 @@ test.describe("the photo on a touch screen", () => {
     await page.locator("#homework-big").evaluate((article) => { article.scrollTop = article.scrollHeight; });
     const answer = await page.locator("#homework-big .homework-answer").last().boundingBox();
     expect(answer!.y + answer!.height).toBeLessThanOrEqual((await page.locator("#board-swap").boundingBox())!.y);
+    // Regression: a laptop's short window (1366 × 768 under a browser's bars) took the phone's tab and
+    // Aule's card as a strip. It keeps the sketch's tile in the board's corner and Aule's face in its
+    // box; a phone on its side keeps the tab and the strip, wider than 900 px too.
+    for (const [width, height, sketch] of [[1366, 625, true], [1280, 593, true], [915, 412, false], [740, 360, false]] as const) {
+      await page.setViewportSize({ width, height });
+      const board = (await page.locator("#whiteboard").boundingBox())!;
+      const swap = (await page.locator("#board-swap").boundingBox())!;
+      expect(swap.y + swap.height <= board.y + board.height, `the tile at ${width} × ${height}`).toBe(sketch);
+      expect((await page.locator("#mascot").boundingBox())!.width > 100, `Aule's face at ${width} × ${height}`).toBe(sketch);
+    }
   });
 });

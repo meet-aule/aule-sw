@@ -483,6 +483,44 @@ test("on a phone's empty board the tools open whole, and under a finger each tar
   await context.close();
 });
 
+// Regression: on a short phone the screen gave the open tools the conversation's room, as it gives
+// the camera: the board grew some 80 px, the tab went from under the finger, and a second tap fell
+// on «Subir una foto». The board stays as it is there, and its two rows of tiles share its height.
+test("on a short phone and on a phone on its side the tools open whole on the board as it is, and the tab stays under the finger", async ({ browser }, info) => {
+  const context = await browser.newContext({ baseURL: info.project.use.baseURL, viewport: { width: 360, height: 584 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await session(page, { width: 360, height: 584 });
+  await shows(page, CIRCLE);
+  // One session, turned and resized as a phone is: each size as the tools open on it.
+  for (const viewport of [{ width: 360, height: 584 }, { width: 320, height: 568 }, { width: 375, height: 553 }, { width: 740, height: 360 }, { width: 915, height: 412 }]) {
+    const name = `${viewport.width} × ${viewport.height}`;
+    await page.setViewportSize(viewport);
+    await expect(page.locator("#tools")).toBeHidden();
+    const closed = (await tab(page).boundingBox())!;
+    const finger = [closed.x + closed.width / 2, closed.y + closed.height / 2] as const;
+    await page.touchscreen.tap(...finger);
+    await expect(page.locator("#tools")).toBeVisible();
+    // D58: the board grows by 32 px at the most for its tools, less than the tab is tall.
+    expect(Math.abs((await tab(page).boundingBox())!.y - closed.y), `${name}: the tab's move`).toBeLessThanOrEqual(32);
+    expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("button")?.id, finger), `${name}: under the finger`).toBe("tools-tab");
+    expect(await page.locator("#tools").evaluate((tools) => [tools.scrollWidth - tools.clientWidth, tools.scrollHeight - tools.clientHeight]), `${name}: the tools whole`).toEqual([0, 0]);
+    const tiles = await page.locator("#tools .board-tool").evaluateAll((all) => all.map((one) => {
+      const { width, height } = one.getBoundingClientRect();
+      // A tile's icon and word are inside it.
+      return { width, height, holds: one.scrollHeight <= one.clientHeight + 1 && one.scrollWidth <= one.clientWidth + 1 };
+    }));
+    expect(tiles).toHaveLength(6);
+    for (const tile of tiles) {
+      expect(Math.min(tile.width, tile.height), `${name}: a tile under a finger`).toBeGreaterThanOrEqual(44);
+      expect(tile.holds, `${name}: a tile holds its icon and its word`).toBe(true);
+    }
+    // The second tap, where the first was, puts the tools away: it presses no tile.
+    await page.touchscreen.tap(...finger);
+    await expect(page.locator("#tools")).toBeHidden();
+  }
+  await context.close();
+});
+
 test("the tools, the tab, the camera's title and the bar are in the student's language", async ({ page }) => {
   await session(page, { language: "en" });
   await shows(page, CIRCLE);

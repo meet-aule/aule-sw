@@ -174,6 +174,48 @@ function write(field: HTMLInputElement, options: KeypadOptions, inserted: string
 export type Keys = { element: HTMLElement; lock(locked: boolean): void; destroy(): void };
 
 /**
+ * Brings the keys into sight under their field, in the board's box (#board-drawing, which scrolls
+ * while a widget is up: Notebook.module.css). Where the board is too short to show them under its
+ * drawing (a small phone, a phone on its side) they are out of sight until the child scrolls, and
+ * a finger on the field or on the drawing's box says it is time for them. Nothing moves when the
+ * digits, the keypad's first three rows, show already; and `field` is never the one left out.
+ */
+export function showKeys(keys: Keys, field: HTMLElement) {
+  const box = keys.element.closest<HTMLElement>("#board-drawing");
+  if (!box) return;
+  const frame = box.getBoundingClientRect();
+  const digits = (keys.element.children[2] ?? keys.element).getBoundingClientRect();
+  if (digits.top >= frame.top && digits.bottom <= frame.bottom + 0.5) return;
+  // The keypad's top goes under the room the style sheet keeps for the field at the box's top.
+  const room = Number.parseFloat(box.ownerDocument.defaultView?.getComputedStyle(box).scrollPaddingTop ?? "") || 0;
+  box.scrollTop += keys.element.getBoundingClientRect().top - frame.top - room;
+  const over = frame.top - field.getBoundingClientRect().top;
+  if (over > 0) box.scrollTop -= over;
+}
+
+/**
+ * Calls `tapped` for each press of `target`, saying whether a finger or a pen made it: a mouse has
+ * a keyboard beside it. The press's own pointer says which, since Safari's `click` is a mouse's
+ * event, with no pointer's type. Returns what takes it off.
+ */
+export function onTap(target: Element, tapped: (finger: boolean, on: Element | null) => void) {
+  let finger = false;
+  const down = (event: Event) => {
+    finger = "pointerType" in event && event.pointerType !== "mouse";
+  };
+  const click = (event: Event) => {
+    tapped(finger, event.target instanceof target.ownerDocument.defaultView!.Element ? event.target : null);
+    finger = false;
+  };
+  target.addEventListener("pointerdown", down);
+  target.addEventListener("click", click);
+  return () => {
+    target.removeEventListener("pointerdown", down);
+    target.removeEventListener("click", click);
+  };
+}
+
+/**
  * The keypad's keys in `panel`, writing in the field `target` gives: the one
  * the child was last in. A tap keeps the caret in that field; a key reached
  * with Tab keeps its own focus, and the arrow keys move through the grid as

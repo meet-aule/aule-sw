@@ -4,10 +4,11 @@
 // small to tap on a phone, so under it the same grid is laid out at a
 // finger's size: a field for each box, with the table's given cells and
 // headers as text, and one number keypad (keypad.ts) that writes in the field
-// last chosen. What is written shows in the drawing's boxes too. Tab moves
-// from box to box and Enter sends, as «Listo» does.
+// last chosen. What is written shows in the drawing's boxes too, and a tap on
+// one of those takes its field, with the keys in sight. Tab moves from box
+// to box and Enter sends, as «Listo» does.
 
-import { attachField, mountKeys, shown, type KeypadOptions } from "../keypad.ts";
+import { attachField, mountKeys, onTap, showKeys, shown, type KeypadOptions } from "../keypad.ts";
 import { written } from "./typed.ts";
 
 import type { AnswerHost, AnswerWidget } from "../board-answer.ts";
@@ -85,6 +86,9 @@ export function mountCells(host: AnswerHost): AnswerWidget {
       });
       field.className = "keypad-field answer-cell";
       field.addEventListener("focus", () => { last = field; });
+      onTap(field, (finger) => {
+        if (finger) showKeys(keys, field);
+      });
       fields.push(field);
       grid.append(field);
     }
@@ -93,6 +97,13 @@ export function mountCells(host: AnswerHost): AnswerWidget {
   const keys = mountKeys(host.panel, options, { say: (key) => host.say(key), target: () => last ?? fields[0] ?? null });
 
   const marks = boxes.map((box) => host.svg?.querySelector<SVGRectElement>(`[data-input="cell"]${box.mark}`) ?? null);
+  // A box of the drawing is what a child taps to write in it: its field takes the keyboard's place,
+  // and under a finger the keys come into sight with it.
+  const taken = marks.map((mark, i) => mark && onTap(mark, (finger) => {
+    if (!fields[i] || fields[i].disabled) return;
+    fields[i].focus();
+    if (finger) showKeys(keys, fields[i]);
+  }));
   const layer = host.svg ? document.createElementNS(SVG, "g") : null;
   if (layer && host.svg) {
     layer.setAttribute("class", "board-answer-layer");
@@ -123,6 +134,7 @@ export function mountCells(host: AnswerHost): AnswerWidget {
       keys.lock(locked);
     },
     destroy() {
+      for (const off of taken) off?.();
       hint.remove();
       grid.remove();
       keys.destroy();
