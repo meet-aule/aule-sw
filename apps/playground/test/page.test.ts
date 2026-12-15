@@ -66,8 +66,13 @@ test("the Andean layer is gone, and the favicon and touch icons stay", () => {
 });
 
 test("a shared link to the page shows a short card with the site's image", () => {
-  const card = (property: string) => html.match(new RegExp(`<meta property="og:${property}" content="([^"]*)" />`))?.[1];
-  assert.equal(card("title"), "Aule · Tu tutor con IA");
+  const card = (property: string) => html.match(new RegExp(`<meta property="og:${property}" content="([^"]*)"[^>]*/>`))?.[1];
+  // Crawlers run no script: they read the page's own language, and language.js rewrites the card as it does the description.
+  assert.equal(card("title"), es.page.title);
+  assert.equal(card("description"), es.page.card);
+  assert.equal(card("image"), es.page.card_image);
+  assert.match(html, /<meta property="og:description" content="[^"]*" data-i18n-attr="content:page\.card" \/>/);
+  assert.match(en.page.card_image, /-en-v\d+\.png$/);
   // Few words: a card in a group's feed is read at a glance.
   assert.ok((card("description") ?? "").split(" ").length <= 8, card("description"));
   // Crawlers need an absolute address, and the image is 1200 by 630, as the card draws it.
