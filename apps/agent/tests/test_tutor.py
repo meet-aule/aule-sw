@@ -1383,6 +1383,10 @@ def test_the_camera_is_looked_at_when_work_is_shown_or_asked_for(turns):
         # showing it: both turned off every check of the reply against the board.
         [("user", "Okay. Is two fourths the same amount? Show me."), ("assistant", "Let me see.")],
         [("assistant", "Here are three fifths."), ("user", "And what does one fifth look like?")],
+        # Nor is an answer that says what the drawing looks like.
+        [("assistant", "What fraction is shaded?"), ("user", "That looks like one half.")],
+        [("assistant", "What fraction is shaded?"), ("user", "This looks like three fourths.")],
+        [("user", "I think that looks like a half.")],
         [],
     ],
 )

@@ -21,17 +21,19 @@ and of a new time on a clock still drawn at the old one. A sentence that says
 what the screen shows, or a clock's time while a clock is up, must name what is
 drawn, with its values (the time, the fractions); otherwise it is drawn first.
 
-A fraction it tells of is drawn when its value is, when it is the whole («tres
-tercios hacen la torta entera»), or when it is one part of a row cut in as many
-and the sentence does not say that part is shaded («un quinto» over three
-fifths is one of its parts; «un cuarto pintado» over three fourths is not).
+A fraction it tells of is drawn when its value is. The whole, and one part of
+a row cut in as many, are drawn too for a sentence that speaks of the whole or
+of a part as such («tres tercios hacen la torta entera», «cada parte es un
+quinto» over three fifths); «pinté un cuarto» over three fourths is another
+amount, said as shaded.
 
 An example also has a shape. If a reply describes a pizza over a fraction
 bar, draw a circle first or, when this turn has drawn already, ask for words
 that fit the confirmed drawing. What counters picture is held the same way:
-a sentence that counts balls, or tells of them on the screen, over counters
-of apples (AUL-52: the student changed the apples for balls and the board
-kept the apples). Praise and talk that name an object count nothing.
+the bare question of how many balls, or a sentence that tells of them on the
+screen, over counters of apples (AUL-52: the student changed the apples for
+balls and the board kept the apples). Praise, talk and the tutor's own word
+problem («¿cuántas monedas necesitas?») count nothing on the screen.
 
 What the student asked to see and the screen does not show (``State.wanted``,
 read in code from their words after the input gates) is drawn before a reply
@@ -376,23 +378,31 @@ def _drawn_fractions(drawn: Mapping[str, object]) -> set[Fraction]:
     return {Fraction(top, bottom) for top, bottom in depiction.rows(drawn)}
 
 
-# A sentence that says a part is shaded: one part of a row cut in as many is
-# then no longer any of its parts («un cuarto pintado» over three fourths).
-_SHADED = re.compile(r"\b(?:pintad|sombread|coloread)[oa]s?\b|\b(?:shaded|painted|colou?red)\b")
+# A sentence that speaks of a part as such, or of the whole: «cada parte es un
+# quinto», «una de las cinco partes», "one fifth is one piece", «tres tercios
+# hacen la torta entera». Any other tells an amount («pinté un cuarto», «la
+# parte roja es un cuarto»).
+_PIECES = (
+    r"(?:partes?|pedazos?|pedacitos?|trozos?|porcion(?:es)?|tajadas?|rebanadas?|parts?|pieces?"
+    r"|slices?)"
+)
+_AS_SUCH = re.compile(
+    rf"\b(?:cada|each|every)(?: \w+){{0,3}} {_PIECES}\b"
+    rf"|\b(?:una de|uno de|one of|one out of)(?: \w+){{0,3}} {_PIECES}\b"
+    rf"|\b(?:es|is)(?: \w+)? (?:una?|one|a) (?:sola? |single )?{_PIECES}\b"
+    r"|\b(?:enter[oa]s?|complet[oa]s?|whole|entire)\b"
+)
 
 
 def _shown(said: Said, sentence: str, rows: tuple[tuple[int, int], ...]) -> bool:
     """Whether a fraction the sentence tells of is in the drawing: its value
-    is drawn, it is the whole, or it is one part of a row cut in as many and
-    the sentence does not say that part is shaded."""
+    is drawn, or it is the whole or one part of a row cut in as many in a
+    sentence that speaks of them as such."""
     value = Fraction(said.top, said.bottom)
-    if value == 1 or any(Fraction(top, bottom) == value for top, bottom in rows):
+    if any(Fraction(top, bottom) == value for top, bottom in rows):
         return True
-    return (
-        said.top == 1
-        and any(bottom == said.bottom for _, bottom in rows)
-        and _SHADED.search(plain(sentence)) is None
-    )
+    a_part = said.top == 1 and any(bottom == said.bottom for _, bottom in rows)
+    return (value == 1 or a_part) and _AS_SUCH.search(plain(sentence)) is not None
 
 
 def _tells(sentence: str) -> bool:
@@ -461,14 +471,23 @@ STILL_OPEN = (
 )
 
 
-# A question of how many: «¿cuántas pelotas hay?», "how many balls".
-_COUNTS = re.compile(r"\bcuant[oa]s\b|\bhow many\b")
+# The bare question of how many, all of its sentence after a word or two
+# («Muy bien, ¿cuántas pelotas hay en total?», "How many balls are there?").
+# A word problem asks how many too («si cada pelota cuesta 2 monedas, ¿cuántas
+# monedas necesitas?»), and nothing of it is on the screen.
+_COUNTS = re.compile(
+    r"^\W*(?:(?!(?:si|if)\b)[^\W\d]+\W+){0,2}"
+    r"(?:cuant[oa]s(?: \w+){1,4} hay(?: en total| aqui| ahora)?"
+    r"|how many(?: \w+){1,4} (?:are there|do you see)(?: in all| in total| altogether| now)?)"
+    r"\W*$"
+)
 
 
 def _counts_an_object(sentence: str) -> bool:
     """Whether the sentence counts an object counters can picture: it names
-    one and asks how many, or tells what the screen shows. Praise and talk
-    that name one count nothing («¡Ganaste tres estrellas!»)."""
+    one and is the bare question of how many, or tells what the screen shows.
+    Praise, talk and a word problem that name one count nothing («¡Ganaste
+    tres estrellas!»)."""
     read = plain(sentence)
     return bool(depiction.counted(sentence)) and (
         _COUNTS.search(read) is not None or _TELLS.search(read) is not None

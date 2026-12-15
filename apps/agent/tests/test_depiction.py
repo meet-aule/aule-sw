@@ -351,6 +351,8 @@ def test_a_cake_of_apples_is_still_a_round_example():
 # --- what the student asks to see (AUL-52) -----------------------------------
 
 CIRCLES_THIRD = {"kind": "circles", "rows": [[1, 3]]}
+EIGHTHS = {"kind": "circles", "rows": [[3, 8]]}
+NUMBER_LINE = {"kind": "number_line", "from": 0, "to": 1, "step": 0.25}
 PICTURED_APPLES = {"kind": "counters", "icon": "🍎", "groups": [{"count": 7}]}
 
 
@@ -366,6 +368,12 @@ PICTURED_APPLES = {"kind": "counters", "icon": "🍎", "groups": [{"count": 7}]}
         ("Half of the 10 candies.", ()),
         ("Espera un cuarto de hora.", ()),
         ("It is a quarter past four.", ()),
+        ("¿Me muestras un cuarto para las tres?", ()),
+        ("¿Qué es un cuarto para las cuatro?", ()),
+        ("Falta un cuarto para la una.", ()),
+        ("Son las tres menos un cuarto.", ()),
+        ("Muéstrame en el reloj las tres menos cuarto.", ()),
+        ("Show me a quarter to three on the clock.", ()),
         # More than a whole, or more than twelve parts.
         ("Show me five thirds.", ()),
         ("Muéstrame un treceavo.", ()),
@@ -448,6 +456,60 @@ def test_an_amount_to_see_is_kept_as_said(text, found):
         ("Is it three fourths?", "en", None, None, None),
         ("Ya pinté la mitad.", "es", None, None, None),
         ("Dibujé dos tercios en mi cuaderno.", "es", None, None, None),
+        # Regression: an amount was taken from anywhere in a sentence that held a
+        # request's form. Only the clause the form governs is read: an answer with a
+        # question after it, a guess, what the bar is said to show and what they do
+        # not want ask for nothing.
+        ("Tres cuartos, ¿me explicas?", "es", "circles", EIGHTHS, None),
+        ("Tres cuartos, ¿y ahora?", "es", "circles", EIGHTHS, None),
+        ("¿Qué es eso, tres cuartos?", "es", "circles", EIGHTHS, None),
+        ("Tres cuartos, porfa explícame.", "es", "circles", EIGHTHS, None),
+        ("dos tercios me explicas", "es", "circles", EIGHTHS, None),
+        ("¿Y si fuera un medio?", "es", "circles", EIGHTHS, None),
+        ("¿Y si te digo que son dos tercios?", "es", "circles", EIGHTHS, None),
+        ("¿Puedo poner dos tercios?", "es", "circles", EIGHTHS, None),
+        ("Muestra dos tercios.", "es", "circles", EIGHTHS, None),
+        ("No quiero ver dos tercios.", "es", "circles", EIGHTHS, None),
+        ("Ya no quiero ver la mitad.", "es", "circles", EIGHTHS, None),
+        ("No puedes dibujar dos tercios.", "es", "circles", EIGHTHS, None),
+        ("How about two thirds?", "en", "circles", EIGHTHS, None),
+        ("What about one half?", "en", "circles", EIGHTHS, None),
+        ("Does it look like one half?", "en", "circles", EIGHTHS, None),
+        ("Three fourths, can you explain why?", "en", "circles", EIGHTHS, None),
+        ("What is left, one fourth?", "en", "circles", EIGHTHS, None),
+        # The requests are read as before.
+        ("Muéstrame dos tercios", "es", "circles", CIRCLES_THIRD, (2, 3)),
+        (
+            "¿Cómo se ven dos cuartos?",
+            "es",
+            "circles",
+            {"kind": "circles", "rows": [[1, 4]]},
+            (2, 4),
+        ),
+        (
+            "Is two fourths the same as one half?",
+            "en",
+            "fraction_circle",
+            {"kind": "fraction_circle", "fractions": [{"numerator": 1, "denominator": 2}]},
+            (2, 4),
+        ),
+        # Regression: a part to eat over three fourths passed as one of the parts
+        # drawn. Only a part asked about as such does; this one is another amount.
+        (
+            "¿Y si nos comemos solo un cuarto?",
+            "es",
+            "circles",
+            {"kind": "circles", "rows": [[3, 4]]},
+            (1, 4),
+        ),
+        ("¿Qué es un cuarto?", "es", "circles", {"kind": "circles", "rows": [[3, 4]]}, None),
+        # A clock's time is no amount, and a drawing that is not of fractions may
+        # show an amount its own way.
+        ("¿Me muestras un cuarto para las tres?", "es", None, None, None),
+        ("¿Qué es un cuarto para las cuatro?", "es", None, None, None),
+        ("Muéstrame en el reloj las tres menos cuarto.", "es", None, None, None),
+        ("Show me a quarter to three on the clock.", "en", None, None, None),
+        ("¿Y si nos comemos dos tercios?", "es", "number_line", NUMBER_LINE, None),
     ],
 )
 def test_one_amount_asked_for_that_the_drawing_does_not_show_is_wanted(
@@ -475,6 +537,18 @@ BALLS_FOR_APPLES = "Ahora cambia las manzanas por pelotas y pregúntame cuántas
         (BALLS_FOR_APPLES, "es", {"kind": "counters", "groups": [{"count": 7}]}, None),
         # Talk of an object is no request.
         ("Me gusta jugar con pelotas.", "es", PICTURED_APPLES, None),
+        # Regression: any object named in a request's form was wanted. Only one that
+        # follows a verb that changes or draws the counters is.
+        ("Bueno, ¿y con pelotas?", "es", PICTURED_APPLES, "⚽"),
+        ("Pon globos.", "es", PICTURED_APPLES, "🎈"),
+        ("¿Me dibujas estrellas?", "es", PICTURED_APPLES, "⭐"),
+        ("¿Y cuándo me das mis estrellas?", "es", PICTURED_APPLES, None),
+        ("¿Y mis estrellas?", "es", PICTURED_APPLES, None),
+        ("Quiero ver mis estrellas.", "es", PICTURED_APPLES, None),
+        ("¿Y si jugamos a las cartas?", "es", PICTURED_APPLES, None),
+        ("¿Puedes explicarme las monedas?", "es", PICTURED_APPLES, None),
+        ("¿Y si las manzanas son dulces?", "es", PICTURED_APPLES, None),
+        ("And where are my stars?", "en", PICTURED_APPLES, None),
     ],
 )
 def test_an_object_asked_for_over_counters_of_another_is_wanted(words, language, drawn, expected):
@@ -496,9 +570,33 @@ BALLS = Wanted(counted=next(each for each in COUNTED if each.icon == "⚽"))
     [
         ("bars", {"kind": "bars", "rows": [[3, 6]]}, Wanted(amount=(1, 2)), True),
         ("circles", {"kind": "circles", "rows": [[1, 2]]}, Wanted(amount=(2, 4)), False),
-        ("bars", {"kind": "bars", "rows": [[3, 5]]}, Wanted(amount=(1, 5)), True),
+        # One part of a row cut in as many is another amount («¿y si nos comemos
+        # solo un quinto?»): ``wanted`` takes it as shown only when asked about as such.
+        ("bars", {"kind": "bars", "rows": [[3, 5]]}, Wanted(amount=(1, 5)), False),
         # What is left unshaded is never what is shown.
         ("circles", {"kind": "circles", "rows": [[1, 4]]}, Wanted(amount=(3, 4)), False),
+        # Regression: a number line, a clock, a rectangle or counters drawn for an
+        # amount were refused, having no rows. Only a drawing of fractions is held to
+        # an amount; any other may show it its own way, and nothing up shows nothing.
+        ("number_line", NUMBER_LINE, Wanted(amount=(3, 4)), True),
+        ("clock", {"kind": "clock", "hour": 2, "minute": 45}, Wanted(amount=(1, 4)), True),
+        ("rectangle", {"kind": "rectangle", "width": 4, "height": 1}, Wanted(amount=(1, 4)), True),
+        (
+            "counters",
+            {"kind": "counters", "groups": [{"count": 4}, {"count": 4}]},
+            Wanted(amount=(1, 2)),
+            True,
+        ),
+        ("dot_array", {"kind": "dot_array", "rows": 2, "columns": 4}, Wanted(amount=(1, 2)), True),
+        ("polygon", {"kind": "polygon", "sides": 4}, Wanted(amount=(1, 4)), True),
+        ("exercise", {"kind": "exercise", "title": "", "lines": []}, Wanted(amount=(1, 2)), True),
+        (
+            "fraction_bars",
+            {"kind": "fraction_bars", "fractions": [{"numerator": 1, "denominator": 4}]},
+            Wanted(amount=(3, 4)),
+            False,
+        ),
+        (None, None, Wanted(amount=(1, 2)), False),
         ("diagram", {"kind": "diagram", "items": []}, Wanted(amount=(2, 3)), True),
         ("diagram", {"kind": "diagram", "items": []}, BALLS, True),
         ("counters", PICTURED_APPLES, BALLS, False),
@@ -531,6 +629,33 @@ def test_what_is_wanted_is_named_with_numbers_kinds_and_icons_only():
     assert depiction.drawn_as(BALLS, depiction.ROUND, "counters") == "count_objects"
 
 
+# Regression: a number line asked for by name was answered with a note to draw a
+# fraction circle. An amount asked for in a drawing of their own names no kind.
+@pytest.mark.parametrize(
+    "words,language,amount",
+    [
+        ("¿Me muestras tres cuartos en la recta numérica?", "es", (3, 4)),
+        ("Pon un medio en la recta numérica.", "es", (1, 2)),
+        ("Can you show me one half on a number line?", "en", (1, 2)),
+        ("¿Puedes dibujar un rectángulo y pintar un cuarto?", "es", (1, 4)),
+        ("¿Me enseñas dos tercios con fichas?", "es", (2, 3)),
+    ],
+)
+def test_an_amount_asked_for_in_a_drawing_of_their_own_names_no_kind(words, language, amount):
+    found = depiction.wanted(words, language, None, None)
+
+    assert found == Wanted(amount=amount, own_drawing=True)
+    top, bottom = amount
+    for told in (
+        depiction.refusal(found, "fraction_circle"),
+        depiction.asked_note(found, "fraction_circle"),
+    ):
+        assert f"{top}/{bottom}" in told and "kind=" not in told and "circle" not in told
+    plain = depiction.wanted("¿Me explicas qué es la mitad?", "es", None, None)
+    assert plain == Wanted(amount=(1, 2))
+    assert "show(kind=fraction_circle)" in depiction.refusal(plain, "fraction_circle")
+
+
 async def choices_of(tutor):
     """The tool chosen for the first two steps of the model in the turn heard."""
     settings, chosen = ModelSettings(), []
@@ -561,14 +686,66 @@ def thirds(action, n):
 
 # Regression: AUL-52, «¿Y si nos comemos dos tercios?» over a third was answered by
 # voice while the board kept the third: the first step is asked with show chosen.
-async def test_an_amount_asked_for_over_another_is_drawn_at_the_first_step():
-    screen = board_with(CIRCLES_THIRD)
+# So is a part to eat over a drawing cut in as many, which is another amount.
+@pytest.mark.parametrize(
+    "scene,asked",
+    [
+        (CIRCLES_THIRD, "¿Y si nos comemos dos tercios?"),
+        ({"kind": "circles", "rows": [[3, 4]]}, "¿Y si nos comemos solo un cuarto?"),
+    ],
+)
+async def test_an_amount_asked_for_over_another_is_drawn_at_the_first_step(scene, asked):
+    screen = board_with(scene)
     tutor = Tutor(
         language="es", gates=ScriptedGates(ALLOW), show=AsyncMock(), board_exchange=screen.exchange
     )
-    assert await hear(tutor, Session(), "¿Y si nos comemos dos tercios?")
+    assert await hear(tutor, Session(), asked)
 
     assert await choices_of(tutor) == [CHOSEN_SHOW, NOT_GIVEN]
+
+
+# Regression: a number line drawn for «tres cuartos en la recta numérica» was refused
+# as not showing them, and on a screen without the board the reply about it was held
+# back to draw a fraction circle in its place.
+async def test_an_amount_asked_for_on_a_number_line_is_drawn_there_and_spoken_of():
+    gates = ScriptedGates(*[ALLOW] * 4)
+    tutor = Tutor(language="es", gates=gates, show=AsyncMock(return_value=None))
+    asked = "¿Me muestras tres cuartos en la recta numérica?"
+    assert await hear(tutor, Session(), asked)
+    assert tutor._turn.wanted == Wanted(amount=(3, 4), own_drawing=True)
+
+    assert await tool(tutor, "show")(NUMBER_LINE) == SHOWN
+
+    told = "Aquí tienes la recta: tres cuartos está en la tercera marca."
+    model = Model(told)
+    said = await step(tutor, model, conversation(("user", asked)))
+    assert words(said) == told and len(model.asked) == 1
+
+
+# Text the model wrote as a kind stays out of the log of a refusal.
+async def test_a_refused_drawing_of_a_kind_the_model_wrote_is_logged_as_other(caplog):
+    caplog.set_level("INFO", logger="aule.agent.tutor")
+    before, apples = str(uuid4()), str(uuid4())
+    exchange = AsyncMock(
+        side_effect=[
+            counter_view(before),
+            counter_view(apples, applied=True),
+            counter_view(apples),
+        ]
+    )
+    gates = ScriptedGates(*[ALLOW] * 4)
+    tutor = Tutor(language="es", gates=gates, show=AsyncMock(), board_exchange=exchange)
+    show = tool(tutor, "show")
+    assert await hear(tutor, Session(), "Pon en la pizarra siete manzanas para contarlas.")
+    assert await show({"kind": "count_objects", "count": 7, "icon": "🍎"}) == SHOWN
+    assert await hear(tutor, Session(), BALLS_FOR_APPLES)
+    written = "siete pelotas rojas en una fila"
+
+    assert (await show({"kind": written})).startswith("Not drawn")
+
+    refused = [each for each in caplog.records if each.message == "drawing refused for the request"]
+    assert [each.kind for each in refused] == ["other"]
+    assert written not in caplog.text
 
 
 async def test_a_drawing_that_does_not_show_what_was_asked_is_refused_once_a_turn():
@@ -653,7 +830,21 @@ async def test_a_whole_under_an_asked_half_is_refused_once_and_the_half_drawn():
 
 
 @pytest.mark.parametrize(
-    "answer", ["¿Son tres cuartos?", "Creo que son tres cuartos.", "tres cuartos"]
+    "answer",
+    [
+        "¿Son tres cuartos?",
+        "Creo que son tres cuartos.",
+        "tres cuartos",
+        # Regression: an answer with a question after it, a guess, what the drawing
+        # is said to show and what they do not want chose the show tool for the
+        # first step and had the drawing kept refused.
+        "Tres cuartos, ¿me explicas?",
+        "Tres cuartos, ¿y ahora?",
+        "¿Qué es eso, tres cuartos?",
+        "¿Y si fuera un medio?",
+        "Muestra dos tercios.",
+        "No quiero ver dos tercios.",
+    ],
 )
 async def test_an_answer_about_the_drawing_draws_nothing_and_refuses_nothing(answer):
     screen = board_with({"kind": "circles", "rows": [[3, 8]]})

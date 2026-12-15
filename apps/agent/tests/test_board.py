@@ -945,6 +945,10 @@ async def test_a_gated_code_request_selects_show_once_then_releases_the_model():
         "Can you teach me what one half is with an apple pie?",
         "Can I see two fourths too?",
         "Now make them balloons.",
+        "Muéstrame dos tercios",
+        "¿Cómo se ven dos cuartos?",
+        "¿Y si nos comemos solo un cuarto?",
+        "Is two fourths the same as one half?",
     ],
 )
 def test_a_request_to_see_something_is_read_in_its_words(sentence):
@@ -968,10 +972,42 @@ def test_a_request_to_see_something_is_read_in_its_words(sentence):
         "Don't draw two thirds.",
         "Me gusta jugar con pelotas.",
         "¿Cuánto es la mitad de 10?",
+        # A guess, an answer offered, what a drawing is said to show, what is not wanted.
+        "¿Y si fuera un medio?",
+        "¿Y si te digo que son dos tercios?",
+        "¿Puedo poner dos tercios?",
+        "Muestra dos tercios.",
+        "How about two thirds?",
+        "What about one half?",
+        "Does it look like one half?",
+        "No quiero ver dos tercios.",
+        "Ya no quiero ver la mitad.",
+        "No puedes dibujar dos tercios.",
     ],
 )
 def test_an_answer_or_a_story_is_no_request_to_see_it(sentence):
     assert not board.asks_for_drawing(sentence)
+
+
+# A request governs its own clause: an answer said before it, or offered after it
+# behind a comma, is not what it asks to see.
+@pytest.mark.parametrize(
+    ("sentence", "governed"),
+    [
+        ("Tres cuartos, ¿me explicas?", ("me explicas?",)),
+        ("Tres cuartos, ¿y ahora?", ("y ahora?",)),
+        ("¿Qué es eso, tres cuartos?", ("que es eso",)),
+        ("Tres cuartos, porfa explícame.", ("porfa explicame.",)),
+        ("dos tercios me explicas", ("me explicas",)),
+        ("Three fourths, can you explain why?", ("can you explain why?",)),
+        ("What is left, one fourth?", ("what is left",)),
+        ("¿Y si nos comemos dos tercios?", ("y si nos comemos dos tercios?",)),
+        ("Ya, muéstrame dos cuartos.", ("ya, muestrame dos cuartos.",)),
+        ("Is two fourths the same as one half?", ("is two fourths the same as one half?",)),
+    ],
+)
+def test_a_request_governs_the_clause_after_its_form(sentence, governed):
+    assert board.asked(sentence) == governed
 
 
 def test_requested_givens_keep_the_original_quantities_and_units():

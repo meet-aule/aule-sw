@@ -497,11 +497,12 @@ def _logged_kind(kind: str) -> str:
 #
 # Words with which a student shows something. Naming the homework or the
 # notebook is not showing it, so the nouns alone do not count, and neither
-# does asking what something looks like ("what does one fifth look like?").
+# does asking or saying what something looks like ("what does one fifth look
+# like?", "that looks like one half"): only "does this look like…?" shows work.
 _SHOWS = re.compile(
     r"\b(mira|mire|miren|f[íi]jate|foto|dibuj[ée]|escrib[íi]|aqu[íi] est[áa]|"
     r"te (lo )?(muestro|ense[ñn]o)|ya (lo hice|termin[ée]|est[áa])|a la c[áa]mara|"
-    r"look(?! like\b)|(?:this|that) looks? like|photo|picture|here it is|"
+    r"look(?! like\b)|do(?:es)? (?:this|that|these|those) look like|photo|picture|here it is|"
     r"i (wrote|drew|did) it|to the camera)\b",
     re.IGNORECASE,
 )

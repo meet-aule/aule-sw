@@ -131,14 +131,15 @@ In free talk, what a reply says is held to what the session holds
 ([backing.py](src/aule_agent/backing.py)): a table of claims, each found by
 pattern in Spanish and English and each with the state it needs. A request to
 look at, observe or point to something needs a matching drawing on the screen
-(a clock for the clock's hands); a fraction told of needs its value drawn, or to
-be the whole, or to be one part of a row cut in as many that is not said to be
-shaded; an object counted («¿cuántas pelotas hay?») on a screen that pictures
+(a clock for the clock's hands); a fraction told of needs its value drawn,
+unless its sentence speaks of the whole or of a part as such («cada parte es un
+quinto» over three fifths); an object counted, in the bare question «¿cuántas
+pelotas hay?» or a sentence that tells the screen, on a screen that pictures
 objects needs counters that picture it, or plain ones; a goodbye, the day summed
 up or the session said to be over needs the clock to have said the end is near.
 The checks stay on after the tutor's own line said while a tool works ("Let me
-see.") and when the student asks what something looks like: neither shows work
-to the camera. Fixed lines say
+see.") and when the student asks or says what something looks like: neither
+shows work to the camera. Fixed lines say
 the goodbyes of the student, the clock and inactivity, and nothing here
 touches them. An
 unbacked claim is resolved one way for all: when the reply stands without its
@@ -155,14 +156,16 @@ the fractions or the objects counted.
 What the student asks to see ([depiction.py](src/aule_agent/depiction.py): one
 amount as they said it, «dos cuartos», or one object to count on a screen that
 pictures objects) is read in code once their turn has passed every input gate,
-and only in a sentence that asks for it in so many words («¿y si nos comemos dos
-tercios?», "now make them balloons"; never an answer, «¿son tres cuartos?»).
+and only in the clause a request governs («¿y si nos comemos dos tercios?», "now
+make them balloons"; never an answer, «¿son tres cuartos?», «tres cuartos, ¿me
+explicas?»), an object only after a verb that changes or draws the counters.
 With a drawing of its kind up, the turn's first step is asked with `show`
-chosen, as for a drawing asked for by name. A drawing that does not show it is
-refused once a turn, with a tool output that says so in numbers, kinds and
-icons. A reply that speaks of it while the turn can still draw is asked again
-once, with a note before the language rule, and is never cut for it. No
-sentence of the policy was added.
+chosen, as for a drawing asked for by name. A drawing of fractions that shows
+another amount, or one that does not picture the object, is refused once a turn,
+with a tool output that says so in numbers, kinds and icons; any other drawing
+may show the amount its own way. A reply that speaks of it while the turn can
+still draw is asked again once, with a note before the language rule, and is
+never cut for it. No sentence of the policy was added.
 
 A student ends a session by asking. A goodbye or a request to stop that is all
 of a turn is read by rule ([farewell.py](src/aule_agent/farewell.py)) and
