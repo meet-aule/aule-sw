@@ -99,6 +99,17 @@ impl Llm for ScriptedLlm {
                     }
                 })
             }
+            // A student who says "Me equivoqué" is read as answering wrong.
+            "session_review" if request.user.contains("Me equivoqué") => json!({
+                "guardian_summary": "Practicó sumas de fracciones y le costaron.",
+                "next_step": "Try unlike denominators.",
+                "evidence": [
+                    { "skill_id": "fractions.add", "correct": false },
+                    { "skill_id": "fractions.add", "correct": false }
+                ],
+                "memories": [{ "kind": "struggle", "content": "Forgets to find a common denominator." }],
+                "flags": ["struggling"]
+            }),
             "session_review" => json!({
                 "guardian_summary": "Practicó sumas de fracciones y mejoró con una pista.",
                 "next_step": "Try unlike denominators.",
