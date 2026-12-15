@@ -109,16 +109,18 @@
   height: 100%;
   min-height: 56px;
   padding: 6px 2px;
-  border: 1.5px solid var(--line);
+  /* Opción/Grande 160:1374 at rest, as a04's choices one screen before (D53, D63). */
+  border: 1.5px solid var(--ink);
   border-radius: var(--radius);
-  background: var(--surface);
+  background: transparent;
   color: var(--ink);
   text-align: center;
   font: 400 0.875rem/1.2 var(--sans);
   overflow-wrap: anywhere;
 }
-.pet:hover .pet-tile {
-  border-color: var(--ink);
+@media (hover: hover) {
+  /* One step from the card's ground, as a04's choices. */
+  .pet:hover input:not(:checked) + .pet-tile { background: var(--bg); }
 }
 .pet input:checked + .pet-tile {
   padding: 4.5px 0.5px;
