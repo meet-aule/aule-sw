@@ -413,7 +413,10 @@ test("on a short phone a finger on the drawing's box takes the field and brings 
   await wide.locator(".board-answer-done").waitFor();
   for (const one of [field, '.keypad-key[data-key="7"]', ".board-answer-done", box]) expect(await inSight(wide, one), one).toBe(true);
   // A click on the drawing's box takes the field and moves nothing: a mouse has a keyboard beside it.
-  await wide.locator(box).click();
+  // The mouse itself, at the box's middle: a locator's click that finds the drawing still coming in
+  // tries again after scrolling the board to it, and that scroll of its own would be counted here.
+  const at = await middle(wide, box);
+  await wide.mouse.click(at.x, at.y);
   await expect(wide.locator(field)).toBeFocused();
   expect(await scrolled(wide)).toBe(0);
   await wide.keyboard.type("0,75");
