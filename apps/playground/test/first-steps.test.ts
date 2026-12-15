@@ -24,6 +24,8 @@ import {
 
 // The spec's words (§7), in its order: César's own for the hand-off, the bar's line and A16.
 const SPEC_KEYS = [
+  // Cesar's feedback of 15 Dec (AUL-59): the parent is told to pass the device first.
+  "handoff_pass",
   "handoff_title",
   "handoff_yes",
   "handoff_no",
@@ -216,8 +218,8 @@ test("every word is there in Spanish and in English, calm, with the name in the 
   assert.equal(namings("handoff_title", "es"), 1);
   assert.deepEqual(
     KEYS.filter((key) => namings(key, "es") > 0),
-    ["handoff_title", "a04_hello"],
-    "only the line for the parent and A04's greeting name the child",
+    ["handoff_pass", "handoff_title", "a04_hello"],
+    "only the lines of the hand-off and A04's greeting name the child",
   );
 });
 
@@ -225,6 +227,7 @@ test("the words are César's where he wrote them, and say «pulsado» as the liv
   assert.equal(words("handoff_title", "es", { name: "Mati" }), "¿Eres Mati?");
   assert.equal(words("handoff_yes", "es"), "Sí, soy yo");
   assert.equal(words("handoff_no", "es"), "No soy yo");
+  assert.equal(words("handoff_pass", "es", { name: "Mati" }), "Pásale el\u00a0dispositivo a Mati");
   assert.equal(words("check_line", "es"), "Si la barra se mueve cuando hablas, Aule te escucha.");
   assert.equal(words("intro_title", "es"), "Hola, mi nombre es Aule");
   assert.equal(words("intro_title", "en"), "Hi, my name is Aule");

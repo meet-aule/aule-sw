@@ -149,7 +149,7 @@ export default {
     "p06-grade": "Interview · grade",
     p06: "Interview · expectations",
     p07: "Interview · likes",
-    "p10-name": "What shall we call them?",
+    "p10-name": "Who will be learning with us?",
     p14: "Check your email",
     p15: "Write to us",
     home: "Your students",
@@ -265,14 +265,14 @@ export default {
   },
 
   consent: {
-    title: "Before we start, your authorisation",
-    help: "Aule is a voice tutor for your child. We need your permission before creating their profile.",
+    title: "Before we start, we need your authorisation",
+    help: "Aule is a voice tutor for your child. With your permission we create their profile.",
     agree_guardian: "I am their father, mother or guardian, and I authorise Aule to",
     agree_voice: "process their voice",
     agree_camera: "to talk with them and, if they use the camera,",
     agree_notebook: "the images of their notebook",
     agree_purpose: "to check their exercises.",
-    keep_title: "Would you like Aule to remember what they learn and keep a written record of their conversations?",
+    keep_title: "Shall we keep what they learn and their conversations?",
     keep_yes: "Yes, keep them",
     keep_no: "Not now",
     keep_optional: "Optional: remember between sessions",
@@ -288,11 +288,11 @@ export default {
   },
 
   child: {
-    title: "What would you like us to call them?",
-    help: "Aule will call them this in their sessions. A short name or a nickname is enough.",
+    title: "Who will be learning with us?",
+    help: "Aule will use their name or nickname in the sessions: a short one is enough.",
     name_label: "Their name or nickname",
     name_placeholder: "E.g. Mati",
-    name_error: "Enter what you would like us to call them.",
+    name_error: "Enter their name or a nickname.",
     name_refused: "Aule can't use that name with a child. Write another: their name or a nickname.",
     grade_label: "What grade are they in?",
     grade_choose: "Choose their grade",
@@ -614,6 +614,7 @@ export default {
   },
 
   first: {
+    handoff_pass: "Hand the device to {name}",
     handoff_title: "Are you {name}?",
     handoff_yes: "Yes, it's me",
     handoff_no: "It's not me",

@@ -160,7 +160,7 @@ export default {
     "p06-grade": "Entrevista · grado",
     p06: "Entrevista · expectativas",
     p07: "Entrevista · gustos",
-    "p10-name": "¿Cómo lo llamamos?",
+    "p10-name": "¿Quién va a aprender con nosotros?",
     p14: "Revisa tu correo",
     p15: "Escríbenos",
     home: "Tus alumnos",
@@ -294,15 +294,15 @@ export default {
 
   // S13 Tu autorización: the guardian's consent and what is kept.
   consent: {
-    title: "Antes de empezar, tu autorización",
-    help: "Aule es un tutor por voz para tu hijo. Necesitamos tu permiso antes de crear su perfil.",
+    title: "Antes de empezar, necesitamos tu autorización",
+    help: "Aule es un tutor por voz para tu hijo. Con tu permiso creamos su perfil.",
     agree_guardian: "Soy su padre, madre o apoderado y autorizo que Aule",
     agree_voice: "procese su voz",
     agree_camera: "para conversar con él y, si usa la cámara,",
     agree_notebook: "las imágenes de su cuaderno",
     agree_purpose: "para revisar sus ejercicios.",
     // The optional choice on a screen of its own (D61): its question and its two answers, neither chosen for the parent.
-    keep_title: "¿Quieres que Aule recuerde lo que aprende y guarde por escrito sus conversaciones?",
+    keep_title: "¿Guardamos lo\u00a0que aprende y\u00a0sus conversaciones?",
     keep_yes: "Sí, guardar",
     keep_no: "Ahora no",
     keep_optional: "Opcional: recordar entre sesiones",
@@ -319,11 +319,11 @@ export default {
 
   // The child's name and grade, and the first session (in the place of P10 and S16).
   child: {
-    title: "¿Cómo quieres que lo llamemos?",
-    help: "Aule lo llamará así en sus sesiones. Basta un nombre corto o un apodo.",
+    title: "¿Quién va a aprender con nosotros?",
+    help: "Aule usará su nombre o apodo en las sesiones: basta uno corto.",
     name_label: "Su nombre o apodo",
     name_placeholder: "Ej.: Mati",
-    name_error: "Escribe cómo quieres que lo llamemos.",
+    name_error: "Escribe su nombre o un apodo.",
     name_refused: "Aule no puede usar ese nombre con un niño. Escribe otro: su nombre o un apodo.",
     grade_label: "¿En qué grado está?",
     grade_choose: "Elige su grado",
@@ -682,6 +682,8 @@ export default {
   // adult can fix has a line of its own, for them (*_help).
   first: {
     // a02: the question, with the student's name, its two tiles and the way back.
+    // For the parent, before the student is asked (AUL-59): it goes on its own.
+    handoff_pass: "Pásale el\u00a0dispositivo a {name}",
     handoff_title: "¿Eres {name}?",
     handoff_yes: "Sí, soy yo",
     handoff_no: "No soy yo",
