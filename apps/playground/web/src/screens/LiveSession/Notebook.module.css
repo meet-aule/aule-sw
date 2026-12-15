@@ -238,6 +238,11 @@ html[data-answering] #board-drawing svg { -webkit-tap-highlight-color: transpare
      (Whiteboard.module.css: a tab instead on a screen up to 500 px tall). */
   .board > .board-answer-done { margin-block: var(--card); }
 }
+/* A short phone held upright: «Listo» stands closer to its row's edges, and the line that says how
+   to answer shows whole under a drawing that fills the board. */
+@media (max-width: 559px) and (max-height: 620px) {
+  .board > .board-answer-done { margin-block: 4px; }
+}
 @media (max-height: 440px) {
   .board > .board-answer-done { min-height: 44px; }
   .board-answer > .keypad-field { min-height: 44px; padding-block: 2px; }

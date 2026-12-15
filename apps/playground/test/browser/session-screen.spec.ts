@@ -539,7 +539,8 @@ test("on a phone the conversation at its least is its box to type in alone, and 
   await shows(page, { kind: "numeric_input", lines: ["1/2 + 1/4"], prefix: "=", labelText: "la suma", size: "small", respond: { mode: "typed" } });
   await page.locator(".board-answer .keypad-field").waitFor();
   await expect.poll(height).toBe(0);
-  expect((await page.locator(".session-chat").boundingBox())!.height).toBeLessThanOrEqual(140);
+  // The card is the box and its padding: no empty band over it.
+  expect((await page.locator(".session-chat").boundingBox())!.height).toBeLessThanOrEqual(88);
   for (const control of ["#typed", "#type-send", "#talk", ".board-answer-done"]) await expect(page.locator(control), control).toBeInViewport({ ratio: 0.99 });
   // No «Reportar» takes the keyboard's place out of sight, and Aule's next line is still in the list.
   expect(await page.locator("#transcript .ai-report-open").evaluateAll((all) => all.filter((one) => getComputedStyle(one).visibility !== "hidden").length)).toBe(0);
