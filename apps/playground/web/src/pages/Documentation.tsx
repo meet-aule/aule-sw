@@ -74,13 +74,13 @@ export function Documentation() {
               <ol>
                 <li data-i18n="docs.sign_in">Entra a Aule con tu cuenta familiar. La primera vez, revisa tu autorización, toca «Autorizo» y escribe el nombre o apodo del alumno.</li>
                 <li data-i18n="docs.choose">Elige al alumno y abre su sesión. Puede traer una tarea, preparar una evaluación, revisar una que ya dio o explorar un tema nuevo.</li>
-                <li data-i18n="docs.start">En «Antes de empezar», elige quién te acompaña; en «Prueba tu micrófono», habla y mira que la barra se mueva. También puedes empezar escribiendo si prefieres usar el teclado.</li>
+                <li data-i18n="docs.start">En «Antes de empezar», elige el animal que te acompaña, como el cuy o el gato; en «Prueba tu micrófono», habla y mira que la barra se mueva. También puedes empezar escribiendo si prefieres usar el teclado.</li>
               </ol>
             </section>
             <section aria-labelledby="conversation">
               <h2 id="conversation" tabIndex={-1} data-i18n="docs.conversation">Voz y escritura</h2>
               <p data-i18n="docs.talk">Para pedir una pista, cuéntale a Aule qué intentaste y en qué paso te quedaste. Si aparece la barra «Mantén pulsado para hablar», mantenla pulsada mientras explicas tu idea.</p>
-              <p data-i18n="docs.type">Durante la tutoría también puedes escribirle a Aule, en la caja «Escríbele a Aule…». Desplázate hacia arriba para releer una respuesta y toca «Ir al último mensaje» para seguir la conversación.</p>
+              <p data-i18n="docs.type">Durante la tutoría también puedes escribir en la caja «Escríbele a Aule…». Desplázate hacia arriba para releer una respuesta y toca «Ir al último mensaje» para seguir la conversación.</p>
             </section>
             <section aria-labelledby="whiteboard">
               <h2 id="whiteboard" tabIndex={-1} data-i18n="docs.board">Pizarra y cuaderno</h2>
