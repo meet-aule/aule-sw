@@ -89,7 +89,7 @@ html[data-screen="session"] body {
   gap: 10px 12px;
   padding: var(--card);
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--radius-card);
   background: var(--surface);
   color: var(--ink);
 }
@@ -1096,7 +1096,7 @@ html[data-screen="session"] body {
   flex: 1 1 0;
   min-height: 0;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--radius-card);
   background: var(--surface);
   color: var(--ink);
   /* Its height is its row's, never its lines': the rules below can ask how tall it is. */

@@ -27,6 +27,7 @@
   --device-ink: #000000; /* nivel/negro VariableID:162:427 */
   --device-paper: #ffffff; /* nivel/blanco VariableID:162:430 */
   --radius: 10px; /* the parent's options, buttons, boxes and digits */
+  --radius-card: 16px; /* a card: the session's two, and the student's screens' (D63) */
   --device-radius: 12px; /* radio/tecla VariableID:90:699 */
   --device-card-radius: 20px; /* radio/cuadro VariableID:90:698 */
   --serif: "Source Serif 4", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif;
