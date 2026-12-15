@@ -29,19 +29,20 @@ const drawn = (id: string, flow?: string) =>
     ?.map((part) => `${part.done}/${part.steps}${part.current ? "*" : ""}`)
     .join(" ") ?? "plain";
 
-test("the progress has two named parts of 2 steps, filled up to the step showing: the interview left the onboarding (D34)", () => {
+test("the progress has two named parts, the profile of 3 steps, filled up to the step showing: the interview left the onboarding (D34, D61)", () => {
   assert.deepEqual(
     SEGMENTS.map((part) => [part.name, part.steps]),
     [
       ["Tu cuenta", 2],
-      ["Su perfil", 2],
+      ["Su perfil", 3],
     ],
   );
   const expected = {
     p01: "plain",
     p03: "plain",
-    p04: "2/2 1/2*",
-    "p10-name": "2/2 2/2*",
+    p04: "2/2 1/3*",
+    "p04-keep": "2/2 2/3*",
+    "p10-name": "2/2 3/3*",
   };
   for (const [id, parts] of Object.entries(expected)) assert.equal(drawn(id), parts, id);
   // Wherever there is progress, one part is the current one.
@@ -54,7 +55,7 @@ test("the progress has two named parts of 2 steps, filled up to the step showing
 test("outside the onboarding, and for a family coming back, the header is the plain line", () => {
   for (const id of ["p01", "p03", "p14", "p15", "home", "summaries", "editor", "p05", "p06", "p06-grade", "p07"]) assert.equal(drawn(id), "plain", id);
   for (const id of ["p01", "p03"]) assert.equal(drawn(id, "back"), "plain", `${id} coming back`);
-  assert.equal(drawn("p04", "back"), "2/2 1/2*", "adding a child is onboarding, whoever starts it");
+  assert.equal(drawn("p04", "back"), "2/2 1/3*", "adding a child is onboarding, whoever starts it");
 });
 
 test("the interview is for a child the family has, from the home, the grade first; P12 is folded into the name (D34)", () => {
@@ -67,8 +68,10 @@ test("the interview is for a child the family has, from the home, the grade firs
   assert.equal(SCREENS["p06-grade"].back, "p05");
   assert.equal(SCREENS.p06.back, "p06-grade");
   assert.equal(SCREENS.p07.back, "p06");
-  // Consent leads to the name, which needs it; there is no P12 after it.
-  assert.equal(SCREENS["p10-name"].back, "p04");
+  // Consent leads to what is kept, then to the name; both need it, and there is no P12 after them (D61).
+  assert.equal(SCREENS["p04-keep"].back, "p04");
+  assert.equal(SCREENS["p04-keep"].needs, "consent");
+  assert.equal(SCREENS["p10-name"].back, "p04-keep");
   assert.equal(SCREENS["p10-name"].needs, "consent");
   assert.ok(!("p12" in SCREENS));
   for (const [id, screen] of Object.entries(SCREENS)) assert.notEqual(screen.back, "p12", id);

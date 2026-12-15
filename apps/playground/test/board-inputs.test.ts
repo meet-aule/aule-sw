@@ -328,6 +328,90 @@ test("a table's boxes are its ? cells, beside the cells it gives, and come back 
   assert.deepEqual(board.state(), { blanks: ["8", ""] });
 });
 
+// Regression: on a board too short to show the field under its drawing (a small phone, a phone on
+// its side, a laptop's short window) the drawing's box was all a child saw to write in, and it
+// took no tap: the field and the keys were out of sight under the drawing.
+test("a tap on the drawing's box takes its field, and a finger's brings the keys under it", () => {
+  const board = page(NUMBER);
+  const field = () => board.field();
+  const box = () => board.element.querySelector('[data-input="box"]')!;
+  // A press as a browser tells it: the pointer, then the click, which in Safari is a mouse's event.
+  const tap = (target: Element, pointerType: string) => {
+    target.dispatchEvent(new board.window.PointerEvent("pointerdown", { bubbles: true, pointerType }));
+    target.dispatchEvent(new board.window.MouseEvent("click", { bubbles: true }));
+  };
+  // A page of the tests has no layout: a board 188 px tall with its keys 290 px down it, as on a
+  // 360 × 584 phone, where the keypad (318 px) cannot fit under the field.
+  const at = (element: Element, top: number, bottom: number) => Object.assign(element, { getBoundingClientRect: () => ({ top, bottom }) });
+  const lay = (tall: number, keys = 290, typed = keys - 60) => {
+    at(board.element, 0, tall);
+    at(board.element.querySelector(".keypad")!, keys, keys + 318);
+    at(field(), typed, typed + 52);
+    board.element.scrollTop = 0;
+  };
+  lay(188);
+  assert.notEqual(board.document.activeElement, field());
+  // A mouse has a keyboard beside it: the field takes its place and nothing moves.
+  tap(box(), "mouse");
+  assert.equal(board.document.activeElement, field());
+  assert.equal(board.element.scrollTop, 0);
+  // A finger: the keypad's top comes to the board's.
+  tap(box(), "touch");
+  assert.equal(board.element.scrollTop, 290);
+  board.element.scrollTop = 0;
+  tap(field(), "touch");
+  assert.equal(board.element.scrollTop, 290);
+  // The question over the box takes a finger as the box does.
+  board.element.scrollTop = 0;
+  field().blur();
+  tap(board.element.querySelector("svg text")!, "touch");
+  assert.equal(board.document.activeElement, field());
+  assert.equal(board.element.scrollTop, 290);
+  // A board the keypad fits in (a tablet, a tall phone) scrolls no further than its last row needs:
+  // the fraction's bar and the key that erases come into sight, and the question stays as far as it can.
+  lay(500);
+  tap(box(), "touch");
+  assert.equal(board.element.scrollTop, 108);
+  // Scrolled past its first rows, under the field that stays at the box's top, it comes back from them.
+  lay(500, -100, 0);
+  board.element.scrollTop = 400;
+  tap(field(), "touch");
+  assert.equal(board.element.scrollTop, 300);
+  // Nothing moves when the whole keypad shows.
+  lay(700);
+  tap(box(), "touch");
+  assert.equal(board.element.scrollTop, 0);
+  board.press("3");
+  assert.equal(field().value, "3");
+  // The widget put up again on the drawing that stays: the box takes the new field, and only it.
+  const old = field();
+  let taken = 0;
+  old.addEventListener("focus", () => { taken += 1; });
+  board.answers.shown(board.element, NUMBER, true);
+  assert.notEqual(field(), old);
+  tap(box(), "mouse");
+  assert.equal(board.document.activeElement, field());
+  assert.equal(taken, 0);
+  assert.equal(field().value, "3");
+});
+
+test("a tap on a box of a table's drawing takes that box's field, where the keys then write", () => {
+  const board = page(CELLS);
+  const marks = [...board.element.querySelectorAll('[data-input="cell"]')];
+  assert.equal(marks.length, 2);
+  const tap = (target: Element) => {
+    target.dispatchEvent(new board.window.PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }));
+    target.dispatchEvent(new board.window.MouseEvent("click", { bubbles: true }));
+  };
+  tap(marks[1]);
+  assert.equal(board.document.activeElement, board.fields()[1]);
+  board.press("9");
+  assert.deepEqual(board.state(), { blanks: ["", "9"] });
+  tap(marks[0]);
+  board.press("6");
+  assert.deepEqual(board.state(), { blanks: ["6", "9"] });
+});
+
 test("a table in any order takes every cell", () => {
   const board = page(ROWS);
   const fields = board.fields();

@@ -17,6 +17,7 @@
 import type { HomeworkRequest, HomeworkState, PhotoSource, Sheet, SheetItem } from "./contracts/homework.ts";
 import { stateFrom } from "./contracts/homework.ts";
 import type { CaptureCode } from "./contracts/capture.ts";
+import { SETTLE_MS } from "./ai-report.ts";
 import { qrPath } from "./qr.ts";
 import { runs } from "./visuals/design.ts";
 
@@ -138,6 +139,10 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
   let proposed: Sheet | null = null;
   let accepted: Sheet | null = null;
   let homeworkBig = false;
+  // «Aprobar contenido» is on its way to the tutor: the photo is not taken again under it.
+  let approving = false;
+  // When the chooser showed: its ways take no press for a moment (D20).
+  let chosenAt = 0;
   let readTimer: ReturnType<typeof setTimeout> | undefined;
   // The phone's code: asked for as the chooser opens, and ended as it closes.
   let phone = 0;
@@ -168,7 +173,8 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
     if (notice && notice.parentElement !== home) home.prepend(notice);
     $("homework-reading").hidden = view !== "reading";
     $("homework-sheet").hidden = view !== "proposed";
-    button("homework-approve").disabled = view !== "proposed";
+    button("homework-approve").disabled = view !== "proposed" || approving;
+    button("homework-retake").disabled = approving;
     // Frames 7 and 8: an approved sheet is a tile in the board's corner, or the board's own page. On
     // a phone the tile hangs from the frame as a second tab, so it covers nothing (the style sheet's).
     const tile = Boolean(accepted) && view === "closed";
@@ -305,7 +311,13 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
       const stream = await asking.sendPhoto(canvas);
       if (mine !== generation) return;
       const answer = stateFrom(await asking.ask({ action: "read", stream, source }));
-      if (mine !== generation) return;
+      if (mine !== generation) {
+        // The student went back for another photo before this reading had its number, so «Volver a
+        // tomar foto» could not name it. The tutor is told now: it would go on reading a photo no
+        // one waits for, and answer the next one that it is busy.
+        if (answer?.state === "reading" && room === asking) asking.ask({ action: "retake", revision: answer.revision }).catch(() => undefined);
+        return;
+      }
       page.shown();
       if (answer?.state === "reading") {
         revision = answer.revision;
@@ -341,6 +353,7 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
   function choose() {
     generation += 1;
     view = "choosing";
+    chosenAt = Date.now();
     draw();
     phoneOpen(phone);
   }
@@ -369,9 +382,13 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
     const sheet = proposed;
     if (!asking || view !== "proposed" || revision === null || !sheet) return;
     const mine = ++generation;
-    button("homework-approve").disabled = true;
+    // Neither tab takes a press while the tutor answers: a photo taken again then left the tutor
+    // with an approved sheet and the screen with none.
+    approving = true;
+    draw();
     try {
       const answer = stateFrom(await asking.ask({ action: "approve", revision }));
+      approving = false;
       if (mine !== generation) return;
       if (answer?.state !== "approved" || answer.revision !== sheet.revision) {
         return failed(answer?.state === "failed" ? answer.reason : "unavailable");
@@ -384,11 +401,13 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
       view = "closed";
       draw();
     } catch {
+      approving = false;
       if (mine === generation) failed("unavailable");
     }
   }
 
   function retake() {
+    if (approving) return;
     const asking = room;
     if (asking && revision !== null && (view === "reading" || view === "proposed")) {
       asking.ask({ action: "retake", revision }).catch(() => undefined);
@@ -400,7 +419,9 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
   }
 
   $("photo-here").addEventListener("click", () => {
-    if (view !== "choosing") return;
+    // The chooser's own camera stands where «Cámara» was among the tools: the second tap of a double
+    // tap there must not skip the chooser, so it takes no press for a moment after it shows (D20).
+    if (view !== "choosing" || Math.abs(Date.now() - chosenAt) < SETTLE_MS) return;
     phoneClose();
     view = "closed";
     draw();
@@ -478,6 +499,7 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
       proposed = null;
       accepted = null;
       homeworkBig = false;
+      approving = false;
       $("homework-big").replaceChildren();
       draw();
     },

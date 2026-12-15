@@ -1,15 +1,16 @@
-// The playground page: lets the person check their microphone, on this device
-// only, and their camera (A05 Antes de empezar), asks the server for a room
-// token, joins the room, and shows what the tutor is doing (SE01 Empezamos: «La sesión
-// empezó.», or A16 Hola, soy Aule on a first run): Aule's face on a stage, which
-// a drawing or the camera takes while it shows (D30, D31).
+// The playground page: lets the child choose who keeps them company and check
+// their microphone, on this device only (A05 Antes de empezar, in steps), asks
+// the server for a room token, joins the room, and shows what the tutor is
+// doing (SE01 Empezamos: «La sesión empezó.», or A16 Hola, soy Aule on a first
+// run): Aule's face on a stage, which a drawing or the camera takes while it
+// shows (D30, D31).
 
 import { farewell } from "./screens/Farewell/state.ts";
 import { mountConversation } from "./screens/LiveSession/hydrate.tsx";
 import { mountMascotChoices } from "./screens/DeviceLobby/hydrate.tsx";
 import { LobbyEntry, connectFromLobby } from "./lobby-entry.ts";
 import { firstRun, openedSession, purposeAsked, sessionRequest } from "./home.ts";
-import { addressFor, back, current, getAccount, go, need, onAccount, onHide, onShow, readdress, sessionAddress } from "./screens.ts";
+import { addressFor, back, current, getAccount, go, goStep, leaveScreen, need, onAccount, onHide, onShow, onStep, readdress, sessionAddress } from "./screens.ts";
 import { TOPIC as VISUAL_TOPIC, renderVisual, selectVisualPart } from "./visuals.ts";
 import { mountControls } from "./visuals/tools.ts";
 import { setupBoardFocus } from "./board-focus.ts";
@@ -24,7 +25,7 @@ import { hearRightAnswers } from "./right-answer.ts";
 import { TutorGone } from "./tutor-gone.ts";
 import { browserFamily, followLink } from "./link-stats.ts";
 import { endedMessage, languageOf, recoveryMessage, sessionClock } from "./session-messages.ts";
-import { COACH_HOLD_MS, HINTS_MS, VOICE, WINDOW_MS, cameraProblem, heard, isTap, levelOf, micProblem, words } from "./first-steps.ts";
+import { BAR_MOVES, BAR_STILL_MS, COACH_HOLD_MS, HINTS_MS, VOICE, WINDOW_MS, cameraProblem, heard, isTap, levelOf, micProblem, words } from "./first-steps.ts";
 import { customCharacters } from "./characters/index.ts";
 import { cuy } from "./cuy.ts";
 import { Faces } from "./faces.ts";
@@ -62,7 +63,7 @@ type ChoiceControls = ReturnType<typeof choicesItem>;
 type BoardQuestion = { current: boolean; key: string; offerKey: string; controls: ChoiceControls; card: HTMLElement };
 type LobbyCheck = {
   levels: { at: number; level: number }[];
-  since: number; voiceAt: number | null; heard: boolean; quietUntil: number;
+  since: number; voiceAt: number | null; movedAt: number | null; heard: boolean; quietUntil: number;
 };
 type Meter = ReturnType<typeof startMeter>;
 type SynthOptions = {
@@ -163,11 +164,11 @@ function startError(body: SessionError) {
 
 // These controls are mounted by the session and lobby page components.
 function $(id: "mascot" | "entry-face" | "ended-face" | "check-face" | `pet-${string}`): WobnimoMascotElement;
-function $(id: "answer-send" | "board-live" | "board-next" | "board-prev" | "board-toggle" | "cam" | "cam-cancel" | "cam-send" | "join" | "lobby-mic" | "mic" | "restart" | "resume" | "talk" | "upload"): HTMLButtonElement;
+function $(id: "answer-send" | "board-live" | "board-next" | "board-prev" | "board-toggle" | "cam" | "cam-cancel" | "cam-send" | "join" | "lobby-mic" | "lobby-next" | "mic" | "restart" | "resume" | "talk" | "upload"): HTMLButtonElement;
 function $(id: "answer-text" | "board-width" | "typed" | "upload-file"): HTMLInputElement;
 function $(id: "explanation-text"): HTMLTextAreaElement;
 function $(id: "board-width-value"): HTMLOutputElement;
-function $(id: "preview" | "camera"): HTMLVideoElement;
+function $(id: "camera"): HTMLVideoElement;
 function $(id: "board-focus" | "end-confirm"): HTMLDialogElement;
 function $(id: "board-speed"): HTMLSelectElement;
 function $(id: string): HTMLElement;
@@ -178,14 +179,12 @@ function $(id: string): HTMLElement {
 }
 const message = $("message");
 
-// What the person chose before joining. The microphone starts on; the camera
-// starts off and is asked for only when it is turned on (D12). A05's camera
-// only shows what it sees: the session never turns the camera on for it.
-const wanted = { mic: true, cam: false };
-// A05's microphone, its meter, and the camera when it was turned on there.
+// What the person chose before joining: the microphone starts on. A05 has no
+// camera (D61): the session's own «Cámara» asks for it when the child does (D12).
+const wanted = { mic: true };
+// A05's microphone and its meter.
 let preview: MediaStream | null = null;
 let meter: Meter = null;
-let lobbyCamera: MediaStream | null = null;
 
 // Push-to-talk, when the tutor works that way.
 let tutorIdentity: string | null = null;
@@ -312,24 +311,22 @@ async function sessionAction(action: "end" | "resume", body: SessionActionBody):
 }
 
 /**
- * A05, or its web-only state when this student's session is still open:
- * «¿Seguimos donde nos quedamos?», what carrying on keeps, «Seguir con la
- * sesión» where «Empezar la sesión» was, and a link to start another. Both
- * titles are in the student's language.
+ * A05, or its web-only state when this student's session is still open: on its
+ * last step, «¿Seguimos donde nos quedamos?», what carrying on keeps, «Seguir
+ * con la sesión» where «Empezar la sesión» was, and a link to start another.
+ * Both titles are in the student's language.
  */
 function showRecoverable(answer: RecoveryOffer | null | undefined) {
   recoverable = answer;
   const open = Boolean(answer);
-  if (open) write($("a05-title"), recoveryText("resume_title"));
-  else writeWords($("a05-title"), "a05_title");
+  // A session left open is carried on from the last step: A05 goes straight there.
+  if (open && lobbyStep !== "ready") toLobbyReady();
   $("a05-text").hidden = open;
   // The status line is never hidden, only empty, so it is in the accessibility
   // tree before its words arrive and a screen reader reads them as they come
   // (empty, style.css takes it out of the flow).
   write($("recovery-note"), open ? recoveryText("available") : "");
-  $("join").hidden = open;
-  $("resume").hidden = !open;
-  $("restart").hidden = !open;
+  showLobbyStep(lobbyStep);
   readdress();
 }
 
@@ -352,8 +349,8 @@ async function offerRecovery() {
     const answer: RecoveryResponse = await response.json();
     if (stale()) return;
     if (answer.available && answer.student_id === student) {
-      // The title took the focus as A05 showed, still «Antes de empezar»: it
-      // takes it again, so a screen reader names the state A05 is in now.
+      // The title had the focus with the words it has without a session open:
+      // it takes it again, so a screen reader names the state A05 is in now.
       const title = $("a05-title");
       const focused = document.activeElement === title;
       showRecoverable(answer);
@@ -2672,7 +2669,7 @@ let checkLine: string | null = null;
 let faceSpeaksUntil = 0;
 
 function startCheck() {
-  check = { levels: [], since: performance.now(), voiceAt: null, heard: false, quietUntil: 0 };
+  check = { levels: [], since: performance.now(), voiceAt: null, movedAt: null, heard: false, quietUntil: 0 };
 }
 
 function onLobbyLevel(level: number, now: number) {
@@ -2682,6 +2679,7 @@ function onLobbyLevel(level: number, now: number) {
   check.levels.push({ at: now, level: counted });
   while (check.levels.length && check.levels[0].at < now - WINDOW_MS - 200) check.levels.shift();
   if (counted >= VOICE) check.voiceAt = now;
+  if (counted >= BAR_MOVES) check.movedAt = now;
   if (!check.heard && heard(check.levels, now)) {
     check.heard = true;
     faceSpeaksUntil = Math.max(faceSpeaksUntil, now + FACE_SPEAKS_MS);
@@ -2697,8 +2695,11 @@ function showCheck(now = performance.now()) {
   else if (!mediaReady && wanted.mic) key = "mic_permission";
   else if (check && wanted.mic) {
     const quiet = now - (check.voiceAt ?? check.since);
+    // No word of another app while the bar moves: something is heard, if not yet a voice. A soft
+    // voice moves the bar without being heard, and is told to come closer.
+    const moving = check.movedAt != null && now - check.movedAt < BAR_STILL_MS;
     if (check.heard) key = "check_heard";
-    else if (quiet >= HINTS_MS[1]) key = "check_other_app";
+    else if (quiet >= HINTS_MS[1] && !moving) key = "check_other_app";
     else if (quiet >= HINTS_MS[0]) key = "check_quiet";
     else key = "check_prompt";
   }
@@ -2750,23 +2751,14 @@ function releaseMicrophone(left?: SessionRoom | null) {
   left?.localParticipant.getTrackPublication(Track.Source.Microphone)?.track?.mediaStreamTrack.stop();
 }
 
-function stopLobbyCamera() {
-  lobbyCamera?.getTracks().forEach((track) => track.stop());
-  lobbyCamera = null;
-  $("preview").srcObject = null;
-}
-
-/** Closes A05's devices; with `session`, its checked microphone stays open for the session (heldMicrophone). */
+/** Closes A05's microphone; with `session`, the checked one stays open for the session (heldMicrophone). */
 function stopPreview(session = false) {
   stopLobbyMicrophone(session);
-  stopLobbyCamera();
 }
 
 function showPreview() {
   const audio = preview?.getAudioTracks()[0];
   if (audio) audio.enabled = wanted.mic;
-  // What the camera sees, while it is on; off, the sentence says so.
-  $("preview-frame").hidden = !(Boolean(lobbyCamera?.getVideoTracks()[0]) && wanted.cam);
   // The bar and its line, while there is a microphone on to measure.
   const measured = Boolean(audio) && wanted.mic;
   $("level").hidden = !measured;
@@ -2776,7 +2768,6 @@ function showPreview() {
   setRound($("lobby-mic"), wanted.mic && mediaReady);
   $("lobby-mic").disabled = joiningLobby || Boolean(micTrouble) || (wanted.mic && !mediaReady);
   if (micTrouble) writeWords($("lobby-mic-text"), "mic_unavailable");
-  setRound($("lobby-cam"), wanted.cam);
   showLobbyActions();
 }
 
@@ -2832,33 +2823,102 @@ function stopMeter(running: Meter) {
 // after another ask, or after A05 was left, lets its device go.
 let lobbyAsked = 0;
 let lobbyShown = 0;
-let cameraAsking = false;
+
+// --- A05 in steps (FIGMA.md D61) ------------------------------------------------------------
+//
+// One decision a step: who keeps the student company, then the microphone,
+// then «Empezar la sesión». The three on one screen were too many for a
+// family on its first visit. «Seguir» goes on, and «Volver» one step back; on
+// the first step it is A05's own way back. The microphone is asked for as its
+// step shows, so the browser's question does not come over the companions,
+// and the check's hints count from then.
+type LobbyStep = "pet" | "mic" | "ready";
+// Each step's title, a key of first-steps.js. The last step's is the open session's question when there is one.
+const STEP_TITLES: Record<LobbyStep, string> = { pet: "a05_title", mic: "mic_title", ready: "ready_title" };
+let lobbyStep: LobbyStep = "pet";
+// Whether this showing of A05 asked for the microphone yet: once is enough, «Intentar otra vez» asks again.
+let micAsked = false;
+
+/** Shows A05's step and what goes with it: its part of the screen, its title and the buttons of its foot. */
+function showLobbyStep(step: LobbyStep) {
+  lobbyStep = step;
+  const ready = step === "ready";
+  const open = ready && Boolean(recoverable);
+  $("pets").hidden = step !== "pet";
+  $("lobby-check").hidden = step !== "mic";
+  $("lobby-ready").hidden = !ready;
+  $("sound-test").hidden = step !== "mic";
+  $("lobby-next").hidden = ready;
+  if (open) write($("a05-title"), recoveryText("resume_title"));
+  else writeWords($("a05-title"), STEP_TITLES[step]);
+  $("join").hidden = !ready || open;
+  $("resume").hidden = !open;
+  $("restart").hidden = !open;
+}
+
+/**
+ * Goes on to another step as a screen change would: with an entry of its own in the history, so the
+ * browser's Back comes back as «Volver» does (onStep below), to the top, with the title focused, and
+ * a repeat tap not taken.
+ */
+function goLobbyStep(step: LobbyStep) {
+  if (current() !== "a05" || joiningLobby || step === lobbyStep) return;
+  goStep(step === "pet" ? "" : step);
+  enterLobbyStep(step);
+}
+
+/** Shows a step that was gone to, or that Back or Forward came back to. */
+function enterLobbyStep(step: LobbyStep) {
+  showLobbyStep(step);
+  window.scrollTo(0, 0);
+  $("a05-title").focus({ preventScroll: true });
+  if (step === "pet") return;
+  if (!askForMicrophone() && step === "mic" && check && !check.heard) {
+    check.since = performance.now();
+    check.voiceAt = null;
+    check.movedAt = null;
+  }
+  showCheck();
+}
+
+/** The microphone, asked for once a showing of A05 (the steps after the faces need it); whether it was asked now. */
+function askForMicrophone() {
+  if (!wanted.mic || micAsked) return false;
+  micAsked = true;
+  askMicrophone();
+  return true;
+}
+
+/** A05 on its last step in place of the step showing, for a session left open: one way back, «Volver», off A05. */
+function toLobbyReady() {
+  goStep("ready", { replace: true });
+  lobbyStep = "ready";
+  askForMicrophone();
+}
 
 function openLobby() {
   joiningLobby = false;
   writeWords($("join-status"), "");
   wanted.mic = true;
-  wanted.cam = false;
+  micAsked = false;
   faceSpeaksUntil = 0;
-  writeWords($("lobby-note"), "");
   writeWords($("sound-line"), "");
   // A05's words, in the student's language; nothing of the last showing's.
   writeWords($("a05-text"), "a05_line");
   showPets();
   nameRound($("lobby-mic"), "mic_label");
-  nameRound($("lobby-cam"), "cam_label");
   writeWords($("lobby-back"), "back");
+  writeWords($("lobby-next"), "lobby_next");
   writeWords($("level-line"), "check_line");
   writeWords($("mic-retry"), "retry");
   writeWords($("sound-test"), "sound_test");
-  writeWords($("lobby-cam-note"), "camera_note");
   checkLine = null;
+  showLobbyStep("pet");
   showCheck();
   showPreview();
-  askMicrophone();
 }
 
-// The microphone alone: the camera is asked for only when it is turned on.
+// The microphone alone, as A05's second step shows.
 async function askMicrophone() {
   if (joiningLobby) return;
   wanted.mic = true;
@@ -2920,8 +2980,8 @@ try {
   // A browser that does not know this permission: «Intentar otra vez» and coming back still ask.
 }
 
-// A05 shows the devices each time it shows, and asks whether a session this
-// student had is still open; leaving it lets the devices go.
+// A05 starts at its first step each time it shows, and asks whether a session
+// this student had is still open; leaving it lets the microphone go.
 onShow("a05", () => {
   lobbyShown += 1;
   openLobby();
@@ -3355,36 +3415,27 @@ $("lobby-mic").addEventListener("click", () => {
 
 $("mic-retry").addEventListener("click", () => askMicrophone());
 
-// The camera, asked for only now that it is turned on; off, it is let go, so
-// its light goes out.
-$("lobby-cam").addEventListener("click", async () => {
-  if (joiningLobby) return;
-  if (wanted.cam) {
-    wanted.cam = false;
-    stopLobbyCamera();
-    return showPreview();
-  }
-  if (cameraAsking) return;
-  cameraAsking = true;
-  const shown = lobbyShown;
-  let stream = null;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } } });
-  } catch {
-    // No camera, or the person said no: the tutor still works by voice.
-  }
-  cameraAsking = false;
-  if (shown !== lobbyShown || current() !== "a05" || joiningLobby) {
-    stream?.getTracks().forEach((track) => track.stop());
-    return;
-  }
-  writeWords($("lobby-note"), stream ? "" : "camera_none");
-  if (stream) {
-    lobbyCamera = stream;
-    $("preview").srcObject = stream;
-    wanted.cam = true;
-  }
-  showPreview();
+// A05's steps: «Seguir» goes on; «Volver» goes one step back, as the browser's
+// Back does, and on the first step, or while the session opens, leaves A05.
+$("lobby-next").addEventListener("click", () => goLobbyStep(lobbyStep === "pet" ? "mic" : "ready"));
+$("lobby-back").addEventListener("click", () => (joiningLobby ? leaveScreen() : back()));
+// Back and Forward between A05's steps; while the session opens, Back leaves A05, as «Volver» does.
+onStep("a05", (step) => {
+  if (joiningLobby) return leaveScreen();
+  enterLobbyStep((step || "pet") as LobbyStep);
+});
+// A tap on a face, or on its name, chooses it and goes on, once the browser has
+// checked its radio button. The arrows and the space bar only choose (their
+// click is the radio button's own); Enter goes on with the one chosen.
+$("pets").addEventListener("click", (event) => {
+  const target = event.target as Element | null;
+  if (!target?.closest?.(".pet") || target.closest("input")) return;
+  setTimeout(() => {
+    if (lobbyStep === "pet") goLobbyStep("mic");
+  });
+});
+$("pets").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && (event.target as Element | null)?.closest?.(".pet")) goLobbyStep("mic");
 });
 
 // «Probar el sonido»: the chime Aule joins with, drawn here, and the line that
@@ -3627,7 +3678,9 @@ $("upload-file").addEventListener("change", () => {
 });
 $("cam-cancel").addEventListener("click", () => stopAiming());
 $("cam").addEventListener("click", async () => {
-  if (photos) return homeworkReady ? homework.open() : aimCamera();
+  // While this device's camera starts (the browser may be asking for it) «Cámara» opens nothing: the
+  // ways to take a photo came back over a camera about to show, and both had the board.
+  if (photos) return homeworkReady && !aiming ? homework.open() : aimCamera();
   const turning = room;
   if (!turning) return;
   try {

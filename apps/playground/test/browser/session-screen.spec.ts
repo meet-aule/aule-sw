@@ -10,6 +10,7 @@ import { readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 
 import { expect, test, type Page } from "@playwright/test";
+import { toTheStart } from "./lobby.ts";
 
 // The stand-in for session-client.js, its types stripped as the eval strips them.
 const standIn = readFile(new URL("../../evals/board/stand-in-room.ts", import.meta.url), "utf8").then((source) => stripTypeScriptTypes(source));
@@ -48,6 +49,7 @@ async function session(page: Page, { language = "es", team = false, tutor = {}, 
   await page.route(/\/session-client\.js(\?|$)/, async (route) => route.fulfill({ contentType: "text/javascript", body: await standIn }));
   await page.goto("./", { waitUntil: "load" });
   await page.locator(".student-go").first().click();
+  await toTheStart(page);
   await page.locator("#join:enabled").waitFor();
   await page.waitForFunction(() => document.getElementById("lobby-mic")?.getAttribute("aria-pressed") === "true");
   // A05 ignores taps for 1.2 s after it shows (D20). Its faces keep moving, which on a slow
@@ -480,6 +482,77 @@ test("on a phone's empty board the tools open whole, and under a finger each tar
     expect(await reached(page, selector), selector).toBe(true);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await context.close();
+});
+
+// Regression: on a short phone the screen gave the open tools the conversation's room, as it gives
+// the camera: the board grew some 80 px, the tab went from under the finger, and a second tap fell
+// on «Subir una foto». The board stays as it is there, and its two rows of tiles share its height.
+test("on a short phone and on a phone on its side the tools open whole on the board as it is, and the tab stays under the finger", async ({ browser }, info) => {
+  const context = await browser.newContext({ baseURL: info.project.use.baseURL, viewport: { width: 360, height: 584 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await session(page, { width: 360, height: 584 });
+  await shows(page, CIRCLE);
+  // One session, turned and resized as a phone is: each size as the tools open on it.
+  for (const viewport of [{ width: 360, height: 584 }, { width: 320, height: 568 }, { width: 375, height: 553 }, { width: 740, height: 360 }, { width: 915, height: 412 }]) {
+    const name = `${viewport.width} × ${viewport.height}`;
+    await page.setViewportSize(viewport);
+    await expect(page.locator("#tools")).toBeHidden();
+    const closed = (await tab(page).boundingBox())!;
+    const finger = [closed.x + closed.width / 2, closed.y + closed.height / 2] as const;
+    await page.touchscreen.tap(...finger);
+    await expect(page.locator("#tools")).toBeVisible();
+    // D58: the board grows by 32 px at the most for its tools, less than the tab is tall.
+    expect(Math.abs((await tab(page).boundingBox())!.y - closed.y), `${name}: the tab's move`).toBeLessThanOrEqual(32);
+    expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("button")?.id, finger), `${name}: under the finger`).toBe("tools-tab");
+    expect(await page.locator("#tools").evaluate((tools) => [tools.scrollWidth - tools.clientWidth, tools.scrollHeight - tools.clientHeight]), `${name}: the tools whole`).toEqual([0, 0]);
+    const tiles = await page.locator("#tools .board-tool").evaluateAll((all) => all.map((one) => {
+      const { width, height } = one.getBoundingClientRect();
+      // A tile's icon and word are inside it.
+      return { width, height, holds: one.scrollHeight <= one.clientHeight + 1 && one.scrollWidth <= one.clientWidth + 1 };
+    }));
+    expect(tiles).toHaveLength(6);
+    for (const tile of tiles) {
+      expect(Math.min(tile.width, tile.height), `${name}: a tile under a finger`).toBeGreaterThanOrEqual(44);
+      expect(tile.holds, `${name}: a tile holds its icon and its word`).toBe(true);
+    }
+    // The second tap, where the first was, puts the tools away: it presses no tile.
+    await page.touchscreen.tap(...finger);
+    await expect(page.locator("#tools")).toBeHidden();
+  }
+  await context.close();
+});
+
+// Regression: on a phone, while the board took an answer that needs the conversation's room, the
+// conversation was a strip of 40 px that cut its last line in half. At its least it is its box to
+// type in alone, and its list comes back at its newest words; with room to spare it stays as it is.
+test("on a phone the conversation at its least is its box to type in alone, and its list comes back at its newest words", async ({ browser }, info) => {
+  const context = await browser.newContext({ baseURL: info.project.use.baseURL, viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await session(page, { width: 375, height: 812 });
+  for (const line of ["Uno.", "Dos.", "Tres.", "Cuatro.", "Cinco.", "Y esta es la última línea."]) await page.evaluate((text) => window.standIn.says(text), line);
+  const list = page.locator("#transcript");
+  const height = async () => (await list.boundingBox())?.height ?? 0;
+  // A number line leaves the conversation room: its lines stay.
+  await shows(page, LINE);
+  await page.locator(".board-answer-done").waitFor();
+  expect(await height()).toBeGreaterThan(60);
+  // A number to write takes the board and the conversation's room with its keys.
+  await shows(page, { kind: "numeric_input", lines: ["1/2 + 1/4"], prefix: "=", labelText: "la suma", size: "small", respond: { mode: "typed" } });
+  await page.locator(".board-answer .keypad-field").waitFor();
+  await expect.poll(height).toBe(0);
+  // The card is the box and its padding: no empty band over it.
+  expect((await page.locator(".session-chat").boundingBox())!.height).toBeLessThanOrEqual(88);
+  for (const control of ["#typed", "#type-send", "#talk", ".board-answer-done"]) await expect(page.locator(control), control).toBeInViewport({ ratio: 0.99 });
+  // No «Reportar» takes the keyboard's place out of sight, and Aule's next line is still in the list.
+  expect(await page.locator("#transcript .ai-report-open").evaluateAll((all) => all.filter((one) => getComputedStyle(one).visibility !== "hidden").length)).toBe(0);
+  await page.evaluate(() => window.standIn.says("Mientras respondes, sigo aquí."));
+  await expect(list).toContainText("Mientras respondes, sigo aquí.");
+  // A drawing that takes no answer gives the conversation its room back, at its newest words.
+  await shows(page, CIRCLE);
+  await expect.poll(height).toBeGreaterThan(60);
+  await expect.poll(() => list.evaluate((one) => Math.round(one.scrollHeight - one.scrollTop - one.clientHeight))).toBeLessThanOrEqual(2);
+  await expect(page.locator('#transcript li[data-who="tutor"]').last()).toBeInViewport();
   await context.close();
 });
 

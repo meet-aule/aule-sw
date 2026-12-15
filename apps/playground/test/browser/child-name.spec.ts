@@ -17,10 +17,16 @@ async function openName(page: Page, plan = "free", onSave?: (attempt: number) =>
     return route.fulfill({ json: student });
   });
   await page.goto("./?lang=en");
-  await page.locator("#consent").press("Space");
-  await page.locator("#consent-ok").click();
+  await authorize(page);
   await expect(page.locator("#child-name")).toBeVisible();
   return writes;
+}
+
+/** P04's box and «Autorizo», then «Ahora no» on what is kept (D61): the way to the name. */
+async function authorize(page: Page) {
+  await page.locator("#consent").press("Space");
+  await page.locator("#consent-ok").click();
+  await page.locator("#keep-no").click();
 }
 
 test("name feedback, the optional grade and Enter start the same single profile", async ({ page }) => {
@@ -102,19 +108,21 @@ test("Back keeps an unfinished name and grade until the family returns home", as
   await name.fill("Mati_Luz");
   await grade.selectOption("P3");
   await page.goBack();
+  await page.goBack();
   // Even a programmatic submit of the hidden name form requires submitted permission.
   await page.locator("#consent").press("Space");
   await page.locator("#child-name-form").evaluate((form: HTMLFormElement) => form.requestSubmit());
   await page.locator("#consent").press("Space");
   await page.locator("#child-name-form").evaluate((form: HTMLFormElement) => form.requestSubmit());
   await page.locator("#consent-ok").click();
+  await page.locator("#keep-no").click();
   await expect(name).toHaveValue("Mati_Luz");
   await expect(grade).toHaveValue("P3");
   await page.goBack();
+  await page.goBack();
   await page.locator("#consent-form [data-back]").click();
   await page.locator("#add-first").click();
-  await page.locator("#consent").press("Space");
-  await page.locator("#consent-ok").click();
+  await authorize(page);
   await expect(name).toHaveValue("");
   await expect(grade).toHaveValue("");
   await expect(page.locator("#child-name-typed")).toBeHidden();
@@ -130,10 +138,10 @@ test("a late save cannot clear a fresh draft or hand the new visit to the child"
     await page.locator("#child-start").click();
     await expect.poll(() => writes.length).toBe(1);
     await page.goBack();
+    await page.goBack();
     await page.locator("#consent-form [data-back]").click();
     await page.locator("#add-first").click();
-    await page.locator("#consent").press("Space");
-    await page.locator("#consent-ok").click();
+    await authorize(page);
     await name.fill("Ana");
     const returned = page.waitForResponse((response) => response.url().endsWith("/api/student"));
     first.resolve();

@@ -36,9 +36,11 @@
   gap: 8px var(--gutter);
   align-items: start;
 }
-.screen[data-screen="a05"] .device-row {
-  padding-block-start: 16px;
-  border-block-start: 1px solid var(--line);
+/* One step at a time (D61): the microphone's row comes right under the title, and the last step's lines
+   are a column of their own. */
+.screen[data-screen="a05"] #lobby-ready {
+  display: grid;
+  gap: 12px;
 }
 .screen[data-screen="a05"] .round-toggle { --size: var(--control); margin: 0; }
 .screen[data-screen="a05"] .device-says { width: auto; gap: 6px; }
@@ -50,7 +52,7 @@
 .screen[data-screen="a05"] .level span { background: var(--copper); }
 .screen[data-screen="a05"] .mic-check { grid-column: 1 / -1; margin: 0; align-items: center; }
 .screen[data-screen="a05"] .check-face { width: 36px; height: 36px; justify-self: center; }
-.screen[data-screen="a05"] :is(.check-words, .preview) { grid-column: 2; }
+.screen[data-screen="a05"] .check-words { grid-column: 2; }
 .screen[data-screen="a05"] .ink-foot { border-top: 1px solid var(--line); padding-top: 16px; }
 
 /* A05's mascots (web-only, AUL-11, D53): a grid of tiles, each the animal's face over its name, from

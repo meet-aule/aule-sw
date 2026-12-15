@@ -21,7 +21,7 @@ export function InterviewGrade() {
   }
 
   return (
-    <div className="frame">
+    <div className={`frame ${styles.interview}`}>
       <ScreenHead t={t} back progress="steps" />
       <div className="screen-body">
         <div className="question">
@@ -30,8 +30,6 @@ export function InterviewGrade() {
           <p className="question-help" data-i18n={selected && !voice.enabled ? "interview.grade_current" : "interview.grade_help"}>
             {t(selected && !voice.enabled ? "interview.grade_current" : "interview.grade_help")}
           </p>
-        </div>
-        <div className="controls">
           <VoiceQuestion voice={voice}>
             {suggestion ? (
               <button type="button" className="primary" id="voice-grade" onClick={() => choose(suggestion)}>
@@ -39,16 +37,18 @@ export function InterviewGrade() {
               </button>
             ) : <p className="small-help">{t("voice.choose")}</p>}
           </VoiceQuestion>
+        </div>
+        <div className="controls">
           <div className="options two" id="grade-options">
             {GRADES.map(grade => (
               <button type="button" className="option" key={grade} data-grade={grade} data-i18n={`grade.${grade}`} aria-pressed={!voice.answer && grade === selected}
                 onClick={() => choose(grade)}>{t(`grade.${grade}`)}</button>
             ))}
           </div>
+          <div className={styles.screenFoot}>
+            <button type="button" className="link" id="grade-skip" onClick={() => go("p06")} data-i18n="interview.skip">{t("interview.skip")}</button>
+          </div>
         </div>
-      </div>
-      <div className={styles.screenFoot}>
-        <button type="button" className="link" id="grade-skip" onClick={() => go("p06")} data-i18n="interview.skip">{t("interview.skip")}</button>
       </div>
     </div>
   );

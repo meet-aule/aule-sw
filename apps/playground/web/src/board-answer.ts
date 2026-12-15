@@ -63,7 +63,7 @@ export interface AnswerHost {
   visual: Visual;
   /** The board's drawing on the page, when it is an SVG: the widget adds its own layer to it. */
   svg: SVGSVGElement | null;
-  /** Where a widget puts controls of its own, before the controller's «Listo». */
+  /** Where a widget puts controls of its own. The controller's «Listo» is under it: in a session, in the figure's own row. */
   panel: HTMLElement;
   /** The state to start from: null for a drawing just put up, the student's own when the board is drawn again. */
   state: AnswerState | null;
@@ -168,10 +168,10 @@ export class BoardAnswer {
       changed: () => this.#update(),
       submit: () => void this.submit(),
     });
-    // In a session the figure gives «Listo» a row below the scrolling drawing and its controls.
-    // A standalone widget has just its own panel.
-    (panel.closest("figure") ?? panel).append(done);
-    panel.append(note);
+    // In a session the figure gives «Listo» a row below the scrolling drawing and its controls, and
+    // what a send that failed has to say stands over it: at the panel's end it was under the keys,
+    // out of sight, and «Listo» seemed to do nothing. A standalone widget has just its own panel.
+    (panel.closest("figure") ?? panel).append(note, done);
     // While a widget is on the board, the page says so: on a phone the board then takes the room the
     // conversation can give, as it does for the camera (Whiteboard.module.css). An attribute, not
     // :has(), which Safari 15.0 to 15.3 lack.

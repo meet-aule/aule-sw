@@ -34,14 +34,6 @@
   font: 400 calc(22px * var(--k)) / calc(34px * var(--k)) var(--sans);
 }
 
-:local(.inkNote) {
-  font: 400 calc(22px * var(--k)) / calc(30px * var(--k)) var(--sans);
-}
-
-:local(.inkNote):empty {
-  display: none;
-}
-
 /* A05's web-only status line (D22) stays in the accessibility tree while it
    is empty, so its words are read as they arrive (a live region that appears
    already filled may not be); out of the flow, it takes no room until then. */
@@ -497,10 +489,6 @@ html[data-screen="a02"] .screen[data-screen="a02"]:not([hidden]) {
   color: var(--device-ink);
 }
 
-.round-toggle:local(.round88) {
-  --size: 88px;
-}
-
 .round-text {
   font: 400 calc(22px * var(--k)) / calc(34px * var(--k)) var(--sans);
 }
@@ -534,11 +522,6 @@ html[data-screen="a02"] .screen[data-screen="a02"]:not([hidden]) {
   gap: 12px;
   width: 318px;
   max-width: 100%;
-}
-
-/* The camera's button sits in the microphone's 112 px column, so both sentences start together. */
-:local(.cameraRow) .round-toggle {
-  margin: 0 12px;
 }
 
 /* The microphone's level, as Pendiente · Sesión del alumno 260:654 draws it under the camera:
@@ -608,33 +591,9 @@ html[data-screen="a02"] .screen[data-screen="a02"]:not([hidden]) {
   position: absolute;
 }
 
-.preview {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 160px;
-  aspect-ratio: 4 / 3;
-  overflow: hidden;
-  border: 2px solid var(--device-ink);
-  border-radius: var(--device-radius);
-  background: var(--device-paper);
-}
-
-.preview video {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
 @media (max-width: 799px) {
   .round-toggle {
     --size: 96px;
-  }
-
-  .round-toggle:local(.round88) {
-    --size: 76px;
   }
 
   .device-row {
@@ -644,9 +603,5 @@ html[data-screen="a02"] .screen[data-screen="a02"]:not([hidden]) {
   .device-says {
     flex: 1 1 160px;
     width: auto;
-  }
-
-  :local(.cameraRow) .round-toggle {
-    margin: 0 10px;
   }
 }

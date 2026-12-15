@@ -174,6 +174,53 @@ function write(field: HTMLInputElement, options: KeypadOptions, inserted: string
 export type Keys = { element: HTMLElement; lock(locked: boolean): void; destroy(): void };
 
 /**
+ * Brings the keys into sight under their field, in the board's box (#board-drawing, which scrolls
+ * while a widget is up: Notebook.module.css). Where the board is too short to show them all under
+ * its drawing, the lower ones, the fraction's bar among them, are out of sight until the child
+ * scrolls, and a finger on the field or on the drawing says it is time for them. The box moves as
+ * `scrollIntoView({ block: "nearest" })` would move it, and it alone: a keypad that fits under the
+ * field's room comes whole with the least scroll, so the question stays in sight as far as it
+ * can, and one that does not (a small phone) comes from its first row. Nothing moves when the
+ * whole keypad shows already, and `field` is never the one left out.
+ */
+export function showKeys(keys: Keys, field: HTMLElement) {
+  const box = keys.element.closest<HTMLElement>("#board-drawing");
+  if (!box) return;
+  const frame = box.getBoundingClientRect();
+  const pad = keys.element.getBoundingClientRect();
+  if (pad.top >= frame.top && pad.bottom <= frame.bottom + 0.5) return;
+  // The room the style sheet keeps for the field at the box's top.
+  const room = Number.parseFloat(box.ownerDocument.defaultView?.getComputedStyle(box).scrollPaddingTop ?? "") || 0;
+  const below = pad.bottom - frame.bottom;
+  const fits = pad.bottom - pad.top <= frame.bottom - frame.top - room;
+  box.scrollTop += fits && below > 0 ? below : pad.top - frame.top - room;
+  const over = frame.top - field.getBoundingClientRect().top;
+  if (over > 0) box.scrollTop -= over;
+}
+
+/**
+ * Calls `tapped` for each press of `target`, saying whether a finger or a pen made it: a mouse has
+ * a keyboard beside it. The press's own pointer says which, since Safari's `click` is a mouse's
+ * event, with no pointer's type. Returns what takes it off.
+ */
+export function onTap(target: Element, tapped: (finger: boolean, on: Element | null) => void) {
+  let finger = false;
+  const down = (event: Event) => {
+    finger = "pointerType" in event && event.pointerType !== "mouse";
+  };
+  const click = (event: Event) => {
+    tapped(finger, event.target instanceof target.ownerDocument.defaultView!.Element ? event.target : null);
+    finger = false;
+  };
+  target.addEventListener("pointerdown", down);
+  target.addEventListener("click", click);
+  return () => {
+    target.removeEventListener("pointerdown", down);
+    target.removeEventListener("click", click);
+  };
+}
+
+/**
  * The keypad's keys in `panel`, writing in the field `target` gives: the one
  * the child was last in. A tap keeps the caret in that field; a key reached
  * with Tab keeps its own focus, and the arrow keys move through the grid as

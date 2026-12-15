@@ -694,6 +694,9 @@ pub async fn providers(State(state): State<AppState>) -> Json<Value> {
         "meta": id(&state.meta),
         "apple": id(&state.apple),
         "email": state.mailer.is_some(),
+        // Whether a new family waits for the team (`AULE_CLOSED_BETA`): the page then
+        // offers no free session to someone who has not signed in.
+        "closed_beta": state.config.closed_beta,
     }))
 }
 

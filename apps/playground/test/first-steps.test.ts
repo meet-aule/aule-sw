@@ -60,6 +60,10 @@ const SPEC_KEYS = [
   // And A05's title, its one line and its round buttons, which say what each is.
   "a05_title",
   "a05_line",
+  // A05 in steps (D61): the microphone's step and the last one have titles of their own, and «Seguir».
+  "mic_title",
+  "ready_title",
+  "lobby_next",
   "pets_title", "pet_cuy", "pet_rex", "pet_miso", "pet_hop", "pet_bao", "pet_axolotl", "pet_spinosaurus", "pet_velociraptor", "pet_hummingbird", "pet_platypus",
   "mic_permission",
   "joining",
@@ -69,8 +73,6 @@ const SPEC_KEYS = [
   "mic_active_short",
   "mic_off_short",
   "cam_label",
-  "cam_on",
-  "cam_off",
   "check_line",
   "check_prompt",
   "check_heard",
@@ -87,9 +89,6 @@ const SPEC_KEYS = [
   "mic_unavailable",
   "sound_test",
   "sound_line",
-  "camera_note",
-  // Not the spec's: A05's camera, when the browser gives none, in both languages (review of 24 Nov).
-  "camera_none",
   "intro_title",
   "intro_line",
   // A16's second line, held back until the home showed a summary of each session (D35).

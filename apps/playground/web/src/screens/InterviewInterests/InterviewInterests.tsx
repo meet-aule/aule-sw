@@ -61,15 +61,13 @@ export function InterviewInterests() {
   }
 
   return (
-    <form className="frame" id="likes-form" onSubmit={submit} noValidate autoComplete="off">
+    <form className={`frame ${styles.interview}`} id="likes-form" onSubmit={submit} noValidate autoComplete="off">
       <ScreenHead t={t} back progress="steps" />
       <div className="screen-body">
         <div className="question">
           <p className="question-step" data-i18n="interview.step_3">{t("interview.step_3")}</p>
           <h2 className="question-title" id="p07-title" tabIndex={-1} data-i18n="interview.likes_title">{t("interview.likes_title")}</h2>
           <p className="question-help" data-i18n="interview.likes_help">{t("interview.likes_help")}</p>
-        </div>
-        <div className="controls spaced">
           <VoiceQuestion voice={voice}>
             <p className="small-help">{t("voice.check")}</p>
             {offerText && <button type="button" className="primary" onClick={() => {
@@ -80,6 +78,8 @@ export function InterviewInterests() {
               field.current.focus();
             }}>{t("voice.add")}</button>}
           </VoiceQuestion>
+        </div>
+        <div className="controls spaced">
           <fieldset className="options wrap" id="likes">
             <legend className="sr-only" data-i18n="interview.likes_legend">{t("interview.likes_legend")}</legend>
             {LIKES.map(like => (
@@ -104,12 +104,12 @@ export function InterviewInterests() {
             <p className="small-help" id="likes-help" data-i18n="interview.likes_more_help">{t("interview.likes_more_help")}</p>
             <TypedNote id="likes-more-typed" typed={typed} words={(key, values) => t(`typed.${key}`, values)} />
           </div>
+          <div className={styles.screenFoot}>
+            <button type="submit" className="primary" disabled={saving || voice.pending} data-i18n={voice.enabled ? "voice.save" : "common.next"}>
+              {t(voice.enabled ? "voice.save" : "common.next")}
+            </button>
+          </div>
         </div>
-      </div>
-      <div className={styles.screenFoot}>
-        <button type="submit" className="primary" disabled={saving || voice.pending} data-i18n={voice.enabled ? "voice.save" : "common.next"}>
-          {t(voice.enabled ? "voice.save" : "common.next")}
-        </button>
       </div>
     </form>
   );

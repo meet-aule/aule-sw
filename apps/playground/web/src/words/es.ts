@@ -126,6 +126,10 @@ export default {
   page: {
     title: "Aule · Tu tutor con IA",
     description: "Aule, el tutor con IA que conversa por voz con tu hijo y practica matemática sin darle la respuesta.",
+    // The card of a shared link (og: in the head): few words, and the brand image in this language.
+    card: "Tu hijo practica matemática por voz.",
+    card_image: "https://meetaule.com/img/og-brand-es-v8.png",
+    card_image_alt: "Aule. Un tutor que te ayuda a pensar.",
   },
 
   common: {
@@ -151,6 +155,7 @@ export default {
     p01: "Entra a Aule",
     p03: "Código",
     p04: "Tu autorización",
+    "p04-keep": "Recordar entre sesiones",
     p05: "Conozcamos a tu hijo",
     "p06-grade": "Entrevista · grado",
     p06: "Entrevista · expectativas",
@@ -183,10 +188,13 @@ export default {
     help_label: "Ayuda para entrar",
     or: "o",
     email: "Tu correo",
-    email_placeholder: "Ingresa tu correo electrónico",
+    email_placeholder: "Tu correo electrónico",
     email_required: "Escribe tu correo electrónico.",
     email_invalid: "Revisa el correo: no parece una dirección válida.",
     send: "Enviarme un código",
+    // Over the card in Facebook's or Instagram's own browser (social-browser.ts), where Google refuses to sign in
+    // and the microphone is unreliable: the way out their menu gives.
+    open_in_browser: "Para que Aule te escuche, abre este enlace en Chrome o Safari: toca el menú (⋯ o ⋮) y elige abrir en el navegador.",
     privacy_lead: "Al continuar, confirmas que conoces la",
     privacy_link: "Política de privacidad de Aule",
     google_failed: "No se pudo cargar el botón de Google.",
@@ -226,6 +234,31 @@ export default {
     write_us: "Escribir a",
     mail_subject: "No me llega el código",
     mail_body: "Intenté entrar con",
+  },
+
+  // The entry opened from a campaign's link (FIGMA.md D60, the Figma's D01): what the free
+  // session is and how it goes, over Google and the email. Each step says only what the product
+  // does: the sign-in's ways, S13's consent and the child's name, session zero (to know the child,
+  // then challenges), and the first summary's «Para reforzar», which lists the topics the child
+  // tried and found hardest (none when no challenge was done; written for Spanish speakers only).
+  // No length is promised: a session's length depends on the grade.
+  campaign: {
+    eyebrow: "Sesión gratuita de diagnóstico",
+    // Where the session is not said to be free: to a browser that signed in before, or while the beta is closed.
+    eyebrow_back: "Sesión de diagnóstico",
+    title: "Descubre qué temas necesita reforzar tu hijo este verano",
+    title_back: "Descubre qué temas necesita reforzar tu hijo este verano",
+    help: "Cuando un año de matemática sale mal, muchas veces es porque quedaron dudas de temas anteriores. Aule le pone retos a tu hijo y ve en qué temas le cuesta más.",
+    how: "Cómo funciona",
+    step_1: "Entras con Google o con tu correo, sin contraseña.",
+    // In Facebook's or Instagram's browser, where Google's row is hidden.
+    step_1_email: "Entras con tu correo, sin contraseña.",
+    step_2: "Autorizas la sesión y nos dices cómo llamar a tu hijo.",
+    step_3: "Tu hijo trabaja con Aule desde esta pantalla. Primero lo conoce; después le pone retos. No le da las respuestas.",
+    // The first summary lists topics only after a session with challenges (platform notices/trial.rs): a first
+    // session spent getting to know the child sends the summary and says the topics will follow.
+    step_4: "Al terminar, te llega un resumen por correo. Cuando tu hijo resuelve retos, incluye los temas que conviene reforzar.",
+    free: "Gratis y sin tarjeta.",
   },
 
   // The eyebrow over the entry's title (FIGMA.md D47): the pool the entry picks a
@@ -268,6 +301,10 @@ export default {
     agree_camera: "para conversar con él y, si usa la cámara,",
     agree_notebook: "las imágenes de su cuaderno",
     agree_purpose: "para revisar sus ejercicios.",
+    // The optional choice on a screen of its own (D61): its question and its two answers, neither chosen for the parent.
+    keep_title: "¿Quieres que Aule recuerde lo que aprende y guarde por escrito sus conversaciones?",
+    keep_yes: "Sí, guardar",
+    keep_no: "Ahora no",
     keep_optional: "Opcional: recordar entre sesiones",
     keep_learning: "lo que aprende y lo que le gusta, y",
     keep_written: "guardar por escrito la conversación",
@@ -327,7 +364,7 @@ export default {
     expect_placeholder: "Escribe aquí tu respuesta",
     expect_help: "Hasta 200 caracteres.",
     likes_title: "¿Qué le gusta a tu hijo?",
-    likes_help: "Elige todos los que apliquen y, si falta algo, escríbelo abajo.",
+    likes_help: "Elige todo lo que le guste. También puedes escribir otros gustos.",
     likes_legend: "Lo que le gusta",
     likes_more: "¿Algo más que le guste?",
     likes_more_placeholder: "Ej. ajedrez, cocinar",
@@ -358,11 +395,11 @@ export default {
     sending: "Transcribiendo tu respuesta…",
     heard: "Aule entendió",
     grade: "Confirmar {grade}",
-    choose: "Elige el grado abajo o repite la respuesta indicando si es primaria o secundaria.",
+    choose: "Elige el grado o repite la respuesta indicando si es primaria o secundaria.",
     replace: "Reemplazar mi texto",
     review: "Revisa tu respuesta. Puedes editarla antes de confirmar.",
     shorten: "Acorta tu respuesta a 200 caracteres para continuar.",
-    check: "Solo se guardarán los gustos que marques o escribas abajo.",
+    check: "Solo se guardarán los gustos que marques o escribas.",
     add: "Añadir como texto",
     confirm: "Confirmar y seguir",
     save: "Confirmar y guardar",
@@ -682,6 +719,10 @@ export default {
     // A05: its title and line, and its round buttons with what each says it is.
     a05_title: "Antes de empezar",
     a05_line: "Puedes hablar con Aule o escribirle.",
+    // A05 in steps (D61): the second's title and the third's, and «Seguir» from one to the next.
+    mic_title: "Prueba tu micrófono",
+    ready_title: "Todo está listo",
+    lobby_next: "Seguir",
     // A05's mascots (AUL-11): the question over them and each animal's name (mascots.js MASCOTS).
     pets_title: "¿Quién te acompaña hoy?",
     pet_cuy: "Cuy",
@@ -702,8 +743,6 @@ export default {
     mic_active_short: "Micrófono activo",
     mic_off_short: "Micrófono apagado",
     cam_label: "Cámara",
-    cam_on: "Tu cámara está encendida.",
-    cam_off: "Tu cámara está apagada.",
     // A05's check: César's line under the bar (Pendiente 260:654), then what the status line says.
     check_line: "Si la barra se mueve cuando hablas, Aule te escucha.",
     check_prompt: "Di «Hola, Aule» y mira la barra.",
@@ -722,9 +761,6 @@ export default {
     mic_unavailable: "Tu micrófono no está disponible.",
     sound_test: "Probar el sonido",
     sound_line: "Si no lo oíste, sube el volumen.",
-    camera_note: "Se enciende solo para mostrar tu tarea.",
-    // A05's camera, when the browser gives none.
-    camera_none: "No hay cámara, pero puedes entrar con tu voz.",
     // A16 Hola, soy Aule, on a first run: César's AI disclosure, the one line of two sentences.
     intro_title: "Hola, mi nombre es Aule",
     intro_line: "Soy tu tutor. Soy una inteligencia artificial.",

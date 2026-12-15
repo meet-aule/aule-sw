@@ -169,16 +169,15 @@ pub async fn on_event(state: &AppState, event: &Value) -> Result<(), DbErr> {
     let ids = |field: &str| data[field].as_str().and_then(|id| id.parse::<Uuid>().ok());
     let (Some(session_id), Some(child_id)) = (ids("session_id"), ids("child_id")) else { return Ok(()) };
 
-    let child: Option<(Uuid, String, Option<String>)> = child::Entity::find_by_id(child_id)
+    let child: Option<(Uuid, String)> = child::Entity::find_by_id(child_id)
         .select_only()
         .column(child::Column::FamilyId)
         .column(child::Column::Nickname)
-        .column(child::Column::Grade)
         .into_tuple()
         .one(&state.db)
         .await?;
     // The child was erased between the event and now: nothing to tell anyone.
-    let Some((family_id, nickname, grade)) = child else { return Ok(()) };
+    let Some((family_id, nickname)) = child else { return Ok(()) };
     let language = crate::families::language(&state.db, family_id).await?;
 
     let (kind, topic, title, body) = match event["type"].as_str() {
@@ -238,15 +237,15 @@ pub async fn on_event(state: &AppState, event: &Value) -> Result<(), DbErr> {
     }
     if let (Some(notice_id), Some(mailer)) = (created, &state.mailer) {
         let recipients = recipients(state, family_id).await?;
-        // The first-session extras are email only. A failure to fetch them
+        // A summary's extras are email only. A failure to fetch them
         // must not suppress a summary that is already in the app.
-        let first = if kind == "session_summary" && !recipients.is_empty() {
-            trial::first_summary(state, session_id, child_id, family_id, grade.as_deref(), &recipients)
-                .await
-                .unwrap_or_else(|_| {
-                    tracing::warn!(%notice_id, "first session details unavailable");
+        let extras = if kind == "session_summary" && !recipients.is_empty() {
+            trial::summary_extras(state, session_id, child_id, family_id, &recipients).await.unwrap_or_else(
+                |_| {
+                    tracing::warn!(%notice_id, "summary extras unavailable");
                     None
-                })
+                },
+            )
         } else {
             None
         };
@@ -255,8 +254,8 @@ pub async fn on_event(state: &AppState, event: &Value) -> Result<(), DbErr> {
             let language = &recipient.language;
             let (title, body) = if kind == "session_summary" {
                 let mut text = greeted(language, &recipient.name, &body);
-                if let Some(first) = &first {
-                    first.append(language, &mut text);
+                if let Some(extras) = &extras {
+                    extras.append(language, &mut text);
                 }
                 (summary_title(language, &nickname), text)
             } else {

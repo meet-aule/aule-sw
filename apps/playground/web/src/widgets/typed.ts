@@ -4,10 +4,12 @@
 // and the board's keypad (keypad.ts): the keys a phone's keyboard lacks, large
 // enough for a finger, and a computer's keyboard works in the field as well.
 // What is written shows in the drawing's box too, where the board's picture
-// of the session keeps it. Enter sends, as «Listo» does. Nothing here knows
-// the answer: the tutor has the platform judge what was sent.
+// of the session keeps it; a tap on the drawing takes the field, and under a
+// finger the keys come into sight with it where the board is too short to
+// show them under the drawing. Enter sends, as «Listo» does. Nothing here
+// knows the answer: the tutor has the platform judge what was sent.
 
-import { attachField, mountKeys, shown, type KeypadOptions } from "../keypad.ts";
+import { attachField, mountKeys, onTap, showKeys, shown, type KeypadOptions } from "../keypad.ts";
 import { INK, textWidth, TYPE } from "../board-svg.ts";
 
 import type { AnswerHost, AnswerWidget } from "../board-answer.ts";
@@ -66,8 +68,17 @@ export function mountTyped(host: AnswerHost): AnswerWidget {
   host.panel.append(hint, field);
   const keys = mountKeys(host.panel, options, { say, target: () => field });
 
-  // The drawing's box shows what is written, in its own layer.
+  // The drawing's box shows what is written, in its own layer. The drawing is what a child taps to
+  // write, its box or the question over it: the field takes the keyboard's place, and under a
+  // finger the keys come into sight with it. Not what a tap opens in a drawing (reveal.ts).
   const box = host.svg?.querySelector<SVGRectElement>('[data-input="box"]') ?? null;
+  const reach = (finger: boolean, on: Element | null = null) => {
+    if (field.disabled || on?.closest("[data-reveal-toggle]")) return;
+    field.focus();
+    if (finger) showKeys(keys, field);
+  };
+  const untap = host.svg ? onTap(host.svg, reach) : null;
+  onTap(field, reach);
   const layer = host.svg ? document.createElementNS(SVG, "g") : null;
   if (layer && host.svg) {
     layer.setAttribute("class", "board-answer-layer");
@@ -89,6 +100,8 @@ export function mountTyped(host: AnswerHost): AnswerWidget {
       keys.lock(locked);
     },
     destroy() {
+      // The drawing stays while its widget is put up again: it is left as it was.
+      untap?.();
       hint.remove();
       field.remove();
       keys.destroy();

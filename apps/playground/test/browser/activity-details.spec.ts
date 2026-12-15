@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { createRequire } from "node:module";
+import { toTheStart } from "./lobby.ts";
 
 const { words } = createRequire(import.meta.url)("../../web/src/first-steps.ts") as { words(key: string, language: string): string };
 
@@ -54,6 +55,7 @@ for (const edit of [false, true]) {
     const requestedTopic = await topic.inputValue();
     await page.waitForTimeout(350);
     await page.locator("#details-next").press("Enter");
+    await toTheStart(page);
     await expect(page.locator("#join")).toBeVisible();
     await page.waitForTimeout(350);
     const posted = page.waitForRequest(request => request.url().endsWith("/api/session") && request.method() === "POST");

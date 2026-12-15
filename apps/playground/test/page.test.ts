@@ -65,6 +65,26 @@ test("the Andean layer is gone, and the favicon and touch icons stay", () => {
   }
 });
 
+test("a shared link to the page shows a short card with the site's image", () => {
+  const card = (property: string) => html.match(new RegExp(`<meta property="og:${property}" content="([^"]*)"[^>]*/>`))?.[1];
+  // Crawlers run no script: they read the page's own language, and language.js rewrites the card as it does the description.
+  assert.equal(card("title"), es.page.title);
+  assert.equal(card("description"), es.page.card);
+  assert.equal(card("image"), es.page.card_image);
+  for (const [property, key] of [["title", "title"], ["description", "card"], ["image", "card_image"], ["image:alt", "card_image_alt"]]) {
+    assert.match(html, new RegExp(`<meta property="og:${property}" content="[^"]*" data-i18n-attr="content:page\\.${key}" />`), property);
+  }
+  assert.match(en.page.card_image, /-en-v\d+\.png$/);
+  // Few words: a card in a group's feed is read at a glance.
+  assert.ok((card("description") ?? "").split(" ").length <= 8, card("description"));
+  // Crawlers need an absolute address, and the image is 1200 by 630, as the card draws it.
+  assert.match(card("image") ?? "", /^https:\/\/meetaule\.com\/img\/og-brand-es-v\d+\.png$/);
+  assert.equal(card("image:width"), "1200");
+  assert.equal(card("image:height"), "630");
+  assert.ok(card("image:alt"));
+  assert.match(html, /<meta name="twitter:card" content="summary_large_image" \/>/);
+});
+
 test("the page's fonts are its own: Inter and Source Serif 4 from fonts/, nothing from elsewhere", async () => {
   const urls = [...css.matchAll(/url\(\s*["']?([^"')]+)/g)].map(([, url]) => url);
   assert.ok(urls.length > 0);
@@ -205,21 +225,26 @@ test("Google's sign-in script is fetched only where a guardian signs in, never o
 /** Every innermost rule of a stylesheet: [what comes before its brace, its body]. */
 const rules = (text: string) => [...text.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => [selector.trim(), body]);
 
-test("what is kept about a child is the parent's to choose: one optional box shows before «Autorizo», not ticked for them (D5)", () => {
+test("what is kept about a child is the parent's to choose: asked on a screen of its own after «Autorizo», nothing chosen for them (D5, D61)", () => {
   const box = (id: string) => html.match(new RegExp(`<input[^>]*id="${id}"[^>]*>`))?.[0] ?? "";
-  // Remembering between sessions and the written conversation both start unticked, on P04 as in the
-  // editor: consent is the parent's own tick (Ley 29733, DS 016-2024-JUS), never one made for them.
-  for (const id of ["keep", "student-remembers", "student-transcripts"]) {
+  // Remembering between sessions and the written conversation start unticked in the editor: consent
+  // is the parent's own act (Ley 29733, DS 016-2024-JUS), never one made for them.
+  for (const id of ["student-remembers", "student-transcripts"]) {
     assert.match(box(id), /type="checkbox"/, id);
     assert.doesNotMatch(box(id), /\bchecked\b/, `${id} is not ticked by default`);
   }
-  // The parent's own consent is never ticked for them.
+  // P04 holds the parent's own consent alone, never ticked for them.
+  const p04 = html.slice(html.indexOf('id="consent-form"'), html.indexOf('id="consent-ok"'));
+  assert.equal(p04.match(/type="checkbox"/g)?.length, 1);
   assert.match(box("consent"), /type="checkbox"/, "P04's box");
   assert.doesNotMatch(box("consent"), /\bchecked\b/, "P04's box is not ticked by default");
-  assert.ok(html.indexOf('id="keep"') < html.indexOf('id="consent-ok"'), "the choice comes before «Autorizo»");
-  // Two boxes on P04, not three: the required consent and one optional choice for both.
-  const p04 = html.slice(html.indexOf('id="consent-form"'), html.indexOf('id="consent-ok"'));
-  assert.equal(p04.match(/type="checkbox"/g)?.length, 2);
+  // The optional choice comes after it, as two buttons of the same weight: neither is chosen or marked.
+  const keep = html.slice(html.indexOf('data-screen="p04-keep"'), html.indexOf('data-screen="p05"'));
+  assert.ok(html.indexOf('data-screen="p04"') < html.indexOf('data-screen="p04-keep"'));
+  assert.doesNotMatch(keep, /type="checkbox"|aria-pressed|aria-checked/);
+  const answers = [...keep.matchAll(/<button type="button" class="([^"]+)" id="(keep-yes|keep-no)"/g)].map(([, kind, id]) => [id, kind]);
+  assert.deepEqual(answers, [["keep-yes", "primary"], ["keep-no", "primary"]]);
+  assert.match(keep, /href="https:\/\/meetaule\.com\/legal\/privacy"/);
   // The editor shows the existing choice. The onboarding is exercised in browser/consent.spec.ts.
   assert.match(scripts["students.ts"], /\$\("student-remembers"\)\.checked = student\.remembers === true/);
 });
@@ -463,13 +488,13 @@ test("the cookie notice is a slim bar along the bottom edge on a phone and a sho
   // How the room is measured is run in page-behaviour.test.ts (signin.js noticeRoom).
 });
 
-test("A05 asks for the microphone alone; the camera is asked for when it is turned on, and a session never turns it on as it joins (D12)", () => {
+test("A05 asks for the microphone alone and has no camera; a session never turns the camera on as it joins (D12, D61)", () => {
   // Source check kept: a child's camera is never turned on or sent without the child's own press (D12, D31).
   // camera-aim.test.ts runs «Mostrar mi tarea» and «Listo»; that nothing else anywhere in app.js turns the
   // camera on or publishes it can only be bounded over the whole file.
   const app = scripts["app.ts"];
   const asks = [...app.matchAll(/getUserMedia\(\{([\s\S]*?)\}\)/g)].map(([, constraints]) => constraints);
-  assert.equal(asks.length, 3, "A05's microphone, a session's own where A05 left none, and the camera when it is turned on");
+  assert.equal(asks.length, 2, "A05's microphone and a session's own where A05 left none; the session's camera goes through LiveKit");
   const microphone = bodyOf(app, "askMicrophone");
   assert.match(microphone, /getUserMedia\(\{\s*audio:/);
   assert.doesNotMatch(microphone, /video/);
@@ -477,15 +502,16 @@ test("A05 asks for the microphone alone; the camera is asked for when it is turn
   const sessions = bodyOf(app, "ensureMicrophone");
   assert.match(sessions, /getUserMedia\(\{ audio: MICROPHONE \}\)/);
   assert.doesNotMatch(sessions, /video|Camera/);
-  assert.doesNotMatch(bodyOf(app, "openLobby"), /getUserMedia/);
-  const [camera] = blocks(app, '$("lobby-cam").addEventListener("click"');
-  assert.match(camera, /getUserMedia\(\{ video:/);
-  // Both start as A05 shows them: the microphone on, the camera off.
+  // A05 shows its first step, the faces, without asking: the browser's question waits for the microphone's step.
+  assert.doesNotMatch(bodyOf(app, "openLobby"), /getUserMedia|askMicrophone/);
+  assert.match(bodyOf(app, "askForMicrophone"), /if \(!wanted\.mic \|\| micAsked\) return false;\s*micAsked = true;\s*askMicrophone\(\);/);
+  assert.match(bodyOf(app, "enterLobbyStep"), /if \(step === "pet"\) return;\s*if \(!askForMicrophone\(\)/);
+  // The microphone starts on, and A05 has no camera of its own: no button, no preview.
   const wanted = app.match(/\nconst wanted = ([^;]*);/)?.[1];
   assert.ok(wanted, "what A05 starts with");
-  assert.deepEqual({ ...runInNewContext(`(${wanted})`) }, { mic: true, cam: false });
-  assert.match(bodyOf(app, "openLobby"), /wanted\.cam = false/);
-  assert.match(html.match(/<button[^>]*id="lobby-cam"[^>]*>/)?.[0] ?? "", /aria-pressed="false"/);
+  assert.deepEqual({ ...runInNewContext(`(${wanted})`) }, { mic: true });
+  const a05 = html.slice(html.indexOf('data-screen="a05"'), html.indexOf('<section class="screen" data-screen="session"'));
+  assert.doesNotMatch(a05, /lobby-cam|<video|videocam/);
   // The camera goes on only where the child asks for it: «Mostrar mi tarea» (aimCamera) and,
   // with a tutor that takes no pictures, the session's «Cámara». Nothing else turns it on:
   // not join(), nor the tutor coming in or saying how it works, since the tutor says it takes
@@ -518,7 +544,8 @@ test("A05 asks for the microphone alone; the camera is asked for when it is turn
   const photo = scripts["homework-photo.ts"];
   assert.equal((photo.match(/\bpage\.aim\(\)/g) ?? []).length, 1);
   assert.match(photo, /\$\("photo-here"\)\.addEventListener\("click", \(\) => \{[^}]*page\.aim\(\);/);
-  assert.doesNotMatch(bodyOf(app, "usePhotos") + bodyOf(app, "watchTutor"), /wanted\.cam/, "A05's camera is a preview, not a wish the session acts on");
+  // While this device's camera starts, «Cámara» does not open the ways again over it.
+  assert.match(app, /if \(photos\) return homeworkReady && !aiming \? homework\.open\(\) : aimCamera\(\);/);
 });
 
 test("only the adult interview can record an answer or read a fixed question aloud", () => {
@@ -714,7 +741,7 @@ test("the wordmark is Aule's logo: one image named «Aule» at the head of every
   // the sidebar beside them, which has it at its head (D56).
   assert.match(html, /<aside [^>]*id="family-sidebar"[^>]*>\s*<p class="wordmark">/);
   const starts = [...html.matchAll(/<section class="[^"]*" data-screen="([\w-]+)" data-surface="(\w+)"/g)];
-  assert.equal(starts.length, 21);
+  assert.equal(starts.length, 22);
   starts.forEach(({ 1: id, 2: surface, index }, at) => {
     const screen = html.slice(index, starts[at + 1]?.index ?? html.indexOf("</main>"));
     if (["home", "billing", "account", "editor", "summaries"].includes(id)) return assert.equal(wordmarks(screen).length, 0, id);
@@ -986,8 +1013,9 @@ test("the entry's help is at the end of the email field, which asks for the addr
   assert.match(entry, /<div class="entry-email">\s*<input id="email-address"[^>]*\/>\s*<div class="entry-help-control" id="entry-help-control">\s*<button class="entry-help-trigger" id="entry-help-trigger" type="button" aria-describedby="entry-help" aria-expanded="false" aria-controls="entry-help">/);
   assert.match(entry, /<p class="entry-tooltip" id="entry-help" data-i18n="entry\.help" role="tooltip" hidden>Entra o crea tu cuenta, sin contraseña\.<\/p>/);
   assert.equal(entry.split('id="entry-help-control"').length, 2, "one help");
-  assert.deepEqual([es.entry.email_placeholder, en.entry.email_placeholder], ["Ingresa tu correo electrónico", "Enter your email address"]);
-  assert.match(entry, /<input id="email-address"[^>]*placeholder="Ingresa tu correo electrónico" data-i18n-attr="placeholder:entry\.email_placeholder"/);
+  // Short enough to show whole in the field at 375 px, beside the help's mark.
+  assert.deepEqual([es.entry.email_placeholder, en.entry.email_placeholder], ["Tu correo electrónico", "Your email address"]);
+  assert.match(entry, /<input id="email-address"[^>]*placeholder="Tu correo electrónico" data-i18n-attr="placeholder:entry\.email_placeholder"/);
   // The words written in the field stop short of the help: its 44 px and the 5 it stands off the edge.
   const rule = (selector: string) => rules(css).find(([found]) => found.split("\n").at(-1)?.trim() === selector)?.[1] ?? "";
   assert.match(rule(".entry-card .field .entry-email input"), /padding-right: 54px;/);
@@ -1030,7 +1058,6 @@ test("a child's screen says one short sentence an element, and what only an adul
   // The round buttons say what they are, by first-steps.js's keys.
   for (const [id, on, off] of [
     ["lobby-mic-text", "mic_on", "mic_off"],
-    ["lobby-cam-text", "cam_on", "cam_off"],
     ["mic-text", "mic_active_short", "mic_off_short"],
   ]) {
     assert.match(html, new RegExp(`id="${id}" data-on="${on}" data-off="${off}"`), id);
@@ -1212,10 +1239,27 @@ test("a session is left through the board's tools: «Terminar» is in the page f
   // The clock is in Aule's card, small and quiet at the end of the title's row.
   assert.ok(document.querySelector("#avatar-card > #session-title + #clock"));
   assert.match(row(".avatar-card"), /grid-row: 1;/);
-  assert.match(row(".avatar-card > .session-title"), /grid-column: 1;[\s\S]*color: var\(--muted\);\s*font: 500 var\(--text-caption\)\/1\.35 var\(--sans\);/);
+  assert.match(row(".avatar-card > .session-title"), /grid-column: 1;[\s\S]*color: var\(--ink\);\s*font: 500 var\(--text-small\)\/1\.3 var\(--sans\);/);
   assert.match(row(".avatar-card > .clock"), /grid-column: 2;\s*justify-self: end;\s*color: var\(--muted\);[\s\S]*font-variant-numeric: tabular-nums;/);
   const two = css.match(/@media \(min-width: 901px\), \(min-width: 560px\) and \(max-width: 900px\) and \(max-height: 639px\) \{((?:[^{}]*\{[^{}]*\})+)\s*\}/)?.[1] ?? "";
   assert.match(two, /\.avatar-card \{\s*grid-column: 2;\s*grid-row: 1;/);
+});
+
+test("nothing the session's sheets set is under the scale's small step (D58)", async () => {
+  // A child reads all of it. The names over the bubbles were 11 px, «Reportar» and the title 12,
+  // the tools' words and the tabs 13: the smallest type of the product, on the child's own screen.
+  const pixels = (declaration: string) => {
+    // The size comes first in the shorthand, before its line height.
+    const [, value, unit] = declaration.match(/(\d*\.?\d+)(px|rem)\b/) ?? [];
+    return value === undefined ? Infinity : Number(value) * (unit === "rem" ? 16 : 1);
+  };
+  for (const name of ["Whiteboard", "LiveSession", "Notebook"]) {
+    const sheet = (await readFile(new URL(`screens/LiveSession/${name}.module.css`, src), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "");
+    const small = [...sheet.matchAll(/font(?:-size)?:[^;{}]*;/g)]
+      .map(([found]) => found)
+      .filter((found) => found.includes("var(--text-caption)") || pixels(found) < 14);
+    assert.deepEqual(small, [], `${name}.module.css`);
+  }
 });
 
 test("«Mostrar mi tarea» shows what the camera sees on this device first; «Listo» sends one picture, «Cancelar» and the wait turn it off (D31)", () => {
@@ -1282,10 +1326,19 @@ test("the board gives a drawing and the camera the room they need, and the camer
   // screen leaves, up to a square, the card waits and the conversation keeps its newest words.
   const one = block("(max-width: 900px) and (min-height: 640px), (max-width: 559px)");
   assert.match(one, /\.stage\[data-shows="camera"\] > \.camera-view \{\s*height: clamp\(160px, min\(calc\(100vw - 2 \* \(var\(--edge\) \+ var\(--frame\) \+ 1px\) - 32px\), calc\(100vh - 520px\)\), 520px\);/);
-  assert.match(one, /\.screen\[data-screen="session"\]\[data-board-panel\] \{\s*--chat-least: 112px;/);
+  assert.match(one, /\.screen\[data-screen="session"\]\[data-board-panel\] \{\s*--chat-least: 86px;/);
+  // On a short phone the conversation steps aside while the child aims: what the camera sees is 160 px or more.
+  const short = block("(max-width: 559px) and (max-height: 620px)");
+  // There the conversation keeps 160 px, so the rows fit a 375 × 553 screen and the board shows its drawing.
+  assert.match(short, /\.screen\[data-screen="session"\] \{\s*--chat-least: 160px;/);
+  assert.match(short, /\[data-board-panel="camera"\] \.talking \{\s*display: none;/);
+  assert.match(short, /\.stage\[data-shows="camera"\] > \.camera-view \{\s*height: clamp\(160px, calc\(100vh - 400px\), 520px\);/);
   // While the board takes an answer it has the same room; the page marks it, as :has() is missing
   // before Safari 15.4 (board-answer.ts). test/browser/board-finger.spec.ts measures it.
-  assert.match(one, /html\[data-answering\] \.screen\[data-screen="session"\] \{\s*--chat-least: 112px;/);
+  assert.match(one, /html\[data-answering\] \.screen\[data-screen="session"\] \{\s*--chat-least: 86px;/);
+  // At its least the conversation is its box to type in alone: a strip of its list cut its last line.
+  assert.match(css, /\.session-chat \{[^}]*container: chat \/ size;/);
+  assert.match(css, /@container chat \(max-height: 140px\) \{[^{}]*\.talking \.session-chat #transcript \{\s*flex: 0 0 0px;\s*min-height: 0;\s*padding-block: 0;\s*overflow: hidden;/);
   assert.match(one, /\.stage\[data-shows="camera"\] ~ \.card \{\s*display: none;/);
   // Under 901 px, and on a screen up to 900 px tall, A16's lines step aside while a drawing or the
   // camera shows: out of sight, not out of the tree, since the first is a status.
@@ -1363,9 +1416,16 @@ test("the session is the screen's height: the board's page scrolls inside its fr
   assert.match(two, /\.talking \{\s*grid-column: 2;\s*grid-row: 2 \/ 4;/);
   assert.match(two, /\.whiteboard \{\s*flex: 1 1 0;/);
   assert.doesNotMatch(two, /\.talking \{[^}]*overflow/);
-  // Aule's face keeps its box in its card, and a smaller one where room is short.
+  // Aule's face keeps its box in its card, and a smaller one where room is short: on one column and
+  // on a phone on its side. A laptop's short window (1366 × 768 under a browser's bars) is two
+  // columns over 500 px tall, and keeps the sketch's card and the homework's tile in the corner.
   assert.match(rule(".mascot"), /width: 148px;\s*height: 104px;/);
-  assert.match(block("(max-width: 900px), (max-height: 639px)"), /\.mascot \{\s*width: 56px;\s*height: 56px;/);
+  const short = block("(max-width: 900px), (max-height: 500px)");
+  assert.match(short, /\.mascot \{\s*width: 56px;\s*height: 56px;/);
+  assert.match(short, /\.board-swap:not\(\[hidden\]\) \{\s*top: calc\(100% - var\(--frame\)\);/);
+  // As a tile in the board's corner it would stand over the end of the steps' strip, which stops short of it.
+  assert.match(css, /@media \(min-width: 901px\) and \(min-height: 501px\) \{\s*\.whiteboard:has\(> \.board-swap:not\(\[hidden\]\)\) \.work > \.board-controls \{\s*padding-inline-end: 116px;/);
+  assert.equal(block("(max-width: 900px), (max-height: 639px)"), "");
   // On a screen up to 900 px tall A16's lines step aside for an exercise's card.
   assert.match(block("(max-width: 900px), (max-height: 900px)"), /:has\(#card:not\(\[hidden\]\)\) \.session-intro:not\(:empty\),/);
   // Two columns on a screen up to 900 px tall: the card's two boxes share a row, and «Responder»

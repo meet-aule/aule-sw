@@ -5,6 +5,10 @@ import { readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 
 import { expect, test, type Page } from "@playwright/test";
+import { toTheStart } from "./lobby.ts";
+
+// How long a control that just showed takes no press (web/src/ai-report.ts SETTLE_MS, D20), and a little more.
+const SETTLE_MS = 650;
 
 const standIn = readFile(new URL("../../evals/board/stand-in-room.ts", import.meta.url), "utf8").then((source) => stripTypeScriptTypes(source));
 const SESSION = { session_id: "00000000-0000-4000-8000-0000000000c1", serverUrl: "wss://stand-in.invalid", token: "stand-in", engine: false, expiresInSeconds: 1200 };
@@ -51,6 +55,7 @@ async function session(page: Page, capture: Capture) {
   await page.route(/\/session-client\.js(\?|$)/, async (route) => route.fulfill({ contentType: "text/javascript", body: await standIn }));
   await page.goto("./", { waitUntil: "load" });
   await page.locator(".student-go").first().click();
+  await toTheStart(page);
   await page.locator("#join:enabled").waitFor();
   await page.waitForFunction(() => document.getElementById("lobby-mic")?.getAttribute("aria-pressed") === "true");
   await page.waitForTimeout(1300);
@@ -141,6 +146,8 @@ test("«Cámara» offers this device's camera and a code for the phone; the phon
   // Regression: #602, asking for another photo while the sheet was big hid the camera behind it.
   await page.locator("#tools-tab").click();
   await page.locator('#tools [data-tool="camera"]').click();
+  // The ways take no press for a moment after they show (D20).
+  await page.waitForTimeout(SETTLE_MS);
   await page.locator("#photo-here").click();
   await expect(page.locator("#camera-view")).toBeVisible();
   await expect(page.locator("#homework-big")).toBeHidden();
@@ -154,6 +161,37 @@ test("«Cámara» offers this device's camera and a code for the phone; the phon
   await page.evaluate((drawing) => window.standIn.shows(drawing as never), { ...CIRCLE, title: "Un cuarto" });
   await expect(page.locator("#homework-big")).toBeHidden();
   await expect(page.locator("#board-swap")).toContainText("Tarea");
+  // «Repetir» with the tile in the board's corner: the steps' strip stops short of it, and «Volver
+  // al directo» takes its click. The tile stood over the strip's end.
+  await page.locator("#tools-tab").click();
+  await page.locator('#tools [data-tool="replay"]').click();
+  await expect(page.locator("#board-live")).toBeVisible();
+  const live = (await page.locator("#board-live").boundingBox())!, tile = (await page.locator("#board-swap").boundingBox())!;
+  expect(live.x + live.width, "«Volver al directo» ends before the tile").toBeLessThanOrEqual(tile.x);
+  await page.locator("#board-live").click();
+  await expect(page.locator("#board-controls")).toBeHidden();
+});
+
+// Regression: two quick taps on «Cámara» among the tools skipped the ways to take a photo. The
+// chooser's own camera stands where that tile was, and took the second tap as it showed.
+test("two quick taps on «Cámara» among the tools still show the ways to take a photo", async ({ page }) => {
+  const capture: Capture = { minted: 0, revoked: 0, photo: null };
+  await session(page, capture);
+  await page.locator("#tools-tab").click();
+  const tile = (await page.locator('#tools [data-tool="camera"]').boundingBox())!;
+  const at = [tile.x + tile.width / 2, tile.y + tile.height / 2] as const;
+  await page.mouse.click(...at);
+  await page.waitForTimeout(120);
+  // The second tap lands on the chooser's camera, if the chooser has it there.
+  await page.mouse.click(...at);
+  await expect(page.locator("#stage")).toHaveAttribute("data-shows", "choose");
+  await expect(page.locator("#photo-phone")).toBeVisible();
+  await expect(page.locator("#camera-view")).toBeHidden();
+  expect(capture.revoked).toBe(0);
+  // A moment later it takes its press.
+  await page.waitForTimeout(SETTLE_MS);
+  await page.locator("#photo-here").click();
+  await expect(page.locator("#camera-view")).toBeVisible();
 });
 
 test("a page with no homework on it asks for another photo; «Volver» closes the ways and ends the phone's code", async ({ page }) => {
@@ -190,6 +228,7 @@ test("«Volver a tomar foto» drops the chosen file and the camera sends a singl
   expect((await asked(page)).at(-1)).toEqual({ action: "retake", revision: 1 });
   await expect(page.locator("#stage")).toHaveAttribute("data-shows", "choose");
   await expect(page.locator("#homework-review")).toBeHidden();
+  await page.waitForTimeout(SETTLE_MS);
   await page.locator("#photo-here").click();
   await expect(page.locator("#camera-view")).toBeVisible();
   // A synthetic camera frame, without access to a camera.
@@ -232,6 +271,7 @@ test.describe("the photo on a touch screen", () => {
       });
       expect.soft(clipped, String(width)).toEqual([]);
     }
+    await page.waitForTimeout(SETTLE_MS);
     await page.locator("#photo-here").tap();
     await expect(page.locator("#camera-view")).toBeVisible();
     for (const [width, height] of sizes) {
@@ -239,6 +279,30 @@ test.describe("the photo on a touch screen", () => {
       await expect(page.locator("#cam-send")).toBeInViewport({ ratio: 0.99 });
       await expect(page.locator("#cam-cancel")).toBeInViewport({ ratio: 0.99 });
     }
+    // Regression: on a short phone held upright what the camera sees was a thumbnail, 64 px tall at
+    // 375 × 553, so the page could not be made out before «Listo». The conversation steps aside while
+    // the child aims, and it is 160 px or more, with «Listo», «Cancelar» and the bar to talk in sight.
+    for (const [width, height] of [[375, 553], [360, 584], [320, 568]]) {
+      await page.setViewportSize({ width, height });
+      expect((await page.locator("#camera-view").boundingBox())!.height, `${width} × ${height}`).toBeGreaterThanOrEqual(160);
+      for (const control of ["#cam-send", "#cam-cancel", "#talk", "#tools-tab"]) await expect(page.locator(control), `${control} at ${width} × ${height}`).toBeInViewport({ ratio: 0.99 });
+      await expect(page.locator(".session-chat")).toBeHidden();
+    }
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect(page.locator(".session-chat")).toBeVisible();
+    // Regression: on a phone on its side what the camera sees was 105 px tall at 740 × 360, with
+    // «Listo» and «Cancelar» 4 px apart under it. They stand beside it, one over the other.
+    for (const [width, height] of [[740, 360], [667, 375], [568, 320]]) {
+      await page.setViewportSize({ width, height });
+      const view = (await page.locator("#camera-view").boundingBox())!;
+      const send = (await page.locator("#cam-send").boundingBox())!, cancel = (await page.locator("#cam-cancel").boundingBox())!;
+      // 44 px at 568 × 320 and 105 px at 740 × 360 before.
+      expect(view.height, `the picture at ${width} × ${height}`).toBeGreaterThanOrEqual(height === 320 ? 90 : 140);
+      expect(send.x, `«Listo» beside the picture at ${width} × ${height}`).toBeGreaterThanOrEqual(view.x + view.width);
+      expect(cancel.y - (send.y + send.height), `«Cancelar» under «Listo» at ${width} × ${height}`).toBeGreaterThanOrEqual(8);
+      for (const control of ["#cam-send", "#cam-cancel", "#talk", "#tools-tab"]) await expect(page.locator(control), `${control} at ${width} × ${height}`).toBeInViewport({ ratio: 0.99 });
+    }
+    await page.setViewportSize({ width: 375, height: 812 });
     await page.locator("#cam-cancel").tap();
     await page.locator("#tools-tab").tap();
     await page.locator('#tools [data-tool="camera"]').tap();
@@ -289,5 +353,15 @@ test.describe("the photo on a touch screen", () => {
     await page.locator("#homework-big").evaluate((article) => { article.scrollTop = article.scrollHeight; });
     const answer = await page.locator("#homework-big .homework-answer").last().boundingBox();
     expect(answer!.y + answer!.height).toBeLessThanOrEqual((await page.locator("#board-swap").boundingBox())!.y);
+    // Regression: a laptop's short window (1366 × 768 under a browser's bars) took the phone's tab and
+    // Aule's card as a strip. It keeps the sketch's tile in the board's corner and Aule's face in its
+    // box; a phone on its side keeps the tab and the strip, wider than 900 px too.
+    for (const [width, height, sketch] of [[1366, 625, true], [1280, 593, true], [915, 412, false], [740, 360, false]] as const) {
+      await page.setViewportSize({ width, height });
+      const board = (await page.locator("#whiteboard").boundingBox())!;
+      const swap = (await page.locator("#board-swap").boundingBox())!;
+      expect(swap.y + swap.height <= board.y + board.height, `the tile at ${width} × ${height}`).toBe(sketch);
+      expect((await page.locator("#mascot").boundingBox())!.width > 100, `Aule's face at ${width} × ${height}`).toBe(sketch);
+    }
   });
 });
