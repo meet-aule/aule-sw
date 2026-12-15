@@ -228,6 +228,23 @@ export default {
     mail_body: "Intenté entrar con",
   },
 
+  // The entry opened from a campaign's link (FIGMA.md D60, the Figma's D01): what the free
+  // session is and how it goes, over the same ways in. Each step says what the product does:
+  // the sign-in's ways, S13's consent and the child's name, a session the platform ends at its
+  // AULE_SESSION_MINUTES (set to an hour for this page's promise), and the first summary's
+  // «Para reforzar» (written in Spanish only).
+  campaign: {
+    eyebrow: "Sesión gratuita de diagnóstico",
+    title: "Descubre qué temas necesita reforzar tu hijo este verano",
+    help: "Cuando un año de matemática sale mal, muchas veces es porque quedaron dudas de temas anteriores que nadie resolvió. En una sesión, Aule encuentra cuáles son.",
+    how: "Cómo funciona",
+    step_1: "Entras con Google o con tu correo, sin contraseña.",
+    step_2: "Autorizas la sesión y nos dices cómo llamar a tu hijo.",
+    step_3: "Tu hijo trabaja con Aule hasta 1 hora desde esta pantalla. Primero lo conoce; después le pone retos. No le da las respuestas.",
+    step_4: "Recibes por correo un informe con los temas que conviene reforzar.",
+    free: "Gratis y sin tarjeta.",
+  },
+
   // The eyebrow over the entry's title (FIGMA.md D47): the pool the entry picks a
   // line from (ENTRY_LINES says when each holds). None is longer than 40
   // characters, so the eyebrow keeps to one line on a phone. `welcome` and

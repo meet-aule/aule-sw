@@ -6,6 +6,7 @@ import type { ComponentChild } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import { useAccount } from "../../account.ts";
+import { openedFromCampaign } from "../../campaign.ts";
 import { LanguagePicker } from "../../components/LanguagePicker/LanguagePicker.tsx";
 import { useLanguageChange, useOnShow, useT } from "../../hooks.ts";
 import { current, onHide } from "../../screens.ts";
@@ -44,15 +45,24 @@ const ROWS: { provider: CodeProvider; mark: ComponentChild }[] = [
   },
 ];
 
-export function Entry() {
+// D01's «Cómo funciona», in its order.
+const STEPS = ["step_1", "step_2", "step_3", "step_4"] as const;
+
+export function Entry({ campaign: drawnFromCampaign = false }: { campaign?: boolean } = {}) {
   const t = useT();
   const account = useAccount();
   const state = useStore(signIn.state);
   const ways = waysFor(account, state.googleFailed);
   // The eyebrow's line, picked as the entry shows (lines.ts); the markup's welcome until then.
   const [eyebrow, setEyebrow] = useState<string | null>(null);
+  // Opened from a campaign's link (campaign.ts), the entry is the Figma's D01 (FIGMA.md D60): its eyebrow, title
+  // and help, then how the free session goes, the same ways in, and that it is free. Read as the entry shows, as
+  // the eyebrow is: the markup is the page's, the same for every address.
+  const [campaign, setCampaign] = useState(drawnFromCampaign);
+  const title = campaign ? "campaign.title" : "entry.title";
 
   useOnShow("p01", () => {
+    setCampaign(openedFromCampaign());
     setEyebrow(greeting(returning(), t));
     needGoogle();
     renderGoogle();
@@ -100,10 +110,22 @@ export function Entry() {
         <ol className="progress" aria-label={t("progress.label")} data-i18n-attr="aria-label:progress.label"></ol>
       </header>
       <div className="screen-body">
-        <div className="question">
-          <p className="question-step" id="entry-greeting" data-i18n="lines.welcome">{eyebrow ?? t("lines.welcome")}</p>
-          <h2 className="question-title" id="p01-title" tabIndex={-1} data-i18n="entry.title">{t("entry.title")}</h2>
+        <div className={campaign ? "question campaign" : "question"}>
+          {campaign
+            ? <p className="question-step" id="entry-greeting" data-i18n="campaign.eyebrow">{t("campaign.eyebrow")}</p>
+            : <p className="question-step" id="entry-greeting" data-i18n="lines.welcome">{eyebrow ?? t("lines.welcome")}</p>}
+          <h2 className="question-title" id="p01-title" tabIndex={-1} data-i18n={title}>{t(title)}</h2>
+          {campaign && <p className="question-help" data-i18n="campaign.help">{t("campaign.help")}</p>}
         </div>
+        {/* Figma: D01 Tu diagnóstico de matemática 1199:2, its «Cómo funciona» 1199:16. */}
+        {campaign && (
+          <section className="campaign-how" aria-labelledby="campaign-how">
+            <h3 id="campaign-how" data-i18n="campaign.how">{t("campaign.how")}</h3>
+            <ol>
+              {STEPS.map((step) => <li key={step} data-i18n={`campaign.${step}`}>{t(`campaign.${step}`)}</li>)}
+            </ol>
+          </section>
+        )}
         {/* The card (D45, D46): the ways in, each a row of the same size, then the email field and its action. */}
         <div className="controls ways entry-card">
           {/* Figma: Botón/Google 168:991. Google's own button is drawn by Google's script in a frame of its own, at
@@ -207,6 +229,7 @@ export function Entry() {
             <a href="https://meetaule.com/legal/privacy" target="_blank" rel="noopener" data-i18n="entry.privacy_link">{t("entry.privacy_link")}</a>.
           </p>
         </div>
+        {campaign && <p className="small-help entry-free" data-i18n="campaign.free">{t("campaign.free")}</p>}
       </div>
     </div>
   );

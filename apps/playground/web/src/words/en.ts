@@ -213,6 +213,20 @@ export default {
     mail_body: "I tried to sign in with",
   },
 
+  // The first summary names the topics to work on in Spanish only (the catalogue's names are
+  // Spanish), so the last step promises the summary, not the topics.
+  campaign: {
+    eyebrow: "Free diagnostic session",
+    title: "Find out which topics your child needs to work on this summer",
+    help: "When a year of maths goes badly, it is often because doubts about earlier topics were never cleared up. In one session, Aule finds which ones.",
+    how: "How it works",
+    step_1: "Sign in with Google or your email, without a password.",
+    step_2: "Give your consent for the session and tell us what to call your child.",
+    step_3: "Your child works with Aule for up to an hour on this screen. First it gets to know them; then it sets them challenges. It does not give them the answers.",
+    step_4: "You get a summary of the session by email.",
+    free: "Free, no card.",
+  },
+
   lines: {
     welcome: "Welcome",
     come_in: "Come in, there's homework",
