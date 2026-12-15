@@ -63,7 +63,7 @@ type ChoiceControls = ReturnType<typeof choicesItem>;
 type BoardQuestion = { current: boolean; key: string; offerKey: string; controls: ChoiceControls; card: HTMLElement };
 type LobbyCheck = {
   levels: { at: number; level: number }[];
-  since: number; voiceAt: number | null; movedAt: number | null; heard: boolean; quietUntil: number;
+  since: number; voiceAt: number | null; movedAt: number | null; heard: boolean;
 };
 type Meter = ReturnType<typeof startMeter>;
 type SynthOptions = {
@@ -319,9 +319,8 @@ async function sessionAction(action: "end" | "resume", body: SessionActionBody):
 function showRecoverable(answer: RecoveryOffer | null | undefined) {
   recoverable = answer;
   const open = Boolean(answer);
-  // A session left open is carried on from the last step: A05 goes straight there.
+  // A session left open is carried on from a last step of its own: A05 goes straight there.
   if (open && lobbyStep !== "ready") toLobbyReady();
-  $("a05-text").hidden = open;
   // The status line is never hidden, only empty, so it is in the accessibility
   // tree before its words arrive and a screen reader reads them as they come
   // (empty, style.css takes it out of the flow).
@@ -2647,9 +2646,6 @@ async function join(session: Session, signal: AbortSignal, { resumed = false } =
 // How long Aule's face speaks when «Te escucho.» appears, and listens after the last voice.
 const FACE_SPEAKS_MS = 1200;
 const FACE_LISTENS_MS = 400;
-// hello() and its echo, then a little more: the chime cannot pass the check for the child.
-const HELLO_MS = 1600;
-const AFTER_CHIME_MS = 300;
 
 // The check while A05's microphone works: its levels, since when it listens,
 // the last voice, and whether one was heard (once per showing).
@@ -2661,13 +2657,13 @@ let checkLine: string | null = null;
 let faceSpeaksUntil = 0;
 
 function startCheck() {
-  check = { levels: [], since: performance.now(), voiceAt: null, movedAt: null, heard: false, quietUntil: 0 };
+  check = { levels: [], since: performance.now(), voiceAt: null, movedAt: null, heard: false };
 }
 
 function onLobbyLevel(level: number, now: number) {
   if (!check) return;
-  // Nothing counts while the microphone is off, nor while the chime plays.
-  const counted = wanted.mic && now >= check.quietUntil ? level : 0;
+  // Nothing counts while the microphone is off.
+  const counted = wanted.mic ? level : 0;
   check.levels.push({ at: now, level: counted });
   while (check.levels.length && check.levels[0].at < now - WINDOW_MS - 200) check.levels.shift();
   if (counted >= VOICE) check.voiceAt = now;
@@ -2818,14 +2814,14 @@ let lobbyShown = 0;
 
 // --- A05 in steps (FIGMA.md D61) ------------------------------------------------------------
 //
-// One decision a step: who keeps the student company, then the microphone,
-// then «Empezar la sesión». The three on one screen were too many for a
-// family on its first visit. «Seguir» goes on, and «Volver» one step back; on
-// the first step it is A05's own way back. The microphone is asked for as its
-// step shows, so the browser's question does not come over the companions,
-// and the check's hints count from then.
+// One decision a step: how Aule looks, then the microphone, whose step starts
+// the session (D64: a third step with one line said nothing more). «Seguir»
+// goes on, and «Volver» one step back; on the first step it is A05's own way
+// back. The microphone is asked for as its step shows, so the browser's
+// question does not come over the faces, and the check's hints count from
+// then. A session a reload left open has a last step of its own, «ready» (D22).
 type LobbyStep = "pet" | "mic" | "ready";
-// Each step's title, a key of first-steps.js. The last step's is the open session's question when there is one.
+// Each step's title, a key of first-steps.js. The last step's is the open session's question while there is one.
 const STEP_TITLES: Record<LobbyStep, string> = { pet: "a05_title", mic: "mic_title", ready: "ready_title" };
 let lobbyStep: LobbyStep = "pet";
 // Whether this showing of A05 asked for the microphone yet: once is enough, «Intentar otra vez» asks again.
@@ -2838,12 +2834,11 @@ function showLobbyStep(step: LobbyStep) {
   const open = ready && Boolean(recoverable);
   $("pets").hidden = step !== "pet";
   $("lobby-check").hidden = step !== "mic";
-  $("lobby-ready").hidden = !ready;
-  $("sound-test").hidden = step !== "mic";
-  $("lobby-next").hidden = ready;
+  $("lobby-next").hidden = step !== "pet";
   if (open) write($("a05-title"), recoveryText("resume_title"));
   else writeWords($("a05-title"), STEP_TITLES[step]);
-  $("join").hidden = !ready || open;
+  // «Empezar la sesión» on the microphone's step, and on the last one once the open session has closed.
+  $("join").hidden = step === "pet" || open;
   $("resume").hidden = !open;
   $("restart").hidden = !open;
 }
@@ -2894,16 +2889,13 @@ function openLobby() {
   wanted.mic = true;
   micAsked = false;
   faceSpeaksUntil = 0;
-  writeWords($("sound-line"), "");
   // A05's words, in the student's language; nothing of the last showing's.
-  writeWords($("a05-text"), "a05_line");
   showPets();
   nameRound($("lobby-mic"), "mic_label");
   writeWords($("lobby-back"), "back");
   writeWords($("lobby-next"), "lobby_next");
   writeWords($("level-line"), "check_line");
   writeWords($("mic-retry"), "retry");
-  writeWords($("sound-test"), "sound_test");
   checkLine = null;
   showLobbyStep("pet");
   showCheck();
@@ -3409,7 +3401,7 @@ $("mic-retry").addEventListener("click", () => askMicrophone());
 
 // A05's steps: «Seguir» goes on; «Volver» goes one step back, as the browser's
 // Back does, and on the first step, or while the session opens, leaves A05.
-$("lobby-next").addEventListener("click", () => goLobbyStep(lobbyStep === "pet" ? "mic" : "ready"));
+$("lobby-next").addEventListener("click", () => goLobbyStep("mic"));
 $("lobby-back").addEventListener("click", () => (joiningLobby ? leaveScreen() : back()));
 // Back and Forward between A05's steps; while the session opens, Back leaves A05, as «Volver» does.
 onStep("a05", (step) => {
@@ -3428,21 +3420,6 @@ $("pets").addEventListener("click", (event) => {
 });
 $("pets").addEventListener("keydown", (event) => {
   if (event.key === "Enter" && (event.target as Element | null)?.closest?.(".pet")) goLobbyStep("mic");
-});
-
-// «Probar el sonido»: the chime Aule joins with, drawn here, and the line that
-// says so. Aule's face speaks while it plays, and the check does not count it.
-$("sound-test").addEventListener("click", () => {
-  readySounds();
-  play(hello);
-  const now = performance.now();
-  if (check) check.quietUntil = now + HELLO_MS + AFTER_CHIME_MS;
-  faceSpeaksUntil = now + HELLO_MS;
-  writeWords($("sound-line"), "sound_line");
-  showCheck(now);
-  setTimeout(() => {
-    if (current() === "a05") showCheck();
-  }, HELLO_MS + 50);
 });
 
 // «Empezar la sesión», and in A05's web-only state «Empezar otra sesión»,

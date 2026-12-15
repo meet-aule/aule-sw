@@ -49,9 +49,9 @@ test("A05 offers the mascot of the student's latest session, or the one chosen o
   assert.equal(mascotOr("miso"), "miso");
 });
 
-test("A05 asks who keeps the student company: a radio button for each mascot, with its face and its name, in both languages", () => {
+test("A05 asks how Aule, the tutor, looks: a radio button for each mascot, with its face and its name, in both languages", () => {
   const a05 = html.slice(html.indexOf('data-screen="a05"'), html.indexOf('data-screen="session"'));
-  assert.match(a05, /<fieldset class="pets" id="pets">\s*<legend class="[^"]+" id="pets-title">¿Quién te acompaña hoy\?<\/legend>/);
+  assert.match(a05, /<fieldset class="pets" id="pets">\s*<legend class="[^"]+" id="pets-title">Elige la apariencia de Aule, tu tutor<\/legend>/);
   const radios = [...a05.matchAll(/<input type="radio" name="pet" value="(\w+)"( checked)? \/>/g)];
   assert.deepEqual(radios.map(([, id]) => id), MASCOTS);
   assert.deepEqual(radios.filter(([, , checked]) => checked).map(([, id]) => id), ["cuy"], "one is always chosen");
@@ -68,11 +68,14 @@ test("A05 asks who keeps the student company: a radio button for each mascot, wi
   for (const language of ["es", "en"]) {
     const names = MASCOTS.map((id) => words(`pet_${id}`, language));
     assert.equal(new Set(names).size, MASCOTS.length, `each animal has a name of its own in ${language}`);
-    assert.match(words("pets_title", language), /^[^.!¡]+\?$/, `one question, calm, in ${language}`);
+    // One calm line that says the face is how Aule, the tutor, looks (AUL-59).
+    assert.match(words("pets_title", language), /^[^.!¡?]+$/, `one line, calm, in ${language}`);
+    assert.match(words("pets_title", language), /Aule/, `it names Aule in ${language}`);
   }
   assert.deepEqual(MASCOTS.map((id) => words(`pet_${id}`, "es")), ["Cuy", "T. rex", "Gato", "Conejo", "Oso panda", "Ajolote", "Espinosaurio", "Velociraptor", "Colibrí", "Ornitorrinco"]);
   assert.deepEqual(MASCOTS.map((id) => words(`pet_${id}`, "en")), ["Guinea pig", "T. rex", "Cat", "Bunny", "Panda", "Axolotl", "Spinosaurus", "Velociraptor", "Hummingbird", "Platypus"]);
-  assert.equal(words("pets_title", "en"), "Who keeps you company today?");
+  assert.equal(words("pets_title", "es"), "Elige la apariencia de Aule, tu tutor");
+  assert.equal(words("pets_title", "en"), "Choose how Aule, your tutor, looks");
 });
 
 test("the tiles: three per row on narrow screens, the chosen one marked, the page's focus ring, faces only where they are drawn, and nothing that moves", () => {

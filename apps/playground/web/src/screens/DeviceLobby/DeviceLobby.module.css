@@ -23,19 +23,6 @@
 @media (min-width: 800px) and (min-height: 480px) {
   .screen[data-screen="a05"] .ink-foot { align-items: center; }
 }
-#a05-title {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-}
-#a05-title::after {
-  content: "";
-  flex: 0 0 48px;
-  height: 48px;
-  background: url("cuy-read.png") left center / 200% 100% no-repeat;
-  image-rendering: pixelated;
-}
 .screen[data-screen="a05"] .ink-body { gap: 12px; }
 .screen[data-screen="a05"] .ink-text { font: 400 1.125rem/1.5 var(--sans); }
 .screen[data-screen="a05"] .device-rows { grid-template-columns: minmax(0, 1fr); gap: 20px; }
@@ -80,6 +67,8 @@
   padding: 0;
   margin-bottom: 8px;
   font: 600 1.125rem/1.4 var(--sans);
+  /* On a narrow phone the line takes two, alike, and «tutor» is not left alone. */
+  text-wrap: balance;
 }
 .pets-row {
   display: grid;

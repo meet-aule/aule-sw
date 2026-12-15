@@ -59,10 +59,10 @@ const SPEC_KEYS = [
   "subject_other",
   "details_note",
   "details_next",
-  // And A05's title, its one line and its round buttons, which say what each is.
+  // And A05's title and its round buttons, which say what each is.
   "a05_title",
-  "a05_line",
-  // A05 in steps (D61): the microphone's step and the last one have titles of their own, and «Seguir».
+  // A05 in steps (D61, D64): the microphone's step and a session left open's last one have titles of their own,
+  // and «Seguir».
   "mic_title",
   "ready_title",
   "lobby_next",
@@ -89,8 +89,6 @@ const SPEC_KEYS = [
   "mic_busy",
   "mic_busy_help",
   "mic_unavailable",
-  "sound_test",
-  "sound_line",
   "intro_title",
   "intro_line",
   // A16's second line, held back until the home showed a summary of each session (D35).
@@ -264,8 +262,6 @@ test("a child-facing line is one sentence: only César's AI disclosure has two (
       else assert.ok(ends(text) <= 1, `${key} in ${language}: «${text}»`);
     }
   }
-  // Both entry modes are available to the student.
-  assert.equal(words("a05_line", "es"), "Puedes hablar con Aule o escribirle.");
   // The coach says what the talk button's own words do not: let go when you are done.
   assert.equal(words("coach", "es"), "Mantenlo pulsado y luego suelta.");
   for (const language of ["es", "en"]) {

@@ -32,7 +32,7 @@ export default {
     first: "Primera tutoría",
     sign_in: "Entra a Aule con tu cuenta familiar. La primera vez, revisa tu autorización, toca «Autorizo» y escribe el nombre o apodo del alumno.",
     choose: "Elige al alumno y abre su sesión. Puede traer una tarea, preparar una evaluación, revisar una que ya dio o explorar un tema nuevo.",
-    start: "En «Antes de empezar», elige el animal que te acompaña, como el cuy o el gato; en «Prueba tu micrófono», habla y mira que la barra se mueva. También puedes empezar escribiendo si prefieres usar el teclado.",
+    start: "En «Antes de empezar», elige la apariencia de Aule, tu tutor, como el cuy o el gato; en «Prueba tu micrófono», habla y mira que la barra se mueva. También puedes empezar escribiendo si prefieres usar el teclado.",
     conversation: "Voz y escritura",
     talk: "Para pedir una pista, cuéntale a Aule qué intentaste y en qué paso te quedaste. Si aparece la barra «Mantén pulsado para hablar», mantenla pulsada mientras explicas tu idea.",
     type: "Durante la tutoría también puedes escribir en la caja «Escríbele a Aule…». Desplázate hacia arriba para releer una respuesta y toca «Ir al último mensaje» para seguir la conversación.",
@@ -720,13 +720,13 @@ export default {
     details_next: "Seguir",
     // A05: its title and line, and its round buttons with what each says it is.
     a05_title: "Antes de empezar",
-    a05_line: "Puedes hablar con Aule o escribirle.",
     // A05 in steps (D61): the second's title and the third's, and «Seguir» from one to the next.
     mic_title: "Prueba tu micrófono",
     ready_title: "Todo está listo",
     lobby_next: "Seguir",
     // A05's mascots (AUL-11): the question over them and each animal's name (mascots.js MASCOTS).
-    pets_title: "¿Quién te acompaña hoy?",
+    // Cesar's feedback of 15 Dec (AUL-59): the face chosen is how Aule, the tutor, looks.
+    pets_title: "Elige la apariencia de Aule, tu tutor",
     pet_cuy: "Cuy",
     pet_rex: "T. rex",
     pet_miso: "Gato",
@@ -761,8 +761,6 @@ export default {
     mic_busy: "Otra app está usando el micrófono.",
     mic_busy_help: "Un adulto puede cerrarla y tocar «Intentar otra vez».",
     mic_unavailable: "Tu micrófono no está disponible.",
-    sound_test: "Probar el sonido",
-    sound_line: "Si no lo oíste, sube el volumen.",
     // A16 Hola, soy Aule, on a first run: César's AI disclosure, the one line of two sentences.
     intro_title: "Hola, mi nombre es Aule",
     intro_line: "Soy tu tutor. Soy una inteligencia artificial.",
