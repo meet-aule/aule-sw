@@ -1239,10 +1239,27 @@ test("a session is left through the board's tools: «Terminar» is in the page f
   // The clock is in Aule's card, small and quiet at the end of the title's row.
   assert.ok(document.querySelector("#avatar-card > #session-title + #clock"));
   assert.match(row(".avatar-card"), /grid-row: 1;/);
-  assert.match(row(".avatar-card > .session-title"), /grid-column: 1;[\s\S]*color: var\(--muted\);\s*font: 500 var\(--text-caption\)\/1\.35 var\(--sans\);/);
+  assert.match(row(".avatar-card > .session-title"), /grid-column: 1;[\s\S]*color: var\(--ink\);\s*font: 500 var\(--text-small\)\/1\.3 var\(--sans\);/);
   assert.match(row(".avatar-card > .clock"), /grid-column: 2;\s*justify-self: end;\s*color: var\(--muted\);[\s\S]*font-variant-numeric: tabular-nums;/);
   const two = css.match(/@media \(min-width: 901px\), \(min-width: 560px\) and \(max-width: 900px\) and \(max-height: 639px\) \{((?:[^{}]*\{[^{}]*\})+)\s*\}/)?.[1] ?? "";
   assert.match(two, /\.avatar-card \{\s*grid-column: 2;\s*grid-row: 1;/);
+});
+
+test("nothing the session's sheets set is under the scale's small step (D58)", async () => {
+  // A child reads all of it. The names over the bubbles were 11 px, «Reportar» and the title 12,
+  // the tools' words and the tabs 13: the smallest type of the product, on the child's own screen.
+  const pixels = (declaration: string) => {
+    // The size comes first in the shorthand, before its line height.
+    const [, value, unit] = declaration.match(/(\d*\.?\d+)(px|rem)\b/) ?? [];
+    return value === undefined ? Infinity : Number(value) * (unit === "rem" ? 16 : 1);
+  };
+  for (const name of ["Whiteboard", "LiveSession", "Notebook"]) {
+    const sheet = (await readFile(new URL(`screens/LiveSession/${name}.module.css`, src), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "");
+    const small = [...sheet.matchAll(/font(?:-size)?:[^;{}]*;/g)]
+      .map(([found]) => found)
+      .filter((found) => found.includes("var(--text-caption)") || pixels(found) < 14);
+    assert.deepEqual(small, [], `${name}.module.css`);
+  }
 });
 
 test("«Mostrar mi tarea» shows what the camera sees on this device first; «Listo» sends one picture, «Cancelar» and the wait turn it off (D31)", () => {
