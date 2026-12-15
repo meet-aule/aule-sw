@@ -49,7 +49,10 @@ for (const [language, keepOnSave] of [["es", false], ["en", true]] as const) {
     await expect(no).toHaveText(language === "es" ? "Ahora no" : "Not now");
     for (const answer of [yes, no]) await expect(answer).not.toHaveAttribute("aria-pressed");
     await expect(page.locator('section[data-screen="p04-keep"] .keep-card').getByRole("link")).toBeVisible();
-    // A first answer, then Back and the other one: the last answer is the one saved.
+    // A first answer, then Back and the other one: the last answer is the one saved. Given once the
+    // question has settled: a tap where «Autorizo» was is not taken for its first 0.6 s (D61), and a
+    // phone's «Sí, guardar» or «Ahora no» sits there.
+    await page.waitForTimeout(700);
     await (keepOnSave ? no : yes).click();
     await expect(page.locator("#child-name")).toBeVisible();
     await page.goBack();
