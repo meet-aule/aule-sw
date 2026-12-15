@@ -29,8 +29,10 @@ says is shaded, marked or eaten is drawn only by its value, whatever else the
 sentence names: «la pizza entera con un cuarto pintado» over three fourths
 tells another amount, and «hay tres partes pintadas y cada parte es un
 cuarto» does not. The one a clause says is left or missing is what the
-drawing leaves unshaded, and no other amount: «si nos comemos dos tercios,
-queda un tercio» over two thirds.
+drawing leaves unshaded («si nos comemos dos tercios, queda un tercio» over
+two thirds) or what it shows («quedan tres cuartos» over three fourths: a
+drawing shades what was eaten in one problem and what remains in another),
+and no other amount. One said not to be shaded is what it leaves unshaded.
 
 An example also has a shape. If a reply describes a pizza over a fraction
 bar, draw a circle first or, when this turn has drawn already, ask for words
@@ -419,7 +421,8 @@ _MARKED = re.compile(
 )
 # Words that say what is left or missing, or not shaded: the fraction they
 # tell of is what the drawing leaves unshaded, and no other amount («queda un
-# tercio» over two thirds, «falta un cuarto», "one fourth is not shaded").
+# tercio» over two thirds, «falta un cuarto», "one fourth is not shaded"),
+# but for the amount drawn itself when it is only said to be left (below).
 # Not where they say how a thing ends up, shaded or drawn: «así queda», «mira
 # cómo quedó», «quedan tres cuartos pintados», "is left shaded".
 _LEFT = re.compile(
@@ -431,6 +434,14 @@ _LEFT = re.compile(
     r"|\b(?:(?:is|are|was|were)(?: \w+)? left|left ?over|remain(?:s|ing|ed)?)\b"
     r"(?! (?:shaded|painted|colou?red|filled|marked)\b)"
     r"|\b(?:missing|unshaded|unpainted|blank)\b|\bnot (?:shaded|painted|colou?red|filled)\b"
+)
+# Of those words, the ones that say a part is not shaded: «sin pintar», «falta
+# pintar», «en blanco», "unshaded". What is only said to be left or missing may
+# be the shaded part as well, where the drawing shades what remains: «quedan
+# tres cuartos» over three fourths is true of it.
+_UNSHADED = re.compile(
+    r"\b(?:pintar|sombrear|colorear|marcar|rellenar|blanco|pintad|sombread|coloread|marcad)"
+    r"|\b(?:unshaded|unpainted|blank|not)\b"
 )
 # Where a clause of a reply ends: each tells of its own fractions.
 _CLAUSE = re.compile(r"[,;:]|\b(?:y|and|pero|but)\b")
@@ -453,7 +464,8 @@ def _told(sentence: str) -> list[tuple[Said, str]]:
     fractions: "part" when it speaks of every part, or of one part with no
     such word; "left" or "marked" by the word of the clause nearest to the
     fraction, a tie going to "marked" («si nos comemos dos tercios queda un
-    tercio»); and a clause with none tells "", unless it points back («eso es
+    tercio»), and "unshaded" for "left" where the clause says the part is not
+    shaded; and a clause with none tells "", unless it points back («eso es
     un cuarto») or is nothing but its fraction, and then what the clause
     before it told of shading or of a part. What is left is said of a
     fraction of its own clause only."""
@@ -481,8 +493,10 @@ def _told(sentence: str) -> list[tuple[Said, str]]:
             found += [(said, before) for said in inside]
         elif left or marked:
             before = "marked" if marked and (not left or marked[-1] > left[-1]) else ""
+            unshaded = any(_UNSHADED.search(read[a:b]) for a, b in left)
+            how = "unshaded" if unshaded else "left"
             found += [
-                (said, "left" if _gap(said, left) < _gap(said, marked) else "marked")
+                (said, how if _gap(said, left) < _gap(said, marked) else "marked")
                 for said in inside
             ]
         else:
@@ -496,15 +510,17 @@ def _told(sentence: str) -> list[tuple[Said, str]]:
 
 
 def _shown(said: Said, told: str, rows: tuple[tuple[int, int], ...]) -> bool:
-    """Whether a fraction a sentence tells of is in the drawing. One said to
-    be left or missing is what a row leaves unshaded, and no other amount.
+    """Whether a fraction a sentence tells of is in the drawing. One said not
+    to be shaded is what a row leaves unshaded, and no other amount; one only
+    said to be left or missing is that or the amount drawn, which is what
+    remains where the drawing shades it.
     Any other is drawn by its value; or, when it is not the one said to be
     shaded or eaten, it is the whole, or one part of a row cut in as many in
     a clause that speaks of a part as such."""
     value = Fraction(said.top, said.bottom)
     drawn = [Fraction(top, bottom) for top, bottom in rows]
-    if told == "left":
-        return any(each + value == 1 for each in drawn)
+    if told in ("left", "unshaded"):
+        return any(each + value == 1 or (told == "left" and each == value) for each in drawn)
     if value in drawn or told == "marked":
         return value in drawn
     a_part = said.top == 1 and any(bottom == said.bottom for _, bottom in rows)
@@ -545,7 +561,7 @@ def _disagrees(sentences: tuple[str, ...], state: State) -> tuple[str, str] | No
             )
     rows = depiction.rows(drawn)
     unshown = [
-        f"{said.top}/{said.bottom}" + (" left unshaded" if how == "left" else "")
+        f"{said.top}/{said.bottom}" + (" left unshaded" if how in ("left", "unshaded") else "")
         for each in told
         for said, how in _told(each)
         if not _shown(said, how, rows)

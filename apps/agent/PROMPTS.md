@@ -134,8 +134,9 @@ look at, observe or point to something needs a matching drawing on the screen
 (a clock for the clock's hands); a fraction told of needs its value drawn,
 unless it is the whole or a part its clause speaks of as such («cada parte es un
 quinto» over three fifths), always when its clause says it is shaded or eaten,
-and what the drawing leaves unshaded when its clause says it is left or missing
-(«queda un cuarto» over three fourths); an object counted, in
+and what the drawing leaves unshaded or shows when its clause says it is left or
+missing («queda un cuarto» and «quedan tres cuartos» over three fourths), the
+first alone when it says it is not shaded; an object counted, in
 a question of how many there are, are seen or are counted («¿cuántas pelotas
 hay?», never a word problem's «¿cuántas necesitas?») or a sentence that tells
 the screen, on a screen that pictures objects needs counters that picture it, or

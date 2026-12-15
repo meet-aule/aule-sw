@@ -894,10 +894,13 @@ def test_a_question_of_how_many_are_needed_eaten_or_wanted_is_said_as_written(sa
         ),
         ("Look at the pizza: one fourth is shaded, a whole slice.", THREE_FOURTHS),
         # What is said to be left or missing is told too: false of any amount but the
-        # one the drawing leaves unshaded.
+        # one the drawing shows and the one it leaves unshaded; and what is said not to
+        # be shaded, of any but the one it leaves unshaded.
         ("Mira la pizza: queda un medio.", THREE_FOURTHS),
-        ("Look at the pizza: three fourths are left.", THREE_FOURTHS),
+        ("Look at the pizza: one half is left.", THREE_FOURTHS),
         ("Mira la pizza: falta pintar tres cuartos.", THREE_FOURTHS),
+        ("Mira la pizza: tres cuartos sin pintar.", THREE_FOURTHS),
+        ("Look at the pizza: three fourths are not shaded.", THREE_FOURTHS),
         ("Mira la pizza: queda un cuarto pintado.", THREE_FOURTHS),
         # Over the third that was up, the two thirds to eat are not drawn yet.
         ("Mira la torta: si nos comemos dos tercios, queda un tercio.", ONE_THIRD),
@@ -964,6 +967,16 @@ def test_a_part_said_to_be_shaded_over_another_amount_is_drawn_first(said, drawn
         ("Si nos comemos tres cuartos de la pizza, queda un cuarto.", THREE_FOURTHS),
         ("Mira la pizza: un cuarto quedó sin pintar.", THREE_FOURTHS),
         ("Look at the pizza: one fourth is left unshaded.", THREE_FOURTHS),
+        # Regression: the amount drawn, said to be left, was held to what the drawing
+        # leaves unshaded and asked again. A drawing shades what was eaten in one problem
+        # and what remains in another: «quedan tres cuartos» is true of three fourths.
+        ("Mira la pizza: quedan tres cuartos.", THREE_FOURTHS),
+        ("Mira la pizza: nos quedan tres cuartos de la pizza.", THREE_FOURTHS),
+        ("Mira la pizza: sobran tres cuartos.", THREE_FOURTHS),
+        ("La pizza quedó en tres cuartos.", THREE_FOURTHS),
+        ("Look at the pizza: three fourths are left.", THREE_FOURTHS),
+        ("Look at the pizza: three fourths remain.", THREE_FOURTHS),
+        ("Look at the pizza: three fourths are missing.", THREE_FOURTHS),
         # «Queda» also says how a thing ends up, shaded or drawn: nothing is left there.
         ("Mira cómo quedó la pizza: tres cuartos.", THREE_FOURTHS),
         ("Mira cómo queda la pizza con tres cuartos.", THREE_FOURTHS),
