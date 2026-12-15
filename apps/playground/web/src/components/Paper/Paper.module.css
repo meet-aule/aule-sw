@@ -532,7 +532,6 @@
 .pick input:focus-visible + .option {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
-  background: var(--surface);
 }
 
 /* A choice of several (P07, the editor's chips): the box is the browser's, out of sight. */
@@ -802,6 +801,5 @@
 .keep-card .link {
   justify-self: start;
   margin-block: -8px;
-  font-weight: 700;
 }
 
