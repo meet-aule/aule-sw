@@ -20,6 +20,10 @@
 #                                        here: `pull`, then `up -d --no-build`. Left out, every
 #                                        image is built here, named as before
 #   AULE_IMAGE_REGISTRY                  where those images are: ghcr.io/meet-aule if left out
+#   AULE_IMAGE_DIGEST_<APP>              with AULE_IMAGE_TAG, the digest that app's image must
+#                                        have (ADMIN, AGENT, DEVICE_BRIDGE, PLAYGROUND, PLATFORM):
+#                                        the server's aule-compose.sh sets them from what
+#                                        aule-images.sh verified (infra/server/README.md)
 #   AULE_ADMIN_HOST                      where the team's console listens: loopback when
 #                                        left out; the server sets 0.0.0.0 for its Worker
 #   AULE_ADMIN_ENV_FILE                  the console's own env file, which no other service
@@ -91,7 +95,7 @@ x-agent: &agent
       AULE_COMMIT: ${AULE_COMMIT:-unknown}
   # CI's image with AULE_IMAGE_TAG. Without it the name is empty, as if left out, and Compose
   # names what it builds <project>-<slot> as before; the same for every image built here.
-  image: ${AULE_IMAGE_TAG:+${AULE_IMAGE_REGISTRY:-ghcr.io/meet-aule}/aule-agent:${AULE_IMAGE_TAG}}
+  image: ${AULE_IMAGE_TAG:+${AULE_IMAGE_REGISTRY:-ghcr.io/meet-aule}/aule-agent:${AULE_IMAGE_TAG}${AULE_IMAGE_DIGEST_AGENT:+@${AULE_IMAGE_DIGEST_AGENT}}}
   # Each session in progress is its own process: about 110 MB on top of
   # roughly 900 MB for the idle worker, so 2g holds eight to ten sessions.
   mem_limit: ${AULE_AGENT_MEMORY:-2g}
@@ -159,7 +163,7 @@ services:
       args:
         AULE_COMMIT: ${AULE_COMMIT:-unknown}
     # One image for the API and the worker, so they are never out of step.
-    image: ${AULE_IMAGE_TAG:+${AULE_IMAGE_REGISTRY:-ghcr.io/meet-aule}/}aule-platform${AULE_IMAGE_TAG:+:${AULE_IMAGE_TAG}}
+    image: ${AULE_IMAGE_TAG:+${AULE_IMAGE_REGISTRY:-ghcr.io/meet-aule}/}aule-platform${AULE_IMAGE_TAG:+:${AULE_IMAGE_TAG}${AULE_IMAGE_DIGEST_PLATFORM:+@${AULE_IMAGE_DIGEST_PLATFORM}}}
     command: ["serve"]
     depends_on:
       postgres:
@@ -174,7 +178,7 @@ services:
       args:
         AULE_COMMIT: ${AULE_COMMIT:-unknown}
     # One image for the API and the worker, so they are never out of step.
-    image: ${AULE_IMAGE_TAG:+${AULE_IMAGE_REGISTRY:-ghcr.io/meet-aule}/}aule-platform${AULE_IMAGE_TAG:+:${AULE_IMAGE_TAG}}
+    image: ${AULE_IMAGE_TAG:+${AULE_IMAGE_REGISTRY:-ghcr.io/meet-aule}/}aule-platform${AULE_IMAGE_TAG:+:${AULE_IMAGE_TAG}${AULE_IMAGE_DIGEST_PLATFORM:+@${AULE_IMAGE_DIGEST_PLATFORM}}}
     command: ["worker"]
     depends_on:
       postgres:
@@ -198,7 +202,7 @@ services:
       dockerfile: apps/playground/Dockerfile
       args:
         AULE_COMMIT: ${AULE_COMMIT:-unknown}
-    image: ${AULE_IMAGE_TAG:+${AULE_IMAGE_REGISTRY:-ghcr.io/meet-aule}/aule-playground:${AULE_IMAGE_TAG}}
+    image: ${AULE_IMAGE_TAG:+${AULE_IMAGE_REGISTRY:-ghcr.io/meet-aule}/aule-playground:${AULE_IMAGE_TAG}${AULE_IMAGE_DIGEST_PLAYGROUND:+@${AULE_IMAGE_DIGEST_PLAYGROUND}}}
     mem_limit: 256m
     healthcheck:
       test:
@@ -217,7 +221,7 @@ services:
       dockerfile: apps/admin/Dockerfile
       args:
         AULE_COMMIT: ${AULE_COMMIT:-unknown}
-    image: ${AULE_IMAGE_TAG:+${AULE_IMAGE_REGISTRY:-ghcr.io/meet-aule}/aule-admin:${AULE_IMAGE_TAG}}
+    image: ${AULE_IMAGE_TAG:+${AULE_IMAGE_REGISTRY:-ghcr.io/meet-aule}/aule-admin:${AULE_IMAGE_TAG}${AULE_IMAGE_DIGEST_ADMIN:+@${AULE_IMAGE_DIGEST_ADMIN}}}
     env_file:
       - ${AULE_ENV_FILE:-.env}
       # Only the console reads it: the secret its Worker adds. Empty when left out.
@@ -246,7 +250,7 @@ services:
       dockerfile: apps/device-bridge/Dockerfile
       args:
         AULE_COMMIT: ${AULE_COMMIT:-unknown}
-    image: ${AULE_IMAGE_TAG:+${AULE_IMAGE_REGISTRY:-ghcr.io/meet-aule}/aule-device-bridge:${AULE_IMAGE_TAG}}
+    image: ${AULE_IMAGE_TAG:+${AULE_IMAGE_REGISTRY:-ghcr.io/meet-aule}/aule-device-bridge:${AULE_IMAGE_TAG}${AULE_IMAGE_DIGEST_DEVICE_BRIDGE:+@${AULE_IMAGE_DIGEST_DEVICE_BRIDGE}}}
     env_file:
       - path: ${AULE_DEVICE_BRIDGE_ENV_FILE:-.env.device-bridge}
         required: false

@@ -5,6 +5,7 @@ What runs on aule-prod outside the containers, kept here so a new server can be 
 | File | On the server | What it does |
 |---|---|---|
 | `aule-compose.sh` | `/etc/aule/aule-compose.sh` | `docker compose` for this repository with the server's settings: `sudo -u aule-admin /etc/aule/aule-compose.sh up -d --build <service>`, or CI's images once `/etc/aule/images.env` is there ([Deploying from CI's images](#deploying-from-cis-images)). The tutor is deployed with `agent-swap`, which ends no session ([Deploying the tutor](#deploying-the-tutor)). It passes the console and the device bridge their own env files once they are there |
+| `aule-images.sh` | `/etc/aule/aule-images.sh` | Before a deploy from CI's images: checks each image's signed provenance (this repository's CI, on `main`, from that commit) and pins its digest, without which `aule-compose.sh` pulls and starts none of CI's images ([Verifying CI's images](#verifying-cis-images)) |
 | `aule-smoke.sh` | (run from the checkout, `/opt/aule-sw/infra/server/aule-smoke.sh`) | What to run right after a deploy: every service up and answering, the worker on the platform's image, and a name read as a child's name is ([After a deploy](#after-a-deploy)) |
 | `aule-origin-guard.sh`, `aule-origin-guard.service` | `/etc/aule/aule-origin-guard.sh`, `/etc/systemd/system/aule-origin-guard.service` | Keeps this repository's ports behind the Cloudflare Tunnel (8090, 8092) closed to everyone but this machine, from boot; `--cloudflare` is the way back. The store's port (8080) is ufw's |
 | `aule-backup.sh` | `/etc/aule/aule-backup.sh` | Compressed, unencrypted backup of the database, every six hours |
@@ -111,12 +112,12 @@ The next deploy swaps back to `agent`, and so on.
 ### Deploying from CI's images
 
 CI builds the five images (`admin`, `agent`, `device-bridge`, `playground`, `platform`) on
-every pull request, and on every push to `main` also publishes each as
-`ghcr.io/meet-aule/aule-<app>`, tagged with the commit's first 12 characters and with `main`,
-which moves. The 12 characters are the `AULE_COMMIT` the server's checkout gives and the image
-reports, in `/healthz` too. An image is published as soon as it builds (the platform's once it
-also starts and reads the test bank), whatever CI's other jobs say: deploy a commit only once
-CI is green for it.
+every pull request. On a push to `main`, and only once every other job of CI has passed, it
+publishes each as `ghcr.io/meet-aule/aule-<app>`, tagged with the commit's first 12 characters
+and with `main`, which moves, and signs its provenance. The 12 characters are the `AULE_COMMIT`
+the server's checkout gives and the image reports, in `/healthz` too. A commit whose CI failed
+has no images, and the server runs none it has not verified
+([Verifying CI's images](#verifying-cis-images)).
 
 The server runs them instead of building once `/etc/aule/images.env` is there, readable by
 `aule-admin`. It may stay empty; a line `AULE_IMAGE_REGISTRY=<registry>/<owner>`, unquoted,
@@ -128,13 +129,14 @@ pulls from somewhere other than `ghcr.io/meet-aule`. Create it once the images c
 install -o root -g aule-admin -m 640 /dev/null /etc/aule/images.env
 ```
 
-From then on every `aule-compose.sh` command runs the images of the checkout's commit and
-builds none: it refuses `build` and `--build`, and `up` or `create` without `--no-build`,
-since Compose builds an image it cannot pull unless told not to. Deploying a commit is the
-checkout brought to it, as before, then:
+From then on every `aule-compose.sh` command runs the images of the checkout's commit, each at
+the digest `aule-images.sh` verified for it, and builds none: it refuses `build` and `--build`,
+and `up` or `create` without `--no-build`, since Compose builds an image it cannot pull unless
+told not to; and until the commit is verified it refuses `pull`, `up`, `create` and `run`.
+Deploying a commit is the checkout brought to it, as before, then:
 
 ```sh
-sudo -u aule-admin bash -c 'umask 002; /etc/aule/aule-compose.sh pull <services> && /etc/aule/aule-compose.sh up -d --no-build <services>'
+sudo -H -u aule-admin bash -c 'umask 002; /etc/aule/aule-images.sh && /etc/aule/aule-compose.sh pull <services> && /etc/aule/aule-compose.sh up -d --no-build <services>'
 ```
 
 `pull` fetches while the services run; `up` then only swaps them. A deploy's rules stay: only
@@ -144,15 +146,17 @@ the services that changed, `platform worker` together, the tutor with `agent-swa
 `docker inspect -f '{{.Config.Image}}' aule-sw-<service>-1` the image a service runs.
 
 **The way back** is the tag that ran before: note the commit `/healthz` names before deploying.
-Its images stay in the registry. Bring the checkout back to that commit and run the same line,
-or give the tag for one command:
+Its images stay in the registry, and their verified digests in `/var/lib/aule/images/`. Bring
+the checkout back to that commit and run the same line, or give the tag for one command (a
+commit never verified on this server needs `/etc/aule/aule-images.sh <commit>` first):
 
 ```sh
 sudo -u aule-admin env AULE_IMAGE_TAG=<previous commit> bash -c 'umask 002; /etc/aule/aule-compose.sh pull <services> && /etc/aule/aule-compose.sh up -d --no-build <services>'
 ```
 
 A later command without `AULE_IMAGE_TAG` runs the checkout's commit again, so for a way back
-that lasts, move the checkout back too. Commits merged before CI published images have none:
+that lasts, move the checkout back too. Commits merged before CI published images have none,
+and those merged before it signed them have no attestation, which `aule-images.sh` refuses:
 going back to one of them is a build, as below.
 
 **Building here still works.** Without `/etc/aule/images.env`, or with it moved aside
@@ -177,6 +181,51 @@ sudo -H -u aule-admin docker login ghcr.io -u <GitHub user> --password-stdin   #
 Docker keeps it in `/home/aule-admin/.docker/config.json`, and `docker logout ghcr.io` takes
 it away. Either way, check from the server before creating `images.env`:
 `sudo -u aule-admin docker pull ghcr.io/meet-aule/aule-admin:main`.
+
+#### Verifying CI's images
+
+`/etc/aule/aule-images.sh [<commit>]`, run as `aule-admin`, verifies the five images CI
+published for a commit (the checkout's when none is given) and pins them. For each app it reads
+the digest the registry gives for the commit's tag, the SHA-256 of the image's manifest, and
+asks GitHub's CLI for a provenance attestation of that digest:
+
+```sh
+gh attestation verify oci://ghcr.io/meet-aule/aule-<app>@sha256:<digest> \
+  --repo meet-aule/aule-sw --signer-workflow meet-aule/aule-sw/.github/workflows/ci.yml \
+  --source-ref refs/heads/main --source-digest <the whole commit> --deny-self-hosted-runners
+```
+
+It passes only for an image this repository's `ci.yml` built and signed on a push to `main`,
+from that very commit, on GitHub's own machines; a tag moved to anything else finds no such
+attestation. Once all five pass, the script writes their digests to
+`/var/lib/aule/images/<tag>.env`, and `aule-compose.sh` then runs each service as
+`<image>:<tag>@sha256:<digest>`: Docker pulls and runs that digest alone, so a tag moved later
+changes nothing that runs. Without that file for the tag, or with an image missing from it,
+`aule-compose.sh` refuses `pull`, `up`, `create` and `run` with CI's images. CI runs the same
+script on each commit right after publishing it (the `published` job of `ci.yml`).
+
+Once, as root, before the first deploy that needs it: GitHub's CLI, from GitHub's own package
+repository ([its instructions](https://github.com/cli/cli/blob/trunk/docs/install_linux.md)),
+and `docker buildx version` answering (Docker's package `docker-buildx-plugin`). Then the
+folder for the digests and the script:
+
+```sh
+install -d -o aule-admin -g aule-admin -m 755 /var/lib/aule/images
+install -o root -g root -m 755 /opt/aule-sw/infra/server/aule-images.sh /etc/aule/aule-images.sh
+```
+
+and `aule-admin`'s `gh` signed in with a token that may read this repository's attestations: a
+fine-grained personal access token whose resource owner is `meet-aule`, for this repository
+only, with the one permission `Attestations: Read-only`:
+
+```sh
+sudo -H -u aule-admin gh auth login --with-token   # the token, then Ctrl-D
+sudo -H -u aule-admin /etc/aule/aule-images.sh <a commit CI published and signed>
+```
+
+`gh auth logout` takes the token away. While the packages are private, `gh` reads them with
+Docker's sign-in above. Install this `aule-compose.sh` in `/etc/aule/` after these steps,
+the previous copy kept: once `images.env` is there, it starts none of CI's images unverified.
 
 ### Before a restart
 

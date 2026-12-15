@@ -46,6 +46,23 @@ if [ -r /etc/aule/images.env ]; then
   AULE_IMAGE_REGISTRY="${AULE_IMAGE_REGISTRY:-$(sed -n 's/^AULE_IMAGE_REGISTRY=//p' /etc/aule/images.env | tail -n 1)}"
 fi
 export AULE_IMAGE_TAG AULE_IMAGE_REGISTRY
+# Each of CI's images runs at the digest aule-images.sh verified for the tag (README.md,
+# «Verifying CI's images»): what CI attested for that commit, whatever the tag names later.
+# Only that file sets them; a tag without all five pulls and starts nothing (below).
+pinned=0
+for app in ADMIN AGENT DEVICE_BRIDGE PLAYGROUND PLATFORM; do unset "AULE_IMAGE_DIGEST_$app"; done
+if [[ ${AULE_IMAGE_TAG:-} =~ ^[0-9a-f]{12}$ ]] && [ -r "/var/lib/aule/images/$AULE_IMAGE_TAG.env" ]; then
+  while IFS='=' read -r name digest; do
+    if [[ $name =~ ^AULE_IMAGE_DIGEST_(ADMIN|AGENT|DEVICE_BRIDGE|PLAYGROUND|PLATFORM)$ ]] && [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]; then
+      export "$name=$digest"
+    fi
+  done <"/var/lib/aule/images/$AULE_IMAGE_TAG.env"
+  pinned=1
+  for app in ADMIN AGENT DEVICE_BRIDGE PLAYGROUND PLATFORM; do
+    name=AULE_IMAGE_DIGEST_$app
+    [ -n "${!name:-}" ] || pinned=0
+  done
+fi
 # The worker runs the platform's image: starting one of them alone leaves the
 # other on old code. On 2 December 2026 the platform alone was deployed, and
 # the worker sent alerts and mails from the day before's build for a day. So
@@ -82,6 +99,17 @@ fi
 if { [ "$starting" = 1 ] || [ "$restarting" = 1 ]; } && [ "$slot" = 1 ]; then
   echo "aule-compose: the tutor is deployed with agent-swap, which starts its other slot before this one stops: aule-compose.sh [-f ...] agent-swap" >&2
   exit 2
+fi
+# Nor is anything pulled or started by a tag alone: only at the digests verified for it.
+if [ -n "$AULE_IMAGE_TAG" ] && [ "$pinned" = 0 ]; then
+  for arg in "$@"; do
+    case "$arg" in
+      pull | up | create | run | agent-swap)
+        echo "aule-compose: CI's images of $AULE_IMAGE_TAG are not verified here: /etc/aule/aule-images.sh <commit> first" >&2
+        exit 2
+        ;;
+    esac
+  done
 fi
 cd /opt/aule-sw || exit 1
 [ "$swapping" = 1 ] || exec docker compose -p aule-sw "$@"
