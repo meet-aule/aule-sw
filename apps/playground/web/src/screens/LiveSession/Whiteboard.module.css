@@ -1081,6 +1081,32 @@ html[data-screen="session"] body {
   border-radius: 16px;
   background: var(--surface);
   color: var(--ink);
+  /* Its height is its row's, never its lines': the rules below can ask how tall it is. */
+  container: chat / size;
+}
+
+/* Where the board has taken the conversation's room (the camera, an answer on the board) the card
+   is at its least, and its list was a strip of 40 px that cut its last line in half. Under 140 px
+   the card is its box to type in alone, at its foot. The list stays in the page, so a screen
+   reader hears Aule's lines as they come, and it comes back at its newest words (app.ts follows
+   it as its box changes height); «Reportar» and «Ir al último mensaje» wait with it, out of the
+   keyboard's way. Safari 15 has no container queries and keeps the strip. */
+@container chat (max-height: 140px) {
+  /* Named from the conversation's own box, to stand over the list's and the box's rules below. */
+  .talking .session-chat #transcript {
+    flex: 0 0 0px;
+    min-height: 0;
+    padding-block: 0;
+    overflow: hidden;
+  }
+
+  .talking .session-chat :is(.report-line, .chat-latest, .chat-empty) {
+    visibility: hidden;
+  }
+
+  .talking .session-chat .type {
+    margin-top: auto;
+  }
 }
 
 /* «Ir al último mensaje» shows over the list's corner when the student has gone up in it. */

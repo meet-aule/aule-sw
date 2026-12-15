@@ -1314,6 +1314,9 @@ test("the board gives a drawing and the camera the room they need, and the camer
   // While the board takes an answer it has the same room; the page marks it, as :has() is missing
   // before Safari 15.4 (board-answer.ts). test/browser/board-finger.spec.ts measures it.
   assert.match(one, /html\[data-answering\] \.screen\[data-screen="session"\] \{\s*--chat-least: 112px;/);
+  // At its least the conversation is its box to type in alone: a strip of its list cut its last line.
+  assert.match(css, /\.session-chat \{[^}]*container: chat \/ size;/);
+  assert.match(css, /@container chat \(max-height: 140px\) \{[^{}]*\.talking \.session-chat #transcript \{\s*flex: 0 0 0px;\s*min-height: 0;\s*padding-block: 0;\s*overflow: hidden;/);
   assert.match(one, /\.stage\[data-shows="camera"\] ~ \.card \{\s*display: none;/);
   // Under 901 px, and on a screen up to 900 px tall, A16's lines step aside while a drawing or the
   // camera shows: out of sight, not out of the tree, since the first is a status.
