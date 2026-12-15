@@ -960,14 +960,22 @@ html[data-screen="session"] body {
   }
 }
 
-@media (max-width: 359px), (max-width: 639px) and (max-height: 639px) {
+/* Under a board too narrow for both, «Herramientas» in its middle and the homework's tab at its
+   right keep their words and give up their icons: up to 659 px on a phone on its side, where the
+   board is 322 px at 640 and «Herramientas» met «Pizarra» by 3 px. */
+@media (max-width: 359px), (max-width: 659px) and (max-height: 639px) {
   .whiteboard[data-swap] > .board-tab,
   .board-swap:not([hidden]) {
     padding-inline: 5px;
   }
 
   .board-swap .icon,
-  .whiteboard[data-swap] > .board-tab .icon,
+  .whiteboard[data-swap] > .board-tab .icon {
+    display: none;
+  }
+}
+
+@media (max-width: 359px), (max-width: 639px) and (max-height: 639px) {
   .homework-panel > .board-tab .icon {
     display: none;
   }
