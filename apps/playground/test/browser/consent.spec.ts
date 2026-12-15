@@ -109,8 +109,8 @@ test("a double click on «Autorizo» leaves the question of what is kept unanswe
   await page.waitForTimeout(700);
   await expect(page.locator("#p04-keep-title")).toBeVisible();
   await expect(page.locator("#child-name")).toBeHidden();
-  // Answered on purpose, it goes on.
-  await page.locator("#keep-no").click();
+  // Answered on purpose, it goes on (by the keyboard: a tap where «Autorizo» was is still a repeat, D20).
+  await page.locator("#keep-no").press("Enter");
   await expect(page.locator("#child-name")).toBeVisible();
   expect(saved).toEqual([]);
 });

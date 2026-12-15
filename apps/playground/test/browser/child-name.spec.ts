@@ -22,11 +22,16 @@ async function openName(page: Page, plan = "free", onSave?: (attempt: number) =>
   return writes;
 }
 
-/** P04's box and «Autorizo», then «Ahora no» on what is kept (D61): the way to the name. */
+/**
+ * P04's box and «Autorizo», then «Ahora no» on what is kept (D61): the way to the name. As a keyboard goes: on a
+ * phone «Ahora no» sits where «Autorizo» was, and a tap there in the next screen's first moments is taken for a
+ * repeat of the last (D20), as it should be.
+ */
 async function authorize(page: Page) {
   await page.locator("#consent").press("Space");
-  await page.locator("#consent-ok").click();
-  await page.locator("#keep-no").click();
+  await page.locator("#consent-ok").press("Enter");
+  await expect(page.locator("#p04-keep-title")).toBeVisible();
+  await page.locator("#keep-no").press("Enter");
 }
 
 test("name feedback, the optional grade and Enter start the same single profile", async ({ page }) => {
