@@ -15,7 +15,7 @@ async function openConsent(page: Page, language: "es" | "en") {
   });
   await page.goto(`./?lang=${language}`);
   await expect(page.locator("#p04-title")).toHaveText(
-    language === "es" ? "Antes de empezar, tu autorización" : "Before we start, your authorisation",
+    language === "es" ? "Antes de empezar, necesitamos tu autorización" : "Before we start, we need your authorisation",
   );
   return saved;
 }
@@ -41,8 +41,8 @@ for (const [language, keepOnSave] of [["es", false], ["en", true]] as const) {
     // What is kept: a question and two answers, neither chosen for the parent.
     await expect(page.locator("#p04-keep-title")).toHaveText(
       language === "es"
-        ? "¿Quieres que Aule recuerde lo que aprende y guarde por escrito sus conversaciones?"
-        : "Would you like Aule to remember what they learn and keep a written record of their conversations?",
+        ? "¿Guardamos lo que aprende y sus conversaciones?"
+        : "Shall we keep what they learn and their conversations?",
     );
     await expect(yes).toHaveText(language === "es" ? "Sí, guardar" : "Yes, keep them");
     for (const answer of [yes, no]) await expect(answer).toHaveAttribute("aria-describedby", "keep-help");

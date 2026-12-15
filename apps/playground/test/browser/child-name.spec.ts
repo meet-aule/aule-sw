@@ -73,6 +73,14 @@ test("name feedback, the optional grade and Enter start the same single profile"
     pending.resolve();
   }
   await expect(page.locator('section[data-screen="a02"]')).toBeVisible();
+  // The parent is told to pass the device, and then the student is asked (AUL-59), both in the
+  // student's language, as the whole hand-off is.
+  await expect(page.locator("#a02-pass")).toHaveText("Pásale el dispositivo a Mati Luz");
+  await expect(page.locator("#a02-pass")).toBeFocused();
+  await expect(page.locator("#a02-title")).toHaveText("¿Eres Mati Luz?", { timeout: 10_000 });
+  await expect(page.locator("#a02-title")).toBeVisible();
+  await expect(page.locator("#a02-title")).toBeFocused();
+  await expect(page.locator("#a02-pass")).toBeHidden();
   expect(writes).toHaveLength(1);
 });
 
