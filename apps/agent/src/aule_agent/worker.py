@@ -38,7 +38,15 @@ from . import (
 )
 from ._version import __version__
 from .camera import Camera
-from .config import LANGUAGES, ConfigError, Settings, build_commit, dispatch_key, dispatched
+from .config import (
+    LANGUAGES,
+    MAX_SESSION_MINUTES,
+    ConfigError,
+    Settings,
+    build_commit,
+    dispatch_key,
+    dispatched,
+)
 from .dispatch import open_dispatch
 from .events import contracts_dir
 from .homework import HomeworkReader
@@ -297,6 +305,13 @@ def prewarm(proc: JobProcess) -> None:
         observability.prewarm(Settings.from_env())
 
 
+# Stopped (SIGTERM), the worker takes no new session and lets each one in progress
+# end, for at most the longest a session runs and a margin: the wait for the student,
+# a reconnection, the goodbye. Then it closes those left. Docker waits longer before it
+# kills it (compose.yaml, stop_grace_period), and a deploy starts the tutor's other slot
+# first, so a new session always finds a worker (infra/server/README.md).
+DRAIN_SECONDS = (MAX_SESSION_MINUTES + 15) * 60
+
 # A session takes a warm process and a new one takes seconds to start, so the
 # number kept warm is how many students can join at the same moment without
 # waiting. One is enough for a small server; each holds the VAD model.
@@ -304,6 +319,7 @@ def prewarm(proc: JobProcess) -> None:
 server = AgentServer(
     setup_fnc=prewarm,
     num_idle_processes=int(os.environ.get("AULE_IDLE_PROCESSES", "1")),
+    drain_timeout=DRAIN_SECONDS,
     host=os.environ.get("AULE_HEALTH_HOST", "127.0.0.1"),
     port=int(os.environ.get("AULE_HEALTH_PORT", "8081")),
 )

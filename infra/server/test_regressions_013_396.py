@@ -59,10 +59,13 @@ class ComposeSettingsTests(unittest.TestCase):
         # Without a key, nothing of this machine's is mounted there.
         self.assertIn("- /dev/null:/run/secrets/firebase.json:ro", block(composed({}), "x-platform", ""))
 
-    # Regression: #44, the server sets the agent's memory limit
+    # Regression: #44, the server sets the agent's memory limit. Both of the tutor's
+    # slots take it from the one definition they share.
     def test_the_agents_memory_limit_follows_the_shell_and_defaults_to_2g(self) -> None:
-        self.assertIn("    mem_limit: 6g\n", block(composed({"AULE_AGENT_MEMORY": "6g"}), "agent", "  "))
-        self.assertIn("    mem_limit: 2g\n", block(composed({}), "agent", "  "))
+        self.assertIn("  mem_limit: 6g\n", block(composed({"AULE_AGENT_MEMORY": "6g"}), "x-agent", ""))
+        self.assertIn("  mem_limit: 2g\n", block(composed({}), "x-agent", ""))
+        for slot in ("agent", "agent-b"):
+            self.assertIn("    <<: *agent\n", block(composed({}), slot, "  "), slot)
 
 
 # Answers as the server and the offsite machine would. sha256sum answers in the

@@ -9,7 +9,8 @@ import unittest
 from pathlib import Path
 
 SMOKE = Path(__file__).resolve().parent / "aule-smoke.sh"
-AGENT = "http://127.0.0.1:8081/"
+# The tutor's two slots (compose.yaml).
+AGENT, AGENT_B = "aule-sw-agent-1", "aule-sw-agent-b-1"
 # The LiveKit project's HTTPS origin, invented.
 ROOMS = "https://rooms.example.invalid/"
 FINE = [
@@ -50,7 +51,18 @@ if command == "docker" and settings.get("docker") == "silent":
 if command == "docker" and args[0] == "inspect":
     form, name = args[2], args[3]
     if "Health" in form:
-        print(settings.get("health", {}).get(name, "healthy"))
+        # One value for each time it is asked, the last one again after that; None is a
+        # container without a health check.
+        health = settings.get("health", {}).get(name, "healthy")
+        if isinstance(health, list):
+            counts_file = root / "health.json"
+            counts = json.loads(counts_file.read_text()) if counts_file.exists() else {}
+            counts[name] = counts.get(name, 0) + 1
+            counts_file.write_text(json.dumps(counts))
+            health = health[min(counts[name], len(health)) - 1]
+        if health is None:
+            sys.exit(1)
+        print(health)
     elif "Image" in form:
         print(settings.get("image", {}).get(name, "sha256:one"))
     else:
@@ -147,13 +159,12 @@ class SmokeTests(unittest.TestCase):
 
     def test_a_service_that_is_down_fails_with_what_it_answered(self) -> None:
         down = {
-            "status": {AGENT: [503]},
-            "health": {"aule-sw-device-bridge-1": "unhealthy"},
+            "health": {AGENT: "unhealthy", "aule-sw-device-bridge-1": "unhealthy"},
             "state": {"aule-sw-worker-1": "true true"},
         }
         code, lines, _ = self.smoke(down, "Nombremalo")
         self.assertEqual(code, 1)
-        self.assertIn("FAIL  tutor (voice agent): HTTP 503", lines)
+        self.assertIn("FAIL  tutor (voice agent): agent is unhealthy", lines)
         self.assertIn("FAIL  device bridge: unhealthy", lines)
         self.assertIn("FAIL  worker: not running", lines)
         self.assertIn("ok    database", lines)
@@ -168,16 +179,39 @@ class SmokeTests(unittest.TestCase):
             [
                 "FAIL  worker: not running",
                 "FAIL  worker on the platform's image: their images could not be read",
+                "FAIL  tutor (voice agent): no slot is running and healthy",
                 "FAIL  device bridge: no answer from its health check",
                 "FAIL  database: no answer from its health check",
                 "FAIL  a child's name, read by the platform: nothing was read in the platform's container",
             ],
         )
 
-    def test_a_service_that_cannot_be_reached_says_so(self) -> None:
-        code, lines, _ = self.smoke({"status": {AGENT: ["000"]}}, "Nombremalo")
-        self.assertEqual(code, 1)
-        self.assertIn("FAIL  tutor (voice agent): no answer", lines)
+    def test_the_tutor_passes_in_whichever_slot_runs(self) -> None:
+        stopped = "false false"
+        for settings, serving in (
+            # Before the first swap, the first slot alone; after one, the second; while
+            # one drains, both; the first slot from before it had a health check, draining.
+            ({"state": {AGENT_B: stopped}}, "agent"),
+            ({"state": {AGENT: stopped}}, "agent-b"),
+            ({}, "agent agent-b"),
+            ({"health": {AGENT: None}}, "agent-b"),
+        ):
+            with self.subTest(settings=settings):
+                code, lines, _ = self.smoke(settings, "Nombremalo")
+                self.assertEqual(code, 0, lines)
+                self.assertIn(f"ok    tutor (voice agent): {serving}", lines)
+
+    def test_a_tutor_in_neither_slot_fails(self) -> None:
+        neither = (
+            {"state": {AGENT: "false false", AGENT_B: "false false"}},
+            # Running, and LiveKit has neither yet.
+            {"health": {AGENT: None, AGENT_B: "starting"}},
+        )
+        for settings in neither:
+            with self.subTest(settings=settings):
+                code, lines, _ = self.smoke(settings, "Nombremalo")
+                self.assertEqual(code, 1)
+                self.assertIn("FAIL  tutor (voice agent): no slot is running and healthy", lines)
 
     def test_a_name_read_the_wrong_way_fails_and_says_how_it_was_read(self) -> None:
         wrong = {"names": {"lines": [FINE[0], FINE[1], "the name to refuse: kept"], "code": 1}}
@@ -196,9 +230,10 @@ class SmokeTests(unittest.TestCase):
         self.assertIn("the name to keep: not read", lines[-2])
 
     def test_a_service_that_has_just_started_is_given_time(self) -> None:
-        code, lines, _ = self.smoke({"status": {AGENT: [503, 200]}}, "Nombremalo", wait=30)
+        started = {"state": {AGENT_B: "false false"}, "health": {AGENT: ["starting", "healthy"]}}
+        code, lines, _ = self.smoke(started, "Nombremalo", wait=30)
         self.assertEqual(code, 0, lines)
-        self.assertIn("ok    tutor (voice agent)", lines)
+        self.assertIn("ok    tutor (voice agent): agent", lines)
 
 
 if __name__ == "__main__":

@@ -106,10 +106,37 @@ except (anthropic.AuthenticationError, anthropic.PermissionDeniedError):
 except Exception:
     print("error")
 '
+# The tutor runs in one of two slots, and in both while the one a deploy left drains its
+# sessions (infra/server/README.md: Deploying the tutor). Its health check passes once
+# LiveKit has registered it: one slot at least must pass, and none that runs may fail. A
+# slot without a check is one started before compose.yaml gave it one. The model is asked
+# from a slot that runs, the healthy one if there is one.
+TUTOR_SLOTS=(aule-sw-agent-1 aule-sw-agent-b-1)
+TUTOR=""
+tutor_ok() {
+  local slot status healthy="" unhealthy=""
+  TUTOR=""
+  for slot in "${TUTOR_SLOTS[@]}"; do
+    [ "$(docker inspect -f '{{.State.Running}}' "$slot" 2>/dev/null)" = true ] || continue
+    TUTOR=${TUTOR:-$slot}
+    status=$(docker inspect -f '{{.State.Health.Status}}' "$slot" 2>/dev/null)
+    case "$status" in
+      healthy) healthy=$slot ;;
+      unhealthy) unhealthy=$slot ;;
+    esac
+  done
+  [ -z "$healthy" ] || TUTOR=$healthy
+  CHECK_DETAIL="Docker: $unhealthy unhealthy"
+  [ -z "$unhealthy" ] || return 1
+  CHECK_DETAIL="Docker: ningún tutor en marcha y sano (${TUTOR_SLOTS[*]})"
+  [ -n "$healthy" ]
+}
 model_ok() {
   local outcome try
+  CHECK_DETAIL="Docker: ningún tutor en marcha al que preguntarle"
+  [ -n "$TUTOR" ] || return 1
   for try in 1 2; do
-    outcome=$(docker exec aule-sw-agent-1 python -c "$MODEL_PROBE" 2>/dev/null)
+    outcome=$(docker exec "$TUTOR" python -c "$MODEL_PROBE" 2>/dev/null)
     case "$outcome" in
       ok) return 0 ;;
       credit) CHECK_DETAIL="Anthropic: la organización se quedó sin crédito"; return 1 ;;
@@ -239,7 +266,7 @@ check "plataforma (API)" http http://127.0.0.1:8091/healthz
 check "página de sesión" http http://127.0.0.1:8090/session/healthz
 check "consola del equipo" http http://127.0.0.1:8092/healthz
 check "consola pública (admin.meetaule.com)" http https://admin.meetaule.com/healthz
-check "tutor (agente de voz)" http http://127.0.0.1:8081/
+check "tutor (agente de voz)" tutor_ok
 check "modelo del tutor (Anthropic: crédito o clave)" model_ok
 check "LiveKit (audio)" livekit_ok
 check "puente de dispositivos" healthy aule-sw-device-bridge-1
@@ -285,8 +312,9 @@ curl -sS --max-time 5 http://127.0.0.1:8095/healthz
 $help"
 fi
 if [[ " ${failing[*]} " == *"despliegue"* ]]; then
-  help="Producción no corre lo que hay en main desde hace más de un día, o el worker corre otra imagen que la plataforma. Despliega como aule-admin, con la plataforma y el worker juntos (el script rechaza uno solo):
-/etc/aule/aule-compose.sh -f compose.yaml -f /etc/aule/compose.anthropic.yaml up -d --build --no-deps platform worker agent playground
+  help="Producción no corre lo que hay en main desde hace más de un día, o el worker corre otra imagen que la plataforma. Despliega como aule-admin, con la plataforma y el worker juntos (el script rechaza uno solo), y el tutor con agent-swap, que no corta ninguna sesión:
+/etc/aule/aule-compose.sh -f compose.yaml -f /etc/aule/compose.anthropic.yaml up -d --build --no-deps platform worker playground
+/etc/aule/aule-compose.sh -f compose.yaml -f /etc/aule/compose.anthropic.yaml agent-swap
 Para ver qué falta: git -C /opt/aule-sw log --oneline \$(curl -s 127.0.0.1:8091/healthz | grep -o '[0-9a-f]\{12\}')..origin/main
 
 $help"
