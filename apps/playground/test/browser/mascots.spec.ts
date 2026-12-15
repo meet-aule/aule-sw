@@ -245,7 +245,8 @@ test("where faces cannot be drawn, the names alone choose the mascot", async ({ 
   await expect(page.getByRole("radio", { name: "Cat", exact: true })).toBeChecked();
   await page.getByText("Axolotl", { exact: true }).click();
   await expect(page.locator("#lobby-check")).toBeVisible();
-  await expect(page.getByRole("radio", { name: "Axolotl", exact: true })).toBeChecked();
+  // The faces' step is hidden now, and its radio buttons out of the accessibility tree with it.
+  await expect(page.locator('#pets input[value="axolotl"]')).toBeChecked();
   await page.locator("#lobby-next").press("Enter");
   await page.locator("#join").press("Enter");
   await expect.poll(() => seen.kept).toEqual([{ student_id: "synthetic", mascot: "axolotl" }]);

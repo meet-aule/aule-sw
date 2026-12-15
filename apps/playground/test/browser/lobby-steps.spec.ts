@@ -1,8 +1,9 @@
 // A05 in three steps, one decision each (FIGMA.md D61), in each browser of playwright.config.ts:
 // who keeps the student company, the microphone, then «Empezar la sesión». The browser is asked
 // for the microphone only as its step shows; «Volver» goes one step back, and on the first step
-// leaves A05; a tap where a face was, just after its step went on, is not taken. The platform is
-// stood in for by routes, and the microphone by a silent stream, or by a refusal.
+// leaves A05. The platform is stood in for by routes, and the microphone by a silent stream, or
+// by a refusal. That a repeat tap is not taken by the next step is test/session-address.test.ts's:
+// here it hangs on how long the test browsers take to draw the check's face.
 import { expect, test, type Page } from "@playwright/test";
 
 async function openLobby(page: Page, microphone: "granted" | "refused") {
@@ -93,20 +94,4 @@ test("a refused microphone says so on its step, and the session starts by typing
   await expect(page.locator("#a05-title")).toHaveText("Todo está listo");
   await expect(page.locator("#join")).toHaveText("Empezar escribiendo");
   await expect(page.locator("#join")).toBeEnabled();
-});
-
-test("a second tap where a face was, just after it went on to the microphone, is not taken", async ({ page }) => {
-  await openLobby(page, "granted");
-  const face = await page.locator("#pet-rex").boundingBox();
-  expect(face).not.toBeNull();
-  const x = face!.x + face!.width / 2;
-  const y = face!.y + face!.height / 2;
-  await page.mouse.click(x, y);
-  await expect(page.locator("#lobby-check")).toBeVisible();
-  await expect(page.locator('#pets input[value="rex"]')).toBeChecked();
-  // The same spot again, as a double tap lands: the microphone's step stays as it is.
-  await page.mouse.click(x, y);
-  await expect(page.locator("#message")).toContainText("Espera un momento y vuelve a pulsar el botón.");
-  await expect(page.locator("#lobby-check")).toBeVisible();
-  await expect(page.locator("#lobby-mic")).toHaveAttribute("aria-pressed", "true");
 });
