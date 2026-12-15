@@ -15,6 +15,11 @@
 #   AULE_UID, AULE_GID                   who the platform runs as, to read that key
 #   AULE_COMMIT                          the commit the images are built from, which they
 #                                        report (RELEASING.md); "unknown" if left out
+#   AULE_IMAGE_TAG                       run the images CI published for this tag (a commit's
+#                                        first 12 characters, or main) instead of building them
+#                                        here: `pull`, then `up -d --no-build`. Left out, every
+#                                        image is built here, named as before
+#   AULE_IMAGE_REGISTRY                  where those images are: ghcr.io/meet-aule if left out
 #   AULE_ADMIN_HOST                      where the team's console listens: loopback when
 #                                        left out; the server sets 0.0.0.0 for its Worker
 #   AULE_ADMIN_ENV_FILE                  the console's own env file, which no other service
@@ -80,6 +85,9 @@ services:
       dockerfile: apps/agent/Dockerfile
       args:
         AULE_COMMIT: ${AULE_COMMIT:-unknown}
+    # CI's image with AULE_IMAGE_TAG. Without it the name is empty, as if left out, and Compose
+    # names what it builds <project>-agent as before; the same for every image built here.
+    image: ${AULE_IMAGE_TAG:+${AULE_IMAGE_REGISTRY:-ghcr.io/meet-aule}/aule-agent:${AULE_IMAGE_TAG}}
     # Each session in progress is its own process: about 110 MB on top of
     # roughly 900 MB for the idle worker, so 2g holds eight to ten sessions.
     mem_limit: ${AULE_AGENT_MEMORY:-2g}
@@ -122,7 +130,7 @@ services:
       args:
         AULE_COMMIT: ${AULE_COMMIT:-unknown}
     # One image for the API and the worker, so they are never out of step.
-    image: aule-platform
+    image: ${AULE_IMAGE_TAG:+${AULE_IMAGE_REGISTRY:-ghcr.io/meet-aule}/}aule-platform${AULE_IMAGE_TAG:+:${AULE_IMAGE_TAG}}
     command: ["serve"]
     depends_on:
       postgres:
@@ -137,7 +145,7 @@ services:
       args:
         AULE_COMMIT: ${AULE_COMMIT:-unknown}
     # One image for the API and the worker, so they are never out of step.
-    image: aule-platform
+    image: ${AULE_IMAGE_TAG:+${AULE_IMAGE_REGISTRY:-ghcr.io/meet-aule}/}aule-platform${AULE_IMAGE_TAG:+:${AULE_IMAGE_TAG}}
     command: ["worker"]
     depends_on:
       postgres:
@@ -161,6 +169,7 @@ services:
       dockerfile: apps/playground/Dockerfile
       args:
         AULE_COMMIT: ${AULE_COMMIT:-unknown}
+    image: ${AULE_IMAGE_TAG:+${AULE_IMAGE_REGISTRY:-ghcr.io/meet-aule}/aule-playground:${AULE_IMAGE_TAG}}
     mem_limit: 256m
     healthcheck:
       test:
@@ -179,6 +188,7 @@ services:
       dockerfile: apps/admin/Dockerfile
       args:
         AULE_COMMIT: ${AULE_COMMIT:-unknown}
+    image: ${AULE_IMAGE_TAG:+${AULE_IMAGE_REGISTRY:-ghcr.io/meet-aule}/aule-admin:${AULE_IMAGE_TAG}}
     env_file:
       - ${AULE_ENV_FILE:-.env}
       # Only the console reads it: the secret its Worker adds. Empty when left out.
@@ -207,6 +217,7 @@ services:
       dockerfile: apps/device-bridge/Dockerfile
       args:
         AULE_COMMIT: ${AULE_COMMIT:-unknown}
+    image: ${AULE_IMAGE_TAG:+${AULE_IMAGE_REGISTRY:-ghcr.io/meet-aule}/aule-device-bridge:${AULE_IMAGE_TAG}}
     env_file:
       - path: ${AULE_DEVICE_BRIDGE_ENV_FILE:-.env.device-bridge}
         required: false
