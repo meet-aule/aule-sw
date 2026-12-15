@@ -299,9 +299,6 @@ _WHAT_IT_IS = re.compile(
     r"\bque (?:es|son)\b|\bcomo se ve(?:n|ria|rian)?\b|\bcomo serian?\b"
     r"|\bwhat(?: is|'s| are)\b|\blooks? like\b"
 )
-# Before an object, whose it is: «mis estrellas» are the student's own, a
-# reward they are owed, and not what the counters picture.
-_THEIR_OWN = re.compile(r"\b(?:mis|tus|sus|nuestr[oa]s|my|your|our|his|her|their)(?: \w+)? $")
 
 
 def _in_rows(drawn: Mapping[str, object] | None, amount: tuple[int, int]) -> bool:
@@ -359,10 +356,12 @@ def wanted(
     """What the student's words ask to see that the drawing up does not
     show (``holds``), when that is one thing: an amount as said, read only in
     the clauses a request governs (``board.asked``), or an object other than
-    the one the counters picture, read only where a request names it for them
-    (``board.asked_to_count``) and never as someone's own. A part asked about
-    as such is shown by a row cut in as many. An object only on a screen that
-    pictures objects (``pictures``). Nothing while a clock is up."""
+    the one the counters picture, read only in the bare noun phrase a request
+    names it in for them (``board.asked_to_count``): never someone's own
+    («mis estrellas»), nor one that something else is said of («las estrellas
+    del cielo»). A part asked about as such is shown by a row cut in as many.
+    An object only on a screen that pictures objects (``pictures``). Nothing
+    while a clock is up."""
     if showing == "clock":
         return None
     seen = pictured(showing, drawn, language) if pictures else None
@@ -378,10 +377,9 @@ def wanted(
                 )
                 if not a_part and not holds(showing, drawn, (top, bottom)):
                     found[Wanted(amount=(top, bottom), own_drawing=own)] = None
-        for span in board.asked_to_count(sentence) if seen is not None else ():
+        for phrase in board.asked_to_count(sentence) if seen is not None else ():
             for other in COUNTED:
-                named = other.at(span, language)
-                if other != seen and any(not _THEIR_OWN.search(span[:at]) for at in named):
+                if other != seen and other.named_in(phrase, language):
                     found[Wanted(counted=other)] = None
     return next(iter(found)) if len(found) == 1 else None
 

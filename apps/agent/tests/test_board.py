@@ -983,6 +983,30 @@ def test_a_request_to_see_something_is_read_in_its_words(sentence):
         "No quiero ver dos tercios.",
         "Ya no quiero ver la mitad.",
         "No puedes dibujar dos tercios.",
+        # Regression: «en vez de» and "instead" asked wherever they stood. With no
+        # form of a request they ask only after a bare amount or noun.
+        "How about one half instead?",
+        "Entonces es un medio en vez de un cuarto.",
+        "Quise decir un medio en vez de un tercio.",
+        "I meant one half instead of one fourth.",
+        "Puse dos tercios en vez de un tercio.",
+        "So it's one half instead of one third?",
+        "Me salió un medio en vez de tres octavos.",
+        "Prefiero jugar con pelotas en vez de contar manzanas.",
+        "En mi casa tengo globos en vez de manzanas.",
+        "I have balloons at home instead of apples.",
+        "Prefiero caramelos en vez de tarea.",
+        # Regression: a refusal that ended in a question mark asked. After «no» only
+        # the tutor asked to show or draw is asked so, never by a closing tag; and to
+        # see that something is so is not to be shown it.
+        "No quiero ver dos tercios, ok?",
+        "No quiero ver dos tercios, ya?",
+        "No quiero ver dos tercios?",
+        "Ya no quiero ver la mitad, sí?",
+        "No puedes dibujar dos tercios, o sí?",
+        "¿No puedes ver que son dos tercios?",
+        "¿Puedes ver que son dos tercios?",
+        "¿Y si no quiero ver dos tercios?",
     ],
 )
 def test_an_answer_or_a_story_is_no_request_to_see_it(sentence):
@@ -1027,24 +1051,39 @@ def test_a_request_governs_the_clause_after_its_form(sentence, governed):
         ("Two fourths, what do they look like?", ("two fourths, what do they look like?",)),
         # Bare «muestra» asks when it names the board to show it on.
         ("Muestra dos tercios en la pizarra.", ("muestra dos tercios en la pizarra.",)),
-        # «No» before a form refuses in a statement, and asks in a question.
+        # «No» before a form refuses. Only the tutor asked to show or draw is asked
+        # so, in a question of its own; in English, by the negative question's form.
         ("¿No me muestras dos tercios?", ("me muestras dos tercios?",)),
         ("¿Por qué no me muestras dos tercios?", ("me muestras dos tercios?",)),
         ("¿No puedes dibujar dos tercios?", ("puedes dibujar dos tercios?",)),
         ("No puedes dibujar dos tercios.", ()),
         ("No quiero ver dos tercios, ¿ya?", ()),
+        ("No quiero ver dos tercios, ok?", ()),
+        ("No quiero ver dos tercios?", ()),
+        ("No puedes dibujar dos tercios, o sí?", ()),
+        ("¿No puedes ver que son dos tercios?", ()),
+        ("Can't you show me two thirds?", ("can't you show me two thirds?",)),
+        ("Why don't you show me two thirds?", ("don't you show me two thirds?",)),
+        ("You can't show me two thirds.", ()),
+        # What is refused takes its clause with it.
+        ("¿Y si no quiero ver dos tercios?", ()),
+        ("No quiero ver un tercio, ¿me muestras dos tercios?", ("me muestras dos tercios?",)),
         # What stands in place of another is asked for; the other is not.
         ("En vez de un tercio, dos tercios.", ("dos tercios.",)),
         ("Mejor dos tercios en vez de un tercio.", ("mejor dos tercios",)),
         ("Two thirds instead of one third.", ("two thirds",)),
+        # After anything but a bare amount, «en vez de» is part of an answer.
+        ("Quise decir un medio en vez de un tercio.", ()),
+        ("How about one half instead?", ()),
     ],
 )
 def test_a_request_also_governs_what_it_points_back_at_or_puts_in_place(sentence, governed):
     assert board.asked(sentence) == governed
 
 
-# Where a request names the object the counters should picture: after a verb that
-# shows, draws, changes or counts, as what they would be, or in place of another.
+# Where a request names the object the counters should picture: the bare noun phrase
+# that ends the clause of a verb that shows, draws, changes or counts it, or of what
+# they would be, or one put in place of another.
 @pytest.mark.parametrize(
     ("sentence", "word", "named"),
     [
@@ -1068,10 +1107,54 @@ def test_a_request_also_governs_what_it_points_back_at_or_puts_in_place(sentence
         ("¿Y si las manzanas son dulces?", "dulces", False),
         ("¿Y cuándo me das mis estrellas?", "estrellas", False),
         ("No quiero ver pelotas.", "pelotas", False),
+        # A change says what the others become, and another clause may follow it.
+        ("Ahora cambia las manzanas por pelotas y pregúntame cuántas hay.", "pelotas", True),
+        ("Now make them balloons.", "balloons", True),
+        ("Make it balloons and count them.", "balloons", True),
+        ("¿Y si hacemos pelotas y jugamos?", "pelotas", False),
+        # Regression: whatever followed the form was the counters'. A place, a time, a
+        # condition, a relative clause or another noun after the noun says the
+        # sentence is about something else.
+        ("How about we play cards?", "cards", False),
+        ("What about a game with cards?", "cards", False),
+        ("What about the stars you promised me?", "stars", False),
+        ("Quiero ver las estrellas del cielo.", "estrellas", False),
+        ("¿Podemos ver las estrellas esta noche?", "estrellas", False),
+        ("Can we see the stars tonight?", "stars", False),
+        ("¿Puedes contar hasta diez con los dedos y no con pelotas?", "pelotas", False),
+        ("¿Me pones estrellas si lo hago bien?", "estrellas", False),
+        ("¿Y si hacemos pelotas de nieve?", "pelotas", False),
+        ("Can you make the stars come out?", "stars", False),
+        ("¿Podemos ver las estrellas y la luna?", "estrellas", False),
+        ("Quiero ver mis estrellas.", "estrellas", False),
+        # «En vez de» after anything but a bare noun is talk.
+        ("Prefiero jugar con pelotas en vez de contar manzanas.", "pelotas", False),
+        ("En mi casa tengo globos en vez de manzanas.", "globos", False),
+        ("I have balloons at home instead of apples.", "balloons", False),
+        ("Prefiero caramelos en vez de tarea.", "caramelos", False),
     ],
 )
 def test_an_object_is_asked_of_the_counters_by_the_verb_that_governs_it(sentence, word, named):
     assert any(word in span for span in board.asked_to_count(sentence)) is named
+
+
+@pytest.mark.parametrize(
+    ("sentence", "phrase"),
+    [
+        ("Muéstrame pelotas.", "pelotas"),
+        ("¿Me muestras las pelotas, por favor?", "las pelotas"),
+        ("Show me three balloons now.", "three balloons"),
+        ("¿Podemos contar pelotas en vez de manzanas?", "pelotas"),
+        ("Can you show me balls instead?", "balls"),
+        ("Ahora cambia las manzanas por pelotas y pregúntame cuántas hay.", "pelotas"),
+        ("Cámbialas por pelotas.", "pelotas"),
+        ("Turn the apples into balloons.", "balloons"),
+    ],
+)
+def test_the_object_asked_of_the_counters_is_the_bare_noun_phrase_that_ends_its_clause(
+    sentence, phrase
+):
+    assert board.asked_to_count(sentence) == (phrase,)
 
 
 def test_requested_givens_keep_the_original_quantities_and_units():

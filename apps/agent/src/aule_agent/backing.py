@@ -21,14 +21,16 @@ and of a new time on a clock still drawn at the old one. A sentence that says
 what the screen shows, or a clock's time while a clock is up, must name what is
 drawn, with its values (the time, the fractions); otherwise it is drawn first.
 
-A fraction it tells of is drawn when its value is; when it is what the
-drawing leaves unshaded and the sentence says so of it («falta un cuarto» over
-three fourths); when it is the whole («tres tercios forman toda la torta»); or
-when it is one part of a row cut in as many in a sentence that speaks of a
-part as such («cada parte es un quinto» over three fifths). Neither holds for
-the fraction a sentence says is shaded, marked, eaten or left, whatever else
-the sentence names: «la pizza entera con un cuarto pintado» over three fourths
-tells another amount.
+A fraction it tells of is drawn when its value is; when it is the whole
+(«tres tercios forman toda la torta»); or when it is one part of a row cut in
+as many in a clause that speaks of a part as such («cada parte es un quinto»
+over three fifths). Each clause tells of its own fractions. The one a clause
+says is shaded, marked or eaten is drawn only by its value, whatever else the
+sentence names: «la pizza entera con un cuarto pintado» over three fourths
+tells another amount, and «hay tres partes pintadas y cada parte es un
+cuarto» does not. The one a clause says is left or missing is what the
+drawing leaves unshaded, and no other amount: «si nos comemos dos tercios,
+queda un tercio» over two thirds.
 
 An example also has a shape. If a reply describes a pizza over a fraction
 bar, draw a circle first or, when this turn has drawn already, ask for words
@@ -57,6 +59,8 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from fractions import Fraction
+from itertools import pairwise
+from math import inf
 
 from . import depiction
 from .answers import Said, fractions_said, number_words
@@ -388,76 +392,123 @@ def _drawn_fractions(drawn: Mapping[str, object]) -> set[Fraction]:
     return {Fraction(top, bottom) for top, bottom in depiction.rows(drawn)}
 
 
-# A sentence that speaks of a part as such: «cada parte es un quinto», «una de
+# A clause that speaks of a part as such: «cada parte es un quinto», «una de
 # las cinco partes», "one fifth is one piece". Any other tells an amount («la
-# parte roja es un cuarto», «aquí tienes un cuarto de la pizza»).
+# parte roja es un cuarto», «aquí tienes un cuarto de la pizza»). Of every
+# part it does whatever else it says («cada parte pintada es un cuarto»); of
+# one part, only where nothing is said to be shaded or left («pinté una de las
+# partes», "one of the four slices is shaded" tell an amount).
 _PIECES = (
     r"(?:partes?|pedazos?|pedacitos?|trozos?|porcion(?:es)?|tajadas?|rebanadas?|parts?|pieces?"
     r"|slices?)"
 )
-_AS_SUCH = re.compile(
-    rf"\b(?:cada|each|every)(?: \w+){{0,3}} {_PIECES}\b"
-    rf"|\b(?:una de|uno de|one of|one out of)(?: \w+){{0,3}} {_PIECES}\b"
+_EVERY_PART = re.compile(rf"\b(?:cada|each|every)(?: \w+){{0,4}} {_PIECES}\b")
+_ONE_PART = re.compile(
+    rf"\b(?:una de|uno de|one of|one out of)(?: \w+){{0,3}} {_PIECES}\b"
     rf"|\b(?:es|is)(?: \w+)? (?:una?|one|a) (?:sola? |single )?{_PIECES}\b"
 )
-# Words that say a part is shaded, marked, eaten or left. The fraction nearest
-# to one is an amount told of the drawing, whatever else its sentence names:
-# «la pizza entera con un cuarto pintado», "one of the four slices is shaded,
-# that is one fourth", «nos comimos tres tercios».
+# Words that say a part is shaded, marked or eaten: the fraction they tell of
+# is an amount the drawing must show by its value («la pizza entera con un
+# cuarto pintado», «nos comimos tres tercios»).
 _MARKED = re.compile(
     r"\b(?:pint|sombre|colore(?!s\b)|marc|rellen|resalt)\w*"
     r"|\b(?:(?:me|te|se|nos) com(?:o|e|es|emos|en)|com(?:es|emos|en))\b"
     r"|\b(?:(?:me|te|se|nos) )?com(?:i|io|imos|iste|ieron|id[oa]s?)\b"
-    r"|\b(?:qued|sobr)(?:a|an|o|aron|aba|aban)\b"
     r"|\b(?:shad(?:e|ed|es|ing)|paint(?:ed|ing|s)?|colou?r(?:ed|ing)|mark(?:ed|ing)"
     r"|fill(?:ed|ing|s)?|highlight(?:ed|ing|s)?|ate|eaten|eats?|eating|gone)\b"
-    r"|\b(?:is|are|was|were)(?: \w+)? left\b|\bleft ?over\b|\bremain(?:s|ing|ed)?\b"
 )
-# What the drawing leaves unshaded, said to be so of the fraction itself: by
-# the words before it («falta un cuarto», "missing one fourth") or after it
-# («un cuarto sin pintar», "one fourth is missing", "is not shaded").
-_MISSING = re.compile(r"\b(?:faltan?|missing)(?: \w+)? $")
-_UNSHADED = re.compile(
-    r"(?: (?:de|del|of)(?: \w+){1,2})? (?:(?:esta|estan|queda|quedan|sigue|siguen|is|are) )?"
-    r"(?:still )?(?:sin (?:pintar|sombrear|colorear|marcar|rellenar)|en blanco"
-    r"|no (?:esta|estan) (?:pintad|sombread|coloread|marcad)[oa]s?"
-    r"|missing|unshaded|unpainted|blank|not (?:shaded|painted|colou?red|filled))\b"
+# Words that say what is left or missing, or not shaded: the fraction they
+# tell of is what the drawing leaves unshaded, and no other amount («queda un
+# tercio» over two thirds, «falta un cuarto», "one fourth is not shaded").
+# Not where they say how a thing ends up, shaded or drawn: «así queda», «mira
+# cómo quedó», «quedan tres cuartos pintados», "is left shaded".
+_LEFT = re.compile(
+    r"(?<!\bcomo )(?<!\basi )(?<!\bse )\b(?:qued|sobr|falt)(?:a|an|o|aron|aba|aban)\b"
+    r"(?![^,;:]*\b(?:pintad|sombread|coloread|marcad|rellenad)[oa]s?\b)"
+    r"(?: (?:por )?(?:pintar|sombrear|colorear|marcar|rellenar)\b)?"
+    r"|\b(?:sin|por) (?:pintar|sombrear|colorear|marcar|rellenar)\b|\ben blanco\b"
+    r"|\bno (?:esta|estan) (?:pintad|sombread|coloread|marcad)[oa]s?\b"
+    r"|\b(?:(?:is|are|was|were)(?: \w+)? left|left ?over|remain(?:s|ing|ed)?)\b"
+    r"(?! (?:shaded|painted|colou?red|filled|marked)\b)"
+    r"|\b(?:missing|unshaded|unpainted|blank)\b|\bnot (?:shaded|painted|colou?red|filled)\b"
+)
+# Where a clause of a reply ends: each tells of its own fractions.
+_CLAUSE = re.compile(r"[,;:]|\b(?:y|and|pero|but)\b")
+# A clause that points back at the one before it: «eso es un cuarto», «o sea,
+# un cuarto», "that is one fourth".
+_POINTS_BACK = re.compile(
+    r"\W*(?:o sea|es decir|es[oa]s? (?:es|son)|esto es|(?:so )?(?:that|which|it)(?: is|'s))\b"
 )
 
 
-def _marked(sentence: str) -> list[tuple[Said, bool]]:
-    """The fractions a sentence names, each with whether it is the one said
-    to be shaded, marked, eaten or left: for each such word, the fraction
-    nearest to it («hay tres cuartos pintados y cada parte es un cuarto» marks
-    the three fourths, not the part)."""
+def _gap(said: Said, words: list[tuple[int, int]]) -> float:
+    """How far a fraction is from the nearest of the words, in characters."""
+    return min((max(said.start - end, start - said.end, 0) for start, end in words), default=inf)
+
+
+def _told(sentence: str) -> list[tuple[Said, str]]:
+    """The fractions a sentence names, each with how it is told. With no word
+    of shading or of what is left in the sentence, "part" when it speaks of a
+    part as such and "" otherwise. With one, each clause tells of its own
+    fractions: "part" when it speaks of every part, or of one part with no
+    such word; "left" or "marked" by the word of the clause nearest to the
+    fraction, a tie going to "marked" («si nos comemos dos tercios queda un
+    tercio»); and a clause with none tells "", unless it points back («eso es
+    un cuarto») or is nothing but its fraction, and then what the clause
+    before it told of shading or of a part. What is left is said of a
+    fraction of its own clause only."""
     mentions = fractions_said(sentence)
-    marked: set[int] = set()
-    for word in _MARKED.finditer(plain(sentence)) if mentions else ():
-        gaps = [max(said.start - word.end(), word.start() - said.end, 0) for said in mentions]
-        marked |= {at for at, gap in enumerate(gaps) if gap == min(gaps)}
-    return [(said, at in marked) for at, said in enumerate(mentions)]
+    read = plain(sentence)
+    if not mentions or not (_LEFT.search(read) or _MARKED.search(read)):
+        part = _EVERY_PART.search(read) or _ONE_PART.search(read)
+        return [(said, "part" if part else "") for said in mentions]
+    found: list[tuple[Said, str]] = []
+    before = ""
+    for start, end in pairwise([0, *(cut.end() for cut in _CLAUSE.finditer(read)), len(read)]):
+        clause = read[start:end]
+        if not re.search(r"\w", clause):
+            continue
+        inside = [said for said in mentions if start <= said.start < end]
+        left = [word.span() for word in _LEFT.finditer(read, start, end)]
+        # «Sin pintar» says what is left with a word of shading.
+        marked = [
+            word.span()
+            for word in _MARKED.finditer(read, start, end)
+            if not any(a <= word.start() < b for a, b in left)
+        ]
+        if _EVERY_PART.search(clause) or (not (left or marked) and _ONE_PART.search(clause)):
+            before = "part"
+            found += [(said, before) for said in inside]
+        elif left or marked:
+            before = "marked" if marked and (not left or marked[-1] > left[-1]) else ""
+            found += [
+                (said, "left" if _gap(said, left) < _gap(said, marked) else "marked")
+                for said in inside
+            ]
+        else:
+            ends = [start, *(at for said in inside for at in (said.start, said.end)), end]
+            around = "".join(read[a:b] for a, b in zip(ends[::2], ends[1::2], strict=True))
+            alone = bool(inside) and not re.search(r"\w", around)
+            if not (alone or _POINTS_BACK.match(clause)):
+                before = ""
+            found += [(said, before) for said in inside]
+    return found
 
 
-def _shown(
-    said: Said, sentence: str, rows: tuple[tuple[int, int], ...], *, marked: bool = False
-) -> bool:
-    """Whether a fraction the sentence tells of is in the drawing. Its value
-    is drawn; or it is what a row leaves unshaded, said to be missing or not
-    painted. Otherwise, and only when it is not the one said to be shaded or
-    eaten (``marked``), it is the whole, or one part of a row cut in as many
-    in a sentence that speaks of a part as such."""
+def _shown(said: Said, told: str, rows: tuple[tuple[int, int], ...]) -> bool:
+    """Whether a fraction a sentence tells of is in the drawing. One said to
+    be left or missing is what a row leaves unshaded, and no other amount.
+    Any other is drawn by its value; or, when it is not the one said to be
+    shaded or eaten, it is the whole, or one part of a row cut in as many in
+    a clause that speaks of a part as such."""
     value = Fraction(said.top, said.bottom)
     drawn = [Fraction(top, bottom) for top, bottom in rows]
-    if value in drawn:
-        return True
-    before, after = plain(sentence[: said.start]), plain(sentence[said.end :])
-    unshaded = _MISSING.search(before) is not None or _UNSHADED.match(after) is not None
-    if unshaded and any(each + value == 1 for each in drawn):
-        return True
-    if marked:
-        return False
+    if told == "left":
+        return any(each + value == 1 for each in drawn)
+    if value in drawn or told == "marked":
+        return value in drawn
     a_part = said.top == 1 and any(bottom == said.bottom for _, bottom in rows)
-    return value == 1 or (a_part and _AS_SUCH.search(plain(sentence)) is not None)
+    return value == 1 or (a_part and told == "part")
 
 
 def _tells(sentence: str) -> bool:
@@ -494,10 +545,10 @@ def _disagrees(sentences: tuple[str, ...], state: State) -> tuple[str, str] | No
             )
     rows = depiction.rows(drawn)
     unshown = [
-        said
+        f"{said.top}/{said.bottom}" + (" left unshaded" if how == "left" else "")
         for each in told
-        for said, marked in _marked(each)
-        if not _shown(said, each, rows, marked=marked)
+        for said, how in _told(each)
+        if not _shown(said, how, rows)
     ]
     if rows and unshown:
         kind = (
@@ -506,8 +557,7 @@ def _disagrees(sentences: tuple[str, ...], state: State) -> tuple[str, str] | No
             else "fraction_bars"
         )
         # Named as said: «dos cuartos» over a third is 2/4, not 1/2.
-        values = ", ".join(dict.fromkeys(f"{said.top}/{said.bottom}" for said in unshown))
-        return kind, f"{values}, which the drawing does not show"
+        return kind, f"{', '.join(dict.fromkeys(unshown))}, which the drawing does not show"
     return None
 
 
@@ -543,9 +593,15 @@ _COUNTS = re.compile(
     r"|(?:on|in) (?:the|your|this) (?:screen|board|picture|drawing)))*\W*$"
 )
 # What a word problem gives before it asks, and nothing of it is on the
-# screen: a condition or a quantity («si hay 3 cajas con 2 pelotas, …»).
-_GIVEN = re.compile(
-    r"\b(?:si|if)\b|\d|\b(?:" + "|".join(number_words("es", 99) + number_words("en", 99)) + r")\b"
+# screen: a condition or a quantity («si hay 3 cajas con 2 pelotas, …»). The
+# condition is read with its accent, «sí» confirms («sí, ¿cuántas pelotas
+# hay?»); and counting one by one gives no quantity.
+_CONDITION = re.compile(r"\b(?:si|if)\b(?!\u0301)")
+_QUANTITY = re.compile(
+    r"\d|\b(?:" + "|".join(number_words("es", 99) + number_words("en", 99)) + r")\b"
+)
+_ONE_BY_ONE = re.compile(
+    r"\b(?:un[oa] (?:por|a) un[oa]|de un[oa] en un[oa]|one by one|one at a time)\b"
 )
 
 
@@ -559,7 +615,11 @@ def _counts_an_object(sentence: str) -> bool:
     if not depiction.counted(sentence):
         return False
     asked = _COUNTS.search(read)
-    if asked is not None and _GIVEN.search(read[: asked.start()]) is None:
+    if (
+        asked is not None
+        and _CONDITION.search(sentence[: asked.start()].lower()) is None
+        and _QUANTITY.search(_ONE_BY_ONE.sub(" ", read[: asked.start()])) is None
+    ):
         return True
     return _TELLS.search(read) is not None
 

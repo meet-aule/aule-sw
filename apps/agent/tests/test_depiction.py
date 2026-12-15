@@ -964,6 +964,8 @@ AN_AMOUNT_ASKED_FOR = [
     ("¿No me muestras dos tercios?", "es", (2, 3)),
     ("¿Por qué no me muestras dos tercios?", "es", (2, 3)),
     ("¿No puedes dibujar dos tercios?", "es", (2, 3)),
+    ("Can't you show me two thirds?", "en", (2, 3)),
+    ("Why don't you show me two thirds?", "en", (2, 3)),
     # One amount in place of another.
     ("En vez de un tercio, dos tercios.", "es", (2, 3)),
     ("Mejor dos tercios en vez de un tercio.", "es", (2, 3)),
@@ -996,6 +998,22 @@ AN_ANSWER_OR_A_REFUSAL = [
     ("No quiero ver dos tercios.", "es"),
     ("Ya no quiero ver la mitad.", "es"),
     ("No puedes dibujar dos tercios.", "es"),
+    # «En vez de» and "instead" in an answer: what they meant, wrote or got.
+    ("How about one half instead?", "en"),
+    ("Entonces es un medio en vez de un cuarto.", "es"),
+    ("Quise decir un medio en vez de un tercio.", "es"),
+    ("I meant one half instead of one fourth.", "en"),
+    ("Puse dos tercios en vez de un tercio.", "es"),
+    ("So it's one half instead of one third?", "en"),
+    ("Me salió un medio en vez de tres octavos.", "es"),
+    # A refusal that ends in a question mark, and what they can see for themselves.
+    ("No quiero ver dos tercios, ok?", "es"),
+    ("No quiero ver dos tercios, ya?", "es"),
+    ("No quiero ver dos tercios?", "es"),
+    ("Ya no quiero ver la mitad, sí?", "es"),
+    ("No puedes dibujar dos tercios, o sí?", "es"),
+    ("¿No puedes ver que son dos tercios?", "es"),
+    ("¿Y si no quiero ver dos tercios?", "es"),
 ]
 AN_OBJECT_ASKED_FOR = [
     ("¿Y si contamos pelotas?", "es", "⚽"),
@@ -1027,6 +1045,23 @@ TALK_THAT_NAMES_AN_OBJECT = [
     ("¿Y si jugamos a las cartas?", "es"),
     ("¿Puedes explicarme las monedas?", "es"),
     ("¿Y si las manzanas son dulces?", "es"),
+    # «En vez de» after anything but a bare noun.
+    ("Prefiero jugar con pelotas en vez de contar manzanas.", "es"),
+    ("En mi casa tengo globos en vez de manzanas.", "es"),
+    ("I have balloons at home instead of apples.", "en"),
+    ("Prefiero caramelos en vez de tarea.", "es"),
+    # After the noun, a place, a time, a condition, a relative clause or another noun.
+    ("How about we play cards?", "en"),
+    ("What about a game with cards?", "en"),
+    ("What about the stars you promised me?", "en"),
+    ("Quiero ver las estrellas del cielo.", "es"),
+    ("¿Podemos ver las estrellas esta noche?", "es"),
+    ("Can we see the stars tonight?", "en"),
+    ("¿Puedes contar hasta diez con los dedos y no con pelotas?", "es"),
+    ("¿Me pones estrellas si lo hago bien?", "es"),
+    ("¿Y si hacemos pelotas de nieve?", "es"),
+    ("¿Y si hacemos pelotas y jugamos?", "es"),
+    ("Can you make the stars come out?", "en"),
 ]
 
 
@@ -1240,4 +1275,24 @@ async def test_an_amount_asked_for_over_counters_is_drawn_before_the_reply_speak
     # The circle goes up, and the reply about it is said.
     assert await tool(tutor, "show")(circle) == SHOWN
     said = await step(tutor, Model(told), conversation(("user", asked)))
+    assert words(said) == told
+
+
+# Regression: once the two thirds asked for were drawn, the reply that said what is
+# left («queda un tercio») was left out whole, and the fixed line was said in its
+# place. What a reply says is left is what the drawing leaves unshaded.
+async def test_the_part_left_is_said_as_written_once_the_amount_asked_for_is_drawn():
+    gates = ScriptedGates(*[ALLOW] * 6)
+    tutor = Tutor(language="es", gates=gates, show=AsyncMock(return_value=None))
+    third = {"kind": "fraction_circle", "fractions": [{"numerator": 1, "denominator": 3}]}
+    tutor._showing, tutor._drawn = "fraction_circle", third
+    asked = "¿Y si nos comemos dos tercios?"
+    assert await hear(tutor, Session(), asked)
+    assert tutor._turn.wanted == Wanted(amount=(2, 3))
+    thirds = [{"numerator": 2, "denominator": 3, "labelled": False}]
+    assert await tool(tutor, "show")({"kind": "fraction_circle", "fractions": thirds}) == SHOWN
+    told = "Mira la torta: si nos comemos dos tercios, queda un tercio."
+
+    said = await step(tutor, Model(told), conversation(("user", asked)))
+
     assert words(said) == told

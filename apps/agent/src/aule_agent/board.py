@@ -105,7 +105,12 @@ _OPENS = (
 )
 _PRONOUN = r"(?:(?:me|te|se|nos)(?:lo|la|los|las)?|lo|la|los|las|le|les)"
 _CLITICS = _PRONOUN + "?"
-_VERBS_EN = r"(?:show|draw|shade|colou?r|paint|change|make|turn|teach|explain|put)"
+# The verbs that show or draw, as said to the tutor: the only ones that still
+# ask after «no» («¿no me muestras…?», «¿no puedes dibujar…?», "can't you show…?").
+_YOU_SHOW = r"(?:muestras|ensenas|dibujas|pintas|pones|marcas)"
+_TO_SHOW = r"(?:mostrar|ensenar|dibujar|pintar|poner|marcar)"
+_SHOWS_EN = r"(?:show|draw|shade|colou?r|paint)"
+_VERBS_EN = rf"(?:{_SHOWS_EN}|change|make|turn|teach|explain|put)"
 _BOARD = r"(?:pizarra|pizarron|pantalla|board|whiteboard|screen)"
 _ASKS = re.compile(
     "|".join(
@@ -118,14 +123,14 @@ _ASKS = re.compile(
             _OPENS + _VERBS_EN + r"\b",
             # «¿me lo muestras?», «¿puedes dibujar…?», «quiero ver», "can you show".
             # «¿Puedo poner dos tercios?» offers an answer: of the student's own
-            # doing, only seeing asks.
-            r"\bme (?:(?:lo|la|los|las) )?(?:muestras|ensenas|explicas|dibujas|pintas|pones"
-            r"|marcas|haces|cambias)\b",
-            r"\b(?:puedes|podrias|podemos) (?:(?:me|nos|lo|la|los|las) )?(?:mostrar|ensenar"
-            r"|explicar|dibujar|pintar|poner|marcar|hacer|cambiar|contar|ver)" + _CLITICS + r"\b",
-            r"\b(?:puedo|quiero|quisiera|me gustaria) ver\b",
+            # doing, only seeing asks. To see that something is so is not to be
+            # shown it: «¿puedes ver que son dos tercios?».
+            rf"\bme (?:(?:lo|la|los|las) )?(?:{_YOU_SHOW}|explicas|haces|cambias)\b",
+            rf"\b(?:puedes|podrias|podemos) (?:(?:me|nos|lo|la|los|las) )?(?:{_TO_SHOW}"
+            r"|explicar|hacer|cambiar|contar|ver(?! que\b))" + _CLITICS + r"\b",
+            r"\b(?:puedo|quiero|quisiera|me gustaria) ver\b(?! que\b)",
             rf"\b(?:can|could|would|will) you (?:please )?{_VERBS_EN}\b",
-            r"\bcan (?:i|we) see\b|\bi(?: would|'d)? (?:want|like) to see\b",
+            r"\b(?:can (?:i|we)|i(?: would|'d)? (?:want|like) to) see\b(?! that\b)",
             # What if, how it looks, what is not understood.
             r"\bque (?:pasa|pasaria|pasara) si\b|\bwhat if\b",
             r"\bcomo se (?:ve|ven|veria|verian)\b|\bcomo (?:seria|serian)\b",
@@ -135,12 +140,15 @@ _ASKS = re.compile(
 )
 # Forms an answer can take too, so only in a question: «¿y si…?», «¿qué es…?»,
 # «¿y con…?», a question that opens with «y» or "and" («¿Y dos cuartos?»),
-# "what does … look like?" (not "does it look like one half?", a guess), and
-# «¿es lo mismo…?» or "is … the same", which ask about their whole clause.
+# "what does … look like?" (not "does it look like one half?", a guess),
+# «¿es lo mismo…?» or "is … the same", which ask about their whole clause, and
+# the tutor asked to show or draw by a negative ("can't you show me…?", "why
+# don't you draw…?"; "you can't draw two thirds" states).
 _ASKS_IN_A_QUESTION = re.compile(
     "|".join(
         (
             r"\by (?:si|con)\b",
+            rf"\b(?:can'?t|couldn'?t|won'?t|wouldn'?t|don'?t) you (?:please )?{_SHOWS_EN}\b",
             r"(?:^|¿)\s*(?:y )?que (?:es|son)\b|(?:^|¿)\s*(?:and )?what(?: is|'s| are)\b",
             r"(?:^|(?<=[,;:]))[^,;:]*\b(?:es|son) (?:lo mismo|igual(?:es)?)\b",
             r"(?:^|(?<=[,;:]))[^,;:]*\b(?:is|are)\b[^,;:]*\b(?:the same|equal)\b",
@@ -158,11 +166,21 @@ _ANSWERS = re.compile(
     r"|es\b(?! (?:lo mismo|igual))|is (?:it|that)\b|are (?:they|those)\b)"
     r"|\bwhat if (?:it'?s|it is|it were|it was|they are|they'?re|they were)\b"
 )
-# A question put only by a closing check is an answer offered: «…, ¿verdad?».
-_CHECKED = re.compile(r",\s*¿?\s*(?:verdad|no|cierto|right|correct|isn'?t it)\s*\?$")
-# Before a form, what makes it no request in a statement: «no quiero ver dos
-# tercios». A question asks that way too: «¿no me muestras dos tercios?».
+# A question put only by a closing tag is none of its own: an answer offered
+# («…, ¿verdad?») or a statement checked («no quiero ver dos tercios, ¿ok?»).
+_CHECKED = re.compile(
+    r"(?:,\s*(?:¿\s*)?(?:verdad|no|cierto|ok|okay|ya|si|right|correct|isn'?t it)"
+    r"|(?<![\s,])[\s,]+(?:¿\s*)?o (?:si|no))\s*\?$"
+)
+# Before a form, what makes it no request: «no quiero ver dos tercios». A wish
+# of the student's own never asks in the negative, question or not. Only the
+# tutor asked to show or draw is asked so, in a question of its own: «¿no me
+# muestras dos tercios?», «¿por qué no puedes dibujar dos tercios?».
 _REFUSED = re.compile(r"\b(?:no|nunca|tampoco)\s+$")
+_ASKED_TO_SHOW = re.compile(
+    rf"me (?:(?:lo|la|los|las) )?{_YOU_SHOW}\b"
+    rf"|(?:puedes|podrias) (?:(?:me|nos|lo|la|los|las) )?{_TO_SHOW}"
+)
 _CLAUSE_ENDS = re.compile(r"[,;:]")
 # A courtesy or a hesitation set between commas ends no clause: «muéstrame,
 # por favor, dos tercios», «¿y si nos comemos, no sé, dos tercios?».
@@ -180,12 +198,24 @@ _POINTS_BACK = re.compile(
     r"|\b(?:show|draw)(?: me| us)? (?:it|them)\b"
     r"|\bcomo se ve(?:n|ria|rian)?\W*$|\b(?:it|they) looks? like\W*$"
 )
+# A bare noun phrase: the noun, after a determiner or a number at most («dos
+# tercios», «la mitad», «pelotas», "three balloons"). «Mis estrellas» is none:
+# they are the student's own, a reward they are owed.
+_NOUN = (
+    r"(?:(?:(?:el|la|los|las|un|una|unos|unas|the|a|an|some|\d+|"
+    + "|".join(answers.number_words("es", 99) + answers.number_words("en", 99))
+    + r") )?\w+|\d+ ?/ ?\d+)"
+)
 # One thing in place of another: «dos tercios en vez de un tercio», "balls
-# instead". What stands before it in its clause is asked for, never what
-# follows it; when it opens its clause («en vez de un tercio, dos tercios»),
-# the clause after that one. Not when those words say what is not wanted.
-_INSTEAD = re.compile(r"\ben (?:vez|lugar) de\b|\binstead(?: of)?\b")
-_NOT_WANTED = re.compile(r"\b(?:no|nunca|tampoco|not|don'?t|never)\b")
+# instead". With no form of a request it asks only for a bare amount or noun
+# said before it, a word such as «mejor» apart; when it opens its clause («en
+# vez de un tercio, dos tercios»), for one that is all of the clause after.
+# Never for what follows it. After anything else it is part of an answer or
+# of talk: «quise decir un medio en vez de un tercio», «prefiero jugar con
+# pelotas en vez de contar manzanas».
+_IN_PLACE_OF = r"(?:en (?:vez|lugar) de|instead(?: of)?)"
+_INSTEAD = re.compile(rf"\b{_IN_PLACE_OF}\b")
+_BARE = re.compile(rf"(?:(?:mejor|ahora|y|pero|entonces|better|now|and|but|then)[\s,]+)*{_NOUN}")
 # The forms that ask only of counters: what they would be («¿y si fueran
 # pelotas?», "what if they were balloons?") and "what about balloons?". With
 # an amount the same words guess, or answer a question about the drawing («¿y
@@ -196,23 +226,38 @@ _ASKS_OF_COUNTERS = (
     r"|\b(?:what|how) about\b"
 )
 # In a clause that asks, what makes an object the one the counters should
-# picture: a verb that shows or sees it, draws, puts, changes or makes it, or
-# counts it («muéstrame pelotas», «pon globos», «¿y si contamos pelotas?»,
-# "make them balloons"), «¿y con pelotas?», or one of the forms above. After
-# any other verb the object is talked of: «¿y si jugamos a las cartas?»,
-# «¿puedes explicarme las monedas?».
+# picture: a verb that changes or makes them («cambia las manzanas por
+# pelotas», "make them balloons"), one that shows or sees it, draws, puts or
+# counts it («muéstrame pelotas», «pon globos», «¿y si contamos pelotas?»),
+# «¿y con pelotas?», or one of the forms above. After any other verb the
+# object is talked of: «¿y si jugamos a las cartas?», «¿puedes explicarme las
+# monedas?».
 _OF_COUNTERS = re.compile(
-    r"\b(?:muestr(?:a|as|en)|mostrar|ensen(?:a|as|ar|en)|dibuj(?:a|as|ar|amos|emos)"
-    r"|pon(?:es|er|emos|gamos)?|cambi(?:a|as|ar|amos|emos)|conviert(?:e|es)|convertir|haz"
-    r"|hac(?:es|er|emos)|hagamos)" + _CLITICS + r"\b"
+    r"(?P<changes>\b(?:cambi(?:a|as|ar|amos|emos)|conviert(?:e|es)|convertir|haz"
+    r"|hac(?:es|er|emos)|hagamos)" + _CLITICS + r"\b|\b(?:change|make|turn)\b)"
+    r"|\b(?:muestr(?:a|as|en)|mostrar|ensen(?:a|as|ar|en)|dibuj(?:a|as|ar|amos|emos)"
+    r"|pon(?:es|er|emos|gamos)?)" + _CLITICS + r"\b"
     # Without a pronoun: «contarme un cuento con estrellas» tells, and counts nothing.
     r"|\b(?:cuent(?:a|as)|cont(?:ar|amos|emos)|ver)\b"
-    r"|\b(?:show|see|draw|change|make|turn|put|count)\b|\b(?:y con|and with)\b"
+    r"|\b(?:show|see|draw|put|count)\b|\b(?:y con|and with)\b"
     r"|" + _ASKS_OF_COUNTERS
 )
-# An object named after one of these belongs to another noun, which is what
-# the verb governs: «una película de dinosaurios», "a song about stars".
-_OF_ANOTHER = re.compile(r"\b(?:de|del|sobre|of|about)\b")
+# The object is the bare noun phrase that ends the clause, right after the
+# verb (whom it is shown to apart: "show me balloons"), with nothing after it
+# but what it takes the place of and a closing courtesy. A place, a time, a
+# condition, a relative clause or another noun after it says the sentence is
+# about something else: «las estrellas del cielo», "the stars tonight",
+# «estrellas si lo hago bien», "the stars you promised me", "a game with cards".
+_ENDS = rf"(?: {_IN_PLACE_OF}\b.*)?(?:[\s,]+(?:por favor|porfa|please|ahora|now))*\W*"
+_OBJECT = re.compile(rf"\s*(?:(?:me|us) )?(?P<object>{_NOUN}){_ENDS}")
+# A change that says what is changed, or points at it, asks for what the
+# others become, and another clause may follow it: «cambia las manzanas por
+# pelotas y pregúntame cuántas hay», "make them balloons". With neither it is
+# read as any other verb: «¿y si hacemos pelotas y jugamos?» is talk.
+_BECOMES = re.compile(
+    rf"\s*(?:(?:(?:them|it|these|those|{_NOUN}) )?(?:por|en|a|for|to|into) "
+    rf"|(?:them|it|these|those) )(?P<object>{_NOUN})(?:{_ENDS}| (?:y|and)\b.*)"
+)
 
 
 def _read(sentence: str) -> tuple[str, bool]:
@@ -226,24 +271,38 @@ def _read(sentence: str) -> tuple[str, bool]:
 def _governed(read: str, forms: Iterable[re.Match[str]], question: bool) -> list[str]:
     """The clause each form governs: from the form to the next comma, and
     from the start of the sentence when the form points back. None for a form
-    said after «no», unless the form stands in the question itself. Forms
-    that end in one clause share it: the first of them governs it all."""
+    said after «no», unless it asks the tutor to show or draw and stands in
+    the question itself; and what is refused takes its clause with it («¿y si
+    no quiero ver dos tercios?»). Forms that end in one clause share it: the
+    first of them governs it all."""
     spans: dict[int, int] = {}
+    refused: set[int] = set()
     for form in forms:
-        asks_so = question and "¿" not in read[form.end() :]
-        if _REFUSED.search(read[: form.start()]) and not asks_so:
-            continue
         ends = _CLAUSE_ENDS.search(read, form.end())
         end = ends.start() if ends else len(read)
+        asks_so = (
+            question
+            and "¿" not in read[form.end() :]
+            and _ASKED_TO_SHOW.match(read, form.start()) is not None
+        )
+        if _REFUSED.search(read[: form.start()]) and not asks_so:
+            refused.add(end)
+            continue
         start = 0 if _POINTS_BACK.search(read[form.start() : end]) else form.start()
         spans[end] = min(start, spans.get(end, start))
-    return [read[start:end].strip(" ¿¡,;:") for end, start in sorted(spans.items())]
+    return [
+        read[start:end].strip(" ¿¡,;:")
+        for end, start in sorted(spans.items())
+        if end not in refused
+    ]
 
 
 def _in_place(read: str) -> list[str]:
-    """What a sentence puts in place of another thing, for the first «en vez
-    de» of a clause: the words before it in its clause or, when it opens its
-    clause, the clause after. All that follows it in its clause is replaced."""
+    """What a sentence puts in place of another thing with no other form
+    of a request, for the first «en vez de» of a clause: the words before it
+    in its clause or, when it opens its clause, the clause after, when they
+    are a bare amount or noun and nothing else. All that follows it in its
+    clause is replaced."""
     kept: list[str] = []
     last = -1
     for form in _INSTEAD.finditer(read):
@@ -256,7 +315,7 @@ def _in_place(read: str) -> list[str]:
         if ends is not None:
             after = _CLAUSE_ENDS.search(read, ends.end())
             before = read[ends.end() : after.start() if after else None].strip(" ¿¡,;:")
-        if before and not _NOT_WANTED.search(before):
+        if _BARE.fullmatch(before.rstrip(" .!?")):
             kept.append(before)
     return kept
 
@@ -268,12 +327,15 @@ def asked(sentence: str) -> tuple[str, ...]:
     dos tercios»). What is said before the form or after that comma is not
     asked for («tres cuartos, ¿me explicas?» and «¿qué es eso, tres cuartos?»
     are an answer with a question), unless the form points back at it («dos
-    cuartos, ¿me los muestras?»). Also what is put in place of another («dos
-    tercios en vez de un tercio»). Nothing for an answer («creo que son tres
-    cuartos», «¿son tres cuartos?», "is it three fourths?") nor for a form
-    said after «no» in a statement («no quiero ver dos tercios»; «¿no me
-    muestras dos tercios?» asks). The forms an answer can also take («¿y
-    si…?», «¿es lo mismo…?», «¿y dos cuartos?») count only in a question."""
+    cuartos, ¿me los muestras?»). Also a bare amount or noun put in place of
+    another («dos tercios en vez de un tercio»; not «quise decir un medio en
+    vez de un tercio»). Nothing for an answer («creo que son tres cuartos»,
+    «¿son tres cuartos?», "is it three fourths?") nor for a form said after
+    «no» («no quiero ver dos tercios», with a question mark or not), unless a
+    question asks the tutor to show or draw that way («¿no me muestras dos
+    tercios?»). The forms an answer can also take («¿y si…?», «¿es lo
+    mismo…?», «¿y dos cuartos?») count only in a question, and a question put
+    only by a closing tag is none («…, ¿verdad?», «…, ok?»)."""
     read, question = _read(sentence)
     if _ANSWERS.search(read):
         return ()
@@ -284,22 +346,28 @@ def asked(sentence: str) -> tuple[str, ...]:
 
 
 def asked_to_count(sentence: str) -> tuple[str, ...]:
-    """Where a sentence of the student's names an object it asks the counters
-    to picture, read without accents: what follows the verb that makes it so,
-    in a clause that asks (``asked``) or in a question about what the counters
-    would be, up to a word that gives it to another noun («una película de
-    dinosaurios»); and what is put in place of another («pelotas en vez de
-    manzanas»)."""
+    """The noun phrases in which a sentence of the student's names an object
+    it asks the counters to picture, read without accents: the bare one that
+    ends a clause that asks (``asked``) or a question about what the counters
+    would be, right after the verb that makes it theirs («muéstrame pelotas»,
+    "what about balloons?") or, in a change, after what is changed («cambia
+    las manzanas por pelotas»); and the bare one put in place of another
+    («pelotas en vez de manzanas»). None when anything else follows the noun
+    («las estrellas del cielo», «estrellas si lo hago bien»)."""
     read, question = _read(sentence)
     clauses = list(asked(sentence))
     if question:
         clauses += _governed(read, re.finditer(_ASKS_OF_COUNTERS, read), question)
-    spans = [
-        clause[verb.end() :]
-        for clause in clauses
-        if (verb := _OF_COUNTERS.search(clause)) is not None
-    ]
-    return tuple(_OF_ANOTHER.split(span, maxsplit=1)[0] for span in spans + _in_place(read))
+    named: list[str] = []
+    for clause in clauses:
+        verb = _OF_COUNTERS.search(clause)
+        if verb is None:
+            continue
+        phrase = _BECOMES.fullmatch(clause, verb.end()) if verb["changes"] else None
+        phrase = phrase or _OBJECT.fullmatch(clause, verb.end())
+        if phrase is not None:
+            named.append(phrase["object"])
+    return tuple(named + _in_place(read))
 
 
 def asks_for_drawing(sentence: str) -> bool:

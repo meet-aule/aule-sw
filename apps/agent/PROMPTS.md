@@ -132,9 +132,10 @@ In free talk, what a reply says is held to what the session holds
 pattern in Spanish and English and each with the state it needs. A request to
 look at, observe or point to something needs a matching drawing on the screen
 (a clock for the clock's hands); a fraction told of needs its value drawn,
-unless it is the whole, a part spoken of as such («cada parte es un quinto» over
-three fifths) or the part left unshaded and said to be so («falta un cuarto»),
-and always when it is the one said to be shaded or eaten; an object counted, in
+unless it is the whole or a part its clause speaks of as such («cada parte es un
+quinto» over three fifths), always when its clause says it is shaded or eaten,
+and what the drawing leaves unshaded when its clause says it is left or missing
+(«queda un cuarto» over three fourths); an object counted, in
 a question of how many there are, are seen or are counted («¿cuántas pelotas
 hay?», never a word problem's «¿cuántas necesitas?») or a sentence that tells
 the screen, on a screen that pictures objects needs counters that picture it, or
@@ -161,8 +162,10 @@ amount as they said it, «dos cuartos», or one object to count on a screen that
 pictures objects) is read in code once their turn has passed every input gate,
 and only in the clause a request governs («¿y si nos comemos dos tercios?», "now
 make them balloons"; never an answer, «¿son tres cuartos?», «tres cuartos, ¿me
-explicas?»), an object only as what a verb shows, draws, changes or counts and
-never as the student's own («mis estrellas»). Of a drawing already up, only one
+explicas?», «no quiero ver dos tercios, ¿ok?»), an object only as the bare noun
+phrase that ends the clause of a verb that shows, draws, changes or counts it
+(«muéstrame pelotas»; never the student's own, «mis estrellas», nor «las
+estrellas del cielo»). Of a drawing already up, only one
 of fractions shows an amount, by its value. With a drawing of its kind up, the
 turn's first step is asked with `show` chosen, as for a drawing asked for by
 name. A drawing made for the request is refused once a turn when it is of

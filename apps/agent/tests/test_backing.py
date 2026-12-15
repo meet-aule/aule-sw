@@ -460,7 +460,7 @@ NEW_TIME = "¿Y si fueran las cuatro y media, dónde estaría la aguja larga?"
             {"kind": "bars", "rows": [[3, 5]]},
             False,
         ),
-        # Regression: a part said to be shaded, marked, eaten or left over a drawing
+        # Regression: a part said to be shaded, marked or eaten over a drawing
         # that shows another amount passed as one of its parts, and the whole as the
         # whole: only a sentence that speaks of a part or of the whole as such does.
         ("Mira la pizza: ahora pinté solo un cuarto.", THREE_FOURTHS, True),
@@ -469,7 +469,9 @@ NEW_TIME = "¿Y si fueran las cuatro y media, dónde estaría la aguja larga?"
         ("Aquí tienes la pizza con un cuarto marcado.", THREE_FOURTHS, True),
         ("En la pizza, la parte roja es un cuarto.", THREE_FOURTHS, True),
         ("Aquí tienes un cuarto de la pizza.", THREE_FOURTHS, True),
-        ("Ahora en la pantalla solo queda un cuarto de la pizza.", THREE_FOURTHS, True),
+        # What is said to be left is what the drawing leaves unshaded, and no other amount.
+        ("Ahora en la pantalla solo queda un cuarto de la pizza.", THREE_FOURTHS, False),
+        ("Ahora en la pantalla solo queda un medio de la pizza.", THREE_FOURTHS, True),
         ("Aquí tienes cuatro cuartos pintados.", THREE_FOURTHS, True),
         ("Here is the pizza with one fourth filled in.", THREE_FOURTHS, True),
         ("I highlighted one fourth of the pizza.", THREE_FOURTHS, True),
@@ -812,6 +814,7 @@ def test_a_reply_about_what_was_asked_is_said_as_written_when_nothing_is_to_draw
 
 ONE_THIRD = {"kind": "circles", "rows": [[1, 3]]}
 THREE_FIFTHS = {"kind": "bars", "rows": [[3, 5]]}
+TWO_OF_THREE = {"kind": "circles", "rows": [[2, 3]]}
 
 
 # Regression: only «¿cuántas … hay?» after a word or two was held. The verb makes a
@@ -828,6 +831,10 @@ THREE_FIFTHS = {"kind": "bars", "rows": [[3, 5]]}
         "How many balls are there?",
         "How many balls can you count?",
         "Now they are balloons! How many balloons do you count?",
+        # «Sí» with its accent confirms, and counting one by one gives no quantity.
+        "Sí, ¿cuántas pelotas hay?",
+        "Cuenta uno por uno: ¿cuántos globos hay?",
+        "Count them one by one: how many balls are there?",
     ],
 )
 def test_a_question_of_how_many_there_are_are_seen_or_counted_is_held_to_the_counters(said):
@@ -846,6 +853,9 @@ def test_a_question_of_how_many_there_are_are_seen_or_counted_is_held_to_the_cou
         "¿Cuántas estrellas quieres ganar hoy?",
         # A problem that gives its numbers before asking, though its verb is «hay».
         "En una bolsa hay 3 monedas y en otra hay 4, ¿cuántas monedas hay en total?",
+        # Without its accent, «si» is the condition of a problem.
+        "Si las cuentas de dos en dos, ¿cuántas pelotas hay?",
+        "Si guardo una, ¿cuántas pelotas hay?",
     ],
 )
 def test_a_question_of_how_many_are_needed_eaten_or_wanted_is_said_as_written(said):
@@ -883,6 +893,17 @@ def test_a_question_of_how_many_are_needed_eaten_or_wanted_is_said_as_written(sa
             THREE_FOURTHS,
         ),
         ("Look at the pizza: one fourth is shaded, a whole slice.", THREE_FOURTHS),
+        # What is said to be left or missing is told too: false of any amount but the
+        # one the drawing leaves unshaded.
+        ("Mira la pizza: queda un medio.", THREE_FOURTHS),
+        ("Look at the pizza: three fourths are left.", THREE_FOURTHS),
+        ("Mira la pizza: falta pintar tres cuartos.", THREE_FOURTHS),
+        ("Mira la pizza: queda un cuarto pintado.", THREE_FOURTHS),
+        # Over the third that was up, the two thirds to eat are not drawn yet.
+        ("Mira la torta: si nos comemos dos tercios, queda un tercio.", ONE_THIRD),
+        # A clause that points back takes the telling of the one before it.
+        ("Mira la pizza: pinté una de las partes, o sea, un cuarto.", THREE_FOURTHS),
+        ("Mira la pizza: hay una parte pintada y eso es un cuarto.", THREE_FOURTHS),
     ],
 )
 def test_a_part_said_to_be_shaded_over_another_amount_is_drawn_first(said, drawn):
@@ -895,7 +916,7 @@ def test_a_part_said_to_be_shaded_over_another_amount_is_drawn_first(said, drawn
 
 
 # What is true of the drawing is said as written: the whole, a part as such, and the
-# part it leaves unshaded when the sentence says it is missing or not painted.
+# part it leaves unshaded when the sentence says it is left, missing or not painted.
 @pytest.mark.parametrize(
     ("said", "drawn"),
     [
@@ -910,6 +931,45 @@ def test_a_part_said_to_be_shaded_over_another_amount_is_drawn_first(said, drawn
         ("Mira la barra: cada parte es un quinto.", THREE_FIFTHS),
         ("Mira la barra: un quinto es una de las partes.", THREE_FIFTHS),
         ("Look at the bar: each part is one fifth.", THREE_FIFTHS),
+        # Regression: a word of shading anywhere marked the sentence's only fraction. It
+        # tells of a fraction only in its own clause, and a clause that speaks of each
+        # part tells no amount, painted or not.
+        ("Mira la pizza: hay tres partes pintadas y cada parte es un cuarto.", THREE_FOURTHS),
+        ("Mira la barra: hay tres partes pintadas y cada parte es un quinto.", THREE_FIFTHS),
+        ("Look at the bar: three parts are shaded, and each part is one fifth.", THREE_FIFTHS),
+        (
+            "Look at the pizza: each slice is one fourth, and three slices are shaded.",
+            THREE_FOURTHS,
+        ),
+        (
+            "Mira la pizza: cada una de las cuatro partes es un cuarto, y tres están pintadas.",
+            THREE_FOURTHS,
+        ),
+        ("Mira la pizza: cada parte pintada es un cuarto.", THREE_FOURTHS),
+        ("Mira la pizza: cada una de las cuatro partes pintadas es un cuarto.", THREE_FOURTHS),
+        ("Mira la pizza: pinté tres partes y cada parte es un cuarto.", THREE_FOURTHS),
+        (
+            "Look at the bar: one fifth is one of the five parts, and three of them are shaded.",
+            THREE_FIFTHS,
+        ),
+        # Regression: the part said to be left after the amount drawn was held as
+        # another amount. It is what the drawing leaves unshaded, said «sin pintar» or not.
+        ("Mira la torta: si nos comemos dos tercios, queda un tercio.", TWO_OF_THREE),
+        ("Mira la torta: si nos comemos dos tercios queda un tercio.", TWO_OF_THREE),
+        ("Mira la torta: nos comimos dos tercios y sobra un tercio.", TWO_OF_THREE),
+        ("Here is the cake: we ate two thirds, so one third is left.", TWO_OF_THREE),
+        ("Look at the pizza: three fourths are shaded so one fourth is left.", THREE_FOURTHS),
+        ("Aquí tienes la torta: dos tercios pintados y un tercio sin pintar.", TWO_OF_THREE),
+        ("Mira la pizza: queda un cuarto.", THREE_FOURTHS),
+        ("Si nos comemos tres cuartos de la pizza, queda un cuarto.", THREE_FOURTHS),
+        ("Mira la pizza: un cuarto quedó sin pintar.", THREE_FOURTHS),
+        ("Look at the pizza: one fourth is left unshaded.", THREE_FOURTHS),
+        # «Queda» also says how a thing ends up, shaded or drawn: nothing is left there.
+        ("Mira cómo quedó la pizza: tres cuartos.", THREE_FOURTHS),
+        ("Mira cómo queda la pizza con tres cuartos.", THREE_FOURTHS),
+        ("Mira la pizza: así quedan tres cuartos pintados.", THREE_FOURTHS),
+        ("La pizza quedó así: tres cuartos.", THREE_FOURTHS),
+        ("Look at the pizza: three fourths are left shaded.", THREE_FOURTHS),
     ],
 )
 def test_what_is_true_of_the_whole_a_part_or_the_part_left_unshaded_is_said_as_written(said, drawn):
