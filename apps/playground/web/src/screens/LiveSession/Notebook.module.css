@@ -211,9 +211,15 @@ html[data-answering] .stage #board-drawing {
 html[data-answering] .stage #board-drawing > svg { height: auto; max-height: 100%; }
 html[data-answering] .stage .board-question { overflow: visible; }
 .board-answer-note:empty { display: none; }
-/* Over «Listo», in the figure's own rows: what a send that failed has to say is in sight. */
-.board > .board-answer-note { justify-self: center; margin: 6px 12px 0; color: var(--device-ink); font: 500 0.95rem/1.3 var(--sans); text-align: center; }
+/* Over «Listo», in the figure's own rows: what a send that failed has to say is in sight. A line
+   sets it apart from the keys that scroll over it, which the box's edge may cut. */
+.board > .board-answer-note { justify-self: stretch; margin: 0; padding: 8px 12px 0; border-top: 1px solid var(--line); color: var(--device-ink); font: 500 0.95rem/1.3 var(--sans); text-align: center; }
+.board > .board-answer-note[hidden] { display: none; }
 .board-answer > .keypad-field { position: sticky; top: 0; z-index: 1; }
+/* It stays at the box's top while the keys scroll: its ring is drawn inside it, where the box's
+   edge does not cut it. Two rules: Safari before 15.4 drops one that names :focus-visible. */
+.board-answer > .keypad-field:focus { outline-offset: -3px; }
+.board-answer > .keypad-field:focus-visible { outline-offset: -3px; }
 .board > .board-answer-done { margin-block: 8px; }
 /* A drawing to write in takes its field with a tap (widgets/typed.ts, widgets/cells.ts): its box
    says so to a pointer, and a finger's tap leaves no flash over the drawing. */

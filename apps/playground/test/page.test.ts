@@ -1287,6 +1287,8 @@ test("the board gives a drawing and the camera the room they need, and the camer
   assert.match(one, /\.screen\[data-screen="session"\]\[data-board-panel\] \{\s*--chat-least: 112px;/);
   // On a short phone the conversation steps aside while the child aims: what the camera sees is 160 px or more.
   const short = block("(max-width: 559px) and (max-height: 620px)");
+  // There the conversation keeps 160 px, so the rows fit a 375 × 553 screen and the board shows its drawing.
+  assert.match(short, /\.screen\[data-screen="session"\] \{\s*--chat-least: 160px;/);
   assert.match(short, /\[data-board-panel="camera"\] \.talking \{\s*display: none;/);
   assert.match(short, /\.stage\[data-shows="camera"\] > \.camera-view \{\s*height: clamp\(160px, calc\(100vh - 400px\), 520px\);/);
   // While the board takes an answer it has the same room; the page marks it, as :has() is missing
