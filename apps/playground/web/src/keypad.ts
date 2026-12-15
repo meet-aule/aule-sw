@@ -175,20 +175,25 @@ export type Keys = { element: HTMLElement; lock(locked: boolean): void; destroy(
 
 /**
  * Brings the keys into sight under their field, in the board's box (#board-drawing, which scrolls
- * while a widget is up: Notebook.module.css). Where the board is too short to show them under its
- * drawing (a small phone, a phone on its side) they are out of sight until the child scrolls, and
- * a finger on the field or on the drawing's box says it is time for them. Nothing moves when the
- * digits, the keypad's first three rows, show already; and `field` is never the one left out.
+ * while a widget is up: Notebook.module.css). Where the board is too short to show them all under
+ * its drawing, the lower ones, the fraction's bar among them, are out of sight until the child
+ * scrolls, and a finger on the field or on the drawing says it is time for them. The box moves as
+ * `scrollIntoView({ block: "nearest" })` would move it, and it alone: a keypad that fits under the
+ * field's room comes whole with the least scroll, so the question stays in sight as far as it
+ * can, and one that does not (a small phone) comes from its first row. Nothing moves when the
+ * whole keypad shows already, and `field` is never the one left out.
  */
 export function showKeys(keys: Keys, field: HTMLElement) {
   const box = keys.element.closest<HTMLElement>("#board-drawing");
   if (!box) return;
   const frame = box.getBoundingClientRect();
-  const digits = (keys.element.children[2] ?? keys.element).getBoundingClientRect();
-  if (digits.top >= frame.top && digits.bottom <= frame.bottom + 0.5) return;
-  // The keypad's top goes under the room the style sheet keeps for the field at the box's top.
+  const pad = keys.element.getBoundingClientRect();
+  if (pad.top >= frame.top && pad.bottom <= frame.bottom + 0.5) return;
+  // The room the style sheet keeps for the field at the box's top.
   const room = Number.parseFloat(box.ownerDocument.defaultView?.getComputedStyle(box).scrollPaddingTop ?? "") || 0;
-  box.scrollTop += keys.element.getBoundingClientRect().top - frame.top - room;
+  const below = pad.bottom - frame.bottom;
+  const fits = pad.bottom - pad.top <= frame.bottom - frame.top - room;
+  box.scrollTop += fits && below > 0 ? below : pad.top - frame.top - room;
   const over = frame.top - field.getBoundingClientRect().top;
   if (over > 0) box.scrollTop -= over;
 }
