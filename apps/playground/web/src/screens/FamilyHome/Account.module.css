@@ -236,6 +236,15 @@ html[data-family] .add-row input:placeholder-shown { text-overflow: ellipsis; }
   border-radius: var(--radius);
 }
 
+/* A box, not Campo/Línea's rule: inside the card's own border a line alone reads as its edge. */
+.erase .field input {
+  padding: 8px 12px;
+  border: 1px solid var(--muted);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 18px;
+}
+
 /* The build, last on the account's page: small and faint, and left
    selectable, to be copied into a report. */
 .build {

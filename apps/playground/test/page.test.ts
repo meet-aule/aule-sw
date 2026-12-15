@@ -1006,7 +1006,7 @@ test("the student's screens before and after the session are the session's flat 
 test("a choice, a box to tick, a link and a field are drawn as the record's components wherever they are", async () => {
   // A blue link on the entry and copper ones in the documentation; billing's plans with the browser's copper
   // radio and a copper ring, its renewal the browser's box; the mascots' tiles on a faint edge beside a04's ink
-  // ones; a boxed field in the account's card; and a focus that hid what was picked.
+  // ones; and a focus that hid what was picked.
   const docs = await read("docs.css");
   const last = (found: string) => found.split("\n").at(-1)?.trim() ?? "";
   const body = (sheet: string, selector: RegExp) => rules(sheet).filter(([found]) => selector.test(last(found))).map(([, rule]) => rule).join("\n");
@@ -1022,9 +1022,8 @@ test("a choice, a box to tick, a link and a field are drawn as the record's comp
   assert.match(body(css, /^\.pet-tile$/), /border: 1\.5px solid var\(--ink\);[\s\S]*background: transparent;/);
   // The focus ring goes round the picked tone, not over it.
   assert.doesNotMatch(body(css, /^\.pick input:focus-visible \+ \.option$/), /background/);
-  // Casilla/Base for billing's renewal, and Campo/Línea for the account's erase field.
+  // Casilla/Base for billing's renewal.
   assert.match(html, /<label id="billing-renewal" class="check" hidden><input type="checkbox" id="billing-consent" \/><span class="box" aria-hidden="true"><\/span>/);
-  assert.equal(body(css, /^\.erase \.field input$/), "");
 });
 
 test("a screen's or a page's title is set once, from the scale's step (D62)", async () => {
