@@ -17,12 +17,22 @@ use crate::{billing, learning, when};
 
 /// What a session's answers show to reinforce, when they show nothing.
 const NOTHING_TO_REINFORCE: &str = "En los retos de hoy no encontramos temas por reforzar.";
+/// What the first summary says while the student has answered nothing yet.
+const TO_REINFORCE_LATER: &str =
+    "Cuando resuelva retos con Aule, te enviaremos los temas que conviene reforzar.";
+
+/// What a summary email says on what to reinforce. Spanish only: the
+/// catalog's names are.
+enum Reinforce {
+    /// From the first summarised session with answers: empty when they show nothing.
+    Topics(Vec<String>),
+    /// With the first summary, while the student has answered nothing yet.
+    Later,
+}
 
 /// What a summary email adds to the summary in the app.
 pub(super) struct Extras {
-    /// What to reinforce, from the first summarised session with answers:
-    /// empty when they show nothing. Spanish only: the catalog's names are.
-    reinforce: Option<Vec<String>>,
+    reinforce: Option<Reinforce>,
     /// The family's free sessions left, with the student's first summary.
     left: Option<i64>,
 }
@@ -30,11 +40,15 @@ pub(super) struct Extras {
 impl Extras {
     pub(super) fn append(&self, language: &str, text: &mut String) {
         match (language, &self.reinforce) {
-            ("es", Some(topics)) if topics.is_empty() => {
+            ("es", Some(Reinforce::Later)) => {
+                text.push_str("\n\n");
+                text.push_str(TO_REINFORCE_LATER);
+            }
+            ("es", Some(Reinforce::Topics(topics))) if topics.is_empty() => {
                 text.push_str("\n\n");
                 text.push_str(NOTHING_TO_REINFORCE);
             }
-            ("es", Some(topics)) => {
+            ("es", Some(Reinforce::Topics(topics))) => {
                 text.push_str("\n\nPara reforzar");
                 for topic in topics {
                     text.push_str(&format!("\n• {topic}"));
@@ -63,6 +77,8 @@ impl Extras {
 ///   session it tells of. A session the child said nothing in has no summary.
 /// - What to reinforce goes once, with the first summary of a session the
 ///   student answered in. A summary with no answers leaves it for a later one.
+///   While no session of the student's has answers, their first summary says
+///   it will come.
 ///
 /// Each is taken only while no other summary qualifies. Under read committed
 /// a summary's notice is in before this reads, so two summaries made at once
@@ -81,7 +97,7 @@ pub(super) async fn summary_extras(
             "with summarised as (
                  select notices.session_id,
                         exists (select 1 from attempts
-                                where attempts.session_id = notices.session_id
+                                where attempts.child_id = $1 and attempts.session_id = notices.session_id
                                   and attempts.source <> 'review') as answered
                  from notices join sessions on sessions.id = notices.session_id
                  where notices.child_id = $1 and notices.kind = 'session_summary'
@@ -90,7 +106,10 @@ pub(super) async fn summary_extras(
              select exists (select 1 from summarised where session_id = $2) as own,
                     exists (select 1 from summarised where session_id = $2 and answered) as answered,
                     exists (select 1 from summarised where session_id <> $2) as summarised_before,
-                    exists (select 1 from summarised where session_id <> $2 and answered) as answered_before",
+                    exists (select 1 from summarised where session_id <> $2 and answered) as answered_before,
+                    exists (select 1 from attempts join sessions on sessions.id = attempts.session_id
+                            where attempts.child_id = $1 and attempts.source <> 'review'
+                              and sessions.audience = 'child') as answered_ever",
             [child_id.into(), session_id.into()],
         ))
         .await?;
@@ -100,14 +119,15 @@ pub(super) async fn summary_extras(
         return Ok(None);
     }
     let now = when::now();
-    let left = if flag("summarised_before")? {
-        None
-    } else {
+    let first = !flag("summarised_before")?;
+    let left = if first {
         let standing = plans::standing(state, family_id, now).await?;
         match standing.plan {
             Plan::Trial | Plan::None => standing.left(),
             _ => None,
         }
+    } else {
+        None
     };
     let spanish = recipients.iter().any(|recipient| recipient.language == "es");
     let reinforce = if spanish && flag("answered")? && !flag("answered_before")? {
@@ -115,8 +135,8 @@ pub(super) async fn summary_extras(
             .query_all_raw(Statement::from_sql_and_values(
                 DbBackend::Postgres,
                 "select distinct skill_id from attempts
-                 where session_id = $1 and source <> 'review' and not correct",
-                [session_id.into()],
+                 where child_id = $1 and session_id = $2 and source <> 'review' and not correct",
+                [child_id.into(), session_id.into()],
             ))
             .await?
             .iter()
@@ -124,7 +144,9 @@ pub(super) async fn summary_extras(
             .collect::<Result<_, _>>()?;
         let trace = learning::trace_child(db, child_id, now).await?;
         let catalog = learning::catalog(db).await?;
-        Some(learning::to_reinforce(&trace.skills, &missed, &catalog, 3))
+        Some(Reinforce::Topics(learning::to_reinforce(&trace.skills, &missed, &catalog, 3)))
+    } else if spanish && first && !flag("answered_ever")? {
+        Some(Reinforce::Later)
     } else {
         None
     };

@@ -945,8 +945,10 @@ neither):
   weakest first. A skill answered only right is not listed. When the answers
   show nothing to reinforce, the email says so in one line. A summary of a
   session with no answers, such as the getting-to-know-you session, leaves it
-  for a later one. It appears only in Spanish because that is the catalog's
-  language.
+  for a later one. While the child has answered nothing in any session, their
+  first summary says in one line that it will come. Answers the post-session
+  review reads from the conversation do not count. It appears only in Spanish
+  because that is the catalog's language.
 
 Both are worked out from the summaries already made and the session's
 answers, so nothing is stored to remember that they were sent.

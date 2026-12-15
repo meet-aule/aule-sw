@@ -28,10 +28,16 @@ async fn another_guardian(app: &App) {
 }
 
 async fn review(app: &App, session: &str) {
+    review_saying(app, session, "Dos").await;
+}
+
+/// Reviews a session in which the child said `words`.
+async fn review_saying(app: &App, session: &str, words: &str) {
     sqlx::query(
-        "insert into session_turns (session_id, seq, role, content) values ($1::uuid, 0, 'child', 'Dos')",
+        "insert into session_turns (session_id, seq, role, content) values ($1::uuid, 0, 'child', $2)",
     )
     .bind(session)
+    .bind(words)
     .execute(&app.state.pool)
     .await
     .unwrap();
@@ -83,14 +89,26 @@ async fn the_first_summary_uses_the_guardians_language_and_what_the_student_foun
     let (app, child) = setup(pool).await;
     another_guardian(&app).await;
     sqlx::query("update children set language = 'en'").execute(&app.state.pool).await.unwrap();
-    learning::upsert_skills(&app.state.db, &fractions()).await.unwrap();
+    let mut catalog = fractions();
+    // The skill the review reads in the conversation, apart from the tutor's checks.
+    catalog.push(learning::Skill {
+        id: "fractions.add".into(),
+        name: "Suma de fracciones".into(),
+        ..catalog[0].clone()
+    });
+    learning::upsert_skills(&app.state.db, &catalog).await.unwrap();
 
     let first = app.past_session(&child, "3 days", 12).await;
     // Halves mostly right, quarters mostly wrong, thirds only right; fifths never tried.
     answered(&app, &first, "example.0", &[true, false, true, true]).await;
     answered(&app, &first, "example.1", &[true, true]).await;
     answered(&app, &first, "example.2", &[false, false, true, false]).await;
-    review(&app, &first).await;
+    review_saying(&app, &first, "Me equivoqué").await;
+    assert_eq!(
+        app.count("select count(*) from attempts where source = 'review' and not correct").await,
+        2,
+        "the review read two wrong answers on adding fractions"
+    );
     let input: Value = serde_json::from_str(&app.llm.reviewed.lock().unwrap()[0]).unwrap();
     assert_eq!(input["family_language"], "es");
     assert_eq!(input["student"]["language"], "en");
@@ -102,12 +120,14 @@ async fn the_first_summary_uses_the_guardians_language_and_what_the_student_foun
     assert!(spanish.starts_with("Hola, Tutor:\n\n"));
     // The weakest of what the student got wrong first. Thirds, two right
     // answers and not mastered yet, are nothing to reinforce; nor is a skill
-    // never tried, so there is no catalog filler.
+    // never tried, so there is no catalog filler; nor what the review read
+    // from the conversation, which is not a checked answer.
     assert!(
         spanish.contains("\n\nPara reforzar\n• Cuartos\n• Mitades\n\nTe quedan 3 sesiones gratis."),
         "{spanish}"
     );
     assert!(!spanish.contains("Tercios") && !spanish.contains("Quintos"), "{spanish}");
+    assert!(!spanish.contains("Suma de fracciones") && !spanish.contains("Cuando resuelva"), "{spanish}");
     // Named as the catalog names them, never by id.
     assert!((0..4).all(|index| !spanish.contains(&format!("example.{index}"))), "{spanish}");
     let (_, subject, english) = mail.iter().find(|(to, _, _)| to == "other@example.org").unwrap();
@@ -144,6 +164,7 @@ async fn the_first_summary_uses_the_guardians_language_and_what_the_student_foun
 #[sqlx::test(migrations = false)]
 async fn the_first_summary_made_carries_the_balance_whichever_session_it_tells_of(pool: PgPool) {
     let (app, child) = setup(pool).await;
+    another_guardian(&app).await;
     let family: String =
         sqlx::query_scalar("select id::text from families").fetch_one(&app.state.pool).await.unwrap();
     let sibling = app.child_of(&family).await;
@@ -153,15 +174,29 @@ async fn the_first_summary_made_carries_the_balance_whichever_session_it_tells_o
     review(&app, &second).await;
     review(&app, &first).await;
     app.deliver_events().await;
-    let sent = app.mail.sent.lock().unwrap();
-    assert_eq!(sent.len(), 2);
+    let sent = app.mail.sent.lock().unwrap().clone();
+    assert_eq!(sent.len(), 4);
+    let to = |guardian: &str| -> Vec<String> {
+        sent.iter().filter(|(to, _, _)| to == guardian).map(|(_, _, text)| text.clone()).collect()
+    };
+    let (spanish, english) = (to("family@example.org"), to("other@example.org"));
     // The family hears of the balance in the first summary it gets, and once.
-    assert!(sent[0].2.contains("Te queda 1 sesión gratis."), "{}", sent[0].2);
-    assert!(!sent[1].2.contains("gratis"), "{}", sent[1].2);
-    // Nothing was answered, so neither summary has anything to say on what to reinforce.
+    // Nothing is answered yet, so that summary says what to reinforce will come.
     assert!(
-        sent.iter().all(|(_, _, text)| !text.contains("Para reforzar") && !text.contains("no encontramos"))
+        spanish[0].contains(
+            "\n\nCuando resuelva retos con Aule, te enviaremos los temas que conviene reforzar.\n\nTe queda 1 sesión gratis."
+        ),
+        "{}",
+        spanish[0]
     );
+    assert!(!spanish[1].contains("gratis") && !tells_what_to_reinforce(&spanish[1]), "{}", spanish[1]);
+    // In English there are no topics to promise.
+    assert!(
+        english[0].contains("You have 1 free session left.") && !tells_what_to_reinforce(&english[0]),
+        "{}",
+        english[0]
+    );
+    assert!(!english[1].contains("free session"), "{}", english[1]);
 }
 
 /// The summaries mailed so far, each one's text.
@@ -171,7 +206,7 @@ fn mailed(app: &App) -> Vec<String> {
 
 /// Whether a summary says anything on what to reinforce.
 fn tells_what_to_reinforce(text: &str) -> bool {
-    text.contains("Para reforzar") || text.contains("no encontramos temas")
+    ["Para reforzar", "no encontramos temas", "conviene reforzar"].iter().any(|line| text.contains(line))
 }
 
 // Regression: what to reinforce went with the student's first summary, even
@@ -202,13 +237,21 @@ async fn what_to_reinforce_waits_for_a_summary_with_answers_and_comes_once(pool:
 
     let sent = mailed(&app);
     assert_eq!(sent.len(), 3);
-    // The balance goes with the first summary. The silent session counts
-    // against the trial: two of four are used.
-    assert!(sent[0].contains("\n\nTe quedan 2 sesiones gratis."), "{}", sent[0]);
-    assert!(!tells_what_to_reinforce(&sent[0]), "{}", sent[0]);
+    // The balance goes with the first summary, with word that what to
+    // reinforce will come. The silent session counts against the trial: two
+    // of four are used.
+    assert!(
+        sent[0].contains(
+            "\n\nCuando resuelva retos con Aule, te enviaremos los temas que conviene reforzar.\n\nTe quedan 2 sesiones gratis."
+        ),
+        "{}",
+        sent[0]
+    );
+    assert!(!sent[0].contains("Para reforzar"), "{}", sent[0]);
     // What to reinforce waits for the first summary with answers.
     assert!(sent[1].contains("\n\nPara reforzar\n• Tercios\n"), "{}", sent[1]);
     assert!(!sent[1].contains("gratis") && !sent[1].contains("Cuartos"), "{}", sent[1]);
+    assert!(!sent[1].contains("Cuando resuelva"), "{}", sent[1]);
     // And comes once: later misses are not mailed as a new list.
     assert!(!tells_what_to_reinforce(&sent[2]) && !sent[2].contains("gratis"), "{}", sent[2]);
     assert_eq!(app.count("select count(*) from notices where kind = 'session_summary'").await, 3);
@@ -238,6 +281,7 @@ async fn a_first_challenge_answered_right_is_said_so_once(pool: PgPool) {
         sent[0]
     );
     assert!(!sent[0].contains("Para reforzar") && !sent[0].contains("Mitades"), "{}", sent[0]);
+    assert!(!sent[0].contains("Cuando resuelva"), "{}", sent[0]);
     // That line was what to reinforce: it is not given again with the next misses.
     assert!(!tells_what_to_reinforce(&sent[1]) && !sent[1].contains("gratis"), "{}", sent[1]);
 }
@@ -268,7 +312,8 @@ async fn a_team_session_with_the_student_takes_nothing_from_the_students_first_s
     // The family reads the team's session as it is, with nothing added.
     assert!(!tells_what_to_reinforce(&sent[0]) && !sent[0].contains("gratis"), "{}", sent[0]);
     // A team session does not count against the trial, and only the student's
-    // own session's misses are named.
+    // own session's misses are named. The team session's answers are not the
+    // student's own either: nothing tells of topics to come instead of these.
     assert!(sent[1].contains("\n\nPara reforzar\n• Tercios\n\nTe quedan 3 sesiones gratis."), "{}", sent[1]);
     assert!(!sent[1].contains("Cuartos"), "{}", sent[1]);
 }
