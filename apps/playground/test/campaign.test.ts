@@ -112,7 +112,7 @@ test("in Facebook's or Instagram's browser the way to the browser is said right 
       const line = entry.indexOf(`<p class="entry-browser" data-i18n="entry.open_in_browser">${words.entry.open_in_browser}</p>`);
       assert.ok(line !== -1, language);
       assert.ok(line < entry.indexOf('class="controls ways entry-card"'), language);
-      assert.match(entry, /<div class="provider google-row" data-google="" hidden>/);
+      assert.match(entry, /<div class="provider google-row" data-google(?:="")? hidden>/);
     }
   }
 });
