@@ -52,13 +52,23 @@ test("A05 asks one thing a step, and the microphone only on its own step", async
   expect(await title.evaluate((heading) => getComputedStyle(heading, "::after").content)).toBe("none");
   expect(await asks(page)).toBe(0);
 
-  // The microphone alone, asked for now; no failure's words while it works. Its step starts the session,
-  // by voice: there is no sound test and no third step with one line (AUL-59).
+  // The microphone alone, asked for now; no failure's words while it works. Its step teaches the session's way
+  // to talk and starts the session, by voice: no sound test, and no third step with one line (AUL-59).
   await next.press("Enter");
-  await expect(title).toHaveText("Prueba tu micrófono");
+  await expect(title).toHaveText("Así hablas con Aule");
   await expect(title).toBeFocused();
   await expect(page.locator("#pets")).toBeHidden();
-  await expect(page.locator("#lobby-mic")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#lobby-teach")).toHaveText(/barra espaciadora|el botón/);
+  const talk = page.locator("#lobby-talk");
+  await expect(talk).toBeEnabled();
+  await expect(talk).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("#check-status")).toHaveText("");
+  // The space bar holds it, wherever the focus is, and letting go ends it.
+  await page.keyboard.down("Space");
+  await expect(talk).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#check-status")).toHaveText("Sigue pulsando mientras hablas.");
+  await page.keyboard.up("Space");
+  await expect(talk).toHaveAttribute("aria-pressed", "false");
   await expect(page.locator("#mic-retry")).toBeHidden();
   await expect(page.locator("#sound-test")).toHaveCount(0);
   await expect(next).toBeHidden();
@@ -70,7 +80,7 @@ test("A05 asks one thing a step, and the microphone only on its own step", async
   await page.goBack();
   await expect(title).toHaveText("Antes de empezar");
   await page.goForward();
-  await expect(title).toHaveText("Prueba tu micrófono");
+  await expect(title).toHaveText("Así hablas con Aule");
 
   // «Volver» one step back; the microphone already checked is not asked for again.
   await back.press("Enter");
@@ -88,7 +98,8 @@ test("A05 asks one thing a step, and the microphone only on its own step", async
 test("a refused microphone says so on its step, and the session starts by typing", async ({ page }) => {
   await openLobby(page, "refused");
   await page.locator("#lobby-next").press("Enter");
-  await expect(page.locator("#a05-title")).toHaveText("Prueba tu micrófono");
+  await expect(page.locator("#a05-title")).toHaveText("Así hablas con Aule");
+  await expect(page.locator("#lobby-talk")).toBeDisabled();
   await expect(page.locator("#mic-retry")).toBeVisible();
   await expect(page.locator("#check-help")).not.toBeEmpty();
   await expect(page.locator("#join")).toHaveText("Empezar escribiendo");

@@ -32,7 +32,7 @@ export default {
     first: "Primera tutoría",
     sign_in: "Entra a Aule con tu cuenta familiar. La primera vez, revisa tu autorización, toca «Autorizo» y escribe el nombre o apodo del alumno.",
     choose: "Elige al alumno y abre su sesión. Puede traer una tarea, preparar una evaluación, revisar una que ya dio o explorar un tema nuevo.",
-    start: "En «Antes de empezar», elige la apariencia de Aule, tu tutor, como el cuy o el gato; en «Prueba tu micrófono», habla y mira que la barra se mueva. También puedes empezar escribiendo si prefieres usar el teclado.",
+    start: "En «Antes de empezar», elige la apariencia de Aule, tu tutor, como el cuy o el gato; en «Así hablas con Aule», mantén presionada la barra espaciadora, o el botón en un celular, y di «Hola, Aule». También puedes empezar escribiendo si prefieres usar el teclado.",
     conversation: "Voz y escritura",
     talk: "Para pedir una pista, cuéntale a Aule qué intentaste y en qué paso te quedaste. Si aparece la barra «Mantén pulsado para hablar», mantenla pulsada mientras explicas tu idea.",
     type: "Durante la tutoría también puedes escribir en la caja «Escríbele a Aule…». Desplázate hacia arriba para releer una respuesta y toca «Ir al último mensaje» para seguir la conversación.",
@@ -721,7 +721,10 @@ export default {
     // A05: its title and line, and its round buttons with what each says it is.
     a05_title: "Antes de empezar",
     // A05 in steps (D61): the second's title and the third's, and «Seguir» from one to the next.
-    mic_title: "Prueba tu micrófono",
+    // The microphone's step teaches the session's way to talk (AUL-59, D66).
+    mic_title: "Así hablas con Aule",
+    hold_key: "Mantén presionada la barra espaciadora y di «Hola, Aule».",
+    hold_touch: "Mantén pulsado el botón y di «Hola, Aule».",
     ready_title: "Todo está listo",
     lobby_next: "Seguir",
     // A05's mascots (AUL-11): the question over them and each animal's name (mascots.js MASCOTS).
@@ -740,14 +743,11 @@ export default {
     mic_permission: "Para hablar, permite el acceso al micrófono en tu navegador.",
     joining: "Abriendo la sesión…",
     mic_label: "Micrófono",
-    mic_on: "Tu micrófono está encendido.",
-    mic_off: "Tu micrófono está apagado.",
     mic_active_short: "Micrófono activo",
     mic_off_short: "Micrófono apagado",
     cam_label: "Cámara",
-    // A05's check: César's line under the bar (Pendiente 260:654), then what the status line says.
-    check_line: "Si la barra se mueve cuando hablas, Aule te escucha.",
-    check_prompt: "Di «Hola, Aule» y mira la barra.",
+    // A05's check, which hears only while the button is held: what the status line says.
+    check_prompt: "Sigue pulsando mientras hablas.",
     check_heard: "Te escucho.",
     check_quiet: "Acércate un poco y habla como siempre.",
     check_other_app: "Si otra app está usando el micrófono, ciérrala y toca «Intentar otra vez».",

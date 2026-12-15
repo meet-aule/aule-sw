@@ -91,6 +91,7 @@ function page(address: string, recovery: Error | { available: boolean; [key: str
     ${statementSource(app, "const STEP_TITLES ")}
     ${["showLobbyStep", "toLobbyReady", "showRecoverable", "offerRecovery", "screenAddress"].map((name) => source(app, name)).join("\n")}
     function askForMicrophone() {}
+    function releaseLobbyTalk() {}
     // home.js's study(), for the student whose session a reload left open: A05.
     function study(id) {
       studied.push(id);
@@ -196,8 +197,8 @@ test("a step A05 moves to in place keeps a repeat tap from landing on it, as a s
   // Long after A05 showed, a tap on a face chooses it, and the lobby moves to the microphone's step.
   assert.equal(browser.click("pet-cuy", 5000, 120, 500, 1, "touch"), true);
   browser.restep("mic");
-  assert.equal(browser.click("lobby-mic", 5150, 121, 501, 1, "touch"), false, "the same finger again");
-  assert.equal(browser.click("lobby-mic", 5200, 300, 500, 1, "touch"), true, "a tap elsewhere is a new choice");
+  assert.equal(browser.click("lobby-talk", 5150, 121, 501, 1, "touch"), false, "the same finger again");
+  assert.equal(browser.click("lobby-talk", 5200, 300, 500, 1, "touch"), true, "a tap elsewhere is a new choice");
   assert.equal(browser.click("lobby-next", 7000, 120, 500, 1, "touch"), true, "and later, the same place too");
 });
 

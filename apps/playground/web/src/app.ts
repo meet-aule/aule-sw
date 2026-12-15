@@ -163,7 +163,7 @@ function startError(body: SessionError) {
 
 // These controls are mounted by the session and lobby page components.
 function $(id: "mascot" | "entry-face" | "ended-face" | "check-face" | `pet-${string}`): WobnimoMascotElement;
-function $(id: "answer-send" | "board-live" | "board-next" | "board-prev" | "board-toggle" | "cam" | "cam-cancel" | "cam-send" | "join" | "lobby-mic" | "lobby-next" | "mic" | "restart" | "resume" | "talk" | "upload"): HTMLButtonElement;
+function $(id: "answer-send" | "board-live" | "board-next" | "board-prev" | "board-toggle" | "cam" | "cam-cancel" | "cam-send" | "join" | "lobby-next" | "lobby-talk" | "mic" | "restart" | "resume" | "talk" | "upload"): HTMLButtonElement;
 function $(id: "answer-text" | "board-width" | "typed" | "upload-file"): HTMLInputElement;
 function $(id: "explanation-text"): HTMLTextAreaElement;
 function $(id: "board-width-value"): HTMLOutputElement;
@@ -2661,8 +2661,9 @@ function startCheck() {
 
 function onLobbyLevel(level: number, now: number) {
   if (!check) return;
-  // Nothing counts while the microphone is off.
-  const counted = wanted.mic ? level : 0;
+  // Only the held button hears, as the session's does (AUL-59); its level runs along the button's foot.
+  const counted = wanted.mic && lobbyHolding ? level : 0;
+  $("lobby-level").style.width = `${Math.round(counted * 100)}%`;
   check.levels.push({ at: now, level: counted });
   while (check.levels.length && check.levels[0].at < now - WINDOW_MS - 200) check.levels.shift();
   if (counted >= VOICE) check.voiceAt = now;
@@ -2681,11 +2682,13 @@ function showCheck(now = performance.now()) {
   if (micTrouble) key = micTrouble;
   else if (!mediaReady && wanted.mic) key = "mic_permission";
   else if (check && wanted.mic) {
-    const quiet = now - (check.voiceAt ?? check.since);
-    // No word of another app while the bar moves: something is heard, if not yet a voice. A soft
-    // voice moves the bar without being heard, and is told to come closer.
+    // The hints count only while the button is held: a student who has not pressed it yet is told how by
+    // the line above it. No word of another app while the bar moves: something is heard, if not yet a voice.
+    // A soft voice moves the bar without being heard, and is told to come closer.
+    const quiet = now - Math.max(check.voiceAt ?? -Infinity, lobbyHeldAt);
     const moving = check.movedAt != null && now - check.movedAt < BAR_STILL_MS;
     if (check.heard) key = "check_heard";
+    else if (!lobbyHolding) key = "";
     else if (quiet >= HINTS_MS[1] && !moving) key = "check_other_app";
     else if (quiet >= HINTS_MS[0]) key = "check_quiet";
     else key = "check_prompt";
@@ -2746,15 +2749,10 @@ function stopPreview(session = false) {
 function showPreview() {
   const audio = preview?.getAudioTracks()[0];
   if (audio) audio.enabled = wanted.mic;
-  // The bar and its line, while there is a microphone on to measure.
-  const measured = Boolean(audio) && wanted.mic;
-  $("level").hidden = !measured;
-  $("level-line").hidden = !measured;
-  // A microphone that cannot be used is neither on nor off: its button cannot
-  // be pressed (dashed, D14), and its sentence says so.
-  setRound($("lobby-mic"), wanted.mic && mediaReady);
-  $("lobby-mic").disabled = joiningLobby || Boolean(micTrouble) || (wanted.mic && !mediaReady);
-  if (micTrouble) writeWords($("lobby-mic-text"), "mic_unavailable");
+  // The talk button holds once the microphone answers; while it cannot be used it cannot be pressed (the
+  // session's grey), and the check says why.
+  $("lobby-talk").disabled = joiningLobby || Boolean(micTrouble) || !mediaReady;
+  if ($("lobby-talk").disabled) releaseLobbyTalk();
   showLobbyActions();
 }
 
@@ -2823,12 +2821,16 @@ type LobbyStep = "pet" | "mic" | "ready";
 // Each step's title, a key of first-steps.js. The last step's is the open session's question while there is one.
 const STEP_TITLES: Record<LobbyStep, string> = { pet: "a05_title", mic: "mic_title", ready: "ready_title" };
 let lobbyStep: LobbyStep = "pet";
+// Whether A05's talk button is held now (the microphone's step), and since when.
+let lobbyHolding = false;
+let lobbyHeldAt = 0;
 // Whether this showing of A05 asked for the microphone yet: once is enough, «Intentar otra vez» asks again.
 let micAsked = false;
 
 /** Shows A05's step and what goes with it: its part of the screen, its title and the buttons of its foot. */
 function showLobbyStep(step: LobbyStep) {
   lobbyStep = step;
+  if (step !== "mic") releaseLobbyTalk();
   const ready = step === "ready";
   const open = ready && Boolean(recoverable);
   $("pets").hidden = step !== "pet";
@@ -2890,10 +2892,11 @@ function openLobby() {
   faceSpeaksUntil = 0;
   // A05's words, in the student's language; nothing of the last showing's.
   showPets();
-  nameRound($("lobby-mic"), "mic_label");
+  writeWords($("lobby-talk-label"), "talk_hold");
+  // The space bar where there is a keyboard, the button where a finger is all there is.
+  writeWords($("lobby-teach"), matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches ? "hold_touch" : "hold_key");
   writeWords($("lobby-back"), "back");
   writeWords($("lobby-next"), "lobby_next");
-  writeWords($("level-line"), "check_line");
   writeWords($("mic-retry"), "retry");
   checkLine = null;
   showLobbyStep("pet");
@@ -2931,7 +2934,7 @@ async function askMicrophone() {
   mediaReady = !trouble;
   if (preview) {
     startCheck();
-    meter = startMeter(preview, $("level").querySelector("span"), onLobbyLevel);
+    meter = startMeter(preview, null, onLobbyLevel);
     if (!meter) check = null;
   }
   showPreview();
@@ -3382,19 +3385,32 @@ $("enable-playback").addEventListener("click", async () => {
   }
 });
 
-$("lobby-mic").addEventListener("click", () => {
-  if (micTrouble || joiningLobby) return;
-  wanted.mic = !wanted.mic;
-  if (!wanted.mic) {
-    ++lobbyAsked;
-    stopLobbyMicrophone();
-    mediaReady = false;
-  } else if (!preview) {
-    return askMicrophone();
-  }
-  showPreview();
+// A05's practice of the session's way to talk (AUL-59): the button held by a finger or the mouse, or the
+// space bar wherever the focus is but a field or another button; let go, or a lost focus, ends it.
+function holdLobbyTalk() {
+  if (lobbyHolding || $("lobby-talk").disabled || lobbyStep !== "mic" || current() !== "a05") return;
+  lobbyHolding = true;
+  lobbyHeldAt = performance.now();
+  $("lobby-talk").setAttribute("aria-pressed", "true");
   showCheck();
+}
+
+function releaseLobbyTalk() {
+  if (!lobbyHolding) return;
+  lobbyHolding = false;
+  $("lobby-talk").setAttribute("aria-pressed", "false");
+  $("lobby-level").style.width = "0%";
+  showCheck();
+}
+
+$("lobby-talk").addEventListener("pointerdown", (event) => {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  $("lobby-talk").setPointerCapture?.(event.pointerId);
+  holdLobbyTalk();
 });
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) $("lobby-talk").addEventListener(type, releaseLobbyTalk);
+$("lobby-talk").addEventListener("contextmenu", (event) => event.preventDefault());
 
 $("mic-retry").addEventListener("click", () => askMicrophone());
 
@@ -3595,7 +3611,7 @@ $("talk").addEventListener("contextmenu", (event) => event.preventDefault());
 // wherever the focus happens to be, a button just tapped included. The board's
 // tab is one: a tool just used leaves the keyboard there (session-tools.ts).
 // «Reportar» under a line of Aule's is another, and never reports with it.
-const SPACE_TALKS = ["talk", "cam", "cam-send", "cam-cancel", "tools-tab"];
+const SPACE_TALKS = ["talk", "lobby-talk", "cam", "cam-send", "cam-cancel", "tools-tab"];
 const typing = (target: Partial<Element> | null) => !!target?.tagName && ["INPUT", "SELECT", "TEXTAREA", "BUTTON"].includes(target.tagName) && !SPACE_TALKS.includes(target.id ?? "") && !target.closest?.(".choices") && !target.closest?.(".report-line");
 const spaceTalks = (event: KeyboardEvent) => event.code === "Space" && manualTurns && current() === "session" && !typing(event.target);
 document.addEventListener("keydown", (event) => {
@@ -3610,6 +3626,18 @@ document.addEventListener("keyup", (event) => {
 });
 // A turn nobody is holding any more is dropped, not sent.
 window.addEventListener("blur", () => stopTalking("cancel_turn"));
+// And A05's practice of it.
+const spacePractises = (event: KeyboardEvent) => event.code === "Space" && current() === "a05" && lobbyStep === "mic" && !typing(event.target);
+document.addEventListener("keydown", (event) => {
+  if (!spacePractises(event)) return;
+  event.preventDefault();
+  if (!event.repeat) holdLobbyTalk();
+});
+document.addEventListener("keyup", (event) => {
+  if (spacePractises(event)) event.preventDefault();
+  if (event.code === "Space") releaseLobbyTalk();
+});
+window.addEventListener("blur", releaseLobbyTalk);
 
 $("device").addEventListener("click", () => {
   inkMode = !inkMode;

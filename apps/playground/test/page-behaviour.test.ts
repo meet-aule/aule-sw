@@ -33,7 +33,7 @@ function elements(document: { activeElement: object | null } = { activeElement: 
     type Handler = (event?: ListEvent) => void;
     return {
       id, hidden: false, disabled: false, textContent: "", value: "", min: "", lang: "",
-      dataset: {} as Record<string, string>, listeners: {} as Record<string, Handler>,
+      dataset: {} as Record<string, string>, listeners: {} as Record<string, Handler>, style: {} as Record<string, string>,
       cleared: 0, log: [] as string[],
       replaceChildren() { this.cleared += 1; },
       setAttribute: (name: string, value: string) => attributes.set(name, String(value)),
@@ -220,52 +220,50 @@ test("A05's web-only state is named again to a screen reader: the open session i
 
 // --- The microphone check on A05 ------------------------------------------------------------
 
-test("the check hears the child's voice, and nothing while the microphone is off", () => {
+test("the check hears the child's voice only while the button is held, and nothing while the microphone is off", () => {
   const $ = elements();
   const state = {
     $, check: { levels: [], heard: false, voiceAt: null, movedAt: null },
-    wanted: { mic: true }, faceSpeaksUntil: 0, FACE_SPEAKS_MS: 1200,
+    wanted: { mic: true }, lobbyHolding: true, faceSpeaksUntil: 0, FACE_SPEAKS_MS: 1200,
     WINDOW_MS, VOICE, BAR_MOVES, heard,
     showCheck() {},
   };
   const { onLobbyLevel } = runInNewContext(`${functionSource(app, "onLobbyLevel")}\n({ onLobbyLevel })`, state);
-  // A voice, long enough, passes it; Aule's face answers.
+  // Held, a voice long enough passes it, Aule's face answers, and the level runs along the button.
   for (let now = 0; now < 1000; now += 20) onLobbyLevel(1, now);
   assert.equal(state.check.heard, true);
   assert.ok(state.faceSpeaksUntil > 0);
-  // With the microphone off nothing is heard at all.
+  assert.equal($("lobby-level").style.width, "100%");
+  // Not held, the same voice is not heard (AUL-59: the session's way to talk), and the level stays still.
   state.check = { levels: [], heard: false, voiceAt: null, movedAt: null };
+  state.lobbyHolding = false;
+  for (let now = 0; now < 1000; now += 20) onLobbyLevel(1, now);
+  assert.equal(state.check.heard, false);
+  assert.equal($("lobby-level").style.width, "0%");
+  // With the microphone off nothing is heard at all.
+  state.lobbyHolding = true;
   state.wanted.mic = false;
   for (let now = 0; now < 1000; now += 20) onLobbyLevel(1, now);
   assert.equal(state.check.heard, false);
 });
 
-test("a microphone A05 cannot use is never drawn as on, and its button cannot be pressed (Pendiente 260:716)", () => {
-  const rounds = new Map<string, boolean>();
+test("a microphone A05 cannot use leaves its talk button unpressable, and a held one is let go (Pendiente 260:716)", () => {
   const state = {
-    $: elements(), preview: null, lobbyCamera: null, wanted: { mic: true, cam: false },
-    mediaReady: false, joiningLobby: false, micTrouble: null,
-    setRound: (button: Control, on: boolean) => rounds.set(button.id, on),
-    writeWords: (element: Control, key: string) => {
-      element.textContent = key;
-    },
-    showLobbyActions() {},
+    $: elements(), preview: null, wanted: { mic: true }, mediaReady: false, joiningLobby: false, micTrouble: null as string | null,
+    released: 0, releaseLobbyTalk() { state.released += 1; }, showLobbyActions() {},
   };
   const { showPreview } = runInNewContext(`${functionSource(app, "showPreview")}\n({ showPreview })`, state);
-  const cases = [
-    // [trouble, ready, drawn on, can be pressed]
-    ["mic_blocked", false, false, false],
-    [null, false, false, false],
-    [null, true, true, true],
+  const cases: [string | null, boolean, boolean][] = [
+    ["mic_blocked", false, false],
+    [null, false, false],
+    [null, true, true],
   ];
-  for (const [trouble, ready, on, pressable] of cases) {
+  for (const [trouble, ready, pressable] of cases) {
     Object.assign(state, { micTrouble: trouble, mediaReady: ready });
-    state.$("lobby-mic-text").textContent = "";
     showPreview();
-    assert.equal(rounds.get("lobby-mic"), on, `${trouble} ${ready}`);
-    assert.equal(state.$("lobby-mic").disabled, !pressable, `${trouble} ${ready}`);
-    assert.equal(state.$("lobby-mic-text").textContent, trouble ? "mic_unavailable" : "", "the sentence says it cannot be used");
+    assert.equal(state.$("lobby-talk").disabled, !pressable, `${trouble} ${ready}`);
   }
+  assert.equal(state.released, 2, "each time it cannot be pressed, a hold is let go");
 });
 
 // --- The session's lines ------------------------------------------------------------------
@@ -697,7 +695,7 @@ test("words of session-messages.js and first-steps.js are marked with the langua
 test("A05's status line is never hidden, only empty, so a screen reader hears the open session as it is drawn", () => {
   const $ = elements();
   const state = {
-    $, recoverable: null, readdress() {}, lobbyStep: "ready",
+    $, recoverable: null, readdress() {}, lobbyStep: "ready", releaseLobbyTalk() {},
     // As app.ts's: A05 on its last step in place (D61).
     toLobbyReady() {
       state.lobbyStep = "ready";

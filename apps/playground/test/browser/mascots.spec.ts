@@ -140,7 +140,7 @@ for (const language of ["es", "en"] as const) {
     await page.locator("#pet-name-hop").click();
     await expect(page.locator("#lobby-check")).toBeVisible();
     await expect(pets).toBeHidden();
-    await expect(page.locator("#a05-title")).toHaveText(language === "es" ? "Prueba tu micrófono" : "Try your microphone");
+    await expect(page.locator("#a05-title")).toHaveText(language === "es" ? "Así hablas con Aule" : "This is how you talk to Aule");
     await expect.poll(() => page.evaluate(() => document.querySelector<HTMLInputElement>("#pets :checked")?.value)).toBe("hop");
     // Choosing keeps nothing yet; starting the session does.
     expect(seen.kept).toEqual([]);

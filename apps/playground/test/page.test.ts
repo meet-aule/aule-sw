@@ -613,21 +613,24 @@ test("the child's microphone check stays on the device, without recording, recog
   }
 });
 
-test("a microphone A05 cannot use is said in a status line, and its button drawn as one that cannot be pressed (Pendiente 260:716)", () => {
+test("a microphone A05 cannot use is said in a status line, and its talk button cannot be pressed (Pendiente 260:716, D66)", () => {
   // The status line is in the tree before its words: never hidden, only empty.
   const status = html.match(/<p[^>]*\bid="check-status"[^>]*>/)?.[0] ?? "";
   assert.match(status, /role="status"/);
   assert.doesNotMatch(status, /\bhidden\b/);
-  assert.match(html, /<div id="level" class="level" aria-hidden="true">/);
   assert.match(html, /<wobnimo-mascot id="check-face"[^>]*aria-hidden="true"/);
-  // A microphone that cannot be used is not drawn as on and cannot be pressed: page-behaviour.test.ts runs
-  // showPreview; lobby-entry.test.ts runs a denied microphone through to typing; first-steps.test.ts
-  // holds the words for each cause.
-  assert.match(css, /\.round-toggle:disabled \{\s*border-style: dashed;/);
+  // The practice's button is the session's talk bar, its level along its foot, held by the space bar too; it
+  // starts unpressable, until the microphone answers. page-behaviour.test.ts runs showPreview and the check;
+  // lobby-entry.test.ts runs a denied microphone through to typing; first-steps.test.ts holds the words.
+  const talk = html.match(/<button[^>]*id="lobby-talk"[\s\S]*?<\/button>/)?.[0] ?? "";
+  assert.match(talk, /class="talk"/);
+  assert.match(talk, /aria-pressed="false"/);
+  assert.match(talk, /aria-keyshortcuts="Space"/);
+  assert.match(talk, /\bdisabled\b/);
+  assert.match(talk, /<span class="talk-level" aria-hidden="true"><span id="lobby-level"><\/span><\/span>/);
+  assert.match(css, /\.talk:disabled \{\s*background: var\(--line\);/);
   assert.match(html, /id="join-status"[^>]*role="status"/);
 });
-
-// The sound test's chime cannot pass the microphone check for the child: page-behaviour.test.ts runs it.
 
 test("the talk bar keeps its label in a span of its own, next to its level, and its coach is a status above it", () => {
   const talk = html.match(/<button[^>]*id="talk"[\s\S]*?<\/button>/)?.[0] ?? "";
@@ -1150,7 +1153,6 @@ test("a child's screen says one short sentence an element, and what only an adul
   assert.doesNotMatch(html, /Si el botón es de color/);
   // The round buttons say what they are, by first-steps.js's keys.
   for (const [id, on, off] of [
-    ["lobby-mic-text", "mic_on", "mic_off"],
     ["mic-text", "mic_active_short", "mic_off_short"],
   ]) {
     assert.match(html, new RegExp(`id="${id}" data-on="${on}" data-off="${off}"`), id);
@@ -1243,8 +1245,7 @@ test("the interview is offered on the home after the first session, and its save
 
 test("each new state of the first steps names where it comes from in the Figma, or says it is web-only", () => {
   const a05 = scripts["screens/DeviceLobby/DeviceLobby.tsx"];
-  assert.match(a05, /Pendiente · Sesión del alumno 260:654 \(the bar and its line\), 260:716 \(blocked\)/);
-  assert.match(a05, /web-only state of A05 \(260:654\): the check/);
+  assert.match(a05, /Step 2 \(AUL-59, D66\): how to talk with Aule/);
   const session = scripts["screens/LiveSession/LiveSession.tsx"];
   assert.match(session, /A16 Hola, soy Aule \(no longer in the file, only in its version history; no Vigente counterpart\), first run/);
   assert.match(session, /web-only state of the session: Aule did not arrive/);
