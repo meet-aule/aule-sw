@@ -65,6 +65,26 @@ test("the Andean layer is gone, and the favicon and touch icons stay", () => {
   }
 });
 
+test("a shared link to the page shows a short card with the site's image", () => {
+  const card = (property: string) => html.match(new RegExp(`<meta property="og:${property}" content="([^"]*)"[^>]*/>`))?.[1];
+  // Crawlers run no script: they read the page's own language, and language.js rewrites the card as it does the description.
+  assert.equal(card("title"), es.page.title);
+  assert.equal(card("description"), es.page.card);
+  assert.equal(card("image"), es.page.card_image);
+  for (const [property, key] of [["title", "title"], ["description", "card"], ["image", "card_image"], ["image:alt", "card_image_alt"]]) {
+    assert.match(html, new RegExp(`<meta property="og:${property}" content="[^"]*" data-i18n-attr="content:page\\.${key}" />`), property);
+  }
+  assert.match(en.page.card_image, /-en-v\d+\.png$/);
+  // Few words: a card in a group's feed is read at a glance.
+  assert.ok((card("description") ?? "").split(" ").length <= 8, card("description"));
+  // Crawlers need an absolute address, and the image is 1200 by 630, as the card draws it.
+  assert.match(card("image") ?? "", /^https:\/\/meetaule\.com\/img\/og-brand-es-v\d+\.png$/);
+  assert.equal(card("image:width"), "1200");
+  assert.equal(card("image:height"), "630");
+  assert.ok(card("image:alt"));
+  assert.match(html, /<meta name="twitter:card" content="summary_large_image" \/>/);
+});
+
 test("the page's fonts are its own: Inter and Source Serif 4 from fonts/, nothing from elsewhere", async () => {
   const urls = [...css.matchAll(/url\(\s*["']?([^"')]+)/g)].map(([, url]) => url);
   assert.ok(urls.length > 0);
