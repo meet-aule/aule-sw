@@ -408,6 +408,10 @@ html[data-family] .add-row input:placeholder-shown { text-overflow: ellipsis; }
 
 .known li details { grid-column: 1 / -1; padding-inline-start: 12px; }
 .known summary { cursor: pointer; color: var(--muted); }
+@media (pointer: coarse) {
+  /* A whole target under a finger (D21). */
+  .known summary { min-height: 44px; padding-block: 12px; }
+}
 
 .known li.none {
   border-bottom: 0;
