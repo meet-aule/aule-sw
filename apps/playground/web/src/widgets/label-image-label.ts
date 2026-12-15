@@ -178,14 +178,26 @@ export function mountLabelImage(host: AnswerHost): AnswerWidget {
     const name = held;
     held = null;
     if (name !== null && !labels[i].includes(name)) choose(name);
-    else show();
+    // A name tapped first and now its marker: the pair is made, and the marker is put down. Left in
+    // hand, it took the next name tapped, which was meant for the next marker.
+    if (name !== null && !toChoices) active = null;
+    show();
     if (toChoices) choiceButtons[0]?.focus();
   }
 
   // A name beside the picture: the marker in hand's, as its button under the picture is; with none, held.
   function tapName(c: number) {
     if (locked) return;
-    if (active !== null) return choose(c);
+    if (active !== null) {
+      choose(c);
+      // One name to a marker: the pair is made and the marker is put down, as when the name came
+      // first. A marker that takes several keeps the hand until another is taken.
+      if (!several) {
+        active = null;
+        show();
+      }
+      return;
+    }
     held = held === c ? null : c;
     show();
   }

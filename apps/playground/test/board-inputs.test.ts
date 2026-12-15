@@ -340,16 +340,16 @@ test("a tap on the drawing's box takes its field, and a finger's brings the keys
     target.dispatchEvent(new board.window.PointerEvent("pointerdown", { bubbles: true, pointerType }));
     target.dispatchEvent(new board.window.MouseEvent("click", { bubbles: true }));
   };
-  // A page of the tests has no layout: a board 188 px tall, its keys 290 px down it and their third
-  // row out of sight, as on a 360 × 584 phone.
+  // A page of the tests has no layout: a board 188 px tall with its keys 290 px down it, as on a
+  // 360 × 584 phone, where the keypad (318 px) cannot fit under the field.
   const at = (element: Element, top: number, bottom: number) => Object.assign(element, { getBoundingClientRect: () => ({ top, bottom }) });
-  const lay = () => {
-    at(board.element, 0, 188);
-    at(board.element.querySelector(".keypad")!, 290, 608);
-    at(board.element.querySelector(".keypad")!.children[2], 398, 446);
-    at(field(), 230, 282);
+  const lay = (tall: number, keys = 290, typed = keys - 60) => {
+    at(board.element, 0, tall);
+    at(board.element.querySelector(".keypad")!, keys, keys + 318);
+    at(field(), typed, typed + 52);
+    board.element.scrollTop = 0;
   };
-  lay();
+  lay(188);
   assert.notEqual(board.document.activeElement, field());
   // A mouse has a keyboard beside it: the field takes its place and nothing moves.
   tap(box(), "mouse");
@@ -363,14 +363,22 @@ test("a tap on the drawing's box takes its field, and a finger's brings the keys
   assert.equal(board.element.scrollTop, 290);
   // The question over the box takes a finger as the box does.
   board.element.scrollTop = 0;
-  board.document.body.focus();
   field().blur();
   tap(board.element.querySelector("svg text")!, "touch");
   assert.equal(board.document.activeElement, field());
   assert.equal(board.element.scrollTop, 290);
-  // Nothing moves when the digits show.
-  board.element.scrollTop = 0;
-  at(board.element.querySelector(".keypad")!.children[2], 100, 148);
+  // A board the keypad fits in (a tablet, a tall phone) scrolls no further than its last row needs:
+  // the fraction's bar and the key that erases come into sight, and the question stays as far as it can.
+  lay(500);
+  tap(box(), "touch");
+  assert.equal(board.element.scrollTop, 108);
+  // Scrolled past its first rows, under the field that stays at the box's top, it comes back from them.
+  lay(500, -100, 0);
+  board.element.scrollTop = 400;
+  tap(field(), "touch");
+  assert.equal(board.element.scrollTop, 300);
+  // Nothing moves when the whole keypad shows.
+  lay(700);
   tap(box(), "touch");
   assert.equal(board.element.scrollTop, 0);
   board.press("3");

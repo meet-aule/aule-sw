@@ -281,6 +281,19 @@ test.describe("the photo on a touch screen", () => {
     }
     await page.setViewportSize({ width: 375, height: 812 });
     await expect(page.locator(".session-chat")).toBeVisible();
+    // Regression: on a phone on its side what the camera sees was 105 px tall at 740 × 360, with
+    // «Listo» and «Cancelar» 4 px apart under it. They stand beside it, one over the other.
+    for (const [width, height] of [[740, 360], [667, 375], [568, 320]]) {
+      await page.setViewportSize({ width, height });
+      const view = (await page.locator("#camera-view").boundingBox())!;
+      const send = (await page.locator("#cam-send").boundingBox())!, cancel = (await page.locator("#cam-cancel").boundingBox())!;
+      // 44 px at 568 × 320 and 105 px at 740 × 360 before.
+      expect(view.height, `the picture at ${width} × ${height}`).toBeGreaterThanOrEqual(height === 320 ? 90 : 140);
+      expect(send.x, `«Listo» beside the picture at ${width} × ${height}`).toBeGreaterThanOrEqual(view.x + view.width);
+      expect(cancel.y - (send.y + send.height), `«Cancelar» under «Listo» at ${width} × ${height}`).toBeGreaterThanOrEqual(8);
+      for (const control of ["#cam-send", "#cam-cancel", "#talk", "#tools-tab"]) await expect(page.locator(control), `${control} at ${width} × ${height}`).toBeInViewport({ ratio: 0.99 });
+    }
+    await page.setViewportSize({ width: 375, height: 812 });
     await page.locator("#cam-cancel").tap();
     await page.locator("#tools-tab").tap();
     await page.locator('#tools [data-tool="camera"]').tap();
