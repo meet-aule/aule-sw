@@ -270,7 +270,9 @@ test("one wide bar under the board talks, held by a pointer or the space bar, th
   await within("with a drawing");
 
   const talk = page.locator("#talk");
-  await expect(talk).toHaveText("Mantén pulsado para hablar (o la barra espaciadora)");
+  // The owner's sketch's words alone (D55); the space bar is named to assistive technology.
+  await expect(talk).toHaveText("Mantén pulsado para hablar");
+  await expect(talk).toHaveAttribute("aria-keyshortcuts", "Space");
   const bar = (await talk.boundingBox())!;
   const board = (await page.locator("#whiteboard").boundingBox())!;
   expect(bar.y).toBeGreaterThanOrEqual(board.y + board.height);
@@ -559,7 +561,7 @@ test("on a phone the conversation at its least is its box to type in alone, and 
 test("the tools, the tab, the camera's title and the bar are in the student's language", async ({ page }) => {
   await session(page, { language: "en" });
   await shows(page, CIRCLE);
-  await expect(page.locator("#talk")).toHaveText("Hold to talk (or the space bar)");
+  await expect(page.locator("#talk")).toHaveText("Hold to talk");
   await expect(tab(page)).toHaveText("Tools");
   await tab(page).click();
   await expect(tab(page)).toHaveText("Hide");

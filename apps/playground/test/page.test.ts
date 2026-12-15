@@ -392,7 +392,14 @@ test("the guides and the documentation name the session's controls as the screen
     says(words.docs.board_review, ["tools", "tool_replay", "tool_expand", "tool_print"]);
     says(words.docs.photo, ["tools", "cam_label", "camera_send", "camera_cancel"]);
     assert.ok(!words.docs.photo.includes(words.first.show_work), `${lang}: the photo is taken from the tools`);
+    // The lobby's steps since D61, the box to type in and its link, and the family's own steps.
+    says(words.docs.start, ["a05_title", "mic_title"]);
+    says(words.docs.type, ["type_placeholder", "chat_latest"]);
+    assert.ok(words.docs.sign_in.includes(quoted[lang](words.consent.ok)), `${lang} consent.ok: ${words.docs.sign_in}`);
+    for (const label of [words.nav.home, words.summary.see_summaries]) assert.ok(words.docs.read_summary.includes(quoted[lang](label)), `${lang} ${label}`);
   }
+  // A family's screens say «alumno»; the help says it too.
+  assert.doesNotMatch(JSON.stringify(es.docs), /estudiante/);
 });
 
 test("the guide says the plan in the landing's words, and the child's needs", () => {

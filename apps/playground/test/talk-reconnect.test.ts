@@ -18,7 +18,7 @@ function page() {
     manualTurns: true, talking: false, tutorReady: true, tutorIdentity: "synthetic-tutor",
     wanted: { mic: true }, connectionLost: false, turnGeneration: 0,
     talkStarted: Promise.resolve(false), closingTurn: false,
-    heldAt: 0, talkVoice: null, heldLines: [], touchOnly: true,
+    heldAt: 0, talkVoice: null, heldLines: [],
     performance, setTimeout: setTimeout as (done: () => void, ms: number) => unknown, TALK_TAIL_MS: 5, ParticipantKind: { AGENT: 4 },
     room: {
       remoteParticipants: new Map([["tutor", { kind: 4 }]]),

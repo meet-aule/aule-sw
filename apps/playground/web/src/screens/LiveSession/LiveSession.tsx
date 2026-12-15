@@ -221,11 +221,9 @@ export function LiveSession() {
       <div className="session-actions">
         <button type="button" className="compact" id="enable-playback" hidden></button>
         <p id="talk-coach" className="talk-coach" role="status"></p>
-        <button type="button" id="talk" className="talk" hidden aria-pressed="false">
+        <button type="button" id="talk" className="talk" hidden aria-pressed="false" aria-keyshortcuts="Space">
           <span className="icon" data-icon="mic" aria-hidden="true"></span>
           <span id="talk-label">Mantén pulsado para hablar</span>
-          {/* On a keyboard, the space bar's way: an aside, quieter than the action it names. */}
-          <span className="talk-key" id="talk-key"></span>
           <span className="talk-level" aria-hidden="true"><span id="talk-bar"></span></span>
         </button>
         <button type="button" className="compact" id="mic" hidden aria-pressed="true" aria-label="Micrófono" aria-describedby="mic-text">

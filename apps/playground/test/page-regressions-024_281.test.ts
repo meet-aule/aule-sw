@@ -161,7 +161,7 @@ test("held turns show the talk button alone, marked for its place under the boar
   const main = $("main");
   const state = {
     $, document: { querySelector: () => main }, manualTurns: true, wanted: { mic: true }, tutorReady: true,
-    connectionLost: false, closingTurn: false, talking: false, touchOnly: true,
+    connectionLost: false, closingTurn: false, talking: false,
     writeWords() {}, setTutorState() {}, showCoach() {}, sessionLanguage: () => "es", words: (key: string) => key,
   };
   const showTalk: () => void = runInNewContext(`${functionSource(app, "showTalk")}\nshowTalk`, state);

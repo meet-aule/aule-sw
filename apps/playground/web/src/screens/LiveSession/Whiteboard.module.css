@@ -1052,16 +1052,6 @@ html[data-screen="session"] body {
 }
 
 /* Held, it is copper and says so; its level runs along its bottom edge (LiveSession.module.css). */
-/* The space bar's way, after the action: lighter, so the action is what reads first. */
-.talk-key {
-  font-weight: 400;
-  opacity: 0.8;
-}
-
-.talk-key:empty {
-  display: none;
-}
-
 .talk[aria-pressed="true"] {
   background: var(--copper);
 }
