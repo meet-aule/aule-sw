@@ -161,6 +161,15 @@ test("«Cámara» offers this device's camera and a code for the phone; the phon
   await page.evaluate((drawing) => window.standIn.shows(drawing as never), { ...CIRCLE, title: "Un cuarto" });
   await expect(page.locator("#homework-big")).toBeHidden();
   await expect(page.locator("#board-swap")).toContainText("Tarea");
+  // «Repetir» with the tile in the board's corner: the steps' strip stops short of it, and «Volver
+  // al directo» takes its click. The tile stood over the strip's end.
+  await page.locator("#tools-tab").click();
+  await page.locator('#tools [data-tool="replay"]').click();
+  await expect(page.locator("#board-live")).toBeVisible();
+  const live = (await page.locator("#board-live").boundingBox())!, tile = (await page.locator("#board-swap").boundingBox())!;
+  expect(live.x + live.width, "«Volver al directo» ends before the tile").toBeLessThanOrEqual(tile.x);
+  await page.locator("#board-live").click();
+  await expect(page.locator("#board-controls")).toBeHidden();
 });
 
 // Regression: two quick taps on «Cámara» among the tools skipped the ways to take a photo. The
