@@ -67,6 +67,8 @@
   padding: 0;
   margin-bottom: 8px;
   font: 600 1.125rem/1.4 var(--sans);
+  /* On a narrow phone the line takes two, alike, and «tutor» is not left alone. */
+  text-wrap: balance;
 }
 .pets-row {
   display: grid;
