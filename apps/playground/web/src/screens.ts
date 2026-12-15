@@ -40,8 +40,8 @@ const watchers: AccountWatcher[] = [];
 // appears under the finger. Allow a little movement between the two taps.
 const INK_SETTLE_MS = 300;
 const SETTLE_MS = { a05: 1200 };
-// A family's screens take every tap, but the second of a double click where the last screen's
-// button was: «Sí, guardar» comes up where «Autorizo» was (FIGMA.md D61).
+// A family's screens take every tap, but the second click of a double click (the browser counts it,
+// detail 2) where the last screen's button was: «Sí, guardar» comes up where «Autorizo» was (FIGMA.md D61).
 const PAPER_SETTLE_MS = 600;
 const REPEAT_TAP_RADIUS_PX = 16;
 
@@ -351,7 +351,7 @@ document.addEventListener(
     const here = step ? `${showing}#${step}` : showing;
     const repeatTap = pointer && lastTap && lastTap.screen !== here && now - lastTap.at < SETTLE_MS.a05
       && Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) <= REPEAT_TAP_RADIUS_PX;
-    if (SCREENS[showing]?.surface === "paper" && repeatTap && now - shownAt < PAPER_SETTLE_MS) {
+    if (SCREENS[showing]?.surface === "paper" && repeatTap && event.detail >= 2 && now - shownAt < PAPER_SETTLE_MS) {
       event.preventDefault();
       event.stopImmediatePropagation();
       return;

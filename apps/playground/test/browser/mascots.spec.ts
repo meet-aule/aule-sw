@@ -268,7 +268,8 @@ for (const [name, way, button] of WAYS) {
     const seen = await openLobby(page, "es", way);
     if (way.open) {
       // A session left open goes straight to the last step (D61), with the mascot it had.
-      await expect(page.locator("#lobby-ready")).toBeVisible();
+      await expect(page.locator("#a05-title")).toHaveText("¿Seguimos donde nos quedamos?");
+      await expect(page.locator("#pets")).toBeHidden();
       await expect(page.locator('#pets input[value="cuy"]')).toBeChecked();
     } else {
       await expect(page.getByRole("group", { name: "¿Quién te acompaña hoy?" })).toBeVisible();

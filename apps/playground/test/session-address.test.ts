@@ -209,6 +209,7 @@ test("on a family's screen, the second click of a double click where the last sc
   assert.equal(browser.click("consent-ok", 5000, 400, 600), true);
   browser.go("p04-keep");
   assert.equal(browser.click("keep-yes", 5120, 401, 601, 2), false, "the double click's second");
+  assert.equal(browser.click("keep-yes", 5130, 401, 601), true, "a click of its own, not a double click's second");
   assert.equal(browser.click("keep-yes", 5200, 400, 700), true, "another place");
   assert.equal(browser.click("keep-yes", 5900, 400, 600), true, "the same place, once the screen has settled");
 });
