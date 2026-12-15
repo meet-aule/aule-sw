@@ -67,6 +67,16 @@ with the page's own board for a screen
 checker or plan). For a case that names a thing it also counts, with no judge,
 the turns whose board drew a drawing that cannot stand for it (`stands`).
 
+A turn of a case may be marked `keeps`: what the student says there (an answer,
+a number of their own, talk) asks for no drawing, and the board must stay as it
+was. The report counts those turns (`keeps_turns`) and the ones whose board
+changed (`keeps_changed`), read from the board's revision before and after the
+turn. Among the times code stepped in (`events`), three are for what the
+student asked to see (AUL-52): `asked_drawing`, the turn's first step drew it;
+`refused`, a drawing that did not show it was refused once; `recounted`, an
+object drawn was given the one they asked for. A reply asked again for it is
+`asked_again:asked`.
+
 Read a run's verdicts only as far as the judge reads the known pairs of
 `board-image.ts` (an invented line over its drawing, with the verdict a person
 gives): `--pairs` asks the judge about each, with no tutor and no model, and

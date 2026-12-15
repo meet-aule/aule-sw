@@ -1354,6 +1354,10 @@ def conversation(*turns):
         [("assistant", "Acércalo un poco a la cámara."), ("user", "¿Así?")],
         [("assistant", "How did it go?"), ("user", "Look, I wrote it here.")],
         [("user", "Te muestro mi tarea.")],
+        [("assistant", "Let me see."), ("user", "Look at my work.")],
+        [("user", "Does this look like a hexagon?")],
+        # The line said while a tool works is passed over: the tutor's line before it asked.
+        [("assistant", "Show me how you did it."), ("user", "Here."), ("assistant", "Let me see.")],
     ],
 )
 def test_the_camera_is_looked_at_when_work_is_shown_or_asked_for(turns):
@@ -1374,6 +1378,15 @@ def test_the_camera_is_looked_at_when_work_is_shown_or_asked_for(turns):
         # Naming the homework is not showing it.
         [("user", "Tengo tarea de fracciones en mi cuaderno.")],
         [("user", "Enséñame a sumar fracciones.")],
+        # Regression: AUL-52, the line said while a tool works ("Let me see.") read
+        # as asking to see the work, and asking what a fraction looks like as
+        # showing it: both turned off every check of the reply against the board.
+        [("user", "Okay. Is two fourths the same amount? Show me."), ("assistant", "Let me see.")],
+        [("assistant", "Here are three fifths."), ("user", "And what does one fifth look like?")],
+        # Nor is an answer that says what the drawing looks like.
+        [("assistant", "What fraction is shaded?"), ("user", "That looks like one half.")],
+        [("assistant", "What fraction is shaded?"), ("user", "This looks like three fourths.")],
+        [("user", "I think that looks like a half.")],
         [],
     ],
 )

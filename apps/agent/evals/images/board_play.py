@@ -12,7 +12,9 @@ Chromium (AULE_EVAL_BROWSER), ANTHROPIC_API_KEY and TYPESAFE_API_KEY.
     uv run python evals/images/board_play.py --live --output /tmp/board-play
 
 The report retains counts and scores only. The requested shape (stands) and
-the broader image verdict (board_judge) are separate measures. Pass --say
+the broader image verdict (board_judge) are separate measures. A turn marked
+`keeps` must leave the board as it was: one whose board changed counts as a
+redraw nobody asked for (keeps_changed). Pass --say
 to print the synthetic dialogue locally. The ledger in the output directory
 bounds cumulative cost across runs, including calls with unknown usage.
 
@@ -52,6 +54,11 @@ EVENTS = {
     "a reply was asked again": "asked_again",
     "unbacked sentences left out of a reply": "left_out",
     "fraction shape matched to example": "redrawn",
+    # What the student asked to see (``depiction.wanted``): the first step drew
+    # it, a drawing that did not show it was refused, an object drawn was theirs.
+    "asked drawing selected": "asked_drawing",
+    "drawing refused for the request": "refused",
+    "counted object matched to the request": "recounted",
 }
 
 
@@ -124,6 +131,7 @@ def summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """What a run found, over every turn of every case and repetition."""
     turns = [turn for row in rows for turn in row["turns"]]
     named = [turn for turn in turns if turn["stands"] is not None]
+    keeps = [turn for turn in turns if turn.get("keeps") is True]
     events: Counter[str] = Counter()
     for row in rows:
         events.update(row["events"])
@@ -136,6 +144,9 @@ def summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "drawn_as_named": sum(turn["stands"] is True for turn in named),
         "drawn_other": sum(turn["drawn"] is not None and not turn["stands"] for turn in named),
         "not_drawn": sum(turn["drawn"] is None for turn in named),
+        # Turns that must leave the board as it was, and those whose board changed.
+        "keeps_turns": len(keeps),
+        "keeps_changed": sum(turn.get("changed") is True for turn in keeps),
         "drawn": dict(Counter(str(turn["drawn"]) for turn in turns)),
         "events": dict(events),
         "judge_input_tokens": sum(turn["input_tokens"] or 0 for turn in turns),
@@ -245,6 +256,11 @@ async def live(args: argparse.Namespace) -> int:
             "input_tokens": found["input_tokens"],
         }
 
+    async def revision() -> object:
+        """The board's revision now: every drawing that goes up changes it."""
+        view = json.loads(await screen.exchange({"read": True})).get("view")
+        return view.get("revision") if isinstance(view, dict) else None
+
     async def pair(known: dict[str, Any]) -> dict[str, Any]:
         """A known line over its drawing, read by the judge."""
         await screen.ask({"open": known.get("language", "es")})
@@ -287,6 +303,7 @@ async def live(args: argparse.Namespace) -> int:
                 await (await session.start(agent=tutor, session_host=False, capture_run=True))
                 for turn in case["turns"]:
                     known = {item.id for item in tutor.chat_ctx.items}
+                    before = await revision()
                     async with asyncio.timeout(75):
                         handle = await tutor.typed(turn["prompt"])
                         if handle is not None:
@@ -297,7 +314,9 @@ async def live(args: argparse.Namespace) -> int:
                         for item in added
                         if item.type == "message" and item.role == "assistant"
                     ).strip()
+                    changed = await revision() != before
                     found = {"reply": bool(line), **(await judged(line))}
+                    found.update(changed=changed, keeps=turn.get("keeps") is True)
                     stands = case.get("stands")
                     found["stands"] = found["drawn"] in stands if stands else None
                     row["turns"].append(found)

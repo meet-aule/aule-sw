@@ -66,6 +66,16 @@ test('a case that names a thing says which drawings stand for it, and only Spani
   assert.deepEqual(spanishBoardImageCases, boardImageCases.filter(c => c.language !== 'en'));
 });
 
+test('a turn that keeps the board follows one that drew it, and the English cases stay out of the browser', async () => {
+  const {boardImageCases, spanishBoardImageCases} = await import('./board-image.ts');
+  assert.equal(new Set(boardImageCases.map(c => c.id)).size, boardImageCases.length);
+  const keeping = boardImageCases.filter(c => c.turns.some(turn => turn.keeps));
+  assert.ok(keeping.length >= 4);
+  for (const c of boardImageCases) assert.ok(!c.turns[0].keeps, c.id);
+  const english = boardImageCases.find(c => c.id === 'count-change-en');
+  assert.ok(english && english.language === 'en' && !spanishBoardImageCases.includes(english));
+});
+
 test('the synthetic screen renders both a complete fraction and the next confirmed step', async () => {
   const {screen} = await import('./board-screen.ts');
   const page = screen('es');

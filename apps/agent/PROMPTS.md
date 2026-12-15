@@ -131,8 +131,20 @@ In free talk, what a reply says is held to what the session holds
 ([backing.py](src/aule_agent/backing.py)): a table of claims, each found by
 pattern in Spanish and English and each with the state it needs. A request to
 look at, observe or point to something needs a matching drawing on the screen
-(a clock for the clock's hands); a goodbye, the day summed up or the session
-said to be over needs the clock to have said the end is near. Fixed lines say
+(a clock for the clock's hands); a fraction told of needs its value drawn,
+unless it is the whole or a part its clause speaks of as such («cada parte es un
+quinto» over three fifths), always when its clause says it is shaded or eaten,
+and what the drawing leaves unshaded or shows when its clause says it is left or
+missing («queda un cuarto» and «quedan tres cuartos» over three fourths), the
+first alone when it says it is not shaded; an object counted, in
+a question of how many there are, are seen or are counted («¿cuántas pelotas
+hay?», never a word problem's «¿cuántas necesitas?») or a sentence that tells
+the screen, on a screen that pictures objects needs counters that picture it, or
+plain ones; a goodbye, the day summed
+up or the session said to be over needs the clock to have said the end is near.
+The checks stay on after the tutor's own line said while a tool works ("Let me
+see.") and when the student asks or says what something looks like: neither
+shows work to the camera. Fixed lines say
 the goodbyes of the student, the clock and inactivity, and nothing here
 touches them. An
 unbacked claim is resolved one way for all: when the reply stands without its
@@ -143,7 +155,26 @@ what is written is said without the unbacked sentences. Once a learner turn,
 so never in a loop. The same is said in three sentences of the policy: draw
 what they are asked to look at, with its values (screen rules); an interest
 names an example's objects and never replaces the topic's own; only the
-student or the clock ends the session.
+student or the clock ends the session. No sentence of the policy was added for
+the fractions or the objects counted.
+
+What the student asks to see ([depiction.py](src/aule_agent/depiction.py): one
+amount as they said it, «dos cuartos», or one object to count on a screen that
+pictures objects) is read in code once their turn has passed every input gate,
+and only in the clause a request governs («¿y si nos comemos dos tercios?», "now
+make them balloons"; never an answer, «¿son tres cuartos?», «tres cuartos, ¿me
+explicas?», «no quiero ver dos tercios, ¿ok?»), an object only as the bare noun
+phrase that ends the clause of a verb that shows, draws, changes or counts it
+(«muéstrame pelotas»; never the student's own, «mis estrellas», nor «las
+estrellas del cielo»). Of a drawing already up, only one
+of fractions shows an amount, by its value. With a drawing of its kind up, the
+turn's first step is asked with `show` chosen, as for a drawing asked for by
+name. A drawing made for the request is refused once a turn when it is of
+fractions and shows another amount, or does not picture the object, with a tool
+output that says so in numbers, kinds and icons; of any other kind it may show
+the amount its own way. A reply that speaks of it while the turn can still draw
+is asked again once, with a note before the language rule, and is never cut for
+it. No sentence of the policy was added.
 
 A student ends a session by asking. A goodbye or a request to stop that is all
 of a turn is read by rule ([farewell.py](src/aule_agent/farewell.py)) and
@@ -215,9 +246,13 @@ thresholds are unchanged, and pinned apart from the filter's.
 the notes before the language rule, in both languages, leaves the cached rules and
 student part byte for byte, stays for the rest of the session and is in no other one.
 [test_backing.py](tests/test_backing.py) checks the table of claims with invented replies,
-and that the tutor asks such a reply again once (with `show` chosen for a look), or leaves
-its unbacked sentences out, while the fixed lines of the student's goodbye and of the clock
-still play.
+and that the tutor asks such a reply again once (with `show` chosen for a look, a value or
+an object counted that the board does not show), or leaves its unbacked sentences out, with
+the line that points to the drawing when nothing is left after one, while the fixed lines of
+the student's goodbye and of the clock still play.
+[test_depiction.py](tests/test_depiction.py) checks what the student asks to see: the
+requests and the answers that are none, the first step asked with `show` chosen, a drawing
+refused once a turn, and nothing read with an exercise open, after a stop or with the engine.
 [test_end_session.py](tests/test_end_session.py) checks `end_session` alone and on whole
 sessions through the worker: words that say goodbye close the session with the farewell and
 nothing else heard, any other call asks once and closes nothing, and only the answer to that

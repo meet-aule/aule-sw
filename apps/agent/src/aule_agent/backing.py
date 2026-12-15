@@ -21,9 +21,35 @@ and of a new time on a clock still drawn at the old one. A sentence that says
 what the screen shows, or a clock's time while a clock is up, must name what is
 drawn, with its values (the time, the fractions); otherwise it is drawn first.
 
+A fraction it tells of is drawn when its value is; when it is the whole
+(«tres tercios forman toda la torta»); or when it is one part of a row cut in
+as many in a clause that speaks of a part as such («cada parte es un quinto»
+over three fifths). Each clause tells of its own fractions. The one a clause
+says is shaded, marked or eaten is drawn only by its value, whatever else the
+sentence names: «la pizza entera con un cuarto pintado» over three fourths
+tells another amount, and «hay tres partes pintadas y cada parte es un
+cuarto» does not. The one a clause says is left or missing is what the
+drawing leaves unshaded («si nos comemos dos tercios, queda un tercio» over
+two thirds) or what it shows («quedan tres cuartos» over three fourths: a
+drawing shades what was eaten in one problem and what remains in another),
+and no other amount. One said not to be shaded is what it leaves unshaded.
+
 An example also has a shape. If a reply describes a pizza over a fraction
 bar, draw a circle first or, when this turn has drawn already, ask for words
-that fit the confirmed drawing.
+that fit the confirmed drawing. What counters picture is held the same way:
+a question of how many balls there are, are seen or are counted, or a sentence
+that tells of them on the screen, over counters of apples (AUL-52: the student
+changed the apples for balls and the board kept the apples). Praise, talk and
+the tutor's own word problem, which asks how many are needed or gives its
+numbers first («¿cuántas monedas necesitas?»), count nothing on the screen.
+
+What the student asked to see and the screen does not show (``State.wanted``,
+read in code from their words after the input gates) is drawn before a reply
+speaks of it: such a reply is asked again once, with ``show`` chosen, while the
+turn can draw, and said as written otherwise. Each sentence is judged on its
+own, and none is left out for it. The drawing the request was read over shows
+an amount only as a drawing of fractions does; one drawn since, in this turn,
+may show it its own way (``State.drew``).
 
 The same table can take, with no new machinery, a reply that says the student
 chose something (a choice was recorded), that an answer is right (the checker
@@ -35,9 +61,11 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from fractions import Fraction
+from itertools import pairwise
+from math import inf
 
 from . import depiction
-from .answers import fractions_named
+from .answers import Said, fractions_said, number_words
 from .asking import asks
 from .closing import SENTENCE, closes, plain
 
@@ -63,6 +91,16 @@ class State:
     # The session's language, for nouns that are one thing in Spanish and
     # another in English; None reads both.
     language: str | None = None
+    # Whether the screen pictures objects to count (``count_objects``): only
+    # then is an object counted over counters held to the one they picture.
+    pictures: bool = False
+    # What the student's turn asks to see that the drawing up does not show
+    # (``depiction.wanted``), read from their words after the input gates.
+    wanted: depiction.Wanted | None = None
+    # Whether this turn has drawn: the drawing up is then the tutor's answer to
+    # the turn, and may show what is wanted its own way. Otherwise it is the one
+    # the request was read over, which shows an amount only by its value.
+    drew: bool = False
 
 
 @dataclass(frozen=True)
@@ -83,6 +121,12 @@ class Claim:
     apart: bool = False
     # A reply about a drawing can still be reworded after the last tool call.
     reworded: bool = False
+    # Whether each sentence is judged on its own: only the sentences the state
+    # does not back one by one are the claim's.
+    each: bool = False
+    # Whether it only asks a reply again, once: after that its sentences are
+    # said as written, never left out.
+    once: bool = False
 
 
 @dataclass(frozen=True)
@@ -266,13 +310,18 @@ _TELLS = re.compile(
         )
     )
 )
-# Before a time: no claim about the drawing now. The student's reading said
-# back or confirmed, said not to be so, or a time before, compared with.
-_NOT_SO = re.compile(
+# Before a value: no claim about the drawing now. Said not to be so, said back
+# to the student, or one before, compared with.
+_DENIED = (
     r"\b(?:no|not|isn'?t)(?: \w+){0,2} ?$"
     r"|\b(?:dijiste|dices|you said|diferente (?:de|a)|distint[oa] (?:de|a)|different from"
     r"|en vez de|instead of|than|antes|before|earlier)\b(?: \w+){0,3} ?$"
-    r"|^\W*(?:si|correcto|exacto|muy bien|bien|eso es|tienes razon|yes|right|correct|exactly"
+)
+# Before a time, also the student's reading confirmed. Not before an amount:
+# without its accent, the «sí» that confirms is the «si» of «¿y si…?».
+_NOT_SO = re.compile(
+    _DENIED
+    + r"|^\W*(?:si|correcto|exacto|muy bien|bien|eso es|tienes razon|yes|right|correct|exactly"
     r"|that'?s right|well done)\b"
 )
 _HOURS = {
@@ -341,19 +390,141 @@ def _drawn_time(drawn: Mapping[str, object]) -> tuple[int, int] | None:
 
 def _drawn_fractions(drawn: Mapping[str, object]) -> set[Fraction]:
     """The values a drawing of fractions shows: a visual's fractions or a
-    board's rows of bars."""
-    found = set()
-    fractions, rows = drawn.get("fractions"), drawn.get("rows")
-    for each in fractions if isinstance(fractions, list) else ():
-        if isinstance(each, Mapping):
-            top, bottom = each.get("numerator"), each.get("denominator")
-            if type(top) is int and type(bottom) is int and bottom > 0:
-                found.add(Fraction(top, bottom))
-    for row in rows if isinstance(rows, list) else ():
-        if isinstance(row, list) and len(row) == 2 and all(type(n) is int for n in row):
-            if row[1] > 0:
-                found.add(Fraction(row[0], row[1]))
+    board's rows of bars (``depiction.rows``)."""
+    return {Fraction(top, bottom) for top, bottom in depiction.rows(drawn)}
+
+
+# A clause that speaks of a part as such: «cada parte es un quinto», «una de
+# las cinco partes», "one fifth is one piece". Any other tells an amount («la
+# parte roja es un cuarto», «aquí tienes un cuarto de la pizza»). Of every
+# part it does whatever else it says («cada parte pintada es un cuarto»); of
+# one part, only where nothing is said to be shaded or left («pinté una de las
+# partes», "one of the four slices is shaded" tell an amount).
+_PIECES = (
+    r"(?:partes?|pedazos?|pedacitos?|trozos?|porcion(?:es)?|tajadas?|rebanadas?|parts?|pieces?"
+    r"|slices?)"
+)
+_EVERY_PART = re.compile(rf"\b(?:cada|each|every)(?: \w+){{0,4}} {_PIECES}\b")
+_ONE_PART = re.compile(
+    rf"\b(?:una de|uno de|one of|one out of)(?: \w+){{0,3}} {_PIECES}\b"
+    rf"|\b(?:es|is)(?: \w+)? (?:una?|one|a) (?:sola? |single )?{_PIECES}\b"
+)
+# Words that say a part is shaded, marked or eaten: the fraction they tell of
+# is an amount the drawing must show by its value («la pizza entera con un
+# cuarto pintado», «nos comimos tres tercios»).
+_MARKED = re.compile(
+    r"\b(?:pint|sombre|colore(?!s\b)|marc|rellen|resalt)\w*"
+    r"|\b(?:(?:me|te|se|nos) com(?:o|e|es|emos|en)|com(?:es|emos|en))\b"
+    r"|\b(?:(?:me|te|se|nos) )?com(?:i|io|imos|iste|ieron|id[oa]s?)\b"
+    r"|\b(?:shad(?:e|ed|es|ing)|paint(?:ed|ing|s)?|colou?r(?:ed|ing)|mark(?:ed|ing)"
+    r"|fill(?:ed|ing|s)?|highlight(?:ed|ing|s)?|ate|eaten|eats?|eating|gone)\b"
+)
+# Words that say what is left or missing, or not shaded: the fraction they
+# tell of is what the drawing leaves unshaded, and no other amount («queda un
+# tercio» over two thirds, «falta un cuarto», "one fourth is not shaded"),
+# but for the amount drawn itself when it is only said to be left (below).
+# Not where they say how a thing ends up, shaded or drawn: «así queda», «mira
+# cómo quedó», «quedan tres cuartos pintados», "is left shaded".
+_LEFT = re.compile(
+    r"(?<!\bcomo )(?<!\basi )(?<!\bse )\b(?:qued|sobr|falt)(?:a|an|o|aron|aba|aban)\b"
+    r"(?![^,;:]*\b(?:pintad|sombread|coloread|marcad|rellenad)[oa]s?\b)"
+    r"(?: (?:por )?(?:pintar|sombrear|colorear|marcar|rellenar)\b)?"
+    r"|\b(?:sin|por) (?:pintar|sombrear|colorear|marcar|rellenar)\b|\ben blanco\b"
+    r"|\bno (?:esta|estan) (?:pintad|sombread|coloread|marcad)[oa]s?\b"
+    r"|\b(?:(?:is|are|was|were)(?: \w+)? left|left ?over|remain(?:s|ing|ed)?)\b"
+    r"(?! (?:shaded|painted|colou?red|filled|marked)\b)"
+    r"|\b(?:missing|unshaded|unpainted|blank)\b|\bnot (?:shaded|painted|colou?red|filled)\b"
+)
+# Of those words, the ones that say a part is not shaded: «sin pintar», «falta
+# pintar», «en blanco», "unshaded". What is only said to be left or missing may
+# be the shaded part as well, where the drawing shades what remains: «quedan
+# tres cuartos» over three fourths is true of it.
+_UNSHADED = re.compile(
+    r"\b(?:pintar|sombrear|colorear|marcar|rellenar|blanco|pintad|sombread|coloread|marcad)"
+    r"|\b(?:unshaded|unpainted|blank|not)\b"
+)
+# Where a clause of a reply ends: each tells of its own fractions.
+_CLAUSE = re.compile(r"[,;:]|\b(?:y|and|pero|but)\b")
+# A clause that points back at the one before it: «eso es un cuarto», «o sea,
+# un cuarto», "that is one fourth".
+_POINTS_BACK = re.compile(
+    r"\W*(?:o sea|es decir|es[oa]s? (?:es|son)|esto es|(?:so )?(?:that|which|it)(?: is|'s))\b"
+)
+
+
+def _gap(said: Said, words: list[tuple[int, int]]) -> float:
+    """How far a fraction is from the nearest of the words, in characters."""
+    return min((max(said.start - end, start - said.end, 0) for start, end in words), default=inf)
+
+
+def _told(sentence: str) -> list[tuple[Said, str]]:
+    """The fractions a sentence names, each with how it is told. With no word
+    of shading or of what is left in the sentence, "part" when it speaks of a
+    part as such and "" otherwise. With one, each clause tells of its own
+    fractions: "part" when it speaks of every part, or of one part with no
+    such word; "left" or "marked" by the word of the clause nearest to the
+    fraction, a tie going to "marked" («si nos comemos dos tercios queda un
+    tercio»), and "unshaded" for "left" where the clause says the part is not
+    shaded; and a clause with none tells "", unless it points back («eso es
+    un cuarto») or is nothing but its fraction, and then what the clause
+    before it told of shading or of a part. What is left is said of a
+    fraction of its own clause only."""
+    mentions = fractions_said(sentence)
+    read = plain(sentence)
+    if not mentions or not (_LEFT.search(read) or _MARKED.search(read)):
+        part = _EVERY_PART.search(read) or _ONE_PART.search(read)
+        return [(said, "part" if part else "") for said in mentions]
+    found: list[tuple[Said, str]] = []
+    before = ""
+    for start, end in pairwise([0, *(cut.end() for cut in _CLAUSE.finditer(read)), len(read)]):
+        clause = read[start:end]
+        if not re.search(r"\w", clause):
+            continue
+        inside = [said for said in mentions if start <= said.start < end]
+        left = [word.span() for word in _LEFT.finditer(read, start, end)]
+        # «Sin pintar» says what is left with a word of shading.
+        marked = [
+            word.span()
+            for word in _MARKED.finditer(read, start, end)
+            if not any(a <= word.start() < b for a, b in left)
+        ]
+        if _EVERY_PART.search(clause) or (not (left or marked) and _ONE_PART.search(clause)):
+            before = "part"
+            found += [(said, before) for said in inside]
+        elif left or marked:
+            before = "marked" if marked and (not left or marked[-1] > left[-1]) else ""
+            unshaded = any(_UNSHADED.search(read[a:b]) for a, b in left)
+            how = "unshaded" if unshaded else "left"
+            found += [
+                (said, how if _gap(said, left) < _gap(said, marked) else "marked")
+                for said in inside
+            ]
+        else:
+            ends = [start, *(at for said in inside for at in (said.start, said.end)), end]
+            around = "".join(read[a:b] for a, b in zip(ends[::2], ends[1::2], strict=True))
+            alone = bool(inside) and not re.search(r"\w", around)
+            if not (alone or _POINTS_BACK.match(clause)):
+                before = ""
+            found += [(said, before) for said in inside]
     return found
+
+
+def _shown(said: Said, told: str, rows: tuple[tuple[int, int], ...]) -> bool:
+    """Whether a fraction a sentence tells of is in the drawing. One said not
+    to be shaded is what a row leaves unshaded, and no other amount; one only
+    said to be left or missing is that or the amount drawn, which is what
+    remains where the drawing shades it.
+    Any other is drawn by its value; or, when it is not the one said to be
+    shaded or eaten, it is the whole, or one part of a row cut in as many in
+    a clause that speaks of a part as such."""
+    value = Fraction(said.top, said.bottom)
+    drawn = [Fraction(top, bottom) for top, bottom in rows]
+    if told in ("left", "unshaded"):
+        return any(each + value == 1 or (told == "left" and each == value) for each in drawn)
+    if value in drawn or told == "marked":
+        return value in drawn
+    a_part = said.top == 1 and any(bottom == said.bottom for _, bottom in rows)
+    return value == 1 or (a_part and told == "part")
 
 
 def _tells(sentence: str) -> bool:
@@ -388,16 +559,21 @@ def _disagrees(sentences: tuple[str, ...], state: State) -> tuple[str, str] | No
                 f"a clock at {other[0] or 12}:{other[1]:02d}, while it shows "
                 f"{at[0] or 12}:{at[1]:02d}"
             )
-    shown = _drawn_fractions(drawn)
-    named = {value for each in told for value in fractions_named(each)}
-    if shown and named - shown:
+    rows = depiction.rows(drawn)
+    unshown = [
+        f"{said.top}/{said.bottom}" + (" left unshaded" if how in ("left", "unshaded") else "")
+        for each in told
+        for said, how in _told(each)
+        if not _shown(said, how, rows)
+    ]
+    if rows and unshown:
         kind = (
             "fraction_circle"
             if state.showing in ("fraction_circle", "circles")
             else "fraction_bars"
         )
-        values = ", ".join(str(value) for value in sorted(named - shown))
-        return kind, f"{values}, which the drawing does not show"
+        # Named as said: «dos cuartos» over a third is 2/4, not 1/2.
+        return kind, f"{', '.join(dict.fromkeys(unshown))}, which the drawing does not show"
     return None
 
 
@@ -419,26 +595,150 @@ STILL_OPEN = (
 )
 
 
+# A question of how many is about the screen by its verb: how many there are,
+# are seen or are counted («¿cuántas pelotas hay?», «¿cuántas ves?», "how many
+# can you count?"), to the end of its sentence. How many are needed, eaten or
+# wanted is the tutor's own problem or talk («¿cuántas monedas necesitas?»).
+_COUNTS = re.compile(
+    r"\bcuant[oa]s(?: \w+){0,4} (?:hay|ves|ven|vemos|cuentas|cuentan|contamos"
+    r"|(?:puedes|pueden|podemos) (?:ver|contar))"
+    r"(?: (?:en total|aqui|ahi|ahora|ya|en (?:la|tu|el|este|esta) (?:pantalla|pizarra|dibujo)))*"
+    r"\W*$"
+    r"|\bhow many(?: \w+){0,4} (?:are there|(?:do|can) (?:you|we) (?:see|count))"
+    r"(?: (?:in all|in total|altogether|now|here"
+    r"|(?:on|in) (?:the|your|this) (?:screen|board|picture|drawing)))*\W*$"
+)
+# What a word problem gives before it asks, and nothing of it is on the
+# screen: a condition or a quantity («si hay 3 cajas con 2 pelotas, …»). The
+# condition is read with its accent, «sí» confirms («sí, ¿cuántas pelotas
+# hay?»); and counting one by one gives no quantity.
+_CONDITION = re.compile(r"\b(?:si|if)\b(?!\u0301)")
+_QUANTITY = re.compile(
+    r"\d|\b(?:" + "|".join(number_words("es", 99) + number_words("en", 99)) + r")\b"
+)
+_ONE_BY_ONE = re.compile(
+    r"\b(?:un[oa] (?:por|a) un[oa]|de un[oa] en un[oa]|one by one|one at a time)\b"
+)
+
+
+def _counts_an_object(sentence: str) -> bool:
+    """Whether the sentence counts an object counters can picture: it names
+    one and asks how many there are, are seen or are counted, with nothing
+    given before the question as a word problem gives it; or it tells what
+    the screen shows. Praise and talk that name one count nothing («¡Ganaste
+    tres estrellas!»)."""
+    read = plain(sentence)
+    if not depiction.counted(sentence):
+        return False
+    asked = _COUNTS.search(read)
+    if (
+        asked is not None
+        and _CONDITION.search(sentence[: asked.start()].lower()) is None
+        and _QUANTITY.search(_ONE_BY_ONE.sub(" ", read[: asked.start()])) is None
+    ):
+        return True
+    return _TELLS.search(read) is not None
+
+
 def _names_a_thing(sentence: str) -> bool:
-    """Whether the sentence names an everyday thing as the example: one to
-    imagine too (a pizza told of over a bar is no less another thing for being
-    imagined), not one of the student's own or around them."""
+    """Whether the sentence names an everyday thing as the example, or counts
+    an object: one to imagine too (a pizza told of over a bar is no less
+    another thing for being imagined), not one of the student's own or around
+    them."""
     read = re.sub(_IMAGINED, " ", plain(sentence))
-    return _ELSEWHERE.search(read) is None and bool(depiction.named(sentence))
+    return _ELSEWHERE.search(read) is None and (
+        bool(depiction.named(sentence)) or _counts_an_object(sentence)
+    )
 
 
-def _other_thing(sentences: tuple[str, ...], state: State) -> depiction.Thing | None:
-    """The thing the sentences name that the drawing cannot stand for."""
+def _other_thing(
+    sentences: tuple[str, ...], state: State
+) -> depiction.Thing | depiction.Counted | None:
+    """The thing the sentences name that the drawing cannot stand for, or the
+    object they count that the counters up do not picture."""
     for sentence in sentences:
         if thing := depiction.unfit(sentence, state.language, state.showing):
             return thing
+        if (
+            state.pictures
+            and _counts_an_object(sentence)
+            and (
+                other := depiction.unfit_counted(
+                    sentence, state.language, state.showing, state.drawn
+                )
+            )
+        ):
+            return other
     return None
 
 
 def _same_thing(sentences: tuple[str, ...], state: State) -> str:
     thing = _other_thing(sentences, state)
     assert thing is not None and state.showing is not None
+    if isinstance(thing, depiction.Counted):
+        seen = depiction.pictured(state.showing, state.drawn, state.language)
+        assert seen is not None
+        return depiction.counted_note(thing, seen, draws="show" in state.tools)
     return depiction.note(thing, state.showing, draws="show" in state.tools)
+
+
+def _names_an_amount_or_object(sentence: str) -> bool:
+    """Whether the sentence names a fraction or an object to count."""
+    return bool(fractions_said(sentence)) or bool(depiction.counted(sentence))
+
+
+def _names_wanted(sentence: str, wanted: depiction.Wanted, language: str | None) -> bool:
+    """Whether the sentence speaks of what the student asked to see: the
+    amount by its value («un medio» for two fourths), or the object. One to
+    imagine too, not one of the student's own, and not one said not to be so
+    («no son dos tercios»)."""
+    if _ELSEWHERE.search(re.sub(_IMAGINED, " ", plain(sentence))) is not None:
+        return False
+    if wanted.amount is not None:
+        value = Fraction(*wanted.amount)
+        before = [
+            plain(sentence[: said.start])
+            for said in fractions_said(sentence)
+            if Fraction(said.top, said.bottom) == value
+        ]
+    elif wanted.counted is not None:
+        read = plain(sentence)
+        before = [read[:at] for at in wanted.counted.at(read, language)]
+    else:
+        return False
+    return any(re.search(_DENIED, text) is None for text in before)
+
+
+def _on_the_screen(state: State) -> bool:
+    """Whether the screen shows what the student asked to see. The drawing
+    their request was read over shows an amount only as a drawing of fractions
+    does (``depiction.holds``); one drawn since, in this turn, is judged as the
+    tool judged it (``depiction.shows``)."""
+    wanted = state.wanted
+    assert wanted is not None
+    if wanted.amount is not None and not state.drew:
+        return depiction.holds(state.showing, state.drawn, wanted.amount)
+    return depiction.shows(state.showing, state.drawn, wanted, state.language)
+
+
+def _not_drawn_asked(said: tuple[str, ...], state: State) -> bool:
+    """Whether the sentences speak of what the student asked to see while
+    the screen does not show it and this turn can still draw it."""
+    return (
+        state.screen
+        and "show" in state.tools
+        and state.wanted is not None
+        and any(_names_wanted(sentence, state.wanted, state.language) for sentence in said)
+        and not _on_the_screen(state)
+    )
+
+
+def _draw_asked(said: tuple[str, ...], state: State) -> str:
+    assert state.wanted is not None
+    things = depiction.named(" ".join(said), state.language)
+    example = things[0] if len(things) == 1 else None
+    kind = depiction.drawn_as(state.wanted, example, state.showing)
+    return depiction.asked_note(state.wanted, kind)
 
 
 CLAIMS = (
@@ -450,6 +750,16 @@ CLAIMS = (
         note=_same_thing,
         tool="show",
         reworded=True,
+    ),
+    # What the student asked to see, spoken of: it is drawn first (AUL-52).
+    Claim(
+        name="asked",
+        says=_names_an_amount_or_object,
+        backed=lambda said, state: not _not_drawn_asked(said, state),
+        note=_draw_asked,
+        tool="show",
+        each=True,
+        once=True,
     ),
     # A look at the screen: what it asks for is drawn there.
     Claim(
@@ -489,7 +799,11 @@ def unbacked(reply: str, state: State) -> list[tuple[Claim, tuple[str, ...]]]:
     found = []
     for claim in CLAIMS:
         said = tuple(sentence for sentence in sentences if claim.says(sentence))
-        if said and not claim.backed(said, state):
+        if claim.each:
+            said = tuple(sentence for sentence in said if not claim.backed((sentence,), state))
+            if said:
+                found.append((claim, said))
+        elif said and not claim.backed(said, state):
             found.append((claim, said))
     return found
 
@@ -498,7 +812,9 @@ def resolve(reply: str, state: State, *, asked_again: bool) -> str | Again:
     """What is said of the reply: itself when the state backs all it says, or
     without the sentences of its unbacked claims ("" when it was nothing else);
     or ``Again``, to ask it again, once a turn, for the model to back them."""
-    found = unbacked(reply, state)
+    found = [
+        (claim, said) for claim, said in unbacked(reply, state) if not (claim.once and asked_again)
+    ]
     if not found:
         return reply
     left_out = {sentence for _, said in found for sentence in said}

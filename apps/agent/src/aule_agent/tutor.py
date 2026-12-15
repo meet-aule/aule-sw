@@ -340,6 +340,11 @@ class _Turn:
     board_help: str = "explain"
     # Only the shape, selected after the input gates even without an exercise checker.
     example: depiction.Thing | None = None
+    # What its words ask to see that the drawing up does not show
+    # (``depiction.wanted``), and whether a drawing that does not show it was
+    # refused: once a turn, so the model's second call goes through.
+    wanted: depiction.Wanted | None = None
+    wanted_refused: bool = False
     board_legacy: bool = False
     board_interrupted: bool = False
     board_used: bool = False
@@ -475,6 +480,15 @@ FRAME_SIDE = 1024
 SHOWN = "It is on the screen. Respond to the learner's last answer or request using the drawing."
 # A drawing to answer on, put up on a screen that cannot take that answer.
 ANSWER_BY_VOICE = SHOWN + " This screen cannot take the answer on it: ask for it by voice."
+# A board's own scenes, beside the contract's visuals and the tool's own kinds.
+_SCENES = ("bars", "circles", "rectangle", "garden", "perimeter", "diagram")
+
+
+def _logged_kind(kind: str) -> str:
+    """A kind of drawing as a log may name it: the contract's, a board's or
+    the tool's own, and "other" for any other text the model wrote there."""
+    known = (*visuals.schema()["properties"]["kind"]["enum"], *_SCENES, "count_objects")
+    return kind if kind in known else "other"
 
 
 # The camera is looked at only when work is being shown: an image on every
@@ -482,11 +496,14 @@ ANSWER_BY_VOICE = SHOWN + " This screen cannot take the answer on it: ask for it
 # each one is paid in full.
 #
 # Words with which a student shows something. Naming the homework or the
-# notebook is not showing it, so the nouns alone do not count.
+# notebook is not showing it, so the nouns alone do not count, and neither
+# does asking or saying what something looks like ("what does one fifth look
+# like?", "that looks like one half"): only "does this look like…?" shows work.
 _SHOWS = re.compile(
     r"\b(mira|mire|miren|f[íi]jate|foto|dibuj[ée]|escrib[íi]|aqu[íi] est[áa]|"
     r"te (lo )?(muestro|ense[ñn]o)|ya (lo hice|termin[ée]|est[áa])|a la c[áa]mara|"
-    r"look|photo|picture|here it is|i (wrote|drew|did) it|to the camera)\b",
+    r"look(?! like\b)|do(?:es)? (?:this|that|these|those) look like|photo|picture|here it is|"
+    r"i (wrote|drew|did) it|to the camera)\b",
     re.IGNORECASE,
 )
 # Words with which a tutor asks to see it. A tutor says "mira la pantalla" and
@@ -495,6 +512,10 @@ _ASKS_TO_SEE = re.compile(
     r"\b(mu[ée]strame|ens[ée][ñn]ame|d[ée]jame ver|ac[ée]rcal[oa]|a la c[áa]mara|"
     r"show me|let me see|hold it up|bring it closer|to the camera)\b",
     re.IGNORECASE,
+)
+# The tutor's own lines said while a tool works: none asks to see the work.
+_WHILE_A_TOOL_WORKS = frozenset(
+    REPLIES[key][language] for key in MEANWHILE for language in ("es", "en")
 )
 # What the button that shows the work stands for, as the student's own turn.
 SHOWN_WORK = {"es": "Mira mi trabajo.", "en": "Look at my work."}
@@ -521,8 +542,15 @@ def shows_something(chat_ctx: llm.ChatContext) -> bool:
         if item.role == "user" and _SHOWS.search(item.text_content or ""):
             return True
         if item.role == "assistant":
+            said = (item.text_content or "").strip()
+            if said in _WHILE_A_TOOL_WORKS:
+                # AUL-52: "Let me see.", the English line said while a tool
+                # works (after the session's 2nd, 5th, 8th… call), read as
+                # asking to see the work: it took a camera frame and turned
+                # off every check of the reply against the board.
+                continue
             # The tutor's line before the student's: nothing further back counts.
-            return bool(_ASKS_TO_SEE.search(item.text_content or ""))
+            return bool(_ASKS_TO_SEE.search(said))
     return False
 
 
@@ -1327,6 +1355,7 @@ class Tutor(Agent):
                     )
                 kind = raw_arguments.get("kind")
                 adjusted = False
+                recounted = ""
                 if (
                     self._engine is None
                     and kind in ("fraction_bars", "fraction_circle")
@@ -1398,10 +1427,23 @@ class Tutor(Agent):
                                 "This screen cannot confirm object pictures. "
                                 "Use a written exercise about the same subject."
                             )
+                        asked = turn.wanted.counted if turn.wanted else None
+                        if (
+                            asked is not None
+                            and turn is self._turn
+                            and raw_arguments.get("icon") != asked.icon
+                        ):
+                            # The object they asked to count; nothing else
+                            # changes: the count, and the question code writes
+                            # for it, which the output gate reads as ever.
+                            raw_arguments = {**raw_arguments, "icon": asked.icon}
+                            recounted = asked.name
                         try:
                             raw_arguments = visuals.counting_question(raw_arguments, self._language)
                         except ValueError as error:
                             return str(error)
+                        if recounted:
+                            logger.info("counted object matched to the request")
                     if (
                         turn.view
                         and not adjusted
@@ -1456,6 +1498,10 @@ class Tutor(Agent):
                         return await show(visual)
 
                     send = guarded
+                if refused := self._not_asked(
+                    self._turn_answered(), raw_arguments.get("kind"), raw_arguments
+                ):
+                    return refused
                 told = await present(
                     raw_arguments,
                     gates,
@@ -1473,6 +1519,8 @@ class Tutor(Agent):
                     if adjusted:
                         logger.info("fraction shape matched to example")
                         return f"Drawn as {depiction.FIGURES[self._showing]}. {told}"
+                    if recounted:
+                        return f"Drawn as {recounted}. {told}"
                 if told == SHOWN and "respond" in raw_arguments and self._board:
                     view = self._turn_answered().view
                     # The screen confirmed it at this revision; its answer is read against it.
@@ -1750,6 +1798,33 @@ class Tutor(Agent):
             return answering[1]
         return _Turn(passed=True)
 
+    def _up(self, turn: _Turn) -> tuple[str | None, Mapping[str, object] | None]:
+        """The drawing up: the board's acknowledged scene, else the visual the
+        tutor last put on the screen, with what it holds."""
+        if turn.view and turn.view.scene:
+            return turn.view.scene["kind"], turn.view.scene
+        return self._showing, self._drawn
+
+    def _not_asked(self, turn: _Turn, kind: object, drawn: Mapping[str, object]) -> str:
+        """The tool's answer to a drawing that does not show what the
+        student's turn asks to see (``depiction.wanted``): once a turn, so the
+        model's second call goes through. "" to draw it."""
+        wanted = turn.wanted
+        if (
+            turn is not self._turn
+            or wanted is None
+            or turn.wanted_refused
+            or not isinstance(kind, str)
+            or depiction.shows(kind, drawn, wanted, self._language)
+        ):
+            return ""
+        turn.wanted_refused = True
+        # The kind of drawing only: never what was asked or drawn.
+        logger.info("drawing refused for the request", extra={"kind": _logged_kind(kind)})
+        return depiction.refusal(
+            wanted, depiction.drawn_as(wanted, turn.example, self._up(turn)[0])
+        )
+
     async def _read_board(self, turn: _Turn) -> None:
         if self._board and turn is self._turn and not turn.board_interrupted:
             result = await board.exchange(self._board, {"read": True})
@@ -1814,6 +1889,8 @@ class Tutor(Agent):
             return str(error)
         if circles:
             scene = {**scene, "kind": "circles"}
+        if refused := self._not_asked(turn, scene["kind"], scene):
+            return refused
         # Reserve before yielding: LiveKit can run two tool calls concurrently.
         turn.board_used = True
         visible = board.View(view.revision, scene, None).note
@@ -1892,19 +1969,30 @@ class Tutor(Agent):
         """
         turn.passed = True
         if self._show and self._engine is None and turn.board_help == "explain":
-            previous = (
-                ""
-                if turn.after_a_stop or self._after_a_fixed_line()
-                else self._said_since_the_student()
-            )
+            answers_a_line = turn.after_a_stop or self._after_a_fixed_line()
+            previous = "" if answers_a_line else self._said_since_the_student()
             turn.example = depiction.example(words, previous, self._language)
+            if not answers_a_line and (self._checker is None or self._checker.exercise is None):
+                # What they ask to see, drawn before it is spoken of (AUL-52):
+                # «¿y si nos comemos dos tercios?» over a third.
+                turn.wanted = depiction.wanted(
+                    words,
+                    self._language,
+                    *self._up(turn),
+                    pictures=bool(turn.view and turn.view.counter_icons),
+                )
         if turn.view and turn.view.perimeter:
             turn.written_rectangle = board.written_rectangle(words)
         # A drawing asked for is drawn even with an exercise open, which stays
         # open in the checker for the tutor to come back to (2026-12-02: «Te dibujo
         # ese triángulo ahora mismo», then the next multiplication and no triangle).
+        # So is what they ask to see in place of the drawing up.
         turn.request_display = bool(
-            turn.view and turn.board_help == "explain" and board.requests_display(words)
+            turn.view
+            and turn.board_help == "explain"
+            and (
+                board.requests_display(words) or depiction.replaces(turn.wanted, self._up(turn)[0])
+            )
         )
         if turn.view and turn.board_help != "off":
             turn.board_reply = turn.view.reference_reply(
@@ -3567,7 +3655,12 @@ class Tutor(Agent):
                 if any(tool.id == "show" for tool in tools) and (
                     model_settings is None or model_settings.tool_choice in (NOT_GIVEN, "auto")
                 ):
-                    logger.info("requested board selected", extra={"turn": TURN.get()})
+                    logger.info(
+                        "asked drawing selected"
+                        if depiction.replaces(turn.wanted, self._up(turn)[0])
+                        else "requested board selected",
+                        extra={"turn": TURN.get()},
+                    )
                     model_settings = ModelSettings(
                         tool_choice={"type": "function", "function": {"name": "show"}}
                     )
@@ -3605,18 +3698,24 @@ class Tutor(Agent):
                 and not turn.board_used
                 and not turn.board_interrupted
             )
+            showing, drawn = self._up(turn)
             state = backing.State(
-                showing=turn.view.scene["kind"] if turn.view and turn.view.scene else self._showing,
-                drawn=turn.view.scene if turn.view and turn.view.scene else self._drawn,
+                showing=showing,
+                drawn=drawn,
+                # A turn that asks to see something is about the board, though
+                # it opens with «Mira,»: unless a picture went to the model.
                 screen=(
                     self._show is not None
                     and frame is None
                     and not shown
-                    and not shows_something(chat_ctx)
+                    and (turn.wanted is not None or not shows_something(chat_ctx))
                 ),
                 closing=self._closing(chat_ctx),
                 tools=frozenset({"show"} if draws else ()),
                 language=self._language,
+                pictures=bool(turn.view and turn.view.counter_icons),
+                wanted=turn.wanted,
+                drew=self._drew,
             )
         try:
             while True:
@@ -3776,7 +3875,7 @@ class Tutor(Agent):
         (``backing``), said short when it is long (``_short``). Raises
         ``AskAgain`` for a reply to ask again, once a turn; one that was
         nothing but unbacked sentences gives way to the line that takes the
-        work back up.
+        work back up, or after a drawing to the line that points to it.
 
         What code verified of the turn still stands (``_stands_by_the_check``),
         and is read in all the session backs, before any of it is left out:
@@ -3795,7 +3894,8 @@ class Tutor(Agent):
                 extra={"chars": len(written) - len(said), "all": not said},
             )
         if not said:
-            return reply("declined", self._language)
+            # After a drawing, the line that points to it, as for an empty step.
+            return reply("look_at_screen" if self._drew else "declined", self._language)
         stood = self._stands_by_the_check(said)
         return self._short(said) if stood is said else stood
 

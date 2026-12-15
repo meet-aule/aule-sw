@@ -70,3 +70,39 @@ def test_known_pairs_count_false_alarms_and_misses_apart() -> None:
     assert report["pairs"] == 5 and report["judge_input_tokens"] == 25
     assert report["matches"] == {"consistent": 1, "mismatch": 1}
     assert report["mismatches"] == {"mismatch": 1, "unclear": 1, "None": 1}
+
+
+def test_a_turn_that_must_keep_the_board_counts_when_it_changed() -> None:
+    def turn(keeps: bool, changed: bool) -> dict[str, object]:
+        return dict(
+            reply=True,
+            drawn="fraction_circle",
+            stands=True,
+            verdict="consistent",
+            input_tokens=1,
+            keeps=keeps,
+            changed=changed,
+        )
+
+    report = board_play.summary(
+        [
+            {
+                "turns": [turn(False, True), turn(True, False), turn(True, True)],
+                "events": {"asked_drawing": 1},
+                "errors": [],
+            }
+        ]
+    )
+    assert report["keeps_turns"] == 2 and report["keeps_changed"] == 1
+
+
+def test_what_the_student_asked_to_see_is_counted_by_its_event() -> None:
+    handler = board_play.Counted()
+    log = logging.getLogger("synthetic-board")
+    for message in (
+        "asked drawing selected",
+        "drawing refused for the request",
+        "counted object matched to the request",
+    ):
+        handler.emit(log.makeRecord(log.name, logging.INFO, "", 0, message, (), None))
+    assert handler.found == {"asked_drawing": 1, "refused": 1, "recounted": 1}

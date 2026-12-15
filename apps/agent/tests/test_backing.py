@@ -4,16 +4,18 @@ or leaves out what the session does not back. Every case here is invented."""
 
 import asyncio
 import json
+from dataclasses import replace
 from unittest.mock import AsyncMock, patch
+from uuid import uuid4
 
 import pytest
 from livekit.agents import Agent, ModelSettings, llm
 from livekit.agents.types import NOT_GIVEN
-from test_board import Screen
+from test_board import Screen, counter_view
 from test_pace import pace
 from test_tutor import ALLOW, ScriptedGates, Session, hear, tool
 
-from aule_agent import backing
+from aule_agent import backing, depiction
 from aule_agent.backing import STILL_OPEN, Again, State, resolve
 from aule_agent.prompts import response_language
 from aule_agent.providers import REQUEST
@@ -389,6 +391,7 @@ HALF_AND_QUARTERS = {
     "kind": "fraction_bars",
     "fractions": [{"numerator": 1, "denominator": 2}, {"numerator": 2, "denominator": 4}],
 }
+THREE_FOURTHS = {"kind": "circles", "rows": [[3, 4]]}
 # Invented: the tutor tells of two bars while the board shows a number line.
 TWO_BARS = "Aquí tienes dos barras, una de ocho cuadritos y otra de tres. ¿Cuál es más larga?"
 NEW_TIME = "¿Y si fueran las cuatro y media, dónde estaría la aguja larga?"
@@ -432,6 +435,51 @@ NEW_TIME = "¿Y si fueran las cuatro y media, dónde estaría la aguja larga?"
             "¡Sí, son las tres! Ahora mira este otro reloj: ¿qué hora marca?",
             {"kind": "clock", "hour": 7},
             False,
+        ),
+        # Regression: AUL-52, one part of a row cut in as many is one of its parts,
+        # and the whole is the whole; a part said to be shaded is held all the same.
+        (
+            "One fifth is one of the five equal pieces of the bar.",
+            {"kind": "bars", "rows": [[3, 5]]},
+            False,
+        ),
+        ("Tres tercios hacen la torta entera.", {"kind": "circles", "rows": [[1, 3]]}, False),
+        ("La barra tiene un cuarto pintado.", {"kind": "bars", "rows": [[3, 4]]}, True),
+        ("La torta muestra dos tercios.", {"kind": "circles", "rows": [[1, 3]]}, True),
+        ("En esta barra cada parte es un quinto.", {"kind": "bars", "rows": [[3, 5]]}, False),
+        ("Un quinto es una de las partes de la barra.", {"kind": "bars", "rows": [[3, 5]]}, False),
+        ("Each part of the bar is one fifth.", {"kind": "bars", "rows": [[3, 5]]}, False),
+        (
+            "Cada una de las partes de la barra es un quinto.",
+            {"kind": "bars", "rows": [[3, 5]]},
+            False,
+        ),
+        ("Un quinto es una sola parte de la barra.", {"kind": "bars", "rows": [[3, 5]]}, False),
+        (
+            "Here is the ribbon: one fifth is just one of these five pieces.",
+            {"kind": "bars", "rows": [[3, 5]]},
+            False,
+        ),
+        # Regression: a part said to be shaded, marked or eaten over a drawing
+        # that shows another amount passed as one of its parts, and the whole as the
+        # whole: only a sentence that speaks of a part or of the whole as such does.
+        ("Mira la pizza: ahora pinté solo un cuarto.", THREE_FOURTHS, True),
+        ("Aquí pinté un cuarto de la pizza.", THREE_FOURTHS, True),
+        ("Mira la pizza: coloreé un cuarto.", THREE_FOURTHS, True),
+        ("Aquí tienes la pizza con un cuarto marcado.", THREE_FOURTHS, True),
+        ("En la pizza, la parte roja es un cuarto.", THREE_FOURTHS, True),
+        ("Aquí tienes un cuarto de la pizza.", THREE_FOURTHS, True),
+        # What is said to be left is what the drawing leaves unshaded, and no other amount.
+        ("Ahora en la pantalla solo queda un cuarto de la pizza.", THREE_FOURTHS, False),
+        ("Ahora en la pantalla solo queda un medio de la pizza.", THREE_FOURTHS, True),
+        ("Aquí tienes cuatro cuartos pintados.", THREE_FOURTHS, True),
+        ("Here is the pizza with one fourth filled in.", THREE_FOURTHS, True),
+        ("I highlighted one fourth of the pizza.", THREE_FOURTHS, True),
+        ("Look at the pizza: I ate one fourth, so one fourth is gone.", THREE_FOURTHS, True),
+        (
+            "Aquí tienes la torta: nos comimos tres tercios.",
+            {"kind": "circles", "rows": [[1, 3]]},
+            True,
         ),
     ],
 )
@@ -479,3 +527,527 @@ async def test_bars_told_of_over_a_number_line_are_drawn_before_they_are_said():
     assert (auto, chosen) == (NOT_GIVEN, CHOSEN_SHOW)
     assert "not what their screen shows" in again.notes
     assert again.notes.endswith(response_language("es"))
+
+
+def test_a_value_the_drawing_does_not_show_is_named_as_said():
+    drawn = {"kind": "circles", "rows": [[1, 2]]}
+    state = State(showing="circles", drawn=drawn, screen=True, tools=frozenset({"show"}))
+
+    again = resolve("La pizza muestra dos cuartos y tres cuartos.", state, asked_again=False)
+
+    # Two fourths are a half, which is drawn; three fourths are not, and are named as said.
+    assert isinstance(again, Again) and "told of 3/4, which the drawing" in again.note
+
+
+# Regression: AUL-52, a reply wholly left out after the turn drew gave way to the
+# line that takes the work back up, as if nothing had been drawn.
+async def test_a_reply_wholly_left_out_after_a_drawing_points_to_the_drawing():
+    gates = ScriptedGates(ALLOW, ALLOW, ALLOW, ALLOW)
+    tutor = Tutor(language="es", gates=gates, show=AsyncMock(return_value=None))
+    asked = "¿Cómo se ve a las tres?"
+    assert await hear(tutor, Session(), asked)
+    assert await tool(tutor, "show")(AT_THREE) == SHOWN
+    model = Model(NEW_TIME, NEW_TIME)
+
+    said = await step(tutor, model, conversation(("user", asked)))
+
+    assert words(said) == REPLIES["look_at_screen"]["es"] and len(model.asked) == 2
+
+
+# Regression: AUL-52, the English line said while a tool works, "Let me see.", read
+# as asking to see the student's work: the reply after a drawing was not held to it.
+async def test_the_reply_after_a_drawing_is_held_to_it_after_the_line_said_meanwhile():
+    gates = ScriptedGates(*[ALLOW] * 4)
+    tutor = Tutor(language="en", gates=gates, show=AsyncMock(return_value=None))
+    asked = "Show me three o'clock."
+    assert await hear(tutor, Session(), asked)
+    assert await tool(tutor, "show")(AT_THREE) == SHOWN
+    later = "What if it were half past four? Where would the minute hand go?"
+    kept = "It is three o'clock now. Where is the short hand?"
+    model = Model(later, kept)
+    drawn = conversation(("user", asked), ("assistant", reply("meanwhile_look", "en")))
+
+    said = await step(tutor, model, drawn)
+
+    assert words(said) == kept and gates.spoken_texts[-1] == kept
+    (_, auto), (_, chosen) = model.asked
+    assert (auto, chosen) == (NOT_GIVEN, CHOSEN_SHOW)
+
+
+# Regression: "That looks like one half.", an answer, was read as the student
+# showing their work: no sentence of the reply was held to the board.
+async def test_an_answer_that_says_what_the_drawing_looks_like_keeps_the_checks_on():
+    gates = ScriptedGates(*[ALLOW] * 6)
+    tutor = Tutor(language="en", gates=gates, show=AsyncMock(return_value=None))
+    assert await hear(tutor, Session(), "Show me three eighths of a pizza.")
+    eighths = [{"numerator": 3, "denominator": 8, "labelled": False}]
+    assert await tool(tutor, "show")({"kind": "fraction_circle", "fractions": eighths}) == SHOWN
+    answer = "That looks like one half."
+    assert await hear(tutor, Session(), answer)
+    kept = "Not quite. Count the slices again."
+    model = Model("Here is the pizza: one half is shaded.", kept)
+    asked = conversation(("assistant", "What fraction is shaded?"), ("user", answer))
+
+    said = await step(tutor, model, asked)
+
+    assert words(said) == kept
+    (_, auto), (_, chosen) = model.asked
+    assert (auto, chosen) == (NOT_GIVEN, CHOSEN_SHOW)
+
+
+# --- what counters picture (AUL-52) ------------------------------------------
+
+APPLES = {
+    "kind": "counters",
+    "icon": "🍎",
+    "groups": [{"count": 7}],
+    "title": "¿Cuántas manzanas hay?",
+}
+PICTURED = State(
+    showing="counters",
+    drawn=APPLES,
+    screen=True,
+    tools=frozenset({"show"}),
+    language="es",
+    pictures=True,
+)
+BALLS_ASKED = "¿Cuántas pelotas hay en total?"
+
+
+def test_balls_counted_over_a_picture_of_apples_are_drawn_first():
+    again = resolve(BALLS_ASKED, PICTURED, asked_again=False)
+
+    assert isinstance(again, Again) and (again.claim, again.tool) == ("thing", "show")
+    assert "show(kind=count_objects, icon=⚽)" in again.note
+    assert "counters of apples" in again.note and BALLS_ASKED not in again.note
+    balls = {"kind": "counters", "icon": "⚽", "groups": [{"count": 5}]}
+    english = replace(PICTURED, drawn=balls, language="en")
+    again = resolve("How many apples are there?", english, asked_again=False)
+    assert isinstance(again, Again) and "show(kind=count_objects, icon=🍎)" in again.note
+    titled = {
+        "kind": "counters",
+        "title": "Manzanas rojas y verdes",
+        "groups": [{"count": 4, "label": "rojas"}, {"count": 3, "label": "verdes"}],
+    }
+    assert isinstance(
+        resolve(BALLS_ASKED, replace(PICTURED, drawn=titled), asked_again=False), Again
+    )
+
+
+@pytest.mark.parametrize(
+    "said,state",
+    [
+        # Plain counters stand for anything.
+        (BALLS_ASKED, replace(PICTURED, drawn={"kind": "counters", "groups": [{"count": 7}]})),
+        # The change itself, and what is pictured, counted.
+        ("Cambiamos las manzanas por pelotas.", PICTURED),
+        ("¡Eres una estrella! ¿Cuántas manzanas hay?", PICTURED),
+        # Praise and talk count nothing.
+        ("¡Ganaste tres estrellas!", PICTURED),
+        ("Me gustan las pelotas.", PICTURED),
+        # Regression: the tutor's own word problem, and talk that asks how many, were
+        # replaced by a count of the screen: only the bare question counts what is on it.
+        (
+            "¡Muy bien! Si cada manzana cuesta 2 monedas, ¿cuántas monedas necesitas "
+            "para comprar 3?",
+            PICTURED,
+        ),
+        ("Si cada pelota cuesta 2 monedas, ¿cuántas monedas necesitas?", PICTURED),
+        ("Muy bien, ¿cuántos caramelos te comiste ayer?", PICTURED),
+        ("¿Cuántas estrellas quieres ganar hoy?", PICTURED),
+        ("Si hay 3 cajas con 2 pelotas, ¿cuántas pelotas hay en total?", PICTURED),
+        # Over a drawing of fractions there is no picture of objects to contradict.
+        (
+            BALLS_ASKED,
+            replace(
+                PICTURED,
+                showing="fraction_circle",
+                drawn={
+                    "kind": "fraction_circle",
+                    "fractions": [{"numerator": 1, "denominator": 2}],
+                },
+            ),
+        ),
+        # A screen that does not picture objects holds none to its counters.
+        (BALLS_ASKED, replace(PICTURED, pictures=False)),
+    ],
+)
+def test_what_counters_do_not_contradict_is_said_as_written(said, state):
+    assert resolve(said, state, asked_again=False) == said
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Muy bien, ¿cuántas pelotas hay?",
+        "¡Muy bien! ¿Cuántas pelotas hay ahora?",
+        "Now, how many balls are there in all?",
+        "Aquí tienes siete pelotas.",
+    ],
+)
+def test_the_bare_question_of_how_many_and_what_tells_the_screen_are_held(said):
+    again = resolve(said, replace(PICTURED, language=None), asked_again=False)
+
+    assert isinstance(again, Again) and (again.claim, again.tool) == ("thing", "show")
+
+
+def test_with_no_drawing_possible_balls_over_apples_are_reworded_once():
+    state = replace(PICTURED, tools=frozenset())
+    line = f"¡Muy bien! {BALLS_ASKED}"
+
+    again = resolve(line, state, asked_again=False)
+
+    assert isinstance(again, Again) and again.tool is None
+    assert "Describe what is already drawn" in again.note
+    assert resolve(line, state, asked_again=True) == "¡Muy bien!"
+
+
+async def test_balls_asked_about_over_apples_are_drawn_and_their_own_question_said():
+    before, apples, balls = (str(uuid4()) for _ in range(3))
+    exchange = AsyncMock(
+        side_effect=[
+            counter_view(before),
+            counter_view(apples, applied=True),
+            counter_view(apples),
+            counter_view(balls, applied=True),
+        ]
+    )
+    gates = ScriptedGates(*[ALLOW] * 8)
+    tutor = Tutor(language="es", gates=gates, show=AsyncMock(), board_exchange=exchange)
+    show = tool(tutor, "show")
+    assert await hear(tutor, Session(), "Pon siete manzanas para contarlas.")
+    assert await show({"kind": "count_objects", "count": 7, "icon": "🍎"}) == SHOWN
+    asked = "Ahora son pelotas."
+    assert await hear(tutor, Session(), asked)
+    model = Model(BALLS_ASKED, {"kind": "count_objects", "count": 7, "icon": "⚽"})
+
+    first = await step(tutor, model, conversation(("user", asked)))
+
+    # Nothing of the draft was said or judged: the step was asked again, show chosen.
+    assert calls(first) == ["show"] and BALLS_ASKED not in words(first)
+    assert BALLS_ASKED not in gates.spoken_texts
+    (before_notes, auto), (again, chosen) = model.asked
+    assert (auto, chosen) == (NOT_GIVEN, CHOSEN_SHOW)
+    assert "show(kind=count_objects, icon=⚽)" in again.notes
+    assert "count_objects" not in before_notes.notes
+    # The balls go up, and the question said is the one code writes for them.
+    assert await show({"kind": "count_objects", "count": 7, "icon": "⚽"}) == SHOWN
+    spoken = "".join(
+        [part async for part in tutor.llm_node(tutor.chat_ctx, tutor.tools, ModelSettings())]
+    )
+    assert spoken == "¿Cuántas pelotas hay?" == gates.spoken_texts[-1]
+
+
+# --- what the student asked to see (AUL-52) ----------------------------------
+
+TWO_THIRDS = State(
+    showing="circles",
+    drawn={"kind": "circles", "rows": [[1, 3]]},
+    screen=True,
+    tools=frozenset({"show"}),
+    language="es",
+    wanted=depiction.Wanted(amount=(2, 3)),
+)
+TWO_FOURTHS = replace(
+    TWO_THIRDS,
+    drawn={"kind": "circles", "rows": [[1, 4]]},
+    wanted=depiction.Wanted(amount=(2, 4)),
+)
+
+
+@pytest.mark.parametrize(
+    "said,state",
+    [
+        ("Si nos comemos dos tercios, queda un tercio.", TWO_THIRDS),
+        ("Imagina que nos comemos dos tercios.", TWO_THIRDS),
+        # By its value: a half is two fourths.
+        ("Dos cuartos son lo mismo que un medio.", TWO_FOURTHS),
+        ("Eso es un medio.", TWO_FOURTHS),
+    ],
+)
+def test_a_reply_that_speaks_of_what_was_asked_to_see_draws_it_first(said, state):
+    again = resolve(said, state, asked_again=False)
+
+    assert isinstance(again, Again) and (again.claim, again.tool) == ("asked", "show")
+    top, bottom = state.wanted.amount
+    assert f"speaks of {top}/{bottom}" in again.note and "show(kind=fraction_circle)" in again.note
+    assert said not in again.note
+    # Once asked again, it is said as written, never cut.
+    assert resolve(said, state, asked_again=True) == said
+
+
+def test_only_the_sentences_that_speak_of_what_was_asked_are_held():
+    reply = "Ahora tenemos un tercio pintado. Si nos comemos dos tercios, ¿cuánto queda?"
+
+    found = backing.unbacked(reply, TWO_THIRDS)
+
+    assert [(claim.name, [each.strip() for each in said]) for claim, said in found] == [
+        ("asked", ["Si nos comemos dos tercios, ¿cuánto queda?"])
+    ]
+
+
+@pytest.mark.parametrize(
+    "said,state",
+    [
+        # Said not to be so.
+        ("No son dos tercios: es un tercio.", TWO_THIRDS),
+        # Nothing to draw it with, no screen, or nothing asked.
+        ("Si nos comemos dos tercios, queda un tercio.", replace(TWO_THIRDS, tools=frozenset())),
+        ("Si nos comemos dos tercios, queda un tercio.", replace(TWO_THIRDS, screen=False)),
+        ("Si nos comemos dos tercios, queda un tercio.", replace(TWO_THIRDS, wanted=None)),
+        # Drawn already.
+        (
+            "Si nos comemos dos tercios, queda un tercio.",
+            replace(TWO_THIRDS, drawn={"kind": "circles", "rows": [[1, 3], [2, 3]]}),
+        ),
+        # The student's own.
+        ("¿Pintaste dos tercios en tu cuaderno?", TWO_THIRDS),
+    ],
+)
+def test_a_reply_about_what_was_asked_is_said_as_written_when_nothing_is_to_draw(said, state):
+    assert resolve(said, state, asked_again=False) == said
+
+
+# --- the reply's side of the second pass (AUL-52) -----------------------------
+# What a reply must be held to, and what must be said as written: every sentence
+# the review of the first fixes ran. Invented, as every case here.
+
+ONE_THIRD = {"kind": "circles", "rows": [[1, 3]]}
+THREE_FIFTHS = {"kind": "bars", "rows": [[3, 5]]}
+TWO_OF_THREE = {"kind": "circles", "rows": [[2, 3]]}
+
+
+# Regression: only «¿cuántas … hay?» after a word or two was held. The verb makes a
+# count question about the screen: what there is, what is seen, what is counted.
+@pytest.mark.parametrize(
+    "said",
+    [
+        "¿Cuántas pelotas hay?",
+        "Muy bien, ¿cuántas pelotas hay en total?",
+        "¿Cuántas pelotas ves?",
+        "Cuenta las pelotas: ¿cuántas hay?",
+        "¿Cuántas pelotas hay ahora en total?",
+        "Ahora son pelotas. ¿Cuántas pelotas cuentas?",
+        "How many balls are there?",
+        "How many balls can you count?",
+        "Now they are balloons! How many balloons do you count?",
+        # «Sí» with its accent confirms, and counting one by one gives no quantity.
+        "Sí, ¿cuántas pelotas hay?",
+        "Cuenta uno por uno: ¿cuántos globos hay?",
+        "Count them one by one: how many balls are there?",
+    ],
+)
+def test_a_question_of_how_many_there_are_are_seen_or_counted_is_held_to_the_counters(said):
+    again = resolve(said, replace(PICTURED, language=None), asked_again=False)
+
+    assert isinstance(again, Again) and (again.claim, again.tool) == ("thing", "show")
+    assert "counters of apples" in again.note and said not in again.note
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "¡Muy bien! Si cada manzana cuesta 2 monedas, ¿cuántas monedas necesitas para comprar 3?",
+        "Si cada pelota cuesta 2 monedas, ¿cuántas monedas necesitas?",
+        "Muy bien, ¿cuántos caramelos te comiste ayer?",
+        "¿Cuántas estrellas quieres ganar hoy?",
+        # A problem that gives its numbers before asking, though its verb is «hay».
+        "En una bolsa hay 3 monedas y en otra hay 4, ¿cuántas monedas hay en total?",
+        # Without its accent, «si» is the condition of a problem.
+        "Si las cuentas de dos en dos, ¿cuántas pelotas hay?",
+        "Si guardo una, ¿cuántas pelotas hay?",
+    ],
+)
+def test_a_question_of_how_many_are_needed_eaten_or_wanted_is_said_as_written(said):
+    assert resolve(said, replace(PICTURED, language=None), asked_again=False) == said
+
+
+# Regression: a part said to be shaded passed over another amount when its sentence
+# also named the whole or the parts («la pizza entera», "one of the four slices").
+@pytest.mark.parametrize(
+    ("said", "drawn"),
+    [
+        ("Aquí tienes la pizza entera con un cuarto pintado.", THREE_FOURTHS),
+        ("Here is the whole pizza with one fourth shaded.", THREE_FOURTHS),
+        (
+            "Look at the pizza: one of the four slices is shaded, that is one fourth.",
+            THREE_FOURTHS,
+        ),
+        ("Mira la pizza: cada parte es un cuarto y hay un cuarto pintado.", THREE_FOURTHS),
+        # Every sentence of the first review's finding.
+        ("Mira la pizza: ahora pinté solo un cuarto.", THREE_FOURTHS),
+        ("Aquí pinté un cuarto de la pizza.", THREE_FOURTHS),
+        ("Aquí tienes la pizza con un cuarto marcado.", THREE_FOURTHS),
+        ("Aquí tienes un cuarto de la pizza.", THREE_FOURTHS),
+        ("Aquí tienes cuatro cuartos pintados.", THREE_FOURTHS),
+        ("Aquí tienes la torta: nos comimos tres tercios.", ONE_THIRD),
+        ("Here is the pizza with one fourth filled in.", THREE_FOURTHS),
+        ("Look at the pizza: I ate one fourth, so one fourth is gone.", THREE_FOURTHS),
+        # The same beside a word for the whole or the parts.
+        ("Mira la pizza completa: ahora pinté solo un cuarto.", THREE_FOURTHS),
+        ("Aquí tienes la torta entera: nos comimos tres tercios.", ONE_THIRD),
+        ("Aquí tienes la pizza entera: cuatro cuartos pintados.", THREE_FOURTHS),
+        ("Aquí tienes la pizza: pinté una de las partes, un cuarto.", THREE_FOURTHS),
+        (
+            "Here is the pizza: each slice is one fourth, and one fourth is shaded.",
+            THREE_FOURTHS,
+        ),
+        ("Look at the pizza: one fourth is shaded, a whole slice.", THREE_FOURTHS),
+        # What is said to be left or missing is told too: false of any amount but the
+        # one the drawing shows and the one it leaves unshaded; and what is said not to
+        # be shaded, of any but the one it leaves unshaded.
+        ("Mira la pizza: queda un medio.", THREE_FOURTHS),
+        ("Look at the pizza: one half is left.", THREE_FOURTHS),
+        ("Mira la pizza: falta pintar tres cuartos.", THREE_FOURTHS),
+        ("Mira la pizza: tres cuartos sin pintar.", THREE_FOURTHS),
+        ("Look at the pizza: three fourths are not shaded.", THREE_FOURTHS),
+        ("Mira la pizza: queda un cuarto pintado.", THREE_FOURTHS),
+        # Over the third that was up, the two thirds to eat are not drawn yet.
+        ("Mira la torta: si nos comemos dos tercios, queda un tercio.", ONE_THIRD),
+        # A clause that points back takes the telling of the one before it.
+        ("Mira la pizza: pinté una de las partes, o sea, un cuarto.", THREE_FOURTHS),
+        ("Mira la pizza: hay una parte pintada y eso es un cuarto.", THREE_FOURTHS),
+    ],
+)
+def test_a_part_said_to_be_shaded_over_another_amount_is_drawn_first(said, drawn):
+    state = State(showing=drawn["kind"], drawn=drawn, screen=True, tools=frozenset({"show"}))
+
+    again = resolve(said, state, asked_again=False)
+
+    assert isinstance(again, Again) and (again.claim, again.tool) == ("drawing", "show")
+    assert "which the drawing does not show" in again.note and said not in again.note
+
+
+# What is true of the drawing is said as written: the whole, a part as such, and the
+# part it leaves unshaded when the sentence says it is left, missing or not painted.
+@pytest.mark.parametrize(
+    ("said", "drawn"),
+    [
+        ("Mira: tres tercios forman toda la torta.", ONE_THIRD),
+        ("Mira la torta: los tres tercios juntos son la torta.", ONE_THIRD),
+        ("Mira la pizza: falta un cuarto para completarla.", THREE_FOURTHS),
+        ("Mira la pizza: queda un cuarto sin pintar.", THREE_FOURTHS),
+        ("Look at the pizza: one fourth is missing.", THREE_FOURTHS),
+        ("Look at the pizza: three fourths are shaded, so one fourth is missing.", THREE_FOURTHS),
+        # What is painted is the amount drawn, and the part is spoken of as a part.
+        ("Mira la pizza: hay tres cuartos pintados y cada parte es un cuarto.", THREE_FOURTHS),
+        ("Mira la barra: cada parte es un quinto.", THREE_FIFTHS),
+        ("Mira la barra: un quinto es una de las partes.", THREE_FIFTHS),
+        ("Look at the bar: each part is one fifth.", THREE_FIFTHS),
+        # Regression: a word of shading anywhere marked the sentence's only fraction. It
+        # tells of a fraction only in its own clause, and a clause that speaks of each
+        # part tells no amount, painted or not.
+        ("Mira la pizza: hay tres partes pintadas y cada parte es un cuarto.", THREE_FOURTHS),
+        ("Mira la barra: hay tres partes pintadas y cada parte es un quinto.", THREE_FIFTHS),
+        ("Look at the bar: three parts are shaded, and each part is one fifth.", THREE_FIFTHS),
+        (
+            "Look at the pizza: each slice is one fourth, and three slices are shaded.",
+            THREE_FOURTHS,
+        ),
+        (
+            "Mira la pizza: cada una de las cuatro partes es un cuarto, y tres están pintadas.",
+            THREE_FOURTHS,
+        ),
+        ("Mira la pizza: cada parte pintada es un cuarto.", THREE_FOURTHS),
+        ("Mira la pizza: cada una de las cuatro partes pintadas es un cuarto.", THREE_FOURTHS),
+        ("Mira la pizza: pinté tres partes y cada parte es un cuarto.", THREE_FOURTHS),
+        (
+            "Look at the bar: one fifth is one of the five parts, and three of them are shaded.",
+            THREE_FIFTHS,
+        ),
+        # Regression: the part said to be left after the amount drawn was held as
+        # another amount. It is what the drawing leaves unshaded, said «sin pintar» or not.
+        ("Mira la torta: si nos comemos dos tercios, queda un tercio.", TWO_OF_THREE),
+        ("Mira la torta: si nos comemos dos tercios queda un tercio.", TWO_OF_THREE),
+        ("Mira la torta: nos comimos dos tercios y sobra un tercio.", TWO_OF_THREE),
+        ("Here is the cake: we ate two thirds, so one third is left.", TWO_OF_THREE),
+        ("Look at the pizza: three fourths are shaded so one fourth is left.", THREE_FOURTHS),
+        ("Aquí tienes la torta: dos tercios pintados y un tercio sin pintar.", TWO_OF_THREE),
+        ("Mira la pizza: queda un cuarto.", THREE_FOURTHS),
+        ("Si nos comemos tres cuartos de la pizza, queda un cuarto.", THREE_FOURTHS),
+        ("Mira la pizza: un cuarto quedó sin pintar.", THREE_FOURTHS),
+        ("Look at the pizza: one fourth is left unshaded.", THREE_FOURTHS),
+        # Regression: the amount drawn, said to be left, was held to what the drawing
+        # leaves unshaded and asked again. A drawing shades what was eaten in one problem
+        # and what remains in another: «quedan tres cuartos» is true of three fourths.
+        ("Mira la pizza: quedan tres cuartos.", THREE_FOURTHS),
+        ("Mira la pizza: nos quedan tres cuartos de la pizza.", THREE_FOURTHS),
+        ("Mira la pizza: sobran tres cuartos.", THREE_FOURTHS),
+        ("La pizza quedó en tres cuartos.", THREE_FOURTHS),
+        ("Look at the pizza: three fourths are left.", THREE_FOURTHS),
+        ("Look at the pizza: three fourths remain.", THREE_FOURTHS),
+        ("Look at the pizza: three fourths are missing.", THREE_FOURTHS),
+        # «Queda» also says how a thing ends up, shaded or drawn: nothing is left there.
+        ("Mira cómo quedó la pizza: tres cuartos.", THREE_FOURTHS),
+        ("Mira cómo queda la pizza con tres cuartos.", THREE_FOURTHS),
+        ("Mira la pizza: así quedan tres cuartos pintados.", THREE_FOURTHS),
+        ("La pizza quedó así: tres cuartos.", THREE_FOURTHS),
+        ("Look at the pizza: three fourths are left shaded.", THREE_FOURTHS),
+    ],
+)
+def test_what_is_true_of_the_whole_a_part_or_the_part_left_unshaded_is_said_as_written(said, drawn):
+    state = State(showing=drawn["kind"], drawn=drawn, screen=True, tools=frozenset({"show"}))
+
+    assert resolve(said, state, asked_again=False) == said
+
+
+# Regression: counters, a number line or an exercise that were up passed as showing
+# the amount the student asked to see. Only one drawn since, for the request, may.
+@pytest.mark.parametrize(
+    "drawn",
+    [
+        {"kind": "counters", "groups": [{"count": 4}, {"count": 4}]},
+        APPLES,
+        LINE,
+        {"kind": "rectangle", "width": 4, "height": 1},
+        {"kind": "polygon", "sides": 4},
+        {"kind": "dot_array", "rows": 2, "columns": 4},
+        {"kind": "exercise", "title": "", "lines": []},
+    ],
+)
+def test_a_drawing_that_was_up_shows_no_amount_asked_for_and_one_drawn_since_may(drawn):
+    said = "Dos tercios son dos de tres partes iguales."
+    up = replace(TWO_THIRDS, showing=drawn["kind"], drawn=drawn)
+
+    again = resolve(said, up, asked_again=False)
+
+    assert isinstance(again, Again) and (again.claim, again.tool) == ("asked", "show")
+    assert "show(kind=fraction_" in again.note
+    # Drawn in this turn, it may show the amount its own way.
+    assert resolve(said, replace(up, drew=True), asked_again=False) == said
+
+
+@pytest.mark.parametrize(
+    "language,asked,told,kept",
+    [
+        (
+            "es",
+            "¿Qué es un cuarto?",
+            "Aquí tienes la pizza entera con un cuarto pintado.",
+            "Cuenta otra vez las partes.",
+        ),
+        (
+            "en",
+            "What is one fourth?",
+            "Here is the whole pizza with one fourth shaded.",
+            "Count the slices again.",
+        ),
+    ],
+)
+async def test_a_part_said_to_be_shaded_beside_the_whole_is_asked_again_with_show_chosen(
+    language, asked, told, kept
+):
+    gates = ScriptedGates(*[ALLOW] * 6)
+    tutor = Tutor(language=language, gates=gates, show=AsyncMock(return_value=None))
+    assert await hear(tutor, Session(), "Muéstrame tres cuartos de una pizza.")
+    fourths = [{"numerator": 3, "denominator": 4, "labelled": False}]
+    assert await tool(tutor, "show")({"kind": "fraction_circle", "fractions": fourths}) == SHOWN
+    assert await hear(tutor, Session(), asked)
+    model = Model(told, kept)
+
+    said = await step(tutor, model, conversation(("user", asked)))
+
+    assert words(said) == kept
+    (_, auto), (again, chosen) = model.asked
+    assert (auto, chosen) == (NOT_GIVEN, CHOSEN_SHOW)
+    assert "1/4, which the drawing does not show" in again.notes
