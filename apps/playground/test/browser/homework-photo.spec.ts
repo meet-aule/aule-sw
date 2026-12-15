@@ -6,6 +6,9 @@ import { stripTypeScriptTypes } from "node:module";
 
 import { expect, test, type Page } from "@playwright/test";
 
+// How long a control that just showed takes no press (web/src/ai-report.ts SETTLE_MS, D20), and a little more.
+const SETTLE_MS = 650;
+
 const standIn = readFile(new URL("../../evals/board/stand-in-room.ts", import.meta.url), "utf8").then((source) => stripTypeScriptTypes(source));
 const SESSION = { session_id: "00000000-0000-4000-8000-0000000000c1", serverUrl: "wss://stand-in.invalid", token: "stand-in", engine: false, expiresInSeconds: 1200 };
 const SHEET = {
@@ -141,6 +144,8 @@ test("«Cámara» offers this device's camera and a code for the phone; the phon
   // Regression: #602, asking for another photo while the sheet was big hid the camera behind it.
   await page.locator("#tools-tab").click();
   await page.locator('#tools [data-tool="camera"]').click();
+  // The ways take no press for a moment after they show (D20).
+  await page.waitForTimeout(SETTLE_MS);
   await page.locator("#photo-here").click();
   await expect(page.locator("#camera-view")).toBeVisible();
   await expect(page.locator("#homework-big")).toBeHidden();
@@ -154,6 +159,28 @@ test("«Cámara» offers this device's camera and a code for the phone; the phon
   await page.evaluate((drawing) => window.standIn.shows(drawing as never), { ...CIRCLE, title: "Un cuarto" });
   await expect(page.locator("#homework-big")).toBeHidden();
   await expect(page.locator("#board-swap")).toContainText("Tarea");
+});
+
+// Regression: two quick taps on «Cámara» among the tools skipped the ways to take a photo. The
+// chooser's own camera stands where that tile was, and took the second tap as it showed.
+test("two quick taps on «Cámara» among the tools still show the ways to take a photo", async ({ page }) => {
+  const capture: Capture = { minted: 0, revoked: 0, photo: null };
+  await session(page, capture);
+  await page.locator("#tools-tab").click();
+  const tile = (await page.locator('#tools [data-tool="camera"]').boundingBox())!;
+  const at = [tile.x + tile.width / 2, tile.y + tile.height / 2] as const;
+  await page.mouse.click(...at);
+  await page.waitForTimeout(120);
+  // The second tap lands on the chooser's camera, if the chooser has it there.
+  await page.mouse.click(...at);
+  await expect(page.locator("#stage")).toHaveAttribute("data-shows", "choose");
+  await expect(page.locator("#photo-phone")).toBeVisible();
+  await expect(page.locator("#camera-view")).toBeHidden();
+  expect(capture.revoked).toBe(0);
+  // A moment later it takes its press.
+  await page.waitForTimeout(SETTLE_MS);
+  await page.locator("#photo-here").click();
+  await expect(page.locator("#camera-view")).toBeVisible();
 });
 
 test("a page with no homework on it asks for another photo; «Volver» closes the ways and ends the phone's code", async ({ page }) => {
@@ -190,6 +217,7 @@ test("«Volver a tomar foto» drops the chosen file and the camera sends a singl
   expect((await asked(page)).at(-1)).toEqual({ action: "retake", revision: 1 });
   await expect(page.locator("#stage")).toHaveAttribute("data-shows", "choose");
   await expect(page.locator("#homework-review")).toBeHidden();
+  await page.waitForTimeout(SETTLE_MS);
   await page.locator("#photo-here").click();
   await expect(page.locator("#camera-view")).toBeVisible();
   // A synthetic camera frame, without access to a camera.
@@ -232,6 +260,7 @@ test.describe("the photo on a touch screen", () => {
       });
       expect.soft(clipped, String(width)).toEqual([]);
     }
+    await page.waitForTimeout(SETTLE_MS);
     await page.locator("#photo-here").tap();
     await expect(page.locator("#camera-view")).toBeVisible();
     for (const [width, height] of sizes) {
