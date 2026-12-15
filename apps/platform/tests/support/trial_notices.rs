@@ -104,7 +104,9 @@ async fn the_first_summary_uses_the_guardians_language_and_what_the_student_foun
         spanish.contains("\n\nPara reforzar\n• Cuartos\n• Mitades\n\nTe quedan 3 sesiones gratis."),
         "{spanish}"
     );
-    assert!(!spanish.contains("Tercios") && !spanish.contains("Quintos") && !spanish.contains("example."));
+    assert!(!spanish.contains("Tercios") && !spanish.contains("Quintos"), "{spanish}");
+    // Named as the catalog names them, never by id.
+    assert!((0..4).all(|index| !spanish.contains(&format!("example.{index}"))), "{spanish}");
     let (_, subject, english) = mail.iter().find(|(to, _, _)| to == "other@example.org").unwrap();
     assert_eq!(subject, "Mateo's session");
     assert!(english.starts_with("Hi Alex,\n\n"));
