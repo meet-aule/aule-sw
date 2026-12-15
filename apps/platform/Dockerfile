@@ -1,5 +1,5 @@
 # Build from the repository root: docker build -f apps/platform/Dockerfile .
-FROM rust:1-slim-trixie@sha256:6f14b2b4b278ec0d50aa1d69541c304ce0f95e0f6268487aa9924af1c2e9aebe AS build
+FROM rust:1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS build
 # webauthn-rs, for the team console's passkeys, links the system's OpenSSL.
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends pkg-config libssl-dev \
