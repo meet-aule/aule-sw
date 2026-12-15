@@ -42,7 +42,10 @@ const INK_SETTLE_MS = 300;
 const SETTLE_MS = { a05: 1200 };
 // A family's screens take every tap, but the second click of a double click (the browser counts it,
 // detail 2) where the last screen's button was: «Sí, guardar» comes up where «Autorizo» was (FIGMA.md D61).
+// On the question of what Aule keeps, any tap there is not taken for that moment: a touch screen may count
+// a double tap's second as a click of its own, and the answer is a consent.
 const PAPER_SETTLE_MS = 600;
+const CONSENT_SCREENS = new Set(["p04-keep"]);
 const REPEAT_TAP_RADIUS_PX = 16;
 
 let showing: string | null = null;
@@ -351,7 +354,8 @@ document.addEventListener(
     const here = step ? `${showing}#${step}` : showing;
     const repeatTap = pointer && lastTap && lastTap.screen !== here && now - lastTap.at < SETTLE_MS.a05
       && Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) <= REPEAT_TAP_RADIUS_PX;
-    if (SCREENS[showing]?.surface === "paper" && repeatTap && event.detail >= 2 && now - shownAt < PAPER_SETTLE_MS) {
+    const secondTap = event.detail >= 2 || CONSENT_SCREENS.has(showing);
+    if (SCREENS[showing]?.surface === "paper" && repeatTap && secondTap && now - shownAt < PAPER_SETTLE_MS) {
       event.preventDefault();
       event.stopImmediatePropagation();
       return;

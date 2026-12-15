@@ -209,9 +209,19 @@ test("on a family's screen, the second click of a double click where the last sc
   assert.equal(browser.click("consent-ok", 5000, 400, 600), true);
   browser.go("p04-keep");
   assert.equal(browser.click("keep-yes", 5120, 401, 601, 2), false, "the double click's second");
-  assert.equal(browser.click("keep-yes", 5130, 401, 601), true, "a click of its own, not a double click's second");
+  // On this question a touch screen's second tap, which may count as a click of its own, is not taken either.
+  assert.equal(browser.click("keep-yes", 5130, 401, 601, 1, "touch"), false, "a second tap counted as single");
   assert.equal(browser.click("keep-yes", 5200, 400, 700), true, "another place");
   assert.equal(browser.click("keep-yes", 5900, 400, 600), true, "the same place, once the screen has settled");
+});
+
+test("on a family's other screens, a click of its own where the last screen's button was is taken", () => {
+  const browser = page("https://playground.meetaule.com/session/");
+  browser.setAccount({ signed_in: true });
+  browser.go("p04-keep");
+  assert.equal(browser.click("keep-no", 5000, 400, 660), true);
+  browser.go("p10-name");
+  assert.equal(browser.click("child-name", 5130, 401, 661), true, "a click of its own, not a double click's second");
 });
 
 test("returning straight to a recoverable session has no preceding tap to suppress", () => {

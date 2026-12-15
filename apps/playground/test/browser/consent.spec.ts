@@ -111,3 +111,19 @@ test("a double click on «Autorizo» leaves the question of what is kept unanswe
   await expect(page.locator("#child-name")).toBeVisible();
   expect(saved).toEqual([]);
 });
+
+test("two quick taps on «Autorizo», each counted as a click of its own, leave the question unanswered", async ({ page }) => {
+  const saved = await openConsent(page, "es");
+  await page.locator("#consent").press("Space");
+  // What a touch screen may send for a double tap: two clicks, neither counted as a double click's second.
+  const box = await page.locator("#consent-ok").boundingBox();
+  if (!box) throw new Error("«Autorizo» has no box");
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  // The question comes up on the first: the second lands on it at once, as a finger's would.
+  await page.mouse.click(x, y);
+  await page.mouse.click(x, y);
+  await page.waitForTimeout(700);
+  await expect(page.locator("#p04-keep-title")).toBeVisible();
+  await expect(page.locator("#child-name")).toBeHidden();
+  expect(saved).toEqual([]);
+});

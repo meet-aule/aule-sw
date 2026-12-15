@@ -2695,11 +2695,11 @@ function showCheck(now = performance.now()) {
   else if (!mediaReady && wanted.mic) key = "mic_permission";
   else if (check && wanted.mic) {
     const quiet = now - (check.voiceAt ?? check.since);
-    // No hint while the bar moves: something is heard, if not yet a voice.
+    // No word of another app while the bar moves: something is heard, if not yet a voice. A soft
+    // voice moves the bar without being heard, and is told to come closer.
     const moving = check.movedAt != null && now - check.movedAt < BAR_STILL_MS;
     if (check.heard) key = "check_heard";
-    else if (moving) key = "check_prompt";
-    else if (quiet >= HINTS_MS[1]) key = "check_other_app";
+    else if (quiet >= HINTS_MS[1] && !moving) key = "check_other_app";
     else if (quiet >= HINTS_MS[0]) key = "check_quiet";
     else key = "check_prompt";
   }
