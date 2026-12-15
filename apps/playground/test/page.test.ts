@@ -740,7 +740,7 @@ test("the wordmark is Aule's logo: one image named «Aule» at the head of every
   // the sidebar beside them, which has it at its head (D56).
   assert.match(html, /<aside [^>]*id="family-sidebar"[^>]*>\s*<p class="wordmark">/);
   const starts = [...html.matchAll(/<section class="[^"]*" data-screen="([\w-]+)" data-surface="(\w+)"/g)];
-  assert.equal(starts.length, 21);
+  assert.equal(starts.length, 22);
   starts.forEach(({ 1: id, 2: surface, index }, at) => {
     const screen = html.slice(index, starts[at + 1]?.index ?? html.indexOf("</main>"));
     if (["home", "billing", "account", "editor", "summaries"].includes(id)) return assert.equal(wordmarks(screen).length, 0, id);

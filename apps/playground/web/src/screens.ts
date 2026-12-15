@@ -336,8 +336,9 @@ document.addEventListener(
         return;
       }
     }
-    // A label passes a tap on to its control as a click with no pointer of its own (A05's faces): the same tap.
-    const passedOn = !pointer && lastTap !== null && now - lastTap.at < 50 && Boolean(target?.closest?.("label"));
+    // A label passes a tap on to its control as a click of its own (A05's faces), with no position the
+    // tap had: the same tap, which keeps the place it was.
+    const passedOn = target instanceof HTMLInputElement && lastTap !== null && now - lastTap.at < 50 && Boolean(target.closest("label"));
     if (!passedOn) lastTap = pointer ? { screen: here, at: now, x: event.clientX, y: event.clientY } : null;
   },
   true,

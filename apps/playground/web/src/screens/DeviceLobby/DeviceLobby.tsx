@@ -52,8 +52,8 @@ export function DeviceLobby() {
               </div>
             </div>
           </div>
-          {/* Figma: web-only state of A05 (260:654): the sound test, a device link (410:1375) by «Volver» that plays
-               the chime Aule joins with; this line says so once it has. */}
+          {/* Figma: web-only state of A05: the sound test, a device link (410:1375) by «Volver», on this step
+               only, that plays the chime Aule joins with; this line says so once it has. */}
           <p className="device-note sound-line" id="sound-line" role="status"></p>
         </div>
         {/* Step 3: one line, and «Empezar la sesión» under it. */}

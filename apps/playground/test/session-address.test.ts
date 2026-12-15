@@ -121,7 +121,7 @@ function page(address: string, recovery: Error | { available: boolean; [key: str
       },
     })`,
     {
-      SCREENS, progressAt, onLanguage, t, URL, performance: { now: () => now }, history, location, document, studied,
+      SCREENS, progressAt, onLanguage, t, URL, performance: { now: () => now }, history, location, document, studied, HTMLInputElement: class {},
       addEventListener: (type: string, listener: PopListener) => type === "popstate" && popped.push(listener),
       window: { scrollTo() {} },
       call: answer,
