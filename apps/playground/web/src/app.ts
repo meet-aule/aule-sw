@@ -26,8 +26,7 @@ import { TutorGone } from "./tutor-gone.ts";
 import { browserFamily, followLink } from "./link-stats.ts";
 import { endedMessage, languageOf, recoveryMessage, sessionClock } from "./session-messages.ts";
 import { BAR_MOVES, BAR_STILL_MS, COACH_HOLD_MS, HINTS_MS, VOICE, WINDOW_MS, cameraProblem, heard, isTap, levelOf, micProblem, words } from "./first-steps.ts";
-import { customCharacters } from "./characters/index.ts";
-import { cuy } from "./cuy.ts";
+import { aule, customCharacters } from "./characters/index.ts";
 import { Faces } from "./faces.ts";
 import { DEFAULT_MASCOT, MASCOTS, mascotOr, offeredMascot } from "./mascots.ts";
 import { canDrawFaces, dress, leaveOut, pixelate } from "./pixels.ts";
@@ -745,7 +744,7 @@ const drawPets = mountMascotChoices($("pets"), selectPet);
 if (canDrawFaces()) {
   customElements.whenDefined("wobnimo-mascot").then(() => {
     for (const face of [$("mascot"), $("check-face"), $("ended-face"), $("entry-face")]) {
-      face.spec = cuy;
+      face.spec = aule;
       pixelate(face);
     }
     // Give Aule's own characters their models before any tile gets its first frame.
