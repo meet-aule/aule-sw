@@ -63,12 +63,7 @@ html[data-screen="session-end"] .screen[data-screen="session-end"]:not([hidden])
   text-align: left;
   gap: 14px;
 }
-.farewell .ink-title {
-  color: #382d26;
-  font: 450 clamp(38px, 5vw, 64px)/1.03 var(--serif);
-  letter-spacing: -.04em;
-  text-wrap: balance;
-}
+.farewell .ink-title { color: #382d26; }
 .farewell .ink-text { margin: 0; color: #615448; font: 400 18px/1.55 var(--sans); }
 :local(.farewellArt) {
   grid-area: art;

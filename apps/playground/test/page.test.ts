@@ -958,12 +958,29 @@ test("family and student greetings use the landing's handwriting and the footer 
   }
 });
 
+test("a screen's or a page's title is set once, from the scale's step (D62)", async () => {
+  // Ten rules set it before: 28 px fixed, three clamps, 30, 32 and 38 to 64 px, in four weights.
+  const type = /\bfont(?:-size|-weight|-family)?:|line-height:|letter-spacing:/;
+  // The documentation has a sheet of its own, beside the page's.
+  const titles = rules(css + (await read("docs.css")))
+    .map(([found, body]) => [found.split("\n").at(-1)?.trim() ?? "", body])
+    .filter(([selector, body]) => /(?:\.question-title|\.ink-title|\bh1)$/.test(selector) && type.test(body));
+  const entry = '.screen[data-screen="p01"] .question:not(.campaign) > .question-title';
+  assert.deepEqual(titles.map(([selector]) => selector).sort(), [".docs-article h1", ".guide h1", ".ink-title", ".question-title", entry].sort());
+  for (const [selector, body] of titles) {
+    if (selector !== entry) assert.match(body, /font: 500 var\(--text-title\)\/1\.12 var\(--serif\);\s*letter-spacing: -0\.01em;/, selector);
+  }
+  assert.match(css, /--text-title: 28px;[\s\S]*@media \(min-width: 1024px\) \{\s*:root \{\s*--text-title: 40px;/);
+});
+
 test("the entry's type is the brand site's: its eyebrow in handwriting, its serif statement, its button's Inter", () => {
   const rule = (selector: string) => rules(css).find(([found]) => found.split("\n").at(-1)?.trim() === selector)?.[1] ?? "";
   assert.match(css, /--hand: "Caveat", var\(--sans\);/);
   assert.match(rule(".entry .question-step"), /font: 600 22px\/1\.3 var\(--hand\);\s*letter-spacing: 0;/);
-  assert.match(rule(".entry .question-title"), /font: 400 40px\/1\.08 var\(--serif\);\s*letter-spacing: -0\.025em;/);
-  assert.match(rule('.screen[data-screen="p03"] .question-title'), /font: 500 30px\/1\.12 var\(--serif\);\s*letter-spacing: -0\.01em;/);
+  // The entry's statement alone is set larger than a screen's title; the code step's is the screens'.
+  assert.match(rule('.screen[data-screen="p01"] .question:not(.campaign) > .question-title'), /font: 400 var\(--text-display\)\/1\.08 var\(--serif\);\s*letter-spacing: -0\.025em;/);
+  assert.equal(rule('.screen[data-screen="p03"] .question-title'), "");
+  assert.match(rule(".question-title"), /font: 500 var\(--text-title\)\/1\.12 var\(--serif\);\s*letter-spacing: -0\.01em;/);
   assert.match(rule(".provider"), /font: 600 16px\/1\.2 var\(--sans\);\s*letter-spacing: 0;/);
   assert.match(rule(".primary"), /font: 600 16px\/1\.2 var\(--sans\);/);
 });
