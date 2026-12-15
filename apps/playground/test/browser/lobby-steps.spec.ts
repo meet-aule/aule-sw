@@ -1,7 +1,6 @@
-// A05 in three steps, one decision each (FIGMA.md D61), in each browser of playwright.config.ts:
-// who keeps the student company, the microphone, then «Empezar la sesión». The browser is asked
-// for the microphone only as its step shows; «Volver» goes one step back, and on the first step
-// leaves A05. The platform is stood in for by routes, and the microphone by a silent stream, or
+// A05 in two steps, one decision each (FIGMA.md D61, D64), in each browser of playwright.config.ts:
+// how Aule looks, then the microphone, whose step starts the session. The browser is asked for the
+// microphone only as its step shows; «Volver» goes one step back, and on the first step leaves A05. The platform is stood in for by routes, and the microphone by a silent stream, or
 // by a refusal. That a repeat tap is not taken by the next step is test/session-address.test.ts's:
 // here it hangs on how long the test browsers take to draw the check's face.
 import { expect, test, type Page } from "@playwright/test";
@@ -43,47 +42,37 @@ test("A05 asks one thing a step, and the microphone only on its own step", async
   const next = page.locator("#lobby-next");
   const back = page.locator("#lobby-back");
 
-  // The faces alone: no microphone yet, no «Empezar la sesión».
+  // The faces alone: no microphone yet, no «Empezar la sesión», and no other face in the corner (AUL-59).
   await expect(title).toHaveText("Antes de empezar");
   await expect(page.locator("#pets")).toBeVisible();
+  await expect(page.getByRole("group", { name: "Elige la apariencia de Aule, tu tutor" })).toBeVisible();
   await expect(page.locator("#lobby-check")).toBeHidden();
   await expect(page.locator("#join")).toBeHidden();
-  await expect(page.locator("#sound-test")).toBeHidden();
   await expect(next).toHaveText("Seguir");
+  expect(await title.evaluate((heading) => getComputedStyle(heading, "::after").content)).toBe("none");
   expect(await asks(page)).toBe(0);
 
-  // The microphone alone, asked for now; no failure's words while it works.
+  // The microphone alone, asked for now; no failure's words while it works. Its step starts the session,
+  // by voice: there is no sound test and no third step with one line (AUL-59).
   await next.press("Enter");
   await expect(title).toHaveText("Prueba tu micrófono");
   await expect(title).toBeFocused();
   await expect(page.locator("#pets")).toBeHidden();
   await expect(page.locator("#lobby-mic")).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#mic-retry")).toBeHidden();
-  await expect(page.locator("#sound-test")).toBeVisible();
-  await expect(page.locator("#join")).toBeHidden();
-  expect(await asks(page)).toBe(1);
-
-  // Ready: one button, by voice.
-  await next.press("Enter");
-  await expect(title).toHaveText("Todo está listo");
+  await expect(page.locator("#sound-test")).toHaveCount(0);
   await expect(next).toBeHidden();
-  await expect(page.locator("#sound-test")).toBeHidden();
   await expect(page.locator("#join")).toHaveText("Empezar la sesión");
   await expect(page.locator("#join")).toBeEnabled();
+  expect(await asks(page)).toBe(1);
 
   // The browser's Back and Forward go between the steps as «Volver» and «Seguir» do.
-  await page.goBack();
-  await expect(title).toHaveText("Prueba tu micrófono");
   await page.goBack();
   await expect(title).toHaveText("Antes de empezar");
   await page.goForward();
   await expect(title).toHaveText("Prueba tu micrófono");
-  await next.press("Enter");
-  await expect(title).toHaveText("Todo está listo");
 
-  // «Volver» one step at a time; the microphone already checked is not asked for again.
-  await back.press("Enter");
-  await expect(title).toHaveText("Prueba tu micrófono");
+  // «Volver» one step back; the microphone already checked is not asked for again.
   await back.press("Enter");
   await expect(title).toHaveText("Antes de empezar");
   await expect(page.locator("#pets")).toBeVisible();
@@ -102,8 +91,6 @@ test("a refused microphone says so on its step, and the session starts by typing
   await expect(page.locator("#a05-title")).toHaveText("Prueba tu micrófono");
   await expect(page.locator("#mic-retry")).toBeVisible();
   await expect(page.locator("#check-help")).not.toBeEmpty();
-  await page.locator("#lobby-next").press("Enter");
-  await expect(page.locator("#a05-title")).toHaveText("Todo está listo");
   await expect(page.locator("#join")).toHaveText("Empezar escribiendo");
   await expect(page.locator("#join")).toBeEnabled();
 });
