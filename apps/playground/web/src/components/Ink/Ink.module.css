@@ -305,7 +305,11 @@ html:is([data-screen="a02"], [data-screen="a04"], [data-screen="a04-details"], [
 /* a02 while the parent passes the device (D64): the answers keep their place, out of sight, and a line under the
    words fills in the 3 s it stays, so it is plain that the screen goes on by itself; still for someone who asked
    for less motion. */
-:local(.purposeSheet)[data-passing] :local(.choiceGrid) { visibility: hidden; }
+:local(.purposeSheet)[data-passing] :local(.choiceGrid),
+:local(.purposeSheet)[data-passing] #a02-title,
+:local(.purposeSheet):not([data-passing]) :is(#a02-pass, :local(.passBar)) { visibility: hidden; }
+.handoff-heading { display: grid; }
+.handoff-heading > .ink-title { grid-area: 1 / 1; }
 :local(.passBar) { height: 3px; margin-block: -4px 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
 :local(.passBar) > span { display: block; height: 100%; background: var(--ink); transform-origin: left; animation: pass-fill 3s linear forwards; }
 @keyframes pass-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
