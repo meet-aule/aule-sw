@@ -155,7 +155,6 @@ html[data-family] .screen:not([hidden]) {
 html[data-family] .frame { width: min(100%, 720px); min-height: 0; margin-inline: auto; padding: 0; }
 html[data-family] .screen-body { padding: 0; }
 html[data-family] .screen-head { margin-bottom: 24px; }
-html[data-family] .question-title { font-size: clamp(28px, 3.1vw, 42px); line-height: 1.14; }
 
 /* Beside the sidebar a field is narrower: an example too long for it ends in «…», not mid-letter. */
 html[data-family] .field input:placeholder-shown,
