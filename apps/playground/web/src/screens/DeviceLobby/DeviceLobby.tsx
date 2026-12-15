@@ -1,9 +1,9 @@
 import styles from "../../Playground.module.css";
 import { MascotChoices } from "./MascotChoices.tsx";
 
-// A05 in three steps, one decision each (FIGMA.md D61): who keeps the student company, the
-// microphone, then «Empezar la sesión». app.ts shows one step at a time; each keeps the title,
-// which says the step it is.
+// A05 in two steps, one decision each (FIGMA.md D61, D64): how Aule looks, then the microphone, whose step
+// starts the session. app.ts shows one step at a time; each keeps the title, which says the step it is. A
+// session a reload left open has a last step of its own (D22).
 export function DeviceLobby() {
   return (
     <div className="ink-frame">
@@ -52,14 +52,6 @@ export function DeviceLobby() {
               </div>
             </div>
           </div>
-          {/* Figma: web-only state of A05: the sound test, a device link (410:1375) by «Volver», on this step
-               only, that plays the chime Aule joins with; this line says so once it has. */}
-          <p className="device-note sound-line" id="sound-line" role="status"></p>
-        </div>
-        {/* Step 3: one line, and «Empezar la sesión» under it. */}
-        <div id="lobby-ready" hidden>
-          {/* One sentence (D33), first-steps.js's a05_line in the student's language, as A05's other words are. */}
-          <p className="ink-text" id="a05-text"></p>
         </div>
         {/* Figma: web-only state of A05 (260:654), for a session a reload left open, on the last step, which
              A05 goes straight to: the title asks «¿Seguimos donde nos quedamos?», this line takes the place
@@ -74,7 +66,6 @@ export function DeviceLobby() {
         <div className={styles.inkLinks}>
           {/* One step back; on the first, A05's own way back. */}
           <button type="button" className="ink-link" id="lobby-back">Volver</button>
-          <button type="button" className="ink-link" id="sound-test" hidden>Probar el sonido</button>
           {/* The web-only state's second way: the open session is closed first, then a new one starts. */}
           <button type="button" className="ink-link" id="restart" hidden>Empezar otra sesión</button>
         </div>

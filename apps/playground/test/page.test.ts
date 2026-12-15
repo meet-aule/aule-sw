@@ -52,9 +52,10 @@ test("the Andean layer is gone, and the favicon and touch icons stay", () => {
   for (const trace of ["border-image", "--iron", "--parchment", ".dancers", "@keyframes jig", "signin-mascot"]) {
     assert.ok(!css.includes(trace), trace);
   }
-  // Pixel rendering is reserved for the session mascot and the lobby's reading cuy.
-  assert.equal(css.split("pixelated").length - 1, 2);
-  assert.match(css, /#a05-title::after \{[^}]*cuy-read\.png[^}]*image-rendering: pixelated;/);
+  // Pixel rendering is reserved for the faces. The lobby's corner had an old reading cuy beside the face
+  // the student chose, which read as a second Aule (AUL-59): it is gone.
+  assert.equal(css.split("pixelated").length - 1, 1);
+  assert.doesNotMatch(css, /#a05-title::after|cuy-read\.png/);
   assert.match(css, /\.face-box\.pixels > wobnimo-mascot \{[^}]*image-rendering: pixelated;/);
   assert.ok(!/class="dancers"|signin-tabs|signin-mascot/.test(html));
   assert.match(html, /<link rel="icon" href="icon\.svg"/);
@@ -1147,7 +1148,6 @@ test("a02 hands the browser to the child: first-steps.js's words in the child's 
 test("a child's screen says one short sentence an element, and what only an adult can fix has a line of its own (D33)", () => {
   const a05 = html.slice(html.indexOf('data-screen="a05"'), html.indexOf('<section class="screen" data-screen="session"'));
   assert.doesNotMatch(html, /Si el botón es de color/);
-  assert.match(a05, /<p class="ink-text" id="a05-text"><\/p>/, "A05's line is written from first-steps.js");
   // The round buttons say what they are, by first-steps.js's keys.
   for (const [id, on, off] of [
     ["lobby-mic-text", "mic_on", "mic_off"],
@@ -1245,7 +1245,6 @@ test("each new state of the first steps names where it comes from in the Figma, 
   const a05 = scripts["screens/DeviceLobby/DeviceLobby.tsx"];
   assert.match(a05, /Pendiente · Sesión del alumno 260:654 \(the bar and its line\), 260:716 \(blocked\)/);
   assert.match(a05, /web-only state of A05 \(260:654\): the check/);
-  assert.match(a05, /web-only state of A05: the sound test, a device link \(410:1375\)/);
   const session = scripts["screens/LiveSession/LiveSession.tsx"];
   assert.match(session, /A16 Hola, soy Aule \(no longer in the file, only in its version history; no Vigente counterpart\), first run/);
   assert.match(session, /web-only state of the session: Aule did not arrive/);

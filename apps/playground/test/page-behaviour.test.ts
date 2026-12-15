@@ -220,35 +220,21 @@ test("A05's web-only state is named again to a screen reader: the open session i
 
 // --- The microphone check on A05 ------------------------------------------------------------
 
-test("the sound test plays the chime Aule joins with, and the chime cannot pass the check for the child", () => {
+test("the check hears the child's voice, and nothing while the microphone is off", () => {
   const $ = elements();
-  const clock = { now: 0 };
-  const played: string[] = [];
   const state = {
-    $, check: { quietUntil: 0, levels: [], heard: false, voiceAt: null },
+    $, check: { levels: [], heard: false, voiceAt: null, movedAt: null },
     wanted: { mic: true }, faceSpeaksUntil: 0, FACE_SPEAKS_MS: 1200,
-    HELLO_MS: numberConstant(app, "HELLO_MS"), AFTER_CHIME_MS: numberConstant(app, "AFTER_CHIME_MS"),
     WINDOW_MS, VOICE, BAR_MOVES, heard,
-    readySounds() {}, play: (sound: string) => played.push(sound), hello: "hello",
-    performance: { now: () => clock.now },
-    writeWords() {}, showCheck() {}, setTimeout: () => 0, current: () => "a05",
+    showCheck() {},
   };
-  const { onLobbyLevel } = runInNewContext(
-    `${statementSource(app, '$("sound-test").addEventListener("click"')}\n${functionSource(app, "onLobbyLevel")}\n({ onLobbyLevel })`,
-    state,
-  );
-  $("sound-test").listeners.click();
-  assert.deepEqual(played, ["hello"]);
-  const quiet = state.check.quietUntil;
-  assert.ok(quiet >= state.HELLO_MS, "nothing counts while the chime plays");
-  // The chime, as loud as a voice, all the while it plays: the check does not hear the child.
-  for (clock.now = 0; clock.now < quiet; clock.now += 20) onLobbyLevel(1, clock.now);
-  assert.equal(state.check.heard, false);
-  // The child's own voice afterwards does pass it.
-  for (const end = clock.now + 600; clock.now < end; clock.now += 20) onLobbyLevel(1, clock.now);
+  const { onLobbyLevel } = runInNewContext(`${functionSource(app, "onLobbyLevel")}\n({ onLobbyLevel })`, state);
+  // A voice, long enough, passes it; Aule's face answers.
+  for (let now = 0; now < 1000; now += 20) onLobbyLevel(1, now);
   assert.equal(state.check.heard, true);
-  // And with the microphone off nothing is heard at all.
-  state.check = { quietUntil: 0, levels: [], heard: false, voiceAt: null };
+  assert.ok(state.faceSpeaksUntil > 0);
+  // With the microphone off nothing is heard at all.
+  state.check = { levels: [], heard: false, voiceAt: null, movedAt: null };
   state.wanted.mic = false;
   for (let now = 0; now < 1000; now += 20) onLobbyLevel(1, now);
   assert.equal(state.check.heard, false);
@@ -744,7 +730,7 @@ test("A05's status line is never hidden, only empty, so a screen reader hears th
   assert.equal(state.lobbyStep, "ready");
   assert.equal($("a05-title").textContent, recoveryMessage("resume_title", "es"));
   assert.deepEqual([$("join").hidden, $("resume").hidden, $("restart").hidden, $("lobby-next").hidden], [true, false, false, true]);
-  assert.deepEqual([$("pets").hidden, $("lobby-check").hidden, $("lobby-ready").hidden], [true, true, false]);
+  assert.deepEqual([$("pets").hidden, $("lobby-check").hidden], [true, true]);
 });
 
 // --- Forgetting -------------------------------------------------------------------------------
