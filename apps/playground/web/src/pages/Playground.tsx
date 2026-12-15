@@ -16,6 +16,17 @@ export function Playground() {
         <title data-i18n="page.title">Aule · Tu tutor con IA</title>
         <meta name="description" content="Aule, el tutor con IA que conversa por voz con tu hijo y practica matemática sin darle la respuesta." data-i18n-attr="content:page.description" />
         <meta name="theme-color" content="#f5f2ea" />
+        {/* A shared link's card (Facebook, WhatsApp): crawlers run no script, so it is static, short and in Spanish; the image is the public site's. */}
+        <meta property="og:type" content="website" />
+        <meta property="og:site_name" content="Aule" />
+        <meta property="og:locale" content="es_PE" />
+        <meta property="og:title" content="Aule · Tu tutor con IA" />
+        <meta property="og:description" content="Tu hijo practica matemática por voz." />
+        <meta property="og:image" content="https://meetaule.com/img/og-brand-es-v8.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Aule. Un tutor que te ayuda a pensar." />
+        <meta name="twitter:card" content="summary_large_image" />
         <link rel="icon" href="icon.svg" type="image/svg+xml" />
         <link rel="apple-touch-icon" href="apple-touch-icon.png" />
         <link rel="manifest" href="manifest.webmanifest" />

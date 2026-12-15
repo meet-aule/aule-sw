@@ -65,6 +65,19 @@ test("the Andean layer is gone, and the favicon and touch icons stay", () => {
   }
 });
 
+test("a shared link to the page shows a short card with the site's image", () => {
+  const card = (property: string) => html.match(new RegExp(`<meta property="og:${property}" content="([^"]*)" />`))?.[1];
+  assert.equal(card("title"), "Aule · Tu tutor con IA");
+  // Few words: a card in a group's feed is read at a glance.
+  assert.ok((card("description") ?? "").split(" ").length <= 8, card("description"));
+  // Crawlers need an absolute address, and the image is 1200 by 630, as the card draws it.
+  assert.match(card("image") ?? "", /^https:\/\/meetaule\.com\/img\/og-brand-es-v\d+\.png$/);
+  assert.equal(card("image:width"), "1200");
+  assert.equal(card("image:height"), "630");
+  assert.ok(card("image:alt"));
+  assert.match(html, /<meta name="twitter:card" content="summary_large_image" \/>/);
+});
+
 test("the page's fonts are its own: Inter and Source Serif 4 from fonts/, nothing from elsewhere", async () => {
   const urls = [...css.matchAll(/url\(\s*["']?([^"')]+)/g)].map(([, url]) => url);
   assert.ok(urls.length > 0);
