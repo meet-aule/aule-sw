@@ -324,9 +324,8 @@ html:is([data-screen="a02"], [data-screen="a04"], [data-screen="a04-details"], [
   width: 100%;
   min-height: 65px;
   height: auto;
-  /* Opción/Grande 160:1374, as the family's options are. Its edge is half a pixel wider than the
-     one it replaces, and the padding gives it back: the labels break where they did. */
-  padding: 11.5px 15.5px;
+  padding: 12px 16px;
+  /* Opción/Grande 160:1374, as the family's options are. */
   border: 1.5px solid var(--ink);
   border-radius: var(--radius);
   background: transparent;
@@ -376,11 +375,11 @@ html:is([data-screen="a02"], [data-screen="a04"], [data-screen="a04-details"], [
 }
 @media (min-width: 640px) {
   :local(.purposePage) :local(.choiceGrid) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-  :local(.purposePage) .choice { min-height: 89px; padding: 15.5px 19.5px; font-size: 18px; }
+  :local(.purposePage) .choice { min-height: 89px; padding: 16px 20px; font-size: 18px; }
   :local(.purposePage) .choice[data-kind=""] { min-height: 54px; font-size: 16px; }
 }
 @media (max-width: 639px) {
-  :local(.purposePage) .choice { gap: 10px; padding-inline: 11.5px; }
+  :local(.purposePage) .choice { gap: 10px; padding-inline: 12px; }
 }
 /* A card that is the whole screen has more room from a tablet up (A05's and the farewell's too). */
 @media (min-width: 768px) {
