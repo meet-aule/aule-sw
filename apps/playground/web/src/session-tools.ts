@@ -89,8 +89,12 @@ export function setupSessionTools($: (id: string) => HTMLElement, language: () =
     // While the camera or the ways to take a photo show the board is a plain panel, with no frame drawn
     // around it (the style sheet's).
     board.toggleAttribute("data-camera", away());
-    // The grid needs room for either panel even in browsers without :has().
-    board.closest(".screen")?.toggleAttribute("data-board-panel", open || away());
+    // The camera and the ways to take a photo have the conversation's spare room on one column (the
+    // style sheet's), marked here by name for browsers without :has(). Not the tools: a board that
+    // grew as they opened took the tab from under the finger, and a second tap fell on a tile.
+    const screen = board.closest(".screen");
+    if (away()) screen?.setAttribute("data-board-panel", aiming() ? "camera" : "choose");
+    else screen?.removeAttribute("data-board-panel");
     say($("camera-title"), "camera_title");
     panel.setAttribute("aria-label", words("tools", language()));
     panel.lang = language();

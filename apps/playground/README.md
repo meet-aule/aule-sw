@@ -83,7 +83,12 @@ Chromium does not apply touch-action to an SVG's children. While a widget is
 up the page is marked `data-answering`: on a phone the board then takes the
 conversation's spare room, as the camera does. In either orientation the
 drawing and its controls scroll above a separate row for «Listo». The keypad's
-field stays at the top while the lower keys are in use. The controller gives every widget the same
+field stays at the top while the lower keys are in use. Where the board is too
+short to show the field and the keys under the drawing (a small phone, a
+phone on its side), a tap on the drawing (a table's own box) takes its field, and a
+finger's brings the keys into sight under it (`showKeys` in `keypad.ts`); from
+901 px wide the field and the first row of keys show under the drawing at any
+height. The controller gives every widget the same
 «Listo»; it sends the answer with the tutor's RPC `board_answer` and keeps it
 in the board view, so the tutor reads it at every turn and «ya lo puse», said
 aloud, works without the button. A number line's point is dragged or tapped,

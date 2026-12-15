@@ -211,15 +211,26 @@ html[data-answering] .stage #board-drawing {
 html[data-answering] .stage #board-drawing > svg { height: auto; max-height: 100%; }
 html[data-answering] .stage .board-question { overflow: visible; }
 .board-answer-note:empty { display: none; }
+/* Over «Listo», in the figure's own rows: what a send that failed has to say is in sight. */
+.board > .board-answer-note { justify-self: center; margin: 6px 12px 0; color: var(--device-ink); font: 500 0.95rem/1.3 var(--sans); text-align: center; }
 .board-answer > .keypad-field { position: sticky; top: 0; z-index: 1; }
 .board > .board-answer-done { margin-block: 8px; }
-@media (min-width: 901px) and (min-height: 640px) {
-  /* Leave the corner of the board clear. Where :has() is available, also show the hint,
-     field and first row of keys below the drawing. The rest of the keypad scrolls. */
-  .board > .board-answer-done { margin-block: var(--card); }
+/* A drawing to write in takes its field with a tap (widgets/typed.ts, widgets/cells.ts): its box
+   says so to a pointer, and a finger's tap leaves no flash over the drawing. */
+html[data-answering] #board-drawing svg [data-input] { cursor: text; }
+html[data-answering] #board-drawing svg { -webkit-tap-highlight-color: transparent; }
+@media (min-width: 901px) {
+  /* Where :has() is available, the hint, the field and the first row of keys show below the
+     drawing, in a laptop's short window too (1366 × 768 under a browser's bars); a phone on its
+     side has no room for both, and its drawing keeps the board. The rest of the keypad scrolls. */
   html[data-answering] .stage #board-drawing:has(.board-answer button) > svg {
     max-height: min(100%, max(196px, 100% - 156px));
   }
+}
+@media (min-width: 901px) and (min-height: 501px) {
+  /* Leave the corner of the board clear, where the approved homework's tile is
+     (Whiteboard.module.css: a tab instead on a screen up to 500 px tall). */
+  .board > .board-answer-done { margin-block: var(--card); }
 }
 @media (max-height: 440px) {
   .board > .board-answer-done { min-height: 44px; }
