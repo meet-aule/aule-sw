@@ -33,16 +33,16 @@ export function Handoff() {
         <button type="button" className="ink-link" id="a02-back" data-back="" lang={lang}>{words("back", lang)}</button>
         <p className="wordmark"><img src="aule-logo.svg" alt="Aule" width="81" height="40" /></p>
       </div>
-      <div className={styles.purposeSheet} id="a02-pass-card" hidden={!passing} onClick={() => setPassing(false)} onKeyDown={() => setPassing(false)}>
+      {/* One card for both lines, so nothing moves as the question comes: while the parent passes the device the
+           answers keep their place out of sight, and a line under the words fills in the time it stays. */}
+      <div className={styles.purposeSheet} data-passing={passing ? "" : undefined}
+        onClick={passing ? () => setPassing(false) : undefined} onKeyDown={passing ? () => setPassing(false) : undefined}>
         <header className="purpose-heading">
-          <h2 className="ink-title" id="a02-pass" tabIndex={-1} lang={lang}>{student && words("handoff_pass", lang, { name: student.name })}</h2>
+          <h2 className="ink-title" id="a02-pass" tabIndex={-1} lang={lang} hidden={!passing}>{student && words("handoff_pass", lang, { name: student.name })}</h2>
+          <h2 className="ink-title" id="a02-title" tabIndex={-1} lang={lang} hidden={passing}>{student && words("handoff_title", lang, { name: student.name })}</h2>
         </header>
-      </div>
-      <div className={styles.purposeSheet} hidden={passing}>
-        <header className="purpose-heading">
-          <h2 className="ink-title" id="a02-title" tabIndex={-1} lang={lang}>{student && words("handoff_title", lang, { name: student.name })}</h2>
-        </header>
-        <div className={styles.choiceGrid} role="group" aria-labelledby="a02-title">
+        <div className={styles.passBar} aria-hidden="true" hidden={!passing}><span></span></div>
+        <div className={styles.choiceGrid} role="group" aria-labelledby="a02-title" inert={passing}>
           <button type="button" className="choice handoff" id="a02-yes" lang={lang} onClick={confirmHandoff}>{words("handoff_yes", lang)}</button>
           <button type="button" className="choice handoff" id="a02-no" lang={lang} onClick={correctHandoff}>{words("handoff_no", lang)}</button>
         </div>

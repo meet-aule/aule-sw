@@ -229,7 +229,7 @@ test("the words are César's where he wrote them, and say «pulsado» as the liv
   assert.equal(words("handoff_title", "es", { name: "Mati" }), "¿Eres Mati?");
   assert.equal(words("handoff_yes", "es"), "Sí, soy yo");
   assert.equal(words("handoff_no", "es"), "No soy yo");
-  assert.equal(words("handoff_pass", "es", { name: "Mati" }), "Pásale el dispositivo a Mati");
+  assert.equal(words("handoff_pass", "es", { name: "Mati" }), "Pásale el\u00a0dispositivo a Mati");
   assert.equal(words("check_line", "es"), "Si la barra se mueve cuando hablas, Aule te escucha.");
   assert.equal(words("intro_title", "es"), "Hola, mi nombre es Aule");
   assert.equal(words("intro_title", "en"), "Hi, my name is Aule");

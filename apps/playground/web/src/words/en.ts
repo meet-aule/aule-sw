@@ -266,7 +266,7 @@ export default {
 
   consent: {
     title: "Before we start, we need your authorisation",
-    help: "Aule is a voice tutor for your child. We need your permission before creating their profile.",
+    help: "Aule is a voice tutor for your child. With your permission we create their profile.",
     agree_guardian: "I am their father, mother or guardian, and I authorise Aule to",
     agree_voice: "process their voice",
     agree_camera: "to talk with them and, if they use the camera,",
@@ -289,7 +289,7 @@ export default {
 
   child: {
     title: "Who will be learning with us?",
-    help: "Aule will use that name in their sessions. A short name or a nickname is enough.",
+    help: "Aule will use their name or nickname in the sessions: a short one is enough.",
     name_label: "Their name or nickname",
     name_placeholder: "E.g. Mati",
     name_error: "Enter their name or a nickname.",
