@@ -50,14 +50,17 @@ export AULE_IMAGE_TAG AULE_IMAGE_REGISTRY
 # other on old code. On 2 December 2026 the platform alone was deployed, and
 # the worker sent alerts and mails from the day before's build for a day. So
 # `up` and `create` name both, or neither (every service).
-platform=0 worker=0 starting=0 building=0 no_build=0
+platform=0 worker=0 starting=0 restarting=0 building=0 no_build=0 slot=0 swapping=0
 for arg in "$@"; do
   case "$arg" in
     up | create) starting=1 ;;
+    restart) restarting=1 ;;
     build | --build) building=1 ;;
     --no-build) no_build=1 ;;
     platform) platform=1 ;;
     worker) worker=1 ;;
+    agent | agent-b) slot=1 ;;
+    agent-swap) swapping=1 ;;
   esac
 done
 if [ "$starting" = 1 ] && [ "$platform" != "$worker" ]; then
@@ -70,4 +73,96 @@ if [ -n "$AULE_IMAGE_TAG" ] && { [ "$building" = 1 ] || { [ "$starting" = 1 ] &&
   echo "aule-compose: running CI's images ($AULE_IMAGE_TAG): pull, then up -d --no-build; to build here, without AULE_IMAGE_TAG or /etc/aule/images.env" >&2
   exit 2
 fi
-cd /opt/aule-sw && exec docker compose -p aule-sw "$@"
+# The tutor runs in one of two slots, agent and agent-b (compose.yaml). Stopped, a slot takes
+# no new session and lets those in progress end, which can take as long as a session: Docker
+# waits for it. Recreating the slot that runs would leave no tutor for a new session all that
+# time, or, for a slot from before it drained, end the sessions in progress. So `up`, `create`
+# and `restart` name neither slot: `agent-swap` starts the other one first. (`up` of every
+# service starts both slots at once, so a new session still finds one.)
+if { [ "$starting" = 1 ] || [ "$restarting" = 1 ]; } && [ "$slot" = 1 ]; then
+  echo "aule-compose: the tutor is deployed with agent-swap, which starts its other slot before this one stops: aule-compose.sh [-f ...] agent-swap" >&2
+  exit 2
+fi
+cd /opt/aule-sw || exit 1
+[ "$swapping" = 1 ] || exec docker compose -p aule-sw "$@"
+
+# agent-swap: Compose's own options (-f ...) go before it, nothing after it.
+options=()
+for arg in "$@"; do
+  [ "$arg" = agent-swap ] && break
+  options+=("$arg")
+done
+if [ "${#options[@]}" != $(($# - 1)) ]; then
+  echo "aule-compose: agent-swap takes no argument; Compose's own options (-f ...) go before it" >&2
+  exit 2
+fi
+compose() { docker compose -p aule-sw "${options[@]}" "$@"; }
+running() { [ "$(docker inspect -f '{{.State.Running}}' "aule-sw-$1-1" 2>/dev/null)" = true ]; }
+# A slot as Compose would run it, but for its name, the port of its health check and its
+# image's name, which differ between the two. Compared, never printed: it holds the values
+# of the settings files.
+slot_config() {
+  local config
+  config=$(compose config "$1") || return 1
+  printf '%s\n' "$config" | sed -e "s/^  $1:\$/  agent:/" -e '/^ *AULE_HEALTH_PORT: /d' -e '/^ *image: /d'
+}
+# Stopping a slot takes as long as its last session: it runs on in a session of its own, its
+# lines in the system log (journalctl -t aule-agent-swap), so that this command can end. Docker
+# gives it as long as the slot just started has, from compose.yaml, which a slot started before
+# it said so has not.
+drain() {
+  local grace
+  grace=$(docker inspect -f '{{.Config.StopTimeout}}' "aule-sw-$new-1" 2>/dev/null)
+  if ! [[ "$grace" =~ ^[1-9][0-9]*$ ]]; then
+    echo "aule-compose: how long $new waits for its sessions could not be read, so $1 was not stopped: stop it with --timeout set to compose.yaml's stop_grace_period" >&2
+    return 1
+  fi
+  setsid bash -c '"$@" 2>&1 | logger -t aule-agent-swap' aule-agent-swap \
+    docker compose -p aule-sw "${options[@]}" stop --timeout "$grace" "$1" </dev/null >/dev/null 2>&1 &
+  echo "aule-compose: $1 takes no new session and stops once its last one has ended, in $((grace / 60)) minutes at most"
+}
+
+for tool in setsid logger; do
+  command -v "$tool" >/dev/null || { echo "aule-compose: agent-swap needs $tool" >&2; exit 1; }
+done
+if running agent && running agent-b; then
+  echo "aule-compose: agent and agent-b both run: the one the last swap stopped is still draining its sessions and stops by itself (docker ps --filter name=aule-sw-agent). Swap once one of them has stopped" >&2
+  exit 2
+fi
+if running agent; then
+  old=agent new=agent-b
+elif running agent-b; then
+  old=agent-b new=agent
+else
+  old='' new=agent
+fi
+# A file given with -f that changes one slot and not the other would run the tutor otherwise
+# than before: another LiveKit, other keys, no noise suppression.
+if ! agent=$(slot_config agent) || ! agent_b=$(slot_config agent-b); then
+  echo "aule-compose: Compose could not read the tutor's slots: nothing was changed" >&2
+  exit 1
+fi
+if [ "$agent" != "$agent_b" ]; then
+  echo "aule-compose: agent and agent-b would not run alike: give agent-b whatever each file given with -f gives agent (infra/server/README.md: Deploying the tutor). Nothing was changed" >&2
+  exit 2
+fi
+# With CI's images nothing is built here, as above.
+if [ -n "$AULE_IMAGE_TAG" ]; then
+  compose pull "$new" || exit 1
+else
+  compose build "$new" || exit 1
+fi
+# Whether a child's session could start on it now: its settings, and both safety gates
+# answering. In a container of its own, before LiveKit can send it a session.
+if ! compose run --rm --no-deps "$new" python -m aule_agent.worker check; then
+  echo "aule-compose: $new's check failed: nothing was changed${old:+; $old goes on serving}" >&2
+  exit 1
+fi
+# Healthy is registered with LiveKit, which from then on sends it new sessions too.
+if ! compose up -d --no-deps --no-build --wait --wait-timeout 180 "$new"; then
+  echo "aule-compose: $new was not healthy in time (docker logs aule-sw-$new-1)${old:+; $old goes on serving}" >&2
+  if running "$new"; then drain "$new"; fi
+  exit 1
+fi
+echo "aule-compose: $new takes new sessions"
+[ -z "$old" ] || drain "$old"

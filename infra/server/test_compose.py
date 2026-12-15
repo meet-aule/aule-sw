@@ -5,17 +5,20 @@ with none of the shared settings (it must hold no LiveKit key), a health check
 and the same log limits as the other services. Read as text: the standard
 library has no YAML reader, and these are lines the file must keep.
 
-The platform and its worker started together, and the images CI publishes run
-instead of building them: what Compose makes of the file is asked of Compose
-itself where it is installed (CI's machines), and the wrapper runs from a copy
-whose folders are temporary ones, with a `docker` that only says what it got."""
+The platform and its worker started together, the images CI publishes run
+instead of building them, and the tutor deployed by a swap of its two slots that
+ends no session: what Compose makes of the file is asked of Compose itself where
+it is installed (CI's machines), and the wrapper runs from a copy whose folders
+are temporary ones, with a `docker` that only says what it got."""
 
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -25,6 +28,7 @@ CI_APPS = re.search(r"\n        app: \[([^\]]+)\]\n", (ROOT / ".github" / "workf
 # What each service of compose.yaml runs: its app's image, the worker the platform's.
 APP_OF = {
     "agent": "agent",
+    "agent-b": "agent",
     "platform": "platform",
     "worker": "platform",
     "playground": "playground",
@@ -111,7 +115,7 @@ class PlatformAndWorkerTogetherTests(unittest.TestCase):
     def test_it_lets_both_together_every_service_and_other_commands_through(self) -> None:
         # Past the check the wrapper goes to /opt/aule-sw and docker, which a test
         # machine may lack: only the refusal is asserted absent.
-        for args in (("up", "-d", "--no-deps", "platform", "worker"), ("up", "-d"), ("logs", "platform"), ("restart", "agent")):
+        for args in (("up", "-d", "--no-deps", "platform", "worker"), ("up", "-d"), ("logs", "platform"), ("restart", "admin")):
             result = self.run_wrapper(*args)
             self.assertNotEqual(result.returncode, 2, args)
             self.assertNotIn("share one image", result.stderr)
@@ -148,7 +152,7 @@ class ComposeImagesTests(unittest.TestCase):
         # names what it builds <project>-<service> (aule-sw-agent on the server), as before.
         self.assertEqual(images["platform"], "aule-platform")
         self.assertEqual(images["worker"], "aule-platform")
-        for name in ("agent", "playground", "admin", "device-bridge"):
+        for name in ("agent", "agent-b", "playground", "admin", "device-bridge"):
             self.assertIn(images[name], ("", f"aule-sw-{name}"), name)
         self.assert_pinned(images)
 
@@ -199,7 +203,7 @@ class PublishedImagesWrapperTests(unittest.TestCase):
         (self.etc / "images.env").write_text(text)
 
     def test_without_the_file_or_a_tag_everything_is_as_before(self) -> None:
-        for args in (("up", "-d", "--build", "agent"), ("build", "agent"), ("up", "-d", "--no-deps", "admin")):
+        for args in (("up", "-d", "--build", "playground"), ("build", "agent"), ("up", "-d", "--no-deps", "admin")):
             result = self.run_wrapper(*args)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout, f"tag=unset registry=unset: compose -p aule-sw {' '.join(args)}\n")
@@ -213,7 +217,7 @@ class PublishedImagesWrapperTests(unittest.TestCase):
 
     def test_without_a_registry_in_the_file_compose_s_default_holds(self) -> None:
         self.switch_on("# CI's images\n")
-        result = self.run_wrapper("up", "-d", "--no-build", "agent")
+        result = self.run_wrapper("up", "-d", "--no-build", "admin")
         self.assertEqual(result.returncode, 0, result.stderr)
         # Empty: compose.yaml then names ghcr.io/meet-aule.
         self.assertTrue(result.stdout.startswith("tag=0123456789ab registry=: "), result.stdout)
@@ -221,7 +225,7 @@ class PublishedImagesWrapperTests(unittest.TestCase):
     def test_a_tag_given_runs_that_one(self) -> None:
         # The way back for one command: the images of the commit before.
         self.switch_on()
-        result = self.run_wrapper("up", "-d", "--no-build", "agent", AULE_IMAGE_TAG="fedcba987654")
+        result = self.run_wrapper("up", "-d", "--no-build", "playground", AULE_IMAGE_TAG="fedcba987654")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(result.stdout.startswith("tag=fedcba987654 registry=registry.example/aule: "), result.stdout)
         # Without the file too: a command given a tag runs CI's images, from compose.yaml's registry.
@@ -242,7 +246,7 @@ class PublishedImagesWrapperTests(unittest.TestCase):
             ("pull", "platform", "worker"),
             ("up", "-d", "--no-build", "platform", "worker"),
             ("up", "-d", "--no-deps", "--no-build", "admin"),
-            ("restart", "agent"),
+            ("restart", "admin"),
             ("logs", "agent"),
         )
         for settings in ({"AULE_IMAGE_TAG": "fedcba987654"}, {}):
@@ -262,6 +266,287 @@ class PublishedImagesWrapperTests(unittest.TestCase):
         result = self.run_wrapper("up", "-d", "--no-build", "platform")
         self.assertEqual(result.returncode, 2)
         self.assertIn("share one image", result.stderr)
+
+
+
+def has_compose() -> bool:
+    return bool(shutil.which("docker")) and subprocess.run(["docker", "compose", "version"], capture_output=True).returncode == 0
+
+
+class TutorSlotsTests(unittest.TestCase):
+    """The tutor's two slots, which the wrapper never starts or restarts in place."""
+
+    def run_wrapper(self, *args: str) -> subprocess.CompletedProcess[str]:
+        wrapper = ROOT / "infra" / "server" / "aule-compose.sh"
+        return subprocess.run(["bash", str(wrapper), *args], capture_output=True, text=True, timeout=30, env=clean_env())
+
+    def test_neither_slot_is_started_or_restarted_in_place(self) -> None:
+        # Stopping the slot that runs would leave no tutor until its sessions end.
+        for args in (
+            ("up", "-d", "agent"),
+            ("up", "-d", "--no-deps", "--build", "platform", "worker", "agent", "playground"),
+            ("up", "-d", "--no-build", "agent-b"),
+            ("create", "agent"),
+            ("restart", "agent-b"),
+        ):
+            result = self.run_wrapper(*args)
+            self.assertEqual(result.returncode, 2, args)
+            self.assertIn("agent-swap", result.stderr)
+
+    def test_other_commands_on_a_slot_go_through(self) -> None:
+        # Stopping a slot drains it; `up` of every service starts both slots at once.
+        for args in (("stop", "agent"), ("logs", "agent-b"), ("up", "-d"), ("restart", "playground"), ("build", "agent")):
+            result = self.run_wrapper(*args)
+            self.assertNotEqual(result.returncode, 2, args)
+            self.assertNotIn("agent-swap", result.stderr)
+
+    def test_both_slots_are_one_definition(self) -> None:
+        # One definition for both, which only the port of the second's health check changes.
+        self.assertIn("\n  agent:\n    <<: *agent\n\n", (ROOT / "compose.yaml").read_text())
+        self.assertIn('    <<: *agent\n    environment:\n      AULE_HEALTH_PORT: "8082"\n', service("agent-b"))
+
+
+@unittest.skipUnless(has_compose(), "needs Docker Compose")
+class TutorSlotsComposeTests(unittest.TestCase):
+    """The two slots as Compose reads compose.yaml."""
+
+    def test_they_differ_in_the_port_of_their_health_check_alone(self) -> None:
+        result = subprocess.run(
+            ["docker", "compose", "--project-name", "aule-sw", "--env-file", os.devnull]
+            + ["--file", str(ROOT / "compose.yaml"), "config", "--format", "json"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            env=clean_env(AULE_ENV_FILE=os.devnull, AULE_IMAGE_TAG="0123456789ab"),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        services = json.loads(result.stdout)["services"]
+        agent, agent_b = services["agent"], services["agent-b"]
+        self.assertNotIn("AULE_HEALTH_PORT", agent.get("environment") or {})
+        self.assertEqual(agent_b["environment"]["AULE_HEALTH_PORT"], "8082")
+        for slot in (agent, agent_b):
+            self.assertIn("healthcheck", slot)
+            self.assertTrue(slot.get("stop_grace_period"))
+            slot.pop("name", None)
+            (slot.get("environment") or {}).pop("AULE_HEALTH_PORT", None)
+            if not slot.get("environment"):
+                slot.pop("environment", None)
+        self.assertEqual(agent, agent_b)
+
+
+# What `docker` answers the wrapper's swap, from state.json; every call is kept in calls.jsonl.
+# With SWAP_REAL_DOCKER set, `compose config` is Compose's own.
+SWAP_DOCKER = r"""
+import json
+import os
+from pathlib import Path
+import sys
+
+root = Path(os.environ["SWAP_TEST_ROOT"])
+state = json.loads((root / "state.json").read_text())
+running_file = root / "running.json"
+running = json.loads(running_file.read_text()) if running_file.exists() else state.get("running", [])
+args = sys.argv[1:]
+with (root / "calls.jsonl").open("a") as calls:
+    calls.write(json.dumps({"args": args, "tag": os.environ.get("AULE_IMAGE_TAG", "")}) + "\n")
+if args[0] == "inspect":
+    form, slot = args[2], args[3].removeprefix("aule-sw-").removesuffix("-1")
+    if "Running" in form:
+        print("true" if slot in running else "false")
+    elif "StopTimeout" in form:
+        print(state.get("stop_timeout", "8160"))
+    sys.exit(0)
+if args[0] == "compose" and "config" in args:
+    if os.environ.get("SWAP_REAL_DOCKER"):
+        os.execv(os.environ["SWAP_REAL_DOCKER"], ["docker", *args])
+    slot = args[-1]
+    print("name: aule-sw\nservices:\n  " + slot + ":\n    environment:")
+    if slot == "agent-b":
+        print('      AULE_HEALTH_PORT: "8082"')
+    print("      AULE_AGENT_NAME: aule-tutor\n" + state.get("config", {}).get(slot, "") + "    image: aule-sw-" + slot)
+    sys.exit(0)
+if args[0] == "compose":
+    for verb in ("run", "up", "pull", "build", "stop"):
+        if verb in args:
+            if verb == "up" and state.get("up_starts", True):
+                running_file.write_text(json.dumps(running + [args[-1]]))
+            sys.exit(state.get(verb, 0))
+sys.exit(64)
+"""
+
+
+class SwapHarness(unittest.TestCase):
+    """The wrapper from a copy whose folders are temporary ones, with a `docker` that answers
+    from a state the test sets, and the drain's two commands as on the server."""
+
+    checkout: Path | None = None
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.etc, bin_dir = self.root / "etc", self.root / "bin"
+        checkout = self.checkout or self.root / "checkout"
+        for path in (self.etc, bin_dir, checkout):
+            path.mkdir(exist_ok=True)
+        (self.etc / "aule.env").write_text("# synthetic\nAULE_AGENT_NAME=aule-tutor\n")
+        text = (ROOT / "infra" / "server" / "aule-compose.sh").read_text()
+        self.wrapper = self.root / "aule-compose.sh"
+        self.wrapper.write_text(text.replace("/etc/aule/", f"{self.etc}/").replace("/opt/aule-sw", str(checkout)))
+        fakes = {
+            "docker": f"#!{sys.executable}\n{SWAP_DOCKER}",
+            # The drain runs in the background as on the server, in this test's session.
+            "setsid": '#!/bin/sh\nexec "$@"\n',
+            "logger": '#!/bin/sh\ncat >> "$SWAP_TEST_ROOT/syslog"\n',
+        }
+        for name, script in fakes.items():
+            (bin_dir / name).write_text(script)
+            (bin_dir / name).chmod(0o755)
+        self.path = f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"
+        self.state: dict = {}
+
+    def swap(self, *options: str, **settings: str) -> subprocess.CompletedProcess[str]:
+        (self.root / "state.json").write_text(json.dumps(self.state))
+        env = clean_env(PATH=self.path, AULE_COMMIT="0123456789abcdef", SWAP_TEST_ROOT=str(self.root), **settings)
+        return subprocess.run(
+            ["bash", str(self.wrapper), *options, "agent-swap"], capture_output=True, text=True, timeout=30, env=env
+        )
+
+    def calls(self, stops: int = 0) -> list[list[str]]:
+        """Compose's commands, without the project's options, once as many drains were asked:
+        each runs in the background."""
+        path = self.root / "calls.jsonl"
+        for _ in range(100):
+            lines = path.read_text().splitlines() if path.exists() else []
+            calls = [json.loads(line)["args"] for line in lines]
+            if sum("stop" in call for call in calls) >= stops:
+                break
+            time.sleep(0.1)
+        return [call[call.index("aule-sw") + 1 :] for call in calls if call[0] == "compose"]
+
+
+class AgentSwapTests(SwapHarness):
+    """`agent-swap`: the other slot started, checked and registered before the one that runs
+    is stopped, which then drains on its own."""
+
+    def test_the_other_slot_serves_before_the_one_that_runs_stops(self) -> None:
+        for live, new in (("agent", "agent-b"), ("agent-b", "agent")):
+            with self.subTest(live=live):
+                for name in ("calls.jsonl", "running.json"):
+                    (self.root / name).unlink(missing_ok=True)
+                self.state = {"running": [live]}
+                files = ("-f", "compose.yaml", "-f", "/etc/aule/compose.extra.yaml")
+                result = self.swap(*files)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(
+                    self.calls(stops=1),
+                    [
+                        [*files, "config", "agent"],
+                        [*files, "config", "agent-b"],
+                        [*files, "build", new],
+                        [*files, "run", "--rm", "--no-deps", new, "python", "-m", "aule_agent.worker", "check"],
+                        [*files, "up", "-d", "--no-deps", "--no-build", "--wait", "--wait-timeout", "180", new],
+                        # As long as compose.yaml gives the slot just started, which a slot
+                        # started before it said so does not have.
+                        [*files, "stop", "--timeout", "8160", live],
+                    ],
+                )
+                self.assertIn(f"{new} takes new sessions", result.stdout)
+                self.assertIn(f"{live} takes no new session and stops once its last one has ended, in 136 minutes at most", result.stdout)
+
+    def test_with_neither_running_the_first_starts_and_nothing_stops(self) -> None:
+        result = self.swap()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.calls()
+        self.assertEqual(calls[-1], ["up", "-d", "--no-deps", "--no-build", "--wait", "--wait-timeout", "180", "agent"])
+        self.assertFalse([call for call in calls if "stop" in call])
+
+    def test_with_ci_s_images_it_pulls_and_builds_nothing(self) -> None:
+        (self.etc / "images.env").write_text("")
+        self.state = {"running": ["agent"]}
+        result = self.swap()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.calls(stops=1)
+        self.assertIn(["pull", "agent-b"], calls)
+        self.assertFalse([call for call in calls if "build" in call or "--build" in call])
+        # The checkout's commit, as for every command.
+        tags = {json.loads(line)["tag"] for line in (self.root / "calls.jsonl").read_text().splitlines()}
+        self.assertEqual(tags, {"0123456789ab"})
+
+    def test_while_one_drains_nothing_starts(self) -> None:
+        self.state = {"running": ["agent", "agent-b"]}
+        result = self.swap()
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("still draining", result.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_slots_that_would_not_run_alike_are_refused(self) -> None:
+        # A file given with -f that gives the first slot a setting and not the second.
+        self.state = {"running": ["agent"], "config": {"agent": "      AULE_KRISP_NOISE_CANCELLATION: '1'\n"}}
+        result = self.swap()
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("would not run alike", result.stderr)
+        self.assertEqual([call[0] for call in self.calls()], ["config", "config"])
+
+    def test_a_slot_whose_check_fails_never_starts(self) -> None:
+        self.state = {"running": ["agent"], "run": 1}
+        result = self.swap()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("agent-b's check failed: nothing was changed; agent goes on serving", result.stderr)
+        self.assertFalse([call for call in self.calls() if "up" in call or "stop" in call])
+
+    def test_a_slot_that_is_not_healthy_in_time_stops_and_the_other_serves_on(self) -> None:
+        self.state = {"running": ["agent"], "up": 1}
+        result = self.swap()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("agent-b was not healthy in time", result.stderr)
+        stops = [call for call in self.calls(stops=1) if "stop" in call]
+        self.assertEqual(stops, [["stop", "--timeout", "8160", "agent-b"]])
+
+    def test_a_drain_time_that_cannot_be_read_stops_nothing(self) -> None:
+        self.state = {"running": ["agent"], "stop_timeout": "<nil>"}
+        result = self.swap()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("agent was not stopped", result.stderr)
+        time.sleep(0.5)
+        self.assertFalse([call for call in self.calls() if "stop" in call])
+
+    def test_it_takes_no_argument_after_it(self) -> None:
+        (self.root / "state.json").write_text("{}")
+        env = clean_env(PATH=self.path, AULE_COMMIT="0123456789abcdef", SWAP_TEST_ROOT=str(self.root))
+        result = subprocess.run(["bash", str(self.wrapper), "agent-swap", "agent"], capture_output=True, text=True, env=env)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(self.calls(), [])
+
+
+@unittest.skipUnless(has_compose(), "needs Docker Compose")
+class AgentSwapComposeTests(SwapHarness):
+    """The swap's comparison of the two slots, with Compose's own `config` of this compose.yaml."""
+
+    checkout = ROOT
+
+    def swap(self, *options: str, **settings: str) -> subprocess.CompletedProcess[str]:
+        real = str(shutil.which("docker"))
+        return super().swap(*options, SWAP_REAL_DOCKER=real, AULE_CONTENT_PACKAGE=os.devnull, **settings)
+
+    def test_slots_that_would_not_run_alike_are_refused(self) -> None:
+        self.state = {"running": ["agent"], "up_starts": False}
+        # The server's own files given with -f, invented: one gives the first slot alone a
+        # setting; one gives both the same, with a YAML anchor.
+        alone = self.root / "alone.yaml"
+        alone.write_text('services:\n  agent:\n    environment:\n      AULE_KRISP_NOISE_CANCELLATION: "1"\n')
+        both = self.root / "both.yaml"
+        both.write_text(
+            'services:\n  agent: &tutor\n    environment:\n      AULE_KRISP_NOISE_CANCELLATION: "1"\n  agent-b: *tutor\n'
+        )
+        result = self.swap("-f", "compose.yaml", "-f", str(alone))
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("would not run alike", result.stderr)
+        result = self.swap("-f", "compose.yaml", "-f", str(both))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.swap("-f", "compose.yaml")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len([call for call in self.calls(stops=2) if "stop" in call]), 2)
 
 
 if __name__ == "__main__":

@@ -74,26 +74,55 @@ x-platform: &platform
     - ${AULE_FCM_KEY_FILE:-/dev/null}:/run/secrets/firebase.json:ro
     - *content-package
 
+# The voice tutor, in two slots alike but for the port of their health check: agent and
+# agent-b. One runs, and both while the one a deploy left drains: stopped, the tutor takes
+# no new session and lets each one in progress end. `aule-compose.sh agent-swap` starts the
+# other slot, waits until LiveKit has it, then stops this one (infra/server/README.md:
+# Deploying the tutor).
+x-agent: &agent
+  <<: *service
+  env_file:
+    - ${AULE_ENV_FILE:-.env}
+    - ${AULE_DISPATCH_ENV_FILE:-/dev/null}
+  build:
+    context: .
+    dockerfile: apps/agent/Dockerfile
+    args:
+      AULE_COMMIT: ${AULE_COMMIT:-unknown}
+  # CI's image with AULE_IMAGE_TAG. Without it the name is empty, as if left out, and Compose
+  # names what it builds <project>-<slot> as before; the same for every image built here.
+  image: ${AULE_IMAGE_TAG:+${AULE_IMAGE_REGISTRY:-ghcr.io/meet-aule}/aule-agent:${AULE_IMAGE_TAG}}
+  # Each session in progress is its own process: about 110 MB on top of
+  # roughly 900 MB for the idle worker, so 2g holds eight to ten sessions.
+  mem_limit: ${AULE_AGENT_MEMORY:-2g}
+  # The voice comes first: when the CPU is short, the agent gets twice the
+  # share of a service at the default (1024), and what can wait gets less.
+  cpu_shares: 2048
+  # Healthy once LiveKit has registered the worker, as its own endpoint says: from then on
+  # it takes new sessions. The image has Python and neither wget nor curl.
+  healthcheck:
+    test:
+      - CMD
+      - python
+      - -c
+      - import os, urllib.request; urllib.request.urlopen("http://127.0.0.1:" + os.environ.get("AULE_HEALTH_PORT", "8081") + "/", timeout=4)
+    interval: 30s
+    timeout: 5s
+    retries: 3
+    start_period: 60s
+  # Longer than the worker drains (DRAIN_SECONDS in apps/agent/src/aule_agent/worker.py: the
+  # longest a session runs, and a margin) and then closes: Docker kills it only after this.
+  stop_grace_period: 2h16m
+
 services:
   agent:
-    <<: *service
-    env_file:
-      - ${AULE_ENV_FILE:-.env}
-      - ${AULE_DISPATCH_ENV_FILE:-/dev/null}
-    build:
-      context: .
-      dockerfile: apps/agent/Dockerfile
-      args:
-        AULE_COMMIT: ${AULE_COMMIT:-unknown}
-    # CI's image with AULE_IMAGE_TAG. Without it the name is empty, as if left out, and Compose
-    # names what it builds <project>-agent as before; the same for every image built here.
-    image: ${AULE_IMAGE_TAG:+${AULE_IMAGE_REGISTRY:-ghcr.io/meet-aule}/aule-agent:${AULE_IMAGE_TAG}}
-    # Each session in progress is its own process: about 110 MB on top of
-    # roughly 900 MB for the idle worker, so 2g holds eight to ten sessions.
-    mem_limit: ${AULE_AGENT_MEMORY:-2g}
-    # The voice comes first: when the CPU is short, the agent gets twice the
-    # share of a service at the default (1024), and what can wait gets less.
-    cpu_shares: 2048
+    <<: *agent
+
+  # Both slots run at once on the host's network: each answers its health check on its port.
+  agent-b:
+    <<: *agent
+    environment:
+      AULE_HEALTH_PORT: "8082"
 
   postgres:
     image: pgvector/pgvector:pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd

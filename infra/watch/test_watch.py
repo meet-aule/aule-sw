@@ -101,8 +101,21 @@ elif command == "date":
         instant = datetime.datetime.fromtimestamp(stamp, zone)
         print(instant.strftime(args[-1][1:] if args[-1].startswith("+") else "%a, %d %b %Y %H:%M:%S %z"))
 elif command == "docker":
+    # The tutor's two slots: each running and healthy unless a test says otherwise.
+    slot = (settings.get("tutor") or {}).get(args[-1]) if args[0] == "inspect" else None
     if "-c" in args and "python" in args:
+        with (root / "model-asked.txt").open("a") as asked:
+            asked.write(args[1] + "\n")
         print(settings.get("model", "ok"))
+    elif slot is not None:
+        if ".State.Running" in " ".join(args):
+            print("true" if slot.get("running", True) else "false")
+        elif slot.get("health"):
+            print(slot["health"])
+        else:
+            # A container without a health check: Docker has no status to give.
+            print("template parsing error: nil pointer evaluating *types.Health.Status", file=sys.stderr)
+            sys.exit(1)
     elif "psql" in args:
         if settings.get("reports") == "unavailable":
             sys.exit(1)
@@ -439,6 +452,45 @@ class WatchTests(unittest.TestCase):
                 self.assertEqual(harness.state.read_text().strip(), "")
                 self.assertEqual(len(harness.deliveries()), 2)
 
+    def test_the_tutor_is_watched_in_whichever_slot_runs(self) -> None:
+        name = "tutor (agente de voz)"
+        stopped = {"running": False}
+        with tempfile.TemporaryDirectory() as directory:
+            harness = WatchHarness(Path(directory), "aule-watch.sh")
+            asked = Path(directory) / "model-asked.txt"
+            # After a swap, the second slot alone; while one drains, both; the first
+            # slot from before it had a health check, draining beside the second.
+            for tutor in (
+                {"aule-sw-agent-1": stopped},
+                {"aule-sw-agent-b-1": stopped},
+                {},
+                {"aule-sw-agent-1": {"health": ""}},
+            ):
+                with self.subTest(tutor=tutor):
+                    harness.settings["tutor"] = tutor
+                    self.assertEqual(harness.run().returncode, 0)
+                    self.assertEqual(harness.state.read_text().strip(), "")
+            self.assertEqual(harness.deliveries(), [])
+            # The model is asked from a slot that is running and healthy.
+            self.assertEqual(
+                asked.read_text().splitlines(),
+                ["aule-sw-agent-b-1", "aule-sw-agent-1", "aule-sw-agent-b-1", "aule-sw-agent-b-1"],
+            )
+            # Neither slot runs: no tutor takes a session.
+            harness.settings["tutor"] = {"aule-sw-agent-1": stopped, "aule-sw-agent-b-1": stopped}
+            self.assertEqual(harness.run().returncode, 0)
+            self.assertIn(name, harness.state.read_text())
+            [alert] = harness.deliveries()
+            self.assertIn(f"- {name}: Docker: ningún tutor en marcha y sano", alert["body"])
+            # One fails its health check while the other serves.
+            harness.settings["tutor"] = {"aule-sw-agent-1": {"health": "unhealthy"}}
+            self.assertEqual(harness.run().returncode, 0)
+            self.assertIn(f"- {name}: Docker: aule-sw-agent-1 unhealthy", harness.deliveries()[1]["body"])
+            harness.settings["tutor"] = {}
+            self.assertEqual(harness.run().returncode, 0)
+            self.assertEqual(harness.state.read_text().strip(), "")
+            self.assertIn("[RECUPERADO]", harness.deliveries()[-1]["subject"])
+
     def test_restore_failure_staleness_and_recovery(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             harness = WatchHarness(Path(directory), "aule-watch.sh")
@@ -514,7 +566,8 @@ class WatchTests(unittest.TestCase):
             self.assertEqual(harness.state.read_text().strip(), name)
             [alert] = harness.deliveries()
             self.assertIn(f"- {name}: 4 commits de main sin desplegar; el más antiguo entró hace 25 h; umbral: 24 h", alert["body"])
-            self.assertIn("up -d --build --no-deps platform worker agent playground", alert["body"])
+            self.assertIn("up -d --build --no-deps platform worker playground", alert["body"])
+            self.assertIn("compose.anthropic.yaml agent-swap", alert["body"])
             # Deployed: said once.
             harness.settings["deploy"] = {}
             self.assertEqual(harness.run().returncode, 0)
