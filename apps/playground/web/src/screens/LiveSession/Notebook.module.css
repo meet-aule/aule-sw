@@ -288,7 +288,7 @@ html[data-answering] #board-drawing svg { -webkit-tap-highlight-color: transpare
   border-radius: var(--radius);
   background: var(--device-paper);
   color: var(--device-ink);
-  font: 600 13px/1.3 var(--sans);
+  font: 600 var(--text-small)/1.3 var(--sans);
 }
 .board-controls :is(button, select) {
   display: inline-grid;
@@ -346,7 +346,6 @@ html[data-answering] #board-drawing svg { -webkit-tap-highlight-color: transpare
 @media (max-width: 559px) {
   #board-toggle-label { display: none; }
   .board-controls { gap: 0; padding-inline: 2px; }
-  .board-controls #board-position { font-size: 12px; }
   .board-controls #board-live { order: 2; margin-inline-start: auto; }
   #board-focus[open] { width: 100vw; height: 100vh; height: 100dvh; margin: 0; border: 0; border-radius: 0; padding: max(6px, env(safe-area-inset-top)) 6px max(6px, env(safe-area-inset-bottom)); }
 }
