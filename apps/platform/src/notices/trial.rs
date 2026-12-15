@@ -1,12 +1,12 @@
-//! Add practice suggestions to the first summary and email a family once
+//! Add what to reinforce to the first summary and email a family once
 //! when its trial ends. No sales message is stored in the child's history.
 
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
 use time::Duration;
 use uuid::Uuid;
 
 use super::{greeted, links, recipients};
-use crate::entity::{guardian, session};
+use crate::entity::{guardian, notice};
 use crate::error::ApiResult;
 use crate::plans::{self, Plan};
 use crate::state::AppState;
@@ -41,29 +41,30 @@ impl FirstSummary {
     }
 }
 
-/// The first session belongs to the student, the remaining allowance to
-/// the family. Order by the session itself even if events arrive out of order.
+/// The first summary a student's family gets carries the free sessions left
+/// and, in Spanish, what to reinforce. It is the first summary made for the
+/// student, whichever session it tells of: a session the child said nothing in
+/// makes none, so the next one still carries this. Taken only when this is the
+/// student's one summary so far, so two summaries made at once can leave it
+/// out but never both carry it.
 pub(super) async fn first_summary(
     state: &AppState,
     session_id: Uuid,
     child_id: Uuid,
     family_id: Uuid,
-    grade: Option<&str>,
     recipients: &[guardian::Model],
 ) -> ApiResult<Option<FirstSummary>> {
     let db = &state.db;
-    let first: Option<Uuid> = session::Entity::find()
-        .filter(session::Column::ChildId.eq(child_id))
-        .filter(session::Column::Audience.eq("child"))
-        .filter(session::Column::StartedAt.is_not_null())
-        .order_by_asc(session::Column::StartedAt)
-        .order_by_asc(session::Column::Id)
+    let summaries: Vec<Option<Uuid>> = notice::Entity::find()
+        .filter(notice::Column::ChildId.eq(child_id))
+        .filter(notice::Column::Kind.eq("session_summary"))
         .select_only()
-        .column(session::Column::Id)
+        .column(notice::Column::SessionId)
+        .limit(2)
         .into_tuple()
-        .one(db)
+        .all(db)
         .await?;
-    if first != Some(session_id) {
+    if summaries != [Some(session_id)] {
         return Ok(None);
     }
     let now = when::now();
@@ -72,22 +73,13 @@ pub(super) async fn first_summary(
         Plan::Trial | Plan::None => standing.left(),
         _ => None,
     };
-    let mut topics = Vec::new();
-    if recipients.iter().any(|recipient| recipient.language == "es") {
+    let topics = if recipients.iter().any(|recipient| recipient.language == "es") {
         let trace = learning::trace_child(db, child_id, now).await?;
         let catalog = learning::catalog(db).await?;
-        for candidate in learning::candidates(&trace.skills, &catalog, grade, now) {
-            if let Some(name) = candidate.name
-                && !name.trim().is_empty()
-                && !topics.contains(&name)
-            {
-                topics.push(name);
-                if topics.len() == 3 {
-                    break;
-                }
-            }
-        }
-    }
+        learning::to_reinforce(&trace.skills, &catalog, 3)
+    } else {
+        Vec::new()
+    };
     Ok(Some(FirstSummary { topics, left }))
 }
 

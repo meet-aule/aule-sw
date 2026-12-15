@@ -555,6 +555,29 @@ pub fn candidates(
         .collect()
 }
 
+/// What a guardian is told to reinforce: the skills the child answered on
+/// and has not mastered, the weakest first, as the catalog names them.
+/// `candidates` orders practice to keep a child going (the nearest success
+/// first) and fills in with skills nobody has seen the child do; this holds
+/// only the child's own answers, so it names nothing it has no evidence for.
+pub fn to_reinforce(trace: &[SkillTrace], catalog: &[Skill], limit: usize) -> Vec<String> {
+    let names: BTreeMap<&str, &str> =
+        catalog.iter().map(|skill| (skill.id.as_str(), skill.name.trim())).collect();
+    let mut weak: Vec<&SkillTrace> =
+        trace.iter().filter(|skill| skill.attempts > 0 && !skill.mastered).collect();
+    weak.sort_by(|a, b| a.p_now.total_cmp(&b.p_now).then_with(|| a.skill_id.cmp(&b.skill_id)));
+    let mut topics: Vec<String> = Vec::new();
+    for name in weak.into_iter().filter_map(|skill| names.get(skill.skill_id.as_str())) {
+        if topics.len() == limit {
+            break;
+        }
+        if !name.is_empty() && !topics.iter().any(|topic| topic == name) {
+            topics.push(name.to_string());
+        }
+    }
+    topics
+}
+
 #[cfg(test)]
 mod tests {
     use time::OffsetDateTime;
@@ -652,6 +675,39 @@ mod tests {
         assert!((model.ability - trace.ability).abs() < 1e-4);
         assert_eq!(model.skills.len(), trace.skills.len());
         assert!(model.skills["sub"].corrected);
+    }
+
+    #[test]
+    fn what_to_reinforce_is_what_the_child_found_hardest_and_nothing_unseen() {
+        let catalog = [
+            skill("count", "P1", &[]),
+            skill("add", "P2", &[]),
+            skill("mult", "P3", &[]),
+            skill("fractions", "P4", &[]),
+        ];
+        let attempts = [
+            answers("count", &[true; 10], 1),
+            answers("add", &[true, false, true, true], 1),
+            answers("fractions", &[false, false, true, false], 1),
+            // Answers on a skill the catalog no longer names leave no nameless line.
+            answers("retired", &[false, false], 1),
+        ]
+        .concat();
+        let now = day(1) + time::Duration::minutes(15);
+        let trace = traced(attempts, now);
+        let of = |id: &str| trace.iter().find(|skill| skill.skill_id == id).unwrap();
+        assert!(of("count").mastered);
+        assert!(!of("add").mastered && !of("fractions").mastered);
+        assert!(of("fractions").p_now < of("add").p_now);
+
+        // The weakest first; the mastered skill and the one never tried are not named.
+        assert_eq!(to_reinforce(&trace, &catalog, 3), ["Skill fractions", "Skill add"]);
+        assert_eq!(to_reinforce(&trace, &catalog, 1), ["Skill fractions"]);
+        assert!(to_reinforce(&trace, &catalog, 0).is_empty());
+        // With no answers there is nothing to tell, whatever the grade's catalog holds.
+        assert!(to_reinforce(&[], &catalog, 3).is_empty());
+        // The practice order is a different list: it starts from the nearest success.
+        assert_eq!(candidates(&trace, &catalog, Some("P4"), now)[0].skill_id, "add");
     }
 
     #[test]
