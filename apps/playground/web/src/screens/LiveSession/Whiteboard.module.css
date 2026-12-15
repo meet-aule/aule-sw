@@ -1553,6 +1553,28 @@ html[data-screen="session"] body {
   .photo-phone figcaption {
     font-size: var(--text-small);
   }
+
+  /* The camera there: «Listo» and «Cancelar» stand beside what the camera sees, one over the
+     other, so the picture has the board's height. Under it they left it 105 px at 740 × 360,
+     with 4 px between the two. */
+  .stage[data-shows="camera"] {
+    grid-template:
+      "title title" auto
+      "aim aim" auto
+      "view send" minmax(0, 1fr)
+      "view cancel" minmax(0, 1fr) / minmax(0, 1fr) auto;
+    column-gap: 12px;
+  }
+
+  .stage[data-shows="camera"] > .ink-button.send {
+    align-self: end;
+    margin-bottom: 4px;
+  }
+
+  .stage[data-shows="camera"] > .ink-link {
+    align-self: start;
+    justify-self: center;
+  }
 }
 
 /* A board too short for two rows of square tiles (a phone on its side, a short phone held

@@ -238,7 +238,46 @@ test("a press goes to the nearest marker within a finger's reach, and the names 
   assert.deepEqual(widget.state(), { labels: [[], [1]] });
   assert.equal(calls.changed, 1);
   const outlined = () => [...made.svg.querySelectorAll('.board-answer-labels rect[stroke-width="6"]')];
+  // The pair is made and the marker is put down: taken again, its name is outlined beside the picture.
+  assert.equal(outlined().length, 0);
+  assert.equal(targets[1].getAttribute("aria-pressed"), "false");
+  click(targets[1]);
   assert.equal(outlined().length, 1);
+  // Regression: #603, a marker stayed in hand once it had its name, so the next name tapped, meant
+  // for the next marker, renamed the one already done: «name, then marker» worked once only.
+  click(name(0));
+  assert.deepEqual(widget.state(), { labels: [[], [0]] }, "the marker in hand takes another name in the first's place");
+  click(name(2));
+  assert.deepEqual(widget.state(), { labels: [[], [0]] }, "put down, it keeps its name: the next one waits");
+  click(targets[0]);
+  assert.deepEqual(widget.state(), { labels: [[2], [0]] });
+  click(name(1));
+  click(targets[1]);
+  assert.deepEqual(widget.state(), { labels: [[2], [1]] }, "name, then marker, a second time");
+  click(targets[0]);
+  click(name(0));
+  assert.deepEqual(widget.state(), { labels: [[0], [1]] }, "marker, then name");
+  // A marker that takes several names keeps the hand while they are given, and a name that came first puts it down.
+  const many = host({ ...near, respond: { mode: "labels" } });
+  const group = mountLabelImage(many.host);
+  const pill = (c: number) => many.host.svg.querySelector(`.board-answer-names [data-name="${c}"]`)!;
+  const marks = [...many.host.svg.querySelectorAll("[data-marker-target]")];
+  click(marks[0]);
+  click(pill(0));
+  click(pill(1));
+  assert.deepEqual(group.state(), { labels: [[0, 1], []] });
+  click(marks[1]);
+  click(pill(2));
+  assert.deepEqual(group.state(), { labels: [[0, 1], [2]] });
+  // A name that came first puts that marker down too: the next name waits for its own.
+  const later = host({ ...near, respond: { mode: "labels" } });
+  const first = mountLabelImage(later.host);
+  const tap = (selector: string, i: number) => click(later.host.svg.querySelectorAll(selector)[i]);
+  tap(".board-answer-names [data-name]", 0);
+  tap("[data-marker-target]", 0);
+  tap(".board-answer-names [data-name]", 1);
+  tap("[data-marker-target]", 1);
+  assert.deepEqual(first.state(), { labels: [[0], [1]] });
   // Tapped before any marker, it waits, dashed, for the next marker chosen.
   const fresh = host(near);
   const other = mountLabelImage(fresh.host);
@@ -249,8 +288,8 @@ test("a press goes to the nearest marker within a finger's reach, and the names 
   assert.deepEqual(other.state(), { labels: [[2], []] });
   // Locked, a tap names nothing.
   widget.lock(true);
-  click(name(0));
-  assert.deepEqual(widget.state(), { labels: [[], [1]] });
+  click(name(2));
+  assert.deepEqual(widget.state(), { labels: [[0], [1]] });
   assert.equal(outlined().length, 0);
 });
 
