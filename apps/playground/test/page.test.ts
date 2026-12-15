@@ -518,6 +518,8 @@ test("A05 asks for the microphone alone; the camera is asked for when it is turn
   const photo = scripts["homework-photo.ts"];
   assert.equal((photo.match(/\bpage\.aim\(\)/g) ?? []).length, 1);
   assert.match(photo, /\$\("photo-here"\)\.addEventListener\("click", \(\) => \{[^}]*page\.aim\(\);/);
+  // While this device's camera starts, «Cámara» does not open the ways again over it.
+  assert.match(app, /if \(photos\) return homeworkReady && !aiming \? homework\.open\(\) : aimCamera\(\);/);
   assert.doesNotMatch(bodyOf(app, "usePhotos") + bodyOf(app, "watchTutor"), /wanted\.cam/, "A05's camera is a preview, not a wish the session acts on");
 });
 
