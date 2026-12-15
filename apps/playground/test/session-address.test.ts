@@ -2,7 +2,7 @@
 // with the functions of home.js and app.js that say each screen's address, run
 // against a stand-in for the browser's history.
 import assert from "node:assert/strict";
-import { functionSource as source, pageScript } from "./support/page-code.ts";
+import { functionSource as source, pageScript, statementSource } from "./support/page-code.ts";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
@@ -85,10 +85,12 @@ function page(address: string, recovery: Error | { available: boolean; [key: str
   const studied: string[] = [];
   const browser = runInNewContext(
     `${screens}
-    let sessionId = null, recoverable = null, room = null, resumable = null, joiningLobby = false;
+    let sessionId = null, recoverable = null, room = null, resumable = null, joiningLobby = false, lobbyStep = "pet";
     ${home.match(/\nlet opened = [^\n]*\n/)?.[0]}
     ${["openedSession", "findResumable"].map((name) => source(home, name)).join("\n")}
-    ${["showRecoverable", "offerRecovery", "screenAddress"].map((name) => source(app, name)).join("\n")}
+    ${statementSource(app, "const STEP_TITLES ")}
+    ${["showLobbyStep", "toLobbyReady", "showRecoverable", "offerRecovery", "screenAddress"].map((name) => source(app, name)).join("\n")}
+    function askForMicrophone() {}
     // home.js's study(), for the student whose session a reload left open: A05.
     function study(id) {
       studied.push(id);
@@ -98,11 +100,13 @@ function page(address: string, recovery: Error | { available: boolean; [key: str
     need("student", () => true);
     need("session", () => room !== null);
     need("ended", () => true);
+    need("consent", () => true);
     onShow("home", () => findResumable());
     onShow("a05", () => offerRecovery());
     ({
       go,
       current,
+      restep,
       setAccount,
       familyPage,
       offered: () => recoverable,
@@ -119,7 +123,7 @@ function page(address: string, recovery: Error | { available: boolean; [key: str
       },
     })`,
     {
-      SCREENS, progressAt, onLanguage, t, URL, performance: { now: () => now }, history, location, document, studied,
+      SCREENS, progressAt, onLanguage, t, URL, performance: { now: () => now }, history, location, document, studied, HTMLInputElement: class {},
       addEventListener: (type: string, listener: PopListener) => type === "popstate" && popped.push(listener),
       window: { scrollTo() {} },
       call: answer,
@@ -182,6 +186,42 @@ test("a microphone retry is available even at the preceding tap's position", () 
   assert.equal(browser.click("student-go", 1500, 120, 500), true);
   browser.go("a05");
   assert.equal(browser.click("mic-retry", 1600, 120, 500, 1, "touch"), true);
+});
+
+test("a step A05 moves to in place keeps a repeat tap from landing on it, as a screen that shows does (D61)", () => {
+  const browser = page("https://playground.meetaule.com/session/");
+  browser.setAccount({ signed_in: true });
+  browser.go("home");
+  browser.go("a05");
+  // Long after A05 showed, a tap on a face chooses it, and the lobby moves to the microphone's step.
+  assert.equal(browser.click("pet-cuy", 5000, 120, 500, 1, "touch"), true);
+  browser.restep("mic");
+  assert.equal(browser.click("lobby-mic", 5150, 121, 501, 1, "touch"), false, "the same finger again");
+  assert.equal(browser.click("lobby-mic", 5200, 300, 500, 1, "touch"), true, "a tap elsewhere is a new choice");
+  assert.equal(browser.click("lobby-next", 7000, 120, 500, 1, "touch"), true, "and later, the same place too");
+});
+
+test("on a family's screen, the second click of a double click where the last screen's button was is not taken (D61)", () => {
+  const browser = page("https://playground.meetaule.com/session/");
+  browser.setAccount({ signed_in: true });
+  browser.go("p04");
+  // «Autorizo», then «Sí, guardar» comes up under the same pointer.
+  assert.equal(browser.click("consent-ok", 5000, 400, 600), true);
+  browser.go("p04-keep");
+  assert.equal(browser.click("keep-yes", 5120, 401, 601, 2), false, "the double click's second");
+  // On this question a touch screen's second tap, which may count as a click of its own, is not taken either.
+  assert.equal(browser.click("keep-yes", 5130, 401, 601, 1, "touch"), false, "a second tap counted as single");
+  assert.equal(browser.click("keep-yes", 5200, 400, 700), true, "another place");
+  assert.equal(browser.click("keep-yes", 5900, 400, 600), true, "the same place, once the screen has settled");
+});
+
+test("on a family's other screens, a click of its own where the last screen's button was is taken", () => {
+  const browser = page("https://playground.meetaule.com/session/");
+  browser.setAccount({ signed_in: true });
+  browser.go("p04-keep");
+  assert.equal(browser.click("keep-no", 5000, 400, 660), true);
+  browser.go("p10-name");
+  assert.equal(browser.click("child-name", 5130, 401, 661), true, "a click of its own, not a double click's second");
 });
 
 test("returning straight to a recoverable session has no preceding tap to suppress", () => {

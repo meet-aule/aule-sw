@@ -225,21 +225,26 @@ test("Google's sign-in script is fetched only where a guardian signs in, never o
 /** Every innermost rule of a stylesheet: [what comes before its brace, its body]. */
 const rules = (text: string) => [...text.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => [selector.trim(), body]);
 
-test("what is kept about a child is the parent's to choose: one optional box shows before «Autorizo», not ticked for them (D5)", () => {
+test("what is kept about a child is the parent's to choose: asked on a screen of its own after «Autorizo», nothing chosen for them (D5, D61)", () => {
   const box = (id: string) => html.match(new RegExp(`<input[^>]*id="${id}"[^>]*>`))?.[0] ?? "";
-  // Remembering between sessions and the written conversation both start unticked, on P04 as in the
-  // editor: consent is the parent's own tick (Ley 29733, DS 016-2024-JUS), never one made for them.
-  for (const id of ["keep", "student-remembers", "student-transcripts"]) {
+  // Remembering between sessions and the written conversation start unticked in the editor: consent
+  // is the parent's own act (Ley 29733, DS 016-2024-JUS), never one made for them.
+  for (const id of ["student-remembers", "student-transcripts"]) {
     assert.match(box(id), /type="checkbox"/, id);
     assert.doesNotMatch(box(id), /\bchecked\b/, `${id} is not ticked by default`);
   }
-  // The parent's own consent is never ticked for them.
+  // P04 holds the parent's own consent alone, never ticked for them.
+  const p04 = html.slice(html.indexOf('id="consent-form"'), html.indexOf('id="consent-ok"'));
+  assert.equal(p04.match(/type="checkbox"/g)?.length, 1);
   assert.match(box("consent"), /type="checkbox"/, "P04's box");
   assert.doesNotMatch(box("consent"), /\bchecked\b/, "P04's box is not ticked by default");
-  assert.ok(html.indexOf('id="keep"') < html.indexOf('id="consent-ok"'), "the choice comes before «Autorizo»");
-  // Two boxes on P04, not three: the required consent and one optional choice for both.
-  const p04 = html.slice(html.indexOf('id="consent-form"'), html.indexOf('id="consent-ok"'));
-  assert.equal(p04.match(/type="checkbox"/g)?.length, 2);
+  // The optional choice comes after it, as two buttons of the same weight: neither is chosen or marked.
+  const keep = html.slice(html.indexOf('data-screen="p04-keep"'), html.indexOf('data-screen="p05"'));
+  assert.ok(html.indexOf('data-screen="p04"') < html.indexOf('data-screen="p04-keep"'));
+  assert.doesNotMatch(keep, /type="checkbox"|aria-pressed|aria-checked/);
+  const answers = [...keep.matchAll(/<button type="button" class="([^"]+)" id="(keep-yes|keep-no)"/g)].map(([, kind, id]) => [id, kind]);
+  assert.deepEqual(answers, [["keep-yes", "primary"], ["keep-no", "primary"]]);
+  assert.match(keep, /href="https:\/\/meetaule\.com\/legal\/privacy"/);
   // The editor shows the existing choice. The onboarding is exercised in browser/consent.spec.ts.
   assert.match(scripts["students.ts"], /\$\("student-remembers"\)\.checked = student\.remembers === true/);
 });
@@ -483,13 +488,13 @@ test("the cookie notice is a slim bar along the bottom edge on a phone and a sho
   // How the room is measured is run in page-behaviour.test.ts (signin.js noticeRoom).
 });
 
-test("A05 asks for the microphone alone; the camera is asked for when it is turned on, and a session never turns it on as it joins (D12)", () => {
+test("A05 asks for the microphone alone and has no camera; a session never turns the camera on as it joins (D12, D61)", () => {
   // Source check kept: a child's camera is never turned on or sent without the child's own press (D12, D31).
   // camera-aim.test.ts runs «Mostrar mi tarea» and «Listo»; that nothing else anywhere in app.js turns the
   // camera on or publishes it can only be bounded over the whole file.
   const app = scripts["app.ts"];
   const asks = [...app.matchAll(/getUserMedia\(\{([\s\S]*?)\}\)/g)].map(([, constraints]) => constraints);
-  assert.equal(asks.length, 3, "A05's microphone, a session's own where A05 left none, and the camera when it is turned on");
+  assert.equal(asks.length, 2, "A05's microphone and a session's own where A05 left none; the session's camera goes through LiveKit");
   const microphone = bodyOf(app, "askMicrophone");
   assert.match(microphone, /getUserMedia\(\{\s*audio:/);
   assert.doesNotMatch(microphone, /video/);
@@ -497,15 +502,16 @@ test("A05 asks for the microphone alone; the camera is asked for when it is turn
   const sessions = bodyOf(app, "ensureMicrophone");
   assert.match(sessions, /getUserMedia\(\{ audio: MICROPHONE \}\)/);
   assert.doesNotMatch(sessions, /video|Camera/);
-  assert.doesNotMatch(bodyOf(app, "openLobby"), /getUserMedia/);
-  const [camera] = blocks(app, '$("lobby-cam").addEventListener("click"');
-  assert.match(camera, /getUserMedia\(\{ video:/);
-  // Both start as A05 shows them: the microphone on, the camera off.
+  // A05 shows its first step, the faces, without asking: the browser's question waits for the microphone's step.
+  assert.doesNotMatch(bodyOf(app, "openLobby"), /getUserMedia|askMicrophone/);
+  assert.match(bodyOf(app, "askForMicrophone"), /if \(!wanted\.mic \|\| micAsked\) return false;\s*micAsked = true;\s*askMicrophone\(\);/);
+  assert.match(bodyOf(app, "enterLobbyStep"), /if \(step === "pet"\) return;\s*if \(!askForMicrophone\(\)/);
+  // The microphone starts on, and A05 has no camera of its own: no button, no preview.
   const wanted = app.match(/\nconst wanted = ([^;]*);/)?.[1];
   assert.ok(wanted, "what A05 starts with");
-  assert.deepEqual({ ...runInNewContext(`(${wanted})`) }, { mic: true, cam: false });
-  assert.match(bodyOf(app, "openLobby"), /wanted\.cam = false/);
-  assert.match(html.match(/<button[^>]*id="lobby-cam"[^>]*>/)?.[0] ?? "", /aria-pressed="false"/);
+  assert.deepEqual({ ...runInNewContext(`(${wanted})`) }, { mic: true });
+  const a05 = html.slice(html.indexOf('data-screen="a05"'), html.indexOf('<section class="screen" data-screen="session"'));
+  assert.doesNotMatch(a05, /lobby-cam|<video|videocam/);
   // The camera goes on only where the child asks for it: «Mostrar mi tarea» (aimCamera) and,
   // with a tutor that takes no pictures, the session's «Cámara». Nothing else turns it on:
   // not join(), nor the tutor coming in or saying how it works, since the tutor says it takes
@@ -540,7 +546,6 @@ test("A05 asks for the microphone alone; the camera is asked for when it is turn
   assert.match(photo, /\$\("photo-here"\)\.addEventListener\("click", \(\) => \{[^}]*page\.aim\(\);/);
   // While this device's camera starts, «Cámara» does not open the ways again over it.
   assert.match(app, /if \(photos\) return homeworkReady && !aiming \? homework\.open\(\) : aimCamera\(\);/);
-  assert.doesNotMatch(bodyOf(app, "usePhotos") + bodyOf(app, "watchTutor"), /wanted\.cam/, "A05's camera is a preview, not a wish the session acts on");
 });
 
 test("only the adult interview can record an answer or read a fixed question aloud", () => {
@@ -736,7 +741,7 @@ test("the wordmark is Aule's logo: one image named «Aule» at the head of every
   // the sidebar beside them, which has it at its head (D56).
   assert.match(html, /<aside [^>]*id="family-sidebar"[^>]*>\s*<p class="wordmark">/);
   const starts = [...html.matchAll(/<section class="[^"]*" data-screen="([\w-]+)" data-surface="(\w+)"/g)];
-  assert.equal(starts.length, 21);
+  assert.equal(starts.length, 22);
   starts.forEach(({ 1: id, 2: surface, index }, at) => {
     const screen = html.slice(index, starts[at + 1]?.index ?? html.indexOf("</main>"));
     if (["home", "billing", "account", "editor", "summaries"].includes(id)) return assert.equal(wordmarks(screen).length, 0, id);
@@ -1053,7 +1058,6 @@ test("a child's screen says one short sentence an element, and what only an adul
   // The round buttons say what they are, by first-steps.js's keys.
   for (const [id, on, off] of [
     ["lobby-mic-text", "mic_on", "mic_off"],
-    ["lobby-cam-text", "cam_on", "cam_off"],
     ["mic-text", "mic_active_short", "mic_off_short"],
   ]) {
     assert.match(html, new RegExp(`id="${id}" data-on="${on}" data-off="${off}"`), id);

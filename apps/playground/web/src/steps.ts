@@ -25,7 +25,7 @@ export const FIGMA_FILE = "yOAIYJNl5nZ7NgWtESN0Fo";
  */
 export const SEGMENTS = [
   { key: "account", name: "Tu cuenta", steps: 2 },
-  { key: "profile", name: "Su perfil", steps: 2 },
+  { key: "profile", name: "Su perfil", steps: 3 },
 ];
 
 /**
@@ -50,6 +50,8 @@ export const SCREENS: Readonly<Record<string, Screen>> = {
   p01: { code: "S10", name: "Crea tu cuenta · Entra a tu cuenta", nodes: ["160:1636", "160:1455", "160:1624", "160:1755", "160:1674", "160:1920", "454:520", "454:553"], surface: "paper", auth: "out", progress: null, back: null },
   p03: { code: "S12", name: "Escribe el código", nodes: ["160:1604", "160:1768", "454:531", "454:565"], surface: "paper", auth: "out", progress: null, back: "p01", needs: "email" },
   p04: { code: "S13", name: "Tu autorización · Dos casillas", nodes: ["1185:1107", "1185:1140", "160:1592", "160:1442", "160:1994", "463:553"], surface: "paper", auth: "in", progress: [1, 1], back: "home" },
+  // S13's optional box on a screen of its own, after the consent (D61): what is kept, asked with two buttons.
+  "p04-keep": { code: "", name: "Qué guardamos", nodes: ["1184:160", "161:2101", "160:1392"], surface: "paper", auth: "in", progress: [1, 2], back: "p04", needs: "consent" },
   // The interview, offered on the home after the first session, for a child the family has (D34);
   // the grade first, the one answer the next session uses. P05 and P06 have no Vigente counterpart, and their
   // frames were deleted on 1 Dec 2026, so they are web-only now; P07's counterpart is O02.
@@ -58,7 +60,7 @@ export const SCREENS: Readonly<Record<string, Screen>> = {
   p06: { code: "", name: "Entrevista · expectativas", nodes: ["161:2101", "160:1355", "160:1392"], surface: "paper", auth: "in", progress: null, back: "p06-grade", needs: "interview" },
   p07: { code: "O02", name: "Queremos conocer un poco más a tu hijo", nodes: ["974:1259", "974:1531"], surface: "paper", auth: "in", progress: null, back: "p06", needs: "interview" },
   // The name, an optional grade, and the first session, in the place of the device's S18 and after S16 (D34).
-  "p10-name": { code: "", name: "¿Cómo lo llamamos?", nodes: ["617:988", "160:1469", "160:1909", "161:2101", "160:1355", "160:1392"], surface: "paper", auth: "in", progress: [1, 2], back: "p04", needs: "consent" },
+  "p10-name": { code: "", name: "¿Cómo lo llamamos?", nodes: ["617:988", "160:1469", "160:1909", "161:2101", "160:1355", "160:1392"], surface: "paper", auth: "in", progress: [1, 3], back: "p04-keep", needs: "consent" },
   p14: { code: "L04", name: "Revisa tu correo", nodes: ["160:1688", "160:1948"], surface: "paper", auth: "out", progress: null, back: "p03", needs: "email" },
   p15: { code: "", name: "Escríbenos", nodes: ["161:2101", "160:1392"], surface: "paper", auth: "out", progress: null, back: "p14" },
   home: { code: "", name: "Tus alumnos", nodes: ["161:2101", "161:2110", "161:2104", "161:2096"], surface: "paper", auth: "in", progress: null, back: null },

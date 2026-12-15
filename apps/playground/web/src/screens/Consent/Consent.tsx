@@ -1,5 +1,6 @@
 import styles from "../../Playground.module.css";
-// Figma: S13 · Dos casillas 1185:1107 / 1185:1140, with Panel/Qué guardamos 1184:160.
+// Figma: S13 · Dos casillas 1185:1107 / 1185:1140, its consent box alone: Panel/Qué guardamos 1184:160,
+// the optional choice, is the next screen's (ConsentKeep.tsx, FIGMA.md D61).
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { consent } from "../../consent.ts";
 import { useOnShow, useT } from "../../hooks.ts";
@@ -8,7 +9,7 @@ import { useStore } from "../../store.ts";
 
 export function Consent() {
   const t = useT();
-  const { permission, keep } = useStore(consent);
+  const { permission } = useStore(consent);
   useOnShow("p04", () => {
     if (consent.get().permission !== "accepted") consent.set({ permission: "unchecked", keep: false });
   });
@@ -17,7 +18,7 @@ export function Consent() {
       event.preventDefault();
       if (consent.get().permission === "unchecked") return;
       consent.set({ permission: "accepted" });
-      go("p10-name");
+      go("p04-keep");
     }}>
       <ScreenHead t={t} back progress="steps" />
       <div className="screen-body">
@@ -39,23 +40,6 @@ export function Consent() {
               <span data-i18n="consent.agree_purpose">{t("consent.agree_purpose")}</span>
             </span>
           </label>
-          <div className={`${styles.consentCard} keep-card`}>
-            <label className="check">
-              <input type="checkbox" id="keep" checked={keep} onChange={(event) => consent.set({ keep: event.currentTarget.checked })} />
-              <span className="box" aria-hidden="true"></span>
-              <span>
-                <strong data-i18n="consent.keep_optional">{t("consent.keep_optional")}</strong>{" "}
-                <span data-i18n="consent.keep_learning">{t("consent.keep_learning")}</span>{" "}
-                <strong data-i18n="consent.keep_written">{t("consent.keep_written")}</strong>{" "}
-                <span data-i18n="consent.keep_session">{t("consent.keep_session")}</span>
-              </span>
-            </label>
-            <p className="small-help">
-              <strong data-i18n="consent.keep_no_recordings">{t("consent.keep_no_recordings")}</strong>{" "}
-              <span data-i18n="consent.keep_settings">{t("consent.keep_settings")}</span>
-            </p>
-            <a className="link" href="https://meetaule.com/legal/privacy" target="_blank" rel="noopener" data-i18n="consent.privacy">{t("consent.privacy")}</a>
-          </div>
         </div>
       </div>
       <div className={styles.screenFoot}>

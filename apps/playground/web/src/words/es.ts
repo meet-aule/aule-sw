@@ -155,6 +155,7 @@ export default {
     p01: "Entra a Aule",
     p03: "Código",
     p04: "Tu autorización",
+    "p04-keep": "Recordar entre sesiones",
     p05: "Conozcamos a tu hijo",
     "p06-grade": "Entrevista · grado",
     p06: "Entrevista · expectativas",
@@ -300,6 +301,10 @@ export default {
     agree_camera: "para conversar con él y, si usa la cámara,",
     agree_notebook: "las imágenes de su cuaderno",
     agree_purpose: "para revisar sus ejercicios.",
+    // The optional choice on a screen of its own (D61): its question and its two answers, neither chosen for the parent.
+    keep_title: "¿Quieres que Aule recuerde lo que aprende y guarde por escrito sus conversaciones?",
+    keep_yes: "Sí, guardar",
+    keep_no: "Ahora no",
     keep_optional: "Opcional: recordar entre sesiones",
     keep_learning: "lo que aprende y lo que le gusta, y",
     keep_written: "guardar por escrito la conversación",
@@ -714,6 +719,10 @@ export default {
     // A05: its title and line, and its round buttons with what each says it is.
     a05_title: "Antes de empezar",
     a05_line: "Puedes hablar con Aule o escribirle.",
+    // A05 in steps (D61): the second's title and the third's, and «Seguir» from one to the next.
+    mic_title: "Prueba tu micrófono",
+    ready_title: "Todo está listo",
+    lobby_next: "Seguir",
     // A05's mascots (AUL-11): the question over them and each animal's name (mascots.js MASCOTS).
     pets_title: "¿Quién te acompaña hoy?",
     pet_cuy: "Cuy",
@@ -734,8 +743,6 @@ export default {
     mic_active_short: "Micrófono activo",
     mic_off_short: "Micrófono apagado",
     cam_label: "Cámara",
-    cam_on: "Tu cámara está encendida.",
-    cam_off: "Tu cámara está apagada.",
     // A05's check: César's line under the bar (Pendiente 260:654), then what the status line says.
     check_line: "Si la barra se mueve cuando hablas, Aule te escucha.",
     check_prompt: "Di «Hola, Aule» y mira la barra.",
@@ -754,9 +761,6 @@ export default {
     mic_unavailable: "Tu micrófono no está disponible.",
     sound_test: "Probar el sonido",
     sound_line: "Si no lo oíste, sube el volumen.",
-    camera_note: "Se enciende solo para mostrar tu tarea.",
-    // A05's camera, when the browser gives none.
-    camera_none: "No hay cámara, pero puedes entrar con tu voz.",
     // A16 Hola, soy Aule, on a first run: César's AI disclosure, the one line of two sentences.
     intro_title: "Hola, mi nombre es Aule",
     intro_line: "Soy tu tutor. Soy una inteligencia artificial.",

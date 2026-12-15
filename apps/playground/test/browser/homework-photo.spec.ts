@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 
 import { expect, test, type Page } from "@playwright/test";
+import { toTheStart } from "./lobby.ts";
 
 // How long a control that just showed takes no press (web/src/ai-report.ts SETTLE_MS, D20), and a little more.
 const SETTLE_MS = 650;
@@ -54,6 +55,7 @@ async function session(page: Page, capture: Capture) {
   await page.route(/\/session-client\.js(\?|$)/, async (route) => route.fulfill({ contentType: "text/javascript", body: await standIn }));
   await page.goto("./", { waitUntil: "load" });
   await page.locator(".student-go").first().click();
+  await toTheStart(page);
   await page.locator("#join:enabled").waitFor();
   await page.waitForFunction(() => document.getElementById("lobby-mic")?.getAttribute("aria-pressed") === "true");
   await page.waitForTimeout(1300);
