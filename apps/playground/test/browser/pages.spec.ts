@@ -27,6 +27,10 @@ for (const { address, ready, targets } of PAGES) {
     await page.goto(address);
     await expect(page.locator(ready).first()).toBeVisible();
     await expect(page.locator(".site-footer a[href$='libro-de-reclamaciones']")).toBeVisible();
+    // In the footer's own grey (--muted), as on every page: the documentation's links are ink.
+    for (const color of await page.locator(".site-footer a").evaluateAll((all) => all.map((link) => getComputedStyle(link).color))) {
+      expect(color).toBe("rgb(107, 107, 107)");
+    }
   });
 
   test(`under a finger, ${name}'s links on a line of their own are targets of 44 px`, async ({ page }) => {

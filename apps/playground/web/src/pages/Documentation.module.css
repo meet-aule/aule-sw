@@ -92,6 +92,9 @@
   max-width: 760px;
   margin-inline: auto;
 }
+/* The page's footer, under the article's column and as wide, and in the footer's own grey. */
+:local(.docsLayout) > .site-footer { grid-row: 2; grid-column: 2; width: 100%; max-width: 760px; margin-inline: auto; box-sizing: border-box; }
+:local(.docsPage) .site-footer a { color: var(--muted); }
 .docs-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: -12px 0 26px; }
 .docs-copy[hidden] { display: none; }
 .docs-copy button {

@@ -106,8 +106,8 @@ export function Documentation() {
               </div>
             </section>
           </main>
+          <Footer translated />
         </div>
-        <Footer translated />
         <dialog className="docs-search-dialog" id="docs-search" aria-labelledby="docs-search-title" closedby="any">
           <div className={documentationStyles.docsSearchHeading}>
             <h2 id="docs-search-title" data-i18n="docs.search">Buscar en la documentación</h2>
