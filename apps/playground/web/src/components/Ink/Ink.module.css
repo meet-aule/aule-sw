@@ -351,7 +351,8 @@ html:is([data-screen="a02"], [data-screen="a04"], [data-screen="a04-details"], [
   -webkit-mask: var(--icon) center / contain no-repeat;
   mask: var(--icon) center / contain no-repeat;
 }
-:local(.purposePage) .choice :local(.choiceWords) { text-wrap: pretty; }
+/* A label is headline-like: where it takes two lines they are two alike, and «ya di» is not left alone. */
+:local(.purposePage) .choice :local(.choiceWords) { text-wrap: balance; }
 :local(.purposePage) .choice::after {
   margin: 0;
   background: transparent;

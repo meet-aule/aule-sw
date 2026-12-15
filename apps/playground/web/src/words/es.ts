@@ -693,8 +693,7 @@ export default {
     kind_exam_prep: "Repasar para una evaluación",
     kind_explore: "Quiero aprender algo nuevo",
     kind_none: "No lo sé, ayúdame a elegir",
-    // Its last three words stay together where the label takes two lines: «…que / ya di» read as a slip.
-    kind_exam_review: "Revisar una evaluación que\u00a0ya\u00a0di",
+    kind_exam_review: "Revisar una evaluación que ya di",
     practice_sheet: "Practicar con la ficha «{title}»",
     practice_edit: "Puedes cambiar la pregunta con la que quieres practicar.",
     // SE00 · Detalles: its line, its fields, the subjects (as `subject` has them) and the note.

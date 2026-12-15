@@ -624,7 +624,7 @@ export default {
     kind_exam_prep: "Review for a test",
     kind_explore: "I want to learn something new",
     kind_none: "Help me choose",
-    kind_exam_review: "Go over a test I\u00a0already\u00a0took",
+    kind_exam_review: "Go over a test I already took",
     practice_sheet: "Practice with “{title}”",
     practice_edit: "You can change the question you want to practice with.",
     details_line: "If you like, tell Aule what it's about.",

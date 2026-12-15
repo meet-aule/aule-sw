@@ -90,7 +90,7 @@ test("each tile of A04 asks for its kind, a review for a past exam and an undeci
   );
   // Their words are first-steps.js's, the Figma's in Spanish, and in English too.
   assert.equal(words(KINDS.at(-1)!.key, "es"), "No lo sé, ayúdame a elegir");
-  assert.equal(words(REVIEW.key, "es"), "Revisar una evaluación que\u00a0ya\u00a0di");
+  assert.equal(words(REVIEW.key, "es"), "Revisar una evaluación que ya di");
   for (const tile of KINDS) {
     assert.ok(words(tile.key, "es") && words(tile.key, "en") && words(tile.key, "es") !== words(tile.key, "en"), tile.key);
   }
