@@ -38,7 +38,8 @@
 }
 .screen[data-screen="a05"] .check-face { width: 144px; height: 144px; }
 .screen[data-screen="a05"] .lobby-say { display: grid; place-items: center; }
-.screen[data-screen="a05"] .lobby-say > * { grid-area: 1 / 1; max-width: 32ch; text-wrap: balance; }
+/* Wide enough for «Mantén presionada la barra espaciadora» on one line, so the key is named whole. */
+.screen[data-screen="a05"] .lobby-say > * { grid-area: 1 / 1; max-width: 40ch; text-wrap: balance; }
 .screen[data-screen="a05"] .lobby-say:has(.check-status:not(:empty)) .lobby-teach { visibility: hidden; }
 .screen[data-screen="a05"] #lobby-talk { --bar: 56px; }
 .screen[data-screen="a05"] .device-note { font: 400 1rem/1.5 var(--sans); }

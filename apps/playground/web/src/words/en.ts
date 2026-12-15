@@ -649,7 +649,7 @@ export default {
     details_next: "Continue",
     a05_title: "Before we start",
     mic_title: "This is how you talk to Aule",
-    hold_key: "Hold down the space\u00a0bar and say “Hello,\u00a0Aule”.",
+    hold_key: "Hold down the\u00a0space\u00a0bar and say “Hello,\u00a0Aule”.",
     hold_touch: "Keep the button pressed and say “Hello,\u00a0Aule”.",
     ready_title: "Everything is ready",
     lobby_next: "Continue",
