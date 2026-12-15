@@ -4,7 +4,9 @@
 // follows the finger to where it stops, and the browser never takes the drag for a pan
 // (`pointercancel`). On phones in both orientations, «Listo» is in sight as each widget
 // shows, and the field a keypad writes in stays in sight while its lower keys are pressed; the
-// steps' strip of «Repetir» has targets of 44 px and «Volver al directo» in sight.
+// steps' strip of «Repetir» has targets of 44 px and «Volver al directo» in sight. Where a board is
+// too short for the field under its drawing, a finger on the drawing's box takes the field and
+// brings the keys.
 // Regression: #603, a drag that started on a board's handle was cancelled by the phone after a few
 // pixels, and «Listo» was under the board's edge in most widgets, including on a phone on its side.
 // Chromium as an Android phone: the touches go through CDP's Input.dispatchTouchEvent, the
@@ -78,7 +80,7 @@ test.describe.configure({ timeout: 120_000 });
 
 type Point = { x: number; y: number };
 type Answer = { kind: string; mode: string; state: Record<string, unknown> };
-type Watch = { cancelled: string[]; answered: Answer[] };
+type Watch = { cancelled: string[]; answered: Answer[]; fails?: boolean };
 
 /** A session with its tutor in and one line said, on a phone held upright, as session-screen.spec.ts opens one. */
 async function session(page: Page) {
@@ -118,6 +120,8 @@ async function session(page: Page) {
     const call = room.performRpc;
     room.performRpc = async (asked: Call) => {
       if (asked.method !== "board_answer") return call(asked);
+      // An answer that does not reach the tutor, when a test asks for one.
+      if (watch.fails) throw new Error("no answer");
       watch.answered.push(JSON.parse(asked.payload));
       return JSON.stringify({ accepted: true, open: true });
     };
@@ -342,6 +346,68 @@ for (const [name, viewport] of [
     await context.close();
   });
 }
+
+// Regression: a board too short to show the field under its drawing (a 360 × 640 phone under its
+// address bar) left a child with the drawing's box, which took no tap, and no key in sight; and in
+// a laptop's short window (1366 × 768 under a browser's bars) nothing of the field or the keys
+// showed under the drawing either.
+test("on a short phone a finger on the drawing's box takes the field and brings the keys, and a laptop's short window shows them under the drawing", async ({ browser }, info) => {
+  const typed = FAMILIES.find(([family]) => family === "numeric_input.typed")![1];
+  const cells = FAMILIES.find(([family]) => family === "table.cells")![1];
+  const box = "#board-drawing svg [data-input]", field = ".board-answer > .keypad-field";
+  const { context, page, cdp } = await phone(browser, info.project.use.baseURL, { width: 360, height: 584 });
+  await shows(page, typed);
+  await page.locator(".board-answer-done").waitFor();
+  // As it shows: the drawing with its box, and «Listo». The board has no room for the field under them.
+  expect(await inSight(page, ".board-answer-done")).toBe(true);
+  expect(await inSight(page, box)).toBe(true);
+  expect(await inSight(page, field)).toBe(false);
+  await touchTap(cdp, page, await middle(page, box));
+  await expect(page.locator(field)).toBeFocused();
+  expect(await inSight(page, field)).toBe(true);
+  for (const key of ["7", "8", "9", "4", "5", "6"]) expect(await inSight(page, `.keypad-key[data-key="${key}"]`), key).toBe(true);
+  // The keys write under a finger with the field in sight, down to the fraction's bar, and «Listo» sends it.
+  for (const key of ["3", "over", "4"]) {
+    await page.locator(`.keypad-key[data-key="${key}"]`).scrollIntoViewIfNeeded();
+    await touchTap(cdp, page, await middle(page, `.keypad-key[data-key="${key}"]`));
+    expect(await inSight(page, field), key).toBe(true);
+  }
+  await expect(page.locator(field)).toHaveValue("3/4");
+  expect(await inSight(page, ".board-answer-done")).toBe(true);
+  // A send that fails says so over «Listo», in sight: at the panel's end it was under the keys.
+  await page.evaluate(() => { (window as unknown as { watch: Watch }).watch.fails = true; });
+  await touchTap(cdp, page, await middle(page, ".board-answer-done"));
+  await expect(page.locator(".board-answer-note")).toHaveText(/Listo/);
+  expect(await inSight(page, ".board-answer-note")).toBe(true);
+  expect(await inSight(page, ".board-answer-done")).toBe(true);
+  await page.evaluate(() => { (window as unknown as { watch: Watch }).watch.fails = false; });
+  expect((await sent(page)).state).toEqual({ text: "3/4" });
+  // A table: a finger on its second box takes that box's field, with a key under it.
+  await shows(page, cells);
+  await page.locator(".board-answer-done").waitFor();
+  await touchTap(cdp, page, await middle(page, `${box}[data-blank="1"]`));
+  await expect(page.locator(".answer-cells .keypad-field").nth(1)).toBeFocused();
+  expect(await inSight(page, ".answer-cells input.keypad-field:nth-of-type(2)")).toBe(true);
+  expect(await inSight(page, '.keypad-key[data-key="7"]')).toBe(true);
+  expect(await cancelled(page)).toEqual([]);
+  expect(await page.evaluate(() => document.scrollingElement!.scrollTop)).toBe(0);
+  await context.close();
+
+  // A laptop's short window: the field and the first row of keys show under the drawing as it comes.
+  const desk = await browser.newContext({ baseURL: info.project.use.baseURL, viewport: { width: 1366, height: 625 } });
+  const wide = await desk.newPage();
+  await session(wide);
+  await shows(wide, typed);
+  await wide.locator(".board-answer-done").waitFor();
+  for (const one of [field, '.keypad-key[data-key="7"]', ".board-answer-done", box]) expect(await inSight(wide, one), one).toBe(true);
+  // A click on the drawing's box takes the field and moves nothing: a mouse has a keyboard beside it.
+  await wide.locator(box).click();
+  await expect(wide.locator(field)).toBeFocused();
+  expect(await scrolled(wide)).toBe(0);
+  await wide.keyboard.type("0,75");
+  await expect(wide.locator(field)).toHaveValue("0,75");
+  await desk.close();
+});
 
 test("on a phone, the steps' strip of «Repetir» has targets of 44 px, and «Volver al directo» is in sight and goes back", async ({ browser }, info) => {
   const { context, page, cdp } = await phone(browser, info.project.use.baseURL, IPHONE);

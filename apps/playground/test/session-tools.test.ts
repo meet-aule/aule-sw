@@ -62,7 +62,10 @@ test("the tab is a disclosure: «Herramientas» opens the tools, «Ocultar» put
   assert.equal(tab.querySelector<HTMLElement>(".icon")?.dataset.icon, "chevron_left");
   // The board under the tools is marked, for the style sheet to take it out of reach.
   assert.equal(board.hasAttribute("data-tools"), true);
-  assert.equal(board.closest(".screen")!.hasAttribute("data-board-panel"), true);
+  // Regression: the screen gave the open tools the conversation's room, as it does the camera; on a
+  // short phone the board grew some 80 px, the tab went from under the finger and a second tap
+  // pressed «Subir una foto». Only the camera and the ways to take a photo are marked.
+  assert.equal(board.closest(".screen")!.hasAttribute("data-board-panel"), false);
   tab.click();
   assert.equal(panel.hidden, true);
   assert.equal(tab.textContent.trim(), "Herramientas");
@@ -165,7 +168,8 @@ test("while the camera shows the tab is «Volver», a plain button that turns th
   assert.equal(panel.hidden, true);
   // For the style sheet, which draws the board as a plain panel while the camera has it.
   assert.equal(board.hasAttribute("data-camera"), true);
-  assert.equal(board.closest(".screen")!.hasAttribute("data-board-panel"), true);
+  // And the screen says which panel has the board: a short phone gives the camera the conversation's room.
+  assert.equal(board.closest(".screen")!.getAttribute("data-board-panel"), "camera");
   assert.equal(tab.textContent.trim(), "Volver");
   assert.equal(tab.hasAttribute("aria-expanded"), false);
   assert.equal(tab.hasAttribute("aria-controls"), false);
@@ -194,7 +198,7 @@ test("while the ways to take a photo of the homework show, the tab is «Volver»
   await settled();
   assert.equal(panel.hidden, true, "the tools go");
   assert.equal(board.hasAttribute("data-camera"), true);
-  assert.equal(board.closest(".screen")!.hasAttribute("data-board-panel"), true);
+  assert.equal(board.closest(".screen")!.getAttribute("data-board-panel"), "choose");
   assert.equal(tab.textContent.trim(), "Volver");
   assert.equal(tab.hasAttribute("aria-expanded"), false);
   tab.click();

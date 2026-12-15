@@ -126,6 +126,10 @@ export default {
   page: {
     title: "Aule · Tu tutor con IA",
     description: "Aule, el tutor con IA que conversa por voz con tu hijo y practica matemática sin darle la respuesta.",
+    // The card of a shared link (og: in the head): few words, and the brand image in this language.
+    card: "Tu hijo practica matemática por voz.",
+    card_image: "https://meetaule.com/img/og-brand-es-v8.png",
+    card_image_alt: "Aule. Un tutor que te ayuda a pensar.",
   },
 
   common: {

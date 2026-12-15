@@ -65,6 +65,26 @@ test("the Andean layer is gone, and the favicon and touch icons stay", () => {
   }
 });
 
+test("a shared link to the page shows a short card with the site's image", () => {
+  const card = (property: string) => html.match(new RegExp(`<meta property="og:${property}" content="([^"]*)"[^>]*/>`))?.[1];
+  // Crawlers run no script: they read the page's own language, and language.js rewrites the card as it does the description.
+  assert.equal(card("title"), es.page.title);
+  assert.equal(card("description"), es.page.card);
+  assert.equal(card("image"), es.page.card_image);
+  for (const [property, key] of [["title", "title"], ["description", "card"], ["image", "card_image"], ["image:alt", "card_image_alt"]]) {
+    assert.match(html, new RegExp(`<meta property="og:${property}" content="[^"]*" data-i18n-attr="content:page\\.${key}" />`), property);
+  }
+  assert.match(en.page.card_image, /-en-v\d+\.png$/);
+  // Few words: a card in a group's feed is read at a glance.
+  assert.ok((card("description") ?? "").split(" ").length <= 8, card("description"));
+  // Crawlers need an absolute address, and the image is 1200 by 630, as the card draws it.
+  assert.match(card("image") ?? "", /^https:\/\/meetaule\.com\/img\/og-brand-es-v\d+\.png$/);
+  assert.equal(card("image:width"), "1200");
+  assert.equal(card("image:height"), "630");
+  assert.ok(card("image:alt"));
+  assert.match(html, /<meta name="twitter:card" content="summary_large_image" \/>/);
+});
+
 test("the page's fonts are its own: Inter and Source Serif 4 from fonts/, nothing from elsewhere", async () => {
   const urls = [...css.matchAll(/url\(\s*["']?([^"')]+)/g)].map(([, url]) => url);
   assert.ok(urls.length > 0);
@@ -1286,6 +1306,12 @@ test("the board gives a drawing and the camera the room they need, and the camer
   const one = block("(max-width: 900px) and (min-height: 640px), (max-width: 559px)");
   assert.match(one, /\.stage\[data-shows="camera"\] > \.camera-view \{\s*height: clamp\(160px, min\(calc\(100vw - 2 \* \(var\(--edge\) \+ var\(--frame\) \+ 1px\) - 32px\), calc\(100vh - 520px\)\), 520px\);/);
   assert.match(one, /\.screen\[data-screen="session"\]\[data-board-panel\] \{\s*--chat-least: 112px;/);
+  // On a short phone the conversation steps aside while the child aims: what the camera sees is 160 px or more.
+  const short = block("(max-width: 559px) and (max-height: 620px)");
+  // There the conversation keeps 160 px, so the rows fit a 375 × 553 screen and the board shows its drawing.
+  assert.match(short, /\.screen\[data-screen="session"\] \{\s*--chat-least: 160px;/);
+  assert.match(short, /\[data-board-panel="camera"\] \.talking \{\s*display: none;/);
+  assert.match(short, /\.stage\[data-shows="camera"\] > \.camera-view \{\s*height: clamp\(160px, calc\(100vh - 400px\), 520px\);/);
   // While the board takes an answer it has the same room; the page marks it, as :has() is missing
   // before Safari 15.4 (board-answer.ts). test/browser/board-finger.spec.ts measures it.
   assert.match(one, /html\[data-answering\] \.screen\[data-screen="session"\] \{\s*--chat-least: 112px;/);
@@ -1366,9 +1392,14 @@ test("the session is the screen's height: the board's page scrolls inside its fr
   assert.match(two, /\.talking \{\s*grid-column: 2;\s*grid-row: 2 \/ 4;/);
   assert.match(two, /\.whiteboard \{\s*flex: 1 1 0;/);
   assert.doesNotMatch(two, /\.talking \{[^}]*overflow/);
-  // Aule's face keeps its box in its card, and a smaller one where room is short.
+  // Aule's face keeps its box in its card, and a smaller one where room is short: on one column and
+  // on a phone on its side. A laptop's short window (1366 × 768 under a browser's bars) is two
+  // columns over 500 px tall, and keeps the sketch's card and the homework's tile in the corner.
   assert.match(rule(".mascot"), /width: 148px;\s*height: 104px;/);
-  assert.match(block("(max-width: 900px), (max-height: 639px)"), /\.mascot \{\s*width: 56px;\s*height: 56px;/);
+  const short = block("(max-width: 900px), (max-height: 500px)");
+  assert.match(short, /\.mascot \{\s*width: 56px;\s*height: 56px;/);
+  assert.match(short, /\.board-swap:not\(\[hidden\]\) \{\s*top: calc\(100% - var\(--frame\)\);/);
+  assert.equal(block("(max-width: 900px), (max-height: 639px)"), "");
   // On a screen up to 900 px tall A16's lines step aside for an exercise's card.
   assert.match(block("(max-width: 900px), (max-height: 900px)"), /:has\(#card:not\(\[hidden\]\)\) \.session-intro:not\(:empty\),/);
   // Two columns on a screen up to 900 px tall: the card's two boxes share a row, and «Responder»
