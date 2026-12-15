@@ -83,7 +83,6 @@
   min-height: 44px;
   margin-top: -8px;
   padding-block: 12px;
-  font-size: 14px;
   text-align: left;
 }
 
@@ -203,25 +202,27 @@ html[data-family] .add-row input:placeholder-shown { text-overflow: ellipsis; }
 #billing-plans legend, #billing-ways legend { padding: 0 0 8px; font-weight: 600; }
 #billing-options, #billing-ways { display: grid; gap: 8px; }
 .billing-card { position: relative; display: grid; min-width: 0; cursor: pointer; }
-.billing-card input { position: absolute; top: 16px; right: 14px; margin: 0; }
-#billing-offer input { width: 18px; height: 18px; accent-color: var(--copper); }
+/* Opción/Grande 160:1374, as every choice of the family's is: the radio lies over the whole card,
+   out of sight, so a tap anywhere chooses and the arrows move between the cards. */
+.billing-card input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 :local(.billingCardBody) {
   display: grid;
   align-content: start;
   gap: 8px;
   padding: 14px;
-  border: 1px solid var(--line);
+  border: 1.5px solid var(--ink);
   border-radius: var(--radius);
-  background: var(--surface);
+  background: transparent;
 }
-.billing-card input:checked + :local(.billingCardBody) { border-color: var(--copper); box-shadow: inset 0 0 0 1px var(--copper); }
-.billing-card input:focus + :local(.billingCardBody) { outline: 2px solid var(--focus); outline-offset: 2px; }
-.billing-name { padding-right: 28px; font: 600 16px/1.35 var(--sans); }
+.billing-card input:checked + :local(.billingCardBody) { background: var(--picked); }
+.billing-card input:checked + :local(.billingCardBody) .billing-name::after { content: "✓"; float: right; }
+/* On the picked tone the muted words fall under 4.5 to 1: they take the ink. */
+.billing-card input:checked + :local(.billingCardBody) :is(small, .billing-includes) { color: var(--ink); }
+.billing-card input:focus-visible + :local(.billingCardBody) { outline: 3px solid var(--focus); outline-offset: 2px; }
+.billing-name { font: 600 16px/1.35 var(--sans); }
 :local(.billingPrice) b { font: 600 32px/1.1 var(--serif); }
 :local(.billingPrice) small, .billing-includes { color: var(--muted); font: 400 14px/1.4 var(--sans); }
-#billing-renewal { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font: 400 14px/1.5 var(--sans); }
-#billing-renewal input { flex: none; margin: 2px 0 0; }
-#billing-refresh, #billing-cancel { min-height: 44px; font-size: 14px; }
+#billing-refresh, #billing-cancel { min-height: 44px; }
 @media (min-width: 640px) {
   #billing-options { grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); }
 }
@@ -233,15 +234,6 @@ html[data-family] .add-row input:placeholder-shown { text-overflow: ellipsis; }
   padding: 16px;
   border: 1.5px solid var(--line);
   border-radius: var(--radius);
-}
-
-/* A box, not Campo/Línea's rule: inside the card's own border a line alone reads as its edge. */
-.erase .field input {
-  padding: 8px 12px;
-  border: 1px solid var(--muted);
-  border-radius: 6px;
-  background: var(--surface);
-  font-size: 18px;
 }
 
 /* The build, last on the account's page: small and faint, and left
@@ -318,7 +310,6 @@ html[data-family] .add-row input:placeholder-shown { text-overflow: ellipsis; }
 .tone input:focus-visible + span {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
-  background: var(--surface);
 }
 
 .tones {
