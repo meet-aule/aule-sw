@@ -331,3 +331,10 @@ test("the builds take a line of their own, under the footer's links", async () =
   assert.match(css, new RegExp(`\\.${builds[1]} \\{ flex-basis: 100%; text-align: center;`));
   assert.match(css, /(?:^|}|\*\/)\s*\.site-footer \{\n {2}display: flex;\n {2}flex-wrap: wrap;/m);
 });
+
+test("under a finger, each of the footer's links is a target of 44 px", async () => {
+  const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
+  const finger = css.match(/@media \(pointer: coarse\) \{\n {2}\.site-footer \{ row-gap: 0; \}\n {2}\.site-footer a \{([^}]*)\}/);
+  assert.ok(finger, "the footer's rule for a finger");
+  assert.match(finger[1], /min-width: 44px; min-height: 44px;/);
+});

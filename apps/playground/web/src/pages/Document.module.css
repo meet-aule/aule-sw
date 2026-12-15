@@ -90,6 +90,13 @@ html[data-surface="ink"] .cookie-notice {
   color: var(--muted);
 }
 
+/* Under a finger each link is a target of 44 px, as every other control is; their own height
+   spaces the rows, so the rows' gap goes. */
+@media (pointer: coarse) {
+  .site-footer { row-gap: 0; }
+  .site-footer a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
+}
+
 html[data-screen="session"] .site-footer {
   display: none;
 }
