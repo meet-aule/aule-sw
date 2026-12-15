@@ -18,7 +18,7 @@ def seconds(duration: str) -> int:
     return hours * 3600 + minutes * 60 + secs
 
 
-# Regression: Docker killed the tutor 10 s after a deploy stopped it, ending every
+# Regression: #630, Docker killed the tutor 10 s after a deploy stopped it, ending every
 # session in progress; LiveKit's own drain stopped at an hour, short of the longest.
 def test_the_worker_drains_for_longer_than_any_session_runs() -> None:
     assert worker.DRAIN_SECONDS > MAX_SESSION_MINUTES * 60
