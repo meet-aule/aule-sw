@@ -71,7 +71,9 @@ test("a shared link to the page shows a short card with the site's image", () =>
   assert.equal(card("title"), es.page.title);
   assert.equal(card("description"), es.page.card);
   assert.equal(card("image"), es.page.card_image);
-  assert.match(html, /<meta property="og:description" content="[^"]*" data-i18n-attr="content:page\.card" \/>/);
+  for (const [property, key] of [["title", "title"], ["description", "card"], ["image", "card_image"], ["image:alt", "card_image_alt"]]) {
+    assert.match(html, new RegExp(`<meta property="og:${property}" content="[^"]*" data-i18n-attr="content:page\\.${key}" />`), property);
+  }
   assert.match(en.page.card_image, /-en-v\d+\.png$/);
   // Few words: a card in a group's feed is read at a glance.
   assert.ok((card("description") ?? "").split(" ").length <= 8, card("description"));
