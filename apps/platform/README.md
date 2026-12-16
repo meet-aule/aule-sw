@@ -125,8 +125,8 @@ rewritten. Setting it back to `0` (the default) restores the usual plans.
 Authentication, consent, family isolation, staff permissions, safety gates and
 each session's duration limit still apply.
 
-Two ceilings keep the service from being used up, each only when its setting is
-there (`plans::hold`); left out, nothing changes:
+Three ceilings keep the service from being used up, each only when its setting
+is there (`plans::hold`); left out, nothing changes:
 
 - `AULE_MAX_OPEN_SESSIONS`: how many sessions may be open at once, whoever
   opened them. One more is answered `503` with the code `service_full` and
@@ -141,9 +141,21 @@ there (`plans::hold`); left out, nothing changes:
   counts, started or not and however short, except one whose room the service
   could not open, and the operator's own. The families of Aule's team are not
   held, and `/v1/me/plan` reads as before.
+- `AULE_UNPAID_MINUTES_PER_DAY`: how many minutes the sessions of all the
+  families without a plan may take in a day, together, in the configured local
+  time: those on their trial (every new address has four sessions free) and
+  those under free access. A session takes what it ran once it has ended, as a
+  plan's minutes are counted (nothing if it failed on Aule's side or ended
+  within two minutes), and all of its own length while it is open. A new
+  session that would not fit whole is answered `402` with the code
+  `plan_limit` and the message `free_today_full`. A family with a plan, paid or
+  granted, and the families of Aule's team are not held and take nothing from
+  it; `/v1/me/plan` reads as before. A family that reaches more than one
+  ceiling is told its own day first and a full service last: what lasts until
+  tomorrow before what lasts minutes.
 
-A device's session is held to both. The counts and the new session's row are one
-step under one lock, so requests at once cannot all take the last place.
+A device's session is held to all three. The counts and the new session's row
+are one step under one lock, so requests at once cannot all take the last place.
 
 Whatever the settings, a child is in one session at a time
 (`plans::one_at_a_time`): a new session for a child who still has one open is

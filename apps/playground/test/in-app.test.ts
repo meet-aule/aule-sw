@@ -55,7 +55,7 @@ test("inside the app a refused session's words do not send the family to buy on 
   assert.equal(limitKey("trial_used", "android"), "plan.limit_trial_used_app");
   assert.equal(limitKey("trial_over", "ios"), "plan.limit_trial_over_app");
   // The others say only how the plan's time works, in the app and on the web.
-  for (const reason of ["week_used", "free_day_used", "month_hours_used", "beta_pending"]) {
+  for (const reason of ["week_used", "free_day_used", "free_today_full", "month_hours_used", "beta_pending"]) {
     assert.equal(limitKey(reason, "android"), `plan.limit_${reason}`);
   }
 });

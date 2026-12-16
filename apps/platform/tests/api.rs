@@ -337,6 +337,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         closed_beta: false,
         max_open_sessions: None,
         free_sessions_per_day: None,
+        unpaid_minutes_per_day: None,
         payments: None,
         github: None,
         meta: None,
@@ -6320,6 +6321,97 @@ async fn free_access_gives_a_family_only_so_many_sessions_a_day(pool: PgPool) {
     config.free_access = false;
     app.router = http::router(app.state.clone());
     assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
+}
+
+/// The child's open session ends as `reason`, having run `minutes`.
+async fn ended_after(app: &App, child: &str, minutes: i32, reason: &str) {
+    sqlx::query(
+        "update sessions set status = 'ended', started_at = now() - make_interval(mins => $2),
+                             ended_at = now(), end_reason = $3
+         where child_id = $1::uuid and status <> 'ended'",
+    )
+    .bind(child)
+    .bind(minutes)
+    .bind(reason)
+    .execute(&app.state.pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_families_without_a_plan_share_a_day_of_free_minutes(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let mut app = app(pool);
+    // Two sessions' worth: each lasts the tests' 20 minutes.
+    Arc::make_mut(&mut app.state.config).unpaid_minutes_per_day = Some(40);
+    app.router = http::router(app.state.clone());
+    let (ana, mateo) = family_ready(&app, "ana@example.org").await;
+    let (luis, pablo) = family_ready(&app, "luis@example.org").await;
+    let (rosa, inti) = family_ready(&app, "rosa@example.org").await;
+    let (paying, paying_child) = family_ready(&app, "paid@example.org").await;
+    let (team, team_child) = family_ready(&app, "team@example.org").await;
+    sqlx::query(
+        "insert into subscriptions (id, family_id, plan, starts_at, ends_at)
+         select gen_random_uuid(), family_id, 'paid', now() - interval '1 day', now() + interval '29 days'
+         from children where id = $1::uuid",
+    )
+    .bind(&paying_child)
+    .execute(&app.state.pool)
+    .await
+    .unwrap();
+
+    // A family with a plan and the team's are not held, and what they open
+    // takes none of the day's free minutes.
+    assert_eq!(start_child_session(&app, &paying, &paying_child).await.0, StatusCode::CREATED);
+    assert_eq!(start_child_session(&app, &team, &team_child).await.0, StatusCode::CREATED);
+    // Two families on their trial take them all, and a third is told so.
+    assert_eq!(start_child_session(&app, &ana, &mateo).await.0, StatusCode::CREATED);
+    assert_eq!(start_child_session(&app, &luis, &pablo).await.0, StatusCode::CREATED);
+    let (status, refused) = start_child_session(&app, &rosa, &inti).await;
+    assert_eq!(status, StatusCode::PAYMENT_REQUIRED, "{refused}");
+    assert_eq!(
+        (refused["error"]["code"].as_str(), refused["error"]["message"].as_str()),
+        (Some("plan_limit"), Some("free_today_full"))
+    );
+    assert_eq!(app.count("select count(*) from sessions").await, 4, "a refused session leaves no row");
+    // Its plan reads as before: the ceiling is the service's, not the family's.
+    let (_, plan) = app.call(Method::GET, "/v1/me/plan", Some(&rosa), None).await;
+    assert_eq!((plan["plan"].as_str(), plan["left"].as_i64()), (Some("trial"), Some(4)));
+    // With none left, a family with a plan and the team's still start.
+    for guardian in [&paying, &team] {
+        let child = sibling(&app, guardian).await;
+        assert_eq!(start_child_session(&app, guardian, &child).await.0, StatusCode::CREATED);
+    }
+
+    // A session that failed on Aule's side gives back what it took, however long it ran.
+    ended_after(&app, &mateo, 10, "error").await;
+    assert_eq!(start_child_session(&app, &rosa, &inti).await.0, StatusCode::CREATED);
+    // One that ended takes what it ran: fifteen minutes and an open twenty
+    // leave no room for twenty more...
+    ended_after(&app, &pablo, 15, "parent_ended").await;
+    let (status, refused) = start_child_session(&app, &ana, &mateo).await;
+    assert_eq!(
+        (status, refused["error"]["message"].as_str()),
+        (StatusCode::PAYMENT_REQUIRED, Some("free_today_full"))
+    );
+    // ...and one that ended within two minutes takes nothing, as it costs the
+    // trial nothing either.
+    ended_after(&app, &inti, 1, "parent_ended").await;
+    assert_eq!(start_child_session(&app, &ana, &mateo).await.0, StatusCode::CREATED);
+
+    // The next day starts again.
+    sqlx::query("update sessions set created_at = created_at - interval '1 day'")
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(start_child_session(&app, &rosa, &inti).await.0, StatusCode::CREATED);
+    assert_eq!(start_child_session(&app, &luis, &pablo).await.0, StatusCode::CREATED);
+    assert_eq!(start_child_session(&app, &ana, &mateo).await.0, StatusCode::PAYMENT_REQUIRED);
+
+    // Without the setting there is no such ceiling, as before.
+    Arc::make_mut(&mut app.state.config).unpaid_minutes_per_day = None;
+    app.router = http::router(app.state.clone());
+    assert_eq!(start_child_session(&app, &ana, &mateo).await.0, StatusCode::CREATED);
 }
 
 /// Asks for a sign-in code as a service in front of the platform does, with
