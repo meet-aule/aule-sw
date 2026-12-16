@@ -11,9 +11,12 @@
 # and age encrypts each dump to all of them. The dump goes pg_dump | gzip | age
 # into a .part file renamed when whole: no plaintext is ever written. A
 # recipients file named but missing, unreadable or with fewer than two keys
-# stops the backup before the dump; there is no plaintext fallback. With no
-# recipients file named, the dump is plain .sql.gz as before the encryption,
-# and the log says so in one warning line.
+# stops the backup before the dump; there is no plaintext fallback. So do
+# post-quantum keys (age1pq1...) mixed with classic ones, and post-quantum keys
+# with an age older than 1.3: the server runs the release pinned in
+# age.version (install-age.sh). With no recipients file named, the dump is
+# plain .sql.gz as before the encryption, and the log says so in one warning
+# line.
 #
 # Files land in /var/lib/aule/backups/aule-sw/YYYY-MM-DD/ as
 # aule-<stamp>.sql.gz.age (aule-<stamp>.sql.gz unencrypted), each with its
@@ -53,6 +56,23 @@ if [ -n "$RECIPIENTS" ]; then
   if [ "${keys:-0}" -lt 2 ]; then
     echo "$(now) backup refused: recipients file $RECIPIENTS is missing, unreadable or has fewer than two keys; nothing written" >&2
     exit 1
+  fi
+  # Post-quantum keys (age1pq1..., or age1tagpq1... from a hardware key) keep a
+  # dump that leaves the server safe from a future quantum computer. age
+  # refuses to mix them with classic keys, which would undo that, and only
+  # reads them from 1.3 on.
+  pq=$(grep -cE '^[[:space:]]*age1(tag)?pq1' "$RECIPIENTS" || true)
+  if [ "$pq" -gt 0 ] && [ "$pq" -lt "$keys" ]; then
+    echo "$(now) backup refused: $RECIPIENTS mixes post-quantum keys (age1pq1...) with classic ones; every key must be post-quantum, made by age-keygen from age 1.3 on; nothing written" >&2
+    exit 1
+  fi
+  if [ "$pq" -gt 0 ]; then
+    version=$(age --version 2>/dev/null || true)
+    if ! [[ $version =~ ^v?([0-9]+)\.([0-9]+)\. ]] \
+      || (( 10#${BASH_REMATCH[1]} == 1 && 10#${BASH_REMATCH[2]} < 3 || 10#${BASH_REMATCH[1]} < 1 )); then
+      echo "$(now) backup refused: the post-quantum keys in $RECIPIENTS need age 1.3 or newer, and age here is ${version:-missing}; install the pinned age (infra/server/install-age.sh); nothing written" >&2
+      exit 1
+    fi
   fi
   encrypt=(age --encrypt --recipients-file "$RECIPIENTS")
   suffix=.sql.gz.age

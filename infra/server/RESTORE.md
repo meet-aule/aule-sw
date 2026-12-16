@@ -1,6 +1,6 @@
 # Restoring Aule's database
 
-Backups are made every hour by `/etc/aule/aule-backup.sh` into `/var/lib/aule/backups/aule-sw/YYYY-MM-DD/` on the server, and pulled every night at 04:40 to `~aule-agent/respaldos/aule-sw/` on the home server. Both keep the 168 newest dumps, seven days. Each is a `.sql.gz.age`, a gzip dump encrypted with age to two keys, the founders' offline key and the restore-test key on the server, with a `.sha256` beside it, mode 600 in private directories. Dumps made before the recipients file was set are plain `.sql.gz`, which need no key. When the server has a bucket, each encrypted dump is also there for seven days, without its `.sha256`: age refuses a changed or cut-off file. The gpg-encrypted `.sql.gz.gpg` backups made before were all deleted from the server on 2026-12-04.
+Backups are made every hour by `/etc/aule/aule-backup.sh` into `/var/lib/aule/backups/aule-sw/YYYY-MM-DD/` on the server, and pulled every night at 04:40 to `~aule-agent/respaldos/aule-sw/` on the home server. Both keep the 168 newest dumps, seven days. Each is a `.sql.gz.age`, a gzip dump encrypted with age to two post-quantum keys (`age1pq1…`), the founders' offline key and the restore-test key on the server, with a `.sha256` beside it, mode 600 in private directories. Opening one takes age 1.3 or newer: the server has the release pinned in `infra/server/age.version`, installed by `install-age.sh` (README.md, «The pinned age»), not Debian's 1.2.1. Dumps from before the keys were post-quantum, if any are left, open with the classic founders' key. Dumps made before the recipients file was set are plain `.sql.gz`, which need no key. When the server has a bucket, each encrypted dump is also there for seven days, without its `.sha256`: age refuses a changed or cut-off file. The gpg-encrypted `.sql.gz.gpg` backups made before were all deleted from the server on 2026-12-04.
 
 ## Restore
 
@@ -17,8 +17,8 @@ A backup can be older than the code, and restoring it over newer tables fails (t
 
    A plain `.sql.gz` needs no key: `gzip -dc` it as it is. With the founders'
    offline key instead (the server's key lost, or a copy from the home server
-   or the bucket), decrypt on the machine that holds it and send the SQL over
-   SSH, never to a file:
+   or the bucket), decrypt on the machine that holds it, with age 1.3 or newer
+   there too (`age --version`), and send the SQL over SSH, never to a file:
 
        age -d -i <founders' key> aule-STAMP.sql.gz.age | gzip -dc | ssh aule-prod 'sudo -u aule-admin /etc/aule/aule-compose.sh exec -T postgres psql -v ON_ERROR_STOP=1 -U aule -d aule'
 

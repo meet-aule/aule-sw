@@ -1,6 +1,7 @@
 """Run the backup script on synthetic folders, with stand-ins for the database's
 dump and for gcloud: no server, no database and no bucket. age is the real one,
-with keys made for each test and thrown away."""
+the release pinned in age.version, with keys made for each test and thrown away:
+post-quantum, as its age-keygen makes them by default."""
 
 import gzip
 import hashlib
@@ -66,6 +67,7 @@ def relocated(root: Path) -> Path:
 
 # CI installs age, and there the tests run or fail: they are never skipped.
 HAS_AGE = bool(shutil.which("age") and shutil.which("age-keygen"))
+REAL_AGE = shutil.which("age") or "age"
 
 
 @unittest.skipUnless(
@@ -320,6 +322,88 @@ class BackupTests(unittest.TestCase):
             self.assertFalse(path.with_name(path.name + ".sha256").exists())
         self.assertTrue(all(path.exists() for path in old[3:]))
         self.assertIn("removed 3 older", result.stdout)
+
+    def recipient_lines(self, path: Path) -> list[str]:
+        return [line for line in path.read_text().splitlines() if line and not line.startswith("#")]
+
+    def stanzas(self, dump: Path) -> list[bytes]:
+        """The recipient types in the age header, one for each key the dump is encrypted to."""
+        header = dump.read_bytes().split(b"\n---", 1)[0]
+        return re.findall(rb"^-> (\S+)", header, re.MULTILINE)
+
+    def test_two_post_quantum_keys_encrypt_and_both_identities_decrypt(self) -> None:
+        # The keys setUp made with the pinned age-keygen's default.
+        recipients = self.recipient_lines(self.recipients)
+        self.assertEqual(len(recipients), 2)
+        for recipient in recipients:
+            self.assertTrue(recipient.startswith("age1pq1"), recipient[:12])
+        for identity in self.identities.values():
+            self.assertIn("\nAGE-SECRET-KEY-PQ-1", identity.read_text())
+        self.configure(AULE_BACKUP_RECIPIENTS=str(self.recipients))
+        result = self.run_backup()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # age warns on a classic key; none here.
+        self.assertEqual(result.stderr, "")
+        [dump] = self.dumps()
+        self.assertEqual(self.stanzas(dump), [b"mlkem768x25519", b"mlkem768x25519"])
+        for key in ("founders", "restore-test"):
+            self.assertEqual(self.decrypt(dump, key), SYNTHETIC)
+
+    def test_a_post_quantum_key_mixed_with_a_classic_one_stops_the_backup(self) -> None:
+        classic = self.root / "classic.key"
+        subprocess.run(
+            ["age-keygen", "-pq=false", "-o", str(classic)], check=True, capture_output=True
+        )
+        public = subprocess.run(
+            ["age-keygen", "-y", str(classic)], check=True, capture_output=True, text=True
+        ).stdout.strip()
+        self.assertFalse(public.startswith("age1pq1"))
+        mixed = self.root / "mixed.txt"
+        mixed.write_text(
+            f"# founders\n{self.recipient_lines(self.recipients)[0]}\n# old\n{public}\n"
+        )
+        self.configure(AULE_BACKUP_RECIPIENTS=str(mixed))
+        result = self.run_backup()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("backup refused", result.stderr)
+        self.assertIn("mixes post-quantum keys", result.stderr)
+        self.assertIn("classic", result.stderr)
+        self.assertEqual(self.calls("aule-compose.sh"), [], "the database is not even read")
+        self.assertEqual(self.files(), [], "no dump, no checksum and no .part")
+
+    def test_post_quantum_keys_with_an_age_older_than_1_3_stop_the_backup(self) -> None:
+        # An age that answers --version as given, and otherwise is the real one.
+        fake = self.root / "bin" / "age"
+        self.configure(AULE_BACKUP_RECIPIENTS=str(self.recipients))
+        for version, accepted in (
+            ("v1.2.1", False),
+            ("1.2.1", False),
+            ("(devel)", False),  # a version it cannot read
+            ("", False),  # an age that does not answer
+            ("v1.3.0", True),
+        ):
+            with self.subTest(version=version):
+                for path in self.files():
+                    path.unlink()
+                answer = f"echo {shlex.quote(version)}" if version else "exit 127"
+                fake.write_text(
+                    "#!/bin/sh\n"
+                    f'if [ "$1" = --version ]; then {answer}; exit; fi\n'
+                    f'exec {shlex.quote(REAL_AGE)} "$@"\n'
+                )
+                fake.chmod(0o755)
+                result = self.run_backup()
+                if accepted:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    [dump] = self.dumps()
+                    self.assertEqual(self.decrypt(dump, "restore-test"), SYNTHETIC)
+                    continue
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("backup refused", result.stderr)
+                self.assertIn("need age 1.3 or newer", result.stderr)
+                self.assertIn("install-age.sh", result.stderr)
+                self.assertEqual(self.calls("aule-compose.sh"), [], "the database is not even read")
+                self.assertEqual(self.files(), [])
 
     def test_the_home_copy_keeps_as_many_dumps_as_the_server(self) -> None:
         self.assertIn('KEEP_COUNT="${BACKUP_KEEP_COUNT:-168}"', SCRIPT.read_text())

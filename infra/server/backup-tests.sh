@@ -8,7 +8,8 @@
 # end. Only counts and statuses are printed. Encrypted dumps (.sql.gz.age),
 # the home server's copy among them, are decrypted in that pipe on aule-prod,
 # with the restore-test key as aule-restore-check.sh does; plain .sql.gz ones,
-# made before the encryption, are read as they are.
+# made before the encryption, are read as they are. The server's age must be
+# the release pinned in age.version, beside this script.
 set -euo pipefail
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 TEST="aule-restore-test-$RUN"
@@ -39,6 +40,13 @@ trap 'exit 143' TERM
 COUNTS_SQL="select format('select %L, count(*) from public.%I', table_name, table_name)
   from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'
   and table_name <> '_sqlx_migrations' order by 1 \gexec"
+
+echo "== 0. the server's age is the pinned one"
+# The age the backup's crontab finds first (README.md, PATH in aule-admin's crontab).
+pinned=$(sed -n 's/^AGE_VERSION=//p' "$(dirname "$0")/age.version")
+server_age=$(remote 'sudo -n -u aule-admin env PATH=/usr/local/bin:/usr/bin:/bin age --version' || true)
+[ -n "$pinned" ] && [ "$server_age" = "v$pinned" ] && ok "age $server_age on the server, as age.version pins it" \
+  || ko "age on the server is ${server_age:-missing}, not v$pinned from age.version (install-age.sh)"
 
 echo "== 1. the dumps kept on the server"
 # Production counts right after the dump, to compare with its restore.
