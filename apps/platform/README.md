@@ -62,6 +62,33 @@ For a trial, `/v1/me/plan` returns `period: "trial"`, `used`, `allowed` (4),
 `402 plan_limit` with `trial_used`. After 30 days the reason is `trial_over`,
 even if the family used fewer than four sessions.
 
+A family that signed up from a campaign's link (`signin::is_campaign`: `fb` or
+`wa` and two digits, such as `fb01`) has a first hour when
+`AULE_FIRST_HOUR_MINUTES` is set: the first session a guardian starts for one
+of its children, while none of the family's sessions counts, lasts that many
+minutes, planned and at most, whatever the child's grade
+(`sessions::SessionPace`). One that does not count (ended within two minutes,
+failed on Aule's side, never started) leaves the hour to the next. A device's
+session and the operator's are never one, and the team's fixed length for the
+family comes first. A primary pupil keeps the primary pace, which the agent is
+given as the hour whole, with no optional minutes. The hour counts for the
+trial as any session does, and holds its place under `AULE_MAX_OPEN_SESSIONS`
+for its whole length. Its minutes are public, as `first_hour` in
+`GET /v1/auth/providers` (null when there is no first hour), for the page to
+offer it before anyone signs in; `POST /v1/sessions` answers `first_hour: true`
+for one, and the session keeps it in `sessions.first_hour` (null for one opened
+before it was kept; the column comes from its entity, with no SQL migration:
+[Changing the schema](#changing-the-schema)).
+
+The setting is 1 to 90 minutes, the engine's longest session. The agent ends
+every session at its own ceiling, `AULE_SESSION_MAX_MINUTES` (15 minutes outside
+primary when left out), and the platform reads the same setting: it does not
+start unless that ceiling is set to as many minutes or more. To turn the hour on,
+raise the ceiling first and deploy the tutor with `agent-swap`
+([Deploying the tutor](../../infra/server/README.md#deploying-the-tutor)), then
+set `AULE_FIRST_HOUR_MINUTES` and restart the platform and the worker together.
+Left out, every session is as long as before.
+
 A plan's tier (`plans`, the table `plan_tiers`) says what it gives: at most
 `sessions_per_week` sessions in any seven days and at most `minutes_per_month`
 minutes of sessions in any 30 days, each none for no cap. The team sets them
@@ -604,7 +631,7 @@ claude mcp add --transport http aule <PLATFORM_URL>/v1/mcp --header "Authorizati
 | `POST /v1/agent/session/turns` | Reports turns; returns guidance written since the last call, and `plan` (text for the tutor, or null) when the plan was finished after the tutor started. `stop` is `"warn"` after 2 turns in a row in which the student is plainly not working, `"end"` after 4: the tutor says a fixed line for each, once, and on `"end"` closes the session with `end_reason: "not_working"`. The family gets a notice when the close is asked for. `pause` is `"offer"` when a break is due: `AULE_BREAK_EVERY_MINUTES` of work have passed (default 30) or the supervisor read tiredness, no exercise is open and more than 10 minutes remain; the request's optional `breaks_taken` tells the platform a break happened, and an offer not taken in 2 minutes counts as declined. In a session the engine runs, `guidance` stays empty, `pause` stays null (the engine gives its own breaks), and `script` is present when an answer was typed on the page since the last report. A child's turn may carry `verified`: what it states that the agent verified with exact arithmetic ([in aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#what-the-review-holds-to)) |
 | `POST /v1/agent/session/said` | Only in a session the engine runs: what the student said, and what the tutor does next. See [in aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#sessions-run-by-the-session-engine) |
 | `POST /v1/agent/session/homework` | Only while the engine waits for a photo of the homework: what the agent read in it. See [in aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#a-photo-of-the-homework) |
-| `POST /v1/agent/session/flags` | Reports that a safety gate stopped a turn: the gate, what it did, fixed categories |
+| `POST /v1/agent/session/flags` | Reports that a safety gate stopped a turn: the gate, what it did, fixed categories, and the agent's number for the flag (`seq`): one sent again with the same number is kept, published and told once |
 | `POST /v1/agent/session/exercises` | The tutor states the exercise it is about to ask, as arithmetic (`expression`: `"3/4 + 1/8"`, optional `skill_id` and `form`: `any`, `simplified` or `mixed`) or as secondary-school algebra: an equation in one unknown of the first or second degree (`"2x + 3 = 11"`), two linear equations (`"x + y = 10; x - y = 2"`), a polynomial to expand (`"(x + 2)(x - 3)"`) or, when it is already expanded, to factor (`"x^2 - 5x + 6"`), or a value (`"3x^2 - 1 para x = 2"`). The platform works out the answer exactly and keeps it; the response says whether this one is to find out what the student can do (`probe`) and what to do (`say`). Optional `brought: true` says the problem is the student's own, from their homework: it is never a probe ([in aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#a-problem-the-student-brings)). Its numbers are read in the session's language as answers are (below). 400 when it is nothing it can check, such as an irrational root or, in Spanish, a number with two readings (`3.500`). 409 in a session the engine runs, as is the next route: the engine poses and checks its own exercises |
 | `POST /v1/agent/session/answers` | What the student answered (`said`, their words). A number is judged by [`math-check`](../../engine/README.md), its comma and its point read as the hearing writes them in the session's language: in Spanish a comma marks the decimals and a point either the decimals or thousands (`12.000` is twelve thousand), in English `1,250` is a thousand two hundred and fifty and `2.375` has decimals. Returns `verdict` (`correct`, `wrong_form`, `incorrect`, `dont_know`, `unreadable` when no answer could be made out, `ambiguous` when the number has two readings and only one of them is right, as `12.500` in Spanish, or `not_an_answer` when the words are about another calculation or a question of the student's own; `unreadable`, `ambiguous` and `not_an_answer` count as no try: the tutor asks again, and for `ambiguous` it asks which number was meant and checks it written with one reading), the number that was `read` (in digits, with a point for the decimals), a named `misconception` when the mistake is a known one, and what to do next (`stage`, `next`, `say`). `reveal` carries the answer only once the exercise is closed and has to be worked out together. `probe` says whether the exercise was a question to find the level, whose result the student is never told: the agent marks a right answer on the screen ([`contracts/right-answer`](../../contracts/README.md#right-answers)) only for `verdict: "correct"` with `probe: false` |
 | `POST /v1/agent/session/homework/verify` | Checks the final numeric answer to a student's own arithmetic word problem. Send `expression`, `cross_check` and `proposed` as strings. The result is `{"correct": true}`, `false` in the same field for a mismatch, or `null` for an unsupported calculation, inconsistent cross-check or open diagnostic probe. This read-only call belongs to the session's agent and gives no skill credit. |
