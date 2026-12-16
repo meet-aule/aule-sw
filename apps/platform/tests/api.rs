@@ -334,6 +334,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         closed_beta: false,
         max_open_sessions: None,
         free_sessions_per_day: None,
+        unpaid_minutes_per_day: None,
         payments: None,
         github: None,
         meta: None,
