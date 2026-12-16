@@ -28,8 +28,9 @@ pub const PURPOSES: [&str; 3] = ["voice", "transcripts", "memory"];
 /// The consent texts a guardian answers, each by the version its client sends:
 /// the page's P04 (`apps/playground/src/students.ts`), and the family app's as
 /// meet-aule/aule-app's `flutter-v0` wrote it for the native apps to port. A
-/// record names the text that was read, so a guardian's answer to any other is
-/// refused: a new text comes here before a client shows it.
+/// record names the text that was read, so a guardian's yes to any other is
+/// refused: a new text comes here before a client shows it. A no is not held
+/// to the list: taking consent back must never fail for a text's name.
 pub const POLICY_VERSIONS: [&str; 2] = ["playground-2026-11-v8", "app-2026-11-v2"];
 
 /// A review and an in-app notice are shared. Use the first guardian's language
@@ -777,7 +778,7 @@ async fn write_answer(db: &impl ConnectionTrait, answer: &Answer<'_>) -> Result<
 pub struct ConsentInput {
     purpose: String,
     granted: bool,
-    /// The text answered: from a guardian, one of `POLICY_VERSIONS`.
+    /// The text answered: a guardian's yes names one of `POLICY_VERSIONS`.
     policy_version: String,
     #[serde(default)]
     guardian_id: Option<Uuid>,
@@ -830,11 +831,13 @@ pub async fn record_consent(
         .await?
         .ok_or(ApiError::NotFound("child"))?;
     let locale = locale_of(body.locale.as_deref(), "locale")?;
-    // A guardian answers a text the platform knows; the operator names, in
-    // its own words, the text of an answer given some other way.
-    let policy_version = match caller.guardian_id() {
-        Some(_) => known_version(&body.policy_version, "policy_version")?,
-        None => text(&body.policy_version, "policy_version", 40)?,
+    // A guardian's yes is to a text the platform knows. A no is kept whatever
+    // text it names: refusing it would leave granted what the family took back.
+    // The operator names, in its own words, the text of an answer given some
+    // other way.
+    let policy_version = match (caller.guardian_id(), body.granted) {
+        (Some(_), true) => known_version(&body.policy_version, "policy_version")?,
+        _ => text(&body.policy_version, "policy_version", 40)?,
     };
     let answer = Answer {
         family_id: child.family_id,
@@ -909,9 +912,9 @@ mod tests {
     #[test]
     fn the_pages_consent_text_is_one_the_platform_knows() {
         // Read from the page's source, for the record of consent: an answer
-        // names the text the guardian read and a text not on the list is
-        // refused, so the page's must be on it before the page shows it. The
-        // two are tested apart, and only their sources meet.
+        // names the text the guardian read and a yes to a text not on the list
+        // is refused, so the page's must be on it before the page shows it.
+        // The two are tested apart, and only their sources meet.
         let page = concat!(env!("CARGO_MANIFEST_DIR"), "/../playground/src/students.ts");
         let page = std::fs::read_to_string(page).unwrap();
         let version = page

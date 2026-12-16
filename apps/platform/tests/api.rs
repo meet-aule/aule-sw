@@ -2597,9 +2597,9 @@ async fn a_child_is_added_with_only_the_answers_given_to_a_text_the_platform_kno
     let (_, read) = app.call(Method::GET, &format!("/v1/children/{child}"), Some(&ana), None).await;
     assert_eq!(read["consent"], json!({ "voice": true, "memory": false, "transcripts": false }));
 
-    // From a guardian, a text the platform does not know is refused, as a
-    // child is added and as an answer is given: the page's earlier text, the
-    // app's first one, or a version of their own.
+    // From a guardian, a yes to a text the platform does not know is refused,
+    // as a child is added and as an answer is given: the page's earlier text,
+    // the app's first one, or a version of their own.
     let answers = format!("/v1/children/{child}/consents");
     for version in ["playground-2026-11", "app-2026-11-v1", "2026-11"] {
         let (status, body) = add(json!({ "voice": true, "policy_version": version })).await;
@@ -2628,6 +2628,44 @@ async fn a_child_is_added_with_only_the_answers_given_to_a_text_the_platform_kno
         sqlx::query_as(written).bind(&child).fetch_all(db).await.unwrap();
     let paper = row("transcripts", "2026-11", "test");
     assert_eq!(records, [row("voice", POLICY, "app"), row("memory", POLICY, "app"), paper]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_guardian_takes_consent_back_even_naming_a_text_the_platform_does_not_know(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool);
+    let ana = app.sign_in("ana@example.org", "Ana").await;
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&ana), None).await;
+    let path = format!("/v1/families/{}/children", me["family_id"].as_str().unwrap());
+    let consents = json!({ "voice": true, "memory": true, "transcripts": true, "policy_version": POLICY });
+    let mati = json!({ "nickname": "Mati", "consents": consents });
+    let (status, child) = app.call(Method::POST, &path, Some(&ana), Some(mati)).await;
+    assert_eq!(status, StatusCode::CREATED, "{child}");
+    let child = child["id"].as_str().unwrap().to_string();
+    let answers = format!("/v1/children/{child}/consents");
+
+    // Only a yes is held to the texts the platform knows. A no naming another
+    // (an earlier text, or a client's own) still takes the consent back:
+    // refusing it would leave granted what Ana took back.
+    let named = [("memory", "app-2026-11-v1"), ("transcripts", "playground-2026-11"), ("voice", "2026-11")];
+    for (purpose, version) in named {
+        let answer = json!({ "purpose": purpose, "granted": false, "policy_version": version });
+        let (status, body) = app.call(Method::POST, &answers, Some(&ana), Some(answer)).await;
+        assert_eq!(status, StatusCode::CREATED, "{purpose}: {body}");
+        assert_eq!(body["consent"][purpose], false, "{body}");
+    }
+    let (_, read) = app.call(Method::GET, &format!("/v1/children/{child}"), Some(&ana), None).await;
+    assert_eq!(read["consent"], json!({ "voice": false, "memory": false, "transcripts": false }));
+    // Each no is kept with the text it named.
+    let kept: Vec<(String, String)> = sqlx::query_as(
+        "select purpose, policy_version from consent_records
+         where child_id = $1::uuid and not granted order by created_at, id",
+    )
+    .bind(&child)
+    .fetch_all(&app.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(kept, named.map(|(purpose, version)| (purpose.to_string(), version.to_string())));
 }
 
 /// Every key of a JSON document, at any depth.
