@@ -309,6 +309,8 @@ test("a platform that keeps no subjects is shown as one", async () => {
   assert.equal(body.students[0].subjects, null);
 });
 
+// Regression: #649, the child was made before its consents: one whose voice consent then failed was refused
+// by every session, and a second press made another child.
 test("a new student and the consents the guardian chose are one request, in the language they read them in", async () => {
   assert.equal((await post("student", { ...PROFILE, name: "Mateo", consent: true }, null)).status, 401);
   assert.equal((await post("student", { ...PROFILE, name: "Mateo" })).status, 400, "not without the guardian's yes");
