@@ -5,21 +5,22 @@ import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { consent } from "../../consent.ts";
 import { useOnShow, useT } from "../../hooks.ts";
 import { locale } from "../../i18n.ts";
-import { go } from "../../screens.ts";
+import { getAccount, go } from "../../screens.ts";
 import { useStore } from "../../store.ts";
 
 export function Consent() {
   const t = useT();
   const { permission } = useStore(consent);
   useOnShow("p04", () => {
-    if (consent.get().permission !== "accepted") consent.set({ permission: "unchecked", keep: false });
+    if (consent.get().permission !== "accepted") consent.set({ permission: "unchecked", keep: null });
   });
   return (
     <form className="frame" id="consent-form" noValidate autoComplete="off" onSubmit={(event) => {
       event.preventDefault();
       if (consent.get().permission === "unchecked") return;
-      // The language the consent was just read in goes with the answers, whatever the page says later.
-      consent.set({ permission: "accepted", locale: locale() });
+      // The language the consent was just read in goes with the answers, whatever the page says later. Given
+      // signed out, the draft outlives a signed-out reload; given signed in, it ends with the session (onboarding.ts).
+      consent.set({ permission: "accepted", locale: locale(), begunSignedOut: getAccount().signed_in !== true });
       go("p04-keep");
     }}>
       <ScreenHead t={t} back progress="steps" />

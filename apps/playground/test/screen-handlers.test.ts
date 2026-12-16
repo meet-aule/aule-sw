@@ -274,6 +274,9 @@ function family({ answers = {} }: { answers?: Record<string, unknown> } = {}) {
   const needs: Record<string, () => boolean> = {};
   const state = {
     consent: store(consent.initial),
+    // What the tab keeps of a child being added runs in child-draft.test.ts; here the tab keeps nothing.
+    keepInTab() {},
+    window: {},
     $, document, beginInterview, interview, LIKES, interestsFrom, account,
     went: [] as [string, unknown][], said: [] as string[], calls: [] as [string, unknown][],
     call: async (path: string, body: unknown) => {

@@ -80,7 +80,7 @@ for (const [language, keepOnSave] of [["es", false], ["en", true]] as const) {
   });
 }
 
-test("revoking permission blocks Forward, and leaving an unfinished profile clears the draft", async ({ page }) => {
+test("revoking permission blocks Forward, and a reload keeps a consent sent but never a box only ticked", async ({ page }) => {
   const saved = await openConsent(page, "es");
   const permission = page.locator("#consent");
   await permission.press("Space");
@@ -97,9 +97,19 @@ test("revoking permission blocks Forward, and leaving an unfinished profile clea
   await page.goForward();
   await expect(page.locator("#p04-title")).toBeVisible();
   await expect(page.locator("#consent-ok")).toBeDisabled();
+  // A box only ticked is not the tab's: a reload starts it empty.
   await permission.press("Space");
   await page.reload();
+  await expect(page.locator("#p04-title")).toBeVisible();
   await expect(permission).not.toBeChecked();
+  // Sent with «Autorizo», it is, until the child is made (D34): a reload, as a phone may make, gives it back.
+  await permission.press("Space");
+  await page.locator("#consent-ok").press("Enter");
+  await expect(page.locator("#p04-keep-title")).toBeVisible();
+  await page.reload();
+  await expect(page.locator("#p04-title")).toBeVisible();
+  await expect(permission).toBeChecked();
+  await expect(page.locator("#consent-ok")).toBeEnabled();
   expect(saved).toEqual([]);
 });
 

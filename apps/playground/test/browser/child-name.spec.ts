@@ -144,6 +144,36 @@ test("Back keeps an unfinished name and grade until the family returns home", as
   expect(writes).toEqual([]);
 });
 
+test("a reload keeps the name and grade typed, and a session that ends takes them with it", async ({ page }) => {
+  const writes = await openName(page);
+  const name = page.locator("#child-name");
+  const grade = page.locator("#child-grade");
+  await name.fill("Mati_Luz");
+  await grade.selectOption("P3");
+  // A reload, as a phone may make: the consent sent and what was typed are the tab's until the child is made (D34).
+  await page.reload();
+  await expect(page.locator("#p04-title")).toBeVisible();
+  await expect(page.locator("#consent")).toBeChecked();
+  await page.locator("#consent-ok").press("Enter");
+  await expect(page.locator("#p04-keep-title")).toBeVisible();
+  await page.locator("#keep-no").press("Enter");
+  await expect(name).toHaveValue("Mati_Luz");
+  await expect(grade).toHaveValue("P3");
+  // Signed out meanwhile, in another tab or as the sign-in expired: the next load reads it so, and drops the draft.
+  await page.route("**/api/account", (route) => route.fulfill({ json: { signed_in: false, providers: ["email"] } }));
+  await page.reload();
+  await expect(page.locator('section[data-screen="p01"]')).toBeVisible();
+  // Signed in again, nothing of it is left in the tab.
+  await page.route("**/api/account", (route) => route.fulfill({ json: { signed_in: true, students: [], plan: { plan: "free" } } }));
+  await page.reload();
+  await expect(page.locator("#p04-title")).toBeVisible();
+  await expect(page.locator("#consent")).not.toBeChecked();
+  await authorize(page);
+  await expect(name).toHaveValue("");
+  await expect(grade).toHaveValue("");
+  expect(writes).toEqual([]);
+});
+
 test("a late save cannot clear a fresh draft or hand the new visit to the child", async ({ page }) => {
   const first = Promise.withResolvers<void>();
   const writes = await openName(page, "free", async (attempt) => { if (attempt === 1) await first.promise; });
@@ -170,7 +200,7 @@ test("a late save cannot clear a fresh draft or hand the new visit to the child"
   }
 });
 
-test("an expired sign-in clears the profile draft and returns the guardian to sign-in", async ({ page }) => {
+test("an expired sign-in clears the profile draft, in the tab too, and returns the guardian to sign-in", async ({ page }) => {
   const writes = await openName(page, "free", async () => "not_signed_in");
   await page.route("**/api/account", (route) => route.fulfill({ json: { signed_in: false, providers: ["email"] } }));
   await page.locator("#child-name").fill("Luz");
@@ -179,4 +209,9 @@ test("an expired sign-in clears the profile draft and returns the guardian to si
   await expect(page.locator("#child-name")).toHaveValue("");
   await expect(page.locator("#consent")).not.toBeChecked();
   expect(writes).toHaveLength(1);
+  // Signed in again, a reload finds nothing of it kept.
+  await page.route("**/api/account", (route) => route.fulfill({ json: { signed_in: true, students: [], plan: { plan: "free" } } }));
+  await page.reload();
+  await expect(page.locator("#p04-title")).toBeVisible();
+  await expect(page.locator("#consent")).not.toBeChecked();
 });
