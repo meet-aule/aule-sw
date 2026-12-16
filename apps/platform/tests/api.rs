@@ -4942,6 +4942,64 @@ async fn a_safeguarding_flag_with_nobody_to_mail_is_kept_unmailed_and_stops_noth
     assert_eq!(app.count("select count(*) from team_alerts").await, 0);
 }
 
+#[sqlx::test(migrations = false)]
+async fn a_flag_the_agent_sends_again_is_kept_once_and_told_once(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let team = ["equipo@test.invalid"];
+    let app = team_app(pool, &team);
+    let ana = app.sign_in("ana@test.invalid", "Ana").await;
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&ana), None).await;
+    let family = me["family_id"].as_str().unwrap().to_string();
+    let (_, child) = app
+        .call(
+            Method::POST,
+            &format!("/v1/families/{family}/children"),
+            Some(&ana),
+            Some(json!({ "nickname": "Mateo" })),
+        )
+        .await;
+    let child = child["id"].as_str().unwrap().to_string();
+    app.call(
+        Method::POST,
+        &format!("/v1/children/{child}/consents"),
+        Some(&ana),
+        Some(json!({ "purpose": "voice", "granted": true, "policy_version": "2026-11" })),
+    )
+    .await;
+    let (_, agent) = app.session(&child).await;
+    app.mail.sent.lock().unwrap().clear();
+    let flag = |body: Value| app.call(Method::POST, "/v1/agent/session/flags", Some(&agent), Some(body));
+
+    // The answer to a flag did not reach the agent, so it sends the same one again,
+    // with the same number: it is kept once, and the team hears of it once.
+    let told = json!({
+        "seq": 0, "gate": "physical_safety", "action": "adult_help", "categories": ["harm_disclosure"]
+    });
+    assert_eq!(flag(told.clone()).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(flag(told).await.0, StatusCode::NO_CONTENT);
+    // Another number is another flag, and one with no number, from an older agent, is kept as it comes.
+    let other = json!({
+        "seq": 1, "gate": "moderation_input", "action": "support", "categories": ["self_harm"]
+    });
+    assert_eq!(flag(other).await.0, StatusCode::NO_CONTENT);
+    let older = json!({ "gate": "moderation_output", "action": "redirect", "categories": ["violence"] });
+    assert_eq!(flag(older.clone()).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(flag(older).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(app.count("select count(*) from session_flags").await, 4);
+    assert_eq!(app.count("select count(*) from session_flags where seq = 0").await, 1);
+    // A number past what the platform keeps is refused, and nothing is kept of it.
+    let past = json!({
+        "seq": 2_147_483_648_u64, "gate": "moderation_input", "action": "support", "categories": ["self_harm"]
+    });
+    assert_eq!(flag(past).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(app.count("select count(*) from session_flags").await, 4);
+
+    app.deliver_events().await;
+    // One mail to the team for the disclosure told once, however many times it was sent.
+    let to_team = mailed_to(&app, "equipo@test.invalid");
+    assert_eq!(to_team.iter().filter(|(_, body)| body.contains("Flag: harm_disclosure")).count(), 1);
+}
+
 async fn flagged(app: &App, agent: &str, gate: &str, action: &str, categories: &[&str]) -> StatusCode {
     let body = json!({ "gate": gate, "action": action, "categories": categories });
     app.call(Method::POST, "/v1/agent/session/flags", Some(agent), Some(body)).await.0
