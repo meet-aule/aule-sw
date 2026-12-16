@@ -1431,6 +1431,10 @@ pub struct FlagInput {
     gate: String,
     action: String,
     categories: Vec<String>,
+    /// The agent's number for this flag in the session: it sends a flag again
+    /// until it is taken, and the same number is kept once.
+    #[serde(default)]
+    seq: Option<u32>,
 }
 
 /// The agent reports that a safety gate stopped a turn: which gate, what it
@@ -1456,16 +1460,32 @@ pub async fn agent_flag(
     {
         return Err(ApiError::bad_request("a flag needs a known gate and action and 1 to 10 categories"));
     }
+    let seq = body
+        .seq
+        .map(i32::try_from)
+        .transpose()
+        .map_err(|_| ApiError::bad_request("a flag's seq is a number from 0 to 2147483647"))?;
     let txn = state.db.begin().await?;
-    session_flag::Entity::insert(session_flag::ActiveModel {
+    // A flag the agent sends again, because the answer to the first did not
+    // reach it, is kept once: the team and the family hear of it once.
+    let kept = session_flag::Entity::insert(session_flag::ActiveModel {
         session_id: Set(session.id),
+        seq: Set(seq),
         gate: Set(body.gate.clone()),
         action: Set(body.action.clone()),
         categories: Set(categories.clone()),
         ..Default::default()
     })
+    .on_conflict(
+        OnConflict::columns([session_flag::Column::SessionId, session_flag::Column::Seq])
+            .do_nothing()
+            .to_owned(),
+    )
     .exec_without_returning(&txn)
     .await?;
+    if kept == 0 {
+        return Ok(StatusCode::NO_CONTENT);
+    }
     if let Some(child_id) = session.child_id {
         let data = json!({
             "session_id": session.id,
