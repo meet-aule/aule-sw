@@ -487,6 +487,50 @@ test("with a platform, the session and the supervisor's view come from it", asyn
   }
 });
 
+test("a new student's consents go with the locale the guardian read them in: one of the page's own, or none", async () => {
+  // The consents of each child the stand-in platform was asked to make.
+  const made: unknown[] = [];
+  const platform = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk as Buffer);
+    response.setHeader("Content-Type", "application/json");
+    if (request.url === "/v1/me") return response.end(JSON.stringify({ guardian: { name: "Ana" }, family_id: "fam-1", children: [] }));
+    if (request.url === "/v1/families/fam-1/children") {
+      made.push(JSON.parse(Buffer.concat(chunks).toString("utf8")).consents);
+      response.statusCode = 201;
+      return response.end(JSON.stringify({ id: "0198c5a0-0000-7000-8000-000000000003", nickname: "Mati" }));
+    }
+    response.statusCode = 404;
+    response.end(JSON.stringify({ error: { code: "not_found", message: "no such path" } }));
+  });
+  await new Promise<void>((resolve) => platform.listen(0, "127.0.0.1", resolve));
+  const linked = createPlayground(
+    readSettings({ ...COMPLETE, AULE_PLATFORM_URL: `http://127.0.0.1:${(platform.address() as AddressInfo).port}`, AULE_ADMIN_TOKEN: "admin-token" }),
+  );
+  await new Promise<void>((resolve) => linked.listen(0, "127.0.0.1", resolve));
+  const create = (consentLocale: unknown) =>
+    fetch(`http://127.0.0.1:${(linked.address() as AddressInfo).port}/playground/api/student`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: `aule_guardian=${"ef".repeat(32)}` },
+      body: JSON.stringify({ consent: true, name: "Mati", remembers: false, keeps_transcripts: false, consent_locale: consentLocale }),
+    });
+  try {
+    // As P04 was read: Spanish or English. Sent by no page, the platform records its own (es-PE).
+    for (const [sent, recorded] of [["es-PE", "es-PE"], ["en-GB", "en-GB"], [undefined, undefined]] as const) {
+      made.length = 0;
+      assert.equal((await create(sent)).status, 201, String(sent));
+      assert.deepEqual(made, [{ voice: true, memory: false, transcripts: false, policy_version: "playground-2026-11-v8", ...(recorded ? { locale: recorded } : {}) }]);
+    }
+    // Any other is no language the page has words in: refused before the platform is asked.
+    made.length = 0;
+    for (const sent of ["en-US", "es", "EN-GB", "", null, 42]) assert.equal((await create(sent)).status, 400, String(sent));
+    assert.deepEqual(made, []);
+  } finally {
+    linked.close();
+    platform.close();
+  }
+});
+
 test("without a platform there is no supervisor to ask about", async () => {
   const response = await fetch(`${base}/api/supervisor`, {
     method: "POST",

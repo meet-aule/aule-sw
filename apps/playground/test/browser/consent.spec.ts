@@ -3,7 +3,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 async function openConsent(page: Page, language: "es" | "en") {
-  const saved: { consent: boolean; remembers: boolean; keeps_transcripts: boolean }[] = [];
+  const saved: { consent: boolean; consent_locale?: string; remembers: boolean; keeps_transcripts: boolean }[] = [];
   const student = { id: "synthetic", name: "Luz" };
   await page.route("**/api/account", (route) => route.fulfill({
     json: { signed_in: true, students: saved.length ? [student] : [] },
@@ -21,7 +21,7 @@ async function openConsent(page: Page, language: "es" | "en") {
 }
 
 for (const [language, keepOnSave] of [["es", false], ["en", true]] as const) {
-  test(`in ${language}, the consent comes alone, then what is kept, and the name screen sends the guardian's last answer`, async ({ page }) => {
+  test(`in ${language}, the consent comes alone, then what is kept, and the name screen sends the guardian's last answer and the language they read`, async ({ page }) => {
     const saved = await openConsent(page, language);
     const permission = page.locator("#consent");
     const next = page.locator("#consent-ok");
@@ -70,7 +70,10 @@ for (const [language, keepOnSave] of [["es", false], ["en", true]] as const) {
     await page.locator("#child-later").click();
     await expect(page.locator('section[data-screen="home"]')).toBeVisible();
     expect(saved).toHaveLength(1);
-    expect(saved[0]).toMatchObject({ consent: true, remembers: keepOnSave, keeps_transcripts: keepOnSave });
+    // One request makes the child and records the consent, in the locale of the language P04 was read in.
+    expect(saved[0]).toMatchObject({
+      consent: true, consent_locale: language === "es" ? "es-PE" : "en-GB", remembers: keepOnSave, keeps_transcripts: keepOnSave,
+    });
     await page.locator("#add-student").click();
     await expect(permission).not.toBeChecked();
     await expect(next).toBeDisabled();

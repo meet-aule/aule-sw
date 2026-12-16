@@ -209,7 +209,7 @@ const PROFILE = {
 };
 
 test("a profile is a name and, at most, what the page offers", () => {
-  // What was not chosen is not kept: remembering needs an explicit yes.
+  // What the page did not answer is left out: never a refusal nobody gave, and nothing is kept without a yes.
   assert.deepEqual(profileFrom({ name: " Liam " }), {
     name: "Liam",
     grade: null,
@@ -218,11 +218,10 @@ test("a profile is a name and, at most, what the page offers", () => {
     tone: "calido",
     note: "",
     subjects: null,
-    remembers: false,
-    keepsTranscripts: false,
     relationship: null,
   });
   assert.equal(profileFrom({ name: "Liam", remembers: true })?.remembers, true);
+  assert.equal(profileFrom({ name: "Liam", keeps_transcripts: false })?.keepsTranscripts, false);
   assert.deepEqual(profileFrom({ name: "Liam", interests: [" fútbol ", "fútbol"] })?.interests, ["fútbol"]);
   assert.equal(profileFrom({ name: "Liam", grade: "" })?.grade, null, "the grade can be left out");
   assert.equal(profileFrom({ name: "Liam", relationship: "" })?.relationship, null, "so can the relationship");
@@ -310,12 +309,15 @@ test("a platform that keeps no subjects is shown as one", async () => {
   assert.equal(body.students[0].subjects, null);
 });
 
-test("a new student carries the profile and the consents the guardian chose", async () => {
+// Regression: #649, the child was made before its consents: one whose voice consent then failed was refused
+// by every session, and a second press made another child.
+test("a new student and the consents the guardian chose are one request, in the language they read them in", async () => {
   assert.equal((await post("student", { ...PROFILE, name: "Mateo", consent: true }, null)).status, 401);
   assert.equal((await post("student", { ...PROFILE, name: "Mateo" })).status, 400, "not without the guardian's yes");
   assert.equal((await post("student", { ...PROFILE, grade: "P7", consent: true })).status, 400);
   seen.length = 0;
 
+  // Read in English, for a student whose sessions are in Spanish: the locale is the reading's, not the student's.
   const response = await post("student", {
     ...PROFILE,
     name: "Mateo",
@@ -323,11 +325,14 @@ test("a new student carries the profile and the consents the guardian chose", as
     keeps_transcripts: true,
     relationship: "FTH",
     consent: true,
+    consent_locale: "en-GB",
   });
 
   assert.equal(response.status, 201);
   assert.deepEqual(await response.json(), { id: NEW, name: "Mateo" });
-  assert.deepEqual(seen.find((call) => call.path.endsWith("/children"))?.body, {
+  // The child and its consents in one request, written together: nothing is asked of /consents after it.
+  assert.deepEqual(seen.map((call) => [call.method, call.path]), [["GET", "/v1/me"], ["POST", "/v1/families/fam-1/children"]]);
+  assert.deepEqual(seen[1]?.body, {
     nickname: "Mateo",
     grade: "P5",
     language: "es",
@@ -336,24 +341,19 @@ test("a new student carries the profile and the consents the guardian chose", as
     tutor_persona_note: "",
     relationship: "FTH",
     subjects: ["matematica", "ingles"],
+    consents: { voice: true, memory: false, transcripts: true, policy_version: "playground-2026-11-v8", locale: "en-GB" },
   });
-  assert.deepEqual(
-    seen.filter((call) => call.path.endsWith("/consents")).map((call) => call.body),
-    [
-      { purpose: "voice", granted: true, policy_version: "playground-2026-11-v8" },
-      { purpose: "memory", granted: false, policy_version: "playground-2026-11-v8" },
-      { purpose: "transcripts", granted: true, policy_version: "playground-2026-11-v8" },
-    ],
-  );
   assert.ok(seen.every((call) => call.auth === `Bearer ${TOKEN}`), "every call is the guardian's own");
 });
 
-test("a student made in the onboarding carries its answers, and the consents follow its creation", async () => {
+test("a student made in the onboarding carries its answers and its consents in the request that makes it", async () => {
   seen.length = 0;
   // What p10-name sends: the interview's note, grade and likes (the six
-  // options in lower case, then what was typed), and P04's two choices.
+  // options in lower case, then what was typed), P04's two choices and the
+  // language P04 was read in.
   const response = await post("student", {
     consent: true,
+    consent_locale: "es-PE",
     name: "Mati",
     grade: "P4",
     language: "es",
@@ -366,25 +366,31 @@ test("a student made in the onboarding carries its answers, and the consents fol
 
   assert.equal(response.status, 201);
   assert.deepEqual(await response.json(), { id: NEW, name: "Mati" });
-  const made = seen.findIndex((call) => call.path.endsWith("/children"));
-  assert.deepEqual(seen[made]?.body, {
-    nickname: "Mati",
-    grade: "P4",
-    language: "es",
-    interests: ["deportes", "espacio y ciencia", "dinosaurios", "ajedrez"],
-    tutor_persona: "calido",
-    tutor_persona_note: "Que le ayude con las tareas sin darle las respuestas.",
-    relationship: "",
-  });
-  const consents = seen.map((call, index) => ({ ...call, index })).filter((call) => call.path.endsWith("/consents"));
-  assert.ok(consents.every((call) => call.index > made), "the consents come after the child");
   assert.deepEqual(
-    consents.map((call) => [call.path, call.body]),
-    ["voice", "memory", "transcripts"].map((purpose) => [
-      `/v1/children/${NEW}/consents`,
-      { purpose, granted: purpose !== "transcripts", policy_version: "playground-2026-11-v8" },
-    ]),
+    seen.filter((call) => call.method !== "GET").map((call) => [call.path, call.body]),
+    [[
+      "/v1/families/fam-1/children",
+      {
+        nickname: "Mati",
+        grade: "P4",
+        language: "es",
+        interests: ["deportes", "espacio y ciencia", "dinosaurios", "ajedrez"],
+        tutor_persona: "calido",
+        tutor_persona_note: "Que le ayude con las tareas sin darle las respuestas.",
+        relationship: "",
+        consents: { voice: true, memory: true, transcripts: false, policy_version: "playground-2026-11-v8", locale: "es-PE" },
+      },
+    ]],
   );
+
+  // A page that did not ask what is kept, nor say the language: no answer is sent for either, never a refusal,
+  // and the platform records the answers in its own locale.
+  seen.length = 0;
+  assert.equal((await post("student", { consent: true, name: "Mati" })).status, 201);
+  assert.deepEqual((seen.find((call) => call.path.endsWith("/children"))?.body as Record<string, unknown>).consents, {
+    voice: true,
+    policy_version: "playground-2026-11-v8",
+  });
 });
 
 test("the mascot a student chooses on A05 is kept for their next session, and only one the page draws", async () => {
@@ -430,6 +436,11 @@ test("saving keeps what the page does not show and records only the consent that
     [{ purpose: "memory", granted: false, policy_version: "playground-2026-11-v8" }],
   );
   assert.ok(seen.every((call) => call.auth === `Bearer ${TOKEN}`), "every call is the guardian's own");
+
+  // What the page did not answer stays as the family chose it: Liam keeps his memory, and nothing is recorded.
+  seen.length = 0;
+  assert.equal((await post("student/save", { student_id: LIAM, ...PROFILE, remembers: undefined, keeps_transcripts: undefined })).status, 200);
+  assert.deepEqual(seen.filter((call) => call.path.endsWith("/consents")), []);
 });
 
 test("a name the platform does not keep is passed on by its code, for the page to say why, never in its words", async () => {

@@ -4,6 +4,7 @@ import styles from "../../Playground.module.css";
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { consent } from "../../consent.ts";
 import { useOnShow, useT } from "../../hooks.ts";
+import { locale } from "../../i18n.ts";
 import { go } from "../../screens.ts";
 import { useStore } from "../../store.ts";
 
@@ -17,7 +18,8 @@ export function Consent() {
     <form className="frame" id="consent-form" noValidate autoComplete="off" onSubmit={(event) => {
       event.preventDefault();
       if (consent.get().permission === "unchecked") return;
-      consent.set({ permission: "accepted" });
+      // The language the consent was just read in goes with the answers, whatever the page says later.
+      consent.set({ permission: "accepted", locale: locale() });
       go("p04-keep");
     }}>
       <ScreenHead t={t} back progress="steps" />
