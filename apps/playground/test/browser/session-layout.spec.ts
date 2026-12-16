@@ -141,7 +141,7 @@ test("held, the bar is copper with its level inside it, and the screen's parts a
   await expect(talk).toHaveCSS("background-color", "rgb(20, 20, 20)");
   await page.evaluate(() => document.getElementById("talk")?.setAttribute("aria-pressed", "true"));
   await expect(talk).toHaveCSS("background-color", "rgb(154, 91, 46)");
-  const [bar, level] = await Promise.all(["#talk", ".talk-level"].map((selector) => box(page, selector)));
+  const [bar, level] = await Promise.all(["#talk", "#talk .talk-level"].map((selector) => box(page, selector)));
   expect(level.height).toBe(4);
   expect(level.x).toBeGreaterThan(bar.x);
   expect(right(level)).toBeLessThan(right(bar));
