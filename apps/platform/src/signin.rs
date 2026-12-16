@@ -1074,19 +1074,9 @@ mod tests {
             // Each is a code a new family keeps.
             assert_eq!(source_code(Some(code)).as_deref(), Some(code), "{code}");
         }
-        for code in [
-            "piloto-docentes",
-            "cesar",
-            "fb1",
-            "fb001",
-            "FB01",
-            "ig01",
-            "fb-01",
-            "wa",
-            "xfb01",
-            "fb01x",
-            "",
-        ] {
+        for code in
+            ["piloto-docentes", "cesar", "fb1", "fb001", "FB01", "ig01", "fb-01", "wa", "xfb01", "fb01x", ""]
+        {
             assert!(!is_campaign(code), "{code}");
         }
     }
