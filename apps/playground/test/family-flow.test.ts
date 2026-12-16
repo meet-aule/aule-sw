@@ -219,6 +219,20 @@ test("a returning account enters without a name, while an incorrect or expired c
   assert.equal(invalid.now().verifying, false, "«Continuar» works again");
 });
 
+test("signed in by a code or by Google, a new account goes on to the consent and one with students to them", async () => {
+  // With a session the way in is today's: that the consent may now show signed out too (AUL-59) changes nothing here.
+  const one: Student = { id: "one", name: "Example A" };
+  for (const students of [[], [one]]) {
+    const first = students.length ? "home" : "p04";
+    const code = login(async () => ({ signed_in: true, students }));
+    code.state.set({ code: "123456" });
+    await code.verify();
+    const google = signIn(async () => ({ signed_in: true, students }));
+    await google.google("credential-1");
+    assert.deepEqual([code.screens, google.screens], [[first], [first]], first);
+  }
+});
+
 test("submitting twice while a code is being checked sends only one request", async () => {
   const pending = Promise.withResolvers<Account>();
   const page = login(() => pending.promise);
