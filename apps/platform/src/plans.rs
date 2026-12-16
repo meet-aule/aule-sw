@@ -14,9 +14,10 @@
 //! accepted waits (`Plan::Waitlist`): no session, no payment, no trial. Its
 //! trial starts when the team accepts it, not at its first session.
 //!
-//! Apart from the plans, two ceilings keep the service from being used up
+//! Apart from the plans, three ceilings keep the service from being used up
 //! (`hold`), each only when its setting is there: how many sessions are open at
-//! once, and how many a family opens in a day while access is free.
+//! once, how many a family opens in a day while access is free, and how many
+//! minutes the families without a plan take in a day, all together.
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
@@ -403,6 +404,55 @@ async fn seconds_held(db: &impl ConnectionTrait, family_id: Uuid, default_minute
     Ok(row.map(|row| row.try_get::<i64>("", "seconds")).transpose()?.unwrap_or(0))
 }
 
+/// The seconds the sessions opened since `since` by the families without a
+/// plan have taken or may still take, every family's together: a session
+/// whose family had no plan, paid or granted, when it was opened, and is not
+/// the team's. Each is counted as `seconds_used` and `seconds_held` count a
+/// family's: one that ended, what it ran if it counts (`COUNTS`); one open
+/// now, all of its own length.
+async fn unpaid_seconds(
+    db: &impl ConnectionTrait,
+    config: &crate::config::Config,
+    since: OffsetDateTime,
+) -> ApiResult<i64> {
+    let row = db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            format!(
+                "select coalesce(sum(
+                          case when {COUNTS} then least(
+                              extract(epoch from coalesce(sessions.ended_at, now()) - sessions.started_at),
+                              (greatest(coalesce(sessions.limit_minutes, $4), $5) + $6) * 60)
+                            else 0 end
+                          + case when sessions.status <> 'ended' and sessions.created_at
+                                > now() - make_interval(mins => coalesce(sessions.limit_minutes, $4) + $6)
+                              then greatest(coalesce(sessions.limit_minutes, $4) * 60
+                                - coalesce(extract(epoch from now() - sessions.started_at), 0), 0)
+                            else 0 end), 0)::bigint as seconds
+                 from sessions join children on children.id = sessions.child_id
+                 where sessions.audience = 'child' and sessions.created_at >= $1
+                   and not exists (select 1 from subscriptions
+                     where subscriptions.family_id = children.family_id
+                       and subscriptions.starts_at <= sessions.created_at
+                       and subscriptions.ends_at > sessions.created_at)
+                   and not exists (select 1 from guardians
+                     where guardians.family_id = children.family_id
+                       and guardians.email = any(string_to_array($2, ',')))"
+            ),
+            [
+                since.into(),
+                // The addresses were checked at start: none has a comma.
+                config.admin_emails.join(",").into(),
+                SHORT_MINUTES.into(),
+                i32::try_from(config.session_minutes).unwrap_or(i32::MAX).into(),
+                i32::try_from(longest_minutes(config)).unwrap_or(i32::MAX).into(),
+                OPEN_GRACE_MINUTES.into(),
+            ],
+        ))
+        .await?;
+    Ok(row.map(|row| row.try_get::<i64>("", "seconds")).transpose()?.unwrap_or(0))
+}
+
 /// The family's sessions that count for the trial (`COUNTS`), started since
 /// `since` and, with `off_plan`, not while a plan of the family held: those
 /// are the plan's. And when the first of them started.
@@ -588,7 +638,7 @@ pub(crate) async fn claim_trial_end(state: &AppState, family_id: Uuid) -> ApiRes
 
 /// Whether a plan of the family held at any time from `from` to `until`.
 pub(crate) async fn held_between(
-    state: &AppState,
+    db: &impl ConnectionTrait,
     family_id: Uuid,
     from: OffsetDateTime,
     until: OffsetDateTime,
@@ -597,7 +647,7 @@ pub(crate) async fn held_between(
         .filter(subscription::Column::FamilyId.eq(family_id))
         .filter(subscription::Column::StartsAt.lte(until))
         .filter(subscription::Column::EndsAt.gt(from))
-        .one(&state.db)
+        .one(db)
         .await?;
     Ok(plan.is_some())
 }
@@ -1026,20 +1076,24 @@ pub async fn one_at_a_time(
 }
 
 /// Holds a new session to the service's ceilings, in the transaction that
-/// writes its row: the family's day while access is free, then the sessions
-/// open at once. One lock makes the counts and the row one step, so of two
-/// requests at once only one takes the last place; it is released when the
-/// row is committed, before the room is opened. With neither ceiling set
-/// nothing is read or locked. `family_id` is none for a session without a
-/// child. The operator's own sessions are not held (`sessions::open_session`).
+/// writes its row: the family's day while access is free, then the minutes
+/// the families without a plan take today, then the sessions open at once.
+/// One lock makes the counts and the row one step, so of two requests at once
+/// only one takes the last place; it is released when the row is committed,
+/// before the room is opened. With no ceiling set nothing is read or locked.
+/// `family_id` is none for a session without a child, and `limit_minutes` is
+/// the new session's own length. The operator's own sessions are not held
+/// (`sessions::open_session`).
 pub async fn hold(
     db: &impl ConnectionTrait,
     config: &crate::config::Config,
     family_id: Option<Uuid>,
+    limit_minutes: u32,
     now: OffsetDateTime,
 ) -> ApiResult<()> {
     let per_day = config.free_sessions_per_day.filter(|_| config.free_access).zip(family_id);
-    if per_day.is_none() && config.max_open_sessions.is_none() {
+    let unpaid = config.unpaid_minutes_per_day.zip(family_id);
+    if per_day.is_none() && unpaid.is_none() && config.max_open_sessions.is_none() {
         return Ok(());
     }
     db.execute_raw(Statement::from_string(
@@ -1068,6 +1122,25 @@ pub async fn hold(
         let opened = row.map(|row| row.try_get::<i64>("", "opened")).transpose()?.unwrap_or(0);
         if opened >= i64::from(ceiling) {
             return Err(ApiError::PlanLimit("free_day_used"));
+        }
+    }
+    // Then today's free minutes, before the places open now: those come back
+    // tomorrow, not in a few minutes. Only a family without a plan, paid or
+    // granted, takes from them, on its trial too, as every new address has
+    // sessions free; one with a plan, and the team's, is not held.
+    if let Some((ceiling, family_id)) = unpaid
+        && !is_team(db, family_id, &config.admin_emails).await?
+        && !held_between(db, family_id, now, now).await?
+    {
+        let taken = unpaid_seconds(db, config, start_of_day(now, config.timezone_offset_minutes)).await?;
+        // The new session may take all of its own length.
+        if taken + i64::from(limit_minutes) * 60 > i64::from(ceiling) * 60 {
+            tracing::warn!(
+                taken_minutes = minutes_of(taken),
+                ceiling,
+                "a session was refused: today's free minutes are used"
+            );
+            return Err(ApiError::PlanLimit("free_today_full"));
         }
     }
     if let Some(ceiling) = config.max_open_sessions {

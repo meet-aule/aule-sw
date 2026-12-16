@@ -465,6 +465,19 @@ test("a full service is said in calm words; a used free day is said as the plan'
   }
 });
 
+test("Aule's free minutes of the day used up is said as the plan's limits are: what happened and when to come back", () => {
+  // The platform's AULE_UNPAID_MINUTES_PER_DAY, every family's without a plan together, so it is not said as the family's own day.
+  assert.equal(es.plan.limit_free_today_full, "Por hoy ya no quedan sesiones gratis. Aule los espera mañana.");
+  assert.equal(en.plan.limit_free_today_full, "There are no free sessions left today. Aule will be here tomorrow.");
+  for (const [language, words] of [["es", es], ["en", en]] as const) {
+    const line = words.plan.limit_free_today_full;
+    // Calm, and nothing that reads as a bill: no price, plan or payment, and no number.
+    assert.doesNotMatch(line, /S\/|\d|plan|pag|pay|cobr|charg|suscri|subscri|[!¡]/i, language);
+    assert.match(line, language === "es" ? /mañana/ : /tomorrow/, language);
+    assert.notEqual(line, words.plan.limit_free_day_used, language);
+  }
+});
+
 test("the page's words for an ended trial and a used week are the plan's, and the cookie notice names the link's cookie", () => {
   for (const words of [es, en]) {
     assert.match(words.plan.limit_trial_used, /\b4\b/);

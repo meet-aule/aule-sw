@@ -74,6 +74,10 @@ pub struct Config {
     /// How many sessions a family may open in a day while access is free;
     /// none is no ceiling.
     pub free_sessions_per_day: Option<u32>,
+    /// How many minutes the sessions of every family without a plan, paid or
+    /// granted, may take in a day, all together: the trial's and free
+    /// access's. None is no ceiling (`plans::hold`).
+    pub unpaid_minutes_per_day: Option<u32>,
     /// Payments are unavailable until the complete server-side configuration exists.
     pub payments: Option<Payments>,
     /// GitHub's OAuth app, Meta's app and Apple's Services ID for sign-in.
@@ -291,11 +295,13 @@ impl Config {
         let break_every_minutes = whole("AULE_BREAK_EVERY_MINUTES", 30, 5, 120);
         let transcript_hours = whole("AULE_TRANSCRIPT_HOURS", 24, 1, 24);
         let engine_homework = whole("AULE_ENGINE_HOMEWORK", 0, 0, 1) as u8;
-        // Left out, neither ceiling exists: a ceiling of none is not written as 0.
+        // Left out, no ceiling exists: a ceiling of none is not written as 0.
         let max_open_sessions =
             get("AULE_MAX_OPEN_SESSIONS").map(|_| whole("AULE_MAX_OPEN_SESSIONS", 1, 1, 10_000));
         let free_sessions_per_day =
             get("AULE_FREE_SESSIONS_PER_DAY").map(|_| whole("AULE_FREE_SESSIONS_PER_DAY", 1, 1, 1_000));
+        let unpaid_minutes_per_day =
+            get("AULE_UNPAID_MINUTES_PER_DAY").map(|_| whole("AULE_UNPAID_MINUTES_PER_DAY", 1, 1, 1_000_000));
         let free_access = match get("AULE_FREE_ACCESS") {
             None | Some("0") => false,
             Some("1") => true,
@@ -685,6 +691,7 @@ impl Config {
             closed_beta,
             max_open_sessions,
             free_sessions_per_day,
+            unpaid_minutes_per_day,
             payments,
             github,
             meta,
@@ -769,6 +776,7 @@ mod tests {
         assert!(config.admin_emails.is_empty());
         assert!(!config.free_access);
         assert_eq!((config.max_open_sessions, config.free_sessions_per_day), (None, None));
+        assert_eq!(config.unpaid_minutes_per_day, None);
         assert_eq!(config.engine_homework, 0);
 
         let mut env = complete();
@@ -875,8 +883,10 @@ mod tests {
         let mut env = complete();
         env.insert("AULE_MAX_OPEN_SESSIONS".into(), "9".into());
         env.insert("AULE_FREE_SESSIONS_PER_DAY".into(), "6".into());
+        env.insert("AULE_UNPAID_MINUTES_PER_DAY".into(), "2400".into());
         let config = Config::from_map(&env).unwrap();
         assert_eq!((config.max_open_sessions, config.free_sessions_per_day), (Some(9), Some(6)));
+        assert_eq!(config.unpaid_minutes_per_day, Some(2400));
         // No ceiling is the setting left out, never a 0 that refuses everyone.
         for (name, odd) in [
             ("AULE_MAX_OPEN_SESSIONS", "0"),
@@ -884,6 +894,9 @@ mod tests {
             ("AULE_MAX_OPEN_SESSIONS", "many"),
             ("AULE_FREE_SESSIONS_PER_DAY", "0"),
             ("AULE_FREE_SESSIONS_PER_DAY", "1001"),
+            ("AULE_UNPAID_MINUTES_PER_DAY", "0"),
+            ("AULE_UNPAID_MINUTES_PER_DAY", "1000001"),
+            ("AULE_UNPAID_MINUTES_PER_DAY", "40h"),
         ] {
             let mut env = complete();
             env.insert(name.into(), odd.into());
