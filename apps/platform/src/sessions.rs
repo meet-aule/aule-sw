@@ -224,6 +224,7 @@ pub async fn create_session(
         &body.audience,
         body.language,
         body.speech_locale,
+        // No device opens a session here: it is operated from the web (`surface`).
         None,
         objective,
         body.engine,
@@ -245,6 +246,8 @@ pub async fn open_session(
     audience: &str,
     language: Option<String>,
     speech_locale: Option<String>,
+    // The device that opens the session, which then is operated from it
+    // (`surface`); none for every other route.
     device_id: Option<Uuid>,
     objective: Option<Value>,
     // Whether the session engine was asked for. It runs the session only for
@@ -367,6 +370,8 @@ pub async fn open_session(
     let mut dispatch_metadata = json!({
         "audience": audience,
         "language": language,
+        // Where the session is operated from, as the route that opened it set it.
+        "surface": crate::surface::Surface::opened_by(device_id).as_str(),
         "session_id": session_id,
         "platform_token": agent_token,
         "progressive_board": progressive_board,
@@ -851,19 +856,10 @@ pub async fn agent_start(
             )));
         }
     };
-    // And never on a device: it has no camera to show the homework to. The web
-    // page has one, with the talk button or without it, so this is the
-    // platform's to decide and not the agent's.
-    let on_device = homework > 0
-        && session_row::Entity::find_by_id(session.id)
-            .select_only()
-            .column(session_row::Column::DeviceId)
-            .into_tuple::<Option<Uuid>>()
-            .one(&state.db)
-            .await?
-            .flatten()
-            .is_some();
-    let homework = if on_device { 0 } else { homework };
+    // And only where there is a camera to show the homework to, which a device
+    // has not. The web page has one, with the talk button or without it, so
+    // this is the platform's to decide and not the agent's.
+    let homework = if session.surface.camera() { homework } else { 0 };
     session_row::Entity::update_many()
         .col_expr(session_row::Column::Status, Expr::value("active"))
         .col_expr(session_row::Column::StartedAt, Expr::current_timestamp())

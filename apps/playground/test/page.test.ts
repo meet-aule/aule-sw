@@ -1280,8 +1280,10 @@ test("the session puts Aule's face in its card and what it draws on a whiteboard
   // (board-focus.ts moves the first two into the third), and the exercise's card.
   const board = document.querySelector("#whiteboard.whiteboard");
   assert.ok(board);
-  // After them, the homework the student approved and the tile that swaps it with the board (D59).
-  assert.deepEqual(Array.from(board.children, child => child.id || child.className), ["session-notice", "work", "tools-tab", "tools", "homework-big", "board-swap"]);
+  // Before the tab, "Actualizar pizarra", a temporary patch (app.ts, refreshBoard), which hangs at the
+  // frame's left as the tab hangs in its middle. After them, the homework the student approved and
+  // the tile that swaps it with the board (D59).
+  assert.deepEqual(Array.from(board.children, child => child.id || child.className), ["session-notice", "work", "board-reload", "tools-tab", "tools", "homework-big", "board-swap"]);
   assert.deepEqual(Array.from(board.querySelector(".session-notice")!.children, child => child.id || child.className), ["session-message", "session-help"]);
   assert.deepEqual(Array.from(board.querySelector(".work")!.children, child => child.id), ["stage", "board-controls", "board-focus", "card"]);
   // The stage holds the board and the camera with its title, its line and its two buttons, in
@@ -1460,7 +1462,8 @@ test("the session is the screen's height: the board's page scrolls inside its fr
     ['id="route"', 'id="whiteboard"'],
     ['id="whiteboard"', '<div class="work">'],
     ['<div class="work">', 'id="card"'],
-    ['id="card"', 'id="tools-tab"'],
+    ['id="card"', 'id="board-reload"'],
+    ['id="board-reload"', 'id="tools-tab"'],
     ['id="tools-tab"', 'id="tools"'],
     ['id="tools"', 'id="homework-big"'],
     ['id="homework-big"', 'id="board-swap"'],

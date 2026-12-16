@@ -1,6 +1,6 @@
 # Contracts
 
-The events Aule's components send each other, as JSON Schema. This folder is the single source of truth: the Node platform and the Python agent both validate against these files, so a change here that one side does not follow fails its tests.
+The events Aule's components send each other, as JSON Schema. This folder is the single source of truth: the Rust platform and the Python agent both validate against these files, so a change here that one side does not follow fails its tests.
 
 ```text
 envelope.schema.json   the envelope every event uses (CloudEvents 1.0, structured JSON)
@@ -12,6 +12,7 @@ right-answer/          the tutor telling a screen that an answer was checked and
 speech/                regional Deepgram recognition locales and the countries that suggest them,
                        and the speech recognition providers a session can be heard through
 device/                the device routes: check-in, activation and a signed session, with examples
+session/               where a session is operated from, web or device, and what each of them can do
 math-answers/          how a student's number answer should be judged, run against every checker
 ```
 
@@ -168,6 +169,47 @@ A photo of the homework, read into text a screen can show next to it, for the st
 `homework/state.v1.schema.json` is the tutor's answer, and what it sends on the text-stream topic `aule.homework` when a reading takes longer than an answer may: `reading`, then `proposed` with the sheet, then `approved` or `discarded`; `failed` with a fixed `reason` and nothing of what the photo showed; `none` when there is nothing to tell. A `revision` counts the readings of a session, and a request that names another than the current one changes nothing. A photo passes the gate on what a student shows before it is read, and a sheet's words pass the gates before any screen gets them: a failure of either is `declined` or `unavailable`, never a sheet. A tutor that reads homework says so with the participant attribute `aule.homework` set to `1`.
 
 What the tutor sends on the topic goes to the participant that asked and to nobody else: `proposed` or `failed` once a reading is over, and `discarded` when a sheet waited three minutes for an answer. Everything else is the answer to a request. A screen that missed one asks `sync`. The tutor holds a photo in memory, with the faces in it covered, until its sheet is accepted, another photo is taken or the sheet is dropped; a payload that is not a request is refused as an RPC error and changes nothing.
+
+## Where a session runs
+
+The [surfaces file](session/surfaces.json) names where a session is operated
+from, its `surface`, and what each surface can do. `web` is a web page: the
+family's page in a browser, on a phone's home screen or in the browser the
+family's app opens. `device` is an Aule device, signed in with its own key.
+
+The platform sets a session's surface once, from the route that opens it:
+`POST /v1/sessions` opens a `web` session, whoever calls it and whatever its
+body says, and a device's signed `POST /ota/session` a `device` one, the only
+route that links a device to its session. No control on a page changes it. It
+says what the session was opened for, not who is in its room: the device
+bridge joins a device to the room of any open session whose token it is given
+(`GET /ota/session/check`), an operator's `web` session in its end-to-end check
+included. The platform puts the surface in the session's dispatch as
+`surface`; a dispatch without one, such as a standalone playground room's, is
+`web`.
+
+What a session does follows from what its surface can do, never from its name:
+only the platform turns a surface into its capabilities, as this file lists
+them, and the agent and the pages act on a capability they are given, never on
+whether the surface is `device`. Logs and counts may group sessions by surface.
+A capability is listed once something reads it, with a value for every
+surface:
+
+- `camera`: the student can show the tutor something with a camera, such as
+  their homework. A device has none, so on one the platform allows no photo of
+  the homework (`homework` in `GET /v1/agent/session`), whatever the agent
+  says it can do.
+
+Others come with their first reader, such as what a surface can display
+(nothing, a screen or e-ink), turns taken with a button, or typing; a device's
+may then depend on its model as well.
+
+The same fact has older names, where it was read before this file: `via`, `web`
+or `device`, in the team's console and its Staff API, and `on_device` in the
+family app's list of a child's sessions. And "surface" means other things in
+the Playground: the design surface of each of its screens, `paper` or `ink`
+(`steps.ts`, `<html data-surface>`), a local name for the board in `app.ts`,
+and the colour token `--surface`, which the console has too.
 
 ## Device routes
 

@@ -816,6 +816,33 @@ async fn no_session_without_consent_for_voice(pool: PgPool) {
     assert_eq!(status, StatusCode::CREATED, "an operator can try the tutor with no profile");
 }
 
+/// Where a session is operated from is the route's to say, once (`surface`):
+/// what `POST /v1/sessions` opens is operated from the web, whoever opens it
+/// and whatever its body says, and the agent's job is told so. The device's
+/// own route is in `a_device_is_linked_by_its_code_and_its_key_and_then_starts_sessions`.
+#[sqlx::test(migrations = false)]
+async fn a_session_opened_through_the_api_is_operated_from_the_web(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool);
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    let ana = app.sign_in("ana@example.org", "Ana").await;
+    let for_the_child = json!({ "child_id": child, "audience": "child" });
+    // A body that names a surface has no say in it.
+    let naming_one = json!({ "child_id": child, "audience": "child", "surface": "device" });
+    let opened = [
+        // The family's page, through its server, with the guardian's token.
+        app.call(Method::POST, "/v1/sessions", Some(&ana), Some(for_the_child)).await,
+        // The team's scripts and checks, with the operator's.
+        app.admin(Method::POST, "/v1/sessions", Some(json!({ "audience": "operator" }))).await,
+        app.admin(Method::POST, "/v1/sessions", Some(naming_one)).await,
+    ];
+    for (status, session) in opened {
+        assert_eq!(status, StatusCode::CREATED, "{session}");
+        assert_eq!(app.dispatched(&session)["surface"], "web", "{session}");
+    }
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_regional_speech_locale_only_reaches_the_agent_for_its_teaching_language(pool: PgPool) {
     aule_platform::migrate(&pool).await.unwrap();
@@ -4383,6 +4410,8 @@ async fn a_device_is_linked_by_its_code_and_its_key_and_then_starts_sessions(poo
     assert!(readable.get("roomConfig").is_none());
     let dispatch = app.dispatched(&started);
     assert_eq!(dispatch["audience"], "child");
+    // Opened by the device, it is operated from the device (`surface`).
+    assert_eq!(dispatch["surface"], "device");
     assert!(dispatch.get("speech_locale").is_none());
     assert!(!readable.to_string().contains(dispatch["platform_token"].as_str().unwrap()));
 
@@ -9067,7 +9096,9 @@ async fn the_engine_reads_the_homeworks_level_from_a_photo_only_when_allowed(poo
     let pupil = Pupil { app: &app, session: id.clone(), token: token.clone(), contract: visual_contract() };
 
     // On a device, which has no camera to show the homework to, nothing is
-    // granted, whatever the setting and the agent say.
+    // granted, whatever the setting and the agent say. A session's surface is
+    // the device that opened it (`Surface::opened_by`), linked here by hand:
+    // a device's own route never opens one the engine runs.
     {
         let (session, token) = engine_session(&app, &child, fractions("homework")).await;
         let id = session["session_id"].as_str().unwrap().to_string();

@@ -45,6 +45,24 @@ test('a family can be given only a speech recognition provider the agent can hea
   for (const choice of hearings.family_choices) assert.ok(hearings.providers.includes(choice), choice);
 });
 
+test('every surface a session runs on says yes or no to the same capabilities, and the web is one', () => {
+  const contract = read<{ surfaces: Record<string, Record<string, unknown>> }>('session/surfaces.json');
+  assert.deepEqual(Object.keys(contract), ['surfaces']);
+  // A dispatch that names no surface is the web's.
+  assert.ok('web' in contract.surfaces);
+  const capabilities = Object.keys(contract.surfaces.web).sort();
+  assert.ok(capabilities.length > 0);
+  for (const [surface, can] of Object.entries(contract.surfaces)) {
+    assert.match(surface, /^[a-z]{2,16}$/);
+    // Whoever reads a capability finds it on every surface.
+    assert.deepEqual(Object.keys(can).sort(), capabilities, surface);
+    for (const [capability, value] of Object.entries(can)) {
+      assert.match(capability, /^[a-z][a-z_]{1,23}$/);
+      assert.equal(typeof value, 'boolean', `${surface}: ${capability}`);
+    }
+  }
+});
+
 const ajv = new Ajv2020({ allErrors: true, strict: true });
 addFormats(ajv);
 const validateEnvelope = ajv.compile(schema('envelope.schema.json'));
