@@ -253,6 +253,8 @@ pub struct Session {
     pub ended_at: Option<OffsetDateTime>,
     /// Whether the session engine runs the session; see `engine`.
     pub engine: bool,
+    /// Where the session is operated from; see `surface`.
+    pub surface: crate::surface::Surface,
 }
 
 impl From<crate::entity::session::Model> for Session {
@@ -266,6 +268,7 @@ impl From<crate::entity::session::Model> for Session {
             created_at: row.created_at,
             ended_at: row.ended_at,
             engine: row.engine,
+            surface: crate::surface::Surface::opened_by(row.device_id),
         }
     }
 }
