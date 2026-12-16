@@ -1,0 +1,14 @@
+# The one age release the backups use, read by install-age.sh: CI installs it,
+# and so does the server, by hand (README.md, «The pinned age»). The private
+# infrastructure repository installs the same pin on its machines: move both
+# together. .github/workflows/age-release.yml opens an issue when a newer
+# release is out.
+AGE_VERSION=1.4.0
+# sha256 of age-v1.4.0-linux-amd64.tar.gz, from FiloSottile/age's release.
+# Verified on 2026-12-16: it is the digest GitHub records for that asset, and
+# the release's Sigsum proof (the .proof beside it) holds for the file, checked
+# as sigsum-verify v0.13.1 checks it, with age's release keys (SIGSUM.md in
+# age's repository) and policy sigsum-generic-2025-1: the leaf signed by age's
+# key, the tree head by the log, cosigned by 3 of 3 witnesses (2 needed), and
+# the leaf included in that tree.
+AGE_SHA256=63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd

@@ -9,6 +9,7 @@ What runs on aule-prod outside the containers, kept here so a new server can be 
 | `aule-smoke.sh` | (run from the checkout, `/opt/aule-sw/infra/server/aule-smoke.sh`) | What to run right after a deploy: every service up and answering, the worker on the platform's image, and a name read as a child's name is ([After a deploy](#after-a-deploy)) |
 | `aule-origin-guard.sh`, `aule-origin-guard.service` | `/etc/aule/aule-origin-guard.sh`, `/etc/systemd/system/aule-origin-guard.service` | Keeps this repository's ports behind the Cloudflare Tunnel (8090, 8092) closed to everyone but this machine, from boot; `--cloudflare` is the way back. The store's port (8080) is ufw's |
 | `aule-backup.sh` | `/etc/aule/aule-backup.sh` | Backup of the database every hour, compressed and encrypted with age, and copied to a bucket when one is set; plain `.sql.gz` while no recipients file is set ([Encrypted hourly backups](#encrypted-hourly-backups)) |
+| `install-age.sh`, `age.version` | `/usr/local/bin/age`, `age-keygen`, `age-inspect` | Installs the age release the backups use, pinned by version and sha256 ([The pinned age](#the-pinned-age)) |
 | `aule-backup-prune.sh` | `/etc/aule/aule-backup-prune.sh` | Keeps the 168 newest backups, seven days, and deletes the rest ([Retention](#retention)) |
 | `aule-backup-fetch.sh` | `/etc/aule/aule-backup-fetch.sh` | The one command the home server's backup key runs: its nightly fetch, read-only, and a note of when it finished |
 | `RESTORE.md` | `/etc/aule/RESTORE.md` | How to restore one |
@@ -557,14 +558,19 @@ AULE_RESTORE_IDENTITY=/etc/aule/backup-restore-test.key
 AULE_BACKUP_BUCKET=gs://<bucket>
 ```
 
-- `AULE_BACKUP_RECIPIENTS` names a file of age public keys (`age1…`), one a
-  line, `#` comments allowed: the founders' offline key, whose private half is
-  never on a server, and the restore-test key. Each dump is encrypted to both,
-  and either opens it. Named but missing, unreadable or with fewer than two
-  keys, the backup stops before it reads the database and the log says why:
-  there is no plaintext dump in its place. Not named, or with no settings
-  file, the dump is a plain `aule-<stamp>.sql.gz` as before the encryption,
-  and the log has one warning line for it. That is for a server not set up yet.
+- `AULE_BACKUP_RECIPIENTS` names a file of post-quantum age public keys
+  (`age1pq1…`, hybrid ML-KEM-768 + X25519), one a line, `#` comments allowed:
+  the founders' offline key, whose private half is never on a server, and the
+  restore-test key. Each dump is encrypted to both, and either opens it. Every
+  key must be post-quantum, so that a copy taken off the server today cannot
+  be opened by a quantum computer later; age refuses to mix them with classic
+  keys (`age1…` without `pq1`). Named but missing, unreadable, with fewer
+  than two keys, with post-quantum and classic keys mixed, or with post-quantum
+  keys and an age older than 1.3 ([The pinned age](#the-pinned-age)), the
+  backup stops before it reads the database and the log says why: there is no
+  plaintext dump in its place. Not named, or with no settings file, the dump
+  is a plain `aule-<stamp>.sql.gz` as before the encryption, and the log has
+  one warning line for it. That is for a server not set up yet.
 - `AULE_RESTORE_IDENTITY` names the restore-test key's private half, which
   only the [weekly restore](#weekly-restore) reads. Root's, group `aule-admin`,
   mode 640: the check refuses a key others can read or the group can write.
@@ -578,27 +584,32 @@ AULE_BACKUP_BUCKET=gs://<bucket>
   always; the next hour's dump is copied on its own, and the failed one is not
   tried again. An unencrypted dump is never copied (`upload refused`).
 
-To set it up, as root on the server, with the scripts copied to /tmp. Install
-the watch that counts a `.sql.gz.age` as a backup (`infra/watch`) first, or it
-alerts seven hours after the last plain dump:
+To set it up, as root on the server, with the scripts and `age.version` copied
+to /tmp. Install the watch that counts a `.sql.gz.age` as a backup
+(`infra/watch`) first, or it alerts seven hours after the last plain dump:
 
 ```sh
-apt-get install --yes age
+# The pinned age, checked against its sha256; Debian's is too old (The pinned age)
+bash /tmp/install-age.sh
 install -o root -g aule-admin -m 750 /tmp/aule-backup-prune.sh /etc/aule/aule-backup-prune.sh
 install -o root -g aule-admin -m 750 /tmp/aule-restore-check.sh /etc/aule/aule-restore-check.sh
 cp -p /etc/aule/aule-backup.sh /etc/aule/aule-backup.sh.before-encryption
 install -o root -g aule-admin -m 750 /tmp/aule-backup.sh /etc/aule/aule-backup.sh
-# The restore-test key; the last command prints its public half
+# The restore-test key, post-quantum as age-keygen makes them from 1.4 on;
+# the last command prints its public half, age1pq1…
 age-keygen -o /etc/aule/backup-restore-test.key
 chown root:aule-admin /etc/aule/backup-restore-test.key
 chmod 640 /etc/aule/backup-restore-test.key
 age-keygen -y /etc/aule/backup-restore-test.key
 ```
 
-Put that public key and the founders' (`age-keygen -y` on their offline machine
-prints it) in `/etc/aule/backup-recipients.txt` (root, mode 644), and write
-`backup.env`. Then, as `aule-admin`, make one backup and test it: the first
-must write a `.sql.gz.age` with no warning, the second end with `PASS`.
+Put that public key and the founders' in `/etc/aule/backup-recipients.txt`
+(root, mode 644), and write `backup.env`. The founders' key is post-quantum
+too, made on their offline machine with age 1.3 or newer: `age-keygen` from
+1.4 on (`age-keygen -pq` in 1.3), and `age-keygen -y` prints its public half,
+which starts with `age1pq1`. A classic founders' key made before cannot stay
+beside it. Then, as `aule-admin`, make one backup and test it: the first must
+write a `.sql.gz.age` with no warning, the second end with `PASS`.
 
 ```sh
 sudo -u aule-admin /etc/aule/aule-backup.sh
@@ -612,11 +623,46 @@ bucket last, once the private repository has made it, and check the
 `AULE_BACKUP_RECIPIENTS` goes back to plain dumps; the restore check, the prune
 and the home server's copy take both.
 
-Test without a server, a database or a bucket (age installed):
+Test without a server, a database or a bucket, on Linux with the pinned age
+installed (its `age-keygen` makes the post-quantum keys the tests expect):
 
 ```sh
 python3 -m unittest discover -s infra/server -p 'test_backup.py' -v
 ```
+
+### The pinned age
+
+The server, CI and the private infrastructure repository's machines run one
+age release, the official Linux amd64 build: `age.version` holds its version
+and the sha256 of its archive, and `install-age.sh` downloads it from age's
+GitHub release, refuses it unless the sha256 is that one, and installs `age`,
+`age-keygen` and `age-inspect` in `/usr/local/bin`, first in the backup's
+`PATH` (aule-admin's crontab, [Weekly restore](#weekly-restore)). Debian 13
+ships age 1.2.1, which cannot encrypt to post-quantum keys. If an earlier
+version of these steps installed it, remove it (`apt-get remove --yes age`)
+so that `age` is the pinned one for everyone. `age.version` says how its sha256
+was verified: the digest GitHub records for the archive, and the release's
+Sigsum proof, a transparency log's record that age's own key signed it.
+
+Each week `.github/workflows/age-release.yml` compares the pin with age's
+latest release, and when that is newer opens an issue titled
+`age X.Y.Z is out: bump the pin here and in the infra repo`. To move the pin:
+
+1. Read the release notes for changes to keys, recipients or the command line.
+2. Download `age-vX.Y.Z-linux-amd64.tar.gz` and its `.proof` from the release,
+   check the proof as age's `SIGSUM.md` shows (`sigsum-verify` with age's keys
+   and the policy it names), and take the archive's sha256.
+3. Put the version and the sha256 in `age.version`, with the date of the check
+   in its comment. CI installs it and runs the backup tests and the restore
+   check with it.
+4. Move the private infrastructure repository's pin to the same two values.
+5. Once merged, run `install-age.sh` on the server (with `age.version` beside
+   it), then `backup-tests.sh` from a machine with both SSH aliases: its first
+   check is that the server's age is the pinned one.
+
+Dumps encrypted to classic keys, made before the keys were post-quantum, are
+pruned within seven days, here, on the home server and in the bucket: keep the
+classic founders' key until then to open them, then destroy it.
 
 ## The home server's fetch
 
