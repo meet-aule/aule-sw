@@ -180,7 +180,7 @@ which takes a guardian's bearer only.
 | `POST /v1/auth/signout` | Ends this session |
 | `GET`, `PUT /v1/me` | The guardian, their children, unread notices; language and whether notices are emailed or pushed. `GET` also lists what a family's page offers: the `subjects` to reinforce, and `school_methods`, the [methods a child's school may teach with](#the-schools-method) by subject (`[{subject, family_subject, methods: [{id, name, for_families}]}]`, the national curriculum first; empty when the content package has none) |
 | `DELETE /v1/me` | Erases the family and everything derived from it, the events written about it and its pending sign-in codes included. Needs the email typed again. Two things stay, on purpose: the consent records, as proof of what was agreed (below), and the accounting records of what was paid ([BILLING.md](BILLING.md)) |
-| `GET /v1/me/plan` | The family's plan and what is left of it: `plan` (`trial`, `paid`, `granted`, `none`, `team`, `free` or `waitlist`), when it ends, the sessions `used`, `allowed` and `left` in its `period` (`trial`, the whole trial, or `week`, any seven days; `allowed` and `left` null when nothing caps them), the price, its `tier` (or, without a plan, the one it would buy), the minutes of its sessions in the last 30 days `minutes_used`, and `minutes_allowed` and `minutes_left` under a tier with hours (null otherwise), `waitlist`: whether it waits for the closed beta, and `team`: whether the signed-in person is on Aule's team |
+| `GET /v1/me/plan` | The family's plan and what is left of it: `plan` (`trial`, `paid`, `granted`, `none`, `team`, `free` or `waitlist`), when it ends, the sessions `used`, `allowed` and `left` in its `period` (`trial`, the whole trial, or `week`, any seven days; `allowed` and `left` null when nothing caps them), the price, its `tier` (or, without a plan, the one it would buy), the minutes of its sessions in the last 30 days `minutes_used`, and `minutes_allowed` and `minutes_left` under a tier with hours (null otherwise), `waitlist`: whether it waits for the closed beta, `team`: whether the signed-in person is on Aule's team, and `campaign`: whether the family signed up from a campaign's link (`signin::is_campaign`), which the page then tells no count of its trial |
 | `GET /v1/notices`, `POST /v1/notices/{id}/read` | What the family has been told |
 | `PUT`, `DELETE /v1/push/tokens` | The app registers this phone for pushes each time it starts, and forgets it on sign-out. Body: `{"token", "platform"}` with `android`, `ios` or `web` |
 
@@ -241,7 +241,11 @@ a family came from, which the playground passes on from `?src=` on its page. A
 new family keeps it when it is a short code of lower-case letters, digits and
 hyphens that starts with a letter, 24 at most (`signin::source_code`, and a
 check in the database). Anything else is dropped and the sign-in goes on; a
-family that already exists keeps the one it came with.
+family that already exists keeps the one it came with. A campaign's code, `fb`
+or `wa` and two digits (a Facebook or WhatsApp group's post,
+`signin::is_campaign`), is one such code, and its family came for a free
+session, not for a trial of so many: it is told no count of its trial and not
+that it ended ([below](#email-format-and-opting-out)).
 
 ### Children and learning (guardian for their family, or operator)
 
@@ -938,7 +942,8 @@ additions go only in the summary email, never in the in-app summary, and only
 for the child's own sessions (a team member's session with the child adds
 neither):
 
-- The family's remaining trial sessions go with the child's first summary.
+- The family's remaining trial sessions go with the child's first summary,
+  except to a family from a campaign's link, which is told no count.
 - What to reinforce goes once, with the first summary of a session in which
   the child answered a challenge. It names up to three skills the child got
   at least one answer wrong on in that session and has not mastered, the
@@ -969,6 +974,8 @@ avoiding duplicate mail if the worker stops during delivery.
 With open enrollment a plan does not pause the trial, and its sessions count
 as the trial's. A trial that shared any of its days with a plan, paid or
 granted, is claimed without mail: what ended for that family was the plan.
+The trial of a family from a campaign's link is claimed without mail too: it
+was never told of a trial of so many sessions.
 
 Family notices include an action and an unsubscribe button. The latter
 reaches `AULE_MAIL_PUBLIC_URL/unsubscribe` (default: the public session

@@ -435,6 +435,74 @@ async fn paid_granted_team_waiting_and_unsubscribed_families_are_not_sent_an_off
     assert!(app.mail.sent.lock().unwrap().is_empty());
 }
 
+// A family from a campaign's link (`signin::is_campaign`) came for a free
+// session, not for a trial of so many: the page is told so, its first summary
+// says what to reinforce and no count, and the end of its trial is seen without
+// mail. A family from a link that is not a campaign's is told both, as before.
+#[sqlx::test(migrations = false)]
+async fn a_campaign_family_is_told_what_to_reinforce_and_nothing_of_its_trial(pool: PgPool) {
+    let (app, child) = setup(pool).await;
+    another_guardian(&app).await;
+    let (linked_token, linked) = family_ready(&app, "linked@example.org").await;
+    learning::upsert_skills(&app.state.db, &fractions()).await.unwrap();
+    // The first came from a Facebook group's post, the other from a school's link.
+    sqlx::query(
+        "update families set source = case when id = (select family_id from children where id = $1::uuid)
+                                           then 'fb01' else 'colegio-2' end",
+    )
+    .bind(&child)
+    .execute(&app.state.pool)
+    .await
+    .unwrap();
+    let campaign_token = app.sign_in("family@example.org", "Tutor").await;
+    for (token, campaign) in [(&campaign_token, true), (&linked_token, false)] {
+        let (_, plan) = app.call(Method::GET, "/v1/me/plan", Some(token.as_str()), None).await;
+        // The trial is counted all the same: only what the family is told changes.
+        assert_eq!(
+            (plan["plan"].as_str(), plan["left"].as_i64(), plan["campaign"].as_bool()),
+            (Some("trial"), Some(4), Some(campaign))
+        );
+    }
+
+    for student in [&child, &linked] {
+        let first = app.past_session(student, "3 days", 12).await;
+        answered(&app, &first, "example.2", &[false, false, true, false]).await;
+        review(&app, &first).await;
+    }
+    app.mail.sent.lock().unwrap().clear();
+    app.deliver_events().await;
+    let mail = app.mail.sent.lock().unwrap().clone();
+    assert_eq!(mail.len(), 3);
+    let to = |address: &str| mail.iter().find(|(to, _, _)| to == address).unwrap().2.clone();
+    // What to reinforce stays, and only the mail's links follow it: no count, in either language.
+    let spanish = to("family@example.org");
+    assert!(
+        spanish.contains("\n\nPara reforzar\n• Cuartos\n\nAule: https://example.org/session/\n"),
+        "{spanish}"
+    );
+    assert!(!spanish.contains("gratis"), "{spanish}");
+    let english = to("other@example.org");
+    assert!(!english.contains("free session"), "{english}");
+    let told = to("linked@example.org");
+    assert!(told.contains("\n\nPara reforzar\n• Cuartos\n\nTe quedan 3 sesiones gratis."), "{told}");
+
+    // Each uses its four sessions: both trials end, and only the other family is told.
+    for student in [&child, &linked] {
+        for ago in ["2 days", "1 day", "5 hours"] {
+            app.past_session(student, ago, 12).await;
+        }
+    }
+    app.mail.sent.lock().unwrap().clear();
+    notices::tell_trials_over(&app.state).await.unwrap();
+    notices::tell_trials_over(&app.state).await.unwrap();
+    let mail = app.mail.sent.lock().unwrap().clone();
+    assert_eq!(mail.len(), 1, "{mail:?}");
+    assert_eq!(mail[0].0, "linked@example.org");
+    assert!(mail[0].2.contains("?billing=return"), "{}", mail[0].2);
+    // The campaign family's end is seen all the same, so it is not looked at again.
+    assert_eq!(app.count("select count(*) from families where trial_end_seen_at is not null").await, 2);
+}
+
 async fn past_plan(app: &App, child: &str, from: &str, until: &str) {
     sqlx::query(
         "insert into subscriptions (id, family_id, plan, starts_at, ends_at)

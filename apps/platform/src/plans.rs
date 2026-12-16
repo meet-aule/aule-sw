@@ -618,6 +618,18 @@ async fn accepted(db: &impl ConnectionTrait, family_id: Uuid) -> ApiResult<bool>
     Ok(at.flatten().is_some())
 }
 
+/// Whether the family signed up from a campaign's link (`signin::is_campaign`).
+/// One that is not there did not.
+pub(crate) async fn from_campaign(db: &impl ConnectionTrait, family_id: Uuid) -> ApiResult<bool> {
+    let source: Option<Option<String>> = family::Entity::find_by_id(family_id)
+        .select_only()
+        .column(family::Column::Source)
+        .into_tuple()
+        .one(db)
+        .await?;
+    Ok(source.flatten().as_deref().is_some_and(crate::signin::is_campaign))
+}
+
 /// Whether the family waits to be let into the closed beta: the beta is
 /// closed, the family is not the team's, and the team has not accepted it.
 /// With `AULE_CLOSED_BETA` off, no family waits.
@@ -1073,8 +1085,10 @@ pub async fn admit(state: &AppState, family_id: Uuid) -> ApiResult<()> {
     }
 }
 
-/// The signed-in family's plan and what is left of it, and whether the person
-/// is on Aule's team (the page then shows the way to the team's console).
+/// The signed-in family's plan and what is left of it, whether the person is
+/// on Aule's team (the page then shows the way to the team's console), and
+/// whether the family came from a campaign's link (the page then says no count
+/// of its trial).
 pub async fn mine(guardian: Guardian, State(state): State<AppState>) -> ApiResult<Json<Value>> {
     let standing = standing(&state, guardian.family_id, crate::when::now()).await?;
     let email: Option<String> = guardian::Entity::find_by_id(guardian.id)
@@ -1085,6 +1099,7 @@ pub async fn mine(guardian: Guardian, State(state): State<AppState>) -> ApiResul
         .await?;
     let mut answer = standing.json();
     answer["team"] = json!(email.is_some_and(|email| state.config.admin_emails.contains(&email)));
+    answer["campaign"] = json!(from_campaign(&state.db, guardian.family_id).await?);
     Ok(Json(answer))
 }
 

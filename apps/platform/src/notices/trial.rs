@@ -1,6 +1,8 @@
 //! Add the family's free sessions and what to reinforce to a student's early
 //! summaries, and email a family once when its trial ends. No sales message is
-//! stored in the child's history.
+//! stored in the child's history. A family from a campaign's link
+//! (`signin::is_campaign`) came for a free session, not for a trial of so
+//! many: it is told what to reinforce, and nothing of its trial.
 
 use std::collections::BTreeSet;
 
@@ -33,7 +35,8 @@ enum Reinforce {
 /// What a summary email adds to the summary in the app.
 pub(super) struct Extras {
     reinforce: Option<Reinforce>,
-    /// The family's free sessions left, with the student's first summary.
+    /// The family's free sessions left, with the student's first summary;
+    /// none for a campaign's family.
     left: Option<i64>,
 }
 
@@ -75,6 +78,7 @@ impl Extras {
 /// member's session with the child carries none):
 /// - The free sessions left go with the student's first summary, whichever
 ///   session it tells of. A session the child said nothing in has no summary.
+///   A campaign's family is told no count.
 /// - What to reinforce goes once, with the first summary of a session the
 ///   student answered in. A summary with no answers leaves it for a later one.
 ///   While no session of the student's has answers, their first summary says
@@ -120,7 +124,7 @@ pub(super) async fn summary_extras(
     }
     let now = when::now();
     let first = !flag("summarised_before")?;
-    let left = if first {
+    let left = if first && !plans::from_campaign(db, family_id).await? {
         let standing = plans::standing(state, family_id, now).await?;
         match standing.plan {
             Plan::Trial | Plan::None => standing.left(),
@@ -186,6 +190,12 @@ pub async fn tell_trials_over(state: &AppState) -> ApiResult<()> {
             if !plans::claim_trial_end(state, family_id).await? {
                 continue;
             }
+            // A campaign's family was never told of a trial of so many
+            // sessions, so it is not told that one ended. It is seen and not
+            // written to.
+            if plans::from_campaign(&state.db, family_id).await? {
+                continue;
+            }
             // Open enrollment does not pause a trial for a plan, and counts the
             // plan's sessions as the trial's. A trial that shared its days with
             // a plan did not end as a trial: what ended for that family was the
@@ -211,5 +221,43 @@ pub async fn tell_trials_over(state: &AppState) -> ApiResult<()> {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A summary's text as a guardian reads it by email.
+    fn mailed(extras: &Extras, language: &str) -> String {
+        let mut text = "Resumen.".to_string();
+        extras.append(language, &mut text);
+        text
+    }
+
+    fn topics(left: Option<i64>) -> Extras {
+        Extras { reinforce: Some(Reinforce::Topics(vec!["Cuartos".into()])), left }
+    }
+
+    #[test]
+    fn a_first_summary_without_the_count_says_what_to_reinforce_and_nothing_of_a_trial() {
+        // As a campaign's family reads it (`summary_extras`): what to
+        // reinforce, in Spanish, and nothing after it.
+        assert_eq!(mailed(&topics(None), "es"), "Resumen.\n\nPara reforzar\n• Cuartos");
+        let later = Extras { reinforce: Some(Reinforce::Later), left: None };
+        assert_eq!(mailed(&later, "es"), format!("Resumen.\n\n{TO_REINFORCE_LATER}"));
+        let nothing = Extras { reinforce: Some(Reinforce::Topics(vec![])), left: None };
+        assert_eq!(mailed(&nothing, "es"), format!("Resumen.\n\n{NOTHING_TO_REINFORCE}"));
+        assert_eq!(mailed(&topics(None), "en"), "Resumen.");
+        // Any other family on its trial reads the count last, in its language.
+        assert_eq!(
+            mailed(&topics(Some(3)), "es"),
+            "Resumen.\n\nPara reforzar\n• Cuartos\n\nTe quedan 3 sesiones gratis."
+        );
+        assert_eq!(
+            mailed(&topics(Some(0)), "es"),
+            "Resumen.\n\nPara reforzar\n• Cuartos\n\nNo te quedan sesiones gratis."
+        );
+        assert_eq!(mailed(&topics(Some(1)), "en"), "Resumen.\n\nYou have 1 free session left.");
     }
 }
