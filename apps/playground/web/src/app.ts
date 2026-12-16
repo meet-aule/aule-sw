@@ -541,6 +541,11 @@ let reportsLeft = MAX_REPORTS;
 function report(note: string) {
   if (reportsLeft <= 0) return;
   reportsLeft -= 1;
+  sendReport(note);
+}
+
+/** `note` and the browser (browserNote) to the server's log, as plain words; nothing waits for it. */
+function sendReport(note: string) {
   const body = `${note}; ${browserNote()}`.replace(/[^\w .;:/-]/g, "").slice(0, 120);
   fetch("api/session/report", { method: "POST", headers: { "Content-Type": "text/plain" }, body }).catch(() => undefined);
 }
@@ -1618,6 +1623,83 @@ $("board-speed").addEventListener("change", () => boardHistory.setSpeed(Number($
 $("board-print").addEventListener("click", () => printBoardSteps(boardHistory.steps, sessionLanguage()));
 $("board").addEventListener("click", event => selectVisualPart(event, progressiveBoard));
 $("board").addEventListener("keydown", event => selectVisualPart(event, progressiveBoard));
+
+// --- "Actualizar pizarra": a temporary patch ------------------------------------------
+//
+// Sometimes the board does not follow the tutor to a new exercise by itself, and why is still
+// open. Until it is fixed the student can bring the board up to date from what this page holds or
+// can already ask for: the newest drawing it received, drawn again (out of a step it was going back
+// over, as "Volver al directo" does), and in a session the engine runs, the platform's step asked
+// for now, with its exercise put on the card even where the page did not hear Aule pose it
+// (posedCard). Nothing new is asked of the tutor. A reload that finds nothing, or fails, leaves the
+// board as it was and says nothing to the child. Remove this with the bug's fix.
+let reloading = false;
+// "Actualizando…" stays this long at the least, so a reload that is done at once is still seen.
+const RELOAD_SHOWN_MS = 800;
+// The first taps of a session go to the server's log as plain words (sendReport): how often the
+// board missed, and what the reload found. Nothing of the child's.
+const RELOADS_REPORTED = 3;
+let reloadsFor: string | null = null;
+let reloadsLeft = 0;
+
+/** Brings the board up to date (above); says what it found, in plain words for the log. */
+async function refreshBoard() {
+  const reviewing = boardHistory.selected !== null;
+  if (reviewing) boardHistory.follow();
+  else if (boardHistory.live) {
+    drawBoardFrame(boardHistory.live, false);
+    showStage();
+  }
+  const note = `board reload; ${engineBoard ? "engine" : "tutor"}; reviewing ${reviewing ? "yes" : "no"}`;
+  const id = sessionId;
+  if (!engineBoard || !id) return note;
+  try {
+    await showStep(id);
+  } catch {
+    // The platform did not answer: the card stays as it is, and the poll carries on.
+    return `${note}; step failed`;
+  }
+  const waited = id === sessionId && cardWaiting !== null;
+  if (waited && cardWaiting) presentCard(cardWaiting);
+  return `${note}; card waited ${waited ? "yes" : "no"}`;
+}
+
+/** "Actualizar pizarra" in the session's language; "Actualizando…", and not to be pressed, while it works. */
+function showReload() {
+  const language = sessionLanguage();
+  const text = wordsIn(language, reloading ? "session.board_reloading" : "session.board_reload");
+  const button = $("board-reload");
+  $("board-reload-label").textContent = text;
+  button.setAttribute("aria-label", text);
+  button.setAttribute("aria-disabled", String(reloading));
+  button.lang = language;
+}
+
+$("board-reload").addEventListener("click", async () => {
+  if (reloading || current() !== "session") return;
+  reloading = true;
+  showReload();
+  const started = performance.now();
+  let note: string;
+  try {
+    note = await refreshBoard();
+  } catch {
+    note = "board reload; error";
+  }
+  if (reloadsFor !== sessionId) {
+    reloadsFor = sessionId;
+    reloadsLeft = RELOADS_REPORTED;
+  }
+  if (reloadsLeft > 0) {
+    reloadsLeft -= 1;
+    sendReport(note);
+  }
+  setTimeout(() => {
+    reloading = false;
+    showReload();
+  }, Math.max(0, RELOAD_SHOWN_MS - (performance.now() - started)));
+});
+onShow("session", showReload);
 
 /**
  * What the stage shows (D30): the camera while it is on, else the ways to take a photo of the
