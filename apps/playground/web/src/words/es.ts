@@ -506,6 +506,9 @@ export default {
     limit_trial_used_app: "Usaste tus 4 sesiones gratis.",
     // Under free access, the day's ceiling: nothing is charged, today or tomorrow.
     limit_free_day_used: "Hoy tu familia ya usó todas sus sesiones. Aule los espera mañana, sin costo, como siempre.",
+    // Aule's free minutes of the day, every family's without a plan together
+    // (the platform's AULE_UNPAID_MINUTES_PER_DAY): what happened and when to come back.
+    limit_free_today_full: "Por hoy ya no quedan sesiones gratis. Aule los espera mañana.",
     limit_week_used: "Ya usaste las sesiones del plan Aule de estos 7 días. Cada una vuelve a los 7 días de usarla.",
     limit_trial_over: "Tu prueba venció. Mira «Pagos».",
     limit_trial_over_app: "Tu prueba venció.",

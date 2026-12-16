@@ -16,6 +16,8 @@ the hosted checkout; shipping details remain in Aule and its company email.
   With the default settings (`AULE_CLOSED_BETA=0` and `AULE_FREE_ACCESS=0`),
   [trial and plan limits](README.md#api) apply. The trial includes 4 sessions
   within 30 days of the first session that counts.
+  `AULE_UNPAID_MINUTES_PER_DAY` can cap the minutes that all the families
+  without a plan, on their trial or under free access, take in a day.
 - The [family guides](../playground/README.md) describe the S/59 monthly
   plan with three sessions in any seven days. The team manages tiers in
   the console. Changes there do not update the guides automatically.

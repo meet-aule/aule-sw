@@ -170,3 +170,32 @@ test("a start refused because the service is full does not cost the family one o
     counting.close();
   }
 });
+
+test("a start refused because Aule's free minutes of the day are used is said as a plan's limit and costs no day's session", async () => {
+  // The platform's AULE_UNPAID_MINUTES_PER_DAY: nothing was opened. Here the page allows one session a day.
+  const url = `http://127.0.0.1:${(platform.address() as AddressInfo).port}`;
+  const counting = createPlayground(readSettings({ ...COMPLETE, AULE_PLATFORM_URL: url, AULE_ADMIN_TOKEN: "admin", PLAYGROUND_DAILY_SESSIONS: "1" }));
+  await new Promise<void>((resolve) => counting.listen(0, "127.0.0.1", resolve));
+  const start = () =>
+    fetch(`http://127.0.0.1:${(counting.address() as AddressInfo).port}/playground/api/session`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...as(FAMILY_TOKEN) },
+      body: JSON.stringify({ student_id: STUDENT, language: "es" }),
+    });
+  try {
+    sessions = { status: 402, body: { error: { code: "plan_limit", message: "free_today_full" } } };
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const refused = await start();
+      assert.deepEqual([refused.status, await refused.json()], [402, { error: "plan_limit", reason: "free_today_full" }], `attempt ${attempt + 1}`);
+    }
+    // Once there are minutes again, the same request starts the day's one session, and that one counts.
+    sessions = { status: 201, body: { session_id: "01a1f5f4-ede7-7028-a524-9d8e2f36b9aa", serverUrl: "wss://x", token: "jwt", room: "r", agentName: "aule-tutor", expiresInSeconds: 600 } };
+    const started = await start();
+    assert.equal(started.status, 200, await started.clone().text());
+    assert.equal(asked, 4);
+    const again = await start();
+    assert.deepEqual([again.status, await again.json()], [429, { error: "daily_limit" }]);
+  } finally {
+    counting.close();
+  }
+});
