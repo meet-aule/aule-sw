@@ -10,7 +10,6 @@ from aule_agent.homework import Course, Reading
 from aule_agent.platform import (
     FLAG_COOLDOWN_SECONDS,
     HOMEWORK_TIMEOUT_SECONDS,
-    MAX_FLAGS_IN_FLIGHT,
     MAX_PENDING_TURNS,
     Platform,
     PlatformSession,
@@ -449,6 +448,7 @@ async def test_a_flag_is_posted_in_the_background_with_fixed_vocabulary_only():
             "POST",
             FLAGS,
             {
+                "seq": 0,
                 "gate": "physical_safety",
                 "action": "adult_help",
                 "categories": ["physical_hazard", "violence"],
@@ -537,25 +537,57 @@ async def test_a_child_telling_of_harm_is_flagged_apart_from_a_hazard_in_the_sam
     await settle(platform)
 
     assert [call[2] for call in send.calls] == [
-        {"gate": "physical_safety", "action": "adult_help", "categories": ["physical_hazard"]},
-        {"gate": "physical_safety", "action": "adult_help", "categories": ["harm_disclosure"]},
+        {
+            "seq": 0,
+            "gate": "physical_safety",
+            "action": "adult_help",
+            "categories": ["physical_hazard"],
+        },
+        {
+            "seq": 1,
+            "gate": "physical_safety",
+            "action": "adult_help",
+            "categories": ["harm_disclosure"],
+        },
     ]
 
 
-async def test_a_flag_that_did_not_arrive_does_not_use_up_the_cooldown():
-    send = Recorder(RuntimeError("down"), {})
+async def test_a_flag_that_did_not_arrive_is_sent_again_with_its_number_until_it_does(
+    monkeypatch,
+):
+    monkeypatch.setattr("aule_agent.platform.FLAG_RETRY_SECONDS", 0.001)
+    send = Recorder(RuntimeError("down"), Refused(503), {})
+    platform = Platform(SESSION, send)
+
+    platform.flag("moderation_input", "support", ["self_harm"])
+    # The same topic again is the same flag, already waiting: not a second one.
+    platform.flag("moderation_input", "support", ["self_harm"])
+    await settle(platform)
+
+    # An outage and a busy platform are tried again, with the same number, which
+    # the platform keeps once.
+    assert [call[1] for call in send.calls] == [FLAGS, FLAGS, FLAGS]
+    assert {call[2]["seq"] for call in send.calls} == {0}
+    assert platform._pending_flags == []
+
+
+async def test_a_flag_refused_for_good_is_not_tried_again():
+    send = Recorder(Refused(400), {})
     platform = Platform(SESSION, send)
 
     platform.flag("moderation_input", "support", ["self_harm"])
     await settle(platform)
-    platform.flag("moderation_input", "support", ["self_harm"])
-    await settle(platform)
 
-    assert [call[1] for call in send.calls] == [FLAGS, FLAGS]
+    assert [call[1] for call in send.calls] == [FLAGS]
+    assert platform._pending_flags == []
 
 
-async def test_flags_in_flight_are_bounded_and_the_end_does_not_wait_for_them(monkeypatch):
+async def test_flags_wait_in_one_queue_and_the_end_tries_them_for_a_bounded_time(
+    monkeypatch, caplog
+):
     monkeypatch.setattr("aule_agent.platform.FLAG_TIMEOUT_SECONDS", 0.01)
+    monkeypatch.setattr("aule_agent.platform.FLAG_RETRY_SECONDS", 0.001)
+    monkeypatch.setattr("aule_agent.platform.END_FLUSH_TIMEOUT_SECONDS", 0.05)
     calls = []
 
     async def send(method, path, body, timeout):
@@ -569,12 +601,49 @@ async def test_flags_in_flight_are_bounded_and_the_end_does_not_wait_for_them(mo
     for category in categories:
         platform.flag("moderation_input", "redirect", [category])
     await asyncio.sleep(0)
-    assert calls == [FLAGS] * MAX_FLAGS_IN_FLIGHT
+    # One at a time, oldest first: the others wait their turn.
+    assert calls == [FLAGS]
+    assert [flag["seq"] for flag in platform._pending_flags] == [0, 1, 2, 3, 4, 5]
 
-    await platform.end()
+    await asyncio.wait_for(platform.end(), timeout=1)
 
     assert calls[-1] == "/v1/agent/session/end"
-    assert all(task.cancelled() for task in platform._flags)
+    assert all(task.done() for task in platform._flags)
+    assert "session ended with unsent flags" in caplog.text
+
+
+async def test_a_flag_only_the_team_is_told_of_always_waits(monkeypatch):
+    monkeypatch.setattr("aule_agent.platform.MAX_PENDING_FLAGS", 2)
+
+    async def send(method, path, body, timeout):
+        await asyncio.Event().wait()
+
+    platform = Platform(SESSION, send)
+    for category in ["violence", "hate", "harassment"]:
+        platform.flag("moderation_input", "redirect", [category])
+    platform.flag("moderation_input", "support", ["self_harm", "sexual/minors"])
+
+    # Past the bound a flag is dropped, unless only the team is told of it.
+    assert [flag["categories"] for flag in platform._pending_flags] == [
+        ["violence"],
+        ["hate"],
+        ["self_harm", "sexual/minors"],
+    ]
+    for task in platform._flags:
+        task.cancel()
+    await asyncio.gather(*platform._flags, return_exceptions=True)
+
+
+async def test_flags_are_sent_as_the_session_ends_even_if_the_platform_refused_it():
+    send = Recorder()
+    platform = Platform(SESSION, send)
+    platform.gone = True
+
+    platform.flag("physical_safety", "adult_help", ["harm_disclosure"])
+    await platform.end()
+
+    # What a gate stopped is what the team must hear of; nothing else is sent.
+    assert [call[1] for call in send.calls] == [FLAGS]
 
 
 async def test_a_plan_that_arrives_late_reaches_the_tutor_once_and_before_guidance():
