@@ -24,6 +24,10 @@ pub struct Config {
     pub agent_hearing: Option<String>,
     pub session_minutes: u32,
     pub agent_max_minutes: Option<u32>,
+    /// How long a campaign family's first session lasts, its first hour
+    /// (`sessions::SessionPace`); none when it lasts as any other. Never past
+    /// `agent_max_minutes`, the ceiling at which the agent ends every session.
+    pub first_hour_minutes: Option<u32>,
     /// Minutes of work after which a break is offered.
     pub break_every_minutes: u32,
     /// Hours a transcript is kept when the guardian agreed to keep it.
@@ -281,6 +285,9 @@ impl Config {
         let session_minutes = whole("AULE_SESSION_MINUTES", 20, 1, 120);
         let agent_max_minutes =
             get("AULE_SESSION_MAX_MINUTES").map(|_| whole("AULE_SESSION_MAX_MINUTES", 120, 1, 120));
+        // Left out, there is no first hour; at most as long as the engine runs a session.
+        let first_hour_minutes = get("AULE_FIRST_HOUR_MINUTES")
+            .map(|_| whole("AULE_FIRST_HOUR_MINUTES", 60, 1, crate::engine::MAX_SESSION_MINUTES));
         let break_every_minutes = whole("AULE_BREAK_EVERY_MINUTES", 30, 5, 120);
         let transcript_hours = whole("AULE_TRANSCRIPT_HOURS", 24, 1, 24);
         let engine_homework = whole("AULE_ENGINE_HOMEWORK", 0, 0, 1) as u8;
@@ -635,6 +642,13 @@ impl Config {
             ));
         }
 
+        // The agent ends every session at its own ceiling, which it reads from the
+        // same setting (15 minutes outside primary when left out): a first hour
+        // past it would be cut short.
+        if first_hour_minutes.is_some_and(|minutes| agent_max_minutes.is_none_or(|max| max < minutes)) {
+            problems.push("AULE_SESSION_MAX_MINUTES must be set to AULE_FIRST_HOUR_MINUTES or more".into());
+        }
+
         if !problems.is_empty() {
             return Err(ConfigError(problems.join("; ")));
         }
@@ -649,6 +663,7 @@ impl Config {
                 .map(str::to_string),
             session_minutes,
             agent_max_minutes,
+            first_hour_minutes,
             break_every_minutes,
             transcript_hours,
             engine_homework,
@@ -706,6 +721,39 @@ mod tests {
         assert_eq!(Config::from_map(&env).unwrap().primary_ceiling_minutes(), 45);
         env.insert("AULE_SESSION_MINUTES".into(), "12".into());
         assert_eq!(Config::from_map(&env).unwrap().primary_ceiling_minutes(), 12);
+    }
+
+    #[test]
+    fn a_first_hour_is_off_unless_set_and_never_past_the_agents_ceiling_or_the_engines() {
+        let mut env = complete();
+        assert_eq!(Config::from_map(&env).unwrap().first_hour_minutes, None);
+
+        // The agent ends a session at its own ceiling: without one, or with a lower one, nothing starts.
+        env.insert("AULE_FIRST_HOUR_MINUTES".into(), "60".into());
+        let refused = "AULE_SESSION_MAX_MINUTES must be set to AULE_FIRST_HOUR_MINUTES or more";
+        assert!(Config::from_map(&env).unwrap_err().to_string().contains(refused));
+        env.insert("AULE_SESSION_MAX_MINUTES".into(), "45".into());
+        assert!(Config::from_map(&env).unwrap_err().to_string().contains(refused));
+        env.insert("AULE_SESSION_MAX_MINUTES".into(), "60".into());
+        let config = Config::from_map(&env).unwrap();
+        assert_eq!(config.first_hour_minutes, Some(60));
+        // Every other session is as long as it was.
+        assert_eq!((config.session_minutes, config.primary_ceiling_minutes()), (20, 20));
+
+        // No longer than the engine runs a session, in whole minutes; empty is left out.
+        env.insert("AULE_SESSION_MAX_MINUTES".into(), "120".into());
+        for odd in ["91", "0", "-1", "una hora"] {
+            env.insert("AULE_FIRST_HOUR_MINUTES".into(), odd.into());
+            let message = Config::from_map(&env).unwrap_err().to_string();
+            assert!(
+                message.contains("AULE_FIRST_HOUR_MINUTES must be a whole number from 1 to 90"),
+                "{odd}: {message}"
+            );
+        }
+        env.insert("AULE_FIRST_HOUR_MINUTES".into(), "90".into());
+        assert_eq!(Config::from_map(&env).unwrap().first_hour_minutes, Some(90));
+        env.insert("AULE_FIRST_HOUR_MINUTES".into(), " ".into());
+        assert_eq!(Config::from_map(&env).unwrap().first_hour_minutes, None);
     }
 
     #[test]

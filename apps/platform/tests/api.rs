@@ -314,6 +314,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         agent_hearing: Some("deepgram".into()),
         session_minutes: 20,
         agent_max_minutes: None,
+        first_hour_minutes: None,
         break_every_minutes: 30,
         transcript_hours: 24,
         engine_homework: 0,
