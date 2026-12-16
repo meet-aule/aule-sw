@@ -35,6 +35,7 @@ import {
 } from "./session.ts";
 import {
   chooseMascot,
+  consentLocaleFrom,
   createStudent,
   forget,
   known,
@@ -672,11 +673,12 @@ export function createPlayground(
     if (!token) return json(response, 401, { error: "not_signed_in" });
     if (path === "/api/student") {
       const profile = profileFrom(body);
+      const locale = consentLocaleFrom(body.consent_locale);
       // Nothing is created without the guardian's explicit yes on the page.
-      if (!profile || body.consent !== true) return json(response, 400, { error: "bad_request" });
+      if (!profile || locale === null || body.consent !== true) return json(response, 400, { error: "bad_request" });
       const who = await account(settings, token);
       try {
-        return json(response, 201, await createStudent(settings, token, who.familyId, profile));
+        return json(response, 201, await createStudent(settings, token, who.familyId, profile, locale));
       } catch (error) {
         const refused = nameAnswer(error);
         if (refused) return json(response, 422, { error: refused });

@@ -48,9 +48,13 @@ export type Profile = {
   note: string;
   /** Null when the platform does not keep subjects, so the page does not offer them. */
   subjects: Subject[] | null;
-  /** What is remembered between sessions. */
-  remembers: boolean;
-  keepsTranscripts: boolean;
+  /**
+   * What is remembered between sessions, and whether the written conversation
+   * is kept: the guardian's answers, left out where the page sent none. No
+   * answer is no record, and a purpose never answered is not granted.
+   */
+  remembers?: boolean;
+  keepsTranscripts?: boolean;
   /** What the signed-in guardian is to the student; null when they would rather not say. */
   relationship: Relationship | null;
   /**
