@@ -52,6 +52,9 @@ use time::OffsetDateTime;
 use tower::ServiceExt;
 
 const ADMIN: &str = "0123456789abcdef0123456789abcdef";
+/// The page's consent text, as a guardian's answer names it: one the platform
+/// knows (`families::POLICY_VERSIONS`).
+const POLICY: &str = "playground-2026-11-v8";
 
 /// Answers each kind of question with a fixed object.
 struct ScriptedLlm {
@@ -2256,7 +2259,7 @@ async fn a_guardian_signs_in_with_a_code_and_reaches_only_their_family(pool: PgP
             Method::POST,
             &format!("/v1/children/{child}/consents"),
             Some(&ana),
-            Some(json!({ "purpose": "voice", "granted": true, "policy_version": "2026-11" })),
+            Some(json!({ "purpose": "voice", "granted": true, "policy_version": POLICY })),
         )
         .await;
     assert_eq!(status, StatusCode::CREATED);
@@ -2451,8 +2454,8 @@ async fn a_guardian_adds_a_child_with_their_consents_in_one_go(pool: PgPool) {
     let add = |body: Value| app.call(Method::POST, &path, Some(&ana), Some(body));
     let consents = |voice: Value| json!({ "voice": voice, "memory": true, "transcripts": false, "policy_version": "app-2026-11-v2", "locale": "en" });
 
-    // Voice must be granted, and memory and transcripts answered: otherwise no
-    // child is made, and nothing is recorded.
+    // Voice must be granted, to a text the platform knows, and an answer is a
+    // yes or a no: otherwise no child is made, and nothing is recorded.
     let (status, body) = add(json!({ "nickname": "Mati", "consents": consents(json!(false)) })).await;
     assert_eq!(
         (status, body["error"]["message"].as_str()),
@@ -2463,13 +2466,12 @@ async fn a_guardian_adds_a_child_with_their_consents_in_one_go(pool: PgPool) {
     );
     for refused in [
         json!({ "nickname": "Mati", "consents": consents(Value::Null) }),
-        json!({ "nickname": "Mati", "consents": { "memory": true, "transcripts": false, "policy_version": "v1" } }),
-        json!({ "nickname": "Mati", "consents": { "voice": true, "transcripts": false, "policy_version": "v1" } }),
-        json!({ "nickname": "Mati", "consents": { "voice": true, "memory": true, "policy_version": "v1" } }),
+        json!({ "nickname": "Mati", "consents": { "memory": true, "transcripts": false, "policy_version": POLICY } }),
         json!({ "nickname": "Mati", "consents": { "voice": true, "memory": true, "transcripts": false } }),
         json!({ "nickname": "Mati", "consents": { "voice": true, "memory": true, "transcripts": false, "policy_version": " " } }),
-        json!({ "nickname": "Mati", "consents": { "voice": true, "memory": true, "transcripts": false, "policy_version": "v".repeat(41) } }),
-        json!({ "nickname": "Mati", "consents": { "voice": "yes", "memory": true, "transcripts": false, "policy_version": "v1" } }),
+        json!({ "nickname": "Mati", "consents": { "voice": true, "memory": true, "transcripts": false, "policy_version": "v1" } }),
+        json!({ "nickname": "Mati", "consents": { "voice": true, "memory": "yes", "policy_version": POLICY } }),
+        json!({ "nickname": "Mati", "consents": { "voice": "yes", "memory": true, "transcripts": false, "policy_version": POLICY } }),
         json!({ "nickname": "Mati", "consents": true }),
     ] {
         let (status, body) = add(refused.clone()).await;
@@ -2565,6 +2567,67 @@ async fn a_guardian_adds_a_child_with_their_consents_in_one_go(pool: PgPool) {
     );
     assert_eq!(app.count("select count(*) from children").await, 2);
     assert_eq!(app.count("select count(*) from consent_records").await, 3);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_child_is_added_with_only_the_answers_given_to_a_text_the_platform_knows(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool);
+    let db = &app.state.pool;
+    let ana = app.sign_in("ana@example.org", "Ana").await;
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&ana), None).await;
+    let path = format!("/v1/families/{}/children", me["family_id"].as_str().unwrap());
+    let add = |consents: Value| {
+        app.call(Method::POST, &path, Some(&ana), Some(json!({ "nickname": "Mati", "consents": consents })))
+    };
+    let written = "select purpose, granted, policy_version, source from consent_records
+                   where child_id = $1::uuid order by created_at, id";
+    let row = |purpose: &str, version: &str, source: &str| {
+        (purpose.to_string(), true, version.to_string(), source.to_string())
+    };
+
+    // Voice alone is one row. Memory and transcripts, left out or null, wait
+    // for Ana's answer: nothing is written for them, and until then they are no.
+    let (status, child) = add(json!({ "voice": true, "memory": null, "policy_version": POLICY })).await;
+    assert_eq!(status, StatusCode::CREATED, "{child}");
+    let child = child["id"].as_str().unwrap().to_string();
+    let records: Vec<(String, bool, String, String)> =
+        sqlx::query_as(written).bind(&child).fetch_all(db).await.unwrap();
+    assert_eq!(records, [row("voice", POLICY, "app")]);
+    let (_, read) = app.call(Method::GET, &format!("/v1/children/{child}"), Some(&ana), None).await;
+    assert_eq!(read["consent"], json!({ "voice": true, "memory": false, "transcripts": false }));
+
+    // From a guardian, a text the platform does not know is refused, as a
+    // child is added and as an answer is given: the page's earlier text, the
+    // app's first one, or a version of their own.
+    let answers = format!("/v1/children/{child}/consents");
+    for version in ["playground-2026-11", "app-2026-11-v1", "2026-11"] {
+        let (status, body) = add(json!({ "voice": true, "policy_version": version })).await;
+        let refused = body["error"]["message"].as_str().unwrap_or_default();
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{version}: {body}");
+        assert!(refused.starts_with("consents.policy_version must be one of"), "{refused}");
+        let answer = json!({ "purpose": "memory", "granted": true, "policy_version": version });
+        let (status, body) = app.call(Method::POST, &answers, Some(&ana), Some(answer)).await;
+        let refused = body["error"]["message"].as_str().unwrap_or_default();
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{version}: {body}");
+        assert!(refused.starts_with("policy_version must be one of"), "{refused}");
+    }
+    assert_eq!(app.count("select count(*) from children").await, 1);
+    assert_eq!(app.count("select count(*) from consent_records").await, 1);
+
+    // Ana answers memory later, to the text she read.
+    let answer = json!({ "purpose": "memory", "granted": true, "policy_version": POLICY });
+    let (status, body) = app.call(Method::POST, &answers, Some(&ana), Some(answer)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["consent"], json!({ "voice": true, "memory": true, "transcripts": false }));
+
+    // The operator records an answer given some other way, saying how, and
+    // names its text in its own words (`App::consent` asks for a 201).
+    app.consent(&child, "transcripts", true).await;
+    let records: Vec<(String, bool, String, String)> =
+        sqlx::query_as(written).bind(&child).fetch_all(db).await.unwrap();
+    let paper = row("transcripts", "2026-11", "test");
+    assert_eq!(records, [row("voice", POLICY, "app"), row("memory", POLICY, "app"), paper]);
 }
 
 /// Every key of a JSON document, at any depth.
@@ -4263,7 +4326,7 @@ async fn a_device_is_linked_by_its_code_and_its_key_and_then_starts_sessions(poo
         Method::POST,
         &format!("/v1/children/{child}/consents"),
         Some(&ana),
-        Some(json!({ "purpose": "voice", "granted": true, "policy_version": "2026-11" })),
+        Some(json!({ "purpose": "voice", "granted": true, "policy_version": POLICY })),
     )
     .await;
     assert_eq!(session(now, signed(now)).await.0, StatusCode::FORBIDDEN, "that timestamp was already used");
@@ -4361,7 +4424,7 @@ async fn a_device_signs_its_session_with_the_clock_check_in_gave_it(pool: PgPool
         Method::POST,
         &format!("/v1/children/{child}/consents"),
         Some(&ana),
-        Some(json!({ "purpose": "voice", "granted": true, "policy_version": "2026-11" })),
+        Some(json!({ "purpose": "voice", "granted": true, "policy_version": POLICY })),
     )
     .await;
 
@@ -4424,7 +4487,7 @@ async fn a_linked_device_is_told_where_to_talk_and_its_routes_follow_their_contr
         Method::POST,
         &format!("/v1/children/{child}/consents"),
         Some(&ana),
-        Some(json!({ "purpose": "voice", "granted": true, "policy_version": "2026-11" })),
+        Some(json!({ "purpose": "voice", "granted": true, "policy_version": POLICY })),
     )
     .await;
 
@@ -4571,7 +4634,7 @@ async fn events_become_notices_for_the_family_and_reach_the_webhook(pool: PgPool
         Method::POST,
         &format!("/v1/children/{child}/consents"),
         Some(&ana),
-        Some(json!({ "purpose": "voice", "granted": true, "policy_version": "2026-11" })),
+        Some(json!({ "purpose": "voice", "granted": true, "policy_version": POLICY })),
     )
     .await;
     let (_, token) = app.session(&child).await;
@@ -4706,7 +4769,7 @@ async fn the_team_is_mailed_once_of_a_safeguarding_flag_in_a_session(pool: PgPoo
         Method::POST,
         &format!("/v1/children/{child}/consents"),
         Some(&ana),
-        Some(json!({ "purpose": "voice", "granted": true, "policy_version": "2026-11" })),
+        Some(json!({ "purpose": "voice", "granted": true, "policy_version": POLICY })),
     )
     .await;
     let (session, agent) = app.session(&child).await;
@@ -4841,7 +4904,7 @@ async fn a_guardian_on_the_team_is_not_mailed_of_harm_told_in_their_own_family(p
         Method::POST,
         &format!("/v1/children/{child}/consents"),
         Some(&ana),
-        Some(json!({ "purpose": "voice", "granted": true, "policy_version": "2026-11" })),
+        Some(json!({ "purpose": "voice", "granted": true, "policy_version": POLICY })),
     )
     .await;
     let (_, agent) = app.session(&child).await;
@@ -4889,7 +4952,7 @@ async fn a_safeguarding_flag_with_nobody_to_mail_is_kept_unmailed_and_stops_noth
         Method::POST,
         &format!("/v1/children/{child}/consents"),
         Some(&ana),
-        Some(json!({ "purpose": "voice", "granted": true, "policy_version": "2026-11" })),
+        Some(json!({ "purpose": "voice", "granted": true, "policy_version": POLICY })),
     )
     .await;
     let (_, agent) = app.session(&child).await;
@@ -4939,7 +5002,7 @@ async fn a_session_leaves_a_note_for_each_thing_a_gate_did_and_none_for_a_child_
         Method::POST,
         &format!("/v1/children/{child}/consents"),
         Some(&ana),
-        Some(json!({ "purpose": "voice", "granted": true, "policy_version": "2026-11" })),
+        Some(json!({ "purpose": "voice", "granted": true, "policy_version": POLICY })),
     )
     .await;
     assert_eq!(register(&app, "ana-phone-token-0123456789", &ana, "android").await, StatusCode::NO_CONTENT);
@@ -5082,7 +5145,7 @@ async fn a_notice_is_announced_on_the_guardians_phones_without_saying_what_it_is
         Method::POST,
         &format!("/v1/children/{child}/consents"),
         Some(&ana),
-        Some(json!({ "purpose": "voice", "granted": true, "policy_version": "2026-11" })),
+        Some(json!({ "purpose": "voice", "granted": true, "policy_version": POLICY })),
     )
     .await;
 
@@ -6902,7 +6965,7 @@ async fn the_team_reads_a_family_without_what_was_said(pool: PgPool) {
         .unwrap();
     // Ana gave voice and took it back; memory was recorded on paper.
     for granted in [true, false] {
-        let body = json!({ "purpose": "voice", "granted": granted, "policy_version": "2026-11" });
+        let body = json!({ "purpose": "voice", "granted": granted, "policy_version": POLICY });
         let path = format!("/v1/children/{lucia}/consents");
         assert_eq!(app.call(Method::POST, &path, Some(&ana), Some(body)).await.0, StatusCode::CREATED);
     }
