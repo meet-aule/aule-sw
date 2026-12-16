@@ -198,6 +198,25 @@ test("the trial is said in one short line: sessions left of four and the day it 
   assert.equal(planLine({ plan: "trial", ends_at: null, left: 4 }, "en", now).text, "4 free sessions · no card");
 });
 
+test("a campaign's family is told no count of its trial: no line while a session can start, and why not, with no number, when none can", () => {
+  const now = Date.parse("2026-12-04T12:00:00Z");
+  const trial = { plan: "trial", ends_at: "2027-01-03T12:00:00Z", used: 1, allowed: 4, left: 3, period: "trial", campaign: true };
+  for (const lang of ["es", "en"]) {
+    // Not started, and with sessions left: nothing to say, and a session starts.
+    assert.deepEqual(planLine({ ...trial, ends_at: null, used: 0, left: 4 }, lang, now, null), { text: "", open: true }, lang);
+    assert.deepEqual(planLine(trial, lang, now, null), { text: "", open: true }, lang);
+  }
+  // Used: closed, in a refused session's words, which give no number; inside the family app, the app's own.
+  const used = { ...trial, used: 4, left: 0 };
+  assert.deepEqual(planLine(used, "es", now, null), { text: "Usaste tus sesiones gratis. Mira «Pagos».", open: false });
+  assert.deepEqual(planLine(used, "en", now, null), { text: "You've used your free sessions. See “Billing”.", open: false });
+  assert.deepEqual(planLine(used, "es", now, "android"), { text: "Usaste tus sesiones gratis.", open: false });
+  // After the trial the plan on sale is offered as to every family; any other family's trial is counted as before.
+  const over = { plan: "none", left: 0, allowed: 0, price: { amount_cents: 5900, currency: "PEN", sessions_per_week: 3 } };
+  assert.deepEqual(planLine({ ...over, campaign: true }, "es", now, null), planLine(over, "es", now, null));
+  assert.deepEqual(planLine({ ...trial, campaign: false }, "es", now, null), { text: "3 de 4 sesiones gratis · vence el 3 de enero", open: true });
+});
+
 test("a plan the team gives at no cost, as the closed beta's, says its name and that it is free, with no price", () => {
   const now = Date.parse("2026-12-04T12:00:00Z");
   const beta = {

@@ -26,6 +26,8 @@ export type Plan = {
   minutes_left?: number | null;
   ends_at?: string | null;
   price?: { amount_cents: number; sessions_per_week?: number | null };
+  /** The family signed up from a campaign's link (the platform's signin::is_campaign): it is told no count of its trial. */
+  campaign?: boolean;
 };
 
 export type Account = {

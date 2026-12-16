@@ -502,8 +502,9 @@ export default {
     used: "El plan Aule hasta el {date}: ya usaste las {allowed} sesiones de estos 7 días; cada una vuelve a los 7 días de usarla.",
     over: "Tu prueba gratis terminó. El plan Aule cuesta S/{price} al mes e incluye {includes}. Abre «Pagos» para ver tus opciones.",
     over_app: "Tu prueba gratis terminó.",
-    limit_trial_used: "Usaste tus 4 sesiones gratis. Mira «Pagos».",
-    limit_trial_used_app: "Usaste tus 4 sesiones gratis.",
+    // No number: a campaign's family is told no count of its trial (steps.js planLine).
+    limit_trial_used: "Usaste tus sesiones gratis. Mira «Pagos».",
+    limit_trial_used_app: "Usaste tus sesiones gratis.",
     // Under free access, the day's ceiling: nothing is charged, today or tomorrow.
     limit_free_day_used: "Hoy tu familia ya usó todas sus sesiones. Aule los espera mañana, sin costo, como siempre.",
     limit_week_used: "Ya usaste las sesiones del plan Aule de estos 7 días. Cada una vuelve a los 7 días de usarla.",

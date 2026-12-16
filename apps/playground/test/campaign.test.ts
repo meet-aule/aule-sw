@@ -29,6 +29,8 @@ const STEPS = ["step_1", "step_2", "step_3", "step_4"] as const;
 const opened = (as: Partial<Opened>): Opened => ({ ...AS_WRITTEN, ...as });
 
 test("a campaign is a Facebook or WhatsApp group's code, fb or wa and two digits, and nothing else", () => {
+  // The platform's signin::is_campaign keeps the same rule, tested with these same examples: by it, the family a code
+  // signs up is told no count of its trial (steps.ts planLine, the platform's notices/trial.rs).
   for (const code of ["fb01", "fb21", "wa07", "fb99"]) {
     assert.equal(campaignFrom(`?src=${code}`), true, code);
     // Each is a code the server keeps for the sign-up.

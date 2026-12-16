@@ -467,7 +467,8 @@ test("a full service is said in calm words; a used free day is said as the plan'
 
 test("the page's words for an ended trial and a used week are the plan's, and the cookie notice names the link's cookie", () => {
   for (const words of [es, en]) {
-    assert.match(words.plan.limit_trial_used, /\b4\b/);
+    // With no number: a campaign's family is told no count of its trial, and a refused session reads the same for all.
+    for (const line of [words.plan.limit_trial_used, words.plan.limit_trial_used_app]) assert.doesNotMatch(line, /\d/);
     // They send the family to the sidebar's link by the name it shows.
     for (const line of [words.plan.over, words.plan.limit_trial_used, words.plan.limit_trial_over]) assert.ok(line.includes(words.nav.billing), line);
     assert.ok(words.billing.unavailable.includes(words.docs.families));

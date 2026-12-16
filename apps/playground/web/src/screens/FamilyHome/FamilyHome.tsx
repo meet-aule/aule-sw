@@ -20,7 +20,8 @@ export function FamilyHome() {
         <div className="question">
           <p className="question-step greeting" id="hello">{home.signedIn && (name ? t("home.hello", { name }) : t("home.hello_plain"))}</p>
           <h2 className="question-title" id="home-title" tabIndex={-1} data-i18n="home.title">{t("home.title")}</h2>
-          {/* The family's plan: the trial's days, or the sessions left this week. */}
+          {/* The family's plan: the trial's days, or the sessions left this week. A campaign's family is told no count:
+               no line while a session can start (planLine). */}
           <p className="question-help" id="plan-line" hidden={!home.signedIn || !plan.text}>{home.signedIn && plan.text}</p>
         </div>
         <div className="controls">

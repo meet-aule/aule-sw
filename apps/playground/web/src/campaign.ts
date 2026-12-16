@@ -7,6 +7,8 @@
 // A campaign's code: a Facebook group's post (fb01, fb02…) or a WhatsApp
 // group's (wa01…), two digits each. Every one is a code the server keeps. Any
 // other source a link carries (a pilot's, a guide's) leaves the entry as it is.
+// The platform tells the same codes apart (signin::is_campaign) and tells their
+// families no count of their trial.
 const CAMPAIGN = /^(fb|wa)\d{2}$/;
 
 /** Whether an address's query names a campaign's code. Pure. */

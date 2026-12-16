@@ -201,7 +201,7 @@ const MIN_SESSION_MINUTES = 5;
  * (`allowed` and `minutes_allowed` null for no cap); a family the closed beta
  * has not let in yet waits. The trial is so many sessions until a date (none
  * before it starts), and a plan the team grants at no cost says so by its
- * tier's name.
+ * tier's name. A family from a campaign's link is told no count of its trial.
  */
 export function planLine(plan: Plan | null | undefined, lang: string = SOURCE, now = Date.now(), app = openedFromApp()) {
   if (!plan) return { text: "", open: true };
@@ -212,6 +212,12 @@ export function planLine(plan: Plan | null | undefined, lang: string = SOURCE, n
   const locale = localeOf(lang);
   const dateOf = (at: string | null | undefined) => new Date(at === null ? 0 : at ?? NaN).toLocaleDateString(locale, { day: "numeric", month: "long" });
   if (plan.plan === "trial") {
+    // A campaign's family came for a free session, not for a trial of so many (the platform mails it no count either,
+    // notices/trial.rs): no line while a session can start, and when none can, a refused session's words, with no number.
+    if (plan.campaign) {
+      const used = Boolean(plan.ends_at) && left <= 0;
+      return { text: used ? wordsIn(lang, limitKey("trial_used", app)) : "", open: !used };
+    }
     const values = { n: left, allowed: plan.allowed ?? TRIAL_SESSIONS };
     if (!plan.ends_at) return { text: wordsIn(lang, "plan.trial_new", values), open: true };
     if (left <= 0) return { text: wordsIn(lang, "plan.trial_used", values), open: false };
