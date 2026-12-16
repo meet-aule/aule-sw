@@ -88,6 +88,10 @@ pub(crate) const SESSION_DAYS: i32 = 30;
 /// A session the team's console opens lasts this long, as the console's own does.
 pub(crate) const TEAM_SESSION_HOURS: i32 = 12;
 const MAX_SOURCE_CHARS: usize = 24;
+/// The most characters a family's and a guardian's name have; the checks on
+/// both tables (`families_name_check`, `guardians_name_check`) also refuse an
+/// empty one.
+const MAX_NAME_CHARS: usize = 120;
 
 pub fn normalized_email(email: &str) -> ApiResult<String> {
     let email = email.trim().to_lowercase();
@@ -123,6 +127,20 @@ pub fn is_campaign(source: &str) -> bool {
         }
         _ => false,
     }
+}
+
+/// What a new account is named when nobody gave a name: its address's local
+/// part, cleaned as a name is and cut to `MAX_NAME_CHARS`, since a family and
+/// a guardian must have one. Empty only for an address cleaning leaves nothing of.
+fn address_name(email: &str) -> String {
+    let local = email.split('@').next().unwrap_or_default();
+    crate::typed::clean(local).chars().take(MAX_NAME_CHARS).collect()
+}
+
+/// The name a guardian gave, or None when their account was named after its
+/// address (`address_name`): nobody gave that one, so nothing greets them by it.
+pub(crate) fn given_name<'a>(name: &'a str, email: &str) -> Option<&'a str> {
+    (name != address_name(email)).then_some(name)
 }
 
 /// The code is short, so its hash is tied to the address it was sent to.
@@ -408,7 +426,8 @@ async fn right_code(txn: &DatabaseTransaction, key: &str, code: &str) -> ApiResu
 pub struct VerifyInput {
     email: String,
     code: String,
-    /// Needed the first time an address signs in: the guardian's name.
+    /// The guardian's name, kept the first time an address signs in; without
+    /// one the account is named after the address (`enter`).
     #[serde(default)]
     name: Option<String>,
     #[serde(default)]
@@ -449,10 +468,11 @@ pub async fn verify(
 }
 
 /// Opens a session for an address that has just been proven, by a code or by
-/// Google. An address seen for the first time becomes a new family, and for
-/// that it needs the guardian's name; the family keeps the link it came from.
-/// A family that signs up while the beta is open (`in_beta`) is in it, so
-/// closing the beta later does not lock it out.
+/// a provider. An address seen for the first time becomes a new family, named
+/// as its guardian says or, when they say nothing, after the address
+/// (`address_name`); the family keeps the link it came from. A family that
+/// signs up while the beta is open (`in_beta`) is in it, so closing the beta
+/// later does not lock it out.
 async fn enter(
     db: &impl ConnectionTrait,
     email: &str,
@@ -474,17 +494,22 @@ async fn enter(
         None => {
             // Cleaned, it is one line (`typed::clean`): a control character could
             // make the name read as something else where it is shown, such as a
-            // dialog of the team's console.
-            let name =
-                name.map(crate::typed::clean).filter(|name| !name.is_empty() && name.chars().count() <= 120);
-            let Some(name) = name.as_deref() else {
+            // dialog of the team's console. Nobody has to give one (the owner's
+            // decision of 16 Dec 2026): without it the account is named after
+            // its address, which `given_name` tells apart from a name given.
+            let name = name
+                .map(crate::typed::clean)
+                .filter(|name| !name.is_empty() && name.chars().count() <= MAX_NAME_CHARS)
+                .unwrap_or_else(|| address_name(email));
+            // Only an address that cleaning leaves nothing of has no name to take.
+            if name.is_empty() {
                 return Err(ApiError::bad_request("name is needed to create the account"));
-            };
+            }
             let language = language.filter(|language| ["es", "en"].contains(language)).unwrap_or("es");
             let (family_id, guardian_id) = (Uuid::now_v7(), Uuid::now_v7());
             family::Entity::insert(family::ActiveModel {
                 id: Set(family_id),
-                name: Set(name.to_string()),
+                name: Set(name.clone()),
                 source: Set(source_code(source)),
                 beta_accepted_at: Set(in_beta.then(crate::when::now)),
                 ..Default::default()
@@ -495,7 +520,7 @@ async fn enter(
                 id: Set(guardian_id),
                 family_id: Set(family_id),
                 email: Set(email.to_string()),
-                name: Set(name.to_string()),
+                name: Set(name),
                 language: Set(language.to_string()),
                 ..Default::default()
             })
@@ -775,11 +800,8 @@ async fn by_code(
         }
     })?;
     // Apple gives the name only the first time, and a person may not share it:
-    // a new family is then named after the address, and can rename itself.
-    let local = identity.email.split('@').next().unwrap_or_default().to_string();
-    let name =
-        body.name.filter(|name| !name.trim().is_empty()).or_else(|| identity.name.is_none().then_some(local));
-    entered(state, identity, name.as_deref(), body.language.as_deref(), body.source.as_deref()).await
+    // a new family is then named after the address, as by any way in (`enter`).
+    entered(state, identity, body.name.as_deref(), body.language.as_deref(), body.source.as_deref()).await
 }
 
 /// Ends the session this request was made with.
@@ -792,6 +814,8 @@ pub async fn me(guardian: Guardian, State(state): State<AppState>) -> ApiResult<
     let me = guardian::Entity::find_by_id(guardian.id).one(&state.db).await?.ok_or(ApiError::Unauthorized)?;
     let (email, name, language, notices_by_email, notices_by_push) =
         (me.email, me.name, me.language, me.notices_by_email, me.notices_by_push);
+    // A name nobody gave is still sent, for an app that reads only `name`.
+    let name_given = given_name(&name, &email).is_some();
     let children: Vec<(Uuid, String)> = child::Entity::find()
         .filter(child::Column::FamilyId.eq(guardian.family_id))
         .order_by_asc(child::Column::CreatedAt)
@@ -807,7 +831,7 @@ pub async fn me(guardian: Guardian, State(state): State<AppState>) -> ApiResult<
         .count(&state.db)
         .await?;
     Ok(Json(json!({
-        "guardian": { "id": guardian.id, "email": email, "name": name, "language": language, "notices_by_email": notices_by_email, "notices_by_push": notices_by_push },
+        "guardian": { "id": guardian.id, "email": email, "name": name, "name_given": name_given, "language": language, "notices_by_email": notices_by_email, "notices_by_push": notices_by_push },
         "family_id": guardian.family_id,
         "children": children.into_iter().map(|(id, nickname)| json!({ "id": id, "nickname": nickname })).collect::<Vec<_>>(),
         "unread_notices": unread,
@@ -1082,6 +1106,20 @@ mod tests {
         {
             assert!(!is_campaign(code), "{code}");
         }
+    }
+
+    #[test]
+    fn an_account_nobody_named_is_named_after_its_address_and_that_name_is_not_one_given() {
+        assert_eq!(address_name("luz.rojas+aule@example.org"), "luz.rojas+aule");
+        let long = format!("{}@example.org", "a".repeat(200));
+        assert_eq!(address_name(&long), "a".repeat(MAX_NAME_CHARS));
+        // Nobody gave the name an account took from its address, cut or not.
+        assert_eq!(given_name("luz.rojas+aule", "luz.rojas+aule@example.org"), None);
+        assert_eq!(given_name(&address_name(&long), &long), None);
+        // Any other name was given, the same letters in capitals too.
+        assert_eq!(given_name("Luz Rojas", "luz.rojas@example.org"), Some("Luz Rojas"));
+        assert_eq!(given_name("Luz", "luz@example.org"), Some("Luz"));
+        assert_eq!(given_name("luz", "luz.rojas@example.org"), Some("luz"));
     }
 
     #[test]

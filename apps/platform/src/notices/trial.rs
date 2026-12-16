@@ -12,6 +12,7 @@ use super::{greeted, links, recipients};
 use crate::entity::guardian;
 use crate::error::ApiResult;
 use crate::plans::{self, Plan};
+use crate::signin::given_name;
 use crate::state::AppState;
 use crate::{billing, learning, when};
 
@@ -202,7 +203,8 @@ pub async fn tell_trials_over(state: &AppState) -> ApiResult<()> {
             }
             for recipient in recipients(state, family_id).await? {
                 let (title, body, label) = trial_end(&recipient.language, &tier);
-                let text = greeted(&recipient.language, &recipient.name, &body);
+                let name = given_name(&recipient.name, &recipient.email);
+                let text = greeted(&recipient.language, name, &body);
                 let mut action = links(state, &recipient, settings);
                 action.app.push_str("?billing=return");
                 action.label = Some(label.into());

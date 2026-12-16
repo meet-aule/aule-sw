@@ -22,6 +22,7 @@ use crate::auth::Guardian;
 use crate::entity::{child, guardian, notice, session_review};
 use crate::error::{ApiError, ApiResult};
 use crate::events::{SAFETY_FLAGGED, SESSION_REVIEWED, SESSION_STOPPED};
+use crate::signin::given_name;
 use crate::state::AppState;
 
 mod trial;
@@ -119,13 +120,14 @@ fn stopped_text(language: &str, nickname: &str) -> (String, String) {
     }
 }
 
-/// The summary as one guardian reads it by email: «Hola, Ana:» first.
-fn greeted(language: &str, name: &str, body: &str) -> String {
-    let first = name.split_whitespace().next().unwrap_or_default();
-    match (language, first.is_empty()) {
-        (_, true) => body.to_string(),
-        ("en", false) => format!("Hi {first},\n\n{body}"),
-        (_, false) => format!("Hola, {first}:\n\n{body}"),
+/// A mail as one guardian reads it: «Hola, Ana:» first, by the name they gave
+/// (`signin::given_name`), and «Hola:» when they gave none.
+fn greeted(language: &str, name: Option<&str>, body: &str) -> String {
+    match (language, name.and_then(|name| name.split_whitespace().next())) {
+        ("en", Some(first)) => format!("Hi {first},\n\n{body}"),
+        ("en", None) => format!("Hi,\n\n{body}"),
+        (_, Some(first)) => format!("Hola, {first}:\n\n{body}"),
+        (_, None) => format!("Hola:\n\n{body}"),
     }
 }
 
@@ -253,7 +255,8 @@ pub async fn on_event(state: &AppState, event: &Value) -> Result<(), DbErr> {
         for recipient in recipients {
             let language = &recipient.language;
             let (title, body) = if kind == "session_summary" {
-                let mut text = greeted(language, &recipient.name, &body);
+                let name = given_name(&recipient.name, &recipient.email);
+                let mut text = greeted(language, name, &body);
                 if let Some(extras) = &extras {
                     extras.append(language, &mut text);
                 }
@@ -407,6 +410,15 @@ mod tests {
         // Without categories nothing says it was a child telling of harm.
         let bare = json!({ "gate": "moderation_input", "action": "support" });
         assert_eq!(attention_topic(&bare), Some("support"));
+    }
+
+    #[test]
+    fn a_mail_greets_a_guardian_by_the_first_name_they_gave_and_by_none_otherwise() {
+        assert_eq!(greeted("es", Some("Ana Quispe"), "Texto."), "Hola, Ana:\n\nTexto.");
+        assert_eq!(greeted("en", Some("Ana Quispe"), "Text."), "Hi Ana,\n\nText.");
+        // An account named after its address (`signin::given_name`).
+        assert_eq!(greeted("es", None, "Texto."), "Hola:\n\nTexto.");
+        assert_eq!(greeted("en", None, "Text."), "Hi,\n\nText.");
     }
 
     #[test]
