@@ -9,8 +9,8 @@
 // Nothing here is an answer: what the student measures they say aloud or
 // write in an answer of its own. The tools are drawn again at each new place
 // (measurer.ts), so their marks stay exact and their numbers upright. On the
-// device, in the team's ink preview and in printed notes they are not
-// mounted: there they lie where the tutor put them.
+// device and in printed notes they are not mounted: there they lie where the
+// tutor put them.
 import { holdTouch } from "../board-svg.ts";
 import type { Visual } from "../board-types.ts";
 import { wordsIn } from "../i18n.ts";

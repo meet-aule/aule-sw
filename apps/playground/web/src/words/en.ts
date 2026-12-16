@@ -993,8 +993,6 @@ export default {
     route_done_other: "You have done {n} parts.",
     camera_on: "Camera",
     camera_off: "Camera off",
-    ink_on: "Ink mode",
-    ink_off: "Ink mode off",
     answer_done: "Done",
     answer_again: "Aule did not get your answer. Tap “Done” again or say it out loud.",
     answer_plot: "Your values on the graph",

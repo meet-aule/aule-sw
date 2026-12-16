@@ -1115,8 +1115,6 @@ export default {
     route_done_other: "Ya hiciste {n} partes.",
     camera_on: "Cámara",
     camera_off: "Cámara apagada",
-    ink_on: "Modo tinta",
-    ink_off: "Modo tinta apagado",
     // Answering on the board (board-answer.ts, widgets/): the button that sends it, the line
     // when it did not reach Aule, and what a screen reader hears of each widget.
     answer_done: "Listo",

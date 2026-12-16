@@ -184,8 +184,6 @@ export function LiveSession() {
                 <span className="board-tool-label">{label}</span>
               </button>
             ))}
-            {/* For Aule's team only: the drawing as the device's panel would show it (D32). */}
-            <button type="button" className="compact" id="device" aria-pressed="false" hidden data-i18n="session.ink_off">{t("session.ink_off")}</button>
           </div>
           {/* Frames 7 and 8 (D59): the homework the student approved, as the board's own page while it is
                big, and a tile in the board's corner that swaps the two. */}

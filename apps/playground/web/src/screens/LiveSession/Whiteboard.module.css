@@ -276,13 +276,6 @@ html[data-screen="session"] body {
   background: transparent;
 }
 
-/* The team's ink preview keeps the device's own panel, 800 px at most (D32), in the middle of
-   a board that is wider. */
-.stage > .board.device {
-  justify-self: center;
-  width: 100%;
-}
-
 /* An exercise's card is part of the board's page, under the drawing: never cut, nor in a box
    of its own (D30). */
 .work > .card {
@@ -514,12 +507,6 @@ html[data-screen="session"] body {
   border-style: dashed;
   border-color: var(--muted);
   color: var(--muted);
-}
-
-/* «Modo tinta», for the team, under the tiles. */
-.board-tools > #device {
-  grid-column: 1 / -1;
-  justify-self: center;
 }
 
 /* ---- The camera on the board -------------------------------------------------------- */
@@ -1520,15 +1507,10 @@ html[data-screen="session"] body {
   }
 
   /* The tools open on a board tall enough to hold them whole, however little it shows: two
-     rows of tiles, each a third of the surface's width less the gaps, between 88 and 104 px;
-     and for the team, where the browser can tell, the row of «Modo tinta» under them. */
+     rows of tiles, each a third of the surface's width less the gaps, between 88 and 104 px. */
   .whiteboard[data-tools] .work > .stage {
     --tools: calc(2 * clamp(88px, (100vw - 2 * (var(--edge) + var(--frame) + 13px) - 32px) / 3, 104px) + 40px);
     min-height: max(calc((100vw - 2 * (var(--edge) + var(--frame) + 1px)) * 0.6), var(--tools));
-  }
-
-  .whiteboard[data-tools]:has(#device:not([hidden])) .work > .stage {
-    min-height: max(calc((100vw - 2 * (var(--edge) + var(--frame) + 1px)) * 0.6), calc(var(--tools) + 64px));
   }
 
   /* While the board takes an answer, it has the room the camera has: the conversation keeps its
