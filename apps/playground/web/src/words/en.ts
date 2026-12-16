@@ -893,6 +893,8 @@ export default {
     board_expanded: "Expanded board",
     board_shrink: "Back to the session",
     board_notes: "Board notes",
+    board_reload: "Refresh board",
+    board_reloading: "Refreshing…",
     // What the board's drawing is, as its accessible name says when it has no title (visuals/index.ts).
     board_kind_bar_chart: "Bar chart",
     board_kind_bar_model: "Bar model",

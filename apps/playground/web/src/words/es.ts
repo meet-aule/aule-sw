@@ -1010,6 +1010,10 @@ export default {
     board_expanded: "Pizarra ampliada",
     board_shrink: "Volver a la tutoría",
     board_notes: "Apuntes de la pizarra",
+    // The button under the board's left corner that brings it up to date, a temporary patch (app.ts,
+    // refreshBoard), and its words while it works.
+    board_reload: "Actualizar pizarra",
+    board_reloading: "Actualizando…",
     // What the board's drawing is, as its accessible name says when it has no title (visuals/index.ts).
     board_kind_bar_chart: "Gráfico de barras",
     board_kind_bar_model: "Modelo de barras",
