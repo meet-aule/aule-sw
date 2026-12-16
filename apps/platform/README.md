@@ -62,6 +62,33 @@ For a trial, `/v1/me/plan` returns `period: "trial"`, `used`, `allowed` (4),
 `402 plan_limit` with `trial_used`. After 30 days the reason is `trial_over`,
 even if the family used fewer than four sessions.
 
+A family that signed up from a campaign's link (`signin::is_campaign`: `fb` or
+`wa` and two digits, such as `fb01`) has a first hour when
+`AULE_FIRST_HOUR_MINUTES` is set: the first session a guardian starts for one
+of its children, while none of the family's sessions counts, lasts that many
+minutes, planned and at most, whatever the child's grade
+(`sessions::SessionPace`). One that does not count (ended within two minutes,
+failed on Aule's side, never started) leaves the hour to the next. A device's
+session and the operator's are never one, and the team's fixed length for the
+family comes first. A primary pupil keeps the primary pace, which the agent is
+given as the hour whole, with no optional minutes. The hour counts for the
+trial as any session does, and holds its place under `AULE_MAX_OPEN_SESSIONS`
+for its whole length. Its minutes are public, as `first_hour` in
+`GET /v1/auth/providers` (null when there is no first hour), for the page to
+offer it before anyone signs in; `POST /v1/sessions` answers `first_hour: true`
+for one, and the session keeps it in `sessions.first_hour` (null for one opened
+before it was kept; the column comes from its entity, with no SQL migration:
+[Changing the schema](#changing-the-schema)).
+
+The setting is 1 to 90 minutes, the engine's longest session. The agent ends
+every session at its own ceiling, `AULE_SESSION_MAX_MINUTES` (15 minutes outside
+primary when left out), and the platform reads the same setting: it does not
+start unless that ceiling is set to as many minutes or more. To turn the hour on,
+raise the ceiling first and deploy the tutor with `agent-swap`
+([Deploying the tutor](../../infra/server/README.md#deploying-the-tutor)), then
+set `AULE_FIRST_HOUR_MINUTES` and restart the platform and the worker together.
+Left out, every session is as long as before.
+
 A plan's tier (`plans`, the table `plan_tiers`) says what it gives: at most
 `sessions_per_week` sessions in any seven days and at most `minutes_per_month`
 minutes of sessions in any 30 days, each none for no cap. The team sets them

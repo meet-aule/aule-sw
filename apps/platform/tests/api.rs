@@ -9,6 +9,8 @@ mod ai_reports;
 mod authenticator;
 #[path = "support/billing_cases.rs"]
 mod billing_cases;
+#[path = "support/first_hour.rs"]
+mod first_hour;
 #[path = "support/plans_tiers_beta.rs"]
 mod plans_tiers_beta;
 // Regression tests for fix pull requests, one file per range of PR numbers
@@ -317,6 +319,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         agent_hearing: Some("deepgram".into()),
         session_minutes: 20,
         agent_max_minutes: None,
+        first_hour_minutes: None,
         break_every_minutes: 30,
         transcript_hours: 24,
         engine_homework: 0,
@@ -5407,7 +5410,8 @@ async fn a_guardian_signs_in_with_github_into_the_family_of_that_address(pool: P
             "meta": null,
             "apple": null,
             "email": true,
-            "closed_beta": false
+            "closed_beta": false,
+            "first_hour": null
         })
     );
 
