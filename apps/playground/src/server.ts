@@ -775,6 +775,9 @@ export function createPlayground(
     } catch (error) {
       // The family's plan has no session left now; the platform says which limit.
       if (error instanceof PlatformError && error.status === 402) {
+        // Today's free minutes are used across Aule: as with a full service,
+        // nothing was opened, so this attempt is not one of the day's sessions.
+        if (error.message === "free_today_full" && !settings.freeAccess) daily.undo(token);
         return json(response, 402, { error: "plan_limit", reason: error.message });
       }
       // Every place is taken: nothing was opened, so this attempt is not one of
