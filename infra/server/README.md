@@ -8,11 +8,11 @@ What runs on aule-prod outside the containers, kept here so a new server can be 
 | `aule-images.sh` | `/etc/aule/aule-images.sh` | Before a deploy from CI's images: checks each image's signed provenance (this repository's CI, on `main`, from that commit) and pins its digest, without which `aule-compose.sh` pulls and starts none of CI's images ([Verifying CI's images](#verifying-cis-images)) |
 | `aule-smoke.sh` | (run from the checkout, `/opt/aule-sw/infra/server/aule-smoke.sh`) | What to run right after a deploy: every service up and answering, the worker on the platform's image, and a name read as a child's name is ([After a deploy](#after-a-deploy)) |
 | `aule-origin-guard.sh`, `aule-origin-guard.service` | `/etc/aule/aule-origin-guard.sh`, `/etc/systemd/system/aule-origin-guard.service` | Keeps this repository's ports behind the Cloudflare Tunnel (8090, 8092) closed to everyone but this machine, from boot; `--cloudflare` is the way back. The store's port (8080) is ufw's |
-| `aule-backup.sh` | `/etc/aule/aule-backup.sh` | Compressed, unencrypted backup of the database, every six hours |
-| `aule-backup-prune.sh` | `/etc/aule/aule-backup-prune.sh` | Keeps the 10 newest backups and deletes the rest ([Retention](#retention)) |
+| `aule-backup.sh` | `/etc/aule/aule-backup.sh` | Backup of the database every hour, compressed and encrypted with age, and copied to a bucket when one is set; plain `.sql.gz` while no recipients file is set ([Encrypted hourly backups](#encrypted-hourly-backups)) |
+| `aule-backup-prune.sh` | `/etc/aule/aule-backup-prune.sh` | Keeps the 168 newest backups, seven days, and deletes the rest ([Retention](#retention)) |
 | `aule-backup-fetch.sh` | `/etc/aule/aule-backup-fetch.sh` | The one command the home server's backup key runs: its nightly fetch, read-only, and a note of when it finished |
 | `RESTORE.md` | `/etc/aule/RESTORE.md` | How to restore one |
-| `aule-restore-check.sh` | `/etc/aule/aule-restore-check.sh` | Weekly restore of a new backup into a temporary database |
+| `aule-restore-check.sh` | `/etc/aule/aule-restore-check.sh` | Weekly restore of a new backup into a temporary database, decrypted with the restore-test key |
 | `backup-tests.sh` | (run by hand from a machine with both SSH aliases) | Backup and restore tests across both servers |
 
 Each image carries the commit it is built from ([RELEASING.md](../../RELEASING.md)), so
@@ -538,6 +538,86 @@ The first deploy goes in this order:
 
 The way back: `/etc/aule/aule-compose.sh stop device-bridge` takes devices' voice off (nothing else uses it); taking `AULE_DEVICE_WEBSOCKET_URL` out of `aule.env` and restarting the platform stops naming it to devices. Taking `AULE_DEVICE_EDGE_SECRET` out of both files (and restarting both) stops asking for the secret.
 
+## Encrypted hourly backups
+
+`aule-backup.sh` runs every hour, at a random moment of the five minutes after
+:25 (the `sleep` in its crontab line, at the end of [Weekly restore](#weekly-restore)),
+and at the lowest CPU and disk priority. It streams `pg_dump | gzip | age` into
+`aule-<stamp>.sql.gz.age.part` and renames it `aule-<stamp>.sql.gz.age` when
+whole, with its `.sha256` beside it: the plaintext is never on a disk, and there
+is no second copy. Seven days are kept on the server and on the home server
+([Retention](#retention)).
+
+Its settings are in `/etc/aule/backup.env` (root, group `aule-admin`, mode 640),
+read the way `aule-compose.sh` reads `images.env`: the last line of each name.
+
+```
+AULE_BACKUP_RECIPIENTS=/etc/aule/backup-recipients.txt
+AULE_RESTORE_IDENTITY=/etc/aule/backup-restore-test.key
+AULE_BACKUP_BUCKET=gs://<bucket>
+```
+
+- `AULE_BACKUP_RECIPIENTS` names a file of age public keys (`age1…`), one a
+  line, `#` comments allowed: the founders' offline key, whose private half is
+  never on a server, and the restore-test key. Each dump is encrypted to both,
+  and either opens it. Named but missing, unreadable or with fewer than two
+  keys, the backup stops before it reads the database and the log says why:
+  there is no plaintext dump in its place. Not named, or with no settings
+  file, the dump is a plain `aule-<stamp>.sql.gz` as before the encryption,
+  and the log has one warning line for it. That is for a server not set up yet.
+- `AULE_RESTORE_IDENTITY` names the restore-test key's private half, which
+  only the [weekly restore](#weekly-restore) reads. Root's, group `aule-admin`,
+  mode 640: the check refuses a key others can read or the group can write.
+- `AULE_BACKUP_BUCKET`, optional: each new encrypted dump is also copied to
+  `<bucket>/YYYY-MM-DD/aule-<stamp>.sql.gz.age` with
+  `gcloud storage cp --no-clobber`, as the machine's own service account (no
+  key file). The machine may only create objects there, and the bucket deletes
+  them after seven days; both are set in the private infrastructure
+  repository, not here. A copy that fails is logged as `upload FAILED` and
+  ends the run with an error, after the dump is kept and pruned here as
+  always; the next hour's dump is copied on its own, and the failed one is not
+  tried again. An unencrypted dump is never copied (`upload refused`).
+
+To set it up, as root on the server, with the scripts copied to /tmp. Install
+the watch that counts a `.sql.gz.age` as a backup (`infra/watch`) first, or it
+alerts seven hours after the last plain dump:
+
+```sh
+apt-get install --yes age
+install -o root -g aule-admin -m 750 /tmp/aule-backup-prune.sh /etc/aule/aule-backup-prune.sh
+install -o root -g aule-admin -m 750 /tmp/aule-restore-check.sh /etc/aule/aule-restore-check.sh
+cp -p /etc/aule/aule-backup.sh /etc/aule/aule-backup.sh.before-encryption
+install -o root -g aule-admin -m 750 /tmp/aule-backup.sh /etc/aule/aule-backup.sh
+# The restore-test key; the last command prints its public half
+age-keygen -o /etc/aule/backup-restore-test.key
+chown root:aule-admin /etc/aule/backup-restore-test.key
+chmod 640 /etc/aule/backup-restore-test.key
+age-keygen -y /etc/aule/backup-restore-test.key
+```
+
+Put that public key and the founders' (`age-keygen -y` on their offline machine
+prints it) in `/etc/aule/backup-recipients.txt` (root, mode 644), and write
+`backup.env`. Then, as `aule-admin`, make one backup and test it: the first
+must write a `.sql.gz.age` with no warning, the second end with `PASS`.
+
+```sh
+sudo -u aule-admin /etc/aule/aule-backup.sh
+sudo -u aule-admin /etc/aule/aule-restore-check.sh
+```
+
+Change the backup's crontab line to the hourly one below, and have the founders
+open one dump with their key, away from the server (RESTORE.md). Set the
+bucket last, once the private repository has made it, and check the
+`uploaded:` line of the next run in `aule-backup.log`. Removing
+`AULE_BACKUP_RECIPIENTS` goes back to plain dumps; the restore check, the prune
+and the home server's copy take both.
+
+Test without a server, a database or a bucket (age installed):
+
+```sh
+python3 -m unittest discover -s infra/server -p 'test_backup.py' -v
+```
+
 ## The home server's fetch
 
 The home server copies the backups to itself every night
@@ -620,7 +700,9 @@ status directories. It holds only
 `latest.json`, mode 644: a boolean and two timestamps. Keep the backup directory
 and SSH credentials' permissions unchanged. Install `aule-backup-prune.sh` in the
 pull user's `~/.local/lib/aule/` too (mode 750): after a pull that worked, the
-wrapper keeps the same 10 newest dumps there as on the server ([Retention](#retention)).
+wrapper keeps the same 168 newest dumps there as on the server ([Retention](#retention)).
+If `~/bin/pull-aule-backups.sh` copies only some names, it must copy
+`*.sql.gz.age` and its `.sha256` as well as `*.sql.gz`.
 
 Replace the existing nightly cron command with `~/bin/aule-offsite-backup.sh`,
 keeping its schedule and log. The wrapper locks concurrent runs, calls the
@@ -629,24 +711,26 @@ SHA-256 and source age before atomically publishing health. Run the publisher
 once after a successful copy before updating the external watch, to avoid a
 missing-status alert during installation. No mail is sent by the publisher.
 
-This check proves copy integrity and freshness of the newest `.sql.gz`. It does
-not restore a database.
+This check proves copy integrity and freshness of the newest dump, `.sql.gz` or
+`.sql.gz.age`. It does not restore a database, and cannot read an encrypted
+one: the home server holds the ciphertext and no key to it.
 
 ## Retention
 
-Each server keeps the 10 newest backups, about two and a half days at one every
-six hours; the owner wants no more. Every encrypted backup made before
-(`*.sql.gz.gpg` and their `.sha256`) was deleted from the server on 2026-12-04,
-and nothing reads or makes them any more.
+Each server keeps the 168 newest backups, seven days at one an hour; the owner
+wants no more. Every gpg-encrypted backup made before (`*.sql.gz.gpg` and their
+`.sha256`) was deleted from the server on 2026-12-04, and nothing reads or makes
+them any more.
 
 `aule-backup.sh` calls `aule-backup-prune.sh` after each dump, with
-`BACKUP_KEEP_COUNT` (default 10, set in the crontab line to change it) and the
+`BACKUP_KEEP_COUNT` (default 168, set in the crontab line to change it) and the
 dump it just wrote. The nightly wrapper on the home server calls the same script
-with 10 after a pull that worked, replacing the 180 days it kept before. The
-script:
+with 168 after a pull that worked. The script:
 
-- orders dumps by the UTC stamp in their name, `aule-<stamp>.sql.gz` and the
-  older `capricorn-<stamp>.sql.gz` alike, not by modification time;
+- orders dumps by the UTC stamp in their name, `aule-<stamp>.sql.gz.age`,
+  `aule-<stamp>.sql.gz` and the older `capricorn-<stamp>.sql.gz` alike, not by
+  modification time (the plain dumps made before the encryption are the
+  oldest, and are gone seven days after it starts);
 - counts only a dump with its `.sha256` beside it, and deletes nothing while
   fewer than the count exist, so a server that stops making backups keeps the
   last ones it made (the 14-day age limit it replaces would have deleted them);
@@ -655,20 +739,12 @@ script:
   written stays, and so does its folder);
 - refuses a count below 1.
 
-Install it before the backup script that calls it, keeping the previous copy:
-
-```sh
-# On the server, with both scripts copied to /tmp
-sudo install -o root -g aule-admin -m 750 /tmp/aule-backup-prune.sh /etc/aule/aule-backup-prune.sh
-sudo cp -p /etc/aule/aule-backup.sh /etc/aule/aule-backup.sh.before-keep-count
-sudo install -o root -g aule-admin -m 750 /tmp/aule-backup.sh /etc/aule/aule-backup.sh
-```
-
-The next backup trims the server to 10. On the home server, install the script
-and the new `aule-offsite-backup.sh` ([Offsite copy health](#offsite-copy-health));
-the next nightly pull trims the copy there. Encrypted copies the home server
-may still hold are not dumps the script counts or deletes; remove them once, as
-the pull user:
+Install it before the backup script that calls it
+([Encrypted hourly backups](#encrypted-hourly-backups)). On the home server,
+install the script and the new `aule-offsite-backup.sh`
+([Offsite copy health](#offsite-copy-health)); the next nightly pull trims the
+copy there. The gpg-encrypted copies the home server may still hold are not
+dumps the script counts or deletes; remove them once, as the pull user:
 
 ```sh
 find ~/respaldos/aule-sw -mindepth 2 -maxdepth 2 -type f \( -name '*.sql.gz.gpg' -o -name '*.sql.gz.gpg.sha256' \) -delete
@@ -683,10 +759,11 @@ python3 -m unittest discover -s infra/server -p 'test_backup_prune.py' -v
 
 ## Weekly restore
 
-Backups use gzip without encryption, as requested by the owner. Backup files are
-mode 600 and directories 700 on both hosts; anyone who can read a file can read
-the database. SSH still encrypts the offsite transfer. Do not make backup
-directories web-accessible.
+Backups are encrypted with age once the recipients file is set
+([Encrypted hourly backups](#encrypted-hourly-backups)); until then they are
+gzip without encryption, and anyone who can read one can read the database.
+Backup files are mode 600 and directories 700 on both hosts. SSH still encrypts
+the offsite transfer. Do not make backup directories web-accessible.
 
 Install `aule-restore-check.sh` as `/etc/aule/aule-restore-check.sh`, mode 750,
 owned by the existing backup operator. Run it once successfully before enabling
@@ -696,17 +773,21 @@ the watch check. Schedule Sundays at 07:10 in the server's current timezone:
 10 7 * * 0 /usr/bin/timeout --kill-after=30s 20m /etc/aule/aule-restore-check.sh >> /home/aule-admin/.local/state/aule/restore.log 2>&1
 ```
 
-It verifies a primary backup younger than seven hours, then restores every SQL
-statement with `ON_ERROR_STOP` into an isolated Postgres using the currently
-running image (no pull). The container has no network or published port, a tmpfs
+It verifies a primary backup younger than seven hours and its `.sha256`. An
+encrypted one (`.sql.gz.age`) is decrypted with the restore-test key that
+`AULE_RESTORE_IDENTITY` names, in a pipe: no plaintext file is written, and no
+key, a key that cannot open it or one others can read fails the check. It then
+restores every SQL statement with `ON_ERROR_STOP` into an isolated Postgres
+using the currently running image (no pull). The container has no network or published port, a tmpfs
 database, 1 GiB memory limit and no container log. It checks table count, pgvector
 and successful migration history, then removes the container and volumes.
 It never queries production rows. Failure removes the success stamp; the existing
 five-minute watch alerts on failure or a stamp older than eight days.
 A hard host failure may require removing the container labeled `aule.restore-check`.
 
-The optional `AULE_BACKUP_ROOT`, `AULE_RESTORE_STATE`, and `AULE_POSTGRES_CONTAINER`
-environment overrides isolate synthetic CI fixtures; production uses the defaults.
+The optional `AULE_BACKUP_ROOT`, `AULE_BACKUP_SETTINGS`, `AULE_RESTORE_STATE`, and
+`AULE_POSTGRES_CONTAINER` environment overrides isolate synthetic CI fixtures;
+production uses the defaults.
 This weekly test does not run the platform's migrations (nor the schema sync from
 its entities) or read the home server's copy; `backup-tests.sh` does, by hand (RESTORE.md).
 
@@ -721,7 +802,7 @@ python3 -m unittest discover -s infra/server -p 'test_*.py' -v
 ```
 SHELL=/bin/sh
 PATH=/usr/local/bin:/usr/bin:/bin
-25 */6 * * * umask 077; /usr/bin/flock -n /home/aule-admin/.local/state/aule/aule-backup.lock /etc/aule/aule-backup.sh >> /home/aule-admin/.local/state/aule/aule-backup.log 2>&1
+25 * * * * umask 077; sleep "$(shuf -i 0-300 -n 1)"; /usr/bin/flock -n /home/aule-admin/.local/state/aule/aule-backup.lock /etc/aule/aule-backup.sh >> /home/aule-admin/.local/state/aule/aule-backup.log 2>&1
 AULE_LIVEKIT_PROBE_URL=https://<project>/
 */5 * * * * /usr/bin/flock -n /home/aule-admin/.local/state/aule/watch.lock /etc/aule/aule-watch.sh 2>&1 | /usr/bin/logger -t aule-watch
 17 * * * * /opt/aule/infra/scripts/prune-docker-cache.sh 2>&1 | /usr/bin/logger -t aule-docker-cache

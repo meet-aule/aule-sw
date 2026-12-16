@@ -108,6 +108,53 @@ class PruneTests(unittest.TestCase):
         self.assertTrue(written.with_name(written.name + ".sha256").exists())
         self.assertFalse(dumps[0].exists())
 
+    def hourly(self, count: int, plain_until: int = 0) -> list[Path]:
+        """count dumps, oldest first, one an hour from 2026-12-01; the first
+        plain_until unencrypted, as before the encryption, the rest .age."""
+        dumps = []
+        for n in range(count):
+            day, hour = divmod(n, 24)
+            suffix = ".sql.gz" if n < plain_until else ".sql.gz.age"
+            dumps.append(self.dump(f"aule-202612{1 + day:02d}T{hour:02d}2500Z{suffix}"))
+        return dumps
+
+    def test_keeps_seven_days_of_hourly_dumps_encrypted_or_not_in_one_order(self) -> None:
+        # Eight days, the first plain and then encrypted, after two capricorn- ones.
+        older = [self.dump(f"capricorn-20261130T{hour}2500Z.sql.gz") for hour in ("12", "18")]
+        dumps = self.hourly(192, plain_until=30)
+        result = self.prune("168")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        kept = sorted(Path(item).name for item in self.left() if not item.endswith(".sha256"))
+        self.assertEqual(kept, sorted(path.name for path in dumps[24:]))
+        # The plain ones newer than the cut stay beside the encrypted ones.
+        self.assertTrue(any(name.endswith(".sql.gz") for name in kept))
+        self.assertTrue(all(not path.exists() for path in older + dumps[:24]))
+        self.assertIn("removed 26 older", result.stdout)
+
+    def test_an_encrypted_dump_goes_with_its_checksum_and_its_part_stays(self) -> None:
+        dumps = self.hourly(12)
+        part = dumps[0].with_name(dumps[0].name + ".part")
+        part.write_bytes(b"half a dump")
+        self.assertEqual(self.prune().returncode, 0)
+        for path in dumps[:2]:
+            self.assertFalse(path.exists())
+            self.assertFalse(path.with_name(path.name + ".sha256").exists())
+        self.assertTrue(part.exists())
+        # A newer encrypted dump without its checksum does not count: if it did,
+        # the oldest of the ten would go.
+        self.dump("aule-20261202T002500Z.sql.gz.age", sidecar=False)
+        before = self.left()
+        self.assertEqual(self.prune().returncode, 0)
+        self.assertEqual(self.left(), before)
+
+    def test_never_deletes_the_encrypted_dump_just_written(self) -> None:
+        dumps = self.hourly(12)
+        written = self.dump("aule-20261130T002500Z.sql.gz.age")
+        self.assertEqual(self.prune("10", str(written)).returncode, 0)
+        self.assertTrue(written.exists())
+        self.assertTrue(written.with_name(written.name + ".sha256").exists())
+        self.assertFalse(dumps[1].exists())
+
     def test_refuses_a_count_below_one(self) -> None:
         self.every_six_hours(12)
         before = self.left()

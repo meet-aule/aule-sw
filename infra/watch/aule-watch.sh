@@ -157,10 +157,11 @@ disk_ok() {
   CHECK_DETAIL="$used % usado; umbral: 85 %"
   [ "$used" -lt 85 ]
 }
-# A backup every six hours (aule-backup.sh): one younger than seven.
+# A backup every hour (aule-backup.sh), encrypted or not: one younger than
+# seven hours, the window the weekly restore and the home server's check use.
 backup_ok() {
-  CHECK_DETAIL="no se encontró una copia .sql.gz de las últimas 7 h"
-  [ -n "$(find /var/lib/aule/backups/aule-sw -name '*.sql.gz' -mmin -420 -print -quit)" ]
+  CHECK_DETAIL="no se encontró una copia .sql.gz ni .sql.gz.age de las últimas 7 h"
+  [ -n "$(find /var/lib/aule/backups/aule-sw \( -name '*.sql.gz' -o -name '*.sql.gz.age' \) -mmin -420 -print -quit)" ]
 }
 # A restore test every week (aule-restore-check.sh): one younger than eight
 # days. The clock is read again, after the stamp: the test and this watch start

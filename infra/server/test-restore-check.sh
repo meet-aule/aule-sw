@@ -38,3 +38,39 @@ if bash infra/server/aule-restore-check.sh; then echo 'invalid SQL was accepted'
 test ! -e "$ROOT/state/restore.ok"
 test -z "$(docker ps -aq --filter label=aule.restore-check)"
 echo 'PASS synthetic restore and failure cleanup'
+
+# Encrypted as aule-backup.sh encrypts: to the founders' key and the restore-test
+# key, both made here and thrown away. Only the restore-test key is the check's.
+rm -f "$BACKUP" "$BACKUP.sha256"
+mkdir -p "$ROOT/keys"
+for key in founders restore-test stranger; do age-keygen -o "$ROOT/keys/$key" 2>/dev/null; done
+for key in founders restore-test; do age-keygen -y "$ROOT/keys/$key"; done > "$ROOT/keys/recipients"
+ENCRYPTED="$ROOT/backups/day/aule-20261123T130000Z.sql.gz.age"
+docker exec "$SOURCE" pg_dump -U aule --clean --if-exists --no-owner --no-privileges aule | gzip \
+  | age --encrypt --recipients-file "$ROOT/keys/recipients" > "$ENCRYPTED"
+(cd "$(dirname "$ENCRYPTED")" && sha256sum "$(basename "$ENCRYPTED")" > "$(basename "$ENCRYPTED").sha256")
+export AULE_BACKUP_SETTINGS="$ROOT/backup.env"
+printf 'AULE_RESTORE_IDENTITY=%s\n' "$ROOT/keys/restore-test" > "$AULE_BACKUP_SETTINGS"
+bash infra/server/aule-restore-check.sh
+test -s "$ROOT/state/restore.ok"
+test -z "$(docker ps -aq --filter label=aule.restore-check)"
+# The founders' key opens the same dump, away from the server.
+age --decrypt --identity "$ROOT/keys/founders" "$ENCRYPTED" | gzip -t
+echo 'PASS encrypted restore with the restore-test key'
+
+# No key named, a key that is not a recipient, a key others can read: each fails,
+# and takes the success stamp away.
+for key_case in unset stranger readable; do
+  case $key_case in
+    unset) printf '' > "$AULE_BACKUP_SETTINGS" ;;
+    stranger) printf 'AULE_RESTORE_IDENTITY=%s\n' "$ROOT/keys/stranger" > "$AULE_BACKUP_SETTINGS" ;;
+    readable)
+      printf 'AULE_RESTORE_IDENTITY=%s\n' "$ROOT/keys/restore-test" > "$AULE_BACKUP_SETTINGS"
+      chmod 644 "$ROOT/keys/restore-test" ;;
+  esac
+  date +%s > "$ROOT/state/restore.ok"
+  if bash infra/server/aule-restore-check.sh; then echo "encrypted dump restored with key case '$key_case'" >&2; exit 1; fi
+  test ! -e "$ROOT/state/restore.ok"
+  test -z "$(docker ps -aq --filter label=aule.restore-check)"
+done
+echo 'PASS encrypted dump refused without the restore-test key'
