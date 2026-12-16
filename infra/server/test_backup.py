@@ -1,5 +1,5 @@
 """Run the backup script on synthetic folders, with stand-ins for the database's
-dump and for gcloud: no server, no database and no bucket. age is the real one,
+dump, for gcloud and for curl: no server, no database and no bucket. age is the real one,
 the release pinned in age.version, with keys made for each test and thrown away:
 post-quantum, as its age-keygen makes them by default."""
 
@@ -41,8 +41,17 @@ if name == "aule-compose.sh":
         sys.stdout.buffer.write(dump[: len(dump) // 2])
         sys.exit(1)
     sys.stdout.buffer.write(dump)
-else:
+elif name == "gcloud":
+    if settings.get("gcloud_status", 0) == 0:
+        print("synthetic-token")
     sys.exit(settings.get("gcloud_status", 0))
+else:
+    # curl: what it would send, the header file read as curl reads it.
+    for index, arg in enumerate(sys.argv[1:]):
+        if arg == "--header" and sys.argv[index + 2].startswith("@"):
+            with (root / "headers.txt").open("a") as headers:
+                headers.write(Path(sys.argv[index + 2][1:]).read_text())
+    sys.exit(settings.get("curl_status", 0))
 """
 NAME = re.compile(r"aule-(\d{8}T\d{6}Z)\.sql\.gz(\.age)?\Z")
 
@@ -85,7 +94,7 @@ class BackupTests(unittest.TestCase):
         (self.root / "dump.sql").write_text(SYNTHETIC)
         bin_dir = self.root / "bin"
         bin_dir.mkdir()
-        for name in ("aule-compose.sh", "gcloud"):
+        for name in ("aule-compose.sh", "gcloud", "curl"):
             stand_in = bin_dir / name
             stand_in.write_text("#!" + sys.executable + "\n" + STAND_IN)
             stand_in.chmod(0o755)
@@ -188,6 +197,7 @@ class BackupTests(unittest.TestCase):
                 self.assertIn("warning", warnings[0])
                 self.assertIn("not encrypted", warnings[0])
                 self.assertEqual(self.calls("gcloud"), [])
+                self.assertEqual(self.calls("curl"), [])
 
     def test_with_recipients_the_dump_is_encrypted_to_both_and_never_plain_on_disk(self) -> None:
         self.configure(AULE_BACKUP_RECIPIENTS=str(self.recipients))
@@ -267,12 +277,44 @@ class BackupTests(unittest.TestCase):
         result = self.run_backup()
         self.assertEqual(result.returncode, 0, result.stderr)
         [dump] = self.dumps()
-        destination = f"gs://synthetic-bucket/{dump.parent.name}/{dump.name}"
+        self.assertEqual(self.calls("gcloud"), [["--quiet", "auth", "print-access-token"]])
+        [call] = self.calls("curl")
+        url = call[-1]
         self.assertEqual(
-            self.calls("gcloud"),
-            [["--quiet", "storage", "cp", "--no-clobber", str(dump), destination]],
+            url,
+            "https://storage.googleapis.com/upload/storage/v1/b/synthetic-bucket/o"
+            f"?uploadType=media&ifGenerationMatch=0&name={dump.parent.name}%2F{dump.name}",
         )
+        self.assertIn("--fail", call)
+        self.assertEqual(call[call.index("--data-binary") + 1], f"@{dump}")
+        # The token travels in a header file, never on curl's command line.
+        self.assertNotIn("synthetic-token", " ".join(call))
+        self.assertIn("Authorization: Bearer synthetic-token", (self.root / "headers.txt").read_text())
         self.assertIn(f"uploaded: {dump.name}", result.stdout)
+
+    def test_a_bucket_with_a_folder_keeps_it_in_the_object_name(self) -> None:
+        self.configure(
+            AULE_BACKUP_RECIPIENTS=str(self.recipients),
+            AULE_BACKUP_BUCKET="gs://synthetic-bucket/db/",
+        )
+        result = self.run_backup()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        [dump] = self.dumps()
+        [call] = self.calls("curl")
+        self.assertTrue(
+            call[-1].endswith(f"/b/synthetic-bucket/o?uploadType=media&ifGenerationMatch=0"
+                              f"&name=db%2F{dump.parent.name}%2F{dump.name}")
+        )
+
+    def test_a_refused_create_is_a_failed_upload(self) -> None:
+        # 412 from ifGenerationMatch=0, or any other refusal: curl --fail exits 22.
+        self.configure(
+            AULE_BACKUP_RECIPIENTS=str(self.recipients), AULE_BACKUP_BUCKET="gs://synthetic-bucket"
+        )
+        result = self.run_backup(curl_status=22)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("upload FAILED", result.stderr)
+        self.assertEqual(len(self.dumps()), 1)
 
     def test_a_failed_upload_is_loud_and_keeps_and_prunes_the_dump_here(self) -> None:
         old = self.old_dumps(168)
@@ -306,6 +348,7 @@ class BackupTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 1)
                 self.assertIn("upload refused", result.stderr)
                 self.assertEqual(self.calls("gcloud"), [])
+                self.assertEqual(self.calls("curl"), [])
                 [dump] = self.dumps()
                 self.assert_checksum(dump)
 

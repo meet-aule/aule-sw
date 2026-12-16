@@ -575,9 +575,11 @@ AULE_BACKUP_BUCKET=gs://<bucket>
   only the [weekly restore](#weekly-restore) reads. Root's, group `aule-admin`,
   mode 640: the check refuses a key others can read or the group can write.
 - `AULE_BACKUP_BUCKET`, optional: each new encrypted dump is also copied to
-  `<bucket>/YYYY-MM-DD/aule-<stamp>.sql.gz.age` with
-  `gcloud storage cp --no-clobber`, as the machine's own service account (no
-  key file). The machine may only create objects there, and the bucket deletes
+  `<bucket>/YYYY-MM-DD/aule-<stamp>.sql.gz.age` as the machine's own service
+  account (no key file), in one create through Cloud Storage's JSON API with
+  `ifGenerationMatch=0`, so an object already there is never replaced.
+  (`gcloud storage cp` reads the object first, and a machine that may only
+  create objects is refused that read.) The machine may only create objects there, and the bucket deletes
   them after seven days; both are set in the private infrastructure
   repository, not here. A copy that fails is logged as `upload FAILED` and
   ends the run with an error, after the dump is kept and pruned here as

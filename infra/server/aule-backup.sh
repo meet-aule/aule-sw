@@ -25,9 +25,8 @@
 # Tested weekly by aule-restore-check.sh.
 #
 # With AULE_BACKUP_BUCKET (gs://<bucket>) in the same settings, each new
-# encrypted dump is also copied there with `gcloud storage cp --no-clobber`, as
-# the machine's own identity: no key file. The bucket deletes it after seven
-# days. A copy that fails ends the run with an error and a log line, after the
+# encrypted dump is also copied there as the machine's own identity: no key
+# file. The bucket deletes it after seven days. A copy that fails ends the run with an error and a log line, after the
 # dump is kept and pruned here as always. An unencrypted dump is never copied.
 set -euo pipefail
 umask 077
@@ -35,6 +34,27 @@ KEEP_COUNT="${BACKUP_KEEP_COUNT:-168}"
 ROOT=/var/lib/aule/backups/aule-sw
 SETTINGS=/etc/aule/backup.env
 now() { date -u +%FT%TZ; }
+
+# The machine may only create objects in the bucket. `gcloud storage cp` reads
+# the object first, even a new one, and that read is refused; so the copy is a
+# single create through Cloud Storage's JSON API, with ifGenerationMatch=0: an
+# object already there is never replaced (412). The token goes to curl in a
+# header file, never on its command line.
+upload() {
+  local file=$1 path=${BUCKET#gs://} bucket name token
+  path=${path%/}
+  bucket=${path%%/*}
+  name=${path#"$bucket"}
+  name=${name#/}
+  name="${name:+$name/}$DAY/$(basename "$file")"
+  token=$(gcloud --quiet auth print-access-token </dev/null) || return 1
+  [ -n "$token" ] || return 1
+  nice -n 19 ionice -c 3 curl --fail --silent --show-error --max-time 300 --output /dev/null \
+    --header @<(printf 'Authorization: Bearer %s\n' "$token") \
+    --header 'Content-Type: application/octet-stream' \
+    --data-binary "@$file" \
+    "https://storage.googleapis.com/upload/storage/v1/b/$bucket/o?uploadType=media&ifGenerationMatch=0&name=${name//\//%2F}" </dev/null
+}
 
 # Read as the other scripts read their settings: the last NAME= line. A
 # settings file that is there and cannot be read could be hiding the recipients.
@@ -121,8 +141,7 @@ if [ -n "$BUCKET" ]; then
   elif [[ $BUCKET != gs://?* ]]; then
     echo "$(now) upload refused: AULE_BACKUP_BUCKET is not a gs:// address; $OUT kept here" >&2
     status=1
-  elif nice -n 19 ionice -c 3 timeout 300 \
-    gcloud --quiet storage cp --no-clobber "$OUT" "${BUCKET%/}/$DAY/$(basename "$OUT")" </dev/null; then
+  elif upload "$OUT"; then
     echo "$(now) uploaded: $(basename "$OUT")"
   else
     echo "$(now) upload FAILED: $OUT kept here, not in the bucket" >&2
