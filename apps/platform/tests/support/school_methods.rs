@@ -162,8 +162,7 @@ async fn a_guardian_chooses_the_schools_method_from_a_list_and_nothing_else_is_k
         }])
     );
     let children = format!("/v1/families/{}/children", me["family_id"].as_str().unwrap());
-    let consents =
-        json!({ "voice": true, "memory": false, "transcripts": false, "policy_version": "2026-12" });
+    let consents = json!({ "voice": true, "memory": false, "transcripts": false, "policy_version": POLICY });
     let named = |name: &str, methods: Value| json!({ "nickname": name, "school_methods": methods });
 
     // Chosen as the child is added, and read back.
@@ -443,8 +442,7 @@ async fn a_package_without_methods_offers_none_and_changes_nothing(pool: PgPool)
     assert_eq!(me["school_methods"], json!([]), "nothing to choose from");
     // No method can be chosen, and «No lo sé» is still a child's profile.
     let children = format!("/v1/families/{}/children", me["family_id"].as_str().unwrap());
-    let consents =
-        json!({ "voice": true, "memory": false, "transcripts": false, "policy_version": "2026-12" });
+    let consents = json!({ "voice": true, "memory": false, "transcripts": false, "policy_version": POLICY });
     let profile = |methods: Value| json!({ "nickname": "Mateo", "grade": "P4", "school_methods": methods, "consents": consents });
     let (status, refused) =
         app.call(Method::POST, &children, Some(&ana), Some(profile(json!({ "math": "fichas" })))).await;
