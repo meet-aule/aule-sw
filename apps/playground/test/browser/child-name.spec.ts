@@ -71,7 +71,7 @@ test("name feedback, the optional grade and Enter start the same single profile"
     await page.locator("#child-name-form").evaluate((form: HTMLFormElement) => form.requestSubmit());
     await expect.poll(() => writes.length).toBe(1);
     expect(writes[0]).toEqual({
-      consent: true, name: "Mati Luz", grade: "P3", language: "en", interests: [], tone: "calido", note: "",
+      consent: true, consent_locale: "en-GB", name: "Mati Luz", grade: "P3", language: "en", interests: [], tone: "calido", note: "",
       remembers: false, keeps_transcripts: false,
     });
   } finally {
