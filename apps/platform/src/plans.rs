@@ -480,6 +480,19 @@ async fn trial_sessions(
     Ok((row.try_get("", "counted")?, row.try_get("", "first")?))
 }
 
+/// Whether the family's next session would be its first hour
+/// (`AULE_FIRST_HOUR_MINUTES`, `sessions::SessionPace`): it signed up from a
+/// campaign's link and none of its sessions counts yet (`COUNTS`). One that
+/// ended within `SHORT_MINUTES`, failed on Aule's side or never started leaves
+/// it the hour.
+pub(crate) async fn first_hour_left(db: &impl ConnectionTrait, family_id: Uuid) -> ApiResult<bool> {
+    if !from_campaign(db, family_id).await? {
+        return Ok(false);
+    }
+    let (counted, _) = trial_sessions(db, family_id, OffsetDateTime::UNIX_EPOCH, false).await?;
+    Ok(counted == 0)
+}
+
 /// A family's trial: when it started and ends (none while it has not
 /// started) and the sessions it has used of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -666,6 +679,18 @@ async fn accepted(db: &impl ConnectionTrait, family_id: Uuid) -> ApiResult<bool>
         .one(db)
         .await?;
     Ok(at.flatten().is_some())
+}
+
+/// Whether the family signed up from a campaign's link (`signin::is_campaign`).
+/// One that is not there did not.
+pub(crate) async fn from_campaign(db: &impl ConnectionTrait, family_id: Uuid) -> ApiResult<bool> {
+    let source: Option<Option<String>> = family::Entity::find_by_id(family_id)
+        .select_only()
+        .column(family::Column::Source)
+        .into_tuple()
+        .one(db)
+        .await?;
+    Ok(source.flatten().as_deref().is_some_and(crate::signin::is_campaign))
 }
 
 /// Whether the family waits to be let into the closed beta: the beta is

@@ -19,6 +19,10 @@ pub struct Model {
     pub status: String,
     pub planned_minutes: Option<i32>,
     pub limit_minutes: Option<i32>,
+    /// Whether the session is a campaign family's first hour, as long as
+    /// `AULE_FIRST_HOUR_MINUTES` (`sessions::SessionPace`). None for a session
+    /// opened before the platform kept it.
+    pub first_hour: Option<bool>,
     #[sea_orm(unique, column_type = "Text")]
     pub agent_token_hash: String,
     pub keep_transcript: bool,

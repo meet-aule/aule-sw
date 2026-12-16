@@ -112,6 +112,19 @@ pub fn source_code(source: Option<&str>) -> Option<String> {
     valid.then(|| source.to_string())
 }
 
+/// Whether the link a family came from is a campaign's: a Facebook group's post
+/// (`fb01`) or a WhatsApp group's (`wa01`), two digits each, the rule the page's
+/// `web/src/campaign.ts` tells them apart by. Such a family's first session may
+/// be its first hour (`AULE_FIRST_HOUR_MINUTES`, `plans::first_hour_left`).
+pub fn is_campaign(source: &str) -> bool {
+    match source.as_bytes() {
+        [b'f', b'b', tens, units] | [b'w', b'a', tens, units] => {
+            tens.is_ascii_digit() && units.is_ascii_digit()
+        }
+        _ => false,
+    }
+}
+
 /// The code is short, so its hash is tied to the address it was sent to.
 fn code_hash(email: &str, code: &str) -> String {
     hex::encode(Sha256::digest(format!("{email}:{code}").as_bytes()))
@@ -697,6 +710,10 @@ pub async fn providers(State(state): State<AppState>) -> Json<Value> {
         // Whether a new family waits for the team (`AULE_CLOSED_BETA`): the page then
         // offers no free session to someone who has not signed in.
         "closed_beta": state.config.closed_beta,
+        // How many minutes a campaign family's first session lasts
+        // (`AULE_FIRST_HOUR_MINUTES`), null when there is no first hour: what the
+        // page may offer someone who came from a campaign's link.
+        "first_hour": state.config.first_hour_minutes,
     }))
 }
 
@@ -1050,6 +1067,21 @@ mod tests {
             assert_eq!(source_code(Some(bad)), None, "{bad}");
         }
         assert_eq!(source_code(None), None);
+    }
+
+    #[test]
+    fn a_campaign_is_a_facebook_or_whatsapp_groups_code_fb_or_wa_and_two_digits_and_nothing_else() {
+        // The examples of the page's test/campaign.test.ts, which keeps the same rule.
+        for code in ["fb01", "fb21", "wa07", "fb99"] {
+            assert!(is_campaign(code), "{code}");
+            // Each is a code a new family keeps.
+            assert_eq!(source_code(Some(code)).as_deref(), Some(code), "{code}");
+        }
+        for code in
+            ["piloto-docentes", "cesar", "fb1", "fb001", "FB01", "ig01", "fb-01", "wa", "xfb01", "fb01x", ""]
+        {
+            assert!(!is_campaign(code), "{code}");
+        }
     }
 
     #[test]
