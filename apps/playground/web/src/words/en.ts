@@ -457,6 +457,7 @@ export default {
     limit_trial_used: "You've used your 4 free sessions. See “Billing”.",
     limit_trial_used_app: "You've used your 4 free sessions.",
     limit_free_day_used: "Your family has used all of today's sessions. Aule will be here tomorrow, at no cost, as always.",
+    limit_free_today_full: "There are no free sessions left today. Aule will be here tomorrow.",
     limit_week_used: "You have used the Aule plan's sessions for these 7 days. Each one comes back 7 days after you use it.",
     limit_trial_over: "Your trial has ended. See “Billing”.",
     limit_trial_over_app: "Your trial has ended.",

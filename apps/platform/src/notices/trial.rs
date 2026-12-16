@@ -192,7 +192,7 @@ pub async fn tell_trials_over(state: &AppState) -> ApiResult<()> {
             // plan, whenever it did. The family is seen and not written to.
             if !state.config.closed_beta
                 && let (Some(from), Some(until)) = (plans::trial(state, family_id).await?.starts_at, ended)
-                && plans::held_between(state, family_id, from, until).await?
+                && plans::held_between(&state.db, family_id, from, until).await?
             {
                 continue;
             }
