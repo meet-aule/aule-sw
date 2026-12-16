@@ -332,7 +332,7 @@ pub async fn open_session(
     // Last before the row, so the lock it takes is held only while the row is written.
     if held {
         let family_id = child.as_ref().map(|child| child.family_id);
-        crate::plans::hold(&txn, &state.config, family_id, crate::when::now()).await?;
+        crate::plans::hold(&txn, &state.config, family_id, limit_minutes, crate::when::now()).await?;
     }
     let session_id = Uuid::now_v7();
     let mut secret = [0u8; 32];
