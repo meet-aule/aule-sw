@@ -16,6 +16,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 BACKUP_TESTS = Path(__file__).with_name("backup-tests.sh")
 BACKUP = "/var/lib/aule/backups/aule-sw/2026-11-01/aule-20261101T002500Z.sql.gz"
+PINNED_AGE = re.search(
+    r"^AGE_VERSION=(\S+)$", Path(__file__).with_name("age.version").read_text(), re.MULTILINE
+).group(1)
 
 
 def composed(environment: dict[str, str]) -> str:
@@ -68,9 +71,10 @@ class ComposeSettingsTests(unittest.TestCase):
             self.assertIn("    <<: *agent\n", block(composed({}), slot, "  "), slot)
 
 
-# Answers as the server and the offsite machine would. sha256sum answers in the
-# server's language, Spanish, unless the command fixes it; the throwaway database
-# never becomes ready, so a run stops at step 3 and cleans up after itself.
+# Answers as the server and the offsite machine would. age answers with the version
+# given; sha256sum in the server's language, Spanish, unless the command fixes it;
+# the throwaway database never becomes ready, so a run stops at step 3 and cleans up
+# after itself.
 FAKE_SSH = r"""
 import json
 import os
@@ -83,7 +87,9 @@ host, command = args[0], " ".join(args[1:])
 with open(os.environ["BACKUP_TEST_CALLS"], "a") as out:
     out.write(json.dumps({"host": host, "command": command}) + "\n")
 backup = os.environ["BACKUP_TEST_FILE"]
-if "sha256sum -c" in command:
+if "age --version" in command:
+    print(os.environ["BACKUP_TEST_AGE"])
+elif "sha256sum -c" in command:
     english = "LC_ALL=C sha256sum -c" in command
     print(os.path.basename(backup) + (": OK" if english else ": La suma coincide"))
 elif "ls -1t" in command:
@@ -115,6 +121,7 @@ class BackupTestsScriptTests(unittest.TestCase):
             "HOME": str(self.root),
             "BACKUP_TEST_CALLS": str(self.calls_file),
             "BACKUP_TEST_FILE": BACKUP,
+            "BACKUP_TEST_AGE": "v" + PINNED_AGE,
         }
 
     def run_script(self) -> tuple[subprocess.CompletedProcess[str], list[str]]:
@@ -130,6 +137,22 @@ class BackupTestsScriptTests(unittest.TestCase):
         )
         calls = [json.loads(line) for line in self.calls_file.read_text().splitlines()]
         return result, [call["command"] for call in calls if call["host"] == "aule-prod"]
+
+    def test_a_server_whose_age_is_not_the_pinned_one_fails_before_any_restore(self) -> None:
+        self.environ["BACKUP_TEST_AGE"] = "v1.2.1"
+        result, commands = self.run_script()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(
+            f"FAIL  age on the server is v1.2.1, not v{PINNED_AGE} from age.version", result.stdout
+        )
+        # Only the cleanup's look for a migration left running: nothing made, nothing restored.
+        self.assertFalse([c for c in commands if "create" in c or "psql" in c], commands)
+
+    def test_the_pinned_age_on_the_server_passes(self) -> None:
+        result, _ = self.run_script()
+        self.assertIn(
+            f"PASS  age v{PINNED_AGE} on the server, as age.version pins it", result.stdout
+        )
 
     # Regression: #183, a server that answers in Spanish still passes its checksums
     def test_checksums_pass_on_a_server_whose_language_is_not_english(self) -> None:
