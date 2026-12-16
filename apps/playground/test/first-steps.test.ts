@@ -64,18 +64,18 @@ const SPEC_KEYS = [
   // A05 in steps (D61, D64): the microphone's step and a session left open's last one have titles of their own,
   // and «Seguir».
   "mic_title",
+  // The microphone's step teaches the session's way to talk (AUL-59): the space bar, or the button under a finger.
+  "hold_key",
+  "hold_touch",
   "ready_title",
   "lobby_next",
   "pets_title", "pet_cuy", "pet_rex", "pet_miso", "pet_hop", "pet_bao", "pet_axolotl", "pet_spinosaurus", "pet_velociraptor", "pet_hummingbird", "pet_platypus",
   "mic_permission",
   "joining",
   "mic_label",
-  "mic_on",
-  "mic_off",
   "mic_active_short",
   "mic_off_short",
   "cam_label",
-  "check_line",
   "check_prompt",
   "check_heard",
   "check_quiet",
@@ -228,7 +228,6 @@ test("the words are César's where he wrote them, and say «pulsado» as the liv
   assert.equal(words("handoff_yes", "es"), "Sí, soy yo");
   assert.equal(words("handoff_no", "es"), "No soy yo");
   assert.equal(words("handoff_pass", "es", { name: "Mati" }), "Pásale el\u00a0dispositivo a Mati");
-  assert.equal(words("check_line", "es"), "Si la barra se mueve cuando hablas, Aule te escucha.");
   assert.equal(words("intro_title", "es"), "Hola, mi nombre es Aule");
   assert.equal(words("intro_title", "en"), "Hi, my name is Aule");
   assert.equal(words("intro_line", "es"), "Soy tu tutor. Soy una inteligencia artificial.");
@@ -288,8 +287,6 @@ test("A04's tiles, its details and A05 have their words in both languages, as th
   assert.equal(words("kind_homework", "es"), "Terminar tareas de la escuela");
   assert.equal(words("a04_hello", "en", { name: "Mati" }), "Hi, Mati.");
   // The round buttons' sentences say what the button is, A15's own words.
-  assert.equal(words("mic_on", "es"), "Tu micrófono está encendido.");
-  assert.equal(words("mic_off", "es"), "Tu micrófono está apagado.");
 });
 
 test("a name takes the place of {name} as it is written, «$» and all", () => {

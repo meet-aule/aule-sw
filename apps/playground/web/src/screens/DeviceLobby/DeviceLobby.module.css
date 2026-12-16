@@ -26,30 +26,28 @@
 .screen[data-screen="a05"] .ink-body { gap: 12px; }
 .screen[data-screen="a05"] .ink-text { font: 400 1.125rem/1.5 var(--sans); }
 .screen[data-screen="a05"] .device-rows { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-.screen[data-screen="a05"] .device-row,
+/* The microphone's step (D66): Aule's face, the one chosen, large over the line that teaches the session's way
+   to talk, whose place the check's line takes while it has one; then the session's own talk bar, and under it
+   what an adult can do when the microphone cannot be used. */
 .screen[data-screen="a05"] .mic-check {
   display: grid;
-  grid-template-columns: var(--control) minmax(0, 1fr);
-  gap: 8px var(--gutter);
-  align-items: start;
+  justify-items: center;
+  gap: 16px;
+  margin: 0;
+  text-align: center;
 }
-/* One step at a time (D61): the microphone's row comes right under the title, and the last step's lines
-   are a column of their own. */
-.screen[data-screen="a05"] #lobby-ready {
-  display: grid;
-  gap: 12px;
+.screen[data-screen="a05"] .check-face { width: 144px; height: 144px; }
+.screen[data-screen="a05"] .lobby-say { display: grid; place-items: center; }
+/* Wide enough for «Mantén presionada la barra espaciadora» on one line, so the key is named whole. */
+.screen[data-screen="a05"] .lobby-say > * { grid-area: 1 / 1; max-width: 40ch; text-wrap: balance; }
+.screen[data-screen="a05"] .lobby-say:has(.check-status:not(:empty)) .lobby-teach { visibility: hidden; }
+.screen[data-screen="a05"] #lobby-talk { --bar: 56px; }
+.screen[data-screen="a05"] .device-note { font: 400 1rem/1.5 var(--sans); }
+.screen[data-screen="a05"] .check-status { font: 400 1.125rem/1.5 var(--sans); }
+.screen[data-screen="a05"] .check-words { justify-items: center; text-align: center; }
+@media (min-width: 768px) {
+  .screen[data-screen="a05"] .check-face { width: 176px; height: 176px; }
 }
-.screen[data-screen="a05"] .round-toggle { --size: var(--control); margin: 0; }
-.screen[data-screen="a05"] .device-says { width: auto; gap: 6px; }
-.screen[data-screen="a05"] .round-text { font: 600 1.125rem/1.4 var(--sans); }
-.screen[data-screen="a05"] :is(.device-note, .level-line, .check-status) {
-  font: 400 1rem/1.5 var(--sans);
-}
-.screen[data-screen="a05"] .level { width: min(100%, 270px); height: 10px; border: 1px solid var(--line); }
-.screen[data-screen="a05"] .level span { background: var(--copper); }
-.screen[data-screen="a05"] .mic-check { grid-column: 1 / -1; margin: 0; align-items: center; }
-.screen[data-screen="a05"] .check-face { width: 36px; height: 36px; justify-self: center; }
-.screen[data-screen="a05"] .check-words { grid-column: 2; }
 .screen[data-screen="a05"] .ink-foot { border-top: 1px solid var(--line); padding-top: 16px; }
 
 /* A05's mascots (web-only, AUL-11, D53): a grid of tiles, each the animal's face over its name, from

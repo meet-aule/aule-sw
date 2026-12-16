@@ -51,7 +51,8 @@ async function session(page: Page, { language = "es", team = false, tutor = {}, 
   await page.locator(".student-go").first().click();
   await toTheStart(page);
   await page.locator("#join:enabled").waitFor();
-  await page.waitForFunction(() => document.getElementById("lobby-mic")?.getAttribute("aria-pressed") === "true");
+  // The microphone answered: the practice's talk button can be held (D66).
+  await page.locator("#lobby-talk:enabled").waitFor();
   // A05 ignores taps for 1.2 s after it shows (D20). Its faces keep moving, which on a slow
   // machine never looks still to a pointer: the button is pressed as a keyboard presses it.
   await page.waitForTimeout(1300);
@@ -304,7 +305,7 @@ test("one wide bar under the board talks, held by a pointer or the space bar, th
   await expect(talk).toHaveCSS("background-color", COPPER);
   await expect(page.locator("#tutor-state")).toHaveText("Te escucho");
   // Its level is a line 4 px tall inside it, at its foot.
-  const level = (await page.locator(".talk-level").boundingBox())!;
+  const level = (await page.locator("#talk .talk-level").boundingBox())!;
   expect(level.height).toBe(4);
   expect(level.y).toBeGreaterThan(bar.y + bar.height / 2);
   expect(level.y + level.height).toBeLessThan(bar.y + bar.height);
