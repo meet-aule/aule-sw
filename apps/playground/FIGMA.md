@@ -81,7 +81,7 @@ Surface: **paper** is the parent's look, **ink** the device's pure black on whit
 ### 3.3 The flows
 
 ```
-(signed out) p01 (S10/L01, email and providers together) → p03 (S12/L03; name inline only for a new account) → signed in
+(signed out) p01 (S10/L01, email and providers together) → p03 (S12/L03; a name inline only when an older platform asks for one, D2) → signed in
 p01 ─Google | GitHub | Facebook | Apple→ signed in
 signed in → p04 (no students) or home
 p04 ─Autorizo→ p04-keep ─Sí, guardar | Ahora no→ p10-name (the name, a grade if they like) ─Empezar su primera sesión→ a02 ─Sí, soy yo→ a04 (a first run) → a04-details → a05 → session (A16's words, the coach)
