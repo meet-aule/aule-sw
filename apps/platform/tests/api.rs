@@ -9,6 +9,8 @@ mod ai_reports;
 mod authenticator;
 #[path = "support/billing_cases.rs"]
 mod billing_cases;
+#[path = "support/first_hour.rs"]
+mod first_hour;
 #[path = "support/plans_tiers_beta.rs"]
 mod plans_tiers_beta;
 // Regression tests for fix pull requests, one file per range of PR numbers
