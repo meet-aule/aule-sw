@@ -5,6 +5,7 @@
 import { LANGUAGES, type Settings } from "./config.ts";
 import { PlatformError, platform, type Session, type SessionLanguages } from "./session.ts";
 
+import { localeOf } from "../web/src/i18n.ts";
 import {
   GRADES, TONES, MASCOTS, SUBJECTS, OBJECTIVE_KINDS, RELATIONSHIPS, END_REASONS,
   type Student, type Profile, type Subject, type Objective, type SchoolMethods, type Mascot, type Known, type SessionFacts,
@@ -24,6 +25,9 @@ const MAX_TOPIC_CHARS = 200;
 // "-v8": the text of the Figma's P04 (voice, and the notebook's pictures when
 // the camera is used), so each record says which text the guardian saw.
 const POLICY_VERSION = "playground-2026-11-v8";
+// The language the guardian read those terms in, by the locale its words are
+// written in (words/*.ts): one of the page's own, never a tag of the browser's.
+const CONSENT_LOCALES = LANGUAGES.map((language) => localeOf(language));
 
 function oneOf<T extends string>(known: readonly T[], value: unknown): T | null {
   return known.find((item) => item === value) ?? null;
@@ -103,9 +107,10 @@ export function profileFrom(body: Record<string, unknown>): Profile | null {
     tone,
     note,
     subjects: absent(body.subjects) ? null : (subjects as Subject[]),
-    // Kept only on the guardian's own yes: what was not sent was not chosen.
-    remembers: body.remembers === true,
-    keepsTranscripts: body.keeps_transcripts === true,
+    // Only what the guardian answered: what the page did not send is no answer,
+    // never a refusal they did not give, and nothing is kept without their yes.
+    ...(typeof body.remembers === "boolean" ? { remembers: body.remembers } : {}),
+    ...(typeof body.keeps_transcripts === "boolean" ? { keepsTranscripts: body.keeps_transcripts } : {}),
     relationship,
     // Only when the page asked: what it did not send stays as the family chose it.
     ...(body.school_methods === undefined ? {} : { schoolMethods: methods }),
@@ -129,6 +134,14 @@ export function objectiveFrom(value: unknown): Objective | null | undefined {
     return null;
   }
   return { kind, subject, topic, due: due as string | null };
+}
+
+/**
+ * The locale the guardian read the consent in, as the page sent it with a new
+ * student: undefined when it sent none, null when what it sent is not one.
+ */
+export function consentLocaleFrom(value: unknown): string | null | undefined {
+  return value === undefined ? undefined : oneOf(CONSENT_LOCALES, value);
 }
 
 /** A real day written as YYYY-MM-DD. */
@@ -244,34 +257,45 @@ function childBody(profile: Profile, keepsSubjects: boolean): Record<string, unk
 
 /**
  * A new student in the signed-in guardian's family, with the consent they just
- * gave on the page: the voice is processed to answer; what is remembered and
- * whether the written conversation is kept are theirs to choose.
+ * gave on the page, in one request: the platform writes the child and the
+ * answers in one transaction, so no child is left without the voice consent
+ * every session asks for. The voice is processed to answer; what is
+ * remembered and whether the written conversation is kept are theirs to
+ * choose. `locale` is the language they read the consent in.
  */
 export async function createStudent(
   settings: Settings,
   token: string,
   familyId: string,
   profile: Profile,
+  locale?: string,
 ): Promise<{ id: string; name: string }> {
   const created = (await platform(
     settings,
     `/v1/families/${encodeURIComponent(familyId)}/children`,
-    // Subjects are sent along; a platform that does not keep them leaves them out.
-    childBody(profile, true),
+    {
+      // Subjects are sent along; a platform that does not keep them leaves them out.
+      ...childBody(profile, true),
+      consents: {
+        voice: true,
+        ...(profile.remembers === undefined ? {} : { memory: profile.remembers }),
+        ...(profile.keepsTranscripts === undefined ? {} : { transcripts: profile.keepsTranscripts }),
+        policy_version: POLICY_VERSION,
+        // Without one, the platform records the answers as given in Spanish (es-PE).
+        ...(locale ? { locale } : {}),
+      },
+    },
     token,
   )) as { id?: unknown; child?: { id?: unknown } };
   const id = typeof created.id === "string" ? created.id : created.child?.id;
   if (typeof id !== "string") throw new PlatformError("the platform sent no student");
-  await consent(settings, token, id, "voice", true);
-  await consent(settings, token, id, "memory", profile.remembers);
-  await consent(settings, token, id, "transcripts", profile.keepsTranscripts);
   return { id, name: profile.name };
 }
 
 /**
  * Changes a student's profile and what the family allows. What the page does
  * not show (the year of birth, the team's notes) is kept as it was, and a
- * consent is recorded only when it changed.
+ * consent is recorded only when the page answered it and the answer changed.
  */
 export async function saveStudent(settings: Settings, token: string, id: string, profile: Profile): Promise<Student> {
   const kept = await fetchChild(settings, token, id);
@@ -281,10 +305,10 @@ export async function saveStudent(settings: Settings, token: string, id: string,
     ...(typeof kept.child.notes === "string" ? { notes: kept.child.notes } : {}),
   };
   await platform(settings, pathOf(id), body, token, "PUT");
-  if ((kept.consent.memory === true) !== profile.remembers) {
+  if (profile.remembers !== undefined && (kept.consent.memory === true) !== profile.remembers) {
     await consent(settings, token, id, "memory", profile.remembers);
   }
-  if ((kept.consent.transcripts === true) !== profile.keepsTranscripts) {
+  if (profile.keepsTranscripts !== undefined && (kept.consent.transcripts === true) !== profile.keepsTranscripts) {
     await consent(settings, token, id, "transcripts", profile.keepsTranscripts);
   }
   return readStudent(settings, token, id);

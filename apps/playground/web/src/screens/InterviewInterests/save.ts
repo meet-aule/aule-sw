@@ -6,8 +6,8 @@ import { current, go, setAccount } from "../../screens.ts";
 /**
  * Saves the interview to the student's profile: their note, grade and likes.
  * Everything else is sent as the platform has it now, read first, the
- * consents above all: a flag left out would be read as a «no» (src/students.ts
- * profileFrom).
+ * consents above all: sent as read, they are answers that did not change, and
+ * nothing is recorded for them (src/students.ts saveStudent).
  */
 export async function saveInterview(interests: string[]) {
   const draft = interview.current;
