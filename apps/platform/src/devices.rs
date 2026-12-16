@@ -618,6 +618,7 @@ pub async fn start_session(
         "child",
         None,
         None,
+        // The device opens it, so it is operated from the device (`surface`).
         Some(device_id),
         None,
         false,

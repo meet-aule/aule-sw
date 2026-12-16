@@ -3,7 +3,7 @@
   "version": "0.0.2",
   "private": true,
   "type": "module",
-  "description": "Event contracts for Aule: JSON Schema, shared by the Node platform and the Python agent",
+  "description": "Event contracts for Aule: JSON Schema, shared by the Rust platform and the Python agent",
   "scripts": {
     "test": "tsc --noEmit && node --test \"test/*.test.ts\""
   },

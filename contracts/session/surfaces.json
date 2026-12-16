@@ -1,0 +1,6 @@
+{
+  "surfaces": {
+    "web": { "camera": true },
+    "device": { "camera": false }
+  }
+}
