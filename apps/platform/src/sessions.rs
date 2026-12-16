@@ -746,7 +746,9 @@ pub async fn plan_ahead(state: &AppState, session_id: Uuid) -> ApiResult<()> {
     }
     let use_memory = consent["memory"];
     let now = crate::when::now();
-    let minutes = SessionPace::for_student(&state.db, Some(&child), &state.config).await?.planned_minutes;
+    // Planned as the family would start it, on the web: its first hour while it has one.
+    let minutes =
+        SessionPace::for_student(&state.db, Some(&child), &state.config, true).await?.planned_minutes;
     let planning = planning_for(state, &child, session.objective, use_memory, now, minutes).await?;
     let key = planning.inputs().key();
     let (brief, written) = plan_from(state, session_id, &planning).await;
