@@ -201,6 +201,7 @@ export function signOut(settings: Settings, token: string): Promise<unknown> {
  * a family asks for it, and each method's id, name and line for families.
  */
 export type Account = {
+  /** The name the guardian gave; empty when they gave none, so the page greets them without one. */
   name: string;
   familyId: string;
   students: { id: string; name: string }[];
@@ -231,15 +232,18 @@ function methodChoices(sent: unknown): MethodChoices[] {
 /** Who is signed in and the students of their family. */
 export async function account(settings: Settings, token: string): Promise<Account> {
   const answer = (await platform(settings, "/v1/me", undefined, token)) as {
-    guardian?: { name?: unknown };
+    guardian?: { name?: unknown; name_given?: unknown };
     family_id?: unknown;
     children?: { id?: unknown; nickname?: unknown }[];
     subjects?: unknown;
     school_methods?: unknown;
   };
   if (typeof answer.family_id !== "string") throw new PlatformError("the platform sent no family");
+  // An account made without a name is named after its address, which nobody
+  // gave; a platform from before that says nothing, and its names were given.
+  const given = answer.guardian?.name_given !== false;
   return {
-    name: typeof answer.guardian?.name === "string" ? answer.guardian.name : "",
+    name: given && typeof answer.guardian?.name === "string" ? answer.guardian.name : "",
     familyId: answer.family_id,
     students: (answer.children ?? []).flatMap((child) =>
       typeof child.id === "string" && typeof child.nickname === "string"
