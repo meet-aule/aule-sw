@@ -132,7 +132,7 @@ test("a session's room asks for the camera facing the work and a cleaned-up voic
   const rooms: RoomOptions[] = [];
   const state = {
     $, MAX_REPORTS: 8, LIVEKIT_NOTES: 3, sounds: null, beforeIOS16: () => false,
-    firstRun: () => false, sessionWords() {}, getAccount: () => ({ team: false }), setToggle() {}, appleTouch: () => false,
+    firstRun: () => false, sessionWords() {}, appleTouch: () => false,
     Room: class {
       constructor(given: RoomOptions) {
         rooms.push(given);
@@ -190,38 +190,26 @@ test("signing in is fetched at once and runs before the call library, which wait
   assert.match(scripts[at("session-client.js")], /\sdefer\b/, "the call library does not hold the page up");
 });
 
-// Regression: #160, ink mode shows what the device would: the drawing, else the exercise in hand
-test("in ink mode the exercise in hand is drawn on an empty board and over the card's own words", () => {
+// Regression: #160, the exercise in hand stayed on the board next to its own card. Its ink mode half
+// went with «Modo tinta» (FIGMA.md D69).
+test("the card's own exercise, shown again, goes back to the card; another one is drawn", () => {
   const drawn: string[] = [];
   const toCard: string[] = [];
+  const own: Visual = { kind: "exercise", lines: ["3/4 + 1/4 = ?"] };
   const state = {
-    boardShows: null as Visual["kind"] | null, lastExercise: null, inkMode: true, cardWaiting: false, cardOnScreen: { statement: "3/4 + 1/4" },
-    draw: (visual: Visual) => {
-      drawn.push(visual.kind);
-      state.boardShows = visual.kind;
-    },
-    shownAs: (visual: Visual) => visual.kind, aulePosed() {}, cardOwn: () => true, boardToCard: () => toCard.push("card"),
+    cardWaiting: false, cardOnScreen: { statement: "3/4 + 1/4" },
+    draw: (visual: Visual) => drawn.push(JSON.stringify(visual)),
+    shownAs: (visual: Visual) => JSON.stringify(visual), aulePosed() {},
+    cardOwn: (shown: string) => shown === JSON.stringify(own), boardToCard: () => toCard.push("card"),
   };
-  const { showInk, displayVisual }: { showInk(): void; displayVisual(visual: Visual): void } =
-    runInNewContext(`${functionsSource(app, ["showInk", "displayVisual"])}\n({ showInk, displayVisual })`, state);
-  showInk();
-  assert.deepEqual(drawn, [], "nothing to show yet");
-  const exercise: Visual = { kind: "exercise", lines: ["3/4 + 1/4 = ?"] };
-  displayVisual(exercise);
-  assert.deepEqual(drawn, ["exercise"], "the card's own exercise, drawn as the device shows it");
-  assert.deepEqual(toCard, []);
-  // The board is emptied (a new card): ink mode brings the exercise in hand back.
-  state.boardShows = null;
-  showInk();
-  assert.deepEqual(drawn, ["exercise", "exercise"]);
-  // A drawing on the board stays.
-  state.boardShows = "fraction_bars";
-  showInk();
-  assert.equal(drawn.length, 2);
-  // Out of ink mode the card's own exercise goes back to the card.
-  state.inkMode = false;
-  displayVisual(exercise);
+  const displayVisual: (visual: Visual) => void = runInNewContext(`${functionSource(app, "displayVisual")}\ndisplayVisual`, state);
+  displayVisual(own);
   assert.deepEqual(toCard, ["card"]);
+  assert.deepEqual(drawn, [], "the card's words are not drawn next to it");
+  const example: Visual = { kind: "exercise", lines: ["4/10 = 2/5"] };
+  displayVisual(example);
+  assert.deepEqual(toCard, ["card"]);
+  assert.deepEqual(drawn, [JSON.stringify(example)]);
 });
 
 // Regression: #272, the sign-in's explanation is help that opens on hover, focus or a tap, and closes again

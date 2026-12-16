@@ -5,16 +5,16 @@
 // one; measures what a child can see and reach; and saves a picture of each size.
 //
 //   AULE_EVAL_BROWSER=<chromium> node session-layout.ts [--out <folder>] [--state card|face|drawing|camera]
-//     [--words] [--open] [--returning] [--team] [--also] [--only <size>] [--webkit] [--public <folder>]
+//     [--words] [--open] [--returning] [--also] [--only <size>] [--webkit] [--public <folder>]
 //
 // --state: what the session shows. `card` (the default) is the engine's exercise with its
 // drawing; `face` and `drawing` are a session with no exercise, Aule's face or a drawing on the
 // board; `camera` is the exercise while the student aims the camera (opened from the board's
 // tools). --words: the exercise has no drawing, so the board over its card is empty. --open: an open microphone, with its switch
-// in place of the talk button. --returning: not a first run (no A16 lines, no coach). --team:
-// «Modo tinta» on. --also: the sizes around the required ones too, --only <size>: one size by
-// its name. --webkit: in Playwright's WebKit (AULE_EVAL_BROWSER is then not used). --public:
-// another copy of public/, to compare with. Exits 1 when a required size fails a check.
+// in place of the talk button. --returning: not a first run (no A16 lines, no coach). --also:
+// the sizes around the required ones too, --only <size>: one size by its name. --webkit: in
+// Playwright's WebKit (AULE_EVAL_BROWSER is then not used). --public: another copy of public/,
+// to compare with. Exits 1 when a required size fails a check.
 import { createRequire, stripTypeScriptTypes } from 'node:module';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -59,7 +59,6 @@ const STEP = {
 const shows = state === 'camera' ? 'camera' : state === 'face' || (state === 'card' && flag('--words')) ? 'face' : 'drawing';
 const account = () => ({
   signed_in: true,
-  team: flag('--team'),
   students: [{ id: 'synthetic', name: 'Prueba', language: 'es' }],
   // A trial that has not started is a first run: A16's lines and the talk button's coach.
   ...(flag('--returning') ? {} : { plan: { plan: 'trial' } }),
@@ -425,12 +424,7 @@ async function session(browser: Browser, size: Size) {
       await page.evaluate(() => window.standIn.says('Tres de las ocho partes están pintadas: eso es tres octavos. ¿Cuál de los dos números dice en cuántas partes se cortó el círculo?'));
       await page.waitForFunction((shows) => document.getElementById('stage')!.dataset.shows === shows, state);
     }
-    // «Modo tinta» and the camera are among the board's tools, which the tab opens (D55).
-    if (flag('--team')) {
-      await page.locator('#tools-tab').click();
-      await page.locator('#device').click();
-      await page.locator('#tools-tab').click();
-    }
+    // The camera is among the board's tools, which the tab opens (D55).
     if (state === 'camera') {
       step = 'the camera';
       await page.locator('#tools-tab').click();

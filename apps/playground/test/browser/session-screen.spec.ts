@@ -1,8 +1,8 @@
 // The session's screen in a session (FIGMA.md D58): the whiteboard's tab and its tools, each
 // reaching the control the page already has for it, the camera on the board, the bar to talk
 // with the box to type in on its row, «Salir» as the way out of a session, what the page has to
-// say floating over the board, «Modo tinta» for the team only, and the phone's order with the
-// board at its full size. The page is the built one, served by the tests' server; the room is
+// say floating over the board, no «Modo tinta» for the team either, and the phone's order with
+// the board at its full size. The page is the built one, served by the tests' server; the room is
 // the eval's stand-in (evals/board/stand-in-room.ts), moved by hand, and the account, the
 // session and the drawings are invented. Once, in Chromium: the layout in every browser is
 // session-layout.spec.ts.
@@ -133,8 +133,8 @@ test("the tab opens the tools over the board, and each tool reaches the control 
   // With nothing on the board yet, what acts on its steps waits in its place and cannot be pressed.
   for (const name of ["replay", "expand", "print"]) await expect(tool(page, name)).toBeDisabled();
   for (const name of ["camera", "upload", "exit"]) await expect(tool(page, name)).toBeEnabled();
-  // «Modo tinta» is the team's: not on a family's screen (D32).
-  await expect(page.locator("#device")).toBeHidden();
+  // No «Modo tinta» (D69): a family never had it, and the team's session is below.
+  await expect(page.locator("#device")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /tinta|ink/i })).toHaveCount(0);
   // The tab again puts them away. By keyboard: Enter opens them, Tab goes into them, Escape
   // closes them and the keyboard's place is the tab again.
@@ -447,24 +447,17 @@ test("what the page has to say floats over the top of the board, and nothing mov
   expect(await Promise.all(PARTS.map(place))).toEqual(phone);
 });
 
-test("«Modo tinta» is among the tools for Aule's team, and shows the drawing in the device's four greys", async ({ page }) => {
+test("no «Modo tinta» for Aule's team either: the tools are the six tiles, and the board draws as the page's own (D69)", async ({ page }) => {
   await session(page, { team: true });
   await shows(page, CIRCLE);
-  await expect(page.locator("#device")).toBeHidden();
   await tab(page).click();
-  const ink = page.locator("#tools #device");
-  await expect(ink).toBeVisible();
-  await expect(ink).toHaveAttribute("aria-pressed", "false");
-  await ink.click();
-  await expect(ink).toHaveAttribute("aria-pressed", "true");
-  await tab(page).click();
-  // The drawing as the device's panel shows it, as before.
-  await expect(page.locator("#board")).toHaveClass(/\bdevice\b/);
-  expect(await page.locator("#board svg").evaluate((svg) => getComputedStyle(svg).filter)).toContain("four-greys");
-  await tab(page).click();
-  await page.locator("#tools #device").click();
+  await expect(page.locator("#tools")).toBeVisible();
+  await expect(page.locator("#tools > *")).toHaveCount(6);
+  await expect(page.locator("#device")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /tinta|ink/i })).toHaveCount(0);
   await tab(page).click();
   await expect(page.locator("#board")).not.toHaveClass(/\bdevice\b/);
+  expect(await page.locator("#board svg").evaluate((svg) => getComputedStyle(svg).filter)).not.toContain("four-greys");
 });
 
 test("on a phone: Aule's card, the board, the conversation with the box to type in and the bar to talk, in that order, and the board is not made smaller", async ({ page }) => {

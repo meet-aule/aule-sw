@@ -344,7 +344,7 @@ test("the count of answers praised, and the meter on the tutor's voice, go with 
     forgetVoice: () => (released.voice += 1), showStage() {}, forgetWords() {}, releaseMicrophone() {}, homework: { reset() {} }, homeworkReady: false,
     tutorIdentity: "agent-1", tutorCame: true, tutorLate: false, photos: false, uploads: false, showing: false,
     aiming: false, aimTrack: null, sent: null, tutorReady: true, manualTurns: false, talking: false,
-    boardShows: null, lastExercise: null, sessionId: "s1", tutorVoiceCame: true, link: null,
+    boardShows: null, sessionId: "s1", tutorVoiceCame: true, link: null,
   };
   assert.equal(runInNewContext(`${source("teardown")}\nteardown()`, state), true);
   assert.equal(stage.dataset.rightSounds, undefined);
