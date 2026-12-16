@@ -309,7 +309,9 @@ pub async fn open_session(
     // Read the policy once: the dispatch, browser, engine, supervisor and reconnects
     // for this room must agree even if staff change the policy before the pupil joins.
     let student = child.as_ref().filter(|_| audience == "child");
-    let pace = SessionPace::for_student(&txn, student, &state.config).await?.within(cap);
+    // A guardian asked for it: held, as the operator's own are not, and opened by no device.
+    let by_guardian = held && device_id.is_none();
+    let pace = SessionPace::for_student(&txn, student, &state.config, by_guardian).await?.within(cap);
     let primary_pace = pace.primary.then_some(pace);
     let spanish_voice = if language == "es" { Some(crate::tutor_voice::chosen(&txn).await?) } else { None };
     // The provider the team chose to hear this family, read once as well: the
@@ -318,7 +320,7 @@ pub async fn open_session(
         Some(child) => crate::hearing::chosen(&txn, child.family_id).await?,
         None => None,
     };
-    let SessionPace { planned_minutes, limit_minutes, .. } = pace;
+    let SessionPace { planned_minutes, limit_minutes, first_hour, .. } = pace;
     let engine_plan = primary_pace.map(|pace| pace.planned_minutes);
     let engine_start = match (&child, runs_engine) {
         (Some(child), true) => {
@@ -357,6 +359,7 @@ pub async fn open_session(
         engine_start: Set(engine_start),
         planned_minutes: Set(Some(planned_minutes as i32)),
         limit_minutes: Set(Some(limit_minutes as i32)),
+        first_hour: Set(Some(first_hour)),
         ..Default::default()
     })
     .exec_without_returning(&txn)
@@ -439,6 +442,8 @@ pub async fn open_session(
         "expiresInSeconds": session_seconds,
         "optionalSeconds": primary_pace.map_or(0, |pace| (pace.limit_minutes - pace.planned_minutes) * 60),
         "engine": runs_engine,
+        // Whether it is a campaign family's first hour (`SessionPace::for_student`).
+        "first_hour": first_hour,
     }))
 }
 
@@ -446,6 +451,9 @@ pub async fn open_session(
 struct SessionPace {
     #[serde(skip)]
     primary: bool,
+    /// A campaign family's first session, as long as `AULE_FIRST_HOUR_MINUTES`.
+    #[serde(skip)]
+    first_hour: bool,
     planned_minutes: u32,
     limit_minutes: u32,
 }
@@ -463,9 +471,12 @@ impl SessionPace {
         db: &impl ConnectionTrait,
         student: Option<&Child>,
         config: &crate::config::Config,
+        // Whether a guardian asked for the session: no other may be a first hour.
+        by_guardian: bool,
     ) -> ApiResult<Self> {
         let default = Self {
             primary: false,
+            first_hour: false,
             planned_minutes: config.session_minutes,
             limit_minutes: config.session_minutes,
         };
@@ -474,7 +485,18 @@ impl SessionPace {
         let ceiling = config.primary_ceiling_minutes();
         if let Some(fixed) = crate::session_duration::saved(db, child.family_id).await? {
             let minutes = fixed.min(ceiling);
-            return Ok(Self { primary, planned_minutes: minutes, limit_minutes: minutes });
+            return Ok(Self { primary, first_hour: false, planned_minutes: minutes, limit_minutes: minutes });
+        }
+        // A campaign family's first session lasts its first hour, planned and at
+        // most, past the primary ceiling: the setting was checked at start
+        // against the agent's own and the engine's. A pupil keeps the primary
+        // mark, so the agent's primary pace has the hour whole, with no
+        // optional minutes.
+        if let Some(minutes) = config.first_hour_minutes
+            && by_guardian
+            && crate::plans::first_hour_left(db, child.family_id).await?
+        {
+            return Ok(Self { primary, first_hour: true, planned_minutes: minutes, limit_minutes: minutes });
         }
         if !primary {
             return Ok(default);
@@ -482,6 +504,7 @@ impl SessionPace {
         let settings = primary_pace::read(db, ceiling).await?;
         Ok(Self {
             primary,
+            first_hour: false,
             planned_minutes: settings.planned_minutes,
             limit_minutes: settings.planned_minutes + settings.extra_minutes,
         })

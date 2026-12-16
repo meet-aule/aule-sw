@@ -5248,7 +5248,8 @@ async fn a_guardian_signs_in_with_github_into_the_family_of_that_address(pool: P
             "meta": null,
             "apple": null,
             "email": true,
-            "closed_beta": false
+            "closed_beta": false,
+            "first_hour": null
         })
     );
 
