@@ -11,7 +11,8 @@ import tempfile
 import time
 from pathlib import Path
 
-NAME = re.compile(r"aule-\d{8}T\d{6}Z\.sql\.gz\Z")
+# A dump as the backup script names it, encrypted (.age) or not.
+NAME = re.compile(r"aule-\d{8}T\d{6}Z\.sql\.gz(\.age)?\Z")
 MAX_SOURCE_AGE = 7 * 3600
 MAX_CHECK_AGE = 26 * 3600
 
@@ -21,7 +22,7 @@ def verify(root: Path, now: float) -> float:
         raise ValueError("missing_backup")
     backups = [
         path
-        for path in root.glob("*/*.sql.gz")
+        for path in root.glob("*/aule-*")
         if NAME.fullmatch(path.name)
         and not path.is_symlink()
         and not path.parent.is_symlink()

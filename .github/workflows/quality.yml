@@ -144,7 +144,11 @@ jobs:
         run: python3 -m unittest discover -s infra/watch -p 'test_*.py' -v
       - name: Offsite backup health tests
         if: ${{ !cancelled() }}
-        run: python3 -m unittest discover -s infra/server -p 'test_*.py' -v
+        # The backup script's tests encrypt with age, as the server does.
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends age
+          python3 -m unittest discover -s infra/server -p 'test_*.py' -v
       - name: Edge Worker settings tests
         if: ${{ !cancelled() }}
         run: python3 -m unittest discover -s infra/edge -p 'test_*.py' -v

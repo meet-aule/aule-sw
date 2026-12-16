@@ -5,7 +5,10 @@
 # on the newest and the oldest dump kept, and the home server's copy restored.
 # Dumps only flow through pipes: never written to a disk, restored into a
 # throwaway Postgres on aule-prod with no network, in memory, removed at the
-# end. Only counts and statuses are printed.
+# end. Only counts and statuses are printed. Encrypted dumps (.sql.gz.age),
+# the home server's copy among them, are decrypted in that pipe on aule-prod,
+# with the restore-test key as aule-restore-check.sh does; plain .sql.gz ones,
+# made before the encryption, are read as they are.
 set -euo pipefail
 RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 TEST="aule-restore-test-$RUN"
@@ -40,8 +43,8 @@ COUNTS_SQL="select format('select %L, count(*) from public.%I', table_name, tabl
 echo "== 1. the dumps kept on the server"
 # Production counts right after the dump, to compare with its restore.
 prod_counts=$(remote "echo \"$COUNTS_SQL\" | docker exec -i aule-sw-postgres-1 sh -c 'psql -At -F\" \" -U \$POSTGRES_USER -d \$POSTGRES_DB'")
-newest=$(remote 'sudo -n -u aule-admin bash -c "cd / && ls -1t /var/lib/aule/backups/aule-sw/*/*.sql.gz | head -1"')
-oldest=$(remote 'sudo -n -u aule-admin bash -c "cd / && ls -1tr /var/lib/aule/backups/aule-sw/*/*.sql.gz | head -1"')
+newest=$(remote 'sudo -n -u aule-admin bash -c "cd / && ls -1t /var/lib/aule/backups/aule-sw/*/*.sql.gz /var/lib/aule/backups/aule-sw/*/*.sql.gz.age 2>/dev/null | head -1"')
+oldest=$(remote 'sudo -n -u aule-admin bash -c "cd / && ls -1tr /var/lib/aule/backups/aule-sw/*/*.sql.gz /var/lib/aule/backups/aule-sw/*/*.sql.gz.age 2>/dev/null | head -1"')
 echo "== 2. every backup file is whole"
 # sha256sum answers in the machine's language ("La suma coincide" on a Spanish
 # one); the checks below read its English "OK", so the language is fixed.
@@ -52,8 +55,12 @@ done <<<"$checks"
 size=$(remote "sudo -n -u aule-admin stat -c %s $newest")
 [ "$size" -gt 100000 ] && ok "newest file is $size bytes (not empty or cut)" || ko "newest file is only $size bytes"
 
+# On the server, as the backup user: a dump's gzip stream from standard input,
+# decrypted when its name ($1) says it is encrypted, with the restore-test key
+# the backups' settings name.
+UNSEAL='case $1 in *.age) age --decrypt --identity "$(sed -n "s/^AULE_RESTORE_IDENTITY=//p" /etc/aule/backup.env | tail -n 1)" ;; *) cat ;; esac'
 restore() { # Restore a dump into the throwaway database, on the server.
-  remote "sudo -n -u aule-admin cat $1 | gunzip | docker exec -i '$TEST' psql -q -v ON_ERROR_STOP=1 -U aule -d aule >/dev/null 2>/dev/null"
+  remote "set -o pipefail; sudo -n -u aule-admin cat $1 | sudo -n -u aule-admin sh -c '$UNSEAL' sh $1 | gunzip | docker exec -i '$TEST' psql -q -v ON_ERROR_STOP=1 -U aule -d aule >/dev/null 2>/dev/null"
 }
 counts() { remote "echo \"$COUNTS_SQL\" | docker exec -i $TEST psql -At -F' ' -U aule -d aule"; }
 
@@ -121,13 +128,13 @@ checks=$(offsite 'set -e; for f in "$HOME"/respaldos/aule-sw/*/*.sha256; do (cd 
 while read -r line; do
   case "$line" in *": OK") ok "offsite checksum ${line%%:*}" ;; *) ko "offsite checksum $line" ;; esac
 done <<<"$checks"
-replica=$(offsite 'ls -1t "$HOME"/respaldos/aule-sw/*/*.sql.gz | head -1')
+replica=$(offsite 'ls -1t "$HOME"/respaldos/aule-sw/*/*.sql.gz "$HOME"/respaldos/aule-sw/*/*.sql.gz.age 2>/dev/null | head -1')
 origin="/var/lib/aule/backups/aule-sw/${replica##*/aule-sw/}"
 origin_hash=$(remote "sudo -n -u aule-admin sha256sum '$origin'" | cut -d ' ' -f 1)
 replica_hash=$(offsite "sha256sum '$replica'" | cut -d ' ' -f 1)
 [ "$origin_hash" = "$replica_hash" ] && ok "offsite copy matches the original" || ko "offsite copy differs from the original"
-offsite "cat '$replica'" | gunzip \
-  | remote "docker exec -i '$TEST' psql -q -v ON_ERROR_STOP=1 -U aule -d aule >/dev/null 2>/dev/null" \
+offsite "cat '$replica'" \
+  | remote "set -o pipefail; sudo -n -u aule-admin sh -c '$UNSEAL' sh '$replica' | gunzip | docker exec -i '$TEST' psql -q -v ON_ERROR_STOP=1 -U aule -d aule >/dev/null 2>/dev/null" \
   && ok "offsite backup restores with no error" || ko "offsite backup did not restore"
 replica_counts=$(counts)
 [ "$(echo "$replica_counts" | grep -c .)" -ge 25 ] && ok "offsite tables restored" || ko "offsite tables missing"

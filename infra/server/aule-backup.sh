@@ -1,18 +1,67 @@
 #!/usr/bin/env bash
-# Backup of Aule's database, every six hours, (families, children, their learning
-# history and memories). Dumps are compressed, not encrypted. Their files
-# and containing directories must stay private to the backup users.
+# Backup of Aule's database (families, children, their learning history and
+# memories), every hour. Dumps are compressed and encrypted with age. Their
+# files and containing directories must stay private to the backup users.
 #
 #   /etc/aule/aule-backup.sh
 #
-# Files land in /var/lib/aule/backups/aule-sw/YYYY-MM-DD/, and only the
-# BACKUP_KEEP_COUNT (10) newest are kept, about two and a half days, by
+# The backups' settings are in /etc/aule/backup.env (README.md, «Encrypted
+# hourly backups»). AULE_BACKUP_RECIPIENTS names the recipients file: public
+# keys only, at least two (the founders' offline key and the restore-test key),
+# and age encrypts each dump to all of them. The dump goes pg_dump | gzip | age
+# into a .part file renamed when whole: no plaintext is ever written. A
+# recipients file named but missing, unreadable or with fewer than two keys
+# stops the backup before the dump; there is no plaintext fallback. With no
+# recipients file named, the dump is plain .sql.gz as before the encryption,
+# and the log says so in one warning line.
+#
+# Files land in /var/lib/aule/backups/aule-sw/YYYY-MM-DD/ as
+# aule-<stamp>.sql.gz.age (aule-<stamp>.sql.gz unencrypted), each with its
+# .sha256, and only the BACKUP_KEEP_COUNT (168) newest are kept, seven days, by
 # aule-backup-prune.sh. The home server pulls them from there every night.
 # Tested weekly by aule-restore-check.sh.
+#
+# With AULE_BACKUP_BUCKET (gs://<bucket>) in the same settings, each new
+# encrypted dump is also copied there with `gcloud storage cp --no-clobber`, as
+# the machine's own identity: no key file. The bucket deletes it after seven
+# days. A copy that fails ends the run with an error and a log line, after the
+# dump is kept and pruned here as always. An unencrypted dump is never copied.
 set -euo pipefail
 umask 077
-KEEP_COUNT="${BACKUP_KEEP_COUNT:-10}"
+KEEP_COUNT="${BACKUP_KEEP_COUNT:-168}"
 ROOT=/var/lib/aule/backups/aule-sw
+SETTINGS=/etc/aule/backup.env
+now() { date -u +%FT%TZ; }
+
+# Read as the other scripts read their settings: the last NAME= line. A
+# settings file that is there and cannot be read could be hiding the recipients.
+if [ -e "$SETTINGS" ] && [ ! -r "$SETTINGS" ]; then
+  echo "$(now) backup refused: cannot read $SETTINGS" >&2
+  exit 1
+fi
+setting() { [ -e "$SETTINGS" ] || return 0; sed -n "s/^$1=//p" "$SETTINGS" | tail -n 1; }
+RECIPIENTS=$(setting AULE_BACKUP_RECIPIENTS)
+BUCKET=$(setting AULE_BACKUP_BUCKET)
+
+# Fail closed: a recipients file named and not usable is not a reason to write
+# the database in the clear.
+if [ -n "$RECIPIENTS" ]; then
+  keys=0
+  if [ -f "$RECIPIENTS" ] && [ -r "$RECIPIENTS" ]; then
+    keys=$(grep -cEv '^[[:space:]]*(#|$)' "$RECIPIENTS" || true)
+  fi
+  if [ "${keys:-0}" -lt 2 ]; then
+    echo "$(now) backup refused: recipients file $RECIPIENTS is missing, unreadable or has fewer than two keys; nothing written" >&2
+    exit 1
+  fi
+  encrypt=(age --encrypt --recipients-file "$RECIPIENTS")
+  suffix=.sql.gz.age
+else
+  echo "$(now) warning: no AULE_BACKUP_RECIPIENTS in $SETTINGS; this dump is not encrypted" >&2
+  encrypt=(cat)
+  suffix=.sql.gz
+fi
+
 DAY=$(date -u +%F)
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 mkdir -p "$ROOT/$DAY"
@@ -20,7 +69,7 @@ mkdir -p "$ROOT/$DAY"
 for directory in "$ROOT" "$ROOT/$DAY"; do
   [ "$(stat -c %a "$directory")" = 700 ] || { echo 'backup directory must be mode 700' >&2; exit 1; }
 done
-OUT="$ROOT/$DAY/aule-$STAMP.sql.gz"
+OUT="$ROOT/$DAY/aule-$STAMP$suffix"
 PART="$OUT.part"
 trap 'rm -f "$PART"' EXIT
 
@@ -30,17 +79,38 @@ trap 'rm -f "$PART"' EXIT
 # backup never takes CPU or disk from a session in progress.
 /etc/aule/aule-compose.sh exec -T postgres \
   nice -n 19 pg_dump -U aule --clean --if-exists --no-owner --no-privileges aule </dev/null \
-  | nice -n 19 ionice -c 3 gzip -9 > "$PART"
+  | nice -n 19 ionice -c 3 gzip -9 \
+  | nice -n 19 ionice -c 3 "${encrypt[@]}" > "$PART"
 
 # An empty or cut-off dump is not a backup.
 if [ "$(stat -c %s "$PART")" -lt 4096 ]; then
-  echo "$(date -u +%FT%TZ) dump suspiciously small: $OUT" >&2
+  echo "$(now) dump suspiciously small: $OUT" >&2
   exit 1
 fi
 mv "$PART" "$OUT"
 (cd "$ROOT/$DAY" && sha256sum "$(basename "$OUT")" > "$(basename "$OUT").sha256")
-echo "$(date -u +%FT%TZ) backup: $OUT ($(du -h "$OUT" | cut -f1))"
+echo "$(now) backup: $OUT ($(du -h "$OUT" | cut -f1))"
+
+# Off the server only encrypted, and never over an object already there. The
+# dump and its checksum stay here whatever the copy does.
+status=0
+if [ -n "$BUCKET" ]; then
+  if [ -z "$RECIPIENTS" ]; then
+    echo "$(now) upload refused: $OUT is not encrypted, and only an encrypted dump leaves the server; kept here" >&2
+    status=1
+  elif [[ $BUCKET != gs://?* ]]; then
+    echo "$(now) upload refused: AULE_BACKUP_BUCKET is not a gs:// address; $OUT kept here" >&2
+    status=1
+  elif nice -n 19 ionice -c 3 timeout 300 \
+    gcloud --quiet storage cp --no-clobber "$OUT" "${BUCKET%/}/$DAY/$(basename "$OUT")" </dev/null; then
+    echo "$(now) uploaded: $(basename "$OUT")"
+  else
+    echo "$(now) upload FAILED: $OUT kept here, not in the bucket" >&2
+    status=1
+  fi
+fi
 
 # By count, not by age: when dumps stop, an age limit would delete the last
 # good ones; a count keeps them until newer ones replace them.
 /etc/aule/aule-backup-prune.sh "$ROOT" "$KEEP_COUNT" "$OUT"
+exit "$status"

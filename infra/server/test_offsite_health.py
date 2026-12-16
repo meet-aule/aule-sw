@@ -64,6 +64,20 @@ class OffsiteTests(unittest.TestCase):
             json.loads(self.report.read_text())["backup_at"], self.backup.stat().st_mtime
         )
 
+    def test_an_encrypted_dump_counts_and_its_checksum_is_verified(self) -> None:
+        # The copy holds ciphertext only: it checks the file it has, not the database.
+        encrypted = self.backup.with_name("aule-20261123T130000Z.sql.gz.age")
+        encrypted.write_bytes(b"age-encryption.org/v1\nsynthetic" * 512)
+        os.utime(encrypted, (NOW - 30, NOW - 30))
+        sidecar = encrypted.with_name(encrypted.name + ".sha256")
+        sidecar.write_text(
+            hashlib.sha256(encrypted.read_bytes()).hexdigest() + "  " + encrypted.name + "\n"
+        )
+        self.assertTrue(self.publish())
+        self.assertEqual(json.loads(self.report.read_text())["backup_at"], NOW - 30)
+        sidecar.write_text("0" * 64 + "  " + encrypted.name + "\n")
+        self.assertFalse(self.publish())
+
     def test_shared_status_directory_must_be_owned_and_not_writable_by_others(
         self,
     ) -> None:
