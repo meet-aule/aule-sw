@@ -346,6 +346,20 @@ html[data-screen="session"] body {
   background: transparent;
 }
 
+/* A statement without a drawing uses the board itself. Let a long question scroll from the top. */
+.work > .stage[data-shows="card"] {
+  display: none;
+}
+
+.work > .stage[data-shows="card"] ~ .card {
+  margin-block: auto;
+  border-top: 0;
+}
+
+.work :is(.card-statement, .card-title) {
+  overflow-wrap: anywhere;
+}
+
 /* ---- What the page has to say ------------------------------------------------------- */
 
 /* A turn that failed, no internet, a camera's problem: a pill over the top of the board, in

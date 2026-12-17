@@ -61,7 +61,7 @@ type ExerciseCard = {
   title?: string; statement?: string; visual?: Visual | null; mode?: string;
   asks_answer?: boolean; asks_explanation?: boolean; format_help?: string;
 };
-type EngineStep = { stage?: string; route?: RouteStop[]; card?: ExerciseCard | null; choices?: Choices | null };
+type EngineStep = { stage?: string; route?: RouteStop[]; card?: ExerciseCard | null; choices?: Choices | null; closed?: boolean };
 type ChoiceControls = ReturnType<typeof choicesItem>;
 type BoardQuestion = { current: boolean; key: string; offerKey: string; controls: ChoiceControls; card: HTMLElement };
 type LobbyCheck = {
@@ -1166,12 +1166,10 @@ function showRoute(route: RouteStop[]) {
   $("route").replaceChildren(unseen(`${t("session.route_now")} `), dots, name, ...(now.detail ? [" ", detail] : []), unseen(`.${tally}`));
 }
 
-// The card shows the exercise Aule posed, not merely the one the engine has
-// reached (D40). The engine's next card waits until Aule shows its statement
-// or its drawing, or says its statement, as the engine's own lines do when they
-// present one: a tutor still speaking, or one that never got the engine's
-// answer, has not posed it. Keep cues from the current turn only. A step of
-// the same exercise does not have to wait again.
+// Follow the exercise Aule poses by voice or drawing (D40). If the cue
+// was missed, confirm the same step again once both speakers have stopped.
+// Only the current turn can pose a new exercise. Further steps in the
+// same exercise can go straight on the card.
 let cardOnScreen: ExerciseCard | null = null;
 let cardWaiting: ExerciseCard | null = null;
 let lately: string[] = [];
@@ -1190,20 +1188,26 @@ const plain = (text: unknown) => String(text ?? "").normalize().toLowerCase().re
 /** What Aule showed, as one string: an exercise's words, or a drawing's description, its keys in order. */
 function shownAs(visual: Visual) {
   if (visual.kind === "exercise") return `words:${plain((visual.lines ?? []).join(" "))}`;
+  return `drawing:${drawingKey(visual)}`;
+}
+
+/** Compare the drawing itself, including the order of the items, independent of JSON field order. */
+function drawingKey(visual?: Visual | null) {
+  if (!visual) return "";
   const ordered = (_: string, value: unknown): unknown =>
     value && typeof value === "object" && !Array.isArray(value)
       ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
       : value;
-  return `drawing:${JSON.stringify(visual, ordered)}`;
+  return JSON.stringify(visual, ordered);
 }
 
 /** Two questions can use identical words about different diagrams. */
 function exerciseKey(card: ExerciseCard) {
-  return JSON.stringify([card.mode, plain(card.statement), card.visual && shownAs(card.visual)]);
+  return JSON.stringify([card.mode, plain(card.statement), drawingKey(card.visual)]);
 }
 
 function cardKey(card: ExerciseCard) {
-  return JSON.stringify([exerciseKey(card), card.title, card.asks_answer, card.asks_explanation, card.format_help]);
+  return JSON.stringify([exerciseKey(card), card.title, card.statement, card.asks_answer, card.asks_explanation, card.format_help]);
 }
 
 /** Find whole words without accepting just one operand of a worked example. */
@@ -1220,7 +1224,7 @@ function posedCard(card: ExerciseCard) {
   if (trustCard || (cardOnScreen && exerciseKey(card) === exerciseKey(cardOnScreen))) return true;
   const words = plain(card.statement);
   if (card.visual && lately.includes(shownAs(card.visual))) return true;
-  if (!words) return !card.visual;
+  if (!words) return true;
   // The last question's words are ambiguous when only its diagram changes.
   if (card.visual && cardOnScreen && words === plain(cardOnScreen.statement)) return false;
   let speech = "";
@@ -1238,7 +1242,7 @@ function posedCard(card: ExerciseCard) {
 function aulePosed(what: string) {
   lately = [...lately.slice(1 - LATELY_KEPT), what];
   if (cardWaiting && posedCard(cardWaiting)) presentCard(cardWaiting);
-  else if (!cardOwn(what)) stepOnCue?.();
+  else if (!cardWaiting && !cardOwn(what)) stepOnCue?.();
 }
 
 function stopSteps() {
@@ -1246,13 +1250,10 @@ function stopSteps() {
   stepTimer = undefined;
   stepOnCue = undefined;
   stepShown = ++stepAsked;
-  cardShown = "";
-  cardOnScreen = null;
-  cardWaiting = null;
+  presentCard(null);
   lately = [];
   trustCard = false;
   $("route").hidden = true;
-  $("card").hidden = true;
 }
 
 function followSteps(id: string, resumed = false) {
@@ -1317,8 +1318,8 @@ async function showStep(id: string, given?: EngineStep) {
 
   if (FIRST_MEETING.has(step.stage ?? "")) firstMeeting = true;
   showRoute(step.route ?? []);
-  showCard(step.card ?? null);
-  restoreChoices(step.choices);
+  showCard(step.closed ? null : step.card ?? null);
+  restoreChoices(step.closed ? null : step.choices);
 }
 
 /**
@@ -1327,15 +1328,9 @@ async function showStep(id: string, given?: EngineStep) {
  * typed there is checked against the engine's exercise, not the one shown.
  */
 function showCard(card: ExerciseCard | null) {
-  if (!card) {
-    // The screening can pause between questions. Only take down the
-    // expression that belonged to the retiring card, never a later example.
-    const live = boardHistory.live?.visual;
-    if (cardOnScreen?.mode === "tamizaje" && !cardOnScreen.asks_answer &&
-        live?.kind === "exercise" && cardOwn(shownAs(live))) boardToCard(null);
-    return presentCard(null);
-  }
-  if (cardKey(card) === cardShown) {
+  if (!card) return presentCard(null);
+  const key = cardKey(card);
+  if (key === cardShown) {
     // Nothing new: a half-written answer stays, and the box comes back if a card waited.
     if (cardWaiting) {
       cardWaiting = null;
@@ -1343,58 +1338,63 @@ function showCard(card: ExerciseCard | null) {
     }
     return;
   }
-  if (posedCard(card)) return presentCard(card);
+  // Speech can spell out a number the board writes in digits. Don't leave a
+  // missed cue waiting forever, or advance on a lone poll while Aule speaks.
+  const confirmed = cardWaiting && cardKey(cardWaiting) === key;
+  const listening = $("tutor").dataset.state === "listening" && !closingTurn && !connectionLost;
+  // The board checks both push-to-talk and an open microphone for a student still speaking.
+  if (posedCard(card) || (confirmed && listening && progressiveBoard?.canApply())) return presentCard(card);
   cardWaiting = card;
   $("answer").hidden = true;
 }
 
 /** Puts `card` on the screen, or takes the card away: its answer box empty, the board back to its exercise. */
 function presentCard(card: ExerciseCard | null) {
-  // The same exercise put up again (after an answer that was not it) stays where it is read.
-  const another = !card || !cardOnScreen || exerciseKey(card) !== exerciseKey(cardOnScreen);
   cardWaiting = null;
-  cardOnScreen = card;
+  if (!card && !cardOnScreen) return;
   cardShown = card ? cardKey(card) : "";
-  $("card").hidden = !card || (card.mode === "tamizaje" && !card.asks_answer);
-  if (!card) return;
-  trustCard = false;
-  lately = [];
-  $("card-title").textContent = card.title ?? "";
-  $("card-statement").textContent = card.statement ?? "";
-  // The screening form keeps only the boxes to answer in (AUL-9). In the
-  // first meeting there are no boxes and the board holds the expression.
-  const saidInChat = card.mode === "tamizaje";
-  $("card-title").hidden = saidInChat;
-  $("card-statement").hidden = saidInChat;
-  $("answer").hidden = !card.asks_answer;
-  $("explanation-line").hidden = !card.asks_explanation;
-  $("card-help").textContent = card.format_help ?? "";
-  $("card-help").hidden = !card.format_help;
+  $("card").hidden = !card;
+  $("card-title").textContent = card?.title ?? "";
+  $("card-statement").textContent = card?.statement ?? "";
+  $("card-help").textContent = card?.format_help ?? "";
+  $("answer").hidden = !card?.asks_answer;
   $("answer-text").value = "";
   $("explanation-text").value = "";
+  if (!card) {
+    // A new example can arrive before the poll retiring the old exercise.
+    // Only remove the drawing belonging to the card that just went away.
+    if (boardHistory.live && cardOwn(shownAs(boardHistory.live.visual))) clearCardDrawing();
+    else showStage();
+    cardOnScreen = null;
+    return;
+  }
+  const previous = cardOnScreen;
+  cardOnScreen = card;
+  trustCard = false;
+  lately = [];
+  $("explanation-line").hidden = !card.asks_explanation;
+  $("card-help").hidden = !card.format_help;
   boardToCard(card);
-  // Once its boxes are empty and its drawing is up.
-  if (another) showFromTheTop();
+  // Screening has no repeated heading (AUL-9). During the first meeting the
+  // exercise is drawn and there is no form at all. Keep readable text when
+  // the platform could not make a visual or the browser could not draw it.
+  const screening = card.mode === "tamizaje";
+  $("card-title").hidden = screening;
+  $("card-statement").hidden = screening && (boardShows === "exercise" || Boolean(card.asks_answer && boardShows));
+  $("card").hidden = !card.asks_answer && $("card-statement").hidden;
+  // An exercise shown again after an attempt stays where the student was reading.
+  if (card.statement !== previous?.statement || drawingKey(card.visual) !== drawingKey(previous?.visual)) showFromTheTop();
 }
 
-/**
- * A new exercise, or the one in hand posed again, brings its own drawing or an
- * empty board: the drawing of another does not stay next to it, and the stage
- * shows Aule again.
- */
-function boardToCard(card: ExerciseCard | null) {
-  const visual = card?.visual;
-  const onBoard = visual && (visual.kind !== "exercise" || (card?.mode === "tamizaje" && !card.asks_answer));
-  // The drawing can arrive before the poll. Keep its revision, captions and
-  // the student's place in the history when the card catches up.
-  const live = boardHistory.live?.visual;
-  if (onBoard && live && shownAs(live) === shownAs(visual)) return;
-  const recorded = live?.kind === "exercise" && cardOwn(shownAs(live));
+/** Clear live work only. A step the student is reviewing stays in view until they return. */
+function clearCardDrawing() {
   boardQuestion?.controls.close();
   boardQuestion = null;
   progressiveBoard?.reset();
   boardHistory.live = null;
   if (!boardHistory.selected) {
+    boardControls?.();
+    boardControls = undefined;
     $("board-adjust").hidden = true;
     $("board-drawing").replaceChildren();
     $("board").hidden = true;
@@ -1402,20 +1402,35 @@ function boardToCard(card: ExerciseCard | null) {
   boardShows = null;
   showStage();
   updateBoardPlayback(false);
-  if (onBoard) {
+}
+
+/** The card carries the words except in screening, where the on-screen question can differ from speech. */
+function boardToCard(card: ExerciseCard) {
+  // Older screening steps send the statement separately from the answer
+  // form. Use the same frame for the live drawing and for review.
+  const visual: Visual | null = card.visual ??
+    (card.mode === "tamizaje" && card.asks_answer && card.statement ? { kind: "exercise", lines: [card.statement] } : null);
+  const show = visual && (visual.kind !== "exercise" || card.mode === "tamizaje" || !card.statement);
+  // The room may have delivered this exact drawing before the poll. Keep
+  // its revision, selected part and single history entry intact.
+  const live = boardHistory.live?.visual;
+  if (show && live && drawingKey(visual) === drawingKey(live)) return;
+  clearCardDrawing();
+  if (show) {
     try {
       draw(visual);
     } catch {
-      // A drawing the page cannot make is simply not shown.
+      // The statement below remains readable without a drawing.
     }
   }
   // The card already displays its problem live. It is still a step the student
   // can revisit with the other drawings when the engine moves on.
-  if (!boardShows && card?.statement && !recorded) {
-    const visual: Visual<"exercise"> = card.visual?.kind === "exercise" ? card.visual : {
+  if (!boardShows && card.statement) {
+    if (live?.kind === "exercise" && cardOwn(shownAs(live))) return;
+    const frame: Visual<"exercise"> = !show && card.visual?.kind === "exercise" ? card.visual : {
       kind: "exercise", title: card.title, lines: [card.statement],
     };
-    boardHistory.record({ visual, options: undefined, scene: null, point: null }, false);
+    boardHistory.record({ visual: frame, options: undefined, scene: null, point: null }, false);
   }
 }
 
@@ -1781,14 +1796,15 @@ onShow("session", showReload);
 
 /**
  * What the stage shows (D30): the camera while it is on, else the ways to take a photo of the
- * homework (D59), else a drawing, else Aule's face. The board's drawing stops where either covers it.
+ * homework (D59), else the drawing, a text-only card or the empty stage.
  */
 function showStage() {
   const covered = !$("camera-view").hidden || !$("photo-choose").hidden;
   if (["camera", "choose"].includes($("stage").dataset.shows ?? "") !== covered) progressiveBoard?.interrupt();
   // Written on every call, the same value too: the enlarged board (board-focus.ts) closes on these
   // records when a drawing comes without its controls. session-tools.ts reads the old value.
-  $("stage").dataset.shows = !$("camera-view").hidden ? "camera" : !$("photo-choose").hidden ? "choose" : !$("board").hidden ? "drawing" : "face";
+  $("stage").dataset.shows = !$("camera-view").hidden ? "camera" : !$("photo-choose").hidden ? "choose" :
+    !$("board").hidden ? "drawing" : !$("card").hidden ? "card" : "face";
   if (coaching) showCoach();
 }
 

@@ -122,12 +122,13 @@ test("the route is one line of the session, not a list of every stop", () => {
  * session it was asked for, `redrawn` each frame drawn again and `followed` each step left.
  */
 function cardPage() {
-  const elements = new Map<string, { id: string; hidden: boolean; textContent: string; value: string; replaceChildren(): void }>();
+  const elements = new Map<string, { id: string; hidden: boolean; textContent: string; value: string; dataset: { state?: string }; replaceChildren(): void }>();
   const $ = (id: string) => {
-    if (!elements.has(id)) elements.set(id, { id, hidden: true, textContent: "", value: "", replaceChildren() {} });
+    if (!elements.has(id)) elements.set(id, { id, hidden: true, textContent: "", value: "", dataset: {}, replaceChildren() {} });
     return elements.get(id)!;
   };
   const drawn: Visual[] = [];
+  const student = { speaking: false };
   // How many times what scrolls was brought back to its top (D30).
   const toTheTop = { count: 0 };
   const asked: string[] = [];
@@ -138,7 +139,8 @@ function cardPage() {
     assert.ok(found, name);
     return found;
   };
-  const functions = ["shownAs", "exerciseKey", "cardKey", "saysStatement", "posedCard", "aulePosed", "showCard", "presentCard", "boardToCard", "cardOwn", "displayVisual", "onVisual", "refreshBoard"].map(source);
+  const functions = ["shownAs", "drawingKey", "exerciseKey", "cardKey", "saysStatement", "posedCard", "aulePosed", "showCard", "presentCard",
+    "clearCardDrawing", "boardToCard", "cardOwn", "displayVisual", "onVisual", "refreshBoard"].map(source);
   const page: {
     showCard(card: (Omit<typeof PIZZA, "visual"> & { visual: Visual | null; mode?: string }) | null): void;
     show(visual: Visual): Promise<void>;
@@ -153,7 +155,9 @@ function cardPage() {
   } = runInNewContext(
     `let stepOnCue, cardShown = "", cardOnScreen = null, cardWaiting = null, lately = [], trustCard = false;
     const boardHistory = { selected: null, live: null, record() {}, follow() { followed.count += 1; this.selected = null; } };
-    let progressiveBoard = null, boardQuestion = null, boardShows = null;
+    const progressiveBoard = { canApply: () => !student.speaking, reset() {} };
+    let boardQuestion = null, boardShows = null, boardControls;
+    let closingTurn = false, connectionLost = false;
     let sessionId = "s1", engineBoard = true, step = null, unanswered = false;
     async function showStep(id) {
       asked.push(id);
@@ -168,9 +172,9 @@ function cardPage() {
     function showFromTheTop() { toTheTop.count += 1; }
     function draw(visual) {
       drawn.push(visual);
+      boardHistory.live = { visual };
       $("board").hidden = false;
       boardShows = visual.kind;
-      boardHistory.live = { visual };
     }
     ${functions.join("\n")}
     ({
@@ -186,11 +190,12 @@ function cardPage() {
       live: (visual) => { boardHistory.live = { visual }; },
       tutorSession: () => { engineBoard = false; },
     })`,
-    { $, drawn, toTheTop, asked, redrawn, followed },
+    { $, drawn, student, toTheTop, asked, redrawn, followed },
   );
   return {
     ...page,
     $,
+    student,
     // Copies made here: a visual parsed in the page's context has that context's prototypes.
     get drawn(): Visual[] {
       return JSON.parse(JSON.stringify(drawn));
@@ -287,6 +292,107 @@ const PIZZA_SHOWN: Visual = { kind: "exercise", lines: ["Ana comió 2/8 de una p
 const CAKE = { ...PIZZA, title: "Etapa 2: Refuerzo · Ejercicio 2 de 5", statement: "Una torta se corta en 6 partes iguales. Si comes 2, ¿qué fracción comiste?" };
 // What the tutor shows to explain a word, with other numbers (the engine's rules for talk).
 const EXAMPLE: Visual = { kind: "exercise", lines: ["Por ejemplo: 4/10 = 2/5"] };
+
+// Regression: #672. Synthetic first-meeting steps have no answer form. What the child reads can
+// differ from what the tutor says. Either the poll or the drawing can arrive first.
+test("screening exercises stay on the board in either delivery order and clear when the exercise ends", async () => {
+  const page = cardPage();
+  const first: Visual = { kind: "exercise", lines: ["32 + 15 = ?"] };
+  const second: Visual = { kind: "exercise", lines: ["18 − 9 = ?"] };
+  const card = { ...PIZZA, title: "", mode: "tamizaje", asks_answer: false, statement: first.lines[0], visual: first };
+  page.showCard(card);
+  await page.show(first);
+  assert.equal(page.$("board").hidden, false);
+  assert.equal(page.$("card").hidden, true, "no empty form or duplicate statement");
+  await page.show(second);
+  page.showCard({ ...card, statement: second.lines[0], visual: second });
+  assert.equal(page.$("board").hidden, false);
+  assert.deepEqual(page.drawn, [first, second], "only one frame per drawing");
+  page.showCard(null);
+  assert.equal(page.$("board").hidden, true);
+  await page.show(EXAMPLE);
+  page.showCard(null);
+  assert.equal(page.$("board").hidden, false, "an empty poll leaves an independent example alone");
+});
+
+// Regression: #672. The exercise drawing can be the only copy of a question.
+test("a step without statement text still draws its exercise above the form", () => {
+  const page = cardPage();
+  const visual: Visual = { kind: "exercise", lines: ["72 ÷ 9 = ?"] };
+  page.showCard({ ...PIZZA, statement: "", visual });
+  assert.deepEqual(page.drawn, [visual]);
+  assert.equal(page.$("answer").hidden, false);
+  page.showCard(null);
+  assert.equal(page.$("board").hidden, true);
+});
+
+// Regression: #672. The title and statement can stay exactly the same across different drawings.
+test("a changed picture gets its own answer, an unchanged poll preserves a draft, and leaving clears it", async () => {
+  const page = cardPage();
+  const bars = (numerator: number): Visual => ({ kind: "fraction_bars", fractions: [{ numerator, denominator: 8, labelled: false }] });
+  const card = { ...PIZZA, statement: "¿Qué fracción está marcada?", visual: bars(3) };
+  await page.show(card.visual);
+  page.showCard(card);
+  page.$("answer-text").value = "3/8";
+  page.showCard({ ...card, visual: { fractions: [{ denominator: 8, labelled: false, numerator: 3 }], kind: "fraction_bars" } });
+  assert.equal(page.$("answer-text").value, "3/8");
+  page.showCard({ ...card, visual: bars(5) });
+  await page.show(bars(5));
+  assert.equal(page.$("answer-text").value, "");
+  assert.deepEqual(page.drawn.at(-1), bars(5));
+  page.$("answer-text").value = "5/8";
+  page.showCard(null);
+  assert.equal(page.$("board").hidden, true);
+  assert.equal(page.$("answer-text").value, "");
+  assert.equal(page.$("card-statement").textContent, "");
+});
+
+// Regression: #672. A spoken question can use words where the screen has digits.
+test("the current step recovers a missed question once both the tutor and the student finish speaking", async () => {
+  const page = cardPage();
+  page.showCard(PIZZA);
+  await page.show(PIZZA_SHOWN);
+  page.$("tutor").dataset.state = "speaking";
+  page.showCard(CAKE);
+  page.say("Prueba ahora con dos sextos.");
+  page.showCard(CAKE);
+  assert.equal(page.statement(), PIZZA.statement);
+  assert.equal(page.$("answer").hidden, true);
+  page.$("tutor").dataset.state = "listening";
+  page.student.speaking = true;
+  page.showCard(CAKE);
+  assert.equal(page.statement(), PIZZA.statement, "the student is speaking into an open microphone");
+  page.student.speaking = false;
+  page.showCard(CAKE);
+  assert.equal(page.statement(), CAKE.statement);
+  assert.equal(page.$("answer").hidden, false);
+});
+
+// Regression: #672. A new tutor example can reach the page before the engine retires the card.
+test("leaving an exercise keeps a newer drawing the tutor sent independently", async () => {
+  const page = cardPage();
+  page.showCard(PIZZA);
+  await page.show(PIZZA_SHOWN);
+  await page.show(EXAMPLE);
+  page.showCard(null);
+  assert.equal(page.$("board").hidden, false);
+  assert.deepEqual(page.drawn.at(-1), EXAMPLE);
+});
+
+// Regression: #672. The digits alone cannot identify the exercise. Long first-meeting
+// prompts may also have no visual, so the statement itself must stay readable.
+test("a different operation cannot pose the next question, and text alone is never hidden", async () => {
+  const page = cardPage();
+  const card = { ...PIZZA, mode: "tamizaje", asks_answer: false, statement: "8 − 2 = ?" };
+  page.showCard(card);
+  await page.show({ kind: "exercise", lines: ["8 + 2 = ?"] });
+  assert.equal(page.statement(), null);
+  page.say("8 - 2 = ?");
+  assert.equal(page.statement(), card.statement);
+  assert.equal(page.$("card-statement").hidden, false);
+  assert.equal(page.$("answer").hidden, true);
+  assert.equal(page.$("board").hidden, true, "the earlier example is gone");
+});
 
 // #646, #662: the voice-only screening hides the form. Its expression must stay
 // on the board, independently of which channel got to the page first.
@@ -391,9 +497,8 @@ test("the engine's next exercise is not on the card until Aule poses it, and the
   assert.deepEqual(page.drawn, [], "the card's words are not written on the board as well");
 });
 
-// Feedback from the pilot (AUL-9): «Tamizaje · Pregunta 1 de 5» in a box under the stage
-// repeated the question Aule had just said in the conversation.
-test("a Tamizaje question is said in the conversation only: its card keeps just the boxes to answer it", async () => {
+// AUL-9: keep the question on the board, without a second copy beside the form.
+test("a screening question with a form is drawn once above the boxes to answer it", async () => {
   const page = cardPage();
   const screening = { ...PIZZA, mode: "tamizaje", title: "Tamizaje · Pregunta 1 de 5", asks_explanation: true };
   page.showCard(screening);
@@ -401,6 +506,7 @@ test("a Tamizaje question is said in the conversation only: its card keeps just 
   assert.equal(page.$("card").hidden, false);
   assert.equal(page.$("card-title").hidden, true);
   assert.equal(page.$("card-statement").hidden, true);
+  assert.deepEqual(page.drawn, [{ kind: "exercise", lines: [screening.statement] }]);
   assert.equal(page.$("answer").hidden, false);
   assert.equal(page.$("explanation-line").hidden, false);
   // The engine's next stage brings its exercise back onto the card, whole.
@@ -531,6 +637,7 @@ test("Actualizar pizarra leaves a step being gone over for the newest drawing, d
   assert.deepEqual(page.asked, []);
 });
 
+// Regression: #672. Neither a late poll nor a closed step may bring back a stale exercise.
 test("a look at the step that arrives after a later one is not shown: the card never steps back", async () => {
   // Every look the page was given, by the card's title, and each request for the step still open.
   const shown: (string | null)[] = [];
@@ -560,14 +667,16 @@ test("a look at the step that arrives after a later one is not shown: the card n
   const next = showStep("s1");
   asked.shift()!({ card: null });
   await next;
+  await showStep("s1", { closed: true, card: PIZZA });
+  assert.deepEqual(shown, [CAKE.title, null, null]);
   const over = showStep("s1");
   asked.shift()!(null);
   await over;
   // The engine's session is over: the platform is asked whether the session ended, and why.
-  assert.deepEqual(shown, [CAKE.title, null, "stopped", "platform asked"]);
+  assert.deepEqual(shown, [CAKE.title, null, null, "stopped", "platform asked"]);
   // And a look of another session, as always, is not.
   await showStep("s0", { card: PIZZA });
-  assert.deepEqual(shown, [CAKE.title, null, "stopped", "platform asked"]);
+  assert.deepEqual(shown, [CAKE.title, null, null, "stopped", "platform asked"]);
 });
 
 test("Aule's lines, and only Aule's, reach the card", async () => {
@@ -625,6 +734,7 @@ test("step reads coalesce tutor cues, keep a periodic fallback and stop on leave
   const reads: (() => void)[] = [];
   const timers = new Map<number, () => void>();
   const page = {
+    presentCard: (card: unknown) => assert.equal(card, null),
     showStep: () => new Promise<void>(resolve => reads.push(resolve)),
     STEP_POLL_MS: 3000,
     setTimeout: (ask: () => void, ms: number) => { timers.set(ms, ask); return ms; },
