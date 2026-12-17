@@ -3500,12 +3500,15 @@ function releaseLobbyTalk(event?: Event) {
   if (check?.heard && (event?.type === "pointerup" || event?.type === "keyup")) startHeard();
 }
 
-/** Starts the session as «Empezar la sesión» would, with the button seen to press itself (D70). */
+/**
+ * Presses «Empezar la sesión» for the child, seen to press itself (D70): its own click, so the mascot
+ * is kept and the session asked for exactly as a tap would.
+ */
 function startHeard() {
   const join = $("join");
   if (current() !== "a05" || lobbyStep !== "mic" || joiningLobby || join.hidden || join.disabled) return;
   join.dataset.auto = "true";
-  runLobbyAction(startSession);
+  join.click();
 }
 
 $("lobby-talk").addEventListener("pointerdown", (event) => {
