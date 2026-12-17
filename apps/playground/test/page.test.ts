@@ -248,7 +248,7 @@ test("what is kept about a child is the parent's to choose: asked on a screen of
   assert.match(box("consent"), /type="checkbox"/, "P04's box");
   assert.doesNotMatch(box("consent"), /\bchecked\b/, "P04's box is not ticked by default");
   // The optional choice comes after it, as two buttons of the same weight: neither is chosen or marked.
-  const keep = html.slice(html.indexOf('data-screen="p04-keep"'), html.indexOf('data-screen="p05"'));
+  const keep = html.slice(html.indexOf('data-screen="p04-keep"'), html.indexOf('data-screen="family-likes"'));
   assert.ok(html.indexOf('data-screen="p04"') < html.indexOf('data-screen="p04-keep"'));
   assert.doesNotMatch(keep, /type="checkbox"|aria-pressed|aria-checked/);
   const answers = [...keep.matchAll(/<button type="button" class="([^"]+)" id="(keep-yes|keep-no)"/g)].map(([, kind, id]) => [id, kind]);
@@ -597,23 +597,13 @@ test("A05 asks for the microphone alone and has no camera; a session never turns
   assert.match(app, /if \(photos\) return homeworkReady && !aiming \? homework\.open\(\) : aimCamera\(\);/);
 });
 
-test("only the adult interview can record an answer or read a fixed question aloud", () => {
-  const owners = (pattern: RegExp) => Object.keys(scripts).filter(name => pattern.test(scripts[name])).sort();
-  const controls = "components/VoiceQuestion/VoiceQuestion.tsx";
-  const intro = "screens/InterviewIntro/InterviewIntro.tsx";
-  assert.deepEqual(owners(/SpeechRecognition/), []);
-  assert.deepEqual(owners(/speechSynthesis|SpeechSynthesisUtterance/), [controls]);
-  assert.deepEqual(owners(/MediaRecorder|api\/student\/interview/), ["interview-audio.ts"]);
-  assert.deepEqual(owners(/interview-audio\.ts/), [controls, intro]);
-  assert.deepEqual(owners(/VoiceQuestion\.tsx/), [
-    "screens/InterviewExpectation/InterviewExpectation.tsx",
-    "screens/InterviewGrade/InterviewGrade.tsx",
-    "screens/InterviewInterests/InterviewInterests.tsx",
-    intro,
-  ]);
-  assert.match(scripts[controls], /new SpeechSynthesisUtterance\(t\(title\)\)/);
-  for (const name of [controls, "interview-audio.ts"]) {
-    assert.doesNotMatch(scripts[name], /localStorage|sessionStorage|indexedDB|sendBeacon|WebSocket|publishData/, name);
+test("the page has no recording, transcription or browser speech synthesis for family answers", () => {
+  // Source check kept: a capture or speech API on a hidden path could leak private answers.
+  for (const [name, source] of Object.entries(scripts)) {
+    assert.doesNotMatch(source, /SpeechRecognition|speechSynthesis|SpeechSynthesisUtterance|MediaRecorder|api\/student\/interview/, name);
+    if (/^(interview|question-voice)\.|^screens\/FamilyQuestions\//.test(name)) {
+      assert.doesNotMatch(source, /getUserMedia|localStorage|sessionStorage|indexedDB|sendBeacon|WebSocket|publishData/, name);
+    }
   }
 });
 
@@ -1277,19 +1267,24 @@ test("the name is inline on the code screen and never stored on the device (D42)
   assert.match(scripts["screens/Code/Code.tsx"], /id="email-name"[\s\S]*?value=\{state\.name\}/);
 });
 
-test("the interview is offered on the home after the first session, and its save keeps the consents as they were", () => {
+test("the home still offers the same link to three select-only questions", () => {
   assert.equal(es.home.interview, "Cuéntale a Aule sobre {name}");
   // A whole target, 44 px tall, as every paper control is (D21).
   assert.match(css.match(/(?:^|}|\*\/)\s*\.student-interview \{([^}]*)\}/)?.[1] ?? "", /min-height: 44px;/);
-  // Source check kept: saving the interview never changes what the parent consented to keep (Ley 29733).
-  // It is read first and saved with the consents as read; saveInterview needs the whole onboarding to run.
-  const save = bodyOf(scripts["screens/InterviewInterests/save.ts"], "saveInterview");
-  assert.ok(save.indexOf('call("api/student/read"') < save.indexOf('call("api/student/save"'));
-  for (const kept of ["remembers: student.remembers", "keeps_transcripts: student.keepsTranscripts"]) assert.ok(save.includes(kept), kept);
   assert.deepEqual([es.common.save_failed, es.interview.thanks], ["No se pudo guardar. Inténtalo otra vez.", "Gracias. Aule ya sabe más de {name}."]);
-  // The interview's grade comes first, as its first question.
-  const order = ["p05", "p06-grade", "p06", "p07"].map((id) => html.indexOf(`data-screen="${id}"`));
-  assert.deepEqual([...order].sort((a, b) => a - b), order);
+  const { DOMParser } = testWindow();
+  const document = new DOMParser().parseFromString(html, "text/html");
+  const steps = [...document.querySelectorAll('section[data-screen^="family-"]')];
+  assert.deepEqual(steps.map(step => step.getAttribute("data-screen")), ["family-likes", "family-expect", "family-tone"]);
+  for (const step of steps) {
+    assert.ok(step.querySelector(".screen-head [data-back]"));
+    assert.ok(step.querySelector(".progress:not(.plain)"));
+    assert.ok(step.querySelector("button.primary"));
+    assert.equal(step.querySelectorAll("h2").length, 1);
+    assert.ok(step.querySelectorAll(".question-help").length <= 1);
+    assert.equal(step.querySelector("textarea, input:not([type=radio]):not([type=checkbox]), audio"), null);
+  }
+  assert.deepEqual(steps.map(step => step.querySelectorAll("label").length), [12, 5, 4]);
 });
 
 test("each new state of the first steps names where it comes from in the Figma, or says it is web-only", () => {

@@ -11,8 +11,7 @@ import { runInNewContext } from "node:vm";
 import { consent } from "../web/src/consent.ts";
 import { store } from "../web/src/store.ts";
 import { functionSource, functionsSource, pageScript, statementSource, withoutImports } from "./support/page-code.ts";
-import { LIKES, interestsFrom } from "../web/src/steps.ts";
-import { watchField } from "../web/src/typed.ts";
+import { beginInterview, interview } from "../web/src/interview.ts";
 
 const app = await pageScript("app.ts");
 const home = await pageScript("home.ts");
@@ -255,20 +254,12 @@ test("a02 answered for a student the account no longer has does nothing", async 
 
 // --- onboarding.js, run whole -------------------------------------------------------------------
 
-import { beginInterview, interview } from "../web/src/interview.ts";
-
-/** Runs the interview with each platform route returning its entry in `answers`. */
-function family({ answers = {} }: { answers?: Record<string, unknown> } = {}) {
-  interview.current = null;
-  const $ = page();
-  const document = Object.assign(element("document"), {
-    querySelectorAll: () => [],
-    createElement: (tag: string) => Object.assign(element(tag), { tagName: tag.toUpperCase() }),
-  });
+function family() {
+  interview.set(interview.initial);
+  const document = element("document");
   const account = {
     signed_in: true,
-    plan: { plan: "paid" },
-    students: [{ id: "s1", name: "Ana", grade: "P5", note: "", interests: ["fútbol"] }],
+    students: [{ id: "s1", name: "Demo", grade: "P5", note: "", interests: [], tone: "tranquilo" }],
   };
   const shown: Record<string, (() => void)[]> = {};
   const needs: Record<string, () => boolean> = {};
@@ -276,32 +267,24 @@ function family({ answers = {} }: { answers?: Record<string, unknown> } = {}) {
     consent: store(consent.initial),
     // What the tab keeps of a child being added runs in child-draft.test.ts; here the tab keeps nothing.
     keepInTab() {},
-    window: {},
-    $, document, beginInterview, interview, LIKES, interestsFrom, account,
-    went: [] as [string, unknown][], said: [] as string[], calls: [] as [string, unknown][],
-    call: async (path: string, body: unknown) => {
-      state.calls.push([path, body]);
-      const answer = answers[path];
-      if (answer === undefined) return { signed_in: true };
-      return typeof answer === "function" ? answer(body) : answer;
-    },
-    gradeName: (grade: string) => `grade ${grade}`,
-    say: (text: string) => state.said.push(text),
+    window: element("window"),
+    document, beginInterview, interview,
+    went: [] as [string, unknown][],
+    audio: [] as string[],
+    prepareQuestions: () => state.audio.push("prepare"),
+    playClip: (key: string) => state.audio.push(key),
+    stopClip: () => state.audio.push("stop"),
+    onHide() {},
     getAccount: () => account,
     go: (screen: string, options?: unknown) => state.went.push([screen, options]),
     need: (name: string, check: () => boolean) => (needs[name] = check),
     onAccount() {},
     onShow: (screen: string, handler: () => void) => (shown[screen] ??= []).push(handler),
-    setAccount() {},
-    language: () => "es",
-    t: (key: string) => key,
-    watchField,
   };
   runInNewContext(withoutImports(onboarding), state);
   const show = (screen: string) => (shown[screen] ?? []).forEach((handler) => handler());
   const screen = () => state.went.at(-1)?.[0];
-  const asked = (path: string) => state.calls.filter(([found]) => found === path);
-  return { state, $, document, show, screen, asked, needs };
+  return { state, document, show, screen, needs };
 }
 
 test("a link for a student the family does not have opens no interview", () => {
@@ -310,6 +293,18 @@ test("a link for a student the family does not have opens no interview", () => {
   page.document.fire("click", { target: { closest: () => null } });
   assert.deepEqual(page.state.went, []);
   assert.equal(page.needs.interview(), false);
+});
+
+test("the home click prepares the questions, keeps the current tone and forgets the draft on return", async () => {
+  const page = family();
+  await page.document.fire("click", { target: { closest: () => ({ dataset: { interview: "s1" } }) } });
+  assert.equal(page.screen(), "family-likes");
+  assert.ok(page.needs.interview());
+  assert.equal(interview.get().current?.tone, "tranquilo");
+  for (const step of ["family-likes", "family-expect", "family-tone", "home"]) page.show(step);
+  assert.deepEqual(page.state.audio, ["prepare", "likes", "expect", "tone", "stop"]);
+  assert.equal(page.needs.interview(), false);
+  assert.equal(interview.get().current, null);
 });
 
 test("the name needs the consent given, not a box only ticked, and going back to the students ends it", () => {

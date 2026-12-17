@@ -8,6 +8,7 @@ import { createPlayground } from "../src/server.ts";
 import { objectiveFrom, profileFrom } from "../src/students.ts";
 import { readTeachingContent } from "../src/teaching-content.ts";
 import { COMPLETE } from "./fixtures.ts";
+import { INTERESTS } from "../web/src/contracts/student.ts";
 import { teachingResource } from "../web/src/teaching-resources.ts";
 
 const teachingContent = readTeachingContent(COMPLETE.AULE_CONTENT_DIR);
@@ -348,18 +349,16 @@ test("a new student and the consents the guardian chose are one request, in the 
 
 test("a student made in the onboarding carries its answers and its consents in the request that makes it", async () => {
   seen.length = 0;
-  // What p10-name sends: the interview's note, grade and likes (the six
-  // options in lower case, then what was typed), P04's two choices and the
-  // language P04 was read in.
+  // The name step asks for the grade. The family questions come later, from home.
   const response = await post("student", {
     consent: true,
     consent_locale: "es-PE",
     name: "Mati",
     grade: "P4",
     language: "es",
-    interests: ["deportes", "espacio y ciencia", "dinosaurios", "ajedrez"],
+    interests: [],
     tone: "calido",
-    note: "Que le ayude con las tareas sin darle las respuestas.",
+    note: "",
     remembers: true,
     keeps_transcripts: false,
   });
@@ -374,9 +373,9 @@ test("a student made in the onboarding carries its answers and its consents in t
         nickname: "Mati",
         grade: "P4",
         language: "es",
-        interests: ["deportes", "espacio y ciencia", "dinosaurios", "ajedrez"],
+        interests: [],
         tutor_persona: "calido",
-        tutor_persona_note: "Que le ayude con las tareas sin darle las respuestas.",
+        tutor_persona_note: "",
         relationship: "",
         consents: { voice: true, memory: true, transcripts: false, policy_version: "playground-2026-11-v8", locale: "es-PE" },
       },
@@ -406,6 +405,42 @@ test("the mascot a student chooses on A05 is kept for their next session, and on
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { mascot: "hop" });
   assert.deepEqual(seen, [{ method: "PUT", path: `/v1/children/${LIAM}/tutor_mascot`, auth: `Bearer ${TOKEN}`, body: { mascot: "hop" } }]);
+});
+
+test("the three family choices update the current profile once and never write consents or school settings", async () => {
+  keepsMethods = true;
+  const choices = {
+    student_id: LIAM, scope: "preferences", interests: ["dibujo", "música"],
+    note: "Ayuda con las tareas. Prepararse para los exámenes.", tone: "jugueton",
+  };
+  // Even stale or extra fields must not override the profile the platform has now.
+  const response = await post("student/save", {
+    ...choices, grade: "S1", language: "en", remembers: false, keeps_transcripts: true,
+    relationship: "FTH", school_methods: null, subjects: [],
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(seen.map(call => call.method), ["GET", "PUT", "GET"]);
+  assert.deepEqual(seen[1].body, {
+    nickname: "Liam", grade: "P4", language: "es", relationship: "GRMTH",
+    birth_year: 2016, notes: "from the team", interests: choices.interests,
+    tutor_persona: choices.tone, tutor_persona_note: choices.note,
+  });
+  assert.ok(seen.every(call => call.auth === `Bearer ${TOKEN}` && call.path === `/v1/children/${LIAM}`));
+});
+
+test("a family choice needs all three fields, with up to ten of the editor's interests", async () => {
+  const choices = { student_id: LIAM, scope: "preferences", interests: INTERESTS.slice(0, 10), tone: "calido", note: "" };
+  assert.equal((await post("student/save", choices, null)).status, 401);
+  for (const invalid of [
+    { interests: undefined }, { interests: ["unknown"] }, { interests: INTERESTS.slice(0, 11) },
+    { tone: undefined }, { tone: "unknown" }, { note: undefined }, { note: "x".repeat(201) },
+  ]) {
+    assert.equal((await post("student/save", { ...choices, ...invalid })).status, 400);
+  }
+  assert.deepEqual(seen, []);
+  assert.equal((await post("student/save", choices)).status, 200);
+  assert.equal((await post("student/save", { ...choices, student_id: OTHERS })).status, 404);
+  assert.equal(seen.filter(call => call.method === "PUT").length, 1);
 });
 
 test("saving keeps what the page does not show and records only the consent that changed", async () => {
@@ -508,7 +543,7 @@ test("the family's choice of method is sent as chosen, cleared with «No lo sé�
   };
   assert.deepEqual((await sent({ school_methods: { math: "minedu" } })).school_methods, { math: "minedu" });
   assert.equal((await sent({ school_methods: null })).school_methods, null);
-  // The onboarding's interview and an older page send nothing of it: the platform keeps what it has.
+  // A page that does not ask for a method sends nothing of it: the platform keeps what it has.
   assert.equal("school_methods" in (await sent({})), false);
   // A text is refused here, before the platform is asked anything.
   seen.length = 0;

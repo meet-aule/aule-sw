@@ -3,6 +3,25 @@ import type { Language } from "../i18n.ts";
 
 export const GRADES = ["P1", "P2", "P3", "P4", "P5", "P6", "S1", "S2", "S3", "S4", "S5"] as const;
 export type Grade = (typeof GRADES)[number];
+// Things many students like, to pick from; a family can add its own. These are
+// what is saved for each, the same in every language: the tutor reads them, and
+// a family that changes the page's language keeps what it chose.
+export const INTERESTS = [
+  "fútbol",
+  "vóley",
+  "baile",
+  "música",
+  "dibujo",
+  "videojuegos",
+  "animales",
+  "dinosaurios",
+  "el espacio",
+  "cocina",
+  "cuentos",
+  "inventos",
+] as const;
+export const MAX_INTERESTS = 10;
+
 /** How the tutor talks. Its name is never the family's to change. */
 export const TONES = ["calido", "jugueton", "aventurero", "tranquilo"] as const;
 export type Tone = (typeof TONES)[number];
@@ -69,7 +88,7 @@ export type Profile = {
 export type SchoolMethods = Record<string, string>;
 
 /** A student as the page shows them: the profile, and the mascot their latest session had. */
-export type Student = Profile & { id: string; mascot: Mascot; voiceInterview?: boolean };
+export type Student = Profile & { id: string; mascot: Mascot };
 
 /** What the family says a session is for, before it starts. */
 export type Objective = {

@@ -13,8 +13,6 @@ import { type AssetSource, cacheFor, keptUntilEdited, loadAssets, stamp, stillFr
 import { appCookie, appNamed, appOf, withoutWebPayments } from "./from-app.ts";
 import { stamps, VERSION } from "./build.ts";
 import { ConfigError, LANGUAGES, readSettings, type Language, type Settings } from "./config.ts";
-import { interviewAnswer } from "./interview.ts";
-import { MAX_AUDIO_BYTES, MIN_AUDIO_BYTES, QUESTIONS } from "../web/src/contracts/interview.ts";
 import {
   account,
   answer,
@@ -43,6 +41,7 @@ import {
   latestSessions,
   objectiveFrom,
   MASCOTS,
+  preferencesFrom,
   profileFrom,
   readStudent,
   readStudents,
@@ -73,6 +72,7 @@ import {
 import { RecoveryTickets, recoveryCookie, recoveryTicket, resumeToken, STATUS_GRACE_SECONDS } from "./recovery.ts";
 import { paymentRequest } from "./payments.ts";
 import { reportOf } from "./ai-report.ts";
+import { CLIPS } from "../web/src/contracts/voice.ts";
 import { matchesPractice } from "../web/src/practice-intent.ts";
 import { readTeachingContent } from "./teaching-content.ts";
 import { unsubscribe } from "./unsubscribe.ts";
@@ -154,6 +154,12 @@ const STATIC: Record<string, AssetSource> = {
 
 for (const path of OWN_SCRIPTS) {
   STATIC[path] = { file: new URL(path.slice(1), publicDir), type: "text/javascript; charset=utf-8" };
+}
+
+for (const clip of Object.values(CLIPS)) {
+  for (const { file } of [clip.es, clip.en, clip.fr]) {
+    STATIC[`/${file}`] = { file: new URL(file, publicDir), type: "audio/mpeg" };
+  }
 }
 
 const MAX_BODY_BYTES = 2_000;
@@ -366,8 +372,6 @@ export function createPlayground(
   const captureGuesses = new GuessLimiter();
   const clientName = clientNamer(settings);
   const daily = new DailyLimit(settings.dailySessions);
-  // Three answers and room to retry. Independent of the tutoring allowance.
-  const interviewClips = new DailyLimit(12);
   const recoveries = new RecoveryTickets(settings);
 
   // A family reports what the AI said (ai-report.ts): a signed-in guardian, from
@@ -501,47 +505,6 @@ export function createPlayground(
   };
   const json = (response: ServerResponse, status: number, body: unknown) =>
     send(response, status, "application/json; charset=utf-8", JSON.stringify(body));
-
-  async function voiceInterview(request: IncomingMessage, response: ServerResponse) {
-    if (!settings.interview) return json(response, 404, { error: "unavailable" });
-    if (request.method !== "POST") return json(response, 405, { error: "method_not_allowed" });
-    const token = guardianToken(request);
-    if (!token) return json(response, 401, { error: "not_signed_in" });
-    const { origin } = request.headers;
-    if (!origin || !ownOrigin(origin, settings.publicUrl, request.headers.host)) {
-      return json(response, 403, { error: "wrong_origin" });
-    }
-    const id = request.headers["x-aule-student"];
-    const question = QUESTIONS.find(value => value === request.headers["x-aule-question"]);
-    const language = LANGUAGES.find(value => value === request.headers["x-aule-language"]);
-    if (typeof id !== "string" || !ID.test(id) || !question || !language || request.headers["content-type"] !== "audio/pcm") {
-      return json(response, 400, { error: "bad_request" });
-    }
-    if (Number(request.headers["content-length"]) > MAX_AUDIO_BYTES) return json(response, 413, { error: "too_large" });
-    let audio;
-    try {
-      audio = await readBytes(request, MAX_AUDIO_BYTES);
-    } catch {
-      return json(response, 413, { error: "too_large" });
-    }
-    if (audio.length < MIN_AUDIO_BYTES || audio.length % 2 !== 0) return json(response, 400, { error: "bad_audio" });
-    const controller = new AbortController();
-    response.once("close", () => controller.abort());
-    try {
-      const student = await readStudent(settings, token, id);
-      if (!student.voiceInterview) return json(response, 403, { error: "unavailable" });
-      if (response.destroyed) return;
-      if (!interviewClips.take(id)) return json(response, 429, { error: "daily_limit" });
-      const answer = await interviewAnswer(settings.interview, question, language, audio, controller.signal);
-      if (response.destroyed) return;
-      return answer ? json(response, 200, answer) : json(response, 422, { error: "no_speech" });
-    } catch (error) {
-      // No provider error body or transcript in the response or server log.
-      if (response.destroyed) return;
-      if (error instanceof PlatformError && error.status < 500) return json(response, 403, { error: "unavailable" });
-      return json(response, 502, { error: "unavailable" });
-    }
-  }
 
   // Who is signed in, for the page: never the token, only what it shows.
   async function whoIsHere(
@@ -711,7 +674,7 @@ export function createPlayground(
     try {
       if (path === "/api/student/read") return json(response, 200, await readStudent(settings, token, id));
       if (path === "/api/student/save") {
-        const profile = profileFrom(body);
+        const profile = body.scope === "preferences" ? preferencesFrom(body) : profileFrom(body);
         if (!profile) return json(response, 400, { error: "bad_request" });
         return json(response, 200, await saveStudent(settings, token, id, profile));
       }
@@ -1115,7 +1078,6 @@ export function createPlayground(
         return json(response, 200, { web: settings.commit, engine });
       }
       if (path === "/api/account" && request.method === "GET") return whoIsHere(request, response);
-      if (path === "/api/student/interview") return voiceInterview(request, response);
       if (["/api/session/recovery", "/api/session/resume", "/api/session/end"].includes(path)) {
         const expected = path === "/api/session/recovery" ? "GET" : "POST";
         if (request.method !== expected) return json(response, 405, { error: "method_not_allowed" });

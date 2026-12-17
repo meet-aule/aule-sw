@@ -10,7 +10,6 @@ import { SOURCE, countIn, localeOf, wordsIn } from "./i18n.ts";
 import { openedFromApp } from "./in-app.ts";
 
 export const GRADES: readonly string[] = gradeCodes;
-export { LIKES } from "./contracts/interview.ts";
 
 /** The Figma file the page follows (read-only; Code Connect is not on the team's plan). */
 export const FIGMA_FILE = "yOAIYJNl5nZ7NgWtESN0Fo";
@@ -26,6 +25,7 @@ export const FIGMA_FILE = "yOAIYJNl5nZ7NgWtESN0Fo";
 export const SEGMENTS = [
   { key: "account", name: "Tu cuenta", steps: 2 },
   { key: "profile", name: "Su perfil", steps: 3 },
+  { key: "family", name: "Sus clases", steps: 3 },
 ];
 
 /**
@@ -53,13 +53,10 @@ export const SCREENS: Readonly<Record<string, Screen>> = {
   p04: { code: "S13", name: "Tu autorización · Dos casillas", nodes: ["1185:1107", "1185:1140", "160:1592", "160:1442", "160:1994", "463:553"], surface: "paper", auth: "any", progress: [1, 1], back: "home" },
   // S13's optional box on a screen of its own, after the consent (D61): what is kept, asked with two buttons.
   "p04-keep": { code: "", name: "Qué guardamos", nodes: ["1184:160", "161:2101", "160:1392"], surface: "paper", auth: "in", progress: [1, 2], back: "p04", needs: "consent" },
-  // The interview, offered on the home after the first session, for a child the family has (D34);
-  // the grade first, the one answer the next session uses. P05 and P06 have no Vigente counterpart, and their
-  // frames were deleted on 1 Dec 2026, so they are web-only now; P07's counterpart is O02.
-  p05: { code: "", name: "Conozcamos a tu hijo", nodes: ["161:2101", "160:1392", "161:2096"], surface: "paper", auth: "in", progress: null, back: "home", needs: "interview" },
-  "p06-grade": { code: "", name: "Entrevista · grado", nodes: ["161:2101", "160:1374"], surface: "paper", auth: "in", progress: null, back: "p05", needs: "interview" },
-  p06: { code: "", name: "Entrevista · expectativas", nodes: ["161:2101", "160:1355", "160:1392"], surface: "paper", auth: "in", progress: null, back: "p06-grade", needs: "interview" },
-  p07: { code: "O02", name: "Queremos conocer un poco más a tu hijo", nodes: ["974:1259", "974:1531"], surface: "paper", auth: "in", progress: null, back: "p06", needs: "interview" },
+  // Optional questions for an existing student, from the home (D6, D34).
+  "family-likes": { code: "O02", name: "Queremos conocer un poco más a tu hijo", nodes: ["974:1259", "974:1531"], surface: "paper", auth: "in", progress: [2, 1], back: "home", needs: "interview" },
+  "family-expect": { code: "", name: "Qué esperas de Aule", nodes: ["161:2101", "160:1374", "160:1392"], surface: "paper", auth: "in", progress: [2, 2], back: "family-likes", needs: "interview" },
+  "family-tone": { code: "", name: "Cómo le habla Aule", nodes: ["161:2101", "160:1374", "160:1392"], surface: "paper", auth: "in", progress: [2, 3], back: "family-expect", needs: "interview" },
   // The name, an optional grade, and the first session, in the place of the device's S18 and after S16 (D34).
   "p10-name": { code: "", name: "¿Cómo lo llamamos?", nodes: ["617:988", "160:1469", "160:1909", "161:2101", "160:1355", "160:1392"], surface: "paper", auth: "any", progress: [1, 3], back: "p04-keep", needs: "consent" },
   p14: { code: "L04", name: "Revisa tu correo", nodes: ["160:1688", "160:1948"], surface: "paper", auth: "out", progress: null, back: "p03", needs: "email" },
@@ -88,7 +85,8 @@ export function progressAt(id: string, flow = "new") {
   const screen = SCREENS[id];
   if (!screen?.progress || (flow === "back" && screen.plainComingBack)) return null;
   const [part, step] = screen.progress;
-  return SEGMENTS.map((segment, index) => ({
+  // The optional questions follow a completed profile. Registration still ends at the name.
+  return SEGMENTS.filter((segment, index) => segment.key !== "family" || index === part).map((segment, index) => ({
     key: segment.key,
     name: segment.name,
     steps: segment.steps,
@@ -163,22 +161,6 @@ export function defaultSubject(wanted: readonly string[] | null | undefined, kep
   const offered = (wanted ?? []).filter((subject) => kept?.includes(subject));
   const choices = offered.length ? offered : (kept ?? []);
   return choices.includes(OWN_SUBJECT) ? OWN_SUBJECT : (choices[0] ?? "other");
-}
-
-const MAX_INTERESTS = 10;
-const MAX_INTEREST_CHARS = 40;
-
-/**
- * What a child likes, from P07 (O02): the options picked and what was typed, split
- * at commas and semicolons, in lower case, without repeats. At most ten, each
- * up to 40 characters; past that, the reason why not.
- */
-export function interestsFrom(picked: readonly string[], typed = "") {
-  const all = [...picked, ...typed.split(/[,;]/)].map((text) => text.trim().toLowerCase()).filter(Boolean);
-  const interests = [...new Set(all)];
-  if (interests.some((text) => text.length > MAX_INTEREST_CHARS)) return { error: "too_long" };
-  if (interests.length > MAX_INTERESTS) return { error: "too_many" };
-  return { interests };
 }
 
 /** An address shown without giving it away: its first two letters, «•••», and the domain. */

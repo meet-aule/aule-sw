@@ -5,7 +5,6 @@ import { test } from "node:test";
 import {
   DATED,
   KINDS,
-  LIKES,
   REVIEW,
   SCREENS,
   SEGMENTS,
@@ -13,7 +12,6 @@ import {
   codeDigits,
   defaultSubject,
   greeting,
-  interestsFrom,
   kindKey,
   maskEmail,
   objectiveFor,
@@ -30,12 +28,13 @@ const drawn = (id: string, flow?: string) =>
     ?.map((part) => `${part.done}/${part.steps}${part.current ? "*" : ""}`)
     .join(" ") ?? "plain";
 
-test("the progress has two named parts, the profile of 3 steps, filled up to the step showing: the interview left the onboarding (D34, D61)", () => {
+test("registration ends at the profile and the optional family questions have their own three steps", () => {
   assert.deepEqual(
     SEGMENTS.map((part) => [part.name, part.steps]),
     [
       ["Tu cuenta", 2],
       ["Su perfil", 3],
+      ["Sus clases", 3],
     ],
   );
   const expected = {
@@ -44,6 +43,9 @@ test("the progress has two named parts, the profile of 3 steps, filled up to the
     p04: "2/2 1/3*",
     "p04-keep": "2/2 2/3*",
     "p10-name": "2/2 3/3*",
+    "family-likes": "2/2 3/3 1/3*",
+    "family-expect": "2/2 3/3 2/3*",
+    "family-tone": "2/2 3/3 3/3*",
   };
   for (const [id, parts] of Object.entries(expected)) assert.equal(drawn(id), parts, id);
   // Wherever there is progress, one part is the current one.
@@ -53,22 +55,25 @@ test("the progress has two named parts, the profile of 3 steps, filled up to the
   }
 });
 
-test("outside the onboarding, and for a family coming back, the header is the plain line", () => {
-  for (const id of ["p01", "p03", "p14", "p15", "home", "summaries", "editor", "p05", "p06", "p06-grade", "p07"]) assert.equal(drawn(id), "plain", id);
+test("outside registration and the questions, the header is the plain line", () => {
+  for (const id of ["p01", "p03", "p14", "p15", "home", "summaries", "editor"]) assert.equal(drawn(id), "plain", id);
   for (const id of ["p01", "p03"]) assert.equal(drawn(id, "back"), "plain", `${id} coming back`);
   assert.equal(drawn("p04", "back"), "2/2 1/3*", "adding a child is onboarding, whoever starts it");
 });
 
-test("the interview is for a child the family has, from the home, the grade first; P12 is folded into the name (D34)", () => {
-  for (const id of ["p05", "p06-grade", "p06", "p07"]) {
+test("the family goes from home straight to interests, expectations and tone, with no intro or grade", () => {
+  let back = "home";
+  for (const id of ["family-likes", "family-expect", "family-tone"]) {
+    assert.equal(SCREENS[id].auth, "in", id);
     assert.equal(SCREENS[id].needs, "interview", id);
-    assert.equal(SCREENS[id].progress, null, id);
+    assert.equal(SCREENS[id].surface, "paper", id);
+    assert.equal(SCREENS[id].back, back, id);
+    back = id;
   }
-  // P05 goes back to the home; then the grade, the expectations and the likes, in that order.
-  assert.equal(SCREENS.p05.back, "home");
-  assert.equal(SCREENS["p06-grade"].back, "p05");
-  assert.equal(SCREENS.p06.back, "p06-grade");
-  assert.equal(SCREENS.p07.back, "p06");
+  assert.ok(!("p05" in SCREENS) && !("p06-grade" in SCREENS));
+});
+
+test("the profile ends with the name", () => {
   // Consent leads to what is kept, then to the name; both need it, and there is no P12 after them (D61).
   assert.equal(SCREENS["p04-keep"].back, "p04");
   assert.equal(SCREENS["p04-keep"].needs, "consent");
@@ -142,21 +147,6 @@ test("a session starts on a subject the family wants, Matemática first, then th
   assert.equal(defaultSubject(["latin"], kept), "matematica");
   assert.equal(defaultSubject([], ["ciencia", "ingles"]), "ciencia");
   assert.equal(defaultSubject(null, null), "other");
-});
-
-test("what a child likes is what was picked and typed, in lower case, without repeats, ten at most of 40 letters each", () => {
-  assert.deepEqual(LIKES, ["Deportes", "Videojuegos", "Animales y naturaleza", "Espacio y ciencia", "Música y arte", "Libros e historias"]);
-  assert.deepEqual(interestsFrom(["Deportes", "Espacio y ciencia"], " Dinosaurios, cocinar; ajedrez, deportes ").interests, [
-    "deportes",
-    "espacio y ciencia",
-    "dinosaurios",
-    "cocinar",
-    "ajedrez",
-  ]);
-  assert.deepEqual(interestsFrom([], " , ;").interests, [], "nothing chosen is fine");
-  assert.equal(interestsFrom(LIKES, "a, b, c, d").interests?.length, 10);
-  assert.deepEqual(interestsFrom(LIKES, "a, b, c, d, e"), { error: "too_many" });
-  assert.deepEqual(interestsFrom([], "x".repeat(41)), { error: "too_long" });
 });
 
 test("an address is shown with only its first two letters", () => {
