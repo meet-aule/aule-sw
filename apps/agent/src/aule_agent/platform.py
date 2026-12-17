@@ -173,11 +173,13 @@ class Platform:
         self._clock = clock
         self._flagged_at: dict[tuple[str, str, str, tuple[str, ...]], float] = {}
         # The flags not yet taken by the platform, oldest first, each with its
-        # number in the session (seq), which the platform keeps once; and the
-        # one task that sends them.
+        # number in the session (seq), which the platform keeps once; the one
+        # task that sends them; and whether the session is ending, when
+        # ``end`` sends them itself.
         self._pending_flags: list[dict[str, Any]] = []
         self._next_flag_seq = 0
-        self._flags: set[asyncio.Task[None]] = set()
+        self._flag_sender: asyncio.Task[None] | None = None
+        self._ending = False
         self._http_session: aiohttp.ClientSession | None = None
         self._pending: list[dict[str, Any]] = []
         self._next_seq = 0
@@ -540,14 +542,16 @@ class Platform:
             {"seq": self._next_flag_seq, "gate": gate, "action": action, "categories": categories}
         )
         self._next_flag_seq += 1
-        if not self._flags:
-            task = asyncio.create_task(self._send_flags())
-            self._flags.add(task)
-            task.add_done_callback(self._flags.discard)
+        # One sender at a time, so a flag is never sent by two at once. A
+        # sender that has just finished counts as gone, so this flag is not
+        # left waiting for the next one. Once the session ends, ``end`` sends.
+        if not self._ending and (self._flag_sender is None or self._flag_sender.done()):
+            self._flag_sender = asyncio.create_task(self._send_flags())
 
     async def _send_flags(self) -> None:
         """Sends the waiting flags, oldest first, each until the platform takes
-        it or refuses it for good. Runs while there is one."""
+        it or refuses it for good. Runs while there is one, also one queued
+        while it runs."""
         while self._pending_flags:
             if not await self._send_first_flag():
                 await asyncio.sleep(FLAG_RETRY_SECONDS)
@@ -573,7 +577,8 @@ class Platform:
             # outage or the platform being busy is tried again.
             if status is None or status >= 500 or status in (408, 429):
                 return False
-        self._pending_flags.pop(0)
+        # This flag, by its number: never another one in its place.
+        self._pending_flags = [kept for kept in self._pending_flags if kept["seq"] != flag["seq"]]
         return True
 
     async def report_once(self) -> str | None:
@@ -666,15 +671,17 @@ class Platform:
         numbers about it (how long it lasted, what the model used) and the
         name of the provider that heard it."""
         # Flags first, also for a session the platform refused already: what a
-        # gate stopped is what the team must hear of. Tried for a bounded time.
-        for task in self._flags:
-            task.cancel()
-        await asyncio.gather(*self._flags, return_exceptions=True)
+        # gate stopped is what the team must hear of. Tried at once, not after
+        # the sender's pause, and for a bounded time; one a gate raises
+        # meanwhile goes too. A flag the sender was sending is sent again with
+        # its number, which the platform keeps once.
+        self._ending = True
+        if self._flag_sender is not None:
+            self._flag_sender.cancel()
+            await asyncio.gather(self._flag_sender, return_exceptions=True)
         try:
             async with asyncio.timeout(END_FLUSH_TIMEOUT_SECONDS):
-                while self._pending_flags:
-                    if not await self._send_first_flag():
-                        await asyncio.sleep(FLAG_RETRY_SECONDS)
+                await self._send_flags()
         except TimeoutError:
             logger.warning(
                 "session ended with unsent flags", extra={"flags": len(self._pending_flags)}

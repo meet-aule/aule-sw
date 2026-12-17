@@ -426,7 +426,9 @@ FLAGS = "/v1/agent/session/flags"
 
 
 async def settle(platform):
-    await asyncio.gather(*platform._flags)
+    # The one sender sends every waiting flag, also one queued while it runs.
+    if platform._flag_sender is not None:
+        await platform._flag_sender
 
 
 async def test_a_flag_is_posted_in_the_background_with_fixed_vocabulary_only():
@@ -469,7 +471,7 @@ async def test_a_flag_outside_the_vocabulary_is_dropped_without_raising():
     platform.flag("abuse_limit", "redirect", ["violence"])
     platform.flag("the microphone", "redirect", ["violence"])
 
-    assert platform._flags == set()
+    assert platform._flag_sender is None
     assert send.calls == []
 
 
@@ -608,7 +610,7 @@ async def test_flags_wait_in_one_queue_and_the_end_tries_them_for_a_bounded_time
     await asyncio.wait_for(platform.end(), timeout=1)
 
     assert calls[-1] == "/v1/agent/session/end"
-    assert all(task.done() for task in platform._flags)
+    assert platform._flag_sender is not None and platform._flag_sender.cancelled()
     assert "session ended with unsent flags" in caplog.text
 
 
@@ -629,9 +631,52 @@ async def test_a_flag_only_the_team_is_told_of_always_waits(monkeypatch):
         ["hate"],
         ["self_harm", "sexual/minors"],
     ]
-    for task in platform._flags:
-        task.cancel()
-    await asyncio.gather(*platform._flags, return_exceptions=True)
+    assert platform._flag_sender is not None
+    platform._flag_sender.cancel()
+    await asyncio.gather(platform._flag_sender, return_exceptions=True)
+
+
+async def test_a_flag_raised_as_the_sender_finishes_is_sent_without_waiting_for_the_end():
+    calls = []
+
+    async def send(method, path, body, timeout):
+        calls.append(body["categories"])
+        if len(calls) == 1:
+            # A gate raises one just as the last waiting flag is taken, before
+            # the sender's task is put away: it must not wait for the end.
+            asyncio.get_running_loop().call_soon(
+                platform.flag, "moderation_input", "support", ["self_harm"]
+            )
+        return {}
+
+    platform = Platform(SESSION, send)
+    platform.flag("physical_safety", "adult_help", ["physical_hazard"])
+    await settle(platform)
+    await asyncio.sleep(0)
+    await settle(platform)
+
+    assert calls == [["physical_hazard"], ["self_harm"]]
+    assert platform._pending_flags == []
+
+
+async def test_a_flag_raised_while_the_session_ends_is_sent_by_the_end_once_and_in_order():
+    calls = []
+
+    async def send(method, path, body, timeout):
+        calls.append(body["seq"] if path == FLAGS else path)
+        if path == FLAGS and body["seq"] == 0:
+            # A gate still deciding as the session ends.
+            platform.flag("moderation_output", "redirect", ["violence"])
+            await asyncio.sleep(0)
+        return {}
+
+    platform = Platform(SESSION, send)
+    platform.flag("physical_safety", "adult_help", ["harm_disclosure"])
+    await platform.end()
+
+    # One sender: each flag once, none taken off in place of another.
+    assert calls == [0, 1, "/v1/agent/session/end"]
+    assert platform._pending_flags == []
 
 
 async def test_flags_are_sent_as_the_session_ends_even_if_the_platform_refused_it():
