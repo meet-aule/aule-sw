@@ -76,12 +76,6 @@
     "reason": "An invented service account in a unit test: it names a program, not a person."
   },
   {
-    "rules": ["id", "network"],
-    "paths": ["AGENTS.md"],
-    "text": "Bad: «",
-    "reason": "The rule's own example of what not to write, made of invented data."
-  },
-  {
     "rules": ["network"],
     "paths": ["scripts/check-public.py"],
     "reason": "The check spells out the words it looks for: the ways to say a shared connection and the VPN products."
