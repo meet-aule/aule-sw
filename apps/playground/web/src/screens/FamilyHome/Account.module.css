@@ -95,54 +95,98 @@
   padding-block: 12px;
 }
 
-/* Web-only: the family's sidebar (components/FamilySidebar), beside its students, its billing and
-   its account while the page's column scrolls. html[data-family] is set while one of those screens
-   shows (family-navigation.ts). It runs to the bottom edge, behind the cookie notice, and keeps its
-   links clear of the notice. */
-html[data-family] { --sidebar-width: 208px; }
+/* The family pages share one fixed sidebar. Only its links scroll on a short screen,
+   leaving sign-out in reach above the cookie notice and the phone's home indicator. */
+html[data-family] { --sidebar-width: 84px; }
 html[data-family] main,
 html[data-family] .site-footer { margin-inline-start: var(--sidebar-width); }
 :local(.familySidebar) {
+  --target: 48px;
   position: fixed;
   z-index: 2;
   top: 0;
   bottom: 0;
   inset-inline-start: 0;
-  width: var(--sidebar-width);
-  overflow-y: auto;
-  padding: 28px 14px calc(28px + var(--notice-room));
-  border-inline-end: 1px solid var(--line);
-  background: #eeeae0;
-}
-:local(.familySidebar) .wordmark { margin: 0 10px 32px; }
-:local(.familySidebar) nav { display: grid; gap: 4px; }
-/* Each link is a 44 px target. The page that shows has an ink bar at its edge, 13.4:1 on its fill, and
-   heavier words: it is told without colour. The bar is a border, which forced colours keep. */
-:local(.familySidebar) a {
-  position: relative;
   display: flex;
+  flex-direction: column;
+  width: var(--sidebar-width);
+  padding-bottom: max(var(--notice-room), env(safe-area-inset-bottom));
+  border-inline-end: 1px solid var(--line);
+  background: var(--surface);
+}
+/* Beside a phone on its side the notice is a bar. Taller screens inset the card (D36). */
+@media (min-width: 481px) {
+  html[data-family] .cookie-notice { left: var(--sidebar-width); }
+  /* A label beside the rail can briefly cover the notice. Escape dismisses it. */
+  :local(.familySidebar) { z-index: 21; padding-bottom: env(safe-area-inset-bottom); }
+}
+@media (min-width: 481px) and (min-height: 601px) {
+  html[data-family] .cookie-notice { left: calc(var(--sidebar-width) + 16px); }
+}
+:local(.familySidebar) nav {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
   align-items: center;
-  gap: 12px;
-  min-height: 44px;
-  padding: 8px 12px;
-  border-radius: 8px;
+  gap: 8px;
+  min-height: 0;
+  padding-block: 6px 12px;
+  overflow-y: auto;
+}
+:local(.familySidebar) .wordmark { margin: 24px 0 22px; }
+:local(.familySidebar) .wordmark img { width: 60px; height: auto; margin: auto; }
+:local(.familySidebar) #home-docs { margin-top: auto; }
+:local(.familySidebar) footer {
+  align-self: center;
+  padding-block: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+:local(.familySidebar) :is(a, button) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--target);
+  height: var(--target);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
   color: var(--ink);
-  font: 500 var(--text-small)/1.35 var(--sans);
   text-decoration: none;
 }
-:local(.familySidebar) svg { flex: none; }
-:local(.familySidebar) a:hover { background: var(--picked); }
-:local(.familySidebar) a[aria-current] { background: #e2dbcc; font-weight: 600; }
-:local(.familySidebar) a[aria-current]::before {
-  content: "";
-  position: absolute;
-  top: 10px;
-  bottom: 10px;
-  inset-inline-start: 0;
-  border-inline-start: 3px solid var(--ink);
+:local(.familySidebar) svg { width: 22px; height: 22px; }
+@media (hover: hover) {
+  :local(.familySidebar) :is(a, button):hover { background: var(--picked); }
 }
-:local(.familySidebar) #home-docs { margin-top: 20px; }
-:local(.navShort) { display: none; }
+:local(.familySidebar) a[aria-current] {
+  background: #56321c; /* The wordmark's ink. */
+  color: var(--surface);
+}
+:local(.familySidebar) a[aria-current] svg { stroke-width: 2.2; }
+@media (forced-colors: active) {
+  :local(.familySidebar) a[aria-current] { border: 2px solid currentColor; }
+}
+
+/* The padding bridges the gap so the pointer can move onto the label itself. */
+#family-hint {
+  position: fixed;
+  transform: translateY(-50%);
+  padding-inline-start: 10px;
+  white-space: nowrap;
+}
+#family-hint span {
+  display: block;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--surface);
+  font: 500 var(--text-small)/1.3 var(--sans);
+}
+@media (min-width: 900px) {
+  #family-hint { padding-inline-start: 24px; }
+}
 
 /* Beside the sidebar a screen is one reading column from the top, not a card centred both ways. */
 html[data-family] .screen:not([hidden]) {
@@ -159,24 +203,22 @@ html[data-family] .screen-head { margin-bottom: 24px; }
 html[data-family] .field input:placeholder-shown,
 html[data-family] .add-row input:placeholder-shown { text-overflow: ellipsis; }
 
-/* A phone: a rail of icons, each with a short name under it, so the screen keeps its width. */
 @media (max-width: 719px) {
   html[data-family] { --sidebar-width: 68px; }
-  :local(.familySidebar) { padding: 22px 5px calc(22px + var(--notice-room)); }
-  :local(.familySidebar) .wordmark { margin: 0 0 24px; }
-  :local(.familySidebar) .wordmark img { width: 50px; height: auto; margin: auto; }
-  :local(.familySidebar) a {
-    flex-direction: column;
-    justify-content: center;
-    gap: 4px;
-    min-height: 56px;
-    padding: 6px 2px;
-    font-size: var(--text-caption);
-    text-align: center;
-  }
-  :local(.familySidebar) :local(.navShort) { display: inline; }
-  :local(.familySidebar) :local(.navFull) { display: none; }
+  :local(.familySidebar) { --target: 44px; }
+  :local(.familySidebar) nav { padding-bottom: 8px; gap: 16px; }
+  :local(.familySidebar) .wordmark { margin: 16px 0 9px; }
+  :local(.familySidebar) .wordmark img { width: 50px; }
+  :local(.familySidebar) footer { padding-block: 8px 12px; }
   html[data-family] .screen:not([hidden]) { padding: 26px clamp(14px, 4vw, 24px); }
+}
+/* On a phone turned sideways, fit all six controls in 320 px before scrolling. */
+@media (max-height: 540px) {
+  :local(.familySidebar) { --target: 44px; }
+  :local(.familySidebar) .wordmark { margin-block: 6px 0; }
+  :local(.familySidebar) .wordmark img { width: auto; height: 24px; }
+  :local(.familySidebar) nav { padding-block: 6px; gap: 0; }
+  :local(.familySidebar) footer { padding-block: 6px; }
 }
 /* Beside the rail a student's name takes the row, then their latest sessions, and the two actions
    share the row under them, whether or not there are sessions to show. */
@@ -187,16 +229,10 @@ html[data-family] .add-row input:placeholder-shown { text-overflow: ellipsis; }
   .student-summaries { flex: 0 1 auto; margin: 0; }
 }
 
-/* «Mi plan y mis pagos» and «Mi cuenta y mis datos», each a page of the sidebar. */
+/* Billing and account settings each have their own page in the sidebar. */
 #billing-panel ul { padding-inline-start: 18px; }
 #billing-panel ul:empty { display: none; }
-#billing-panel > .small-help,
-#account > .small-help { font: 400 var(--text-body)/1.55 var(--sans); }
-#account { max-width: 580px; }
-:local(.accountChoices) { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 24px; }
-/* On its own page the picker says «Idioma» in sight, and its list opens in the page's flow. */
-:local(.accountChoices) .language summary .sr-only { position: static; width: auto; height: auto; clip: auto; }
-:local(.accountChoices) .language ul { position: static; }
+#billing-panel > .small-help { font: 400 var(--text-body)/1.55 var(--sans); }
 #billing-offer { display: grid; gap: 16px; }
 #billing-plans, #billing-ways { min-width: 0; margin: 0; padding: 0; border: 0; }
 #billing-plans legend, #billing-ways legend { padding: 0 0 8px; font-weight: 600; }
@@ -226,17 +262,77 @@ html[data-family] .add-row input:placeholder-shown { text-overflow: ellipsis; }
 @media (min-width: 640px) {
   #billing-options { grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); }
 }
-#account .message { margin: 0; }
 
+html[data-screen="account"] .frame { max-width: 600px; }
+#account {
+  --inset: clamp(14px, 3vw, 24px);
+  --row-gap: clamp(10px, 2vw, 14px);
+}
+#account > [role="group"] {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+#account > [role="group"] > details { border-top: 1px solid var(--line); }
+#account summary {
+  display: flex;
+  align-items: center;
+  gap: var(--row-gap);
+  min-height: 68px;
+  padding: 14px var(--inset);
+  list-style: none;
+  font: 550 var(--text-body)/1.35 var(--sans);
+  white-space: normal;
+  text-decoration: none;
+  cursor: pointer;
+}
+#account summary::-webkit-details-marker { display: none; }
+#account summary svg { flex: none; }
+#account summary::after {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 0 2px 4px auto;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+#account details[open] > summary::after { margin-block: 4px 0; transform: rotate(225deg); }
+@media (hover: hover) {
+  #account summary:hover span:first-of-type { text-decoration: underline; text-underline-offset: 3px; }
+}
+#account .language summary span:last-child {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font: 400 var(--text-small)/1.4 var(--sans);
+}
+#account .language summary::after { margin-inline-start: 0; }
+#account .language ul {
+  position: static;
+  padding: 0 var(--inset) 16px;
+  border: 0;
+  background: none;
+}
+#account .language button[aria-current]::after { content: "✓"; float: right; }
+#account-data p {
+  padding: 0 var(--inset) 20px;
+  color: var(--muted);
+  font: 400 15px/1.5 var(--sans);
+}
+#account-erase summary { color: var(--danger); }
 .erase {
   display: grid;
   gap: 14px;
-  padding: 16px;
-  border: 1.5px solid var(--line);
-  border-radius: var(--radius);
+  padding: 0 var(--inset) 20px;
+}
+.erase .field { min-width: 0; }
+@media (max-width: 719px) {
+  #account summary { min-height: 60px; font-size: 15px; }
+  html[data-screen="account"] .screen-body { gap: 20px; }
 }
 
-/* A box, not Campo/Línea's rule: inside the card's own border a line alone reads as its edge. */
+/* A box distinguishes the email field from the rules between settings. */
 .erase .field input {
   padding: 8px 12px;
   border: 1px solid var(--muted);

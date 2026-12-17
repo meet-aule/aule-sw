@@ -11,6 +11,60 @@ const links = [...sidebar.querySelectorAll<HTMLAnchorElement>("a[data-family-pag
 // A student's settings and summaries open from the family's students: the sidebar stays, at «Inicio».
 const UNDER_HOME = ["editor", "summaries"];
 
+// The full name stays on each control. Show one copy beside the rail so even
+// the last link in a scrolling nav can have a label wider than the sidebar.
+const hint = $("family-hint");
+let hovered: HTMLElement | null = null;
+let focused: HTMLElement | null = null;
+
+function label() {
+  const item = hovered ?? focused;
+  hint.hidden = !item || item.hidden;
+  if (!item || item.hidden) return;
+  const box = item.getBoundingClientRect();
+  hint.style.left = `${box.right}px`;
+  hint.style.top = `${box.top + box.height / 2}px`;
+  hint.firstElementChild!.textContent = item.querySelector("[data-i18n]")!.textContent;
+}
+
+function dismiss() {
+  hovered = focused = null;
+  label();
+}
+
+for (const item of sidebar.querySelectorAll<HTMLElement>("a, button")) {
+  item.addEventListener("pointerenter", (event) => {
+    if (event.pointerType === "touch") return;
+    hovered = item;
+    label();
+  });
+  item.addEventListener("pointerleave", (event) => {
+    if (event.relatedTarget instanceof Node && hint.contains(event.relatedTarget)) return;
+    hovered = null;
+    label();
+  });
+  item.addEventListener("focus", () => {
+    if (CSS.supports("selector(:focus-visible)") && !item.matches(":focus-visible")) return;
+    // Tab can move to another control while the mouse stays on the last icon.
+    hovered = null;
+    focused = item;
+    label();
+  });
+  item.addEventListener("blur", () => {
+    focused = null;
+    label();
+  });
+}
+hint.addEventListener("pointerleave", () => {
+  hovered = null;
+  label();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") dismiss();
+});
+sidebar.querySelector("nav")!.addEventListener("scroll", label);
+document.defaultView?.addEventListener("resize", dismiss);
+
 function draw() {
   const showing = current();
   for (const link of links) {
@@ -23,6 +77,7 @@ function draw() {
   // The guides' index opens in the language the page shows.
   $("home-docs").setAttribute("href", `docs?lang=${language()}`);
   $("team-panel").hidden = getAccount().team !== true;
+  label();
 }
 
 for (const screen of [...links.map((link) => link.dataset.familyPage!), ...UNDER_HOME]) {
@@ -33,12 +88,14 @@ for (const screen of [...links.map((link) => link.dataset.familyPage!), ...UNDER
     draw();
   });
   onHide(screen, () => {
+    dismiss();
     sidebar.hidden = true;
     document.documentElement.removeAttribute("data-family");
   });
 }
 
 sidebar.addEventListener("click", (event) => {
+  dismiss();
   const link = (event.target as Element | null)?.closest?.<HTMLAnchorElement>("a[data-family-page]");
   // A new tab or a new window is the browser's to open, at the link's own address.
   if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;

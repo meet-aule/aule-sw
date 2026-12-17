@@ -734,7 +734,7 @@ test("the family's pages share one sidebar of links, written once outside the sc
   assert.match(nav, /<nav aria-label="Familia" data-i18n-attr="aria-label:nav.label">/);
   // Each page is a link with an address of its own: it opens in a new tab, and works as a link before any script runs.
   for (const [page, href, words] of [["home", "./", es.nav.home], ["billing", "?page=billing", es.nav.billing], ["account", "?page=account", es.nav.account]]) {
-    assert.match(nav, new RegExp(`<a data-family-page="${page}" href="${href.replace("?", "\\?")}">\\s*<svg[^>]+aria-hidden="true"[^>]*>[\\s\\S]*?</svg>\\s*<span data-i18n="nav.${page}">${words}</span>\\s*</a>`), page);
+    assert.match(nav, new RegExp(`<a data-family-page="${page}" href="${href.replace("?", "\\?")}">\\s*<svg[^>]+aria-hidden="true"[^>]*>[\\s\\S]*?</svg>\\s*<span class="sr-only" data-i18n="nav.${page}">${words}</span>\\s*</a>`), page);
   }
   assert.deepEqual([es.nav.home, es.nav.billing, es.nav.account], ["Inicio", "Pagos", "Cuenta"]);
   assert.deepEqual([en.nav.home, en.nav.billing, en.nav.account], ["Home", "Billing", "Account"]);
@@ -742,9 +742,11 @@ test("the family's pages share one sidebar of links, written once outside the sc
   assert.match(await read("docs.html"), /href="resources"[^>]*data-i18n="docs.resources"/);
   assert.match(nav, /id="home-docs" href="docs" target="_blank" rel="noopener noreferrer"/);
   assert.match(nav, /data-i18n="home.new_tab"/);
-  // What the old menu held is on the two pages now, once each, and nothing of the menu is left.
+  // The shared sign-out action sits outside the account's erase form, once for every family page.
+  assert.match(nav, /<button [^>]*id="sign-out"/);
+  assert.equal(html.split('id="sign-out"').length - 1, 1);
   const screen = (id: string) => html.match(new RegExp(`<section [^>]*data-screen="${id}"[^>]*>[\\s\\S]*?</section>`))?.[0] ?? "";
-  for (const [id, items] of [["billing", ['id="billing-panel"', 'id="billing-refresh"']], ["account", ['id="account"', 'id="sign-out"', 'id="erase"', "data-language"]]] as const) {
+  for (const [id, items] of [["billing", ['id="billing-panel"', 'id="billing-refresh"']], ["account", ['id="account"', 'id="erase"', "data-language"]]] as const) {
     for (const item of items) {
       assert.ok(screen(id).includes(item), `${id}: ${item}`);
       assert.equal(html.split(item).length - 1, item === "data-language" ? 2 : 1, `${item}: the entry's picker apart, once`);
