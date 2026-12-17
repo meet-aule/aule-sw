@@ -1,9 +1,7 @@
-import styles from "../../Playground.module.css";
 import { LanguagePicker } from "../../components/LanguagePicker/LanguagePicker.tsx";
 import { useT } from "../../hooks.ts";
 
-// «Mi cuenta y mis datos», a page of the family's sidebar: the language, signing out, what is
-// kept and how to remove it. signin-page.ts signs out and erases.
+// «Mi cuenta y mis datos»: the language, what is kept and how to remove it.
 export function FamilyAccount() {
   const t = useT();
   // The HTTP server stamps the build after prerendering; hydration reads that same stamp.
@@ -15,10 +13,7 @@ export function FamilyAccount() {
           <h2 className="question-title" id="account-title" tabIndex={-1} data-i18n="account.summary">{t("account.summary")}</h2>
         </div>
         <div className="controls" id="account">
-          <div className={styles.accountChoices}>
-            <LanguagePicker />
-            <button type="button" className="link" id="sign-out" data-i18n="account.sign_out">{t("account.sign_out")}</button>
-          </div>
+          <LanguagePicker />
           <p className="small-help" data-i18n="account.kept">{t("account.kept")}</p>
           <form id="erase" className="erase" noValidate autoComplete="off">
             <p className="small-help" id="erase-help" data-i18n="account.erase_label">{t("account.erase_label")}</p>

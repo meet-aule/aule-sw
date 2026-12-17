@@ -405,6 +405,7 @@ export default {
     account: "Account",
     docs: "Docs",
     team: "Team",
+    sign_out: "Sign out",
   },
 
   home: {

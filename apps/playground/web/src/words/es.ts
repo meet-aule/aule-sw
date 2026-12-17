@@ -444,6 +444,7 @@ export default {
     account: "Cuenta",
     docs: "Docs",
     team: "Equipo",
+    sign_out: "Salir",
   },
 
   // The family's home, and a student's row on it.
@@ -466,7 +467,7 @@ export default {
     account_failed: "No se pudo leer tu cuenta. Carga la página otra vez.",
   },
 
-  // «Mi cuenta y mis datos», the family's account page: what is kept, erasing it, and signing out.
+  // The family's account page and the sidebar's account actions.
   account: {
     summary: "Mi cuenta y mis datos",
     kept: "Guardamos tu nombre y tu correo, y de cada alumno lo que tú decidas al configurarlo. No guardamos audio ni video.",

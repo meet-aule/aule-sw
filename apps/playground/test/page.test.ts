@@ -752,9 +752,11 @@ test("the family's pages share one sidebar of links, written once outside the sc
   assert.match(await read("docs.html"), /href="resources"[^>]*data-i18n="docs.resources"/);
   assert.match(nav, /id="home-docs" href="docs" target="_blank" rel="noopener noreferrer"/);
   assert.match(nav, /data-i18n="home.new_tab"/);
-  // What the old menu held is on the two pages now, once each, and nothing of the menu is left.
+  // The shared sign-out action sits outside the account's erase form, once for every family page.
+  assert.match(nav, /<button [^>]*id="sign-out"/);
+  assert.equal(html.split('id="sign-out"').length - 1, 1);
   const screen = (id: string) => html.match(new RegExp(`<section [^>]*data-screen="${id}"[^>]*>[\\s\\S]*?</section>`))?.[0] ?? "";
-  for (const [id, items] of [["billing", ['id="billing-panel"', 'id="billing-refresh"']], ["account", ['id="account"', 'id="sign-out"', 'id="erase"', "data-language"]]] as const) {
+  for (const [id, items] of [["billing", ['id="billing-panel"', 'id="billing-refresh"']], ["account", ['id="account"', 'id="erase"', "data-language"]]] as const) {
     for (const item of items) {
       assert.ok(screen(id).includes(item), `${id}: ${item}`);
       assert.equal(html.split(item).length - 1, item === "data-language" ? 2 : 1, `${item}: the entry's picker apart, once`);

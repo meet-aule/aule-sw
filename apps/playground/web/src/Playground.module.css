@@ -3,7 +3,7 @@
 @value consentCard, digitsInput, interview, linkSmall, screenFoot, typedNote from "./components/Paper/Paper.module.css";
 @value voiceBox, voiceActions, voiceButton, voiceStop from "./components/VoiceQuestion/VoiceQuestion.module.css";
 @value emailEntry, entrySays from "./screens/Entry/Entry.module.css";
-@value accountChoices, billingCardBody, billingPrice, chips, familySidebar, navFull, navShort, reviewList, studentList, studentRow from "./screens/FamilyHome/Account.module.css";
+@value billingCardBody, billingPrice, chips, familySidebar, navFull, navShort, reviewList, studentList, studentRow from "./screens/FamilyHome/Account.module.css";
 @value choiceGrid, choiceWords, inkLinks, passBar, purposeNav, purposePage, purposeSheet from "./components/Ink/Ink.module.css";
 @value sessionRetry from "./screens/LiveSession/LiveSession.module.css";
 @value builds from "./pages/Document.module.css";

@@ -1,7 +1,5 @@
-// The family's sidebar: Aule's logo, then a link to its students, to each page beside them and to
-// the documentation. Markup only, written once in the page: family-navigation.ts shows it beside
-// the family's screens and marks where the family is, and language.ts writes its words. A link's
-// second name is the short one a phone's narrow rail shows in place of the first.
+// Written once for the family's screens. family-navigation.ts marks the current page,
+// language.ts translates the labels and signin-page.ts handles the sign-out button.
 import type { ComponentChildren } from "preact";
 
 import styles from "../../Playground.module.css";
@@ -11,7 +9,7 @@ const say = (key: string) => wordsIn(SOURCE, key);
 
 function Icon({ children }: { children: ComponentChildren }) {
   return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
       {children}
     </svg>
   );
@@ -38,6 +36,9 @@ export function FamilySidebar() {
           <Icon><path d="M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1Zm0 0v14" /></Icon>
           <span className={styles.navFull} data-i18n="home.docs">{say("home.docs")}</span>
           <span className={styles.navShort} data-i18n="nav.docs">{say("nav.docs")}</span>
+          <svg className={styles.navFull} width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <path d="M4 12 12 4M4.5 4H12v7.5" />
+          </svg>
           {" "}<span className="sr-only" data-i18n="home.new_tab">{say("home.new_tab")}</span>
         </a>
         <a id="team-panel" href="https://admin.meetaule.com/" hidden>
@@ -46,6 +47,13 @@ export function FamilySidebar() {
           <span className={styles.navShort} data-i18n="nav.team">{say("nav.team")}</span>
         </a>
       </nav>
+      <footer>
+        <button type="button" id="sign-out" aria-label={say("account.sign_out")} data-i18n-attr="aria-label:account.sign_out">
+          <Icon><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m6-13 5 5-5 5m5-5H9" /></Icon>
+          <span className={styles.navFull} data-i18n="account.sign_out">{say("account.sign_out")}</span>
+          <span className={styles.navShort} data-i18n="nav.sign_out">{say("nav.sign_out")}</span>
+        </button>
+      </footer>
     </aside>
   );
 }

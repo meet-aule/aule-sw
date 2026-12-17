@@ -11,12 +11,18 @@ const plans = { available: true, tiers: [
 ] };
 test.use({ locale: "es-PE" });
 
-async function signedIn(page: Page, team = false) {
-  await page.route("**/api/account", (route) => route.fulfill({ json: { ...family, team } }));
+async function signedIn(page: Page, { team = false, notice = false } = {}) {
+  let out = false;
+  await page.route("**/api/account", (route) => route.fulfill({
+    json: out ? { signed_in: false, google_client_id: null, providers: ["email"] } : { ...family, team },
+  }));
+  await page.route("**/api/signout", (route) => {
+    out = true;
+    return route.fulfill({ json: {} });
+  });
   await page.route("**/api/student/sessions", (route) => route.fulfill({ json: { sessions: [] } }));
   await page.route("**/api/session/recovery", (route) => route.fulfill({ json: { available: false } }));
-  // The cookie notice was read: it is not what these tests are about.
-  await page.addInitScript(() => localStorage.setItem("aule.cookies", "read"));
+  if (!notice) await page.addInitScript(() => localStorage.setItem("aule.cookies", "read"));
 }
 
 test("the sidebar keeps each page's address, the keyboard's focus and the browser's history in step", async ({ page }) => {
@@ -54,7 +60,7 @@ test("the sidebar keeps each page's address, the keyboard's focus and the browse
 });
 
 test("a payment's return asks the provider once and opens billing, in the page's language", async ({ page }) => {
-  await signedIn(page, true);
+  await signedIn(page, { team: true });
   const asked: string[] = [];
   await page.route("**/api/billing{,/refresh}", async (route) => {
     asked.push(new URL(route.request().url()).pathname.split("/").pop()!);
@@ -97,21 +103,68 @@ test("a link to a family page opened signed out shows the sign-in alone, and lea
   await expect(page).toHaveURL(/\?page=billing$/);
 });
 
-test("signing out from the account page takes its name off the address, so the next sign-in starts at the students", async ({ page }) => {
-  let out = false;
+test("signing out from the sidebar takes the account page off the address, so the next sign-in starts at the students", async ({ page }) => {
   await signedIn(page);
-  await page.route("**/api/account", (route) => route.fulfill({
-    json: out ? { signed_in: false, google_client_id: null, providers: ["email"] } : family,
-  }));
-  await page.route("**/api/signout", (route) => {
-    out = true;
-    return route.fulfill({ json: {} });
-  });
   await page.goto("./?page=account&lang=es");
-  await page.getByRole("button", { name: "Salir de la cuenta" }).click();
+  await page.locator("#family-sidebar").getByRole("button", { name: "Salir de la cuenta" }).click();
   await expect(page.locator("#p01-title")).toBeVisible();
   await expect(page.locator("#family-sidebar")).toBeHidden();
   await expect(page).toHaveURL(/\?lang=es$/);
+});
+
+test("the sidebar changes language with the account and signs out from home by keyboard", async ({ page }) => {
+  await signedIn(page);
+  await page.goto("./?page=account&lang=es");
+  const sidebar = page.locator("#family-sidebar");
+  await expect(sidebar.getByRole("button", { name: "Salir de la cuenta" })).toBeVisible();
+  await page.locator("#account [data-language] summary").click();
+  await page.locator('#account [data-code="en"]').click();
+  await sidebar.getByRole("link", { name: "Home", exact: true }).click();
+  await expect(page.locator("#home-title")).toBeVisible();
+  await sidebar.getByRole("button", { name: "Sign out" }).press("Enter");
+  await expect(page.locator("#p01-title")).toBeVisible();
+  await expect(sidebar).toBeHidden();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(page).toHaveURL(/\/playground\/$/);
+});
+
+// Regression: #596, the sidebar had no sign-out and the cookie notice covered the last link on short screens.
+test("sign-out stays at the foot of the sidebar while the links or the page scroll, clear of the cookie notice", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signedIn(page, { team: true, notice: true });
+  await page.goto("./?lang=es");
+  const sidebar = page.locator("#family-sidebar");
+  const exit = sidebar.getByRole("button", { name: "Salir de la cuenta" });
+  await expect(exit).toBeVisible();
+  const notice = page.locator("#cookies");
+  await expect(notice).toBeVisible();
+  const box = (await exit.boundingBox())!;
+  expect(box.x).toBeLessThanOrEqual(24);
+  expect(box.y + box.height).toBeGreaterThanOrEqual(776);
+  expect(box.y + box.height).toBeLessThanOrEqual(800);
+  expect((await notice.boundingBox())!.x).toBeGreaterThanOrEqual(box.x + box.width);
+  await page.setViewportSize({ width: 640, height: 320 });
+  await expect(exit.getByText("Salir", { exact: true })).toBeVisible();
+  await expect(page.locator("#team-panel")).toBeInViewport({ ratio: 1 });
+  expect((await notice.boundingBox())!.x).toBeGreaterThanOrEqual((await sidebar.boundingBox())!.width);
+  // At a narrow width the notice spans the bottom. Only the links need to scroll.
+  await page.setViewportSize({ width: 360, height: 360 });
+  const gap = () => exit.evaluate((button) => {
+    const cookies = document.getElementById("cookies")!;
+    return (cookies.hidden ? innerHeight : cookies.getBoundingClientRect().top) - button.getBoundingClientRect().bottom;
+  });
+  await expect.poll(gap).toBeGreaterThanOrEqual(0);
+  expect(await gap()).toBeLessThanOrEqual(32);
+  const initial = await exit.boundingBox();
+  await page.locator("#team-panel").focus();
+  await expect(page.locator("#team-panel")).toBeInViewport({ ratio: 1 });
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  expect(await exit.boundingBox()).toEqual(initial);
+  await exit.click({ trial: true });
+  await page.locator("#cookies-ok").click();
+  await expect.poll(gap).toBeLessThanOrEqual(24);
+  await expect(sidebar.getByRole("link", { name: "Inicio" })).toBeInViewport({ ratio: 1 });
+  await expect(page.locator("#team-panel")).toBeInViewport({ ratio: 1 });
 });
 
 test("a student's settings stay under «Inicio», and starting to study hides the sidebar", async ({ page }) => {
@@ -133,7 +186,7 @@ test("a student's settings stay under «Inicio», and starting to study hides th
 // A phone 360 px wide, the narrowest the page is drawn for: the sidebar is a rail of icons.
 test("on a 360 px phone the rail leaves each family page its width: nothing is cut off and every link is a whole target", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 });
-  await signedIn(page, true);
+  await signedIn(page, { team: true });
   await page.route("**/api/billing", (route) => route.fulfill({ json: {
     ...plans, payments: [{ amount_cents: 5900, currency: "PEN", status: "approved", approved_at: "2026-01-10T15:00:00Z" }],
   } }));
@@ -144,6 +197,7 @@ test("on a 360 px phone the rail leaves each family page its width: nothing is c
     const sizes = await page.evaluate(() => {
       const box = (element: Element) => element.getBoundingClientRect();
       const sidebar = document.getElementById("family-sidebar")!;
+      const controls = [...sidebar.querySelectorAll<HTMLElement>("a, button")].filter((item) => !item.hidden);
       const shown = document.querySelector<HTMLElement>("section[data-screen]:not([hidden])")!;
       const visible = [...shown.querySelectorAll<HTMLElement>("*")].filter((element) => element.offsetParent !== null && !element.closest(".sr-only"));
       return {
@@ -152,17 +206,16 @@ test("on a 360 px phone the rail leaves each family page its width: nothing is c
         // The widest a thing of the screen reaches, and where the screen itself starts and ends.
         reach: Math.max(...visible.map((element) => box(element).right)),
         screen: [box(shown).left, box(shown).right],
-        links: [...sidebar.querySelectorAll("a")].filter((link) => !link.hidden).map((link) => [box(link).width, box(link).height]),
-        // A link's words fit its own box.
-        clipped: [...sidebar.querySelectorAll("a")].filter((link) => !link.hidden && link.scrollWidth > link.clientWidth).length,
+        controls: controls.map((item) => [box(item).width, box(item).height]),
+        clipped: controls.filter((item) => item.scrollWidth > item.clientWidth).length,
       };
     });
     expect(sizes.page[0], `${address}: the page does not scroll sideways`).toBeLessThanOrEqual(sizes.page[1]);
     expect(sizes.rail, address).toBe(68);
     expect(sizes.screen, address).toEqual([68, 360]);
     expect(sizes.reach, `${address}: nothing reaches past the screen's edge`).toBeLessThanOrEqual(360);
-    expect(sizes.links, address).toHaveLength(5);
-    for (const [width, height] of sizes.links) {
+    expect(sizes.controls, address).toHaveLength(6);
+    for (const [width, height] of sizes.controls) {
       expect(width, address).toBeGreaterThanOrEqual(44);
       expect(height, address).toBeGreaterThanOrEqual(44);
     }
