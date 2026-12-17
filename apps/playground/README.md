@@ -29,13 +29,29 @@ D56). The links are addresses: a reload stays on the page, and a link opened
 signed out leads there after the sign-in. `?billing=return`, where a payment
 comes back and where a plan's notice links, opens billing and asks the
 provider once. «Documentación» opens the guides' index in the page's
-language. Sign-out stays at the foot of the sidebar, separate from the
-account deletion form. On short screens the links scroll independently.
-The rail shows icons at every width. Hover or focus an icon with the keyboard
-to see its name. Escape dismisses the label. Screen readers always have the
-full names. The account page groups language, stored data and account erasure
-in three expandable rows. Erasure still requires the account email and a
-separate confirmation.
+language. Each card has a handwritten name and actions for starting,
+summaries and settings. On each visit the heading follows the local clock,
+the weekday and a few special dates. An open session takes priority.
+
+With memory consent, the server maps the newest preference in the last 20
+memories to one of twelve drawings. Only the drawing key reaches the home.
+Without a match or if the read fails, cards use drawings in list order.
+A 40 × 30 canvas uses the mascot’s flat palette filter. The card scales
+the drawing by two or three so its pixels stay square.
+The last card opens consent for another student. With no students an
+existing sign-in sees the same action across the whole row, with a
+translucent reading cuy. A new registration still enters consent directly.
+
+Neither the profile interests nor the tutor mascot chooses the drawing.
+The sidebar spans the page. Its links, plan balance and profile stay in
+view while the cards scroll. The profile opens the legal links, live build
+details and sign-out. Below 1024 px the profile shows a count and opens
+the full plan. From 720 to 1023 px, hover or focus an icon to see its name.
+Below 720 px the menu and profile open from a top bar, leaving the entire
+width for the page. Escape closes a menu or dismisses a label.
+The account page groups language, stored
+data and account erasure in three expandable rows. Erasure still requires
+the account email and a separate confirmation.
 
 ### Student grades
 
@@ -47,20 +63,25 @@ family questions alone preserves the existing profile's grade.
 
 ### The family questions
 
-On 17 December 2026 the owner chose three steps with progress and the
-tutor’s recorded voice. The adult only selects answers. The home offers
-«Cuéntale a Aule sobre {name}» while the student has neither interests nor
-a note. The three paper screens share the editor’s interests and tones.
-Up to two goals become a single line in the interface language. Back keeps
-the choices in memory. Returning home or signing out forgets the draft.
+Starting a new student's first session opens the three optional questions
+before the hand-off. Choosing Start later saves the profile and returns home.
+For an existing student with empty interests and no note, Start opens the
+same questions unless the student has an open session or a recognized
+preference from a conversation. A profile that could
+not be read is never treated as empty.
+
+The adult can select interests, up to two goals and a tone. Back keeps the
+choices until the family returns home. Skipping discards the draft and
+continues to the hand-off or the student's usual session flow. The page
+remembers that choice for this student only until reload or sign-out.
 
 «Listo» sends one `api/student/save` request with `scope: "preferences"`.
-The server reads the current profile, keeps its grade and language and
-omits consent, subject and school method changes. Only a successful save
-returns home with a thank-you. No family audio is captured or uploaded.
+The server keeps the grade, language, consent, subjects and school methods.
+A successful save plays a thank-you and continues. A failed save leaves
+the answers in place for retry. No family audio is captured or uploaded.
 
-The home click starts the page’s playback context and preloads the three
-MP3s in the interface language. Leaving a step stops playback and invalidates
+The start button prepares playback and preloads the three MP3s in the
+interface language. Leaving a step stops playback and invalidates
 pending decodes. The questions work with audio unavailable.
 French recordings are stored for future use. The interface and tutor still support Spanish and English only.
 

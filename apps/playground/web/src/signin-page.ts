@@ -47,7 +47,7 @@ function forget(key: string) {
 /** Whether this browser has signed in before. */
 export const returning = () => recall(RETURNING) === "1";
 
-/** Where a signed-in family with students starts: the page of theirs the address names (?page=billing), or its students. */
+/** An existing sign-in opens the page named by its address, including the first student's empty home. */
 const familyStart = () => familyPage() ?? "home";
 // A sign-in that ends at the family's students ends at the page the address names instead.
 const enter: typeof go = (screen, options) => go(screen === "home" ? familyStart() : screen, options);
@@ -189,7 +189,7 @@ function start(now: Account) {
   setAccount(now);
   if (now.signed_in) {
     remember(RETURNING, "1");
-    return go(now.students?.length ? familyStart() : "p04", { fresh: true });
+    return go(familyStart(), { fresh: true });
   }
   if (outcome && landing()) {
     const message = outcome === "failed" ? entryText("provider_failed") : "";

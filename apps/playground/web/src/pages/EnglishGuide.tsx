@@ -16,7 +16,7 @@ export function EnglishGuide() {
           <li>Open <a href="./">playground.meetaule.com/session</a> in the browser of a phone, a tablet or a computer.</li>
           <li>Sign in with your Google account or with your email (we send you a six-digit code). No password needed. For a new account, we ask for your name on the same screen after checking the code.</li>
           <li>Give your consent, enter their preferred name and choose their grade.</li>
-          <li>Tap <span lang="es">«Empezar su primera sesión»</span> (start their first session) and hand the phone or the computer to your child: the screen asks them <span lang="es">«¿Eres tú?»</span> (is this you?).</li>
+          <li>Tap “Start their first session”. You can answer three questions about their lessons or skip them. When prompted, pass the device to your child so they can confirm their name.</li>
         </ol>
         <p>
           When you come back in the same browser, the page greets you with <span lang="es">«¡Qué bueno que estés de vuelta!»</span>{" "}
@@ -89,7 +89,7 @@ export function EnglishGuide() {
         <h2 id="continue-title"><span className={styles.guideNumber}>5</span>Where to check your payments</h2>
         <p>
           {comment("web-payments")}
-          In the sidebar, open “Billing” to see your options.
+          In the sidebar or the top menu on your phone, open “Billing” to see your options.
           {" "}{comment("free-access")}
           You won’t be charged during free access. Monthly renewal requires your authorisation.
           {" "}{comment("/access")}

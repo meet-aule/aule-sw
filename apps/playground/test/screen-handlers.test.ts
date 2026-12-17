@@ -12,7 +12,8 @@ import { consent } from "../web/src/consent.ts";
 import { store } from "../web/src/store.ts";
 import { functionSource, functionsSource, pageScript, statementSource, withoutImports } from "./support/page-code.ts";
 import { QUESTIONS } from "../web/src/question-voice.ts";
-import { beginInterview, interview } from "../web/src/interview.ts";
+import { beginInterview, finishInterview, interview } from "../web/src/interview.ts";
+import { planLine } from "../web/src/steps.ts";
 
 const app = await pageScript("app.ts");
 const home = await pageScript("home.ts");
@@ -269,7 +270,9 @@ function family() {
     // What the tab keeps of a child being added runs in child-draft.test.ts; here the tab keeps nothing.
     keepInTab() {},
     window: element("window"),
-    document, beginInterview, interview, QUESTIONS,
+    document, beginInterview, interview, QUESTIONS, planLine,
+    studied: [] as string[],
+    study(id: string): void | Promise<void> { state.studied.push(id); },
     went: [] as [string, unknown][],
     audio: [] as string[],
     prepareQuestions: () => state.audio.push("prepare"),
@@ -282,23 +285,78 @@ function family() {
     onAccount() {},
     onShow: (screen: string, handler: () => void) => (shown[screen] ??= []).push(handler),
   };
-  runInNewContext(withoutImports(onboarding), state);
+  const startStudy = runInNewContext([
+    withoutImports(onboarding),
+    "const askedAbout = new Set(), recovery = Promise.resolve(), homeVisit = 1, resumable = null;",
+    'const current = () => "home";',
+    functionsSource(home, ["startStudy", "needsQuestions", "askFamily"]),
+    "startStudy",
+  ].join("\n"), state);
   const show = (screen: string) => (shown[screen] ?? []).forEach((handler) => handler());
   const screen = () => state.went.at(-1)?.[0];
-  return { state, document, show, screen, needs };
+  return { state, startStudy, show, screen, needs };
 }
 
-test("a link for a student the family does not have opens no interview", () => {
+test("starting with a student the family does not have opens no interview", async () => {
   const page = family();
-  page.document.fire("click", { target: { closest: () => ({ dataset: { interview: "someone-else" } }) } });
-  page.document.fire("click", { target: { closest: () => null } });
+  await page.startStudy("someone-else");
   assert.deepEqual(page.state.went, []);
   assert.equal(page.needs.interview(), false);
 });
 
+test("an existing preference or an unreadable profile goes straight to study", async () => {
+  for (const fields of [{ note: "Demo." }, { interests: ["música"] }, { interests: undefined }]) {
+    const page = family();
+    Object.assign(page.state.getAccount().students[0], fields);
+    await page.startStudy("s1");
+    assert.deepEqual(page.state.studied, ["s1"]);
+    assert.deepEqual(page.state.audio, []);
+    assert.equal(page.needs.interview(), false);
+  }
+});
+
+test("skipping the questions for one child does not skip them for a sibling with the same name", async () => {
+  const page = family();
+  const { students } = page.state.getAccount();
+  students.push({ ...students[0], id: "s2" });
+  await page.startStudy("s2");
+  assert.equal(interview.get().current?.id, "s2");
+  await finishInterview();
+  assert.deepEqual(page.state.studied, ["s2"]);
+  page.show("home");
+  await page.startStudy("s1");
+  assert.equal(interview.get().current?.id, "s1");
+});
+
+test("a plan that ran out during the home refresh cannot start an interview", async () => {
+  const page = family();
+  const starting = page.startStudy("s1");
+  Object.assign(page.state.getAccount(), { plan: { plan: "paid", left: 0, allowed: 3 } });
+  await starting;
+  assert.equal(page.needs.interview(), false);
+  assert.deepEqual(page.state.studied, []);
+});
+
+test("a slow start keeps the choices visible and locked until the next screen", async () => {
+  const page = family();
+  const pending = Promise.withResolvers<void>();
+  let attempts = 0;
+  page.state.study = () => { attempts++; return pending.promise; };
+  await page.startStudy("s1");
+  const first = finishInterview();
+  void finishInterview();
+  assert.equal(interview.get().current?.name, "Demo");
+  assert.equal(interview.get().saving, true);
+  assert.equal(page.needs.interview(), false);
+  assert.equal(attempts, 1);
+  pending.resolve();
+  await first;
+  assert.equal(interview.get().current, null);
+});
+
 test("the home click prepares the questions, keeps the current tone and forgets the draft on return", async () => {
   const page = family();
-  await page.document.fire("click", { target: { closest: () => ({ dataset: { interview: "s1" } }) } });
+  await page.startStudy("s1");
   assert.equal(page.screen(), "family-likes");
   assert.ok(page.needs.interview());
   assert.equal(interview.get().current?.tone, "tranquilo");

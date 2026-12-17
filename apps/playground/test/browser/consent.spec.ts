@@ -14,6 +14,7 @@ async function openConsent(page: Page, language: "es" | "en") {
     return route.fulfill({ json: student });
   });
   await page.goto(`./?lang=${language}`);
+  await page.getByRole("button", { name: language === "es" ? "Agregar un alumno" : "Add a student" }).click();
   await expect(page.locator("#p04-title")).toBeVisible();
   await expect(page.locator("#p04-title")).toHaveText(
     language === "es" ? "Antes de empezar, necesitamos tu autorización" : "Before we start, we need your authorisation",
@@ -82,7 +83,9 @@ for (const [language, keepOnSave] of [["es", false], ["en", true]] as const) {
     expect(saved[0]).toMatchObject({
       grade: "P4", consent: true, consent_locale: language === "es" ? "es-PE" : "en-GB", remembers: keepOnSave, keeps_transcripts: keepOnSave,
     });
-    await page.locator("#add-student").click();
+    await expect(page.locator("#student-list [data-student]")).toHaveCount(1);
+    await expect(page.locator(".student-add canvas")).toHaveCount(0);
+    await page.locator("#add-student").click({ position: { x: 20, y: 20 } });
     await expect(permission).not.toBeChecked();
     await expect(next).toBeDisabled();
   });
@@ -108,6 +111,7 @@ test("revoking permission blocks Forward, and signed-in consent stays out of tab
   // A box only ticked is not the tab's: a reload starts it empty.
   await permission.press("Space");
   await page.reload();
+  await page.locator("#add-first").click();
   await expect(page.locator("#p04-title")).toBeVisible();
   await expect(permission).not.toBeChecked();
   // Signed in, even a submitted permission belongs only to this load.
@@ -116,6 +120,7 @@ test("revoking permission blocks Forward, and signed-in consent stays out of tab
   await page.locator("#consent-ok").press("Enter");
   await expect(page.locator("#p04-keep-title")).toBeVisible();
   await page.reload();
+  await page.locator("#add-first").click();
   await expect(page.locator("#p04-title")).toBeVisible();
   await expect(permission).not.toBeChecked();
   await expect(page.locator("#consent-ok")).toBeDisabled();
