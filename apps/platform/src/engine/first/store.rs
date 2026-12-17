@@ -13,7 +13,8 @@ use serde_json::{Value, json};
 use time::Duration;
 use uuid::Uuid;
 
-use super::{Dialogue, Form, Phase, Program, Progress, Runner, Turn, normalizar};
+use super::content::{Kind, for_age};
+use super::{Dialogue, Form, Phase, Program, Progress, Runner, Turn, dialogue, normalizar};
 use crate::auth::Session;
 use crate::entity::{child, session, session_engine_input as input, session_flag};
 use crate::error::{ApiError, ApiResult};
@@ -167,6 +168,14 @@ async fn classify(state: &AppState, id: Uuid, raw: &str) -> ApiResult<Option<(u3
         || care(&state.db, id).await?
     {
         return Ok(None);
+    }
+    if slot.tipo == Kind::Nombre {
+        // Jev points at the words of the answer that are the pet's name; an
+        // empty reading is its "no name", which no rule reads again.
+        let asked =
+            for_age(&node.pregunta, "9_12").and_then(|lines| lines.first()).map_or("", String::as_str);
+        let heard = dialogue::name_by_jev(&state.intents, asked, raw).await;
+        return Ok(heard.map(|name| (dialogue.revision, name.unwrap_or_default())));
     }
     Ok(slot.classify(&state.intents, raw).await.map(|v| (dialogue.revision, v)))
 }

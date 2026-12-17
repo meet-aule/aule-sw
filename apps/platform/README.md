@@ -330,7 +330,9 @@ name_refused`, and one they could not read waits, `503`.
 in Spanish with a supported grade. It is off by default. The content manifest
 must supply `sesion_cero.path`, a directory inside the mounted package.
 `aule-platform check-content "$AULE_CONTENT_DIR"` checks the program, both
-forms, their skill references and the interview routes offline. The server
+forms, their skill references and the interview routes offline. A server with
+the setting off starts without a program that does not load, and logs why; with
+it on, it does not start. The server
 and worker read the same package. Deploy the compatible agent before enabling
 the setting. Keep the package installed until rooms and their reviews drain,
 even after disabling new meetings.
@@ -369,8 +371,11 @@ What the interviews learn is remembered under the family's consent to memory
 alone. With it, the student is told at the start (`recuerdo`) and can ask
 during the meeting to keep nothing (`olvidar`); a program that still asks them
 keeps nothing after a no. The pet's name is the only thing the student says
-that the interview keeps: rules read it (one to three words of letters), then
-the readers of a child's name read it after the turn that heard it, and
+that the interview keeps. Jev points at which of the answer's own words are
+the name (a Noul, and a Choice among its runs of one to three words of letters),
+so it never writes one; only when Jev does not answer do the program's own
+readers (`nombre_antes`, `muletillas`, `no_es_nombre`) read it, in its language.
+Then the readers of a child's name read it after the turn that heard it, and
 nothing says or keeps it before they find it fine. It is dropped after the
 room and, with the family's consent, becomes one memory. Each eligible fact is a
 separate memory under the existing consent, embedding and deletion rules. Remembered preferences stay in memory so

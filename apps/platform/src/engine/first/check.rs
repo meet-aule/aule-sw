@@ -107,7 +107,7 @@ impl Runner<'_> {
                         }
                         let node = self.node().ok_or("no open question")?;
                         if self.program.slot(&node.llena).is_some_and(|s| s.tipo == Kind::Nombre) {
-                            "se llama Galleta"
+                            "Galleta"
                         } else {
                             super::content::for_age(&node.opciones, &self.progress.band)
                                 .and_then(|buttons| buttons.first())

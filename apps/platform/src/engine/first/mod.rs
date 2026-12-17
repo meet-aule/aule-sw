@@ -522,16 +522,26 @@ impl<'a> Runner<'a> {
         };
         let common = &self.program.common;
         let mut values = slot.read(node, &self.progress.band, raw, common);
+        // For a name, the reading is Jev's: its words, or empty for none.
+        let (interpretation, heard_name) =
+            if slot.tipo == Kind::Nombre { (None, interpretation) } else { (interpretation, None) };
         if values.is_empty()
             && let Some(id) = interpretation
         {
             values.push(id);
         }
-        if values.is_empty()
-            && slot.tipo == Kind::Nombre
-            && intent.is_none()
-            && let Some(name) = dialogue::name_in(raw)
-        {
+        let name = match heard_name {
+            _ if slot.tipo != Kind::Nombre || intent.is_some() || !values.is_empty() => None,
+            Some(heard) => dialogue::as_name(&heard.split_whitespace().collect::<Vec<_>>()),
+            // Jev did not read it: the program's own words, when it has them.
+            None => dialogue::name_in(
+                raw,
+                common.readers("nombre_antes"),
+                common.readers("muletillas"),
+                common.readers("no_es_nombre"),
+            ),
+        };
+        if let Some(name) = name {
             // Kept apart from the slots and said only once the readers of
             // names find it fine (`store::check_pet_name`).
             if self.dialogue.pet_name.as_deref() != Some(name.as_str()) {
