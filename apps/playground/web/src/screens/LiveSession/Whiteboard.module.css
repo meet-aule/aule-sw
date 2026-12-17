@@ -112,6 +112,11 @@ html[data-screen="session"] body {
   font-size: var(--text-body);
 }
 
+.avatar-card[data-brief] > .session-title {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .avatar-card > .clock {
   grid-column: 2;
   justify-self: end;
@@ -238,6 +243,29 @@ html[data-screen="session"] body {
 
 .tile-state[data-cue="left"]::before {
   display: none;
+}
+
+.tile-state[data-cue="started"]::before {
+  --symbol: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m10 2 2.6 7.4L20 12l-7.4 2.6L10 22l-2.6-7.4L0 12l7.4-2.6zM20 0l1.1 2.9L24 4l-2.9 1.1L20 8l-1.1-2.9L16 4l2.9-1.1z'/%3E%3C/svg%3E");
+}
+
+/* Keep the live status and its space when a short hint fades. */
+.tile-state:is([data-cue="ready_to_read"], [data-cue="your_turn"]) {
+  opacity: 0;
+  transition: opacity 220ms ease-out 3.4s;
+  pointer-events: none;
+}
+
+@starting-style {
+  .tile-state:is([data-cue="ready_to_read"], [data-cue="your_turn"]) {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tile-state:is([data-cue="ready_to_read"], [data-cue="your_turn"]) {
+    transition-duration: 0s;
+  }
 }
 
 /* Aule's latest line shows on one column only (below). */
@@ -1475,6 +1503,16 @@ html[data-screen="session"] body {
     grid-column: 3;
     padding-inline: 0;
     background: none;
+  }
+
+  .avatar-card[data-brief]:not([data-said]) > .clock,
+  .avatar-card[data-brief]:not([data-said]) .tile-state {
+    grid-row: 1 / 3;
+    align-self: center;
+  }
+
+  .avatar-card[data-brief] > .session-title {
+    position: absolute;
   }
 
   .avatar-card > .session-title,

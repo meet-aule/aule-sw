@@ -51,6 +51,25 @@ test("one landscape at a time fills the same space behind Aule", async ({ page }
   }
 });
 
+test("a brief hint clears without moving the clock or the board, and reconnection stays visible", async ({ page }) => {
+  await openSession(page);
+  const line = page.locator("#tutor-state");
+  await page.locator("#avatar-card").evaluate((card) => card.setAttribute("data-brief", ""));
+  await expect(page.locator("#session-title")).toHaveCSS("opacity", "0");
+  const frame = () => Promise.all(["#avatar-card", "#clock", "#whiteboard"].map((id) => box(page, id)));
+  const before = await frame();
+  await line.evaluate((element) => {
+    element.setAttribute("data-cue", "ready_to_read");
+    element.textContent = "Puedes escribirme";
+  });
+  await expect(line).toHaveCSS("opacity", "0", { timeout: 8000 });
+  await expect(line).toHaveAttribute("role", "status");
+  expect(await frame()).toEqual(before);
+  await line.evaluate((element) => element.setAttribute("data-cue", "reconnecting"));
+  await expect(line).toHaveCSS("opacity", "1");
+  await expect(page.locator("#clock")).toBeVisible();
+});
+
 test("on a wide screen the whiteboard takes most of it, the bar to talk is under it, and Aule's card and the conversation are on the right", async ({ page, isMobile }) => {
   test.skip(isMobile === true, "the phone's layout is the next test");
   await page.setViewportSize({ width: 1280, height: 800 });
