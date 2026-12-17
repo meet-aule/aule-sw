@@ -51,7 +51,10 @@ struct ContentPackage {
     skills: Vec<learning::Skill>,
     explanations: Explanations,
     methods: learning::methods::Methods,
-    first_session: Option<aule_platform::engine::first::Program>,
+    /// The first meeting's program, or why it does not load. A server that
+    /// does not run first meetings starts without it, so that a package and
+    /// a platform of different formats never stop the rest (`main`).
+    first_session: Option<Result<aule_platform::engine::first::Program, String>>,
 }
 
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
@@ -109,8 +112,7 @@ fn load_content(directory: &Path) -> Result<ContentPackage, String> {
     let first_session = manifest
         .sesion_cero
         .as_ref()
-        .map(|section| aule_platform::engine::first::Program::load(directory, &section.path, &ids))
-        .transpose()?;
+        .map(|section| aule_platform::engine::first::Program::load(directory, &section.path, &ids));
     Ok(ContentPackage { manifest, bank, skills, explanations, methods, first_session })
 }
 
@@ -129,6 +131,7 @@ async fn main() {
         let path = std::env::args().nth(2).unwrap_or_else(|| fail("check-content", "a directory is needed"));
         let content = load_content(Path::new(&path)).unwrap_or_else(|error| fail("content package", error));
         if let Some(meeting) = &content.first_session {
+            let meeting = meeting.as_ref().unwrap_or_else(|error| fail("first session", error));
             let n = meeting.check_routes().unwrap_or_else(|error| fail("first session", &error));
             println!("First session: {n} simulated routes passed");
         }
@@ -156,7 +159,7 @@ async fn main() {
     if command == "check-names" {
         std::process::exit(check_names(&config).await);
     }
-    let content = if matches!(command.as_str(), "serve" | "worker") {
+    let mut content = if matches!(command.as_str(), "serve" | "worker") {
         config
             .content_dir
             .as_deref()
@@ -164,10 +167,16 @@ async fn main() {
     } else {
         None
     };
-    if matches!(command.as_str(), "serve" | "worker")
-        && config.first_session
-        && content.as_ref().is_none_or(|package| package.first_session.is_none())
-    {
+    let first_session = match content.as_mut().and_then(|package| package.first_session.take()) {
+        Some(Ok(program)) => Some(program),
+        Some(Err(error)) if config.first_session => fail("first session", error),
+        Some(Err(error)) => {
+            tracing::warn!(%error, "the first meeting's program does not load: first meetings stay off");
+            None
+        }
+        None => None,
+    };
+    if matches!(command.as_str(), "serve" | "worker") && config.first_session && first_session.is_none() {
         fail("content package", "AULE_FIRST_SESSION needs a package with sesion_cero");
     }
     // The platform's queries are short: compiling one with JIT costs more than
@@ -201,7 +210,7 @@ async fn main() {
             "content package loaded"
         );
         state.bank = Some(Arc::new(content.bank));
-        state.first_session = content.first_session.map(Arc::new);
+        state.first_session = first_session.map(Arc::new);
         state.explanations = Arc::new(content.explanations);
         state.methods = Arc::new(content.methods);
     }
