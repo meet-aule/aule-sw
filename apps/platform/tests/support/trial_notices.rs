@@ -568,3 +568,61 @@ async fn a_trial_never_interrupts_an_open_session_or_retries_an_ambiguous_delive
     notices::tell_trials_over(&app.state).await.unwrap();
     assert_eq!(mailer.0.load(Ordering::SeqCst), 1);
 }
+
+/// A question to find the level that the tutor asked in a session, and how it went.
+async fn probed(app: &App, session: &str, skill: &str, expression: &str, correct: bool) {
+    sqlx::query(
+        "insert into session_exercises (session_id, skill_id, expression, answer, probe, status)
+         values ($1::uuid, $2, $3, '', true, $4)",
+    )
+    .bind(session)
+    .bind(skill)
+    .bind(expression)
+    .bind(if correct { "correct" } else { "failed" })
+    .execute(&app.state.pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_diagnosis_asked_again_is_mailed_with_both_scores(pool: PgPool) {
+    let (app, child) = setup(pool).await;
+    another_guardian(&app).await;
+    learning::upsert_skills(&app.state.db, &fractions()).await.unwrap();
+    let first = app.past_session(&child, "3 days", 12).await;
+    probed(&app, &first, "example.2", "1/4 + 1/4", false).await;
+    probed(&app, &first, "example.2", "3/4 - 1/4", true).await;
+    // Halves went right: nothing to ask again.
+    probed(&app, &first, "example.0", "1/2 + 1/2", true).await;
+    probed(&app, &first, "example.0", "1/2 - 1/4", true).await;
+    review(&app, &first).await;
+    // The same questions, the other way round and written without spaces.
+    let next = app.past_session(&child, "2 days", 12).await;
+    probed(&app, &next, "example.2", "3/4-1/4", true).await;
+    probed(&app, &next, "example.2", "1/4+1/4", true).await;
+    probed(&app, &next, "example.0", "1/2 + 1/2", true).await;
+    review(&app, &next).await;
+    // Other questions measure nothing.
+    let last = app.past_session(&child, "1 day", 12).await;
+    probed(&app, &last, "example.2", "1/4 + 2/4", true).await;
+    probed(&app, &last, "example.2", "3/4 - 1/4", true).await;
+    review(&app, &last).await;
+    app.deliver_events().await;
+
+    let sent = app.mail.sent.lock().unwrap().clone();
+    let to = |guardian: &str| -> Vec<String> {
+        sent.iter().filter(|(to, _, _)| to == guardian).map(|(_, _, text)| text.clone()).collect()
+    };
+    let (spanish, english) = (to("family@example.org"), to("other@example.org"));
+    assert_eq!(spanish.len(), 3);
+    let block = "\n\nCon las mismas preguntas de su diagnóstico\n• Cuartos: antes 1 de 2, hoy 2 de 2";
+    assert!(spanish[1].contains(block), "{}", spanish[1]);
+    assert!(!spanish[1].contains("Mitades"), "{}", spanish[1]);
+    for text in [&spanish[0], &spanish[2]] {
+        assert!(!text.contains("mismas preguntas"), "{text}");
+    }
+    // The catalog names skills in Spanish only.
+    assert!(english.iter().all(|text| !text.contains("Cuartos") && !text.contains("mismas preguntas")));
+    // Email only: the summary in the app stays the review's.
+    assert_eq!(app.count("select count(*) from notices where body like '%mismas preguntas%'").await, 0);
+}

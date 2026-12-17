@@ -2,6 +2,7 @@
 //! through diagnosis and practice, given their answer and recent exercises.
 
 mod policy;
+pub mod recheck;
 
 use axum::Json;
 use axum::extract::State;
