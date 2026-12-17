@@ -124,6 +124,12 @@ export type Known = {
   sessions: { day: string; summary: string; next: string; session_id?: string }[];
 };
 
+/** The summaries view never needs the student's memories or detailed scores. */
+export type SummaryPage = Pick<Known, "sessions" | "practice"> & {
+  /** Null when the status read failed but reviews are still available. */
+  pending: boolean | null;
+};
+
 /** The ways a session ends that the home can say something about (the platform's end_reason). */
 export const END_REASONS = [
   "child_ended",

@@ -139,12 +139,13 @@ function cardPage() {
     assert.ok(found, name);
     return found;
   };
-  const functions = ["shownAs", "drawingKey", "cardKey", "posedCard", "aulePosed", "showCard", "presentCard",
+  const functions = ["shownAs", "drawingKey", "exerciseKey", "cardKey", "saysStatement", "posedCard", "aulePosed", "showCard", "presentCard",
     "clearCardDrawing", "boardToCard", "cardOwn", "displayVisual", "onVisual", "refreshBoard"].map(source);
   const page: {
     showCard(card: (Omit<typeof PIZZA, "visual"> & { visual: Visual | null; mode?: string }) | null): void;
     show(visual: Visual): Promise<void>;
     say(text: string): void;
+    reply(): void;
     resumed(): void;
     reload(): Promise<string>;
     next(card: typeof PIZZA | null, unanswered?: boolean): void;
@@ -152,7 +153,7 @@ function cardPage() {
     live(visual: Visual): void;
     tutorSession(): void;
   } = runInNewContext(
-    `let cardShown = "", cardOnScreen = null, cardWaiting = null, lately = [], posed = new Set(), trustCard = false;
+    `let stepOnCue, cardShown = "", cardOnScreen = null, cardWaiting = null, lately = [], trustCard = false;
     const boardHistory = { selected: null, live: null, record() {}, follow() { followed.count += 1; this.selected = null; } };
     const progressiveBoard = { canApply: () => !student.speaking, reset() {} };
     let boardQuestion = null, boardShows = null, boardControls;
@@ -180,7 +181,8 @@ function cardPage() {
       showCard,
       show: (visual) => onVisual({ readAll: async () => JSON.stringify(visual) }),
       // As onTranscription hands over a line of Aule's.
-      say: (text) => aulePosed(\`words:\${plain(text)}\`),
+      say: (text) => aulePosed(\`voice:\${plain(text)}\`),
+      reply: () => { lately = []; },
       resumed: () => { trustCard = true; },
       reload: () => refreshBoard(),
       next: (card, failing = false) => { step = card; unanswered = failing; },
@@ -211,6 +213,7 @@ function cardPage() {
 test("lesson captions accept a completed tutor segment and leave student audio, partial text and other publishers out", async () => {
   const live = { narration: "" };
   const captions: [typeof live, string][] = [];
+  const cues: string[] = [];
   // Every line the conversation was given, as written.
   const written: { dataset: Record<string, string>; textContent?: string }[] = [];
   const track = (sid: string) => new Map([[sid, { trackSid: sid }]]);
@@ -222,7 +225,7 @@ test("lesson captions accept a completed tutor segment and leave student audio, 
     document: { createElement() { return written[written.push({ dataset: {} }) - 1]; } },
     $: () => ({ append() {} }), lines: new Map(), heldLines: [], manualTurns: false,
     boardQuestion: null, answeredChatOffer: null,
-    closeChoices() {}, followTranscript() {}, sessionLanguage: () => "en", words() {}, aulePosed() {}, plain: (s: string) => s,
+    closeChoices() {}, followTranscript() {}, sessionLanguage: () => "en", words() {}, aulePosed(what: string) { cues.push(what); }, plain: (s: string) => s,
     boardHistory: { steps: [live], narrate: (step: typeof live, text: string) => captions.push([step, text]) },
   };
   assert.ok(spacedSource, "spaced");
@@ -242,6 +245,7 @@ test("lesson captions accept a completed tutor segment and leave student audio, 
   await say("other", "other-track", "Someone else");
   await say("teacher", "teacher-voice", "Interim", "false");
   assert.deepEqual(captions, [[live, "A square has four equal sides."]]);
+  assert.deepEqual(cues, ["voice:A square has four equal sides."], "only the same trusted, final speech can advance a card");
   // A reply that reaches the page as pieces with nothing between them: its two sentences are
   // written with a space, in the conversation and in the lesson's caption. Whatever piece the
   // seam falls in, and only for the tutor: the student's words are theirs as they came.
@@ -388,6 +392,98 @@ test("a different operation cannot pose the next question, and text alone is nev
   assert.equal(page.$("card-statement").hidden, false);
   assert.equal(page.$("answer").hidden, true);
   assert.equal(page.$("board").hidden, true, "the earlier example is gone");
+});
+
+// #646, #662: the voice-only screening hides the form. Its expression must stay
+// on the board, independently of which channel got to the page first.
+test("a screening visual survives both orders of arrival, once, without an empty form", async () => {
+  const visual: Visual = { kind: "exercise", lines: ["12 + 8 = ?"] };
+  const screening = { ...PIZZA, mode: "tamizaje", title: "", statement: "12 + 8 = ?", visual, asks_answer: false };
+  for (const first of ["step", "board"]) {
+    const page = cardPage();
+    if (first === "step") {
+      page.showCard(screening);
+      assert.equal(page.$("board").hidden, true, "the engine cannot pose it by itself");
+    }
+    await page.show(visual);
+    page.showCard(screening);
+    page.say("¿Cuánto es doce más ocho?");
+    assert.equal(page.$("board").hidden, false, first);
+    assert.equal(page.$("card").hidden, true, "no duplicate words or form");
+    assert.deepEqual(page.drawn, [visual], "a later poll does not replace the drawing");
+  }
+});
+
+test("retiring a diagnostic card clears only its own expression, never a newer example", async () => {
+  const card = { ...PIZZA, visual: PIZZA_SHOWN, mode: "tamizaje", asks_answer: false };
+  for (const example of [false, true]) {
+    const page = cardPage();
+    page.showCard(card);
+    await page.show(PIZZA_SHOWN);
+    if (example) await page.show(EXAMPLE);
+    page.showCard(null);
+    assert.equal(page.$("board").hidden, !example);
+  }
+});
+
+// #662: the tutor can finish a statement across consecutive transcript segments.
+test("the card follows a split question in either order, without crossing a student turn", () => {
+  for (const first of ["step", "voice"]) {
+    const page = cardPage();
+    if (first === "step") page.showCard(CAKE);
+    page.say("Una torta se corta en 6 partes iguales.");
+    assert.equal(page.statement(), null);
+    page.say("Si comes 2, ¿qué fracción comiste?");
+    if (first === "voice") page.showCard(CAKE);
+    assert.equal(page.statement(), CAKE.statement, first);
+  }
+  const page = cardPage();
+  page.showCard(CAKE);
+  page.say("Una torta se corta en 6 partes iguales.");
+  page.reply();
+  page.say("Si comes 2, ¿qué fracción comiste?");
+  assert.equal(page.statement(), null);
+});
+
+test("the card distinguishes operators, fractions, decimals and whole numbers", () => {
+  for (const [statement, other] of [["8 + 3", "8 − 3"], ["1/2", "12"], ["2 + 3", "12 + 3"], ["1,2", "12"]]) {
+    const page = cardPage();
+    page.showCard({ ...PIZZA, statement });
+    page.say(other);
+    assert.equal(page.statement(), null, other);
+    page.say("Ahora, " + statement.replaceAll(" ", "") + ".");
+    assert.equal(page.statement(), statement);
+  }
+});
+
+// #646: a worked example can contain the next exercise as a subexpression.
+test("an example containing the same numbers is not the next exercise", async () => {
+  const page = cardPage();
+  page.showCard({ ...PIZZA, statement: "2/5" });
+  await page.show(EXAMPLE);
+  assert.equal(page.statement(), null);
+  assert.deepEqual(page.drawn, [EXAMPLE]);
+  page.say("Por ejemplo, 4/10 = 2/5.");
+  page.say("Ahora compara 2/5 + 1/5.");
+  assert.equal(page.statement(), null);
+  page.say("Ahora, 2/5.");
+  assert.equal(page.statement(), "2/5");
+});
+
+test("repeated wording with a different diagram waits for the new diagram and unlocks its answer", async () => {
+  const bar = (numerator: number): Visual => ({ kind: "fraction_bars", fractions: [{ numerator, denominator: 4, labelled: false }] });
+  const page = cardPage();
+  const card = { ...PIZZA, statement: "¿Qué parte está pintada?", visual: bar(1) };
+  page.showCard(card);
+  await page.show(bar(1));
+  page.say(card.statement);
+  page.$("answer-text").value = "1";
+  page.showCard({ ...card, visual: bar(3) });
+  assert.equal(page.$("answer").hidden, true);
+  await page.show(bar(3));
+  assert.equal(page.$("answer").hidden, false);
+  assert.equal(page.$("answer-text").value, "");
+  assert.deepEqual(page.drawn, [bar(1), bar(3)]);
 });
 
 test("the engine's next exercise is not on the card until Aule poses it, and then the card shows it whole (D40)", async () => {
@@ -624,10 +720,10 @@ test("Aule's lines, and only Aule's, reach the card", async () => {
       (id: string) => id === "teacher",
     );
   await say("teacher", "voice", "¿Cuánto es 3/4?");
-  assert.deepEqual(posed, ["words:cuántoes3/4"]);
+  assert.deepEqual(posed, ["voice:cuánto es 3 / 4"]);
   await say("student", "mic", "Tres cuartos");
   await say("teacher", "mic", "Tres cuartos, transcrito del micrófono del alumno");
-  assert.deepEqual(posed, ["words:cuántoes3/4"], "the student's own words never pose an exercise");
+  assert.deepEqual(posed, ["voice:cuánto es 3 / 4"], "the student's own words never pose an exercise");
 });
 
 test("following a session's steps trusts the card on screen only for a session carried on after a reload", () => {
@@ -636,7 +732,9 @@ test("following a session's steps trusts the card on screen only for a session c
     const followSteps = runInNewContext(
       `function stopSteps() { stopped += 1; trustCard = false; }
       const showStep = () => Promise.resolve();
-      const setInterval = () => 7;
+      let stepOnCue;
+      const setTimeout = () => 7;
+      function clearTimeout() {}
       ${source("followSteps")}
       followSteps`,
       page,
@@ -645,4 +743,48 @@ test("following a session's steps trusts the card on screen only for a session c
     assert.equal(page.stopped, 1, "what the last session followed stops first");
     assert.equal(page.trustCard, resumed === true);
   }
+});
+
+// #662: quick reads triggered by a burst of cues must not overlap or revive a stopped session.
+test("step reads coalesce tutor cues, keep a periodic fallback and stop on leave", async () => {
+  const reads: (() => void)[] = [];
+  const timers = new Map<number, () => void>();
+  const avatar = { dataset: {} as { landscape?: string } };
+  const page = {
+    presentCard: (card: unknown) => assert.equal(card, null),
+    showStep: () => new Promise<void>(resolve => reads.push(resolve)),
+    STEP_POLL_MS: 3000,
+    setTimeout: (ask: () => void, ms: number) => { timers.set(ms, ask); return ms; },
+    clearTimeout: (ms: number) => timers.delete(ms),
+    $: (id: string) => id === "avatar-card" ? avatar : { hidden: false },
+  };
+  const control = runInNewContext(`
+    let stepOnCue, stepTimer, stepAsked = 0, stepShown = 0;
+    ${source("stopSteps")}
+    ${source("followSteps")}
+    followSteps("s1");
+    ({ cue: () => stepOnCue?.(), stop: stopSteps })
+  `, page);
+  control.cue();
+  control.cue();
+  assert.equal(reads.length, 1);
+  assert.equal(timers.size, 0);
+  reads.shift()!();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual([...timers.keys()], [200]);
+  timers.get(200)!();
+  reads.shift()!();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual([...timers.keys()], [3000]);
+  control.cue();
+  control.cue();
+  assert.deepEqual([...timers.keys()], [200]);
+  timers.get(200)!();
+  avatar.dataset.landscape = "night";
+  control.stop();
+  assert.equal(avatar.dataset.landscape, undefined);
+  reads.shift()!();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(timers.size, 0);
+  assert.equal(reads.length, 0);
 });

@@ -28,8 +28,8 @@ export function FamilySummaries() {
   const t = useT();
   const state = useStore(summaries);
   const language = useLanguage();
-  const status = state.phase === "failed" ? "summaries_failed" : state.phase === "loading" ? "summaries_loading"
-    : state.phase === "ready" && !state.sessions.length ? "summaries_empty" : "";
+  const status = state.notice || (state.phase === "failed" ? "summaries_failed" : state.phase === "loading" ? "summaries_loading"
+    : state.phase === "ready" && !state.sessions.length ? "summaries_empty" : "");
   const retry = state.phase === "ready" ? "refresh" : "retry";
   return (
     <div className="frame">
@@ -58,7 +58,7 @@ export function FamilySummaries() {
               const when = Number.isNaN(date.getTime()) ? t("summary.summary")
                 : date.toLocaleDateString(localeOf(language), { day: "numeric", month: "long", year: "numeric" });
               return (
-                <li key={i}>
+                <li key={session.session_id ?? i}>
                   <h3>{when}</h3><p>{session.summary}</p>
                   {session.next && <><h4>{t("summary.next_session")}</h4><p>{session.next}</p></>}
                   {session.session_id && <ReportSummary sessionId={session.session_id} />}

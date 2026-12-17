@@ -1,6 +1,6 @@
 // The entry a campaign's link opens (Figma D01, FIGMA.md D60), in each browser of playwright.config.ts: from
 // `?src=fb01` it is the campaign's, without a code the plain one; in Facebook's browser its notice comes first,
-// Google's script is never asked for and the first step names the email alone; with the beta closed nothing says
+// Google's script is never asked for and the introduction does not mention Google; with the beta closed nothing says
 // the session is free. Each frame the entry is visible in is looked at, so the plain entry never shows before the
 // campaign's.
 import { expect, test, type Page } from "@playwright/test";
@@ -8,7 +8,7 @@ import { expect, test, type Page } from "@playwright/test";
 // The browser's own languages would pick English; the page starts in Spanish, as most families see it.
 test.use({ locale: "es-PE" });
 
-const CAMPAIGN_TITLE = "Descubre qué temas necesita reforzar tu hijo este verano";
+const CAMPAIGN_TITLE = "¿Qué necesita reforzar tu hijo en matemática?";
 const PLAIN_TITLE = "Entra a Aule";
 const FACEBOOK_IPHONE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 " +
@@ -57,14 +57,15 @@ async function open(page: Page, address: string, closedBeta = false): Promise<Op
   };
 }
 
-const steps = (page: Page) => page.locator('section[data-screen="p01"] .campaign-how li');
+const intro = (page: Page) => page.locator('section[data-screen="p01"] .question.campaign');
 
 test("a campaign's link opens D01: its title, how it works, Google and the email, and that it is free", async ({ page }) => {
   const opened = await open(page, "./?src=fb01");
   await expect(page.locator("#p01-title")).toHaveText(CAMPAIGN_TITLE);
   await expect(page.locator("#entry-greeting")).toHaveText("Sesión gratuita de diagnóstico");
-  await expect(steps(page)).toHaveCount(4);
-  await expect(steps(page).first()).toHaveText("Entras con Google o con tu correo, sin contraseña.");
+  await expect(intro(page)).toContainText("resumen por correo");
+  await expect(intro(page)).toContainText("si resuelve retos");
+  await expect(page.locator("#campaign-how")).toHaveCount(0);
   await expect(page.locator('section[data-screen="p01"] .google-row')).toBeVisible();
   await expect(page.locator("#email-address")).toBeVisible();
   await expect(page.locator('section[data-screen="p01"] [data-provider]')).toHaveCount(0);
@@ -81,7 +82,7 @@ test("a campaign's link opens D01: its title, how it works, Google and the email
 test("without a campaign's code the entry is the plain one", async ({ page }) => {
   const opened = await open(page, "./");
   await expect(page.locator("#p01-title")).toHaveText(PLAIN_TITLE);
-  await expect(page.locator('section[data-screen="p01"] .campaign-how')).toHaveCount(0);
+  await expect(intro(page)).toHaveCount(0);
   await expect(page.locator('section[data-screen="p01"] .entry-free')).toHaveCount(0);
   expect((await opened.frames()).filter((frame) => frame.endsWith(CAMPAIGN_TITLE))).toEqual([]);
 });
@@ -89,7 +90,7 @@ test("without a campaign's code the entry is the plain one", async ({ page }) =>
 test("a link code that is not a campaign's opens the plain entry", async ({ page }) => {
   await open(page, "./?src=cesar");
   await expect(page.locator("#p01-title")).toHaveText(PLAIN_TITLE);
-  await expect(page.locator('section[data-screen="p01"] .campaign-how')).toHaveCount(0);
+  await expect(intro(page)).toHaveCount(0);
 });
 
 test("with the beta closed, nothing on a campaign's entry says the session is free, in any frame", async ({ page }) => {
@@ -106,7 +107,7 @@ test("with the beta closed, nothing on a campaign's entry says the session is fr
 test.describe("in Facebook's browser", () => {
   test.use({ userAgent: FACEBOOK_IPHONE });
 
-  test("the notice comes first, Google's script is never asked for, and the first step names the email alone", async ({ page }) => {
+  test("the notice comes first, Google's script is never asked for, and the introduction does not mention Google", async ({ page }) => {
     const opened = await open(page, "./?src=fb01");
     await expect(page.locator("#p01-title")).toHaveText(CAMPAIGN_TITLE);
     const notice = page.locator('section[data-screen="p01"] .screen-body > :first-child');
@@ -115,7 +116,7 @@ test.describe("in Facebook's browser", () => {
     await expect(notice).toHaveText(
       "Para que Aule te escuche, abre este enlace en Chrome o Safari: toca el menú (⋯ o ⋮) y elige abrir en el navegador.",
     );
-    await expect(steps(page).first()).toHaveText("Entras con tu correo, sin contraseña.");
+    await expect(intro(page)).not.toContainText(/Google/i);
     await expect(page.locator('section[data-screen="p01"] .google-row')).toBeHidden();
     await expect(page.locator("#email-address")).toBeVisible();
     await page.waitForLoadState("networkidle");

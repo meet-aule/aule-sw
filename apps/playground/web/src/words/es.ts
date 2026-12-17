@@ -38,7 +38,7 @@ export default {
     type: "Durante la tutoría también puedes escribir en la caja «Escríbele a Aule…». Desplázate hacia arriba para releer una respuesta y toca «Ir al último mensaje» para seguir la conversación.",
     board: "Pizarra y cuaderno",
     draw: "Cuando Aule dibuje una figura, toca la parte que te interesa y pregunta por ella. Si estás comparando dos rectángulos, mueve el ancho para ver cómo cambia la forma con el mismo perímetro.",
-    board_review: "Para volver a un paso de la pizarra, toca «Herramientas» y luego «Repetir»: las flechas te llevan al paso, y puedes reproducir la explicación o preguntarle a Aule por ese dibujo. «Agrandar» lo muestra más grande. Para guardar los pasos y sus explicaciones, toca «Imprimir» antes de terminar la sesión.",
+    board_review: "Para volver a un paso de la pizarra, toca «Herramientas» y luego «Repetir»: las flechas te llevan al paso, y puedes reproducir la explicación o preguntarle a Aule por ese dibujo. «Agrandar» lo muestra más grande. Toca «Imprimir» antes de salir para guardar hasta 12 pasos recientes con sus explicaciones.",
     photo: "Para consultar un ejercicio en papel, toca «Herramientas» y luego «Cámara», y elige si tomas la foto con este equipo o con tu celular. Encuadra la página y toca «Listo» cuando quieras mostrársela a Aule. «Cancelar» cierra la cámara.",
     practice: "Abrir una actividad de fracciones",
     progress: "Resúmenes del alumno",
@@ -236,28 +236,12 @@ export default {
     mail_body: "Intenté entrar con",
   },
 
-  // The entry opened from a campaign's link (FIGMA.md D60, the Figma's D01): what the free
-  // session is and how it goes, over Google and the email. Each step says only what the product
-  // does: the sign-in's ways, S13's consent and the child's name, session zero (to know the child,
-  // then challenges), and the first summary's «Para reforzar», which lists the topics the child
-  // tried and found hardest (none when no challenge was done; written for Spanish speakers only).
-  // No length is promised: a session's length depends on the grade.
+  // Only promise topics to review when the first session included challenges.
   campaign: {
     eyebrow: "Sesión gratuita de diagnóstico",
-    // Where the session is not said to be free: to a browser that signed in before, or while the beta is closed.
     eyebrow_back: "Sesión de diagnóstico",
-    title: "Descubre qué temas necesita reforzar tu hijo este verano",
-    title_back: "Descubre qué temas necesita reforzar tu hijo este verano",
-    help: "Cuando un año de matemática sale mal, muchas veces es porque quedaron dudas de temas anteriores. Aule le pone retos a tu hijo y ve en qué temas le cuesta más.",
-    how: "Cómo funciona",
-    step_1: "Entras con Google o con tu correo, sin contraseña.",
-    // In Facebook's or Instagram's browser, where Google's row is hidden.
-    step_1_email: "Entras con tu correo, sin contraseña.",
-    step_2: "Autorizas la sesión y nos dices cómo llamar a tu hijo.",
-    step_3: "Tu hijo trabaja con Aule desde esta pantalla. Primero lo conoce; después le pone retos. No le da las respuestas.",
-    // The first summary lists topics only after a session with challenges (platform notices/trial.rs): a first
-    // session spent getting to know the child sends the summary and says the topics will follow.
-    step_4: "Al terminar, te llega un resumen por correo. Cuando tu hijo resuelve retos, incluye los temas que conviene reforzar.",
+    title: "¿Qué necesita reforzar tu hijo en matemática?",
+    help: "Con tu permiso, Aule conversa con tu hijo. Recibirás un resumen por correo y, si resuelve retos, verás qué repasar.",
     free: "Gratis y sin tarjeta.",
   },
 
@@ -631,7 +615,10 @@ export default {
     summary: "Resumen",
     next_session: "Para la próxima sesión",
     summaries_loading: "Cargando los resúmenes…",
-    summaries_empty: "Todavía no hay resúmenes. Si la sesión acaba de terminar, espera un momento y vuelve a actualizar.",
+    summaries_empty: "Todavía no hay resúmenes.",
+    summaries_pending: "Aule está preparando el último resumen.",
+    summaries_delayed: "El resumen está tardando. Vuelve a intentarlo más tarde.",
+    summaries_updated: "Tu resumen está listo.",
     summaries_failed: "No pudimos cargar los resúmenes. Inténtalo otra vez.",
     back_home: "Volver al inicio",
     refresh: "Actualizar",

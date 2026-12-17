@@ -705,3 +705,72 @@ test("the tools, the tab, the camera's title and the bar are in the student's la
   // The arrow that sends is named in the student's language too.
   await expect(page.getByRole("button", { name: "Send", exact: true })).toHaveAttribute("id", "type-send");
 });
+
+test("board notes print recent explanations once and release the print view on return", async ({ page }) => {
+  await session(page);
+  await shows(page, { kind: "exercise", lines: ["¿Cuánto es 1/2 + 1/4?"] });
+  await page.evaluate(() => {
+    window.standIn.says("¿Cuánto es 1/2 + 1/4?");
+    window.standIn.says("Convierte el medio en cuartos.");
+    window.standIn.says("Convierte el medio en cuartos.");
+  });
+  await expect(page.locator('#transcript li[data-who="tutor"]')).toHaveCount(4);
+  await shows(page, CIRCLE);
+  await page.evaluate(() => window.standIn.says("Cuenta las partes sombreadas."));
+  await expect(page.locator('#transcript li[data-who="tutor"]')).toHaveCount(5);
+  await tab(page).click();
+  await tool(page, "print").click();
+  const notes = page.locator(".board-notes");
+  await expect(notes.locator("article")).toHaveCount(2);
+  await expect(notes.locator("article > p")).toHaveText(["Convierte el medio en cuartos.", "Cuenta las partes sombreadas."]);
+  await expect(notes.locator("[tabindex]")).toHaveCount(0);
+  await page.emulateMedia({ media: "print" });
+  await expect(notes).toBeVisible();
+  // A short expression keeps its stacked fractions at the same scale, without
+  // the blank rows of the live whiteboard. A diagram still has its full room.
+  const [question, diagram] = await notes.locator("svg").evaluateAll(pictures =>
+    pictures.map(picture => picture.getBoundingClientRect().height));
+  expect(question).toBeGreaterThan(0);
+  expect(question).toBeLessThan(diagram / 2);
+  expect(diagram).toBeGreaterThan(280);
+  await expect(page.locator("main")).toBeHidden();
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+  await page.emulateMedia({ media: "screen" });
+  await expect(notes).toHaveCount(0);
+  await expect(page.locator("#board")).toBeVisible();
+});
+
+// #646, #662: synthetic engine steps, real board RPC and separate speech segments.
+test("the board keeps the diagnostic expression and follows the next spoken problem without a refresh", async ({ page }) => {
+  const visual = { kind: "exercise", lines: ["12 + 8 = ?"] };
+  let card: object | null = { mode: "tamizaje", statement: visual.lines[0], visual, asks_answer: false };
+  let polls = 0;
+  await session(page, { step: () => { polls++; return { card }; } });
+  await expect.poll(() => polls).toBeGreaterThan(0);
+  await expect(page.locator("#board")).toBeHidden();
+  const placed = await page.evaluate(async drawing => {
+    const { view } = await window.standIn.board({ read: true });
+    return window.standIn.board({ expect: view?.revision, replace: drawing });
+  }, visual);
+  expect(placed.applied).toBe(true);
+  await expect(page.locator("#board-drawing")).toContainText("12 + 8");
+  await expect(page.locator("#card")).toBeHidden();
+  await page.evaluate(() => window.standIn.says("¿Cuánto es doce más ocho?"));
+  const before = polls;
+  await expect.poll(() => polls).toBeGreaterThan(before);
+  await expect(page.locator("#board-drawing")).toContainText("12 + 8");
+  expect(await page.evaluate(async () => (await window.standIn.board({ read: true })).view?.revision)).toBe(placed.view?.revision);
+  const statement = "Hay 3 bolsas. ¿Cuántos libros hay si cada una tiene 4?";
+  card = { mode: "etapa2", title: "Otro reto", statement, asks_answer: true };
+  await page.evaluate(() => window.standIn.says("Hay 3 bolsas."));
+  await expect(page.locator("#answer")).toBeHidden();
+  await page.evaluate(() => window.standIn.says("¿Cuántos libros hay si cada una tiene 4?"));
+  await expect(page.locator("#card-statement")).toHaveText(statement, { timeout: 2_000 });
+  await expect(page.locator("#answer")).toBeVisible();
+  await expect(page.locator("#board")).toBeHidden();
+  await page.locator("#answer-text").fill("12");
+  await page.evaluate(() => window.standIn.says("Cuéntame cómo lo pensaste."));
+  const again = polls;
+  await expect.poll(() => polls).toBeGreaterThan(again);
+  await expect(page.locator("#answer-text")).toHaveValue("12");
+});

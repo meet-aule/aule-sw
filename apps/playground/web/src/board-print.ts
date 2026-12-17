@@ -1,5 +1,7 @@
 import { wordsIn } from "./i18n.ts";
 import { renderVisual } from "./visuals.ts";
+import { H, W } from "./visuals/design.ts";
+import { printedHeight } from "./visuals/exercise.ts";
 
 import type { HistoryStep } from "./board-types.ts";
 
@@ -27,7 +29,7 @@ export function printBoardSteps(steps: HistoryStep[], language: string) {
   for (const [index, step] of steps.entries()) {
     const page = document.createElement("article");
     notes.append(page);
-    line(page, "header", `Aule · ${label("board_notes")}`);
+    if (index === 0) line(page, "header", `Aule · ${label("board_notes")}`);
     const position = label("board_position", { step: index + 1, total: steps.length });
     line(page, "h2", position);
     const picture = document.createElement("div");
@@ -35,6 +37,14 @@ export function printBoardSteps(steps: HistoryStep[], language: string) {
     page.append(picture);
     // The same renderer escapes visual text and draws the same objects as the session.
     picture.innerHTML = renderVisual(step.visual, { ...step.options, language });
+    if (step.visual.kind === "exercise") {
+      const height = printedHeight(step.visual);
+      const svg = picture.querySelector("svg");
+      if (svg && height < H) {
+        svg.setAttribute("viewBox", `0 ${(H - height) / 2} ${W} ${height}`);
+        svg.style.setProperty("--printed-fraction", String(height / H));
+      }
+    }
     // SVG fragment links share the document namespace with the live board.
     const arrow = picture.querySelector("marker#arrow");
     if (arrow) {

@@ -17,7 +17,7 @@ import { useStore } from "../../store.ts";
 import { googleTrouble, needGoogle, renderGoogle } from "./google.ts";
 import { entryHelp } from "./help.ts";
 import { greeting } from "./lines.ts";
-import { DrawnAs, type Opened, campaignKeys, saysFree, shownWays } from "./opened.ts";
+import { DrawnAs, type Opened, saysFree, shownWays } from "./opened.ts";
 
 // The rows of GitHub, Apple and Facebook, with their marks.
 const ROWS: { provider: CodeProvider; mark: ComponentChild }[] = [
@@ -60,10 +60,9 @@ export function Entry() {
   // Whether the beta is closed comes with the account, which may change while the entry shows.
   const opened: Opened = { ...shown, closedBeta: shown.closedBeta || account.closed_beta === true };
   const campaign = opened.campaign;
-  const said = campaignKeys(opened);
-  const title = campaign ? said.title : "entry.title";
-  // D01's «Cómo funciona», in its order.
-  const steps = [said.step_1, "campaign.step_2", "campaign.step_3", "campaign.step_4"];
+  const offer = saysFree(opened);
+  const label = offer ? "campaign.eyebrow" : "campaign.eyebrow_back";
+  const title = campaign ? "campaign.title" : "entry.title";
   const ways = shownWays(waysFor(account, state.googleFailed), opened, ROWS.map(({ provider }) => provider));
 
   useOnShow("p01", () => {
@@ -123,20 +122,11 @@ export function Entry() {
         {opened.social && <p className="entry-browser" data-i18n="entry.open_in_browser">{t("entry.open_in_browser")}</p>}
         <div className={campaign ? "question campaign" : "question"}>
           {campaign
-            ? <p className="question-step" id="entry-greeting" data-i18n={said.eyebrow}>{t(said.eyebrow)}</p>
+            ? <p className="question-step" id="entry-greeting" data-i18n={label}>{t(label)}</p>
             : <p className="question-step" id="entry-greeting" data-i18n="lines.welcome">{eyebrow ?? t("lines.welcome")}</p>}
           <h2 className="question-title" id="p01-title" tabIndex={-1} data-i18n={title}>{t(title)}</h2>
           {campaign && <p className="question-help" data-i18n="campaign.help">{t("campaign.help")}</p>}
         </div>
-        {/* Figma: D01 Tu diagnóstico de matemática 1199:2, its «Cómo funciona» 1199:16. */}
-        {campaign && (
-          <section className="campaign-how" aria-labelledby="campaign-how">
-            <h3 id="campaign-how" data-i18n="campaign.how">{t("campaign.how")}</h3>
-            <ol>
-              {steps.map((step) => <li key={step} data-i18n={step}>{t(step)}</li>)}
-            </ol>
-          </section>
-        )}
         {/* The card (D45, D46): the ways in, each a row of the same size, then the email field and its action. */}
         <div className="controls ways entry-card">
           {/* Figma: Botón/Google 168:991. Google's own button is drawn by Google's script in a frame of its own, at
@@ -240,7 +230,7 @@ export function Entry() {
             <a href="https://meetaule.com/legal/privacy" target="_blank" rel="noopener" data-i18n="entry.privacy_link">{t("entry.privacy_link")}</a>.
           </p>
         </div>
-        {saysFree(opened) && <p className="small-help entry-free" data-i18n="campaign.free">{t("campaign.free")}</p>}
+        {offer && <p className="small-help entry-free" data-i18n="campaign.free">{t("campaign.free")}</p>}
       </div>
     </div>
   );
