@@ -32,7 +32,7 @@ use crate::families::{Child, child_for, current_consent, find_child};
 use crate::livekit::{NewRoom, RoomToken, room_token};
 use crate::state::AppState;
 use crate::supervisor::{self, Brief, ChildContext, Opening, PlanInputs, StoredBrief, Turn};
-use crate::{ahead, engine, events, jobs, learning, llm, memory, primary_pace};
+use crate::{ahead, engine, events, jobs, learning, llm, memory, practice, primary_pace};
 
 pub const AUDIENCES: [&str; 2] = ["child", "operator"];
 
@@ -816,19 +816,28 @@ async fn late_brief(db: &DatabaseConnection, session_id: Uuid) -> Result<Option<
 /// chose their school's method, how that method teaches each skill (AUL-19);
 /// in one the engine runs, only what it says about the student, since the
 /// engine decides what is worked on and a plan to follow would work against it.
-fn plan_for_the_tutor(
+/// A planned skill whose diagnosis is to be asked again starts with its
+/// questions (`practice::recheck`).
+async fn plan_for_the_tutor(
     state: &AppState,
     session: &Session,
     child: Option<&Child>,
     brief: &Brief,
     opening: Opening,
-) -> Option<String> {
+) -> ApiResult<Option<String>> {
     if engine::runs(session) {
-        brief.as_notes()
-    } else {
-        let school = child.and_then(|child| state.methods.school(child.school_methods.as_ref()));
-        Some(brief.taught(opening, &state.explanations, school))
+        return Ok(brief.as_notes());
     }
+    let school = child.and_then(|child| state.methods.school(child.school_methods.as_ref()));
+    let again = match child {
+        Some(child) => practice::recheck::to_ask_again(
+            &practice::recheck::probes(&state.db, child.id).await?,
+            session.id,
+        ),
+        None => BTreeMap::new(),
+    };
+    let brief = practice::recheck::start_with_again(brief, &again);
+    Ok(Some(brief.taught(opening, &state.explanations, school)))
 }
 
 /// What the tutor is told of the student before any plan: who they are and,
@@ -940,7 +949,7 @@ pub async fn agent_start(
     let plan = match &brief {
         Some(brief) => {
             let opening = if zero { Opening::Start } else { opening_of(&state.db, session.id).await? };
-            plan_for_the_tutor(&state, &session, Some(&child), brief, opening)
+            plan_for_the_tutor(&state, &session, Some(&child), brief, opening).await?
         }
         None => None,
     };
@@ -1224,7 +1233,7 @@ pub async fn agent_turns(
                 },
                 None => None,
             };
-            plan_for_the_tutor(&state, &session, child.as_ref(), &brief, opening)
+            plan_for_the_tutor(&state, &session, child.as_ref(), &brief, opening).await?
         }
         None => None,
     };
