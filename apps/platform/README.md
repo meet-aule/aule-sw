@@ -341,7 +341,9 @@ and `step` routes. The two interview policies work across subjects.
 During a guided meeting, `converse` can only name `rapport` or `t1` for a
 single aside. The [agent](../agent/PROMPTS.md#guided-first-meeting) owns
 both policies. The grade selects questions. Age selects wording and time limits,
-with a grade fallback when age is unavailable. A requested activity can wait
+with a grade fallback when age is unavailable. Both interviews always run: how long each lasts depends
+on the student, never whether it happens, and a wish to start the challenges
+only cuts what is left of them to their required questions. A requested activity can wait
 for the first meeting. A later room resumes an unfinished phase or offers
 form B at least 30 days after finishing A, only when there is no requested
 activity. An explicit stop ends the interview. The session and agent time
@@ -363,9 +365,14 @@ from memory consent. `GET /v1/children/{id}/skills` includes `screening`
 when available, with grade, form, levels by domain and the baseline when
 both forms have results. The review removes temporary interview state and
 uses a template for the family summary. The meeting has no transcript.
-The student's choice to remember preferences is offered only with family
-permission. It can be withdrawn during the meeting. A game alias comes from
-a closed list and is dropped after the room. Each eligible fact is a
+What the interviews learn is remembered under the family's consent to memory
+alone. With it, the student is told at the start (`recuerdo`) and can ask
+during the meeting to keep nothing (`olvidar`); a program that still asks them
+keeps nothing after a no. The pet's name is the only thing the student says
+that the interview keeps: rules read it (one to three words of letters), then
+the readers of a child's name read it after the turn that heard it, and
+nothing says or keeps it before they find it fine. It is dropped after the
+room and, with the family's consent, becomes one memory. Each eligible fact is a
 separate memory under the existing consent, embedding and deletion rules. Remembered preferences stay in memory so
 revoking permission removes them without changing the family's own list.
 

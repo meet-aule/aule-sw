@@ -130,7 +130,16 @@ pub(super) struct Slot {
 pub(super) enum Kind {
     Opcion,
     Lista,
+    /// A name the student says: only the pet's (`mascota_nombre`), read by
+    /// rules (`dialogue::name_in`) and said once the platform's readers of
+    /// names find it fine. It has no values; a node that fills it answers
+    /// `SAID` when a name was heard.
+    Nombre,
 }
+
+/// What a name slot holds once a name was heard. The name itself is kept
+/// apart from the slots (`Dialogue::pet_name`).
+pub(super) const SAID: &str = "dicho";
 
 #[derive(Deserialize)]
 pub(super) struct OptionValue {
@@ -331,18 +340,14 @@ impl Program {
                             || slot.modelo
                             || slot.tipo != Kind::Opcion
                             || !["si", "no"].iter().all(|k| slot.valores.iter().any(|v| &v.id == k))))
-                    || (slot.id == "mascota_nombre"
-                        && (slot.tipo != Kind::Opcion
-                            || slot.indirecta
-                            || slot.valores.iter().any(|v| {
-                                !(2..=16).contains(&v.dice.chars().count())
-                                    || !v.dice.chars().all(char::is_alphabetic)
-                            })))
+                    || ((slot.id == "mascota_nombre") != (slot.tipo == Kind::Nombre))
+                    || (slot.tipo == Kind::Nombre
+                        && (slot.indirecta || slot.modelo || !slot.valores.is_empty()))
                     || (slot.modelo
                         && (slot.id.starts_with("mascota_")
                             || slot.valores.iter().any(|v| matches!(v.id.as_str(), "si" | "no"))))
                     || (slot.tipo == Kind::Lista && !(1..=3).contains(&slot.max))
-                    || slot.valores.is_empty()
+                    || (slot.tipo != Kind::Nombre && slot.valores.is_empty())
                     || slot.valores.iter().any(|v| {
                         !is_slug(&v.id)
                             || matches!(
@@ -368,7 +373,7 @@ impl Program {
                     || node
                         .tambien
                         .iter()
-                        .any(|s| tree.slot(s).is_none_or(|v| v.permission() || v.id == "mascota_nombre"))
+                        .any(|s| tree.slot(s).is_none_or(|v| v.permission() || v.tipo == Kind::Nombre))
                 {
                     return Err(format!("invalid interview node {}", node.id));
                 }
@@ -397,7 +402,7 @@ impl Program {
                         || branch.fija.iter().any(|(s, v)| {
                             tree.slot(s).is_none_or(|slot| {
                                 slot.permission()
-                                    || slot.id == "mascota_nombre"
+                                    || slot.tipo == Kind::Nombre
                                     || !slot.valores.iter().any(|o| &o.id == v)
                             })
                         })
@@ -417,8 +422,7 @@ impl Program {
                     || !["fact", "preference", "success", "struggle"].contains(&template.tipo.as_str())
                     || template.texto.trim().is_empty()
                     || template.texto.chars().count() > 120
-                    || holes(&template.texto)
-                        .any(|s| tree.slot(s).is_none_or(|v| v.id == "mascota_nombre" || v.permission()))
+                    || holes(&template.texto).any(|s| tree.slot(s).is_none_or(Slot::permission))
                 {
                     return Err("invalid first session memory".into());
                 }
@@ -449,6 +453,7 @@ impl Slot {
     fn accepts(&self, id: &str) -> bool {
         ["paso", "no_sabe", "otro", "no_claro", "parar"].contains(&id)
             || self.valores.iter().any(|v| v.id == id)
+            || (self.tipo == Kind::Nombre && id == SAID)
     }
 }
 
