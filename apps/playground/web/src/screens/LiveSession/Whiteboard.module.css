@@ -318,6 +318,12 @@ html[data-screen="session"] body {
   transform: translateX(-50%);
 }
 
+/* Leave the polite status mounted without reserving space when it has nothing to say. */
+.talk-coach:empty {
+  position: absolute;
+}
+
+:is(.whiteboard, .homework-review) .session-notice .talk-coach:not(:empty),
 :is(.whiteboard, .homework-review) .session-notice .message,
 :is(.whiteboard, .homework-review) .session-notice .session-help {
   padding: 8px 14px;
@@ -1062,8 +1068,7 @@ html[data-screen="session"] body {
 
 /* ---- The bar to talk ---------------------------------------------------------------- */
 
-/* Under the board: the coach's line when it has one, then the bar; with an open microphone,
-   its switch in the bar's place. */
+/* Under the board: the talk bar or, with an open microphone, its switch. */
 .session-actions {
   display: flex;
   flex-direction: column;
@@ -1550,11 +1555,6 @@ html[data-screen="session"] body {
 
   .avatar-card[data-said] .tutor-line {
     -webkit-line-clamp: 1;
-  }
-
-  .talk-coach:not(:empty) {
-    padding: 3px 8px;
-    font-size: 14px;
   }
 }
 

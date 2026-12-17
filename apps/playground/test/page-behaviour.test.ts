@@ -322,7 +322,7 @@ test("the line under Aule's face says «Tu turno» only once Aule has the child'
 // Regression: #672. Reserve drawing space only when there is something to draw.
 test("the stage shows the camera, a drawing, a text exercise or the empty board (D30)", () => {
   let interrupted = 0;
-  const state = { $: elements(), progressiveBoard: { interrupt: () => (interrupted += 1) } };
+  const state = { $: elements(), coaching: false, progressiveBoard: { interrupt: () => (interrupted += 1) } };
   const { showStage } = runInNewContext(`${functionSource(app, "showStage")}\n({ showStage })`, state);
   const stage = state.$("stage");
   stage.dataset.shows = "face";
@@ -442,10 +442,10 @@ test("a session Aule never came to ends saying so, and «Intentar otra vez» clo
   assert.deepEqual(asked, []);
 });
 
-test("the coach above the talk button speaks only with held turns, a tutor ready, a microphone on and the camera's line quiet", () => {
+test("the talk coach waits for a working connection, a ready tutor, held turns, microphone and a free notice", () => {
   const state = {
     $: elements(), manualTurns: true, tutorReady: true, wanted: { mic: true }, aiming: false,
-    coachHint: null, coaching: true, words, sessionLanguage: () => "es",
+    coachHint: null as string | null, coaching: true, connectionLost: false, message: { hidden: true }, words, sessionLanguage: () => "es",
     write: (element: Control, text: string) => {
       element.textContent = text;
     },
@@ -453,9 +453,11 @@ test("the coach above the talk button speaks only with held turns, a tutor ready
   const { showCoach } = runInNewContext(`${functionSource(app, "showCoach")}\n({ showCoach })`, state);
   const coach = words("coach", "es");
   assert.notEqual(coach, "");
+  state.$("stage").dataset.shows = "face";
+  state.$("card").hidden = state.$("homework-review").hidden = true;
   showCoach();
   assert.equal(state.$("talk-coach").textContent, coach);
-  for (const [name, quiet] of [["manualTurns", false], ["tutorReady", false], ["aiming", true]] as const) {
+  for (const [name, quiet] of [["manualTurns", false], ["tutorReady", false], ["aiming", true], ["connectionLost", true]] as const) {
     state[name] = quiet;
     showCoach();
     assert.equal(state.$("talk-coach").textContent, "", name);
@@ -465,7 +467,24 @@ test("the coach above the talk button speaks only with held turns, a tutor ready
   showCoach();
   assert.equal(state.$("talk-coach").textContent, "", "microphone off");
   state.wanted.mic = true;
-  // While the camera's line says the camera went off, the coach waits: its shelf would cover it.
+  state.message.hidden = false;
+  showCoach();
+  assert.equal(state.$("talk-coach").textContent, "", "a session message has priority");
+  state.message.hidden = true;
+  showCoach();
+  assert.equal(state.$("talk-coach").textContent, coach);
+  for (const id of ["card", "homework-review"]) {
+    state.$(id).hidden = false;
+    showCoach();
+    assert.equal(state.$("talk-coach").textContent, "", id);
+    state.$(id).hidden = true;
+  }
+  state.$("stage").dataset.shows = "drawing";
+  showCoach();
+  assert.equal(state.$("talk-coach").textContent, "", "the first tip leaves the drawing clear");
+  state.coachHint = "coach_tap";
+  showCoach();
+  assert.equal(state.$("talk-coach").textContent, words("coach_tap", "es"));
   state.$("camera-aim").textContent = "La cámara se apagó.";
   showCoach();
   assert.equal(state.$("talk-coach").textContent, "");
@@ -669,7 +688,7 @@ test("words of session-messages.js and first-steps.js are marked with the langua
   const state = {
     end: null as End | null,
     farewell: { set: (next: End) => { state.end = next; } },
-    $, message, ended: null, sessionLanguage: () => "es", languageOf, words,
+    $, message, manualTurns: false, ended: null, sessionLanguage: () => "es", languageOf, words,
     recoveryText: recoveryMessage,
     document: { createElement: (tag: string) => ({ tag, textContent: "", lang: "" }) },
   };
