@@ -14,6 +14,8 @@ const STUDENT = "01a1f5f4-ede7-7028-a524-9d8e2f36b92c";
 // Stands in for the platform: one guardian, whose students grow as they are created.
 const seen: { method: string; path: string; auth: string | undefined; body: unknown }[] = [];
 const students: { id: string; nickname: string }[] = [];
+// Whether the guardian gave their name; an account made without one is named after its address.
+let named = true;
 const platform = createServer(async (request, response) => {
   const chunks: Buffer[] = [];
   for await (const chunk of request) chunks.push(chunk as Buffer);
@@ -34,7 +36,8 @@ const platform = createServer(async (request, response) => {
   }
   if (request.headers.authorization !== `Bearer ${TOKEN}`) return answer(401, { error: { message: "who?" } });
   if (path === "/v1/me" && request.method === "GET") {
-    return answer(200, { guardian: { name: "Ana" }, family_id: "fam-1", children: students });
+    const guardian = named ? { name: "Ana" } : { name: "ana", name_given: false };
+    return answer(200, { guardian, family_id: "fam-1", children: students });
   }
   if (path === "/v1/families/fam-1/children") {
     students.push({ id: STUDENT, nickname: body.nickname });
@@ -103,6 +106,18 @@ test("a Google credential the platform accepts signs the person in with a cookie
     team: false,
   });
   assert.ok(!JSON.stringify(body).includes(TOKEN));
+});
+
+test("a guardian who gave no name is told to the page with none, so the home greets them without one", async () => {
+  named = false;
+  try {
+    const response = await fetch(`${base}/api/account`, { headers: { Cookie: COOKIE } });
+    const body = (await response.json()) as { signed_in: boolean; name: string };
+    assert.equal(body.signed_in, true);
+    assert.equal(body.name, "");
+  } finally {
+    named = true;
+  }
 });
 
 test("a Google sign-in says the page's language, which a new account keeps; Spanish for none", async () => {
