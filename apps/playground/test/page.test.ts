@@ -1248,10 +1248,13 @@ test("consent leads to the name, which starts the first session: P12 is folded i
   assert.match(name, /<button type="submit" class="link" id="child-later" data-i18n="child\.later">Empezar más tarde<\/button>\s*<button type="submit" class="primary" id="child-start" data-i18n="child\.start">Empezar su primera sesión<\/button>/);
   assert.equal(es.child.done, "Listo. Aule ya conoce a {name}.");
   assert.deepEqual([es.child.start, es.common.save], ["Empezar su primera sesión", "Guardar"]);
-  // The grade (A2): optional, none chosen at first.
-  assert.match(name, /<select id="child-grade">\s*<option value(?:="")? disabled selected data-i18n="child\.grade_choose">Elige su grado<\/option>/);
-  assert.match(name, /<span data-i18n="child\.grade_label">¿En qué grado está\?<\/span> <span class="optional" data-i18n="common\.optional">opcional<\/span>/);
-  assert.equal(es.child.grade_later, "Prefiero decirlo después");
+  for (const id of ["child-grade", "student-grade"]) {
+    const field = html.slice(html.indexOf(`<label for="${id}"`)).split("</select>")[0]!;
+    assert.match(field, /data-i18n="child\.grade_label">¿En qué grado está\?<\/label>/);
+    assert.match(field, /<select id="(?:child|student)-grade" required>\s*<option value(?:="")? disabled selected data-i18n="child\.grade_choose">Elige su grado<\/option>/);
+    assert.doesNotMatch(field, /optional|value="later"|prefer_not/);
+    assert.equal(field.match(/<option /g)?.length, 12);
+  }
   // Asked only after consent: the name screen needs it.
   assert.ok(html.indexOf('data-screen="p04"') < html.indexOf('data-screen="p10-name"'));
 });

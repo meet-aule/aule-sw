@@ -37,6 +37,14 @@ full names. The account page groups language, stored data and account erasure
 in three expandable rows. Erasure still requires the account email and a
 separate confirmation.
 
+### Student grades
+
+Creating a student or saving their full profile requires a school grade
+(`P1`–`P6` or `S1`–`S5`). The family chooses it even when postponing the
+first session. The page and the Playground server both check the choice.
+Older profiles without a grade open with an empty selector. Saving the
+family questions alone preserves the existing profile's grade.
+
 ### The family questions
 
 On 17 December 2026 the owner chose three steps with progress and the

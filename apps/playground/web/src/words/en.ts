@@ -296,7 +296,7 @@ export default {
     name_refused: "Aule can't use that name with a child. Write another: their name or a nickname.",
     grade_label: "What grade are they in?",
     grade_choose: "Choose their grade",
-    grade_later: "I would rather say later",
+    grade_error: "Grade is required.",
     later: "Start later",
     start: "Start their first session",
     done: "Done. Aule now knows {name}.",
@@ -427,7 +427,6 @@ export default {
   editor: {
     title: "Settings for {name}",
     name_label: "Their name or nickname",
-    grade: "What grade are they in?",
     relationship: "What are you to {name}?",
     prefer_not: "I would rather not say",
     subjects: "Subjects you want to reinforce",

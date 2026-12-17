@@ -387,9 +387,12 @@ export async function saveStudent(event: Event) {
   const name = studentName();
   // A name that does not fit is said under it, and the field has the focus.
   if (name === null) return;
+  if (!name) return say(t("editor.name_needed"));
+  const grade = $("student-grade");
+  if (!grade.checkValidity()) return grade.focus();
   const profile = {
     name,
-    grade: $("student-grade").value || null,
+    grade: grade.value,
     language: $("student-language").value,
     interests,
     tone: checked("tone")[0] ?? "calido",
@@ -401,7 +404,6 @@ export async function saveStudent(event: Event) {
     keeps_transcripts: $("student-transcripts").checked,
     relationship: $("student-relationship").value || null,
   };
-  if (!profile.name) return say(t("editor.name_needed"));
   $("save-student").disabled = true;
   try {
     const saved = await call("api/student/save", { student_id: student.id, ...profile });

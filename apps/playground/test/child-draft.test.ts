@@ -59,7 +59,7 @@ test("a box only ticked saves nothing and withdrawing permission erases the stor
   assert.equal(entries.size, 0);
   assert.deepEqual(load(page).get(), NO_DRAFT);
   draft.set({ permission: "accepted", locale: "es-PE", begunSignedOut: true });
-  draft.set({ name: "Luz", grade: "later" });
+  draft.set({ name: "Luz", grade: "P2" });
   assert.equal(entries.size, 1);
   draft.set({ permission: "unchecked" });
   assert.equal(entries.size, 0);
@@ -114,6 +114,11 @@ test("where the browser refuses storage, the draft is this load's memory alone",
 test("only an explicit signed-out permission and a known locale can restore any fields", () => {
   for (const text of [null, "", "not json", "null", "[]", "7", '"Luz"']) assert.equal(draftFrom(text), null, String(text));
   const saved = { accepted: true, begunSignedOut: true, locale: "es-PE", name: "Luz", grade: "P3" };
+  for (const grade of ["later", "P7", "S6", null, 3]) {
+    const draft = draftFrom(JSON.stringify({ ...saved, grade }));
+    assert.equal(draft?.grade, "");
+    assert.equal(draft?.name, "Luz");
+  }
   for (const invalid of [{ accepted: "yes" }, { begunSignedOut: false }, { begunSignedOut: "true" }, { locale: "fr-FR" }]) {
     assert.equal(draftFrom(JSON.stringify({ ...saved, ...invalid })), null);
   }

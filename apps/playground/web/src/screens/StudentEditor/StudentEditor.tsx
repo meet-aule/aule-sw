@@ -1,8 +1,7 @@
 import styles from "../../Playground.module.css";
+import { GradeField } from "../../components/GradeField/GradeField.tsx";
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { useT } from "../../hooks.ts";
-
-import { GRADES } from "../../steps.ts";
 import { removeStudent, saveStudent } from "../../students.ts";
 
 const RELATIONSHIPS = ["MTH", "FTH", "STPMTH", "STPFTH", "GRMTH", "GRFTH", "AUNT", "UNCLE", "SIB", "GUARD", "FAMMEMB"];
@@ -22,13 +21,7 @@ export function StudentEditor() {
             <input id="student-name" type="text" maxLength={40} required autoComplete="off" aria-describedby="student-name-typed" />
             <p className={`small-help ${styles.typedNote}`} id="student-name-typed" hidden></p>
           </div>
-          <div className="field">
-            <label htmlFor="student-grade"><span data-i18n="editor.grade">{t("editor.grade")}</span>{" "}<span className="optional" data-i18n="common.optional">{t("common.optional")}</span></label>
-            <select id="student-grade">
-              <option value="" data-i18n="editor.prefer_not">{t("editor.prefer_not")}</option>
-              {GRADES.map(code => <option key={code} value={code} data-i18n={`grade.${code}`}>{t(`grade.${code}`)}</option>)}
-            </select>
-          </div>
+          <GradeField id="student-grade" />
           <div className="field">
             <label htmlFor="student-relationship"><span id="relationship-label"></span>{" "}<span className="optional" data-i18n="common.optional">{t("common.optional")}</span></label>
             <select id="student-relationship">

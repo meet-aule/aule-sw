@@ -67,13 +67,20 @@ for (const [language, keepOnSave] of [["es", false], ["en", true]] as const) {
     await page.goForward();
     await page.goForward();
     await page.locator("#child-name").fill("Luz");
+    // Postponing the session still creates a profile, so it needs a grade too.
+    const grade = page.locator("#child-grade");
+    await expect(grade).toHaveValue("");
+    await page.locator("#child-later").click();
+    await expect(grade).toBeFocused();
+    await expect(grade).toHaveAccessibleDescription(language === "es" ? "El grado es obligatorio." : "Grade is required.");
     expect(saved).toEqual([]);
+    await grade.selectOption("P4");
     await page.locator("#child-later").click();
     await expect(page.locator('section[data-screen="home"]')).toBeVisible();
     expect(saved).toHaveLength(1);
     // One request makes the child and records the consent, in the locale of the language P04 was read in.
     expect(saved[0]).toMatchObject({
-      consent: true, consent_locale: language === "es" ? "es-PE" : "en-GB", remembers: keepOnSave, keeps_transcripts: keepOnSave,
+      grade: "P4", consent: true, consent_locale: language === "es" ? "es-PE" : "en-GB", remembers: keepOnSave, keeps_transcripts: keepOnSave,
     });
     await page.locator("#add-student").click();
     await expect(permission).not.toBeChecked();

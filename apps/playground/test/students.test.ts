@@ -8,7 +8,7 @@ import { createPlayground } from "../src/server.ts";
 import { objectiveFrom, profileFrom } from "../src/students.ts";
 import { readTeachingContent } from "../src/teaching-content.ts";
 import { COMPLETE } from "./fixtures.ts";
-import { INTERESTS } from "../web/src/contracts/student.ts";
+import { GRADES, INTERESTS } from "../web/src/contracts/student.ts";
 import { teachingResource } from "../web/src/teaching-resources.ts";
 
 const teachingContent = readTeachingContent(COMPLETE.AULE_CONTENT_DIR);
@@ -197,9 +197,9 @@ const post = (path: string, body: unknown, cookie: string | null = COOKIE, extra
     headers: { "Content-Type": "application/json", ...(cookie ? { Cookie: cookie } : {}), ...extraHeaders },
     body: JSON.stringify(body),
   });
+const REQUIRED = { name: "Liam", grade: "P5" };
 const PROFILE = {
-  name: "Liam",
-  grade: "P5",
+  ...REQUIRED,
   language: "es",
   interests: ["fútbol", "ajedrez"],
   tone: "tranquilo",
@@ -209,11 +209,18 @@ const PROFILE = {
   keeps_transcripts: false,
 };
 
-test("a profile is a name and, at most, what the page offers", () => {
+test("creation and full profile saves require a school grade before contacting the platform", async () => {
+  for (const grade of [undefined, null, "", " ", "later", "P0", "P7", "S6", "p2", 3]) {
+    assert.equal((await post("student", { ...PROFILE, grade, consent: true })).status, 400, String(grade));
+    assert.equal((await post("student/save", { ...PROFILE, grade, student_id: LIAM })).status, 400, String(grade));
+  }
+  assert.deepEqual(seen, []);
+});
+
+test("a profile requires a name and grade and accepts only what the page offers", () => {
   // What the page did not answer is left out: never a refusal nobody gave, and nothing is kept without a yes.
-  assert.deepEqual(profileFrom({ name: " Liam " }), {
-    name: "Liam",
-    grade: null,
+  assert.deepEqual(profileFrom({ ...REQUIRED, name: " Liam " }), {
+    ...REQUIRED,
     language: "es",
     interests: [],
     tone: "calido",
@@ -221,12 +228,12 @@ test("a profile is a name and, at most, what the page offers", () => {
     subjects: null,
     relationship: null,
   });
-  assert.equal(profileFrom({ name: "Liam", remembers: true })?.remembers, true);
-  assert.equal(profileFrom({ name: "Liam", keeps_transcripts: false })?.keepsTranscripts, false);
-  assert.deepEqual(profileFrom({ name: "Liam", interests: [" fútbol ", "fútbol"] })?.interests, ["fútbol"]);
-  assert.equal(profileFrom({ name: "Liam", grade: "" })?.grade, null, "the grade can be left out");
-  assert.equal(profileFrom({ name: "Liam", relationship: "" })?.relationship, null, "so can the relationship");
-  assert.equal(profileFrom({ name: "Liam", relationship: "MTH" })?.relationship, "MTH");
+  assert.equal(profileFrom({ ...REQUIRED, remembers: true })?.remembers, true);
+  assert.equal(profileFrom({ ...REQUIRED, keeps_transcripts: false })?.keepsTranscripts, false);
+  assert.deepEqual(profileFrom({ ...REQUIRED, interests: [" fútbol ", "fútbol"] })?.interests, ["fútbol"]);
+  for (const grade of GRADES) assert.equal(profileFrom({ ...REQUIRED, grade })?.grade, grade);
+  assert.equal(profileFrom({ ...REQUIRED, relationship: "" })?.relationship, null, "the relationship is optional");
+  assert.equal(profileFrom({ ...REQUIRED, relationship: "MTH" })?.relationship, "MTH");
   for (const wrong of [
     {},
     { name: "x".repeat(41) },
@@ -240,7 +247,7 @@ test("a profile is a name and, at most, what the page offers", () => {
     { name: "Liam", remembers: "yes" },
     { name: "Liam", relationship: "MOM" },
   ]) {
-    assert.equal(profileFrom(wrong), null, JSON.stringify(wrong).slice(0, 60));
+    assert.equal(profileFrom({ grade: REQUIRED.grade, ...wrong }), null, JSON.stringify(wrong).slice(0, 60));
   }
 });
 
@@ -385,7 +392,7 @@ test("a student made in the onboarding carries its answers and its consents in t
   // A page that did not ask what is kept, nor say the language: no answer is sent for either, never a refusal,
   // and the platform records the answers in its own locale.
   seen.length = 0;
-  assert.equal((await post("student", { consent: true, name: "Mati" })).status, 201);
+  assert.equal((await post("student", { consent: true, name: "Mati", grade: "P4" })).status, 201);
   assert.deepEqual((seen.find((call) => call.path.endsWith("/children"))?.body as Record<string, unknown>).consents, {
     voice: true,
     policy_version: "playground-2026-11-v8",
@@ -512,12 +519,12 @@ test("the methods a school may teach with are the platform's, and a student's is
 });
 
 test("a student's school method is one of a list, by its id, and never a text someone typed", () => {
-  assert.deepEqual(profileFrom({ name: "Liam", school_methods: { math: "fichas" } })?.schoolMethods, { math: "fichas" });
+  assert.deepEqual(profileFrom({ ...REQUIRED, school_methods: { math: "fichas" } })?.schoolMethods, { math: "fichas" });
   // «No lo sé», said as null or as nothing chosen.
-  assert.equal(profileFrom({ name: "Liam", school_methods: null })?.schoolMethods, null);
-  assert.equal(profileFrom({ name: "Liam", school_methods: {} })?.schoolMethods, null);
+  assert.equal(profileFrom({ ...REQUIRED, school_methods: null })?.schoolMethods, null);
+  assert.equal(profileFrom({ ...REQUIRED, school_methods: {} })?.schoolMethods, null);
   // Not asked: the profile says nothing of it, so what was chosen stays.
-  assert.equal("schoolMethods" in (profileFrom({ name: "Liam" }) ?? {}), false);
+  assert.equal("schoolMethods" in (profileFrom(REQUIRED) ?? {}), false);
   for (const wrong of [
     "fichas",
     "Colegio de Ejemplo",
@@ -528,7 +535,7 @@ test("a student's school method is one of a list, by its id, and never a text so
     { "Mi colegio": "fichas" },
     Object.fromEntries(Array.from({ length: 11 }, (_, index) => [`materia${index}`, "fichas"])),
   ]) {
-    assert.equal(profileFrom({ name: "Liam", school_methods: wrong }), null, JSON.stringify(wrong).slice(0, 60));
+    assert.equal(profileFrom({ ...REQUIRED, school_methods: wrong }), null, JSON.stringify(wrong).slice(0, 60));
   }
 });
 

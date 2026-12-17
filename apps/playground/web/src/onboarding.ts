@@ -1,6 +1,6 @@
 // Adding a child, as the Figma «Login-Aule» v8 draws it, made shorter (D34):
-// the guardian's authorisation (S13), then the name the tutor will use and,
-// if the family wants, the grade, on one screen that also starts the first
+// the guardian's authorisation (S13), then the name the tutor will use and
+// the student's grade, on one screen that also starts the first
 // session (S16 folded in). Before sign-in the tab can restore an unfinished
 // registration (child-draft.ts, D34). Signed-in answers stay in this page's
 // memory. They reach the server only in one request

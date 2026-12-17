@@ -136,13 +136,14 @@ test("a credential the platform refuses signs nobody in", async () => {
   assert.equal((await post("signin", {})).status, 400);
 });
 
-test("a student is created only signed in, with a name and the guardian's yes", async () => {
-  assert.equal((await post("student", { name: "Liam", consent: true })).status, 401);
-  assert.equal((await post("student", { name: "Liam" }, COOKIE)).status, 400);
-  assert.equal((await post("student", { name: " ", consent: true }, COOKIE)).status, 400);
+test("a student is created only signed in, with a name, a grade and the guardian's yes", async () => {
+  assert.equal((await post("student", { name: "Liam", grade: "P4", consent: true })).status, 401);
+  assert.equal((await post("student", { name: "Liam", grade: "P4" }, COOKIE)).status, 400);
+  assert.equal((await post("student", { name: " ", grade: "P4", consent: true }, COOKIE)).status, 400);
+  assert.equal((await post("student", { name: "Liam", consent: true }, COOKIE)).status, 400);
   seen.length = 0;
 
-  const response = await post("student", { name: " Liam ", consent: true, language: "es" }, COOKIE);
+  const response = await post("student", { name: " Liam ", grade: "P4", consent: true, language: "es" }, COOKIE);
 
   assert.equal(response.status, 201);
   assert.deepEqual(await response.json(), { id: STUDENT, name: "Liam" });
