@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::super::{Intents, intent};
-use super::content::{Common, Condition, Kind, Map, Node, Program, Slot, Tree, for_age, holes};
+use super::content::{Common, Condition, Kind, Map, Node, Program, SAID, Slot, Tree, for_age, holes};
 use crate::memory::NewMemory;
 
 #[derive(Default, Serialize, Deserialize)]
@@ -22,9 +22,19 @@ pub(super) struct Dialogue {
     pub short: bool,
     pub closed: bool,
     pub phase_start: u32,
-    // Unknown is absent, closed is an empty list. All values, including
-    // game aliases, are option ids from the package, never raw speech.
+    // Unknown is absent, closed is an empty list. All values are option ids
+    // from the package, never raw speech: a name slot holds `SAID`.
     pub slots: Map<Vec<String>>,
+    /// The pet's name as the student said it, the only words of theirs the
+    /// interview keeps, for this room and, with the family's consent, one
+    /// memory. Nothing says or writes it before `name_checked` is "fine".
+    #[serde(default)]
+    pub pet_name: Option<String>,
+    /// What the platform's readers of names found in `pet_name`: "fine",
+    /// "refused" or "unavailable". Written after the turn that heard it
+    /// (`store::check_pet_name`); absent while they read it.
+    #[serde(default)]
+    pub name_checked: Option<String>,
     asked: BTreeSet<String>,
     recent: Vec<Signal>,
 }
@@ -72,6 +82,78 @@ pub(super) fn sensitive(raw: &str) -> bool {
                     | "calle"
             )
         })
+}
+
+/// Words that say an answer is not a name: a denial, a doubt, or the
+/// sentence around one. Not a list of names a pet may not have: what a name
+/// may be is for the platform's readers of names (`names`).
+const NOT_A_NAME: [&str; 40] = [
+    "no", "si", "se", "sabe", "tiene", "tengo", "tenia", "nombre", "le", "lo", "la", "las", "los", "el",
+    "mi", "mis", "tu", "su", "sus", "es", "son", "de", "del", "que", "y", "o", "pero", "porque", "nada",
+    "ninguno", "ninguna", "todavia", "aun", "nomas", "nunca", "tampoco", "paso", "creo", "olvide", "acuerdo",
+];
+
+/// The pet's name in an answer to the question that asks it, by rules alone:
+/// the words after "se llama", "le decimos" and the like, or the whole
+/// answer. One to three words of letters, from two to twenty letters in all,
+/// written as a name is. Anything else, such as a sentence, a number or an
+/// address, is no name, and the question closes without keeping a word.
+pub(super) fn name_in(raw: &str) -> Option<String> {
+    if raw.contains(['?', '¿', '@', ':', '/']) || raw.chars().any(char::is_numeric) {
+        return None;
+    }
+    let words: Vec<&str> = raw
+        .split_whitespace()
+        .map(|w| w.trim_matches(|c: char| !c.is_alphabetic()))
+        .filter(|w| !w.is_empty())
+        .collect();
+    let folded: Vec<String> = words.iter().map(|w| normalizar(w)).collect();
+    let after = folded
+        .iter()
+        .rposition(|w| {
+            matches!(
+                w.as_str(),
+                "llama"
+                    | "llaman"
+                    | "llamamos"
+                    | "decimos"
+                    | "dicen"
+                    | "pusimos"
+                    | "puse"
+                    | "pusieron"
+                    | "nombre"
+            )
+        })
+        .map_or(0, |i| i + 1);
+    let mut start = after;
+    while folded
+        .get(start)
+        .is_some_and(|w| matches!(w.as_str(), "es" | "pues" | "eh" | "ah" | "este" | "bueno"))
+    {
+        start += 1;
+    }
+    let name = &words[start.min(words.len())..];
+    let letters: usize = name.iter().map(|w| w.chars().count()).sum();
+    if name.is_empty()
+        || name.len() > 3
+        || !(2..=20).contains(&letters)
+        || name.iter().any(|w| !w.chars().all(char::is_alphabetic))
+        || folded[start.min(folded.len())..].iter().any(|w| NOT_A_NAME.contains(&w.as_str()))
+    {
+        return None;
+    }
+    let written: Vec<String> = name
+        .iter()
+        .map(|word| {
+            let lower = word.to_lowercase();
+            let mut chars = lower.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().chain(chars).collect(),
+                None => String::new(),
+            }
+        })
+        .collect();
+    Some(written.join(" "))
 }
 
 impl Common {
@@ -129,13 +211,21 @@ impl Dialogue {
         self.slots.get(id)?.first().map(String::as_str)
     }
 
-    pub fn pet<'a>(&self, program: &'a Program) -> Option<&'a str> {
-        if self.value("mascota_en_enunciados") == Some("si") && self.value("mascota_tiene") == Some("si") {
-            let id = self.value("mascota_nombre")?;
-            program.slot("mascota_nombre")?.valores.iter().find(|v| v.id == id).map(|v| v.dice.as_str())
+    /// The pet's name for the lines and the challenges: once the readers of
+    /// names found it fine, and while the student has not asked to leave it
+    /// out (`sin_apodo` and `sin_mascota` close its slot).
+    pub fn pet(&self) -> Option<&str> {
+        if self.value("mascota_nombre") == Some(SAID) && self.name_checked.as_deref() == Some("fine") {
+            self.pet_name.as_deref()
         } else {
             None
         }
+    }
+
+    /// Forgets the pet's name, when the student asks or the meeting is declined.
+    pub fn forget_pet_name(&mut self) {
+        self.pet_name = None;
+        self.name_checked = None;
     }
 
     pub fn remember_signal(&mut self, text: &str, kind: &str) {
@@ -215,7 +305,7 @@ impl Dialogue {
 
     pub fn other_slots(&mut self, tree: &Tree, node: &Node, text: &str) {
         for slot in &tree.casillas {
-            if self.slots.contains_key(&slot.id) || slot.id == node.llena || slot.id == "mascota_nombre" {
+            if self.slots.contains_key(&slot.id) || slot.id == node.llena || slot.tipo == Kind::Nombre {
                 continue;
             }
             let direct = node.tambien.contains(&slot.id);
@@ -229,6 +319,9 @@ impl Dialogue {
     }
 
     pub fn spoken(&self, slot: &Slot) -> Vec<String> {
+        if slot.tipo == Kind::Nombre {
+            return self.pet().map(str::to_string).into_iter().collect();
+        }
         let Some(values) = self.slots.get(&slot.id) else { return vec![] };
         values
             .iter()
@@ -236,8 +329,13 @@ impl Dialogue {
             .collect()
     }
 
+    /// The facts to remember. The family's consent to memory decides whether
+    /// any are kept (`store::conclude`); within it, the student is told at the
+    /// start and keeps the last word: asking to forget (`olvidar`) closes
+    /// `permiso_memoria`, and a program that still asks them keeps nothing
+    /// after a no.
     pub fn memories(&self, program: &Program, context: &Context<'_>) -> Vec<NewMemory> {
-        if self.value("permiso_memoria") != Some("si") {
+        if self.slots.get("permiso_memoria").is_some_and(|v| v.first().is_none_or(|answer| answer != "si")) {
             return Vec::new();
         }
         let mut memories = Vec::new();
@@ -400,6 +498,29 @@ impl Slot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pet_name_is_read_by_rules_and_nothing_else_is_kept() {
+        for (said, name) in [
+            ("Galleta", Some("Galleta")),
+            ("se llama galleta.", Some("Galleta")),
+            ("Mi perrita se llama Galleta", Some("Galleta")),
+            ("le decimos Don Gato", Some("Don Gato")),
+            ("su nombre es Canela", Some("Canela")),
+            ("eh, Señor Bigotes", Some("Señor Bigotes")),
+            ("ÑOÑO", Some("Ñoño")),
+            ("no tiene nombre", None),
+            ("no sé", None),
+            ("se llama Bobby y vivo en la calle Lima", None),
+            ("Rex 2", None),
+            ("¿Galleta?", None),
+            ("x", None),
+            ("", None),
+            ("se llama", None),
+        ] {
+            assert_eq!(name_in(said).as_deref(), name, "{said}");
+        }
+    }
 
     #[test]
     fn a_classifier_cannot_invent_an_option_or_omit_the_abstention() {

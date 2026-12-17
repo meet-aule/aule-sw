@@ -137,11 +137,58 @@ fn the_loader_rejects_unplayable_content_before_a_session() {
     assert!(Program::load(std::path::Path::new("."), "../unsafe", &HashSet::new()).is_err());
 }
 
+/// The program as the package now has it: the pet's name is asked first and
+/// remembered, the student is told what is remembered instead of being asked,
+/// and the first challenges of P4 name the pet.
+fn named_pet(file: &str, doc: &mut Value) {
+    match file {
+        "programa.json" => doc["situaciones"]["recuerdo"] = lines("recuerdo"),
+        "rapport.json" => {
+            doc["casillas"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"id":"mascota_nombre","tipo":"nombre","otro":"cierra"}));
+            doc["nodos"].as_array_mut().unwrap().push(json!({"id":"pet","llena":"mascota_nombre",
+                "cuando":{"casilla":"mascota_nombre","estado":"desconocida"},"prioridad":0,"pregunta":lines("Name?"),
+                "ramas":{"dicho":{"decir":{"6_17":["Nice {mascota}!","Nice!"]}}}}));
+            doc["memorias"].as_array_mut().unwrap().push(json!({"tipo":"fact",
+                "cuando":{"casilla":"mascota_nombre","estado":"llena"},"texto":"Pet {mascota_nombre}."}));
+        }
+        "t1.json" => doc["nodos"].as_array_mut().unwrap().retain(|node| node["id"] != "permission"),
+        "t2/items/p4.json" => {
+            for item in doc["items"].as_array_mut().unwrap() {
+                if item["competencia"] == "red" && item["tramo"] == "nucleo" && item["forma"] == "A" {
+                    let neutral = item["enunciado"].as_str().unwrap().to_string();
+                    item["enunciado"] = json!(format!("{{mascota}} {neutral}"));
+                    item["neutro"] = json!(neutral);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The readers of names answer off the turn: wait for their verdict.
+async fn wait_for_name(app: &App, verdict: &'static str) {
+    for _ in 0..300 {
+        if app.count(verdict).await == 1 {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("the pet's name was never read");
+}
+
 async fn setup(pool: PgPool, memory: bool) -> (App, String) {
+    setup_with(pool, memory, |_, _| {}).await
+}
+
+async fn setup_with(pool: PgPool, memory: bool, change: impl FnMut(&str, &mut Value)) -> (App, String) {
+    let program = fixture(change).unwrap();
     aule_platform::migrate(&pool).await.unwrap();
     let mut app = app(pool);
     Arc::make_mut(&mut app.state.config).first_session = true;
-    app.state.first_session = Some(Arc::new(fixture(|_, _| {}).unwrap()));
+    app.state.first_session = Some(Arc::new(program));
     app.state.bank = None;
     app.router = http::router(app.state.clone());
     let child = app.child().await;
@@ -409,7 +456,10 @@ async fn revoking_memory_mid_interview_keeps_only_the_assessment(pool: PgPool) {
 async fn not_knowing_can_lower_the_next_difficulty_but_cannot_place_a_student(pool: PgPool) {
     let (app, child) = setup(pool, false).await;
     let (pupil, _) = start(&app, &child).await;
-    pupil.says(json!({"said":"iniciar"})).await;
+    // A wish to start skips no interview: T1 still asks what it needs.
+    let wish = pupil.says(json!({"said":"iniciar"})).await;
+    assert!(said_in(&wish).ends_with("tile?"), "{}", said_in(&wish));
+    pupil.says(json!({"said":"paso"})).await;
     pupil.says(json!({"said":"sí"})).await;
     for grade in ["P4", "P3", "P2", "P2"] {
         let step = pupil.step().await;
@@ -518,8 +568,9 @@ async fn an_open_assent_prompt_expires_with_family_consent(pool: PgPool) {
 async fn rejoining_after_the_deadline_does_not_reopen_the_card(pool: PgPool) {
     let (app, child) = setup(pool, false).await;
     let (pupil, _) = start(&app, &child).await;
-    pupil.says(json!({"said":"iniciar"})).await;
-    pupil.says(json!({"said":"sí"})).await;
+    for said in ["iniciar", "paso", "sí"] {
+        pupil.says(json!({"said":said})).await;
+    }
     assert!(pupil.step().await["card"].is_object());
     sqlx::query("update sessions set started_at=now()-interval '55 minutes' where id::text=$1")
         .bind(&pupil.session)
@@ -532,4 +583,59 @@ async fn rejoining_after_the_deadline_does_not_reopen_the_card(pool: PgPool) {
     assert!(said_in(&rejoin["script"]).ends_with("fin_tiempo"));
     assert_eq!(rejoin["script"]["closed"], true);
     finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_pet_is_named_once_its_name_reads_fine_and_memory_needs_only_the_family(pool: PgPool) {
+    let (app, child) = setup_with(pool, true, named_pet).await;
+    let (pupil, opening) = start(&app, &child).await;
+    let told = said_in(&opening);
+    assert!(told.contains("recuerdo") && told.ends_with("Name?"), "{told}");
+    let named = pupil.says(json!({"said":"Se llama galleta"})).await;
+    // Nothing says a name before the readers of names have read it.
+    assert_eq!(said_in(&named), "Nice! | stone?");
+    wait_for_name(&app, "select count(*) from session_engine_inputs where input->>'name_checked' = 'fine'")
+        .await;
+    pupil.says(json!({"said":"mica"})).await;
+    pupil.says(json!({"said":"cuarzo"})).await;
+    assert_eq!(pupil.step().await["stage"], "ready");
+    pupil.says(json!({"said":"sí"})).await;
+    let statement = pupil.step().await["card"]["statement"].as_str().unwrap().to_string();
+    assert!(statement.starts_with("Galleta A P4 red nucleo"), "{statement}");
+    assert_eq!(
+        app.count("select count(*) from sessions where engine_start::text ilike '%galleta%'").await,
+        0
+    );
+    finish(&pupil).await;
+    // Kept with the family's consent alone: no question asked the student.
+    assert_eq!(app.count("select count(*) from memories").await, 3);
+    assert_eq!(app.count("select count(*) from memories where content = 'Pet Galleta.'").await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_pet_name_the_readers_refuse_is_never_said_nor_kept(pool: PgPool) {
+    let (app, child) = setup_with(pool, true, named_pet).await;
+    let (pupil, _) = start(&app, &child).await;
+    pupil.says(json!({"said":"nombremal"})).await;
+    wait_for_name(
+        &app,
+        "select count(*) from session_engine_inputs where input->>'name_checked' = 'refused'",
+    )
+    .await;
+    for said in ["mica", "cuarzo", "sí"] {
+        pupil.says(json!({"said":said})).await;
+    }
+    let statement = pupil.step().await["card"]["statement"].as_str().unwrap().to_string();
+    assert!(statement.starts_with("A P4 red nucleo"), "{statement}");
+    finish(&pupil).await;
+    assert_eq!(app.count("select count(*) from memories where content ilike '%nombremal%'").await, 0);
+    assert_eq!(app.count("select count(*) from memories").await, 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn without_the_family_consent_nothing_tells_the_student_of_memory(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, named_pet).await;
+    let (_, opening) = start(&app, &child).await;
+    let told = said_in(&opening);
+    assert!(!told.contains("recuerdo") && told.ends_with("Name?"), "{told}");
 }
