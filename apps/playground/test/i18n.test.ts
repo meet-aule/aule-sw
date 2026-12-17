@@ -206,7 +206,7 @@ function section(id: string) {
   assert.ok(node, id);
   return node.outerHTML;
 }
-const PAPER = ["p01", "p03", "p04", "p04-keep", "p05", "p06-grade", "p06", "p07", "p10-name", "p14", "p15", "home", "summaries", "editor"];
+const PAPER = ["p01", "p03", "p04", "p04-keep", "family-likes", "family-expect", "family-tone", "p10-name", "p14", "p15", "home", "summaries", "editor"];
 const INK = ["a02", "a04", "a04-details", "a05", "session", "session-end"];
 // What the page says the same in every language: its name, an arrow, a full stop, the support address,
 // the build's line, and a language's own name.
@@ -307,6 +307,7 @@ test("the scripts say their words by key: each key they name is one of the words
     // The sign-in, in Preact (its screens, its steps, and its wiring on the page).
     "signin.ts", "signin-page.ts", "screens/Entry/Entry.tsx", "screens/Entry/google.ts", "screens/Code/Code.tsx",
     "screens/ChildName/ChildName.tsx", "screens/Consent/Consent.tsx", "screens/CheckMail/CheckMail.tsx", "screens/WriteUs/WriteUs.tsx", "components/LanguagePicker/LanguagePicker.tsx",
+    "screens/FamilyQuestions/FamilyQuestions.tsx", "screens/FamilyQuestions/save.ts",
     "components/ScreenHead/ScreenHead.tsx", "components/TypedNote/TypedNote.tsx",
   ];
   const groups = Object.keys(es);

@@ -429,7 +429,7 @@ html[data-screen="account"] .frame { max-width: 600px; }
   cursor: pointer;
 }
 
-.tone span {
+.tone > span {
   display: grid;
   gap: 2px;
   height: 100%;

@@ -147,6 +147,7 @@ export default {
     label: "Avance",
     account: "Tu cuenta",
     profile: "Su perfil",
+    family: "Sus clases",
     step: ": paso {done} de {steps}",
   },
 
@@ -156,10 +157,9 @@ export default {
     p03: "Código",
     p04: "Tu autorización",
     "p04-keep": "Recordar entre sesiones",
-    p05: "Conozcamos a tu hijo",
-    "p06-grade": "Entrevista · grado",
-    p06: "Entrevista · expectativas",
-    p07: "Entrevista · gustos",
+    "family-likes": "Sus gustos",
+    "family-expect": "Qué esperas de Aule",
+    "family-tone": "Cómo le habla Aule",
     "p10-name": "¿Quién va a aprender con nosotros?",
     p14: "Revisa tu correo",
     p15: "Escríbenos",
@@ -345,69 +345,32 @@ export default {
     name_invalid: "Usa solo letras, con un espacio, guion o apóstrofo entre palabras, de {min} a {max} caracteres: sin números ni símbolos.",
   },
 
-  // The interview, from the home: P05, the grade, P06 and P07.
+  // The family chooses from the home. The selected goals form one short note for the tutor.
   interview: {
-    title: "Conozcamos a tu hijo",
-    intro: "Para que las sesiones sean realmente personalizadas, nos gustaría conocer un poco más a tu hijo.",
-    intro_more: "3 preguntas, un par de minutos. Es opcional y solo lo usamos para personalizar sus sesiones.",
-    later: "En otro momento",
-    start: "Empezar entrevista",
-    step_1: "1 de 3",
-    step_2: "2 de 3",
-    step_3: "3 de 3",
-    grade_title: "¿En qué grado está?",
-    grade_help: "Así Aule le propone ejercicios de su nivel.",
-    grade_current: "Toca su grado para continuar, aunque ya esté marcado.",
-    skip: "Saltar pregunta",
-    expect_title: "¿Qué esperas de Aule en el día a día?",
-    expect_label: "Tu respuesta",
-    expect_placeholder: "Escribe aquí tu respuesta",
-    expect_help: "Hasta 200 caracteres.",
-    likes_title: "¿Qué le gusta a tu hijo?",
-    likes_help: "Elige todo lo que le guste. También puedes escribir otros gustos.",
-    likes_legend: "Lo que le gusta",
-    likes_more: "¿Algo más que le guste?",
-    likes_more_placeholder: "Ej.: ajedrez, cocinar",
-    likes_more_help: "Opcional. Escríbelo como lo dirías tú.",
-    like_too_long: "Cada gusto puede tener hasta 40 letras.",
+    likes_title: "¿Qué le gusta a {name}?",
+    likes_help: "Elige hasta diez.",
+    expect_title: "¿Qué esperas de Aule?",
+    expect_help: "Elige hasta dos.",
+    limit: "Quita una opción para elegir otra.",
+    tone_title: "¿Cómo te gustaría que le hable Aule?",
+    next: "Seguir",
+    done: "Listo",
     thanks: "Gracias. Aule ya sabe más de {name}.",
   },
 
+  goal: {
+    class: "Reforzar lo que ve en clase",
+    homework: "Ayuda con las tareas",
+    ahead: "Adelantarse a lo que viene",
+    confidence: "Perderle el miedo a la matemática",
+    exams: "Prepararse para los exámenes",
+  },
+
   voice: {
-    start: "Entrevista por voz",
-    written: "Responder sin voz",
-    intro: "Aule lee las preguntas. Tú grabas y revisas cada respuesta antes de enviarla. Solo para adultos.",
-    privacy: "AssemblyAI transcribe tu voz y Jev sugiere el grado y los gustos. Aule descarta el audio y solo guarda lo que confirmes.",
-    hint: "Tienes hasta {seconds} segundos. Evita decir nombres o datos de contacto.",
-    record: "Grabar respuesta",
-    replay: "Oír pregunta",
-    manual: "Seguir sin voz",
-    opening: "Esperando el permiso del micrófono…",
-    recording: "Grabando tu respuesta…",
-    stop: "Terminar",
-    cancel: "Cancelar",
-    preview: "La grabación sigue en tu dispositivo. Se enviará al tocar «Transcribir».",
-    listen: "Escuchar grabación",
-    pause: "Pausar audio",
-    play_failed: "No se pudo reproducir el audio. Puedes volver a grabar o transcribir.",
-    send: "Transcribir",
-    again: "Volver a grabar",
-    sending: "Transcribiendo tu respuesta…",
-    heard: "Aule entendió",
-    grade: "Confirmar {grade}",
-    choose: "Elige el grado o repite la respuesta indicando si es primaria o secundaria.",
-    replace: "Reemplazar mi texto",
-    review: "Revisa tu respuesta. Puedes editarla antes de confirmar.",
-    shorten: "Acorta tu respuesta a 200 caracteres para continuar.",
-    check: "Solo se guardarán los gustos que marques o escribas.",
-    add: "Añadir como texto",
-    confirm: "Confirmar y seguir",
-    save: "Confirmar y guardar",
-    quiet: "No se pudo leer la pregunta en voz alta. Puedes grabar tu respuesta o seguir sin voz.",
-    mic: "No pudimos grabar. Revisa el permiso del micrófono o responde sin voz.",
-    silent: "No se oyó una respuesta. Intenta grabar de nuevo o responde sin voz.",
-    unavailable: "No pudimos transcribir esta vez. Puedes volver a grabar o responder sin voz.",
-    limit: "Llegaste al límite de grabaciones de hoy. Puedes terminar sin voz.",
+    likes: "¿Qué le gusta? Elige todo lo que quieras.",
+    expect: "¿Qué esperas de Aule? Elige hasta dos.",
+    tone: "Ya, ¿y cómo te gustaría que le hable?",
+    thanks: "¡Gracias! Con esto preparo sus clases.",
   },
 
   // The grades, by the platform's codes.
@@ -423,17 +386,6 @@ export default {
     S3: "3.º de secundaria",
     S4: "4.º de secundaria",
     S5: "5.º de secundaria",
-  },
-
-  // P07's options (steps.js LIKES), each under what is saved for it: its words
-  // in lower case. What is saved stays the same in every language.
-  like: {
-    deportes: "Deportes",
-    videojuegos: "Videojuegos",
-    "animales y naturaleza": "Animales y naturaleza",
-    "espacio y ciencia": "Espacio y ciencia",
-    "música y arte": "Música y arte",
-    "libros e historias": "Libros e historias",
   },
 
   // The family's sidebar uses the same names for hover, keyboard and screen readers.
@@ -594,9 +546,7 @@ export default {
     tranquilo_about: "pausado, sin apuro",
   },
 
-  // What the page offers as things a student likes (students.js INTERESTS, and
-  // P07's options as they are saved), each under what is saved for it. What a
-  // family writes itself is theirs, and is shown as written.
+  // The editor also translates choices saved by earlier versions of the questions.
   interest: {
     fútbol: "fútbol",
     vóley: "vóley",

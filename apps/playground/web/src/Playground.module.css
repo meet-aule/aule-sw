@@ -1,7 +1,6 @@
 /* Vite bundles these CSS Modules in cascade order, including the pages rendered only at build time. */
 @value filters from "./Theme.module.css";
-@value consentCard, digitsInput, interview, linkSmall, screenFoot, typedNote from "./components/Paper/Paper.module.css";
-@value voiceBox, voiceActions, voiceButton, voiceStop from "./components/VoiceQuestion/VoiceQuestion.module.css";
+@value consentCard, digitsInput, linkSmall, screenFoot, typedNote from "./components/Paper/Paper.module.css";
 @value emailEntry, entrySays from "./screens/Entry/Entry.module.css";
 @value billingCardBody, billingPrice, chips, familySidebar, reviewList, studentList, studentRow from "./screens/FamilyHome/Account.module.css";
 @value choiceGrid, choiceWords, inkLinks, passBar, purposeNav, purposePage, purposeSheet from "./components/Ink/Ink.module.css";
