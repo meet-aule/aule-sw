@@ -111,6 +111,7 @@ test("revoking permission blocks Forward, and signed-in consent stays out of tab
   // A box only ticked is not the tab's: a reload starts it empty.
   await permission.press("Space");
   await page.reload();
+  await page.locator("#add-first").click();
   await expect(page.locator("#p04-title")).toBeVisible();
   await expect(permission).not.toBeChecked();
   // Signed in, even a submitted permission belongs only to this load.
@@ -119,6 +120,7 @@ test("revoking permission blocks Forward, and signed-in consent stays out of tab
   await page.locator("#consent-ok").press("Enter");
   await expect(page.locator("#p04-keep-title")).toBeVisible();
   await page.reload();
+  await page.locator("#add-first").click();
   await expect(page.locator("#p04-title")).toBeVisible();
   await expect(permission).not.toBeChecked();
   await expect(page.locator("#consent-ok")).toBeDisabled();
