@@ -471,46 +471,33 @@ test("ten student cards keep distinct drawings and every action within reach", a
   await expect(page.locator("#student-grade")).toHaveValue("P2");
 });
 
-test("a card previews a favourite and saves it first without changing another student's interests", async ({ page }) => {
-  const students = ["synthetic1", "synthetic2"].map(id => ({
-    id, name: "Demo", grade: "P2", language: "es", interests: ["dibujo", "animales", "música"],
-  }));
+test("a remembered drawing appears quietly, while the local greeting survives session reads", async ({ page }) => {
   await signedIn(page);
-  const writes: unknown[] = [];
-  await page.route("**/api/account", route => route.fulfill({ json: { ...family, students } }));
-  await page.route("**/api/student/save", route => {
-    const body = route.request().postDataJSON();
-    writes.push(body);
-    students[1].interests = body.interests;
-    return route.fulfill({ json: students[1] });
-  });
+  const atEleven = await page.evaluate(() => new Date(2026, 0, 6, 11, 11).getTime());
+  await page.clock.setFixedTime(atEleven);
+  const student = { ...family.students[0], interests: ["música"], remembers: true, sketch: "" };
+  await page.route("**/api/account", route => route.fulfill({ json: { ...family, students: [student] } }));
   await page.goto("./?lang=es");
-  const card = page.locator('[data-student="synthetic2"]');
-  const edit = card.getByRole("button", { name: "Configurar a Demo" });
-  const picker = page.locator("#student-editor .card-interest");
-  const select = picker.getByRole("combobox");
-  await edit.click();
-  await expect(select).toHaveValue("dibujo");
-  await select.selectOption("música");
-  await page.goBack();
-  await expect(card.locator(".student-favorite")).toHaveText("dibujo");
-  expect(writes).toEqual([]);
-  await edit.click();
-  await expect(select).toHaveValue("dibujo");
-  await page.locator("#interest-new").fill("Ajedrez");
-  await page.locator("#interest-add").click();
-  await select.selectOption("ajedrez");
-  await expect(picker.locator("svg")).toBeVisible();
-  const star = await picker.locator("svg").innerHTML();
-  await page.locator('#student-interests input[value="ajedrez"]').press("Space");
-  await expect(select).toHaveValue("dibujo");
-  await select.selectOption("animales");
-  const cat = await picker.locator("svg").innerHTML();
-  expect(cat).not.toBe(star);
-  await page.locator("#save-student").click();
-  await expect(page.locator(".student-favorite")).toHaveText(["dibujo", "animales"]);
-  expect(writes).toEqual([expect.objectContaining({ student_id: "synthetic2", interests: ["animales", "dibujo", "música"] })]);
+  const heading = page.locator("#home-title");
+  const drawing = page.locator("#student-list .student-sketch");
+  await expect(heading).toHaveText("11:11. ¿Quién pide un deseo?");
+  const initial = await drawing.innerHTML();
+  student.interests = ["fútbol"];
   await page.reload();
-  await expect(card.locator(".student-favorite")).toHaveText("animales");
-  expect(await card.locator("svg.student-sketch").innerHTML()).toBe(cat);
+  await expect(heading).toHaveText("11:11. ¿Quién pide un deseo?");
+  expect(await drawing.innerHTML()).toBe(initial);
+  student.interests = [];
+  student.sketch = "dinosaurios";
+  await page.route("**/api/student/sessions", route => route.fulfill({ json: { sessions: [{ day: "2026-01-01", minutes: 6 }] } }));
+  await page.goto("./?lang=en");
+  await expect(page.locator(".student-sessions")).toBeVisible();
+  await expect(heading).toHaveText("11:11. Who’s making a wish?");
+  expect(await drawing.innerHTML()).not.toBe(initial);
+  await expect(drawing).toHaveAttribute("aria-hidden", "true");
+  await expect(page.locator("#student-list")).not.toContainText("dinosaurios");
+  await expect(page.locator("#student-list button")).toHaveCount(3);
+  await expect(page.locator(".card-interest, .student-favorite")).toHaveCount(0);
+  await page.locator(".student-go").click();
+  await expect(page.locator("#a05-title")).toBeVisible();
+  await expect(page.locator("#family-likes-title")).toBeHidden();
 });

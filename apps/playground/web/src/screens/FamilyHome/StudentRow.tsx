@@ -1,8 +1,7 @@
 import styles from "../../Playground.module.css";
-import { interestInk, StudentSketch } from "../../components/StudentSketch.tsx";
-import { interestName } from "../../interests.ts";
+import { StudentSketch } from "../../components/StudentSketch.tsx";
 import { FamilyIcon as Icon } from "../../components/FamilyIcon.tsx";
-import { describe, edit, openSummaries, startStudy } from "../../home.ts";
+import { edit, gradeName, openSummaries, startStudy } from "../../home.ts";
 import { useLanguage, useT } from "../../hooks.ts";
 import { sessionLine } from "../../summaries.ts";
 import type { SessionFacts } from "../../contracts/student.ts";
@@ -12,17 +11,11 @@ export function StudentRow({ student, index, open, sessions }: { student: Studen
   const t = useT();
   const language = useLanguage();
   const named = { name: student.name };
-  const details = describe(student);
-  const favorite = student.interests?.[0];
   return (
-    <li className={styles.studentRow} data-student={student.id} data-ink={interestInk(favorite)}>
-      <StudentSketch index={index} interest={favorite} />
+    <li className={styles.studentRow} data-student={student.id}>
+      <StudentSketch index={index} interest={student.remembers ? student.sketch : undefined} />
       <h3>{student.name}</h3>
-      {details && <small>{details}</small>}
-      {favorite && <p className="student-favorite">
-        <Icon><path d="m12 2 3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1z" /></Icon>
-        {interestName(favorite)}
-      </p>}
+      {student.grade && <small>{gradeName(student.grade)}</small>}
       <ul className="student-sessions" aria-label={t("summary.list", named)} hidden={!sessions.length}>
         {sessions.map((facts, index) => {
           const { when, what } = sessionLine(facts, { language });

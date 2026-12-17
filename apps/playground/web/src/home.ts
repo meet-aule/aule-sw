@@ -8,11 +8,12 @@
 import type { Account, Student } from "./account.ts";
 import type { SessionFacts } from "./contracts/student.ts";
 import type { TeachingResource } from "./teaching-resources.ts";
-import { SUBJECTS, call, clearEditor, describe, editingStudent, openEditor, sessionClosed } from "./students.ts";
+import { SUBJECTS, call, clearEditor, gradeName, editingStudent, openEditor, sessionClosed } from "./students.ts";
 import { OWN_SUBJECT, objectiveFor, planLine, sessionZero } from "./steps.ts";
 import { back, current, getAccount, go, landing, need, onAccount, onHide, onShow, readdress, sessionNamed, setAccount } from "./screens.ts";
 import { languageOf } from "./first-steps.ts";
 import { familyHome } from "./screens/FamilyHome/state.ts";
+import { homeHeading } from "./screens/FamilyHome/heading.ts";
 import { openSummaries } from "./reviews.ts";
 import teachingContent from "./teaching-content.js";
 import { linkedPractice, matchesPractice } from "./practice-intent.ts";
@@ -20,7 +21,7 @@ import { t } from "./i18n.ts";
 import { beginInterview } from "./interview.ts";
 import { prepareQuestions } from "./question-voice.ts";
 
-export { describe, edit, handoffStudent, openSummaries };
+export { gradeName, edit, handoffStudent, openSummaries };
 
 // The student a session is for, and what for: undefined until a tile is
 // chosen, "" when it is left to Aule, else the kind.
@@ -138,7 +139,7 @@ function drawHome() {
 }
 
 onShow("home", () => {
-  homeVisit++;
+  const visit = ++homeVisit;
   chosen = null;
   offeredSheet = null;
   usingSheet = false;
@@ -146,8 +147,14 @@ onShow("home", () => {
   request = null;
   handoff = null;
   confirmed = false;
+  const heading = homeHeading(new Date(), Math.random, familyHome.get().heading?.key);
+  familyHome.set({ heading });
   drawHome();
-  recovery = findResumable();
+  recovery = findResumable().then(() => {
+    if (visit === homeVisit && current() === "home" && resumable) {
+      familyHome.set({ heading: { ...heading, key: "recovery.resume_title" } });
+    }
+  });
   // The latest sessions once the account is read again: after a session it has
   // changed and the rows are drawn again, so each is read once, into its row.
   readAgain().then((home) => {
@@ -227,7 +234,8 @@ function askFamily(student: Student, proceed: () => void | Promise<void>, fresh 
 
 /** A failed profile read returns just an id and name. Only ask for known empty preferences. */
 function needsQuestions(student: Student) {
-  return student.interests?.length === 0 && !student.note && !askedAbout.has(student.id) && student.id !== resumable;
+  return student.interests?.length === 0 && !student.note && !student.sketch &&
+    !askedAbout.has(student.id) && student.id !== resumable;
 }
 
 export async function startStudy(id: string) {

@@ -2,6 +2,7 @@
 
 /* Figma: Fila/Alumno 161:2110. A notebook page for each student. */
 html[data-family] [data-screen="home"] .frame { width: min(100%, 936px); }
+#hello svg { margin-inline-start: 8px; vertical-align: -0.08em; }
 :local(.studentList) {
   display: grid;
   gap: 22px;
@@ -9,8 +10,9 @@ html[data-family] [data-screen="home"] .frame { width: min(100%, 936px); }
   padding: 0;
   list-style: none;
 }
-:local(.studentRow), .card-interest { --pen: #8e4726; --wash: #f6d7b8; }
 :local(.studentRow) {
+  --pen: #8e4726;
+  --wash: #f6d7b8;
   --pad: 24px;
   --drawing: 110px;
   position: relative;
@@ -25,38 +27,20 @@ html[data-family] [data-screen="home"] .frame { width: min(100%, 936px); }
   box-shadow: 0 3px 0 -1px var(--surface), 0 3px 0 var(--line);
   overflow-wrap: anywhere;
 }
-:local(.studentRow):nth-child(4n + 2):not([data-ink]), [data-ink="blue"] { --pen: #385c77; --wash: #c9e1ed; }
-:local(.studentRow):nth-child(4n + 3):not([data-ink]), [data-ink="green"] { --pen: #42644a; --wash: #d1e3bb; }
-:local(.studentRow):nth-child(4n + 4):not([data-ink]), [data-ink="berry"] { --pen: #784365; --wash: #efd2db; }
-.student-sketch { color: var(--pen); pointer-events: none; }
-:local(.studentRow) > .student-sketch {
+:local(.studentRow):nth-child(4n + 2) { --pen: #385c77; --wash: #c9e1ed; }
+:local(.studentRow):nth-child(4n + 3) { --pen: #42644a; --wash: #d1e3bb; }
+:local(.studentRow):nth-child(4n + 4) { --pen: #784365; --wash: #efd2db; }
+.student-sketch {
   position: absolute;
   top: 18px;
   right: calc(var(--pad) - 4px);
   width: var(--drawing);
+  color: var(--pen);
+  pointer-events: none;
 }
-:local(.studentRow) h3, :local(.studentRow) small, .student-favorite { margin: 0 var(--drawing) 0 0; }
+:local(.studentRow) h3, :local(.studentRow) small { margin: 0 var(--drawing) 0 0; }
 :local(.studentRow) h3 { font: 600 44px/1.12 var(--hand); color: var(--pen); }
 :local(.studentRow) small { margin-top: 5px; font: 400 15px/1.45 var(--sans); }
-.student-favorite {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 6px;
-  color: var(--pen);
-  font: 500 15px/1.35 var(--sans);
-}
-.student-favorite svg { flex: none; width: 17px; height: 17px; fill: var(--wash); }
-.field.card-interest {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 4px 12px;
-  margin-top: 8px;
-  color: var(--pen);
-  font: 500 14px/1.35 var(--sans);
-}
-.card-interest .student-sketch { grid-area: 1 / 2 / 3 / 3; width: 84px; }
-.field.card-interest select { grid-column: 1; color: var(--pen); border-color: currentColor; font-size: 18px; }
 .student-sessions {
   display: grid;
   gap: 6px;

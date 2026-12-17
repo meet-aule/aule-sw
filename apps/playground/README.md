@@ -30,12 +30,14 @@ signed out leads there after the sign-in. `?billing=return`, where a payment
 comes back and where a plan's notice links, opens billing and asks the
 provider once. «Documentación» opens the guides' index in the page's
 language. Each card has a handwritten name and actions for starting,
-summaries and settings. The first saved interest sets the drawing and ink.
-Both the initial questions and Settings preview that choice. Choosing another
-favourite moves it to the front of the existing list when saved. Other
-interests keep their relative order. A custom interest has a shooting star.
-Without interests, drawings follow list order. The student's tutor mascot
-is independent. The sidebar shows the plan balance above the profile. The profile
+summaries and settings. On each visit the heading follows the local clock,
+the weekday and a few special dates. An open session takes priority.
+
+With memory consent, the server maps the newest preference in the last 20
+memories to one of twelve drawings. Only the drawing key reaches the home.
+Without a match or if the read fails, cards use drawings in list order.
+Neither the profile interests nor the tutor mascot chooses the drawing.
+The sidebar shows the plan balance above the profile. The profile
 opens the legal links, live build details and sign-out. Below 1024 px the
 balance fits beside the icons as a count, with details inside the profile.
 Hover or focus an icon with the keyboard to see its name. Escape dismisses
@@ -56,7 +58,8 @@ family questions alone preserves the existing profile's grade.
 Starting a new student's first session opens the three optional questions
 before the hand-off. Choosing Start later saves the profile and returns home.
 For an existing student with empty interests and no note, Start opens the
-same questions unless the student has an open session. A profile that could
+same questions unless the student has an open session or a recognized
+preference from a conversation. A profile that could
 not be read is never treated as empty.
 
 The adult can select interests, up to two goals and a tone. Back keeps the

@@ -6,8 +6,7 @@
 
 import type { Student } from "./account.ts";
 import { INTERESTS, MAX_INTERESTS, TONES, type MethodChoices, type Known } from "./contracts/student.ts";
-import { count, locale, t } from "./i18n.ts";
-import { editorLikes, favoriteFirst, interestName } from "./interests.ts";
+import { count, t } from "./i18n.ts";
 import { getAccount } from "./screens.ts";
 import { NAME_MIN, NICKNAME_MAX, clean, watchField } from "./typed.ts";
 
@@ -29,6 +28,9 @@ export const SUBJECTS = ["matematica", "comunicacion", "ciencia", "personal_soci
 
 /** A grade's name in the page's language. */
 export const gradeName = (grade: string) => t(`grade.${grade}`);
+
+/** An interest as the page shows it: one it offers, in the page's language; a family's own, as they wrote it. */
+const interestName = (interest: string) => t(`interest.${interest}`) || interest;
 
 export { call, say } from "./api.ts";
 import { call, say } from "./api.ts";
@@ -66,14 +68,6 @@ export function chip(type: "checkbox" | "radio", name: string, value: string, te
 
 const checked = (name: string) =>
   [...document.querySelectorAll<HTMLInputElement>(`input[name="${name}"]:checked`)].map((input) => input.value);
-
-/** The details below the name on a student card. */
-export function describe(student: Student) {
-  const parts = [];
-  if (student.grade) parts.push(gradeName(student.grade));
-  if (student.tone && student.tone !== "calido") parts.push(t("home.tone", { tone: t(`tone.${student.tone}`).toLocaleLowerCase(locale()) }));
-  return parts.join(" · ");
-}
 
 let editing: Student | null = null;
 let done: (id: string | null) => void = () => {};
@@ -272,7 +266,6 @@ function fill(student: Student, subjects: string[] | null) {
   // The student's own come first and keep their order: the first ones are
   // what the tutor reaches for.
   const liked = student.interests ?? [];
-  editorLikes.set({ interests: liked });
   $("student-interests").replaceChildren(
     ...[...new Set([...liked, ...INTERESTS])].map((interest) =>
       chip("checkbox", "interests", interest, interestName(interest), liked.includes(interest)),
@@ -313,7 +306,6 @@ export function openEditor(student: Student, subjects: string[] | null, finished
 /** Forgets the student being edited and empties the editor, as on signing out. */
 export function clearEditor() {
   editing = null;
-  editorLikes.set(editorLikes.initial);
   refreshMemoryPage = null;
   done = () => {};
   $("editor-title").textContent = "";
@@ -356,11 +348,6 @@ const studentName = watchField($("student-name"), $("student-name-typed"), typed
 const studentNote = watchField($("student-note"), $("student-note-typed"), typedWords);
 watchField($("interest-new"), $("interest-new-typed"), typedWords);
 
-function updateInterests() {
-  editorLikes.set({ interests: favoriteFirst(checked("interests"), editorLikes.get().interests[0]) });
-}
-
-$("student-interests").addEventListener("change", updateInterests);
 $("interest-add").addEventListener("click", () => {
   const interest = clean($("interest-new").value).toLowerCase();
   Object.assign($("interest-new-typed"), { hidden: true, textContent: "" });
@@ -371,7 +358,6 @@ $("interest-add").addEventListener("click", () => {
   );
   if (there) there.checked = true;
   else $("student-interests").append(chip("checkbox", "interests", interest, interest, true));
-  updateInterests();
   $("interest-new").value = "";
 });
 
@@ -387,7 +373,7 @@ export async function saveStudent(event: Event) {
   const student = editing;
   if (!student || $("save-student").disabled) return;
   say("");
-  const { interests } = editorLikes.get();
+  const interests = checked("interests");
   if (interests.length > MAX_INTERESTS) return say(t("common.too_many_likes"));
   const name = studentName();
   // A name that does not fit is said under it, and the field has the focus.

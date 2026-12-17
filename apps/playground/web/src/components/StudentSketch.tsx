@@ -2,7 +2,7 @@
 import type { ComponentChildren } from "preact";
 import type { INTERESTS } from "../contracts/student.ts";
 
-// Before the family picks interests, give each card its own drawing.
+// Give each card a different drawing while there is no remembered preference.
 const sketches = [
   // Saturn
   <>
@@ -108,30 +108,11 @@ const favorites = {
   </>,
 } satisfies Record<(typeof INTERESTS)[number], ComponentChildren>;
 
-const drawings = new Map(Object.entries({
-  ...favorites, deportes: favorites.fútbol, "animales y naturaleza": favorites.animales,
-  "espacio y ciencia": favorites["el espacio"], "música y arte": favorites.música, "libros e historias": favorites.cuentos,
-}));
-
-export function interestInk(interest?: string) {
-  if (!interest) return undefined;
-  if (["vóley", "el espacio", "videojuegos", "espacio y ciencia"].includes(interest)) return "blue";
-  if (["fútbol", "dinosaurios", "inventos", "deportes"].includes(interest)) return "green";
-  if (["música", "baile", "cuentos", "música y arte", "libros e historias"].includes(interest)) return "berry";
-  return "copper";
-}
-
-// A family's own words stay text next to a shooting star.
-const custom = <>
-  <path fill="var(--wash)" d="m75 9 9 20 23 3-16 16 4 22-20-11-20 11 4-22-17-15 23-4Z" />
-  <path d="M12 60q8-12 32-20M9 75q13-18 40-25M24 78l19-14m-10-50 2 6 6 2-6 2-2 5-2-5-6-2 6-2Zm68 43 5 3m-8 1 3 6" />
-</>;
-
-export function StudentSketch({ index = 0, interest }: { index?: number; interest?: string }) {
+export function StudentSketch({ index, interest }: { index: number; interest?: (typeof INTERESTS)[number] }) {
   return (
     <svg className="student-sketch" viewBox="0 0 120 90" fill="none" stroke="currentColor"
       stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-      {interest ? drawings.get(interest) ?? custom : sketches[index % sketches.length]}
+      {interest ? favorites[interest] : sketches[index % sketches.length]}
     </svg>
   );
 }
