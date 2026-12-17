@@ -110,11 +110,10 @@ test("motion stops for those who ask for less: the screens change without moving
   assert.match(reduced, /\.screen\.return/);
   assert.match(reduced, /animation: none/);
   assert.match(reduced, /\.orb/, "the tutor's dot stays still too, as before");
-  // A05's bar and the talk button's change without easing, and the coach line appears at once.
+  // A05's bar and the talk button's change without easing.
   for (const [selector, what] of [
     [/\.level span/, "transition: none"],
     [/\.talk-level span/, "transition: none"],
-    [/\.talk-coach/, "animation: none"],
   ] as const) {
     const rule = [...reduced.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, found]) => selector.test(found));
     assert.ok(rule, String(selector));
@@ -647,7 +646,7 @@ test("a microphone A05 cannot use is said in a status line, and its talk button 
   assert.match(html, /id="join-status"[^>]*role="status"/);
 });
 
-test("the talk bar keeps its label in a span of its own, next to its level, and its coach is a status above it", () => {
+test("the talk bar keeps its label next to its level and its coach is a status in the board's notice", () => {
   const talk = html.match(/<button[^>]*id="talk"[\s\S]*?<\/button>/)?.[0] ?? "";
   // The microphone, then the words (AUL-9, D58).
   assert.match(talk, /<span class="icon" data-icon="mic" aria-hidden="true"><\/span><span id="talk-label">Mantén pulsado para hablar<\/span>/);
@@ -655,12 +654,12 @@ test("the talk bar keeps its label in a span of its own, next to its level, and 
   const coach = html.match(/<p[^>]*\bid="talk-coach"[^>]*>/)?.[0] ?? "";
   assert.match(coach, /role="status"/);
   assert.doesNotMatch(coach, /\bhidden\b/, "never hidden, only empty");
-  assert.ok(html.indexOf('id="talk-coach"') < html.indexOf('id="talk"'), "right above the bar");
   // One wide bar under the board, in a row of the screen's own that nothing scrolls, at every
   // width (D58): a growing conversation or a tall exercise never pushes it out of reach (#152),
   // so nothing needs to be fixed over the page. With an open microphone its switch is in its place.
   const actions = html.slice(html.indexOf('<div class="session-actions">'), html.indexOf('<div class="talking">'));
-  assert.match(actions, /id="talk-coach"[\s\S]+id="talk"[\s\S]+id="mic"/);
+  assert.doesNotMatch(actions, /id="talk-coach"/);
+  assert.match(actions, /id="talk"[\s\S]+id="mic"/);
   assert.ok(html.indexOf('id="talk"') < html.indexOf('class="session-chat"'));
   const media = [...css.matchAll(/@media ([^{]+)\{((?:[^{}]*\{[^{}]*\})+)\s*\}/g)].map(([, query, body]) => [query.trim(), body]);
   assert.deepEqual(media.filter(([, body]) => /\.talk(-coach)?\b[^{]*\{[^}]*position: fixed/.test(body)).map(([query]) => query), []);
@@ -1330,6 +1329,7 @@ test("the session puts Aule's face in its card and what it draws on a whiteboard
   // the tile that swaps it with the board (D59).
   assert.deepEqual(Array.from(board.children, child => child.id || child.className), ["session-notice", "work", "board-reload", "tools-tab", "tools", "homework-big", "board-swap"]);
   assert.deepEqual(Array.from(board.querySelector(".session-notice")!.children, child => child.id || child.className), ["session-message", "session-help"]);
+  assert.ok(board.querySelector('.session-notice [data-message] > #talk-coach[role="status"]'));
   assert.deepEqual(Array.from(board.querySelector(".work")!.children, child => child.id), ["stage", "board-controls", "board-focus", "card"]);
   // The stage holds the board and the camera with its title, its line and its two buttons, in
   // that order: the line takes the keyboard's place right before «Listo».

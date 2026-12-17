@@ -582,32 +582,6 @@
   transition: width 80ms linear;
 }
 
-/* A web-only state of the talk button: the coach right above it, on a first run, and a hint
-   after a tap. A status that is never hidden, only empty; empty, it takes no room. */
-.talk-coach {
-  flex: 1 1 100%;
-  padding: 10px 14px;
-  border: 2px solid var(--device-ink);
-  border-radius: var(--device-radius);
-  background: var(--device-paper);
-  color: var(--device-ink);
-  font: 600 17px/1.35 var(--sans);
-  animation: coach-in 200ms ease-out;
-}
-
-.talk-coach:empty {
-  position: absolute;
-  padding: 0;
-  border: 0;
-  animation: none;
-}
-
-@keyframes coach-in {
-  from {
-    opacity: 0;
-  }
-}
-
 .type {
   display: flex;
   flex: none;
@@ -678,14 +652,10 @@
   }
 }
 
-/* With less motion asked for, the bars jump to each level and the coach appears at once. */
+/* With less motion asked for, the bars jump to each level. */
 @media (prefers-reduced-motion: reduce) {
   .level span,
   .talk-level span {
     transition: none;
-  }
-
-  .talk-coach {
-    animation: none;
   }
 }
