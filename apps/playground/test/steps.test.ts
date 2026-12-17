@@ -215,19 +215,19 @@ test("a plan the team gives at no cost, as the closed beta's, says its name and 
   for (const lang of ["es", "en"]) assert.doesNotMatch(planLine(beta, lang, now).text, /S\/|plan Aule|Aule plan/);
 });
 
-test("the plan line says the plan in its own words: «el plan Aule», S/59 al mes, 3 sesiones cada 7 días", () => {
+test("the sidebar gives the balance and end date, and an expired plan keeps the checkout terms", () => {
   const now = Date.parse("2026-11-23T12:00:00Z");
   const price = { amount_cents: 5900, currency: "PEN", sessions_per_week: 3 };
   // Paid subscriptions and access granted by the team have the same rolling allowance.
   for (const kind of ["paid", "granted"]) {
     const line = planLine({ plan: kind, ends_at: "2026-12-20T12:00:00Z", left: 2, allowed: 3, price }, "es", now);
     assert.equal(line.open, true);
-    assert.match(line.text, /^El plan Aule hasta el 20 de diciembre: te quedan 2 sesiones de 3 en estos 7 días\.$/, kind);
+    assert.equal(line.text, "2 de 3 sesiones disponibles\nHasta el 20 de diciembre", kind);
     assert.doesNotMatch(line.text, /regalado/);
   }
   const used = planLine({ plan: "granted", ends_at: "2026-12-20T12:00:00Z", left: 0, allowed: 3, price }, "es", now);
   assert.equal(used.open, false);
-  assert.match(used.text, /ya usaste las 3 sesiones de estos 7 días; cada una vuelve a los 7 días de usarla\.$/);
+  assert.equal(used.text, "0 de 3 sesiones disponibles. Cada sesión se recupera a los 7 días de usarla.\nHasta el 20 de diciembre");
   assert.deepEqual(planLine({ plan: "none", left: 0, allowed: 0, price }, "es", now), {
     text: "Tu prueba gratis terminó. El plan Aule cuesta S/59 al mes e incluye 3 sesiones cada 7 días. Abre «Pagos» para ver tus opciones.",
     open: false,

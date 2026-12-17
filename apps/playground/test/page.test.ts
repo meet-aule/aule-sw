@@ -53,9 +53,9 @@ test("the Andean layer is gone, and the favicon and touch icons stay", () => {
   for (const trace of ["border-image", "--iron", "--parchment", ".dancers", "@keyframes jig", "signin-mascot"]) {
     assert.ok(!css.includes(trace), trace);
   }
-  // Pixel rendering is reserved for the faces. The lobby's corner had an old reading cuy beside the face
-  // the student chose, which read as a second Aule (AUL-59): it is gone.
-  assert.equal(css.split("pixelated").length - 1, 1);
+  // Only faces and the family's sketches get the pixel treatment. Keep a second mascot out of the lobby (AUL-59).
+  assert.equal(css.split("pixelated").length - 1, 2);
+  assert.match(css, /\.student-sketch,\s*\.student-add canvas \{[^}]*image-rendering: pixelated;[^}]*filter: url\(#flat\);/);
   assert.doesNotMatch(css, /#a05-title::after|cuy-read\.png/);
   assert.match(css, /\.face-box\.pixels > wobnimo-mascot \{[^}]*image-rendering: pixelated;/);
   assert.ok(!/class="dancers"|signin-tabs|signin-mascot/.test(html));
@@ -728,7 +728,7 @@ test("the family's pages share one sidebar of links, written once outside the sc
   // Hidden as written: no screen is the family's until a script says who is signed in.
   assert.match(aside, /^<aside [^>]*\shidden>/);
   assert.ok(html.indexOf(aside) < html.indexOf("<main>"), "before the screens, so it comes first for a keyboard");
-  assert.match(nav, /<nav aria-label="Familia" data-i18n-attr="aria-label:nav.label">/);
+  assert.match(nav, /<nav id="family-links" aria-label="Familia" data-i18n-attr="aria-label:nav.label">/);
   // Each page is a link with an address of its own: it opens in a new tab, and works as a link before any script runs.
   for (const [page, href, words] of [["home", "./", es.nav.home], ["billing", "?page=billing", es.nav.billing], ["account", "?page=account", es.nav.account]]) {
     assert.match(nav, new RegExp(`<a data-family-page="${page}" href="${href.replace("?", "\\?")}">\\s*<svg[^>]+aria-hidden="true"[^>]*>[\\s\\S]*?</svg>\\s*<span class="sr-only" data-i18n="nav.${page}">${words}</span>\\s*</a>`), page);
@@ -808,7 +808,7 @@ test("the wordmark is Aule's logo: one image named «Aule» at the head of every
   }
   // The paper screens and the purpose picker carry a wordmark. The family's five screens leave it to
   // the sidebar beside them, which has it at its head (D56).
-  assert.match(html, /<aside [^>]*id="family-sidebar"[^>]*>\s*<p class="wordmark">/);
+  assert.match(html, /<aside [^>]*id="family-sidebar"[^>]*>\s*<header class="family-bar">\s*<p class="wordmark">/);
   const starts = [...html.matchAll(/<section class="[^"]*" data-screen="([\w-]+)" data-surface="(\w+)"/g)];
   assert.deepEqual(starts.map(([, id]) => id), Object.keys(SCREENS));
   starts.forEach(({ 1: id, 2: surface, index }, at) => {
@@ -1222,7 +1222,7 @@ test("the home says what each child did in their latest sessions, facts only, an
   assert.doesNotMatch(draw, /innerHTML/);
   assert.match(blocks(home, "onAccount((account) =>").join("\n"), /sessionsOf\.clear\(\)/);
   // A whole 44 px target.
-  assert.match(rules(css).find(([selector]) => selector.replace(/\/\*[\s\S]*?\*\//g, "").trim() === ".student-summaries")?.[1] ?? "", /min-height: 44px;/);
+  assert.match(rules(css).find(([selector]) => selector.replace(/\/\*[\s\S]*?\*\//g, "").trim() === ".student-actions button")?.[1] ?? "", /min-height: 44px;/);
   const editor = html.slice(html.indexOf('data-screen="editor"'), html.indexOf('data-screen="a02"'));
   assert.doesNotMatch(editor, /id="past"|id="past-title"/);
   assert.ok(html.includes('data-screen="summaries"'));
@@ -1269,11 +1269,9 @@ test("the name is inline on the code screen and never stored on the device (D42)
   assert.match(scripts["screens/Code/Code.tsx"], /id="email-name"[\s\S]*?value=\{state\.name\}/);
 });
 
-test("the home still offers the same link to three select-only questions", () => {
-  assert.equal(es.home.interview, "Cuéntale a Aule sobre {name}");
-  // A whole target, 44 px tall, as every paper control is (D21).
-  assert.match(css.match(/(?:^|}|\*\/)\s*\.student-interview \{([^}]*)\}/)?.[1] ?? "", /min-height: 44px;/);
-  assert.deepEqual([es.common.save_failed, es.interview.thanks], ["No se pudo guardar. Inténtalo otra vez.", "Gracias. Aule ya sabe más de {name}."]);
+test("three optional select-only questions precede study without a separate link in each row", () => {
+  assert.doesNotMatch(scripts["screens/FamilyHome/StudentRow.tsx"], /data-interview|student-interview/);
+  assert.equal(es.common.save_failed, "No se pudo guardar. Inténtalo otra vez.");
   const { DOMParser } = testWindow();
   const document = new DOMParser().parseFromString(html, "text/html");
   const steps = [...document.querySelectorAll('section[data-screen^="family-"]')];
@@ -1281,6 +1279,7 @@ test("the home still offers the same link to three select-only questions", () =>
   for (const step of steps) {
     assert.ok(step.querySelector(".screen-head [data-back]"));
     assert.ok(step.querySelector(".progress:not(.plain)"));
+    assert.equal(step.querySelector('[data-i18n="interview.skip"]')?.textContent, "Omitir por ahora");
     assert.ok(step.querySelector("button.primary"));
     assert.equal(step.querySelectorAll("h2").length, 1);
     assert.ok(step.querySelectorAll(".question-help").length <= 1);
@@ -1553,7 +1552,9 @@ test("the session is the screen's height: the board's page scrolls inside its fr
   assert.doesNotMatch(css, /max-height: 50vh/);
   const sticky = rules(css).filter(([, body]) => /position: sticky/.test(body)).map(([selector]) => selector).sort();
   assert.deepEqual(sticky, [
+    "#family-sidebar",
     ".board-answer > .keypad-field",
+    ".family-bar",
     ".whiteboard[data-review] .work > .board-controls",
   ]);
   // A card is always whole: it neither shrinks nor scrolls in a box of its own.

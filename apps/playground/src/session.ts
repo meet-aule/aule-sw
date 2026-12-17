@@ -36,6 +36,7 @@ export async function platform(
   token?: string,
   method?: "DELETE" | "PUT",
   more: Record<string, string> = {},
+  timeoutMs = 10_000,
 ): Promise<unknown> {
   const response = await fetch(`${settings.platform!.url}${path}`, {
     method: method ?? (body === undefined ? "GET" : "POST"),
@@ -47,7 +48,7 @@ export async function platform(
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const answer = (await response.json().catch(() => ({}))) as { error?: { code?: unknown; message?: string } };
   if (!response.ok) {

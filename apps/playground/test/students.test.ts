@@ -6,6 +6,7 @@ import { after, before, beforeEach, test } from "node:test";
 import { readSettings } from "../src/config.ts";
 import { createPlayground } from "../src/server.ts";
 import { objectiveFrom, profileFrom } from "../src/students.ts";
+import { rememberedSketch } from "../src/student-sketch.ts";
 import { readTeachingContent } from "../src/teaching-content.ts";
 import { COMPLETE } from "./fixtures.ts";
 import { GRADES, INTERESTS } from "../web/src/contracts/student.ts";
@@ -27,6 +28,8 @@ const SUBJECTS = ["matematica", "comunicacion", "ciencia", "personal_social", "i
 let recentReviews: unknown[] | null = [];
 const seen: { method: string; path: string; auth: string | undefined; body: unknown }[] = [];
 let keepsSubjects = true;
+let memoryConsent = true;
+let memories: unknown[] | null = [];
 // Whether the platform has methods a student's school may teach with (AUL-19), and what it sends of them.
 let keepsMethods = false;
 const METHODS = [
@@ -98,7 +101,7 @@ const platform = createServer(async (request, response) => {
     return answer(422, { error: { code: refusedName, message: "the platform's own words" } });
   }
   if (path === `/v1/children/${LIAM}` && method === "GET") {
-    return answer(200, { child: liam(), consent: { voice: true, memory: true, transcripts: false }, relationship: "GRMTH" });
+    return answer(200, { child: liam(), consent: { voice: true, memory: memoryConsent, transcripts: false }, relationship: "GRMTH" });
   }
   if (path === `/v1/children/${LIAM}` && method === "PUT") return answer(200, liam());
   if (path === `/v1/children/${LIAM}/tutor_mascot` && method === "PUT") return answer(200, { ...liam(), tutor_mascot: body.mascot });
@@ -120,6 +123,9 @@ const platform = createServer(async (request, response) => {
         { skill_id: "c", name: "Restar hasta 10", reason: "in_progress" },
       ],
     });
+  }
+  if (path === `/v1/children/${LIAM}/memories?limit=20`) {
+    return memories ? answer(200, { memories }) : answer(503, {});
   }
   if (path === `/v1/children/${LIAM}/memories?limit=20&groups=true`) {
     return answer(200, {
@@ -190,6 +196,8 @@ after(() => {
 });
 beforeEach(() => {
   seen.length = 0;
+  memoryConsent = true;
+  memories = [];
   keepsSubjects = true;
   keepsMethods = false;
 });
@@ -310,6 +318,37 @@ test("the account lists each student as the family set them up, and the subjects
   assert.ok(!JSON.stringify(body).includes("from the team"));
   assert.ok(!JSON.stringify(body).includes("2016"));
   assert.ok(seen.slice(1).every((call) => call.auth === `Bearer ${TOKEN}`), "every call is the guardian's own");
+});
+
+test("a card follows a consented conversation, independently of profile interests, without sending memory text", async () => {
+  const account = async () => (await fetch(`${base}/api/account`, { headers: { Cookie: COOKIE } })).json();
+  memories = [{ id: MEMORY, kind: "preference", content: "Le encanta el tiranosaurio." }];
+  memoryConsent = false;
+  assert.equal((await account()).students[0].sketch, undefined);
+  assert.ok(!seen.some(call => call.path.includes("/memories")));
+  memoryConsent = true;
+  const body = await account();
+  assert.equal(body.students[0].sketch, "dinosaurios");
+  assert.deepEqual(body.students[0].interests, ["fútbol", "robots"]);
+  assert.equal(body.students[1].sketch, undefined);
+  assert.ok(!JSON.stringify(body).includes("tiranosaurio"));
+  assert.ok(!JSON.stringify(body).includes(MEMORY));
+  assert.deepEqual(seen.filter(call => call.path.includes("/memories")), [
+    { method: "GET", path: `/v1/children/${LIAM}/memories?limit=20`, auth: `Bearer ${TOKEN}`, body: null },
+  ]);
+  memories = [{ kind: "preference", content: "Loves singing." }];
+  assert.equal((await account()).students[0].sketch, "música");
+  memories = null;
+  assert.equal((await account()).students[0].sketch, undefined);
+});
+
+test("only a current, recognizable preference supplies a sketch", () => {
+  const old = { kind: "preference", content: "Le gusta el FÚTBOL." };
+  assert.equal(rememberedSketch([{ kind: "struggle", content: "leer" }, { ...old, related_to: MEMORY, content: "Piano" }, old]), "fútbol");
+  for (const content of ["No le gusta el fútbol.", "Doesn’t like dogs", "Le gusta otra cosa.", 5]) {
+    assert.equal(rememberedSketch([{ kind: "preference", content }, old]), undefined);
+  }
+  for (const topic of INTERESTS) assert.equal(rememberedSketch([{ kind: "preference", content: topic }]), topic);
 });
 
 test("a platform that keeps no subjects is shown as one", async () => {

@@ -31,9 +31,9 @@ async function openQuestions(page: Page, lang: "es" | "en" = "es", onSave?: (att
       });
     }
   });
-  await page.route("**/api/account", route => route.fulfill({ json: { signed_in: true, students: [student] } }));
+  await page.route("**/api/account", route => route.fulfill({ json: { signed_in: true, students: [student], subjects: ["matematica"] } }));
   await page.route("**/api/session/recovery", route => route.fulfill({ json: { available: false } }));
-  await page.route("**/api/student/sessions", route => route.fulfill({ json: { sessions: [] } }));
+  await page.route("**/api/student/sessions", route => route.fulfill({ json: { sessions: [{ day: "2026-01-01", minutes: 6 }] } }));
   await page.route("**/api/student/save", async route => {
     const body = route.request().postDataJSON();
     writes.push(body);
@@ -42,8 +42,9 @@ async function openQuestions(page: Page, lang: "es" | "en" = "es", onSave?: (att
     await route.fulfill({ json: student });
   });
   await page.goto(`./?lang=${lang}`);
-  const link = page.locator("[data-interview]");
-  await expect(link).toHaveText(lang === "es" ? "Cuéntale a Aule sobre Demo" : "Tell Aule about Demo");
+  const link = page.locator(".student-go");
+  await expect(link).toHaveAccessibleName(lang === "es" ? "Empezar con Demo" : "Start with Demo");
+  await expect(page.locator("[data-interview]")).toHaveCount(0);
   expect(clips).toEqual([]);
   await link.click();
   await expect(page.locator("#family-likes-title")).toBeVisible();
@@ -74,9 +75,7 @@ for (const lang of ["es", "en"] as const) {
     await expect(primary(page)).toHaveText(es ? "Listo" : "Done");
     expect(writes).toEqual([]);
     await primary(page).click();
-    await expect(page.locator("#home-title")).toBeVisible();
-    await expect(page.locator("#message")).toHaveText(es ? "Gracias. Aule ya sabe más de Demo." : "Thank you. Aule now knows more about Demo.");
-    await expect(page.locator("[data-interview]")).toHaveCount(0);
+    await expect(page.locator("#a04-title")).toBeVisible();
     expect(writes).toEqual([{
       student_id: "synthetic", scope: "preferences", interests: ["fútbol", "música"], tone: "jugueton",
       note: es ? "Ayuda con las tareas. Prepararse para los exámenes." : "Help with homework. Prepare for exams.",
@@ -148,7 +147,8 @@ test("Back keeps choices within the limits and returning home forgets the draft"
   await page.goBack();
   await page.goBack();
   await step.locator("[data-back]").click();
-  await page.locator("[data-interview]").click();
+  await page.locator(".student-go").click();
+  await expect(page.locator("#family-likes-title")).toBeVisible();
   await expect(step.getByRole("checkbox", { checked: true })).toHaveCount(0);
   expect(writes).toEqual([]);
 });
@@ -170,7 +170,7 @@ test("unavailable audio and a failed save keep the form usable and a double subm
   } finally {
     pending.resolve(true);
   }
-  await expect(page.locator("#home-title")).toBeVisible();
+  await expect(page.locator("#a04-title")).toBeVisible();
   expect(writes).toEqual([writes[0], writes[0]]);
   expect(writes[0]).toMatchObject({ interests: ["fútbol"], note: "", tone: "tranquilo" });
   expect(unexpected).toEqual([]);
@@ -224,4 +224,39 @@ test("a late clip cannot follow the family to the next step and only one recordi
     "open", "resume", "play expect", "stop expect", "play tone", "stop tone", "play thanks",
   ]);
   expect(unexpected).toEqual([]);
+});
+
+test("skipping keeps the chosen student, writes nothing and Back does not replay the questions", async ({ page }) => {
+  const { writes } = await openQuestions(page);
+  await screen(page).locator("label.chip").first().click();
+  await primary(page).click();
+  await screen(page).getByRole("button", { name: "Omitir por ahora" }).click();
+  await expect(page.locator("#a04-title")).toBeVisible();
+  await page.goBack();
+  await expect(page.locator("#home-title")).toBeVisible();
+  await page.locator(".student-go").click();
+  await expect(page.locator("#a04-title")).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+test("a pending recovery check cannot divert a returning student to the questions", async ({ page }) => {
+  const student = { id: "synthetic", name: "Demo", language: "es", interests: [], note: "" };
+  const recovery = Promise.withResolvers<void>();
+  await page.route("**/api/account", route => route.fulfill({ json: { signed_in: true, students: [student] } }));
+  await page.route("**/api/student/sessions", route => route.fulfill({ json: { sessions: [] } }));
+  await page.route("**/api/session/recovery", async route => {
+    await recovery.promise;
+    await route.fulfill({ json: { available: true, student_id: student.id, session_id: "synthetic-session" } });
+  });
+  await page.goto("./?lang=es");
+  try {
+    await page.locator(".student-go").click();
+    await expect(page.locator("#family-likes-title")).toBeHidden();
+  } finally {
+    recovery.resolve();
+  }
+  // The lobby checks again while it draws the mascot choices.
+  await expect(page.locator("#a05-title")).toBeVisible();
+  await expect(page.locator("#resume")).toBeVisible();
+  await expect(page.locator("#a05-title")).toHaveText("¿Seguimos donde nos quedamos?");
 });

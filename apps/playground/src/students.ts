@@ -5,6 +5,7 @@
 import { LANGUAGES, type Settings } from "./config.ts";
 import { PlatformError, platform, type Session, type SessionLanguages } from "./session.ts";
 
+import { rememberedSketch } from "./student-sketch.ts";
 import { localeOf } from "../web/src/i18n.ts";
 import {
   INTERESTS, MAX_INTERESTS, GRADES, TONES, MASCOTS, SUBJECTS, OBJECTIVE_KINDS, RELATIONSHIPS, END_REASONS,
@@ -226,6 +227,20 @@ export async function readStudent(settings: Settings, token: string, id: string)
   return studentOf(kept.child, kept.consent, kept.relationship);
 }
 
+// Only enrich the family list. Profile reads, edits and session startup never need the drawing.
+async function withSketch(settings: Settings, token: string, student: Student): Promise<Student> {
+  if (!student.remembers) return student;
+  try {
+    const answer = await platform(settings, `${pathOf(student.id)}/memories?limit=${MAX_MEMORIES}`,
+      undefined, token, undefined, {}, 500) as { memories?: unknown };
+    const sketch = rememberedSketch(answer.memories);
+    if (sketch) return { ...student, sketch };
+  } catch {
+    // The drawing is optional, including on an older or slow platform.
+  }
+  return student;
+}
+
 /** Each student of a family as the page shows them; one that cannot be read keeps only its name. */
 export function readStudents(
   settings: Settings,
@@ -234,7 +249,7 @@ export function readStudents(
 ): Promise<({ id: string; name: string } | Student)[]> {
   return Promise.all(
     list.map((student) =>
-      readStudent(settings, token, student.id).catch((error: unknown) => {
+      readStudent(settings, token, student.id).then(profile => withSketch(settings, token, profile)).catch((error: unknown) => {
         if (error instanceof PlatformError) return student;
         throw error;
       }),
