@@ -3,7 +3,8 @@
 import type { VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { writtenIn } from "./hooks.ts";
-import { SOURCE } from "./i18n.ts";
+import { LANGUAGES, SOURCE } from "./i18n.ts";
+import manifest from "./ssr/manifest.json";
 import { Documentation } from "./pages/Documentation.tsx";
 import { FamilyGuide } from "./pages/FamilyGuide.tsx";
 import { PhonePhoto } from "./pages/PhonePhoto.tsx";
@@ -33,6 +34,10 @@ function documentHtml(page: VNode): string {
 export function documents(): Record<string, string> {
   return {
     "index.html": documentHtml(<Playground />),
+    "index-en.html": documentHtml(<Playground language="en" />),
+    ...Object.fromEntries(Object.values(LANGUAGES).map(({ language, page }) => [
+      page.manifest, JSON.stringify({ ...manifest, lang: language.locale, description: page.install }),
+    ])),
     "docs.html": documentHtml(<Documentation />),
     "resources.html": documentHtml(<Resources />),
     "guia.html": documentHtml(<FamilyGuide language="es" />),

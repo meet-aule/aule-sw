@@ -19,6 +19,7 @@ function render() {
   const options = listTeachingResources(teachingContent, language());
   const pack = teachingResource(teachingContent, selected, language()) ?? teachingResource(teachingContent, options[0]?.id, language());
   if (!pack) {
+    document.title = `Aule · ${t("resources.title")}`;
     picker.disabled = true;
     return;
   }

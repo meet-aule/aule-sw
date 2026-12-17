@@ -116,6 +116,8 @@ export default {
 
   page: {
     title: "Aule · Your AI tutor",
+    install: "Your AI tutor. Talk to Aule and show it your notebook.",
+    manifest: "manifest-en.webmanifest",
     description: "Aule, the AI tutor that talks with your child by voice and practises maths without giving away the answer.",
     // The card of a shared link (og: in the head): few words, and the brand image in this language.
     card: "Your child practises maths by voice.",
@@ -1050,6 +1052,9 @@ export default {
   footer: {
     privacy: "Privacy",
     terms: "Terms",
+    engine: "engine {commit}",
+    tutor: "tutor {commit}",
+    unsubscribe: "Unsubscribe",
   },
 
   phone: {

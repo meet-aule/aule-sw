@@ -32,21 +32,15 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-// A copied link can carry a language even when the reader has a different browser preference.
-function updateDestinations() {
-  for (const link of document.querySelectorAll<HTMLAnchorElement>("[data-docs-link]")) {
-    const target = new URL(link.href);
-    target.searchParams.set("lang", language());
-    link.href = target.href;
-  }
+function updateGuide() {
   document.querySelector<HTMLAnchorElement>("[data-family-guide]")!.href = language() === "en" ? "guide" : "guia";
 }
 const copyStatus = document.getElementById("docs-copy-status")!;
 onLanguage(() => {
-  updateDestinations();
+  updateGuide();
   copyStatus.textContent = "";
 });
-updateDestinations();
+updateGuide();
 
 function markSection() {
   const top = document.querySelector(".docs-header")!.getBoundingClientRect().bottom + 30;

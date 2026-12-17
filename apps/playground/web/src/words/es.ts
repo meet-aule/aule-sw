@@ -125,6 +125,8 @@ export default {
 
   page: {
     title: "Aule · Tu tutor con IA",
+    install: "Tu tutor con IA: habla por voz y muéstrale tu cuaderno.",
+    manifest: "manifest.webmanifest",
     description: "Aule, el tutor con IA que conversa por voz con tu hijo y practica matemática sin darle la respuesta.",
     // The card of a shared link (og: in the head): few words, and the brand image in this language.
     card: "Tu hijo practica matemática por voz.",
@@ -1166,6 +1168,9 @@ export default {
   footer: {
     privacy: "Privacidad",
     terms: "Términos",
+    engine: "motor {commit}",
+    tutor: "tutor {commit}",
+    unsubscribe: "Dejar de recibir avisos",
   },
 
   // The page a phone opens from the QR on a session's screen to send the homework's

@@ -73,6 +73,7 @@ import { RecoveryTickets, recoveryCookie, recoveryTicket, resumeToken, STATUS_GR
 import { paymentRequest } from "./payments.ts";
 import { reportOf } from "./ai-report.ts";
 import { CLIPS } from "../web/src/contracts/voice.ts";
+import { languageNamed } from "../web/src/i18n.ts";
 import { matchesPractice } from "../web/src/practice-intent.ts";
 import { readTeachingContent } from "./teaching-content.ts";
 import { unsubscribe } from "./unsubscribe.ts";
@@ -115,6 +116,7 @@ const OWN_SCRIPTS = new Set([
 
 const STATIC: Record<string, AssetSource> = {
   "/": { file: new URL("index.html", publicDir), type: "text/html; charset=utf-8" },
+  "/?lang=en": { file: new URL("index-en.html", publicDir), type: "text/html; charset=utf-8" },
   "/docs": { file: new URL("docs.html", publicDir), type: "text/html; charset=utf-8" },
   "/docs.css": { file: new URL("docs.css", publicDir), type: "text/css; charset=utf-8" },
   "/resources": { file: new URL("resources.html", publicDir), type: "text/html; charset=utf-8" },
@@ -133,6 +135,7 @@ const STATIC: Record<string, AssetSource> = {
   "/icon-512.png": { file: new URL("icon-512.png", publicDir), type: "image/png" },
   "/icon-maskable-512.png": { file: new URL("icon-maskable-512.png", publicDir), type: "image/png" },
   "/manifest.webmanifest": { file: new URL("manifest.webmanifest", publicDir), type: "application/manifest+json" },
+  "/manifest-en.webmanifest": { file: new URL("manifest-en.webmanifest", publicDir), type: "application/manifest+json" },
   // The one-page guide the team sends families, in Spanish and in English.
   "/guia": { file: new URL("guia.html", publicDir), type: "text/html; charset=utf-8" },
   "/guide": { file: new URL("guide.html", publicDir), type: "text/html; charset=utf-8" },
@@ -1142,7 +1145,10 @@ export function createPlayground(
         if (path === "/api/session" && guardianToken(request)) return signedIn(path, request, response);
         return session(path, request, response);
       }
-      const asset = reading ? await assetFor(SESSION_PAGE.test(path) ? "/" : path) : undefined;
+      // Shared links need their card and manifest before a browser runs the language picker.
+      const entry = path === "/" || SESSION_PAGE.test(path);
+      const entryPage = entry && languageNamed(url.searchParams.get("lang")) === "en" ? "/?lang=en" : "/";
+      const asset = reading ? await assetFor(entry ? entryPage : path) : undefined;
       if (asset) {
         // A fingerprinted address is kept for a year and any other file is
         // checked against its ETag on every load. A page is never kept, so it

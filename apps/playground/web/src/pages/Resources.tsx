@@ -15,7 +15,7 @@ export function Resources() {
       <body>
         <main className={`guide ${styles.resourceGuide}`}>
           <header className="guide-head">
-            <a className="wordmark" href="./"><img src="aule-logo.svg" alt="Aule" width="81" height="40" /></a>
+            <a className="wordmark" href="./" data-language-link=""><img src="aule-logo.svg" alt="Aule" width="81" height="40" /></a>
             <div className="language" data-language="" hidden></div>
           </header>
           <div className={styles.resourcePicker}>
@@ -55,7 +55,7 @@ export function Resources() {
           <noscript>Activa JavaScript para escoger una actividad. Enable JavaScript to choose an activity.</noscript>
           <footer className={styles.guideFoot}>
             <span><span data-i18n="resources.source">Material original de Aule</span> · <a href="license.txt" data-i18n="resources.license">Licencia Apache 2.0</a></span>
-            <a className="link" href="./" data-i18n="resources.home">Volver a Aule</a>
+            <a className="link" href="./" data-language-link="" data-i18n="resources.home">Volver a Aule</a>
           </footer>
         </main>
         <Footer translated />

@@ -42,6 +42,12 @@ let linked = languageNamed(new URLSearchParams(location.search).get("lang"));
 /** Writes the markup's words in the interface's language, and says which it is to the browser. Preact says its own. */
 function write() {
   document.documentElement.lang = language();
+  // The next page must keep a shared link's language even if the browser remembers a different one.
+  for (const link of document.querySelectorAll<HTMLAnchorElement>("[data-language-link]")) {
+    const target = new URL(link.href);
+    target.searchParams.set("lang", language());
+    link.href = target.href;
+  }
   for (const element of document.querySelectorAll<HTMLElement>("[data-i18n]")) if (!drawnByPreact(element)) element.textContent = t(element.dataset.i18n);
   for (const element of document.querySelectorAll<HTMLElement>("[data-i18n-attr]")) {
     if (drawnByPreact(element)) continue;
