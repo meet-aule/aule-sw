@@ -1,5 +1,6 @@
 import styles from "../../Playground.module.css";
-import { StudentSketch } from "./StudentSketch.tsx";
+import { interestInk, StudentSketch } from "../../components/StudentSketch.tsx";
+import { interestName } from "../../interests.ts";
 import { FamilyIcon as Icon } from "../../components/FamilyIcon.tsx";
 import { describe, edit, openSummaries, startStudy } from "../../home.ts";
 import { useLanguage, useT } from "../../hooks.ts";
@@ -12,11 +13,16 @@ export function StudentRow({ student, index, open, sessions }: { student: Studen
   const language = useLanguage();
   const named = { name: student.name };
   const details = describe(student);
+  const favorite = student.interests?.[0];
   return (
-    <li className={styles.studentRow} data-student={student.id}>
-      <StudentSketch index={index} />
+    <li className={styles.studentRow} data-student={student.id} data-ink={interestInk(favorite)}>
+      <StudentSketch index={index} interest={favorite} />
       <h3>{student.name}</h3>
       {details && <small>{details}</small>}
+      {favorite && <p className="student-favorite">
+        <Icon><path d="m12 2 3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1z" /></Icon>
+        {interestName(favorite)}
+      </p>}
       <ul className="student-sessions" aria-label={t("summary.list", named)} hidden={!sessions.length}>
         {sessions.map((facts, index) => {
           const { when, what } = sessionLine(facts, { language });

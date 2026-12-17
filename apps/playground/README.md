@@ -29,10 +29,13 @@ D56). The links are addresses: a reload stays on the page, and a link opened
 signed out leads there after the sign-in. `?billing=return`, where a payment
 comes back and where a plan's notice links, opens billing and asks the
 provider once. «Documentación» opens the guides' index in the page's
-language. Each student has a card with a handwritten name, a decorative
-pen drawing and actions for starting, summaries and settings. Drawings follow
-list order and never change the student's mascot. The sidebar shows the
-plan balance above the profile. The profile
+language. Each card has a handwritten name and actions for starting,
+summaries and settings. The first saved interest sets the drawing and ink.
+Both the initial questions and Settings preview that choice. Choosing another
+favourite moves it to the front of the existing list when saved. Other
+interests keep their relative order. A custom interest has a shooting star.
+Without interests, drawings follow list order. The student's tutor mascot
+is independent. The sidebar shows the plan balance above the profile. The profile
 opens the legal links, live build details and sign-out. Below 1024 px the
 balance fits beside the icons as a count, with details inside the profile.
 Hover or focus an icon with the keyboard to see its name. Escape dismisses

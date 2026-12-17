@@ -63,6 +63,10 @@ for (const lang of ["es", "en"] as const) {
     await expect(screen(page).getByRole("checkbox")).toHaveCount(12);
     await screen(page).locator("label.chip").first().click();
     await screen(page).locator('input[value="música"]').press("Space");
+    const favorite = screen(page).getByRole("combobox", { name: es ? "Su favorito para la tarjeta" : "Favourite for their card" });
+    await expect(favorite).toHaveValue("fútbol");
+    await favorite.selectOption("música");
+    const drawing = await screen(page).locator(".student-sketch").innerHTML();
     await primary(page).click();
     await expect(screen(page).locator("h2")).toHaveText(es ? "¿Qué esperas de Aule?" : "What do you want from Aule?");
     await screen(page).locator("label.pick").nth(1).click();
@@ -77,12 +81,15 @@ for (const lang of ["es", "en"] as const) {
     await primary(page).click();
     await expect(page.locator("#a04-title")).toBeVisible();
     expect(writes).toEqual([{
-      student_id: "synthetic", scope: "preferences", interests: ["fútbol", "música"], tone: "jugueton",
+      student_id: "synthetic", scope: "preferences", interests: ["música", "fútbol"], tone: "jugueton",
       note: es ? "Ayuda con las tareas. Prepararse para los exámenes." : "Help with homework. Prepare for exams.",
     }]);
     await expect.poll(files).toEqual([...expected, `${lang}/thanks.mp3`].sort());
     for (const clip of clips) expect(clip).toMatch(/\.mp3\?v=[0-9a-f]{12}$/);
     expect(await page.evaluate(() => Reflect.get(window, "attempts"))).toEqual([]);
+    await page.goBack();
+    await expect(page.locator(".student-favorite")).toHaveText(es ? "música" : "music");
+    expect(await page.locator("#student-list .student-sketch").innerHTML()).toEqual(drawing);
     expect(unexpected).toEqual([]);
   });
 

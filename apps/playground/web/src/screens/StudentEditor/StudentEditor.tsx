@@ -1,10 +1,18 @@
 import styles from "../../Playground.module.css";
+import { CardInterest } from "../../components/CardInterest.tsx";
+import { editorLikes } from "../../interests.ts";
+import { useStore } from "../../store.ts";
 import { GradeField } from "../../components/GradeField/GradeField.tsx";
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { useT } from "../../hooks.ts";
 import { removeStudent, saveStudent } from "../../students.ts";
 
 const RELATIONSHIPS = ["MTH", "FTH", "STPMTH", "STPFTH", "GRMTH", "GRFTH", "AUNT", "UNCLE", "SIB", "GUARD", "FAMMEMB"];
+
+function Favorite() {
+  const { interests } = useStore(editorLikes);
+  return <CardInterest interests={interests} onChoose={next => editorLikes.set({ interests: next })} />;
+}
 
 export function StudentEditor() {
   const t = useT();
@@ -45,6 +53,7 @@ export function StudentEditor() {
               <button type="button" className="small" id="interest-add" data-i18n="editor.add">{t("editor.add")}</button>
             </div>
             <p className={`small-help ${styles.typedNote}`} id="interest-new-typed" hidden></p>
+            <Favorite />
             <p className="small-help" data-i18n="editor.interests_help">{t("editor.interests_help")}</p>
           </fieldset>
           <fieldset className="group">

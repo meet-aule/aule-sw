@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
 import styles from "../../Playground.module.css";
+import { CardInterest } from "../../components/CardInterest.tsx";
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { INTERESTS, MAX_INTERESTS, TONES } from "../../contracts/student.ts";
 import { useT } from "../../hooks.ts";
@@ -70,6 +71,7 @@ function Choices({ step }: { step: "likes" | "expect" }) {
             );
           })}
         </div>
+        {likes && <CardInterest interests={picked} onChoose={interests => choose({ interests })} />}
       </fieldset>
     </Question>
   );

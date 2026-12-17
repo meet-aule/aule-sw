@@ -470,3 +470,47 @@ test("ten student cards keep distinct drawings and every action within reach", a
   await cards.last().getByRole("button", { name: "Configurar a Demo" }).click();
   await expect(page.locator("#student-grade")).toHaveValue("P2");
 });
+
+test("a card previews a favourite and saves it first without changing another student's interests", async ({ page }) => {
+  const students = ["synthetic1", "synthetic2"].map(id => ({
+    id, name: "Demo", grade: "P2", language: "es", interests: ["dibujo", "animales", "música"],
+  }));
+  await signedIn(page);
+  const writes: unknown[] = [];
+  await page.route("**/api/account", route => route.fulfill({ json: { ...family, students } }));
+  await page.route("**/api/student/save", route => {
+    const body = route.request().postDataJSON();
+    writes.push(body);
+    students[1].interests = body.interests;
+    return route.fulfill({ json: students[1] });
+  });
+  await page.goto("./?lang=es");
+  const card = page.locator('[data-student="synthetic2"]');
+  const edit = card.getByRole("button", { name: "Configurar a Demo" });
+  const picker = page.locator("#student-editor .card-interest");
+  const select = picker.getByRole("combobox");
+  await edit.click();
+  await expect(select).toHaveValue("dibujo");
+  await select.selectOption("música");
+  await page.goBack();
+  await expect(card.locator(".student-favorite")).toHaveText("dibujo");
+  expect(writes).toEqual([]);
+  await edit.click();
+  await expect(select).toHaveValue("dibujo");
+  await page.locator("#interest-new").fill("Ajedrez");
+  await page.locator("#interest-add").click();
+  await select.selectOption("ajedrez");
+  await expect(picker.locator("svg")).toBeVisible();
+  const star = await picker.locator("svg").innerHTML();
+  await page.locator('#student-interests input[value="ajedrez"]').press("Space");
+  await expect(select).toHaveValue("dibujo");
+  await select.selectOption("animales");
+  const cat = await picker.locator("svg").innerHTML();
+  expect(cat).not.toBe(star);
+  await page.locator("#save-student").click();
+  await expect(page.locator(".student-favorite")).toHaveText(["dibujo", "animales"]);
+  expect(writes).toEqual([expect.objectContaining({ student_id: "synthetic2", interests: ["animales", "dibujo", "música"] })]);
+  await page.reload();
+  await expect(card.locator(".student-favorite")).toHaveText("animales");
+  expect(await card.locator("svg.student-sketch").innerHTML()).toBe(cat);
+});
