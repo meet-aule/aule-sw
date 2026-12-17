@@ -12,8 +12,11 @@ have been told: the platform's checker found the answer incorrect, or the
 board's check found wrong an answer the student sent. Nothing is sent for
 "I don't know", a hint, a skip, the right amount in another form, an answer
 nothing could check, a question asked to find the level or a first meeting,
-which never say right or wrong. It carries nothing of what was said: an id of
-its own, unique to the answer, by which a screen marks it once.
+which never say right or wrong; nor for a slip in the student's own
+arithmetic (``claims``) or a result the homework verifier disagrees with,
+numbers picked out of free talk, where a misheard one would mark a right
+answer wrong. It carries nothing of what was said: an id of its own, unique
+to the answer, by which a screen marks it once.
 """
 
 import uuid

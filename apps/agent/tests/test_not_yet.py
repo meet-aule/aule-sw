@@ -1,7 +1,8 @@
 """The screen is told when an answer was checked and is not right yet: by code,
 once an answer, after the input gates and before the voice, as a right answer
 is told; and never for "I don't know", another form, an answer nothing could
-check, a question that finds the student's level or a first meeting.
+check, a question that finds the student's level, numbers picked out of free
+talk or a first meeting.
 
 The first part drives the tutor's own paths with stand-ins for the checker,
 the board and the gates. The last runs whole sessions through the real worker
@@ -10,7 +11,7 @@ the board and the gates. The last runs whole sessions through the real worker
 
 import asyncio
 import json
-from unittest.mock import AsyncMock, PropertyMock, patch
+from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
 import latency_harness as harness
 import pytest
@@ -19,8 +20,9 @@ from jsonschema import Draft202012Validator
 from test_board_answers import LINE, QUESTION, AnswerScreen, answer_of, checks_in, press_done
 from test_checks import ORDER, spoken, typed
 from test_latency_invariants import FAST, ORDINARY, POSE, scripted
+from test_own_arithmetic import ASKED, SLIPPED
 from test_platform import SESSION, Recorder
-from test_right_answer import RIGHT, WRONG, Screen, engine_turns
+from test_right_answer import PIZZA, RIGHT, WRONG, Screen, after, engine_turns
 from test_tutor import (
     ALLOW,
     HAZARD,
@@ -32,6 +34,7 @@ from test_tutor import (
     tool,
 )
 
+from aule_agent import homework_math as math
 from aule_agent import not_yet, right_answer, tutor
 from aule_agent.events import contracts_dir
 from aule_agent.platform import Platform
@@ -244,6 +247,42 @@ async def test_a_screen_that_fails_or_does_not_answer_costs_the_mark_and_never_t
 
         # The check still reaches the model, as its own call.
         assert [item.type for item in turn_ctx.items] == ["function_call", "function_call_output"]
+
+
+# Numbers picked out of free talk are not marked wrong: a misheard one would mark a right answer.
+
+
+async def test_a_slip_in_their_own_arithmetic_is_never_marked_not_yet():
+    screen = Screen()
+    told_to = Tutor(
+        language="es", gates=ScriptedGates(ALLOW), checker=ScriptedChecker(), not_yet=screen
+    )
+    await after(told_to, "¡Hola!", "mi tarea es 47 x 36", ASKED)
+
+    await spoken(told_to, Session(), SLIPPED)
+
+    # Verified in code, one result wrong: the tutor knows, the screen hears nothing.
+    assert told_to._turn.verified.facts and not told_to._turn.verified.right
+    assert screen.told == []
+
+
+async def test_a_result_the_homework_verifier_disagrees_with_is_never_marked_not_yet(monkeypatch):
+    checker = MagicMock(exercise=None)
+    checker.verify_homework = AsyncMock(side_effect=[False, True])
+    solve = AsyncMock(return_value=math.Solution("3/4 - 1/8", "5/8", "¿Cuántos octavos son 3/4?"))
+    monkeypatch.setattr(math, "solve", solve)
+    screen = Screen()
+    told_to = Tutor(
+        language="es",
+        gates=ScriptedGates(ALLOW, ALLOW),
+        checker=checker,
+        homework_model=MagicMock(),
+        not_yet=screen,
+    )
+
+    await spoken(told_to, Session(), PIZZA.format("2/8"))
+
+    assert checker.verify_homework.await_count >= 1 and screen.told == []
 
 
 # The board: an answer the student sent, judged in code.

@@ -164,7 +164,7 @@ Code decides it, never a model's words, and only where a right answer would have
 - in a session the tutor runs, the platform's checker returned `incorrect` for an exercise that is no question to find the level (`probe` is `false`);
 - the board's check found wrong an answer the student sent from the board. One still being placed, read with whatever the student says next, is never marked: they may be saying they do not know.
 
-Nothing is sent for "I don't know", a hint, a skip, the right amount in another form, an answer that could not be read or checked, the student's own arithmetic or homework, a question to find the level, or anything in a first meeting: rapport, T1 and the screening never say right or wrong. In a session the engine runs, the engine tells right answers only, so no not-yet comes there yet. At most one comes for a turn of the student.
+Nothing is sent for "I don't know", a hint, a skip, the right amount in another form, an answer that could not be read or checked, a question to find the level, or anything in a first meeting: rapport, T1 and the screening never say right or wrong. Nor for a slip the agent finds in the student's own arithmetic, or a result the homework verifier disagrees with: those are numbers picked out of free talk, where a misheard one would mark a right answer wrong, and a wrong mark costs a child more than a missing one. In a session the engine runs, the engine tells right answers only, so no not-yet comes there yet. At most one comes for a turn of the student, and none after a right one.
 
 ## Photos
 
