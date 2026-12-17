@@ -5,8 +5,11 @@
 // held, on a screen drawn flat. A session needs a platform and a tutor, so the markup's session
 // screen is shown as screens.js would show it, with held turns on; session-screen.spec.ts runs
 // a session against a stand-in room, in Chromium.
+import { createRequire } from "node:module";
+
 import { expect, test, type Page } from "@playwright/test";
-import es from "../../web/src/words/es.ts";
+
+const { words } = createRequire(import.meta.url)("../../web/src/first-steps.ts") as typeof import("../../web/src/first-steps.ts");
 
 type Box = { x: number; y: number; width: number; height: number };
 
@@ -41,11 +44,11 @@ const right = (one: Box) => one.x + one.width;
 // Regression #675: the board squeezed the first visit's family notice out of Aule's card.
 test("the first visit keeps both notices and the talk bar in view on short phones", async ({ page }) => {
   await openSession(page);
-  await page.evaluate(({ intro_title, intro_line, intro_parent }) => {
-    document.getElementById("session-title")!.textContent = intro_title;
-    document.getElementById("session-intro")!.textContent = intro_line;
-    document.getElementById("session-parent")!.textContent = intro_parent;
-  }, es.first);
+  await page.evaluate(([title, intro, parent]) => {
+    document.getElementById("session-title")!.textContent = title;
+    document.getElementById("session-intro")!.textContent = intro;
+    document.getElementById("session-parent")!.textContent = parent;
+  }, ["intro_title", "intro_line", "intro_parent"].map((key) => words(key, "es")));
   for (const [width, height] of [[320, 568], [375, 553], [375, 667]]) {
     await page.setViewportSize({ width, height });
     const [intro, parent, card, board, typed, talk] = await Promise.all(
