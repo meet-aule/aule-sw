@@ -145,6 +145,20 @@ html[data-screen="session"] body {
   height: 264px;
 }
 
+.avatar-card[data-landscape] .tutor-mountains,
+.avatar-card:not([data-landscape="dawn"]) .tutor-dawn,
+.avatar-card:not([data-landscape="forest"]) .tutor-forest,
+.avatar-card:not([data-landscape="river"]) .tutor-river,
+.avatar-card:not([data-landscape="night"]) .tutor-night {
+  display: none;
+}
+
+@media (min-width: 901px) and (min-height: 501px) {
+  .avatar-card[data-landscape="night"] > .session-title {
+    color: #fff;
+  }
+}
+
 .mascot {
   display: none;
   width: 148px;
@@ -1421,7 +1435,8 @@ html[data-screen="session"] body {
     border-radius: 14px;
   }
 
-  .tutor-sun {
+  .tutor-sun,
+  .tutor-moon {
     transform: translate(-1px, -40px);
   }
 

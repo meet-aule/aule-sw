@@ -1213,6 +1213,7 @@ function aulePosed(what: string) {
 function stopSteps() {
   clearInterval(stepTimer);
   stepTimer = undefined;
+  delete $("avatar-card").dataset.landscape;
   cardShown = "";
   cardOnScreen = null;
   cardWaiting = null;
@@ -1243,6 +1244,24 @@ async function engineCall(path: string, id: string, more: { answer?: string; exp
   return response.json();
 }
 
+function showLandscape(stage: string) {
+  const card = $("avatar-card");
+  let landscape: string;
+  switch (stage.split(":", 1)[0]) {
+    case "rapport": landscape = "dawn"; break;
+    case "t1": landscape = "forest"; break;
+    case "t2":
+    case "tamizaje": landscape = "river"; break;
+    case "simulacion": landscape = "night"; break;
+    // Keep the last scene while the student pauses, decides or says goodbye.
+    case "ready": case "pausa": case "siguiente": case "finished": case "declined": case "terminada": return;
+    default:
+      delete card.dataset.landscape;
+      return;
+  }
+  if (card.dataset.landscape !== landscape) card.dataset.landscape = landscape;
+}
+
 async function showStep(id: string, given?: EngineStep) {
   const asked = ++stepAsked;
   const step = given ?? (await engineCall("api/step", id));
@@ -1256,6 +1275,7 @@ async function showStep(id: string, given?: EngineStep) {
   }
 
   if (FIRST_MEETING.has(step.stage ?? "")) firstMeeting = true;
+  if (step.stage) showLandscape(step.stage);
   showRoute(step.route ?? []);
   showCard(step.card ?? null);
   restoreChoices(step.choices);

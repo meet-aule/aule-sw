@@ -37,6 +37,20 @@ async function box(page: Page, selector: string): Promise<Box> {
 const bottom = (one: Box) => one.y + one.height;
 const right = (one: Box) => one.x + one.width;
 
+test("one landscape at a time fills the same space behind Aule", async ({ page }) => {
+  await openSession(page);
+  const card = page.locator("#avatar-card");
+  const before = await card.boundingBox();
+  for (const name of ["dawn", "forest", "river", "night", "mountains"]) {
+    await card.evaluate((element, scene) => {
+      if (scene === "mountains") element.removeAttribute("data-landscape");
+      else element.setAttribute("data-landscape", scene);
+    }, name);
+    await expect(card.locator(".tutor-landscape > g:visible")).toHaveClass(`tutor-${name}`);
+    expect(await card.boundingBox()).toEqual(before);
+  }
+});
+
 test("on a wide screen the whiteboard takes most of it, the bar to talk is under it, and Aule's card and the conversation are on the right", async ({ page, isMobile }) => {
   test.skip(isMobile === true, "the phone's layout is the next test");
   await page.setViewportSize({ width: 1280, height: 800 });
