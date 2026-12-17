@@ -678,7 +678,7 @@ export function createPlayground(
         if (!profile) return json(response, 400, { error: "bad_request" });
         return json(response, 200, await saveStudent(settings, token, id, profile));
       }
-      if (path === "/api/student/known") return json(response, 200, await known(settings, token, id));
+      if (path === "/api/student/known") return json(response, 200, await known(settings, token, id, body.scope === "summaries"));
       // The tutor's mascot the student chose on A05, for their next session to offer first.
       if (path === "/api/student/mascot") {
         const mascot = MASCOTS.find((one) => one === body.mascot);

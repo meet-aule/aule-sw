@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { printedHeight } from "../web/src/visuals/exercise.ts";
+import { H } from "../web/src/visuals/design.ts";
 import { BoardHistory } from "../web/src/board-history.ts";
 import { Board } from "../web/src/board.ts";
 import type { BoardFrame, BoardScene, Visual } from "../web/src/board-types.ts";
@@ -157,4 +159,46 @@ test("adjusting a perimeter step preserves its fence across drawing, review, int
   board.adjustWidth(4);
   assert.deepEqual(board.view()?.scene, { ...first, width: 4, height: 6 });
   assert.deepEqual(history.steps.map(s => widthOf(s.visual)), [2, 3, 2, 4]);
+});
+
+test("notes keep three recent, distinct explanations and never repeat the exercise on the board", () => {
+  const history = new BoardHistory(() => {});
+  history.record({ visual: { kind: "exercise", lines: ["Compara", "1/2 y 1/3."] }, point: null, scene: null }, false);
+  const step = history.steps[0];
+  const caption = () => step.narration;
+  history.narrate(step, "¿Compara 1/2 y 1/3?");
+  assert.equal(caption(), "");
+  for (const text of ["Primero.", "Mira las partes.", "Mira   las partes.", "8 + 3", "8 − 3"]) history.narrate(step, text);
+  assert.equal(caption(), "Mira las partes.\n8 + 3\n8 − 3");
+  history.narrate(step, "8 + 3");
+  assert.equal(caption(), "Mira las partes.\n8 − 3\n8 + 3");
+  history.narrate(step, "Texto ".repeat(1000));
+  assert.ok(caption().length <= 480);
+  assert.ok(caption().endsWith("8 + 3"), "an oversized fragment never crowds out a complete line");
+});
+
+test("printed notes condense old and repeated drawings without removing replay steps or selections", () => {
+  const history = new BoardHistory(() => {});
+  for (let width = 1; width <= 15; width++) history.record({ visual: rectangle(width), scene: rectangle(width), point: null });
+  history.record({ visual: rectangle(6), scene: rectangle(6), point: null });
+  history.narrate(history.live, "Última explicación.");
+  history.move(-1);
+  const selected = history.selected;
+  const notes = history.notes();
+  assert.deepEqual(notes.map(step => widthOf(step.visual)), [4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 6]);
+  assert.equal(notes.at(-1)?.narration, "Última explicación.");
+  assert.equal(history.steps.length, 16);
+  assert.equal(history.selected, selected);
+  history.reset();
+  assert.deepEqual(history.notes(), []);
+});
+
+test("printed questions keep room for fractions and wrapping, and leave titled exercises and choices whole", () => {
+  const short: Visual<"exercise"> = { kind: "exercise", lines: ["4 + 3"] };
+  const fraction = printedHeight({ ...short, lines: ["1/2 + 1/4"] });
+  assert.ok(fraction > printedHeight(short));
+  assert.ok(fraction < H / 2);
+  assert.ok(printedHeight({ ...short, lines: ["1/2 + 1/4", "3/8 + 1/8"] }) > fraction);
+  assert.equal(printedHeight({ ...short, title: "Suma" }), H);
+  assert.equal(printedHeight({ ...short, options: ["5", "6", "7"] }), H);
 });

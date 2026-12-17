@@ -1,5 +1,5 @@
 import type { Account, Tier } from "./account.ts";
-import type { Known, SessionFacts, Student } from "./contracts/student.ts";
+import type { Known, SessionFacts, Student, SummaryPage } from "./contracts/student.ts";
 
 export type SaleTier = Tier & { name: string };
 export type Billing = {
@@ -35,6 +35,7 @@ const record = (value: unknown): value is Record<string, unknown> =>
 
 // The server constructs the student profile and session facts. Check the response
 // envelope here so an invalid success cannot become a fresh family account.
+export function call(path: "api/student/known", body: { student_id: string; scope: "summaries" }): Promise<SummaryPage>;
 export function call<Path extends keyof Replies>(path: Path, body?: unknown): Promise<Replies[Path]>;
 export function call(path: string, body?: unknown): Promise<Record<string, unknown>>;
 export async function call(path: string, body?: unknown): Promise<unknown> {

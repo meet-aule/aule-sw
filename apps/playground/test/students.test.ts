@@ -25,6 +25,7 @@ const SUBJECTS = ["matematica", "comunicacion", "ciencia", "personal_social", "i
 
 // Stands in for the platform: one family with two students. Sofía cannot be
 // read, as when the platform is slow or the student was just removed.
+let recentReviews: unknown[] | null = [];
 const seen: { method: string; path: string; auth: string | undefined; body: unknown }[] = [];
 let keepsSubjects = true;
 let memoryConsent = true;
@@ -133,6 +134,9 @@ const platform = createServer(async (request, response) => {
   }
   if (path === `/v1/children/${LIAM}/memories?limit=20&groups=true&before=older%2Bpage`) {
     return answer(200, { memories: [{ id: MEMORY, content: "Un recuerdo anterior." }], next: null });
+  }
+  if (path === `/v1/children/${LIAM}/sessions?limit=3`) {
+    return recentReviews ? answer(200, { sessions: recentReviews }) : answer(503, { error: "unavailable" });
   }
   if (path === `/v1/children/${LIAM}/reviews`) {
     return answer(200, {
@@ -814,4 +818,41 @@ test("the BFF uses the child's selected guided activity only for the authorized,
   } finally {
     server.close();
   }
+});
+
+// #597: an older report can already be on screen while the next one is being prepared.
+test("the summaries scope checks a recent review as the guardian without fetching memories or disclosing the session list", async () => {
+  const request = { student_id: LIAM, scope: "summaries" };
+  assert.equal((await post("student/known", request, null)).status, 401);
+  assert.equal((await post("student/known", { ...request, student_id: OTHERS })).status, 404);
+  const now = new Date().toISOString();
+  const waiting = { id: "synthetic-unlisted", started_at: now, ended_at: now, reviewed: false };
+  for (const [sessions, pending] of [
+    [[], false],
+    [[{ ...waiting, started_at: null }], false],
+    [[{ ...waiting, ended_at: null }], false],
+    [[{ ...waiting, ended_at: "not a date" }], false],
+    [[{ ...waiting, ended_at: new Date(Date.now() - 3600_000).toISOString() }], false],
+    [[{ ...waiting, reviewed: true }], false],
+    [[{ started_at: null }, waiting], true],
+  ] as const) {
+    recentReviews = [...sessions];
+    seen.length = 0;
+    const response = await post("student/known", request);
+    assert.equal(response.status, 200);
+    const view = await response.json();
+    assert.deepEqual(Object.keys(view).sort(), ["pending", "practice", "sessions"]);
+    assert.equal(view.pending, pending);
+    assert.equal(view.sessions[0].session_id, "s-0");
+    assert.deepEqual(view.practice.revisit, ["Sumar hasta 20"]);
+    assert.ok(!JSON.stringify(view).includes("synthetic-unlisted"));
+    assert.ok(seen.every(({ path, auth }) => !path.includes("/memories") && auth === `Bearer ${TOKEN}`));
+  }
+  recentReviews = null;
+  const uncertain = await post("student/known", request);
+  const view = await uncertain.json();
+  assert.equal(uncertain.status, 200);
+  assert.equal(view.sessions[0].session_id, "s-0", "a missed status read does not hide existing summaries");
+  assert.equal(view.pending, null, "unable to check is different from a completed review");
+  recentReviews = [];
 });

@@ -14,7 +14,7 @@ import { readSettings } from "../src/config.ts";
 import { createPlayground } from "../src/server.ts";
 import { sourceCode } from "../src/signin.ts";
 import { campaignFrom } from "../web/src/campaign.ts";
-import { AS_WRITTEN, type Opened, campaignKeys, saysFree, shownWays } from "../web/src/screens/Entry/opened.ts";
+import { AS_WRITTEN, type Opened, saysFree, shownWays } from "../web/src/screens/Entry/opened.ts";
 import { CODE_PROVIDERS } from "../web/src/signin.ts";
 import { socialBrowser } from "../web/src/social-browser.ts";
 import en from "../web/src/words/en.ts";
@@ -25,7 +25,6 @@ const html = await readFile(new URL("../public/index.html", import.meta.url), "u
 const { entryOpened }: { entryOpened(opened: Opened, language?: string): string } =
   await import(new URL("../.prerender/prerender.js", import.meta.url).href);
 
-const STEPS = ["step_1", "step_2", "step_3", "step_4"] as const;
 const opened = (as: Partial<Opened>): Opened => ({ ...AS_WRITTEN, ...as });
 
 test("a campaign is a Facebook or WhatsApp group's code, fb or wa and two digits, and nothing else", () => {
@@ -77,18 +76,12 @@ test("only a browser that has not signed in before is told, from a campaign and 
   assert.equal(saysFree(opened({ campaign: true, returning: true })), false);
   assert.equal(saysFree(opened({ campaign: true, closedBeta: true })), false);
   assert.equal(saysFree(opened({ returning: false })), false);
-  // Nor in the eyebrow or the title; and in Facebook's or Instagram's browser the first step names the email alone.
-  assert.deepEqual(campaignKeys(opened({ campaign: true })), { eyebrow: "campaign.eyebrow", title: "campaign.title", step_1: "campaign.step_1" });
-  assert.deepEqual(campaignKeys(opened({ campaign: true, returning: true })), { eyebrow: "campaign.eyebrow_back", title: "campaign.title_back", step_1: "campaign.step_1" });
-  assert.deepEqual(campaignKeys(opened({ campaign: true, closedBeta: true })), { eyebrow: "campaign.eyebrow_back", title: "campaign.title_back", step_1: "campaign.step_1" });
-  assert.deepEqual(campaignKeys(opened({ campaign: true, social: true })), { eyebrow: "campaign.eyebrow", title: "campaign.title", step_1: "campaign.step_1_email" });
-  for (const words of [es, en]) {
-    for (const back of [words.campaign.eyebrow_back, words.campaign.title_back]) assert.ok(!/gratu|gratis|free/i.test(back), back);
-    assert.ok(!/google/i.test(words.campaign.step_1_email), words.campaign.step_1_email);
+  for (const { campaign } of [es, en]) {
+    for (const text of [campaign.eyebrow_back, campaign.title, campaign.help]) assert.doesNotMatch(text, /gratu|gratis|free/i);
   }
 });
 
-test("from a campaign's link the entry is D01: eyebrow, title, help, how it goes, the ways in, and that it is free", () => {
+test("from a campaign's link the entry is D01: eyebrow, title, help, the ways in, and that it is free", () => {
   for (const [language, words] of [["es", es], ["en", en]] as const) {
     const entry = entryOpened(opened({ campaign: true }), language);
     const at = (text: string) => {
@@ -100,14 +93,15 @@ test("from a campaign's link the entry is D01: eyebrow, title, help, how it goes
       at(`data-i18n="campaign.eyebrow">${words.campaign.eyebrow}<`),
       at(`<h2 class="question-title" id="p01-title" tabindex="-1" data-i18n="campaign.title">${words.campaign.title}</h2>`),
       at(`<p class="question-help" data-i18n="campaign.help">${words.campaign.help}</p>`),
-      at(`<h3 id="campaign-how" data-i18n="campaign.how">${words.campaign.how}</h3>`),
-      ...STEPS.map((step) => at(`<li data-i18n="campaign.${step}">${words.campaign[step]}</li>`)),
       at('class="provider google-row"'),
       at('id="email-start"'),
       at(`data-i18n="campaign.free">${words.campaign.free}</p>`),
     ];
     assert.deepEqual(order, [...order].sort((a, b) => a - b), `${language}: in D01's order`);
-    assert.match(entry, /<section class="campaign-how" aria-labelledby="campaign-how">/);
+    const intro = [words.campaign.eyebrow, words.campaign.title, words.campaign.help].join(" ");
+    assert.ok(intro.split(/\s+/).length <= 35, language);
+    assert.doesNotMatch(entry, /campaign-how|campaign\.step_/);
+    assert.doesNotMatch(words.campaign.help, /google/i, "sign-in options can change");
     // D01 draws no GitHub, Apple or Facebook row; and its eyebrow is not the splash line's.
     assert.ok(!entry.includes("data-provider="), language);
     assert.ok(!entry.includes('data-i18n="lines.welcome"'), language);
@@ -124,12 +118,12 @@ test("from a campaign's link the entry is D01: eyebrow, title, help, how it goes
   ] as const) {
     const back = entryOpened(as, language);
     assert.ok(back.includes(`data-i18n="campaign.eyebrow_back">${words.campaign.eyebrow_back}<`), language);
-    assert.ok(back.includes(`data-i18n="campaign.title_back">${words.campaign.title_back}</h2>`), language);
-    for (const key of ["campaign.eyebrow", "campaign.title", "campaign.free"]) assert.ok(!back.includes(`data-i18n="${key}"`), `${language}: ${key}`);
+    assert.ok(back.includes(`data-i18n="campaign.title">${words.campaign.title}</h2>`), language);
+    for (const key of ["campaign.eyebrow", "campaign.free"]) assert.ok(!back.includes(`data-i18n="${key}"`), `${language}: ${key}`);
   }
 });
 
-test("in Facebook's or Instagram's browser the way to the browser is said first, and the steps name the email alone", () => {
+test("in Facebook's or Instagram's browser the way to the browser is said first, and only available ways in are shown", () => {
   for (const as of [opened({ social: true }), opened({ social: true, campaign: true })]) {
     for (const [language, words] of [["es", es], ["en", en]] as const) {
       const entry = entryOpened(as, language);
@@ -138,8 +132,8 @@ test("in Facebook's or Instagram's browser the way to the browser is said first,
       assert.ok(entry.indexOf('class="entry-browser"') < entry.indexOf('id="entry-greeting"'), language);
       assert.match(entry, /<div class="provider google-row" data-google(?:="")? hidden>/);
       if (as.campaign) {
-        assert.ok(entry.includes(`<li data-i18n="campaign.step_1_email">${words.campaign.step_1_email}</li>`), language);
-        assert.ok(!entry.includes('data-i18n="campaign.step_1"'), language);
+        assert.ok(entry.includes('id="email-start"'), language);
+        assert.ok(entry.includes(words.campaign.help), language);
       }
     }
   }
@@ -165,10 +159,12 @@ test("the words promise only what the product does", () => {
     assert.ok(!/cupo|quedan |places?\b|left\b/i.test(said), said);
   }
   // The summary names the topics only for Spanish speakers, and never why.
-  assert.ok(!/por qué/.test(es.campaign.step_4));
+  assert.ok(!/por qué/.test(es.campaign.help));
   // And only after a session with challenges: a first session spent getting to know the child lists none.
-  assert.match(es.campaign.step_4, /Cuando tu hijo resuelve retos/);
+  assert.match(es.campaign.help, /si resuelve retos/i);
   assert.ok(!/topic/i.test(Object.values(en.campaign).join(" ")));
+  assert.match(es.campaign.help, /resumen por correo/);
+  assert.match(en.campaign.help, /summary by email/);
 });
 
 test("signed out, the page learns that the beta is closed only when it is", async () => {

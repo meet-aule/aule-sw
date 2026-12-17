@@ -683,12 +683,18 @@ function reader() {
   let account: Account = { signed_in: true, students: [{ id: "one", name: "Example A" }, { id: "two", name: "Example B" }] };
   let screen = "home";
   const shown = new Map<string, () => void>(), hidden = new Map<string, () => void>();
-  type Review = Pick<Known, "sessions"> & Partial<Pick<Known, "practice">>;
+  type Review = Pick<Known, "sessions"> & Partial<Pick<Known, "practice">> & { pending?: boolean | null };
   const requests: PromiseWithResolvers<Review>[] = [];
   const watchers: ((next: Account) => void)[] = [];
   const summaries = store(initialSummaries.initial);
+  const visibility = new EventTarget();
+  const document = Object.assign(visibility, { hidden: false });
+  const timers = new Map<number, () => void>();
+  let serial = 0;
   const page: { openSummaries(student: Student): void; load(): Promise<void> } = runInNewContext(`${reviews}\n({ openSummaries, load })`, {
-    summaries,
+    summaries, document,
+    setTimeout(run: () => void) { timers.set(++serial, run); return serial; },
+    clearTimeout(id: number) { timers.delete(id); },
     current: () => screen,
     getAccount: () => account,
     go: (next: string) => { hidden.get(screen)?.(); screen = next; shown.get(next)?.(); },
@@ -705,7 +711,14 @@ function reader() {
     },
   });
   return {
-    state: summaries.get, requests,
+    state: summaries.get, requests, timers,
+    advance() {
+      const item = timers.entries().next().value;
+      assert.ok(item);
+      timers.delete(item[0]);
+      item[1]();
+    },
+    hide(hidden: boolean) { document.hidden = hidden; visibility.dispatchEvent(new Event("visibilitychange")); },
     open(id: string) {
       const student = account.students?.find((one) => one.id === id);
       assert.ok(student, id);
@@ -781,4 +794,89 @@ test("empty and failed summaries offer a retry; review markup stays text", async
   page.requests[2].resolve(summary(markup));
   await ready;
   assert.equal(page.state().sessions[0].summary, markup);
+});
+
+// #597: the next summary can arrive after older, reportable summaries.
+test("a pending summary updates in place, pauses off-screen and stops when ready", async () => {
+  const page = reader();
+  page.open("one");
+  page.requests[0].resolve({ ...summary("Earlier"), pending: true });
+  await tick();
+  assert.equal(page.timers.size, 1);
+  page.hide(true);
+  page.advance();
+  assert.equal(page.requests.length, 1);
+  page.hide(false);
+  assert.equal(page.requests.length, 2);
+  assert.equal(page.state().sessions[0].summary, "Earlier");
+  assert.equal(page.timers.size, 0, "no overlapping requests");
+  page.requests[1].reject(new Error("offline"));
+  await tick();
+  assert.equal(page.state().sessions[0].summary, "Earlier");
+  page.advance();
+  page.requests[2].resolve({ ...summary("Just finished"), pending: false });
+  await tick();
+  assert.equal(page.state().sessions[0].summary, "Just finished");
+  assert.equal(page.timers.size, 0);
+});
+
+test("waiting stops on exit, sign-out or switch, including a late reply and a hidden tab", async () => {
+  for (const action of ["leave", "signOut", "switch", "manual"] as const) {
+    const page = reader();
+    page.open("one");
+    page.requests[0].resolve({ sessions: [], pending: true });
+    await tick();
+    if (action === "leave") page.hide(true);
+    page.advance();
+    if (action === "switch") page.open("two");
+    else if (action === "manual") void page.reload();
+    else page[action]();
+    page.hide(false);
+    if (action !== "leave") page.requests[1].resolve({ ...summary("Stale"), pending: true });
+    await tick();
+    assert.equal(page.timers.size, 0);
+    assert.equal(page.state().sessions.length, 0);
+    if (action === "leave") assert.equal(page.requests.length, 1);
+  }
+});
+
+test("a slow summary gets bounded retries, a truly empty history gets none", async () => {
+  const page = reader();
+  page.open("one");
+  for (let count = 0; count < 12; count++) {
+    page.requests[count].resolve({ sessions: [], pending: true });
+    await tick();
+    if (!page.timers.size) break;
+    page.advance();
+  }
+  assert.ok(page.requests.length > 1 && page.requests.length < 12);
+  assert.equal(page.timers.size, 0);
+  const empty = reader();
+  empty.open("two");
+  empty.requests[0].resolve({ sessions: [], pending: false });
+  await tick();
+  assert.equal(empty.timers.size, 0);
+});
+
+test("a missed status check retries quietly and does not stop a pending summary", async () => {
+  const page = reader();
+  page.open("one");
+  page.requests[0].resolve({ ...summary("Earlier"), pending: null });
+  await tick();
+  assert.equal(page.state().sessions[0].summary, "Earlier");
+  assert.equal(page.state().notice, "");
+  assert.equal(page.timers.size, 1);
+  page.advance();
+  page.requests[1].resolve({ ...summary("Earlier"), pending: true });
+  await tick();
+  page.advance();
+  page.requests[2].resolve({ ...summary("Earlier"), pending: null });
+  await tick();
+  assert.equal(page.state().notice, "summaries_pending");
+  page.advance();
+  page.requests[3].resolve({ ...summary("New"), pending: false });
+  await tick();
+  assert.equal(page.state().notice, "summaries_updated");
+  assert.equal(page.state().sessions[0].summary, "New");
+  assert.equal(page.timers.size, 0);
 });

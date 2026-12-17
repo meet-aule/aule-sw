@@ -153,6 +153,15 @@ against the contract. `test/browser/board-answers.spec.ts` drags and taps in
 Chromium, and `test/browser/board-finger.spec.ts` drags every handle with a
 finger in a session, in Chromium as an Android phone.
 
+### Board notes
+
+Replay keeps the steps in this tab for the session. Each caption keeps the
+last three distinct tutor lines that fit in 480 characters, without copying
+the exercise statement again. Print uses at most twelve recent distinct
+drawings in lesson order. On paper, short questions lose the blank space
+above and below them. Returning from print or leaving clears the print
+view. Neither action saves a transcript or sends the notes to the server.
+
 ### Sounds
 
 A session's sounds are made in code with the browser's Web Audio, through one
