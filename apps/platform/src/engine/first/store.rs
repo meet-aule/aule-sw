@@ -177,7 +177,7 @@ async fn classify(state: &AppState, id: Uuid, raw: &str) -> ApiResult<Option<(u3
         let heard = dialogue::name_by_jev(&state.intents, asked, raw).await;
         return Ok(heard.map(|name| (dialogue.revision, name.unwrap_or_default())));
     }
-    Ok(slot.classify(&state.intents, raw).await.map(|v| (dialogue.revision, v)))
+    Ok(slot.classify(&state.intents, raw, common).await.map(|v| (dialogue.revision, v)))
 }
 
 async fn update(state: &AppState, session: &Session, said: Option<&str>, cared: bool) -> ApiResult<Turn> {
@@ -211,7 +211,7 @@ async fn update(state: &AppState, session: &Session, said: Option<&str>, cared: 
     let mut runner = Runner { program, progress, dialogue, name: &name, now, elapsed };
     // A revocation clears use_memory for every existing room, including
     // one that is currently asking the student for assent.
-    if !row.use_memory {
+    if !row.use_memory || runner.progress.forget {
         runner.without_memory();
     }
     let stopped = cared
@@ -234,11 +234,12 @@ async fn update(state: &AppState, session: &Session, said: Option<&str>, cared: 
         runner.opening()
     };
     // A pet's name heard in this turn is read like a child's name before
-    // anything says it: at once without readers, as `families` does, and
-    // otherwise after this turn is answered (`check_pet_name`).
+    // anything says it, after this turn is answered (`check_pet_name`).
+    // Without the readers nothing reads it, and nothing ever says it.
     let named = runner.dialogue.pet_name.clone().filter(|name| heard.as_ref() != Some(name));
     if named.is_some() && state.names.is_none() {
-        runner.dialogue.name_checked = Some("fine".into());
+        runner.dialogue.name_checked = Some("unavailable".into());
+        runner.dialogue.pet_name = None;
     }
     runner.dialogue.revision = runner.dialogue.revision.saturating_add(1);
     session::Entity::update_many()
@@ -293,7 +294,10 @@ async fn keep_name_check(db: &DatabaseConnection, id: Uuid, name: &str, verdict:
     session::Entity::find_by_id(id).lock_exclusive().one(&txn).await?;
     txn.execute_raw(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        "update session_engine_inputs set input = jsonb_set(input, '{name_checked}', to_jsonb($3::text)) \
+        // A name not found fine is dropped with its verdict: nothing keeps it.
+        "update session_engine_inputs set input = case when $3 = 'fine' \
+           then jsonb_set(input, '{name_checked}', to_jsonb($3::text)) \
+           else jsonb_set(input - 'pet_name', '{name_checked}', to_jsonb($3::text)) end \
          where session_id = $1 and seq = 0 and input ->> 'pet_name' = $2",
         [id.into(), name.into(), verdict.into()],
     ))
@@ -328,7 +332,7 @@ pub(crate) async fn step(state: &AppState, session: &Session) -> ApiResult<Value
         now,
         elapsed: (now - row.started_at.unwrap_or(now)).whole_seconds().max(0) as u32,
     };
-    if !row.use_memory {
+    if !row.use_memory || runner.progress.forget {
         runner.without_memory();
     }
     let step = runner.step();
@@ -354,7 +358,7 @@ pub(crate) async fn conclude(
     learning::record(&state.db, child_id, Some(session.id), "engine", &attempts, now).await?;
     let program = program(state)?;
     let child = crate::families::find_child(&state.db, child_id).await?;
-    if row.use_memory && !care(&state.db, session.id).await? {
+    if row.use_memory && !progress.forget && !care(&state.db, session.id).await? {
         let dialogue = snapshot(&state.db, session.id).await?;
         let context = super::Context { band: &progress.band, period: &progress.period, minutes: 0 };
         let memories = dialogue.memories(program, &context);

@@ -53,7 +53,10 @@ fn fixture(mut change: impl FnMut(&str, &mut Value)) -> Result<Program, String> 
             "lectores":{"parar":["terminar"],"malestar":["malestar"],"paso":["paso"],"no_sabe":["no sé"],
                 "empezar_ya":["iniciar"],"tarea_propia":["ejercicio propio"],"incomodo":["aburrido"],
                 "por_que":["por qué"],"repite":["otra vez","no se oye"],"si":["sí"],"no":["no"],"sin_apodo":["sin alias"],
-                "parar_exacto":["fin"],"olvidar":["descarta todo"], "sin_mascota":["sin tema"]},
+                "parar_exacto":["fin"],"olvidar":["descarta todo"], "sin_mascota":["sin tema"],
+                "sensible":["llamo","vivo","calle"],"negacion":["no"],"contraste":["pero","si"],
+                "posicion_1":["primera"],"posicion_2":["segunda"],"posicion_3":["tercera"],"posicion_4":["cuarta"],
+                "opcion":["opcion"],"excluye":["excepto"]},
             "acuses":groups(&["neutro","no_importa"]),"calendario":[],"pregunta_al_tutor":[],
             "resumen":{"es":summary,"en":summary}
         }),
@@ -114,6 +117,8 @@ fn fixture(mut change: impl FnMut(&str, &mut Value)) -> Result<Program, String> 
 fn the_loader_rejects_unplayable_content_before_a_session() {
     let program = fixture(|_, _| {}).unwrap();
     assert_eq!(program.check_routes().unwrap(), 11 * 3 * 2 * 3);
+    // The curious student names the pet, and every line and challenge that names it plays.
+    assert_eq!(fixture(named_pet).unwrap().check_routes().unwrap(), 11 * 3 * 2 * 3);
     for (path, field, bad) in [
         ("rapport.json", "/nodos/0/pregunta", json!({"6_12":["one"],"9_17":["two"]})),
         ("t1.json", "/nodos/0/pregunta", lines("{mascota}?")),
@@ -381,8 +386,12 @@ async fn safety_and_stopping_beat_the_next_prompt_and_no_other_route_can_grade(p
     assert!(said_in(&pause).ends_with("pausa"));
     pupil.says(json!({"said":"sí"})).await;
     pupil.says(json!({"said":"cuarzo"})).await;
-    pupil.says(json!({"said":"iniciar"})).await;
-    pupil.says(json!({"said":"sí"})).await;
+    // A wish to start still answers T1's question, then the challenges begin.
+    for said in ["iniciar", "sí", "sí"] {
+        pupil.says(json!({"said":said})).await;
+    }
+    assert_eq!(pupil.step().await["stage"], "t2");
+    assert!(pupil.step().await["card"].is_object());
     let typed = app
         .admin(Method::POST, &format!("/v1/sessions/{}/answers", pupil.session), Some(json!({"answer":"8"})))
         .await;

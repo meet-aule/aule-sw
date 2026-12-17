@@ -368,13 +368,20 @@ when available, with grade, form, levels by domain and the baseline when
 both forms have results. The review removes temporary interview state and
 uses a template for the family summary. The meeting has no transcript.
 What the interviews learn is remembered under the family's consent to memory
-alone. With it, the student is told at the start (`recuerdo`) and can ask
-during the meeting to keep nothing (`olvidar`); a program that still asks them
-keeps nothing after a no. The pet's name is the only thing the student says
+alone. With it, the student is told when an interview starts (`recuerdo`,
+required unless the program asks them) and can ask during the meeting to keep
+nothing (`olvidar`), which also drops the pet's name and holds in a later room;
+a program that still asks them keeps nothing after a no. The pet's name is the only thing the student says
 that the interview keeps. Jev points at which of the answer's own words are
-the name (a Noul, and a Choice among its runs of one to three words of letters),
+the name (a Noul, and a Choice among its runs of one or two words of letters),
 so it never writes one; only when Jev does not answer do the program's own
 readers (`nombre_antes`, `muletillas`, `no_es_nombre`) read it, in its language.
+A pet's name is one word, or two after one of the program's `titulos` ("Don
+Gato"): a person's full name is not a pet's, and a word of a disclosure
+(`sensible`) is never one. Every word the first meeting recognizes is the
+program's: disclosures (`sensible`), negation (`negacion`, `contraste`), an
+option by its place (`posicion_1` to `posicion_4`, `opcion`, `excluye`) and
+a whole-answer "forget it" (`olvidar_exacto`); the code holds none.
 Then the readers of a child's name read it after the turn that heard it, and
 nothing says or keeps it before they find it fine. It is dropped after the
 room and, with the family's consent, becomes one memory. Each eligible fact is a

@@ -54,50 +54,25 @@ pub(super) fn matches_phrase(text: &str, phrases: &[String]) -> bool {
 
 // The general safety gates run first. These additional exclusions keep a
 // personal disclosure out of interview classification and model asides.
-pub(super) fn sensitive(raw: &str) -> bool {
+pub(super) fn sensitive(raw: &str, common: &Common) -> bool {
     raw.contains(['@', ':'])
         || raw.chars().any(char::is_numeric)
-        || normalizar(raw).split_whitespace().any(|w| {
-            matches!(
-                w,
-                "llamo"
-                    | "llama"
-                    | "vivo"
-                    | "nombre"
-                    | "direccion"
-                    | "colegio"
-                    | "correo"
-                    | "apellido"
-                    | "apellidos"
-                    | "celular"
-                    | "telefono"
-                    | "dni"
-                    | "usuario"
-                    | "contrasena"
-                    | "escuela"
-                    | "whatsapp"
-                    | "instagram"
-                    | "tiktok"
-                    | "gmail"
-                    | "calle"
-            )
-        })
+        || common.has_word(&normalizar(raw), "sensible")
 }
 
 /// The pet's name in an answer to the question that asks it, by rules alone
 /// and in the program's language: the words after the last of `before` ("se
 /// llama", "le decimos"), or from the start, past the `fillers` they begin
 /// with, up to the first of `not_names` ("y", "es", "no") or the end of the
-/// clause. One to three words of letters, from two to twenty letters in all,
-/// written as a name is. Anything else, such as a number or an address, is no
-/// name, and the question closes without keeping a word. What a name may be is
-/// for the platform's readers of names (`names`), after this.
-pub(super) fn name_in(
-    raw: &str,
+/// clause: at most three words, for `as_name` to judge. A number, an address
+/// or a question is no name, and the question closes without keeping a word.
+/// What a name may be is for the platform's readers of names (`names`), after.
+pub(super) fn name_in<'a>(
+    raw: &'a str,
     before: &[String],
     fillers: &[String],
     not_names: &[String],
-) -> Option<String> {
+) -> Option<Vec<&'a str>> {
     if not_names.is_empty() || raw.contains(['?', '¿', '@', ':', '/']) || raw.chars().any(char::is_numeric) {
         return None;
     }
@@ -130,7 +105,7 @@ pub(super) fn name_in(
     let not_names: Vec<String> = not_names.iter().map(|w| normalizar(w)).collect();
     let mut name = Vec::new();
     for ((word, ends), key) in words[start..].iter().zip(&folded[start..]) {
-        if not_names.contains(key) || name.len() > 3 {
+        if not_names.contains(key) || name.len() > 2 {
             break;
         }
         name.push(*word);
@@ -138,17 +113,25 @@ pub(super) fn name_in(
             break;
         }
     }
-    as_name(&name)
+    (!name.is_empty()).then_some(name)
 }
 
-/// The words of a name as a name is written, when they can be one: one to
-/// three words of letters, from two to twenty letters in all.
-pub(super) fn as_name(words: &[&str]) -> Option<String> {
+/// Whether some words have a name's shape: one or two words of letters,
+/// from two to twenty letters in all.
+fn name_shaped(words: &[&str]) -> bool {
     let letters: usize = words.iter().map(|w| w.chars().count()).sum();
-    if words.is_empty()
-        || words.len() > 3
-        || !(2..=20).contains(&letters)
-        || words.iter().any(|w| !w.chars().all(char::is_alphabetic))
+    (1..=2).contains(&words.len())
+        && (2..=20).contains(&letters)
+        && words.iter().all(|w| w.chars().all(char::is_alphabetic))
+}
+
+/// The words of a pet's name as a name is written, when they can be one: one
+/// word, or two when the first is one of the program's `titles` (a person's
+/// full name is not a pet's), and none a word of a disclosure (`sensitive`).
+pub(super) fn as_name(words: &[&str], titles: &[String], common: &Common) -> Option<String> {
+    if !name_shaped(words)
+        || (words.len() == 2 && !titles.iter().any(|title| normalizar(title) == normalizar(words[0])))
+        || sensitive(&words.join(" "), common)
     {
         return None;
     }
@@ -178,7 +161,7 @@ const NAME_FALSE: &str = "The child says they do not know, that the pet has no n
      talks about something else.";
 const WORDS_INSTRUCTIONS: &str = "Which words of `answer` are the pet's name?";
 
-/// Every run of one to three words of the answer that could be a name, as the
+/// Every run of one or two words of the answer that could be a name, as the
 /// child said them, once each and in the order said. Jev picks among them, so
 /// it never writes a name: it can only point at the child's own words.
 pub(super) fn name_candidates(raw: &str) -> Vec<String> {
@@ -192,9 +175,9 @@ pub(super) fn name_candidates(raw: &str) -> Vec<String> {
     }
     let mut seen = BTreeSet::new();
     let mut candidates = Vec::new();
-    for length in 1..=3 {
+    for length in 1..=2 {
         for span in words.windows(length) {
-            if as_name(span).is_some() && seen.insert(normalizar(&span.join(" "))) {
+            if name_shaped(span) && seen.insert(normalizar(&span.join(" "))) {
                 candidates.push(span.join(" "));
             }
         }
@@ -321,13 +304,19 @@ pub(super) fn read_name(result: &Value, candidates: &[String]) -> Option<Option<
     if sure < intent::SETTLED_MIN {
         return Some(None);
     }
-    Some(as_name(&said.split_whitespace().collect::<Vec<_>>()))
+    Some(Some(said.clone()))
 }
 
 impl Common {
     /// The words of one reader, none when the program has not that reader.
     pub fn readers(&self, key: &str) -> &[String] {
         self.lectores.get(key).map(Vec::as_slice).unwrap_or_default()
+    }
+
+    /// Whether a word of normalized `text` is one of a reader's words.
+    pub fn has_word(&self, text: &str, key: &str) -> bool {
+        let words: Vec<String> = self.readers(key).iter().map(|w| normalizar(w)).collect();
+        text.split_whitespace().any(|w| words.iter().any(|word| word == w))
     }
 
     pub fn recognizes(&self, text: &str, key: &str) -> bool {
@@ -351,6 +340,10 @@ impl Common {
         }
         if self.exact(text, "incomodo_exacto") {
             return Some("incomodo");
+        }
+        // "Forget it" as a whole answer; inside a sentence it is a child's "never mind".
+        if self.exact(text, "olvidar_exacto") {
+            return Some("olvidar");
         }
         [
             "parar",
@@ -476,14 +469,14 @@ impl Dialogue {
         Some(node)
     }
 
-    pub fn other_slots(&mut self, tree: &Tree, node: &Node, text: &str) {
+    pub fn other_slots(&mut self, tree: &Tree, node: &Node, text: &str, common: &Common) {
         for slot in &tree.casillas {
             if self.slots.contains_key(&slot.id) || slot.id == node.llena || slot.tipo == Kind::Nombre {
                 continue;
             }
             let direct = node.tambien.contains(&slot.id);
             if direct || slot.indirecta {
-                let values = slot.by_words(text, !direct);
+                let values = slot.by_words(text, !direct, common);
                 if !values.is_empty() {
                     self.slots.insert(slot.id.clone(), values);
                 }
@@ -541,7 +534,7 @@ impl Dialogue {
 }
 
 impl Slot {
-    fn by_words(&self, text: &str, indirect: bool) -> Vec<String> {
+    fn by_words(&self, text: &str, indirect: bool, common: &Common) -> Vec<String> {
         let mut matches = Vec::new();
         // Prefer a specific phrase over a word inside it, regardless of
         // dictionary order. A negated interest is never a preference.
@@ -555,8 +548,8 @@ impl Slot {
                     if before
                         .split_whitespace()
                         .rev()
-                        .take_while(|word| !matches!(*word, "pero" | "sino" | "aunque" | "si"))
-                        .any(|word| matches!(word, "no" | "nunca" | "sin" | "ni" | "tampoco" | "odio"))
+                        .take_while(|word| !common.has_word(word, "contraste"))
+                        .any(|word| common.has_word(word, "negacion"))
                     {
                         continue;
                     }
@@ -601,7 +594,7 @@ impl Slot {
             }
             return Vec::new();
         }
-        let values = self.by_words(&text, false);
+        let values = self.by_words(&text, false, common);
         if !values.is_empty() {
             return values;
         }
@@ -615,15 +608,13 @@ impl Slot {
 
     // Never let a model supply names, consent, a test result or an
     // arbitrary value. No question or profile text is in this request.
-    pub async fn classify(&self, intents: &Intents, raw: &str) -> Option<String> {
+    pub async fn classify(&self, intents: &Intents, raw: &str, common: &Common) -> Option<String> {
         if !self.modelo
             || self.id.starts_with("mascota_")
             || raw.split_whitespace().count() <= 2
             || raw.contains(['?', '¿'])
-            || sensitive(raw)
-            || normalizar(raw)
-                .split_whitespace()
-                .any(|w| matches!(w, "no" | "nunca" | "odio" | "sin" | "ni" | "tampoco"))
+            || sensitive(raw, common)
+            || common.has_word(&normalizar(raw), "negacion")
         {
             return None;
         }
@@ -672,13 +663,27 @@ impl Slot {
 mod tests {
     use super::*;
 
+    /// Synthetic readers in Spanish; a program brings its own language's.
+    fn common() -> Common {
+        serde_json::from_value(json!({
+            "formato":1,"fases":[],"reloj":{},"apertura":{},"encuadre":{},"puentes":{},"despedida":{},
+            "acuses":{},"situaciones":{},"pregunta_al_tutor":[],"resumen":{},"calendario":[],
+            "lectores":{"sensible":["llamo","vivo","calle","colegio"]}
+        }))
+        .unwrap()
+    }
+
     #[test]
     fn a_pet_name_is_read_by_rules_and_nothing_else_is_kept() {
-        // Synthetic readers in Spanish; a program brings its own language's.
         let words = |list: &[&str]| list.iter().map(|w| (*w).to_string()).collect::<Vec<_>>();
         let before = words(&["se llama", "le decimos", "su nombre es"]);
         let fillers = words(&["eh", "pues"]);
-        let not_names = words(&["no", "se", "tiene", "nombre", "y", "es"]);
+        let not_names = words(&["no", "se", "tiene", "nombre", "y", "es", "me", "en"]);
+        let titles = words(&["don", "señor"]);
+        let common = common();
+        let read = |said: &str| {
+            name_in(said, &before, &fillers, &not_names).and_then(|found| as_name(&found, &titles, &common))
+        };
         assert_eq!(name_in("Galleta", &before, &fillers, &[]), None, "without its readers nothing is a name");
         for (said, name) in [
             ("Galleta", Some("Galleta")),
@@ -694,6 +699,11 @@ mod tests {
             ("se llama Bobby y vivo en la calle Lima", Some("Bobby")),
             ("Rocky es bien juguetón", Some("Rocky")),
             ("Bobby, Rocky y Max", Some("Bobby")),
+            // A person's full name, a disclosure or a long phrase is no pet's name.
+            ("Ana Torres", None),
+            ("vivo en Lima", None),
+            ("calle Lima", None),
+            ("me llamo Ana", None),
             ("Luna Lunita Lunera Cascabelera", None),
             ("Rex 2", None),
             ("¿Galleta?", None),
@@ -701,7 +711,7 @@ mod tests {
             ("", None),
             ("se llama", None),
         ] {
-            assert_eq!(name_in(said, &before, &fillers, &not_names).as_deref(), name, "{said}");
+            assert_eq!(read(said).as_deref(), name, "{said}");
         }
     }
 
@@ -709,10 +719,9 @@ mod tests {
     fn jev_can_only_point_at_words_the_child_said() {
         let said = "se llama Galleta y es bien juguetona";
         let candidates = name_candidates(said);
-        assert!(
-            candidates.contains(&"Galleta".to_string())
-                && candidates.contains(&"se llama Galleta".to_string())
-        );
+        // One or two of the child's own words, never more.
+        assert!(candidates.contains(&"Galleta".to_string()));
+        assert!(candidates.iter().all(|c| (1..=2).contains(&c.split_whitespace().count())));
         let request = serde_json::to_value(name_request("¿Y cómo se llama?", said, &candidates)).unwrap();
         let options: Vec<&String> =
             request["questions"]["name_words"]["criteria"].as_object().unwrap().keys().collect();
