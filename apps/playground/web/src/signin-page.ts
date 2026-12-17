@@ -95,6 +95,13 @@ function eraseError(text: string) {
   $("erase-error").hidden = !text;
 }
 
+// Back, a change of page or a new sign-in always starts with the settings closed.
+onHide("account", () => {
+  for (const row of $("account").querySelectorAll("details")) row.open = false;
+  $<HTMLInputElement>("erase-email").value = "";
+  eraseError("");
+});
+
 async function signedOut(message: string) {
   // The address no longer names the account page: whoever signs in next starts at their students.
   history.replaceState(history.state, "", sessionAddress(null, "home"));

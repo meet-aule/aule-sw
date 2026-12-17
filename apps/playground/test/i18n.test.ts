@@ -283,9 +283,11 @@ test("drawn in each other language, no screen keeps a word that only the Spanish
       });
     };
     const screens = [...PAPER.map((id) => [id, draw(section(id), false)] as const), ...INK.map((id) => [id, draw(section(id), true)] as const)];
-    // And around the screens: the page's title and description, the cookie notice and the footer.
+    // Around the screens: the page's title and description, sidebar, cookie notice and site footer.
     screens.push(["head", draw(body.slice(0, body.indexOf("</head>")).replace(/<meta name="aule[^>]*>/g, ""), false)]);
-    screens.push(["notice and footer", draw(body.slice(body.indexOf('<div id="cookies"'), body.indexOf("</footer>")), false)]);
+    screens.push(["family sidebar", draw(document.getElementById("family-sidebar")!.outerHTML, false)]);
+    const notice = body.indexOf('<div id="cookies"');
+    screens.push(["notice and footer", draw(body.slice(notice, body.indexOf("</footer>", notice)), false)]);
     for (const [id, lines] of screens) {
       assert.ok(lines.length > 0, id);
       for (const line of lines) {
