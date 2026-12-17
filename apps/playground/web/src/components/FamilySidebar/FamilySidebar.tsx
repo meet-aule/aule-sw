@@ -33,12 +33,29 @@ export function FamilySidebar() {
           <span className="sr-only" data-i18n="account.team">{say("account.team")}</span>
         </a>
       </nav>
-      <footer>
-        <button type="button" id="sign-out">
-          <Icon><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m6-13 5 5-5 5m5-5H9" /></Icon>
-          <span className="sr-only" data-i18n="account.sign_out">{say("account.sign_out")}</span>
-        </button>
-      </footer>
+      <div id="family-profile">
+        <div id="family-plan" hidden>
+          <div><b data-i18n="nav.plan">{say("nav.plan")}</b><span id="plan-period" /></div>
+          <span id="plan-meter" aria-hidden="true" hidden><span /></span>
+          <span id="plan-line" />
+        </div>
+        <details id="profile">
+          <summary>
+            <span id="plan-count" aria-hidden="true" />
+            <span className="profile-face">
+              <Icon><circle cx="12" cy="12" r="10" /><path d="M8.5 10v1m7-1v1M8 15c2.4 3 5.6 3 8 0" /></Icon>
+            </span>
+            <span className="sr-only" data-i18n="nav.profile">{say("nav.profile")}</span>
+            <span id="profile-name" />
+          </summary>
+          <div id="profile-menu">
+            <button type="button" id="sign-out">
+              <Icon><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m6-13 5 5-5 5m5-5H9" /></Icon>
+              <span data-i18n="account.sign_out">{say("account.sign_out")}</span>
+            </button>
+          </div>
+        </details>
+      </div>
       {/* A visual copy of the control's accessible name, clear of the scrolling links. */}
       <div id="family-hint" aria-hidden="true" hidden><span /></div>
     </aside>

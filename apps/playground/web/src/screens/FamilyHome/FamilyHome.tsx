@@ -20,13 +20,10 @@ export function FamilyHome() {
         <div className="question">
           <p className="question-step greeting" id="hello">{home.signedIn && (name ? t("home.hello", { name }) : t("home.hello_plain"))}</p>
           <h2 className="question-title" id="home-title" tabIndex={-1} data-i18n="home.title">{t("home.title")}</h2>
-          {/* The family's plan: the trial's days, or the sessions left this week. */}
-          <p className="question-help" id="plan-line" hidden={!home.signedIn || !plan.text}>{home.signedIn && plan.text}</p>
         </div>
         <div className="controls">
-          {/* Figma: Fila/Alumno 161:2110, one per student. Under each, web-only and built from it, ul.student-sessions:
-               the student's latest sessions as facts (summaries.js), and the link «Ver resúmenes» (Enlace/Base) to the
-               review's summaries on their own screen (D43). */}
+          {/* Figma: Fila/Alumno 161:2110, one per student. Under each, web-only and built from it, ul.student-sessions
+               lists recent facts. «Ver resúmenes» opens the full summaries on their own screen (D43). */}
           <ul className={styles.studentList} id="student-list" hidden={home.signedIn && empty} aria-label={t("home.students")} data-i18n-attr="aria-label:home.students">
             {home.students.map(student => <StudentRow key={student.id} student={student} open={plan.open} sessions={home.sessions.get(student.id) ?? []} />)}
           </ul>

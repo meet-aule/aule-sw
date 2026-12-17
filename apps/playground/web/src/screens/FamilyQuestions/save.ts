@@ -1,8 +1,8 @@
 import { call, say } from "../../api.ts";
 import { t } from "../../i18n.ts";
-import { interview } from "../../interview.ts";
+import { finishInterview, interview } from "../../interview.ts";
 import { playClip } from "../../question-voice.ts";
-import { current, getAccount, go, setAccount } from "../../screens.ts";
+import { current, getAccount, setAccount } from "../../screens.ts";
 
 /** Only the final button writes. The server keeps the rest of the current profile. */
 export async function saveInterview() {
@@ -22,8 +22,9 @@ export async function saveInterview() {
     if (!active()) return;
     const account = getAccount();
     setAccount({ ...account, students: account.students?.map(student => student.id === draft.id ? saved : student) });
-    go("home", { message: t("interview.thanks", { name: draft.name }), tone: "info" });
-    playClip("thanks");
+    await finishInterview();
+    // The session history can take a moment. Play only on the resulting screen.
+    if (["a02", "a04", "a05"].includes(current() ?? "")) playClip("thanks");
   } catch {
     if (active()) say(t("common.save_failed"));
   } finally {

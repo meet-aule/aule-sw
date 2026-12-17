@@ -9,7 +9,7 @@ import type { Account, Student } from "./account.ts";
 import type { SessionFacts } from "./contracts/student.ts";
 import type { TeachingResource } from "./teaching-resources.ts";
 import { SUBJECTS, call, clearEditor, describe, editingStudent, openEditor, sessionClosed } from "./students.ts";
-import { OWN_SUBJECT, objectiveFor, sessionZero } from "./steps.ts";
+import { OWN_SUBJECT, objectiveFor, planLine, sessionZero } from "./steps.ts";
 import { back, current, getAccount, go, landing, need, onAccount, onHide, onShow, readdress, sessionNamed, setAccount } from "./screens.ts";
 import { languageOf } from "./first-steps.ts";
 import { familyHome } from "./screens/FamilyHome/state.ts";
@@ -17,8 +17,10 @@ import { openSummaries } from "./reviews.ts";
 import teachingContent from "./teaching-content.js";
 import { linkedPractice, matchesPractice } from "./practice-intent.ts";
 import { t } from "./i18n.ts";
+import { beginInterview } from "./interview.ts";
+import { prepareQuestions } from "./question-voice.ts";
 
-export { describe, edit, handoffStudent, openSummaries, study };
+export { describe, edit, handoffStudent, openSummaries };
 
 // The student a session is for, and what for: undefined until a tile is
 // chosen, "" when it is left to Aule, else the kind.
@@ -38,6 +40,9 @@ let hadAccount = false;
 // asking again what a session that already has its purpose is for. Starting
 // another from there has no purpose yet, so SE00 asks it then (purposeAsked).
 let resumable: string | null = null;
+let recovery: Promise<void>;
+// A family can decline all choices. Remember that decision only for this visit.
+const askedAbout = new Set<string>();
 // The student the name screen hands the browser over to (a02), by id; null otherwise.
 let handoff: string | null = null;
 // Whether a child said «Sí, soy yo» on a02 in this visit. Page memory only.
@@ -114,7 +119,7 @@ const sessionsOf = new Map<string, SessionFacts[]>();
  */
 let homeVisit = 0;
 function drawSessions() {
-  const visit = ++homeVisit;
+  const visit = homeVisit;
   for (const student of getAccount().students ?? []) {
     call("api/student/sessions", { student_id: student.id }).then(answer => {
       if (visit !== homeVisit || current() !== "home") return;
@@ -133,6 +138,7 @@ function drawHome() {
 }
 
 onShow("home", () => {
+  homeVisit++;
   chosen = null;
   offeredSheet = null;
   usingSheet = false;
@@ -141,7 +147,7 @@ onShow("home", () => {
   handoff = null;
   confirmed = false;
   drawHome();
-  findResumable();
+  recovery = findResumable();
   // The latest sessions once the account is read again: after a session it has
   // changed and the rows are drawn again, so each is read once, into its row.
   readAgain().then((home) => {
@@ -211,6 +217,35 @@ async function latestOf(id: string): Promise<SessionFacts[] | null> {
   }
 }
 
+function askFamily(student: Student, proceed: () => void | Promise<void>, fresh = false) {
+  beginInterview(student, () => {
+    askedAbout.add(student.id);
+    return proceed();
+  });
+  go("family-likes", { replace: fresh, fresh });
+}
+
+/** A failed profile read returns just an id and name. Only ask for known empty preferences. */
+function needsQuestions(student: Student) {
+  return student.interests?.length === 0 && !student.note && !askedAbout.has(student.id) && student.id !== resumable;
+}
+
+export async function startStudy(id: string) {
+  const student = getAccount().students?.find(one => one.id === id);
+  if (!student || current() !== "home") return;
+  if (needsQuestions(student)) {
+    prepareQuestions();
+    const visit = homeVisit;
+    await recovery;
+    if (visit !== homeVisit || current() !== "home") return;
+    // The home refresh can finish while recovery is being checked.
+    const latest = getAccount().students?.find(one => one.id === id);
+    if (!latest || !planLine(getAccount().plan).open) return;
+    if (needsQuestions(latest)) return askFamily(latest, () => study(id));
+  }
+  return study(id);
+}
+
 /**
  * A session for one of the family's students: what for first, unless the
  * platform keeps no subjects or the student's last session is still open
@@ -251,8 +286,9 @@ async function study(id: string) {
  */
 export function handOff(id: string) {
   handoff = id;
-  if (!handoffStudent()) return false;
-  go("a02", { replace: true, fresh: true });
+  const student = handoffStudent();
+  if (!student) return false;
+  askFamily(student, () => go("a02", { replace: true, fresh: true }), true);
   return true;
 }
 
@@ -348,6 +384,7 @@ onAccount((account) => {
   handoff = null;
   confirmed = false;
   opened = null;
+  askedAbout.clear();
   sessionsOf.clear();
   homeVisit++;
   familyHome.set(familyHome.initial);

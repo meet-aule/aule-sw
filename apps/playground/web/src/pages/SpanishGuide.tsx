@@ -16,7 +16,7 @@ export function SpanishGuide() {
           <li>Abre <a href="./">playground.meetaule.com/session</a> en el navegador de un celular, una tablet o una computadora.</li>
           <li>Entra con tu cuenta de Google o con tu correo (te enviamos un código de seis dígitos). No necesitas contraseña. Si la cuenta es nueva, después de comprobar el código te pedimos tu nombre en esa misma pantalla.</li>
           <li>Da tu autorización, escribe cómo le gusta que lo llamen y elige su grado.</li>
-          <li>Toca «Empezar su primera sesión» y dale el celular o la computadora a tu hijo: la pantalla le pregunta «¿Eres tú?».</li>
+          <li>Toca «Empezar su primera sesión». Puedes responder tres preguntas sobre sus clases u omitirlas. Cuando Aule te lo indique, pásale el dispositivo a tu hijo para que confirme su nombre.</li>
         </ol>
         <p>
           Cuando vuelvas en el mismo navegador, la página te recibe con «¡Qué bueno que estés de vuelta!»: entra de la

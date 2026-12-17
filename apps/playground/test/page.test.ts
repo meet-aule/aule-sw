@@ -1225,7 +1225,7 @@ test("the home says what each child did in their latest sessions, facts only, an
   assert.doesNotMatch(draw, /innerHTML/);
   assert.match(blocks(home, "onAccount((account) =>").join("\n"), /sessionsOf\.clear\(\)/);
   // A whole 44 px target.
-  assert.match(rules(css).find(([selector]) => selector.replace(/\/\*[\s\S]*?\*\//g, "").trim() === ".student-summaries")?.[1] ?? "", /min-height: 44px;/);
+  assert.match(rules(css).find(([selector]) => selector.replace(/\/\*[\s\S]*?\*\//g, "").trim() === ".student-actions button, .student-go")?.[1] ?? "", /min-height: 44px;/);
   const editor = html.slice(html.indexOf('data-screen="editor"'), html.indexOf('data-screen="a02"'));
   assert.doesNotMatch(editor, /id="past"|id="past-title"/);
   assert.ok(html.includes('data-screen="summaries"'));
@@ -1272,11 +1272,9 @@ test("the name is inline on the code screen and never stored on the device (D42)
   assert.match(scripts["screens/Code/Code.tsx"], /id="email-name"[\s\S]*?value=\{state\.name\}/);
 });
 
-test("the home still offers the same link to three select-only questions", () => {
-  assert.equal(es.home.interview, "Cuéntale a Aule sobre {name}");
-  // A whole target, 44 px tall, as every paper control is (D21).
-  assert.match(css.match(/(?:^|}|\*\/)\s*\.student-interview \{([^}]*)\}/)?.[1] ?? "", /min-height: 44px;/);
-  assert.deepEqual([es.common.save_failed, es.interview.thanks], ["No se pudo guardar. Inténtalo otra vez.", "Gracias. Aule ya sabe más de {name}."]);
+test("three optional select-only questions precede study without a separate link in each row", () => {
+  assert.doesNotMatch(scripts["screens/FamilyHome/StudentRow.tsx"], /data-interview|student-interview/);
+  assert.equal(es.common.save_failed, "No se pudo guardar. Inténtalo otra vez.");
   const { DOMParser } = testWindow();
   const document = new DOMParser().parseFromString(html, "text/html");
   const steps = [...document.querySelectorAll('section[data-screen^="family-"]')];
@@ -1284,6 +1282,7 @@ test("the home still offers the same link to three select-only questions", () =>
   for (const step of steps) {
     assert.ok(step.querySelector(".screen-head [data-back]"));
     assert.ok(step.querySelector(".progress:not(.plain)"));
+    assert.equal(step.querySelector('[data-i18n="interview.skip"]')?.textContent, "Omitir por ahora");
     assert.ok(step.querySelector("button.primary"));
     assert.equal(step.querySelectorAll("h2").length, 1);
     assert.ok(step.querySelectorAll(".question-help").length <= 1);

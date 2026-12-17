@@ -29,13 +29,13 @@ D56). The links are addresses: a reload stays on the page, and a link opened
 signed out leads there after the sign-in. `?billing=return`, where a payment
 comes back and where a plan's notice links, opens billing and asks the
 provider once. «Documentación» opens the guides' index in the page's
-language. Sign-out stays at the foot of the sidebar, separate from the
-account deletion form. On short screens the links scroll independently.
-The rail shows icons at every width. Hover or focus an icon with the keyboard
-to see its name. Escape dismisses the label. Screen readers always have the
-full names. The account page groups language, stored data and account erasure
-in three expandable rows. Erasure still requires the account email and a
-separate confirmation.
+language. The sidebar shows the plan balance above the profile. The profile
+opens the legal links, live build details and sign-out. Below 1024 px the
+balance fits beside the icons as a count, with details inside the profile.
+Hover or focus an icon with the keyboard to see its name. Escape dismisses
+the label or closes the profile. The account page groups language, stored
+data and account erasure in three expandable rows. Erasure still requires
+the account email and a separate confirmation.
 
 ### Student grades
 
@@ -47,20 +47,24 @@ family questions alone preserves the existing profile's grade.
 
 ### The family questions
 
-On 17 December 2026 the owner chose three steps with progress and the
-tutor’s recorded voice. The adult only selects answers. The home offers
-«Cuéntale a Aule sobre {name}» while the student has neither interests nor
-a note. The three paper screens share the editor’s interests and tones.
-Up to two goals become a single line in the interface language. Back keeps
-the choices in memory. Returning home or signing out forgets the draft.
+Starting a new student's first session opens the three optional questions
+before the hand-off. Choosing Start later saves the profile and returns home.
+For an existing student with empty interests and no note, Start opens the
+same questions unless the student has an open session. A profile that could
+not be read is never treated as empty.
+
+The adult can select interests, up to two goals and a tone. Back keeps the
+choices until the family returns home. Skipping discards the draft and
+continues to the hand-off or the student's usual session flow. The page
+remembers that choice for this student only until reload or sign-out.
 
 «Listo» sends one `api/student/save` request with `scope: "preferences"`.
-The server reads the current profile, keeps its grade and language and
-omits consent, subject and school method changes. Only a successful save
-returns home with a thank-you. No family audio is captured or uploaded.
+The server keeps the grade, language, consent, subjects and school methods.
+A successful save plays a thank-you and continues. A failed save leaves
+the answers in place for retry. No family audio is captured or uploaded.
 
-The home click starts the page’s playback context and preloads the three
-MP3s in the interface language. Leaving a step stops playback and invalidates
+The start button prepares playback and preloads the three MP3s in the
+interface language. Leaving a step stops playback and invalidates
 pending decodes. The questions work with audio unavailable.
 French recordings are stored for future use. The interface and tutor still support Spanish and English only.
 

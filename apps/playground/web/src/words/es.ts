@@ -42,7 +42,7 @@ export default {
     photo: "Para consultar un ejercicio en papel, toca «Herramientas» y luego «Cámara», y elige si tomas la foto con este equipo o con tu celular. Encuadra la página y toca «Listo» cuando quieras mostrársela a Aule. «Cancelar» cierra la cámara.",
     practice: "Abrir una actividad de fracciones",
     progress: "Resúmenes del alumno",
-    read_summary: "Al terminar, vuelve a «Inicio» y toca «Ver resúmenes» bajo las sesiones del alumno. Allí puedes revisar lo que practicó y el siguiente paso sugerido antes de empezar otra sesión.",
+    read_summary: "Al terminar, vuelve a «Inicio» y toca «Ver resúmenes» en la fila del alumno. Allí puedes revisar lo que practicó y el siguiente paso sugerido antes de empezar otra sesión.",
     developers: "Para desarrolladores",
     schema_intro: "La pizarra de Aule usa un esquema JSON abierto para describir sus dibujos. En este ejemplo, dos barras del mismo largo representan un medio y dos cuartos. El numerador indica cuántas partes se sombrean y el denominador, en cuántas se divide la barra.",
     schema: "Consultar el esquema",
@@ -345,8 +345,9 @@ export default {
     name_invalid: "Usa solo letras, con un espacio, guion o apóstrofo entre palabras, de {min} a {max} caracteres: sin números ni símbolos.",
   },
 
-  // The family chooses from the home. The selected goals form one short note for the tutor.
+  // The family chooses before study. The selected goals form one short note for the tutor.
   interview: {
+    skip: "Omitir por ahora",
     likes_title: "¿Qué le gusta a {name}?",
     likes_help: "Elige hasta diez.",
     expect_title: "¿Qué esperas de Aule?",
@@ -355,7 +356,6 @@ export default {
     tone_title: "¿Cómo te gustaría que le hable Aule?",
     next: "Seguir",
     done: "Listo",
-    thanks: "Gracias. Aule ya sabe más de {name}.",
   },
 
   goal: {
@@ -390,6 +390,9 @@ export default {
 
   // The family's sidebar uses the same names for hover, keyboard and screen readers.
   nav: {
+    profile: "Perfil",
+    week: "Cada 7 días",
+    plan: "Mi plan",
     label: "Familia",
     home: "Inicio",
     billing: "Pagos",
@@ -398,6 +401,7 @@ export default {
 
   // The family's home, and a student's row on it.
   home: {
+    start: "Empezar",
     docs: "Documentación",
     new_tab: "(se abre en otra pestaña)",
     title: "¿Quién va a estudiar hoy?",
@@ -407,12 +411,10 @@ export default {
     add_first: "Agregar un alumno",
     hello: "Hola, {name}.",
     hello_plain: "Hola.",
-    unconfigured: "Sin configurar todavía",
     tone: "tono {tone}",
     configure: "Configurar",
     // Its name starts with the word it shows, for whoever says it to reach it (WCAG 2.5.3).
     configure_of: "Configurar a {name}",
-    interview: "Cuéntale a Aule sobre {name}",
     account_failed: "No se pudo leer tu cuenta. Carga la página otra vez.",
   },
 
@@ -449,9 +451,9 @@ export default {
     free_tier: "{name} · gratis",
     free_tier_left: "{name} · gratis · {n} de {allowed} sesiones esta semana",
     free_tier_used: "{name} · gratis · usaste las {allowed} sesiones de esta semana",
-    left_one: "El plan Aule hasta el {date}: te queda {n} sesión de {allowed} en estos 7 días.",
-    left_other: "El plan Aule hasta el {date}: te quedan {n} sesiones de {allowed} en estos 7 días.",
-    used: "El plan Aule hasta el {date}: ya usaste las {allowed} sesiones de estos 7 días; cada una vuelve a los 7 días de usarla.",
+    left_one: "Queda {n} sesión de {allowed}\nHasta el {date}",
+    left_other: "{n} de {allowed} sesiones disponibles\nHasta el {date}",
+    used: "0 de {allowed} sesiones disponibles. Cada sesión se recupera a los 7 días de usarla.\nHasta el {date}",
     over: "Tu prueba gratis terminó. El plan Aule cuesta S/{price} al mes e incluye {includes}. Abre «Pagos» para ver tus opciones.",
     over_app: "Tu prueba gratis terminó.",
     limit_trial_used: "Usaste tus 4 sesiones gratis. Mira «Pagos».",

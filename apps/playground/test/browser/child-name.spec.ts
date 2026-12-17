@@ -86,6 +86,9 @@ test("name feedback, the required grade and Enter start the same single profile"
   } finally {
     pending.resolve();
   }
+  // The guardian gets the optional questions before passing the device.
+  await expect(page.locator("#family-likes-title")).toHaveText("What does Mati Luz like?");
+  await page.getByRole("button", { name: "Skip for now" }).click();
   await expect(page.locator('section[data-screen="a02"]')).toBeVisible();
   // The parent is told to pass the device, and then the student is asked (AUL-59), both in the
   // student's language, as the whole hand-off is.
