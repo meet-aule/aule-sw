@@ -25,10 +25,10 @@ test.skip(({ browserName, isMobile }) => browserName !== "chromium" || isMobile,
 // Each test opens a session through the lobby, as a student does: that alone is most of its time.
 test.describe.configure({ timeout: 90_000 });
 
-type Options = { language?: string; team?: boolean; tutor?: Record<string, string>; width?: number; height?: number };
+type Options = { language?: string; team?: boolean; firstRun?: boolean; tutor?: Record<string, string>; width?: number; height?: number };
 
 /** A session with its tutor in and one line said, at a laptop's size unless another is given. */
-async function session(page: Page, { language = "es", team = false, tutor = {}, width = 1280, height = 800 }: Options = {}) {
+async function session(page: Page, { language = "es", team = false, firstRun = false, tutor = {}, width = 1280, height = 800 }: Options = {}) {
   await page.setViewportSize({ width, height });
   await page.addInitScript(() => {
     // A microphone that hears nothing, for A05 to check and the session to publish; and a printer that only counts.
@@ -43,7 +43,7 @@ async function session(page: Page, { language = "es", team = false, tutor = {}, 
   await page.route("**/api/step", (route) => route.fulfill({ status: 409, json: { error: "not_engine" } }));
   await page.route("**/api/session", (route) => route.fulfill({ json: SESSION }));
   await page.route("**/api/account", (route) =>
-    route.fulfill({ json: { signed_in: true, team, students: [{ id: "synthetic", name: "Prueba", language }] } }),
+    route.fulfill({ json: { signed_in: true, team, students: [{ id: "synthetic", name: "Prueba", language }], plan: firstRun ? { plan: "trial" } : undefined } }),
   );
   // The server names each of its files with its fingerprint: the stand-in answers for the client's, whatever it is.
   await page.route(/\/session-client\.js(\?|$)/, async (route) => route.fulfill({ contentType: "text/javascript", body: await standIn }));
@@ -401,11 +401,21 @@ test("one wide bar under the board talks, held by a pointer or the space bar, th
 });
 
 test("what the page has to say floats over the top of the board, and nothing moves for it", async ({ page }) => {
-  await session(page);
+  await session(page, { firstRun: true });
+  const hint = page.locator(".session-notice #talk-coach");
+  await expect(hint).toHaveText("Mantenlo pulsado y luego suelta.");
   await shows(page, CIRCLE);
+  await expect(hint).toBeEmpty();
   const place = (selector: string) => page.locator(selector).evaluate((element) => element.getBoundingClientRect().toJSON() as { x: number; y: number; width: number; height: number });
   const PARTS = ["#whiteboard", "#stage", "#tools-tab", "#talk", "#avatar-card", ".session-chat", "#type"];
   const before = await Promise.all(PARTS.map(place));
+  // A short press hints where the page speaks, without adding a row above the talk bar.
+  await page.locator("#talk").click();
+  await expect(hint).toHaveText("Déjalo pulsado mientras hablas.");
+  await expect(hint).toHaveCSS("border-left-width", "1px");
+  await expect(hint).toHaveCSS("pointer-events", "none");
+  expect(Math.round((await place("#talk-coach")).y - before[0].y)).toBe(12);
+  expect(await Promise.all(PARTS.map(place))).toEqual(before);
   // A typed message the room does not take: the page says so, and the words stay in the box.
   await page.evaluate(() => {
     (window.standIn as unknown as { localParticipant: { sendText(): Promise<void> } }).localParticipant.sendText = async () => {
@@ -416,6 +426,7 @@ test("what the page has to say floats over the top of the board, and nothing mov
   await page.locator("#typed").press("Enter");
   const said = page.getByRole("alert");
   await expect(said).toHaveText("No se pudo enviar el mensaje.");
+  await expect(hint).toBeEmpty();
   expect(await Promise.all(PARTS.map(place))).toEqual(before);
   // A pill 12 px under the board's top edge, in its middle, no wider than the board less 32 px,
   // with an error's fillet on its left.
