@@ -24,8 +24,10 @@ from .board_answers import checks
 from .board_answers.checks import BoardCheck
 from .config import build_commit, dispatched
 from .homework import Course, Reading, course_from
+from .interview import Stage
+from .replies import reply
 from .safety import FLAG_ACTIONS, FLAG_CATEGORIES, FLAG_GATES, TEAM_ONLY
-from .script import Reply, reply_from
+from .script import Line, Reply, reply_from
 from .tutor import OpenExercise, Persona, persona_from
 
 logger = logging.getLogger("aule.agent.platform")
@@ -81,6 +83,7 @@ class Refused(Exception):
 class PlatformSession:
     url: str
     token: str
+    first_session: bool = False
 
 
 def user_agent(commit: str) -> str:
@@ -95,10 +98,19 @@ def platform_session(
     """The platform session this job belongs to, if it was created by one."""
     env = os.environ if env is None else env
     url = env.get("AULE_PLATFORM_URL", "").strip().rstrip("/")
-    token = dispatched(dispatch_metadata).get("platform_token")
+    metadata = dispatched(dispatch_metadata)
+    token = metadata.get("platform_token")
     if not url or not isinstance(token, str) or not token:
         return None
-    return PlatformSession(url=url, token=token)
+    return PlatformSession(
+        url=url, token=token, first_session=metadata.get("first_session") is True
+    )
+
+
+def _meeting_unavailable() -> Reply:
+    # The answer might already have reached the platform. Asking again could
+    # grade it against another item. Never let the model take over a test.
+    return Reply(lines=(Line(say=reply("tutor_unavailable", "es")),), closed=True)
 
 
 def _said(answer: dict[str, Any] | None) -> str | None:
@@ -148,6 +160,8 @@ class Platform:
         # it wrote for the tutor to open with.
         self._opening = Reply()
         self._scripted = False
+        self._meeting = session.first_session
+        self._cared = False
         # What the engine wrote for something that reached it another way (an
         # answer typed on the page), until the tutor says it.
         self._written: list[Reply] = []
@@ -269,7 +283,20 @@ class Platform:
         if isinstance(grade, str):
             self.student_grade = grade
         script = answer.get("script")
-        if isinstance(script, dict):
+        self._meeting |= answer.get("first_session") is True
+        if self._meeting:
+            self._scripted = True
+            opening = reply_from(script)
+            valid = (
+                opening is not None
+                and opening.lines
+                and not (opening.converse or opening.right or opening.over or opening.awaits)
+                and isinstance(script, dict)
+                and len(opening.lines) == len(script["lines"])
+            )
+            self._opening = opening if opening is not None and valid else _meeting_unavailable()
+            return ""
+        elif isinstance(script, dict):
             self._scripted = True
             self._opening = reply_from(script) or Reply()
         self.homework_course = course_from(answer.get("homework"))
@@ -278,9 +305,14 @@ class Platform:
 
     def _ask_to_start(self) -> Awaitable[dict[str, Any] | None]:
         # A platform that does not know the question ignores it.
-        capability = self._homework_capability
+        capability = 0 if self._meeting else self._homework_capability
         path = "/v1/agent/session" + (f"?homework={capability}" if capability else "")
         return self._call("GET", path, None, START_TIMEOUT_SECONDS, for_the_session=True)
+
+    @property
+    def first_session(self) -> bool:
+        """The dispatch or the platform identified a guided first meeting."""
+        return self._meeting
 
     @property
     def scripted(self) -> bool:
@@ -295,10 +327,28 @@ class Platform:
         back. None when it has nothing to say or could not be reached: the
         model answers then, as in a session without an engine."""
         body: dict[str, Any] = {"said": text}
-        if self._progressive_board:
+        if self._meeting and self._cared:
+            body["cared"] = True
+        if self._progressive_board and not self._meeting:
             body["board"] = True
         answer = await self._call("POST", "/v1/agent/session/said", body, CHECK_TIMEOUT_SECONDS)
-        return reply_from(answer)
+        written = reply_from(answer)
+        if self._meeting and (
+            written is None
+            or not isinstance(answer, dict)
+            or not isinstance(answer.get("lines", []), list)
+            or len(answer.get("lines", [])) != len(written.lines)
+            or written.right
+            or written.awaits
+            or written.over
+            or written.board_help != "off"
+            or (
+                written.converse is not None
+                and (written.converse not in Stage or written.lines or written.closed)
+            )
+        ):
+            return _meeting_unavailable()
+        return written
 
     async def homework(self, report: Reading) -> Reply | None:
         """Tells the engine what a photo of the homework showed and returns
@@ -434,7 +484,9 @@ class Platform:
         checked of the student's turn (``claims.reported``): the review that
         writes the family's summary reads it above the tutor's words."""
         text = (text or "").strip()
-        if role not in ROLES or not text or self.gone:
+        # The guided interview has no transcript. The engine already
+        # received the gated answer. Stop signals still arrive on polls.
+        if self._meeting or role not in ROLES or not text or self.gone:
             return
         turn: dict[str, Any] = {"seq": self._next_seq, "role": ROLES[role], "content": text}
         if verified and ROLES[role] == "child":
@@ -459,6 +511,8 @@ class Platform:
         ):
             logger.error("flag dropped: outside the fixed vocabulary")
             return
+        # A new turn may beat the report of a care response to the platform.
+        self._cared |= action in ("support", "adult_help")
         key = (gate, action, categories[0], tuple(c for c in categories if c in TEAM_ONLY))
         last = self._flagged_at.get(key)
         cooling = last is not None and self._clock() - last < FLAG_COOLDOWN_SECONDS
@@ -511,6 +565,10 @@ class Platform:
             stop = answer.get("stop")
             if stop in STOPS and self._stop != "end":
                 self._stop = stop
+            if self._meeting:
+                # Only the gated voice/chat route advances an interview. A
+                # late teaching plan, screen submission or break cannot join it.
+                continue
             self._pause = answer.get("pause") == "offer"
             written = reply_from(answer.get("script"))
             if written is not None:

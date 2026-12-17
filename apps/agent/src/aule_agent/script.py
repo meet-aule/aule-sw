@@ -44,8 +44,9 @@ class Reply:
     """The engine's answer to what the student said.
 
     ``lines`` are said as written. With ``converse`` the model then answers the
-    student within those rules (the student asked something); without it the
-    turn is over and the model is not called.
+    student within those rules. In a guided first meeting this field instead
+    names the interview stage allowed to answer one aside. Without it the turn
+    is over and the model is not called.
     """
 
     lines: tuple[Line, ...] = ()

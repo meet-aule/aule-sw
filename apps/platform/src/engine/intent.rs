@@ -182,7 +182,7 @@ pub fn reading(body: &Value) -> Result<Intencion, Fallback> {
 /// The reader of what a student wants: Jev, when it has its key and is on.
 #[derive(Clone, Default)]
 pub struct Intents {
-    jev: Option<Jev>,
+    pub(super) jev: Option<Jev>,
 }
 
 impl Intents {

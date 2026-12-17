@@ -188,7 +188,11 @@ async fn child_skills(
     let trace = learning::trace_child(&state.db, child_id, now).await?;
     let catalog = learning::catalog(&state.db).await?;
     let next = learning::candidates(&trace.skills, &catalog, child.grade.as_deref(), now);
-    Ok(Json(json!({ "ability": trace.ability, "skills": trace.skills, "next": next })))
+    let mut answer = json!({ "ability": trace.ability, "skills": trace.skills, "next": next });
+    if let Some(levels) = engine::first::levels(&state.db, child_id).await? {
+        answer["screening"] = levels;
+    }
+    Ok(Json(answer))
 }
 
 #[derive(Deserialize)]
@@ -441,16 +445,19 @@ async fn child_session_facts(
                       where x.session_id = s.id and x.status in ('correct', 'failed'))
                     + (select count(*) from attempts a
                       where a.child_id = $1 and a.session_id = s.id and a.source = 'engine'
+                        and s.engine_start -> 'first_session' is null
                         and coalesce(a.question_id, '') <> all(string_to_array($4, ','))) as tried,
                     (select count(*) from session_exercises x
                       where x.session_id = s.id and x.status = 'correct')
                     + (select count(*) from attempts a
                       where a.child_id = $1 and a.session_id = s.id and a.source = 'engine'
                         and coalesce(a.question_id, '') <> all(string_to_array($4, ','))
+                        and s.engine_start -> 'first_session' is null
                         and a.correct) as right_ones,
                     (select count(*) from attempts a
                       where a.child_id = $1 and a.session_id = s.id and a.source = 'engine'
-                        and a.question_id = any(string_to_array($4, ','))) as screening,
+                        and (s.engine_start -> 'first_session' is not null
+                          or a.question_id = any(string_to_array($4, ',')))) as screening,
                     -- From any attempt of the session, the review's too, but only by
                     -- catalog name: an id outside the catalog is left out.
                     coalesce((select jsonb_agg(k.name order by k.first) from (

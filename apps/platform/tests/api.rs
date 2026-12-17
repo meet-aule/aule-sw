@@ -11,6 +11,8 @@ mod authenticator;
 mod billing_cases;
 #[path = "support/first_hour.rs"]
 mod first_hour;
+#[path = "support/first_session.rs"]
+mod first_session;
 #[path = "support/plans_tiers_beta.rs"]
 mod plans_tiers_beta;
 // Regression tests for fix pull requests, one file per range of PR numbers
@@ -320,6 +322,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         session_minutes: 20,
         agent_max_minutes: None,
         first_hour_minutes: None,
+        first_session: false,
         break_every_minutes: 30,
         transcript_hours: 24,
         engine_homework: 0,
@@ -381,6 +384,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         // No turn of the tests is sent to Jev: the engine's own list reads them.
         intents: Default::default(),
         bank: Some(test_bank()),
+        first_session: None,
         explanations: Default::default(),
         methods: Default::default(),
         webauthn: Some(webauthn),
@@ -5063,13 +5067,15 @@ async fn a_flag_the_agent_sends_again_is_kept_once_and_told_once(pool: PgPool) {
         )
         .await;
     let child = child["id"].as_str().unwrap().to_string();
-    app.call(
-        Method::POST,
-        &format!("/v1/children/{child}/consents"),
-        Some(&ana),
-        Some(json!({ "purpose": "voice", "granted": true, "policy_version": "2026-11" })),
-    )
-    .await;
+    let (status, _) = app
+        .call(
+            Method::POST,
+            &format!("/v1/children/{child}/consents"),
+            Some(&ana),
+            Some(json!({ "purpose": "voice", "granted": true, "policy_version": POLICY })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
     let (_, agent) = app.session(&child).await;
     app.mail.sent.lock().unwrap().clear();
     let flag = |body: Value| app.call(Method::POST, "/v1/agent/session/flags", Some(&agent), Some(body));
