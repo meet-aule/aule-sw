@@ -13,7 +13,7 @@ from livekit.agents.voice.agent_session import SessionConnectOptions
 from test_platform import SESSION, Recorder
 from test_prompt_delivery import Checker, Gates, blocks_of, response, screen
 
-from aule_agent import interview
+from aule_agent import interview, not_yet, right_answer
 from aule_agent.platform import Platform
 from aule_agent.prompts import INSTRUCTIONS, response_language
 from aule_agent.providers import build_llm
@@ -51,6 +51,8 @@ async def test_a_voice_meeting_only_calls_the_model_for_an_authorized_aside(
     assert spoken.count("Synthetic opening?") == 2
     assert "Synthetic follow-up?" in spoken
     assert any(json.loads(text).get("options") == ["A", "B"] for _, _, text in world.sent)
+    # A meeting never says right or wrong, and neither does the screen.
+    assert not [t for _, t, _ in world.sent if t in (right_answer.TOPIC, not_yet.TOPIC)]
     # LiveKit can open a connection by listing models. An actual prompt
     # warm-up would appear here as a second, non-streamed messages request.
     (call,) = world.model_calls

@@ -439,7 +439,8 @@ test("a look at the step that arrives after a later one is not shown: the card n
   const shown: (string | null)[] = [];
   const asked: ((step: { card: typeof PIZZA | null } | null) => void)[] = [];
   const showStep = runInNewContext(
-    `let sessionId = "s1", stepAsked = 0, stepShown = 0;
+    `let sessionId = "s1", stepAsked = 0, stepShown = 0, firstMeeting = false;
+    const FIRST_MEETING = new Set();
     const engineCall = () => new Promise((resolve) => asked.push(resolve));
     function showRoute() {}
     function restoreChoices() {}

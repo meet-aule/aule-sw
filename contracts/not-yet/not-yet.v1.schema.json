@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/meet-aule/aule-sw/contracts/not-yet/not-yet.v1.schema.json",
+  "title": "not-yet.v1",
+  "description": "Tells a screen that the answer the student has just given was checked in code and is not right yet, so the screen can mark the moment softly (the Playground plays a short, quiet sound, smaller than a right answer's). The tutor sends it once for an answer, before it says so in words. Only a verdict found in code sends it: the platform's checker found the answer incorrect, or the board's check found wrong an answer the student sent from the board. Nothing is sent for 'I don't know', a hint, a skip, the right amount in another form, an answer nothing could check, a question asked to find the student's level, or anything in a first meeting. It carries nothing of what was said.",
+  "type": "object",
+  "required": [
+    "id"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{8,64}$",
+      "description": "Unique to the answer within the session, and opaque. A screen that gets an id it already has does nothing."
+    }
+  }
+}

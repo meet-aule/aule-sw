@@ -544,7 +544,8 @@ test("after a reload the page draws the waiting question's answers from the step
 test("the step is asked for its answers to tap on every look, and a session's end forgets them", async () => {
   const restored: (Partial<Choices> | undefined)[] = [];
   const showStep = runInNewContext(
-    `let sessionId = "s1", stepAsked = 0, stepShown = 0;
+    `let sessionId = "s1", stepAsked = 0, stepShown = 0, firstMeeting = false;
+    const FIRST_MEETING = new Set();
     function showRoute() {}
     function showCard() {}
     function restoreChoices(choices) { restored.push(choices); }

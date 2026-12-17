@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
 use super::super::{Line, choices, visuals};
-use super::content::{Lines, Map, read};
+use super::content::{Common, Lines, Map, read};
 use crate::learning::{CheckedItem, NewAttempt, is_grade, is_slug};
 
 const LEVELS: [&str; 6] = ["L1", "L2", "L3", "L4", "L5", "L6"];
@@ -214,7 +214,11 @@ impl Item {
         line
     }
 
-    pub fn grade(&self, text: &str) -> Option<bool> {
+    /// Whether `text` answers the item right, `None` when it cannot be read.
+    /// The words that choose an option by its place, name an option or
+    /// exclude one are the program's (`posicion_1`..`posicion_4`, `opcion`,
+    /// `excluye`), in its language.
+    pub fn grade(&self, text: &str, common: &Common) -> Option<bool> {
         let normalized = texto::normalizar(text);
         if text.trim() == self.respuesta || self.acepta.iter().any(|a| a.eq_ignore_ascii_case(text.trim())) {
             return Some(true);
@@ -223,19 +227,15 @@ impl Item {
             if let Some(option) = self.opciones.iter().find(|o| o.as_str() == text.trim()) {
                 return Some(option == &self.respuesta);
             }
-            // Positions must be explicit. In particular, "two" can be
-            // the numerical answer even when it is the first option.
-            let position = match normalized.strip_prefix("la ").unwrap_or(&normalized) {
-                "primera" | "primera opcion" | "opcion a" | "opcion 1" | "opcion uno" => Some(0),
-                "segunda" | "segunda opcion" | "opcion b" | "opcion 2" | "opcion dos" => Some(1),
-                "tercera" | "tercera opcion" | "opcion c" | "opcion 3" | "opcion tres" => Some(2),
-                "cuarta" | "cuarta opcion" | "opcion d" | "opcion 4" | "opcion cuatro" => Some(3),
-                _ => None,
-            };
+            // Positions must be explicit, a whole answer. In particular,
+            // "two" can be the numerical answer even when it is the first option.
+            let position = ["posicion_1", "posicion_2", "posicion_3", "posicion_4"].iter().position(|key| {
+                common.readers(key).iter().any(|phrase| texto::normalizar(phrase) == normalized)
+            });
             if let Some(index) = position {
                 return Some(self.opciones.get(index)? == &self.respuesta);
             }
-            if normalized.split_whitespace().any(|word| word == "opcion") {
+            if common.has_word(&normalized, "opcion") {
                 return None;
             }
             if !text.contains(['+', '-', '−', '^', '(', ')'])
@@ -264,7 +264,7 @@ impl Item {
                 return (matching.next().is_none() && !normalized.is_empty())
                     .then_some(option == &self.respuesta);
             }
-            if normalized.split_whitespace().any(|w| matches!(w, "no" | "ni" | "excepto" | "menos")) {
+            if common.has_word(&normalized, "excluye") {
                 return None;
             }
             let mut found =
@@ -473,7 +473,9 @@ impl Bank {
     pub fn check_readings(&self, common: &super::content::Common) -> Result<(), String> {
         for item in self.0.values() {
             let check = |reply: &str, correct: bool| {
-                if common.intent(&texto::normalizar(reply)).is_some() || item.grade(reply) != Some(correct) {
+                if common.intent(&texto::normalizar(reply)).is_some()
+                    || item.grade(reply, common) != Some(correct)
+                {
                     Err(format!("ambiguous first session response in {}", item.id))
                 } else {
                     Ok(())
@@ -501,6 +503,22 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// Synthetic readers in Spanish; a program brings its own language's.
+    fn words() -> Common {
+        serde_json::from_value(json!({
+            "formato":1,"fases":[],"reloj":{},"apertura":{},"encuadre":{},"puentes":{},"despedida":{},
+            "acuses":{},"situaciones":{},"pregunta_al_tutor":[],"resumen":{},"calendario":[],
+            "lectores":{
+                "posicion_1":["primera","la primera","opcion a","opcion 1","opcion uno"],
+                "posicion_2":["segunda","la segunda","opcion b","opcion 2","opcion dos","la opcion dos"],
+                "posicion_3":["tercera","la tercera","opcion c","opcion 3","opcion tres"],
+                "posicion_4":["cuarta","la cuarta","opcion d","opcion 4","opcion cuatro"],
+                "opcion":["opcion"],"excluye":["no","ni","excepto","menos"]
+            }
+        }))
+        .unwrap()
+    }
+
     fn item(options: &[&str], readings: &[&[&str]]) -> Item {
         serde_json::from_value(json!({
             "id":"t2-test","punto":"P1","competencia":"mock","tramo":"nucleo","forma":"A",
@@ -512,27 +530,29 @@ mod tests {
 
     #[test]
     fn positions_are_explicit_and_numbers_are_mathematical_answers() {
+        let common = words();
         let question = item(&["2", "1", "3"], &[]);
-        assert_eq!(question.grade("dos"), Some(true));
-        assert_eq!(question.grade("1"), Some(false));
-        assert_eq!(question.grade("la primera"), Some(true));
-        assert_eq!(question.grade("la opción dos"), Some(false));
-        assert_eq!(question.grade("opción A"), Some(true));
-        assert_eq!(question.grade("opción cuatro"), None);
-        assert_eq!(question.grade("opción 1 o 2"), None);
+        assert_eq!(question.grade("dos", &common), Some(true));
+        assert_eq!(question.grade("1", &common), Some(false));
+        assert_eq!(question.grade("la primera", &common), Some(true));
+        assert_eq!(question.grade("la opción dos", &common), Some(false));
+        assert_eq!(question.grade("opción A", &common), Some(true));
+        assert_eq!(question.grade("opción cuatro", &common), None);
+        assert_eq!(question.grade("opción 1 o 2", &common), None);
     }
 
     #[test]
     fn algebraic_choices_keep_their_signs_and_grouping_in_speech() {
+        let common = words();
         let question = item(&["q − 7", "q + 7"], &[&["cu menos siete"], &["cu más siete"]]);
-        assert_eq!(question.grade("q 7"), None);
-        assert_eq!(question.grade("cu menos siete."), Some(true));
-        assert_eq!(question.grade("cu más siete"), Some(false));
-        assert_eq!(question.grade("la segunda"), Some(false));
-        assert_eq!(question.grade("no es la primera"), None);
+        assert_eq!(question.grade("q 7", &common), None);
+        assert_eq!(question.grade("cu menos siete.", &common), Some(true));
+        assert_eq!(question.grade("cu más siete", &common), Some(false));
+        assert_eq!(question.grade("la segunda", &common), Some(false));
+        assert_eq!(question.grade("no es la primera", &common), None);
         let signed = item(&["-7", "-9"], &[&["menos siete"], &["menos nueve"]]);
-        assert_eq!(signed.grade("menos siete"), Some(true));
-        assert_eq!(signed.grade("siete"), None);
-        assert_eq!(signed.grade("menos nueve"), Some(false));
+        assert_eq!(signed.grade("menos siete", &common), Some(true));
+        assert_eq!(signed.grade("siete", &common), None);
+        assert_eq!(signed.grade("menos nueve", &common), Some(false));
     }
 }

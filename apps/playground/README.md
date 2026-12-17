@@ -107,6 +107,78 @@ against the contract. `test/browser/board-answers.spec.ts` drags and taps in
 Chromium, and `test/browser/board-finger.spec.ts` drags every handle with a
 finger in a session, in Chromium as an Android phone.
 
+### Sounds
+
+A session's sounds are made in code with the browser's Web Audio, through one
+mix with an echo and a limiter: no file is fetched. Joining and leaving have a
+chime. Answers have earcons (`web/src/answer-sounds.ts`), played when the tutor
+says code checked one: right (`contracts/right-answer`) or not right yet
+(`contracts/not-yet`). The design follows what is known of sound and feedback:
+
+- **Earcons, one family.** Short abstract motifs that mean something by their
+  contour, register, rhythm, timbre and loudness, made as a family that shares
+  a timbre and a key so they are learnt together (Blattner, Sumikawa and
+  Greenberg 1989; Brewster, Wright and Edwards 1995). The tutor's words follow
+  each one, so a child learns what it means within a turn or two.
+- **Consonant, and major.** Every note is on C major's pentatonic scale, which
+  has no semitone and no tritone, so no two of its notes clash: it is among the
+  most consonant sets of five notes (Huron 1994), and the scale Orff and
+  Keetman's *Music for Children* starts with. Children from about six hear the major mode as happy (Dalla Bella et
+  al. 2001), so both sounds stay in it. C major has the notes of the joining
+  chime's A minor.
+- **Right: rising to an arrival.** Do, mi and a higher note, short, short and
+  long, each louder than the last, under half a second.
+- **A run climbs a ladder.** Each right answer in a row puts that last note a
+  step higher on the scale (G5, A5, C6, D6, E6, then G6), so a run is heard
+  growing and the sound never quite repeats: a sound repeated as it is fades
+  from attention (Thompson and Spencer 1966). The third, the fifth and every
+  fifth after are milestones, with a flourish of under a second: a rush up the
+  scale landing on the C major chord. An answer not right yet, or a new session,
+  starts the run again. A question that finds the level plays a smaller sound
+  (two notes at half the level) on the same ladder, and never a flourish. In a
+  session the engine runs no answer is told not right yet (the engine tells
+  right ones only), so there a run counts the session's right answers.
+- **Not yet: soft, short, and about the work.** Feedback should say where the
+  work stands, not judge the learner (Hattie and Timperley 2007); feedback that
+  turns attention to the self often lowers performance (Kluger and DeNisi
+  1996), and a mistake is part of learning: not yet, rather than wrong (Dweck
+  2006). So it is la falling a whole step to sol, below a right answer's motif,
+  dark, dry and with a soft onset, quieter and shorter than any right answer:
+  no buzzer, no clash, no minor key and no sad slide. It ends on sol, where a
+  half cadence rests, so it sounds unfinished: there is more to come. A right
+  answer is always the more salient sound.
+- **At once, and small.** Each starts 50 ms after its message, inside the 0.1 s
+  in which a response feels immediate (Miller 1968; Nielsen 1993), and before
+  the tutor's words. No note is louder than a right answer's 0.12, which was
+  measured through the page's mix at about 6 dB under the joining chime; the
+  new sounds have not been measured, nor heard against the voice on a device.
+
+They play only where Aule's voice would, and never into the microphone: not
+while the talk button is held or just let go, the browser holds the session's
+sound back, the connection is down or the audio is not running, and never
+later. None plays in a first meeting: a meeting never says right or wrong, and
+the session's step names its stage (`rapport`, `t1`, `ready`, `t2`, and its
+end). The stage counts what played (`data-right-sounds`,
+`data-not-yet-sounds`) for tests.
+`test/answer-sounds.test.ts` holds the design to these rules as data and as
+the page plays it.
+
+Sources: Blattner, Sumikawa and Greenberg, "Earcons and icons: their structure
+and common design principles", *Human-Computer Interaction* 4(1), 1989.
+Brewster, Wright and Edwards, "Experimentally derived guidelines for the
+creation of earcons", *Adjunct Proceedings of HCI'95*. Huron, "Interval-class
+content of equally tempered pitch-class sets: common scales exhibit optimum
+tonal consonance", *Music Perception* 11(3), 1994. Dalla Bella, Peretz,
+Rousseau and Gosselin, "A developmental study of the affective value of tempo
+and mode in music", *Cognition* 80(3), 2001. Thompson and Spencer,
+"Habituation: a model phenomenon for the study of neuronal substrates of
+behavior", *Psychological Review* 73(1), 1966. Hattie and Timperley, "The
+power of feedback", *Review of Educational Research* 77(1), 2007. Kluger and
+DeNisi, "The effects of feedback interventions on performance",
+*Psychological Bulletin* 119(2), 1996. Dweck, *Mindset*, 2006. Miller,
+"Response time in man-computer conversational transactions", *AFIPS Fall Joint
+Computer Conference*, 1968. Nielsen, *Usability Engineering*, 1993.
+
 ## Browsers
 
 Support starts at Safari and iOS/iPadOS 15, Chrome and Edge 100, and Firefox 115.

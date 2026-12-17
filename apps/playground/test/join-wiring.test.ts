@@ -76,6 +76,10 @@ function page({ apple = false, old = false } = {}) {
     recoveryText: (key: string) => key,
     soundRight: record("soundRight"),
     hearRightAnswers: record("hearRightAnswers"),
+    soundNotYet: record("soundNotYet"),
+    hearNotYet: record("hearNotYet"),
+    // A session's run of right answers, and whether it is a first meeting, which join starts again.
+    answerStreak: 4, firstMeeting: true,
     report: (note: string) => calls.push(["report", note]),
     onTranscription: async (...args: unknown[]) => { calls.push(["onTranscription", ...args]); },
     syncMicrophone: async () => undefined,
@@ -178,6 +182,14 @@ test("answers to tap and a right answer are heard in this room, with the tutor a
   assert.equal(isTutor("agent-1"), true);
   assert.equal(isTutor("someone"), false);
   assert.equal(isTutor("nobody"), false);
+  // An answer not right yet: the same room, and the same tutor alone.
+  const [[notYetIn, sameTutor, notYetSound]] = named("hearNotYet");
+  assert.equal(notYetIn, room);
+  assert.equal(sameTutor, isTutor);
+  assert.equal(notYetSound, state.soundNotYet);
+  // A session starts with no run of right answers, and as no first meeting until its steps say so.
+  assert.equal(state.answerStreak, 0);
+  assert.equal(state.firstMeeting, false);
 });
 
 // Regression: 2026-12-02, an iPad on iOS 15.8 joined, its tutor spoke, and the page neither sounded nor reported the voice.

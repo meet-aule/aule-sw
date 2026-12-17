@@ -250,6 +250,36 @@ test('a right answer without an id, with words in it, or said to be wrong is rej
   assert.equal(validateRight({ id: 'right_4f1c0b9a7d2e', light: false }), false);
 });
 
+// The tutor telling a screen that an answer was checked and is not right yet: an id, and nothing else.
+const notYet = schema('not-yet/not-yet.v1.schema.json');
+const validateNotYet = new Ajv2020({ allErrors: true, strict: true }).compile(notYet);
+const notYetExamples = readdirSync(new URL('not-yet/examples/', root));
+
+test('every example of an answer not right yet validates, and it says nothing but its id', () => {
+  assert.ok(notYetExamples.length > 0);
+  for (const file of notYetExamples) {
+    const example = read<Record<string, unknown>>(`not-yet/examples/${file}`);
+    assert.ok(validateNotYet(example), `${file}: ${JSON.stringify(validateNotYet.errors)}`);
+    assert.deepEqual(Object.keys(example), ['id'], file);
+  }
+  assert.deepEqual(notYet.required, ['id']);
+  assert.equal(notYet.additionalProperties, false);
+  // Its id is read as a right answer's is.
+  assert.deepEqual(notYet.properties, { id: (rightAnswer.properties as Record<string, unknown>).id });
+});
+
+test('an answer not right yet without an id, with words, a verdict or how wrong it was is rejected', () => {
+  assert.equal(validateNotYet({}), false);
+  assert.equal(validateNotYet({ id: '' }), false);
+  assert.equal(validateNotYet({ id: 'short' }), false);
+  assert.equal(validateNotYet({ id: 'tres cuartos' }), false, 'an id is never what was said');
+  assert.equal(validateNotYet({ id: 'x'.repeat(65) }), false);
+  assert.equal(validateNotYet({ id: 42 }), false);
+  for (const more of [{ said: '5/8' }, { answer: '7/8' }, { verdict: 'incorrect' }, { light: true }, { tries: 2 }]) {
+    assert.equal(validateNotYet({ id: 'not_yet_61507f4b8e3a', ...more }), false, JSON.stringify(more));
+  }
+});
+
 // A photo the student chose: its size as the byte stream's attributes, and nothing else.
 const photo = schema('photo/photo.v1.schema.json');
 const validatePhoto = new Ajv2020({ allErrors: true, strict: true }).compile(photo);

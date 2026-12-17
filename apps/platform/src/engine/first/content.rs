@@ -311,6 +311,15 @@ impl Program {
             "sin_apodo",
             "sin_mascota",
             "malestar",
+            // Words the platform used to keep in its code, now in the program's language.
+            "sensible",
+            "negacion",
+            "posicion_1",
+            "posicion_2",
+            "posicion_3",
+            "posicion_4",
+            "opcion",
+            "excluye",
         ] {
             if !common
                 .lectores
@@ -319,6 +328,21 @@ impl Program {
             {
                 return Err(format!("missing first session reader {key}"));
             }
+        }
+        // A reader is words to find, never a slot to fill, except the pet's
+        // name in a request to leave it out ("no digas {mascota}").
+        for (key, words) in &common.lectores {
+            if words.iter().any(|w| holes(w).any(|hole| key != "sin_apodo" || hole != "mascota")) {
+                return Err(format!("first session reader {key} has a hole it cannot fill"));
+            }
+        }
+        let trees = [&self.rapport, &self.t1];
+        let asks_memory = trees.iter().any(|t| t.nodos.iter().any(|n| n.llena == "permiso_memoria"));
+        if trees.iter().any(|t| !t.memorias.is_empty())
+            && !asks_memory
+            && !common.situaciones.contains_key("recuerdo")
+        {
+            return Err("a program that remembers without asking the student tells them (recuerdo)".into());
         }
         for (index, case) in common.comprobaciones.iter().enumerate() {
             if common.intent(&aule_core::texto::normalizar(&case.texto)) != Some(case.intencion.as_str()) {
