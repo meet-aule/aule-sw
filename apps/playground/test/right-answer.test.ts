@@ -1,9 +1,12 @@
 // The sound of a right answer: the tutor's message that an answer was checked
 // and found right (contracts/right-answer, web/src/right-answer.ts), and the
 // page's own functions that play its sound, run against a stand-in for the
-// browser's audio that counts what sounds.
+// browser's audio that counts what sounds (support/sound-page.ts). How a run of
+// right answers climbs, and the sound of one not right yet, are
+// answer-sounds.test.ts's.
 import assert from "node:assert/strict";
 import { functionSource, pageScript } from "./support/page-code.ts";
+import { audio, page, pageWithAudio, type Tone } from "./support/sound-page.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
@@ -43,8 +46,9 @@ test("the page reads the contract's message: an id and nothing else", () => {
   }
 });
 
-test("there is no way to tell the page of a wrong answer, a verdict or what was said", () => {
-  // Only "right" exists: anything beside the id makes the message nothing.
+test("a right answer's message says nothing else: no verdict and nothing that was said", () => {
+  // Only "right" is said on this topic (a wrong answer has its own, not-yet.ts): anything beside
+  // the id makes the message nothing.
   for (const more of [{ right: false }, { right: true }, { verdict: "incorrect" }, { said: "3/4" }, { wrong: true }]) {
     assert.equal(rightAnswerOf({ ...RIGHT, ...more }), null, JSON.stringify(more));
   }
@@ -137,7 +141,7 @@ test("only the tutor is heard: nobody else in the room can make the page praise 
   assert.equal(session.count.told, 1);
 });
 
-test("what the page cannot read is skipped, and a wrong answer cannot be sent at all", async () => {
+test("what the page cannot read is skipped, and a wrong answer cannot be sent on this topic", async () => {
   const session = room();
   for (const text of ["", "right", "{", "null", "[]", "{}", '{"id":"short"}', '{"right":true}', JSON.stringify({ ...RIGHT, right: false })]) {
     await session.send(text);
@@ -160,93 +164,7 @@ test("a long session keeps telling new answers, and keeps only so many ids", asy
   assert.equal(session.count.told, 400);
 });
 
-// --- the page: the one function that plays the sound ---------------------------------------
-
-type Tone = { wave: string; hz: number; at: number; until: number };
-
-/** A stand-in for the browser's audio: every oscillator that was started, with its pitch and when. */
-function audio(state = "running") {
-  const started: Tone[] = [];
-  // Every level a note's gain rises or falls to: its loudest is the note's peak.
-  const levels: number[] = [];
-  const param = () => ({ value: 0, setValueAtTime() {}, exponentialRampToValueAtTime(_value: number) {} });
-  const node = () => ({ connect: (next: unknown) => next, frequency: param(), Q: param(), gain: param(), pan: param() });
-  return {
-    started,
-    levels,
-    // Asked to resume, the context stays as it is until the browser lets it run (a promise, later).
-    resume: async () => undefined,
-    state,
-    currentTime: 10,
-    createBiquadFilter: node,
-    createGain() {
-      const level = node();
-      level.gain.exponentialRampToValueAtTime = (value) => levels.push(value);
-      return level;
-    },
-    createStereoPanner: node,
-    createOscillator() {
-      let hz = 0;
-      let played: Tone | undefined;
-      return {
-        type: "",
-        detune: param(),
-        connect() {},
-        frequency: { setValueAtTime(value: number) { hz = value; }, exponentialRampToValueAtTime() {} },
-        start(at: number) {
-          played = { wave: this.type, hz, at, until: at };
-          started.push(played);
-        },
-        stop(at: number) { if (played) played.until = at; },
-      };
-    },
-  };
-}
-
-const page = () => pageWithAudio(audio());
-
-const notes = app.match(/\nconst A2 = [^\n]*;/)?.[0];
-assert.ok(notes, "the notes");
-
-/**
- * The page's own soundRight, play, wellDone and synth, heard through
- * hearRightAnswers as join() wires them, with the session open and its sound
- * playing unless `sounds` says otherwise. `tell` is a message from the tutor.
- */
-function pageWithAudio<T extends ReturnType<typeof audio> | null>(sounds: T) {
-  const stage = { dataset: {} as { rightSounds?: string } };
-  const handlers: Record<string, Handler> = {};
-  const session: {
-    heldBack(held: boolean): void;
-    down(lost: boolean): void;
-    holding(held: boolean): void;
-    letGo(closing: boolean): void;
-    over(): void;
-  } = runInNewContext(
-    `let room = { canPlaybackAudio: true, registerTextStreamHandler: (topic, handler) => { handlers[topic] = handler; } };
-    let connectionLost = false, talking = false, closingTurn = false;
-    ${notes}
-    ${["synth", "wellDone", "noted", "play", "soundRight"].map(source).join("\n")}
-    hearRightAnswers(room, (identity) => identity === "tutor", soundRight);
-    ({
-      heldBack: (held) => { if (room) room.canPlaybackAudio = !held; },
-      down: (lost) => { connectionLost = lost; },
-      holding: (held) => { talking = held; },
-      letGo: (closing) => { closingTurn = closing; },
-      over: () => { room = null; },
-    })`,
-    { $: () => stage, sounds, mix: {}, hearRightAnswers, handlers },
-  );
-  let sent = 0;
-  return {
-    ...session,
-    sounds,
-    /** The tutor says an answer was found right: a new one, or the one with `id` again. */
-    tell: (id = `right_${String((sent += 1)).padStart(12, "0")}`, identity = "tutor", light = false) =>
-      handlers[TOPIC]({ readAll: async () => JSON.stringify(light ? { id, light } : { id }) }, { identity }),
-    played: () => stage.dataset.rightSounds,
-  };
-}
+// --- the page: the function that plays the sound ------------------------------------------
 
 test("the sound plays when the tutor says an answer was found right: three notes going up, once", async () => {
   const session = page();
@@ -329,8 +247,8 @@ test("the tutor heard is the agent of this room, and only the session's own once
   assert.equal(isTutor("agent-1"), false, "a room the page left is heard no more");
 });
 
-test("the count of answers praised, and the meter on the tutor's voice, go with the session", () => {
-  const stage = { dataset: { rightSounds: "3" } };
+test("the count of answers praised and not right yet, the run of right answers, and the meter on the tutor's voice, go with the session", () => {
+  const stage = { dataset: { rightSounds: "3", notYetSounds: "1" } };
   const released = { voice: 0 };
   const elements = new Map<string, { dataset: Record<string, string>; hidden?: boolean; disabled?: boolean; replaceChildren?(): void }>([["stage", stage]]);
   const state = {
@@ -345,9 +263,14 @@ test("the count of answers praised, and the meter on the tutor's voice, go with 
     tutorIdentity: "agent-1", tutorCame: true, tutorLate: false, photos: false, uploads: false, showing: false,
     aiming: false, aimTrack: null, sent: null, tutorReady: true, manualTurns: false, talking: false,
     boardShows: null, sessionId: "s1", tutorVoiceCame: true, link: null,
+    // Four right answers in a row, in a session whose steps said it was a first meeting.
+    answerStreak: 4, firstMeeting: true,
   };
   assert.equal(runInNewContext(`${source("teardown")}\nteardown()`, state), true);
   assert.equal(stage.dataset.rightSounds, undefined);
+  assert.equal(stage.dataset.notYetSounds, undefined);
+  assert.equal(state.answerStreak, 0, "the next session's run starts at its first right answer");
+  assert.equal(state.firstMeeting, false);
   assert.equal(released.voice, 1, "the face's voice meter stops (face.test.ts)");
   assert.equal(state.room, null);
 });
@@ -368,7 +291,7 @@ test("a question that found the level, answered right, sounds smaller than a sol
   assert.ok(Math.max(...found.sounds.levels) < Math.max(...solved.sounds.levels));
 });
 
-test("the sound is the page's own synth, short and soft, and there is none for a wrong answer", async () => {
+test("the sound is the page's own synth, short and soft", async () => {
   // Played through a stand-in that has oscillators and nothing else: a tune that needed a file, a
   // buffer or a request would not sound at all.
   const session = page();
@@ -378,6 +301,6 @@ test("the sound is the page's own synth, short and soft, and there is none for a
   // Its level as it was measured, rendered through the page's own graph: about 6 dB under the
   // joining chime at its peak. A louder one is measured again before this is raised.
   assert.ok(Math.max(...session.sounds.levels) <= 0.12);
-  // A wrong answer has no sound: the tutor's message cannot say one ("there is no way to tell the
-  // page of a wrong answer", above), and soundRight is the page's only answer sound (above).
+  // A wrong answer cannot be told on this topic (above): it has its own message and its own,
+  // smaller sound (answer-sounds.test.ts).
 });

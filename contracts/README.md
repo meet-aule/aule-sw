@@ -9,6 +9,7 @@ examples/              one valid example per event type, used by the tests of bo
 visuals/               what the tutor shows on a screen: one schema, an example per kind and per variant (<kind>.<variant>.json)
 choices/               answers the student can tap under the tutor's question, with examples
 right-answer/          the tutor telling a screen that an answer was checked and found right
+not-yet/               the tutor telling a screen that an answer was checked and is not right yet
 speech/                regional Deepgram recognition locales and the countries that suggest them,
                        and the speech recognition providers a session can be heard through
 device/                the device routes: check-in, activation and a signed session, with examples
@@ -152,7 +153,18 @@ Code decides it, never a model's words:
 - in a session the tutor runs, the platform's checker returned `correct` (for a probe, a question to find the level, the message says `"light": true` and the Playground plays a softer sound), or the student's own arithmetic was verified whole and right for what was just asked or written, or the homework verifier agreed with the result they proposed;
 - in a session the engine runs, the engine's own check found the answer right in a stage that tells the student so (`"right": true` in the platform's reply to the agent).
 
-There is no message for a wrong answer, a hint, an answer nothing could check, or the engine's own questions to find the level (its screening, its simulated exam): those say nothing of right or wrong, and neither does the screen. The message carries nothing of what was said.
+There is no right-answer message for a wrong answer (that is [not yet](#not-yet)'s), a hint, an answer nothing could check, or the engine's own questions to find the level (its screening, its simulated exam): those say nothing of right or wrong, and neither does the screen. The message carries nothing of what was said.
+
+## Not yet
+
+`not-yet/not-yet.v1.schema.json` is what the tutor sends a screen when the answer the student has just given was checked in code and is not right yet: an `id`, unique to that answer within the session, and nothing else, as a right answer's. The agent sends it on the text-stream topic `aule.not_yet`, after the input gates and before it says so in words, so a screen can mark the moment first (the Playground plays a soft sound, smaller than a right answer's) and the voice follows. A screen takes it only from the tutor, and does nothing with an `id` it already has.
+
+Code decides it, never a model's words, and only where a right answer would have been told:
+
+- in a session the tutor runs, the platform's checker returned `incorrect` for an exercise that is no question to find the level (`probe` is `false`);
+- the board's check found wrong an answer the student sent from the board. One still being placed, read with whatever the student says next, is never marked: they may be saying they do not know.
+
+Nothing is sent for "I don't know", a hint, a skip, the right amount in another form, an answer that could not be read or checked, a question to find the level, or anything in a first meeting: rapport, T1 and the screening never say right or wrong. Nor for a slip the agent finds in the student's own arithmetic, or a result the homework verifier disagrees with: those are numbers picked out of free talk, where a misheard one would mark a right answer wrong, and a wrong mark costs a child more than a missing one. In a session the engine runs, the engine tells right answers only, so no not-yet comes there yet. At most one comes for a turn of the student, and none after a right one.
 
 ## Photos
 

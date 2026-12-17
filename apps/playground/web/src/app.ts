@@ -22,6 +22,8 @@ import { BOARD_RPC, registerBoard } from "./board-rpc.ts";
 import { BoardAnswers, RPC as ANSWER_RPC, replyOf } from "./board-answer.ts";
 import { TOPIC as CHOICES_TOPIC, boardOfferKey, choicesItem, choicesOf, exerciseChoices, keyOf, restores } from "./choices.ts";
 import { hearRightAnswers } from "./right-answer.ts";
+import { hearNotYet } from "./not-yet.ts";
+import { notYet, rightSound } from "./answer-sounds.ts";
 import { TutorGone } from "./tutor-gone.ts";
 import { browserFamily, followLink } from "./link-stats.ts";
 import { endedMessage, languageOf, recoveryMessage, sessionClock } from "./session-messages.ts";
@@ -43,6 +45,7 @@ import type { WobnimoMascotElement } from "wobnimo/element";
 import type { Session } from "./contracts/session.ts";
 import type { BoardFrame, RenderOptions, Visual } from "./board-types.ts";
 import type { Choices } from "./choices.ts";
+import type { Note } from "./answer-sounds.ts";
 
 declare const LivekitClient: typeof import("./session-client.ts");
 type TextStreamHandler = Parameters<SessionRoom["registerTextStreamHandler"]>[1];
@@ -57,7 +60,7 @@ type ExerciseCard = {
   title?: string; statement?: string; visual?: Visual | null; mode?: string;
   asks_answer?: boolean; asks_explanation?: boolean; format_help?: string;
 };
-type EngineStep = { route?: RouteStop[]; card?: ExerciseCard | null; choices?: Choices | null };
+type EngineStep = { stage?: string; route?: RouteStop[]; card?: ExerciseCard | null; choices?: Choices | null };
 type ChoiceControls = ReturnType<typeof choicesItem>;
 type BoardQuestion = { current: boolean; key: string; offerKey: string; controls: ChoiceControls; card: HTMLElement };
 type LobbyCheck = {
@@ -67,7 +70,7 @@ type LobbyCheck = {
 type Meter = ReturnType<typeof startMeter>;
 type SynthOptions = {
   wave?: OscillatorType; loud?: number; spread?: number; open?: number;
-  close?: number; q?: number; pan?: number; slide?: number;
+  close?: number; q?: number; pan?: number; slide?: number; attack?: number; dry?: boolean;
 };
 
 const { Room, RoomEvent, Track, ParticipantKind, DisconnectReason, ConnectionState, createLocalVideoTrack } = LivekitClient;
@@ -224,6 +227,14 @@ let tutorCame = false;
 let tutorLate = false;
 // A first run (home.js firstRun()): A16's words in the title, and the coach.
 let firstSession = false;
+// The stages of a guided first meeting, as the platform's step names them
+// (apps/platform/src/engine/first/mod.rs, Phase): rapport, T1, the wait before
+// the screening, the screening and its end. A meeting never says right or
+// wrong, so once a step names one of them no answer sounds in the session.
+const FIRST_MEETING = new Set(["rapport", "t1", "ready", "t2", "finished", "declined"]);
+let firstMeeting = false;
+// The right answers in a row the tutor told of in this session; a wrong one ends the run.
+let answerStreak = 0;
 // An attempt Aule did not arrive at, while the platform closes it.
 let ending: Promise<void> = Promise.resolve();
 // Until that close is done, or for ENDING_WAIT_MS at most: the platform starts no other
@@ -1242,6 +1253,7 @@ async function showStep(id: string, given?: EngineStep) {
     return tutorGone.check();
   }
 
+  if (FIRST_MEETING.has(step.stage ?? "")) firstMeeting = true;
   showRoute(step.route ?? []);
   showCard(step.card ?? null);
   restoreChoices(step.choices);
@@ -2524,6 +2536,9 @@ async function join(session: Session, signal: AbortSignal, { resumed = false } =
   // A session carried on after a reload has had its first turns already.
   firstSession = !resumed && firstRun();
   coaching = firstSession;
+  // A run of right answers is a session's own, and so is a first meeting, which its steps say.
+  answerStreak = 0;
+  firstMeeting = false;
   sessionWords();
   const connection = roomConnection();
   room = new Room({
@@ -2626,8 +2641,9 @@ async function join(session: Session, signal: AbortSignal, { resumed = false } =
     onChoices(reader, connectedRoom);
   });
 
-  // The tutor says when code checked an answer and found it right: its sound, once an answer.
+  // The tutor says when code checked an answer and found it right, or not right yet: its sound, once an answer.
   hearRightAnswers(connectedRoom, isTutor, soundRight);
+  hearNotYet(connectedRoom, isTutor, soundNotYet);
 
   // Where the reading of a photo of the homework stands, from the tutor only (contracts/homework).
   room.registerTextStreamHandler(HOMEWORK_TOPIC, (reader, participant) => {
@@ -3047,10 +3063,12 @@ onHide("a05", (next) => {
 // Joining and leaving have their sound, as in a video call, and it is a
 // video game's: synths through resonant filters, a sub bass, an echo and a
 // glitch or two, drawn in code with the browser's own audio, so there is no
-// file to fetch. The audio is unlocked when the person joins, since browsers
-// only play after a click.
+// file to fetch. Answers have theirs too (answer-sounds.ts). The audio is
+// unlocked when the person joins, since browsers only play after a click.
 let sounds: AudioContext | null = null;
 let mix: GainNode | null = null;
+// Past the echo, into the limiter: a note that must not ring into the next one.
+let dry: GainNode | null = null;
 
 function readySounds() {
   try {
@@ -3063,6 +3081,8 @@ function readySounds() {
       limiter.connect(level).connect(sounds.destination);
       mix = sounds.createGain();
       mix.connect(limiter);
+      dry = sounds.createGain();
+      dry.connect(limiter);
       const echo = sounds.createDelay(1);
       const dark = sounds.createBiquadFilter();
       const again = sounds.createGain();
@@ -3083,10 +3103,12 @@ function readySounds() {
 }
 
 // One synth note: two detuned oscillators through a resonant low-pass filter
-// that snaps open and closes again. It can slide to another pitch.
+// that snaps open and closes again. It can slide to another pitch, rise more
+// softly, and skip the echo.
 function synth(when: number, hz: number, length: number, options: SynthOptions = {}) {
-  if (!sounds || !mix) return;
-  const { wave = "sawtooth", loud = 0.08, spread = 8, open = 3000, close = 600, q = 6, pan = 0, slide } = options;
+  const out = options.dry ? dry : mix;
+  if (!sounds || !out) return;
+  const { wave = "sawtooth", loud = 0.08, spread = 8, open = 3000, close = 600, q = 6, pan = 0, slide, attack = 0.008 } = options;
   const filter = sounds.createBiquadFilter();
   const level = sounds.createGain();
   const panner = sounds.createStereoPanner();
@@ -3096,10 +3118,10 @@ function synth(when: number, hz: number, length: number, options: SynthOptions =
   filter.frequency.exponentialRampToValueAtTime(open, when + 0.03);
   filter.frequency.exponentialRampToValueAtTime(close, when + length);
   level.gain.setValueAtTime(0.0001, when);
-  level.gain.exponentialRampToValueAtTime(loud, when + 0.008);
+  level.gain.exponentialRampToValueAtTime(loud, when + attack);
   level.gain.exponentialRampToValueAtTime(0.0001, when + length);
   panner.pan.value = pan;
-  filter.connect(level).connect(panner).connect(mix);
+  filter.connect(level).connect(panner).connect(out);
   for (const cents of [-spread, spread]) {
     const tone = sounds.createOscillator();
     tone.type = wave;
@@ -3163,22 +3185,9 @@ function goodbye(t: number) {
   synth(t + 0.82, 1200, 0.02, { wave: "square", loud: 0.04, open: 6000, close: 3000 });
 }
 
-// A right answer: three soft notes going up, a third of a second in all and
-// quieter than the chime of joining. It comes before Aule says so, and sits
-// under the voice if that starts early. Nothing sounds for a wrong answer, a
-// hint or a step passed over.
-function wellDone(t: number) {
-  [E5, A5, E6].forEach((hz, i) =>
-    synth(t + i * 0.08, hz, 0.16, { wave: "triangle", loud: 0.12, spread: 4, open: 5000, close: 1500, q: 1 }),
-  );
-}
-
-// A question that found the level, answered right: two of the same three notes,
-// shorter and at half the level, so a solved exercise still sounds bigger.
-function noted(t: number) {
-  [A5, E6].forEach((hz, i) =>
-    synth(t + i * 0.07, hz, 0.1, { wave: "triangle", loud: 0.06, spread: 4, open: 4000, close: 1500, q: 1 }),
-  );
+/** Plays `score`, an answer's sound (answer-sounds.ts), with the synth, from `t`. */
+function perform(score: Note[], t: number) {
+  for (const note of score) synth(t + note.at, note.hz, note.length, note);
 }
 
 /** Plays `tune` now; true once it is on its way, false where there is no audio to play it. */
@@ -3198,26 +3207,52 @@ function play(tune: (t: number) => void) {
 }
 
 /**
- * The sound of an answer checked and found right, when the tutor says so
- * (right-answer.js): its message comes before its voice, so the sound is
- * first and the words follow. Now or never, since a sound that waited would
- * praise something else. It plays where Aule's voice does: not while the
- * browser holds the session's sound back («Escuchar a Aule»), nor with the
- * connection down, nor on an audio context that is not running, which would
- * keep it for later. And never into the microphone: while the talk button is
- * held the sound is left out, so it is not sent as the child's voice; an open
- * microphone has the browser's echo cancellation, as it has for Aule's voice.
- * A light one, a question that found the level, plays the softer `noted`.
- * Each one played is counted on the stage (data-right-sounds) while the
- * session shows, for a test page to read without hearing it.
+ * Whether an answer's sound may play now. Now or never, since a sound that
+ * waited would mark something else. It plays where Aule's voice does: not
+ * while the browser holds the session's sound back («Escuchar a Aule»), nor
+ * with the connection down, nor on an audio context that is not running,
+ * which would keep it for later. And never into the microphone: while the
+ * talk button is held the sound is left out, so it is not sent as the child's
+ * voice; an open microphone has the browser's echo cancellation, as it has for
+ * Aule's voice.
  */
-function soundRight(light = false) {
+function answerSounds() {
   // An iPhone or an iPad may have left it «interrupted» at the last turn of the microphone.
   if (sounds && sounds.state !== "running") sounds.resume().catch(() => undefined);
-  if (sounds?.state !== "running" || !room?.canPlaybackAudio || connectionLost || talking || closingTurn) return;
-  if (!(light ? play(noted) : play(wellDone))) return;
+  return sounds?.state === "running" && Boolean(room?.canPlaybackAudio) && !connectionLost && !talking && !closingTurn;
+}
+
+/** One more of an answer's sounds played, counted on the stage while the session shows, for a test page to read without hearing it. */
+function countSound(name: "rightSounds" | "notYetSounds") {
   const stage = $("stage");
-  stage.dataset.rightSounds = String(Number(stage.dataset.rightSounds ?? 0) + 1);
+  stage.dataset[name] = String(Number(stage.dataset[name] ?? 0) + 1);
+}
+
+/**
+ * The sound of an answer checked and found right, when the tutor says so
+ * (right-answer.js): its message comes before its voice, so the sound is
+ * first and the words follow. Each right answer in a row climbs the run's
+ * ladder, and a milestone of the run has its flourish; a light one, a question
+ * that found the level, plays the softer `noted` on the same ladder. Counted in
+ * data-right-sounds. None in a first meeting.
+ */
+function soundRight(light = false) {
+  if (firstMeeting) return;
+  answerStreak += 1;
+  const score = rightSound(answerStreak, light);
+  if (answerSounds() && play((t) => perform(score, t))) countSound("rightSounds");
+}
+
+/**
+ * The sound of an answer checked and not right yet, when the tutor says so
+ * (not-yet.js), as a right one's: softer, lower and shorter, and the run of
+ * right answers starts again. Counted in data-not-yet-sounds. None in a first
+ * meeting.
+ */
+function soundNotYet() {
+  if (firstMeeting) return;
+  answerStreak = 0;
+  if (answerSounds() && play((t) => perform(notYet(), t))) countSound("notYetSounds");
 }
 
 /**
@@ -3248,6 +3283,9 @@ function teardown({ quiet = false } = {}) {
   homeworkReady = false;
   stopSteps();
   delete $("stage").dataset.rightSounds;
+  delete $("stage").dataset.notYetSounds;
+  answerStreak = 0;
+  firstMeeting = false;
   stopTalkMeter();
   stopCoach();
   tutorIdentity = null;

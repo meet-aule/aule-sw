@@ -210,9 +210,11 @@ class Platform:
         self.exercise: OpenExercise | None = None
         # Whether the checker found the answer it judged last right
         # (``Checker.right``), and whether that was a question to find the
-        # level, which the screen marks more softly (``Checker.light``).
+        # level, which the screen marks more softly (``Checker.light``); or
+        # wrong, on an exercise that is no such question (``Checker.wrong``).
         self.right = False
         self.light = False
+        self.wrong = False
 
     async def _http(
         self, method: str, path: str, body: dict[str, Any] | None, timeout: float
@@ -466,6 +468,10 @@ class Platform:
         judged = answer or {}
         self.right = judged.get("verdict") == "correct"
         self.light = self.right and judged.get("probe") is True
+        # Wrong only as the checker's own verdict, and never for a question to
+        # find the level: its result is never told. A reply that does not say
+        # it was none, as from an older platform, is taken for one.
+        self.wrong = judged.get("verdict") == "incorrect" and judged.get("probe") is False
         if (answer or {}).get("closed") is True:
             self.exercise = None
         elif (answer or {}).get("next") == "worked_example" and self.exercise is not None:
