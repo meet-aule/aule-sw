@@ -154,11 +154,15 @@ pub(super) fn as_name(words: &[&str], titles: &[String], common: &Common) -> Opt
 const NAME_ANSWER_WORDS: usize = 12;
 /// A Noul above this says the answer gives a name; at or below, it gives none.
 const GIVES_A_NAME_MIN: f64 = 0.7;
-const NAME_INSTRUCTIONS: &str =
-    "Does the child say in `answer` what their pet is called, or what they would call one?";
-const NAME_TRUE: &str = "The child gives the pet's name, alone or within a sentence.";
-const NAME_FALSE: &str = "The child says they do not know, that the pet has no name, asks something back, or \
-     talks about something else.";
+/// The wording chosen on 33 invented answers, real pets and imagined ones, in
+/// Spanish, English and Portuguese (2026-12-17, jev-1.14.0): it read all 33
+/// right, where the first wording missed a name given after "no sé" and the
+/// name of an imagined pet.
+const NAME_INSTRUCTIONS: &str = "Does `answer` give a name for the pet the child was asked about?";
+const NAME_TRUE: &str = "The child says a name for the pet, whether the pet is real or one they imagine, \
+     alone or within a sentence, even after hesitating.";
+const NAME_FALSE: &str = "The child gives no name: says they do not know, that it has none, names a kind of \
+     animal, asks something back, or talks about something else.";
 const WORDS_INSTRUCTIONS: &str = "Which words of `answer` are the pet's name?";
 
 /// Every run of one or two words of the answer that could be a name, as the
