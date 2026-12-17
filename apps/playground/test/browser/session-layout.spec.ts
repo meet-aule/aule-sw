@@ -70,6 +70,9 @@ test("on a wide screen the whiteboard takes most of it, the bar to talk is under
   expect(clock.x).toBeGreaterThan(card.x + card.width / 2);
   expect(right(title)).toBeLessThanOrEqual(clock.x);
   expect(Math.abs(title.y + title.height / 2 - (clock.y + clock.height / 2))).toBeLessThan(1.5);
+  const face = await box(page, "#tutor > :is(.mascot, .orb):visible");
+  expect(face.y).toBeGreaterThanOrEqual(bottom(title));
+  await expect(page.locator(".tutor-landscape")).toHaveCSS("pointer-events", "none");
   await expect(page.locator("#end")).toBeHidden();
   // The box to type to Aule is at the foot of the conversation's card, inside it, on the bar's row
   // and as tall as the bar; the arrow that sends is in it, at its end.
@@ -133,6 +136,10 @@ test("on a 375 px phone Aule's card, the board, the conversation and the bar to 
   const [line, clock, chip] = await Promise.all(["#tutor-line", "#clock", "#tutor-state"].map((selector) => box(page, selector)));
   expect(line.y).toBeGreaterThanOrEqual(bottom(clock));
   expect(line.y).toBeGreaterThanOrEqual(bottom(chip));
+  const landscape = await box(page, ".tutor-landscape");
+  expect(right(landscape)).toBeLessThanOrEqual(Math.min(line.x, chip.x));
+  expect(landscape.y).toBeGreaterThanOrEqual(card.y);
+  expect(bottom(landscape)).toBeLessThanOrEqual(bottom(await box(page, "#avatar-card")));
   expect(right(chip)).toBeLessThanOrEqual(clock.x);
   expect(right(clock)).toBeLessThanOrEqual(right(card));
   expect(bottom(line)).toBeLessThanOrEqual(bottom(await box(page, "#avatar-card")));
