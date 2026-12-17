@@ -119,15 +119,17 @@ test("an array draws rows times columns dots", () => {
   assert.equal(count(renderVisual({ kind: "dot_array", rows: 12, columns: 12 }), "circle"), 144);
 });
 
+// Regression: #672. The question remains readable in the image's name when the board stacks its fractions.
 test("an exercise stacks a tight fraction and leaves a spaced division as text", () => {
   const stacked = renderVisual({ kind: "exercise", lines: ["3/4 + 1/4 = ?"] });
-  assert.ok(!stacked.includes("3/4"), "no literal slash fraction");
+  assert.equal(accessible(stacked), "Ejercicio. 3/4 + 1/4 = ?");
+  assert.ok(!stacked.slice(stacked.indexOf(">") + 1).includes("3/4"), "no literal slash fraction in the drawing");
   assert.ok(stacked.includes(">3<") && stacked.includes(">4<"), "numerator and denominator drawn apart");
   assert.ok(count(stacked, "line") >= 2, "a dividing bar per fraction");
   assert.match(stacked, />\+</, "the operators stay as text");
 
   const division = renderVisual({ kind: "exercise", lines: ["12 / 4 = ?"] });
-  assert.ok(division.includes("12 / 4 = ?"), "a spaced division keeps its slash");
+  assert.ok(division.includes(">12 / 4 = ?<"), "a spaced division keeps its slash");
   assert.equal(count(division, "line"), 0, "and draws no fraction bar");
 });
 
