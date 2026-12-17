@@ -687,6 +687,38 @@ test("on a phone the conversation at its least is its box to type in alone, and 
   await context.close();
 });
 
+test("the board handle works by keyboard or tap and gives way to tools and the two-column layout", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await session(page, { width: 375, height: 812, language: "en" });
+  await shows(page, CIRCLE);
+  const handle = page.locator("#board-handle");
+  await expect(handle).toHaveAccessibleName("Minimize the board");
+  await handle.press("ArrowDown");
+  await expect(handle).toHaveAccessibleName("Show board");
+  await expect(handle).toBeFocused();
+  expect(await page.locator("#whiteboard").evaluate((board) => board.getAnimations().length)).toBe(0);
+  await handle.press("ArrowUp");
+  await expect(handle).toHaveAttribute("aria-expanded", "true");
+  await handle.press("Enter");
+  await expect(handle).toHaveAttribute("aria-expanded", "false");
+  await tab(page).click();
+  await expect(handle).toBeHidden();
+  await expect(tool(page, "exit")).toBeVisible();
+  await tool(page, "camera").click();
+  await expect(handle).toBeHidden();
+  await expect(page.locator("#stage")).toHaveAttribute("data-shows", "camera");
+  await tab(page).click();
+  await expect(handle).toHaveAttribute("aria-expanded", "true");
+  await handle.click();
+  await expect(handle).toHaveAttribute("aria-expanded", "false");
+  await page.setViewportSize({ width: 812, height: 375 });
+  await expect(handle).toBeHidden();
+  await expect(page.locator(".work")).not.toHaveAttribute("inert", "");
+  for (const selector of ["#whiteboard", "#typed", "#tools-tab", "#talk"]) expect(await reached(page, selector), selector).toBe(true);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(handle).toHaveAccessibleName("Minimize the board");
+});
+
 test("the tools, the tab, the camera's title and the bar are in the student's language", async ({ page }) => {
   await session(page, { language: "en" });
   await shows(page, CIRCLE);

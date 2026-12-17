@@ -586,8 +586,10 @@ test("where the session scrolls, a new exercise comes into sight unless the stud
   const $ = elements();
   const clock = { now: 0 };
   const boxes = [{ scrollTop: 300 }, { scrollTop: 120 }];
+  let reveals = 0;
   const state = {
     $, following: true, wentUpAt: -Infinity, touchedAt: 0, holdingBar: false,
+    boardDock: { reveal() { reveals += 1; } },
     performance: { now: () => clock.now },
     window: { addEventListener() {} },
     document: { activeElement: null as { tagName: string; value: string } | null, querySelectorAll: () => boxes },
@@ -638,9 +640,11 @@ test("where the session scrolls, a new exercise comes into sight unless the stud
   state.document.activeElement = { tagName: "TEXTAREA", value: "porque 3/4" };
   showFromTheTop();
   assert.deepEqual(boxes.map((box) => box.scrollTop), [300, 120]);
+  assert.equal(reveals, 0);
   state.document.activeElement = { tagName: "TEXTAREA", value: "" };
   showFromTheTop();
   assert.deepEqual(boxes.map((box) => box.scrollTop), [0, 0]);
+  assert.equal(reveals, 1);
 
   const list = $("transcript");
   const on = list.listeners;

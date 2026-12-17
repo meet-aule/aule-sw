@@ -1325,7 +1325,7 @@ test("the session puts Aule's face in its card and what it draws on a whiteboard
   // Before the tab, "Actualizar pizarra", a temporary patch (app.ts, refreshBoard), which hangs at the
   // frame's left as the tab hangs in its middle. After them, the homework the student approved and
   // the tile that swaps it with the board (D59).
-  assert.deepEqual(Array.from(board.children, child => child.id || child.className), ["session-notice", "work", "board-reload", "tools-tab", "tools", "homework-big", "board-swap"]);
+  assert.deepEqual(Array.from(board.children, child => child.id || child.className), ["session-notice", "work", "board-reload", "tools-tab", "board-handle", "board-gesture", "tools", "homework-big", "board-swap"]);
   assert.deepEqual(Array.from(board.querySelector(".session-notice")!.children, child => child.id || child.className), ["session-message", "session-help"]);
   assert.ok(board.querySelector('.session-notice [data-message] > #talk-coach[role="status"]'));
   assert.deepEqual(Array.from(board.querySelector(".work")!.children, child => child.id), ["stage", "board-controls", "board-focus", "card"]);

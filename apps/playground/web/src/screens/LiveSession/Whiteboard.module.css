@@ -27,6 +27,8 @@ html[data-screen="session"] body {
   /* The frame's thickness, the page's own edge, and the least the conversation keeps. */
   --frame: 6px;
   --edge: 10px;
+  --row-gap: 10px;
+  --mini-height: 68px;
   --chat-least: 208px;
   /* The frame and its tab, one flat warm grey; the fillet between the frame and the surface. */
   --board-frame: #cfc8b8;
@@ -42,7 +44,7 @@ html[data-screen="session"] body {
   /* One column: Aule's card, the board, which takes what it holds and gives up its own first,
      the conversation, which takes the rest, and the bar to talk. */
   grid-template-rows: auto minmax(160px, auto) minmax(var(--chat-least), 1fr) auto;
-  gap: 10px;
+  gap: var(--row-gap);
   max-width: 1600px;
   height: 100vh;
   /* Safari before 15.4 has no dvh: the window's inner height, kept by app.ts. */
@@ -470,10 +472,10 @@ html[data-screen="session"] body {
    enough for them beside the tab; on a phone, upright or on its side, it is its icon, named by its
    aria-label. Under the tools, the camera or the approved homework the board is not what shows,
    and neither is it. */
-.board-reload {
+.board-reload,
+.board-handle {
   position: absolute;
   top: calc(100% - var(--frame));
-  left: var(--frame);
   z-index: 2;
   display: flex;
   align-items: center;
@@ -488,6 +490,10 @@ html[data-screen="session"] body {
   color: var(--ink);
   font: 600 var(--text-small)/1 var(--sans);
   white-space: nowrap;
+}
+
+.board-reload {
+  left: var(--frame);
 }
 
 .board-reload .icon {
@@ -513,6 +519,117 @@ html[data-screen="session"] body {
     display: none;
   }
 }
+
+/* The opposite corner folds the board down. Only this button owns the gesture. */
+.board-handle {
+  right: var(--frame);
+  gap: 0;
+  padding: 0;
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.board-handle:active { cursor: grabbing; }
+.board-handle svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.board-placeholder { display: none; }
+/* As the board comes down, reveal the chat behind it. Shrink towards the tab
+   under the finger and keep a solid strip behind the other tabs. */
+[data-board-pulling] .talking {
+  grid-row: 2 / 4;
+  margin-bottom: calc(var(--mini-height) + var(--row-gap));
+}
+[data-board-pulling] .whiteboard::before {
+  content: "";
+  position: absolute;
+  inset: calc(100% - var(--frame)) 0 auto;
+  height: var(--tab);
+  border-radius: 0 0 12px 12px;
+  background: var(--board-frame);
+}
+
+/* In one column the chat takes the board's room. The preview occupies its own row
+   above the microphone and the tools are still one tap away. */
+.screen[data-screen="session"][data-board-mini] {
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+}
+
+[data-board-mini] .talking { grid-row: 2; }
+[data-board-mini] .session-body { grid-row: 3; }
+[data-board-mini] .whiteboard {
+  flex: none;
+  min-height: var(--mini-height);
+  margin: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+[data-board-mini] .session-notice {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+}
+
+[data-board-mini] .board-handle {
+  inset: 0 56px 0 0;
+  height: 100%;
+  gap: 12px;
+  padding: 0 10px;
+  border-radius: 13px;
+  background: transparent;
+  font-size: var(--text-body);
+}
+
+[data-board-mini] .board-chevron { margin-left: auto; transform: rotate(180deg); }
+[data-board-mini] .board-placeholder { display: block; width: 72px; height: 28px; stroke-width: 1.5; }
+[data-board-mini] .board-tab {
+  inset: 0 0 0 auto;
+  width: 56px;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border-radius: 0 13px 13px 0;
+  background: transparent;
+  transform: none;
+}
+
+[data-board-mini] .board-tab .icon { width: 22px; height: 22px; }
+[data-board-mini] .board-tab::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  height: 50%;
+  border-left: 1px solid var(--line);
+}
+
+/* Show the mounted drawing as a thumbnail only where inert keeps tiny controls out
+   of the tab order. Text-only exercises and earlier browsers use the board icon. */
+[data-board-mini] :is(.board-reload, .work) { display: none; }
+[data-board-mini] .work[inert]:has(#board:not([hidden]) #board-drawing > svg) {
+  position: absolute;
+  inset: 9px auto 9px 10px;
+  z-index: 3;
+  display: flex;
+  width: 72px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+[data-board-mini] .work > :not(.stage),
+[data-board-mini] .stage > :not(.board),
+[data-board-mini] .board > :not(#board-drawing),
+[data-board-mini] #board-drawing > :not(svg) { display: none; }
+[data-board-mini] .work :is(.stage, .board, #board-drawing) { display: contents; }
+[data-board-mini] .work #board-drawing > svg { height: 100%; }
 
 /* The tools cover the board's surface: six square tiles, three to a row, each with its icon
    and its word inside. What is under them waits out of reach, for a pointer and for a keyboard. */
@@ -1572,6 +1689,11 @@ html[data-screen="session"] body {
 /* ---- One column --------------------------------------------------------------------- */
 
 @media (max-width: 900px) and (min-height: 640px), (max-width: 559px) {
+  .whiteboard {
+    z-index: 1;
+    transform-origin: calc(100% - 28px) calc(100% + var(--tab) - var(--frame));
+  }
+
   /* While the child aims, the camera has the room: the viewfinder takes what the screen
      leaves, up to a square at the full width, an exercise's card waits under it with what
      was typed in it, and the conversation keeps only its newest words in sight (D31). */
@@ -1617,7 +1739,7 @@ html[data-screen="session"] body {
 @media (max-width: 559px) and (max-height: 700px) {
   .screen[data-screen="session"] {
     --bar: 56px;
-    gap: 6px;
+    --row-gap: 6px;
     padding-top: 6px;
   }
 
@@ -1639,6 +1761,13 @@ html[data-screen="session"] body {
 @media (max-width: 559px) and (max-height: 620px) {
   .screen[data-screen="session"] {
     --chat-least: 160px;
+  }
+
+  /* With the board open at 320 × 568, keep two lines of the question above
+     the composer. Its input and send button still have 44px touch targets. */
+  .session-chat {
+    --card: 6px;
+    --typed: 48px;
   }
 
   .screen[data-screen="session"][data-board-panel="camera"] {
@@ -1727,6 +1856,7 @@ html[data-screen="session"] body {
 @media (forced-colors: active) {
   .board-tab,
   .board-reload,
+  .board-handle,
   .board-swap:not([hidden]),
   .talk,
   .session-chat .type .compact {
