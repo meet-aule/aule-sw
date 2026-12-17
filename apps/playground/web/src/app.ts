@@ -2959,6 +2959,7 @@ function toLobbyReady() {
 
 function openLobby() {
   joiningLobby = false;
+  delete $("join").dataset.auto;
   writeWords($("join-status"), "");
   wanted.mic = true;
   micAsked = false;
@@ -3508,6 +3509,8 @@ function startHeard() {
   const join = $("join");
   if (current() !== "a05" || lobbyStep !== "mic" || joiningLobby || join.hidden || join.disabled) return;
   join.dataset.auto = "true";
+  // The press shows once: its mark goes when it ends, or with A05's next showing (openLobby).
+  join.addEventListener("animationend", () => delete join.dataset.auto, { once: true });
   join.click();
 }
 
@@ -3633,7 +3636,6 @@ async function runLobbyAction(action: (signal: AbortSignal) => Promise<void>) {
       showPreview();
       writeWords($("join-status"), "");
     }
-    delete $("join").dataset.auto;
   }
 }
 
