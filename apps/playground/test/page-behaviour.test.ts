@@ -324,6 +324,49 @@ test("the line under Aule's face says «Tu turno» only once Aule has the child'
   assert.equal(state.$("mascot").getAttribute("state"), "sad");
 });
 
+test("one welcome gives way to the current hint, never covering a problem or restarting on resume", () => {
+  const { state, line } = tutorLine();
+  const timers: (() => void)[] = [];
+  const page = {
+    ...state, firstSession: false, tutorLate: false, room: {},
+    recoveryText: (key: string) => recoveryMessage(key, "es"),
+    writeWords() {},
+    setTimeout: (run: () => void) => timers.push(run),
+  };
+  const { showIntro, setTutorState } = runInNewContext(
+    `${declaration(app, "STATE_KEYS")}\n${declaration(app, "MASCOT_STATE")}
+     ${functionsSource(app, ["setTutorState", "showIntro"])}
+     ({ showIntro, setTutorState })`, page,
+  );
+  page.wanted.mic = false;
+  showIntro(true);
+  setTutorState("listening");
+  assert.equal(line.textContent, recoveryMessage("started", "es"));
+  assert.equal(line.getAttribute("aria-live"), "off");
+  timers.shift()!();
+  assert.equal(line.dataset.cue, "ready_to_read");
+  assert.equal(line.textContent, words("state_ready_to_read", "es"));
+  assert.equal(line.getAttribute("aria-live"), null);
+  showIntro(false);
+  assert.equal(timers.length, 0);
+  assert.equal(line.dataset.cue, "ready_to_read");
+
+  showIntro(true);
+  setTutorState("reconnecting");
+  timers.shift()!();
+  assert.equal(line.dataset.cue, "reconnecting");
+  showIntro(true);
+  page.room = {};
+  showIntro(true);
+  timers.shift()!();
+  assert.equal(line.dataset.cue, "started", "the old room's timeout cannot finish a new welcome");
+  timers.shift()!();
+  page.firstSession = true;
+  showIntro(true);
+  assert.equal(page.$("avatar-card").getAttribute("data-brief"), null);
+  assert.equal(timers.length, 0);
+});
+
 // Regression: #672. Reserve drawing space only when there is something to draw.
 test("the stage shows the camera, a drawing, a text exercise or the empty board (D30)", () => {
   let interrupted = 0;

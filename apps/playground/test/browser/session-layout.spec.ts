@@ -5,7 +5,11 @@
 // held, on a screen drawn flat. A session needs a platform and a tutor, so the markup's session
 // screen is shown as screens.js would show it, with held turns on; session-screen.spec.ts runs
 // a session against a stand-in room, in Chromium.
+import { createRequire } from "node:module";
+
 import { expect, test, type Page } from "@playwright/test";
+
+const { words } = createRequire(import.meta.url)("../../web/src/first-steps.ts") as typeof import("../../web/src/first-steps.ts");
 
 type Box = { x: number; y: number; width: number; height: number };
 
@@ -36,6 +40,60 @@ async function box(page: Page, selector: string): Promise<Box> {
 
 const bottom = (one: Box) => one.y + one.height;
 const right = (one: Box) => one.x + one.width;
+
+// Regression #675: the board squeezed the first visit's family notice out of Aule's card.
+test("the first visit keeps both notices and the talk bar in view on short phones", async ({ page }) => {
+  await openSession(page);
+  await page.evaluate(([title, intro, parent]) => {
+    document.getElementById("session-title")!.textContent = title;
+    document.getElementById("session-intro")!.textContent = intro;
+    document.getElementById("session-parent")!.textContent = parent;
+  }, ["intro_title", "intro_line", "intro_parent"].map((key) => words(key, "es")));
+  for (const [width, height] of [[320, 568], [375, 553], [375, 667]]) {
+    await page.setViewportSize({ width, height });
+    const [intro, parent, card, board, typed, talk] = await Promise.all(
+      ["#session-intro", "#session-parent", "#avatar-card", "#whiteboard", "#typed", "#talk"].map((id) => box(page, id)),
+    );
+    expect(bottom(intro)).toBeLessThanOrEqual(parent.y);
+    expect(bottom(parent)).toBeLessThanOrEqual(bottom(card));
+    expect(bottom(card)).toBeLessThanOrEqual(board.y);
+    expect(bottom(typed)).toBeLessThanOrEqual(talk.y);
+    expect(bottom(talk)).toBeLessThanOrEqual(height);
+  }
+});
+
+test("one landscape at a time fills the same space behind Aule", async ({ page }) => {
+  await openSession(page);
+  const card = page.locator("#avatar-card");
+  const before = await card.boundingBox();
+  for (const name of ["dawn", "forest", "river", "night", "mountains"]) {
+    await card.evaluate((element, scene) => {
+      if (scene === "mountains") element.removeAttribute("data-landscape");
+      else element.setAttribute("data-landscape", scene);
+    }, name);
+    await expect(card.locator(".tutor-landscape > g:visible")).toHaveClass(`tutor-${name}`);
+    expect(await card.boundingBox()).toEqual(before);
+  }
+});
+
+test("a brief hint clears without moving the clock or the board, and reconnection stays visible", async ({ page }) => {
+  await openSession(page);
+  const line = page.locator("#tutor-state");
+  await page.locator("#avatar-card").evaluate((card) => card.setAttribute("data-brief", ""));
+  await expect(page.locator("#session-title")).toHaveCSS("opacity", "0");
+  const frame = () => Promise.all(["#avatar-card", "#clock", "#whiteboard"].map((id) => box(page, id)));
+  const before = await frame();
+  await line.evaluate((element) => {
+    element.setAttribute("data-cue", "ready_to_read");
+    element.textContent = "Puedes escribirme";
+  });
+  await expect(line).toHaveCSS("opacity", "0", { timeout: 8000 });
+  await expect(line).toHaveAttribute("role", "status");
+  expect(await frame()).toEqual(before);
+  await line.evaluate((element) => element.setAttribute("data-cue", "reconnecting"));
+  await expect(line).toHaveCSS("opacity", "1");
+  await expect(page.locator("#clock")).toBeVisible();
+});
 
 test("on a wide screen the whiteboard takes most of it, the bar to talk is under it, and Aule's card and the conversation are on the right", async ({ page, isMobile }) => {
   test.skip(isMobile === true, "the phone's layout is the next test");

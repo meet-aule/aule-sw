@@ -109,7 +109,7 @@ export function pageWithAudio<T extends Audio | null>(sounds: T) {
     function showRoute() {}
     function showCard() {}
     function restoreChoices() {}
-    ${functionsSource(app, ["synth", "perform", "play", "answerSounds", "countSound", "soundRight", "soundNotYet", "showStep"])}
+    ${functionsSource(app, ["synth", "perform", "play", "answerSounds", "countSound", "soundRight", "soundNotYet", "showLandscape", "showStep"])}
     hearRightAnswers(room, (identity) => identity === "tutor", soundRight);
     hearNotYet(room, (identity) => identity === "tutor", soundNotYet);
     ({

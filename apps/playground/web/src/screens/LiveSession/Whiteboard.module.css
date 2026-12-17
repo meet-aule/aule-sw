@@ -43,7 +43,7 @@ html[data-screen="session"] body {
   grid-template-columns: minmax(0, 1fr);
   /* One column: Aule's card, the board, which takes what it holds and gives up its own first,
      the conversation, which takes the rest, and the bar to talk. */
-  grid-template-rows: auto minmax(160px, auto) minmax(var(--chat-least), 1fr) auto;
+  grid-template-rows: max-content minmax(144px, auto) minmax(var(--chat-least), 1fr) max-content;
   gap: var(--row-gap);
   max-width: 1600px;
   height: 100vh;
@@ -114,6 +114,11 @@ html[data-screen="session"] body {
   font-size: var(--text-body);
 }
 
+.avatar-card[data-brief] > .session-title {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .avatar-card > .clock {
   grid-column: 2;
   justify-self: end;
@@ -145,6 +150,20 @@ html[data-screen="session"] body {
   bottom: calc(-1 * var(--card));
   width: calc(100% + 2 * var(--card));
   height: 264px;
+}
+
+.avatar-card[data-landscape] .tutor-mountains,
+.avatar-card:not([data-landscape="dawn"]) .tutor-dawn,
+.avatar-card:not([data-landscape="forest"]) .tutor-forest,
+.avatar-card:not([data-landscape="river"]) .tutor-river,
+.avatar-card:not([data-landscape="night"]) .tutor-night {
+  display: none;
+}
+
+@media (min-width: 901px) and (min-height: 501px) {
+  .avatar-card[data-landscape="night"] > .session-title {
+    color: #fff;
+  }
 }
 
 .mascot {
@@ -226,6 +245,29 @@ html[data-screen="session"] body {
 
 .tile-state[data-cue="left"]::before {
   display: none;
+}
+
+.tile-state[data-cue="started"]::before {
+  --symbol: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m10 2 2.6 7.4L20 12l-7.4 2.6L10 22l-2.6-7.4L0 12l7.4-2.6zM20 0l1.1 2.9L24 4l-2.9 1.1L20 8l-1.1-2.9L16 4l2.9-1.1z'/%3E%3C/svg%3E");
+}
+
+/* Keep the live status and its space when a short hint fades. */
+.tile-state:is([data-cue="ready_to_read"], [data-cue="your_turn"]) {
+  opacity: 0;
+  transition: opacity 220ms ease-out 3.4s;
+  pointer-events: none;
+}
+
+@starting-style {
+  .tile-state:is([data-cue="ready_to_read"], [data-cue="your_turn"]) {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tile-state:is([data-cue="ready_to_read"], [data-cue="your_turn"]) {
+    transition-duration: 0s;
+  }
 }
 
 /* Aule's latest line shows on one column only (below). */
@@ -1532,7 +1574,8 @@ html[data-screen="session"] body {
     border-radius: 14px;
   }
 
-  .tutor-sun {
+  .tutor-sun,
+  .tutor-moon {
     transform: translate(-1px, -40px);
   }
 
@@ -1571,6 +1614,16 @@ html[data-screen="session"] body {
     grid-column: 3;
     padding-inline: 0;
     background: none;
+  }
+
+  .avatar-card[data-brief]:not([data-said]) > .clock,
+  .avatar-card[data-brief]:not([data-said]) .tile-state {
+    grid-row: 1 / 3;
+    align-self: center;
+  }
+
+  .avatar-card[data-brief] > .session-title {
+    position: absolute;
   }
 
   .avatar-card > .session-title,
@@ -1731,6 +1784,15 @@ html[data-screen="session"] body {
      Safari 15.0 to 15.3 have no :has). */
   html[data-answering] .screen[data-screen="session"] {
     --chat-least: 86px;
+  }
+}
+
+/* On the narrowest phones the welcome and the timer fit on one line without
+   their icons, leaving the drawing's caption in view. */
+@media (max-width: 359px) {
+  .avatar-card > .clock::before,
+  .tile-state[data-cue="started"]::before {
+    display: none;
   }
 }
 
