@@ -2,7 +2,7 @@
 // must never do again (an Andean layer, a font from elsewhere, a log line, a
 // module cycle, motion for those who asked for less) is checked here.
 import assert from "node:assert/strict";
-import { pageScript } from "./support/page-code.ts";
+import { functionsSource, pageScript } from "./support/page-code.ts";
 import { readdir, readFile } from "node:fs/promises";
 import { posix, sep } from "node:path";
 import { test } from "node:test";
@@ -13,6 +13,7 @@ import { testWindow } from "./support/dom.ts";
 import es from "../web/src/words/es.ts";
 import en from "../web/src/words/en.ts";
 import { createSignIn } from "../web/src/signin.ts";
+import { SCREENS } from "../web/src/steps.ts";
 
 const pub = new URL("../public/", import.meta.url);
 const files = await readdir(pub);
@@ -770,6 +771,30 @@ test("every signed-out visit uses the shared entry, with the email field beside 
   const entry = html.slice(html.indexOf('data-screen="p01"'), html.indexOf('data-screen="p03"'));
   assert.doesNotMatch(entry, /data-back/);
   assert.ok(entry.includes('id="email-start"') && entry.includes('data-google'));
+});
+
+test("signed out, the consent and the name may show and what is kept may not, and a visit still lands on the entry (AUL-59)", () => {
+  // screens.js's own rules, run against stand-ins: which side of signing in a screen shows on, where a
+  // visit lands, and what shows in place of a screen that cannot.
+  const router = (signed_in: boolean, consented = true) => runInNewContext(
+    `${functionsSource(scripts["screens.ts"], ["allowed", "landing", "settle"])}\n({ allowed, landing, settle })`,
+    {
+      SCREENS, account: { signed_in, providers: ["email"] }, signedIn: () => signed_in,
+      sections: new Set(Object.keys(SCREENS)), needs: new Map([["consent", () => consented]]),
+    },
+  );
+  const adding = ["p04", "p04-keep", "p10-name"];
+  const visitor = router(false);
+  assert.deepEqual(adding.map((id) => visitor.allowed(id)), [true, false, true]);
+  // What is kept, asked for signed out, gives way to the consent; so does the name until the consent is given.
+  assert.equal(visitor.settle("p04-keep"), "p04");
+  assert.equal(router(false, false).settle("p10-name"), "p04");
+  // Nobody signed out is sent to the consent yet: a visit lands on the entry, as before.
+  assert.equal(visitor.landing(), "p01");
+  // Signed in, a family adding a child has the three in a row, and a visit lands on its students.
+  const family = router(true);
+  assert.deepEqual(adding.map((id) => family.allowed(id)), [true, true, true]);
+  assert.equal(family.landing(), "home");
 });
 
 // Aule's logo as every wordmark holds it: named once, and sized in the markup so nothing moves as it loads.

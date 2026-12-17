@@ -309,6 +309,18 @@ test("a link for a student the family does not have opens no interview", () => {
   assert.equal(page.needs.interview(), false);
 });
 
+test("the name needs the consent given, not a box only ticked, and going back to the students ends it", () => {
+  // The name may show signed out too now (AUL-59): what holds it back until «Autorizo» is this, not the session.
+  const page = family();
+  assert.equal(page.needs.consent(), false);
+  page.state.consent.set({ permission: "checked" });
+  assert.equal(page.needs.consent(), false, "ticked and not sent");
+  page.state.consent.set({ permission: "accepted" });
+  assert.equal(page.needs.consent(), true);
+  page.show("home");
+  assert.equal(page.needs.consent(), false, "adding a child is over");
+});
+
 // Regression: 2026-12-02, on an iPad «Terminar» kept its 260 px and squeezed «Seguir», a link under a focus ring.
 test("SE13's two ways out are buttons of one size, and the question, not «Seguir», takes the focus", async () => {
   const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");

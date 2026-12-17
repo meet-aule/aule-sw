@@ -5,7 +5,8 @@ import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { consent } from "../../consent.ts";
 import { useOnShow, useT } from "../../hooks.ts";
 import { locale } from "../../i18n.ts";
-import { go } from "../../screens.ts";
+import { getAccount, go } from "../../screens.ts";
+import { afterConsent } from "../../steps.ts";
 import { useStore } from "../../store.ts";
 
 export function Consent() {
@@ -20,7 +21,7 @@ export function Consent() {
       if (consent.get().permission === "unchecked") return;
       // The language the consent was just read in goes with the answers, whatever the page says later.
       consent.set({ permission: "accepted", locale: locale() });
-      go("p04-keep");
+      go(afterConsent(getAccount().signed_in === true));
     }}>
       <ScreenHead t={t} back progress="steps" />
       <div className="screen-body">
