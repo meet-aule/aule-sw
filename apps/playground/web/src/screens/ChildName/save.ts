@@ -24,8 +24,8 @@ export async function saveChild(name: string, grade: string, start: boolean, sti
       interests: [],
       tone: "calido",
       note: "",
-      remembers: keep,
-      keeps_transcripts: keep,
+      // What is kept, as p04-keep answered it. Never asked, nothing is sent: no answer is no (D5).
+      ...(keep === null ? {} : { remembers: keep, keeps_transcripts: keep }),
     });
   } catch (error) {
     if (!stillCurrent()) return;
@@ -40,6 +40,7 @@ export async function saveChild(name: string, grade: string, start: boolean, sti
     return;
   }
   if (!stillCurrent()) return;
+  // The child is made: the draft starts again, and the tab keeps nothing of it.
   consent.set(consent.initial);
   // The family's students as the server has them now, for the home and the session.
   const account = await call("api/account").catch(() => null);

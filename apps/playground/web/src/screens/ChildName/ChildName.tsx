@@ -3,6 +3,7 @@ import styles from "../../Playground.module.css";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { TypedNote, unfit, useTypedNote } from "../../components/TypedNote/TypedNote.tsx";
+import { consent } from "../../consent.ts";
 import { useLanguageChange, useOnShow, useT } from "../../hooks.ts";
 import { language } from "../../i18n.ts";
 import { getAccount, onAccount } from "../../screens.ts";
@@ -34,8 +35,19 @@ export function ChildName() {
   }
   useOnShow("home", reset);
   useLayoutEffect(() => onAccount((account) => { if (!account.signed_in) reset(); }), []);
-  useOnShow("p10-name", () => setPlan(planLine(getAccount().plan, language())));
-  useLanguageChange(() => { if (grade.current) grade.current.selectedIndex = 0; });
+  useOnShow("p10-name", () => {
+    setPlan(planLine(getAccount().plan, language()));
+    // The fields show what the draft holds: after a reload, the name and grade the tab kept (child-draft.ts).
+    const draft = consent.get();
+    if (field.current && field.current.value !== draft.name) field.current.value = draft.name;
+    const list = grade.current;
+    const listed = list !== null && Array.from(list.options).some((option) => option.value === draft.grade);
+    if (list && listed && list.value !== draft.grade) list.value = draft.grade;
+  });
+  useLanguageChange(() => {
+    if (grade.current) grade.current.selectedIndex = 0;
+    consent.set({ grade: "" });
+  });
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -76,7 +88,8 @@ export function ChildName() {
             <input id="child-name" type="text" maxLength={NICKNAME_MAX} ref={field}
               placeholder={t("child.name_placeholder")} aria-describedby="child-name-error child-name-typed"
               data-i18n-attr="placeholder:child.name_placeholder" aria-invalid={missing || unfit(typed.note) || undefined}
-              onInput={(event) => { setMissing(false); typed.onInput(event); }} onBlur={typed.onBlur} onPaste={typed.onPaste}
+              onInput={(event) => { setMissing(false); typed.onInput(event); consent.set({ name: event.currentTarget.value }); }}
+              onBlur={typed.onBlur} onPaste={typed.onPaste}
               onKeyDown={(event) => {
                 if (event.key !== "Enter" || event.isComposing) return;
                 event.preventDefault();
@@ -88,7 +101,7 @@ export function ChildName() {
           </div>
           <div className="field">
             <label htmlFor="child-grade"><span data-i18n="child.grade_label">{t("child.grade_label")}</span>{" "}<span className="optional" data-i18n="common.optional">{t("common.optional")}</span></label>
-            <select id="child-grade" ref={grade}>
+            <select id="child-grade" ref={grade} onChange={(event) => consent.set({ grade: event.currentTarget.value })}>
               <option value="" disabled selected data-i18n="child.grade_choose">{t("child.grade_choose")}</option>
               {GRADES.map((code) => <option key={code} value={code} data-i18n={`grade.${code}`}>{t(`grade.${code}`)}</option>)}
               <option value="later" data-i18n="child.grade_later">{t("child.grade_later")}</option>
