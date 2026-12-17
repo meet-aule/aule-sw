@@ -368,7 +368,7 @@ html[data-answering] #board-drawing svg { -webkit-tap-highlight-color: transpare
   #board [data-board-draw="text"] { animation: board-writing .25s ease-out; }
 }
 .board-notes { display: none; }
-@page board-notes { size: A4 landscape; margin: 12mm; }
+@page board-notes { size: A4 portrait; margin: 12mm; }
 @media print {
   html[data-board-print], html[data-board-print] body {
     display: block;
@@ -379,12 +379,13 @@ html[data-answering] #board-drawing svg { -webkit-tap-highlight-color: transpare
   }
   html[data-board-print] body > :not(.board-notes) { display: none !important; }
   html[data-board-print] #board-focus, html[data-board-print] #board-focus::backdrop { display: none !important; }
-  .board-notes { display: block; page: board-notes; font: 12pt/1.45 var(--sans); }
-  .board-notes article + article { break-before: page; }
-  .board-notes header { font: 11pt var(--sans); }
-  .board-notes h2 { margin: 2mm 0; font: 18pt var(--serif); }
+  .board-notes { display: block; page: board-notes; background: white; font: 12pt/1.4 var(--sans); }
+  .board-notes article { break-inside: avoid; padding: 3mm 1.5mm; }
+  .board-notes article + article { border-top: 1px solid #ccc; }
+  .board-notes header { margin-bottom: 3mm; font: 18pt var(--serif); }
+  .board-notes h2 { margin: 1mm 0; font: 600 11pt var(--sans); }
   .board-notes h3, .board-notes p { margin: 2mm 0; }
   .board-note-picture { display: block; background: white; color: black; break-inside: avoid; }
-  .board-note-picture svg { width: 100%; height: 112mm; }
+  .board-note-picture svg { width: 100%; height: calc(78mm * var(--printed-fraction, 1)); }
   .board-notes p { white-space: pre-line; overflow-wrap: anywhere; }
 }

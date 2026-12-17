@@ -2,6 +2,13 @@
 // one moment on the existing board, including the selection and issued highlights.
 import type { BoardFrame, HistoryStep } from "./board-types.ts";
 
+const NOTE_STEPS = 12;
+const NOTE_LINES = 3;
+const NOTE_CHARS = 480;
+
+// Ignore spacing and sentence punctuation, but never merge different maths.
+const noteKey = (text: string) => text.trim().replace(/\s+/g, " ").replace(/^[¿¡]+|[.?!]+$/g, "");
+
 type Timer = number | ReturnType<typeof setTimeout>;
 
 interface Playback {
@@ -58,12 +65,33 @@ export class BoardHistory {
 
   narrate(step: HistoryStep | null | undefined, text: string) {
     if (!step || !this.steps.includes(step)) return;
-    const room = 2400 - step.narration.length;
-    if (room <= 1) return;
-    const part = text.trim().slice(0, room - 1);
-    if (!part) return;
-    step.narration += (step.narration ? " " : "") + part;
+    const part = text.trim().replace(/\s+/g, " ");
+    const key = noteKey(part);
+    if (!key || part.length > NOTE_CHARS) return;
+    if (step.visual.kind === "exercise" && noteKey(step.visual.lines.join(" ")) === key) return;
+    // Keep whole explanations. Cutting a fraction or the end of a question
+    // can change its meaning. The conversation itself remains untouched.
+    const lines = step.narration.split("\n").filter(line => line && noteKey(line) !== key);
+    lines.push(part);
+    while (lines.length > NOTE_LINES || lines.join("\n").length > NOTE_CHARS) lines.shift();
+    const narration = lines.join("\n");
+    if (step.narration === narration) return;
+    step.narration = narration;
     this.changed(false);
+  }
+
+  /** A short handout, in lesson order. Replaying a step still uses the full history. */
+  notes() {
+    const kept: HistoryStep[] = [];
+    const seen = new Set<string>();
+    for (let i = this.steps.length - 1; i >= 0 && kept.length < NOTE_STEPS; i--) {
+      const step = this.steps[i];
+      const key = JSON.stringify([step.key, step.point]);
+      if (seen.has(key)) continue;
+      kept.push(step);
+      seen.add(key);
+    }
+    return kept.reverse();
   }
 
   get index() {

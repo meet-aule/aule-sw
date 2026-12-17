@@ -38,7 +38,7 @@ export default {
     type: "Durante la tutoría también puedes escribir en la caja «Escríbele a Aule…». Desplázate hacia arriba para releer una respuesta y toca «Ir al último mensaje» para seguir la conversación.",
     board: "Pizarra y cuaderno",
     draw: "Cuando Aule dibuje una figura, toca la parte que te interesa y pregunta por ella. Si estás comparando dos rectángulos, mueve el ancho para ver cómo cambia la forma con el mismo perímetro.",
-    board_review: "Para volver a un paso de la pizarra, toca «Herramientas» y luego «Repetir»: las flechas te llevan al paso, y puedes reproducir la explicación o preguntarle a Aule por ese dibujo. «Agrandar» lo muestra más grande. Para guardar los pasos y sus explicaciones, toca «Imprimir» antes de terminar la sesión.",
+    board_review: "Para volver a un paso de la pizarra, toca «Herramientas» y luego «Repetir»: las flechas te llevan al paso, y puedes reproducir la explicación o preguntarle a Aule por ese dibujo. «Agrandar» lo muestra más grande. Toca «Imprimir» antes de salir para guardar hasta 12 pasos recientes con sus explicaciones.",
     photo: "Para consultar un ejercicio en papel, toca «Herramientas» y luego «Cámara», y elige si tomas la foto con este equipo o con tu celular. Encuadra la página y toca «Listo» cuando quieras mostrársela a Aule. «Cancelar» cierra la cámara.",
     practice: "Abrir una actividad de fracciones",
     progress: "Resúmenes del alumno",

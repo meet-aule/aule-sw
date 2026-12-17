@@ -645,3 +645,37 @@ test("the tools, the tab, the camera's title and the bar are in the student's la
   // The arrow that sends is named in the student's language too.
   await expect(page.getByRole("button", { name: "Send", exact: true })).toHaveAttribute("id", "type-send");
 });
+
+test("board notes print recent explanations once and release the print view on return", async ({ page }) => {
+  await session(page);
+  await shows(page, { kind: "exercise", lines: ["¿Cuánto es 1/2 + 1/4?"] });
+  await page.evaluate(() => {
+    window.standIn.says("¿Cuánto es 1/2 + 1/4?");
+    window.standIn.says("Convierte el medio en cuartos.");
+    window.standIn.says("Convierte el medio en cuartos.");
+  });
+  await expect(page.locator('#transcript li[data-who="tutor"]')).toHaveCount(4);
+  await shows(page, CIRCLE);
+  await page.evaluate(() => window.standIn.says("Cuenta las partes sombreadas."));
+  await expect(page.locator('#transcript li[data-who="tutor"]')).toHaveCount(5);
+  await tab(page).click();
+  await tool(page, "print").click();
+  const notes = page.locator(".board-notes");
+  await expect(notes.locator("article")).toHaveCount(2);
+  await expect(notes.locator("article > p")).toHaveText(["Convierte el medio en cuartos.", "Cuenta las partes sombreadas."]);
+  await expect(notes.locator("[tabindex]")).toHaveCount(0);
+  await page.emulateMedia({ media: "print" });
+  await expect(notes).toBeVisible();
+  // A short expression keeps its stacked fractions at the same scale, without
+  // the blank rows of the live whiteboard. A diagram still has its full room.
+  const [question, diagram] = await notes.locator("svg").evaluateAll(pictures =>
+    pictures.map(picture => picture.getBoundingClientRect().height));
+  expect(question).toBeGreaterThan(0);
+  expect(question).toBeLessThan(diagram / 2);
+  expect(diagram).toBeGreaterThan(280);
+  await expect(page.locator("main")).toBeHidden();
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+  await page.emulateMedia({ media: "screen" });
+  await expect(notes).toHaveCount(0);
+  await expect(page.locator("#board")).toBeVisible();
+});

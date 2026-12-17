@@ -1625,7 +1625,7 @@ $("board-next").addEventListener("click", () => boardHistory.move(1));
 $("board-toggle").addEventListener("click", () => boardHistory.toggle());
 $("board-live").addEventListener("click", () => boardHistory.follow());
 $("board-speed").addEventListener("change", () => boardHistory.setSpeed(Number($("board-speed").value)));
-$("board-print").addEventListener("click", () => printBoardSteps(boardHistory.steps, sessionLanguage()));
+$("board-print").addEventListener("click", () => printBoardSteps(boardHistory.notes(), sessionLanguage()));
 $("board").addEventListener("click", event => selectVisualPart(event, progressiveBoard));
 $("board").addEventListener("keydown", event => selectVisualPart(event, progressiveBoard));
 

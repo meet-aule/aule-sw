@@ -106,6 +106,14 @@ function fitting(lines: string[], choices: Choice[], room: number) {
   return last;
 }
 
+/** On paper a plain question can lose the blank rows above and below it.
+ * Use the same wrapping, fraction metrics and margins as the live drawing. */
+export function printedHeight(v: Visual<"exercise">) {
+  if (v.title || v.options || v.blanks) return H;
+  const style = fitting(v.lines, [], H - 2 * SPACE.edge);
+  return Math.min(H, Math.ceil(height(wrapped(v.lines, style), style)) + 2 * SPACE.edge);
+}
+
 export function exercise(v: Visual<"exercise">, frame: Frame) {
   if (v.blanks) return blanks(v, frame);
   const { top, language } = frame;

@@ -31,7 +31,7 @@ export default {
     type: "During the session you can also type in the “Write to Aule…” box. Scroll up to reread an answer, then tap “Go to latest message” to catch up.",
     board: "Board and notebook",
     draw: "When Aule draws a figure, select the part you want to ask about. If you are comparing two rectangles, move the width slider to see how the shape changes with the same perimeter.",
-    board_review: "To go back to a step on the board, tap “Tools” and then “Replay”: the arrows take you to the step, and you can play the explanation or ask Aule about that drawing. “Enlarge” shows it bigger. To save the steps and their explanations, tap “Print” before ending the session.",
+    board_review: "To go back to a step on the board, tap “Tools” and then “Replay”: the arrows take you to the step, and you can play the explanation or ask Aule about that drawing. “Enlarge” shows it bigger. Tap “Print” before leaving to save up to 12 recent steps and their explanations.",
     photo: "To ask about an exercise on paper, tap “Tools” and then “Camera”, and choose whether to take the photo with this device or with your phone. Frame the page and tap “Done” when you want to show it to Aule. “Cancel” closes the camera.",
     practice: "Open a fraction activity",
     progress: "Student summaries",
