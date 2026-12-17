@@ -128,6 +128,7 @@ function cardPage() {
     return elements.get(id)!;
   };
   const drawn: Visual[] = [];
+  const student = { speaking: false };
   // How many times what scrolls was brought back to its top (D30).
   const toTheTop = { count: 0 };
   const asked: string[] = [];
@@ -153,8 +154,9 @@ function cardPage() {
   } = runInNewContext(
     `let cardShown = "", cardOnScreen = null, cardWaiting = null, lately = [], posed = new Set(), trustCard = false;
     const boardHistory = { selected: null, live: null, record() {}, follow() { followed.count += 1; this.selected = null; } };
-    let progressiveBoard = null, boardQuestion = null, boardShows = null, boardControls;
-    let talking = false, closingTurn = false, connectionLost = false;
+    const progressiveBoard = { canApply: () => !student.speaking, reset() {} };
+    let boardQuestion = null, boardShows = null, boardControls;
+    let closingTurn = false, connectionLost = false;
     let sessionId = "s1", engineBoard = true, step = null, unanswered = false;
     async function showStep(id) {
       asked.push(id);
@@ -186,11 +188,12 @@ function cardPage() {
       live: (visual) => { boardHistory.live = { visual }; },
       tutorSession: () => { engineBoard = false; },
     })`,
-    { $, drawn, toTheTop, asked, redrawn, followed },
+    { $, drawn, student, toTheTop, asked, redrawn, followed },
   );
   return {
     ...page,
     $,
+    student,
     // Copies made here: a visual parsed in the page's context has that context's prototypes.
     get drawn(): Visual[] {
       return JSON.parse(JSON.stringify(drawn));
@@ -341,7 +344,7 @@ test("a changed picture gets its own answer, an unchanged poll preserves a draft
 });
 
 // Regression: #672. A spoken question can use words where the screen has digits.
-test("the current step recovers a missed question while listening, never while the tutor is still speaking", async () => {
+test("the current step recovers a missed question once both the tutor and the student finish speaking", async () => {
   const page = cardPage();
   page.showCard(PIZZA);
   await page.show(PIZZA_SHOWN);
@@ -352,6 +355,10 @@ test("the current step recovers a missed question while listening, never while t
   assert.equal(page.statement(), PIZZA.statement);
   assert.equal(page.$("answer").hidden, true);
   page.$("tutor").dataset.state = "listening";
+  page.student.speaking = true;
+  page.showCard(CAKE);
+  assert.equal(page.statement(), PIZZA.statement, "the student is speaking into an open microphone");
+  page.student.speaking = false;
   page.showCard(CAKE);
   assert.equal(page.statement(), CAKE.statement);
   assert.equal(page.$("answer").hidden, false);

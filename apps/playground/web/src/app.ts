@@ -1289,8 +1289,9 @@ function showCard(card: ExerciseCard | null) {
   // Speech can spell out a number the board writes in digits. Don't leave a
   // missed cue waiting forever, or advance on a lone poll while Aule speaks.
   const confirmed = cardWaiting && cardKey(cardWaiting) === key;
-  const listening = $("tutor").dataset.state === "listening" && !talking && !closingTurn && !connectionLost;
-  if (posedCard(card) || (confirmed && listening)) return presentCard(card);
+  const listening = $("tutor").dataset.state === "listening" && !closingTurn && !connectionLost;
+  // The board checks both push-to-talk and an open microphone for a student still speaking.
+  if (posedCard(card) || (confirmed && listening && progressiveBoard?.canApply())) return presentCard(card);
   cardWaiting = card;
   $("answer").hidden = true;
 }
