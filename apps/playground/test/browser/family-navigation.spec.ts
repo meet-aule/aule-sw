@@ -445,6 +445,29 @@ test("the sidebar holds the allowance and the profile owns the one live legal fo
   await expect(page.locator("body > .site-footer")).toBeVisible();
 });
 
+// Regression: #671. WebKit could deliver the phone breakpoint change after Enter had opened the profile.
+test("the profile stays open when the sidebar becomes the phone bar and back", async ({ page }) => {
+  await signedIn(page);
+  await page.route("**/api/account", route => route.fulfill({ json: {
+    ...family, plan: { plan: "paid", left: 2, allowed: 3, ends_at: "2027-01-03T12:00:00Z" },
+  } }));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("./?lang=es");
+  const trigger = page.locator("#profile summary");
+  const menu = page.locator("#profile-menu");
+  await trigger.press("Enter");
+  await expect(menu).toBeVisible();
+  await page.setViewportSize({ width: 375, height: 800 });
+  await expect(menu.locator("#plan-line")).toBeVisible();
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.locator("#family-profile > #family-plan")).toBeVisible();
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await expect(menu).toBeHidden();
+});
+
 test("an exhausted allowance still blocks study and explains why from the profile", async ({ page }) => {
   await signedIn(page);
   const plan = { plan: "paid", left: 0, allowed: 3, ends_at: "2027-01-03T12:00:00Z" };
