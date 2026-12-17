@@ -41,6 +41,10 @@ struct Progress {
     period: String,
     phase: Phase,
     assessment: Assessment,
+    /// The student asked to keep nothing (`olvidar`): it holds for the rest
+    /// of the meeting, in a later room too, and no memory is kept.
+    #[serde(default)]
+    forget: bool,
 }
 
 impl Progress {
@@ -65,6 +69,7 @@ impl Progress {
             period: period.into(),
             phase: if form == Form::A { Phase::Rapport } else { Phase::Ready },
             assessment: Assessment::new(form, &program.test),
+            forget: false,
         }
     }
 
@@ -309,7 +314,7 @@ impl<'a> Runner<'a> {
             out.lines.push(self.line(&common.encuadre));
             // With the family's consent to memory the student is told what is
             // kept, and that "olvidar" keeps nothing (`Dialogue::memories`).
-            if self.progress.phase == Phase::Rapport
+            if self.tree().is_some()
                 && !self.dialogue.slots.contains_key("permiso_memoria")
                 && let Some(lines) = common.situaciones.get("recuerdo")
             {
@@ -328,12 +333,29 @@ impl<'a> Runner<'a> {
     fn withdraw(&mut self, text: &str, out: &mut Turn) -> bool {
         let common = &self.program.common;
         let mut withdrawn = false;
+        let pet = self.dialogue.pet_name.as_deref().map(normalizar);
         for key in ["olvidar", "sin_mascota", "sin_apodo"] {
-            if !common.recognizes(text, key) {
+            // A phrase may name the pet ("no digas {mascota}"): it is read with its name.
+            let named = pet.as_ref().is_some_and(|name| {
+                let phrases: Vec<String> = common
+                    .readers(key)
+                    .iter()
+                    .filter(|phrase| phrase.contains("{mascota}"))
+                    .map(|phrase| phrase.replace("{mascota}", name))
+                    .collect();
+                dialogue::matches_phrase(text, &phrases)
+            });
+            let asked = common.recognizes(text, key)
+                || named
+                || (key == "olvidar" && common.exact(text, "olvidar_exacto"));
+            if !asked {
                 continue;
             }
+            if key == "olvidar" {
+                self.progress.forget = true;
+            }
             let fields: &[&str] = match key {
-                "olvidar" => &["permiso_memoria"],
+                "olvidar" => &["permiso_memoria", "mascota_nombre"],
                 "sin_apodo" => &["mascota_nombre", "mascota_en_enunciados"],
                 _ => &[
                     "mascota_nombre",
@@ -405,6 +427,9 @@ impl<'a> Runner<'a> {
         // a disclosure: here only `dialogue::name_in` reads it.
         let naming =
             self.node().and_then(|n| self.program.slot(&n.llena)).is_some_and(|s| s.tipo == Kind::Nombre);
+        // A disclosure stays one, also at the name's question, unless the
+        // answer is a name: "se llama Galleta" says "se llama".
+        let named = naming && self.heard_name(raw, interpretation.as_deref()).is_some();
         if (audio_check || withdrawn || missing) && !distress {
             // Silence probes and privacy choices never grant assent, fill
             // another slot or count as assessment evidence.
@@ -489,7 +514,7 @@ impl<'a> Runner<'a> {
         }
         if self.progress.phase == Phase::T2 {
             self.test_answer(&mut out, raw, intent);
-        } else if intent.is_none() && !naming && dialogue::sensitive(raw) {
+        } else if intent.is_none() && !named && dialogue::sensitive(raw, common) {
             self.interview_answer(&mut out, "", "", Some("paso"), None);
         } else if intent.is_none() && (raw.contains(['?', '¿']) || common.recognizes(&text, "pregunta")) {
             // In a first session this is a closed policy key. The agent owns
@@ -503,6 +528,23 @@ impl<'a> Runner<'a> {
             self.interview_answer(&mut out, raw, &text, intent, interpretation);
         }
         out
+    }
+
+    /// The pet's name in an answer: Jev's reading when it gave one (`heard`,
+    /// empty for "no name"), else the program's own words; written as a name
+    /// is, or nothing (`dialogue::as_name`).
+    fn heard_name(&self, raw: &str, heard: Option<&str>) -> Option<String> {
+        let common = &self.program.common;
+        let words: Vec<&str> = match heard {
+            Some(heard) => heard.split_whitespace().collect(),
+            None => dialogue::name_in(
+                raw,
+                common.readers("nombre_antes"),
+                common.readers("muletillas"),
+                common.readers("no_es_nombre"),
+            )?,
+        };
+        dialogue::as_name(&words, common.readers("titulos"), common)
     }
 
     fn interview_answer(
@@ -522,16 +564,20 @@ impl<'a> Runner<'a> {
         };
         let common = &self.program.common;
         let mut values = slot.read(node, &self.progress.band, raw, common);
+        // For a name, the reading is Jev's: its words, or empty for none.
+        let (interpretation, heard_name) =
+            if slot.tipo == Kind::Nombre { (None, interpretation) } else { (interpretation, None) };
         if values.is_empty()
             && let Some(id) = interpretation
         {
             values.push(id);
         }
-        if values.is_empty()
-            && slot.tipo == Kind::Nombre
-            && intent.is_none()
-            && let Some(name) = dialogue::name_in(raw)
-        {
+        let name = if slot.tipo != Kind::Nombre || intent.is_some() || !values.is_empty() {
+            None
+        } else {
+            self.heard_name(raw, heard_name.as_deref())
+        };
+        if let Some(name) = name {
             // Kept apart from the slots and said only once the readers of
             // names find it fine (`store::check_pet_name`).
             if self.dialogue.pet_name.as_deref() != Some(name.as_str()) {
@@ -561,7 +607,7 @@ impl<'a> Runner<'a> {
         }
         self.dialogue.slots.insert(slot.id.clone(), values);
         if !matches!(key.as_str(), "paso" | "no_sabe" | "no_claro") {
-            self.dialogue.other_slots(tree, node, text);
+            self.dialogue.other_slots(tree, node, text, common);
         }
         let branch = node.ramas.get(&key);
         if let Some(branch) = branch {
@@ -596,7 +642,7 @@ impl<'a> Runner<'a> {
         let answer = match intent {
             Some("paso" | "no_sabe") => None,
             _ if raw.contains(['?', '¿']) => None,
-            _ => item.grade(raw),
+            _ => item.grade(raw, &self.program.common),
         };
         if answer.is_none() && !matches!(intent, Some("paso" | "no_sabe")) && !self.dialogue.retry {
             self.dialogue.retry = true;

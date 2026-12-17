@@ -330,7 +330,9 @@ name_refused`, and one they could not read waits, `503`.
 in Spanish with a supported grade. It is off by default. The content manifest
 must supply `sesion_cero.path`, a directory inside the mounted package.
 `aule-platform check-content "$AULE_CONTENT_DIR"` checks the program, both
-forms, their skill references and the interview routes offline. The server
+forms, their skill references and the interview routes offline. A server with
+the setting off starts without a program that does not load, and logs why; with
+it on, it does not start. The server
 and worker read the same package. Deploy the compatible agent before enabling
 the setting. Keep the package installed until rooms and their reviews drain,
 even after disabling new meetings.
@@ -366,11 +368,21 @@ when available, with grade, form, levels by domain and the baseline when
 both forms have results. The review removes temporary interview state and
 uses a template for the family summary. The meeting has no transcript.
 What the interviews learn is remembered under the family's consent to memory
-alone. With it, the student is told at the start (`recuerdo`) and can ask
-during the meeting to keep nothing (`olvidar`); a program that still asks them
-keeps nothing after a no. The pet's name is the only thing the student says
-that the interview keeps: rules read it (one to three words of letters), then
-the readers of a child's name read it after the turn that heard it, and
+alone. With it, the student is told when an interview starts (`recuerdo`,
+required unless the program asks them) and can ask during the meeting to keep
+nothing (`olvidar`), which also drops the pet's name and holds in a later room;
+a program that still asks them keeps nothing after a no. The pet's name is the only thing the student says
+that the interview keeps. Jev points at which of the answer's own words are
+the name (a Noul, and a Choice among its runs of one or two words of letters),
+so it never writes one; only when Jev does not answer do the program's own
+readers (`nombre_antes`, `muletillas`, `no_es_nombre`) read it, in its language.
+A pet's name is one word, or two after one of the program's `titulos` ("Don
+Gato"): a person's full name is not a pet's, and a word of a disclosure
+(`sensible`) is never one. Every word the first meeting recognizes is the
+program's: disclosures (`sensible`), negation (`negacion`, `contraste`), an
+option by its place (`posicion_1` to `posicion_4`, `opcion`, `excluye`) and
+a whole-answer "forget it" (`olvidar_exacto`); the code holds none.
+Then the readers of a child's name read it after the turn that heard it, and
 nothing says or keeps it before they find it fine. It is dropped after the
 room and, with the family's consent, becomes one memory. Each eligible fact is a
 separate memory under the existing consent, embedding and deletion rules. Remembered preferences stay in memory so
