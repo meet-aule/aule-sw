@@ -21,36 +21,17 @@
   display: none;
 }
 
-/* The dot, where Aule's face cannot be drawn. */
+/* The app's cuy when an animated face is unavailable. */
 .orb {
-  flex: none;
-  width: 64px;
-  height: 64px;
-  border: 2px solid var(--device-ink);
-  border-radius: 50%;
-  background: radial-gradient(circle, var(--device-ink) 0 22%, transparent 24%);
-  opacity: 0.4;
-  transition:
-    opacity 0.2s,
-    transform 0.2s;
-}
-
-.tutor[data-state="listening"] .orb {
-  opacity: 0.7;
+  background: url("icon.svg") center / contain no-repeat;
 }
 
 .tutor[data-state="thinking"] .orb {
-  opacity: 0.85;
   animation: pulse 1.2s ease-in-out infinite;
 }
 
 .tutor[data-state="speaking"] .orb {
-  opacity: 1;
   animation: pulse 0.6s ease-in-out infinite;
-}
-
-.tutor[data-state="reconnecting"] .orb {
-  border-style: dashed;
 }
 
 @keyframes pulse {
@@ -65,7 +46,6 @@
   }
 }
 
-/* Aule's face, in place of the dot when the browser can draw it (its box is in Whiteboard.module.css). */
 .tutor.has-mascot .mascot {
   display: grid;
 }

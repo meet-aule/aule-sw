@@ -702,11 +702,9 @@ test("the session's screen is drawn flat, in the page's own colours: no gradient
     "0 1px 2px rgb(0 0 0 / 0.06)",
     "0 0 0 1px var(--ink)",
   ]);
-  // Besides the page's tokens: the board's frame, its fillet and its white, the box behind Aule's
-  // face, the chip's two dots and «Enviar» under a pointer. No red: that is for what went wrong,
-  // which is the token of an error's fillet.
+  // The board, the sky and ink of the tutor's card, and «Enviar» under a pointer.
   const raw = [...new Set(sheet.match(/#[0-9a-f]{3,8}\b/gi))].sort();
-  assert.deepEqual(raw, ["#33312d", "#7ad08a", "#a9a394", "#b7b0a0", "#cfc8b8", "#efe6d4", "#fff"]);
+  assert.deepEqual(raw, ["#147461", "#163a42", "#29465b", "#33312d", "#b7b0a0", "#cfc8b8", "#e9f8ff", "#fff"]);
   assert.deepEqual([...sheet.matchAll(/var\(--danger\)/g)].length, 1);
   assert.match(sheet, /\.session-notice \.message:not\(\[data-tone="info"\]\) \{\s*border-left: 3px solid var\(--danger\);/);
 });
@@ -1318,6 +1316,7 @@ test("the session puts Aule's face in its card and what it draws on a whiteboard
   assert.ok(card);
   assert.deepEqual(Array.from(card.children, child => child.id), ["session-title", "clock", "tutor", "tutor-line", "session-intro", "session-parent", "retry-session"]);
   assert.ok(card.querySelector("#tutor[data-state=waiting] wobnimo-mascot#mascot"));
+  assert.ok(card.querySelector('#tutor svg.tutor-landscape[aria-hidden=true][focusable=false]'));
   assert.ok(card.querySelector("p#tutor-state.tile-state[role=status]"));
   assert.ok(card.querySelector("p#tutor-line[aria-hidden=true]:empty"));
   // The whiteboard: what the page has to say, over it; its surface; then the tab and the tools the
@@ -1391,8 +1390,8 @@ test("a session is left through the board's tools: «Terminar» is in the page f
   // The clock is in Aule's card, small and quiet at the end of the title's row.
   assert.ok(document.querySelector("#avatar-card > #session-title + #clock"));
   assert.match(row(".avatar-card"), /grid-row: 1;/);
-  assert.match(row(".avatar-card > .session-title"), /grid-column: 1;[\s\S]*color: var\(--ink\);\s*font: 500 var\(--text-small\)\/1\.3 var\(--sans\);/);
-  assert.match(row(".avatar-card > .clock"), /grid-column: 2;\s*justify-self: end;\s*color: var\(--muted\);[\s\S]*font-variant-numeric: tabular-nums;/);
+  assert.match(row(".avatar-card > .session-title"), /grid-column: 1;[\s\S]*color: var\(--ink\);\s*font: 650 15px\/1\.3 var\(--sans\);/);
+  assert.match(row(".avatar-card > .clock"), /grid-column: 2;\s*justify-self: end;[\s\S]*color: #29465b;[\s\S]*font-variant-numeric: tabular-nums;/);
   const two = css.match(/@media \(min-width: 901px\), \(min-width: 560px\) and \(max-width: 900px\) and \(max-height: 639px\) \{((?:[^{}]*\{[^{}]*\})+)\s*\}/)?.[1] ?? "";
   assert.match(two, /\.avatar-card \{\s*grid-column: 2;\s*grid-row: 1;/);
 });
@@ -1572,7 +1571,7 @@ test("the session is the screen's height: the board's page scrolls inside its fr
   // Aule's face keeps its box in its card, and a smaller one where room is short: on one column and
   // on a phone on its side. A laptop's short window (1366 × 768 under a browser's bars) is two
   // columns over 500 px tall, and keeps the sketch's card and the homework's tile in the corner.
-  assert.match(rule(".mascot"), /width: 148px;\s*height: 104px;/);
+  assert.match(rule(".mascot"), /width: 148px;\s*height: 120px;/);
   const short = block("(max-width: 900px), (max-height: 500px)");
   assert.match(short, /\.mascot \{\s*width: 56px;\s*height: 56px;/);
   assert.match(short, /\.board-swap:not\(\[hidden\]\) \{\s*top: calc\(100% - var\(--frame\)\);/);

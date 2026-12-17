@@ -748,9 +748,7 @@ for (const screen of new Set(Object.values(FACE_SCREENS).flat())) {
   onHide(screen, () => faces.hide());
 }
 
-// The face takes the dot's place once its script has loaded; in a browser
-// that cannot run it, the dot stays, and A05's check does without a face.
-// Aule is a cuy (cuy.js), shown in pixel art (pixels.js).
+// The moving face replaces Aule's icon when the browser can draw it.
 //
 // The engine draws with WebGL2, and where there is none it throws each time a
 // face is built or told a new state. So the page asks once, here, before the
@@ -881,25 +879,27 @@ function setTutorState(state = $("tutor").dataset.state ?? "waiting") {
   if (state === "thinking") nextTutorQuestion();
   $("tutor").dataset.state = state;
   const line = $("tutor-state");
+  let key = STATE_KEYS.includes(state) ? state : "waiting";
   if (state === "missing") {
     // Said once, politely, in the title and the line under it (showIntro): under
     // the sad face the line says nothing more.
+    delete line.dataset.cue;
     line.setAttribute("aria-live", "off");
     write(line, "");
   } else {
     line.removeAttribute("aria-live");
-    let key = STATE_KEYS.includes(state) ? state : "waiting";
     if (state === "listening") {
       if (!wanted.mic) key = "ready_to_read";
       else if (manualTurns && !talking && !closingTurn) key = "your_turn";
     }
+    if (line.dataset.cue !== key) line.dataset.cue = key;
     const language = sessionLanguage();
     const text = words(`state_${key}`, language);
     if (line.textContent !== text || line.lang !== language) write(line, text, language);
   }
   // The tutor is speaking for a whole answer; the mouth moves while its voice sounds.
   const pause = state === "speaking" && Number.isFinite(voiceAt) && !voiceSounds;
-  const face = pause ? "idle" : (MASCOT_STATE[state] ?? "idle");
+  const face = pause || key === "ready_to_read" ? "idle" : (MASCOT_STATE[state] ?? "idle");
   if ($("mascot").getAttribute("state") !== face) $("mascot").setAttribute("state", face);
 }
 

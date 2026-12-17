@@ -294,11 +294,13 @@ test("the line under Aule's face says «Tu turno» only once Aule has the child'
   const { state, setTutorState, line } = tutorLine();
   setTutorState("listening");
   assert.equal(line.textContent, yourTurn);
+  assert.equal(line.dataset.cue, "your_turn");
   // Held, in the tail after letting go, and while end_turn is on its way: not yet the child's turn again.
   for (const [name, value] of [["talking", true], ["closingTurn", true]] as const) {
     state[name] = value;
     setTutorState("listening");
     assert.equal(line.textContent, listening, name);
+    assert.equal(line.dataset.cue, "listening");
     state[name] = false;
   }
   // With an open microphone it is always «Te escucho»; with none, Aule reads what is typed.
@@ -308,6 +310,8 @@ test("the line under Aule's face says «Tu turno» only once Aule has the child'
   state.wanted.mic = false;
   setTutorState("listening");
   assert.equal(line.textContent, words("state_ready_to_read", "es"));
+  assert.equal(line.dataset.cue, "ready_to_read");
+  assert.equal(state.$("mascot").getAttribute("state"), "idle");
   // A status that stays is not said again.
   const before = state.writes;
   setTutorState("listening");
@@ -315,6 +319,7 @@ test("the line under Aule's face says «Tu turno» only once Aule has the child'
   // Under the sad face of an Aule that did not arrive the line says nothing, and is not live.
   setTutorState("missing");
   assert.equal(line.textContent, "");
+  assert.equal(line.dataset.cue, undefined);
   assert.equal(line.getAttribute("aria-live"), "off");
   assert.equal(state.$("mascot").getAttribute("state"), "sad");
 });

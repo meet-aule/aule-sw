@@ -1,5 +1,6 @@
 import styles from "../../Playground.module.css";
 import { Conversation } from "./Conversation.tsx";
+import { TutorLandscape } from "./TutorLandscape.tsx";
 import { useT } from "../../hooks.ts";
 
 // The six tools of the board (D58), in the order the owner's sketch draws them, three to a row. Each presses a
@@ -17,20 +18,14 @@ export function LiveSession() {
   const t = useT();
   return (
     <>
-      {/* Aule's card (D58): the session's title and the clock on one quiet row, then Aule's face and, under
-           it, the tutor's state as a chip.
-           Figma: web-only, after A16 Hola, soy Aule (no longer in the file, only in its version history; no Vigente counterpart), first run: the title and the lines
-           under the face, in the student's language. The first line is a status, never hidden, only empty:
-           it is also where Aule not arriving is said, once. A16's second line follows it, not live: the
-           family sees a summary of every session on its home (D35). */}
+      {/* A16 Hola, soy Aule (no longer in the file, only in its version history; no Vigente counterpart), first run:
+           the introduction and family notice stay separate from the live status. */}
       <div className="avatar-card" id="avatar-card">
         <h2 className="session-title" id="session-title" tabIndex={-1}>La sesión empezó.</h2>
         {/* Shown once the tutor is in. */}
         <span id="clock" className="clock" role="timer" aria-label="Reloj de la sesión" hidden></span>
         <div className="tutor" id="tutor" data-state="waiting">
-          {/* Aule's face, drawn in this browser: a cuy with glasses (cuy.js) on the wobnimo mascot, shown in
-               pixel art (pixels.js). The jelly is what shows if the cuy cannot load, and the dot where no
-               face can be drawn. */}
+          <TutorLandscape />
           <div className="mascot face-box">
             <wobnimo-mascot id="mascot" character="mochi" state="sleeping" floor="0" aria-hidden="true"></wobnimo-mascot>
           </div>
