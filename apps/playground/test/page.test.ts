@@ -1538,7 +1538,7 @@ test("the session is the screen's height: the board's page scrolls inside its fr
   // and the bar to talk. The card, the board's tab and the bar are outside what scrolls, so the
   // clock, the way to «Salir» and the bar stay in sight.
   const screen = rule('.screen[data-screen="session"]');
-  assert.match(screen, /grid-template-rows: auto minmax\(160px, auto\) minmax\(var\(--chat-least\), 1fr\) auto;/);
+  assert.match(screen, /grid-template-rows: max-content minmax\(160px, auto\) minmax\(var\(--chat-least\), 1fr\) max-content;/);
   // Safari before 15.4 gets the window's inner height from app.ts (--viewport) before dvh.
   assert.match(screen, /height: 100vh;[\s\S]*?height: var\(--viewport, 100vh\);\s*height: 100dvh;/);
   assert.match(rule(".session-body"), /display: flex;\s*flex-direction: column;/);
