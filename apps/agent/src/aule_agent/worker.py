@@ -32,6 +32,7 @@ from . import (
     choices,
     faces,
     homework_states,
+    not_yet,
     observability,
     right_answer,
     visuals,
@@ -565,6 +566,10 @@ async def entrypoint(ctx: JobContext) -> None:
         # playground plays a short sound before the tutor says so.
         await ctx.room.local_participant.send_text(json.dumps(message), topic=right_answer.TOPIC)
 
+    async def not_right_yet(message: dict[str, Any]) -> None:
+        # And, more softly, the moment one was checked and is not right yet.
+        await ctx.room.local_participant.send_text(json.dumps(message), topic=not_yet.TOPIC)
+
     async def tell_of_homework(state: str, identity: str) -> None:
         # Where the reading of a photo of the homework stands, with its sheet
         # once it may be shown: for the screen that asked, and nobody else
@@ -637,6 +642,7 @@ async def entrypoint(ctx: JobContext) -> None:
         board_exchange=board_exchange if progressive_board else None,
         offer=offer,
         right=right,
+        not_yet=not_right_yet,
         persona=persona,
         student_name=platform.student_name if platform else None,
         session_number=platform.session_number if platform else None,

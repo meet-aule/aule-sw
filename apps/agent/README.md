@@ -21,6 +21,7 @@ Design notes, measurements and history that are not needed to build, run, test o
 | `visuals` | What the tutor can show on the student's screen, checked against the shared contract before it is sent |
 | `choices` | Answers the student can tap under the tutor's question, checked against the shared contract and sent once the question has been heard |
 | `right_answer` | The message that tells a screen an answer was checked and found right, sent before the tutor says so: an id and nothing of what was said |
+| `not_yet` | Its counterpart for an answer checked and found wrong: the checker's `incorrect` outside a question that finds the level, or a wrong answer sent from the board; never in a first meeting, an id and nothing else |
 | `board_answers` | Answers a student gives on the board, one family per kind and mode: whether a drawing can be answered as it says, and the verdict on what was answered, in code |
 | `camera` | The latest camera frame, held in memory and never stored |
 | `asking` | The questions a model asks of its own while a question of the session engine's is open ("now it's your turn: how much is…"), left out of its replies, and the engine's open question, said after them |
@@ -162,8 +163,10 @@ the conversation as the model's own `check_answer` and its output (it says
 what the student did, and right or not; never the answer when it is not).
 LiveKit drops a call of a tool the agent does not have, which is why the
 checker is needed. A right answer marks the screen (`right_answer`) and
-closes the drawing. A number given for a number goes with the turn for the
-session's review, where the platform works it out again. Free text a
+closes the drawing; a wrong one marks it softly (`not_yet`), but only once
+it was sent: one still being placed, read with whatever the student says,
+may come with "I don't know". A number given for a number goes with the turn
+for the session's review, where the platform works it out again. Free text a
 future family takes passes the input gates before it is judged
 (`Family.typed`). Logs carry the reason a response was refused and whether
 it was sent, never the answer or the verdict.
