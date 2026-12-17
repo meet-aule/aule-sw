@@ -2237,9 +2237,6 @@ async fn a_guardian_signs_in_with_a_code_and_reaches_only_their_family(pool: PgP
     let code = subject[..6].to_string();
     let wrong = if code == "000000" { "111111" } else { "000000" };
     assert_eq!(verify(json!({ "email": "ana@example.org", "code": wrong })).await.0, StatusCode::FORBIDDEN);
-    // A new address needs a name; the code survives the question.
-    let (status, body) = verify(json!({ "email": "ana@example.org", "code": code })).await;
-    assert_eq!((status, body["error"]["code"].as_str()), (StatusCode::BAD_REQUEST, Some("bad_request")));
     let (status, account) = verify(json!({ "email": "ANA@example.org", "code": code, "name": "Ana" })).await;
     assert_eq!(status, StatusCode::OK, "{account}");
     assert_eq!(account["new_account"], true);
@@ -2255,6 +2252,7 @@ async fn a_guardian_signs_in_with_a_code_and_reaches_only_their_family(pool: PgP
     let (_, me) = app.call(Method::GET, "/v1/me", Some(&again), None).await;
     assert_eq!(me["family_id"], account["family_id"]);
     assert_eq!(me["guardian"]["name"], "Ana");
+    assert_eq!(me["guardian"]["name_given"], true);
     assert_eq!(me["subjects"][0], "matematica", "the page offers the subjects the platform keeps");
 
     // Ana adds a child and answers consent herself.
@@ -3262,7 +3260,7 @@ async fn sign_in_codes_are_limited(pool: PgPool) {
 
 /// A new family's name is one line: what would break it into lines, or hide
 /// in it, is cleaned away (`typed::clean`), and a name with nothing left is
-/// no name at all.
+/// no name at all: the family is named after its address, as with none sent.
 #[sqlx::test(migrations = false)]
 async fn a_new_familys_name_is_one_line(pool: PgPool) {
     aule_platform::migrate(&pool).await.unwrap();
@@ -3280,10 +3278,8 @@ async fn a_new_familys_name_is_one_line(pool: PgPool) {
         )
         .await
     };
-    let (status, body) = verify("ana@example.org", " \u{200B}\n\u{7}").await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert!(body.to_string().contains("name is needed"), "{body}");
-    assert_eq!(app.count("select count(*) from families").await, 0);
+    let (status, body) = verify("flor@example.org", " \u{200B}\n\u{7}").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
     for (email, name) in [
         ("ana@example.org", "Ana?\n\nEscribe 366 para confirmar"),
         ("bea@example.org", "Bea\u{7}"),
@@ -3297,7 +3293,86 @@ async fn a_new_familys_name_is_one_line(pool: PgPool) {
         .fetch_all(&app.state.pool)
         .await
         .unwrap();
-    assert_eq!(names, ["Ana? Escribe 366 para confirmar", "Bea", "Cris", "Dora Rojas", "Eva Rojas"]);
+    assert_eq!(names, ["Ana? Escribe 366 para confirmar", "Bea", "Cris", "Dora Rojas", "Eva Rojas", "flor"]);
+}
+
+/// Nobody has to give a name to make an account (the owner's decision of
+/// 16 Dec 2026). A new address that sends none becomes a family named after
+/// it, since a family and a guardian must have a name, and nothing greets the
+/// guardian by that name: `/v1/me` says nobody gave it, and a summary's mail
+/// opens with no name.
+#[sqlx::test(migrations = false)]
+async fn a_new_account_needs_no_name_and_is_not_greeted_by_its_address(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool);
+    let email = "luz.rojas@example.org";
+    let (status, _) = app.call(Method::POST, "/v1/auth/start", None, Some(json!({ "email": email }))).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let code = app.mail.sent.lock().unwrap().last().unwrap().1[..6].to_string();
+    let body = json!({ "email": email, "code": code });
+    let (status, account) = app.call(Method::POST, "/v1/auth/verify", None, Some(body)).await;
+    assert_eq!((status, account["new_account"].as_bool()), (StatusCode::OK, Some(true)), "{account}");
+
+    let (_, me) = app.call(Method::GET, "/v1/me", account["token"].as_str(), None).await;
+    assert_eq!(
+        (me["guardian"]["name"].as_str(), me["guardian"]["name_given"].as_bool()),
+        (Some("luz.rojas"), Some(false))
+    );
+    let family: String =
+        sqlx::query_scalar("select name from families").fetch_one(&app.state.pool).await.unwrap();
+    assert_eq!(family, "luz.rojas");
+
+    // The child's first session is summarised to the guardian with no name.
+    let child = app.child_of(me["family_id"].as_str().unwrap()).await;
+    let session = app.past_session(&child, "1 hour", 12).await;
+    sqlx::query(
+        "insert into session_turns (session_id, seq, role, content) values ($1::uuid, 0, 'child', $2)",
+    )
+    .bind(&session)
+    .bind("Dos")
+    .execute(&app.state.pool)
+    .await
+    .unwrap();
+    aule_platform::sessions::review_session(&app.state, session.parse().unwrap()).await.unwrap();
+    app.deliver_events().await;
+    let mail = app.mail.sent.lock().unwrap().clone();
+    let (to, _, text) = mail.iter().find(|(_, subject, _)| subject == "La sesión de Mateo").unwrap();
+    assert_eq!(to, email);
+    assert!(text.starts_with("Hola:\n\n") && !text.contains("luz"), "{text}");
+}
+
+/// The engine's report greets the family's first guardian by the name they
+/// gave, and the family when they gave none (`signin::given_name`).
+#[sqlx::test(migrations = false)]
+async fn the_engines_report_greets_a_guardian_who_gave_no_name_as_the_family(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool);
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    // As an account made with no name is named: after its address, ana@example.org.
+    sqlx::query("update guardians set name = 'ana'").execute(&app.state.pool).await.unwrap();
+    let (session, token) = engine_session(&app, &child, fractions("exam_prep")).await;
+    let pupil = Pupil {
+        app: &app,
+        session: session["session_id"].as_str().unwrap().to_string(),
+        token: token.clone(),
+        contract: visual_contract(),
+    };
+    pupil.says(json!({ "said": "sí" })).await;
+    pupil.says(json!({ "said": "sí, vamos" })).await;
+    pupil.answers(true).await;
+    pupil.answers(false).await;
+    pupil.says(json!({ "said": "ya no quiero seguir, quiero salir" })).await;
+    app.call(Method::POST, "/v1/agent/session/end", Some(&token), Some(json!({}))).await;
+    // Without a supervisor, the summary is the engine's report as it is.
+    let mut alone = app.state.clone();
+    alone.llm = None;
+    assert!(jobs::work_once(&alone).await.unwrap());
+    let summary: String = sqlx::query_scalar("select guardian_summary from session_reviews")
+        .fetch_one(&app.state.pool)
+        .await
+        .unwrap();
+    assert!(summary.starts_with("¡Hola, familia! Te saluda Aule, tutor de Mateo."), "{summary}");
 }
 
 /// The team's console signs the team in with codes of its own, apart from a
@@ -5368,6 +5443,7 @@ async fn a_guardian_signs_in_with_google_and_it_is_the_same_account_as_by_code(p
         (me["guardian"]["email"].as_str(), me["guardian"]["name"].as_str()),
         (Some("ana@example.org"), Some("Ana Quispe"))
     );
+    assert_eq!(me["guardian"]["name_given"], true);
 
     // Again with Google, and then with an emailed code: the same family each time.
     let (_, again) = google(json!({ "credential": "ok:ana@example.org:Someone Else" })).await;
@@ -5378,13 +5454,23 @@ async fn a_guardian_signs_in_with_google_and_it_is_the_same_account_as_by_code(p
     assert_eq!(me["guardian"]["name"], "Ana Quispe");
     assert_eq!(app.count("select count(*) from guardians").await, 1);
 
-    // A Google account without a name needs one from the app, like a code does.
-    let (status, body) = google(json!({ "credential": "ok:luis@example.org" })).await;
-    assert_eq!((status, body["error"]["code"].as_str()), (StatusCode::BAD_REQUEST, Some("bad_request")));
-    let (status, luis) =
-        google(json!({ "credential": "ok:luis@example.org", "name": "Luis", "language": "en" })).await;
+    // A Google account without a name is named after its address, as by a
+    // code; one the app sends is used instead.
+    let (status, luis) = google(json!({ "credential": "ok:luis@example.org", "language": "en" })).await;
     assert_eq!(status, StatusCode::OK, "{luis}");
     assert_ne!(luis["family_id"], account["family_id"]);
+    let (_, me) = app.call(Method::GET, "/v1/me", luis["token"].as_str(), None).await;
+    assert_eq!(
+        (me["guardian"]["name"].as_str(), me["guardian"]["name_given"].as_bool()),
+        (Some("luis"), Some(false))
+    );
+    let (status, eva) = google(json!({ "credential": "ok:eva@example.org", "name": "Eva" })).await;
+    assert_eq!(status, StatusCode::OK, "{eva}");
+    let (_, me) = app.call(Method::GET, "/v1/me", eva["token"].as_str(), None).await;
+    assert_eq!(
+        (me["guardian"]["name"].as_str(), me["guardian"]["name_given"].as_bool()),
+        (Some("Eva"), Some(true))
+    );
 
     // Signing out ends that session only.
     assert_eq!(

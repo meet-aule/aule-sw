@@ -128,7 +128,7 @@ export function readdress() {
   history.replaceState(history.state, "", next);
 }
 
-/** Whether a screen can show now: the right side of signing in, and what it needs is held. */
+/** Whether a screen can show now: the right side of signing in (either, for an "any" screen), and what it needs is held. */
 function allowed(id: string | null) {
   if (!id) return false;
   const screen = SCREENS[id];

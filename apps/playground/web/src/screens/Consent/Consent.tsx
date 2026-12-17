@@ -6,6 +6,7 @@ import { consent } from "../../consent.ts";
 import { useOnShow, useT } from "../../hooks.ts";
 import { locale } from "../../i18n.ts";
 import { getAccount, go } from "../../screens.ts";
+import { afterConsent } from "../../steps.ts";
 import { useStore } from "../../store.ts";
 
 export function Consent() {
@@ -18,10 +19,10 @@ export function Consent() {
     <form className="frame" id="consent-form" noValidate autoComplete="off" onSubmit={(event) => {
       event.preventDefault();
       if (consent.get().permission === "unchecked") return;
-      // The language the consent was just read in goes with the answers, whatever the page says later. Given
-      // signed out, the draft outlives a signed-out reload; given signed in, it ends with the session (onboarding.ts).
-      consent.set({ permission: "accepted", locale: locale(), begunSignedOut: getAccount().signed_in !== true });
-      go("p04-keep");
+      // Read the account once so the draft and the next screen agree.
+      const signedIn = getAccount().signed_in === true;
+      consent.set({ permission: "accepted", locale: locale(), begunSignedOut: !signedIn });
+      go(afterConsent(signedIn));
     }}>
       <ScreenHead t={t} back progress="steps" />
       <div className="screen-body">

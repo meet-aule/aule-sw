@@ -651,7 +651,7 @@ export function createPlayground(
         entered = await signInWithEmail(settings, email, code, language, name, source);
       } catch (error) {
         if (!(error instanceof PlatformError) || error.status >= 500) throw error;
-        // A new address needs a name; a wrong or used code is refused.
+        // A platform from before 16 Dec 2026 needs a name for a new address (FIGMA.md D2); a wrong or used code is refused.
         if (error.status === 400 && error.message.includes("name")) return json(response, 400, { error: "name_needed" });
         return json(response, 403, { error: "wrong_code" });
       }

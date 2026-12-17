@@ -79,7 +79,8 @@ const ASK_HOW: &str = "¡Gracias! Ahora cuéntame cómo lo pensaste.";
 /// number the hearing writes for the right one. It says nothing about whether
 /// an answer is right.
 const SAY_AGAIN: &str = "No te entendí, ¿me repites tu respuesta?";
-/// The report greets the guardian by name; a family always has one.
+/// The report greets the family's first guardian by the name they gave, and
+/// the family as this when they gave none (`signin::given_name`).
 const GUARDIAN_FALLBACK: &str = "familia";
 
 /// A school-specific spoken hint and its diagram must both reach the pupil.
@@ -1805,14 +1806,16 @@ async fn setup(state: &AppState, session: &Session) -> ApiResult<Setup> {
     let not_runnable = ApiError::Conflict("the session cannot be run by the session engine");
     let Some(child_id) = session.child_id else { return Err(not_runnable) };
     let child = find_child(&state.db, child_id).await?;
-    let guardian: Option<String> = guardian::Entity::find()
+    let guardian: Option<(String, String)> = guardian::Entity::find()
         .filter(guardian::Column::FamilyId.eq(child.family_id))
         .order_by_asc(guardian::Column::CreatedAt)
         .select_only()
         .column(guardian::Column::Name)
+        .column(guardian::Column::Email)
         .into_tuple()
         .one(&state.db)
         .await?;
+    let guardian = guardian.as_ref().and_then(|(name, email)| crate::signin::given_name(name, email));
     let stored = session_row::Entity::find_by_id(session.id).one(&state.db).await?;
     let objective: Option<Value> = stored.as_ref().and_then(|row| row.objective.clone());
     let Some((goal, due)) = goal(state.bank.as_deref(), objective.as_ref(), &session.language) else {
@@ -1835,7 +1838,7 @@ async fn setup(state: &AppState, session: &Session) -> ApiResult<Setup> {
     Ok(Setup {
         student: child.nickname,
         interests,
-        guardian: guardian.unwrap_or_else(|| GUARDIAN_FALLBACK.to_string()),
+        guardian: guardian.unwrap_or(GUARDIAN_FALLBACK).to_string(),
         today,
         goal,
         due,

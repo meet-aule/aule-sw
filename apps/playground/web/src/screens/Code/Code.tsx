@@ -70,7 +70,7 @@ export function Code() {
           </div>
           {/* What the code is, since it can be taken for a password (AUL-10): it comes each time, and is not one to keep. */}
           <p className="small-help entry-legal" id="code-every-time" data-i18n="entry.code_every_time">{t("entry.code_every_time")}</p>
-          {/* Only a valid code for a new account reveals this field. The platform rechecks the code when it is sent (D42). */}
+          {/* Only a valid code for a new account, on a platform that still needs a name (D2), reveals this field. The platform rechecks the code when it is sent (D42). */}
           <div className="field" id="email-name-field" hidden={!state.asking}>
             <label id="email-name-label" htmlFor="email-name" data-i18n="entry.name">{t("entry.name")}</label>
             <input
