@@ -313,7 +313,7 @@ export default {
   interview: {
     likes_title: "What does {name} like?",
     likes_help: "Pick up to ten.",
-    expect_title: "What do you expect from Aule?",
+    expect_title: "What do you want from Aule?",
     expect_help: "Pick up to two.",
     limit: "Uncheck one to pick another.",
     tone_title: "How would you like Aule to talk to them?",

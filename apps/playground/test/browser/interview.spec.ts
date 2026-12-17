@@ -63,7 +63,7 @@ for (const lang of ["es", "en"] as const) {
     await screen(page).locator("label.chip").first().click();
     await screen(page).locator('input[value="música"]').press("Space");
     await primary(page).click();
-    await expect(screen(page).locator("h2")).toHaveText(es ? "¿Qué esperas de Aule?" : "What do you expect from Aule?");
+    await expect(screen(page).locator("h2")).toHaveText(es ? "¿Qué esperas de Aule?" : "What do you want from Aule?");
     await screen(page).locator("label.pick").nth(1).click();
     await screen(page).locator("label.pick").last().click();
     await primary(page).click();
@@ -85,6 +85,40 @@ for (const lang of ["es", "en"] as const) {
     for (const clip of clips) expect(clip).toMatch(/\.mp3\?v=[0-9a-f]{12}$/);
     expect(await page.evaluate(() => Reflect.get(window, "attempts"))).toEqual([]);
     expect(unexpected).toEqual([]);
+  });
+
+  test(`${lang}: all three steps fit five widths with full touch targets and the primary in view from tablet up`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openQuestions(page, lang);
+    for (const [index, key] of ["likes", "expect", "tone"].entries()) {
+      const step = screen(page);
+      await expect(step).toHaveAttribute("data-screen", `family-${key}`);
+      await expect(step.locator("h2")).toBeFocused();
+      const progress = lang === "es" ? `Sus clases: paso ${index + 1} de 3` : `Their lessons: step ${index + 1} of 3`;
+      await expect(step.locator('.progress [aria-current="step"]')).toContainText(progress);
+      await expect(step.locator("textarea, input[type=text], audio")).toHaveCount(0);
+      await step.locator("label").first().click();
+      for (const [width, height] of [[375, 812], [768, 1024], [1024, 768], [1280, 720], [1440, 900]]) {
+        await page.setViewportSize({ width, height });
+        const measurements = await step.evaluate(async section => {
+          await document.fonts.ready;
+          const rects = [...section.querySelectorAll("button, label")].map(control => control.getBoundingClientRect());
+          const action = section.querySelector("button.primary")!.getBoundingClientRect();
+          return {
+            overflow: document.documentElement.scrollWidth - innerWidth,
+            smallest: Math.min(...rects.map(rect => rect.height)),
+            outside: rects.some(rect => rect.left < 0 || rect.right > innerWidth),
+            visible: scrollY === 0 && action.top >= 0 && action.bottom <= innerHeight,
+          };
+        });
+        const where = `${key} at ${width}`;
+        expect(measurements.overflow, where).toBeLessThanOrEqual(0);
+        expect(measurements.smallest, where).toBeGreaterThanOrEqual(44);
+        expect(measurements.outside, where).toBe(false);
+        if (width >= 768) expect(measurements.visible, where).toBe(true);
+      }
+      if (key !== "tone") await primary(page).click();
+    }
   });
 }
 
@@ -140,39 +174,6 @@ test("unavailable audio and a failed save keep the form usable and a double subm
   expect(writes).toEqual([writes[0], writes[0]]);
   expect(writes[0]).toMatchObject({ interests: ["fútbol"], note: "", tone: "tranquilo" });
   expect(unexpected).toEqual([]);
-});
-
-test("all three steps fit five widths with full touch targets and the primary in view from tablet up", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await openQuestions(page);
-  for (const [index, key] of ["likes", "expect", "tone"].entries()) {
-    const step = screen(page);
-    await expect(step).toHaveAttribute("data-screen", `family-${key}`);
-    await expect(step.locator("h2")).toBeFocused();
-    await expect(step.locator('.progress [aria-current="step"]')).toContainText(`Sus clases: paso ${index + 1} de 3`);
-    await expect(step.locator("textarea, input[type=text], audio")).toHaveCount(0);
-    await step.locator("label").first().click();
-    for (const [width, height] of [[375, 812], [768, 1024], [1024, 768], [1280, 720], [1440, 900]]) {
-      await page.setViewportSize({ width, height });
-      const measurements = await step.evaluate(async section => {
-        await document.fonts.ready;
-        const rects = [...section.querySelectorAll("button, label")].map(control => control.getBoundingClientRect());
-        const action = section.querySelector("button.primary")!.getBoundingClientRect();
-        return {
-          overflow: document.documentElement.scrollWidth - innerWidth,
-          smallest: Math.min(...rects.map(rect => rect.height)),
-          outside: rects.some(rect => rect.left < 0 || rect.right > innerWidth),
-          visible: scrollY === 0 && action.top >= 0 && action.bottom <= innerHeight,
-        };
-      });
-      const where = `${key} at ${width}`;
-      expect(measurements.overflow, where).toBeLessThanOrEqual(0);
-      expect(measurements.smallest, where).toBeGreaterThanOrEqual(44);
-      expect(measurements.outside, where).toBe(false);
-      if (width >= 768) expect(measurements.visible, where).toBe(true);
-    }
-    if (key !== "tone") await primary(page).click();
-  }
 });
 
 test("a late clip cannot follow the family to the next step and only one recording plays", async ({ page }) => {
