@@ -174,3 +174,53 @@ test("all three steps fit five widths with full touch targets and the primary in
     if (key !== "tone") await primary(page).click();
   }
 });
+
+test("a late clip cannot follow the family to the next step and only one recording plays", async ({ page }) => {
+  // Deterministic audio clock. Each response identifies the clip being decoded.
+  await page.addInitScript(() => {
+    const events: string[] = [];
+    Object.assign(window, { events });
+    class Playback {
+      state = "suspended";
+      constructor() { events.push("open"); }
+      async resume() { this.state = "running"; events.push("resume"); }
+      async decodeAudioData(data: ArrayBuffer) {
+        const name = new TextDecoder().decode(data);
+        events.push("decode " + name);
+        return name;
+      }
+      createBufferSource() {
+        return {
+          buffer: "",
+          connect() {}, disconnect() {},
+          start() { events.push("play " + this.buffer); },
+          stop() { events.push("stop " + this.buffer); },
+        };
+      }
+    }
+    Object.defineProperty(window, "AudioContext", { value: Playback });
+  });
+  const gate = Promise.withResolvers<void>();
+  await page.route(/\/voice\/es\//, async route => {
+    const key = new URL(route.request().url()).pathname.split("/").pop()!.split(".")[0];
+    if (key === "likes") await gate.promise;
+    await route.fulfill({ body: key });
+  });
+  const events = () => page.evaluate((): string[] => Reflect.get(window, "events"));
+  const { unexpected } = await openQuestions(page);
+  try {
+    await primary(page).press("Enter");
+    await expect.poll(events).toContain("play expect");
+  } finally {
+    gate.resolve();
+  }
+  await expect.poll(events).toContain("decode likes");
+  await primary(page).press("Enter");
+  await expect.poll(events).toContain("play tone");
+  await primary(page).press("Enter");
+  await expect.poll(events).toContain("play thanks");
+  expect((await events()).filter(event => !event.startsWith("decode"))).toEqual([
+    "open", "resume", "play expect", "stop expect", "play tone", "stop tone", "play thanks",
+  ]);
+  expect(unexpected).toEqual([]);
+});

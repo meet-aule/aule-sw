@@ -15,7 +15,7 @@ import { keepInTab } from "./child-draft.ts";
 import { consent } from "./consent.ts";
 
 import { beginInterview, interview } from "./interview.ts";
-import { playClip, prepareQuestions, stopClip } from "./question-voice.ts";
+import { playClip, prepareQuestions, QUESTIONS, stopClip } from "./question-voice.ts";
 
 need("consent", () => consent.get().permission === "accepted");
 need("interview", () => interview.get().current !== null);
@@ -41,7 +41,7 @@ onAccount((account) => {
 // next one starts from empty fields, not from the last one's answers.
 onShow("home", drop);
 onHide("home", stopClip);
-for (const key of ["likes", "expect", "tone"] as const) {
+for (const key of QUESTIONS) {
   onShow(`family-${key}`, () => playClip(key));
   onHide(`family-${key}`, stopClip);
 }

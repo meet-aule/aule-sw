@@ -11,6 +11,7 @@ import { runInNewContext } from "node:vm";
 import { consent } from "../web/src/consent.ts";
 import { store } from "../web/src/store.ts";
 import { functionSource, functionsSource, pageScript, statementSource, withoutImports } from "./support/page-code.ts";
+import { QUESTIONS } from "../web/src/question-voice.ts";
 import { beginInterview, interview } from "../web/src/interview.ts";
 
 const app = await pageScript("app.ts");
@@ -268,7 +269,7 @@ function family() {
     // What the tab keeps of a child being added runs in child-draft.test.ts; here the tab keeps nothing.
     keepInTab() {},
     window: element("window"),
-    document, beginInterview, interview,
+    document, beginInterview, interview, QUESTIONS,
     went: [] as [string, unknown][],
     audio: [] as string[],
     prepareQuestions: () => state.audio.push("prepare"),

@@ -2,7 +2,9 @@ import { CLIPS, type Clip } from "./contracts/voice.ts";
 import { language } from "./i18n.ts";
 import { soundContext } from "./sound-context.ts";
 
-let context: AudioContext | undefined;
+export const QUESTIONS = ["likes", "expect", "tone"] as const;
+
+let playback: { audio: AudioContext; ready: Promise<boolean> } | undefined;
 let playing: AudioBufferSourceNode | undefined;
 let visit = 0;
 const buffers = new Map<string, Promise<AudioBuffer | null>>();
@@ -28,30 +30,33 @@ function load(audio: AudioContext, key: Clip) {
 /** Called in the home button's click, before navigating or awaiting anything. */
 export function prepareQuestions() {
   try {
-    context = soundContext();
-    if (context.state !== "running") void context.resume().catch(() => {});
-    for (const key of ["likes", "expect", "tone"] as const) void load(context, key);
+    const audio = soundContext();
+    const ready = audio.state === "running" ? Promise.resolve(true) : audio.resume().then(() => true, () => false);
+    playback = { audio, ready };
+    for (const key of QUESTIONS) void load(audio, key);
   } catch {
-    context = undefined;
+    playback = undefined;
   }
 }
 
 export function stopClip() {
   visit++;
   if (!playing) return;
-  playing.stop();
-  playing.disconnect();
+  const source = playing;
   playing = undefined;
+  source.onended = null;
+  source.disconnect();
+  source.stop();
 }
 
 /** Leaving invalidates pending decodes too, even if Back shows the same question again. */
 export function playClip(key: Clip) {
   stopClip();
-  const audio = context;
-  if (!audio || document.hidden) return;
+  if (!playback || document.hidden) return;
+  const { audio, ready } = playback;
   const here = visit;
-  void load(audio, key).then(buffer => {
-    if (!buffer || here !== visit || document.hidden || audio.state !== "running") return;
+  void Promise.all([load(audio, key), ready]).then(([buffer, running]) => {
+    if (!running || !buffer || here !== visit || document.hidden || audio.state !== "running") return;
     const source = audio.createBufferSource();
     source.buffer = buffer;
     source.connect(audio.destination);

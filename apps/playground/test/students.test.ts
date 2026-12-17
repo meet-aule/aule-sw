@@ -437,7 +437,7 @@ test("a family choice needs all three fields, with up to ten of the editor's int
   ]) {
     assert.equal((await post("student/save", { ...choices, ...invalid })).status, 400);
   }
-  assert.deepEqual(seen, []);
+  assert.equal(seen.length, 0);
   assert.equal((await post("student/save", choices)).status, 200);
   assert.equal((await post("student/save", { ...choices, student_id: OTHERS })).status, 404);
   assert.equal(seen.filter(call => call.method === "PUT").length, 1);
