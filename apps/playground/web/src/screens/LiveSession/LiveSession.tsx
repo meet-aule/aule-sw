@@ -161,6 +161,14 @@ export function LiveSession() {
               </form>
             </section>
           </div>
+          {/* Figma: web-only state of the session, a temporary patch: "Actualizar pizarra" hangs from the
+               frame's bottom edge at its left, as the tab does in its middle, for a board that missed
+               the tutor's new exercise (app.ts, refreshBoard). It goes when that bug is fixed. */}
+          <button type="button" className="board-reload" id="board-reload" aria-label={t("session.board_reload")}
+                  data-i18n-attr="aria-label:session.board_reload">
+            <span className="icon" data-icon="refresh" aria-hidden="true"></span>
+            <span className="board-reload-label" id="board-reload-label" data-i18n="session.board_reload">{t("session.board_reload")}</span>
+          </button>
           {/* The tab says what it does now: «Herramientas» opens the tools over the board and «Ocultar» puts
                them away; while the camera or the ways to take a photo show it is «Volver», which closes them
                (session-tools.ts). */}
@@ -176,8 +184,6 @@ export function LiveSession() {
                 <span className="board-tool-label">{label}</span>
               </button>
             ))}
-            {/* For Aule's team only: the drawing as the device's panel would show it (D32). */}
-            <button type="button" className="compact" id="device" aria-pressed="false" hidden data-i18n="session.ink_off">{t("session.ink_off")}</button>
           </div>
           {/* Frames 7 and 8 (D59): the homework the student approved, as the board's own page while it is
                big, and a tile in the board's corner that swaps the two. */}

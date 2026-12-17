@@ -11,7 +11,7 @@ import logging
 import os
 import sys
 from dataclasses import replace
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from livekit import rtc
 from livekit.agents import (
@@ -94,6 +94,18 @@ def board_enabled(dispatch_metadata: str, override: bool | None) -> bool:
     if override is not None:
         return override
     return dispatched(dispatch_metadata).get("progressive_board") is True
+
+
+# Where a session is operated from: a web page, or an Aule device signed in
+# with its own key. The platform's route that opened the session sets it once.
+Surface = Literal["web", "device"]
+
+
+def session_surface(dispatch_metadata: str) -> Surface:
+    """Where the session is operated from: ``device`` only when the dispatch
+    says exactly that, and ``web`` otherwise. The standalone playground's room
+    and a platform older than the surface send none, and both are a web page."""
+    return "device" if dispatched(dispatch_metadata).get("surface") == "device" else "web"
 
 
 def persona_of(dispatch_metadata: str) -> Persona:
@@ -505,6 +517,8 @@ async def entrypoint(ctx: JobContext) -> None:
     if observer is not None:
         ctx.add_shutdown_callback(observer.close)
     audience = audience_of(metadata)
+    # Only logged for now: nothing the tutor does depends on it yet.
+    surface = session_surface(metadata)
     progressive_board = board_enabled(metadata, settings.progressive_board)
     language, stt_language = session_languages(metadata, settings)
 
@@ -527,6 +541,9 @@ async def entrypoint(ctx: JobContext) -> None:
     if admitted is None:
         return
     gates, context = admitted
+    first_session = bool(platform and platform.first_session)
+    if first_session:
+        progressive_board = False
     camera = Camera(ctx.room)
     photos = Photos(ctx.room)
 
@@ -560,8 +577,8 @@ async def entrypoint(ctx: JobContext) -> None:
     # body wins when it set one (it is read from the database). The family note
     # is moderated once here and dropped if it is unsafe or the gate is down, so
     # it never reaches the model unchecked.
-    persona = persona_of(metadata)
-    if platform and platform.persona is not None:
+    persona = Persona() if first_session else persona_of(metadata)
+    if not first_session and platform and platform.persona is not None:
         persona = platform.persona
     if persona.note and not (gates.checks_spoken and (await gates.spoken(persona.note)).allowed):
         persona = replace(persona, note=None)
@@ -624,6 +641,7 @@ async def entrypoint(ctx: JobContext) -> None:
         student_name=platform.student_name if platform else None,
         session_number=platform.session_number if platform else None,
         session_zero=bool(platform and platform.session_zero),
+        first_session=first_session,
         # With the session engine the answers are its own to check, and the
         # model gets no tools to pose or check an exercise by itself.
         checker=platform if platform and not platform.scripted else None,
@@ -828,17 +846,23 @@ async def entrypoint(ctx: JobContext) -> None:
         for task in [*tasks, *asides]:
             task.cancel()
         await asyncio.gather(*tasks, *asides, return_exceptions=True)
-        camera.stop()
-        photos.stop()
+        if not first_session:
+            camera.stop()
+            photos.stop()
         if readings is not None:
             # Before the gates close: a reading under way stops with them.
             await readings.close()
-        logger.info("session usage", extra=usage.summary())
-        logger.info("session timing", extra=timing.summary())
-        logger.info("session audio link", extra={**link.summary(), **client_link.summary()})
+        # Every line a session closes with says where it ran, so that its
+        # numbers can be counted apart by it.
+        where = {"surface": surface}
+        logger.info("session usage", extra={**usage.summary(), **where})
+        logger.info("session timing", extra={**timing.summary(), **where})
+        logger.info(
+            "session audio link", extra={**link.summary(), **client_link.summary(), **where}
+        )
         if settings.early_reply:
-            logger.info("session early replies", extra=dict(tutor.early_replies))
-        logger.info("session voice ahead", extra=dict(tutor.voiced_ahead))
+            logger.info("session early replies", extra={**tutor.early_replies, **where})
+        logger.info("session voice ahead", extra={**tutor.voiced_ahead, **where})
         await gates.close()
         if reader is not None:
             await reader.close()
@@ -860,7 +884,8 @@ async def entrypoint(ctx: JobContext) -> None:
             if reconnect:
                 # What the reason was read from, for a session whose end is asked about.
                 logger.info(
-                    "session ended", extra={"end_reason": platform.end_reason, **reconnect.seen()}
+                    "session ended",
+                    extra={"end_reason": platform.end_reason, **reconnect.seen(), **where},
                 )
             measures = {
                 "minutes": round(pace.minutes(), 1),
@@ -917,18 +942,12 @@ async def entrypoint(ctx: JobContext) -> None:
         session_host=False,
         record=False,
     )
-    camera.start()
-    photos.start()
-    # While the greeting is said: the first reply then reads its prompt from the cache.
-    tasks.append(asyncio.create_task(tutor.warm_the_model()))
 
     async def show_work(_: rtc.RpcInvocationData) -> str:
         # The page's button for showing work. It answers "ok" once the tutor
         # has an image to talk about and "no_frame" when the camera sent none.
         pace.student_spoke()
         return "ok" if await tutor.show_work() else "no_frame"
-
-    ctx.room.local_participant.register_rpc_method("show_work", show_work)
 
     async def show_photo(data: rtc.RpcInvocationData) -> str:
         # A photo the student chose (contracts/photo): the payload is the id of
@@ -939,8 +958,6 @@ async def entrypoint(ctx: JobContext) -> None:
             return "no_photo"
         return "ok" if await tutor.show_work(photo) else "no_photo"
 
-    ctx.room.local_participant.register_rpc_method("show_photo", show_photo)
-
     async def answered(_: rtc.RpcInvocationData) -> str:
         # The page sent the engine an answer the student typed. What the engine
         # wrote back comes with the next report, so the report is made now.
@@ -949,13 +966,16 @@ async def entrypoint(ctx: JobContext) -> None:
             platform.wake()
         return "ok"
 
-    ctx.room.local_participant.register_rpc_method("answered", answered)
-    # Tells the page that the button has somebody to answer it.
-    capabilities = {
-        "aule.show_work": "rpc",
-        "aule.photos": "stream",
-        "aule.version": build_commit(),
-    }
+    capabilities = {"aule.version": build_commit()}
+    if not first_session:
+        camera.start()
+        photos.start()
+        # Warm the teaching prompt only for sessions that can use it.
+        tasks.append(asyncio.create_task(tutor.warm_the_model()))
+        ctx.room.local_participant.register_rpc_method("show_work", show_work)
+        ctx.room.local_participant.register_rpc_method("show_photo", show_photo)
+        ctx.room.local_participant.register_rpc_method("answered", answered)
+        capabilities.update({"aule.show_work": "rpc", "aule.photos": "stream"})
     if readings is not None:
 
         async def homework(data: rtc.RpcInvocationData) -> str:
@@ -990,7 +1010,9 @@ async def entrypoint(ctx: JobContext) -> None:
         await enable_push_to_talk(
             ctx, session, timing, tutor, gates, manual_flush=hearing.capabilities.manual_flush
         )
-    logger.info("session started", extra={"audience": audience, "language": language})
+    logger.info(
+        "session started", extra={"audience": audience, "language": language, "surface": surface}
+    )
 
 
 def main() -> None:

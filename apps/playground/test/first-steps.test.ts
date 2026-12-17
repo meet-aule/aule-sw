@@ -24,6 +24,8 @@ import {
 
 // The spec's words (§7), in its order: César's own for the hand-off, the bar's line and A16.
 const SPEC_KEYS = [
+  // Cesar's feedback of 15 Dec (AUL-59): the parent is told to pass the device first.
+  "handoff_pass",
   "handoff_title",
   "handoff_yes",
   "handoff_no",
@@ -57,23 +59,23 @@ const SPEC_KEYS = [
   "subject_other",
   "details_note",
   "details_next",
-  // And A05's title, its one line and its round buttons, which say what each is.
+  // And A05's title and its round buttons, which say what each is.
   "a05_title",
-  "a05_line",
-  // A05 in steps (D61): the microphone's step and the last one have titles of their own, and «Seguir».
+  // A05 in steps (D61, D64): the microphone's step and a session left open's last one have titles of their own,
+  // and «Seguir».
   "mic_title",
+  // The microphone's step teaches the session's way to talk (AUL-59): the space bar, or the button under a finger.
+  "hold_key",
+  "hold_touch",
   "ready_title",
   "lobby_next",
   "pets_title", "pet_cuy", "pet_rex", "pet_miso", "pet_hop", "pet_bao", "pet_axolotl", "pet_spinosaurus", "pet_velociraptor", "pet_hummingbird", "pet_platypus",
   "mic_permission",
   "joining",
   "mic_label",
-  "mic_on",
-  "mic_off",
   "mic_active_short",
   "mic_off_short",
   "cam_label",
-  "check_line",
   "check_prompt",
   "check_heard",
   "check_quiet",
@@ -87,8 +89,6 @@ const SPEC_KEYS = [
   "mic_busy",
   "mic_busy_help",
   "mic_unavailable",
-  "sound_test",
-  "sound_line",
   "intro_title",
   "intro_line",
   // A16's second line, held back until the home showed a summary of each session (D35).
@@ -218,8 +218,8 @@ test("every word is there in Spanish and in English, calm, with the name in the 
   assert.equal(namings("handoff_title", "es"), 1);
   assert.deepEqual(
     KEYS.filter((key) => namings(key, "es") > 0),
-    ["handoff_title", "a04_hello"],
-    "only the line for the parent and A04's greeting name the child",
+    ["handoff_pass", "handoff_title", "a04_hello"],
+    "only the lines of the hand-off and A04's greeting name the child",
   );
 });
 
@@ -227,7 +227,7 @@ test("the words are César's where he wrote them, and say «pulsado» as the liv
   assert.equal(words("handoff_title", "es", { name: "Mati" }), "¿Eres Mati?");
   assert.equal(words("handoff_yes", "es"), "Sí, soy yo");
   assert.equal(words("handoff_no", "es"), "No soy yo");
-  assert.equal(words("check_line", "es"), "Si la barra se mueve cuando hablas, Aule te escucha.");
+  assert.equal(words("handoff_pass", "es", { name: "Mati" }), "Pásale el\u00a0dispositivo a Mati");
   assert.equal(words("intro_title", "es"), "Hola, mi nombre es Aule");
   assert.equal(words("intro_title", "en"), "Hi, my name is Aule");
   assert.equal(words("intro_line", "es"), "Soy tu tutor. Soy una inteligencia artificial.");
@@ -261,8 +261,6 @@ test("a child-facing line is one sentence: only César's AI disclosure has two (
       else assert.ok(ends(text) <= 1, `${key} in ${language}: «${text}»`);
     }
   }
-  // Both entry modes are available to the student.
-  assert.equal(words("a05_line", "es"), "Puedes hablar con Aule o escribirle.");
   // The coach says what the talk button's own words do not: let go when you are done.
   assert.equal(words("coach", "es"), "Mantenlo pulsado y luego suelta.");
   for (const language of ["es", "en"]) {
@@ -289,8 +287,6 @@ test("A04's tiles, its details and A05 have their words in both languages, as th
   assert.equal(words("kind_homework", "es"), "Terminar tareas de la escuela");
   assert.equal(words("a04_hello", "en", { name: "Mati" }), "Hi, Mati.");
   // The round buttons' sentences say what the button is, A15's own words.
-  assert.equal(words("mic_on", "es"), "Tu micrófono está encendido.");
-  assert.equal(words("mic_off", "es"), "Tu micrófono está apagado.");
 });
 
 test("a name takes the place of {name} as it is written, «$» and all", () => {

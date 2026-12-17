@@ -1,6 +1,7 @@
 // One entry for new and returning families (FIGMA.md D42). A verified code
-// asks for a name only when the platform needs one to create the account.
-// The server keeps the authenticated session in a cookie it alone reads.
+// asks for a name only when the platform needs one to create the account,
+// which a platform from before 16 Dec 2026 did (D2): a newer one makes it
+// without. The server keeps the authenticated session in a cookie it alone reads.
 //
 // What the sign-in holds and does, for its four screens: the entry (p01,
 // screens/Entry), its code step (p03, screens/Code), L04 (p14,
@@ -224,6 +225,7 @@ export function createSignIn(page: SignInPage) {
     }
     if (account) return entered(account);
     // No account-existence check before proof of the address. Asking does not consume the code.
+    // Only a platform from before 16 Dec 2026 asks (D2); kept while one may still answer.
     if (failed === "name_needed") {
       set({ asking: true });
       page.focus("email-name");

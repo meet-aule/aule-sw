@@ -116,7 +116,11 @@ test("the route is one line of the session, not a list of every stop", () => {
 
 // --- the card: the exercise Aule posed (D40) ---------------------------------
 
-/** The card's functions with a stand-in board: `drawn` is every visual the board drew. */
+/**
+ * The card's functions with a stand-in board: `drawn` is every visual the board drew. The board's
+ * refresh button (refreshBoard) runs on them too, with the platform's step as `next` says it, `asked` each
+ * session it was asked for, `redrawn` each frame drawn again and `followed` each step left.
+ */
 function cardPage() {
   const elements = new Map<string, { id: string; hidden: boolean; textContent: string; value: string; replaceChildren(): void }>();
   const $ = (id: string) => {
@@ -126,26 +130,40 @@ function cardPage() {
   const drawn: Visual[] = [];
   // How many times what scrolls was brought back to its top (D30).
   const toTheTop = { count: 0 };
+  const asked: string[] = [];
+  const redrawn: unknown[] = [];
+  const followed = { count: 0 };
   const constant = (name: string) => {
     const found = app.match(new RegExp(`\\nconst ${name} = [^\\n]*;`))?.[0];
     assert.ok(found, name);
     return found;
   };
-  const functions = ["shownAs", "posedCard", "aulePosed", "showCard", "presentCard", "boardToCard", "cardOwn", "displayVisual", "onVisual"].map(source);
+  const functions = ["shownAs", "posedCard", "aulePosed", "showCard", "presentCard", "boardToCard", "cardOwn", "displayVisual", "onVisual", "refreshBoard"].map(source);
   const page: {
     showCard(card: (Omit<typeof PIZZA, "visual"> & { visual: Visual | null; mode?: string }) | null): void;
     show(visual: Visual): Promise<void>;
     say(text: string): void;
     resumed(): void;
+    reload(): Promise<string>;
+    next(card: typeof PIZZA | null, unanswered?: boolean): void;
+    review(): void;
+    live(visual: Visual): void;
+    tutorSession(): void;
   } = runInNewContext(
     `let cardShown = "", cardOnScreen = null, cardWaiting = null, lately = [], posed = new Set(), trustCard = false;
-    const boardHistory = { selected: null, live: null, record() {} };
-    let progressiveBoard = null, boardQuestion = null, inkMode = false, lastExercise = null, boardShows = null;
+    const boardHistory = { selected: null, live: null, record() {}, follow() { followed.count += 1; this.selected = null; } };
+    let progressiveBoard = null, boardQuestion = null, boardShows = null;
+    let sessionId = "s1", engineBoard = true, step = null, unanswered = false;
+    async function showStep(id) {
+      asked.push(id);
+      if (unanswered) throw new Error("step");
+      showCard(step);
+    }
+    function drawBoardFrame(frame) { redrawn.push(frame.visual); }
     ${constant("plain")}
     ${constant("LATELY_KEPT")}
     function showStage() {}
     function updateBoardPlayback() {}
-    function showInk() {}
     function showFromTheTop() { toTheTop.count += 1; }
     function draw(visual) {
       drawn.push(visual);
@@ -159,8 +177,13 @@ function cardPage() {
       // As onTranscription hands over a line of Aule's.
       say: (text) => aulePosed(\`words:\${plain(text)}\`),
       resumed: () => { trustCard = true; },
+      reload: () => refreshBoard(),
+      next: (card, failing = false) => { step = card; unanswered = failing; },
+      review: () => { boardHistory.selected = {}; },
+      live: (visual) => { boardHistory.live = { visual }; },
+      tutorSession: () => { engineBoard = false; },
     })`,
-    { $, drawn, toTheTop },
+    { $, drawn, toTheTop, asked, redrawn, followed },
   );
   return {
     ...page,
@@ -171,6 +194,11 @@ function cardPage() {
     },
     statement: () => ($("card").hidden ? null : $("card-statement").textContent),
     toTheTop,
+    asked,
+    get redrawn(): Visual[] {
+      return JSON.parse(JSON.stringify(redrawn));
+    },
+    followed,
   };
 }
 
@@ -362,6 +390,48 @@ test("a session carried on after a reload shows the card it is on, and the steps
   assert.equal(guided.$("card-title").textContent, "Paso 2 de 3");
   guided.showCard(null);
   assert.equal(guided.statement(), null, "no card from the engine, no card on the screen");
+});
+
+// A temporary patch (app.ts, refreshBoard): sometimes the board does not follow the tutor to a new
+// exercise by itself. "Actualizar pizarra" brings it up to date from what the page holds or can ask for.
+test("Actualizar pizarra asks the engine for its step now and puts its exercise on the card, heard posed or not", async () => {
+  const page = cardPage();
+  page.showCard(PIZZA);
+  await page.show(PIZZA_SHOWN);
+  // The engine moved on, and Aule posed the next exercise in words the page does not find it in.
+  page.showCard(CAKE);
+  page.say("Vamos con otra de fracciones.");
+  assert.equal(page.statement(), PIZZA.statement, "the board stays on the exercise before");
+  page.next(CAKE);
+  assert.equal(await page.reload(), "board reload; engine; reviewing no; card waited yes");
+  assert.deepEqual(page.asked, ["s1"]);
+  assert.equal(page.statement(), CAKE.statement);
+  assert.equal(page.$("answer").hidden, false, "with its answer box, checked against the exercise shown");
+  // With nothing waiting, the card stays as it is, a half-written answer too.
+  page.$("answer-text").value = "1/3";
+  assert.equal(await page.reload(), "board reload; engine; reviewing no; card waited no");
+  assert.equal(page.statement(), CAKE.statement);
+  assert.equal(page.$("answer-text").value, "1/3");
+  // The platform does not answer: the card stays, and nothing is said to the child.
+  page.next(null, true);
+  assert.equal(await page.reload(), "board reload; engine; reviewing no; step failed");
+  assert.equal(page.statement(), CAKE.statement);
+  assert.deepEqual(page.drawn, [], "no drawing is made up for the card");
+});
+
+test("Actualizar pizarra leaves a step being gone over for the newest drawing, draws the newest again otherwise, and asks the tutor nothing", async () => {
+  const page = cardPage();
+  page.tutorSession();
+  page.review();
+  assert.equal(await page.reload(), "board reload; tutor; reviewing yes");
+  assert.equal(page.followed.count, 1, "as Volver al directo does");
+  assert.deepEqual(page.redrawn, []);
+  page.live(EXAMPLE);
+  assert.equal(await page.reload(), "board reload; tutor; reviewing no");
+  assert.deepEqual(page.redrawn, [EXAMPLE]);
+  assert.equal(page.followed.count, 1);
+  // A session the engine does not run has no step to ask for.
+  assert.deepEqual(page.asked, []);
 });
 
 test("a look at the step that arrives after a later one is not shown: the card never steps back", async () => {

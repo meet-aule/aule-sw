@@ -24,8 +24,10 @@ from .board_answers import checks
 from .board_answers.checks import BoardCheck
 from .config import build_commit, dispatched
 from .homework import Course, Reading, course_from
+from .interview import Stage
+from .replies import reply
 from .safety import FLAG_ACTIONS, FLAG_CATEGORIES, FLAG_GATES, TEAM_ONLY
-from .script import Reply, reply_from
+from .script import Line, Reply, reply_from
 from .tutor import OpenExercise, Persona, persona_from
 
 logger = logging.getLogger("aule.agent.platform")
@@ -57,8 +59,13 @@ MAX_NAME_CHARS = 40
 # child keeps returning to does not flood the reports; the categories only the
 # team is told of (safety.TEAM_ONLY) are part of the topic too.
 FLAG_COOLDOWN_SECONDS = 300.0
+# Each try at sending a flag; a flag that was not taken is tried again after a
+# pause, as turns are, until the platform takes it or refuses it for good.
 FLAG_TIMEOUT_SECONDS = 2.0
-MAX_FLAGS_IN_FLIGHT = 4
+FLAG_RETRY_SECONDS = 1.0
+# Flags waiting while the platform is unreachable. Past this a flag is dropped,
+# unless only the team is told of it (safety.TEAM_ONLY): that one always waits.
+MAX_PENDING_FLAGS = 20
 
 # What the platform answers, on the calls that speak for the whole session,
 # when the session is over for it: it has ended, or the agent's token is no
@@ -81,6 +88,7 @@ class Refused(Exception):
 class PlatformSession:
     url: str
     token: str
+    first_session: bool = False
 
 
 def user_agent(commit: str) -> str:
@@ -95,10 +103,19 @@ def platform_session(
     """The platform session this job belongs to, if it was created by one."""
     env = os.environ if env is None else env
     url = env.get("AULE_PLATFORM_URL", "").strip().rstrip("/")
-    token = dispatched(dispatch_metadata).get("platform_token")
+    metadata = dispatched(dispatch_metadata)
+    token = metadata.get("platform_token")
     if not url or not isinstance(token, str) or not token:
         return None
-    return PlatformSession(url=url, token=token)
+    return PlatformSession(
+        url=url, token=token, first_session=metadata.get("first_session") is True
+    )
+
+
+def _meeting_unavailable() -> Reply:
+    # The answer might already have reached the platform. Asking again could
+    # grade it against another item. Never let the model take over a test.
+    return Reply(lines=(Line(say=reply("tutor_unavailable", "es")),), closed=True)
 
 
 def _said(answer: dict[str, Any] | None) -> str | None:
@@ -148,12 +165,21 @@ class Platform:
         # it wrote for the tutor to open with.
         self._opening = Reply()
         self._scripted = False
+        self._meeting = session.first_session
+        self._cared = False
         # What the engine wrote for something that reached it another way (an
         # answer typed on the page), until the tutor says it.
         self._written: list[Reply] = []
         self._clock = clock
         self._flagged_at: dict[tuple[str, str, str, tuple[str, ...]], float] = {}
-        self._flags: set[asyncio.Task[None]] = set()
+        # The flags not yet taken by the platform, oldest first, each with its
+        # number in the session (seq), which the platform keeps once; the one
+        # task that sends them; and whether the session is ending, when
+        # ``end`` sends them itself.
+        self._pending_flags: list[dict[str, Any]] = []
+        self._next_flag_seq = 0
+        self._flag_sender: asyncio.Task[None] | None = None
+        self._ending = False
         self._http_session: aiohttp.ClientSession | None = None
         self._pending: list[dict[str, Any]] = []
         self._next_seq = 0
@@ -269,7 +295,20 @@ class Platform:
         if isinstance(grade, str):
             self.student_grade = grade
         script = answer.get("script")
-        if isinstance(script, dict):
+        self._meeting |= answer.get("first_session") is True
+        if self._meeting:
+            self._scripted = True
+            opening = reply_from(script)
+            valid = (
+                opening is not None
+                and opening.lines
+                and not (opening.converse or opening.right or opening.over or opening.awaits)
+                and isinstance(script, dict)
+                and len(opening.lines) == len(script["lines"])
+            )
+            self._opening = opening if opening is not None and valid else _meeting_unavailable()
+            return ""
+        elif isinstance(script, dict):
             self._scripted = True
             self._opening = reply_from(script) or Reply()
         self.homework_course = course_from(answer.get("homework"))
@@ -278,9 +317,14 @@ class Platform:
 
     def _ask_to_start(self) -> Awaitable[dict[str, Any] | None]:
         # A platform that does not know the question ignores it.
-        capability = self._homework_capability
+        capability = 0 if self._meeting else self._homework_capability
         path = "/v1/agent/session" + (f"?homework={capability}" if capability else "")
         return self._call("GET", path, None, START_TIMEOUT_SECONDS, for_the_session=True)
+
+    @property
+    def first_session(self) -> bool:
+        """The dispatch or the platform identified a guided first meeting."""
+        return self._meeting
 
     @property
     def scripted(self) -> bool:
@@ -295,10 +339,28 @@ class Platform:
         back. None when it has nothing to say or could not be reached: the
         model answers then, as in a session without an engine."""
         body: dict[str, Any] = {"said": text}
-        if self._progressive_board:
+        if self._meeting and self._cared:
+            body["cared"] = True
+        if self._progressive_board and not self._meeting:
             body["board"] = True
         answer = await self._call("POST", "/v1/agent/session/said", body, CHECK_TIMEOUT_SECONDS)
-        return reply_from(answer)
+        written = reply_from(answer)
+        if self._meeting and (
+            written is None
+            or not isinstance(answer, dict)
+            or not isinstance(answer.get("lines", []), list)
+            or len(answer.get("lines", [])) != len(written.lines)
+            or written.right
+            or written.awaits
+            or written.over
+            or written.board_help != "off"
+            or (
+                written.converse is not None
+                and (written.converse not in Stage or written.lines or written.closed)
+            )
+        ):
+            return _meeting_unavailable()
+        return written
 
     async def homework(self, report: Reading) -> Reply | None:
         """Tells the engine what a photo of the homework showed and returns
@@ -434,7 +496,9 @@ class Platform:
         checked of the student's turn (``claims.reported``): the review that
         writes the family's summary reads it above the tutor's words."""
         text = (text or "").strip()
-        if role not in ROLES or not text or self.gone:
+        # The guided interview has no transcript. The engine already
+        # received the gated answer. Stop signals still arrive on polls.
+        if self._meeting or role not in ROLES or not text or self.gone:
             return
         turn: dict[str, Any] = {"seq": self._next_seq, "role": ROLES[role], "content": text}
         if verified and ROLES[role] == "child":
@@ -448,7 +512,8 @@ class Platform:
         """Queues the report of a turn a safety gate stopped. Never waits, never raises.
 
         Only the fixed vocabulary of ``safety`` is sent; anything else is a bug
-        in the caller and is dropped rather than forwarded.
+        in the caller and is dropped rather than forwarded. A queued flag is
+        sent until the platform takes it, also as the session ends.
         """
         categories = list(dict.fromkeys(categories))
         if (
@@ -459,28 +524,62 @@ class Platform:
         ):
             logger.error("flag dropped: outside the fixed vocabulary")
             return
+        # A new turn may beat the report of a care response to the platform.
+        self._cared |= action in ("support", "adult_help")
         key = (gate, action, categories[0], tuple(c for c in categories if c in TEAM_ONLY))
+        team = key[3] != ()
         last = self._flagged_at.get(key)
         cooling = last is not None and self._clock() - last < FLAG_COOLDOWN_SECONDS
-        if cooling or len(self._flags) >= MAX_FLAGS_IN_FLIGHT:
+        if cooling:
+            return
+        if len(self._pending_flags) >= MAX_PENDING_FLAGS and not team:
+            logger.warning(
+                "flag dropped: too many waiting", extra={"waiting": len(self._pending_flags)}
+            )
             return
         self._flagged_at[key] = self._clock()
-        task = asyncio.create_task(self._send_flag(key, categories))
-        self._flags.add(task)
-        task.add_done_callback(self._flags.discard)
-
-    async def _send_flag(
-        self, key: tuple[str, str, str, tuple[str, ...]], categories: list[str]
-    ) -> None:
-        answer = await self._call(
-            "POST",
-            "/v1/agent/session/flags",
-            {"gate": key[0], "action": key[1], "categories": categories},
-            FLAG_TIMEOUT_SECONDS,
+        self._pending_flags.append(
+            {"seq": self._next_flag_seq, "gate": gate, "action": action, "categories": categories}
         )
-        if answer is None:
-            # A flag that did not arrive does not use up the cooldown.
-            self._flagged_at.pop(key, None)
+        self._next_flag_seq += 1
+        # One sender at a time, so a flag is never sent by two at once. A
+        # sender that has just finished counts as gone, so this flag is not
+        # left waiting for the next one. Once the session ends, ``end`` sends.
+        if not self._ending and (self._flag_sender is None or self._flag_sender.done()):
+            self._flag_sender = asyncio.create_task(self._send_flags())
+
+    async def _send_flags(self) -> None:
+        """Sends the waiting flags, oldest first, each until the platform takes
+        it or refuses it for good. Runs while there is one, also one queued
+        while it runs."""
+        while self._pending_flags:
+            if not await self._send_first_flag():
+                await asyncio.sleep(FLAG_RETRY_SECONDS)
+
+    async def _send_first_flag(self) -> bool:
+        """One try at the oldest waiting flag: True when it is done with, taken
+        by the platform or refused for good, and False when it waits for
+        another try. Also for a session the platform no longer serves: what a
+        gate stopped is what the team must hear of."""
+        flag = self._pending_flags[0]
+        try:
+            async with asyncio.timeout(FLAG_TIMEOUT_SECONDS):
+                await self._send("POST", "/v1/agent/session/flags", flag, FLAG_TIMEOUT_SECONDS)
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:  # the tutor never stops because of the platform
+            status = error.status if isinstance(error, Refused) else None
+            logger.warning(
+                "flag not taken", extra={"error": type(error).__name__, "status": status}
+            )
+            # A refusal for good (a malformed flag, a session that is over)
+            # would be refused again: it is not tried twice. A timeout, an
+            # outage or the platform being busy is tried again.
+            if status is None or status >= 500 or status in (408, 429):
+                return False
+        # This flag, by its number: never another one in its place.
+        self._pending_flags = [kept for kept in self._pending_flags if kept["seq"] != flag["seq"]]
+        return True
 
     async def report_once(self) -> str | None:
         """Sends a snapshot in bounded batches and returns the newest guidance."""
@@ -511,6 +610,10 @@ class Platform:
             stop = answer.get("stop")
             if stop in STOPS and self._stop != "end":
                 self._stop = stop
+            if self._meeting:
+                # Only the gated voice/chat route advances an interview. A
+                # late teaching plan, screen submission or break cannot join it.
+                continue
             self._pause = answer.get("pause") == "offer"
             written = reply_from(answer.get("script"))
             if written is not None:
@@ -567,19 +670,26 @@ class Platform:
         """Reports what is left and closes the session, with the agent's own
         numbers about it (how long it lasted, what the model used) and the
         name of the provider that heard it."""
+        # Flags first, also for a session the platform refused already: what a
+        # gate stopped is what the team must hear of. Tried at once, not after
+        # the sender's pause, and for a bounded time; one a gate raises
+        # meanwhile goes too. A flag the sender was sending is sent again with
+        # its number, which the platform keeps once.
+        self._ending = True
+        if self._flag_sender is not None:
+            self._flag_sender.cancel()
+            await asyncio.gather(self._flag_sender, return_exceptions=True)
+        try:
+            async with asyncio.timeout(END_FLUSH_TIMEOUT_SECONDS):
+                await self._send_flags()
+        except TimeoutError:
+            logger.warning(
+                "session ended with unsent flags", extra={"flags": len(self._pending_flags)}
+            )
         if self.gone:
-            # Refused already: nothing to flush and nobody to tell.
-            for task in self._flags:
-                task.cancel()
-            await asyncio.gather(*self._flags, return_exceptions=True)
+            # Refused already: no turns to flush and nobody to tell.
             await self._close()
             return
-        if self._flags:
-            # Flags are best effort; the end of a session does not wait long for them.
-            _, late = await asyncio.wait(self._flags, timeout=FLAG_TIMEOUT_SECONDS)
-            for task in late:
-                task.cancel()
-            await asyncio.gather(*late, return_exceptions=True)
         try:
             async with asyncio.timeout(END_FLUSH_TIMEOUT_SECONDS):
                 while self._pending:

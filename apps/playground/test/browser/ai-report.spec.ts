@@ -170,7 +170,8 @@ test.describe("in a session", () => {
     await page.locator(".student-go").first().click();
     await toTheStart(page);
     await page.locator("#join:enabled").waitFor();
-    await page.waitForFunction(() => document.getElementById("lobby-mic")?.getAttribute("aria-pressed") === "true");
+    // The microphone answered: the practice's talk button can be held (D66).
+  await page.locator("#lobby-talk:enabled").waitFor();
     // A05 ignores taps for 1.2 s after it shows (D20); its button is pressed as a keyboard presses it.
     await page.waitForTimeout(1300);
     await page.evaluate(() => document.getElementById("join")?.click());

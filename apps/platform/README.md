@@ -62,6 +62,33 @@ For a trial, `/v1/me/plan` returns `period: "trial"`, `used`, `allowed` (4),
 `402 plan_limit` with `trial_used`. After 30 days the reason is `trial_over`,
 even if the family used fewer than four sessions.
 
+A family that signed up from a campaign's link (`signin::is_campaign`: `fb` or
+`wa` and two digits, such as `fb01`) has a first hour when
+`AULE_FIRST_HOUR_MINUTES` is set: the first session a guardian starts for one
+of its children, while none of the family's sessions counts, lasts that many
+minutes, planned and at most, whatever the child's grade
+(`sessions::SessionPace`). One that does not count (ended within two minutes,
+failed on Aule's side, never started) leaves the hour to the next. A device's
+session and the operator's are never one, and the team's fixed length for the
+family comes first. A primary pupil keeps the primary pace, which the agent is
+given as the hour whole, with no optional minutes. The hour counts for the
+trial as any session does, and holds its place under `AULE_MAX_OPEN_SESSIONS`
+for its whole length. Its minutes are public, as `first_hour` in
+`GET /v1/auth/providers` (null when there is no first hour), for the page to
+offer it before anyone signs in; `POST /v1/sessions` answers `first_hour: true`
+for one, and the session keeps it in `sessions.first_hour` (null for one opened
+before it was kept; the column comes from its entity, with no SQL migration:
+[Changing the schema](#changing-the-schema)).
+
+The setting is 1 to 90 minutes, the engine's longest session. The agent ends
+every session at its own ceiling, `AULE_SESSION_MAX_MINUTES` (15 minutes outside
+primary when left out), and the platform reads the same setting: it does not
+start unless that ceiling is set to as many minutes or more. To turn the hour on,
+raise the ceiling first and deploy the tutor with `agent-swap`
+([Deploying the tutor](../../infra/server/README.md#deploying-the-tutor)), then
+set `AULE_FIRST_HOUR_MINUTES` and restart the platform and the worker together.
+Left out, every session is as long as before.
+
 A plan's tier (`plans`, the table `plan_tiers`) says what it gives: at most
 `sessions_per_week` sessions in any seven days and at most `minutes_per_month`
 minutes of sessions in any 30 days, each none for no cap. The team sets them
@@ -125,8 +152,8 @@ rewritten. Setting it back to `0` (the default) restores the usual plans.
 Authentication, consent, family isolation, staff permissions, safety gates and
 each session's duration limit still apply.
 
-Two ceilings keep the service from being used up, each only when its setting is
-there (`plans::hold`); left out, nothing changes:
+Three ceilings keep the service from being used up, each only when its setting
+is there (`plans::hold`); left out, nothing changes:
 
 - `AULE_MAX_OPEN_SESSIONS`: how many sessions may be open at once, whoever
   opened them. One more is answered `503` with the code `service_full` and
@@ -141,9 +168,21 @@ there (`plans::hold`); left out, nothing changes:
   counts, started or not and however short, except one whose room the service
   could not open, and the operator's own. The families of Aule's team are not
   held, and `/v1/me/plan` reads as before.
+- `AULE_UNPAID_MINUTES_PER_DAY`: how many minutes the sessions of all the
+  families without a plan may take in a day, together, in the configured local
+  time: those on their trial (every new address has four sessions free) and
+  those under free access. A session takes what it ran once it has ended, as a
+  plan's minutes are counted (nothing if it failed on Aule's side or ended
+  within two minutes), and all of its own length while it is open. A new
+  session that would not fit whole is answered `402` with the code
+  `plan_limit` and the message `free_today_full`. A family with a plan, paid or
+  granted, and the families of Aule's team are not held and take nothing from
+  it; `/v1/me/plan` reads as before. A family that reaches more than one
+  ceiling is told its own day first and a full service last: what lasts until
+  tomorrow before what lasts minutes.
 
-A device's session is held to both. The counts and the new session's row are one
-step under one lock, so requests at once cannot all take the last place.
+A device's session is held to all three. The counts and the new session's row
+are one step under one lock, so requests at once cannot all take the last place.
 
 Whatever the settings, a child is in one session at a time
 (`plans::one_at_a_time`): a new session for a child who still has one open is
@@ -174,11 +213,11 @@ which takes a guardian's bearer only.
 | Route | What it does |
 |---|---|
 | `POST /v1/auth/start` | Sends a six-digit code to an email address. Answers the same whether or not the address has an account |
-| `POST /v1/auth/verify` | Trades the code for a token. A new address becomes a new family and must send `name` |
+| `POST /v1/auth/verify` | Trades the code for a token. A new address becomes a new family, named `name` when it is sent and otherwise after the address: its part before the @, up to 120 characters, which nobody gave (`name_given` in `GET /v1/me`) |
 | `GET /v1/auth/google` | The Google client an app must ask credentials for. 503 when Google sign-in is not set up |
-| `POST /v1/auth/google` | Trades a Google ID token (`credential`) for a token. Same account as the emailed code for that address; a new address becomes a new family, named from the Google account unless `name` is sent |
+| `POST /v1/auth/google` | Trades a Google ID token (`credential`) for a token. Same account as the emailed code for that address; a new address becomes a new family, named `name` when it is sent, else from the Google account, else after the address as by a code |
 | `POST /v1/auth/signout` | Ends this session |
-| `GET`, `PUT /v1/me` | The guardian, their children, unread notices; language and whether notices are emailed or pushed. `GET` also lists what a family's page offers: the `subjects` to reinforce, and `school_methods`, the [methods a child's school may teach with](#the-schools-method) by subject (`[{subject, family_subject, methods: [{id, name, for_families}]}]`, the national curriculum first; empty when the content package has none) |
+| `GET`, `PUT /v1/me` | The guardian, their children, unread notices; language and whether notices are emailed or pushed. `guardian.name_given` is false for an account named after its address: nothing greets the guardian by that name. `GET` also lists what a family's page offers: the `subjects` to reinforce, and `school_methods`, the [methods a child's school may teach with](#the-schools-method) by subject (`[{subject, family_subject, methods: [{id, name, for_families}]}]`, the national curriculum first; empty when the content package has none) |
 | `DELETE /v1/me` | Erases the family and everything derived from it, the events written about it and its pending sign-in codes included. Needs the email typed again. Two things stay, on purpose: the consent records, as proof of what was agreed (below), and the accounting records of what was paid ([BILLING.md](BILLING.md)) |
 | `GET /v1/me/plan` | The family's plan and what is left of it: `plan` (`trial`, `paid`, `granted`, `none`, `team`, `free` or `waitlist`), when it ends, the sessions `used`, `allowed` and `left` in its `period` (`trial`, the whole trial, or `week`, any seven days; `allowed` and `left` null when nothing caps them), the price, its `tier` (or, without a plan, the one it would buy), the minutes of its sessions in the last 30 days `minutes_used`, and `minutes_allowed` and `minutes_left` under a tier with hours (null otherwise), `waitlist`: whether it waits for the closed beta, and `team`: whether the signed-in person is on Aule's team |
 | `GET /v1/notices`, `POST /v1/notices/{id}/read` | What the family has been told |
@@ -265,9 +304,9 @@ name_refused`, and one they could not read waits, `503`.
 
 | Route | What it does |
 |---|---|
-| `POST /v1/families/{id}/children` | A child's profile. `grade` is `P1` to `P6` or `S1` to `S5`. A signed-in guardian may send what they consent to with it, `consents: {voice, memory, transcripts, policy_version, locale?}`, written in the same transaction as the child and recorded as `POST /v1/children/{id}/consents` records each answer: `voice` must be `true` and `memory` and `transcripts` answered, or the answer is 400 and no child is made. The operator's token gets 400 for it: the operator records answers one at a time, saying how. `school_methods` may come with it, as in a `PUT` (below) |
+| `POST /v1/families/{id}/children` | A child's profile. `grade` is `P1` to `P6` or `S1` to `S5`. A signed-in guardian may send what they consent to with it, `consents: {voice, memory?, transcripts?, policy_version, locale?}`, written in the same transaction as the child and recorded as `POST /v1/children/{id}/consents` records each answer: `voice` must be `true` and `policy_version` a text the platform knows (below), or the answer is 400 and no child is made. `memory` and `transcripts` may wait for their answer, left out or `null`: nothing is written for them, and until they are answered they are not granted. The operator's token gets 400 for it: the operator records answers one at a time, saying how. `school_methods` may come with it, as in a `PUT` (below) |
 | `GET`, `PUT`, `DELETE /v1/children/{id}` | Read, replace or erase a child and everything derived from them. `tutor_name` (a name, as above; default `Aule`), `tutor_persona` (`calido`, `jugueton`, `aventurero` or `tranquilo`) and `tutor_persona_note` (up to 200 characters, one line once cleaned; empty removes it) say how the tutor presents itself, and keep their value when left out. `subjects` are the school subjects the family wants reinforced, from the list `GET /v1/me` returns; left out of a `PUT`, they keep their value. `relationship` is what the signed-in guardian is to the child (see [People, as FHIR R4](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#people-as-fhir-r4)); it keeps its value when left out, an empty text removes it, and `GET` returns the caller's own (`null` when not stated, or for the operator). A `PUT` with `consents` is refused (400): an answer has its own route. `school_methods` says [how the child's school teaches](#the-schools-method): a method's id by subject, both from the list `GET /v1/me` offers (`{"math": "fichas"}`). Left out of a `PUT` it keeps its value; `null`, `{}` or a subject left `null` is «No lo sé»; a subject without methods, a method that is not on the list or anything else is 400. Only an id of the list is kept: never a school's name or a text a person wrote |
-| `POST /v1/children/{id}/consents` | Grant or take back `voice`, `transcripts` or `memory` |
+| `POST /v1/children/{id}/consents` | Grant or take back `voice`, `transcripts` or `memory`: `{purpose, granted, policy_version, locale?}`. A guardian's yes names the text they read, and only one the platform knows: `POLICY_VERSIONS` in [`families.rs`](src/families.rs), the page's and the family app's; any other is 400, so a new text is added there before a client shows it. A no is not held to that list (any version of 1 to 40 characters): taking consent back never fails for the text a client names. The operator records an answer given some other way, with how (`source`, such as `paper-form`), the guardian who gave it if known (`guardian_id`) and the text's version in its own words (1 to 40 characters) |
 | `PUT /v1/children/{id}/tutor_mascot` | `{mascot}`: the animal the child chose for the tutor as a session starts (`cuy`, `rex`, `miso`, `hop`, `bao`, `axolotl`, `spinosaurus`, `velociraptor`, `hummingbird` or `platypus`; anything else is 400). The child's `tutor_mascot`, `cuy` until one is chosen, is what the next session offers first. Only the picture on the family's screen changes |
 | `GET /v1/children/{id}/skills` | What the child knows now, and what the model would work on next |
 | `POST /v1/children/{id}/attempts` | Answers reported by a guardian (the operator can also import past records) |
@@ -280,10 +319,55 @@ name_refused`, and one they could not read waits, `503`.
 | `GET /v1/sessions/{id}` | Lifecycle only for the child's guardian or operator: status, fixed end reason, language, engine flag and remaining seconds; resume requires active status and current voice consent |
 | `POST /v1/sessions/{id}/end` | Owner stops a session, including after voice consent is revoked. First close wins and queues one review |
 | `POST /v1/sessions/{id}/reports` | A guardian of the session's child reports what Aule's AI said: `{about, reason, shown_seconds_ago?}`, `about` `answer` or `summary`, `reason` `offensive` or `wrong`. `201` with the report's id; another family's session is `404`, as is a summary before the review wrote one; the operator's token gets `403`; a session takes 20 reports, then `429` ([Reports of what the AI said](#reports-of-what-the-ai-said)) |
-| `POST /v1/sessions` | A session and its room token. The platform opens the room through LiveKit's server API and asks for the tutor there, so the agent's token and the family's note never reach the person: their token only lets them into the room. 503 when LiveKit does not open it. A guardian can only start a child's session. Optional `objective`: what the family says the session is for, `{kind: homework, exam_prep, exam_review or explore, subject (one of the subjects, or other), topic (up to 200 characters), due (a date)}`; the supervisor plans for it first. Optional `engine: true` asks for the [session engine](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#sessions-run-by-the-session-engine) to run the session; the response's `engine` says whether it does |
+| `POST /v1/sessions` | A session and its room token. The platform opens the room through LiveKit's server API and asks for the tutor there, so the agent's token and the family's note never reach the person: their token only lets them into the room. 503 when LiveKit does not open it. A guardian can only start a child's session. Optional `objective`: what the family says the session is for, `{kind: homework, exam_prep, exam_review or explore, subject (one of the subjects, or other), topic (up to 200 characters), due (a date)}`; the supervisor plans for it first. Optional `engine: true` asks for the [session engine](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#sessions-run-by-the-session-engine) to run the session; the response's `engine` says whether it does. A session this route opens is operated from the web ([its surface](../../contracts/README.md#where-a-session-runs)), whatever the body says |
 | `GET /v1/sessions/{id}/step` | Where a session the engine runs is, for the student's screen. 409 when the engine does not run the session or it has ended |
 | `POST /v1/sessions/{id}/answers` | An answer typed on that screen: `{"answer", "explanation"?}`. Returns the new step; the tutor collects what to say about it with its next report of turns |
 | `GET /v1/skills` | The skill catalog |
+
+### Guided first meeting
+
+`AULE_FIRST_SESSION=1` selects a guided first meeting for a child learning
+in Spanish with a supported grade. It is off by default. The content manifest
+must supply `sesion_cero.path`, a directory inside the mounted package.
+`aule-platform check-content "$AULE_CONTENT_DIR"` checks the program, both
+forms, their skill references and the interview routes offline. The server
+and worker read the same package. Deploy the compatible agent before enabling
+the setting. Keep the package installed until rooms and their reviews drain,
+even after disabling new meetings.
+
+The Mathematics protocol carries the greeting, interview,
+qualitative questions, screening and goodbye on the usual `script`, `said`
+and `step` routes. The two interview policies work across subjects.
+During a guided meeting, `converse` can only name `rapport` or `t1` for a
+single aside. The [agent](../agent/PROMPTS.md#guided-first-meeting) owns
+both policies. The grade selects questions. Age selects wording and time limits,
+with a grade fallback when age is unavailable. A requested activity can wait
+for the first meeting. A later room resumes an unfinished phase or offers
+form B at least 30 days after finishing A, only when there is no requested
+activity. An explicit stop ends the interview. The session and agent time
+limits still apply.
+
+The interview reads taps and words locally first. On an opted-in category
+only, the existing Jev setting allows a typed choice from an unclear answer.
+Missing or inconsistent scores and confidence below 0.85 leave it unresolved.
+A model cannot grant permission, supply names, write the script or mark a
+screening answer. The student must agree to start the screening. A skipped
+or unreadable answer gives no evidence. A stated lack of knowledge steps
+down without recording a wrong answer. A domain starts at the grade's core and uses three or four prompts.
+A provisional lower bound needs three scored answers and the configured
+posterior confidence. Six difficulty bands do not imply six distinguishable
+placements in a short test. These seed thresholds lack population calibration.
+
+The learner record keeps checked attempts and provisional levels separately
+from memory consent. `GET /v1/children/{id}/skills` includes `screening`
+when available, with grade, form, levels by domain and the baseline when
+both forms have results. The review removes temporary interview state and
+uses a template for the family summary. The meeting has no transcript.
+The student's choice to remember preferences is offered only with family
+permission. It can be withdrawn during the meeting. A game alias comes from
+a closed list and is dropped after the room. Each eligible fact is a
+separate memory under the existing consent, embedding and deletion rules. Remembered preferences stay in memory so
+revoking permission removes them without changing the family's own list.
 
 ### Reports of what the AI said
 
@@ -378,7 +462,7 @@ only the teaching language (`es` or `en`).
 | `PUT`, `DELETE /v1/devices/{id}` | guardian, operator | Choose the child who uses it; unlink it |
 | `POST /ota/` | device | Check-in: the time (always UTC), newer firmware if there is any, the code to show while it is not linked, and once it is linked the device bridge's WebSocket address (`AULE_DEVICE_WEBSOCKET_URL`) |
 | `POST /ota/activate` | device | Signs the challenge that came with the code. 200 once linked, 202 while waiting for a guardian |
-| `POST /ota/session` | device | Starts a session for its child. Signed with a fresh timestamp; each signature works once |
+| `POST /ota/session` | device | Starts a session for its child, operated from the device ([its surface](../../contracts/README.md#where-a-session-runs)). Signed with a fresh timestamp; each signature works once |
 | `GET /ota/session/check` | device bridge | Whether the session of the room token in `Authorization` is open: 204, 410 once it ended, 401 for a token this platform did not sign or whose time is up. Behind the edge secret like the device routes, and not one of the devices' Worker's routes |
 
 `/ota/` and `/ota/activate` follow the check-in and activation protocol of xiaozhi-esp32. `/ota/session` is Aule's own: the body is `{"serial_number", "timestamp", "hmac"}`, where `hmac` is HMAC-SHA256 of `session:<serial>:<timestamp>` under the device's key, in hex. The requests and answers, the signed messages and test vectors are contracts in [`contracts/device/`](../../contracts/README.md#device-routes), and the tests check the routes against them. Devices reach these three routes through their own Cloudflare Worker and the tunnel (`infra/edge/README.md`, «Devices»); with `AULE_DEVICE_EDGE_SECRET` set, they answer 404 to any request without that Worker's secret in `X-Edge-Secret`.
@@ -588,11 +672,11 @@ claude mcp add --transport http aule <PLATFORM_URL>/v1/mcp --header "Authorizati
 
 | Route | What it does |
 |---|---|
-| `GET /v1/agent/session` | Marks the session as running; returns the student's profile as `instructions`, with the plan when it is already written (it is when it was [written ahead](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#the-plan-written-ahead)); in a session the engine runs, with only what the plan says about the student ([in aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#what-the-agent-gets)), `student_name` and `session_number` (how many sessions the student had started before this one) for written lines, `session_zero`: whether this is the student's first session with nothing asked for, which the tutor leads (what they like and their school, then their level) instead of offering choices, with those instructions added to `instructions`, `student_age` (from the year of birth) and `student_grade` for the physical-safety gate, which judges for the child's age, and `tutor` (`name`, `persona`, `note`): how the tutor presents itself to this child. The same three travel in the dispatch metadata as `tutor_name`, `tutor_persona`, `tutor_persona_note`, with the agent's token as `platform_token` and the session's length, every session's, as `limit_minutes` (the agent ends the session then); the platform hands that metadata to LiveKit when it opens the room, and LiveKit gives it to the agent's job only. With `AULE_DISPATCH_KEY` the entire dispatch is encrypted with AES-256-GCM and authenticated against the room name. LiveKit Cloud URLs require the key. In a session the engine runs it also starts the engine and returns `script`: its opening lines. Optional `?homework=` (0 to 2): what the agent can do with a photo of the homework; see [in aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#a-photo-of-the-homework) |
+| `GET /v1/agent/session` | Marks the session as running; returns the student's profile as `instructions`, with the plan when it is already written (it is when it was [written ahead](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#the-plan-written-ahead)); in a session the engine runs, with only what the plan says about the student ([in aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#what-the-agent-gets)), `student_name` and `session_number` (how many sessions the student had started before this one) for written lines, `session_zero`: whether this is the student's first session with nothing asked for, which the tutor leads (what they like and their school, then their level) instead of offering choices, with those instructions added to `instructions`, `student_age` (from the year of birth) and `student_grade` for the physical-safety gate, which judges for the child's age, and `tutor` (`name`, `persona`, `note`): how the tutor presents itself to this child. The same three travel in the dispatch metadata as `tutor_name`, `tutor_persona`, `tutor_persona_note`, with the agent's token as `platform_token` and the session's length, every session's, as `limit_minutes` (the agent ends the session then), and where the session is operated from, `web` or `device`, as `surface` ([set by the route that opened it](../../contracts/README.md#where-a-session-runs)); the platform hands that metadata to LiveKit when it opens the room, and LiveKit gives it to the agent's job only. With `AULE_DISPATCH_KEY` the entire dispatch is encrypted with AES-256-GCM and authenticated against the room name. LiveKit Cloud URLs require the key. In a session the engine runs it also starts the engine and returns `script`: its opening lines. Optional `?homework=` (0 to 2): what the agent can do with a photo of the homework, held to 0 where the session's surface has no camera (a device); see [in aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#a-photo-of-the-homework) |
 | `POST /v1/agent/session/turns` | Reports turns; returns guidance written since the last call, and `plan` (text for the tutor, or null) when the plan was finished after the tutor started. `stop` is `"warn"` after 2 turns in a row in which the student is plainly not working, `"end"` after 4: the tutor says a fixed line for each, once, and on `"end"` closes the session with `end_reason: "not_working"`. The family gets a notice when the close is asked for. `pause` is `"offer"` when a break is due: `AULE_BREAK_EVERY_MINUTES` of work have passed (default 30) or the supervisor read tiredness, no exercise is open and more than 10 minutes remain; the request's optional `breaks_taken` tells the platform a break happened, and an offer not taken in 2 minutes counts as declined. In a session the engine runs, `guidance` stays empty, `pause` stays null (the engine gives its own breaks), and `script` is present when an answer was typed on the page since the last report. A child's turn may carry `verified`: what it states that the agent verified with exact arithmetic ([in aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#what-the-review-holds-to)) |
 | `POST /v1/agent/session/said` | Only in a session the engine runs: what the student said, and what the tutor does next. See [in aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#sessions-run-by-the-session-engine) |
 | `POST /v1/agent/session/homework` | Only while the engine waits for a photo of the homework: what the agent read in it. See [in aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#a-photo-of-the-homework) |
-| `POST /v1/agent/session/flags` | Reports that a safety gate stopped a turn: the gate, what it did, fixed categories |
+| `POST /v1/agent/session/flags` | Reports that a safety gate stopped a turn: the gate, what it did, fixed categories, and the agent's number for the flag (`seq`): one sent again with the same number is kept, published and told once |
 | `POST /v1/agent/session/exercises` | The tutor states the exercise it is about to ask, as arithmetic (`expression`: `"3/4 + 1/8"`, optional `skill_id` and `form`: `any`, `simplified` or `mixed`) or as secondary-school algebra: an equation in one unknown of the first or second degree (`"2x + 3 = 11"`), two linear equations (`"x + y = 10; x - y = 2"`), a polynomial to expand (`"(x + 2)(x - 3)"`) or, when it is already expanded, to factor (`"x^2 - 5x + 6"`), or a value (`"3x^2 - 1 para x = 2"`). The platform works out the answer exactly and keeps it; the response says whether this one is to find out what the student can do (`probe`) and what to do (`say`). Optional `brought: true` says the problem is the student's own, from their homework: it is never a probe ([in aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#a-problem-the-student-brings)). Its numbers are read in the session's language as answers are (below). 400 when it is nothing it can check, such as an irrational root or, in Spanish, a number with two readings (`3.500`). 409 in a session the engine runs, as is the next route: the engine poses and checks its own exercises |
 | `POST /v1/agent/session/answers` | What the student answered (`said`, their words). A number is judged by [`math-check`](../../engine/README.md), its comma and its point read as the hearing writes them in the session's language: in Spanish a comma marks the decimals and a point either the decimals or thousands (`12.000` is twelve thousand), in English `1,250` is a thousand two hundred and fifty and `2.375` has decimals. Returns `verdict` (`correct`, `wrong_form`, `incorrect`, `dont_know`, `unreadable` when no answer could be made out, `ambiguous` when the number has two readings and only one of them is right, as `12.500` in Spanish, or `not_an_answer` when the words are about another calculation or a question of the student's own; `unreadable`, `ambiguous` and `not_an_answer` count as no try: the tutor asks again, and for `ambiguous` it asks which number was meant and checks it written with one reading), the number that was `read` (in digits, with a point for the decimals), a named `misconception` when the mistake is a known one, and what to do next (`stage`, `next`, `say`). `reveal` carries the answer only once the exercise is closed and has to be worked out together. `probe` says whether the exercise was a question to find the level, whose result the student is never told: the agent marks a right answer on the screen ([`contracts/right-answer`](../../contracts/README.md#right-answers)) only for `verdict: "correct"` with `probe: false` |
 | `POST /v1/agent/session/homework/verify` | Checks the final numeric answer to a student's own arithmetic word problem. Send `expression`, `cross_check` and `proposed` as strings. The result is `{"correct": true}`, `false` in the same field for a mismatch, or `null` for an unsupported calculation, inconsistent cross-check or open diagnostic probe. This read-only call belongs to the session's agent and gives no skill credit. |

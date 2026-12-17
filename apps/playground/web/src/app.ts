@@ -26,8 +26,7 @@ import { TutorGone } from "./tutor-gone.ts";
 import { browserFamily, followLink } from "./link-stats.ts";
 import { endedMessage, languageOf, recoveryMessage, sessionClock } from "./session-messages.ts";
 import { BAR_MOVES, BAR_STILL_MS, COACH_HOLD_MS, HINTS_MS, VOICE, WINDOW_MS, cameraProblem, heard, isTap, levelOf, micProblem, words } from "./first-steps.ts";
-import { customCharacters } from "./characters/index.ts";
-import { cuy } from "./cuy.ts";
+import { aule, customCharacters } from "./characters/index.ts";
 import { Faces } from "./faces.ts";
 import { DEFAULT_MASCOT, MASCOTS, mascotOr, offeredMascot } from "./mascots.ts";
 import { canDrawFaces, dress, leaveOut, pixelate } from "./pixels.ts";
@@ -63,7 +62,7 @@ type ChoiceControls = ReturnType<typeof choicesItem>;
 type BoardQuestion = { current: boolean; key: string; offerKey: string; controls: ChoiceControls; card: HTMLElement };
 type LobbyCheck = {
   levels: { at: number; level: number }[];
-  since: number; voiceAt: number | null; movedAt: number | null; heard: boolean; quietUntil: number;
+  since: number; voiceAt: number | null; movedAt: number | null; heard: boolean;
 };
 type Meter = ReturnType<typeof startMeter>;
 type SynthOptions = {
@@ -141,7 +140,7 @@ const CHAT_TOPIC = "lk.chat";
 // language: the family's plan has none left now (the platform's reason, in the
 // plan's own words: words/es.js `plan` limit_*), or the sign-in or the session
 // changed meanwhile (`session`).
-const PLAN_LIMITS = ["trial_used", "week_used", "trial_over", "free_day_used", "month_hours_used", "beta_pending"];
+const PLAN_LIMITS = ["trial_used", "week_used", "trial_over", "free_day_used", "free_today_full", "month_hours_used", "beta_pending"];
 const ERRORS: Record<string, string> = {
   daily_limit: "session.daily_limit",
   not_signed_in: "common.session_closed",
@@ -164,7 +163,7 @@ function startError(body: SessionError) {
 
 // These controls are mounted by the session and lobby page components.
 function $(id: "mascot" | "entry-face" | "ended-face" | "check-face" | `pet-${string}`): WobnimoMascotElement;
-function $(id: "answer-send" | "board-live" | "board-next" | "board-prev" | "board-toggle" | "cam" | "cam-cancel" | "cam-send" | "join" | "lobby-mic" | "lobby-next" | "mic" | "restart" | "resume" | "talk" | "upload"): HTMLButtonElement;
+function $(id: "answer-send" | "board-live" | "board-next" | "board-prev" | "board-toggle" | "cam" | "cam-cancel" | "cam-send" | "join" | "lobby-next" | "lobby-talk" | "mic" | "restart" | "resume" | "talk" | "upload"): HTMLButtonElement;
 function $(id: "answer-text" | "board-width" | "typed" | "upload-file"): HTMLInputElement;
 function $(id: "explanation-text"): HTMLTextAreaElement;
 function $(id: "board-width-value"): HTMLOutputElement;
@@ -319,9 +318,8 @@ async function sessionAction(action: "end" | "resume", body: SessionActionBody):
 function showRecoverable(answer: RecoveryOffer | null | undefined) {
   recoverable = answer;
   const open = Boolean(answer);
-  // A session left open is carried on from the last step: A05 goes straight there.
+  // A session left open is carried on from a last step of its own: A05 goes straight there.
   if (open && lobbyStep !== "ready") toLobbyReady();
-  $("a05-text").hidden = open;
   // The status line is never hidden, only empty, so it is in the accessibility
   // tree before its words arrive and a screen reader reads them as they come
   // (empty, style.css takes it out of the flow).
@@ -543,6 +541,11 @@ let reportsLeft = MAX_REPORTS;
 function report(note: string) {
   if (reportsLeft <= 0) return;
   reportsLeft -= 1;
+  sendReport(note);
+}
+
+/** `note` and the browser (browserNote) to the server's log, as plain words; nothing waits for it. */
+function sendReport(note: string) {
   const body = `${note}; ${browserNote()}`.replace(/[^\w .;:/-]/g, "").slice(0, 120);
   fetch("api/session/report", { method: "POST", headers: { "Content-Type": "text/plain" }, body }).catch(() => undefined);
 }
@@ -746,7 +749,7 @@ const drawPets = mountMascotChoices($("pets"), selectPet);
 if (canDrawFaces()) {
   customElements.whenDefined("wobnimo-mascot").then(() => {
     for (const face of [$("mascot"), $("check-face"), $("ended-face"), $("entry-face")]) {
-      face.spec = cuy;
+      face.spec = aule;
       pixelate(face);
     }
     // Give Aule's own characters their models before any tile gets its first frame.
@@ -889,8 +892,8 @@ function setTutorState(state = $("tutor").dataset.state ?? "waiting") {
 }
 
 // The icon a compact toggle (Botón/Compacto 191:1396) shows beside its label,
-// crossed when it is off, as on A05; one without an icon says it in words only.
-const TOGGLE_ICONS: Partial<Record<"ink" | "camera", string>> = { camera: "videocam" };
+// crossed when it is off, as on A05.
+const TOGGLE_ICONS: Record<"camera", string> = { camera: "videocam" };
 
 /** An icon of Íconos · Aparato e-ink 410:742, in the colour of the control it is in. */
 function iconOf(name: string) {
@@ -901,16 +904,12 @@ function iconOf(name: string) {
   return icon;
 }
 
-/** A switch under the stage, "camera" or "ink": pressed or not, and what it is now in the interface's words. */
-function setToggle(button: HTMLElement, name: "ink" | "camera", on: boolean) {
+/** A switch under the stage, the camera's: pressed or not, and what it is now in the interface's words. */
+function setToggle(button: HTMLElement, name: "camera", on: boolean) {
   button.setAttribute("aria-pressed", String(on));
-  // «Cámara apagada», «Modo tinta apagado»: off, each has its own words (words/es.js `session`).
+  // «Cámara apagada»: off has its own words (words/es.js `session`).
   const words = t(`session.${name}_${on ? "on" : "off"}`);
   const base = TOGGLE_ICONS[name];
-  if (!base) {
-    button.textContent = words;
-    return;
-  }
   button.replaceChildren(iconOf(on ? base : CROSSED[base]), words);
 }
 
@@ -1175,8 +1174,8 @@ let stepShown = 0;
 const plain = (text: unknown) => String(text ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
 /** What Aule showed, as one string: an exercise's words, or a drawing's description, its keys in order. */
-function shownAs(visual: Visual | null) {
-  if (visual?.kind === "exercise") return `words:${plain((visual.lines ?? []).join(" "))}`;
+function shownAs(visual: Visual) {
+  if (visual.kind === "exercise") return `words:${plain((visual.lines ?? []).join(" "))}`;
   const ordered = (_: string, value: unknown): unknown =>
     value && typeof value === "object" && !Array.isArray(value)
       ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
@@ -1318,15 +1317,13 @@ function boardToCard(card: ExerciseCard) {
   boardShows = null;
   showStage();
   updateBoardPlayback(false);
-  if (card.visual?.kind === "exercise") lastExercise = card.visual;
-  if (card.visual && (card.visual.kind !== "exercise" || inkMode)) {
+  if (card.visual && card.visual.kind !== "exercise") {
     try {
       draw(card.visual);
     } catch {
       // A drawing the page cannot make is simply not shown.
     }
   }
-  if (inkMode) showInk();
   // The card already displays its problem live. It is still a step the student
   // can revisit with the other drawings when the engine moves on.
   if (!boardShows && card.statement) {
@@ -1528,11 +1525,6 @@ async function sendTyped(text: string, who: string) {
 // The tutor describes what to show; the page draws it on the stage, where it
 // stays until the next drawing, a new exercise or the end of the session, as
 // on the device's panel.
-// «Modo tinta», the team's device simulator (D32), shows what the device would:
-// the drawing, or else the exercise in hand, which the card shows in words and
-// the board skips. The team can turn it on to inspect the last exercise.
-let inkMode = false;
-let lastExercise: Visual<"exercise"> | null = null;
 // What the board shows: a drawing's kind, or null when empty.
 let boardShows: Visual["kind"] | null = null;
 let progressiveBoard: Board | null = null;
@@ -1542,7 +1534,9 @@ const boardHistory = new BoardHistory(updateBoardPlayback);
 // What the student answers on the drawing up (board-answer.ts): the tutor checks it in code.
 const boardAnswers = new BoardAnswers({
   enabled: () => progressiveBoard !== null && !engineBoard,
-  interactive: () => !inkMode,
+  // Every session on the page is the web's, the team's too: a drawing that takes an
+  // answer shows its widget (FIGMA.md D69).
+  interactive: () => true,
   language: sessionLanguage,
   say: (key, values) => wordsIn(sessionLanguage(), key, values),
   revision: () => progressiveBoard?.drawn ?? "",
@@ -1620,6 +1614,83 @@ $("board-speed").addEventListener("change", () => boardHistory.setSpeed(Number($
 $("board-print").addEventListener("click", () => printBoardSteps(boardHistory.steps, sessionLanguage()));
 $("board").addEventListener("click", event => selectVisualPart(event, progressiveBoard));
 $("board").addEventListener("keydown", event => selectVisualPart(event, progressiveBoard));
+
+// --- "Actualizar pizarra": a temporary patch ------------------------------------------
+//
+// Sometimes the board does not follow the tutor to a new exercise by itself, and why is still
+// open. Until it is fixed the student can bring the board up to date from what this page holds or
+// can already ask for: the newest drawing it received, drawn again (out of a step it was going back
+// over, as "Volver al directo" does), and in a session the engine runs, the platform's step asked
+// for now, with its exercise put on the card even where the page did not hear Aule pose it
+// (posedCard). Nothing new is asked of the tutor. A reload that finds nothing, or fails, leaves the
+// board as it was and says nothing to the child. Remove this with the bug's fix.
+let reloading = false;
+// "Actualizando…" stays this long at the least, so a reload that is done at once is still seen.
+const RELOAD_SHOWN_MS = 800;
+// The first taps of a session go to the server's log as plain words (sendReport): how often the
+// board missed, and what the reload found. Nothing of the child's.
+const RELOADS_REPORTED = 3;
+let reloadsFor: string | null = null;
+let reloadsLeft = 0;
+
+/** Brings the board up to date (above); says what it found, in plain words for the log. */
+async function refreshBoard() {
+  const reviewing = boardHistory.selected !== null;
+  if (reviewing) boardHistory.follow();
+  else if (boardHistory.live) {
+    drawBoardFrame(boardHistory.live, false);
+    showStage();
+  }
+  const note = `board reload; ${engineBoard ? "engine" : "tutor"}; reviewing ${reviewing ? "yes" : "no"}`;
+  const id = sessionId;
+  if (!engineBoard || !id) return note;
+  try {
+    await showStep(id);
+  } catch {
+    // The platform did not answer: the card stays as it is, and the poll carries on.
+    return `${note}; step failed`;
+  }
+  const waited = id === sessionId && cardWaiting !== null;
+  if (waited && cardWaiting) presentCard(cardWaiting);
+  return `${note}; card waited ${waited ? "yes" : "no"}`;
+}
+
+/** "Actualizar pizarra" in the session's language; "Actualizando…", and not to be pressed, while it works. */
+function showReload() {
+  const language = sessionLanguage();
+  const text = wordsIn(language, reloading ? "session.board_reloading" : "session.board_reload");
+  const button = $("board-reload");
+  $("board-reload-label").textContent = text;
+  button.setAttribute("aria-label", text);
+  button.setAttribute("aria-disabled", String(reloading));
+  button.lang = language;
+}
+
+$("board-reload").addEventListener("click", async () => {
+  if (reloading || current() !== "session") return;
+  reloading = true;
+  showReload();
+  const started = performance.now();
+  let note: string;
+  try {
+    note = await refreshBoard();
+  } catch {
+    note = "board reload; error";
+  }
+  if (reloadsFor !== sessionId) {
+    reloadsFor = sessionId;
+    reloadsLeft = RELOADS_REPORTED;
+  }
+  if (reloadsLeft > 0) {
+    reloadsLeft -= 1;
+    sendReport(note);
+  }
+  setTimeout(() => {
+    reloading = false;
+    showReload();
+  }, Math.max(0, RELOAD_SHOWN_MS - (performance.now() - started)));
+});
+onShow("session", showReload);
 
 /**
  * What the stage shows (D30): the camera while it is on, else the ways to take a photo of the
@@ -1748,17 +1819,6 @@ function renderBoardFrame(frame: Pick<BoardFrame, "visual" | "options">, reviewi
     if (focused) element.querySelector<HTMLElement>(`[data-part="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
   }
   $("board").hidden = false;
-  $("board").classList.remove("redraw");
-  if (!options && !reviewing) {
-    void $("board").offsetWidth;
-    $("board").classList.add("redraw");
-  }
-}
-
-// The team's ink screen, on an empty board: the exercise in hand, when there is one.
-function showInk() {
-  if (boardShows) return;
-  if (lastExercise) draw(lastExercise);
 }
 
 /** Whether `shown` (shownAs) is the exercise on the card: its words, or its drawing. */
@@ -1777,16 +1837,15 @@ async function onVisual(reader: TextReader, stillInRoom = () => true) {
 }
 
 function displayVisual(visual: Visual) {
-  if (visual.kind === "exercise") lastExercise = visual;
   const shown = shownAs(visual);
   const waited = cardWaiting;
   aulePosed(shown);
   // Aule posed the exercise the card waited for: the card shows its words, the board its drawing.
   if (waited && !cardWaiting) return;
   // The exercise in hand, shown again: the board goes back to it, and the card's words are not
-  // written there a second time («Modo tinta» writes them, D32). Any other exercise Aule shows
-  // is drawn: an example with other numbers, or the one it is talking about now.
-  if (cardOnScreen && cardOwn(shown) && !inkMode) return boardToCard(cardOnScreen);
+  // written there a second time. Any other exercise Aule shows is drawn: an example with other
+  // numbers, or the one it is talking about now.
+  if (cardOnScreen && cardOwn(shown)) return boardToCard(cardOnScreen);
   draw(visual);
 }
 
@@ -2466,12 +2525,6 @@ async function join(session: Session, signal: AbortSignal, { resumed = false } =
   firstSession = !resumed && firstRun();
   coaching = firstSession;
   sessionWords();
-  // The notebook opens for everyone. The team can switch to the device preview.
-  const team = getAccount().team === true;
-  inkMode = false;
-  $("device").hidden = !team;
-  $("board").classList.toggle("device", inkMode);
-  setToggle($("device"), "ink", inkMode);
   const connection = roomConnection();
   room = new Room({
     ...connection.options,
@@ -2614,7 +2667,6 @@ async function join(session: Session, signal: AbortSignal, { resumed = false } =
   go("session");
   // From its top: what scrolls keeps its place while the screen is hidden, the last session's too.
   showFromTheTop();
-  if (inkMode) showInk();
   play(hello);
 
   // The microphone goes in now, closed: the first press finds it there. Without it the session
@@ -2647,9 +2699,6 @@ async function join(session: Session, signal: AbortSignal, { resumed = false } =
 // How long Aule's face speaks when «Te escucho.» appears, and listens after the last voice.
 const FACE_SPEAKS_MS = 1200;
 const FACE_LISTENS_MS = 400;
-// hello() and its echo, then a little more: the chime cannot pass the check for the child.
-const HELLO_MS = 1600;
-const AFTER_CHIME_MS = 300;
 
 // The check while A05's microphone works: its levels, since when it listens,
 // the last voice, and whether one was heard (once per showing).
@@ -2661,13 +2710,14 @@ let checkLine: string | null = null;
 let faceSpeaksUntil = 0;
 
 function startCheck() {
-  check = { levels: [], since: performance.now(), voiceAt: null, movedAt: null, heard: false, quietUntil: 0 };
+  check = { levels: [], since: performance.now(), voiceAt: null, movedAt: null, heard: false };
 }
 
 function onLobbyLevel(level: number, now: number) {
   if (!check) return;
-  // Nothing counts while the microphone is off, nor while the chime plays.
-  const counted = wanted.mic && now >= check.quietUntil ? level : 0;
+  // Only the held button hears, as the session's does (AUL-59); its level runs along the button's foot.
+  const counted = wanted.mic && lobbyHolding ? level : 0;
+  $("lobby-level").style.width = `${Math.round(counted * 100)}%`;
   check.levels.push({ at: now, level: counted });
   while (check.levels.length && check.levels[0].at < now - WINDOW_MS - 200) check.levels.shift();
   if (counted >= VOICE) check.voiceAt = now;
@@ -2686,11 +2736,13 @@ function showCheck(now = performance.now()) {
   if (micTrouble) key = micTrouble;
   else if (!mediaReady && wanted.mic) key = "mic_permission";
   else if (check && wanted.mic) {
-    const quiet = now - (check.voiceAt ?? check.since);
-    // No word of another app while the bar moves: something is heard, if not yet a voice. A soft
-    // voice moves the bar without being heard, and is told to come closer.
+    // The hints count only while the button is held: a student who has not pressed it yet is told how by
+    // the line above it. No word of another app while the bar moves: something is heard, if not yet a voice.
+    // A soft voice moves the bar without being heard, and is told to come closer.
+    const quiet = now - Math.max(check.voiceAt ?? -Infinity, lobbyHeldAt);
     const moving = check.movedAt != null && now - check.movedAt < BAR_STILL_MS;
     if (check.heard) key = "check_heard";
+    else if (!lobbyHolding) key = "";
     else if (quiet >= HINTS_MS[1] && !moving) key = "check_other_app";
     else if (quiet >= HINTS_MS[0]) key = "check_quiet";
     else key = "check_prompt";
@@ -2751,15 +2803,10 @@ function stopPreview(session = false) {
 function showPreview() {
   const audio = preview?.getAudioTracks()[0];
   if (audio) audio.enabled = wanted.mic;
-  // The bar and its line, while there is a microphone on to measure.
-  const measured = Boolean(audio) && wanted.mic;
-  $("level").hidden = !measured;
-  $("level-line").hidden = !measured;
-  // A microphone that cannot be used is neither on nor off: its button cannot
-  // be pressed (dashed, D14), and its sentence says so.
-  setRound($("lobby-mic"), wanted.mic && mediaReady);
-  $("lobby-mic").disabled = joiningLobby || Boolean(micTrouble) || (wanted.mic && !mediaReady);
-  if (micTrouble) writeWords($("lobby-mic-text"), "mic_unavailable");
+  // The talk button holds once the microphone answers; while it cannot be used it cannot be pressed (the
+  // session's grey), and the check says why.
+  $("lobby-talk").disabled = joiningLobby || Boolean(micTrouble) || !mediaReady;
+  if ($("lobby-talk").disabled) releaseLobbyTalk();
   showLobbyActions();
 }
 
@@ -2818,32 +2865,35 @@ let lobbyShown = 0;
 
 // --- A05 in steps (FIGMA.md D61) ------------------------------------------------------------
 //
-// One decision a step: who keeps the student company, then the microphone,
-// then «Empezar la sesión». The three on one screen were too many for a
-// family on its first visit. «Seguir» goes on, and «Volver» one step back; on
-// the first step it is A05's own way back. The microphone is asked for as its
-// step shows, so the browser's question does not come over the companions,
-// and the check's hints count from then.
+// One decision a step: how Aule looks, then the microphone, whose step starts
+// the session (D64: a third step with one line said nothing more). «Seguir»
+// goes on, and «Volver» one step back; on the first step it is A05's own way
+// back. The microphone is asked for as its step shows, so the browser's
+// question does not come over the faces, and the check's hints count from
+// then. A session a reload left open has a last step of its own, «ready» (D22).
 type LobbyStep = "pet" | "mic" | "ready";
-// Each step's title, a key of first-steps.js. The last step's is the open session's question when there is one.
+// Each step's title, a key of first-steps.js. The last step's is the open session's question while there is one.
 const STEP_TITLES: Record<LobbyStep, string> = { pet: "a05_title", mic: "mic_title", ready: "ready_title" };
 let lobbyStep: LobbyStep = "pet";
+// Whether A05's talk button is held now (the microphone's step), and since when.
+let lobbyHolding = false;
+let lobbyHeldAt = 0;
 // Whether this showing of A05 asked for the microphone yet: once is enough, «Intentar otra vez» asks again.
 let micAsked = false;
 
 /** Shows A05's step and what goes with it: its part of the screen, its title and the buttons of its foot. */
 function showLobbyStep(step: LobbyStep) {
   lobbyStep = step;
+  if (step !== "mic") releaseLobbyTalk();
   const ready = step === "ready";
   const open = ready && Boolean(recoverable);
   $("pets").hidden = step !== "pet";
   $("lobby-check").hidden = step !== "mic";
-  $("lobby-ready").hidden = !ready;
-  $("sound-test").hidden = step !== "mic";
-  $("lobby-next").hidden = ready;
+  $("lobby-next").hidden = step !== "pet";
   if (open) write($("a05-title"), recoveryText("resume_title"));
   else writeWords($("a05-title"), STEP_TITLES[step]);
-  $("join").hidden = !ready || open;
+  // «Empezar la sesión» on the microphone's step, and on the last one once the open session has closed.
+  $("join").hidden = step === "pet" || open;
   $("resume").hidden = !open;
   $("restart").hidden = !open;
 }
@@ -2894,16 +2944,14 @@ function openLobby() {
   wanted.mic = true;
   micAsked = false;
   faceSpeaksUntil = 0;
-  writeWords($("sound-line"), "");
   // A05's words, in the student's language; nothing of the last showing's.
-  writeWords($("a05-text"), "a05_line");
   showPets();
-  nameRound($("lobby-mic"), "mic_label");
+  writeWords($("lobby-talk-label"), "talk_hold");
+  // The space bar where there is a keyboard, the button where a finger is all there is.
+  writeWords($("lobby-teach"), matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches ? "hold_touch" : "hold_key");
   writeWords($("lobby-back"), "back");
   writeWords($("lobby-next"), "lobby_next");
-  writeWords($("level-line"), "check_line");
   writeWords($("mic-retry"), "retry");
-  writeWords($("sound-test"), "sound_test");
   checkLine = null;
   showLobbyStep("pet");
   showCheck();
@@ -2940,7 +2988,7 @@ async function askMicrophone() {
   mediaReady = !trouble;
   if (preview) {
     startCheck();
-    meter = startMeter(preview, $("level").querySelector("span"), onLobbyLevel);
+    meter = startMeter(preview, null, onLobbyLevel);
     if (!meter) check = null;
   }
   showPreview();
@@ -3235,7 +3283,6 @@ function teardown({ quiet = false } = {}) {
   $("board-drawing").replaceChildren();
   $("board").hidden = true;
   boardShows = null;
-  lastExercise = null;
   showStage();
   forgetWords();
   sessionId = null;
@@ -3391,25 +3438,38 @@ $("enable-playback").addEventListener("click", async () => {
   }
 });
 
-$("lobby-mic").addEventListener("click", () => {
-  if (micTrouble || joiningLobby) return;
-  wanted.mic = !wanted.mic;
-  if (!wanted.mic) {
-    ++lobbyAsked;
-    stopLobbyMicrophone();
-    mediaReady = false;
-  } else if (!preview) {
-    return askMicrophone();
-  }
-  showPreview();
+// A05's practice of the session's way to talk (AUL-59): the button held by a finger or the mouse, or the
+// space bar wherever the focus is but a field or another button; let go, or a lost focus, ends it.
+function holdLobbyTalk() {
+  if (lobbyHolding || $("lobby-talk").disabled || lobbyStep !== "mic" || current() !== "a05") return;
+  lobbyHolding = true;
+  lobbyHeldAt = performance.now();
+  $("lobby-talk").setAttribute("aria-pressed", "true");
   showCheck();
+}
+
+function releaseLobbyTalk() {
+  if (!lobbyHolding) return;
+  lobbyHolding = false;
+  $("lobby-talk").setAttribute("aria-pressed", "false");
+  $("lobby-level").style.width = "0%";
+  showCheck();
+}
+
+$("lobby-talk").addEventListener("pointerdown", (event) => {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  $("lobby-talk").setPointerCapture?.(event.pointerId);
+  holdLobbyTalk();
 });
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) $("lobby-talk").addEventListener(type, releaseLobbyTalk);
+$("lobby-talk").addEventListener("contextmenu", (event) => event.preventDefault());
 
 $("mic-retry").addEventListener("click", () => askMicrophone());
 
 // A05's steps: «Seguir» goes on; «Volver» goes one step back, as the browser's
 // Back does, and on the first step, or while the session opens, leaves A05.
-$("lobby-next").addEventListener("click", () => goLobbyStep(lobbyStep === "pet" ? "mic" : "ready"));
+$("lobby-next").addEventListener("click", () => goLobbyStep("mic"));
 $("lobby-back").addEventListener("click", () => (joiningLobby ? leaveScreen() : back()));
 // Back and Forward between A05's steps; while the session opens, Back leaves A05, as «Volver» does.
 onStep("a05", (step) => {
@@ -3428,21 +3488,6 @@ $("pets").addEventListener("click", (event) => {
 });
 $("pets").addEventListener("keydown", (event) => {
   if (event.key === "Enter" && (event.target as Element | null)?.closest?.(".pet")) goLobbyStep("mic");
-});
-
-// «Probar el sonido»: the chime Aule joins with, drawn here, and the line that
-// says so. Aule's face speaks while it plays, and the check does not count it.
-$("sound-test").addEventListener("click", () => {
-  readySounds();
-  play(hello);
-  const now = performance.now();
-  if (check) check.quietUntil = now + HELLO_MS + AFTER_CHIME_MS;
-  faceSpeaksUntil = now + HELLO_MS;
-  writeWords($("sound-line"), "sound_line");
-  showCheck(now);
-  setTimeout(() => {
-    if (current() === "a05") showCheck();
-  }, HELLO_MS + 50);
 });
 
 // «Empezar la sesión», and in A05's web-only state «Empezar otra sesión»,
@@ -3619,7 +3664,7 @@ $("talk").addEventListener("contextmenu", (event) => event.preventDefault());
 // wherever the focus happens to be, a button just tapped included. The board's
 // tab is one: a tool just used leaves the keyboard there (session-tools.ts).
 // «Reportar» under a line of Aule's is another, and never reports with it.
-const SPACE_TALKS = ["talk", "cam", "cam-send", "cam-cancel", "tools-tab"];
+const SPACE_TALKS = ["talk", "lobby-talk", "cam", "cam-send", "cam-cancel", "tools-tab"];
 const typing = (target: Partial<Element> | null) => !!target?.tagName && ["INPUT", "SELECT", "TEXTAREA", "BUTTON"].includes(target.tagName) && !SPACE_TALKS.includes(target.id ?? "") && !target.closest?.(".choices") && !target.closest?.(".report-line");
 const spaceTalks = (event: KeyboardEvent) => event.code === "Space" && manualTurns && current() === "session" && !typing(event.target);
 document.addEventListener("keydown", (event) => {
@@ -3634,19 +3679,18 @@ document.addEventListener("keyup", (event) => {
 });
 // A turn nobody is holding any more is dropped, not sent.
 window.addEventListener("blur", () => stopTalking("cancel_turn"));
-
-$("device").addEventListener("click", () => {
-  inkMode = !inkMode;
-  $("board").classList.toggle("device", inkMode);
-  setToggle($("device"), "ink", inkMode);
-  // The device has nothing to answer on: the widget comes off the live drawing, and back after.
-  const answering = boardAnswers.current;
-  if (answering && !boardHistory.selected && !$("board").hidden) drawBoardFrame({ visual: answering.visual }, false);
-  if (inkMode) return showInk();
-  // Back to the page's own board: not the card's words next to the card. An exercise on the
-  // board is the last one shown (onVisual, boardToCard, showInk); another one stays.
-  if (cardOnScreen && boardShows === "exercise" && cardOwn(shownAs(lastExercise))) boardToCard(cardOnScreen);
+// And A05's practice of it.
+const spacePractises = (event: KeyboardEvent) => event.code === "Space" && current() === "a05" && lobbyStep === "mic" && !typing(event.target);
+document.addEventListener("keydown", (event) => {
+  if (!spacePractises(event)) return;
+  event.preventDefault();
+  if (!event.repeat) holdLobbyTalk();
 });
+document.addEventListener("keyup", (event) => {
+  if (spacePractises(event)) event.preventDefault();
+  if (event.code === "Space") releaseLobbyTalk();
+});
+window.addEventListener("blur", releaseLobbyTalk);
 
 // «Mostrar mi tarea» turns the camera on for the child to point it; «Listo»
 // sends one picture, «Cancelar» turns it off. With a tutor that takes no

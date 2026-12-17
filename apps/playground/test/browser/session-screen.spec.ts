@@ -1,8 +1,8 @@
 // The session's screen in a session (FIGMA.md D58): the whiteboard's tab and its tools, each
 // reaching the control the page already has for it, the camera on the board, the bar to talk
 // with the box to type in on its row, «Salir» as the way out of a session, what the page has to
-// say floating over the board, «Modo tinta» for the team only, and the phone's order with the
-// board at its full size. The page is the built one, served by the tests' server; the room is
+// say floating over the board, no «Modo tinta» for the team either, and the phone's order with
+// the board at its full size. The page is the built one, served by the tests' server; the room is
 // the eval's stand-in (evals/board/stand-in-room.ts), moved by hand, and the account, the
 // session and the drawings are invented. Once, in Chromium: the layout in every browser is
 // session-layout.spec.ts.
@@ -51,7 +51,8 @@ async function session(page: Page, { language = "es", team = false, tutor = {}, 
   await page.locator(".student-go").first().click();
   await toTheStart(page);
   await page.locator("#join:enabled").waitFor();
-  await page.waitForFunction(() => document.getElementById("lobby-mic")?.getAttribute("aria-pressed") === "true");
+  // The microphone answered: the practice's talk button can be held (D66).
+  await page.locator("#lobby-talk:enabled").waitFor();
   // A05 ignores taps for 1.2 s after it shows (D20). Its faces keep moving, which on a slow
   // machine never looks still to a pointer: the button is pressed as a keyboard presses it.
   await page.waitForTimeout(1300);
@@ -132,8 +133,8 @@ test("the tab opens the tools over the board, and each tool reaches the control 
   // With nothing on the board yet, what acts on its steps waits in its place and cannot be pressed.
   for (const name of ["replay", "expand", "print"]) await expect(tool(page, name)).toBeDisabled();
   for (const name of ["camera", "upload", "exit"]) await expect(tool(page, name)).toBeEnabled();
-  // «Modo tinta» is the team's: not on a family's screen (D32).
-  await expect(page.locator("#device")).toBeHidden();
+  // No «Modo tinta» (D69): a family never had it, and the team's session is below.
+  await expect(page.locator("#device")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /tinta|ink/i })).toHaveCount(0);
   // The tab again puts them away. By keyboard: Enter opens them, Tab goes into them, Escape
   // closes them and the keyboard's place is the tab again.
@@ -253,6 +254,63 @@ test("the tab opens the tools over the board, and each tool reaches the control 
   await expect(page.locator("#stage")).toHaveAttribute("data-shows", "drawing");
 });
 
+// A temporary patch (app.ts, refreshBoard): sometimes the board does not follow the tutor to a new
+// exercise by itself. "Actualizar pizarra", under the board's left corner, brings it up to date.
+test("Actualizar pizarra brings the board to the newest drawing, by a tap or the keyboard, says so while it works and goes with the board", async ({ page }) => {
+  await session(page);
+  // Each tap is a line of plain words for the server's log, as the page's reports are.
+  const reported: string[] = [];
+  await page.route("**/api/session/report", async (route) => {
+    reported.push(route.request().postData() ?? "");
+    await route.fulfill({ status: 204 });
+  });
+  const reloads = () => reported.filter((line) => line.startsWith("board reload"));
+  const reload = page.locator("#board-reload");
+  await expect(reload).toBeVisible();
+  await expect(reload).toHaveText("Actualizar pizarra");
+  await expect(reload).toHaveAccessibleName("Actualizar pizarra");
+  await expect(reload).toHaveAttribute("aria-disabled", "false");
+  expect(await reached(page, "#board-reload")).toBe(true);
+  // A drawing the board took and does not show: the student went back over the step before
+  // ("Repetir") and the tutor put up the next one meanwhile.
+  await shows(page, CIRCLE);
+  await tab(page).click();
+  await tool(page, "replay").click();
+  await expect(page.locator("#board-controls")).toBeVisible();
+  await page.evaluate((drawing) => window.standIn.shows(drawing as never), LINE);
+  await expect(page.locator("#board-position")).toHaveText("Paso 1 de 2");
+  await expect(page.locator(".board-answer-done")).toHaveCount(0);
+  await reload.click();
+  await expect(reload).toHaveAttribute("aria-disabled", "true");
+  await expect(reload).toHaveText("Actualizando…");
+  await expect(page.locator("#board-controls")).toBeHidden();
+  await page.locator(".board-answer-done").waitFor();
+  await expect(reload).toHaveAttribute("aria-disabled", "false");
+  await expect(reload).toHaveText("Actualizar pizarra");
+  await expect.poll(reloads).toEqual([expect.stringMatching(/^board reload; tutor; reviewing yes; /)]);
+  // By keyboard: right before the tab, with the page's focus ring, and it keeps the keyboard's place.
+  await tab(page).focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(reload).toBeFocused();
+  await expect(reload).toHaveCSS("outline-style", "solid");
+  await expect(reload).toHaveCSS("outline-width", "3px");
+  await page.keyboard.press("Enter");
+  await expect(reload).toHaveAttribute("aria-disabled", "true");
+  await expect(reload).toBeFocused();
+  await expect(reload).toHaveAttribute("aria-disabled", "false");
+  await expect.poll(reloads).toEqual([expect.stringMatching(/^board reload; tutor; reviewing yes; /), expect.stringMatching(/^board reload; tutor; reviewing no; /)]);
+  await page.locator(".board-answer-done").waitFor();
+  // The tools and the camera take the board, and it goes with it.
+  await tab(page).click();
+  await expect(reload).toBeHidden();
+  await tool(page, "camera").click();
+  await expect(page.locator("#stage")).toHaveAttribute("data-shows", "camera");
+  await expect(reload).toBeHidden();
+  await tab(page).click();
+  await expect(page.locator("#stage")).toHaveAttribute("data-shows", "drawing");
+  await expect(reload).toBeVisible();
+});
+
 test("one wide bar under the board talks, held by a pointer or the space bar, the box to type in is on its row, and a session is left through the tools", async ({ page }) => {
   await session(page);
   // «Terminar» is in the page and nothing shows it; the clock is in Aule's card, whole.
@@ -304,7 +362,7 @@ test("one wide bar under the board talks, held by a pointer or the space bar, th
   await expect(talk).toHaveCSS("background-color", COPPER);
   await expect(page.locator("#tutor-state")).toHaveText("Te escucho");
   // Its level is a line 4 px tall inside it, at its foot.
-  const level = (await page.locator(".talk-level").boundingBox())!;
+  const level = (await page.locator("#talk .talk-level").boundingBox())!;
   expect(level.height).toBe(4);
   expect(level.y).toBeGreaterThan(bar.y + bar.height / 2);
   expect(level.y + level.height).toBeLessThan(bar.y + bar.height);
@@ -389,24 +447,17 @@ test("what the page has to say floats over the top of the board, and nothing mov
   expect(await Promise.all(PARTS.map(place))).toEqual(phone);
 });
 
-test("«Modo tinta» is among the tools for Aule's team, and shows the drawing in the device's four greys", async ({ page }) => {
+test("no «Modo tinta» for Aule's team either: the tools are the six tiles, and the board draws as the page's own (D69)", async ({ page }) => {
   await session(page, { team: true });
   await shows(page, CIRCLE);
-  await expect(page.locator("#device")).toBeHidden();
   await tab(page).click();
-  const ink = page.locator("#tools #device");
-  await expect(ink).toBeVisible();
-  await expect(ink).toHaveAttribute("aria-pressed", "false");
-  await ink.click();
-  await expect(ink).toHaveAttribute("aria-pressed", "true");
-  await tab(page).click();
-  // The drawing as the device's panel shows it, as before.
-  await expect(page.locator("#board")).toHaveClass(/\bdevice\b/);
-  expect(await page.locator("#board svg").evaluate((svg) => getComputedStyle(svg).filter)).toContain("four-greys");
-  await tab(page).click();
-  await page.locator("#tools #device").click();
+  await expect(page.locator("#tools")).toBeVisible();
+  await expect(page.locator("#tools > *")).toHaveCount(6);
+  await expect(page.locator("#device")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /tinta|ink/i })).toHaveCount(0);
   await tab(page).click();
   await expect(page.locator("#board")).not.toHaveClass(/\bdevice\b/);
+  expect(await page.locator("#board svg").evaluate((svg) => getComputedStyle(svg).filter)).not.toContain("four-greys");
 });
 
 test("on a phone: Aule's card, the board, the conversation with the box to type in and the bar to talk, in that order, and the board is not made smaller", async ({ page }) => {
@@ -467,13 +518,20 @@ test("on a phone's empty board the tools open whole, and under a finger each tar
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(88);
   }
   await tab(page).click();
-  // The tab, the arrow that sends, the box to type in, the bar and «Reportar» under Aule's line.
+  // The tab, "Actualizar pizarra" beside it, the arrow that sends, the box to type in, the bar and
+  // "Reportar" under Aule's line.
   await expect(page.locator("#transcript .ai-report-open")).toHaveCount(1);
-  for (const selector of ["#tools-tab", "#type-send", "#typed", "#talk", "#transcript .ai-report-open"]) {
+  for (const selector of ["#tools-tab", "#board-reload", "#type-send", "#typed", "#talk", "#transcript .ai-report-open"]) {
     const box = (await page.locator(selector).boundingBox())!;
     expect(box.height, selector).toBeGreaterThanOrEqual(44);
     expect(box.width, selector).toBeGreaterThanOrEqual(44);
   }
+  // "Actualizar pizarra" is its icon alone on a phone, named all the same, and a finger on it is not on the tab.
+  const [reload, tools] = await Promise.all(["#board-reload", "#tools-tab"].map(async (selector) => (await page.locator(selector).boundingBox())!));
+  expect(reload.x + reload.width + 8).toBeLessThanOrEqual(tools.x);
+  await expect(page.locator("#board-reload-label")).toBeHidden();
+  await expect(page.locator("#board-reload")).toHaveAccessibleName("Actualizar pizarra");
+  expect(await reached(page, "#board-reload")).toBe(true);
   // And the camera's two, with what the camera sees and «Listo» on the screen as it opens.
   await tab(page).click();
   await tool(page, "camera").click();
@@ -563,6 +621,8 @@ test("the tools, the tab, the camera's title and the bar are in the student's la
   await shows(page, CIRCLE);
   await expect(page.locator("#talk")).toHaveText("Hold to talk");
   await expect(tab(page)).toHaveText("Tools");
+  await expect(page.locator("#board-reload")).toHaveText("Refresh board");
+  await expect(page.locator("#board-reload")).toHaveAccessibleName("Refresh board");
   await tab(page).click();
   await expect(tab(page)).toHaveText("Hide");
   await expect(page.getByRole("group", { name: "Tools" })).toBeVisible();

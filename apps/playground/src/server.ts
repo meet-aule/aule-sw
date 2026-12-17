@@ -35,6 +35,7 @@ import {
 } from "./session.ts";
 import {
   chooseMascot,
+  consentLocaleFrom,
   createStudent,
   forget,
   known,
@@ -650,7 +651,7 @@ export function createPlayground(
         entered = await signInWithEmail(settings, email, code, language, name, source);
       } catch (error) {
         if (!(error instanceof PlatformError) || error.status >= 500) throw error;
-        // A new address needs a name; a wrong or used code is refused.
+        // A platform from before 16 Dec 2026 needs a name for a new address (FIGMA.md D2); a wrong or used code is refused.
         if (error.status === 400 && error.message.includes("name")) return json(response, 400, { error: "name_needed" });
         return json(response, 403, { error: "wrong_code" });
       }
@@ -672,11 +673,12 @@ export function createPlayground(
     if (!token) return json(response, 401, { error: "not_signed_in" });
     if (path === "/api/student") {
       const profile = profileFrom(body);
+      const locale = consentLocaleFrom(body.consent_locale);
       // Nothing is created without the guardian's explicit yes on the page.
-      if (!profile || body.consent !== true) return json(response, 400, { error: "bad_request" });
+      if (!profile || locale === null || body.consent !== true) return json(response, 400, { error: "bad_request" });
       const who = await account(settings, token);
       try {
-        return json(response, 201, await createStudent(settings, token, who.familyId, profile));
+        return json(response, 201, await createStudent(settings, token, who.familyId, profile, locale));
       } catch (error) {
         const refused = nameAnswer(error);
         if (refused) return json(response, 422, { error: refused });
@@ -773,6 +775,9 @@ export function createPlayground(
     } catch (error) {
       // The family's plan has no session left now; the platform says which limit.
       if (error instanceof PlatformError && error.status === 402) {
+        // Today's free minutes are used across Aule: as with a full service,
+        // nothing was opened, so this attempt is not one of the day's sessions.
+        if (error.message === "free_today_full" && !settings.freeAccess) daily.undo(token);
         return json(response, 402, { error: "plan_limit", reason: error.message });
       }
       // Every place is taken: nothing was opened, so this attempt is not one of

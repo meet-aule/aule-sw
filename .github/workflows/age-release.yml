@@ -1,0 +1,72 @@
+name: New age release
+
+# The backups encrypt with one age release, pinned in infra/server/age.version, and the
+# private infrastructure repository installs the same pin on its machines. Each week this
+# compares the pin with age's latest release and, when that is newer, opens an issue to move
+# both pins, unless one with the same title is open. A change to this file runs it on its
+# pull request, which only reports.
+
+on:
+  schedule:
+    - cron: "41 8 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/age-release.yml
+
+permissions: {}
+
+concurrency:
+  group: age-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  watch:
+    name: age's latest release against the pin
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: infra/server
+          persist-credentials: false
+      - name: Compare, and open the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          pinned=$(sed -n 's/^AGE_VERSION=//p' infra/server/age.version)
+          latest=$(gh api repos/FiloSottile/age/releases/latest --jq .tag_name)
+          latest=${latest#v}
+          for version in "$pinned" "$latest"; do
+            if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::not a release version: '$version' (pin $pinned, latest $latest)"
+              exit 1
+            fi
+          done
+          if [ "$(printf '%s\n%s\n' "$pinned" "$latest" | sort -V | tail -n 1)" = "$pinned" ]; then
+            echo "age $pinned, the pin, is the latest release."
+            exit 0
+          fi
+          title="age $latest is out: bump the pin here and in the infra repo"
+          echo "::notice::$title (pinned: $pinned)"
+          if [ "$EVENT" = pull_request ]; then
+            echo "A pull request only reports; the weekly run opens the issue."
+            exit 0
+          fi
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 --json title --jq '.[].title')
+          if grep -Fxq -- "$title" <<<"$open"; then
+            echo "An open issue has that title already."
+            exit 0
+          fi
+          readme="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/infra/server/README.md#the-pinned-age"
+          body="age $latest is out (https://github.com/FiloSottile/age/releases/tag/v$latest); the backups pin $pinned.
+
+          1. Read its release notes for changes to keys, recipients or the command line.
+          2. Check its Sigsum proof as age's SIGSUM.md shows, and put the version and the sha256 of age-v$latest-linux-amd64.tar.gz in infra/server/age.version ($readme). CI runs the backup tests with it.
+          3. Move the private infrastructure repository's pin to the same version and sha256.
+          4. Once merged, install it on the server with infra/server/install-age.sh."
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"

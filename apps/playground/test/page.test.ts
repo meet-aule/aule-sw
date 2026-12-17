@@ -2,7 +2,7 @@
 // must never do again (an Andean layer, a font from elsewhere, a log line, a
 // module cycle, motion for those who asked for less) is checked here.
 import assert from "node:assert/strict";
-import { pageScript } from "./support/page-code.ts";
+import { functionsSource, pageScript } from "./support/page-code.ts";
 import { readdir, readFile } from "node:fs/promises";
 import { posix, sep } from "node:path";
 import { test } from "node:test";
@@ -13,6 +13,7 @@ import { testWindow } from "./support/dom.ts";
 import es from "../web/src/words/es.ts";
 import en from "../web/src/words/en.ts";
 import { createSignIn } from "../web/src/signin.ts";
+import { SCREENS } from "../web/src/steps.ts";
 
 const pub = new URL("../public/", import.meta.url);
 const files = await readdir(pub);
@@ -52,9 +53,10 @@ test("the Andean layer is gone, and the favicon and touch icons stay", () => {
   for (const trace of ["border-image", "--iron", "--parchment", ".dancers", "@keyframes jig", "signin-mascot"]) {
     assert.ok(!css.includes(trace), trace);
   }
-  // Pixel rendering is reserved for the session mascot and the lobby's reading cuy.
-  assert.equal(css.split("pixelated").length - 1, 2);
-  assert.match(css, /#a05-title::after \{[^}]*cuy-read\.png[^}]*image-rendering: pixelated;/);
+  // Pixel rendering is reserved for the faces. The lobby's corner had an old reading cuy beside the face
+  // the student chose, which read as a second Aule (AUL-59): it is gone.
+  assert.equal(css.split("pixelated").length - 1, 1);
+  assert.doesNotMatch(css, /#a05-title::after|cuy-read\.png/);
   assert.match(css, /\.face-box\.pixels > wobnimo-mascot \{[^}]*image-rendering: pixelated;/);
   assert.ok(!/class="dancers"|signin-tabs|signin-mascot/.test(html));
   assert.match(html, /<link rel="icon" href="icon\.svg"/);
@@ -464,6 +466,19 @@ test("a full service is said in calm words; a used free day is said as the plan'
   }
 });
 
+test("Aule's free minutes of the day used up is said as the plan's limits are: what happened and when to come back", () => {
+  // The platform's AULE_UNPAID_MINUTES_PER_DAY, every family's without a plan together, so it is not said as the family's own day.
+  assert.equal(es.plan.limit_free_today_full, "Por hoy ya no quedan sesiones gratis. Aule los espera mañana.");
+  assert.equal(en.plan.limit_free_today_full, "There are no free sessions left today. Aule will be here tomorrow.");
+  for (const [language, words] of [["es", es], ["en", en]] as const) {
+    const line = words.plan.limit_free_today_full;
+    // Calm, and nothing that reads as a bill: no price, plan or payment, and no number.
+    assert.doesNotMatch(line, /S\/|\d|plan|pag|pay|cobr|charg|suscri|subscri|[!¡]/i, language);
+    assert.match(line, language === "es" ? /mañana/ : /tomorrow/, language);
+    assert.notEqual(line, words.plan.limit_free_day_used, language);
+  }
+});
+
 test("the page's words for an ended trial and a used week are the plan's, and the cookie notice names the link's cookie", () => {
   for (const words of [es, en]) {
     assert.match(words.plan.limit_trial_used, /\b4\b/);
@@ -612,21 +627,28 @@ test("the child's microphone check stays on the device, without recording, recog
   }
 });
 
-test("a microphone A05 cannot use is said in a status line, and its button drawn as one that cannot be pressed (Pendiente 260:716)", () => {
+test("a microphone A05 cannot use is said in a status line, and its talk button cannot be pressed (Pendiente 260:716, D66)", () => {
   // The status line is in the tree before its words: never hidden, only empty.
   const status = html.match(/<p[^>]*\bid="check-status"[^>]*>/)?.[0] ?? "";
   assert.match(status, /role="status"/);
   assert.doesNotMatch(status, /\bhidden\b/);
-  assert.match(html, /<div id="level" class="level" aria-hidden="true">/);
   assert.match(html, /<wobnimo-mascot id="check-face"[^>]*aria-hidden="true"/);
-  // A microphone that cannot be used is not drawn as on and cannot be pressed: page-behaviour.test.ts runs
-  // showPreview; lobby-entry.test.ts runs a denied microphone through to typing; first-steps.test.ts
-  // holds the words for each cause.
-  assert.match(css, /\.round-toggle:disabled \{\s*border-style: dashed;/);
+  // The practice's button is the session's talk bar, its level along its foot, held by the space bar too; it
+  // starts unpressable, until the microphone answers. page-behaviour.test.ts runs showPreview and the check;
+  // lobby-entry.test.ts runs a denied microphone through to typing; first-steps.test.ts holds the words.
+  const talk = html.match(/<button[^>]*id="lobby-talk"[\s\S]*?<\/button>/)?.[0] ?? "";
+  assert.match(talk, /class="talk"/);
+  assert.match(talk, /aria-pressed="false"/);
+  assert.match(talk, /aria-keyshortcuts="Space"/);
+  assert.match(talk, /\bdisabled\b/);
+  assert.match(talk, /<span class="talk-level" aria-hidden="true"><span id="lobby-level"><\/span><\/span>/);
+  assert.match(css, /\.talk:disabled \{\s*background: var\(--line\);/);
+  // The check's line takes the teaching line's place, right above the bar, while it has one (D66).
+  assert.match(html, /<div class="lobby-say"><p class="ink-text lobby-teach" id="lobby-teach"><\/p><p class="check-status" id="check-status" role="status"><\/p><\/div>/);
+  assert.ok(html.indexOf('id="check-status"') < html.indexOf('id="lobby-talk"'), "above the bar");
+  assert.match(css, /\.lobby-say:has\(\.check-status:not\(:empty\)\) \.lobby-teach \{\s*visibility: hidden;/);
   assert.match(html, /id="join-status"[^>]*role="status"/);
 });
-
-// The sound test's chime cannot pass the microphone check for the child: page-behaviour.test.ts runs it.
 
 test("the talk bar keeps its label in a span of its own, next to its level, and its coach is a status above it", () => {
   const talk = html.match(/<button[^>]*id="talk"[\s\S]*?<\/button>/)?.[0] ?? "";
@@ -749,6 +771,30 @@ test("every signed-out visit uses the shared entry, with the email field beside 
   const entry = html.slice(html.indexOf('data-screen="p01"'), html.indexOf('data-screen="p03"'));
   assert.doesNotMatch(entry, /data-back/);
   assert.ok(entry.includes('id="email-start"') && entry.includes('data-google'));
+});
+
+test("signed out, the consent and the name may show and what is kept may not, and a visit still lands on the entry (AUL-59)", () => {
+  // screens.js's own rules, run against stand-ins: which side of signing in a screen shows on, where a
+  // visit lands, and what shows in place of a screen that cannot.
+  const router = (signed_in: boolean, consented = true) => runInNewContext(
+    `${functionsSource(scripts["screens.ts"], ["allowed", "landing", "settle"])}\n({ allowed, landing, settle })`,
+    {
+      SCREENS, account: { signed_in, providers: ["email"] }, signedIn: () => signed_in,
+      sections: new Set(Object.keys(SCREENS)), needs: new Map([["consent", () => consented]]),
+    },
+  );
+  const adding = ["p04", "p04-keep", "p10-name"];
+  const visitor = router(false);
+  assert.deepEqual(adding.map((id) => visitor.allowed(id)), [true, false, true]);
+  // What is kept, asked for signed out, gives way to the consent; so does the name until the consent is given.
+  assert.equal(visitor.settle("p04-keep"), "p04");
+  assert.equal(router(false, false).settle("p10-name"), "p04");
+  // Nobody signed out is sent to the consent yet: a visit lands on the entry, as before.
+  assert.equal(visitor.landing(), "p01");
+  // Signed in, a family adding a child has the three in a row, and a visit lands on its students.
+  const family = router(true);
+  assert.deepEqual(adding.map((id) => family.allowed(id)), [true, true, true]);
+  assert.equal(family.landing(), "home");
 });
 
 // Aule's logo as every wordmark holds it: named once, and sized in the markup so nothing moves as it loads.
@@ -1147,10 +1193,8 @@ test("a02 hands the browser to the child: first-steps.js's words in the child's 
 test("a child's screen says one short sentence an element, and what only an adult can fix has a line of its own (D33)", () => {
   const a05 = html.slice(html.indexOf('data-screen="a05"'), html.indexOf('<section class="screen" data-screen="session"'));
   assert.doesNotMatch(html, /Si el botón es de color/);
-  assert.match(a05, /<p class="ink-text" id="a05-text"><\/p>/, "A05's line is written from first-steps.js");
   // The round buttons say what they are, by first-steps.js's keys.
   for (const [id, on, off] of [
-    ["lobby-mic-text", "mic_on", "mic_off"],
     ["mic-text", "mic_active_short", "mic_off_short"],
   ]) {
     assert.match(html, new RegExp(`id="${id}" data-on="${on}" data-off="${off}"`), id);
@@ -1243,9 +1287,7 @@ test("the interview is offered on the home after the first session, and its save
 
 test("each new state of the first steps names where it comes from in the Figma, or says it is web-only", () => {
   const a05 = scripts["screens/DeviceLobby/DeviceLobby.tsx"];
-  assert.match(a05, /Pendiente · Sesión del alumno 260:654 \(the bar and its line\), 260:716 \(blocked\)/);
-  assert.match(a05, /web-only state of A05 \(260:654\): the check/);
-  assert.match(a05, /web-only state of A05: the sound test, a device link \(410:1375\)/);
+  assert.match(a05, /Step 2 \(AUL-59, D66\): how to talk with Aule/);
   const session = scripts["screens/LiveSession/LiveSession.tsx"];
   assert.match(session, /A16 Hola, soy Aule \(no longer in the file, only in its version history; no Vigente counterpart\), first run/);
   assert.match(session, /web-only state of the session: Aule did not arrive/);
@@ -1276,8 +1318,10 @@ test("the session puts Aule's face in its card and what it draws on a whiteboard
   // (board-focus.ts moves the first two into the third), and the exercise's card.
   const board = document.querySelector("#whiteboard.whiteboard");
   assert.ok(board);
-  // After them, the homework the student approved and the tile that swaps it with the board (D59).
-  assert.deepEqual(Array.from(board.children, child => child.id || child.className), ["session-notice", "work", "tools-tab", "tools", "homework-big", "board-swap"]);
+  // Before the tab, "Actualizar pizarra", a temporary patch (app.ts, refreshBoard), which hangs at the
+  // frame's left as the tab hangs in its middle. After them, the homework the student approved and
+  // the tile that swaps it with the board (D59).
+  assert.deepEqual(Array.from(board.children, child => child.id || child.className), ["session-notice", "work", "board-reload", "tools-tab", "tools", "homework-big", "board-swap"]);
   assert.deepEqual(Array.from(board.querySelector(".session-notice")!.children, child => child.id || child.className), ["session-message", "session-help"]);
   assert.deepEqual(Array.from(board.querySelector(".work")!.children, child => child.id), ["stage", "board-controls", "board-focus", "card"]);
   // The stage holds the board and the camera with its title, its line and its two buttons, in
@@ -1297,8 +1341,8 @@ test("the session puts Aule's face in its card and what it draws on a whiteboard
   assert.match(bodyOf(scripts["app.ts"], "teardown"), /\$\("board-drawing"\)\.replaceChildren\(\)/);
   assert.doesNotMatch(session, /id="garden(?:-toggle)?"/);
   assert.ok(stage.querySelector("div.camera-view#camera-view[hidden]"));
-  // The camera tile, its sentence, the empty board's sentence and the ink sentence are gone.
-  for (const gone of ["board-empty", "camera-off", "tile-label", "pantalla de tinta", "Aquí verás lo que Aule te muestre"]) {
+  // The camera tile, its sentence, the empty board's sentence, the ink sentence and «Modo tinta» (D69) are gone.
+  for (const gone of ["board-empty", "camera-off", "tile-label", "pantalla de tinta", "Aquí verás lo que Aule te muestre", "Modo tinta", 'id="device"']) {
     assert.ok(!html.includes(gone), `index.html: ${gone}`);
   }
   // What the stage shows is run in page-behaviour.test.ts (showStage); a new exercise bringing the board
@@ -1306,9 +1350,17 @@ test("the session puts Aule's face in its card and what it draws on a whiteboard
   // While the camera shows, a drawing waits under it.
   // The same while the ways to take a photo of the homework show (D59).
   assert.match(css, /\.stage\[data-shows="camera"\] > \.board,\s*\.stage\[data-shows="choose"\] > \.board \{\s*display: none;/);
-  // «Modo tinta» is the team's: hidden in the markup, and among the tools when it shows (D32).
-  assert.match(session, /<button type="button" class="compact" id="device" aria-pressed="false" hidden data-i18n="session\.ink_off">/);
-  assert.ok(board.querySelector("#tools > button#device[hidden]"));
+  // The tools are the six tiles and nothing else: no switch for the team either (D69).
+  assert.equal(board.querySelectorAll("#tools > *").length, board.querySelectorAll("#tools > .board-tool[data-tool]").length);
+});
+
+test("the device panel's look stays in the build for the board gallery, though no session draws with it (D69)", () => {
+  // evals/board/gallery.ts draws each drawing's «aparato» column with the built page's four-greys
+  // filter, matched as it matches it, and its .board.device rules. CI does not run the gallery:
+  // this keeps a clean-up of what no session uses from taking them.
+  assert.match(html, /<filter id="four-greys"[\s\S]*?<\/filter>/);
+  assert.match(css, /\.board\.device \{[^}]*aspect-ratio: 800 \/ 480;/);
+  assert.match(css, /\.board\.device svg \{[^}]*filter: url\("#four-greys"\);/);
 });
 
 test("a session is left through the board's tools: «Terminar» is in the page for «Salir» to press, out of sight and of a keyboard's way (D58)", () => {
@@ -1456,7 +1508,8 @@ test("the session is the screen's height: the board's page scrolls inside its fr
     ['id="route"', 'id="whiteboard"'],
     ['id="whiteboard"', '<div class="work">'],
     ['<div class="work">', 'id="card"'],
-    ['id="card"', 'id="tools-tab"'],
+    ['id="card"', 'id="board-reload"'],
+    ['id="board-reload"', 'id="tools-tab"'],
     ['id="tools-tab"', 'id="tools"'],
     ['id="tools"', 'id="homework-big"'],
     ['id="homework-big"', 'id="board-swap"'],

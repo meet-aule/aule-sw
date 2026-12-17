@@ -109,7 +109,7 @@ const ALL_DRAWN_MS = 20_000;
 for (const language of ["es", "en"] as const) {
   test(`in ${language}, the latest session's mascot is chosen already, and a tap or the arrows choose another, which is kept`, async ({ page }) => {
     const seen = await openLobby(page, language, "rex");
-    const pets = page.getByRole("group", { name: language === "es" ? "¿Quién te acompaña hoy?" : "Who keeps you company today?" });
+    const pets = page.getByRole("group", { name: language === "es" ? "Elige la apariencia de Aule, tu tutor" : "Choose how Aule, your tutor, looks" });
     await expect(pets).toBeVisible();
     const radios = pets.getByRole("radio");
     const options = await radios.evaluateAll(elements => elements.map(element => {
@@ -140,11 +140,10 @@ for (const language of ["es", "en"] as const) {
     await page.locator("#pet-name-hop").click();
     await expect(page.locator("#lobby-check")).toBeVisible();
     await expect(pets).toBeHidden();
-    await expect(page.locator("#a05-title")).toHaveText(language === "es" ? "Prueba tu micrófono" : "Try your microphone");
+    await expect(page.locator("#a05-title")).toHaveText(language === "es" ? "Así hablas con Aule" : "This is how you talk to Aule");
     await expect.poll(() => page.evaluate(() => document.querySelector<HTMLInputElement>("#pets :checked")?.value)).toBe("hop");
     // Choosing keeps nothing yet; starting the session does.
     expect(seen.kept).toEqual([]);
-    await page.locator("#lobby-next").press("Enter");
     await page.locator("#join").press("Enter");
     await expect.poll(() => seen.kept).toEqual([{ student_id: "synthetic", mascot: "hop" }]);
     expect(seen.errors).toEqual([]);
@@ -247,7 +246,6 @@ test("where faces cannot be drawn, the names alone choose the mascot", async ({ 
   await expect(page.locator("#lobby-check")).toBeVisible();
   // The faces' step is hidden now, and its radio buttons out of the accessibility tree with it.
   await expect(page.locator('#pets input[value="axolotl"]')).toBeChecked();
-  await page.locator("#lobby-next").press("Enter");
   await page.locator("#join").press("Enter");
   await expect.poll(() => seen.kept).toEqual([{ student_id: "synthetic", mascot: "axolotl" }]);
   expect(seen.errors).toEqual([]);
@@ -272,7 +270,7 @@ for (const [name, way, button] of WAYS) {
       await expect(page.locator("#pets")).toBeHidden();
       await expect(page.locator('#pets input[value="cuy"]')).toBeChecked();
     } else {
-      await expect(page.getByRole("group", { name: "¿Quién te acompaña hoy?" })).toBeVisible();
+      await expect(page.getByRole("group", { name: "Elige la apariencia de Aule, tu tutor" })).toBeVisible();
       await expect(page.getByRole("radio", { name: "Cuy", exact: true })).toBeChecked();
       await toTheStart(page);
     }

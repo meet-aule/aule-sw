@@ -64,6 +64,8 @@ export function Playground() {
         <p id="message" className="message" role="alert" hidden></p>
         <div id="audio"></div>
 
+        {/* The device panel's four greys (.board.device). No session draws with them (FIGMA.md D69): the board
+             gallery reads this filter from the built page (evals/board/gallery.ts). */}
         <svg width="0" height="0" aria-hidden="true" focusable="false" className={styles.filters}>
           <filter id="four-greys" color-interpolation-filters="sRGB">
             <feColorMatrix type="saturate" values="0" />

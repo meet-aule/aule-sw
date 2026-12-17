@@ -135,13 +135,50 @@ test("on a 375 px phone Aule's card, the board, the conversation and the bar to 
   expect(widths.surface).toBeLessThanOrEqual(0);
 });
 
+// A temporary patch (app.ts, refreshBoard): "Actualizar pizarra" hangs from the board's frame at its
+// left, as the tab hangs in its middle, and covers nothing at any size a session is used at.
+test("Actualizar pizarra hangs under the board's left corner, clear of the tab, the surface, the bar and the conversation", async ({ page }) => {
+  await openSession(page);
+  const coarse = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);
+  const apart = (a: Box, b: Box) => right(a) <= b.x + 0.5 || right(b) <= a.x + 0.5 || bottom(a) <= b.y + 0.5 || bottom(b) <= a.y + 0.5;
+  const sizes = [[320, 568, false], [360, 584, false], [375, 553, false], [740, 360, false], [768, 1024, true], [1024, 768, true], [1280, 800, true], [1440, 900, true]] as const;
+  for (const [width, height, worded] of sizes) {
+    const name = `${width} × ${height}`;
+    await page.setViewportSize({ width, height });
+    const [board, surface, reload, tab, talk, chat, card] = await Promise.all(
+      ["#whiteboard", ".work", "#board-reload", "#tools-tab", "#talk", ".session-chat", "#avatar-card"].map((selector) => box(page, selector)),
+    );
+    // In the frame's left corner, hanging from its bottom edge beside the tab and as tall.
+    expect(reload.x, name).toBeGreaterThanOrEqual(board.x);
+    expect(reload.x - board.x, name).toBeLessThanOrEqual(8);
+    expect(Math.abs(reload.y - tab.y), name).toBeLessThan(1);
+    expect(Math.abs(reload.height - tab.height), name).toBeLessThan(1);
+    // Clear of the tab by 8 px at the least, and of the surface, the bar, the conversation and Aule's card.
+    expect(right(reload) + 8, name).toBeLessThanOrEqual(tab.x);
+    for (const [other, what] of [[surface, "the surface"], [talk, "the bar"], [chat, "the conversation"], [card, "Aule's card"]] as const) {
+      expect(apart(reload, other), `${name}: ${what}`).toBe(true);
+    }
+    // A finger's target: 44 px wide, and 44 px tall where a finger is the pointer, as the tab is.
+    expect(reload.width, name).toBeGreaterThanOrEqual(44);
+    if (coarse) expect(reload.height, name).toBeGreaterThanOrEqual(44);
+    const hit = await page.evaluate(() => {
+      const { left, top, width: wide, height: tall } = document.getElementById("board-reload")!.getBoundingClientRect();
+      return document.elementFromPoint(left + wide / 2, top + tall / 2)?.closest("button")?.id;
+    });
+    expect(hit, `${name}: nothing over it`).toBe("board-reload");
+    // Its words where the board has room for them beside the tab, its icon alone on a phone; named either way.
+    await expect(page.locator("#board-reload-label"), name).toBeVisible({ visible: worded });
+    await expect(page.locator("#board-reload"), name).toHaveAccessibleName(/^(Actualizar pizarra|Refresh board)$/);
+  }
+});
+
 test("held, the bar is copper with its level inside it, and the screen's parts are drawn flat", async ({ page }) => {
   await openSession(page);
   const talk = page.locator("#talk");
   await expect(talk).toHaveCSS("background-color", "rgb(20, 20, 20)");
   await page.evaluate(() => document.getElementById("talk")?.setAttribute("aria-pressed", "true"));
   await expect(talk).toHaveCSS("background-color", "rgb(154, 91, 46)");
-  const [bar, level] = await Promise.all(["#talk", ".talk-level"].map((selector) => box(page, selector)));
+  const [bar, level] = await Promise.all(["#talk", "#talk .talk-level"].map((selector) => box(page, selector)));
   expect(level.height).toBe(4);
   expect(level.x).toBeGreaterThan(bar.x);
   expect(right(level)).toBeLessThan(right(bar));
@@ -155,8 +192,12 @@ test("held, the bar is copper with its level inside it, and the screen's parts a
   });
   await expect(talk).toHaveCSS("background-color", "rgb(201, 195, 180)");
   // No gradient on the board's frame, its surface, its tab, the bar, the two cards or the box to
-  // type in and its arrow (FIGMA.md D58).
-  for (const selector of ["#whiteboard", ".work", "#tools-tab", "#talk", "#avatar-card", ".session-chat", "#type", "#type-send"]) {
+  // type in and its arrow (FIGMA.md D58); nor on "Actualizar pizarra", in the tab's own grey and
+  // without a shadow of its own.
+  for (const selector of ["#whiteboard", ".work", "#tools-tab", "#board-reload", "#talk", "#avatar-card", ".session-chat", "#type", "#type-send"]) {
     await expect(page.locator(selector), selector).toHaveCSS("background-image", "none");
   }
+  const tabColor = await page.locator("#tools-tab").evaluate((tab) => getComputedStyle(tab).backgroundColor);
+  await expect(page.locator("#board-reload")).toHaveCSS("background-color", tabColor);
+  await expect(page.locator("#board-reload")).toHaveCSS("box-shadow", "none");
 });

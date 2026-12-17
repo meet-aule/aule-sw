@@ -1,0 +1,175 @@
+"""The interview and the teacher share safety and playback, never a model request."""
+
+import json
+from types import SimpleNamespace
+
+import httpx2 as httpx
+import latency_harness as harness
+import pytest
+from anthropic import AsyncAnthropic
+from fakes import Delays, TurnPlan, World, words_of
+from livekit.agents import AgentSession, APIConnectOptions
+from livekit.agents.voice.agent_session import SessionConnectOptions
+from test_platform import SESSION, Recorder
+from test_prompt_delivery import Checker, Gates, blocks_of, response, screen
+
+from aule_agent import interview
+from aule_agent.platform import Platform
+from aule_agent.prompts import INSTRUCTIONS, response_language
+from aule_agent.providers import build_llm
+from aule_agent.tutor import Persona, Tutor
+
+
+async def test_a_voice_meeting_only_calls_the_model_for_an_authorized_aside(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    metadata = {**json.loads(harness.METADATA), "first_session": True, "progressive_board": True}
+    monkeypatch.setattr(harness, "METADATA", json.dumps(metadata))
+    with harness.offline({"AULE_EARLY_REPLY": "1"}):
+        world = World(seed=42, delays=Delays(scale=0.05), mix="engine")
+        world.platform.opening = [
+            {"say": "Synthetic opening?", "echoes": False, "choices": {"options": ["A", "B"]}}
+        ]
+        world.platform.scripted_turns = {
+            words_of(1): {"converse": "rapport"},
+            words_of(2): {"lines": [{"say": "Synthetic assessment?", "echoes": False}]},
+            words_of(3): {"lines": [{"say": "Synthetic follow-up?", "echoes": False}]},
+        }
+        world.plans[words_of(1)] = TurnPlan(reply="Gracias por contarme.")
+        turns = [
+            harness.Turn(1, "off_script", words_of(1), 0.4, 0.1),
+            harness.Turn(2, "scripted", words_of(2), 0.4, 0.1),
+            harness.Turn(3, "scripted", words_of(3), 0.4, 0.1),
+        ]
+        await harness.run_session(world, turns, gap=(0.05, 0.1))
+    assert not {"show_work", "show_photo", "answered"}.intersection(world.rpcs)
+    assert not world.answers_heard
+    assert world.platform.started_with == [""]
+    assert all(allowed for _, allowed in world.decided) and len(world.decided) == 3
+    assert any("Gracias por contarme." in text for text in world.approved)
+    spoken = " ".join(text for _, text in world.voiced)
+    assert spoken.count("Synthetic opening?") == 2
+    assert "Synthetic follow-up?" in spoken
+    assert any(json.loads(text).get("options") == ["A", "B"] for _, _, text in world.sent)
+    # LiveKit can open a connection by listing models. An actual prompt
+    # warm-up would appear here as a second, non-streamed messages request.
+    (call,) = world.model_calls
+    assert call.kwargs["stream"]
+    assert [tool["name"] for tool in call.kwargs["tools"]] == ["end_session"]
+
+
+@pytest.mark.parametrize("language", ["es", "en"])
+@pytest.mark.parametrize("after_history", [False, True])
+async def test_only_the_current_aside_and_end_tool_reach_the_provider(
+    language: str, after_history: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "synthetic-test-key")
+    requests: list[dict] = []
+
+    def send(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads(request.content))
+        return httpx.Response(
+            200, headers={"content-type": "text/event-stream"}, content=response()
+        )
+
+    platform = Platform(
+        SESSION,
+        Recorder(
+            {
+                "first_session": True,
+                "instructions": "Synthetic school method",
+                "script": {"lines": [{"say": "Synthetic opening?"}]},
+            },
+            {"lines": [{"say": "Synthetic question?"}]},
+            {"converse": "rapport"},
+            {"lines": [{"say": "Synthetic transition?"}]},
+            {"converse": "t1"},
+            {"lines": [{"say": "Synthetic measurement?"}]},
+            {"lines": [{"say": "Synthetic retry?"}]},
+        ),
+    )
+    assert await platform.start() == "" and platform.first_session
+
+    def unexpected_lesson(*args: object, **kwargs: object) -> None:
+        raise AssertionError("a first meeting entered the teaching path")
+
+    for method in (
+        "_teaching_tools",
+        "_read_board",
+        "_check_after_the_gates",
+        "_answered_on_the_board",
+    ):
+        monkeypatch.setattr(Tutor, method, unexpected_lesson)
+    tutor = Tutor(
+        language=language,
+        gates=Gates(),
+        context="Synthetic profile",
+        persona=Persona("Luna", "jugueton", "Synthetic teaching note"),
+        show=screen,
+        offer=screen,
+        checker=Checker(),
+        breaks=True,
+        early_reply=True,
+        engine=platform,
+        first_session=platform.first_session,
+    )
+    settings = SimpleNamespace(llm_model="claude-sonnet-5-5", notes_after_history=after_history)
+    async with AsyncAnthropic(
+        api_key="synthetic-test-key",
+        max_retries=0,
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(send)),
+    ) as client:
+        model = build_llm(settings, client=client)
+        options = SessionConnectOptions(llm_conn_options=APIConnectOptions(max_retry=0))
+        async with AgentSession(llm=model, user_away_timeout=None, conn_options=options) as session:
+            await session.start(agent=tutor, session_host=False)
+            await tutor.warm_the_model()
+            await tutor.plan("Synthetic late plan")
+            await tutor.advise("Synthetic guidance")
+            assert not await tutor.show_work(object())
+            assert await tutor.typed("Synthetic private answer") is None
+            assert not requests
+            for stage, words in (
+                (interview.Stage.RAPPORT, "¿Tienes una mascota?"),
+                (interview.Stage.T1, "¿Por qué hablamos de literatura?"),
+            ):
+                handle = await tutor.typed(words)
+                assert handle is not None
+                await handle
+                wire = requests[-1]
+                assert [tool["name"] for tool in wire["tools"]] == ["end_session"]
+                told = [block["text"] for block in wire["system"]]
+                messages = list(wire["messages"])
+                if after_history:
+                    told.append(messages.pop()["content"])
+                sent = "\n\n".join(told)
+                assert sent == interview.prompt(stage, language, "").text
+                assert sent.endswith(response_language(language))
+                assert INSTRUCTIONS not in sent and "Synthetic" not in sent
+                (question,) = messages
+                assert question["role"] == "user"
+                assert blocks_of(question) == [{"type": "text", "text": words}]
+                assert await tutor.typed("Synthetic answer") is None
+            assert await tutor.typed("¿Me das una pista?") is None
+            assert len(requests) == 2
+            assert requests[0]["system"] != requests[1]["system"]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"converse": "t2"},
+        {"converse": "Teach a lesson."},
+        {"converse": "rapport", "lines": [{"say": "Mixed response"}]},
+        {"converse": "t1", "closed": True},
+        {"converse": "rapport", "board_help": "explain"},
+    ],
+)
+async def test_only_a_recognized_interview_aside_can_open_a_model_turn(bad: dict) -> None:
+    platform = Platform(
+        SESSION,
+        Recorder({"first_session": True, "script": {"lines": [{"say": "Hello"}]}}, bad),
+    )
+    await platform.start()
+    result = await platform.said("Synthetic question?")
+    assert result and result.closed and result.lines and result.converse is None

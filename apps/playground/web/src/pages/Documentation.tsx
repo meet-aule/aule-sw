@@ -74,7 +74,7 @@ export function Documentation() {
               <ol>
                 <li data-i18n="docs.sign_in">Entra a Aule con tu cuenta familiar. La primera vez, revisa tu autorización, toca «Autorizo» y escribe el nombre o apodo del alumno.</li>
                 <li data-i18n="docs.choose">Elige al alumno y abre su sesión. Puede traer una tarea, preparar una evaluación, revisar una que ya dio o explorar un tema nuevo.</li>
-                <li data-i18n="docs.start">En «Antes de empezar», elige el animal que te acompaña, como el cuy o el gato; en «Prueba tu micrófono», habla y mira que la barra se mueva. También puedes empezar escribiendo si prefieres usar el teclado.</li>
+                <li data-i18n="docs.start">En «Antes de empezar», elige la apariencia de Aule, tu tutor, como el cuy o el gato; en «Así hablas con Aule», mantén presionada la barra espaciadora, o el botón en un celular, y di «Hola, Aule». También puedes empezar escribiendo si prefieres usar el teclado.</li>
               </ol>
             </section>
             <section aria-labelledby="conversation">

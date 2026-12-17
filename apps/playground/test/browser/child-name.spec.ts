@@ -22,11 +22,16 @@ async function openName(page: Page, plan = "free", onSave?: (attempt: number) =>
   return writes;
 }
 
-/** P04's box and «Autorizo», then «Ahora no» on what is kept (D61): the way to the name. */
+/**
+ * P04's box and «Autorizo», then «Ahora no» on what is kept (D61): the way to the name. As a keyboard goes: on a
+ * phone «Ahora no» sits where «Autorizo» was, and a tap there in the next screen's first moments is taken for a
+ * repeat of the last (D20), as it should be.
+ */
 async function authorize(page: Page) {
   await page.locator("#consent").press("Space");
-  await page.locator("#consent-ok").click();
-  await page.locator("#keep-no").click();
+  await page.locator("#consent-ok").press("Enter");
+  await expect(page.locator("#p04-keep-title")).toBeVisible();
+  await page.locator("#keep-no").press("Enter");
 }
 
 test("name feedback, the optional grade and Enter start the same single profile", async ({ page }) => {
@@ -66,13 +71,21 @@ test("name feedback, the optional grade and Enter start the same single profile"
     await page.locator("#child-name-form").evaluate((form: HTMLFormElement) => form.requestSubmit());
     await expect.poll(() => writes.length).toBe(1);
     expect(writes[0]).toEqual({
-      consent: true, name: "Mati Luz", grade: "P3", language: "en", interests: [], tone: "calido", note: "",
+      consent: true, consent_locale: "en-GB", name: "Mati Luz", grade: "P3", language: "en", interests: [], tone: "calido", note: "",
       remembers: false, keeps_transcripts: false,
     });
   } finally {
     pending.resolve();
   }
   await expect(page.locator('section[data-screen="a02"]')).toBeVisible();
+  // The parent is told to pass the device, and then the student is asked (AUL-59), both in the
+  // student's language, as the whole hand-off is.
+  await expect(page.locator("#a02-pass")).toHaveText("Pásale el dispositivo a Mati Luz");
+  await expect(page.locator("#a02-pass")).toBeFocused();
+  await expect(page.locator("#a02-title")).toHaveText("¿Eres Mati Luz?", { timeout: 10_000 });
+  await expect(page.locator("#a02-title")).toBeVisible();
+  await expect(page.locator("#a02-title")).toBeFocused();
+  await expect(page.locator("#a02-pass")).toBeHidden();
   expect(writes).toHaveLength(1);
 });
 
@@ -114,8 +127,10 @@ test("Back keeps an unfinished name and grade until the family returns home", as
   await page.locator("#child-name-form").evaluate((form: HTMLFormElement) => form.requestSubmit());
   await page.locator("#consent").press("Space");
   await page.locator("#child-name-form").evaluate((form: HTMLFormElement) => form.requestSubmit());
-  await page.locator("#consent-ok").click();
-  await page.locator("#keep-no").click();
+  // By the keyboard: on a phone «Ahora no» sits where «Autorizo» was (D20).
+  await page.locator("#consent-ok").press("Enter");
+  await expect(page.locator("#p04-keep-title")).toBeVisible();
+  await page.locator("#keep-no").press("Enter");
   await expect(name).toHaveValue("Mati_Luz");
   await expect(grade).toHaveValue("P3");
   await page.goBack();

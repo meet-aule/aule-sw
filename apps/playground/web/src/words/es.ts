@@ -32,7 +32,7 @@ export default {
     first: "Primera tutoría",
     sign_in: "Entra a Aule con tu cuenta familiar. La primera vez, revisa tu autorización, toca «Autorizo» y escribe el nombre o apodo del alumno.",
     choose: "Elige al alumno y abre su sesión. Puede traer una tarea, preparar una evaluación, revisar una que ya dio o explorar un tema nuevo.",
-    start: "En «Antes de empezar», elige el animal que te acompaña, como el cuy o el gato; en «Prueba tu micrófono», habla y mira que la barra se mueva. También puedes empezar escribiendo si prefieres usar el teclado.",
+    start: "En «Antes de empezar», elige la apariencia de Aule, tu tutor, como el cuy o el gato; en «Así hablas con Aule», mantén presionada la barra espaciadora, o el botón en un celular, y di «Hola, Aule». También puedes empezar escribiendo si prefieres usar el teclado.",
     conversation: "Voz y escritura",
     talk: "Para pedir una pista, cuéntale a Aule qué intentaste y en qué paso te quedaste. Si aparece la barra «Mantén pulsado para hablar», mantenla pulsada mientras explicas tu idea.",
     type: "Durante la tutoría también puedes escribir en la caja «Escríbele a Aule…». Desplázate hacia arriba para releer una respuesta y toca «Ir al último mensaje» para seguir la conversación.",
@@ -160,7 +160,7 @@ export default {
     "p06-grade": "Entrevista · grado",
     p06: "Entrevista · expectativas",
     p07: "Entrevista · gustos",
-    "p10-name": "¿Cómo lo llamamos?",
+    "p10-name": "¿Quién va a aprender con nosotros?",
     p14: "Revisa tu correo",
     p15: "Escríbenos",
     home: "Tus alumnos",
@@ -294,15 +294,15 @@ export default {
 
   // S13 Tu autorización: the guardian's consent and what is kept.
   consent: {
-    title: "Antes de empezar, tu autorización",
-    help: "Aule es un tutor por voz para tu hijo. Necesitamos tu permiso antes de crear su perfil.",
+    title: "Antes de empezar, necesitamos tu autorización",
+    help: "Aule es un tutor por voz para tu hijo. Con tu permiso creamos su perfil.",
     agree_guardian: "Soy su padre, madre o apoderado y autorizo que Aule",
     agree_voice: "procese su voz",
     agree_camera: "para conversar con él y, si usa la cámara,",
     agree_notebook: "las imágenes de su cuaderno",
     agree_purpose: "para revisar sus ejercicios.",
     // The optional choice on a screen of its own (D61): its question and its two answers, neither chosen for the parent.
-    keep_title: "¿Quieres que Aule recuerde lo que aprende y guarde por escrito sus conversaciones?",
+    keep_title: "¿Guardamos lo\u00a0que aprende y\u00a0sus conversaciones?",
     keep_yes: "Sí, guardar",
     keep_no: "Ahora no",
     keep_optional: "Opcional: recordar entre sesiones",
@@ -319,11 +319,11 @@ export default {
 
   // The child's name and grade, and the first session (in the place of P10 and S16).
   child: {
-    title: "¿Cómo quieres que lo llamemos?",
-    help: "Aule lo llamará así en sus sesiones. Basta un nombre corto o un apodo.",
+    title: "¿Quién va a aprender con nosotros?",
+    help: "Aule usará su nombre o apodo en las sesiones: basta uno corto.",
     name_label: "Su nombre o apodo",
     name_placeholder: "Ej.: Mati",
-    name_error: "Escribe cómo quieres que lo llamemos.",
+    name_error: "Escribe su nombre o un apodo.",
     name_refused: "Aule no puede usar ese nombre con un niño. Escribe otro: su nombre o un apodo.",
     grade_label: "¿En qué grado está?",
     grade_choose: "Elige su grado",
@@ -506,6 +506,9 @@ export default {
     limit_trial_used_app: "Usaste tus 4 sesiones gratis.",
     // Under free access, the day's ceiling: nothing is charged, today or tomorrow.
     limit_free_day_used: "Hoy tu familia ya usó todas sus sesiones. Aule los espera mañana, sin costo, como siempre.",
+    // Aule's free minutes of the day, every family's without a plan together
+    // (the platform's AULE_UNPAID_MINUTES_PER_DAY): what happened and when to come back.
+    limit_free_today_full: "Por hoy ya no quedan sesiones gratis. Aule los espera mañana.",
     limit_week_used: "Ya usaste las sesiones del plan Aule de estos 7 días. Cada una vuelve a los 7 días de usarla.",
     limit_trial_over: "Tu prueba venció. Mira «Pagos».",
     limit_trial_over_app: "Tu prueba venció.",
@@ -682,6 +685,8 @@ export default {
   // adult can fix has a line of its own, for them (*_help).
   first: {
     // a02: the question, with the student's name, its two tiles and the way back.
+    // For the parent, before the student is asked (AUL-59): it goes on its own.
+    handoff_pass: "Pásale el\u00a0dispositivo a {name}",
     handoff_title: "¿Eres {name}?",
     handoff_yes: "Sí, soy yo",
     handoff_no: "No soy yo",
@@ -718,13 +723,16 @@ export default {
     details_next: "Seguir",
     // A05: its title and line, and its round buttons with what each says it is.
     a05_title: "Antes de empezar",
-    a05_line: "Puedes hablar con Aule o escribirle.",
     // A05 in steps (D61): the second's title and the third's, and «Seguir» from one to the next.
-    mic_title: "Prueba tu micrófono",
+    // The microphone's step teaches the session's way to talk (AUL-59, D66).
+    mic_title: "Así hablas con Aule",
+    hold_key: "Mantén presionada la\u00a0barra\u00a0espaciadora y di «Hola,\u00a0Aule».",
+    hold_touch: "Mantén pulsado el\u00a0botón y di «Hola,\u00a0Aule».",
     ready_title: "Todo está listo",
     lobby_next: "Seguir",
     // A05's mascots (AUL-11): the question over them and each animal's name (mascots.js MASCOTS).
-    pets_title: "¿Quién te acompaña hoy?",
+    // Cesar's feedback of 15 Dec (AUL-59): the face chosen is how Aule, the tutor, looks.
+    pets_title: "Elige la apariencia de Aule, tu tutor",
     pet_cuy: "Cuy",
     pet_rex: "T. rex",
     pet_miso: "Gato",
@@ -738,14 +746,11 @@ export default {
     mic_permission: "Para hablar, permite el acceso al micrófono en tu navegador.",
     joining: "Abriendo la sesión…",
     mic_label: "Micrófono",
-    mic_on: "Tu micrófono está encendido.",
-    mic_off: "Tu micrófono está apagado.",
     mic_active_short: "Micrófono activo",
     mic_off_short: "Micrófono apagado",
     cam_label: "Cámara",
-    // A05's check: César's line under the bar (Pendiente 260:654), then what the status line says.
-    check_line: "Si la barra se mueve cuando hablas, Aule te escucha.",
-    check_prompt: "Di «Hola, Aule» y mira la barra.",
+    // A05's check, which hears only while the button is held: what the status line says.
+    check_prompt: "Sin soltar, di «Hola,\u00a0Aule».",
     check_heard: "Te escucho.",
     check_quiet: "Acércate un poco y habla como siempre.",
     check_other_app: "Si otra app está usando el micrófono, ciérrala y toca «Intentar otra vez».",
@@ -759,8 +764,6 @@ export default {
     mic_busy: "Otra app está usando el micrófono.",
     mic_busy_help: "Un adulto puede cerrarla y tocar «Intentar otra vez».",
     mic_unavailable: "Tu micrófono no está disponible.",
-    sound_test: "Probar el sonido",
-    sound_line: "Si no lo oíste, sube el volumen.",
     // A16 Hola, soy Aule, on a first run: César's AI disclosure, the one line of two sentences.
     intro_title: "Hola, mi nombre es Aule",
     intro_line: "Soy tu tutor. Soy una inteligencia artificial.",
@@ -1007,6 +1010,10 @@ export default {
     board_expanded: "Pizarra ampliada",
     board_shrink: "Volver a la tutoría",
     board_notes: "Apuntes de la pizarra",
+    // The button under the board's left corner that brings it up to date, a temporary patch (app.ts,
+    // refreshBoard), and its words while it works.
+    board_reload: "Actualizar pizarra",
+    board_reloading: "Actualizando…",
     // What the board's drawing is, as its accessible name says when it has no title (visuals/index.ts).
     board_kind_bar_chart: "Gráfico de barras",
     board_kind_bar_model: "Modelo de barras",
@@ -1111,8 +1118,6 @@ export default {
     route_done_other: "Ya hiciste {n} partes.",
     camera_on: "Cámara",
     camera_off: "Cámara apagada",
-    ink_on: "Modo tinta",
-    ink_off: "Modo tinta apagado",
     // Answering on the board (board-answer.ts, widgets/): the button that sends it, the line
     // when it did not reach Aule, and what a screen reader hears of each widget.
     answer_done: "Listo",

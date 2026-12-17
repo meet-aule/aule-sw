@@ -9,6 +9,7 @@ import {
   REVIEW,
   SCREENS,
   SEGMENTS,
+  afterConsent,
   codeDigits,
   defaultSubject,
   greeting,
@@ -75,6 +76,15 @@ test("the interview is for a child the family has, from the home, the grade firs
   assert.equal(SCREENS["p10-name"].needs, "consent");
   assert.ok(!("p12" in SCREENS));
   for (const [id, screen] of Object.entries(SCREENS)) assert.notEqual(screen.back, "p12", id);
+});
+
+test("the consent and the name show signed in or out, and what is kept is asked next of a family signed in only (AUL-59)", () => {
+  // A family adding a child and a new visitor, who gives the email after them, share these two alone.
+  assert.deepEqual(Object.keys(SCREENS).filter((id) => SCREENS[id].auth === "any"), ["p04", "p10-name"]);
+  assert.equal(SCREENS["p04-keep"].auth, "in");
+  // «Autorizo»: signed in, on to what is kept, as before; signed out, on to the name, and what is kept waits for the account.
+  assert.equal(afterConsent(true), "p04-keep");
+  assert.equal(afterConsent(false), "p10-name");
 });
 
 test("each tile of A04 asks for its kind, a review for a past exam and an undecided choice for no objective, and the server takes them all", () => {
@@ -299,7 +309,7 @@ test("P13 welcomes back only a browser that signed in before", () => {
 test("every screen has its surface, a way back that exists, and the Figma nodes it follows", () => {
   for (const [id, screen] of Object.entries(SCREENS)) {
     assert.ok(["paper", "ink"].includes(screen.surface), id);
-    assert.ok(["in", "out"].includes(screen.auth), id);
+    assert.ok(["in", "out", "any"].includes(screen.auth), id);
     if (screen.back) assert.ok(screen.back in SCREENS, `${id} goes back to ${screen.back}`);
     assert.ok(screen.nodes.length > 0 && screen.nodes.every((node) => /^\d+:\d+$/.test(node)), id);
   }

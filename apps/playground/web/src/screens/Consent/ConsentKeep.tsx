@@ -25,9 +25,9 @@ export function ConsentKeep() {
           <h2 className="question-title" id="p04-keep-title" tabIndex={-1} data-i18n="consent.keep_title">{t("consent.keep_title")}</h2>
           {/* What either answer is to: both buttons are described by it. */}
           <p className="question-help" id="keep-help">
-            <strong data-i18n="consent.keep_optional">{t("consent.keep_optional")}</strong>{" "}
+            <span data-i18n="consent.keep_optional">{t("consent.keep_optional")}</span>{" "}
             <span data-i18n="consent.keep_learning">{t("consent.keep_learning")}</span>{" "}
-            <strong data-i18n="consent.keep_written">{t("consent.keep_written")}</strong>{" "}
+            <span data-i18n="consent.keep_written">{t("consent.keep_written")}</span>{" "}
             <span data-i18n="consent.keep_session">{t("consent.keep_session")}</span>
           </p>
         </div>

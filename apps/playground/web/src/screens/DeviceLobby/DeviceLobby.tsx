@@ -1,9 +1,9 @@
 import styles from "../../Playground.module.css";
 import { MascotChoices } from "./MascotChoices.tsx";
 
-// A05 in three steps, one decision each (FIGMA.md D61): who keeps the student company, the
-// microphone, then «Empezar la sesión». app.ts shows one step at a time; each keeps the title,
-// which says the step it is.
+// A05 in two steps, one decision each (FIGMA.md D61, D64): how Aule looks, then the microphone, whose step
+// starts the session. app.ts shows one step at a time; each keeps the title, which says the step it is. A
+// session a reload left open has a last step of its own (D22).
 export function DeviceLobby() {
   return (
     <div className="ink-frame">
@@ -19,47 +19,37 @@ export function DeviceLobby() {
         <fieldset className="pets" id="pets">
           <MascotChoices />
         </fieldset>
-        {/* Step 2: the microphone alone. The browser is asked for it as this step shows, not before. */}
+        {/* Step 2 (AUL-59, D66): how to talk with Aule. The face chosen, large; a line that says to hold the space bar,
+             or the button where there are no keys, while talking; the button, the session's own talk bar; and the
+             check, which hears only while the button is held, as the session does: «Te escucho.» once a voice is
+             heard, a hint at a time when none is, or why the microphone cannot be used, then «Intentar otra vez». The
+             browser is asked for the microphone as this step shows, not before. The level, measured in this browser
+             and never sent or kept, runs along the button's foot. The words are first-steps.js's, in the student's
+             language. */}
         <div className="device-rows" id="lobby-check" hidden>
-          {/* Figma: Botón/Micrófono 193:709 (Encendido 193:705, Apagado 193:708); its Apagado when it is off;
-               disabled, with a dashed border (D14), while the microphone cannot be used */}
-          <div className="device-row">
-            <button type="button" className="round-toggle" id="lobby-mic" aria-pressed="true" aria-label="Micrófono" aria-describedby="lobby-mic-text">
-              <span className="icon" data-icon="mic" aria-hidden="true"></span>
-            </button>
-            <div className="device-says">
-              {/* What the button is now, in first-steps.js's words (data-on, data-off: their keys). */}
-              <p className="round-text" id="lobby-mic-text" data-on="mic_on" data-off="mic_off">Tu micrófono está encendido.</p>
-              {/* Figma: Pendiente · Sesión del alumno 260:654 (the bar and its line), 260:716 (blocked): the
-                   level of the microphone, measured in this browser and never sent or kept. */}
-              <div id="level" className="level" aria-hidden="true"><span></span></div>
-              <p className="level-line" id="level-line"></p>
+          <div className="mic-check" id="mic-check">
+            <div className="check-face face-box">
+              <wobnimo-mascot id="check-face" character="mochi" state="idle" floor="0" aria-hidden="true"></wobnimo-mascot>
             </div>
-            {/* Figma: web-only state of A05 (260:654): the check. A status line, with Aule's face (the
-                 session's mascot, the one chosen) beside it, says «Te escucho.» once a voice is heard, a hint
-                 at a time when none is, or why the microphone cannot be used; then «Intentar otra vez» (the
-                 device link 410:1375). The words are first-steps.js's, in the student's language. */}
-            <div className="mic-check" id="mic-check">
-              <div className="check-face face-box">
-                <wobnimo-mascot id="check-face" character="mochi" state="idle" floor="0" aria-hidden="true"></wobnimo-mascot>
-              </div>
-              <div className="check-words">
-                <p className="check-status" id="check-status" role="status"></p>
-                {/* What an adult can do about a microphone that cannot be used: under the child's line, in
-                     smaller type, and not a live region, since the line above is one (D33). */}
-                <p className="device-note check-help" id="check-help"></p>
-                <button type="button" className="ink-link" id="mic-retry" hidden>Intentar otra vez</button>
-              </div>
+            {/* The line that teaches, and in its place the check's while it has one: right above the bar, as
+                 the session's coach is, where a thumb on the bar does not cover it, and in one place, so the
+                 bar does not move under it when the check speaks. */}
+            <div className="lobby-say">
+              <p className="ink-text lobby-teach" id="lobby-teach"></p>
+              <p className="check-status" id="check-status" role="status"></p>
             </div>
           </div>
-          {/* Figma: web-only state of A05: the sound test, a device link (410:1375) by «Volver», on this step
-               only, that plays the chime Aule joins with; this line says so once it has. */}
-          <p className="device-note sound-line" id="sound-line" role="status"></p>
-        </div>
-        {/* Step 3: one line, and «Empezar la sesión» under it. */}
-        <div id="lobby-ready" hidden>
-          {/* One sentence (D33), first-steps.js's a05_line in the student's language, as A05's other words are. */}
-          <p className="ink-text" id="a05-text"></p>
+          <button type="button" className="talk" id="lobby-talk" aria-pressed="false" aria-keyshortcuts="Space" disabled>
+            <span className="icon" data-icon="mic" aria-hidden="true"></span>
+            <span id="lobby-talk-label">Mantén pulsado para hablar</span>
+            <span className="talk-level" aria-hidden="true"><span id="lobby-level"></span></span>
+          </button>
+          <div className="check-words">
+            {/* What an adult can do about a microphone that cannot be used: under the child's line, in
+                 smaller type, and not a live region, since the line above is one (D33). */}
+            <p className="device-note check-help" id="check-help"></p>
+            <button type="button" className="ink-link" id="mic-retry" hidden>Intentar otra vez</button>
+          </div>
         </div>
         {/* Figma: web-only state of A05 (260:654), for a session a reload left open, on the last step, which
              A05 goes straight to: the title asks «¿Seguimos donde nos quedamos?», this line takes the place
@@ -74,7 +64,6 @@ export function DeviceLobby() {
         <div className={styles.inkLinks}>
           {/* One step back; on the first, A05's own way back. */}
           <button type="button" className="ink-link" id="lobby-back">Volver</button>
-          <button type="button" className="ink-link" id="sound-test" hidden>Probar el sonido</button>
           {/* The web-only state's second way: the open session is closed first, then a new one starts. */}
           <button type="button" className="ink-link" id="restart" hidden>Empezar otra sesión</button>
         </div>

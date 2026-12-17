@@ -3,7 +3,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 async function openConsent(page: Page, language: "es" | "en") {
-  const saved: { consent: boolean; remembers: boolean; keeps_transcripts: boolean }[] = [];
+  const saved: { consent: boolean; consent_locale?: string; remembers: boolean; keeps_transcripts: boolean }[] = [];
   const student = { id: "synthetic", name: "Luz" };
   await page.route("**/api/account", (route) => route.fulfill({
     json: { signed_in: true, students: saved.length ? [student] : [] },
@@ -15,13 +15,13 @@ async function openConsent(page: Page, language: "es" | "en") {
   });
   await page.goto(`./?lang=${language}`);
   await expect(page.locator("#p04-title")).toHaveText(
-    language === "es" ? "Antes de empezar, tu autorización" : "Before we start, your authorisation",
+    language === "es" ? "Antes de empezar, necesitamos tu autorización" : "Before we start, we need your authorisation",
   );
   return saved;
 }
 
 for (const [language, keepOnSave] of [["es", false], ["en", true]] as const) {
-  test(`in ${language}, the consent comes alone, then what is kept, and the name screen sends the guardian's last answer`, async ({ page }) => {
+  test(`in ${language}, the consent comes alone, then what is kept, and the name screen sends the guardian's last answer and the language they read`, async ({ page }) => {
     const saved = await openConsent(page, language);
     const permission = page.locator("#consent");
     const next = page.locator("#consent-ok");
@@ -41,8 +41,8 @@ for (const [language, keepOnSave] of [["es", false], ["en", true]] as const) {
     // What is kept: a question and two answers, neither chosen for the parent.
     await expect(page.locator("#p04-keep-title")).toHaveText(
       language === "es"
-        ? "¿Quieres que Aule recuerde lo que aprende y guarde por escrito sus conversaciones?"
-        : "Would you like Aule to remember what they learn and keep a written record of their conversations?",
+        ? "¿Guardamos lo que aprende y sus conversaciones?"
+        : "Shall we keep what they learn and their conversations?",
     );
     await expect(yes).toHaveText(language === "es" ? "Sí, guardar" : "Yes, keep them");
     for (const answer of [yes, no]) await expect(answer).toHaveAttribute("aria-describedby", "keep-help");
@@ -70,7 +70,10 @@ for (const [language, keepOnSave] of [["es", false], ["en", true]] as const) {
     await page.locator("#child-later").click();
     await expect(page.locator('section[data-screen="home"]')).toBeVisible();
     expect(saved).toHaveLength(1);
-    expect(saved[0]).toMatchObject({ consent: true, remembers: keepOnSave, keeps_transcripts: keepOnSave });
+    // One request makes the child and records the consent, in the locale of the language P04 was read in.
+    expect(saved[0]).toMatchObject({
+      consent: true, consent_locale: language === "es" ? "es-PE" : "en-GB", remembers: keepOnSave, keeps_transcripts: keepOnSave,
+    });
     await page.locator("#add-student").click();
     await expect(permission).not.toBeChecked();
     await expect(next).toBeDisabled();
@@ -109,8 +112,8 @@ test("a double click on «Autorizo» leaves the question of what is kept unanswe
   await page.waitForTimeout(700);
   await expect(page.locator("#p04-keep-title")).toBeVisible();
   await expect(page.locator("#child-name")).toBeHidden();
-  // Answered on purpose, it goes on.
-  await page.locator("#keep-no").click();
+  // Answered on purpose, it goes on (by the keyboard: a tap where «Autorizo» was is still a repeat, D20).
+  await page.locator("#keep-no").press("Enter");
   await expect(page.locator("#child-name")).toBeVisible();
   expect(saved).toEqual([]);
 });

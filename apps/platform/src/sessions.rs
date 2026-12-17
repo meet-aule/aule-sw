@@ -224,6 +224,7 @@ pub async fn create_session(
         &body.audience,
         body.language,
         body.speech_locale,
+        // No device opens a session here: it is operated from the web (`surface`).
         None,
         objective,
         body.engine,
@@ -245,6 +246,8 @@ pub async fn open_session(
     audience: &str,
     language: Option<String>,
     speech_locale: Option<String>,
+    // The device that opens the session, which then is operated from it
+    // (`surface`); none for every other route.
     device_id: Option<Uuid>,
     objective: Option<Value>,
     // Whether the session engine was asked for. It runs the session only for
@@ -296,17 +299,26 @@ pub async fn open_session(
         }
         None => (false, false),
     };
-    // Asked for, and able to: a child, and an objective the engine's bank covers.
-    let runs_engine = engine
-        && child.is_some()
-        && engine::goal(state.bank.as_deref(), objective.as_ref(), &language).is_some();
+    let student = child.as_ref().filter(|_| audience == "child");
+    let meeting = match student {
+        Some(child) if state.config.first_session && language == "es" => {
+            engine::first::pick(state, &txn, child, objective.is_some()).await?
+        }
+        _ => None,
+    };
+    let guided = meeting.is_some();
+    let runs_engine = guided
+        || (engine
+            && child.is_some()
+            && engine::goal(state.bank.as_deref(), objective.as_ref(), &language).is_some());
     // The minute of the day where the family lives, for the engine's night (PAU-07).
     let local = crate::when::now() + Duration::minutes(i64::from(state.config.timezone_offset_minutes));
     let minute = u16::from(local.hour()) * 60 + u16::from(local.minute());
     // Read the policy once: the dispatch, browser, engine, supervisor and reconnects
     // for this room must agree even if staff change the policy before the pupil joins.
-    let student = child.as_ref().filter(|_| audience == "child");
-    let pace = SessionPace::for_student(&txn, student, &state.config).await?.within(cap);
+    // A guardian asked for it: held, as the operator's own are not, and opened by no device.
+    let by_guardian = held && device_id.is_none();
+    let pace = SessionPace::for_student(&txn, student, &state.config, by_guardian).await?.within(cap);
     let primary_pace = pace.primary.then_some(pace);
     let spanish_voice = if language == "es" { Some(crate::tutor_voice::chosen(&txn).await?) } else { None };
     // The provider the team chose to hear this family, read once as well: the
@@ -315,9 +327,10 @@ pub async fn open_session(
         Some(child) => crate::hearing::chosen(&txn, child.family_id).await?,
         None => None,
     };
-    let SessionPace { planned_minutes, limit_minutes, .. } = pace;
+    let SessionPace { planned_minutes, limit_minutes, first_hour, .. } = pace;
     let engine_plan = primary_pace.map(|pace| pace.planned_minutes);
     let engine_start = match (&child, runs_engine) {
+        _ if guided => meeting,
         (Some(child), true) => {
             let kept = match start_at {
                 Some(kept) => kept,
@@ -332,7 +345,7 @@ pub async fn open_session(
     // Last before the row, so the lock it takes is held only while the row is written.
     if held {
         let family_id = child.as_ref().map(|child| child.family_id);
-        crate::plans::hold(&txn, &state.config, family_id, crate::when::now()).await?;
+        crate::plans::hold(&txn, &state.config, family_id, limit_minutes, crate::when::now()).await?;
     }
     let session_id = Uuid::now_v7();
     let mut secret = [0u8; 32];
@@ -354,6 +367,7 @@ pub async fn open_session(
         engine_start: Set(engine_start),
         planned_minutes: Set(Some(planned_minutes as i32)),
         limit_minutes: Set(Some(limit_minutes as i32)),
+        first_hour: Set(Some(first_hour)),
         ..Default::default()
     })
     .exec_without_returning(&txn)
@@ -363,20 +377,26 @@ pub async fn open_session(
     // The room is opened here, with the tutor asked for in it, so that the
     // agent's token and the family's note reach the agent's job and nobody
     // else. The person's own token is only a key to the room.
-    let tutor = crate::families::tutor(child.as_ref());
     let mut dispatch_metadata = json!({
         "audience": audience,
         "language": language,
+        // Where the session is operated from, as the route that opened it set it.
+        "surface": crate::surface::Surface::opened_by(device_id).as_str(),
         "session_id": session_id,
         "platform_token": agent_token,
-        "progressive_board": progressive_board,
+        "progressive_board": progressive_board && !guided,
         "primary_pace": primary_pace,
         // Every session's own length, primary or not: the agent ends it then.
         "limit_minutes": limit_minutes,
-        "tutor_name": tutor["name"],
-        "tutor_persona": tutor["persona"],
-        "tutor_persona_note": tutor["note"],
     });
+    if guided {
+        dispatch_metadata["first_session"] = json!(true);
+    } else {
+        let tutor = crate::families::tutor(child.as_ref());
+        dispatch_metadata["tutor_name"] = tutor["name"].clone();
+        dispatch_metadata["tutor_persona"] = tutor["persona"].clone();
+        dispatch_metadata["tutor_persona_note"] = tutor["note"].clone();
+    }
     if let Some(voice) = spanish_voice {
         dispatch_metadata["spanish_tutor_voice"] = json!(voice);
     }
@@ -402,7 +422,7 @@ pub async fn open_session(
     }
 
     // The plan is written while the person connects, so nobody waits for it.
-    if let Some(child) = child {
+    if let Some(child) = child.filter(|_| !guided) {
         let state = state.clone();
         tokio::spawn(async move {
             if let Err(error) = prepare_brief(&state, session_id, &child, use_memory, planned_minutes).await {
@@ -434,6 +454,8 @@ pub async fn open_session(
         "expiresInSeconds": session_seconds,
         "optionalSeconds": primary_pace.map_or(0, |pace| (pace.limit_minutes - pace.planned_minutes) * 60),
         "engine": runs_engine,
+        // Whether it is a campaign family's first hour (`SessionPace::for_student`).
+        "first_hour": first_hour,
     }))
 }
 
@@ -441,6 +463,9 @@ pub async fn open_session(
 struct SessionPace {
     #[serde(skip)]
     primary: bool,
+    /// A campaign family's first session, as long as `AULE_FIRST_HOUR_MINUTES`.
+    #[serde(skip)]
+    first_hour: bool,
     planned_minutes: u32,
     limit_minutes: u32,
 }
@@ -458,9 +483,12 @@ impl SessionPace {
         db: &impl ConnectionTrait,
         student: Option<&Child>,
         config: &crate::config::Config,
+        // Whether a guardian asked for the session: no other may be a first hour.
+        by_guardian: bool,
     ) -> ApiResult<Self> {
         let default = Self {
             primary: false,
+            first_hour: false,
             planned_minutes: config.session_minutes,
             limit_minutes: config.session_minutes,
         };
@@ -469,7 +497,18 @@ impl SessionPace {
         let ceiling = config.primary_ceiling_minutes();
         if let Some(fixed) = crate::session_duration::saved(db, child.family_id).await? {
             let minutes = fixed.min(ceiling);
-            return Ok(Self { primary, planned_minutes: minutes, limit_minutes: minutes });
+            return Ok(Self { primary, first_hour: false, planned_minutes: minutes, limit_minutes: minutes });
+        }
+        // A campaign family's first session lasts its first hour, planned and at
+        // most, past the primary ceiling: the setting was checked at start
+        // against the agent's own and the engine's. A pupil keeps the primary
+        // mark, so the agent's primary pace has the hour whole, with no
+        // optional minutes.
+        if let Some(minutes) = config.first_hour_minutes
+            && by_guardian
+            && crate::plans::first_hour_left(db, child.family_id).await?
+        {
+            return Ok(Self { primary, first_hour: true, planned_minutes: minutes, limit_minutes: minutes });
         }
         if !primary {
             return Ok(default);
@@ -477,6 +516,7 @@ impl SessionPace {
         let settings = primary_pace::read(db, ceiling).await?;
         Ok(Self {
             primary,
+            first_hour: false,
             planned_minutes: settings.planned_minutes,
             limit_minutes: settings.planned_minutes + settings.extra_minutes,
         })
@@ -718,7 +758,9 @@ pub async fn plan_ahead(state: &AppState, session_id: Uuid) -> ApiResult<()> {
     }
     let use_memory = consent["memory"];
     let now = crate::when::now();
-    let minutes = SessionPace::for_student(&state.db, Some(&child), &state.config).await?.planned_minutes;
+    // Planned as the family would start it, on the web: its first hour while it has one.
+    let minutes =
+        SessionPace::for_student(&state.db, Some(&child), &state.config, true).await?.planned_minutes;
     let planning = planning_for(state, &child, session.objective, use_memory, now, minutes).await?;
     let key = planning.inputs().key();
     let (brief, written) = plan_from(state, session_id, &planning).await;
@@ -860,19 +902,10 @@ pub async fn agent_start(
             )));
         }
     };
-    // And never on a device: it has no camera to show the homework to. The web
-    // page has one, with the talk button or without it, so this is the
-    // platform's to decide and not the agent's.
-    let on_device = homework > 0
-        && session_row::Entity::find_by_id(session.id)
-            .select_only()
-            .column(session_row::Column::DeviceId)
-            .into_tuple::<Option<Uuid>>()
-            .one(&state.db)
-            .await?
-            .flatten()
-            .is_some();
-    let homework = if on_device { 0 } else { homework };
+    // And only where there is a camera to show the homework to, which a device
+    // has not. The web page has one, with the talk button or without it, so
+    // this is the platform's to decide and not the agent's.
+    let homework = if session.surface.camera() { homework } else { 0 };
     session_row::Entity::update_many()
         .col_expr(session_row::Column::Status, Expr::value("active"))
         .col_expr(session_row::Column::StartedAt, Expr::current_timestamp())
@@ -887,6 +920,20 @@ pub async fn agent_start(
         ));
     };
     let child = find_child(&state.db, child_id).await?;
+    // The gates use the name for redaction and the age or grade for safety.
+    // An interview stops here, before any teaching context is assembled.
+    let mut start = json!({
+        "session_id": session.id,
+        "instructions": "",
+        "student_name": child.nickname,
+        "student_age": child.age(crate::when::now()),
+        "student_grade": child.grade,
+    });
+    if session.first_session {
+        start["first_session"] = json!(true);
+        start["script"] = engine::open(&state, &session, 0).await?;
+        return Ok(Json(start));
+    }
     let deadline = tokio::time::Instant::now() + BRIEF_WAIT;
     let brief = loop {
         if let Some(brief) = brief_at_start(&state.db, session.id).await? {
@@ -922,21 +969,11 @@ pub async fn agent_start(
         .filter(session_row::Column::StartedAt.is_not_null())
         .count(&state.db)
         .await?;
-    let mut start = json!({
-        "session_id": session.id,
-        "instructions": instructions,
-        "brief": brief,
-        "tutor": crate::families::tutor(Some(&child)),
-        // For lines that are written, not generated. Never logged.
-        "student_name": child.nickname,
-        "session_number": session_number,
-        // The agent opens a session zero with its own written greeting.
-        "session_zero": zero,
-        // For the physical-safety gate, which judges for the child's age: the
-        // age from the year of birth, and the grade for when it is not known.
-        "student_age": child.age(crate::when::now()),
-        "student_grade": child.grade,
-    });
+    start["instructions"] = Value::String(instructions);
+    start["brief"] = json!(brief);
+    start["tutor"] = crate::families::tutor(Some(&child));
+    start["session_number"] = json!(session_number);
+    start["session_zero"] = json!(zero);
     // The engine opens its sessions itself: these are the tutor's first lines.
     if engine::runs(&session) {
         start["script"] = engine::open(&state, &session, homework).await?;
@@ -1142,7 +1179,10 @@ pub async fn agent_turns(
     if body.turns.len() > MAX_TURNS_PER_REQUEST {
         return Err(ApiError::bad_request("too many turns in one request"));
     }
-    let child_spoke = store_turns(&state.db, session.id, &session.language, &body.turns).await?;
+    // Guided interviews have no transcript, even temporarily. The math
+    // protocol counts turns in /said. Stop and safety reporting still run.
+    let child_spoke =
+        !session.first_session && store_turns(&state.db, session.id, &session.language, &body.turns).await?;
 
     // A session the engine runs is not read while it goes on: the engine
     // decides what the tutor does next, so advice would pull against it, and
@@ -1444,6 +1484,10 @@ pub struct FlagInput {
     gate: String,
     action: String,
     categories: Vec<String>,
+    /// The agent's number for this flag in the session: it sends a flag again
+    /// until it is taken, and the same number is kept once.
+    #[serde(default)]
+    seq: Option<u32>,
 }
 
 /// The agent reports that a safety gate stopped a turn: which gate, what it
@@ -1469,16 +1513,32 @@ pub async fn agent_flag(
     {
         return Err(ApiError::bad_request("a flag needs a known gate and action and 1 to 10 categories"));
     }
+    let seq = body
+        .seq
+        .map(i32::try_from)
+        .transpose()
+        .map_err(|_| ApiError::bad_request("a flag's seq is a number from 0 to 2147483647"))?;
     let txn = state.db.begin().await?;
-    session_flag::Entity::insert(session_flag::ActiveModel {
+    // A flag the agent sends again, because the answer to the first did not
+    // reach it, is kept once: the team and the family hear of it once.
+    let kept = session_flag::Entity::insert(session_flag::ActiveModel {
         session_id: Set(session.id),
+        seq: Set(seq),
         gate: Set(body.gate.clone()),
         action: Set(body.action.clone()),
         categories: Set(categories.clone()),
         ..Default::default()
     })
+    .on_conflict(
+        OnConflict::columns([session_flag::Column::SessionId, session_flag::Column::Seq])
+            .do_nothing()
+            .to_owned(),
+    )
     .exec_without_returning(&txn)
     .await?;
+    if kept == 0 {
+        return Ok(StatusCode::NO_CONTENT);
+    }
     if let Some(child_id) = session.child_id {
         let data = json!({
             "session_id": session.id,
@@ -1529,7 +1589,9 @@ pub async fn review_session(state: &AppState, session_id: Uuid) -> ApiResult<()>
     // to plan the next one from.
     let mut reviewed = false;
 
-    let turns = load_turns(&state.db, session.id).await?;
+    // The first meeting already has structured evidence and consent-checked
+    // memories. A transcript review must neither replace nor supplement them.
+    let turns = if session.first_session { vec![] } else { load_turns(&state.db, session.id).await? };
     let child_spoke = turns.iter().any(|turn| turn.role == "child");
     if let (Some(child_id), Some(llm), true) = (session.child_id, &state.llm, child_spoke) {
         let child = find_child(&state.db, child_id).await?;

@@ -41,6 +41,8 @@ Design notes, measurements and history that are not needed to build, run, test o
 
 A session is for a child unless the server that created the room marked it `{"audience": "operator"}` in the dispatch metadata. The platform asks for the tutor when it opens a session's room, so that metadata, with the agent's token for the platform, never reaches the person. Hosted rooms require `AULE_DISPATCH_KEY`, a separate 32-byte hex key shared with the platform. The agent opens the encrypted job for its assigned room before connecting and refuses malformed or unauthenticated jobs. A standalone operator demo can select a language and has no platform access. The tutor waits in the room for the person: nothing starts and nothing is said until they are in it. If LiveKit closes the room before anyone comes (30 seconds), the tutor only tells the platform the session ended (`device_offline`), so the family can start another at once. The agent refuses a child's session unless both safety gates are configured and their providers answer when it starts. In an operator's session (an adult on the team, through the [playground](../playground/README.md)) the gates that are configured run and the others are skipped.
 
+The dispatch also says where the session is operated from, as `surface`: `web`, a web page, or `device`, an Aule device signed in with its own key; the platform's route that opened the session sets it once. A dispatch without it, or with anything else, is `web`: the standalone playground's room and a platform older than this send none (`worker.session_surface`). The agent writes it in the log lines `session started`, `session usage`, `session timing`, `session audio link`, `session early replies`, `session voice ahead` and `session ended`, always as one of the two names, never as the dispatch wrote it. Nothing the tutor does depends on it yet. It is not sent with the session's numbers (below): of those, the platform keeps no text but the ones it names.
+
 The two gates:
 
 - **Content moderation** uses the selected provider and a short local list of phrases. OpenAI (`omni-moderation-latest`) is the default for existing installations. Select `AULE_MODERATION=jev` to use pinned `jev-1.14.0` with Aule's own questions. It checks what the person said before the tutor answers, and the tutor's whole reply before any of it is spoken. The two are not treated alike: the tutor's reply is filtered, and what a child says is not (see below). The list's swear words stop a reply of the tutor, so it holds only words that are swearing wherever they are said: everyday words in Peru such as "pita" (string), "pito" (a whistle), "chunga" (a joke) or "concha" (a shell) are not on it.
@@ -166,6 +168,19 @@ future family takes passes the input gates before it is judged
 (`Family.typed`). Logs carry the reason a response was refused and whether
 it was sent, never the answer or the verdict.
 
+## Guided first meeting
+
+A dispatch marked `first_session` uses the Mathematics protocol.
+The agent keeps the input and output gates, reads the platform's lines,
+and closes on the final line. An unavailable script ends the meeting.
+The platform can allow a brief aside during an interview. [Rapport and T1](PROMPTS.md#guided-first-meeting)
+have their own policies across subjects. Only `end_session` is available to
+the model. Options and visuals come from the script. The assessment
+never asks the conversational model to choose a question or score it.
+There is no transcript queue for these sessions. Stop signals and safety
+reports still travel on the usual channels. The feature is selected by the
+[platform](../platform/README.md#guided-first-meeting).
+
 ## A photo of the homework, read and accepted
 
 In a session the tutor runs, a screen can have a photo of the homework read
@@ -237,7 +252,7 @@ still waits.
 
 ## When a session ends
 
-The platform sets every session's length when it opens the room, and sends it in the dispatch as `limit_minutes`: the deployment's length, a primary pupil's plan with its extra minutes, or less when that is all a family has left. The agent ends a session it was dispatched by the platform at that limit, or at its own `AULE_SESSION_MAX_MINUTES` ceiling when that is shorter, and says beforehand that the end is near: five minutes before, or two in a session shorter than ten minutes. A dispatch without a whole number of minutes from 1 to 120 gets the ceiling, and the log says `the platform's session limit is not used`, as a warning, with why (`missing` or `malformed`) and the minutes used instead; never what the dispatch said.
+The platform sets every session's length when it opens the room, and sends it in the dispatch as `limit_minutes`: the deployment's length, a primary pupil's plan with its extra minutes, a campaign family's first hour (the platform's `AULE_FIRST_HOUR_MINUTES`), or less when that is all a family has left. The agent ends a session it was dispatched by the platform at that limit, or at its own `AULE_SESSION_MAX_MINUTES` ceiling when that is shorter, and says beforehand that the end is near: five minutes before, or two in a session shorter than ten minutes. A dispatch without a whole number of minutes from 1 to 120 gets the ceiling, and the log says `the platform's session limit is not used`, as a warning, with why (`missing` or `malformed`) and the minutes used instead; never what the dispatch said.
 
 Stopped (SIGTERM, as a deploy stops it), the worker takes no new session and lets each one in progress end, for at most the longest a session runs (120 minutes) and 15 minutes more, `DRAIN_SECONDS` in `worker.py`; then it closes those left. A deploy starts a second worker first, so that a new session always finds one ([infra/server/README.md](../../infra/server/README.md#deploying-the-tutor)).
 
@@ -382,7 +397,7 @@ Environment variables; `.env.example` at the repository root lists them all.
 | `AULE_ASSEMBLYAI_VOICE_ES` | Optional Spanish AssemblyAI voice for the worker, `aai-dalma` or `aai-ainhoa`. A linked session first uses a recognized `spanish_tutor_voice` from its platform dispatch. For an absent or unknown team choice the worker uses this variable, then `AULE_TTS_VOICE`, then Dalma. English and other providers use their usual voice. |
 | `AULE_LLM_MODEL` | Default `claude-haiku-5-5`, as in production, with thinking disabled for tutor replies. `claude-sonnet-5-5` is also set up to speak, thinking only between tool calls. |
 | `AULE_LANGUAGE` | `es` (default) or `en`; a session can ask for the other |
-| `AULE_SESSION_MAX_MINUTES` | Optional worker ceiling in minutes (1–120). A session the platform opened ends at its own `limit_minutes` when that is shorter ([When a session ends](#when-a-session-ends)). Without an override, a platform-dispatched primary session uses its own limit. Other sessions default to 15 minutes. |
+| `AULE_SESSION_MAX_MINUTES` | Optional worker ceiling in minutes (1–120). A session the platform opened ends at its own `limit_minutes` when that is shorter ([When a session ends](#when-a-session-ends)). Without an override, a platform-dispatched primary session uses its own limit. Other sessions default to 15 minutes. The platform reads the same setting, and with its `AULE_FIRST_HOUR_MINUTES` does not start unless this is set to at least as many minutes. |
 | `AULE_AGENT_NAME` | Default `aule-tutor` |
 | `AULE_PLATFORM_URL` | Optional. Where the [platform](../platform/README.md) is; without it the tutor has no memory of the student |
 | `AULE_EARLY_REPLY` | `1` asks the model for a turn's reply while the input gates still judge the turn, so the two waits overlap. Default: the model is asked once both gates let the turn through, as before. Not to be turned on before the maintainer changes AGENTS.md: see [Who it talks to](#who-it-talks-to) |

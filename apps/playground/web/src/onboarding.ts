@@ -3,8 +3,8 @@
 // if the family wants, the grade, on one screen that also starts the first
 // session (S16 folded in). The answers are held in this page's memory only,
 // never in the browser's storage, and reach the server in one request when
-// the name is saved: the server creates the child and then records the
-// consents, in that order.
+// the name is saved, and the platform in one too: the child and the consents
+// are written together, with the language the consent was read in.
 //
 // The interview (P05 to P07) is offered on the home after the first session,
 // for a child the family already has, and saved to their profile.

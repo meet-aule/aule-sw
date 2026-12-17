@@ -191,6 +191,9 @@ class RealFetchTests(unittest.TestCase):
         day.mkdir(parents=True)
         (day / "aule-20261130T122500Z.sql.gz").write_bytes(os.urandom(300_000))
         (day / "aule-20261130T122500Z.sql.gz.sha256").write_text("synthetic\n")
+        # An encrypted dump goes the same way, byte for byte.
+        (day / "aule-20261130T132500Z.sql.gz.age").write_bytes(os.urandom(300_000))
+        (day / "aule-20261130T132500Z.sql.gz.age.sha256").write_text("synthetic\n")
         (self.root / "state").mkdir()
         (self.root / "outside").mkdir()
         (self.root / "outside" / "private").write_text("not a backup\n")

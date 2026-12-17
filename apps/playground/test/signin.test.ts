@@ -14,6 +14,8 @@ const STUDENT = "01a1f5f4-ede7-7028-a524-9d8e2f36b92c";
 // Stands in for the platform: one guardian, whose students grow as they are created.
 const seen: { method: string; path: string; auth: string | undefined; body: unknown }[] = [];
 const students: { id: string; nickname: string }[] = [];
+// Whether the guardian gave their name; an account made without one is named after its address.
+let named = true;
 const platform = createServer(async (request, response) => {
   const chunks: Buffer[] = [];
   for await (const chunk of request) chunks.push(chunk as Buffer);
@@ -34,13 +36,13 @@ const platform = createServer(async (request, response) => {
   }
   if (request.headers.authorization !== `Bearer ${TOKEN}`) return answer(401, { error: { message: "who?" } });
   if (path === "/v1/me" && request.method === "GET") {
-    return answer(200, { guardian: { name: "Ana" }, family_id: "fam-1", children: students });
+    const guardian = named ? { name: "Ana" } : { name: "ana", name_given: false };
+    return answer(200, { guardian, family_id: "fam-1", children: students });
   }
   if (path === "/v1/families/fam-1/children") {
     students.push({ id: STUDENT, nickname: body.nickname });
     return answer(201, { id: STUDENT, nickname: body.nickname });
   }
-  if (path === `/v1/children/${STUDENT}/consents`) return answer(201, {});
   if (path === "/v1/sessions") return answer(201, { session_id: "s-1", serverUrl: "wss://x", token: "jwt", room: "r" });
   if (path === "/v1/auth/signout") return answer(204, {});
   if (path === `/v1/children/${STUDENT}` && request.method === "DELETE") {
@@ -106,6 +108,18 @@ test("a Google credential the platform accepts signs the person in with a cookie
   assert.ok(!JSON.stringify(body).includes(TOKEN));
 });
 
+test("a guardian who gave no name is told to the page with none, so the home greets them without one", async () => {
+  named = false;
+  try {
+    const response = await fetch(`${base}/api/account`, { headers: { Cookie: COOKIE } });
+    const body = (await response.json()) as { signed_in: boolean; name: string };
+    assert.equal(body.signed_in, true);
+    assert.equal(body.name, "");
+  } finally {
+    named = true;
+  }
+});
+
 test("a Google sign-in says the page's language, which a new account keeps; Spanish for none", async () => {
   for (const [sent, expected] of [["en", "en"], [undefined, "es"], ["fr", "es"]] as const) {
     seen.length = 0;
@@ -133,14 +147,11 @@ test("a student is created only signed in, with a name and the guardian's yes", 
   assert.equal(response.status, 201);
   assert.deepEqual(await response.json(), { id: STUDENT, name: "Liam" });
   assert.ok(seen.every((call) => call.auth === `Bearer ${TOKEN}`), "every call is the guardian's own");
-  // Nothing ticked, nothing kept: remembering is recorded only on the guardian's own yes.
+  // The voice consent goes with the child. Nothing answered of what is kept, nothing recorded for it:
+  // remembering is granted only on the guardian's own yes.
   assert.deepEqual(
-    seen.filter((call) => call.path.endsWith("/consents")).map((call) => call.body),
-    [
-      { purpose: "voice", granted: true, policy_version: "playground-2026-11-v8" },
-      { purpose: "memory", granted: false, policy_version: "playground-2026-11-v8" },
-      { purpose: "transcripts", granted: false, policy_version: "playground-2026-11-v8" },
-    ],
+    seen.filter((call) => call.method === "POST").map((call) => [call.path, (call.body as { consents?: unknown }).consents]),
+    [["/v1/families/fam-1/children", { voice: true, policy_version: "playground-2026-11-v8" }]],
   );
 });
 
