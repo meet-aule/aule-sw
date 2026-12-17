@@ -24,6 +24,7 @@ test("the plan a family selects is the one it authorizes and sends to checkout",
   } }));
   await page.route("**/api/billing/subscribe", (route) => route.fulfill({ json: {} }));
   await page.goto("./");
+  if (page.viewportSize()!.width < 720) await page.locator("#family-toggle").click();
   await page.getByRole("link", { name: "Pagos", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Mi plan y mis pagos" })).toBeFocused();
   const plans = page.getByRole("group", { name: "Planes disponibles" });
@@ -59,6 +60,7 @@ test("a month paid at once is chosen, consented to on its own and sent to its ch
   } }));
   await page.route("**/api/billing/month", (route) => route.fulfill({ json: {} }));
   await page.goto("./");
+  if (page.viewportSize()!.width < 720) await page.locator("#family-toggle").click();
   await page.getByRole("link", { name: "Pagos", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Mi plan y mis pagos" })).toBeFocused();
   const ways = page.getByRole("group", { name: "¿Cómo quieres pagar?" });

@@ -55,7 +55,7 @@ test("the Andean layer is gone, and the favicon and touch icons stay", () => {
   }
   // Only faces and the family's sketches get the pixel treatment. Keep a second mascot out of the lobby (AUL-59).
   assert.equal(css.split("pixelated").length - 1, 2);
-  assert.match(css, /\.student-sketch \{[^}]*image-rendering: pixelated;[^}]*filter: url\(#flat\);/);
+  assert.match(css, /\.student-sketch,\s*\.student-add canvas \{[^}]*image-rendering: pixelated;[^}]*filter: url\(#flat\);/);
   assert.doesNotMatch(css, /#a05-title::after|cuy-read\.png/);
   assert.match(css, /\.face-box\.pixels > wobnimo-mascot \{[^}]*image-rendering: pixelated;/);
   assert.ok(!/class="dancers"|signin-tabs|signin-mascot/.test(html));
@@ -728,7 +728,7 @@ test("the family's pages share one sidebar of links, written once outside the sc
   // Hidden as written: no screen is the family's until a script says who is signed in.
   assert.match(aside, /^<aside [^>]*\shidden>/);
   assert.ok(html.indexOf(aside) < html.indexOf("<main>"), "before the screens, so it comes first for a keyboard");
-  assert.match(nav, /<nav aria-label="Familia" data-i18n-attr="aria-label:nav.label">/);
+  assert.match(nav, /<nav id="family-links" aria-label="Familia" data-i18n-attr="aria-label:nav.label">/);
   // Each page is a link with an address of its own: it opens in a new tab, and works as a link before any script runs.
   for (const [page, href, words] of [["home", "./", es.nav.home], ["billing", "?page=billing", es.nav.billing], ["account", "?page=account", es.nav.account]]) {
     assert.match(nav, new RegExp(`<a data-family-page="${page}" href="${href.replace("?", "\\?")}">\\s*<svg[^>]+aria-hidden="true"[^>]*>[\\s\\S]*?</svg>\\s*<span class="sr-only" data-i18n="nav.${page}">${words}</span>\\s*</a>`), page);
@@ -808,7 +808,7 @@ test("the wordmark is Aule's logo: one image named «Aule» at the head of every
   }
   // The paper screens and the purpose picker carry a wordmark. The family's five screens leave it to
   // the sidebar beside them, which has it at its head (D56).
-  assert.match(html, /<aside [^>]*id="family-sidebar"[^>]*>\s*<p class="wordmark">/);
+  assert.match(html, /<aside [^>]*id="family-sidebar"[^>]*>\s*<header class="family-bar">\s*<p class="wordmark">/);
   const starts = [...html.matchAll(/<section class="[^"]*" data-screen="([\w-]+)" data-surface="(\w+)"/g)];
   assert.deepEqual(starts.map(([, id]) => id), Object.keys(SCREENS));
   starts.forEach(({ 1: id, 2: surface, index }, at) => {
@@ -1552,7 +1552,9 @@ test("the session is the screen's height: the board's page scrolls inside its fr
   assert.doesNotMatch(css, /max-height: 50vh/);
   const sticky = rules(css).filter(([, body]) => /position: sticky/.test(body)).map(([selector]) => selector).sort();
   assert.deepEqual(sticky, [
+    "#family-sidebar",
     ".board-answer > .keypad-field",
+    ".family-bar",
     ".whiteboard[data-review] .work > .board-controls",
   ]);
   // A card is always whole: it neither shrinks nor scrolls in a box of its own.

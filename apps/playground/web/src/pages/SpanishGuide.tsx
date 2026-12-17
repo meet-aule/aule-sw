@@ -88,7 +88,7 @@ export function SpanishGuide() {
         <h2 id="seguir-title"><span className={styles.guideNumber}>5</span>Dónde consultar tus pagos</h2>
         <p>
           {comment("web-payments")}
-          En la barra lateral, abre «Pagos» para ver tus opciones.
+          En la barra lateral o en el menú superior del celular, abre «Pagos» para ver tus opciones.
           {" "}{comment("free-access")}
           Mientras el acceso sea gratuito, no se inicia ningún cobro. La renovación mensual requiere tu autorización.
           {" "}{comment("/access")}

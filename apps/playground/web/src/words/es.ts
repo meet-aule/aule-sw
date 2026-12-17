@@ -390,6 +390,7 @@ export default {
 
   // The family's sidebar uses the same names for hover, keyboard and screen readers.
   nav: {
+    menu: "Menú de familia",
     profile: "Perfil",
     week: "Cada 7 días",
     plan: "Mi plan",
@@ -421,9 +422,7 @@ export default {
     wish: "11:11. ¿Quién pide un deseo?",
     pi: "¿Quién quiere un pedacito de π?",
     students: "Tus alumnos",
-    none: "Todavía no hay alumnos en tu cuenta. Agrega al primero para empezar.",
-    add: "+ Agregar un alumno",
-    add_first: "Agregar un alumno",
+    add: "Agregar un alumno",
     hello: "Hola, {name}.",
     hello_plain: "Hola.",
     tone: "tono {tone}",

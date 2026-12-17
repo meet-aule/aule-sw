@@ -17,6 +17,7 @@ async function openName(page: Page, plan = "free", onSave?: (attempt: number) =>
     return route.fulfill({ json: student });
   });
   await page.goto("./?lang=en");
+  await page.locator("#add-first").click();
   await authorize(page);
   await expect(page.locator("#child-name")).toBeVisible();
   return writes;
@@ -169,6 +170,7 @@ test("a signed-in family's permission, name and grade cannot follow another acco
   // Another tab can replace the session before this one ever sees a signed-out response.
   await page.route("**/api/account", (route) => route.fulfill({ json: { signed_in: true, name: "Other", students: [] } }));
   await page.reload();
+  await page.locator("#add-first").click();
   await expect(page.locator("#p04-title")).toBeVisible();
   await expect(page.locator("#consent")).not.toBeChecked();
   await authorize(page);
@@ -194,6 +196,7 @@ test("a signed-out registration survives a reload but a signed-in load discards 
   await resumeRegistration(page);
   await page.route("**/api/account", (route) => route.fulfill({ json: { signed_in: true, students: [], plan: { plan: "free" } } }));
   await page.reload();
+  await page.locator("#add-first").click();
   await expect(page.locator("#p04-title")).toBeVisible();
   await expect(page.locator("#consent")).not.toBeChecked();
   expect(await page.evaluate(() => sessionStorage.getItem("aule.new-child"))).toBeNull();
@@ -265,6 +268,7 @@ test("an expired sign-in clears the profile draft, in the tab too, and returns t
   // Signed in again, a reload finds nothing of it kept.
   await page.route("**/api/account", (route) => route.fulfill({ json: { signed_in: true, students: [], plan: { plan: "free" } } }));
   await page.reload();
+  await page.locator("#add-first").click();
   await expect(page.locator("#p04-title")).toBeVisible();
   await expect(page.locator("#consent")).not.toBeChecked();
 });

@@ -353,6 +353,7 @@ export default {
   },
 
   nav: {
+    menu: "Family menu",
     profile: "Profile",
     week: "Every 7 days",
     plan: "My plan",
@@ -383,9 +384,7 @@ export default {
     wish: "11:11. Who’s making a wish?",
     pi: "Who wants a slice of π?",
     students: "Your students",
-    none: "There are no students in your account yet. Add the first one to get started.",
-    add: "+ Add a student",
-    add_first: "Add a student",
+    add: "Add a student",
     hello: "Hello, {name}.",
     hello_plain: "Hello.",
     tone: "{tone} tone",

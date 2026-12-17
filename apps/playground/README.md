@@ -38,12 +38,18 @@ memories to one of twelve drawings. Only the drawing key reaches the home.
 Without a match or if the read fails, cards use drawings in list order.
 A 40 × 30 canvas uses the mascot’s flat palette filter. The card scales
 the drawing by two or three so its pixels stay square.
+The last card opens consent for another student. With no students an
+existing sign-in sees the same action across the whole row, with a
+translucent reading cuy. A new registration still enters consent directly.
+
 Neither the profile interests nor the tutor mascot chooses the drawing.
-The sidebar shows the plan balance above the profile. The profile
-opens the legal links, live build details and sign-out. Below 1024 px the
-balance fits beside the icons as a count, with details inside the profile.
-Hover or focus an icon with the keyboard to see its name. Escape dismisses
-the label or closes the profile. The account page groups language, stored
+The sidebar spans the page. Its links, plan balance and profile stay in
+view while the cards scroll. The profile opens the legal links, live build
+details and sign-out. Below 1024 px the profile shows a count and opens
+the full plan. From 720 to 1023 px, hover or focus an icon to see its name.
+Below 720 px the menu and profile open from a top bar, leaving the entire
+width for the page. Escape closes a menu or dismisses a label.
+The account page groups language, stored
 data and account erasure in three expandable rows. Erasure still requires
 the account email and a separate confirmation.
 

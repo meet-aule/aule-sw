@@ -19,6 +19,21 @@ const trigger = profile.querySelector("summary")!;
 const menu = $("profile-menu");
 const plan = $("family-plan");
 const wide = window.matchMedia("(min-width: 1024px)");
+const phone = window.matchMedia("(max-width: 719px)");
+const toggle = $("family-toggle");
+const nav = $("family-links");
+const expanded = () => toggle.getAttribute("aria-expanded") === "true";
+const collapse = () => toggle.setAttribute("aria-expanded", "false");
+
+toggle.addEventListener("click", () => {
+  profile.open = false;
+  toggle.setAttribute("aria-expanded", String(!expanded()));
+});
+phone.addEventListener("change", () => {
+  collapse();
+  profile.open = false;
+  if (phone.matches && nav.contains(document.activeElement)) toggle.focus();
+});
 
 function placePlan() {
   if (wide.matches) profile.before(plan);
@@ -49,7 +64,9 @@ function drawProfile() {
 }
 
 function closeOutside(event: Event) {
-  if (!profile.contains(event.target as Node)) profile.open = false;
+  const target = event.target as Node;
+  if (!profile.contains(target)) profile.open = false;
+  if (expanded() && !nav.contains(target) && !toggle.contains(target)) collapse();
 }
 document.addEventListener("pointerdown", closeOutside);
 document.addEventListener("focusin", closeOutside);
@@ -62,7 +79,7 @@ let focused: HTMLElement | null = null;
 
 function label() {
   const item = hovered ?? focused;
-  hint.hidden = !item || item.hidden || profile.open || wide.matches;
+  hint.hidden = !item || item.hidden || profile.open || wide.matches || phone.matches;
   if (!item || hint.hidden) return;
   const box = item.getBoundingClientRect();
   hint.style.left = `${box.right}px`;
@@ -107,10 +124,13 @@ document.addEventListener("keydown", (event) => {
   if (profile.open) {
     profile.open = false;
     trigger.focus();
+  } else if (expanded()) {
+    collapse();
+    toggle.focus();
   }
   dismiss();
 });
-sidebar.querySelector("nav")!.addEventListener("scroll", label);
+nav.addEventListener("scroll", label);
 document.defaultView?.addEventListener("resize", dismiss);
 
 function draw() {
@@ -139,6 +159,7 @@ for (const screen of [...links.map((link) => link.dataset.familyPage!), ...UNDER
   });
   onHide(screen, () => {
     dismiss();
+    collapse();
     profile.open = false;
     $("cookies").after(footer);
     sidebar.hidden = true;
@@ -154,6 +175,10 @@ sidebar.addEventListener("click", (event) => {
   event.preventDefault();
   const page = link.dataset.familyPage!;
   if (page !== current()) go(page);
+  else if (expanded()) {
+    collapse();
+    toggle.focus();
+  }
 });
 
 onLanguage(draw);

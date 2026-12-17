@@ -14,6 +14,7 @@ async function openConsent(page: Page, language: "es" | "en") {
     return route.fulfill({ json: student });
   });
   await page.goto(`./?lang=${language}`);
+  await page.getByRole("button", { name: language === "es" ? "Agregar un alumno" : "Add a student" }).click();
   await expect(page.locator("#p04-title")).toBeVisible();
   await expect(page.locator("#p04-title")).toHaveText(
     language === "es" ? "Antes de empezar, necesitamos tu autorización" : "Before we start, we need your authorisation",
@@ -82,7 +83,9 @@ for (const [language, keepOnSave] of [["es", false], ["en", true]] as const) {
     expect(saved[0]).toMatchObject({
       grade: "P4", consent: true, consent_locale: language === "es" ? "es-PE" : "en-GB", remembers: keepOnSave, keeps_transcripts: keepOnSave,
     });
-    await page.locator("#add-student").click();
+    await expect(page.locator("#student-list [data-student]")).toHaveCount(1);
+    await expect(page.locator(".student-add canvas")).toHaveCount(0);
+    await page.locator("#add-student").click({ position: { x: 20, y: 20 } });
     await expect(permission).not.toBeChecked();
     await expect(next).toBeDisabled();
   });
