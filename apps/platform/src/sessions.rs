@@ -299,16 +299,23 @@ pub async fn open_session(
         }
         None => (false, false),
     };
-    // Asked for, and able to: a child, and an objective the engine's bank covers.
-    let runs_engine = engine
-        && child.is_some()
-        && engine::goal(state.bank.as_deref(), objective.as_ref(), &language).is_some();
+    let student = child.as_ref().filter(|_| audience == "child");
+    let meeting = match student {
+        Some(child) if state.config.first_session && language == "es" => {
+            engine::first::pick(state, &txn, child, objective.is_some()).await?
+        }
+        _ => None,
+    };
+    let guided = meeting.is_some();
+    let runs_engine = guided
+        || (engine
+            && child.is_some()
+            && engine::goal(state.bank.as_deref(), objective.as_ref(), &language).is_some());
     // The minute of the day where the family lives, for the engine's night (PAU-07).
     let local = crate::when::now() + Duration::minutes(i64::from(state.config.timezone_offset_minutes));
     let minute = u16::from(local.hour()) * 60 + u16::from(local.minute());
     // Read the policy once: the dispatch, browser, engine, supervisor and reconnects
     // for this room must agree even if staff change the policy before the pupil joins.
-    let student = child.as_ref().filter(|_| audience == "child");
     // A guardian asked for it: held, as the operator's own are not, and opened by no device.
     let by_guardian = held && device_id.is_none();
     let pace = SessionPace::for_student(&txn, student, &state.config, by_guardian).await?.within(cap);
@@ -323,6 +330,7 @@ pub async fn open_session(
     let SessionPace { planned_minutes, limit_minutes, first_hour, .. } = pace;
     let engine_plan = primary_pace.map(|pace| pace.planned_minutes);
     let engine_start = match (&child, runs_engine) {
+        _ if guided => meeting,
         (Some(child), true) => {
             let kept = match start_at {
                 Some(kept) => kept,
@@ -369,7 +377,6 @@ pub async fn open_session(
     // The room is opened here, with the tutor asked for in it, so that the
     // agent's token and the family's note reach the agent's job and nobody
     // else. The person's own token is only a key to the room.
-    let tutor = crate::families::tutor(child.as_ref());
     let mut dispatch_metadata = json!({
         "audience": audience,
         "language": language,
@@ -377,14 +384,19 @@ pub async fn open_session(
         "surface": crate::surface::Surface::opened_by(device_id).as_str(),
         "session_id": session_id,
         "platform_token": agent_token,
-        "progressive_board": progressive_board,
+        "progressive_board": progressive_board && !guided,
         "primary_pace": primary_pace,
         // Every session's own length, primary or not: the agent ends it then.
         "limit_minutes": limit_minutes,
-        "tutor_name": tutor["name"],
-        "tutor_persona": tutor["persona"],
-        "tutor_persona_note": tutor["note"],
     });
+    if guided {
+        dispatch_metadata["first_session"] = json!(true);
+    } else {
+        let tutor = crate::families::tutor(child.as_ref());
+        dispatch_metadata["tutor_name"] = tutor["name"].clone();
+        dispatch_metadata["tutor_persona"] = tutor["persona"].clone();
+        dispatch_metadata["tutor_persona_note"] = tutor["note"].clone();
+    }
     if let Some(voice) = spanish_voice {
         dispatch_metadata["spanish_tutor_voice"] = json!(voice);
     }
@@ -410,7 +422,7 @@ pub async fn open_session(
     }
 
     // The plan is written while the person connects, so nobody waits for it.
-    if let Some(child) = child {
+    if let Some(child) = child.filter(|_| !guided) {
         let state = state.clone();
         tokio::spawn(async move {
             if let Err(error) = prepare_brief(&state, session_id, &child, use_memory, planned_minutes).await {
@@ -899,6 +911,20 @@ pub async fn agent_start(
         ));
     };
     let child = find_child(&state.db, child_id).await?;
+    // The gates use the name for redaction and the age or grade for safety.
+    // An interview stops here, before any teaching context is assembled.
+    let mut start = json!({
+        "session_id": session.id,
+        "instructions": "",
+        "student_name": child.nickname,
+        "student_age": child.age(crate::when::now()),
+        "student_grade": child.grade,
+    });
+    if session.first_session {
+        start["first_session"] = json!(true);
+        start["script"] = engine::open(&state, &session, 0).await?;
+        return Ok(Json(start));
+    }
     let deadline = tokio::time::Instant::now() + BRIEF_WAIT;
     let brief = loop {
         if let Some(brief) = brief_at_start(&state.db, session.id).await? {
@@ -934,21 +960,11 @@ pub async fn agent_start(
         .filter(session_row::Column::StartedAt.is_not_null())
         .count(&state.db)
         .await?;
-    let mut start = json!({
-        "session_id": session.id,
-        "instructions": instructions,
-        "brief": brief,
-        "tutor": crate::families::tutor(Some(&child)),
-        // For lines that are written, not generated. Never logged.
-        "student_name": child.nickname,
-        "session_number": session_number,
-        // The agent opens a session zero with its own written greeting.
-        "session_zero": zero,
-        // For the physical-safety gate, which judges for the child's age: the
-        // age from the year of birth, and the grade for when it is not known.
-        "student_age": child.age(crate::when::now()),
-        "student_grade": child.grade,
-    });
+    start["instructions"] = Value::String(instructions);
+    start["brief"] = json!(brief);
+    start["tutor"] = crate::families::tutor(Some(&child));
+    start["session_number"] = json!(session_number);
+    start["session_zero"] = json!(zero);
     // The engine opens its sessions itself: these are the tutor's first lines.
     if engine::runs(&session) {
         start["script"] = engine::open(&state, &session, homework).await?;
@@ -1154,7 +1170,10 @@ pub async fn agent_turns(
     if body.turns.len() > MAX_TURNS_PER_REQUEST {
         return Err(ApiError::bad_request("too many turns in one request"));
     }
-    let child_spoke = store_turns(&state.db, session.id, &session.language, &body.turns).await?;
+    // Guided interviews have no transcript, even temporarily. The math
+    // protocol counts turns in /said. Stop and safety reporting still run.
+    let child_spoke =
+        !session.first_session && store_turns(&state.db, session.id, &session.language, &body.turns).await?;
 
     // A session the engine runs is not read while it goes on: the engine
     // decides what the tutor does next, so advice would pull against it, and
@@ -1561,7 +1580,9 @@ pub async fn review_session(state: &AppState, session_id: Uuid) -> ApiResult<()>
     // to plan the next one from.
     let mut reviewed = false;
 
-    let turns = load_turns(&state.db, session.id).await?;
+    // The first meeting already has structured evidence and consent-checked
+    // memories. A transcript review must neither replace nor supplement them.
+    let turns = if session.first_session { vec![] } else { load_turns(&state.db, session.id).await? };
     let child_spoke = turns.iter().any(|turn| turn.role == "child");
     if let (Some(child_id), Some(llm), true) = (session.child_id, &state.llm, child_spoke) {
         let child = find_child(&state.db, child_id).await?;

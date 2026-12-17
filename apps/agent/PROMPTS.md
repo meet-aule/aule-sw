@@ -7,12 +7,13 @@ what the student said or what the engine intends to say.
 
 ## Inventory
 
-These are eight system-prompt functions, not eight blocks concatenated into one call.
+Each row names a separate model task. The agent picks the policy for the current turn.
 Model names below are source defaults; environment overrides can change routing.
 
 | Function | Source | Default model | Output contract |
 |---|---|---|---|
 | Spoken tutor | [prompts.py](src/aule_agent/prompts.py), assembled by [tutor.py](src/aule_agent/tutor.py) | Haiku 5.5, thinking disabled (Sonnet 5.5 is also set up) | Final language rule: Peruvian Spanish (`es`) or English (`en`), including screen text; language-practice examples may use the language being learned |
+| Rapport and T1 asides | [interview.py](src/aule_agent/interview.py) | Same voice model | One brief spoken answer under the selected interview policy. The script owns the next question. |
 | Session plan | [supervisor::plan](../platform/src/supervisor.rs) | Haiku 5.5, low effort | Structured JSON; internal prose in English |
 | Live guidance | [supervisor::watch](../platform/src/supervisor.rs) | Haiku 5.5 | Structured JSON; internal prose in English |
 | Session review | [supervisor::review](../platform/src/supervisor.rs) | Haiku 5.5, high effort | Structured JSON; parent summary in the profile language, memories in the language spoken, internal next step in English |
@@ -27,6 +28,21 @@ reading (`TOLD_FILTER`), and two English experiment prompts: the
 [pedagogy judge](evals/pedagogy/evaluate.py) and [candidate proposer](evals/pedagogy/autonomous.py).
 OpenAI moderation uses a classifier endpoint, without an authored system prompt.
 Do not translate classifier labels, JSON keys, enums or tool identifiers.
+
+## Guided first meeting
+
+A meeting uses the same script transport as a lesson. For a meeting only,
+`converse` selects a local policy for one turn. The only keys are `rapport`
+(interests) and `t1` (experiences across subjects). An unknown key ends the
+meeting with a fixed line. Assessment, transitions and closing use scripted
+lines and grant no model turn.
+
+The model gets the current question after both input gates, the interview
+policy and the output language. The only tool is `end_session`. The gates
+keep their own conversation context. The teaching prompt, lesson tools,
+student profile, prior answers, camera and supervisor notes stay outside
+this request. [Delivery tests](tests/test_interview.py) inspect both languages,
+both placements of the language rule and a simulated voice session.
 
 ## Tutor composition
 

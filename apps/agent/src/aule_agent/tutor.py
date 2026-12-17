@@ -67,6 +67,7 @@ from . import (
     farewell,
     homework_math,
     homework_sheet,
+    interview,
     right_answer,
     visuals,
 )
@@ -325,6 +326,8 @@ class _Turn:
     passed: bool = False
     # Its words, once they passed every gate, when they may be checked.
     words: str = ""
+    # Permission for this turn alone. A new scripted turn cannot inherit it.
+    aside: interview.Stage | None = None
     check: TurnCheck | None = None
     view: board.View | None = None
     board_read: bool = False
@@ -1278,6 +1281,7 @@ class Tutor(Agent):
         session_number: int | None = None,
         session_zero: bool = False,
         engine: Engine | None = None,
+        first_session: bool = False,
         reader: Reader | None = None,
         breaks: bool = False,
         timing: Timing | None = None,
@@ -1306,8 +1310,15 @@ class Tutor(Agent):
         # reads a photo of the homework for it when it waits for one.
         # `persona` is the tutor's name, tone preset and (already-moderated)
         # family note; the default leaves the prompt exactly as written.
+        if first_session:
+            if engine is None:
+                raise ValueError("a guided first session needs its script")
+            # Keep input devices, teaching context and checks out of every
+            # interview, even if the caller offered them for another course.
+            camera = board_exchange = reader = homework_model = checker = None
+            context, persona = "", None
+        self._first_session = first_session
         persona = persona or Persona()
-        instructions = INSTRUCTIONS
         # The checker hears one thing at a time. LiveKit runs the calls of one
         # step side by side, so without it an answer checked in the same step
         # as its exercise is posed could reach the platform first, and be
@@ -1332,11 +1343,140 @@ class Tutor(Agent):
         self._posed_elsewhere: int | None = None
         self._fixed_lines = frozenset(reply(key, language) for key in _NOT_THE_WORK)
 
+        @function_tool(raw_schema=END_SESSION)
+        async def end_session(raw_arguments: dict[str, object]) -> ToolResult | str:
+            return self._end_asked()
+
+        # Only the script can use screen callbacks in an interview. Do not
+        # construct lesson tools, a drill or a teaching prompt for it.
+        self._rules = ""
+        self._drill: drill.Drill | None = None
+        tools: list[llm.Tool] = []
+        if not first_session:
+            self._rules, tools, self._drill = self._teaching_tools(
+                gates, language, show, offer, checker, breaks
+            )
+        tools.append(end_session)
+        # Tone is subordinate by explicit policy, not by its position in the prompt.
+        self._context = context
+        self._tone = persona_notes(persona)
+        self._guidance = ""
+        # Whether the student heard a caring line in this session: the model
+        # is then told so (``safety.AFTER_A_CARING_LINE``), until the end.
+        self._cared = False
+        self._language = language
+        self._rules_for_talk = ""
+        self._engine = engine
+        self._base = self._prompt().system
+        super().__init__(instructions=self._instructions_now(), tools=tools)
+        self._gates = gates
+        self._camera = camera
+        # The short lines said while a tool works, one after the other, and
+        # whether this turn of the student still has one coming: a second tool
+        # in the same turn works in silence, or the lines would pile up.
+        self._meanwhiles = itertools.cycle(MEANWHILE)
+        self._meanwhile_due = True
+        # The same for the line said when the model fails, once a turn; the
+        # steps that failed in a row, and whether the model was given up on
+        # for the session, which then closes (``on_unavailable``).
+        self._hold_on_due = True
+        self._failures = 0
+        self._given_up = False
+        # Whether this turn of the student put something on the screen, and the
+        # kind of drawing the tutor last put there with what it holds (``backing``).
+        self._drew = False
+        self._showing: str | None = None
+        self._drawn: dict[str, object] | None = None
+        # The drawing up that takes an answer on the board, with its answer.
+        self._open_answer: board_answers.Open | None = None
+        self._end_near = frozenset(reply(key, language) for key in _END_NEAR)
+        # The frame taken when the student pressed the button, until it is used.
+        self._shown: rtc.VideoFrame | None = None
+        # The sheets of homework the student accepted (``homework_accepted``):
+        # the exercises of each, by the id of the message it is in the
+        # conversation. They are theirs for the rest of the session.
+        self._homework: dict[str, tuple[str, ...]] = {}
+        self._hazards_in_a_row = 0
+        # Told how sure the speech recognition was of each final transcript,
+        # and how long each stage of a push-to-talk turn took.
+        self._timing = timing
+        # A new hold may receive its first transcript only after release.
+        self._awaiting_final = True
+        # Whether a turn's reply is asked while the gates judge it, the reply
+        # asked so, and how many were taken and dropped (counts only).
+        self._asks_early = early_reply
+        self._early: EarlyReply | None = None
+        self.early_replies = {"used": 0, "dropped": 0}
+        # What the voice made ahead of it being said: the lines said while a
+        # tool works, made once, and with `voice_ahead` the first sentence of
+        # the reply the output gate is judging.
+        self._voice = voice
+        self._lines_voiced: dict[str, list[rtc.AudioFrame]] = {}
+        self._held: HeldVoice | None = None
+        # How often each was said, and how often a sentence was not (counts only).
+        self.voiced_ahead = {"sentences_said": 0, "sentences_dropped": 0, "lines_said": 0}
+        self._ahead = (
+            VoiceAhead(give=self._give_voice, approve=self._approve_voice, drop=self._drop_voice)
+            if voice is not None and voice_ahead
+            else None
+        )
+        # Which answer of the engine is being said. Lines of an older one stop
+        # as soon as a newer answer arrives.
+        self._script_turn = 0
+        # What the engine waits for, as its last answer said; and, while a
+        # photo of the homework is read, what is set once the engine has
+        # heard what it showed.
+        self._awaits: Awaits | None = None
+        # The engine's latest line that was heard to its end: said again in
+        # place of a reply of the model's that was nothing but a goodbye.
+        self._script_line: str | None = None
+        # The question of the engine's that the student has yet to answer.
+        self._open_question: str | None = None
+        # Whether the engine's own activity is over while the room stays
+        # open: the goodbye is then the model's to say.
+        self._script_over = False
+        self._reader = reader
+        self._reading: asyncio.Event | None = None
+        self._show = show
+        # Where answers to tap go, and those the model offered for the question
+        # it is about to ask, until that reply is over (``_after_the_question``).
+        self._offer = offer
+        self._asked: choices.Asked | None = None
+        self._right = right
+        self._model_done_at = 0.0
+        self._watches: set[asyncio.Task[None]] = set()
+        self._tutor_name = persona.name
+        self._student_name = student_name
+        self._session_number = session_number
+        self._session_zero = session_zero
+        # What closes the session when the student says goodbye, and when the
+        # model cannot answer any more; set by the worker, which owns the
+        # session's pace and its platform.
+        self.on_goodbye: Callable[[], None] | None = None
+        self.accept_extension: Callable[[str], bool] | None = None
+        self.on_unavailable: Callable[[], None] | None = None
+        # What hears that the student finished a turn, spoken or typed, before
+        # anything is decided about it: the pace counts it as their being
+        # there. It is told nothing of what was said.
+        self.on_heard: Callable[[], None] | None = None
+
+    def _teaching_tools(
+        self,
+        gates: Gates,
+        language: str,
+        show: Show | None,
+        offer: Offer | None,
+        checker: Checker | None,
+        breaks: bool,
+    ) -> tuple[str, list[llm.Tool], drill.Drill]:
+        """The teaching prompt and its capabilities are built together, only for lessons."""
+        instructions = INSTRUCTIONS
+
         @function_tool(raw_schema=comparison.SCHEMA)
         async def compare_numbers(raw_arguments: dict[str, object]) -> str:
             return comparison.compare(raw_arguments.get("left"), raw_arguments.get("right"))
 
-        tools = [compare_numbers]
+        tools: list[llm.Tool] = [compare_numbers]
         if show is not None:
             instructions = with_notes(instructions, SCREEN)
 
@@ -1590,115 +1730,8 @@ class Tutor(Agent):
                 self._open_answer = None
             return said
 
-        @function_tool(raw_schema=END_SESSION)
-        async def end_session(raw_arguments: dict[str, object]) -> ToolResult | str:
-            return self._end_asked()
-
-        tools += [pose_phrase, check_phrase, end_session]
-        # Tone is subordinate by explicit policy, not by its position in the prompt.
-        self._rules = instructions
-        self._context = context
-        self._tone = persona_notes(persona)
-        self._guidance = ""
-        # Whether the student heard a caring line in this session: the model
-        # is then told so (``safety.AFTER_A_CARING_LINE``), until the end.
-        self._cared = False
-        self._drill = practice
-        self._language = language
-        self._rules_for_talk = ""
-        self._engine = engine
-        self._base = self._prompt().system
-        super().__init__(instructions=self._instructions_now(), tools=tools)
-        self._gates = gates
-        self._camera = camera
-        # The short lines said while a tool works, one after the other, and
-        # whether this turn of the student still has one coming: a second tool
-        # in the same turn works in silence, or the lines would pile up.
-        self._meanwhiles = itertools.cycle(MEANWHILE)
-        self._meanwhile_due = True
-        # The same for the line said when the model fails, once a turn; the
-        # steps that failed in a row, and whether the model was given up on
-        # for the session, which then closes (``on_unavailable``).
-        self._hold_on_due = True
-        self._failures = 0
-        self._given_up = False
-        # Whether this turn of the student put something on the screen, and the
-        # kind of drawing the tutor last put there with what it holds (``backing``).
-        self._drew = False
-        self._showing: str | None = None
-        self._drawn: dict[str, object] | None = None
-        # The drawing up that takes an answer on the board, with its answer.
-        self._open_answer: board_answers.Open | None = None
-        self._end_near = frozenset(reply(key, language) for key in _END_NEAR)
-        # The frame taken when the student pressed the button, until it is used.
-        self._shown: rtc.VideoFrame | None = None
-        # The sheets of homework the student accepted (``homework_accepted``):
-        # the exercises of each, by the id of the message it is in the
-        # conversation. They are theirs for the rest of the session.
-        self._homework: dict[str, tuple[str, ...]] = {}
-        self._hazards_in_a_row = 0
-        # Told how sure the speech recognition was of each final transcript,
-        # and how long each stage of a push-to-talk turn took.
-        self._timing = timing
-        # A new hold may receive its first transcript only after release.
-        self._awaiting_final = True
-        # Whether a turn's reply is asked while the gates judge it, the reply
-        # asked so, and how many were taken and dropped (counts only).
-        self._asks_early = early_reply
-        self._early: EarlyReply | None = None
-        self.early_replies = {"used": 0, "dropped": 0}
-        # What the voice made ahead of it being said: the lines said while a
-        # tool works, made once, and with `voice_ahead` the first sentence of
-        # the reply the output gate is judging.
-        self._voice = voice
-        self._lines_voiced: dict[str, list[rtc.AudioFrame]] = {}
-        self._held: HeldVoice | None = None
-        # How often each was said, and how often a sentence was not (counts only).
-        self.voiced_ahead = {"sentences_said": 0, "sentences_dropped": 0, "lines_said": 0}
-        self._ahead = (
-            VoiceAhead(give=self._give_voice, approve=self._approve_voice, drop=self._drop_voice)
-            if voice is not None and voice_ahead
-            else None
-        )
-        # Which answer of the engine is being said. Lines of an older one stop
-        # as soon as a newer answer arrives.
-        self._script_turn = 0
-        # What the engine waits for, as its last answer said; and, while a
-        # photo of the homework is read, what is set once the engine has
-        # heard what it showed.
-        self._awaits: Awaits | None = None
-        # The engine's latest line that was heard to its end: said again in
-        # place of a reply of the model's that was nothing but a goodbye.
-        self._script_line: str | None = None
-        # The question of the engine's that the student has yet to answer.
-        self._open_question: str | None = None
-        # Whether the engine's own activity is over while the room stays
-        # open: the goodbye is then the model's to say.
-        self._script_over = False
-        self._reader = reader
-        self._reading: asyncio.Event | None = None
-        self._show = show
-        # Where answers to tap go, and those the model offered for the question
-        # it is about to ask, until that reply is over (``_after_the_question``).
-        self._offer = offer
-        self._asked: choices.Asked | None = None
-        self._right = right
-        self._model_done_at = 0.0
-        self._watches: set[asyncio.Task[None]] = set()
-        self._tutor_name = persona.name
-        self._student_name = student_name
-        self._session_number = session_number
-        self._session_zero = session_zero
-        # What closes the session when the student says goodbye, and when the
-        # model cannot answer any more; set by the worker, which owns the
-        # session's pace and its platform.
-        self.on_goodbye: Callable[[], None] | None = None
-        self.accept_extension: Callable[[str], bool] | None = None
-        self.on_unavailable: Callable[[], None] | None = None
-        # What hears that the student finished a turn, spoken or typed, before
-        # anything is decided about it: the pace counts it as their being
-        # there. It is told nothing of what was said.
-        self.on_heard: Callable[[], None] | None = None
+        tools.extend((pose_phrase, check_phrase))
+        return instructions, tools, practice
 
     def _goodbye(self, text: str) -> bool:
         """Whether this turn was the student's goodbye, and the session now closes."""
@@ -2560,6 +2593,8 @@ class Tutor(Agent):
         words, laid out as a reply is: the same prefix, then the notes with the
         output-language rule last. A failure only means the first reply writes
         them itself."""
+        if self._first_session:
+            return
         prompt = self._prompt()
         chat = llm.ChatContext(
             [
@@ -2586,6 +2621,12 @@ class Tutor(Agent):
         one request's own, before that rule: why its reply is asked again."""
         board_note = ""
         answered = self._turn_answered()
+        if self._first_session:
+            return interview.prompt(
+                answered.aside,
+                self._language,
+                MAY_BE_LEAVING if answered.leaving and not answered.end_asked else "",
+            )
         if self._board:
             turn = answered
             if turn.view and turn.board_help == "explain":
@@ -2632,6 +2673,9 @@ class Tutor(Agent):
         self._asked_by_the_engine(opening)
         if opening.lines:
             await self._say(opening.lines)
+            if opening.closed:
+                self.session.shutdown()
+                return
             self._voice_the_lines_ahead()
             return
         # A written greeting, said at once. It is judged like anything else
@@ -2831,6 +2875,17 @@ class Tutor(Agent):
             self._script_over = reply.over
             self._asked_by_the_engine(reply)
         rules = reply.converse if reply is not None else None
+        if self._first_session:
+            turn = self._turn_answered()
+            if reply is None or (rules is not None and rules not in interview.Stage):
+                await self._say_kept("tutor_unavailable", cut=False)
+                self.session.shutdown()
+                return True
+            if rules is not None:
+                turn.aside = interview.Stage(rules)
+                turn.words = text
+            # An interview key is never a note on the teaching prompt.
+            rules = None
         if (rules or "") != self._rules_for_talk:
             # What the model may do while the student talks changes with the
             # moment of the session (no hints in a measurement, for one). The
@@ -2870,6 +2925,26 @@ class Tutor(Agent):
         context.insert(message)
         await self.update_chat_ctx(context)
 
+    async def _after_input(
+        self, turn: _Turn, message: llm.ChatMessage
+    ) -> list[llm.ChatItem] | None:
+        """Route a gated voice or text turn. None means the turn is complete."""
+        words = message.text_content or ""
+        if await self._session_choice(words):
+            return None
+        if not self._first_session:
+            await self._read_board(turn)
+        if await self._scripted(words):
+            await self._keep(message)
+            return None
+        if self._first_session:
+            # Only an authorized aside reaches here. No lesson checks can
+            # evaluate the answer or add a tool result to the conversation.
+            turn.passed = True
+            return []
+        checked = await self._check_after_the_gates(turn, words)
+        return checked + await self._answered_on_the_board(turn)
+
     async def on_user_turn_completed(
         self, turn_ctx: llm.ChatContext, new_message: llm.ChatMessage
     ) -> None:
@@ -2886,7 +2961,8 @@ class Tutor(Agent):
         turn = self._starts_a_turn()
         self._reads_leaving(turn, new_message.text_content or "")
         # A spoken turn during a drill is the student's try (a typed one never comes here).
-        self._drill.took()
+        if self._drill is not None:
+            self._drill.took()
         self._drop_voice()
         if not self._board:
             self._ask_early(turn_ctx, new_message)
@@ -2898,15 +2974,9 @@ class Tutor(Agent):
             if self._given_up:
                 # The model cannot answer any more and the session is closing.
                 raise StopResponse()
-            if await self._session_choice(new_message.text_content or ""):
+            checked = await self._after_input(turn, new_message)
+            if checked is None:
                 raise StopResponse()
-            await self._read_board(turn)
-            if await self._scripted(new_message.text_content or ""):
-                # The engine answered; the model is not asked.
-                await self._keep(new_message)
-                raise StopResponse()
-            checked = await self._check_after_the_gates(turn, new_message.text_content or "")
-            checked += await self._answered_on_the_board(turn)
             self._note_reported(turn, new_message.id)
             if checked:
                 # A reply asked before the check cannot hold it: it is dropped
@@ -2958,14 +3028,8 @@ class Tutor(Agent):
         message = llm.ChatMessage(role="user", content=[text])
         if not await self._may_answer(self.chat_ctx.copy(), message):
             return None
-        if await self._session_choice(text):
+        if await self._after_input(turn, message) is None:
             return None
-        await self._read_board(turn)
-        if await self._scripted(text):
-            await self._keep(message)
-            return None
-        await self._check_after_the_gates(turn, text)
-        await self._answered_on_the_board(turn)
         # The message the gates judged, under an id of its own: as with a reply
         # asked with the text, the gates' history keeps theirs and the
         # conversation another. Made before the gates, it goes before the check.
@@ -3128,7 +3192,7 @@ class Tutor(Agent):
         the reader and never to the tutor's model, and the button is answered
         as soon as the reading has begun (``_look_at_the_homework``). A press
         while one is read is answered and changes nothing."""
-        if self._camera is None and photo is None:
+        if self._first_session or (self._camera is None and photo is None):
             return False
         if self._reading is not None and not self._reading.is_set():
             return True
@@ -3542,7 +3606,7 @@ class Tutor(Agent):
         """The student's audio on its way to speech to text. A copy of its last
         seconds is kept in memory only while a drill is open, for its measure."""
         async for frame in audio:
-            if self._drill.open:
+            if self._drill is not None and self._drill.open:
                 samples = np.frombuffer(frame.data, dtype=np.int16)[:: frame.num_channels]
                 self._drill.hear(samples.copy(), frame.sample_rate)
             yield frame
@@ -3630,6 +3694,10 @@ class Tutor(Agent):
         # A new step: what the voice was given for an earlier one is not said now.
         self._drop_voice()
         turn = self._turn_answered()
+        if self._first_session:
+            if turn is not self._turn or turn.aside is None or not turn.passed or turn.end_asked:
+                return
+            chat_ctx = interview.context(prompt.text, turn.words)
         unclear_amount = turn.check is not None and turn.check.kind == "unclear_amount"
         if unclear_amount or turn.homework_proposal or turn.board_reply:
 
@@ -3975,7 +4043,7 @@ class Tutor(Agent):
                 chars += len(said[-1])
                 called += [call.name for call in _calls_of(chunk)]
                 yield chunk
-        if tools and chars and "pose_exercise" not in called:
+        if tools and chars and self._checker is not None and "pose_exercise" not in called:
             # Beside the voice, which it never holds back: the student's
             # answer comes later, and its check waits for the checker's lock.
             self._in_background(self._pose_what_was_asked("".join(said)))

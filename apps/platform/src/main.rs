@@ -37,6 +37,7 @@ struct ContentManifest {
     /// its `subject`. Optional: a package without it loads as before.
     #[serde(default)]
     metodos: Option<ContentFile>,
+    sesion_cero: Option<ContentFile>,
 }
 
 #[derive(serde::Deserialize)]
@@ -50,6 +51,7 @@ struct ContentPackage {
     skills: Vec<learning::Skill>,
     explanations: Explanations,
     methods: learning::methods::Methods,
+    first_session: Option<aule_platform::engine::first::Program>,
 }
 
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
@@ -104,7 +106,12 @@ fn load_content(directory: &Path) -> Result<ContentPackage, String> {
     }
     methods.check_catalog(&ids)?;
     aule_platform::engine::check_method_hints(&bank, &methods)?;
-    Ok(ContentPackage { manifest, bank, skills, explanations, methods })
+    let first_session = manifest
+        .sesion_cero
+        .as_ref()
+        .map(|section| aule_platform::engine::first::Program::load(directory, &section.path, &ids))
+        .transpose()?;
+    Ok(ContentPackage { manifest, bank, skills, explanations, methods, first_session })
 }
 
 #[tokio::main]
@@ -121,6 +128,10 @@ async fn main() {
     if command == "check-content" {
         let path = std::env::args().nth(2).unwrap_or_else(|| fail("check-content", "a directory is needed"));
         let content = load_content(Path::new(&path)).unwrap_or_else(|error| fail("content package", error));
+        if let Some(meeting) = &content.first_session {
+            let n = meeting.check_routes().unwrap_or_else(|error| fail("first session", &error));
+            println!("First session: {n} simulated routes passed");
+        }
         println!(
             "Content {} is valid ({} skills, {} with a teacher-guide explanation, {} school methods with {} guides)",
             content.manifest.version,
@@ -153,6 +164,12 @@ async fn main() {
     } else {
         None
     };
+    if matches!(command.as_str(), "serve" | "worker")
+        && config.first_session
+        && content.as_ref().is_none_or(|package| package.first_session.is_none())
+    {
+        fail("content package", "AULE_FIRST_SESSION needs a package with sesion_cero");
+    }
     // The platform's queries are short: compiling one with JIT costs more than
     // it saves, and a parallel plan only adds workers to wait for.
     let options = config
@@ -184,6 +201,7 @@ async fn main() {
             "content package loaded"
         );
         state.bank = Some(Arc::new(content.bank));
+        state.first_session = content.first_session.map(Arc::new);
         state.explanations = Arc::new(content.explanations);
         state.methods = Arc::new(content.methods);
     }
