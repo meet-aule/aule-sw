@@ -85,7 +85,7 @@ session with no exercise, and `--state camera` the camera while the student
 aims it, opened from the board's tools. `--words` gives the exercise no
 drawing, so the board over its card is empty, and `--open` an open
 microphone, with its switch in place of the talk bar. `--returning` is a session that is not a first run (no first-run
-lines, no coach above the talk bar), `--team` turns «Modo tinta» on,
+lines, no coach above the talk bar),
 `--also` adds the sizes around the required ones, `--only <size>` runs one,
 `--webkit` runs in Playwright's WebKit, and `--public <folder>` measures
 another copy of `public/`, for a before and after. Look at the pictures before saying a size
@@ -101,8 +101,11 @@ page's own renderer, three ways side by side: as a child sees it on a phone
 `session-layout.ts` measures), on a laptop (800 px), and as the device's
 e-ink panel shows it, through the page's four-greys filter at half its size.
 The look is the page's own: its built stylesheet and filter are read from
-`public/`, so build the page first. `gallery-shot.ts` then takes a picture of
-each kind. Nothing leaves the machine and no model is called.
+`public/`, so build the page first. No session draws the panel's look since
+«Modo tinta» went (FIGMA.md D69): the gallery is where the team sees it, and
+`test/page.test.ts` keeps the filter and the `.board.device` rules in the
+build for it. `gallery-shot.ts` then takes a picture of each kind. Nothing
+leaves the machine and no model is called.
 
 ```sh
 pnpm --filter @aule/playground build

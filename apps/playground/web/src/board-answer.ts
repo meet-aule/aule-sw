@@ -6,8 +6,8 @@
 // answer with the tutor's RPC `board_answer`, and puts it in every board view
 // (board.ts), so the tutor can read it at any turn: «ya lo puse», said aloud,
 // works as well as the button. The tutor judges it in code; nothing here knows
-// what is right. On the device, and in the team's ink preview, nothing here is
-// drawn: the child answers by voice.
+// what is right. On the device nothing here is drawn: the child answers by
+// voice.
 
 import { exerciseChoices } from "./choices.ts";
 import { statementOf } from "./visuals/blanks.ts";
@@ -263,8 +263,8 @@ export class BoardAnswer {
  * board puts up, `shown` each time the page draws a frame (the live drawing,
  * or a step of the history, which takes no answer), `response` for the board
  * view. `enabled` says whether this board takes answers: not one the session
- * engine runs. `interactive` says whether widgets are drawn now: not in the
- * team's ink preview of the device, which has nothing to answer on.
+ * engine runs. `interactive` says whether widgets are drawn now: never on a
+ * screen with nothing to answer on, as the device's; always on the page's.
  */
 type SessionOptions = {
   enabled: () => boolean;

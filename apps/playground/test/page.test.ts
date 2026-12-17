@@ -1316,8 +1316,8 @@ test("the session puts Aule's face in its card and what it draws on a whiteboard
   assert.match(bodyOf(scripts["app.ts"], "teardown"), /\$\("board-drawing"\)\.replaceChildren\(\)/);
   assert.doesNotMatch(session, /id="garden(?:-toggle)?"/);
   assert.ok(stage.querySelector("div.camera-view#camera-view[hidden]"));
-  // The camera tile, its sentence, the empty board's sentence and the ink sentence are gone.
-  for (const gone of ["board-empty", "camera-off", "tile-label", "pantalla de tinta", "Aquí verás lo que Aule te muestre"]) {
+  // The camera tile, its sentence, the empty board's sentence, the ink sentence and «Modo tinta» (D69) are gone.
+  for (const gone of ["board-empty", "camera-off", "tile-label", "pantalla de tinta", "Aquí verás lo que Aule te muestre", "Modo tinta", 'id="device"']) {
     assert.ok(!html.includes(gone), `index.html: ${gone}`);
   }
   // What the stage shows is run in page-behaviour.test.ts (showStage); a new exercise bringing the board
@@ -1325,9 +1325,17 @@ test("the session puts Aule's face in its card and what it draws on a whiteboard
   // While the camera shows, a drawing waits under it.
   // The same while the ways to take a photo of the homework show (D59).
   assert.match(css, /\.stage\[data-shows="camera"\] > \.board,\s*\.stage\[data-shows="choose"\] > \.board \{\s*display: none;/);
-  // «Modo tinta» is the team's: hidden in the markup, and among the tools when it shows (D32).
-  assert.match(session, /<button type="button" class="compact" id="device" aria-pressed="false" hidden data-i18n="session\.ink_off">/);
-  assert.ok(board.querySelector("#tools > button#device[hidden]"));
+  // The tools are the six tiles and nothing else: no switch for the team either (D69).
+  assert.equal(board.querySelectorAll("#tools > *").length, board.querySelectorAll("#tools > .board-tool[data-tool]").length);
+});
+
+test("the device panel's look stays in the build for the board gallery, though no session draws with it (D69)", () => {
+  // evals/board/gallery.ts draws each drawing's «aparato» column with the built page's four-greys
+  // filter, matched as it matches it, and its .board.device rules. CI does not run the gallery:
+  // this keeps a clean-up of what no session uses from taking them.
+  assert.match(html, /<filter id="four-greys"[\s\S]*?<\/filter>/);
+  assert.match(css, /\.board\.device \{[^}]*aspect-ratio: 800 \/ 480;/);
+  assert.match(css, /\.board\.device svg \{[^}]*filter: url\("#four-greys"\);/);
 });
 
 test("a session is left through the board's tools: «Terminar» is in the page for «Salir» to press, out of sight and of a keyboard's way (D58)", () => {

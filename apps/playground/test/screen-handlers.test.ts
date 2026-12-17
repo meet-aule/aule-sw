@@ -164,7 +164,7 @@ test("an attempt closed with «Intentar otra vez» ends without the goodbye; any
       writeWords() {}, showTalk() {}, forgetVoice() {}, showStage() {}, forgetWords() {}, releaseMicrophone() {}, homework: { reset() {} }, homeworkReady: false,
       tutorIdentity: "agent-1", tutorCame: true, tutorLate: false, photos: false, uploads: false, showing: false,
       aiming: false, aimTrack: null, sent: null, tutorReady: true, manualTurns: false, talking: false,
-      boardShows: null, lastExercise: null, sessionId: "s1", tutorVoiceCame: true, link: null,
+      boardShows: null, sessionId: "s1", tutorVoiceCame: true, link: null,
     };
     $("stage").dataset.rightSounds = "1";
     const teardown = runInNewContext(`${functionSource(app, "teardown")}\nteardown`, state);
@@ -190,7 +190,7 @@ test("a session that ends with the tutor's voice never heard tells the log how i
       writeWords() {}, showTalk() {}, forgetVoice() {}, showStage() {}, forgetWords() {}, releaseMicrophone() {}, homework: { reset() {} }, homeworkReady: false,
       tutorIdentity: "agent-1", tutorCame: true, tutorLate: false, photos: false, uploads: false, showing: false,
       aiming: false, aimTrack: null, sent: null, tutorReady: true, manualTurns: false, talking: false,
-      boardShows: null, lastExercise: null, sessionId: "s1", tutorVoiceCame, link: null,
+      boardShows: null, sessionId: "s1", tutorVoiceCame, link: null,
       ParticipantKind: { AGENT: 4 }, sounds: { state: "interrupted" }, report: (note: string) => sent.push(note),
     };
     const teardown = runInNewContext(`${functionsSource(app, ["silentEnd", "teardown"])}\nteardown`, state);

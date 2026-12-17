@@ -100,8 +100,7 @@ End to the ends). It stops where the agent counts places, as Khan Academy's
 Perseus snaps it (`snapDivisions`). An exercise's options are marked, one or
 all that apply, in the board's question card. Enter sends; Space marks an
 option without starting the talk button. Reviewing the history takes the
-widget off and keeps the answer, the ink preview draws none (the device has
-nothing to answer on), and a session's end forgets it. A new family is a
+widget off and keeps the answer, and a session's end forgets it. A new family is a
 file in `widgets/` and a line in its index. `test/board-answer.test.ts`
 pins the widget's line to the one `visuals.ts` draws and checks every state
 against the contract. `test/browser/board-answers.spec.ts` drags and taps in
@@ -381,7 +380,7 @@ control, and `test/browser/ai-report.spec.ts` both screens in the browsers.
 - A photo sent from a phone waits in the server's memory for its screen, five minutes at most (see «A photo from a phone»).
 - The child's microphone check and tutoring page do not record audio or camera frames. Live media and typed turns still reach the tutor and its configured providers. The platform processes turns for review under its retention rules. Only the [adult interview](#optional-spoken-interview) can record a temporary answer.
 - Without a platform, only access-code operator tests are available. Ten wrong access codes in a minute lock that code endpoint until the minute passes.
-- A browser device-screen simulation does not validate physical firmware, a hardware microphone switch or an IoT network connection.
+- The page does not simulate the device (FIGMA.md D69), and nothing in a browser validates physical firmware, a hardware microphone switch or an IoT network connection.
 
 ## Develop
 
@@ -409,7 +408,8 @@ rules that cannot be checked at runtime, and documented with
 
 ## Testing as on the device
 
-Staff can enable the ink screen to preview the device's palette and redraws.
+No session shows the device's screen (FIGMA.md D69); the board gallery draws
+every drawing in its four greys (`evals/board/README.md`).
 For manual turns, hold the talk button or Space. The browser starts, ends or
 cancels the turn through the tutor, and the microphone switch takes priority.
 Typed messages and tapped choices pass through the same safety gates.

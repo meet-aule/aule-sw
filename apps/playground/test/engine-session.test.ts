@@ -152,7 +152,7 @@ function cardPage() {
   } = runInNewContext(
     `let cardShown = "", cardOnScreen = null, cardWaiting = null, lately = [], posed = new Set(), trustCard = false;
     const boardHistory = { selected: null, live: null, record() {}, follow() { followed.count += 1; this.selected = null; } };
-    let progressiveBoard = null, boardQuestion = null, inkMode = false, lastExercise = null, boardShows = null;
+    let progressiveBoard = null, boardQuestion = null, boardShows = null;
     let sessionId = "s1", engineBoard = true, step = null, unanswered = false;
     async function showStep(id) {
       asked.push(id);
@@ -164,7 +164,6 @@ function cardPage() {
     ${constant("LATELY_KEPT")}
     function showStage() {}
     function updateBoardPlayback() {}
-    function showInk() {}
     function showFromTheTop() { toTheTop.count += 1; }
     function draw(visual) {
       drawn.push(visual);

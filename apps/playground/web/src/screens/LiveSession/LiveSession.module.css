@@ -437,8 +437,8 @@
 .board.device [data-reveal-toggle] .board-caret { transform: none; }
 .board.device :is(.board-grip, .board-arm) { display: none; }
 
-/* The drawing as the device shows it, for the team (D32): the panel's shape (800 x 480),
-   its greys, and the flash it makes when it redraws. */
+/* The device panel's look, drawn by the board gallery (evals/board/gallery.ts) and by no
+   session (D69): the panel's shape (800 x 480) and its four greys. */
 .board.device {
   display: grid;
   place-items: center;
@@ -451,28 +451,6 @@
 .board.device svg {
   max-height: 100%;
   filter: url("#four-greys");
-}
-
-/* On the stage the panel fills the space a drawing has, and never runs under the band. */
-.stage > .board.device {
-  aspect-ratio: auto;
-}
-
-.board.device.redraw svg {
-  animation: redraw 360ms steps(1, end);
-}
-
-@keyframes redraw {
-  0% {
-    filter: url("#four-greys") invert(1);
-  }
-  45% {
-    filter: url("#four-greys");
-    opacity: 0;
-  }
-  100% {
-    opacity: 1;
-  }
 }
 
 .board:not([hidden]) svg {
@@ -488,7 +466,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .board.device.redraw svg,
   .board:not([hidden]) svg {
     animation: none;
   }

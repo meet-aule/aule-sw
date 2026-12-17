@@ -517,7 +517,7 @@ test("Space holds to talk on the talk button and on the camera's buttons, and ne
     state,
   );
   for (const id of ["talk", "cam", "cam-send", "cam-cancel"]) assert.equal(typing({ tagName: "BUTTON", id }), false, id);
-  for (const [tagName, id] of [["BUTTON", "end"], ["BUTTON", "device"], ["BUTTON", "answer-send"], ["INPUT", "typed"], ["TEXTAREA", "explanation-text"], ["SELECT", ""]]) {
+  for (const [tagName, id] of [["BUTTON", "end"], ["BUTTON", "answer-send"], ["INPUT", "typed"], ["TEXTAREA", "explanation-text"], ["SELECT", ""]]) {
     assert.equal(typing({ tagName, id }), true, `${tagName}#${id}`);
   }
   assert.equal(typing({ tagName: "P", id: "camera-aim" }), false);

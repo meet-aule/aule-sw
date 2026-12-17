@@ -17,17 +17,17 @@ const AGENT = 4;
 const STANDARD = 0;
 
 /** A page with join() and a stand-in for everything it calls; `calls` lists what was reached. */
-function page({ apple = false, team = false, old = false } = {}) {
+function page({ apple = false, old = false } = {}) {
   type Handler = (...args: unknown[]) => void;
   const calls: [string, ...unknown[]][] = [];
   const record = (name: string): Handler => (...args) => {
     calls.push([name, ...args]);
   };
-  type Control = { id: string; hidden: boolean; disabled: boolean; classList: { toggle(): void }; append(): void };
+  type Control = { id: string; hidden: boolean; disabled: boolean; append(): void };
   const elements = new Map<string, Control>();
   const $ = (id: string) => {
     if (!elements.has(id)) {
-      elements.set(id, { id, hidden: false, disabled: false, classList: { toggle() {} }, append() {} });
+      elements.set(id, { id, hidden: false, disabled: false, append() {} });
     }
     return elements.get(id)!;
   };
@@ -57,7 +57,7 @@ function page({ apple = false, team = false, old = false } = {}) {
   const state = {
     // The page's state join() writes.
     tutorCame: true, tutorLate: true, tutorVoiceCame: true, reportsLeft: 0, MAX_REPORTS: 3, liveKitNotes: 0, LIVEKIT_NOTES: 3,
-    firstSession: false, coaching: false, inkMode: false, engineBoard: false, progressiveBoard: null,
+    firstSession: false, coaching: false, engineBoard: false, progressiveBoard: null,
     room: null as Room | null, sessionId: null as string | null, recoverable: { session_id: "earlier" }, tutorTimer: null, tutorIdentity: null,
     talking: false, manualTurns: false, connectionLost: false, wanted: { mic: true },
     // The page's pieces, as stand-ins.
@@ -68,7 +68,6 @@ function page({ apple = false, team = false, old = false } = {}) {
     document: { hidden: false },
     appleTouch: () => apple,
     firstRun: () => false,
-    getAccount: () => ({ team }),
     current: () => "session",
     boardHistory: { selected: null, live: null, timer: null, toggle() {} },
     Board: class { ask() {} },
@@ -91,10 +90,10 @@ function page({ apple = false, team = false, old = false } = {}) {
   };
   const handlers: Record<string, Handler> = {};
   for (const name of [
-    "sessionWords", "setToggle", "paintBoard", "sessionLanguage", "displayVisual", "rememberBoard", "registerBoard",
+    "sessionWords", "paintBoard", "sessionLanguage", "displayVisual", "rememberBoard", "registerBoard",
     "heardTutor", "watchTutor", "showTutorBuild", "shortCommit", "tutorDeparted", "followVoice", "reportVoice", "forgetVoice", "showCamera",
     "showConnection", "leave", "explainClose", "onVisual", "onChoices", "setTutorState", "tutorMissing",
-    "showIntro", "startClock", "followSteps", "go", "showFromTheTop", "showInk", "play", "hello", "nameRound", "setRound",
+    "showIntro", "startClock", "followSteps", "go", "showFromTheTop", "play", "hello", "nameRound", "setRound",
     "showTalk", "followSessionLink",
   ]) {
     handlers[name] = record(name);
@@ -179,17 +178,6 @@ test("answers to tap and a right answer are heard in this room, with the tutor a
   assert.equal(isTutor("agent-1"), true);
   assert.equal(isTutor("someone"), false);
   assert.equal(isTutor("nobody"), false);
-});
-
-test("«Modo tinta» is offered to Aule's team only, and every session starts with it off", async () => {
-  for (const team of [false, true]) {
-    const { state, named, join } = page({ team });
-    state.inkMode = true;
-    await join({ session_id: "s1" }, new AbortController().signal);
-    assert.equal(state.$("device").hidden, !team, String(team));
-    assert.equal(state.inkMode, false);
-    assert.equal(named("showInk").length, 0);
-  }
 });
 
 // Regression: 2026-12-02, an iPad on iOS 15.8 joined, its tutor spoke, and the page neither sounded nor reported the voice.

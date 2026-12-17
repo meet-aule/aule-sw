@@ -892,8 +892,8 @@ function setTutorState(state = $("tutor").dataset.state ?? "waiting") {
 }
 
 // The icon a compact toggle (Botón/Compacto 191:1396) shows beside its label,
-// crossed when it is off, as on A05; one without an icon says it in words only.
-const TOGGLE_ICONS: Partial<Record<"ink" | "camera", string>> = { camera: "videocam" };
+// crossed when it is off, as on A05.
+const TOGGLE_ICONS: Record<"camera", string> = { camera: "videocam" };
 
 /** An icon of Íconos · Aparato e-ink 410:742, in the colour of the control it is in. */
 function iconOf(name: string) {
@@ -904,16 +904,12 @@ function iconOf(name: string) {
   return icon;
 }
 
-/** A switch under the stage, "camera" or "ink": pressed or not, and what it is now in the interface's words. */
-function setToggle(button: HTMLElement, name: "ink" | "camera", on: boolean) {
+/** A switch under the stage, the camera's: pressed or not, and what it is now in the interface's words. */
+function setToggle(button: HTMLElement, name: "camera", on: boolean) {
   button.setAttribute("aria-pressed", String(on));
-  // «Cámara apagada», «Modo tinta apagado»: off, each has its own words (words/es.js `session`).
+  // «Cámara apagada»: off has its own words (words/es.js `session`).
   const words = t(`session.${name}_${on ? "on" : "off"}`);
   const base = TOGGLE_ICONS[name];
-  if (!base) {
-    button.textContent = words;
-    return;
-  }
   button.replaceChildren(iconOf(on ? base : CROSSED[base]), words);
 }
 
@@ -1178,8 +1174,8 @@ let stepShown = 0;
 const plain = (text: unknown) => String(text ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
 /** What Aule showed, as one string: an exercise's words, or a drawing's description, its keys in order. */
-function shownAs(visual: Visual | null) {
-  if (visual?.kind === "exercise") return `words:${plain((visual.lines ?? []).join(" "))}`;
+function shownAs(visual: Visual) {
+  if (visual.kind === "exercise") return `words:${plain((visual.lines ?? []).join(" "))}`;
   const ordered = (_: string, value: unknown): unknown =>
     value && typeof value === "object" && !Array.isArray(value)
       ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
@@ -1321,15 +1317,13 @@ function boardToCard(card: ExerciseCard) {
   boardShows = null;
   showStage();
   updateBoardPlayback(false);
-  if (card.visual?.kind === "exercise") lastExercise = card.visual;
-  if (card.visual && (card.visual.kind !== "exercise" || inkMode)) {
+  if (card.visual && card.visual.kind !== "exercise") {
     try {
       draw(card.visual);
     } catch {
       // A drawing the page cannot make is simply not shown.
     }
   }
-  if (inkMode) showInk();
   // The card already displays its problem live. It is still a step the student
   // can revisit with the other drawings when the engine moves on.
   if (!boardShows && card.statement) {
@@ -1531,11 +1525,6 @@ async function sendTyped(text: string, who: string) {
 // The tutor describes what to show; the page draws it on the stage, where it
 // stays until the next drawing, a new exercise or the end of the session, as
 // on the device's panel.
-// «Modo tinta», the team's device simulator (D32), shows what the device would:
-// the drawing, or else the exercise in hand, which the card shows in words and
-// the board skips. The team can turn it on to inspect the last exercise.
-let inkMode = false;
-let lastExercise: Visual<"exercise"> | null = null;
 // What the board shows: a drawing's kind, or null when empty.
 let boardShows: Visual["kind"] | null = null;
 let progressiveBoard: Board | null = null;
@@ -1545,7 +1534,9 @@ const boardHistory = new BoardHistory(updateBoardPlayback);
 // What the student answers on the drawing up (board-answer.ts): the tutor checks it in code.
 const boardAnswers = new BoardAnswers({
   enabled: () => progressiveBoard !== null && !engineBoard,
-  interactive: () => !inkMode,
+  // Every session on the page is the web's, the team's too: a drawing that takes an
+  // answer shows its widget (FIGMA.md D69).
+  interactive: () => true,
   language: sessionLanguage,
   say: (key, values) => wordsIn(sessionLanguage(), key, values),
   revision: () => progressiveBoard?.drawn ?? "",
@@ -1828,17 +1819,6 @@ function renderBoardFrame(frame: Pick<BoardFrame, "visual" | "options">, reviewi
     if (focused) element.querySelector<HTMLElement>(`[data-part="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
   }
   $("board").hidden = false;
-  $("board").classList.remove("redraw");
-  if (!options && !reviewing) {
-    void $("board").offsetWidth;
-    $("board").classList.add("redraw");
-  }
-}
-
-// The team's ink screen, on an empty board: the exercise in hand, when there is one.
-function showInk() {
-  if (boardShows) return;
-  if (lastExercise) draw(lastExercise);
 }
 
 /** Whether `shown` (shownAs) is the exercise on the card: its words, or its drawing. */
@@ -1857,16 +1837,15 @@ async function onVisual(reader: TextReader, stillInRoom = () => true) {
 }
 
 function displayVisual(visual: Visual) {
-  if (visual.kind === "exercise") lastExercise = visual;
   const shown = shownAs(visual);
   const waited = cardWaiting;
   aulePosed(shown);
   // Aule posed the exercise the card waited for: the card shows its words, the board its drawing.
   if (waited && !cardWaiting) return;
   // The exercise in hand, shown again: the board goes back to it, and the card's words are not
-  // written there a second time («Modo tinta» writes them, D32). Any other exercise Aule shows
-  // is drawn: an example with other numbers, or the one it is talking about now.
-  if (cardOnScreen && cardOwn(shown) && !inkMode) return boardToCard(cardOnScreen);
+  // written there a second time. Any other exercise Aule shows is drawn: an example with other
+  // numbers, or the one it is talking about now.
+  if (cardOnScreen && cardOwn(shown)) return boardToCard(cardOnScreen);
   draw(visual);
 }
 
@@ -2546,12 +2525,6 @@ async function join(session: Session, signal: AbortSignal, { resumed = false } =
   firstSession = !resumed && firstRun();
   coaching = firstSession;
   sessionWords();
-  // The notebook opens for everyone. The team can switch to the device preview.
-  const team = getAccount().team === true;
-  inkMode = false;
-  $("device").hidden = !team;
-  $("board").classList.toggle("device", inkMode);
-  setToggle($("device"), "ink", inkMode);
   const connection = roomConnection();
   room = new Room({
     ...connection.options,
@@ -2694,7 +2667,6 @@ async function join(session: Session, signal: AbortSignal, { resumed = false } =
   go("session");
   // From its top: what scrolls keeps its place while the screen is hidden, the last session's too.
   showFromTheTop();
-  if (inkMode) showInk();
   play(hello);
 
   // The microphone goes in now, closed: the first press finds it there. Without it the session
@@ -3311,7 +3283,6 @@ function teardown({ quiet = false } = {}) {
   $("board-drawing").replaceChildren();
   $("board").hidden = true;
   boardShows = null;
-  lastExercise = null;
   showStage();
   forgetWords();
   sessionId = null;
@@ -3720,19 +3691,6 @@ document.addEventListener("keyup", (event) => {
   if (event.code === "Space") releaseLobbyTalk();
 });
 window.addEventListener("blur", releaseLobbyTalk);
-
-$("device").addEventListener("click", () => {
-  inkMode = !inkMode;
-  $("board").classList.toggle("device", inkMode);
-  setToggle($("device"), "ink", inkMode);
-  // The device has nothing to answer on: the widget comes off the live drawing, and back after.
-  const answering = boardAnswers.current;
-  if (answering && !boardHistory.selected && !$("board").hidden) drawBoardFrame({ visual: answering.visual }, false);
-  if (inkMode) return showInk();
-  // Back to the page's own board: not the card's words next to the card. An exercise on the
-  // board is the last one shown (onVisual, boardToCard, showInk); another one stays.
-  if (cardOnScreen && boardShows === "exercise" && cardOwn(shownAs(lastExercise))) boardToCard(cardOnScreen);
-});
 
 // «Mostrar mi tarea» turns the camera on for the child to point it; «Listo»
 // sends one picture, «Cancelar» turns it off. With a tutor that takes no
