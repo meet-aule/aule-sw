@@ -5,7 +5,7 @@
 // students a family already has.
 
 import type { Student } from "./account.ts";
-import type { MethodChoices, Known } from "./contracts/student.ts";
+import { INTERESTS, MAX_INTERESTS, TONES, type MethodChoices, type Known } from "./contracts/student.ts";
 import { count, locale, t } from "./i18n.ts";
 import { getAccount } from "./screens.ts";
 import { NAME_MIN, NICKNAME_MAX, clean, watchField } from "./typed.ts";
@@ -25,29 +25,9 @@ export function $(id: string): HTMLElement {
 // What can be chosen, by the platform's codes. Their names are the page's
 // words, in its language (words/es.js `grade`, `subject`, `relationship`, `tone`).
 export const SUBJECTS = ["matematica", "comunicacion", "ciencia", "personal_social", "ingles"];
-const TONES = ["calido", "jugueton", "aventurero", "tranquilo"];
 
 /** A grade's name in the page's language. */
 export const gradeName = (grade: string) => t(`grade.${grade}`);
-
-// Things many students like, to pick from; a family can add its own. These are
-// what is saved for each, the same in every language: the tutor reads them, and
-// a family that changes the page's language keeps what it chose.
-const INTERESTS = [
-  "fútbol",
-  "vóley",
-  "baile",
-  "música",
-  "dibujo",
-  "videojuegos",
-  "animales",
-  "dinosaurios",
-  "el espacio",
-  "cocina",
-  "cuentos",
-  "inventos",
-];
-const MAX_INTERESTS = 10;
 
 /** An interest as the page shows it: one it offers, in the page's language; a family's own, as they wrote it. */
 const interestName = (interest: string) => t(`interest.${interest}`) || interest;

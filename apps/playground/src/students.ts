@@ -7,7 +7,7 @@ import { PlatformError, platform, type Session, type SessionLanguages } from "./
 
 import { localeOf } from "../web/src/i18n.ts";
 import {
-  GRADES, TONES, MASCOTS, SUBJECTS, OBJECTIVE_KINDS, RELATIONSHIPS, END_REASONS,
+  INTERESTS, MAX_INTERESTS, GRADES, TONES, MASCOTS, SUBJECTS, OBJECTIVE_KINDS, RELATIONSHIPS, END_REASONS,
   type Student, type Profile, type Subject, type Objective, type SchoolMethods, type Mascot, type Known, type SessionFacts,
 } from "../web/src/contracts/student.ts";
 export {
@@ -17,7 +17,6 @@ export {
 } from "../web/src/contracts/student.ts";
 
 const MAX_NAME_CHARS = 40;
-const MAX_INTERESTS = 10;
 const MAX_INTEREST_CHARS = 40;
 const MAX_NOTE_CHARS = 200;
 const MAX_TOPIC_CHARS = 200;
@@ -68,6 +67,18 @@ function texts(value: unknown, most: number, longest: number): string[] | null {
     seen.add(text);
   }
   return [...seen];
+}
+
+type Preferences = Pick<Profile, "interests" | "tone" | "note">;
+
+/** The three answers from the home. A partial save cannot change any other field. */
+export function preferencesFrom(body: Record<string, unknown>): Preferences | null {
+  const interests = texts(body.interests, MAX_INTERESTS, MAX_INTEREST_CHARS);
+  const tone = oneOf(TONES, body.tone);
+  const note = typeof body.note === "string" ? body.note.trim() : null;
+  if (!Array.isArray(body.interests) || !interests || interests.some(item => !oneOf(INTERESTS, item))) return null;
+  if (!tone || note === null || note.length > MAX_NOTE_CHARS) return null;
+  return { interests, tone, note };
 }
 
 /** The profile in what the page sent, or null when any part of it is not one. */
@@ -211,11 +222,7 @@ async function fetchChild(
 
 export async function readStudent(settings: Settings, token: string, id: string): Promise<Student> {
   const kept = await fetchChild(settings, token, id);
-  const student = studentOf(kept.child, kept.consent, kept.relationship);
-  // Only offer the microphone on a readable, consenting profile. The
-  // transcription endpoint checks a fresh read for each clip as well.
-  if (settings.interview && student.id === id && kept.consent.voice === true) student.voiceInterview = true;
-  return student;
+  return studentOf(kept.child, kept.consent, kept.relationship);
 }
 
 /** Each student of a family as the page shows them; one that cannot be read keeps only its name. */
@@ -297,8 +304,17 @@ export async function createStudent(
  * not show (the year of birth, the team's notes) is kept as it was, and a
  * consent is recorded only when the page answered it and the answer changed.
  */
-export async function saveStudent(settings: Settings, token: string, id: string, profile: Profile): Promise<Student> {
+export async function saveStudent(settings: Settings, token: string, id: string, changes: Profile | Preferences): Promise<Student> {
   const kept = await fetchChild(settings, token, id);
+  let profile: Profile;
+  if ("name" in changes) {
+    profile = changes;
+  } else {
+    // The platform requires these even for a partial update. Leave subjects, methods
+    // and both consent answers out entirely, even if they changed in another tab.
+    const { name, grade, language, relationship } = studentOf(kept.child, kept.consent, kept.relationship);
+    profile = { name, grade, language, relationship, subjects: null, ...changes };
+  }
   const body = {
     ...childBody(profile, "subjects" in kept.child),
     ...(typeof kept.child.birth_year === "number" ? { birth_year: kept.child.birth_year } : {}),

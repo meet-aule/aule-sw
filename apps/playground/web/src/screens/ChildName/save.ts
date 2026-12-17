@@ -17,7 +17,7 @@ export async function saveChild(name: string, grade: string, start: boolean, sti
       // The language the guardian read it in, recorded with their answers.
       ...(locale ? { consent_locale: locale } : {}),
       name,
-      // The grade as the interview saves it; «Prefiero decirlo después», or none chosen, is none.
+      // The optional grade: «Prefiero decirlo después», or none chosen, is none.
       grade: GRADES.includes(grade) ? grade : null,
       // Sessions in the language the family is using the page in; Settings changes it later.
       language: language(),

@@ -23,6 +23,7 @@ import { BoardAnswers, RPC as ANSWER_RPC, replyOf } from "./board-answer.ts";
 import { TOPIC as CHOICES_TOPIC, boardOfferKey, choicesItem, choicesOf, exerciseChoices, keyOf, restores } from "./choices.ts";
 import { hearRightAnswers } from "./right-answer.ts";
 import { hearNotYet } from "./not-yet.ts";
+import { soundContext } from "./sound-context.ts";
 import { notYet, rightSound } from "./answer-sounds.ts";
 import { TutorGone } from "./tutor-gone.ts";
 import { browserFamily, followLink } from "./link-stats.ts";
@@ -3077,7 +3078,7 @@ let dry: GainNode | null = null;
 function readySounds() {
   try {
     if (!sounds) {
-      sounds = new AudioContext();
+      sounds = soundContext();
       // A gentle limiter at the end, and an echo with its highs taken off.
       const limiter = sounds.createDynamicsCompressor();
       const level = sounds.createGain();
@@ -3100,7 +3101,7 @@ function readySounds() {
       echo.connect(dark).connect(again).connect(echo);
       dark.connect(wet).connect(limiter);
     }
-    sounds.resume();
+    void sounds.resume().catch(() => {});
   } catch {
     // Without audio the session still starts and ends; just quietly.
   }

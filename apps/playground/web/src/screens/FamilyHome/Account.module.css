@@ -333,7 +333,7 @@ html[data-family] .add-row input:placeholder-shown { text-overflow: ellipsis; }
   cursor: pointer;
 }
 
-.tone span {
+.tone > span {
   display: grid;
   gap: 2px;
   height: 100%;
