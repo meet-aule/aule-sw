@@ -850,6 +850,7 @@ test("numbers are written as each language writes them: thin-space thousands fro
 
 // --- Names --------------------------------------------------------------------------
 
+// Regression: #672. A screening exercise can be the only visible copy of the question.
 test("every kind has a name in Spanish and in English, which a drawing with no title is called by", () => {
   const r = random(1101);
   const generators = { ...drawings, garden: (): Visual<"garden"> => ({ kind: "garden" }) };
@@ -862,6 +863,10 @@ test("every kind has a name in Spanish and in English, which a drawing with no t
       for (const [l, language] of LANGUAGES.entries()) {
         const named = ariaLabel(renderVisual(visual, undefined, language));
         if (named === kind || named === "") fail(`named "${named}"`, visual);
+        if (visual.kind === "exercise" && !visual.options && !visual.blanks) {
+          assert.equal(named, `${names[l]}. ${visual.lines.join(" ")}`);
+          continue;
+        }
         // A drawing that says nothing more about itself (these do) is called by its kind's name;
         // one to write in says its box and what goes around it after that name, and one of the
         // measure-and-label kinds says the name first, then what it shows.

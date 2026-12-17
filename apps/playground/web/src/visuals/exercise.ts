@@ -4,6 +4,7 @@ import { exerciseChoices } from "../choices.ts";
 import type { Visual } from "../board-types.ts";
 import { blanks } from "./blanks.ts";
 import { balance, digitSize, GREY, H, INK, inlineMath, lineBox, mathWidth, SPACE, STROKE, TYPE, W } from "./design.ts";
+import { named } from "./reveal.ts";
 import type { Frame } from "./types.ts";
 
 const ROOM = W - 2 * SPACE.edge;
@@ -120,5 +121,7 @@ export function exercise(v: Visual<"exercise">, frame: Frame) {
   const grid = choices.length ? choiceGrid(choices, style) : null;
   const total = height(rows, style) + (grid ? APART * style.size + grid.height : 0);
   const drawn = stack(rows, style, top + Math.max(0, (room - total) / 2));
-  return drawn.body + (grid ? drawChoices(choices, style, drawn.bottom + APART * style.size) : "");
+  // A plain exercise can be the only copy of the question on screen.
+  if (!grid) return { body: drawn.body, description: named(v, language, [lines.join(" ")]) };
+  return drawn.body + drawChoices(choices, style, drawn.bottom + APART * style.size);
 }
