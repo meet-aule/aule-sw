@@ -1262,7 +1262,7 @@ test("the name is inline on the code screen and never stored on the device (D42)
   assert.match(code, /id="email-name" type="text" autocomplete="name" maxlength="120"/);
   // The guardian's name is not kept on the device once the code step is left (privacy): the name field holds
   // what the sign-in holds (Code.tsx), and forgetting the address forgets the name.
-  const signIn = createSignIn({ call: async () => ({}), say() {}, go() {}, setAccount() {}, focus() {}, language: () => "es", entryText: (key) => key, clean: (text) => text, returning() {}, later() {} });
+  const signIn = createSignIn({ call: async () => assert.fail("forgetting a draft makes no request"), say() {}, go() {}, setAccount() {}, focus() {}, language: () => "es", entryText: (key) => key, clean: (text) => text, returning() {}, later() {} });
   signIn.typeName("Nombre de ejemplo");
   signIn.forgetAddress();
   assert.equal(signIn.state.get().name, "");

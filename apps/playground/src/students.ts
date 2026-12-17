@@ -8,7 +8,7 @@ import { PlatformError, platform, type Session, type SessionLanguages } from "./
 import { localeOf } from "../web/src/i18n.ts";
 import {
   INTERESTS, MAX_INTERESTS, GRADES, TONES, MASCOTS, SUBJECTS, OBJECTIVE_KINDS, RELATIONSHIPS, END_REASONS,
-  type Student, type Profile, type Grade, type Subject, type Objective, type SchoolMethods, type Mascot, type Known, type SessionFacts,
+  type Student, type Profile, type Grade, type Subject, type Objective, type SchoolMethods, type Mascot, type Known, type SessionFacts, type SummaryPage,
 } from "../web/src/contracts/student.ts";
 export {
   GRADES, TONES, MASCOTS, SUBJECTS, OBJECTIVE_KINDS, RELATIONSHIPS, END_REASONS,
@@ -389,18 +389,32 @@ export async function memoryPage(settings: Settings, token: string, id: string, 
   };
 }
 
-/** What is kept about a student, for the family to read and to prune. */
-export async function known(settings: Settings, token: string, id: string): Promise<Known> {
+// A finished session may still be waiting for its review. Only the pending flag
+// leaves this server. Old failures and sessions that never started need no poll.
+async function pendingReview(settings: Settings, token: string, id: string) {
+  const recent = await platform(settings, `${pathOf(id)}/sessions?limit=${LATEST_SESSIONS}`, undefined, token) as {
+    sessions?: { started_at?: unknown; ended_at?: unknown; reviewed?: unknown }[];
+  };
+  const last = recent.sessions?.find(row => typeof row.started_at === "string" && typeof row.ended_at === "string");
+  if (last?.reviewed !== false || typeof last.ended_at !== "string") return false;
+  const age = Date.now() - Date.parse(last.ended_at);
+  return age >= 0 && age <= 10 * 60_000;
+}
+
+/** The editor reads the full profile. A summary refresh never requests memories. */
+export async function known(settings: Settings, token: string, id: string, summariesOnly = false): Promise<Known | SummaryPage> {
+  // Read status first. Once it says done, the next read must see the committed review.
+  const pending = summariesOnly && await pendingReview(settings, token, id).catch(() => null);
   const [skills, page, reviews] = (await Promise.all([
     platform(settings, `${pathOf(id)}/skills`, undefined, token),
-    memoryPage(settings, token, id),
+    summariesOnly ? null : memoryPage(settings, token, id),
     platform(settings, `${pathOf(id)}/reviews`, undefined, token),
   ])) as [
     {
       skills?: { skill_id?: unknown; mastered?: unknown; attempts?: unknown }[];
       next?: { skill_id?: unknown; name?: unknown; reason?: unknown }[];
     },
-    Awaited<ReturnType<typeof memoryPage>>,
+    Awaited<ReturnType<typeof memoryPage>> | null,
     Reviews,
   ];
   const worked = (skills.skills ?? []).filter((skill) => typeof skill.attempts === "number" && skill.attempts > 0);
@@ -410,15 +424,18 @@ export async function known(settings: Settings, token: string, id: string): Prom
     .filter((item) => item.reason === reason && typeof item.skill_id === "string" && workedIds.has(item.skill_id))
     .flatMap((item) => typeof item.name === "string" && item.name.trim() ? [item.name.trim()] : [])
     .slice(0, MAX_NEXT);
+  const practice = { revisit: practiceNames("review_due"), ongoing: practiceNames("in_progress") };
+  const sessions = summariesOf(reviews);
+  if (!page) return { practice, sessions, pending };
   return {
     mastered,
     practising: worked.length - mastered,
-    practice: { revisit: practiceNames("review_due"), ongoing: practiceNames("in_progress") },
+    practice,
     next: (skills.next ?? [])
       .flatMap((item) => (typeof item.name === "string" && item.name ? [item.name] : []))
       .slice(0, MAX_NEXT),
     ...page,
-    sessions: summariesOf(reviews),
+    sessions,
   };
 }
 
