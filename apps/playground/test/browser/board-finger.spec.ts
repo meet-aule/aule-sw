@@ -218,6 +218,83 @@ async function sent(page: Page) {
   return (await watch(page)).answered.at(-1)!;
 }
 
+test("a finger folds the board down to read the chat and brings the same drawing back", async ({ browser }, info) => {
+  const { context, page, cdp } = await phone(browser, info.project.use.baseURL, { width: 320, height: 568 });
+  await shows(page, CIRCLE);
+  // The cue for tapping a part stays readable above the frame, including on a short phone.
+  expect(await page.locator("#board-drawing figcaption").evaluate((caption) => {
+    const text = document.createRange();
+    text.selectNodeContents(caption);
+    return text.getBoundingClientRect().bottom <= caption.closest(".work")!.getBoundingClientRect().bottom;
+  })).toBe(true);
+  await page.evaluate(() => window.standIn.says("Mira las ocho partes. ¿Cuántas están pintadas?"));
+  const latest = page.locator('#transcript li[data-who="tutor"]').last();
+  await expect(latest).toContainText("¿Cuántas");
+  await expect.poll(() => latest.evaluate((line) => {
+    const text = document.createRange();
+    text.selectNodeContents(line);
+    return text.getBoundingClientRect().top >= line.closest("#transcript")!.getBoundingClientRect().top;
+  })).toBe(true);
+  const handle = page.locator("#board-handle"), talk = page.locator("#talk");
+  const chat = async () => (await page.locator("#transcript").boundingBox())!.height;
+  const before = await chat(), mic = await talk.boundingBox(), from = await middle(page, "#board-handle");
+  const drawing = page.locator("#board-drawing svg");
+  const original = await drawing.elementHandle();
+  await expect(handle).toHaveAccessibleName("Minimizar la pizarra");
+  expect((await handle.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+  expect((await handle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  // A short pull must not turn into a tap. A longer pull keeps following outside the tab.
+  await touchDrag(cdp, page, from, { x: from.x, y: from.y + 18 });
+  await expect(handle).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator("#whiteboard")).toHaveCSS("transform", "none");
+  await touchDrag(cdp, page, from, { x: from.x - 30, y: from.y + 120 });
+  await expect(handle).toHaveAttribute("aria-expanded", "false");
+  await expect(handle).toHaveAccessibleName("Ver pizarra");
+  await expect(handle).toBeInViewport({ ratio: 1 });
+  expect(await cancelled(page)).toEqual([]);
+  expect(await chat()).toBeGreaterThan(before + 150);
+  expect(await talk.boundingBox()).toEqual(mic);
+  await expect(page.locator("#typed")).toBeInViewport();
+  await expect(page.locator(".work")).toHaveAttribute("inert", "");
+  await expect(drawing).toBeVisible();
+  await expect(page.locator("#tools-tab")).toHaveAccessibleName("Herramientas");
+  await expect(page.locator("#whiteboard")).toHaveCSS("transform", "none");
+  const thumbnail = await middle(page, "#board-drawing svg");
+  await touchDrag(cdp, page, thumbnail, { x: thumbnail.x, y: thumbnail.y - 100 });
+  await expect(handle).toHaveAttribute("aria-expanded", "true");
+  expect(await original.evaluate((node) => node === document.querySelector("#board-drawing svg"))).toBe(true);
+  // While the board settles, the conversation still fills the space behind it.
+  await expect.poll(chat).toEqual(before);
+  expect((await watch(page)).answered).toEqual([]);
+  await context.close();
+});
+
+test("a new question opens the board and a half-written answer survives reading the chat", async ({ browser }, info) => {
+  const { context, page } = await phone(browser, info.project.use.baseURL, { width: 360, height: 584 });
+  const handle = page.locator("#board-handle");
+  await handle.tap();
+  await expect(handle).toHaveAttribute("aria-expanded", "false");
+  await shows(page, FAMILIES.find(([family]) => family === "numeric_input.typed")![1]);
+  await expect(handle).toHaveAttribute("aria-expanded", "true");
+  await page.locator("#board-drawing svg [data-input]").first().tap();
+  await page.locator('.keypad-key[data-key="7"]').tap();
+  const field = page.locator(".board-answer > .keypad-field");
+  await expect(field).toHaveValue("7");
+  const position = await scrolled(page);
+  await handle.tap();
+  await expect(field).toBeHidden();
+  // A second tap can come immediately. The target must not travel over the composer.
+  expect(await page.locator("#whiteboard").evaluate((board) => board.getAnimations().length)).toBe(0);
+  await handle.tap();
+  await expect(handle).toHaveAttribute("aria-expanded", "true");
+  await expect(field).toBeVisible();
+  await expect(field).toHaveValue("7");
+  expect(await scrolled(page)).toBe(position);
+  await expect(field).toBeInViewport();
+  expect((await watch(page)).answered).toEqual([]);
+  await context.close();
+});
+
 test("a number line's point and an inequality's follow a finger along the line, and a finger that drifts up keeps the point", async ({ browser }, info) => {
   const { context, page, cdp } = await phone(browser, info.project.use.baseURL);
   await shows(page, LINE);

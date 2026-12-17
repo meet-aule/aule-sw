@@ -174,6 +174,16 @@ export function LiveSession() {
             <span className="icon" data-icon="apps" aria-hidden="true"></span>
             <span id="tools-tab-label">Herramientas</span>
           </button>
+          {/* The frame is the drag target. The drawing keeps its own taps, rulers and scrolling. */}
+          <button type="button" className="board-handle" id="board-handle" aria-controls="stage card board-controls"
+                  aria-expanded="true" aria-describedby="board-gesture" hidden>
+            <svg className="board-placeholder" aria-hidden="true" viewBox="0 0 24 24">
+              <rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3M6 14l4-5 4 4 3-3"/>
+            </svg>
+            <span id="board-handle-label"></span>
+            <svg className="board-chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></svg>
+          </button>
+          <span id="board-gesture" hidden></span>
           {/* The tools: six square tiles over the board's surface, each with its icon and its word inside. */}
           <div className="board-tools" id="tools" role="group" aria-label="Herramientas" hidden>
             {TOOLS.map(([tool, icon, label]) => (

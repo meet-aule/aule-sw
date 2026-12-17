@@ -14,6 +14,7 @@ import { addressFor, back, current, getAccount, go, goStep, leaveScreen, need, o
 import { TOPIC as VISUAL_TOPIC, renderVisual, selectVisualPart } from "./visuals.ts";
 import { mountControls } from "./visuals/tools.ts";
 import { setupBoardFocus } from "./board-focus.ts";
+import { setupBoardDock } from "./board-dock.ts";
 import { BoardHistory } from "./board-history.ts";
 import { clearBoardPrint, printBoardSteps } from "./board-print.ts";
 import { Board } from "./board.ts";
@@ -1056,6 +1057,7 @@ const writing = () => !!document.activeElement && ["INPUT", "TEXTAREA"].includes
 
 function showFromTheTop() {
   if (writing()) return;
+  boardDock.reveal();
   for (const box of document.querySelectorAll(".session-main, .work")) box.scrollTop = 0;
 }
 
@@ -1655,6 +1657,7 @@ let boardShows: Visual["kind"] | null = null;
 let progressiveBoard: Board | null = null;
 let engineBoard = false;
 const boardFocus = setupBoardFocus($, sessionLanguage);
+const boardDock = setupBoardDock($, sessionLanguage);
 const boardHistory = new BoardHistory(updateBoardPlayback);
 // What the student answers on the drawing up (board-answer.ts): the tutor checks it in code.
 const boardAnswers = new BoardAnswers({
@@ -1853,6 +1856,7 @@ function paintBoard(visual: Visual, options?: RenderOptions) {
   // go, so the child sees what Aule just put up.
   homework.painted();
   sessionTools.close();
+  if ((boardAnswers.current || boardQuestion?.current) && !writing()) boardDock.reveal();
 }
 
 /** Mount a single set of native buttons for a live tutor question. Graded cards keep their answer form. */
@@ -3991,5 +3995,8 @@ const sessionTools = setupSessionTools($, sessionLanguage, {
   back: () => homework.close(),
 });
 // A session shows with its tools away, and their words in its language.
-onShow("session", () => sessionTools.reset());
+onShow("session", () => {
+  sessionTools.reset();
+  boardDock.reset();
+});
 // --- End of the whiteboard's tab and its tools -----------------------------------
