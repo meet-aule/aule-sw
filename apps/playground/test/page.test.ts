@@ -1225,7 +1225,7 @@ test("the home says what each child did in their latest sessions, facts only, an
   assert.doesNotMatch(draw, /innerHTML/);
   assert.match(blocks(home, "onAccount((account) =>").join("\n"), /sessionsOf\.clear\(\)/);
   // A whole 44 px target.
-  assert.match(rules(css).find(([selector]) => selector.replace(/\/\*[\s\S]*?\*\//g, "").trim() === ".student-actions button, .student-go")?.[1] ?? "", /min-height: 44px;/);
+  assert.match(rules(css).find(([selector]) => selector.replace(/\/\*[\s\S]*?\*\//g, "").trim() === ".student-actions button")?.[1] ?? "", /min-height: 44px;/);
   const editor = html.slice(html.indexOf('data-screen="editor"'), html.indexOf('data-screen="a02"'));
   assert.doesNotMatch(editor, /id="past"|id="past-title"/);
   assert.ok(html.includes('data-screen="summaries"'));

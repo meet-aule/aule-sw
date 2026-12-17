@@ -35,7 +35,7 @@ export default {
     photo: "To ask about an exercise on paper, tap “Tools” and then “Camera”, and choose whether to take the photo with this device or with your phone. Frame the page and tap “Done” when you want to show it to Aule. “Cancel” closes the camera.",
     practice: "Open a fraction activity",
     progress: "Student summaries",
-    read_summary: "After a session, go back to “Home” and tap “See summaries” in the student’s row. Review what they practised and the suggested next step before starting another session.",
+    read_summary: "After a session, go back to “Home” and tap “See summaries” on the student’s card. Review what they practised and the suggested next step before starting another session.",
     developers: "For developers",
     schema_intro: "Aule’s board uses an open JSON schema to describe drawings. Here, two equal-length bars show one half and two quarters. The numerator sets how many parts are shaded and the denominator sets how many parts make up a bar.",
     schema: "View the schema",

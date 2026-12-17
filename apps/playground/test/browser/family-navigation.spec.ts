@@ -434,3 +434,39 @@ test("an exhausted allowance still blocks study and explains why from the profil
   await expect(page.locator("#profile-menu #plan-meter span")).toHaveCSS("width", "0px");
   await expect(page.locator("#profile-menu .site-footer a").nth(1)).toHaveText("Privacy");
 });
+
+test("ten student cards keep distinct drawings and every action within reach", async ({ page }) => {
+  const students = Array.from({ length: 10 }, (_, index) => ({
+    id: "synthetic" + index, name: index === 0 ? "A".repeat(40) : "Demo", grade: "P2", language: "es",
+  }));
+  await signedIn(page);
+  await page.route("**/api/account", route => route.fulfill({ json: { ...family, students } }));
+  await page.goto("./?lang=es");
+  const cards = page.locator("#student-list > li");
+  await expect(cards).toHaveCount(10);
+  const drawings = await cards.locator(".student-sketch").evaluateAll(nodes => nodes.map(node => node.innerHTML));
+  expect(new Set(drawings).size).toBe(10);
+  for (const width of [375, 768, 1024, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    const layout = await cards.evaluateAll(async nodes => {
+      await document.fonts.ready;
+      const boxes = nodes.map(node => node.getBoundingClientRect());
+      return {
+        columns: boxes.filter(box => box.top === boxes[0].top).length,
+        fits: nodes.every((node, index) => {
+          const box = boxes[index];
+          const name = node.querySelector("h3")!.getBoundingClientRect();
+          const drawing = node.querySelector(".student-sketch")!.getBoundingClientRect();
+          return box.height >= 200 && box.right <= innerWidth && name.right <= drawing.left &&
+            [...node.querySelectorAll("button")].every(button => {
+              const rect = button.getBoundingClientRect();
+              return rect.height >= 44 && rect.left >= box.left && rect.right <= box.right && rect.bottom <= box.bottom;
+            });
+        }),
+      };
+    });
+    expect(layout, String(width)).toEqual({ columns: width < 760 ? 1 : 2, fits: true });
+  }
+  await cards.last().getByRole("button", { name: "Configurar a Demo" }).click();
+  await expect(page.locator("#student-grade")).toHaveValue("P2");
+});

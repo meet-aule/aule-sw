@@ -1,50 +1,72 @@
 /* ---- The family's students and account ---------------------------------- */
 
-/* Figma: Fila/Alumno 161:2110, with the start action aligned across rows. */
+/* Figma: Fila/Alumno 161:2110. A notebook page for each student. */
+html[data-family] [data-screen="home"] .frame { width: min(100%, 936px); }
 :local(.studentList) {
+  display: grid;
+  gap: 22px;
   margin: 0;
   padding: 0;
   list-style: none;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--surface);
 }
-
 :local(.studentRow) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  grid-template-areas: "student actions start" "history history history";
-  gap: 0 16px;
-  align-items: center;
-  padding: 20px;
+  --pen: #8e4726;
+  --wash: #f6d7b8;
+  --pad: 24px;
+  --drawing: 110px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 216px;
+  padding: var(--pad) var(--pad) 18px;
+  border: 1px solid var(--line);
+  border-radius: 6px 16px 16px 6px;
+  background: var(--surface);
+  box-shadow: 0 3px 0 -1px var(--surface), 0 3px 0 var(--line);
   overflow-wrap: anywhere;
 }
-
-:local(.studentRow) + :local(.studentRow) { border-top: 1px solid var(--line); }
-.student-info { grid-area: student; display: flex; align-items: center; gap: 14px; min-width: 0; }
-.student-info > div { min-width: 0; }
-.student-info h3 { margin: 0; font: 600 18px/1.35 var(--sans); }
-.student-info small { display: block; margin-top: 3px; color: var(--muted); font: 400 14px/1.4 var(--sans); }
-.student-initial {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: var(--picked);
-  color: #56321c;
-  text-transform: uppercase;
-  font: 600 22px/1 var(--serif);
+:local(.studentRow):nth-child(4n + 2) { --pen: #385c77; --wash: #c9e1ed; }
+:local(.studentRow):nth-child(4n + 3) { --pen: #42644a; --wash: #d1e3bb; }
+:local(.studentRow):nth-child(4n + 4) { --pen: #784365; --wash: #efd2db; }
+.student-sketch {
+  position: absolute;
+  top: 18px;
+  right: calc(var(--pad) - 4px);
+  width: var(--drawing);
+  color: var(--pen);
+  pointer-events: none;
 }
-.student-actions { grid-area: actions; display: flex; gap: 4px; }
-.student-actions button, .student-go {
+:local(.studentRow) h3, :local(.studentRow) small { margin: 0 var(--drawing) 0 0; }
+:local(.studentRow) h3 { font: 600 44px/1.12 var(--hand); color: var(--pen); }
+:local(.studentRow) small { margin-top: 5px; font: 400 15px/1.45 var(--sans); }
+.student-sessions {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+  padding: 0;
+  margin: 16px 0 0;
+  color: var(--muted);
+  font: 400 14px/1.45 var(--sans);
+}
+:local(.studentRow) h3 + .student-sessions { margin-top: 34px; }
+.student-sessions b { color: var(--ink); font-weight: 500; margin-inline-end: 6px; }
+.student-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: auto;
+  padding-top: 24px;
+}
+.student-actions button {
   display: inline-flex;
   justify-content: center;
   align-items: center;
   gap: 7px;
   min-height: 44px;
-  padding: 8px 10px;
+  padding: 8px 0;
   border: 0;
   border-radius: var(--radius);
   background: transparent;
@@ -52,51 +74,31 @@
   font: 500 14px/1.35 var(--sans);
 }
 .student-actions svg { flex: none; width: 18px; height: 18px; }
-.student-go {
-  grid-area: start;
-  min-width: 44px;
-  padding-inline: 16px;
+.student-actions .student-go {
+  padding-inline: 14px;
   color: var(--surface);
-  background: #56321c;
+  background: var(--pen);
 }
 .student-go[aria-disabled="true"] { background: var(--picked); color: var(--muted); cursor: not-allowed; }
-.student-sessions {
-  grid-area: history;
-  display: grid;
-  gap: 6px;
-  margin: 10px 0 0;
-  padding: 0 0 0 58px;
-  list-style: none;
-  color: var(--muted);
-  font: 400 14px/1.45 var(--sans);
-}
-.student-sessions b { color: var(--ink); font-weight: 500; margin-inline-end: 6px; }
 #add-student { padding-inline: 8px; text-decoration: none; border-radius: var(--radius); }
 @media (hover: hover) {
-  .student-actions button:hover, #add-student:hover { background: var(--picked); }
-  .student-go:not([aria-disabled]):hover { background: var(--copper); }
+  .student-actions button:not(.student-go):hover, #add-student:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .student-go:not([aria-disabled]):hover { background: var(--ink); }
 }
-@media (max-width: 879px) {
-  :local(.studentRow) {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "student start" "history history" "actions actions";
-    padding: 16px 16px 8px;
-    column-gap: 10px;
-  }
-  .student-actions { flex-wrap: wrap; margin: 6px -8px 0; }
-  .student-actions button { padding-inline: 8px; }
+@media (min-width: 760px) {
+  :local(.studentList) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  :local(.studentRow):only-child { grid-column: 1 / -1; width: min(100%, 580px); }
 }
-@media (max-width: 539px) {
-  .student-go { padding-inline: 10px; font-size: 13px; }
-  .student-go svg { display: none; }
-  .student-info h3 { font-size: 16px; }
-  .student-info small { font-size: 13px; }
-  .student-info { gap: 10px; }
-  .student-initial { width: 36px; height: 36px; font-size: 18px; }
-  .student-sessions { padding-left: 0; }
-  .student-actions { gap: 0; justify-content: space-between; }
-  .student-actions button { font-size: 13px; }
-  .student-actions svg { display: none; }
+@media (max-width: 559px), (min-width: 760px) and (max-width: 1259px) {
+  :local(.studentRow) { --pad: 18px; --drawing: 78px; min-height: 200px; padding-bottom: 10px; }
+  :local(.studentRow) h3 { font-size: 36px; }
+  :local(.studentRow) small { font-size: 14px; }
+  .student-actions { padding-top: 18px; column-gap: 0; }
+  .student-actions .student-go { width: 100%; }
+  .student-actions button:not(.student-go) { font-size: 13px; }
+}
+@media (max-width: 400px) {
+  .student-actions button:not(.student-go) svg { display: none; }
 }
 @media (min-width: 480px) {
   .frame .question-actions { flex-direction: row; justify-content: space-between; }

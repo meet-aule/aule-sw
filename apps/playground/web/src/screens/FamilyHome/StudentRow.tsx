@@ -1,4 +1,5 @@
 import styles from "../../Playground.module.css";
+import { StudentSketch } from "./StudentSketch.tsx";
 import { FamilyIcon as Icon } from "../../components/FamilyIcon.tsx";
 import { describe, edit, openSummaries, startStudy } from "../../home.ts";
 import { useLanguage, useT } from "../../hooks.ts";
@@ -6,33 +7,29 @@ import { sessionLine } from "../../summaries.ts";
 import type { SessionFacts } from "../../contracts/student.ts";
 import type { Student } from "../../account.ts";
 
-export function StudentRow({ student, open, sessions }: { student: Student; open: boolean; sessions: SessionFacts[] }) {
+export function StudentRow({ student, index, open, sessions }: { student: Student; index: number; open: boolean; sessions: SessionFacts[] }) {
   const t = useT();
   const language = useLanguage();
   const named = { name: student.name };
   const details = describe(student);
   return (
     <li className={styles.studentRow} data-student={student.id}>
-      <div className="student-info">
-        <span className="student-initial" aria-hidden="true">{student.name.charAt(0)}</span>
-        <div>
-          <h3>{student.name}</h3>
-          {details && <small>{details}</small>}
-        </div>
-      </div>
-      <button type="button" className="student-go" aria-label={t("summary.start_with", named)}
-        aria-disabled={!open || undefined} aria-describedby={open ? undefined : "plan-line"}
-        onClick={() => { if (open) void startStudy(student.id); }}>
-        <span>{t("home.start")}</span>
-        <Icon><path d="M4 12h16m-6-6 6 6-6 6" /></Icon>
-      </button>
+      <StudentSketch index={index} />
+      <h3>{student.name}</h3>
+      {details && <small>{details}</small>}
       <ul className="student-sessions" aria-label={t("summary.list", named)} hidden={!sessions.length}>
         {sessions.map((facts, index) => {
           const { when, what } = sessionLine(facts, { language });
           return <li key={index}><b>{when}</b>{" "}<span>{what}</span></li>;
         })}
       </ul>
-      <div className="student-actions">
+      <footer className="student-actions">
+        <button type="button" className="student-go" aria-label={t("summary.start_with", named)}
+          aria-disabled={!open || undefined} aria-describedby={open ? undefined : "plan-line"}
+          onClick={() => { if (open) void startStudy(student.id); }}>
+          <span>{t("home.start")}</span>
+          <Icon><path d="M4 12h16m-6-6 6 6-6 6" /></Icon>
+        </button>
         <button type="button" className="student-summaries" aria-label={t("summary.see_summaries_of", named)}
           onClick={() => openSummaries(student)}>
           <Icon><path d="M5 3h14v18H5zM9 8h6m-6 4h6m-6 4h3" /></Icon>
@@ -42,7 +39,7 @@ export function StudentRow({ student, open, sessions }: { student: Student; open
           <Icon><path d="M4 7h3m4 0h9M4 17h9m4 0h3" /><circle cx="9" cy="7" r="2" /><circle cx="15" cy="17" r="2" /></Icon>
           {t("home.configure")}
         </button>
-      </div>
+      </footer>
     </li>
   );
 }

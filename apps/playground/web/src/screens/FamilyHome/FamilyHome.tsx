@@ -25,7 +25,7 @@ export function FamilyHome() {
           {/* Figma: Fila/Alumno 161:2110, one per student. Under each, web-only and built from it, ul.student-sessions
                lists recent facts. «Ver resúmenes» opens the full summaries on their own screen (D43). */}
           <ul className={styles.studentList} id="student-list" hidden={home.signedIn && empty} aria-label={t("home.students")} data-i18n-attr="aria-label:home.students">
-            {home.students.map(student => <StudentRow key={student.id} student={student} open={plan.open} sessions={home.sessions.get(student.id) ?? []} />)}
+            {home.students.map((student, index) => <StudentRow key={student.id} index={index} student={student} open={plan.open} sessions={home.sessions.get(student.id) ?? []} />)}
           </ul>
           <p className="question-help" id="no-students" hidden={!home.signedIn || !empty} data-i18n="home.none">{t("home.none")}</p>
           <button type="button" className="link" id="add-student" hidden={home.signedIn && empty} onClick={() => go("p04")} data-i18n="home.add">{t("home.add")}</button>

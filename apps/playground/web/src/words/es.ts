@@ -42,7 +42,7 @@ export default {
     photo: "Para consultar un ejercicio en papel, toca «Herramientas» y luego «Cámara», y elige si tomas la foto con este equipo o con tu celular. Encuadra la página y toca «Listo» cuando quieras mostrársela a Aule. «Cancelar» cierra la cámara.",
     practice: "Abrir una actividad de fracciones",
     progress: "Resúmenes del alumno",
-    read_summary: "Al terminar, vuelve a «Inicio» y toca «Ver resúmenes» en la fila del alumno. Allí puedes revisar lo que practicó y el siguiente paso sugerido antes de empezar otra sesión.",
+    read_summary: "Al terminar, vuelve a «Inicio» y toca «Ver resúmenes» en la tarjeta del alumno. Allí puedes revisar lo que practicó y el siguiente paso sugerido antes de empezar otra sesión.",
     developers: "Para desarrolladores",
     schema_intro: "La pizarra de Aule usa un esquema JSON abierto para describir sus dibujos. En este ejemplo, dos barras del mismo largo representan un medio y dos cuartos. El numerador indica cuántas partes se sombrean y el denominador, en cuántas se divide la barra.",
     schema: "Consultar el esquema",
@@ -399,7 +399,7 @@ export default {
     account: "Cuenta",
   },
 
-  // The family's home, and a student's row on it.
+  // The family's home, and a student's card on it.
   home: {
     start: "Empezar",
     docs: "Documentación",
