@@ -28,7 +28,9 @@ async function openName(page: Page, plan = "free", onSave?: (attempt: number) =>
  * repeat of the last (D20), as it should be.
  */
 async function authorize(page: Page) {
+  await expect(page.locator("#p04-title")).toBeVisible();
   await page.locator("#consent").press("Space");
+  await expect(page.locator("#consent-ok")).toBeEnabled();
   await page.locator("#consent-ok").press("Enter");
   await expect(page.locator("#p04-keep-title")).toBeVisible();
   await page.locator("#keep-no").press("Enter");
@@ -144,27 +146,15 @@ test("Back keeps an unfinished name and grade until the family returns home", as
   expect(writes).toEqual([]);
 });
 
-test("a reload keeps the name and grade typed, and a session that ends takes them with it", async ({ page }) => {
+test("a signed-in family's permission, name and grade cannot follow another account into this tab", async ({ page }) => {
   const writes = await openName(page);
   const name = page.locator("#child-name");
   const grade = page.locator("#child-grade");
   await name.fill("Mati_Luz");
   await grade.selectOption("P3");
-  // A reload, as a phone may make: the consent sent and what was typed are the tab's until the child is made (D34).
-  await page.reload();
-  await expect(page.locator("#p04-title")).toBeVisible();
-  await expect(page.locator("#consent")).toBeChecked();
-  await page.locator("#consent-ok").press("Enter");
-  await expect(page.locator("#p04-keep-title")).toBeVisible();
-  await page.locator("#keep-no").press("Enter");
-  await expect(name).toHaveValue("Mati_Luz");
-  await expect(grade).toHaveValue("P3");
-  // Signed out meanwhile, in another tab or as the sign-in expired: the next load reads it so, and drops the draft.
-  await page.route("**/api/account", (route) => route.fulfill({ json: { signed_in: false, providers: ["email"] } }));
-  await page.reload();
-  await expect(page.locator('section[data-screen="p01"]')).toBeVisible();
-  // Signed in again, nothing of it is left in the tab.
-  await page.route("**/api/account", (route) => route.fulfill({ json: { signed_in: true, students: [], plan: { plan: "free" } } }));
+  expect(await page.evaluate(() => sessionStorage.getItem("aule.new-child"))).toBeNull();
+  // Another tab can replace the session before this one ever sees a signed-out response.
+  await page.route("**/api/account", (route) => route.fulfill({ json: { signed_in: true, name: "Other", students: [] } }));
   await page.reload();
   await expect(page.locator("#p04-title")).toBeVisible();
   await expect(page.locator("#consent")).not.toBeChecked();
@@ -172,6 +162,52 @@ test("a reload keeps the name and grade typed, and a session that ends takes the
   await expect(name).toHaveValue("");
   await expect(grade).toHaveValue("");
   expect(writes).toEqual([]);
+});
+
+async function resumeRegistration(page: Page) {
+  await page.route("**/api/account", (route) => route.fulfill({ json: { signed_in: false, providers: ["email"] } }));
+  await page.route("**/api/session/recovery", (route) => route.fulfill({ json: { available: false } }));
+  await page.goto("./?lang=en");
+  await expect(page.locator('section[data-screen="p01"]')).toBeVisible();
+  // The campaign entry that starts a signed-out registration is a separate change.
+  const registration = { accepted: true, begunSignedOut: true, locale: "en-GB", name: "Luz", grade: "P3" };
+  await page.evaluate((draft) => sessionStorage.setItem("aule.new-child", JSON.stringify({ ...draft, keep: true })), registration);
+  await page.reload();
+  await expect(page.locator('section[data-screen="p01"]')).toBeVisible();
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem("aule.new-child") ?? "null"))).toEqual(registration);
+}
+
+test("a signed-out registration survives a reload but a signed-in load discards it", async ({ page }) => {
+  await resumeRegistration(page);
+  await page.route("**/api/account", (route) => route.fulfill({ json: { signed_in: true, students: [], plan: { plan: "free" } } }));
+  await page.reload();
+  await expect(page.locator("#p04-title")).toBeVisible();
+  await expect(page.locator("#consent")).not.toBeChecked();
+  expect(await page.evaluate(() => sessionStorage.getItem("aule.new-child"))).toBeNull();
+  await authorize(page);
+  await expect(page.locator("#child-name")).toHaveValue("");
+  await expect(page.locator("#child-grade")).toHaveValue("");
+});
+
+test("signing in on the page moves a registration to memory and asks what to keep", async ({ page }) => {
+  await resumeRegistration(page);
+  const account = { signed_in: true, students: [], plan: { plan: "free" } };
+  await page.route("**/api/account", (route) => route.fulfill({ json: account }));
+  await page.route("**/api/signin/email/start", (route) => route.fulfill({ json: {} }));
+  await page.route("**/api/signin/email/verify", (route) => route.fulfill({ json: account }));
+  await page.locator("#email-address").fill("family@example.test");
+  await page.locator("#email-address").press("Enter");
+  await page.locator("#email-code").fill("123456");
+  await expect(page.locator("#p04-title")).toBeVisible();
+  await expect(page.locator("#consent")).toBeChecked();
+  expect(await page.evaluate(() => sessionStorage.getItem("aule.new-child"))).toBeNull();
+  await page.locator("#consent-ok").press("Enter");
+  await expect(page.locator("#p04-keep-title")).toBeVisible();
+  await page.locator("#keep-no").press("Enter");
+  await expect(page.locator("#child-name")).toHaveValue("Luz");
+  await expect(page.locator("#child-grade")).toHaveValue("P3");
+  await page.locator("#child-name").fill("Luz Ana");
+  expect(await page.evaluate(() => sessionStorage.getItem("aule.new-child"))).toBeNull();
 });
 
 test("a late save cannot clear a fresh draft or hand the new visit to the child", async ({ page }) => {

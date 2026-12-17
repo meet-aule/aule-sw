@@ -14,6 +14,7 @@ async function openConsent(page: Page, language: "es" | "en") {
     return route.fulfill({ json: student });
   });
   await page.goto(`./?lang=${language}`);
+  await expect(page.locator("#p04-title")).toBeVisible();
   await expect(page.locator("#p04-title")).toHaveText(
     language === "es" ? "Antes de empezar, necesitamos tu autorización" : "Before we start, we need your authorisation",
   );
@@ -80,7 +81,7 @@ for (const [language, keepOnSave] of [["es", false], ["en", true]] as const) {
   });
 }
 
-test("revoking permission blocks Forward, and a reload keeps a consent sent but never a box only ticked", async ({ page }) => {
+test("revoking permission blocks Forward, and signed-in consent stays out of tab storage", async ({ page }) => {
   const saved = await openConsent(page, "es");
   const permission = page.locator("#consent");
   await permission.press("Space");
@@ -102,14 +103,15 @@ test("revoking permission blocks Forward, and a reload keeps a consent sent but 
   await page.reload();
   await expect(page.locator("#p04-title")).toBeVisible();
   await expect(permission).not.toBeChecked();
-  // Sent with «Autorizo», it is, until the child is made (D34): a reload, as a phone may make, gives it back.
+  // Signed in, even a submitted permission belongs only to this load.
   await permission.press("Space");
+  await expect(page.locator("#consent-ok")).toBeEnabled();
   await page.locator("#consent-ok").press("Enter");
   await expect(page.locator("#p04-keep-title")).toBeVisible();
   await page.reload();
   await expect(page.locator("#p04-title")).toBeVisible();
-  await expect(permission).toBeChecked();
-  await expect(page.locator("#consent-ok")).toBeEnabled();
+  await expect(permission).not.toBeChecked();
+  await expect(page.locator("#consent-ok")).toBeDisabled();
   expect(saved).toEqual([]);
 });
 

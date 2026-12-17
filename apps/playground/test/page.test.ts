@@ -177,9 +177,9 @@ test("the page's own modules import each other without a cycle, and only i18n.js
   for (const name of Object.keys(graph)) walk(name, []);
 });
 
-test("storage is limited to sign-in, the language choice, and a public activity and a child being added for this tab", () => {
-  // Source check kept: nothing about a child or a family is kept in the browser but the child a family is
-  // adding, in that tab alone until it is made (FIGMA.md D34). Storage can be reached from any script and
+test("storage is limited to sign-in, language, a public activity and a signed-out registration in this tab", () => {
+  // The only draft allowed in storage is a registration before sign-in (FIGMA.md D34).
+  // Storage can be reached from any script and
   // any branch, so where it is reached, and how many writes there are, is bounded here.
   for (const [name, text] of Object.entries(scripts)) {
     if (!["signin-page.ts", "language.ts", "practice-intent.ts", "child-draft.ts"].includes(name)) assert.doesNotMatch(text, /localStorage|sessionStorage/, name);
@@ -188,7 +188,7 @@ test("storage is limited to sign-in, the language choice, and a public activity 
   const practice = scripts["practice-intent.ts"];
   assert.doesNotMatch(practice, /localStorage|document\.cookie/);
   assert.equal((practice.match(/\.setItem\(/g) ?? []).length, 1);
-  // The child being added: this tab's storage, one key read, written and erased in one place each, and sent
+  // Signed-out registration: this tab's storage, one key read, written and erased in one place each, and sent
   // nowhere (child-draft.test.ts runs what it keeps).
   const draft = scripts["child-draft.ts"];
   assert.doesNotMatch(draft, /localStorage|document\.cookie|fetch\(|sendBeacon/);

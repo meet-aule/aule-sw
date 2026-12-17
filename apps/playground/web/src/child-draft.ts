@@ -1,11 +1,6 @@
-// The child a family is adding (p04, p04-keep and p10-name; FIGMA.md D34), as
-// this tab keeps it: a copy of the page's draft (consent.ts) in the tab's own
-// sessionStorage, so that a reload gives back the consent sent and the name
-// and grade typed; a phone may reload the tab while the parent is away reading
-// their mail. The tab's alone, and gone when it closes. Nothing here reaches
-// the server: the name screen sends the draft once, as it makes the child.
-// Where the browser refuses storage, the draft is held in memory only, as it
-// was before.
+// A phone may reload the registration tab while the parent reads their mail.
+// Only a draft begun before sign-in can use this tab's sessionStorage (D34).
+// A signed-in family's answers and the optional memory choice stay in memory.
 
 import { LANGUAGES, localeOf } from "./i18n.ts";
 import type { Store } from "./store.ts";
@@ -30,7 +25,7 @@ export type Draft = {
   name: string;
   /** p10-name's grade list: a grade's code, «later», or "" for none chosen. */
   grade: string;
-  /** Whether it was begun signed out (flow B): a signed-out load keeps it, and one begun signed in goes with its session. */
+  /** Set when consent is submitted signed out. Cleared on sign-in or withdrawal. */
   begunSignedOut: boolean;
 };
 
@@ -40,22 +35,19 @@ export const NO_DRAFT: Draft = { permission: "unchecked", keep: null, locale: nu
 /** What the draft needs of the browser: the tab's storage, which may be missing or refuse. */
 export type Tab = { readonly sessionStorage: Pick<Storage, "getItem" | "setItem" | "removeItem"> };
 
-/**
- * What the tab keeps of a draft, as JSON, or null when nothing in it is worth keeping. The consent, and the
- * answers that go with it, only once «Autorizo» sent it: a box only ticked is never kept.
- */
+/** A tick alone grants nothing. Withdrawing permission removes the whole stored copy. */
 export function kept(draft: Draft): string | null {
-  const accepted = draft.permission === "accepted";
-  if (!accepted && !draft.name && !draft.grade) return null;
+  if (!draft.begunSignedOut || draft.permission !== "accepted" || !draft.locale || !LOCALES.includes(draft.locale)) return null;
   return JSON.stringify({
-    ...(accepted ? { accepted, keep: draft.keep, locale: draft.locale } : {}),
+    accepted: true,
+    begunSignedOut: true,
+    locale: draft.locale,
     name: draft.name,
     grade: draft.grade,
-    begunSignedOut: draft.begunSignedOut,
   });
 }
 
-/** The draft a tab's JSON holds, read field by field: one that is missing, or not of its kind, is as no draft has it. */
+/** Reject old signed-in drafts and never restore a memory choice from browser storage. */
 export function draftFrom(text: string | null): Draft | null {
   if (!text) return null;
   let found: unknown;
@@ -65,35 +57,47 @@ export function draftFrom(text: string | null): Draft | null {
     return null;
   }
   if (typeof found !== "object" || found === null || Array.isArray(found)) return null;
-  const { accepted, keep, locale, name, grade, begunSignedOut } = found as Record<string, unknown>;
-  const given = accepted === true;
+  const { accepted, locale, name, grade, begunSignedOut } = found as Record<string, unknown>;
+  if (accepted !== true || begunSignedOut !== true || typeof locale !== "string" || !LOCALES.includes(locale)) return null;
   return {
-    permission: given ? "accepted" : "unchecked",
-    keep: given && typeof keep === "boolean" ? keep : null,
-    locale: given && typeof locale === "string" && LOCALES.includes(locale) ? locale : null,
+    permission: "accepted",
+    keep: null,
+    locale,
     name: typeof name === "string" && name.length <= NICKNAME_MAX ? name : "",
     grade: typeof grade === "string" && grade.length <= GRADE_MAX ? grade : "",
-    begunSignedOut: begunSignedOut === true,
+    begunSignedOut: true,
   };
 }
 
-/** Gives `draft` what the tab kept of it, if anything, and keeps each change in the tab from then on. */
-export function keepInTab(draft: Store<Draft>, tab: Tab) {
+/** Called once the first account response tells us whether this load is signed out. */
+export function keepInTab(draft: Store<Draft>, tab: Tab, signedIn: boolean) {
   let text: string | null = null;
-  try {
-    text = tab.sessionStorage.getItem(KEY);
-  } catch {
-    // Refused: the draft is this page's memory alone.
-  }
-  const found = draftFrom(text);
-  if (found) draft.set(found);
-  draft.subscribe(() => {
-    const next = kept(draft.get());
+  if (!signedIn) {
     try {
-      if (next === null) tab.sessionStorage.removeItem(KEY);
-      else tab.sessionStorage.setItem(KEY, next);
+      text = tab.sessionStorage.getItem(KEY);
     } catch {
-      // Refused, or full: a reload starts the draft again, as it did before.
+      // Storage can be unavailable even for a read.
     }
-  });
+    const found = draftFrom(text);
+    if (found) draft.set(found);
+  }
+  function save(next: string | null) {
+    if (next !== null) {
+      try {
+        tab.sessionStorage.setItem(KEY, next);
+        return;
+      } catch {
+        // A failed update must not bring back an older permission or name on reload.
+      }
+    }
+    try {
+      tab.sessionStorage.removeItem(KEY);
+    } catch {
+      // The browser can also refuse removal.
+    }
+  }
+  // Erase any previous account's copy and strip unexpected fields from old drafts.
+  const initial = kept(draft.get());
+  if (signedIn || initial !== text) save(initial);
+  draft.subscribe(() => save(kept(draft.get())));
 }

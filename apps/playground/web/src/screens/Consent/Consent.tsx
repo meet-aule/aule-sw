@@ -33,7 +33,7 @@ export function Consent() {
         <div className="controls">
           <label className={`${styles.consentCard} check`}>
             <input type="checkbox" id="consent" checked={permission !== "unchecked"} onChange={(event) => {
-              consent.set({ permission: event.currentTarget.checked ? "checked" : "unchecked" });
+              consent.set({ permission: event.currentTarget.checked ? "checked" : "unchecked", keep: null, locale: null, begunSignedOut: false });
             }} />
             <span className="box" aria-hidden="true"></span>
             <span>

@@ -1,9 +1,9 @@
 // Adding a child, as the Figma «Login-Aule» v8 draws it, made shorter (D34):
 // the guardian's authorisation (S13), then the name the tutor will use and,
 // if the family wants, the grade, on one screen that also starts the first
-// session (S16 folded in). The answers are held in this page's memory, with
-// a copy in this tab's own storage until the child is made, so a reload gives
-// them back (child-draft.ts, D34). They reach the server only in one request
+// session (S16 folded in). Before sign-in the tab can restore an unfinished
+// registration (child-draft.ts, D34). Signed-in answers stay in this page's
+// memory. They reach the server only in one request
 // when the name is saved, and the platform in one too: the child and the
 // consents are written together, with the language the consent was read in.
 //
@@ -19,25 +19,21 @@ import { beginInterview, interview } from "./interview.ts";
 need("consent", () => consent.get().permission === "accepted");
 need("interview", () => interview.current !== null);
 
-// What the tab kept of a child being added comes back, and each answer is kept as it is given.
-keepInTab(consent, window);
-
 /** Forgets every answer and empties the fields, as on signing out or going back to the family's students. */
 function drop() {
   consent.set(consent.initial);
   interview.current = null;
 }
 
-// Whether this load last read the account signed in.
-let signedIn = false;
-// A session that ends takes the child being added with it: signing out, erasing the account or a sign-in that
-// expired, in this load. A load cannot see a session that ended before it (in another tab, or by itself), so a
-// draft begun signed in goes as soon as a load reads the account signed out; one begun signed out (flow B) stays
-// through a reload.
+// A signed-in reload may belong to a different family. Only an in-page sign-in
+// carries answers forward, and it removes the stored copy immediately.
+let signedIn: boolean | undefined;
 onAccount((account) => {
   const was = signedIn;
   signedIn = account.signed_in === true;
-  if (!signedIn && (was || !consent.get().begunSignedOut)) drop();
+  if (was === undefined) keepInTab(consent, window, signedIn);
+  if (signedIn && consent.get().begunSignedOut) consent.set({ begunSignedOut: false, keep: null });
+  if (!signedIn && was) drop();
 });
 // Back at the family's students, adding a child or an interview is over: the
 // next one starts from empty fields, not from the last one's answers.
