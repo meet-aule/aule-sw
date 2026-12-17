@@ -53,9 +53,9 @@ test("the Andean layer is gone, and the favicon and touch icons stay", () => {
   for (const trace of ["border-image", "--iron", "--parchment", ".dancers", "@keyframes jig", "signin-mascot"]) {
     assert.ok(!css.includes(trace), trace);
   }
-  // Pixel rendering is reserved for the faces. The lobby's corner had an old reading cuy beside the face
-  // the student chose, which read as a second Aule (AUL-59): it is gone.
-  assert.equal(css.split("pixelated").length - 1, 1);
+  // Only faces and the family's sketches get the pixel treatment. Keep a second mascot out of the lobby (AUL-59).
+  assert.equal(css.split("pixelated").length - 1, 2);
+  assert.match(css, /\.student-sketch \{[^}]*image-rendering: pixelated;[^}]*filter: url\(#flat\);/);
   assert.doesNotMatch(css, /#a05-title::after|cuy-read\.png/);
   assert.match(css, /\.face-box\.pixels > wobnimo-mascot \{[^}]*image-rendering: pixelated;/);
   assert.ok(!/class="dancers"|signin-tabs|signin-mascot/.test(html));

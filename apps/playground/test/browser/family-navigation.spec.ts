@@ -444,7 +444,8 @@ test("ten student cards keep distinct drawings and every action within reach", a
   await page.goto("./?lang=es");
   const cards = page.locator("#student-list > li");
   await expect(cards).toHaveCount(10);
-  const drawings = await cards.locator(".student-sketch").evaluateAll(nodes => nodes.map(node => node.innerHTML));
+  const drawings = await cards.locator("canvas.student-sketch").evaluateAll((nodes: HTMLCanvasElement[]) =>
+    nodes.map(canvas => canvas.toDataURL()));
   expect(new Set(drawings).size).toBe(10);
   for (const width of [375, 768, 1024, 1280, 1440]) {
     await page.setViewportSize({ width, height: 800 });
@@ -456,7 +457,10 @@ test("ten student cards keep distinct drawings and every action within reach", a
         fits: nodes.every((node, index) => {
           const box = boxes[index];
           const name = node.querySelector("h3")!.getBoundingClientRect();
-          const drawing = node.querySelector(".student-sketch")!.getBoundingClientRect();
+          const sprite = node.querySelector<HTMLCanvasElement>("canvas.student-sketch")!;
+          const drawing = sprite.getBoundingClientRect();
+          const scale = drawing.width / sprite.width;
+          if (![2, 3].includes(scale) || drawing.height !== scale * sprite.height) return false;
           return box.height >= 200 && box.right <= innerWidth && name.right <= drawing.left &&
             [...node.querySelectorAll("button")].every(button => {
               const rect = button.getBoundingClientRect();
@@ -481,18 +485,19 @@ test("a remembered drawing appears quietly, while the local greeting survives se
   const heading = page.locator("#home-title");
   const drawing = page.locator("#student-list .student-sketch");
   await expect(heading).toHaveText("11:11. ¿Quién pide un deseo?");
-  const initial = await drawing.innerHTML();
+  const pixels = () => drawing.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+  const initial = await pixels();
   student.interests = ["fútbol"];
   await page.reload();
   await expect(heading).toHaveText("11:11. ¿Quién pide un deseo?");
-  expect(await drawing.innerHTML()).toBe(initial);
+  expect(await pixels()).toBe(initial);
   student.interests = [];
   student.sketch = "dinosaurios";
   await page.route("**/api/student/sessions", route => route.fulfill({ json: { sessions: [{ day: "2026-01-01", minutes: 6 }] } }));
   await page.goto("./?lang=en");
   await expect(page.locator(".student-sessions")).toBeVisible();
   await expect(heading).toHaveText("11:11. Who’s making a wish?");
-  expect(await drawing.innerHTML()).not.toBe(initial);
+  expect(await pixels()).not.toBe(initial);
   await expect(drawing).toHaveAttribute("aria-hidden", "true");
   await expect(page.locator("#student-list")).not.toContainText("dinosaurios");
   await expect(page.locator("#student-list button")).toHaveCount(3);

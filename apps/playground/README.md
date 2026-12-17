@@ -36,6 +36,8 @@ the weekday and a few special dates. An open session takes priority.
 With memory consent, the server maps the newest preference in the last 20
 memories to one of twelve drawings. Only the drawing key reaches the home.
 Without a match or if the read fails, cards use drawings in list order.
+A 40 × 30 canvas uses the mascot’s flat palette filter. The card scales
+the drawing by two or three so its pixels stay square.
 Neither the profile interests nor the tutor mascot chooses the drawing.
 The sidebar shows the plan balance above the profile. The profile
 opens the legal links, live build details and sign-out. Below 1024 px the

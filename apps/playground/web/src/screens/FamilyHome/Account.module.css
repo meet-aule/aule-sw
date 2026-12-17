@@ -12,9 +12,9 @@ html[data-family] [data-screen="home"] .frame { width: min(100%, 936px); }
 }
 :local(.studentRow) {
   --pen: #8e4726;
-  --wash: #f6d7b8;
+  --wash: #ffbc6d;
   --pad: 24px;
-  --drawing: 110px;
+  --drawing: 120px;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -27,14 +27,17 @@ html[data-family] [data-screen="home"] .frame { width: min(100%, 936px); }
   box-shadow: 0 3px 0 -1px var(--surface), 0 3px 0 var(--line);
   overflow-wrap: anywhere;
 }
-:local(.studentRow):nth-child(4n + 2) { --pen: #385c77; --wash: #c9e1ed; }
-:local(.studentRow):nth-child(4n + 3) { --pen: #42644a; --wash: #d1e3bb; }
-:local(.studentRow):nth-child(4n + 4) { --pen: #784365; --wash: #efd2db; }
+:local(.studentRow):nth-child(4n + 2) { --pen: #385c77; --wash: #85caed; }
+:local(.studentRow):nth-child(4n + 3) { --pen: #42644a; --wash: #a4da7c; }
+:local(.studentRow):nth-child(4n + 4) { --pen: #784365; --wash: #f6a6c5; }
 .student-sketch {
   position: absolute;
   top: 18px;
   right: calc(var(--pad) - 4px);
   width: var(--drawing);
+  height: auto;
+  image-rendering: pixelated;
+  filter: url(#flat);
   color: var(--pen);
   pointer-events: none;
 }
@@ -50,7 +53,7 @@ html[data-family] [data-screen="home"] .frame { width: min(100%, 936px); }
   color: var(--muted);
   font: 400 14px/1.45 var(--sans);
 }
-:local(.studentRow) h3 + .student-sessions { margin-top: 34px; }
+:local(.studentRow) h3 + .student-sessions { margin-top: 40px; }
 .student-sessions b { color: var(--ink); font-weight: 500; margin-inline-end: 6px; }
 .student-actions {
   display: flex;
@@ -91,7 +94,7 @@ html[data-family] [data-screen="home"] .frame { width: min(100%, 936px); }
   :local(.studentRow):only-child { grid-column: 1 / -1; width: min(100%, 580px); }
 }
 @media (max-width: 559px), (min-width: 760px) and (max-width: 1259px) {
-  :local(.studentRow) { --pad: 18px; --drawing: 78px; min-height: 200px; padding-bottom: 10px; }
+  :local(.studentRow) { --pad: 18px; --drawing: 80px; min-height: 200px; padding-bottom: 10px; }
   :local(.studentRow) h3 { font-size: 36px; }
   :local(.studentRow) small { font-size: 14px; }
   .student-actions { padding-top: 18px; column-gap: 0; }

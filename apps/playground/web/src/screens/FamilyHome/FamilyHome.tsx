@@ -5,14 +5,14 @@ import { useStore } from "../../store.ts";
 import { familyHome } from "./state.ts";
 import { StudentRow } from "./StudentRow.tsx";
 import { useLanguage, useT } from "../../hooks.ts";
-import { FamilyIcon } from "../../components/FamilyIcon.tsx";
 
+// The same two-pixel steps as the small card drawings, kept in the greeting's ink.
 const marks = {
-  dawn: <path d="M2 16q9-1 20 0M6 15a6 6 0 0 1 12 0M12 3v3M3 7l2 2m16-2-2 2M7 20h10" />,
-  sun: <path d="M17 11c0-6-10-5-10 1s11 7 10-1ZM12 2v2m7 1-1.5 1.5M22 12h-2m-1 7-1.5-1.5M12 22v-2m-7-1 1.5-1.5M2 12h2M5 5l1.5 1.5" />,
-  moon: <path d="M11 3C6 10 14 18 21 14A9 9 0 1 1 11 3ZM18 3v5m-2.5-2.5h5" />,
-  stars: <path d="m10 4 2 6 6 2-6 2-2 7-2-7-6-2 6-2ZM19 2v5m-2.5-2.5h5M19 17v3m-1.5-1.5h3" />,
-  pi: <path d="M3 9q2-3 5-3l13 1M9 6q0 10-4 14m10-13q-3 17 5 11" />,
+  dawn: "M0 7h2V5h1V4h5v1h1v2h2v1H0ZM2 9h7v1H2ZM5 0h1v2H5ZM1 2h1v1H1Zm8 0h1v1H9Z",
+  sun: "M4 3h3v1h1v3H7v1H4V7H3V4h1ZM5 0h1v2H5Zm0 9h1v2H5ZM0 5h2v1H0Zm9 0h2v1H9ZM1 1h1v1H1Zm8 0h1v1H9ZM1 9h1v1H1Zm8 0h1v1H9Z",
+  moon: "M4 0h2v1H5v1H4v4h1v1h1v1h4V7h1v2H9v1H8v1H3v-1H2V9H1V8H0V3h1V2h1V1h2ZM9 1h1v1h1v1h-1v1H9V3H8V2h1Z",
+  stars: "M3 2h1v2h1v1h2v1H5v1H4v2H3V7H2V6H0V5h2V4h1ZM8 0h1v1h2v1H9v2H8V2H7V1h1ZM8 7h1v1h1v1H9v1H8V9H7V8h1Z",
+  pi: "M1 2h10v2H8v4h2V7h1v2h-1v1H7V9H6V4H4v4H3v2H0V9h1V8h1V4H1v1H0V3h1Z",
 };
 
 // The family's students. Aule's logo and the way to its other pages are the sidebar's (FamilySidebar.tsx).
@@ -30,7 +30,11 @@ export function FamilyHome() {
         <div className="question">
           <p className="question-step greeting" id="hello">
             {home.signedIn && (name ? t("home.hello", { name }) : t("home.hello_plain"))}
-            {home.signedIn && home.heading && <FamilyIcon>{marks[home.heading.mark]}</FamilyIcon>}
+            {home.signedIn && home.heading && (
+              <svg width="22" height="22" viewBox="0 0 11 11" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true">
+                <path d={marks[home.heading.mark]} />
+              </svg>
+            )}
           </p>
           <h2 className="question-title" id="home-title" tabIndex={-1} data-i18n={title}>{t(title)}</h2>
         </div>
