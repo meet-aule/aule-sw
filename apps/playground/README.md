@@ -31,34 +31,45 @@ comes back and where a plan's notice links, opens billing and asks the
 provider once. «Documentación» opens the guides' index in the page's
 language. Under 720 px the sidebar is a rail of icons with short names.
 
-### Optional spoken interview
+### The family questions
 
-The adult can choose voice at the start of the three questions on the home
-page. The browser reads only fixed prompts in the interface language. It
-requests the microphone on a separate action for each answer. The recording
-stops after 20 seconds or when the adult stops it. Playback and re-recording
-happen locally. Cancelling, leaving the question or hiding the page stops
-capture and discards the pending clip. The written form remains available.
+On 17 December 2026 the owner chose three steps with progress and the
+tutor’s recorded voice. The adult only selects answers. The home offers
+«Cuéntale a Aule sobre {name}» while the student has neither interests nor
+a note. The three paper screens share the editor’s interests and tones.
+Up to two goals become a single line in the interface language. Back keeps
+the choices in memory. Returning home or signing out forgets the draft.
 
-Only an explicit transcription request sends audio. The browser posts mono
-16 kHz signed 16-bit little-endian PCM to `api/student/interview`. The server
-checks the origin, guardian session, student's current voice consent, length
-and a separate limit of 12 clips per student per UTC day per server process.
-It sends only audio and format/language settings to AssemblyAI Sync. For
-grade and interests only, Jev receives that answer's text and the fixed
-choices. The expectation goes straight back to the adult for editing.
-Neither provider receives the student's profile or sign-in credentials.
-An answer can itself contain personal details, so the page asks adults to
-leave them out.
+«Listo» sends one `api/student/save` request with `scope: "preferences"`.
+The server reads the current profile, keeps its grade and language and
+omits consent, subject and school method changes. Only a successful save
+returns home with a thank-you. No family audio is captured or uploaded.
 
-Aule holds the clip in memory only during preview and processing. The
-endpoint never saves a response. Only the family's final confirmation
-updates the profile through the usual student form. Before enabling voice,
-verify the [AssemblyAI training opt-out for Sync](https://www.assemblyai.com/docs/data-retention-and-model-training)
-and [zero data retention in TypeSafe](https://help.typesafe.ai/articles/5974925716-how-is-submitted-data-used-or-retained)
-on the accounts behind the configured keys. The application cannot verify
-those account settings.
-The automated tests use a generated tone and simulated provider responses.
+The home click starts the page’s playback context and preloads the three
+MP3s in the interface language. Leaving a step stops playback and invalidates
+pending decodes. The questions work with audio unavailable.
+French recordings are stored for future use. The interface and tutor still support Spanish and English only.
+
+#### Re-record a line
+
+Update the matching `voice` key in `web/src/words/` and the recorded line
+in `web/src/contracts/voice.ts`. The latter lists every file and transcript.
+`test/interview.test.ts` checks both languages and all twelve files.
+
+From the repository root with Node 24, ffmpeg and a running agent, use
+the following commands to replace the Spanish tone prompt. The first runs
+`docker compose exec -T agent /app/.venv/bin/python -` with the agent’s own
+AssemblyAI key. It prints JSON lines of base64 mono PCM at 24 kHz. The
+second trims leading silence and writes 64 kb/s MP3s. Omit the question
+for all four lines or both arguments for all three languages. Listen and
+check the transcripts before committing the new recordings.
+
+```sh
+takes=$(mktemp)
+node apps/playground/scripts/record-questions.mjs es tone > "$takes"
+node apps/playground/scripts/record-questions.mjs --mp3 < "$takes"
+rm "$takes"
+```
 
 ### What families type
 
@@ -218,7 +229,6 @@ fallback plans from the matching skills and may offer another exercise.
 | `PLAYGROUND_BASE_PATH` | Default `/playground` |
 | `PLAYGROUND_SESSION_MINUTES` | How long a token lasts. Default 20 |
 | `PLAYGROUND_DAILY_SESSIONS` | Daily cap per signed-in account. Default 3; the platform also enforces the family's plan |
-| `PLAYGROUND_VOICE_INTERVIEW` | Set to `1` to offer the optional adult voice interview. Off by default. Requires a platform, `ASSEMBLYAI_API_KEY` and `TYPESAFE_API_KEY` on the server. |
 | `AULE_FREE_ACCESS` | `1` bypasses plan/trial quotas and the browser's daily cap when set on both platform and playground. Authentication, consent, safety gates and individual session deadlines remain enforced |
 | `PLAYGROUND_ENGINE` | `1` asks the platform to run supported topics through the session engine |
 | `AULE_AGENT_NAME` | The agent to ask for. Default `aule-tutor` |
@@ -450,7 +460,7 @@ control, and `test/browser/ai-report.spec.ts` both screens in the browsers.
 
 - The platform owns accounts, consent, transcripts, retention and learning records. The browser server has no database; its cookies carry sign-in, source attribution and encrypted recovery state.
 - A photo sent from a phone waits in the server's memory for its screen, five minutes at most (see «A photo from a phone»).
-- The child's microphone check and tutoring page do not record audio or camera frames. Live media and typed turns still reach the tutor and its configured providers. The platform processes turns for review under its retention rules. Only the [adult interview](#optional-spoken-interview) can record a temporary answer.
+- The child's microphone check and tutoring page do not record audio or camera frames. Live media and typed turns still reach the tutor and its configured providers. The platform processes turns for review under its retention rules.
 - Without a platform, only access-code operator tests are available. Ten wrong access codes in a minute lock that code endpoint until the minute passes.
 - The page does not simulate the device (FIGMA.md D69), and nothing in a browser validates physical firmware, a hardware microphone switch or an IoT network connection.
 
