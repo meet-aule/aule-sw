@@ -42,6 +42,22 @@
 .screen[data-screen="a05"] .lobby-say > * { grid-area: 1 / 1; max-width: 40ch; text-wrap: balance; }
 .screen[data-screen="a05"] .lobby-say:has(.check-status:not(:empty)) .lobby-teach { visibility: hidden; }
 .screen[data-screen="a05"] #lobby-talk { --bar: 56px; }
+/* Heard (D70): the talk bar answers with one ring in the accent that grows and fades, and «Empezar la
+   sesión», pressed for the child as they let go, sinks and comes back. Without motion, nothing moves:
+   the line «Te escucho.» and the session opening say the same. */
+.screen[data-screen="a05"] #lobby-talk[data-heard] { animation: heard-ring 700ms ease-out 1; }
+.screen[data-screen="a05"] #join[data-auto] { animation: pressed 260ms ease-out 1; }
+@keyframes heard-ring {
+  from { box-shadow: 0 0 0 0 rgb(var(--fibre) / 0.55); }
+  to { box-shadow: 0 0 0 14px rgb(var(--fibre) / 0); }
+}
+@keyframes pressed {
+  40% { transform: scale(0.96); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .screen[data-screen="a05"] #lobby-talk[data-heard],
+  .screen[data-screen="a05"] #join[data-auto] { animation: none; }
+}
 .screen[data-screen="a05"] .device-note { font: 400 1rem/1.5 var(--sans); }
 .screen[data-screen="a05"] .check-status { font: 400 1.125rem/1.5 var(--sans); }
 .screen[data-screen="a05"] .check-words { justify-items: center; text-align: center; }
