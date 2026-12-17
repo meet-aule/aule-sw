@@ -6,8 +6,9 @@
 import { useEffect, useState } from "react";
 
 import { get, reason } from "../../api.ts";
-import { Build, Message, Page, panel } from "../../components/Page/Page.tsx";
+import { Build, Message, Page, cx, panel } from "../../components/Page/Page.tsx";
 import { text } from "../../labels.ts";
+import { familiesPath, ui } from "../../language.ts";
 import styles from "./Overview.module.css";
 import { type Counts, type Weekly, byWeek, bySource, childFigures, outOf, share, transferFigures, weekLabel, zoneLabel } from "./pilot.ts";
 
@@ -60,10 +61,10 @@ function overview(metrics: Daily, familiesTotal: unknown): Shown {
   const dollars = (value: unknown) => (typeof value === "number" ? `USD ${money(value)}` : "—");
   return {
     figures: [
-      ["sesiones", total((row) => row.sessions?.started)],
-      ["minutos medidos", Math.round(total((row) => row.cost_usd?.minutes))],
-      ["USD en servicios", money(total((row) => row.cost_usd?.total))],
-      ["familias", Number.isInteger(familiesTotal) ? (familiesTotal as number) : "—"],
+      [ui.sessionsLabel, total((row) => row.sessions?.started)],
+      [ui.measuredMinutes, Math.round(total((row) => row.cost_usd?.minutes))],
+      [ui.serviceDollars, money(total((row) => row.cost_usd?.total))],
+      [ui.familiesLabel, Number.isInteger(familiesTotal) ? (familiesTotal as number) : "—"],
     ],
     days: days.map((row) => [
       row.day,
@@ -78,12 +79,12 @@ function overview(metrics: Daily, familiesTotal: unknown): Shown {
     costs: costs
       ? {
           figures: [
-            ["mediana por familia", dollars(costs.median_usd)],
-            ["percentil 90 por familia", dollars(costs.p90_usd)],
+            [ui.medianFamily, dollars(costs.median_usd)],
+            [ui.percentileFamily, dollars(costs.p90_usd)],
           ],
           coverage: costs.families
-            ? `La muestra incluye ${text(costs.complete_families)} de ${text(costs.families)} familias (${text(costs.no_sessions)} sin sesiones). Se registró el uso de ${text(costs.measured_sessions)} de ${text(costs.sessions)} sesiones.`
-            : "Aún no hay familias con un pago de tutoría confirmado en este período.",
+            ? ui.sampleCoverage(text(costs.complete_families), text(costs.families), text(costs.no_sessions), text(costs.measured_sessions), text(costs.sessions))
+            : ui.noPaidFamilies,
         }
       : null,
   };
@@ -91,16 +92,16 @@ function overview(metrics: Daily, familiesTotal: unknown): Shown {
 
 // The pilot: a line per week with its total, and under it a line per link
 // when its families came by more than one; then each link over all the weeks.
-const NO_LINK = "sin enlace";
+const NO_LINK = ui.noLink;
 
 function pilotCells(line: Counts, hasProfileCounts: boolean): string[] {
   return [
     String(line.families),
-    hasProfileCounts ? share(line.with_profile, line.families) : "—",
-    share(line.started, line.families),
-    outOf(line.repeated, line.week1_over),
-    outOf(line.week4, line.week4_over),
-    outOf(line.paying, line.week1_over),
+    hasProfileCounts ? share(line.with_profile, line.families, ui) : "—",
+    share(line.started, line.families, ui),
+    outOf(line.repeated, line.week1_over, ui),
+    outOf(line.week4, line.week4_over, ui),
+    outOf(line.paying, line.week1_over, ui),
   ];
 }
 
@@ -108,10 +109,10 @@ function pilot(weekly: Weekly): Pilot {
   const cohorts = weekly.cohorts ?? [];
   const hasProfileCounts = cohorts.every((line) => Number.isInteger(line.with_profile));
   return {
-    zone: zoneLabel(weekly.timezone_offset_minutes),
+    zone: zoneLabel(weekly.timezone_offset_minutes, ui),
     // The children back within a week, and how much a child talks in a session.
-    figures: childFigures(weekly),
-    transfer: transferFigures(weekly.fraction_transfer),
+    figures: childFigures(weekly, ui),
+    transfer: transferFigures(weekly.fraction_transfer, ui),
     weeks: byWeek(cohorts).flatMap((week) => {
       // A week whose families all came the same way names it on its own line.
       const [only, ...others] = week.sources;
@@ -119,12 +120,12 @@ function pilot(weekly: Weekly): Pilot {
       const name = split ? "todos" : only ? (only.source ?? NO_LINK) : NO_LINK;
       const lines = split ? week.sources : [];
       return [
-        { total: true, cells: [weekLabel(week.week), name, ...pilotCells(week.total, hasProfileCounts)] },
+        { total: true, cells: [weekLabel(week.week, ui), name, ...pilotCells(week.total, hasProfileCounts)] },
         ...lines.map((line) => ({ total: false, cells: ["", line.source ?? NO_LINK, ...pilotCells(line, hasProfileCounts)] })),
       ];
     }),
     sources: bySource(cohorts).map((line) => [line.source ?? NO_LINK, ...pilotCells(line, hasProfileCounts)]),
-    said: cohorts.length ? "" : "Todavía no hay familias en estas semanas.",
+    said: cohorts.length ? "" : ui.noWeeklyFamilies,
   };
 }
 
@@ -176,7 +177,7 @@ export function Overview() {
         const drawn = overview(metrics, list.total);
         if (current) setShown(drawn);
       } catch (error) {
-        if (current && reason(error) !== "signed_out") setMessage("No se pudo cargar el panel. Recarga la página.");
+        if (current && reason(error) !== "signed_out") setMessage(ui.overviewError);
         return;
       }
       // The pilot's numbers come on their own: without them the rest still shows.
@@ -187,7 +188,7 @@ export function Overview() {
         },
         (error: unknown) => {
           if (!current || reason(error) === "signed_out") return;
-          setNumbers({ zone: "en hora de Perú", figures: [], transfer: [], weeks: [], sources: [], said: "No se pudieron cargar las cifras del piloto. Recarga la página." });
+          setNumbers({ zone: ui.peruTime, figures: [], transfer: [], weeks: [], sources: [], said: ui.pilotError });
         },
       );
       // The panel works without this line: a failure leaves it out.
@@ -207,27 +208,27 @@ export function Overview() {
 
   const costs = shown?.costs ?? null;
   return (
-    <Page title="Aule · Panel del equipo" current="/" header={<Build text={build} />}>
+    <Page title={ui.overviewTitle} current="/" header={<Build text={build} />}>
       <Message text={message} role="alert" />
 
       <section id="overview" hidden={!shown} aria-labelledby="overview-title">
-        <h2 id="overview-title">Últimos 14 días</h2>
+        <h2 id="overview-title">{ui.lastTwoWeeks}</h2>
         <Figures id="figures" figures={shown?.figures ?? []} />
         <p className={styles.see}>
-          <a href="/families">Ver las familias</a>
+          <a href={familiesPath}>{ui.seeFamilies}</a>
         </p>
         <div className={panel.scroll}>
           <table>
             <thead>
               <tr>
-                <th>Día</th>
-                <th>Códigos enviados</th>
-                <th>Accesos con código</th>
-                <th>Sesiones</th>
-                <th>Alumnos</th>
-                <th>Minutos</th>
-                <th>Costo (USD)</th>
-                <th>Costo por hora</th>
+                <th>{ui.day}</th>
+                <th>{ui.codesSent}</th>
+                <th>{ui.codesUsed}</th>
+                <th>{ui.sessions}</th>
+                <th>{ui.students}</th>
+                <th>{ui.minutes}</th>
+                <th>{ui.cost}</th>
+                <th>{ui.hourlyCost}</th>
               </tr>
             </thead>
             <tbody id="days">
@@ -242,16 +243,14 @@ export function Overview() {
           </table>
         </div>
         <p className={panel.lead}>
-          Cada reenvío aceptado por el servicio de correo cuenta como otro código. Cada acceso cuenta una verificación exitosa el día en que
-          ocurrió. Se excluyen las cuentas del equipo. Un guion indica que no hay actividad de acceso registrada para ese día.
+          {ui.codeHint}
         </p>
       </section>
 
       <section id="paid-costs" hidden={!costs} aria-labelledby="paid-costs-title">
-        <h2 id="paid-costs-title">Costo estimado por familia con plan pagado · últimos 30 días</h2>
+        <h2 id="paid-costs-title">{ui.paidCost}</h2>
         <p className={panel.lead}>
-          USD a precios de lista por tutor, transcripción, voz y uso registrado del supervisor. Cuenta las tutorías iniciadas durante el período
-          pagado. Cada familia con medición completa pesa igual.
+          {ui.costHint}
         </p>
         <Figures id="paid-cost-figures" figures={costs?.figures ?? []} />
         <p id="paid-cost-coverage" className={panel.lead}>
@@ -261,20 +260,18 @@ export function Overview() {
 
       {/* The pilot's four numbers per week of sign-up and per link (pilot.ts). */}
       <section id="pilot" hidden={!numbers} aria-labelledby="pilot-title">
-        <h2 id="pilot-title">Piloto: las cuatro cifras</h2>
+        <h2 id="pilot-title">{ui.pilotTitle}</h2>
         <p className={panel.lead}>
-          Las familias por semana de registro y por el enlace con el que llegaron (<code>?src=</code>). Las semanas van de lunes a domingo,{" "}
-          <span id="pilot-zone">{numbers?.zone ?? "en hora de Perú"}</span>. No cuentan las familias del equipo.
+          {ui.registrationGroups}<code>?src=</code>{ui.weekStart}{" "}
+          <span id="pilot-zone">{numbers?.zone ?? ui.peruTime}</span>{ui.excludeTeam}
         </p>
         <Message id="pilot-message" text={numbers?.said ?? ""} />
         {/* Two figures about the children of the weeks shown (pilot.ts childFigures). */}
         <Figures id="pilot-figures" figures={numbers?.figures ?? []} />
         <section id="fraction-transfer" hidden={!numbers?.transfer.length} aria-labelledby="transfer-title">
-          <h3 id="transfer-title">Fracciones una semana después</h3>
+          <h3 id="transfer-title">{ui.fractionsLater}</h3>
           <p className={panel.lead}>
-            Desde el primer ejercicio calificado de cada alumno, buscamos entre los días 6 y 8 otro ejercicio de la misma habilidad en una sesión
-            posterior. Tomamos su primera respuesta abierta a un ejercicio sin intentos previos registrados. La ventana se cierra al cumplirse 9
-            días.
+            {ui.fractionsHint}
           </p>
           <Figures id="transfer-figures" figures={numbers?.transfer ?? []} />
         </section>
@@ -282,14 +279,14 @@ export function Overview() {
           <table className={styles.pilot}>
             <thead>
               <tr>
-                <th>Semana</th>
-                <th>Enlace</th>
-                <th>Familias</th>
-                <th>Con alumno</th>
-                <th>Empezaron</th>
-                <th>Volvieron</th>
-                <th>Activas en la 4.ª semana</th>
-                <th>Pagan</th>
+                <th>{ui.week}</th>
+                <th>{ui.source}</th>
+                <th>{ui.families}</th>
+                <th>{ui.withStudent}</th>
+                <th>{ui.started}</th>
+                <th>{ui.returned}</th>
+                <th>{ui.weekFour}</th>
+                <th>{ui.paying}</th>
               </tr>
             </thead>
             <tbody id="weeks">
@@ -299,18 +296,18 @@ export function Overview() {
             </tbody>
           </table>
         </div>
-        <h3>Por enlace</h3>
+        <h3>{ui.byLink}</h3>
         <div className={panel.scroll}>
           <table className={styles.pilot}>
             <thead>
               <tr>
-                <th>Enlace</th>
-                <th>Familias</th>
-                <th>Con alumno</th>
-                <th>Empezaron</th>
-                <th>Volvieron</th>
-                <th>Activas en la 4.ª semana</th>
-                <th>Pagan</th>
+                <th>{ui.source}</th>
+                <th>{ui.families}</th>
+                <th>{ui.withStudent}</th>
+                <th>{ui.started}</th>
+                <th>{ui.returned}</th>
+                <th>{ui.weekFour}</th>
+                <th>{ui.paying}</th>
               </tr>
             </thead>
             <tbody id="sources">
@@ -320,37 +317,15 @@ export function Overview() {
             </tbody>
           </table>
         </div>
-        <ul className={panel.notes}>
-          <li>
-            <b>Con alumno:</b> familias que tienen al menos un perfil de alumno.
-          </li>
-          <li>
-            <b>Empezaron:</b> tuvieron una sesión de 10 minutos o más, de todas las familias de la fila.
-          </li>
-          <li>
-            <b>Volvieron:</b> 3 sesiones o más en los 7 días desde su primera sesión, de las familias que ya terminaron esos 7 días.
-          </li>
-          <li>
-            <b>Activas en la 4.ª semana:</b> con una sesión entre los días 21 y 27 desde su primera sesión, de las familias que ya terminaron esa
-            semana.
-          </li>
-          <li>
-            <b>Pagan:</b> de las familias que ya terminaron esos 7 días. Todavía no se puede pagar en la app: por ahora cuenta las familias a las
-            que el equipo les activó el plan («Regalar plan») después de esos 7 días, también si fue un regalo. Un plan activado en esos 7 días, o
-            quitado antes de un día, no cuenta.
-          </li>
-          <li>
-            Una sesión cuenta como para el plan: cuando el tutor la empieza, salvo que termine antes de dos minutos. «—»: ninguna familia de la
-            fila ha llegado tan lejos todavía.
-          </li>
-          <li>
-            <b>Niños que volvieron en 7 días:</b> con una segunda sesión en los 7 días desde su primera, de los niños cuya primera sesión fue en
-            estas semanas y hace 7 días o más; «hasta hoy» cuenta a todos, también a los que aún están en esos 7 días.
-          </li>
-          <li>
-            <b>Turnos del niño por minuto:</b> la mediana, sesión por sesión, de los turnos del niño entre los minutos de la sesión (con sus
-            pausas), en las sesiones de estas semanas que cuentan y cuya duración se conoce. Solo cifras: ni palabras ni nombres.
-          </li>
+        <ul className={cx(panel.notes, styles.definitions)}>
+          <li><b>{ui.withStudent}</b> {ui.withStudentHelp}</li>
+          <li><b>{ui.started}</b> {ui.startedHelp}</li>
+          <li><b>{ui.returned}</b> {ui.returnedHelp}</li>
+          <li><b>{ui.weekFour}</b> {ui.weekFourHelp}</li>
+          <li><b>{ui.paying}</b> {ui.payingHelp}</li>
+          <li>{ui.sessionRule}</li>
+          <li><b>{ui.returnedChildrenLabel}</b> {ui.returnedChildrenHelp}</li>
+          <li><b>{ui.turnsLabel}</b> {ui.turnsHelp}</li>
         </ul>
       </section>
     </Page>

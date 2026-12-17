@@ -2,6 +2,8 @@
 // in a link or a dialog. A signed-out answer sends the page to the sign-in, a
 // fixed address; nothing here takes an address from the request.
 
+import { signInPath, ui } from "./language.ts";
+
 /**
  * A call that failed: signed_out, not_found, sign_in_again (a passkey wants a
  * recent sign-in) or failed, with the answer's status. A refusal (400), or a
@@ -26,7 +28,7 @@ export const thrown = (error: unknown, name: "name" | "message"): unknown =>
 // Signed out, or not on the team: the sign-in page, a fixed address.
 function signedOut(response: Response): boolean {
   if (response.status !== 401 && response.status !== 403) return false;
-  location.replace("/signin");
+  location.replace(signInPath);
   return true;
 }
 
@@ -66,7 +68,7 @@ export async function signOut(): Promise<void> {
   try {
     await fetch("/api/signout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   } finally {
-    location.replace("/signin");
+    location.replace(signInPath);
   }
 }
 
@@ -86,5 +88,5 @@ export function dialogName(name: unknown): string {
     .trim();
   const letters = [...line];
   const short = letters.length > 40 ? `${letters.slice(0, 40).join("").trimEnd()}…` : line;
-  return `«${short || "sin nombre"}»`;
+  return ui.dialogName(short);
 }

@@ -4,6 +4,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { bySource, byWeek, childFigures, outOf, share, transferFigures, weekLabel, zoneLabel } from "../web/src/screens/Overview/pilot.ts";
+import en from "../web/src/words/en.ts";
+
+test("English pilot figures keep denominators, decimal precision and the reporting week", () => {
+  assert.equal(share(2, 3, en), "2 (67%)");
+  assert.equal(outOf(1, 4, en), "1 of 4 (25%)");
+  assert.equal(outOf(0, 0, en), "—");
+  assert.equal(weekLabel("2026-11-09", en), "Week of 9 Nov");
+  assert.equal(zoneLabel(-300, en), "in Peru time");
+  assert.deepEqual(childFigures({ talk: { sessions: 1, median_child_turns_per_minute: 2.5 } }, en)[1],
+    ["median student turns per minute across 1 session", "2.5"]);
+});
 
 const line = (week: string, source: string | null, families: number, started: number, week1_over: number, repeated: number, week4_over: number, week4: number, paying: number) => ({
   week,

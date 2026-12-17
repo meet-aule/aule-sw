@@ -10,29 +10,30 @@ import { flushSync } from "react-dom";
 import { thrown } from "../../api.ts";
 import { Message, Page, cx, panel } from "../../components/Page/Page.tsx";
 import { type Made, credentialJSON } from "../../credential.ts";
+import { homePath, ui } from "../../language.ts";
 import styles from "./SignIn.module.css";
 
 const WORDS: Readonly<Record<string, string>> = {
-  bad_email: "Escribe un correo válido.",
-  bad_code: "El código tiene 12 letras y números, como en el correo.",
-  wrong_code: "El código no es correcto o ya venció.",
-  too_many: "Demasiados intentos. Espera unos minutos.",
-  passkey_failed: "No pudimos confirmar esa passkey. Entra con tu correo.",
-  failed: "No se pudo. Inténtalo otra vez.",
+  bad_email: ui.invalidEmail,
+  bad_code: ui.invalidAccessCode,
+  wrong_code: ui.wrongCode,
+  too_many: ui.tooManyAttempts,
+  passkey_failed: ui.keyVerificationFailed,
+  failed: ui.signInFailed,
 };
 
 // What the browser's own failure with a passkey means here.
 const PASSKEY_WORDS = {
   // A cancel, a timeout, or no passkey for this console on the device.
-  cancelled: "No se completó el ingreso con passkey. Si no tienes una aquí, entra con tu correo.",
+  cancelled: ui.keyCancelled,
   // This browser will not use one here, however often it is asked.
-  blocked: "Este navegador no permitió usar la passkey aquí. Entra con tu correo.",
+  blocked: ui.keySignInBlocked,
   // A password manager's credential the page or the console could not read.
-  unreadable: "Tu gestor de contraseñas no pudo completar la passkey. Prueba con el llavero del navegador o entra con tu correo.",
+  unreadable: ui.keySignInUnreadable,
 };
 
-const LEAD = "Entra con tu correo del equipo de Aule. Te enviamos un código.";
-const LEAD_WITH_PASSKEY = "Entra con tu passkey o con un código que te enviamos a tu correo del equipo.";
+const LEAD = ui.signInLead;
+const LEAD_WITH_PASSKEY = ui.signInOptions;
 
 // The team's code as the platform keeps it: twelve letters and digits with no
 // look-alikes (no 0, 1, I or O). Typed or pasted in either case, with the
@@ -115,7 +116,7 @@ export function SignIn() {
     setBusy("code");
     try {
       const { status, error } = await post("/api/signin/verify", { email: email.current, code });
-      if (status === 200) return location.replace("/");
+      if (status === 200) return location.replace(homePath);
       setMessage(wordsFor(error));
     } catch {
       setMessage(WORDS.failed!);
@@ -135,7 +136,7 @@ export function SignIn() {
       const credential = await navigator.credentials.get({ publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(publicKey) });
       // The browser's PublicKeyCredential, or a password manager's stand-in for it.
       const finished = await post("/api/signin/passkey/finish", { credential: credentialJSON(credential as Made | null) });
-      if (finished.status === 200) return location.replace("/");
+      if (finished.status === 200) return location.replace(homePath);
       // A 400 is an answer the console could not read: trying again gives the same.
       setMessage(finished.status === 400 ? PASSKEY_WORDS.unreadable : wordsFor(finished.error));
     } catch (error) {
@@ -147,7 +148,7 @@ export function SignIn() {
 
   return (
     <Page
-      title="Aule · Panel del equipo · Entrar"
+      title={ui.signInTitle}
       nav={false}
       className={styles.signin}
       header={
@@ -159,18 +160,18 @@ export function SignIn() {
       {/* With a passkey: no address, the browser's own picker. Shown only where the browser can. */}
       <div id="passkey-box" className={styles.passkey} hidden={!passkeys}>
         <button type="button" id="passkey" disabled={busy === "passkey"} onClick={() => void withPasskey()}>
-          Entrar con passkey
+          {ui.usePasskey}
         </button>
-        <p className={styles.hint}>¿Aún no tienes una passkey (llave de acceso)? Entra con tu correo y créala en «Passkeys».</p>
-        <p className={styles.or}>O entra con un código por correo:</p>
+        <p className={styles.hint}>{ui.needPasskey}</p>
+        <p className={styles.or}>{ui.useEmail}</p>
       </div>
 
       {/* Step one: the address. Every address gets the same answer. */}
       <form id="email-form" className={styles.form} hidden={step !== "email"} noValidate onSubmit={(event) => void sendCode(event)}>
-        <label htmlFor="email">Correo</label>
+        <label htmlFor="email">{ui.email}</label>
         <input id="email" name="email" type="email" autoComplete="email" maxLength={254} required ref={emailBox} />
         <button type="submit" id="send" disabled={busy === "email"}>
-          Enviar código
+          {ui.sendCode}
         </button>
       </form>
 
@@ -182,9 +183,9 @@ export function SignIn() {
           id="sent"
           tone="info"
           className={styles.sent}
-          text="Si es un correo del equipo, te enviamos un código de 12 letras y números. Vale 10 minutos."
+          text={ui.codeSent}
         />
-        <label htmlFor="code">Código</label>
+        <label htmlFor="code">{ui.code}</label>
         <input
           id="code"
           name="code"
@@ -199,10 +200,10 @@ export function SignIn() {
           ref={codeBox}
         />
         <button type="submit" id="enter" disabled={busy === "code"}>
-          Entrar
+          {ui.signIn}
         </button>
         <button type="button" className={cx(panel.link, styles.again)} id="again" disabled={busy === "code"} onClick={() => showStep("email")}>
-          Usar otro correo
+          {ui.otherEmail}
         </button>
       </form>
 

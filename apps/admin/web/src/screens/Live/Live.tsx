@@ -9,9 +9,12 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { get, reason } from "../../api.ts";
 import { FamilyLink } from "../../components/FamilyLink/FamilyLink.tsx";
 import { Message, Page, panel } from "../../components/Page/Page.tsx";
-import { NONE, STATUSES, clockSeconds, label, mode, since, text, verdict, way } from "../../labels.ts";
+import { NONE, label, text } from "../../labels.ts";
+import { labels, ui } from "../../language.ts";
 import type { Live as Open, Session } from "../../platform.ts";
 import styles from "./Live.module.css";
+
+const { STATUSES, clockSeconds, mode, since, verdict, way } = labels;
 
 const EVERY_MS = 15_000;
 // Past this, the line on screen no longer says whether a deploy can go now.
@@ -21,11 +24,11 @@ const FRESH_MS = 20_000;
 type Row = { session: Session; since: string };
 
 function SessionRow({ session, since: opened }: Row) {
-  const state = label(STATUSES, session.status) + (session.overdue ? " · ¿colgada?" : "");
+  const state = label(STATUSES, session.status) + (session.overdue ? ui.stalled : "");
   return (
     <tr data-overdue={session.overdue ? "true" : undefined}>
       {/* A family's name links to its page; the team's own tests have no family. */}
-      <td>{session.family_id ? <FamilyLink id={session.family_id} name={session.family} /> : session.audience === "operator" ? "prueba del equipo" : NONE}</td>
+      <td>{session.family_id ? <FamilyLink id={session.family_id} name={session.family} /> : session.audience === "operator" ? ui.teamTest : NONE}</td>
       <td>{text(session.child ?? NONE)}</td>
       <td>{opened}</td>
       <td>{state}</td>
@@ -56,7 +59,7 @@ export function Live() {
     // line goes until the new one is drawn.
     if (Date.now() - shownAt.current > FRESH_MS) {
       setLineShown(false);
-      setUpdated("Comprobando…");
+      setUpdated(ui.checking);
     }
     try {
       const live = await get<Open>("/api/sessions/open");
@@ -69,7 +72,7 @@ export function Live() {
       setLineShown(true);
       setRows(sessions.map((session) => ({ session, since: since(session.created_at, now) })));
       setMore(live.more === true);
-      drawn.current = `Actualizado a las ${clockSeconds(new Date())}`;
+      drawn.current = ui.updated(clockSeconds(new Date()));
       setUpdated(drawn.current);
       shownAt.current = Date.now();
     } catch (error) {
@@ -80,7 +83,7 @@ export function Live() {
       }
       setLineShown(false);
       setUpdated(drawn.current);
-      setMessage("No se pudo saber quién está en una sesión. Vuelve a intentarlo con «Actualizar».");
+      setMessage(ui.liveFailed);
     }
   }
   const ask = useEffectEvent(() => void refresh());
@@ -100,11 +103,11 @@ export function Live() {
   }, []);
 
   return (
-    <Page title="Aule · Panel del equipo · En vivo" current="/live">
+    <Page title={ui.liveTitle} current="/live">
       <Message text={message} role="alert" />
 
       <section aria-labelledby="live-title">
-        <h2 id="live-title">En vivo</h2>
+        <h2 id="live-title">{ui.live}</h2>
         {/* Whether a deploy can go now: in ink when it can, in red when it cannot (labels.ts verdict). */}
         <p id="verdict" className={styles.verdict} data-safe={line ? String(line.safe) : undefined} role="status" hidden={!lineShown}>
           {line?.text}
@@ -112,19 +115,19 @@ export function Live() {
         <p className={styles.refresh}>
           <span id="updated">{updated}</span>
           <button type="button" id="refresh" onClick={() => void refresh()}>
-            Actualizar
+            {ui.refresh}
           </button>
         </p>
         <div className={panel.scroll}>
           <table className={panel.facts}>
             <thead>
               <tr>
-                <th>Familia</th>
-                <th>Alumno</th>
-                <th>Desde</th>
-                <th>Estado</th>
-                <th>Modo</th>
-                <th>Vía</th>
+                <th>{ui.family}</th>
+                <th>{ui.student}</th>
+                <th>{ui.since}</th>
+                <th>{ui.status}</th>
+                <th>{ui.mode}</th>
+                <th>{ui.via}</th>
               </tr>
             </thead>
             <tbody id="sessions" className={styles.sessions}>
@@ -135,14 +138,13 @@ export function Live() {
           </table>
         </div>
         <p id="more" className={panel.lead} hidden={!more}>
-          Hay más de 100 sesiones abiertas: se muestran las 100 más nuevas.
+          {ui.tooManySessions}
         </p>
         <ul className={panel.notes}>
           <li>
-            Reiniciar el playground o el agente termina las sesiones en curso. Cuentan todas las sesiones abiertas, también las pruebas del
-            equipo.
+            {ui.restartWarning}
           </li>
-          <li>La página se actualiza sola cada 15 segundos mientras está a la vista.</li>
+          <li>{ui.refreshHint}</li>
         </ul>
       </section>
     </Page>

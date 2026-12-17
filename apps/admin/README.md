@@ -15,6 +15,19 @@ without team approval. The console shows the recorded acceptance date under
 «Beta». Only families whose current plan is `waitlist` are waiting for access.
 See the [platform's trial and enrollment rules](../platform/README.md#api).
 
+## Language
+
+The console opens in Spanish. Select **English** in the header or open
+`/signin?lang=en` to use English. Each link opens a new page. Switching
+languages keeps the selected family or the applied search filters. Save
+changes before switching, as a page reload clears unfinished forms.
+
+The language travels in page links and sign-in redirects. It stays out of
+API calls, browser storage and family settings. The console preserves names,
+notes, plan names and other user-entered data as written. The typed catalogues
+live in [web/src/words](web/src/words), and [test/language.test.ts](test/language.test.ts)
+checks navigation and the sign-in flow.
+
 ## Routes
 
 | Method | Path | Needs | What it does |
@@ -25,6 +38,7 @@ See the [platform's trial and enrollment rules](../platform/README.md#api).
 | GET, HEAD | `/families` | nothing | «Familias»: the families, with search and filters |
 | GET, HEAD | `/family?id=<uuid>` | nothing | One family's page |
 | GET, HEAD | `/plans` | nothing | «Planes» for managing prices, usage limits and availability |
+| GET, HEAD | `/orders` | nothing | «Pedidos» for recent device orders |
 | GET, HEAD | `/passkeys` | nothing | «Passkeys»: the team member's own, to create and delete |
 | GET, HEAD | `/signin` | nothing | The sign-in page |
 | GET, HEAD | `/main.js`, `/style.css`, `/aule-logo.svg`, `/icon.svg`, `/fonts/serif.woff2`, `/fonts/sans.woff2` | nothing | The pages' files, fingerprinted (`src/assets.ts`, a copy of the playground's that also finds a file's name in backticks, as the script's minifier writes it) |

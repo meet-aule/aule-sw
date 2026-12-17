@@ -10,9 +10,12 @@ import { get, reason } from "../../api.ts";
 import { FamilyLink } from "../../components/FamilyLink/FamilyLink.tsx";
 import { FamilyButtons, type Grants, useGrants } from "../../components/Grant/Grant.tsx";
 import { Message, Page, panel } from "../../components/Page/Page.tsx";
-import { BETA_HINT, PLANS, betaText, day, hoursText, planText, text } from "../../labels.ts";
+import { english, labels, ui } from "../../language.ts";
+import { text } from "../../labels.ts";
 import type { FamilyPage, FamilyRow } from "../../platform.ts";
 import styles from "./Families.module.css";
+
+const { BETA_HINT, PLANS, betaText, day, hoursText, planText } = labels;
 
 // As many as the console lets a page ask for.
 const PAGE = 100;
@@ -50,7 +53,7 @@ function query(values: Record<string, unknown>): string {
 
 /** One option per link, the most used first, keeping the chosen one even when no family has it any more. */
 function sourceOptions(sources: unknown, wanted: string): [string, string][] {
-  const options: [string, string][] = [["", "Todos los enlaces"]];
+  const options: [string, string][] = [["", ui.allSources]];
   for (const { source, families } of (Array.isArray(sources) ? sources : []) as Source[]) {
     if (typeof source === "string" && SOURCE.test(source)) options.push([source, `${source} (${text(families)})`]);
   }
@@ -72,7 +75,7 @@ function Row({ family: listed, grants, say }: { family: FamilyRow; grants: Grant
       if (Object.hasOwn(now, "beta_accepted_at")) shown.beta_accepted_at = now.beta_accepted_at;
       setFamily(shown);
     } catch (error) {
-      if (reason(error) !== "signed_out") say("No se pudo mostrar el plan nuevo de la familia. Recarga la página.");
+      if (reason(error) !== "signed_out") say(ui.planUpdateFailed);
     }
   };
   return (
@@ -97,13 +100,14 @@ function Row({ family: listed, grants, say }: { family: FamilyRow; grants: Grant
 
 export function Families() {
   const [start] = useState(fromAddress);
+  const [filters, setFilters] = useState(() => query(start));
   const [message, setMessage] = useState("");
   const [rows, setRows] = useState<{ key: string; family: FamilyRow }[]>([]);
   const [sources, setSources] = useState(() => sourceOptions([], start.source));
   const [source, setSource] = useState(start.source);
   const [status, setStatus] = useState(start.status);
   const [count, setCount] = useState("");
-  const [more, setMore] = useState({ shown: false, words: "Más familias" });
+  const [more, setMore] = useState({ shown: false, words: ui.moreFamilies });
   const { grants, dialog } = useGrants(setMessage);
   const search = useRef<HTMLInputElement>(null);
   const sourceBox = useRef<HTMLSelectElement>(null);
@@ -124,21 +128,22 @@ export function Families() {
   });
 
   function countText(total: unknown, status: string): string {
-    if (Number.isInteger(total)) {
-      const found = total === 1 ? "1 familia" : `${String(total)} familias`;
-      return shown.current < (total as number) ? `${found} · se muestran ${shown.current}` : found;
+    if (typeof total === "number" && Number.isInteger(total)) {
+      const found = ui.familyCount(total);
+      return shown.current < total ? ui.showing(found, shown.current) : found;
     }
     // With a plan asked for, the platform looks at the families a page at a time.
-    const listed = shown.current === 1 ? "1 familia" : `${shown.current} familias`;
-    const which = status === WAITLIST ? "en la lista de espera" : "con ese plan";
-    return next.current ? `${listed} ${which} hasta ahora` : `${listed} ${which}`;
+    const listed = ui.familyCount(shown.current);
+    const which = status === WAITLIST ? ui.waitlisted : ui.withPlan;
+    return next.current ? ui.matched(listed, which) : `${listed} ${which}`;
   }
 
   /** The first page for the filters chosen, or the next one with `more`. */
   async function load(more = false) {
     const values = more ? current.current : chosen();
     if (!more) {
-      const written = query(values);
+      setFilters(query(values));
+      const written = query({ ...values, lang: english ? "en" : "" });
       history.replaceState(null, "", written ? `/families?${written}` : "/families");
     }
     const mine = ++asked.current;
@@ -157,17 +162,17 @@ export function Families() {
       setSource(values.source);
       setCount(countText(answer.total, values.status));
       // A search by plan can come back short and still have more to look at.
-      setMore({ shown: next.current !== null, words: values.status && families.length < PAGE ? "Seguir buscando" : "Más familias" });
+      setMore({ shown: next.current !== null, words: values.status && families.length < PAGE ? ui.keepSearching : ui.moreFamilies });
       setMessage("");
     } catch (error) {
       if (mine !== asked.current || reason(error) === "signed_out") return;
-      setMessage("No se pudieron cargar las familias. Inténtalo otra vez.");
+      setMessage(ui.familiesFailed);
     }
   }
 
   function find(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!goodSearch(search.current?.value.trim() ?? "")) return setMessage("La búsqueda tiene hasta 100 letras, en una línea.");
+    if (!goodSearch(search.current?.value.trim() ?? "")) return setMessage(ui.invalidSearch);
     void load();
   }
 
@@ -175,19 +180,19 @@ export function Families() {
   useEffect(() => first(), []);
 
   return (
-    <Page title="Aule · Panel del equipo · Familias" current="/families">
+    <Page title={ui.familiesTitle} current="/families" languageParams={filters}>
       <Message text={message} role="alert" />
 
       <section aria-labelledby="families-title">
-        <h2 id="families-title">Familias</h2>
+        <h2 id="families-title">{ui.families}</h2>
         <p className={panel.lead}>{BETA_HINT}</p>
         {/* The filters are kept in the page's address. */}
         <form id="filters" className={panel.filters} role="search" noValidate onSubmit={find}>
           <input
             id="q"
             type="search"
-            placeholder="Buscar por correo o nombre"
-            aria-label="Buscar por correo o nombre"
+            placeholder={ui.searchHelp}
+            aria-label={ui.searchHelp}
             maxLength={100}
             defaultValue={start.q}
             className={styles.search}
@@ -195,7 +200,7 @@ export function Families() {
           />
           <select
             id="source"
-            aria-label="Enlace"
+            aria-label={ui.source}
             className={styles.choice}
             value={source}
             onChange={(event) => {
@@ -212,7 +217,7 @@ export function Families() {
           </select>
           <select
             id="status"
-            aria-label="Plan"
+            aria-label={ui.plan}
             className={styles.choice}
             value={status}
             onChange={(event) => {
@@ -221,17 +226,17 @@ export function Families() {
             }}
             ref={statusBox}
           >
-            <option value="">Todos los planes</option>
-            <option value="trial">Prueba</option>
-            <option value="paid">Pagado</option>
-            <option value="granted">Regalado</option>
-            <option value="none">Sin plan</option>
-            <option value="team">Equipo</option>
-            <option value="free">Gratis ilimitado</option>
-            <option value="waitlist">En espera de la beta</option>
+            <option value="">{ui.allPlans}</option>
+            <option value="trial">{ui.trial}</option>
+            <option value="paid">{ui.paid}</option>
+            <option value="granted">{ui.granted}</option>
+            <option value="none">{ui.noPlan}</option>
+            <option value="team">{ui.team}</option>
+            <option value="free">{ui.freeUnlimited}</option>
+            <option value="waitlist">{ui.waitingBeta}</option>
           </select>
           <button type="submit" id="search">
-            Buscar
+            {ui.search}
           </button>
         </form>
         <p id="count" className={panel.lead}>
@@ -241,17 +246,17 @@ export function Families() {
           <table>
             <thead>
               <tr>
-                <th>Familia</th>
-                <th>Enlace</th>
-                <th>Correos</th>
-                <th>Alumnos</th>
-                <th>Plan</th>
-                <th>Beta</th>
-                <th>Horas (30 días)</th>
-                <th>7 días</th>
-                <th>30 días</th>
-                <th>Minutos (30 días)</th>
-                <th>Última sesión</th>
+                <th>{ui.family}</th>
+                <th>{ui.source}</th>
+                <th>{ui.emails}</th>
+                <th>{ui.students}</th>
+                <th>{ui.plan}</th>
+                <th>{ui.beta}</th>
+                <th>{ui.hours30}</th>
+                <th>{ui.days7}</th>
+                <th>{ui.days30}</th>
+                <th>{ui.minutes30}</th>
+                <th>{ui.lastSession}</th>
                 <th></th>
               </tr>
             </thead>

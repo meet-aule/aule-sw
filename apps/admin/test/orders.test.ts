@@ -39,7 +39,7 @@ test("each order says its payment, units and amount, and what its buyer filled i
   assert.deepEqual(page.asked.map(({ path }) => path), ["/api/orders"]);
   assert.equal(page.$("count").textContent, "2 pedidos recientes");
   const [first, second] = drawn(page);
-  assert.deepEqual(first.slice(0, 2), ["ord_inventado_1", "25 nov. · Pago aprobado · 2 unidades · S/ 598.00"]);
+  assert.deepEqual(first.slice(0, 2), ["ord_inventado_1", "25 nov. · Pago aprobado · 2 unidades · S/\u00a0598.00"]);
   assert.deepEqual(first[2], [
     ["Nombres", "Ana"],
     ["Apellidos", "Pérez"],
@@ -56,7 +56,7 @@ test("each order says its payment, units and amount, and what its buyer filled i
     ["Razón social", "—"],
   ]);
   // A payment's state the page has no words for is shown as the platform names it; an order from before the choice of paper reads as it was.
-  assert.equal(second[1], "25 nov. · chargeback_unknown · 1 unidades · S/ 299.00");
+  assert.equal(second[1], "25 nov. · chargeback_unknown · 1 unidad · S/\u00a0299.00");
   assert.deepEqual(second[2].filter(([term]) => ["Tipo de documento", "Razón social"].includes(term)), [
     ["Tipo de documento", "RUC (6)"],
     ["Razón social", "Inventada SAC"],
@@ -74,15 +74,33 @@ test("what the buyer typed is drawn as text, never as HTML", async () => {
   assert.deepEqual([...new Set([...walk(page.$("orders"))].map((element) => element.tagName))].sort(), ["ARTICLE", "DD", "DIV", "DL", "DT", "H3", "P"]);
 });
 
-test("«Actualizar» asks again, and a failure is said as the API names it", async () => {
+// The old console (#540) showed raw errors and used plurals even for a single order or unit.
+test("English orders translate the receipt type and errors, preserving the buyer's own words", async () => {
+  let answer: ApiReply = { status: 502, body: { error: "platform" } };
+  const page = await open("/orders", { search: "?lang=en", answer: () => answer });
+  assert.equal(page.$("message").textContent, "Could not load orders. Please try again.");
+  answer = { status: 200, body: { orders: [{ ...ORDER, quantity: 1, amount_cents: 29900 }] } };
+  await page.$("refresh").fire("click");
+  assert.equal(page.$("message").hidden, true);
+  assert.equal(page.$("count").textContent, "1 recent order");
+  const [order] = drawn(page);
+  assert.equal(order[1], "25 Nov · Payment approved · 1 unit · S/\u00a0299.00");
+  assert.deepEqual(order[2].filter(([term]) => ["Surnames", "Receipt"].includes(term)), [
+    ["Surnames", "Pérez"],
+    ["Receipt", "Sales receipt (boleta)"],
+  ]);
+});
+
+test("«Actualizar» asks again, and a failure is described in the console language until a successful retry", async () => {
   let answer: ApiReply = { status: 502, body: { error: "platform" } };
   const page = await open("/orders", { answer: () => answer });
-  assert.equal(page.$("message").textContent, "failed");
+  assert.equal(page.$("message").textContent, "No se pudieron cargar los pedidos. Inténtalo otra vez.");
   assert.equal(page.$("message").hidden, false);
   assert.equal(page.$("refresh").disabled, false);
   answer = { status: 200, body: { orders: [ORDER] } };
   await page.$("refresh").fire("click");
   assert.equal(page.asked.length, 2);
-  assert.equal(page.$("count").textContent, "1 pedidos recientes");
+  assert.equal(page.$("message").hidden, true);
+  assert.equal(page.$("count").textContent, "1 pedido reciente");
   assert.equal(drawn(page).length, 1);
 });
