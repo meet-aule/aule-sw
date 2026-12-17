@@ -2727,6 +2727,7 @@ let faceSpeaksUntil = 0;
 
 function startCheck() {
   check = { levels: [], since: performance.now(), voiceAt: null, movedAt: null, heard: false };
+  delete $("lobby-talk").dataset.heard;
 }
 
 function onLobbyLevel(level: number, now: number) {
@@ -2741,6 +2742,8 @@ function onLobbyLevel(level: number, now: number) {
   if (!check.heard && heard(check.levels, now)) {
     check.heard = true;
     faceSpeaksUntil = Math.max(faceSpeaksUntil, now + FACE_SPEAKS_MS);
+    // The button answers at once, with a ring in the accent (D70): the child was heard.
+    $("lobby-talk").dataset.heard = "true";
   }
   showCheck(now);
 }
@@ -2956,6 +2959,7 @@ function toLobbyReady() {
 
 function openLobby() {
   joiningLobby = false;
+  delete $("join").dataset.auto;
   writeWords($("join-status"), "");
   wanted.mic = true;
   micAsked = false;
@@ -3486,12 +3490,28 @@ function holdLobbyTalk() {
   showCheck();
 }
 
-function releaseLobbyTalk() {
+function releaseLobbyTalk(event?: Event) {
   if (!lobbyHolding) return;
   lobbyHolding = false;
   $("lobby-talk").setAttribute("aria-pressed", "false");
   $("lobby-level").style.width = "0%";
   showCheck();
+  // Heard, the child letting go is «Empezar la sesión» (D70). Only a finger or a key let go: the
+  // browser then still counts the gesture, so Aule's voice may play; a lost focus starts nothing.
+  if (check?.heard && (event?.type === "pointerup" || event?.type === "keyup")) startHeard();
+}
+
+/**
+ * Presses «Empezar la sesión» for the child, seen to press itself (D70): its own click, so the mascot
+ * is kept and the session asked for exactly as a tap would.
+ */
+function startHeard() {
+  const join = $("join");
+  if (current() !== "a05" || lobbyStep !== "mic" || joiningLobby || join.hidden || join.disabled) return;
+  join.dataset.auto = "true";
+  // The press shows once: its mark goes when it ends, or with A05's next showing (openLobby).
+  join.addEventListener("animationend", () => delete join.dataset.auto, { once: true });
+  join.click();
 }
 
 $("lobby-talk").addEventListener("pointerdown", (event) => {
@@ -3726,7 +3746,7 @@ document.addEventListener("keydown", (event) => {
 });
 document.addEventListener("keyup", (event) => {
   if (spacePractises(event)) event.preventDefault();
-  if (event.code === "Space") releaseLobbyTalk();
+  if (event.code === "Space") releaseLobbyTalk(event);
 });
 window.addEventListener("blur", releaseLobbyTalk);
 

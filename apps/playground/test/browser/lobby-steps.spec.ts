@@ -5,18 +5,27 @@
 // here it hangs on how long the test browsers take to draw the check's face.
 import { expect, test, type Page } from "@playwright/test";
 
-async function openLobby(page: Page, microphone: "granted" | "refused", open = false) {
-  await page.addInitScript((refused) => {
+async function openLobby(page: Page, microphone: "granted" | "refused" | "voice", open = false) {
+  await page.addInitScript((microphone) => {
     const counted = window as unknown as { asks: number };
     counted.asks = 0;
     Object.defineProperty(MediaDevices.prototype, "getUserMedia", {
       value: async () => {
         counted.asks += 1;
-        if (refused) throw new DOMException("Refused", "NotAllowedError");
-        return new AudioContext().createMediaStreamDestination().stream;
+        if (microphone === "refused") throw new DOMException("Refused", "NotAllowedError");
+        const context = new AudioContext();
+        const stream = context.createMediaStreamDestination();
+        // «voice»: a steady tone, loud enough for the check to hear it as a child's voice.
+        if (microphone === "voice") {
+          const tone = context.createOscillator();
+          tone.connect(stream);
+          tone.start();
+          await context.resume();
+        }
+        return stream.stream;
       },
     });
-  }, microphone === "refused");
+  }, microphone);
   await page.route("**/api/account", (route) =>
     route.fulfill({ json: { signed_in: true, students: [{ id: "synthetic", name: "Prueba", language: "es", mascot: "cuy" }] } }),
   );
@@ -128,4 +137,25 @@ test("a session left open goes straight to the last step, to carry it on", async
   // «Volver» leaves A05 at once.
   await page.locator("#lobby-back").press("Enter");
   await expect(page.locator('section[data-screen="a05"]')).toBeHidden();
+});
+
+test("once the check hears the child, letting go starts the session, with the bar's ring", async ({ page, browserName }) => {
+  // The tone has to reach the check's meter: Chromium runs the page's audio in the test without a gesture.
+  test.skip(browserName !== "chromium", "an audible stand-in for the microphone");
+  await openLobby(page, "voice");
+  let starts = 0;
+  await page.route("**/api/session", (route) => {
+    starts += 1;
+    return route.fulfill({ status: 429, json: { error: "daily_limit" } });
+  });
+  await page.locator("#lobby-next").press("Enter");
+  const talk = page.locator("#lobby-talk");
+  await expect(talk).toBeEnabled();
+  await page.keyboard.down("Space");
+  await expect(page.locator("#check-status")).toHaveText("Te escucho.");
+  await expect(talk).toHaveAttribute("data-heard", "true");
+  // Nothing starts while the button is held: the child is still talking.
+  expect(starts).toBe(0);
+  await page.keyboard.up("Space");
+  await expect.poll(() => starts).toBe(1);
 });
