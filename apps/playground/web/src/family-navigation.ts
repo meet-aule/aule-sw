@@ -29,10 +29,11 @@ toggle.addEventListener("click", () => {
   profile.open = false;
   toggle.setAttribute("aria-expanded", String(!expanded()));
 });
+// WebKit can notify us after the user opens a menu at the new width.
+// The profile works in both layouts. Only the phone navigation needs to reset on exit.
 phone.addEventListener("change", () => {
-  collapse();
-  profile.open = false;
-  if (phone.matches && nav.contains(document.activeElement)) toggle.focus();
+  if (!phone.matches) collapse();
+  else if (!expanded() && nav.contains(document.activeElement)) toggle.focus();
 });
 
 function placePlan() {
