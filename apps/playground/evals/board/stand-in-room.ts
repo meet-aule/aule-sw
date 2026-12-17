@@ -8,6 +8,7 @@ type Publication = { track: { mediaStreamTrack: MediaStreamTrack; getRTCStatsRep
 type Tutor = { identity: string; kind: string; trackPublications: Map<string, never>; audioTrackPublications: Map<string, never>; attributes: Attributes };
 type Stream = AsyncIterable<string> & { info: { id: string; attributes: Attributes }; readAll(): Promise<string> };
 type StreamHandler = (reader: Stream, sender: { identity: string }) => void;
+type IncomingRpc = (call: { callerIdentity: string; payload: string }) => Promise<string>;
 type Rpc = { destinationIdentity: string; method: string; payload: string };
 // A photo the page sent the tutor (contracts/photo): its stream's id, its size and its RGBA bytes' count.
 type Sent = { id: string; topic: string; attributes: Attributes; bytes: number };
@@ -19,6 +20,7 @@ declare global {
       says(text: string): void;
       offers(choices: { options: string[] }): void;
       shows(visual: Visual): void;
+      board(request: object): Promise<{ view?: { revision: string }; applied?: boolean }>;
       answers(method: string, answer: (payload: string) => string | Promise<string>): void;
       tells(topic: string, text: string): void;
       asked: Rpc[];
@@ -41,6 +43,7 @@ declare global {
   class Room {
     #handlers = new Map<string, (participant: Tutor) => void>();
     #streams = new Map<string, StreamHandler>();
+    #methods = new Map<string, IncomingRpc>();
     // The microphone the page publishes as a session joins, closed, for a press to open (app.js,
     // ensureMicrophone). A camera's picture is published and taken back, and kept nowhere.
     #microphone: Publication | undefined;
@@ -51,7 +54,7 @@ declare global {
       isSpeaking: false,
       isCameraEnabled: false,
       trackPublications: new Map<string, never>(),
-      registerRpcMethod() {},
+      registerRpcMethod: (method: string, handler: IncomingRpc) => this.#methods.set(method, handler),
       getTrackPublication: (source: string) => (source === "microphone" ? this.#microphone : undefined),
       setMicrophoneEnabled: async () => undefined,
       setCameraEnabled: async () => undefined,
@@ -130,6 +133,13 @@ declare global {
         },
       };
       this.#streams.get(topic)?.(reader, { identity: TUTOR });
+    }
+
+    /** The tutor reads or replaces the board through the page's registered RPC. */
+    async board(request: object) {
+      const handler = this.#methods.get("aule.board.v1");
+      if (!handler) throw new Error("No board handler");
+      return JSON.parse(await handler({ callerIdentity: TUTOR, payload: JSON.stringify(request) }));
     }
 
     /** A whole line of the tutor's, as its transcription brings it. */

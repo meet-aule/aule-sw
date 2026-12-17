@@ -25,10 +25,10 @@ test.skip(({ browserName, isMobile }) => browserName !== "chromium" || isMobile,
 // Each test opens a session through the lobby, as a student does: that alone is most of its time.
 test.describe.configure({ timeout: 90_000 });
 
-type Options = { language?: string; team?: boolean; firstRun?: boolean; tutor?: Record<string, string>; width?: number; height?: number };
+type Options = { step?: () => object; language?: string; team?: boolean; firstRun?: boolean; tutor?: Record<string, string>; width?: number; height?: number };
 
 /** A session with its tutor in and one line said, at a laptop's size unless another is given. */
-async function session(page: Page, { language = "es", team = false, firstRun = false, tutor = {}, width = 1280, height = 800 }: Options = {}) {
+async function session(page: Page, { step, language = "es", team = false, firstRun = false, tutor = {}, width = 1280, height = 800 }: Options = {}) {
   await page.setViewportSize({ width, height });
   await page.addInitScript(() => {
     // A microphone that hears nothing, for A05 to check and the session to publish; and a printer that only counts.
@@ -40,8 +40,8 @@ async function session(page: Page, { language = "es", team = false, firstRun = f
     };
   });
   await page.route("**/api/**", (route) => route.fulfill({ json: { available: false } }));
-  await page.route("**/api/step", (route) => route.fulfill({ status: 409, json: { error: "not_engine" } }));
-  await page.route("**/api/session", (route) => route.fulfill({ json: SESSION }));
+  await page.route("**/api/step", (route) => route.fulfill(step ? { json: step() } : { status: 409, json: { error: "not_engine" } }));
+  await page.route("**/api/session", (route) => route.fulfill({ json: { ...SESSION, engine: Boolean(step) } }));
   await page.route("**/api/account", (route) =>
     route.fulfill({ json: { signed_in: true, team, students: [{ id: "synthetic", name: "Prueba", language }], plan: firstRun ? { plan: "trial" } : undefined } }),
   );
@@ -678,4 +678,39 @@ test("board notes print recent explanations once and release the print view on r
   await page.emulateMedia({ media: "screen" });
   await expect(notes).toHaveCount(0);
   await expect(page.locator("#board")).toBeVisible();
+});
+
+// #646, #662: synthetic engine steps, real board RPC and separate speech segments.
+test("the board keeps the diagnostic expression and follows the next spoken problem without a refresh", async ({ page }) => {
+  const visual = { kind: "exercise", lines: ["12 + 8 = ?"] };
+  let card: object | null = { mode: "tamizaje", statement: visual.lines[0], visual, asks_answer: false };
+  let polls = 0;
+  await session(page, { step: () => { polls++; return { card }; } });
+  await expect.poll(() => polls).toBeGreaterThan(0);
+  await expect(page.locator("#board")).toBeHidden();
+  const placed = await page.evaluate(async drawing => {
+    const { view } = await window.standIn.board({ read: true });
+    return window.standIn.board({ expect: view?.revision, replace: drawing });
+  }, visual);
+  expect(placed.applied).toBe(true);
+  await expect(page.locator("#board-drawing")).toContainText("12 + 8");
+  await expect(page.locator("#card")).toBeHidden();
+  await page.evaluate(() => window.standIn.says("¿Cuánto es doce más ocho?"));
+  const before = polls;
+  await expect.poll(() => polls).toBeGreaterThan(before);
+  await expect(page.locator("#board-drawing")).toContainText("12 + 8");
+  expect(await page.evaluate(async () => (await window.standIn.board({ read: true })).view?.revision)).toBe(placed.view?.revision);
+  const statement = "Hay 3 bolsas. ¿Cuántos libros hay si cada una tiene 4?";
+  card = { mode: "etapa2", title: "Otro reto", statement, asks_answer: true };
+  await page.evaluate(() => window.standIn.says("Hay 3 bolsas."));
+  await expect(page.locator("#answer")).toBeHidden();
+  await page.evaluate(() => window.standIn.says("¿Cuántos libros hay si cada una tiene 4?"));
+  await expect(page.locator("#card-statement")).toHaveText(statement, { timeout: 2_000 });
+  await expect(page.locator("#answer")).toBeVisible();
+  await expect(page.locator("#board")).toBeHidden();
+  await page.locator("#answer-text").fill("12");
+  await page.evaluate(() => window.standIn.says("Cuéntame cómo lo pensaste."));
+  const again = polls;
+  await expect.poll(() => polls).toBeGreaterThan(again);
+  await expect(page.locator("#answer-text")).toHaveValue("12");
 });
