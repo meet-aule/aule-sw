@@ -436,15 +436,12 @@ export default {
     "libros e historias": "Libros e historias",
   },
 
-  // The family's sidebar: its students, its pages beside them, and the short names a phone's narrow rail shows.
+  // The family's sidebar uses the same names for hover, keyboard and screen readers.
   nav: {
     label: "Familia",
     home: "Inicio",
     billing: "Pagos",
     account: "Cuenta",
-    docs: "Docs",
-    team: "Equipo",
-    sign_out: "Salir",
   },
 
   // The family's home, and a student's row on it.
@@ -469,11 +466,13 @@ export default {
 
   // The family's account page and the sidebar's account actions.
   account: {
-    summary: "Mi cuenta y mis datos",
+    summary: "Mi cuenta",
+    data: "Mis datos",
     kept: "Guardamos tu nombre y tu correo, y de cada alumno lo que tú decidas al configurarlo. No guardamos audio ni video.",
     email_label: "Correo de tu cuenta",
     erase_label: "Para borrar tu cuenta y los datos de aprendizaje, escribe tu correo. Los registros de pagos y entregas se conservan por separado.",
     erase: "Borrar mi cuenta",
+    erase_next: "Revisar y borrar",
     no_undo: "No se puede deshacer.",
     sign_out: "Salir de la cuenta",
     team: "Panel del equipo",

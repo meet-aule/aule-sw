@@ -744,7 +744,7 @@ test("the family's pages share one sidebar of links, written once outside the sc
   assert.match(nav, /<nav aria-label="Familia" data-i18n-attr="aria-label:nav.label">/);
   // Each page is a link with an address of its own: it opens in a new tab, and works as a link before any script runs.
   for (const [page, href, words] of [["home", "./", es.nav.home], ["billing", "?page=billing", es.nav.billing], ["account", "?page=account", es.nav.account]]) {
-    assert.match(nav, new RegExp(`<a data-family-page="${page}" href="${href.replace("?", "\\?")}">\\s*<svg[^>]+aria-hidden="true"[^>]*>[\\s\\S]*?</svg>\\s*<span data-i18n="nav.${page}">${words}</span>\\s*</a>`), page);
+    assert.match(nav, new RegExp(`<a data-family-page="${page}" href="${href.replace("?", "\\?")}">\\s*<svg[^>]+aria-hidden="true"[^>]*>[\\s\\S]*?</svg>\\s*<span class="sr-only" data-i18n="nav.${page}">${words}</span>\\s*</a>`), page);
   }
   assert.deepEqual([es.nav.home, es.nav.billing, es.nav.account], ["Inicio", "Pagos", "Cuenta"]);
   assert.deepEqual([en.nav.home, en.nav.billing, en.nav.account], ["Home", "Billing", "Account"]);

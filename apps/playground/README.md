@@ -31,7 +31,11 @@ comes back and where a plan's notice links, opens billing and asks the
 provider once. «Documentación» opens the guides' index in the page's
 language. Sign-out stays at the foot of the sidebar, separate from the
 account deletion form. On short screens the links scroll independently.
-Under 720 px the sidebar is a rail of icons with short names.
+The rail shows icons at every width. Hover or focus an icon with the keyboard
+to see its name. Escape dismisses the label. Screen readers always have the
+full names. The account page groups language, stored data and account erasure
+in three expandable rows. Erasure still requires the account email and a
+separate confirmation.
 
 ### Optional spoken interview
 

@@ -403,9 +403,6 @@ export default {
     home: "Home",
     billing: "Billing",
     account: "Account",
-    docs: "Docs",
-    team: "Team",
-    sign_out: "Sign out",
   },
 
   home: {
@@ -427,11 +424,13 @@ export default {
   },
 
   account: {
-    summary: "My account and my data",
+    summary: "My account",
+    data: "My data",
     kept: "We keep your name and your email and, for each student, what you decide in their settings. We do not keep audio or video.",
     email_label: "Account email",
     erase_label: "To erase your account and learning data, enter your email. Payment and delivery records are kept separately.",
     erase: "Erase my account",
+    erase_next: "Review and erase",
     no_undo: "This cannot be undone.",
     sign_out: "Sign out",
     team: "Team console",

@@ -112,13 +112,23 @@ test("signing out from the sidebar takes the account page off the address, so th
   await expect(page).toHaveURL(/\?lang=es$/);
 });
 
-test("the sidebar changes language with the account and signs out from home by keyboard", async ({ page }) => {
+// WebKit on macOS includes links in the tab order with Option held down.
+const tab = (browser: string) => browser === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+
+test("the sidebar changes language with the account and signs out from home by keyboard", async ({ page, browserName }) => {
   await signedIn(page);
   await page.goto("./?page=account&lang=es");
   const sidebar = page.locator("#family-sidebar");
   await expect(sidebar.getByRole("button", { name: "Salir de la cuenta" })).toBeVisible();
   await page.locator("#account [data-language] summary").click();
   await page.locator('#account [data-code="en"]').click();
+  await expect(page.locator("#account-title")).toHaveText("My account");
+  await expect(page.locator("#account-data summary")).toHaveText("My data");
+  await sidebar.getByRole("button", { name: "Sign out" }).focus();
+  await page.keyboard.press("Shift+" + tab(browserName));
+  await expect(page.locator("#home-docs")).toBeFocused();
+  await expect(page.locator("#family-hint")).toBeVisible();
+  await expect(page.locator("#family-hint")).toHaveText("Documentation");
   await sidebar.getByRole("link", { name: "Home", exact: true }).click();
   await expect(page.locator("#home-title")).toBeVisible();
   await sidebar.getByRole("button", { name: "Sign out" }).press("Enter");
@@ -126,6 +136,105 @@ test("the sidebar changes language with the account and signs out from home by k
   await expect(sidebar).toBeHidden();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await expect(page).toHaveURL(/\/playground\/$/);
+});
+
+test("the sidebar names each icon on hover or keyboard focus and Escape dismisses the name in place", async ({ page, browserName, hasTouch }) => {
+  await signedIn(page, { team: true });
+  await page.goto("./?lang=es&page=account");
+  const rail = page.locator("#family-sidebar");
+  const hint = rail.locator("#family-hint");
+  const items = rail.locator("a, button");
+  const labels = ["Inicio", "Pagos", "Cuenta", "Documentación", "Panel del equipo", "Salir de la cuenta"];
+  await expect(items).toHaveCount(labels.length);
+  await expect(hint).toBeHidden();
+  for (const [index, name] of labels.entries()) {
+    const item = items.nth(index);
+    await expect(item).toHaveAccessibleName(index === 3 ? name + " (se abre en otra pestaña)" : name);
+    expect(await item.locator("span").first().evaluate((span) => span.getBoundingClientRect().width)).toBe(1);
+  }
+  if (hasTouch) {
+    await items.first().tap();
+    await expect(page.locator("#home-title")).toBeVisible();
+    await expect(hint).toBeHidden();
+    await items.last().tap();
+    await expect(page.locator("#p01-title")).toBeVisible();
+    return;
+  }
+  const before = await rail.boundingBox();
+  for (const [index, name] of labels.entries()) {
+    await items.nth(index).hover();
+    await expect(hint).toBeVisible();
+    await expect(hint).toHaveText(name);
+    await expect(hint).toBeInViewport({ ratio: 1 });
+    expect(await rail.boundingBox()).toEqual(before);
+  }
+  // Read the label under magnification without losing it in the gap.
+  const text = (await hint.locator("span").boundingBox())!;
+  await page.mouse.move(text.x + text.width / 2, text.y + text.height / 2, { steps: 24 });
+  await expect(hint).toBeVisible();
+  await page.mouse.move(text.x + text.width + 8, text.y);
+  await expect(hint).toBeHidden();
+  await items.first().focus();
+  await page.keyboard.press(tab(browserName));
+  await expect(items.nth(1)).toBeFocused();
+  await expect(hint).toBeVisible();
+  await expect(hint).toHaveText("Pagos");
+  await page.keyboard.press("Escape");
+  await expect(hint).toBeHidden();
+  await expect(items.nth(1)).toBeFocused();
+  await items.first().hover();
+  await expect(hint).toHaveText("Inicio");
+  await page.keyboard.press(tab(browserName));
+  await expect(hint).toHaveText("Cuenta");
+  await expect(hint).toBeVisible();
+});
+
+test("account settings start closed and erasure needs both a valid email and explicit confirmation", async ({ page }) => {
+  await signedIn(page);
+  let requests = 0;
+  await page.route("**/api/account/erase", (route) => {
+    requests++;
+    return route.fulfill({ json: {} });
+  });
+  await page.goto("./?lang=es&page=account");
+  await expect(page.locator("#account-title")).toHaveText("Mi cuenta");
+  await expect(page.locator("#account details[open]")).toHaveCount(0);
+  const data = page.locator("#account-data");
+  const email = page.locator("#erase-email");
+  await expect(data.locator("p")).toBeHidden();
+  await expect(email).toBeHidden();
+  // Closing the language list must not move this target away between press and release.
+  await page.locator("#account [data-language] summary").click();
+  await expect(page.locator("#account [data-code=en]")).toBeVisible();
+  await data.locator("summary").click();
+  await expect(page.locator("#account [data-code=en]")).toBeHidden();
+  await expect(data.locator("p")).toBeVisible();
+  await expect(email).toBeHidden();
+  await data.locator("summary").press("Space");
+  await expect(data.locator("p")).toBeHidden();
+  await page.locator("#account-erase summary").click();
+  await expect(page.locator("#erase-warning")).toBeVisible();
+  await email.fill("invalid");
+  await email.press("Enter");
+  await expect(page.locator("#erase-error")).toBeVisible();
+  await expect(email).toBeFocused();
+  await email.fill("family@example.test");
+  const prompt = page.waitForEvent("dialog").then(async (dialog) => {
+    const warning = dialog.message();
+    await dialog.dismiss();
+    return warning;
+  });
+  await page.locator("#erase button").click();
+  expect(await prompt).toContain("No se puede deshacer.");
+  await expect(email).toBeVisible();
+  await page.locator('[data-family-page="home"]').click();
+  await expect(page.locator("#home-title")).toBeVisible();
+  await page.goBack();
+  await expect(page.locator("#account-title")).toBeVisible();
+  await expect(page.locator("#account details[open]")).toHaveCount(0);
+  await expect(email).toHaveValue("");
+  await expect(page.locator("#erase-error")).toBeHidden();
+  expect(requests).toBe(0);
 });
 
 // Regression: #596, the sidebar had no sign-out and the cookie notice covered the last link on short screens.
@@ -144,7 +253,8 @@ test("sign-out stays at the foot of the sidebar while the links or the page scro
   expect(box.y + box.height).toBeLessThanOrEqual(800);
   expect((await notice.boundingBox())!.x).toBeGreaterThanOrEqual(box.x + box.width);
   await page.setViewportSize({ width: 640, height: 320 });
-  await expect(exit.getByText("Salir", { exact: true })).toBeVisible();
+  await expect(exit).toBeInViewport({ ratio: 1 });
+  await expect(sidebar.locator("#family-hint")).toBeHidden();
   await expect(page.locator("#team-panel")).toBeInViewport({ ratio: 1 });
   expect((await notice.boundingBox())!.x).toBeGreaterThanOrEqual((await sidebar.boundingBox())!.width);
   // At a narrow width the notice spans the bottom. Only the links need to scroll.
@@ -221,7 +331,7 @@ test("on a 360 px phone the rail leaves each family page its width: nothing is c
     }
     expect(sizes.clipped, address).toBe(0);
   }
-  // On the rail the two long names give way to short ones, which are then the links' names.
-  await expect(page.locator("#home-docs")).toHaveAccessibleName("Docs (se abre en otra pestaña)");
-  await expect(page.locator("#team-panel")).toHaveAccessibleName("Equipo");
+  // A narrow rail keeps the same full names as the desktop.
+  await expect(page.locator("#home-docs")).toHaveAccessibleName("Documentación (se abre en otra pestaña)");
+  await expect(page.locator("#team-panel")).toHaveAccessibleName("Panel del equipo");
 });
