@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 
+use super::content::Kind;
 use super::{Dialogue, Form, Phase, Program, Progress, Runner, Turn};
 
 #[derive(Clone, Copy)]
@@ -105,9 +106,13 @@ impl Runner<'_> {
                             asked_why = true;
                         }
                         let node = self.node().ok_or("no open question")?;
-                        super::content::for_age(&node.opciones, &self.progress.band)
-                            .and_then(|buttons| buttons.first())
-                            .map_or(&readers["paso"][0], |b| &b.texto)
+                        if self.program.slot(&node.llena).is_some_and(|s| s.tipo == Kind::Nombre) {
+                            "se llama Galleta"
+                        } else {
+                            super::content::for_age(&node.opciones, &self.progress.band)
+                                .and_then(|buttons| buttons.first())
+                                .map_or(&readers["paso"][0], |b| &b.texto)
+                        }
                     }
                     Profile::Restless => "zzz zzz zzz",
                 },
@@ -115,6 +120,14 @@ impl Runner<'_> {
             };
             let reply = self.answer(answer, None, false);
             check_reply(&reply)?;
+            // The readers of names are not asked offline: the curious student's
+            // pet is taken as read fine, so its name goes through every line.
+            if matches!(profile, Profile::Curious)
+                && self.dialogue.pet_name.is_some()
+                && self.dialogue.name_checked.is_none()
+            {
+                self.dialogue.name_checked = Some("fine".into());
+            }
         }
         Err("first session did not finish")
     }

@@ -6,7 +6,8 @@
 use sea_orm::ActiveValue::Set;
 use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::{
-    ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, TransactionTrait,
+    ColumnTrait, ConnectionTrait, DatabaseConnection, DbBackend, DbErr, EntityTrait, QueryFilter, QueryOrder,
+    QuerySelect, Statement, TransactionTrait,
 };
 use serde_json::{Value, json};
 use time::Duration;
@@ -197,6 +198,7 @@ async fn update(state: &AppState, session: &Session, said: Option<&str>, cared: 
     let now = when::now();
     let elapsed = (now - row.started_at.unwrap_or(now)).whole_seconds().max(0) as u32;
     let dialogue = snapshot(&db, session.id).await?;
+    let heard = dialogue.pet_name.clone();
     let mut runner = Runner { program, progress, dialogue, name: &name, now, elapsed };
     // A revocation clears use_memory for every existing room, including
     // one that is currently asking the student for assent.
@@ -222,6 +224,13 @@ async fn update(state: &AppState, session: &Session, said: Option<&str>, cared: 
     } else {
         runner.opening()
     };
+    // A pet's name heard in this turn is read like a child's name before
+    // anything says it: at once without readers, as `families` does, and
+    // otherwise after this turn is answered (`check_pet_name`).
+    let named = runner.dialogue.pet_name.clone().filter(|name| heard.as_ref() != Some(name));
+    if named.is_some() && state.names.is_none() {
+        runner.dialogue.name_checked = Some("fine".into());
+    }
     runner.dialogue.revision = runner.dialogue.revision.saturating_add(1);
     session::Entity::update_many()
         .filter(session::Column::Id.eq(session.id))
@@ -244,7 +253,43 @@ async fn update(state: &AppState, session: &Session, said: Option<&str>, cared: 
     .exec_without_returning(&db)
     .await?;
     db.commit().await?;
+    if let Some(name) = named {
+        check_pet_name(state, session.id, name);
+    }
     Ok(out)
+}
+
+/// Reads the pet's name with the platform's readers of a child's name
+/// (`names`), off the turn: the tutor does not wait for them. The verdict is
+/// written into the interview's snapshot under the session lock, so it never
+/// races a turn, and only while the snapshot still holds that name. Neither
+/// the name nor the verdict is logged.
+fn check_pet_name(state: &AppState, session_id: Uuid, name: String) {
+    let Some(names) = state.names.clone() else { return };
+    let db = state.db.clone();
+    tokio::spawn(async move {
+        let verdict = match names.read(&name).await {
+            Ok(crate::names::Verdict::Fine) => "fine",
+            Ok(crate::names::Verdict::Unsafe) => "refused",
+            Err(crate::names::Unavailable) => "unavailable",
+        };
+        if let Err(error) = keep_name_check(&db, session_id, &name, verdict).await {
+            tracing::warn!(%error, "the check of a pet's name could not be kept");
+        }
+    });
+}
+
+async fn keep_name_check(db: &DatabaseConnection, id: Uuid, name: &str, verdict: &str) -> Result<(), DbErr> {
+    let txn = db.begin().await?;
+    session::Entity::find_by_id(id).lock_exclusive().one(&txn).await?;
+    txn.execute_raw(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "update session_engine_inputs set input = jsonb_set(input, '{name_checked}', to_jsonb($3::text)) \
+         where session_id = $1 and seq = 0 and input ->> 'pet_name' = $2",
+        [id.into(), name.into(), verdict.into()],
+    ))
+    .await?;
+    txn.commit().await
 }
 
 pub(crate) async fn open(state: &AppState, session: &Session) -> ApiResult<Value> {

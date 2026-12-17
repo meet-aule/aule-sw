@@ -18,7 +18,7 @@ use time::OffsetDateTime;
 
 use super::{Line, Turn, choices, visuals};
 use assessment::{Assessment, Form, Item};
-use content::{Lines, Node, Tree, for_age};
+use content::{Kind, Lines, Node, SAID, Tree, for_age};
 use dialogue::{Context, Dialogue};
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -148,7 +148,7 @@ impl<'a> Runner<'a> {
             let mut text = original.clone();
             for (key, value) in [
                 ("{nombre}", Some(self.name)),
-                ("{mascota}", self.dialogue.pet(self.program)),
+                ("{mascota}", self.dialogue.pet()),
                 ("{interes}", interest.as_deref()),
             ] {
                 if let Some(value) = value.filter(|v| !v.is_empty()) {
@@ -177,7 +177,7 @@ impl<'a> Runner<'a> {
             return Some(line);
         }
         match self.progress.phase {
-            Phase::T2 => Some(self.item()?.line(self.dialogue.pet(self.program))),
+            Phase::T2 => Some(self.item()?.line(self.dialogue.pet())),
             Phase::Rapport | Phase::T1 => {
                 let node = self.node()?;
                 let lines = if self.dialogue.retry {
@@ -206,6 +206,7 @@ impl<'a> Runner<'a> {
         self.dialogue.closed = true;
         if key != "fin_tiempo" {
             self.dialogue.slots.clear();
+            self.dialogue.forget_pet_name();
             self.phase(Phase::Declined);
         }
         out.lines.push(self.line(&self.program.common.situaciones[key]));
@@ -249,12 +250,8 @@ impl<'a> Runner<'a> {
                 break;
             }
             if self.progress.phase == Phase::Rapport {
-                if self.program.slot("participar").is_some()
-                    && self.dialogue.value("participar") != Some("conversar")
-                {
-                    self.ready(out);
-                    break;
-                }
+                // Every first meeting has its rapport and its T1: how long
+                // each lasts depends on the student, never whether it happens.
                 out.lines.push(self.line(&self.program.common.puentes["rapport_a_t1"]));
                 self.phase(Phase::T1);
                 preferred = None;
@@ -310,6 +307,14 @@ impl<'a> Runner<'a> {
         } else {
             out.lines.push(self.line(&common.apertura));
             out.lines.push(self.line(&common.encuadre));
+            // With the family's consent to memory the student is told what is
+            // kept, and that "olvidar" keeps nothing (`Dialogue::memories`).
+            if self.progress.phase == Phase::Rapport
+                && !self.dialogue.slots.contains_key("permiso_memoria")
+                && let Some(lines) = common.situaciones.get("recuerdo")
+            {
+                out.lines.push(self.line(lines));
+            }
             if self.progress.phase == Phase::Ready {
                 out.lines.push(self.line(&self.program.test.lineas["entrada"]));
             }
@@ -345,6 +350,9 @@ impl<'a> Runner<'a> {
             }
             for field in fields {
                 self.dialogue.slots.insert((*field).into(), Vec::new());
+            }
+            if fields.contains(&"mascota_nombre") {
+                self.dialogue.forget_pet_name();
             }
             if self.node().is_some_and(|n| {
                 fields.contains(&n.llena.as_str())
@@ -393,6 +401,10 @@ impl<'a> Runner<'a> {
             || common.recognizes(&text, "incomodo")
             || (intent == Some("incomodo") && !declining_permission);
         let missing = self.tree().is_some() && self.node().is_none() && !self.dialogue.paused;
+        // The answer to the pet's name says "se llama", which elsewhere marks
+        // a disclosure: here only `dialogue::name_in` reads it.
+        let naming =
+            self.node().and_then(|n| self.program.slot(&n.llena)).is_some_and(|s| s.tipo == Kind::Nombre);
         if (audio_check || withdrawn || missing) && !distress {
             // Silence probes and privacy choices never grant assent, fill
             // another slot or count as assessment evidence.
@@ -467,14 +479,17 @@ impl<'a> Runner<'a> {
             return out;
         }
         if intent == Some("empezar_ya") && self.tree().is_some() {
+            // The interviews are not skipped: what is left of them is cut to
+            // the questions they need (`short`), and the challenges follow.
             out.lines.push(self.line(&common.situaciones["empezar_ya"]));
-            self.ready(&mut out);
-            out.lines.extend(self.question());
+            self.dialogue.short = true;
+            self.dialogue.active = None;
+            self.next(&mut out, None);
             return out;
         }
         if self.progress.phase == Phase::T2 {
             self.test_answer(&mut out, raw, intent);
-        } else if intent.is_none() && dialogue::sensitive(raw) {
+        } else if intent.is_none() && !naming && dialogue::sensitive(raw) {
             self.interview_answer(&mut out, "", "", Some("paso"), None);
         } else if intent.is_none() && (raw.contains(['?', '¿']) || common.recognizes(&text, "pregunta")) {
             // In a first session this is a closed policy key. The agent owns
@@ -511,6 +526,19 @@ impl<'a> Runner<'a> {
             && let Some(id) = interpretation
         {
             values.push(id);
+        }
+        if values.is_empty()
+            && slot.tipo == Kind::Nombre
+            && intent.is_none()
+            && let Some(name) = dialogue::name_in(raw)
+        {
+            // Kept apart from the slots and said only once the readers of
+            // names find it fine (`store::check_pet_name`).
+            if self.dialogue.pet_name.as_deref() != Some(name.as_str()) {
+                self.dialogue.name_checked = None;
+            }
+            self.dialogue.pet_name = Some(name);
+            values.push(SAID.into());
         }
         let key = if let Some(skip @ ("paso" | "no_sabe")) = intent {
             values.clear();
@@ -596,7 +624,7 @@ impl<'a> Runner<'a> {
         let closed = self.dialogue.closed || self.expired();
         let started = self.dialogue.revision > 0 && !closed;
         let card = self.item().filter(|_| started && !self.dialogue.paused).map(|item| {
-            let display = item.display(self.dialogue.pet(self.program));
+            let display = item.display(self.dialogue.pet());
             json!({
                 "mode": "tamizaje", "statement": display,
                 "visual": visuals::statement(None, &display),
