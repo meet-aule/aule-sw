@@ -11,7 +11,7 @@ import logging
 import os
 import sys
 from dataclasses import replace
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from livekit import rtc
 from livekit.agents import (
@@ -94,6 +94,18 @@ def board_enabled(dispatch_metadata: str, override: bool | None) -> bool:
     if override is not None:
         return override
     return dispatched(dispatch_metadata).get("progressive_board") is True
+
+
+# Where a session is operated from: a web page, or an Aule device signed in
+# with its own key. The platform's route that opened the session sets it once.
+Surface = Literal["web", "device"]
+
+
+def session_surface(dispatch_metadata: str) -> Surface:
+    """Where the session is operated from: ``device`` only when the dispatch
+    says exactly that, and ``web`` otherwise. The standalone playground's room
+    and a platform older than the surface send none, and both are a web page."""
+    return "device" if dispatched(dispatch_metadata).get("surface") == "device" else "web"
 
 
 def persona_of(dispatch_metadata: str) -> Persona:
@@ -505,6 +517,8 @@ async def entrypoint(ctx: JobContext) -> None:
     if observer is not None:
         ctx.add_shutdown_callback(observer.close)
     audience = audience_of(metadata)
+    # Only logged for now: nothing the tutor does depends on it yet.
+    surface = session_surface(metadata)
     progressive_board = board_enabled(metadata, settings.progressive_board)
     language, stt_language = session_languages(metadata, settings)
 
@@ -838,12 +852,17 @@ async def entrypoint(ctx: JobContext) -> None:
         if readings is not None:
             # Before the gates close: a reading under way stops with them.
             await readings.close()
-        logger.info("session usage", extra=usage.summary())
-        logger.info("session timing", extra=timing.summary())
-        logger.info("session audio link", extra={**link.summary(), **client_link.summary()})
+        # Every line a session closes with says where it ran, so that its
+        # numbers can be counted apart by it.
+        where = {"surface": surface}
+        logger.info("session usage", extra={**usage.summary(), **where})
+        logger.info("session timing", extra={**timing.summary(), **where})
+        logger.info(
+            "session audio link", extra={**link.summary(), **client_link.summary(), **where}
+        )
         if settings.early_reply:
-            logger.info("session early replies", extra=dict(tutor.early_replies))
-        logger.info("session voice ahead", extra=dict(tutor.voiced_ahead))
+            logger.info("session early replies", extra={**tutor.early_replies, **where})
+        logger.info("session voice ahead", extra={**tutor.voiced_ahead, **where})
         await gates.close()
         if reader is not None:
             await reader.close()
@@ -865,7 +884,8 @@ async def entrypoint(ctx: JobContext) -> None:
             if reconnect:
                 # What the reason was read from, for a session whose end is asked about.
                 logger.info(
-                    "session ended", extra={"end_reason": platform.end_reason, **reconnect.seen()}
+                    "session ended",
+                    extra={"end_reason": platform.end_reason, **reconnect.seen(), **where},
                 )
             measures = {
                 "minutes": round(pace.minutes(), 1),
@@ -990,7 +1010,9 @@ async def entrypoint(ctx: JobContext) -> None:
         await enable_push_to_talk(
             ctx, session, timing, tutor, gates, manual_flush=hearing.capabilities.manual_flush
         )
-    logger.info("session started", extra={"audience": audience, "language": language})
+    logger.info(
+        "session started", extra={"audience": audience, "language": language, "surface": surface}
+    )
 
 
 def main() -> None:

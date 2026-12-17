@@ -93,6 +93,32 @@ def test_session_languages_reads_new_locale_from_contract(tmp_path, monkeypatch)
     assert worker.session_languages(spanish, SETTINGS) == ("es", "es")
 
 
+@pytest.mark.parametrize(
+    ("metadata", "expected"),
+    [
+        ('{"surface":"device"}', "device"),
+        ('{"surface":"web"}', "web"),
+        # A platform older than the surface sends none, nor does the
+        # standalone playground's room: both are a web page.
+        ('{"audience":"child","language":"es"}', "web"),
+        ('{"audience":"operator","language":"es","speech_locale":"es-PE"}', "web"),
+        ("{}", "web"),
+        ("", "web"),
+        # Anything but exactly "device" is the web's.
+        ('{"surface":"Device"}', "web"),
+        ('{"surface":"app"}', "web"),
+        ('{"surface":["device"]}', "web"),
+        ('{"surface":{"name":"device"}}', "web"),
+        ('{"surface":true}', "web"),
+        ('{"surface":null}', "web"),
+        ("[]", "web"),
+        ("not json", "web"),
+    ],
+)
+def test_session_surface(metadata, expected):
+    assert worker.session_surface(metadata) == expected
+
+
 class Context:
     """Stands in for LiveKit's job context and records what is done with it."""
 

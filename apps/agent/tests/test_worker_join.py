@@ -445,3 +445,44 @@ async def test_the_platform_receives_the_cause_of_a_tutor_connection_timeout(
     room_lost(ctx, rtc.DisconnectReason.CONNECTION_TIMEOUT)
 
     assert await end_reported(ctx, happened) == expected_reason
+
+
+@pytest.mark.parametrize(
+    ("dispatched", "surface"),
+    [("device", "device"), ("web", "web"), (None, "web"), ("not-a-surface", "web")],
+    ids=["device", "web", "none", "unknown"],
+)
+async def test_where_a_session_runs_is_in_its_start_line_and_every_line_it_closes_with(
+    happened, monkeypatch, caplog, dispatched, surface
+):
+    ctx = Job(happened)
+    if dispatched is not None:
+        ctx.job.metadata = json.dumps({**json.loads(ctx.job.metadata), "surface": dispatched})
+    # The fixture's settings, with early replies on: then every line a session
+    # can close with is written.
+    worker.Settings.from_env().early_reply = True
+    monkeypatch.setattr(worker, "AgentSession", lambda **options: LeavableSession(happened))
+
+    with caplog.at_level("INFO", logger="aule.agent"):
+        entrypoint = asyncio.create_task(worker.entrypoint(ctx))
+        await waiting_for_someone(ctx)
+        ctx.room.emit("participant_active", PERSON)
+        await asyncio.wait_for(entrypoint, timeout=5)
+        ctx.room.emit("participant_disconnected", PERSON)
+        room_lost(ctx, rtc.DisconnectReason.ROOM_DELETED)
+        assert await end_reported(ctx, happened) == "child_ended"
+
+    lines = {record.message: record for record in caplog.records if record.name == "aule.agent"}
+    for message in (
+        "session started",
+        "session usage",
+        "session timing",
+        "session audio link",
+        "session early replies",
+        "session voice ahead",
+        "session ended",
+    ):
+        assert lines[message].surface == surface, message
+    # One of two names, counted like the audience: never what the dispatch said.
+    for record in caplog.records:
+        assert "not-a-surface" not in str(vars(record))
