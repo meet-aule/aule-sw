@@ -4,7 +4,7 @@ Two scripts that mail the team when Aule stops working, and again when it works 
 
 | Script | Runs on | What it checks | Mails through |
 |---|---|---|---|
-| `aule-watch.sh` | the server (`/etc/aule/aule-watch.sh`, owned and run by `aule-admin`'s cron every 5 minutes) | the platform, the session page, the team's console (on loopback and at admin.meetaule.com), the voice agent (whichever of its two slots runs: one healthy at least, none unhealthy; `infra/server/README.md`, Deploying the tutor), the tutor's model provider (one one-token question with the agent's key, from a slot that runs, so a lack of credit or a refused key is mailed before a session meets it), LiveKit (at `AULE_LIVEKIT_PROBE_URL`), the device bridge (its container's health) and the devices' way in (`https://device.meetaule.com/healthz`, through their Worker and the tunnel), the Cloudflare Tunnel's connector, the database, the worker, embeddings, the public page, the shop, disk use under 85 %, a backup younger than 7 hours (taken every hour, encrypted or not), that the home server fetched the backups within the last 26 hours, and that production keeps up with main: no commit of `main` undeployed for more than 24 hours (read from the platform's `/healthz` and a `git fetch` in `/opt/aule-sw`), and the worker on the platform's image | the platform's own SMTP settings in `/etc/aule/aule.env` |
+| `aule-watch.sh` | the server (`/etc/aule/aule-watch.sh`, owned and run by `aule-admin`'s cron every 5 minutes) | the platform, the session page, the team's console (on loopback and at admin.meetaule.com), the voice agent (whichever of its two slots runs: one healthy at least, none unhealthy; `infra/server/README.md`, Deploying the tutor), the tutor's model provider (one one-token question with the agent's key, from a slot that runs, so a lack of credit or a refused key is mailed before a session meets it), LiveKit (at `AULE_LIVEKIT_PROBE_URL`), the device bridge (its container's health) and the devices' way in (`https://device.meetaule.com/healthz`, through their Worker and the tunnel), the Cloudflare Tunnel's connector, the database, the worker, embeddings, the public page, the shop, disk use under 85 %, a backup younger than 7 hours (taken every hour, encrypted or not), the [offsite backup](#offsite-backup), and that production keeps up with main: no commit of `main` undeployed for more than 24 hours (read from the platform's `/healthz` and a `git fetch` in `/opt/aule-sw`), and the worker on the platform's image | the platform's own SMTP settings in `/etc/aule/aule.env` |
 | `aule-watch-outside.sh` | the home server (`~/bin/aule-watch-outside.sh`, its user's cron every 5 minutes) | the public session page, LiveKit (at `AULE_LIVEKIT_PROBE_URL`) and the shop, from outside: the case where the whole server or its network is down; and that the ports of the team's console (8092), the session page (8090) and the shop and the landing (8080) on the server answer nobody from outside, once the server's address is in `~/.config/aule/origin-host` (one line, mode 600; kept off the repository, and the check is skipped without it) | Resend's HTTP API, with the key in `~/.config/aule/resend-key` (mode 600) |
 
 A failure is mailed when it starts and then every six hours while it lasts; a recovery is mailed once. Subjects distinguish `ALERTA`, `RECORDATORIO` and `RECUPERADO`, name the monitor and keep the first failing check visible on a phone. The body lists every failure, successful-check counts, Lima/UTC times and the observed incident duration. It contains no response bodies, raw stderr, application logs or family data. `--test` sends one real test mail.
@@ -94,38 +94,22 @@ the next scheduled run exercises the unchanged delivery route. Do not run
 `--test` without approval to send that message. Rollback restores the previous
 script and helper under the same lock; legacy scripts ignore the new state files.
 
-The outside watch also reads `/var/tmp/aule-backup-health/latest.json`. The backup
-pull user publishes only a success flag and verification/backup timestamps after
-the nightly copy. Failed pulls, missing/corrupt files, a newest backup older than
-seven hours at copy time, or a verification older than 26 hours alert. The watch
-cannot read the backups. See the offsite installation in
-[`infra/server/README.md`](../server/README.md).
-
-Each machine watches the other. The outside watch covers the server being
-down; when the home server itself is off, nothing there runs to say so, and
-neither the outside watch nor the offsite copy happens (from 2026-11-29 it was
-off for 36 hours and nobody was told). The one thing of it that reaches the
-server is its nightly fetch of the backups, so the command its key is tied to
-notes when a fetch finished
-([`infra/server/README.md`](../server/README.md#the-home-servers-fetch)) and
-the server's watch reads that time: 26 hours old, missing or unreadable, it
-mails that the home server is probably off or offline, what stops while it
-lasts and what to look at, with the time of the last fetch. It closes with the
-next fetch that finishes. The fetch is nightly, so the mail comes up to 26 hours
-after the home server stops; a home server that is on while its copy fails is
-the outside watch's own `respaldo externo`, mailed within minutes of the copy
-that failed. Install the
-key's command and let one fetch finish before installing the watch that reads
-its time, or the check alerts from the first run.
-
 The shop and the landing's port (8080) is closed by ufw alone, which has no rule
 for it; the other two by the origin guard. The outside watch's mail says which.
 
-The primary watch checks weekly restore completion as well. A missing or failed
-restore, or one not completed in eight days, uses the same alert/recovery delivery.
-The restore test and the home server's fetch each start on the same minute as
-the watch and end while it runs, so each time is compared with a clock read
-after it, not with the time the watch began: a time written a few seconds into
-the run is not one to come.
-Only a primary backup counts, `.sql.gz` or encrypted `.sql.gz.age`; a file of
-another kind cannot mask a failure to make one.
+## Offsite backup
+
+With `AULE_BACKUP_BUCKET` set in `/etc/aule/backup.env`, the primary watch
+checks `backup-upload.ok` in the watch state directory. The
+[hourly backup](../server/README.md#encrypted-hourly-backups) records the time
+only after Cloud Storage accepts the encrypted dump. The time must be valid,
+no later than now and less than seven hours old. Check `aule-backup.log`.
+On upgrade, let one upload finish before switching the watch.
+
+Without a bucket the primary watch checks `backup-fetch.ok` instead.
+The [nightly fetch](../server/README.md#the-home-servers-fetch) must have
+finished within 26 hours. The outside watch reads the [verification
+result](../server/README.md#offsite-copy-health) from `/var/tmp/aule-backup-health/latest.json`.
+
+The weekly restore check must finish successfully within eight days. Only
+`.sql.gz` and `.sql.gz.age` files count toward the local backup check.
