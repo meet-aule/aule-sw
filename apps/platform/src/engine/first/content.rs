@@ -1,0 +1,519 @@
+//! The private package supplies all wording, the branches of both interviews,
+//! and the two forms of the assessment. Validate the whole program before a
+//! session can select it. The same reader runs in check-content.
+
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::path::{Component, Path};
+
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+
+use super::assessment::{Bank, Test};
+use crate::learning::is_slug;
+
+pub(super) type Map<T> = BTreeMap<String, T>;
+pub(super) type Lines = Map<Vec<String>>;
+pub(super) const BANDS: [&str; 3] = ["6_8", "9_12", "13_17"];
+
+pub(super) fn for_age<'a, T>(map: &'a Map<T>, band: &str) -> Option<&'a T> {
+    map.get(band)
+        .or_else(|| (band != "13_17").then(|| map.get("6_12")).flatten())
+        .or_else(|| (band != "6_8").then(|| map.get("9_17")).flatten())
+        .or_else(|| map.get("6_17"))
+}
+
+pub struct Program {
+    pub(super) common: Common,
+    pub(super) rapport: Tree,
+    pub(super) t1: Tree,
+    pub(super) test: Test,
+    pub(super) bank: Bank,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Common {
+    formato: u8,
+    fases: Vec<String>,
+    pub reloj: Map<Clock>,
+    pub apertura: Lines,
+    pub encuadre: Lines,
+    pub puentes: Map<Lines>,
+    pub despedida: Lines,
+    pub acuses: Map<Lines>,
+    pub lectores: Map<Vec<String>>,
+    pub situaciones: Map<Lines>,
+    pub pregunta_al_tutor: Vec<Question>,
+    #[serde(default)]
+    comprobaciones: Vec<IntentExample>,
+    pub resumen: Map<Summary>,
+    pub calendario: Vec<Period>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Clock {
+    pub rapport: Limit,
+    pub t1: Limit,
+    pub t2: Limit,
+    pub sesion: Limit,
+    pub items_por_competencia: usize,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Limit {
+    #[serde(default)]
+    pub referencia: u32,
+    pub tope: u32,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Period {
+    pub id: String,
+    pub desde: u16,
+    pub hasta: u16,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Summary {
+    pub inicio: String,
+    pub seguimiento: String,
+    pub nivel: String,
+    pub pendiente: String,
+    pub siguiente: String,
+}
+
+#[derive(Deserialize)]
+struct IntentExample {
+    texto: String,
+    intencion: String,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Question {
+    pub palabras: Vec<String>,
+    pub decir: Lines,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Tree {
+    pub casillas: Vec<Slot>,
+    pub nodos: Vec<Node>,
+    pub memorias: Vec<Memory>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Memory {
+    pub tipo: String,
+    pub cuando: Condition,
+    pub texto: String,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Slot {
+    pub id: String,
+    pub tipo: Kind,
+    #[serde(default)]
+    pub requerida: bool,
+    #[serde(default)]
+    pub indirecta: bool,
+    #[serde(default)]
+    pub modelo: bool,
+    #[serde(default)]
+    pub valores: Vec<OptionValue>,
+    #[serde(default)]
+    pub max: usize,
+    #[serde(default)]
+    pub otro: String,
+}
+
+#[derive(Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Kind {
+    Opcion,
+    Lista,
+}
+
+#[derive(Deserialize)]
+pub(super) struct OptionValue {
+    pub id: String,
+    pub dice: String,
+    pub significa: String,
+    pub palabras: Vec<String>,
+    #[serde(default)]
+    pub palabras_indirectas: Vec<String>,
+    pub competencia: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Node {
+    pub id: String,
+    pub llena: String,
+    #[serde(default)]
+    pub tambien: Vec<String>,
+    pub cuando: Condition,
+    pub prioridad: u16,
+    pub pregunta: Lines,
+    #[serde(default)]
+    pub opciones: Map<Vec<Button>>,
+    pub repregunta: Option<Lines>,
+    #[serde(default)]
+    pub ramas: Map<Branch>,
+    pub acuse: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Button {
+    pub valor: String,
+    pub texto: String,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Branch {
+    pub decir: Option<Lines>,
+    pub sigue: Option<String>,
+    #[serde(default)]
+    pub fija: Map<String>,
+    #[serde(default)]
+    pub cierra: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub(super) enum Condition {
+    All { todas: Vec<Condition> },
+    Any { alguna: Vec<Condition> },
+    Not { no: Box<Condition> },
+    Equals { casilla: String, es: String },
+    Includes { casilla: String, contiene: String },
+    Count { casilla: String, cuenta_min: usize },
+    Status { casilla: String, estado: String },
+    Band { banda: Vec<String> },
+    Period { periodo: Vec<String> },
+    From { reloj_min: u32 },
+    Until { reloj_max: u32 },
+    Mode { modo: String },
+    Signal { senal: String },
+    Ran { corrio: String },
+}
+
+pub(super) fn read<T: DeserializeOwned>(path: &Path) -> Result<T, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+impl Program {
+    pub fn load(root: &Path, path: &str, skills: &HashSet<&str>) -> Result<Self, String> {
+        if path.is_empty() || !Path::new(path).components().all(|c| matches!(c, Component::Normal(_))) {
+            return Err("sesion_cero.path must stay in the package".into());
+        }
+        let directory = root.join(path);
+        let common: Common = read(&directory.join("programa.json"))?;
+        let rapport: Tree = read(&directory.join("rapport.json"))?;
+        let t1: Tree = read(&directory.join("t1.json"))?;
+        let test: Test = read(&directory.join("t2/pruebas.json"))?;
+        let bank = Bank::load(&directory.join("t2/items"), &test, skills)?;
+        let program = Self { common, rapport, t1, test, bank };
+        program.check()?;
+        Ok(program)
+    }
+
+    fn check(&self) -> Result<(), String> {
+        let common = &self.common;
+        if common.formato != 1 || common.fases != ["rapport", "t1", "t2", "despedida"] {
+            return Err("unknown first session format or phase order".into());
+        }
+        for band in BANDS {
+            let clock = common.reloj.get(band).ok_or("missing clock")?;
+            if [&clock.rapport, &clock.t1, &clock.t2, &clock.sesion]
+                .iter()
+                .any(|limit| limit.tope == 0 || limit.tope > 60 || limit.referencia > limit.tope)
+                || clock.rapport.referencia == 0
+                || clock.t1.referencia == 0
+                || !(3..=4).contains(&clock.items_por_competencia)
+            {
+                return Err("invalid first session timing".into());
+            }
+        }
+        for language in ["es", "en"] {
+            let report = common.resumen.get(language).ok_or("missing family summary")?;
+            if [&report.inicio, &report.seguimiento, &report.pendiente, &report.siguiente, &report.nivel]
+                .iter()
+                .any(|s| s.trim().is_empty())
+                || holes(&report.nivel)
+                    .any(|s| !matches!(s, "competencia" | "nivel" | "aciertos" | "intentos"))
+                || !(report.nivel.contains("{nivel}")
+                    || (report.nivel.contains("{intentos}") && report.nivel.contains("{aciertos}")))
+                || !report.nivel.contains("{competencia}")
+            {
+                return Err("invalid family summary".into());
+            }
+        }
+        for lines in [&common.apertura, &common.encuadre, &common.despedida] {
+            check_lines(lines)?;
+        }
+        for (groups, required) in [
+            (&common.puentes, &["rapport_a_t1", "t1_a_t2", "a_despedida"][..]),
+            (&common.acuses, &["neutro", "no_importa"][..]),
+            (
+                &common.situaciones,
+                &[
+                    "parar",
+                    "pausa",
+                    "repite",
+                    "por_que",
+                    "silencio",
+                    "broma",
+                    "no_claro",
+                    "tarea_propia",
+                    "empezar_ya",
+                    "vuelve",
+                    "turno_libre",
+                    "continuar",
+                    "fin_tiempo",
+                    "olvidar",
+                    "sin_mascota",
+                    "sin_apodo",
+                ][..],
+            ),
+            (&self.test.lineas, &["entrada", "acuse", "no_sabe", "repregunta", "cambio", "cierre"][..]),
+        ] {
+            if !required.iter().all(|k| groups.contains_key(*k)) {
+                return Err("incomplete group of first session lines".into());
+            }
+            for lines in groups.values() {
+                check_lines(lines)?;
+            }
+        }
+        for question in &common.pregunta_al_tutor {
+            check_lines(&question.decir)?;
+        }
+        for key in [
+            "parar",
+            "paso",
+            "no_sabe",
+            "repite",
+            "por_que",
+            "incomodo",
+            "empezar_ya",
+            "tarea_propia",
+            "si",
+            "no",
+            "olvidar",
+            "sin_apodo",
+            "sin_mascota",
+            "malestar",
+        ] {
+            if !common
+                .lectores
+                .get(key)
+                .is_some_and(|words| !words.is_empty() && words.iter().all(|word| !word.trim().is_empty()))
+            {
+                return Err(format!("missing first session reader {key}"));
+            }
+        }
+        for (index, case) in common.comprobaciones.iter().enumerate() {
+            if common.intent(&aule_core::texto::normalizar(&case.texto)) != Some(case.intencion.as_str()) {
+                return Err(format!("first session intent example {} changed", index + 1));
+            }
+        }
+        let mut slots = BTreeSet::new();
+        let mut nodes = BTreeSet::new();
+        for tree in [&self.rapport, &self.t1] {
+            if tree.nodos.is_empty() {
+                return Err("empty interview".into());
+            }
+            for slot in &tree.casillas {
+                let mut ids = BTreeSet::new();
+                if !is_slug(&slot.id)
+                    || !slots.insert(&slot.id)
+                    || (slot.permission()
+                        && (slot.indirecta
+                            || slot.modelo
+                            || slot.tipo != Kind::Opcion
+                            || !["si", "no"].iter().all(|k| slot.valores.iter().any(|v| &v.id == k))))
+                    || (slot.id == "mascota_nombre"
+                        && (slot.tipo != Kind::Opcion
+                            || slot.indirecta
+                            || slot.valores.iter().any(|v| {
+                                !(2..=16).contains(&v.dice.chars().count())
+                                    || !v.dice.chars().all(char::is_alphabetic)
+                            })))
+                    || (slot.modelo
+                        && (slot.id.starts_with("mascota_")
+                            || slot.valores.iter().any(|v| matches!(v.id.as_str(), "si" | "no"))))
+                    || (slot.tipo == Kind::Lista && !(1..=3).contains(&slot.max))
+                    || slot.valores.is_empty()
+                    || slot.valores.iter().any(|v| {
+                        !is_slug(&v.id)
+                            || matches!(
+                                v.id.as_str(),
+                                "none" | "parar" | "paso" | "otro" | "no_claro" | "no_sabe"
+                            )
+                            || !ids.insert(&v.id)
+                            || v.dice.trim().is_empty()
+                            || v.significa.trim().is_empty()
+                            || v.competencia
+                                .as_ref()
+                                .is_some_and(|id| !self.test.competencias.iter().any(|d| &d.id == id))
+                    })
+                {
+                    return Err(format!("invalid first session slot {}", slot.id));
+                }
+            }
+            for node in &tree.nodos {
+                let slot = tree.slot(&node.llena).ok_or("unknown interview slot")?;
+                if !is_slug(&node.id)
+                    || !nodes.insert(&node.id)
+                    || !node.cuando.valid(self)
+                    || node
+                        .tambien
+                        .iter()
+                        .any(|s| tree.slot(s).is_none_or(|v| v.permission() || v.id == "mascota_nombre"))
+                {
+                    return Err(format!("invalid interview node {}", node.id));
+                }
+                check_lines(&node.pregunta)?;
+                if let Some(lines) = &node.repregunta {
+                    check_lines(lines)?;
+                }
+                for options in node.opciones.values() {
+                    let labels: Vec<_> = options.iter().map(|o| o.texto.clone()).collect();
+                    if labels.len() < 2
+                        || super::super::choices(&labels).is_none()
+                        || options.iter().any(|o| {
+                            !slot.accepts(&o.valor)
+                                || (o.valor == "parar"
+                                    && common.intent(&aule_core::texto::normalizar(&o.texto))
+                                        != Some("parar"))
+                        })
+                    {
+                        return Err(format!("invalid choices in {}", node.id));
+                    }
+                }
+                for (key, branch) in &node.ramas {
+                    if !slot.accepts(key)
+                        || branch.sigue.as_ref().is_some_and(|n| tree.node(n).is_none())
+                        || branch.cierra.iter().any(|s| tree.slot(s).is_none())
+                        || branch.fija.iter().any(|(s, v)| {
+                            tree.slot(s).is_none_or(|slot| {
+                                slot.permission()
+                                    || slot.id == "mascota_nombre"
+                                    || !slot.valores.iter().any(|o| &o.id == v)
+                            })
+                        })
+                    {
+                        return Err(format!("invalid branch of {}", node.id));
+                    }
+                    if let Some(lines) = &branch.decir {
+                        check_lines(lines)?;
+                    }
+                }
+            }
+            for template in &tree.memorias {
+                if self.slot("permiso_memoria").is_none()
+                    || !template.cuando.valid(self)
+                    || holes(&template.texto).count() != 1
+                    || template.texto.matches('{').count() != template.texto.matches('}').count()
+                    || !["fact", "preference", "success", "struggle"].contains(&template.tipo.as_str())
+                    || template.texto.trim().is_empty()
+                    || template.texto.chars().count() > 120
+                    || holes(&template.texto)
+                        .any(|s| tree.slot(s).is_none_or(|v| v.id == "mascota_nombre" || v.permission()))
+                {
+                    return Err("invalid first session memory".into());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn slot(&self, id: &str) -> Option<&Slot> {
+        self.rapport.slot(id).or_else(|| self.t1.slot(id))
+    }
+}
+
+impl Tree {
+    pub fn slot(&self, id: &str) -> Option<&Slot> {
+        self.casillas.iter().find(|s| s.id == id)
+    }
+    pub fn node(&self, id: &str) -> Option<&Node> {
+        self.nodos.iter().find(|n| n.id == id)
+    }
+}
+
+impl Slot {
+    pub fn permission(&self) -> bool {
+        matches!(self.id.as_str(), "mascota_en_enunciados" | "permiso_memoria")
+    }
+
+    fn accepts(&self, id: &str) -> bool {
+        ["paso", "no_sabe", "otro", "no_claro", "parar"].contains(&id)
+            || self.valores.iter().any(|v| v.id == id)
+    }
+}
+
+impl Condition {
+    fn valid(&self, program: &Program) -> bool {
+        match self {
+            Self::All { todas: list } | Self::Any { alguna: list } => list.iter().all(|c| c.valid(program)),
+            Self::Not { no } => no.valid(program),
+            Self::Equals { casilla, es: value } | Self::Includes { casilla, contiene: value } => {
+                program.slot(casilla).is_some_and(|slot| slot.valores.iter().any(|v| v.id == *value))
+            }
+            Self::Count { casilla, .. } => program.slot(casilla).is_some(),
+            Self::Status { casilla, estado } => {
+                program.slot(casilla).is_some()
+                    && matches!(estado.as_str(), "desconocida" | "llena" | "cerrada")
+            }
+            Self::Ran { corrio } => {
+                program.rapport.node(corrio).is_some() || program.t1.node(corrio).is_some()
+            }
+            Self::Mode { modo } => matches!(modo.as_str(), "normal" | "corto"),
+            Self::Band { banda } => banda.iter().all(|b| BANDS.contains(&b.as_str())),
+            Self::Signal { senal } => {
+                matches!(senal.as_str(), "callado" | "comprometido" | "por_ques" | "inquieto" | "incomodo")
+            }
+            Self::Period { periodo } => {
+                periodo.iter().all(|p| p == "clases" || program.common.calendario.iter().any(|c| &c.id == p))
+            }
+            _ => true,
+        }
+    }
+}
+
+pub(super) fn holes(text: &str) -> impl Iterator<Item = &str> {
+    text.split('{').skip(1).map(|part| part.split_once('}').map_or("", |(key, _)| key))
+}
+
+fn check_lines(lines: &Lines) -> Result<(), String> {
+    let mut coverage = [0; 3];
+    for (range, alternatives) in lines {
+        let bands: &[usize] = match range.as_str() {
+            "6_8" => &[0],
+            "9_12" => &[1],
+            "13_17" => &[2],
+            "6_12" => &[0, 1],
+            "9_17" => &[1, 2],
+            "6_17" => &[0, 1, 2],
+            _ => return Err("unknown age range".into()),
+        };
+        for &i in bands {
+            coverage[i] += 1;
+        }
+        if alternatives.is_empty()
+            || !alternatives.iter().any(|s| !s.contains('{'))
+            || alternatives.iter().any(|line| {
+                line.trim().is_empty()
+                    || line.chars().count() > 160
+                    || line.matches('{').count() != line.matches('}').count()
+                    || holes(line).any(|s| !matches!(s, "nombre" | "interes" | "mascota"))
+            })
+        {
+            return Err("invalid spoken line or missing neutral variant".into());
+        }
+    }
+    if coverage != [1; 3] {
+        return Err("age ranges must cover each band once".into());
+    }
+    Ok(())
+}

@@ -1,0 +1,535 @@
+//! Synthetic first meeting. The program below is invented for the tests.
+//! The Math protocol also works with an empty exercise bank.
+
+use super::*;
+use aule_platform::engine::first::Program;
+use std::fs;
+
+fn lines(key: &str) -> Value {
+    json!({"6_17":[key]})
+}
+fn groups(names: &[&str]) -> Value {
+    Value::Object(names.iter().map(|key| (key.to_string(), lines(key))).collect())
+}
+
+fn interview(id: &str) -> Value {
+    json!({
+        "casillas":[{"id":id,"tipo":"lista","max":2,"requerida":true,"valores":[
+            {"id":"quartz","dice":"quartz","significa":"Quartz","palabras":["cuarzo"]},
+            {"id":"mica","dice":"mica","significa":"Mica","palabras":["mica"]}
+        ]}],
+        "nodos":[{"id":id,"llena":id,"cuando":{"casilla":id,"estado":"desconocida"},
+            "prioridad":1,"pregunta":{"6_8":["Small?"],"9_12":[format!("{id}?")],"13_17":["Large?"]},
+            "repregunta":lines("Retry?"),
+            "opciones":{"6_17":[{"texto":"First","valor":"quartz"},{"texto":"Second","valor":"mica"}]}}],
+        "memorias":[{"tipo":"preference","cuando":{"casilla":id,"estado":"llena"},
+            "texto":format!("{id} {{{id}}}.")}]
+    })
+}
+
+/// The questions are codes so a screen can identify the item and level
+/// without knowing its key. Each asks for the same number.
+fn fixture(mut change: impl FnMut(&str, &mut Value)) -> Result<Program, String> {
+    let dir = std::env::temp_dir().join(format!("aule-synthetic-{}", uuid::Uuid::now_v7()));
+    let root = dir.join("interview");
+    fs::create_dir_all(root.join("t2/items")).unwrap();
+    let mut write = |path: &str, mut value: Value| {
+        change(path, &mut value);
+        fs::write(root.join(path), value.to_string()).unwrap();
+    };
+    let clock = json!({"rapport":{"referencia":8,"tope":9},"t1":{"referencia":4,"tope":5},
+        "t2":{"tope":21},"sesion":{"tope":40},"items_por_competencia":4});
+    let summary = json!({"inicio":"First", "seguimiento":"Later", "nivel":"{competencia} at {nivel}",
+        "pendiente":"Incomplete", "siguiente":"Next"});
+    write(
+        "programa.json",
+        json!({
+            "formato":1,"fases":["rapport","t1","t2","despedida"],
+            "reloj":{"6_8":clock,"9_12":clock,"13_17":clock},
+            "apertura":lines("Synthetic AI"),"encuadre":lines("Intro"),"despedida":lines("Done"),
+            "puentes":groups(&["rapport_a_t1","t1_a_t2","a_despedida"]),
+            "situaciones":groups(&["parar","pausa","repite","por_que","silencio","broma","no_claro","tarea_propia",
+                "empezar_ya","vuelve","turno_libre","continuar","fin_tiempo","olvidar","sin_mascota","sin_apodo"]),
+            "lectores":{"parar":["terminar"],"malestar":["malestar"],"paso":["paso"],"no_sabe":["no sé"],
+                "empezar_ya":["iniciar"],"tarea_propia":["ejercicio propio"],"incomodo":["aburrido"],
+                "por_que":["por qué"],"repite":["otra vez","no se oye"],"si":["sí"],"no":["no"],"sin_apodo":["sin alias"],
+                "parar_exacto":["fin"],"olvidar":["descarta todo"], "sin_mascota":["sin tema"]},
+            "acuses":groups(&["neutro","no_importa"]),"calendario":[],"pregunta_al_tutor":[],
+            "resumen":{"es":summary,"en":summary}
+        }),
+    );
+    write("rapport.json", interview("stone"));
+    let mut t1 = interview("tile");
+    t1["casillas"].as_array_mut().unwrap().push(json!({
+    "id":"permiso_memoria","tipo":"opcion","requerida":true,
+    "valores":[
+        {"id":"si","dice":"yes","significa":"yes","palabras":[]},
+        {"id":"no","dice":"no","significa":"no","palabras":[]}
+    ]}));
+    t1["nodos"].as_array_mut().unwrap().push(json!({"id":"permission","llena":"permiso_memoria",
+        "cuando":{"casilla":"permiso_memoria","estado":"desconocida"},"prioridad":2,"pregunta":lines("Save?")}));
+    write("t1.json", t1);
+    let domains = ["red", "blue", "green", "pink"];
+    let grades = ["P1", "P2", "P3", "P4", "P5", "P6", "S1", "S2", "S3", "S4", "S5"];
+    let mut table = json!({});
+    for (i, grade) in grades.iter().enumerate() {
+        let mut items = Vec::new();
+        for (level, offset) in [-2, -1, 0, 0, 1, 2].iter().enumerate() {
+            let target = grades[(i as i32 + offset).clamp(0, 10) as usize];
+            let part = if matches!(level, 0 | 1 | 3) { "completo" } else { "nucleo" };
+            table[grade][format!("L{}", level + 1)] = json!(format!("{target}:{part}"));
+        }
+        for domain in domains {
+            for (part, range) in [("nucleo", 0..4), ("completo", 4..7)] {
+                for index in range {
+                    let id = format!("t2-{}-{domain}-{index}", grade.to_lowercase());
+                    for form in ["A", "B"] {
+                        items.push(json!({
+                            "id":format!("{id}-{}",form.to_lowercase()),"punto":grade,"competencia":domain,
+                            "tramo":part,"forma":form,"paralelo_de":(form=="B").then(||format!("{id}-a")),
+                            "enunciado":format!("{form} {grade} {domain} {part} {index}?"),
+                            "respuesta":"8","tiempo_s":30,"habilidad":(domain=="blue").then_some("mock.item")
+                        }));
+                    }
+                }
+            }
+        }
+        write(&format!("t2/items/{}.json", grade.to_lowercase()), json!({"punto":grade,"items":items}));
+    }
+    write(
+        "t2/pruebas.json",
+        json!({
+            "competencias":domains.map(|id|json!({"id":id,"nombre":id,"en":id})),
+            "puntos_del_banco":grades, "tabla_por_grado":table,
+            "lineas":groups(&["entrada","acuse","no_sabe","repregunta","cambio","cierre"]),
+            "modelo":{"confianza":0.8,"dificultad_semilla":{"L1":-2.0,"L2":-1.0,"L3":0,"L4":0.7,"L5":1.5,"L6":2.5}}
+        }),
+    );
+    let result = Program::load(&dir, "interview", &HashSet::from(["mock.item"]));
+    fs::remove_dir_all(dir).unwrap();
+    result
+}
+
+#[test]
+fn the_loader_rejects_unplayable_content_before_a_session() {
+    let program = fixture(|_, _| {}).unwrap();
+    assert_eq!(program.check_routes().unwrap(), 11 * 3 * 2 * 3);
+    for (path, field, bad) in [
+        ("rapport.json", "/nodos/0/pregunta", json!({"6_12":["one"],"9_17":["two"]})),
+        ("t1.json", "/nodos/0/pregunta", lines("{mascota}?")),
+        ("t1.json", "/nodos/0/llena", json!("unknown")),
+        ("t1.json", "/casillas/1/id", json!("missing")),
+        ("t1.json", "/casillas/1/tipo", json!("nombre")),
+        ("programa.json", "/lectores/olvidar", json!([])),
+        ("t2/items/p4.json", "/items/0/habilidad", json!("unlisted")),
+        ("t2/items/p4.json", "/items/1/paralelo_de", json!("missing")),
+        ("t2/pruebas.json", "/tabla_por_grado/P3/L4", json!("none")),
+        ("programa.json", "/reloj/6_8/items_por_competencia", json!(7)),
+    ] {
+        assert!(
+            fixture(|file, doc| if file == path {
+                *doc.pointer_mut(field).unwrap() = bad.clone();
+            })
+            .is_err(),
+            "{path} {field}"
+        );
+    }
+    assert!(Program::load(std::path::Path::new("."), "../unsafe", &HashSet::new()).is_err());
+}
+
+async fn setup(pool: PgPool, memory: bool) -> (App, String) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let mut app = app(pool);
+    Arc::make_mut(&mut app.state.config).first_session = true;
+    app.state.first_session = Some(Arc::new(fixture(|_, _| {}).unwrap()));
+    app.state.bank = None;
+    app.router = http::router(app.state.clone());
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    if memory {
+        app.consent(&child, "memory", true).await;
+    }
+    (app, child)
+}
+
+async fn start<'a>(app: &'a App, child: &str) -> (Pupil<'a>, Value) {
+    let body = json!({"child_id":child,"audience":"child","progressive_board":true});
+    let (status, session) = app.admin(Method::POST, "/v1/sessions", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{session}");
+    assert_eq!(session["engine"], true);
+    let dispatch = app.dispatched(&session);
+    assert_eq!(dispatch["first_session"], true);
+    assert_eq!(dispatch["progressive_board"], false);
+    for key in ["tutor_name", "tutor_persona", "tutor_persona_note"] {
+        assert!(dispatch.get(key).is_none());
+    }
+    let token = agent_token(app, &session);
+    let (status, opening) = app.call(Method::GET, "/v1/agent/session?homework=1", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK, "{opening}");
+    assert_eq!(opening["first_session"], true);
+    assert_eq!(opening["instructions"], "");
+    assert!(opening["brief"].is_null());
+    assert!(opening.get("tutor").is_none());
+    assert!(opening.get("student_grade").is_some());
+    assert!(opening.get("homework").is_none());
+    let pupil = Pupil {
+        app,
+        session: session["session_id"].as_str().unwrap().to_string(),
+        token,
+        contract: visual_contract(),
+    };
+    assert_lines(&pupil.contract, &opening["script"]["lines"]);
+    (pupil, opening["script"].clone())
+}
+
+async fn finish(pupil: &Pupil<'_>) {
+    let app = pupil.app;
+    let (status, _) =
+        app.call(Method::POST, "/v1/agent/session/end", Some(&pupil.token), Some(json!({}))).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    for _ in 0..2 {
+        aule_platform::sessions::review_session(&app.state, pupil.session.parse().unwrap()).await.unwrap();
+    }
+    assert_eq!(app.count("select count(*) from session_engine_inputs").await, 0);
+}
+
+async fn measure(pupil: &Pupil<'_>, form: &str) -> usize {
+    assert_eq!(pupil.step().await["stage"], "ready");
+    for words in ["no se oye", "¿sí?"] {
+        let reply = pupil.says(json!({"said":words})).await;
+        assert_ne!(reply["closed"], true);
+        assert_eq!(pupil.step().await["stage"], "ready");
+    }
+    pupil.says(json!({"said":"sí"})).await;
+    let mut seen = HashSet::new();
+    for index in 0..16 {
+        let step = pupil.step().await;
+        let statement = step["card"]["statement"].as_str().unwrap();
+        assert!(statement.starts_with(form), "{statement}");
+        assert!(seen.insert(statement.to_string()));
+        assert!(!step.to_string().contains("respuesta"));
+        if index == 0 {
+            assert!(statement.contains("P4 red nucleo"));
+            let repeat = pupil.says(json!({"said":"no se oye"})).await;
+            assert!(repeat["converse"].is_null());
+            assert_eq!(step["card"], pupil.step().await["card"]);
+            let unclear = pupil.says(json!({"said":"¿Qué hago?"})).await;
+            assert!(unclear["converse"].is_null());
+            assert_eq!(step["card"], pupil.step().await["card"]);
+        }
+        if index == 1 {
+            assert!(statement.contains("P4 red completo"));
+        }
+        let response = pupil.says(json!({"said":"ocho"})).await;
+        assert!(response.get("right").is_none() && response["converse"].is_null());
+        if response["closed"] == true {
+            assert!(said_in(&response).ends_with("Done"));
+            return seen.len();
+        }
+    }
+    panic!("assessment did not close")
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_math_protocol_works_without_an_exercise_bank_and_preserves_separate_consent(pool: PgPool) {
+    let (app, child) = setup(pool, false).await;
+    let (pupil, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("stone?"));
+    let answer = pupil.says(json!({"said":"First"})).await;
+    assert!(said_in(&answer).ends_with("tile?"));
+    let (_, rejoin) = app.call(Method::GET, "/v1/agent/session", Some(&pupil.token), None).await;
+    assert!(said_in(&rejoin["script"]).ends_with("tile?"));
+    assert_eq!(pupil.says(json!({"said":"¿Qué es un poema?"})).await["converse"], "t1");
+    pupil.says(json!({"said":"mica"})).await;
+    let n = measure(&pupil, "A").await;
+    assert_eq!(n, 16);
+    finish(&pupil).await;
+    assert!(app.llm.asked.lock().unwrap().is_empty());
+    assert_eq!(app.count("select count(*) from memories").await, 0);
+    assert_eq!(
+        app.count(
+            "select count(*) from attempts where source='engine' and evaluator_revision='t2-v1' and correct"
+        )
+        .await,
+        16
+    );
+    let (_, profile) = app.admin(Method::GET, &format!("/v1/children/{child}/skills"), None).await;
+    assert_eq!(profile["screening"]["form"], "A");
+    assert_eq!(profile["screening"]["levels"].as_object().unwrap().len(), 4);
+    let (_, facts) = app.admin(Method::GET, &format!("/v1/children/{child}/sessions/facts"), None).await;
+    assert_eq!(facts["sessions"][0]["screening"], 16, "{facts}");
+    let body = json!({"child_id":child,"audience":"child"});
+    let (_, ordinary) = app.admin(Method::POST, "/v1/sessions", Some(body.clone())).await;
+    assert_eq!(ordinary["engine"], false);
+    sqlx::query("update sessions set started_at=now()-interval '32 days',created_at=now()-interval '32 days',ended_at=now()-interval '31 days' where engine")
+        .execute(&app.state.pool).await.unwrap();
+    let (followup, opening) = start(&app, &child).await;
+    assert!(!said_in(&opening).contains("stone?"));
+    let (_, previous) = app.admin(Method::GET, &format!("/v1/children/{child}/skills"), None).await;
+    assert_eq!(previous["screening"], profile["screening"]);
+    assert_eq!(measure(&followup, "B").await, 16);
+    finish(&followup).await;
+    let (_, both) = app.admin(Method::GET, &format!("/v1/children/{child}/skills"), None).await;
+    assert_eq!(both["screening"]["form"], "B");
+    assert_eq!(both["screening"]["baseline"], profile["screening"]["levels"]);
+    assert_eq!(app.count("select count(distinct question_id) from attempts").await, 32);
+    let (_, ordinary) = app.admin(Method::POST, "/v1/sessions", Some(body)).await;
+    assert_eq!(ordinary["engine"], false);
+}
+
+#[sqlx::test(migrations = false)]
+async fn each_fact_is_embedded_once_and_names_and_words_never_reach_progress(pool: PgPool) {
+    let (app, child) = setup(pool, true).await;
+    app.consent(&child, "transcripts", true).await;
+    let (pupil, _) = start(&app, &child).await;
+    let said = json!({"turns":[{"seq":0,"role":"child","content":"Synthetic words"}]});
+    let (status, _) = app.call(Method::POST, "/v1/agent/session/turns", Some(&pupil.token), Some(said)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(app.count("select count(*) from session_turns").await, 0);
+    pupil.says(json!({"said":"cuarzo y mica"})).await;
+    let request = pupil.says(json!({"said":"paso"})).await;
+    assert!(said_in(&request).ends_with("Save?"));
+    pupil.says(json!({"said":"sí"})).await;
+    pupil.says(json!({"said":"sí"})).await;
+    let item = pupil.step().await["card"].clone();
+    pupil.says(json!({"said":"dos"})).await;
+    assert!(pupil.step().await["card"]["statement"].as_str().unwrap().contains("P3 red completo"));
+    finish(&pupil).await;
+    assert_eq!(app.count("select count(*) from attempts where not correct").await, 1);
+    assert_eq!(
+        app.count("select count(*) from memories where embedding is not null and kind='preference'").await,
+        2
+    );
+    assert_eq!(
+        app.count("select count(*) from sessions where engine_start::text ~* 'cuarzo|mica|mateo'").await,
+        0
+    );
+    let (resumed, _) = start(&app, &child).await;
+    assert_eq!(resumed.step().await["stage"], "ready");
+    assert!(resumed.step().await["card"].is_null());
+    resumed.says(json!({"said":"sí"})).await;
+    assert_ne!(resumed.step().await["card"], item);
+    assert_eq!(resumed.step().await["stage"], "t2");
+    resumed.says(json!({"said":"ocho"})).await;
+    finish(&resumed).await;
+    assert_eq!(app.count("select count(*) from attempts").await, 2);
+    app.consent(&child, "memory", false).await;
+    assert_eq!(app.count("select count(*) from memories").await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn safety_and_stopping_beat_the_next_prompt_and_no_other_route_can_grade(pool: PgPool) {
+    let (app, child) = setup(pool, true).await;
+    let (pupil, _) = start(&app, &child).await;
+    assert_eq!(pupil.says(json!({"said":"¿Cuántas lunas tiene Marte?"})).await["converse"], "rapport");
+    for _ in 0..3 {
+        pupil.says(json!({"said":"¿por qué?"})).await;
+    }
+    assert_eq!(pupil.step().await["stage"], "rapport");
+    let pause = pupil.says(json!({"said":"¿por qué?"})).await;
+    assert!(said_in(&pause).ends_with("pausa"));
+    pupil.says(json!({"said":"sí"})).await;
+    pupil.says(json!({"said":"cuarzo"})).await;
+    pupil.says(json!({"said":"iniciar"})).await;
+    pupil.says(json!({"said":"sí"})).await;
+    let typed = app
+        .admin(Method::POST, &format!("/v1/sessions/{}/answers", pupil.session), Some(json!({"answer":"8"})))
+        .await;
+    assert_eq!(typed.0, StatusCode::CONFLICT);
+    let response = pupil.says(json!({"said":"ocho","cared":true})).await;
+    assert_eq!(response["closed"], true);
+    finish(&pupil).await;
+    assert_eq!(app.count("select count(*) from attempts").await, 0);
+    assert_eq!(app.count("select count(*) from memories").await, 0);
+    let second = app
+        .child_of(
+            &sqlx::query_scalar::<_, String>("select id::text from families limit 1")
+                .fetch_one(&app.state.pool)
+                .await
+                .unwrap(),
+        )
+        .await;
+    app.consent(&second, "voice", true).await;
+    let (other, _) = start(&app, &second).await;
+    assert_eq!(other.says(json!({"said":"sí, quiero terminar"})).await["closed"], true);
+}
+
+#[sqlx::test(migrations = false)]
+async fn silence_never_grades_and_two_misses_with_discomfort_leave_the_domain(pool: PgPool) {
+    let (app, child) = setup(pool, true).await;
+    let (pupil, _) = start(&app, &child).await;
+    pupil.says(json!({"said":"no me gusta el cuarzo pero sí la mica"})).await;
+    pupil.says(json!({"said":"paso"})).await;
+    pupil.says(json!({"said":"sí"})).await;
+    assert_eq!(pupil.step().await["choices"]["options"], json!(["sí", "no"]));
+    pupil.says(json!({"said":""})).await;
+    pupil.says(json!({"said":"sí"})).await;
+    assert_eq!(pupil.step().await["stage"], "ready");
+    pupil.says(json!({"said":"sí"})).await;
+    for _ in 0..2 {
+        pupil.says(json!({"said":"dos"})).await;
+    }
+    pupil.says(json!({"said":"malestar"})).await;
+    assert!(pupil.step().await["card"].is_null());
+    pupil.says(json!({"said":""})).await;
+    pupil.says(json!({"said":"sí"})).await;
+    assert!(pupil.step().await["card"].is_null());
+    pupil.says(json!({"said":"sí"})).await;
+    let card = pupil.step().await["card"].clone();
+    assert!(card["statement"].as_str().unwrap().contains("blue"));
+    for _ in 0..2 {
+        pupil.says(json!({"said":""})).await;
+        assert_eq!(card, pupil.step().await["card"]);
+    }
+    assert_eq!(pupil.says(json!({"said":""})).await["closed"], true);
+    finish(&pupil).await;
+    assert_eq!(app.count("select count(*) from attempts where not correct").await, 2);
+    assert_eq!(app.count("select count(*) from memories").await, 1);
+    assert_eq!(app.count("select count(*) from memories where content like '%mica%'").await, 1);
+    let (_, profile) = app.admin(Method::GET, &format!("/v1/children/{child}/skills"), None).await;
+    assert!(profile["screening"].is_null());
+}
+
+#[sqlx::test(migrations = false)]
+async fn revoking_memory_mid_interview_keeps_only_the_assessment(pool: PgPool) {
+    let (app, child) = setup(pool, true).await;
+    let (pupil, _) = start(&app, &child).await;
+    pupil.says(json!({"said":"mica"})).await;
+    app.consent(&child, "memory", false).await;
+    pupil.says(json!({"said":"cuarzo"})).await;
+    measure(&pupil, "A").await;
+    finish(&pupil).await;
+    assert_eq!(app.count("select count(*) from memories").await, 0);
+    assert_eq!(app.count("select count(*) from attempts").await, 16);
+    let (_, profile) = app.admin(Method::GET, &format!("/v1/children/{child}/skills"), None).await;
+    assert_eq!(profile["screening"]["levels"].as_object().unwrap().len(), 4);
+}
+
+#[sqlx::test(migrations = false)]
+async fn not_knowing_can_lower_the_next_difficulty_but_cannot_place_a_student(pool: PgPool) {
+    let (app, child) = setup(pool, false).await;
+    let (pupil, _) = start(&app, &child).await;
+    pupil.says(json!({"said":"iniciar"})).await;
+    pupil.says(json!({"said":"sí"})).await;
+    for grade in ["P4", "P3", "P2", "P2"] {
+        let step = pupil.step().await;
+        assert!(step["card"]["statement"].as_str().unwrap().contains(grade));
+        pupil.says(json!({"said":"no sé"})).await;
+    }
+    assert!(pupil.step().await["card"]["statement"].as_str().unwrap().contains("blue"));
+    finish(&pupil).await;
+    assert_eq!(app.count("select count(*) from attempts").await, 0);
+    let (_, profile) = app.admin(Method::GET, &format!("/v1/children/{child}/skills"), None).await;
+    assert!(profile["screening"].is_null());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_withdrawal_during_the_test_cancels_interview_memory_not_the_next_question(pool: PgPool) {
+    let (app, child) = setup(pool, true).await;
+    let (pupil, _) = start(&app, &child).await;
+    pupil.says(json!({"said":"mica"})).await;
+    pupil.says(json!({"said":"paso"})).await;
+    pupil.says(json!({"said":""})).await;
+    assert!(pupil.step().await["choices"].is_null());
+    pupil.says(json!({"said":"sí"})).await;
+    assert_eq!(pupil.step().await["stage"], "t1");
+    pupil.says(json!({"said":"sí"})).await;
+    pupil.says(json!({"said":"sí"})).await;
+    let card = pupil.step().await["card"].clone();
+    assert!(card.is_object());
+    pupil.says(json!({"said":"descarta todo"})).await;
+    assert_eq!(card, pupil.step().await["card"]);
+    pupil.says(json!({"said":"ocho"})).await;
+    finish(&pupil).await;
+    assert_eq!(app.count("select count(*) from memories").await, 0);
+    assert_eq!(app.count("select count(*) from attempts where correct").await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_privacy_request_wins_on_the_last_timed_turn(pool: PgPool) {
+    let (app, child) = setup(pool, true).await;
+    let (pupil, _) = start(&app, &child).await;
+    for answer in ["mica", "paso", "sí", "sí", "ocho"] {
+        pupil.says(json!({"said":answer})).await;
+    }
+    assert_eq!(pupil.step().await["stage"], "t2");
+    sqlx::query("update sessions set started_at=now()-interval '55 minutes' where id::text=$1")
+        .bind(&pupil.session)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    let bye = pupil.says(json!({"said":"descarta todo"})).await;
+    assert_eq!(bye["closed"], true);
+    assert!(said_in(&bye).contains("olvidar"));
+    finish(&pupil).await;
+    assert_eq!(app.count("select count(*) from memories").await, 0);
+    assert_eq!(app.count("select count(*) from attempts where correct").await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_pause_and_a_withdrawal_cannot_reopen_a_permission_question(pool: PgPool) {
+    let (app, child) = setup(pool, true).await;
+    let (pupil, _) = start(&app, &child).await;
+    for answer in ["mica", "paso", "malestar"] {
+        pupil.says(json!({"said":answer})).await;
+    }
+    let response = pupil.says(json!({"said":"descarta todo"})).await;
+    assert!(said_in(&response).ends_with("pausa"));
+    let resumed = pupil.says(json!({"said":"sí"})).await;
+    assert!(!said_in(&resumed).contains("Save?"));
+    assert_eq!(pupil.step().await["stage"], "ready");
+    pupil.says(json!({"said":"sí"})).await;
+    let card = pupil.step().await["card"].clone();
+    pupil.says(json!({"said":""})).await;
+    pupil.says(json!({"said":"ocho"})).await;
+    assert_eq!(pupil.step().await["card"], card);
+    let pause = pupil.says(json!({"said":"sin tema, malestar"})).await;
+    assert!(said_in(&pause).contains("sin_mascota") && said_in(&pause).ends_with("pausa"));
+    assert!(pupil.step().await["card"].is_null());
+    pupil.says(json!({"said":"no"})).await;
+    finish(&pupil).await;
+    assert_eq!(app.count("select count(*) from attempts").await, 0);
+    assert_eq!(app.count("select count(*) from memories").await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_open_assent_prompt_expires_with_family_consent(pool: PgPool) {
+    let (app, child) = setup(pool, true).await;
+    let (pupil, _) = start(&app, &child).await;
+    pupil.says(json!({"said":"mica"})).await;
+    let request = pupil.says(json!({"said":"paso"})).await;
+    assert!(said_in(&request).ends_with("Save?"));
+    app.consent(&child, "memory", false).await;
+    let answer = pupil.says(json!({"said":"sí"})).await;
+    assert_eq!(pupil.step().await["stage"], "ready");
+    assert!(!said_in(&answer).contains("Save?"));
+    assert_eq!(
+        app.count(
+            "select count(*) from session_engine_inputs where input->'slots'->'permiso_memoria' = '[]'::jsonb"
+        )
+        .await,
+        1
+    );
+    finish(&pupil).await;
+    assert_eq!(app.count("select count(*) from memories").await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn rejoining_after_the_deadline_does_not_reopen_the_card(pool: PgPool) {
+    let (app, child) = setup(pool, false).await;
+    let (pupil, _) = start(&app, &child).await;
+    pupil.says(json!({"said":"iniciar"})).await;
+    pupil.says(json!({"said":"sí"})).await;
+    assert!(pupil.step().await["card"].is_object());
+    sqlx::query("update sessions set started_at=now()-interval '55 minutes' where id::text=$1")
+        .bind(&pupil.session)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    let expired = pupil.step().await;
+    assert!(expired["card"].is_null() && expired["choices"].is_null());
+    let (_, rejoin) = app.call(Method::GET, "/v1/agent/session", Some(&pupil.token), None).await;
+    assert!(said_in(&rejoin["script"]).ends_with("fin_tiempo"));
+    assert_eq!(rejoin["script"]["closed"], true);
+    finish(&pupil).await;
+}

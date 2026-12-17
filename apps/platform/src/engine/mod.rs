@@ -17,6 +17,7 @@
 //! they are deleted with the session's turns (see `sessions::review_session`,
 //! `jobs::housekeeping` and `families::record_consent`).
 
+pub mod first;
 mod intent;
 mod visuals;
 
@@ -1969,7 +1970,7 @@ async fn keep_breaks(db: &DatabaseConnection, session_id: Uuid, breaks: u32) -> 
 /// page, so for these sessions the count is kept here, as it happens, and
 /// `sessions::end_session` leaves it. Only the count and the length are kept.
 async fn count_child_turn(
-    db: &DatabaseConnection,
+    db: &impl ConnectionTrait,
     session_id: Uuid,
     said: &str,
     explanation: Option<&str>,
@@ -2002,6 +2003,9 @@ pub fn screening_questions(bank: Option<&Banco>) -> Vec<String> {
 /// what the tutor can do with a photo of the homework, as the platform allows
 /// it; it counts for the session only the first time.
 pub async fn open(state: &AppState, session: &Session, homework: u8) -> ApiResult<Value> {
+    if session.first_session {
+        return first::open(state, session).await;
+    }
     with_engine(state, session, |engine, at_ms| Ok((engine.open(at_ms, homework).script(), None))).await
 }
 
@@ -2079,6 +2083,9 @@ pub fn start_from(
 /// engine's words, which is returned. Safe to run again.
 pub async fn conclude(state: &AppState, session: &Session) -> ApiResult<Option<String>> {
     let (true, Some(child_id)) = (runs(session), session.child_id) else { return Ok(None) };
+    if session.first_session {
+        return first::conclude(state, session, child_id).await;
+    }
     let live = match load(state, session).await {
         Ok(live) => live,
         // The child is gone, or the engine cannot be rebuilt: nothing to conclude, not a failed review.
@@ -2159,6 +2166,9 @@ fn checked(text: &str, what: &'static str) -> ApiResult<()> {
 pub struct SaidInput {
     /// What the student said, in their words.
     said: String,
+    /// A care response already stopped a turn, even if its flag is still queued.
+    #[serde(default)]
+    cared: bool,
     /// The voice worker can use the engine's policy for the interactive board.
     #[serde(default)]
     board: bool,
@@ -2200,6 +2210,9 @@ pub async fn said(
     }
     if let Some(explanation) = body.explanation.as_deref().filter(|text| !text.trim().is_empty()) {
         checked(explanation, "explanation")?;
+    }
+    if session.first_session {
+        return Ok(Json(first::said(&state, &session, &body.said, body.cared).await?));
     }
     // What the student wants, read by Jev where it can change what the engine
     // does (`Engine::line_for_jev`), before the engine is taken: nothing
@@ -2257,6 +2270,9 @@ pub async fn homework(
         return Err(ApiError::Conflict("the session has ended"));
     }
     by_engine(&session)?;
+    if session.first_session {
+        return Err(ApiError::Conflict("this session takes no homework"));
+    }
     let levels = aule_core::config::Config::default().niveles_por_tema;
     let (level, confidence) = match (body.outcome, body.level, body.confidence) {
         (Reading::Read, Some(level), Some(confidence)) => {
@@ -2311,6 +2327,9 @@ pub async fn step(
     Path(session_id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
     let session = session_for(&state, &caller, session_id).await?;
+    if session.first_session {
+        return Ok(Json(first::step(&state, &session).await?));
+    }
     Ok(Json(with_engine(&state, &session, |engine, at_ms| Ok((engine.step(at_ms), None))).await?))
 }
 
@@ -2331,6 +2350,9 @@ pub async fn typed(
     Body(body): Body<TypedInput>,
 ) -> ApiResult<Json<Value>> {
     let session = session_for(&state, &caller, session_id).await?;
+    if session.first_session {
+        return Err(ApiError::Conflict("use the gated chat or voice for this session"));
+    }
     checked(&body.answer, "answer")?;
     if let Some(explanation) = body.explanation.as_deref().filter(|text| !text.trim().is_empty()) {
         checked(explanation, "explanation")?;

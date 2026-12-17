@@ -943,3 +943,63 @@ async def test_a_homework_report_that_is_not_taken_is_none_and_the_session_goes_
     platform.heard("user", "hola")
     await platform.report_once()
     assert send.calls[-1][1] == "/v1/agent/session/turns"
+
+
+@pytest.mark.parametrize("answer", [None, {}, {"script": {"lines": [{}]}}])
+async def test_a_guided_dispatch_never_starts_an_unscripted_session(answer, monkeypatch):
+    monkeypatch.setattr("aule_agent.platform.START_RETRY_SECONDS", 0)
+    session = platform_session('{"platform_token":"abc","first_session":true}', ENV)
+    assert session and session.first_session
+    platform = Platform(session, Recorder(answer, answer))
+    await platform.start()
+    assert platform.scripted and platform.opening().closed and platform.opening().lines
+    assert platform.opening().converse is None
+
+
+async def test_a_missing_turn_during_a_measurement_cannot_invite_the_model_to_grade():
+    platform = Platform(
+        SESSION,
+        Recorder(
+            {"first_session": True, "script": {"lines": [{"say": "Synthetic prompt"}]}},
+            RuntimeError("unavailable"),
+            {"right": True, "lines": [{"say": "Unwanted feedback"}]},
+        ),
+    )
+    await platform.start()
+    for _ in range(2):
+        answer = await platform.said("seis")
+        assert answer and answer.closed and answer.lines
+        assert not answer.right and answer.converse is None
+
+
+async def test_the_next_guided_turn_knows_that_a_care_line_was_said_before_its_flag_arrives():
+    send = Recorder(
+        {"first_session": True, "script": {"lines": [{"say": "Synthetic prompt"}]}},
+        {"closed": True},
+    )
+    platform = Platform(SESSION, send)
+    await platform.start()
+    platform.flag("physical_safety", "adult_help", ["physical_hazard"])
+    await platform.said("ok")
+    assert send.calls[1][2] == {"said": "ok", "cared": True}
+    await platform.end()
+
+
+async def test_the_guided_interview_never_queues_a_transcript_but_still_polls():
+    send = Recorder(
+        {"first_session": True, "script": {"lines": [{"say": "Synthetic prompt"}]}},
+        {"stop": "end"},
+        {"lines": [], "converse": "rapport"},
+        {"lines": [{"say": "Incomplete turn"}, {}]},
+    )
+    platform = Platform(SESSION, send)
+    await platform.start()
+    platform.heard("user", "Synthetic reply")
+    platform.heard("assistant", "Synthetic prompt")
+    await platform.report_once()
+    assert send.calls[-1][2]["turns"] == []
+    assert platform._stop == "end"
+    aside = await platform.said("An aside?")
+    assert aside and aside.converse and not aside.closed
+    broken = await platform.said("Something")
+    assert broken and broken.closed and broken.converse is None

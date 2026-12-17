@@ -168,6 +168,19 @@ future family takes passes the input gates before it is judged
 (`Family.typed`). Logs carry the reason a response was refused and whether
 it was sent, never the answer or the verdict.
 
+## Guided first meeting
+
+A dispatch marked `first_session` uses the Mathematics protocol.
+The agent keeps the input and output gates, reads the platform's lines,
+and closes on the final line. An unavailable script ends the meeting.
+The platform can allow a brief aside during an interview. [Rapport and T1](PROMPTS.md#guided-first-meeting)
+have their own policies across subjects. Only `end_session` is available to
+the model. Options and visuals come from the script. The assessment
+never asks the conversational model to choose a question or score it.
+There is no transcript queue for these sessions. Stop signals and safety
+reports still travel on the usual channels. The feature is selected by the
+[platform](../platform/README.md#guided-first-meeting).
+
 ## A photo of the homework, read and accepted
 
 In a session the tutor runs, a screen can have a photo of the homework read
