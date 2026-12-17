@@ -367,13 +367,15 @@ test("one welcome gives way to the current hint, never covering a problem or res
   assert.equal(timers.length, 0);
 });
 
-test("the stage shows the camera while it is on, else a drawing, else Aule's face (D30)", () => {
+// Regression: #672. Reserve drawing space only when there is something to draw.
+test("the stage shows the camera, a drawing, a text exercise or the empty board (D30)", () => {
   let interrupted = 0;
   const state = { $: elements(), coaching: false, progressiveBoard: { interrupt: () => (interrupted += 1) } };
   const { showStage } = runInNewContext(`${functionSource(app, "showStage")}\n({ showStage })`, state);
   const stage = state.$("stage");
   stage.dataset.shows = "face";
   state.$("photo-choose").hidden = true;
+  state.$("card").hidden = true;
   for (const [camera, board, shows] of [[false, false, "face"], [false, true, "drawing"], [true, true, "camera"], [true, false, "camera"], [false, true, "drawing"]]) {
     state.$("camera-view").hidden = !camera;
     state.$("board").hidden = !board;
@@ -390,6 +392,10 @@ test("the stage shows the camera while it is on, else a drawing, else Aule's fac
   state.$("photo-choose").hidden = true;
   showStage();
   assert.equal(stage.dataset.shows, "drawing");
+  state.$("board").hidden = true;
+  state.$("card").hidden = false;
+  showStage();
+  assert.equal(stage.dataset.shows, "card", "no empty space above a text exercise");
 });
 
 test("when Aule does not arrive the title says so, «Intentar otra vez» shows, and Aule arriving brings the session's words back", () => {
