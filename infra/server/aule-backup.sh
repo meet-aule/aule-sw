@@ -33,6 +33,7 @@ umask 077
 KEEP_COUNT="${BACKUP_KEEP_COUNT:-168}"
 ROOT=/var/lib/aule/backups/aule-sw
 SETTINGS=/etc/aule/backup.env
+STATE_DIR=/home/aule-admin/.local/state/aule
 now() { date -u +%FT%TZ; }
 
 # The machine may only create objects in the bucket. `gcloud storage cp` reads
@@ -41,7 +42,7 @@ now() { date -u +%FT%TZ; }
 # object already there is never replaced (412). The token goes to curl in a
 # header file, never on its command line.
 upload() {
-  local file=$1 path=${BUCKET#gs://} bucket name token
+  local file=$1 path=${BUCKET#gs://} bucket name token code
   path=${path%/}
   bucket=${path%%/*}
   name=${path#"$bucket"}
@@ -49,11 +50,12 @@ upload() {
   name="${name:+$name/}$DAY/$(basename "$file")"
   token=$(gcloud --quiet auth print-access-token </dev/null) || return 1
   [ -n "$token" ] || return 1
-  nice -n 19 ionice -c 3 curl --fail --silent --show-error --max-time 300 --output /dev/null \
+  code=$(nice -n 19 ionice -c 3 curl --write-out '%{http_code}' --fail --silent --show-error --max-time 300 --output /dev/null \
     --header @<(printf 'Authorization: Bearer %s\n' "$token") \
     --header 'Content-Type: application/octet-stream' \
     --data-binary "@$file" \
-    "https://storage.googleapis.com/upload/storage/v1/b/$bucket/o?uploadType=media&ifGenerationMatch=0&name=${name//\//%2F}" </dev/null
+    "https://storage.googleapis.com/upload/storage/v1/b/$bucket/o?uploadType=media&ifGenerationMatch=0&name=${name//\//%2F}" </dev/null) || return 1
+  [[ $code == 2[0-9][0-9] ]]
 }
 
 # Read as the other scripts read their settings: the last NAME= line. A
@@ -143,6 +145,10 @@ if [ -n "$BUCKET" ]; then
     status=1
   elif upload "$OUT"; then
     echo "$(now) uploaded: $(basename "$OUT")"
+    if ! mkdir -p "$STATE_DIR" || ! date +%s > "$STATE_DIR/backup-upload.ok.part" ||
+      ! mv "$STATE_DIR/backup-upload.ok.part" "$STATE_DIR/backup-upload.ok"; then
+      status=1
+    fi
   else
     echo "$(now) upload FAILED: $OUT kept here, not in the bucket" >&2
     status=1

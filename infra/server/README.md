@@ -294,7 +294,7 @@ Keep names, contact details and access information in the private notes.
 |---|---|
 | Open tutoring sessions | Open **En vivo** in the team console and refresh. Record the count only. Before restarting a tutoring service, confirm `select count(*) from sessions where status <> 'ended'` is zero. Defer the restart if the result is unavailable or positive. The tutor itself needs no such wait: `agent-swap` ends no session ([Deploying the tutor](#deploying-the-tutor)). |
 | Inside and outside observations | With existing read access, check the contents and modification time of `~/.local/state/aule/watch.failing.observed` on the primary as the watch user and `~/.local/state/aule/watch-outside.failing.observed` on the outside host as its watch user. Both update every five minutes. A fresh blank observation means its checks passed. Escalate a stale or missing observation or a named failure using the [watch guide](../watch/README.md). |
-| Restore and offsite copy | On the primary, read the epoch in `/home/aule-admin/.local/state/aule/restore.ok`. A successful [weekly restore](#weekly-restore) must be less than eight days old. On the offsite host, as the watch user, run `python3 ~/.local/lib/aule/offsite-health.py check /var/tmp/aule-backup-health/latest.json`. Exit zero confirms the [copy's integrity and freshness](#offsite-copy-health) were verified within 26 hours. Escalate failures or a missing or future restore stamp. Beside the restore stamp, `backup-fetch.ok` holds the epoch of the [home server's last fetch](#the-home-servers-fetch): less than 26 hours old, or that host is not coming for the backups. |
+| Restore and offsite copy | Check `/home/aule-admin/.local/state/aule/restore.ok` for a [weekly restore](#weekly-restore) within eight days. The [offsite backup](../watch/README.md#offsite-backup) needs a successful bucket upload within seven hours or, for servers without a bucket, a home fetch within 26 hours. |
 
 For the handoff rehearsal, the alternate runs
 `bash infra/server/test-restore-check.sh` from the repository root on a
@@ -545,9 +545,8 @@ The way back: `/etc/aule/aule-compose.sh stop device-bridge` takes devices' voic
 :25 (the `sleep` in its crontab line, at the end of [Weekly restore](#weekly-restore)),
 and at the lowest CPU and disk priority. It streams `pg_dump | gzip | age` into
 `aule-<stamp>.sql.gz.age.part` and renames it `aule-<stamp>.sql.gz.age` when
-whole, with its `.sha256` beside it: the plaintext is never on a disk, and there
-is no second copy. Seven days are kept on the server and on the home server
-([Retention](#retention)).
+whole, with its `.sha256` beside it. Only encrypted data reaches disk. Each
+configured destination keeps [seven days of backups](#retention).
 
 Its settings are in `/etc/aule/backup.env` (root, group `aule-admin`, mode 640),
 read the way `aule-compose.sh` reads `images.env`: the last line of each name.
@@ -620,8 +619,8 @@ sudo -u aule-admin /etc/aule/aule-restore-check.sh
 
 Change the backup's crontab line to the hourly one below, and have the founders
 open one dump with their key, away from the server (RESTORE.md). Set the
-bucket last, once the private repository has made it, and check the
-`uploaded:` line of the next run in `aule-backup.log`. Removing
+bucket last. Check the next `uploaded:` line in `aule-backup.log` and the epoch
+in `/home/aule-admin/.local/state/aule/backup-upload.ok`. Removing
 `AULE_BACKUP_RECIPIENTS` goes back to plain dumps; the restore check, the prune
 and the home server's copy take both.
 

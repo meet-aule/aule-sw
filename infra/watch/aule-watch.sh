@@ -15,6 +15,7 @@ set -uo pipefail
 umask 077
 
 ENV=/etc/aule/aule.env
+BACKUP_SETTINGS=/etc/aule/backup.env
 STATE_DIR=/home/aule-admin/.local/state/aule
 STATE="$STATE_DIR/watch.failing"
 LAST_MAIL="$STATE_DIR/watch.last-mail"
@@ -174,22 +175,15 @@ restore_ok() {
   current=$(date +%s)
   [[ "$stamp" =~ ^[1-9][0-9]{9}$ && "$current" =~ ^[1-9][0-9]{9}$ ]] && [ "$stamp" -le "$current" ] && [ $((current - stamp)) -lt $((8 * 86400)) ]
 }
-# The home server fetches the backups every night, and the command its key is
-# tied to notes when a fetch finished (infra/server/aule-backup-fetch.sh). That
-# machine is also the one that watches this server from outside, so a day
-# without a fetch is the one sign this server gets that it is off: from
-# 2026-11-29 it was, for 36 hours, and nobody was told. A fetch every 24 hours:
-# one younger than 26. The clock is read again here too: the fetch starts on
-# the watch's minute as well.
-fetch_ok() {
-  local stamp current
-  CHECK_DETAIL="no hay registro de ninguna descarga: falta $STATE_DIR/backup-fetch.ok"
-  stamp=$(cat "$STATE_DIR/backup-fetch.ok") || return 1
+offsite_ok() {
+  local file=$1 action=$2 hours=$3 stamp current
+  CHECK_DETAIL="no hay registro de ninguna $action: falta $STATE_DIR/$file"
+  stamp=$(cat "$STATE_DIR/$file") || return 1
   current=$(date +%s)
-  CHECK_DETAIL="el registro de la última descarga no es una hora válida"
+  CHECK_DETAIL="el registro de la última $action no es una hora válida"
   [[ "$stamp" =~ ^[1-9][0-9]{9}$ && "$current" =~ ^[1-9][0-9]{9}$ ]] && [ "$stamp" -le "$current" ] || return 1
-  CHECK_DETAIL="última descarga completa: $(watch_time "$stamp"), hace $(((current - stamp) / 3600)) h; umbral: 26 h"
-  [ $((current - stamp)) -lt $((26 * 3600)) ]
+  CHECK_DETAIL="última $action completa: $(watch_time "$stamp"), hace $(((current - stamp) / 3600)) h; umbral: $hours h"
+  [ $((current - stamp)) -lt $((hours * 3600)) ]
 }
 
 # What production runs keeps up with main. The platform's /healthz names the
@@ -283,7 +277,14 @@ check "tienda (shop.meetaule.com)" http https://shop.meetaule.com/
 check "disco (85 % o más usado)" disk_ok
 check "respaldo (ninguno en 7 h)" backup_ok
 check "restauración (falló o sin prueba en 8 días)" restore_ok
-check "servidor de casa (no descargó los respaldos en 26 h)" fetch_ok
+bucket=
+if [ -e "$BACKUP_SETTINGS" ] && ! bucket=$(sed -n 's/^AULE_BACKUP_BUCKET=//p' "$BACKUP_SETTINGS" | tail -n 1); then
+  check "configuración de respaldos ilegible" false
+elif [ -n "$bucket" ]; then
+  check "respaldo externo (sin subida al bucket en 7 h)" offsite_ok backup-upload.ok subida 7
+else
+  check "servidor de casa (no descargó los respaldos en 26 h)" offsite_ok backup-fetch.ok descarga 26
+fi
 check "despliegue (main sin desplegar 24 h, o worker con otra imagen)" deploy_ok
 
 help="Para comprobar los contenedores:

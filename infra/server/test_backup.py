@@ -51,6 +51,8 @@ else:
         if arg == "--header" and sys.argv[index + 2].startswith("@"):
             with (root / "headers.txt").open("a") as headers:
                 headers.write(Path(sys.argv[index + 2][1:]).read_text())
+    if "--write-out" in sys.argv:
+        print(settings.get("http_code", 200))
     sys.exit(settings.get("curl_status", 0))
 """
 NAME = re.compile(r"aule-(\d{8}T\d{6}Z)\.sql\.gz(\.age)?\Z")
@@ -62,6 +64,7 @@ def relocated(root: Path) -> Path:
     for original, replacement in {
         "ROOT=/var/lib/aule/backups/aule-sw": "ROOT=" + shlex.quote(str(root / "backups")),
         "SETTINGS=/etc/aule/backup.env": "SETTINGS=" + shlex.quote(str(root / "backup.env")),
+        "STATE_DIR=/home/aule-admin/.local/state/aule": "STATE_DIR=" + shlex.quote(str(root / "state")),
         "/etc/aule/aule-compose.sh exec": shlex.quote(str(root / "bin" / "aule-compose.sh"))
         + " exec",
         '/etc/aule/aule-backup-prune.sh "$ROOT"': "bash " + shlex.quote(str(PRUNE)) + ' "$ROOT"',
@@ -100,6 +103,7 @@ class BackupTests(unittest.TestCase):
             stand_in.chmod(0o755)
         self.script = relocated(self.root)
         self.settings = self.root / "backup.env"
+        self.uploaded = self.root / "state" / "backup-upload.ok"
         # The founders' offline key and the restore-test key: only their public
         # halves go in the recipients file, as on the server.
         self.identities: dict[str, Path] = {}
@@ -291,6 +295,8 @@ class BackupTests(unittest.TestCase):
         self.assertNotIn("synthetic-token", " ".join(call))
         self.assertIn("Authorization: Bearer synthetic-token", (self.root / "headers.txt").read_text())
         self.assertIn(f"uploaded: {dump.name}", result.stdout)
+        self.assertRegex(self.uploaded.read_text(), r"^[0-9]{10}\n$")
+        self.assertEqual(self.uploaded.stat().st_mode & 0o777, 0o600)
 
     def test_a_bucket_with_a_folder_keeps_it_in_the_object_name(self) -> None:
         self.configure(
@@ -315,6 +321,28 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("upload FAILED", result.stderr)
         self.assertEqual(len(self.dumps()), 1)
+        self.assertFalse(self.uploaded.exists())
+
+    def test_a_redirect_does_not_renew_the_last_upload_time(self) -> None:
+        self.configure(
+            AULE_BACKUP_RECIPIENTS=str(self.recipients), AULE_BACKUP_BUCKET="gs://synthetic-bucket"
+        )
+        self.uploaded.parent.mkdir()
+        self.uploaded.write_text("1800000000\n")
+        result = self.run_backup(http_code=302)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("upload FAILED", result.stderr)
+        self.assertEqual(self.uploaded.read_text(), "1800000000\n")
+
+    def test_a_stamp_write_failure_still_runs_retention(self) -> None:
+        old = self.old_dumps(168)
+        self.configure(
+            AULE_BACKUP_RECIPIENTS=str(self.recipients), AULE_BACKUP_BUCKET="gs://synthetic-bucket"
+        )
+        self.uploaded.parent.touch()
+        self.assertEqual(self.run_backup().returncode, 1)
+        self.assertFalse(old[0].exists())
+        self.assertEqual(len(self.dumps()), 168)
 
     def test_a_failed_upload_is_loud_and_keeps_and_prunes_the_dump_here(self) -> None:
         old = self.old_dumps(168)
@@ -322,6 +350,7 @@ class BackupTests(unittest.TestCase):
             AULE_BACKUP_RECIPIENTS=str(self.recipients), AULE_BACKUP_BUCKET="gs://synthetic-bucket"
         )
         result = self.run_backup(gcloud_status=1)
+        self.assertFalse(self.uploaded.exists())
         self.assertEqual(result.returncode, 1)
         self.assertIn("upload FAILED", result.stderr)
         new = [path for path in self.dumps() if path not in old]

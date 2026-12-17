@@ -236,6 +236,8 @@ class WatchHarness:
                 "STATE_DIR=/home/aule-admin/.local/state/aule": "STATE_DIR="
                 + shlex.quote(str(self.state_dir)),
                 "ENV=/etc/aule/aule.env": "ENV=" + shlex.quote(str(root / "mail.env")),
+                "BACKUP_SETTINGS=/etc/aule/backup.env": "BACKUP_SETTINGS="
+                + shlex.quote(str(root / "backup.env")),
             }
         for original, replacement in replacements.items():
             if text.count(original) != 1:
@@ -504,6 +506,30 @@ class WatchTests(unittest.TestCase):
             self.assertEqual(harness.run().returncode, 0)
             self.assertEqual(harness.state.read_text().strip(), "")
             self.assertEqual(len(harness.deliveries()), 2)
+
+    def test_a_bucket_needs_a_recent_upload_even_if_the_home_server_fetched(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            harness = WatchHarness(Path(directory), "aule-watch.sh")
+            config = harness.root / "backup.env"
+            config.write_text("AULE_BACKUP_BUCKET=gs://synthetic-bucket\n")
+            stamp = harness.state_dir / "backup-upload.ok"
+            now = harness.settings["now"]
+            for value in (None, "bad", now + 1, now - 7 * 3600):
+                if value is not None:
+                    stamp.write_text(str(value))
+                self.assertEqual(harness.run().returncode, 0)
+                self.assertIn("subida al bucket", harness.state.read_text())
+            harness.fetched.unlink()
+            stamp.write_text(str(now - 7 * 3600 + 1))
+            self.assertEqual(harness.run().returncode, 0)
+            self.assertEqual(harness.state.read_text().strip(), "")
+            alert, recovery = harness.deliveries()
+            self.assertIn("backup-upload.ok", alert["body"])
+            self.assertNotIn("synthetic-bucket", alert["body"])
+            self.assertIn("[RECUPERADO]", recovery["subject"])
+            config.write_text(config.read_text() + "AULE_BACKUP_BUCKET=\n")
+            self.assertEqual(harness.run().returncode, 0)
+            self.assertIn("servidor de casa", harness.state.read_text())
 
     def test_the_home_server_not_fetching_the_backups_alerts_and_recovers(self) -> None:
         name = "servidor de casa (no descargó los respaldos en 26 h)"
