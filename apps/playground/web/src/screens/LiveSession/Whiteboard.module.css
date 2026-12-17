@@ -41,7 +41,7 @@ html[data-screen="session"] body {
   grid-template-columns: minmax(0, 1fr);
   /* One column: Aule's card, the board, which takes what it holds and gives up its own first,
      the conversation, which takes the rest, and the bar to talk. */
-  grid-template-rows: max-content minmax(160px, auto) minmax(var(--chat-least), 1fr) max-content;
+  grid-template-rows: max-content minmax(144px, auto) minmax(var(--chat-least), 1fr) max-content;
   gap: 10px;
   max-width: 1600px;
   height: 100vh;
