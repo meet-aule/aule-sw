@@ -84,65 +84,75 @@ pub(super) fn sensitive(raw: &str) -> bool {
         })
 }
 
-/// Words that say an answer is not a name: a denial, a doubt, or the
-/// sentence around one. Not a list of names a pet may not have: what a name
-/// may be is for the platform's readers of names (`names`).
-const NOT_A_NAME: [&str; 40] = [
-    "no", "si", "se", "sabe", "tiene", "tengo", "tenia", "nombre", "le", "lo", "la", "las", "los", "el",
-    "mi", "mis", "tu", "su", "sus", "es", "son", "de", "del", "que", "y", "o", "pero", "porque", "nada",
-    "ninguno", "ninguna", "todavia", "aun", "nomas", "nunca", "tampoco", "paso", "creo", "olvide", "acuerdo",
-];
-
-/// The pet's name in an answer to the question that asks it, by rules alone:
-/// the words after "se llama", "le decimos" and the like, or the whole
-/// answer. One to three words of letters, from two to twenty letters in all,
-/// written as a name is. Anything else, such as a sentence, a number or an
-/// address, is no name, and the question closes without keeping a word.
-pub(super) fn name_in(raw: &str) -> Option<String> {
-    if raw.contains(['?', '¿', '@', ':', '/']) || raw.chars().any(char::is_numeric) {
+/// The pet's name in an answer to the question that asks it, by rules alone
+/// and in the program's language: the words after the last of `before` ("se
+/// llama", "le decimos"), or from the start, past the `fillers` they begin
+/// with, up to the first of `not_names` ("y", "es", "no") or the end of the
+/// clause. One to three words of letters, from two to twenty letters in all,
+/// written as a name is. Anything else, such as a number or an address, is no
+/// name, and the question closes without keeping a word. What a name may be is
+/// for the platform's readers of names (`names`), after this.
+pub(super) fn name_in(
+    raw: &str,
+    before: &[String],
+    fillers: &[String],
+    not_names: &[String],
+) -> Option<String> {
+    if not_names.is_empty() || raw.contains(['?', '¿', '@', ':', '/']) || raw.chars().any(char::is_numeric) {
         return None;
     }
-    let words: Vec<&str> = raw
+    // Each word, and whether a comma or a stop ends its clause.
+    let words: Vec<(&str, bool)> = raw
         .split_whitespace()
-        .map(|w| w.trim_matches(|c: char| !c.is_alphabetic()))
-        .filter(|w| !w.is_empty())
-        .collect();
-    let folded: Vec<String> = words.iter().map(|w| normalizar(w)).collect();
-    let after = folded
-        .iter()
-        .rposition(|w| {
-            matches!(
-                w.as_str(),
-                "llama"
-                    | "llaman"
-                    | "llamamos"
-                    | "decimos"
-                    | "dicen"
-                    | "pusimos"
-                    | "puse"
-                    | "pusieron"
-                    | "nombre"
-            )
+        .map(|token| {
+            let word = token.trim_matches(|c: char| !c.is_alphabetic());
+            (word, word.is_empty() || token.ends_with([',', '.', ';', '!']))
         })
-        .map_or(0, |i| i + 1);
-    let mut start = after;
-    while folded
-        .get(start)
-        .is_some_and(|w| matches!(w.as_str(), "es" | "pues" | "eh" | "ah" | "este" | "bueno"))
-    {
+        .filter(|(word, _)| !word.is_empty())
+        .collect();
+    let folded: Vec<String> = words.iter().map(|(w, _)| normalizar(w)).collect();
+    let mut start = 0;
+    for phrase in before {
+        let phrase: Vec<String> = normalizar(phrase).split_whitespace().map(str::to_string).collect();
+        if phrase.is_empty() {
+            continue;
+        }
+        for (at, window) in folded.windows(phrase.len()).enumerate() {
+            if window == phrase.as_slice() {
+                start = start.max(at + phrase.len());
+            }
+        }
+    }
+    let fillers: Vec<String> = fillers.iter().map(|w| normalizar(w)).collect();
+    while folded.get(start).is_some_and(|w| fillers.contains(w)) {
         start += 1;
     }
-    let name = &words[start.min(words.len())..];
-    let letters: usize = name.iter().map(|w| w.chars().count()).sum();
-    if name.is_empty()
-        || name.len() > 3
+    let not_names: Vec<String> = not_names.iter().map(|w| normalizar(w)).collect();
+    let mut name = Vec::new();
+    for ((word, ends), key) in words[start..].iter().zip(&folded[start..]) {
+        if not_names.contains(key) || name.len() > 3 {
+            break;
+        }
+        name.push(*word);
+        if *ends {
+            break;
+        }
+    }
+    as_name(&name)
+}
+
+/// The words of a name as a name is written, when they can be one: one to
+/// three words of letters, from two to twenty letters in all.
+pub(super) fn as_name(words: &[&str]) -> Option<String> {
+    let letters: usize = words.iter().map(|w| w.chars().count()).sum();
+    if words.is_empty()
+        || words.len() > 3
         || !(2..=20).contains(&letters)
-        || name.iter().any(|w| !w.chars().all(char::is_alphabetic))
-        || folded[start.min(folded.len())..].iter().any(|w| NOT_A_NAME.contains(&w.as_str()))
+        || words.iter().any(|w| !w.chars().all(char::is_alphabetic))
     {
         return None;
     }
-    let written: Vec<String> = name
+    let written: Vec<String> = words
         .iter()
         .map(|word| {
             let lower = word.to_lowercase();
@@ -156,7 +166,170 @@ pub(super) fn name_in(raw: &str) -> Option<String> {
     Some(written.join(" "))
 }
 
+/// The most words of an answer Jev is asked to find a name in: a child names
+/// a pet in a short answer, and every span is an option.
+const NAME_ANSWER_WORDS: usize = 12;
+/// A Noul above this says the answer gives a name; at or below, it gives none.
+const GIVES_A_NAME_MIN: f64 = 0.7;
+const NAME_INSTRUCTIONS: &str =
+    "Does the child say in `answer` what their pet is called, or what they would call one?";
+const NAME_TRUE: &str = "The child gives the pet's name, alone or within a sentence.";
+const NAME_FALSE: &str = "The child says they do not know, that the pet has no name, asks something back, or \
+     talks about something else.";
+const WORDS_INSTRUCTIONS: &str = "Which words of `answer` are the pet's name?";
+
+/// Every run of one to three words of the answer that could be a name, as the
+/// child said them, once each and in the order said. Jev picks among them, so
+/// it never writes a name: it can only point at the child's own words.
+pub(super) fn name_candidates(raw: &str) -> Vec<String> {
+    let words: Vec<&str> = raw
+        .split_whitespace()
+        .map(|token| token.trim_matches(|c: char| !c.is_alphabetic()))
+        .filter(|word| !word.is_empty())
+        .collect();
+    if words.len() > NAME_ANSWER_WORDS {
+        return Vec::new();
+    }
+    let mut seen = BTreeSet::new();
+    let mut candidates = Vec::new();
+    for length in 1..=3 {
+        for span in words.windows(length) {
+            if as_name(span).is_some() && seen.insert(normalizar(&span.join(" "))) {
+                candidates.push(span.join(" "));
+            }
+        }
+    }
+    candidates
+}
+
+/// Jev's reading of the pet's name (`name_request`, `read_name`), or `None`
+/// when Jev is off, late or gives no answer of this question's. An answer
+/// shaped like an address, a number or a question is not sent.
+pub(super) async fn name_by_jev(intents: &Intents, asked: &str, raw: &str) -> Option<Option<String>> {
+    let jev = intents.jev.as_ref()?;
+    if raw.contains(['?', '¿', '@', ':', '/']) || raw.chars().any(char::is_numeric) {
+        return None;
+    }
+    let candidates = name_candidates(raw);
+    if candidates.is_empty() {
+        return Some(None);
+    }
+    let result = jev.ask(&name_request(asked, raw, &candidates)).await.ok()?;
+    read_name(&result, &candidates)
+}
+
+/// Options in the order given: a JSON object of the platform's would sort
+/// them, and Jev leans to the first one (`intent`).
+struct InOrder<'a>(&'a [String]);
+
+impl Serialize for InOrder<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(self.0.len()))?;
+        for option in self.0 {
+            map.serialize_entry(option, &())?;
+        }
+        map.end()
+    }
+}
+
+/// The question about a pet's name: whether the answer gives one, and which
+/// of its own words it is. Sent with the question the tutor asked and the
+/// child's answer, nothing else. Written as a struct, in the order it is
+/// asked: a JSON object of the platform's would sort it.
+#[derive(Serialize)]
+pub(super) struct NameAsked<'a> {
+    model: &'static str,
+    state: NameState<'a>,
+    questions: NameQuestions<'a>,
+}
+
+#[derive(Serialize)]
+struct NameState<'a> {
+    asked: &'a str,
+    answer: &'a str,
+}
+
+#[derive(Serialize)]
+struct NameQuestions<'a> {
+    gives_a_name: Noul,
+    name_words: Choice<'a>,
+}
+
+#[derive(Serialize)]
+struct Noul {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    instructions: &'static str,
+    criteria: Meanings,
+}
+
+#[derive(Serialize)]
+struct Meanings {
+    #[serde(rename = "true")]
+    yes: &'static str,
+    #[serde(rename = "false")]
+    no: &'static str,
+}
+
+#[derive(Serialize)]
+struct Choice<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    instructions: &'static str,
+    criteria: InOrder<'a>,
+}
+
+pub(super) fn name_request<'a>(asked: &'a str, raw: &'a str, candidates: &'a [String]) -> NameAsked<'a> {
+    NameAsked {
+        model: intent::MODEL,
+        state: NameState { asked, answer: raw },
+        questions: NameQuestions {
+            gives_a_name: Noul {
+                kind: "noul",
+                instructions: NAME_INSTRUCTIONS,
+                criteria: Meanings { yes: NAME_TRUE, no: NAME_FALSE },
+            },
+            name_words: Choice {
+                kind: "choice",
+                instructions: WORDS_INSTRUCTIONS,
+                criteria: InOrder(candidates),
+            },
+        },
+    }
+}
+
+/// What Jev read: `Some` of the name, `Some` of nothing when the answer gives
+/// none or Jev is unsure which words it is, and `None` when the answer is not
+/// one Jev gives (the rules read the turn then).
+pub(super) fn read_name(result: &Value, candidates: &[String]) -> Option<Option<String>> {
+    if result["model"] != intent::MODEL {
+        return None;
+    }
+    let gives = &result["answers"]["gives_a_name"];
+    let words = &result["answers"]["name_words"];
+    if gives["type"] != "noul" || words["type"] != "choice" {
+        return None;
+    }
+    let p = gives["noul"].as_f64().filter(|p| (0.0..=1.0).contains(p))?;
+    if p <= GIVES_A_NAME_MIN {
+        return Some(None);
+    }
+    let chosen = words["choice"].as_str()?;
+    let sure = words["probabilities"][chosen].as_f64().filter(|p| (0.0..=1.0).contains(p))?;
+    let said = candidates.iter().find(|c| c.as_str() == chosen)?;
+    if sure < intent::SETTLED_MIN {
+        return Some(None);
+    }
+    Some(as_name(&said.split_whitespace().collect::<Vec<_>>()))
+}
+
 impl Common {
+    /// The words of one reader, none when the program has not that reader.
+    pub fn readers(&self, key: &str) -> &[String] {
+        self.lectores.get(key).map(Vec::as_slice).unwrap_or_default()
+    }
+
     pub fn recognizes(&self, text: &str, key: &str) -> bool {
         self.lectores.get(key).is_some_and(|words| matches_phrase(text, words))
     }
@@ -501,6 +674,12 @@ mod tests {
 
     #[test]
     fn a_pet_name_is_read_by_rules_and_nothing_else_is_kept() {
+        // Synthetic readers in Spanish; a program brings its own language's.
+        let words = |list: &[&str]| list.iter().map(|w| (*w).to_string()).collect::<Vec<_>>();
+        let before = words(&["se llama", "le decimos", "su nombre es"]);
+        let fillers = words(&["eh", "pues"]);
+        let not_names = words(&["no", "se", "tiene", "nombre", "y", "es"]);
+        assert_eq!(name_in("Galleta", &before, &fillers, &[]), None, "without its readers nothing is a name");
         for (said, name) in [
             ("Galleta", Some("Galleta")),
             ("se llama galleta.", Some("Galleta")),
@@ -511,15 +690,51 @@ mod tests {
             ("ÑOÑO", Some("Ñoño")),
             ("no tiene nombre", None),
             ("no sé", None),
-            ("se llama Bobby y vivo en la calle Lima", None),
+            // Only the name is kept: what follows it is dropped, never stored.
+            ("se llama Bobby y vivo en la calle Lima", Some("Bobby")),
+            ("Rocky es bien juguetón", Some("Rocky")),
+            ("Bobby, Rocky y Max", Some("Bobby")),
+            ("Luna Lunita Lunera Cascabelera", None),
             ("Rex 2", None),
             ("¿Galleta?", None),
             ("x", None),
             ("", None),
             ("se llama", None),
         ] {
-            assert_eq!(name_in(said).as_deref(), name, "{said}");
+            assert_eq!(name_in(said, &before, &fillers, &not_names).as_deref(), name, "{said}");
         }
+    }
+
+    #[test]
+    fn jev_can_only_point_at_words_the_child_said() {
+        let said = "se llama Galleta y es bien juguetona";
+        let candidates = name_candidates(said);
+        assert!(
+            candidates.contains(&"Galleta".to_string())
+                && candidates.contains(&"se llama Galleta".to_string())
+        );
+        let request = serde_json::to_value(name_request("¿Y cómo se llama?", said, &candidates)).unwrap();
+        let options: Vec<&String> =
+            request["questions"]["name_words"]["criteria"].as_object().unwrap().keys().collect();
+        assert_eq!(options.len(), candidates.len());
+        let answer = |gives: f64, choice: &str, p: f64| {
+            json!({"model":intent::MODEL,"answers":{
+                "gives_a_name":{"type":"noul","noul":gives},
+                "name_words":{"type":"choice","choice":choice,"confidence":p,"probabilities":{choice:p}}}})
+        };
+        assert_eq!(read_name(&answer(0.95, "Galleta", 0.9), &candidates), Some(Some("Galleta".into())));
+        // No name, or unsure which words: nothing is kept, and no rule reads it again.
+        assert_eq!(read_name(&answer(0.2, "Galleta", 0.9), &candidates), Some(None));
+        assert_eq!(read_name(&answer(0.95, "Galleta", 0.3), &candidates), Some(None));
+        // Words the child did not say, another model or another question: not Jev's answer.
+        assert_eq!(read_name(&answer(0.95, "Firulais", 0.9), &candidates), None);
+        let mut other = answer(0.95, "Galleta", 0.9);
+        other["model"] = json!("jev-0");
+        assert_eq!(read_name(&other, &candidates), None);
+        assert!(
+            name_candidates("uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece")
+                .is_empty()
+        );
     }
 
     #[test]

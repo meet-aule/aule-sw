@@ -142,7 +142,11 @@ fn the_loader_rejects_unplayable_content_before_a_session() {
 /// and the first challenges of P4 name the pet.
 fn named_pet(file: &str, doc: &mut Value) {
     match file {
-        "programa.json" => doc["situaciones"]["recuerdo"] = lines("recuerdo"),
+        "programa.json" => {
+            doc["situaciones"]["recuerdo"] = lines("recuerdo");
+            doc["lectores"]["nombre_antes"] = json!(["se llama"]);
+            doc["lectores"]["no_es_nombre"] = json!(["no", "tiene"]);
+        }
         "rapport.json" => {
             doc["casillas"]
                 .as_array_mut()
