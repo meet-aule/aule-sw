@@ -447,6 +447,7 @@ function showMessage(text: string, tone = "error", language?: string) {
   }
   message.hidden = !text;
   message.dataset.tone = tone;
+  if (manualTurns) showCoach();
 }
 
 // For something that went wrong once and can be tried again: it does not stay
@@ -1715,6 +1716,7 @@ function showStage() {
   // Written on every call, the same value too: the enlarged board (board-focus.ts) closes on these
   // records when a drawing comes without its controls. session-tools.ts reads the old value.
   $("stage").dataset.shows = !$("camera-view").hidden ? "camera" : !$("photo-choose").hidden ? "choose" : !$("board").hidden ? "drawing" : "face";
+  if (coaching) showCoach();
 }
 
 function draw(visual: Visual) {
@@ -2004,7 +2006,7 @@ function showTalk() {
   $("talk").disabled = !wanted.mic || !tutorReady || connectionLost || closingTurn;
   $("talk").setAttribute("aria-pressed", String(talking));
   // The label has a span of its own: the level bar sits next to it, in the
-  // button. In the student's language, like the coach above it.
+  // button. In the student's language, like the tip on the board.
   writeWords($("talk-label"), !wanted.mic ? "talk_off" : talking ? "talk_listening" : "talk_hold");
   // The line under Aule's face follows the hold: «Tu turno», then «Te escucho».
   setTutorState();
@@ -2013,9 +2015,8 @@ function showTalk() {
 
 // --- The talk button's coach (a web-only state of the talk button) -------------
 //
-// Holding is taught where it is used, at the first turns: on a first run a line
-// above the button says how, until a hold long enough to carry a voice; in any
-// session, a press too short to carry one gets a hint, three times at most.
+// On a first run the empty board explains how to talk until the student holds
+// the button long enough to speak. A short tap gets a hint up to three times per session.
 // What the button sends does not change. The line is a status, in the
 // student's language, never hidden, only empty.
 
@@ -2029,9 +2030,11 @@ let coachTimer = 0;
 let taps = 0;
 
 function showCoach() {
-  // While the child aims the camera, and while the camera's line says anything («La cámara se
-  // apagó.»), the coach waits: on a small phone its shelf would cover «Listo», or that line.
-  const key = manualTurns && tutorReady && wanted.mic && !aiming && !$("camera-aim").textContent ? (coachHint ?? (coaching ? "coach" : "")) : "";
+  // An alert or camera instructions take precedence. The hint's own timer keeps running.
+  const ready = manualTurns && tutorReady && wanted.mic && !connectionLost && !aiming;
+  // Only passing tips can float over an exercise. The first-run tip could stay there indefinitely.
+  const intro = coaching && $("stage").dataset.shows === "face" && $("card").hidden && $("homework-review").hidden;
+  const key = ready && message.hidden && !$("camera-aim").textContent ? (coachHint ?? (intro ? "coach" : "")) : "";
   const line = $("talk-coach");
   const text = words(key, sessionLanguage());
   if (line.textContent !== text) write(line, text);
