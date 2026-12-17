@@ -324,6 +324,51 @@ name_refused`, and one they could not read waits, `503`.
 | `POST /v1/sessions/{id}/answers` | An answer typed on that screen: `{"answer", "explanation"?}`. Returns the new step; the tutor collects what to say about it with its next report of turns |
 | `GET /v1/skills` | The skill catalog |
 
+### Guided first meeting
+
+`AULE_FIRST_SESSION=1` selects a guided first meeting for a child learning
+in Spanish with a supported grade. It is off by default. The content manifest
+must supply `sesion_cero.path`, a directory inside the mounted package.
+`aule-platform check-content "$AULE_CONTENT_DIR"` checks the program, both
+forms, their skill references and the interview routes offline. The server
+and worker read the same package. Deploy the compatible agent before enabling
+the setting. Keep the package installed until rooms and their reviews drain,
+even after disabling new meetings.
+
+The Mathematics protocol carries the greeting, interview,
+qualitative questions, screening and goodbye on the usual `script`, `said`
+and `step` routes. The two interview policies work across subjects.
+During a guided meeting, `converse` can only name `rapport` or `t1` for a
+single aside. The [agent](../agent/PROMPTS.md#guided-first-meeting) owns
+both policies. The grade selects questions. Age selects wording and time limits,
+with a grade fallback when age is unavailable. A requested activity can wait
+for the first meeting. A later room resumes an unfinished phase or offers
+form B at least 30 days after finishing A, only when there is no requested
+activity. An explicit stop ends the interview. The session and agent time
+limits still apply.
+
+The interview reads taps and words locally first. On an opted-in category
+only, the existing Jev setting allows a typed choice from an unclear answer.
+Missing or inconsistent scores and confidence below 0.85 leave it unresolved.
+A model cannot grant permission, supply names, write the script or mark a
+screening answer. The student must agree to start the screening. A skipped
+or unreadable answer gives no evidence. A stated lack of knowledge steps
+down without recording a wrong answer. A domain starts at the grade's core and uses three or four prompts.
+A provisional lower bound needs three scored answers and the configured
+posterior confidence. Six difficulty bands do not imply six distinguishable
+placements in a short test. These seed thresholds lack population calibration.
+
+The learner record keeps checked attempts and provisional levels separately
+from memory consent. `GET /v1/children/{id}/skills` includes `screening`
+when available, with grade, form, levels by domain and the baseline when
+both forms have results. The review removes temporary interview state and
+uses a template for the family summary. The meeting has no transcript.
+The student's choice to remember preferences is offered only with family
+permission. It can be withdrawn during the meeting. A game alias comes from
+a closed list and is dropped after the room. Each eligible fact is a
+separate memory under the existing consent, embedding and deletion rules. Remembered preferences stay in memory so
+revoking permission removes them without changing the family's own list.
+
 ### Reports of what the AI said
 
 Google Play's AI-Generated Content policy asks an app that makes content with

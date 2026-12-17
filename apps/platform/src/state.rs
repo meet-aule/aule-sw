@@ -57,6 +57,7 @@ pub struct AppState {
     pub intents: crate::engine::Intents,
     /// The validated, immutable exercise bank for this deployment.
     pub bank: Option<Arc<aule_core::banco::Banco>>,
+    pub first_session: Option<Arc<crate::engine::first::Program>>,
     /// What MINEDU's teacher guides say of each skill's likely doubts, from
     /// the content package; empty without one or when it has none.
     pub explanations: Arc<crate::learning::explanations::Explanations>,
@@ -159,6 +160,7 @@ impl AppState {
             engines: Arc::default(),
             intents,
             bank: None,
+            first_session: None,
             explanations: Arc::default(),
             methods: Arc::default(),
             webauthn,

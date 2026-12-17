@@ -28,6 +28,8 @@ pub struct Config {
     /// (`sessions::SessionPace`); none when it lasts as any other. Never past
     /// `agent_max_minutes`, the ceiling at which the agent ends every session.
     pub first_hour_minutes: Option<u32>,
+    /// Run the package's first meeting and follow-up measurement.
+    pub first_session: bool,
     /// Minutes of work after which a break is offered.
     pub break_every_minutes: u32,
     /// Hours a transcript is kept when the guardian agreed to keep it.
@@ -307,6 +309,14 @@ impl Config {
             Some("1") => true,
             _ => {
                 problems.push("AULE_FREE_ACCESS must be 1, 0 or left out".into());
+                false
+            }
+        };
+        let first_session = match get("AULE_FIRST_SESSION") {
+            None | Some("0") => false,
+            Some("1") => true,
+            _ => {
+                problems.push("AULE_FIRST_SESSION must be 1, 0 or left out".into());
                 false
             }
         };
@@ -670,6 +680,7 @@ impl Config {
             session_minutes,
             agent_max_minutes,
             first_hour_minutes,
+            first_session,
             break_every_minutes,
             transcript_hours,
             engine_homework,
@@ -728,6 +739,16 @@ mod tests {
         assert_eq!(Config::from_map(&env).unwrap().primary_ceiling_minutes(), 45);
         env.insert("AULE_SESSION_MINUTES".into(), "12".into());
         assert_eq!(Config::from_map(&env).unwrap().primary_ceiling_minutes(), 12);
+    }
+
+    #[test]
+    fn a_guided_meeting_is_explicit_and_off_by_default() {
+        let mut env = complete();
+        assert!(!Config::from_map(&env).unwrap().first_session);
+        env.insert("AULE_FIRST_SESSION".into(), "1".into());
+        assert!(Config::from_map(&env).unwrap().first_session);
+        env.insert("AULE_FIRST_SESSION".into(), "enable".into());
+        assert!(Config::from_map(&env).is_err());
     }
 
     #[test]

@@ -3078,3 +3078,13 @@ async def test_extension_requests_use_the_input_gates_and_never_become_answers(p
     assert choices == (["seguir un poco"] if allowed else [])
     assert not hasattr(session, "replies_to")
     assert len(session.said) == 1
+
+
+async def test_an_already_closed_script_ends_after_its_opening_instead_of_taking_questions():
+    engine = ScriptedEngine()
+    engine._opening = Reply(lines=(Line("Synthetic goodbye."),), closed=True)
+    tutor, session = Tutor(language="es", gates=ScriptedGates(), engine=engine), Session()
+    session.shutdown = lambda: session.said.append("closed")
+    with patch.object(Tutor, "session", new_callable=PropertyMock, return_value=session):
+        await tutor.on_enter()
+    assert session.said == [("Synthetic goodbye.", True, True), "closed"]
