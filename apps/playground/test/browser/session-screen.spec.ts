@@ -25,10 +25,13 @@ test.skip(({ browserName, isMobile }) => browserName !== "chromium" || isMobile,
 // Each test opens a session through the lobby, as a student does: that alone is most of its time.
 test.describe.configure({ timeout: 90_000 });
 
-type Options = { language?: string; team?: boolean; firstRun?: boolean; tutor?: Record<string, string>; width?: number; height?: number };
+type Options = {
+  language?: string; team?: boolean; firstRun?: boolean; tutor?: Record<string, string>;
+  width?: number; height?: number; step?: () => object;
+};
 
 /** A session with its tutor in and one line said, at a laptop's size unless another is given. */
-async function session(page: Page, { language = "es", team = false, firstRun = false, tutor = {}, width = 1280, height = 800 }: Options = {}) {
+async function session(page: Page, { language = "es", team = false, firstRun = false, tutor = {}, width = 1280, height = 800, step }: Options = {}) {
   await page.setViewportSize({ width, height });
   await page.addInitScript(() => {
     // A microphone that hears nothing, for A05 to check and the session to publish; and a printer that only counts.
@@ -40,8 +43,8 @@ async function session(page: Page, { language = "es", team = false, firstRun = f
     };
   });
   await page.route("**/api/**", (route) => route.fulfill({ json: { available: false } }));
-  await page.route("**/api/step", (route) => route.fulfill({ status: 409, json: { error: "not_engine" } }));
-  await page.route("**/api/session", (route) => route.fulfill({ json: SESSION }));
+  await page.route("**/api/step", (route) => route.fulfill(step ? { json: step() } : { status: 409, json: { error: "not_engine" } }));
+  await page.route("**/api/session", (route) => route.fulfill({ json: { ...SESSION, engine: Boolean(step) } }));
   await page.route("**/api/account", (route) =>
     route.fulfill({ json: { signed_in: true, team, students: [{ id: "synthetic", name: "Prueba", language }], plan: firstRun ? { plan: "trial" } : undefined } }),
   );
@@ -72,6 +75,63 @@ const shows = async (page: Page, visual: object) => {
 };
 const tab = (page: Page) => page.locator("#tools-tab");
 const tool = (page: Page, name: string) => page.locator(`#tools [data-tool="${name}"]`);
+
+// Regression: #672. Synthetic first-meeting questions arrive through the room and the platform.
+// The second question used to disappear on the next poll, and the last drawing stayed after a pause.
+test("the board follows screening exercises and clears on pause without a refresh", async ({ page }) => {
+  const question = (statement: string) => ({
+    mode: "tamizaje", statement, visual: { kind: "exercise" as const, lines: [statement] },
+    asks_answer: false, asks_explanation: false,
+  });
+  const first = question("32 + 15 = ?");
+  const second = question("18 − 9 = ?");
+  let card: { mode: string; title?: string; statement: string; visual: object | null; asks_answer: boolean } | null = first;
+  await session(page, { firstRun: true, step: () => ({ stage: "t2", card }) });
+  const tip = page.locator("#talk-coach");
+  const drawing = page.locator("#board-drawing svg");
+  await page.evaluate((visual) => window.standIn.shows(visual), first.visual);
+  await expect(drawing).toContainText("32 + 15");
+  await expect(drawing).toHaveAccessibleName(`Ejercicio. ${first.statement}`);
+  await expect(page.locator("#card")).toBeHidden();
+  await expect(tip).toBeEmpty();
+
+  await page.evaluate((visual) => window.standIn.shows(visual), second.visual);
+  await expect(drawing).toContainText("18 − 9");
+  card = second;
+  const poll = () => page.waitForResponse((response) => response.url().endsWith("/api/step"));
+  await poll();
+  await poll();
+  await expect(drawing).toContainText("18 − 9");
+  await expect(drawing).not.toContainText("32 + 15");
+  await expect(drawing).toHaveAccessibleName(`Ejercicio. ${second.statement}`);
+  await expect(page.locator("#answer")).toBeHidden();
+
+  card = null;
+  await expect(drawing).toHaveCount(0, { timeout: 10_000 });
+  await expect(page.locator("#board")).toBeHidden();
+  await expect(page.locator("#board-position")).toHaveText("Paso 2 de 2");
+  await expect(tip).toHaveText("Mantenlo pulsado y luego suelta.");
+
+  // A spoken cue with different words can miss the drawing altogether. Two polls
+  // of the same question while listening bring back the text without an empty stage.
+  card = { ...first, statement: "24 × 3 = ?", visual: null };
+  await page.evaluate(() => window.standIn.says("Multiplica veinticuatro por tres."));
+  await expect(page.locator("#card-statement")).toHaveText(card.statement, { timeout: 12_000 });
+  await expect(page.locator("#card-statement")).toBeInViewport();
+  await expect(page.locator("#stage")).toBeHidden();
+  await expect(tip).toBeEmpty();
+  await expect(page.locator("#answer")).toBeHidden();
+
+  // A room drawing which then moves to a graded card is one step in the history.
+  const next = question("49 + 17 = ?");
+  await page.evaluate((visual) => window.standIn.shows(visual), next.visual);
+  await expect(drawing).toContainText("49 + 17");
+  card = { mode: "etapa2", title: "Práctica", statement: next.statement, visual: null, asks_answer: true };
+  await expect(page.locator("#answer")).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator("#card-statement")).toHaveText(next.statement);
+  await expect(drawing).toHaveCount(0);
+  await expect(page.locator("#board-position")).toHaveText("Paso 4 de 4");
+});
 
 /** Whether a press on `selector` reaches it: whole on the screen, and nothing over its middle. */
 const reached = (page: Page, selector: string) =>
