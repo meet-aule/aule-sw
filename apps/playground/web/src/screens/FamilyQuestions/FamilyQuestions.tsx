@@ -3,7 +3,7 @@ import styles from "../../Playground.module.css";
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { INTERESTS, MAX_INTERESTS, TONES } from "../../contracts/student.ts";
 import { useT } from "../../hooks.ts";
-import { choose, GOALS, interview, MAX_GOALS } from "../../interview.ts";
+import { choose, finishInterview, GOALS, interview, MAX_GOALS } from "../../interview.ts";
 import { go } from "../../screens.ts";
 import { useStore } from "../../store.ts";
 import { saveInterview } from "./save.ts";
@@ -35,7 +35,8 @@ function Question({ step, name, help, next, saving, children }: QuestionProps) {
         </div>
         <div className="controls">{children}</div>
       </div>
-      <div className={styles.screenFoot}>
+      <div className={`${styles.screenFoot} question-actions`}>
+        <button type="button" className="link" disabled={saving} onClick={finishInterview} data-i18n="interview.skip">{t("interview.skip")}</button>
         <button type="submit" className="primary" disabled={saving} data-i18n={action}>{t(action)}</button>
       </div>
     </form>

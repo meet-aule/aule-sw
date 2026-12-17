@@ -27,7 +27,7 @@ function load(audio: AudioContext, key: Clip) {
   return buffer;
 }
 
-/** Called in the home button's click, before navigating or awaiting anything. */
+/** Called in the start button's click, before navigating or awaiting anything. */
 export function prepareQuestions() {
   try {
     const audio = soundContext();

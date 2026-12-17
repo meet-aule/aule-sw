@@ -17,8 +17,8 @@ export const FIGMA_FILE = "yOAIYJNl5nZ7NgWtESN0Fo";
 /**
  * The named parts of the progress header (Barra de progreso/Base 160:1415),
  * with the steps each has on the web. The Figma's «Enlazar Aule» links the
- * device; on the web it is the child's profile. «Conocer a tu hijo» left the
- * onboarding: the interview is offered on the home, after the first session (D34).
+ * device; on the web it is the child's profile. The family questions
+ * follow the profile when starting to study (D34).
  * `name` is the Figma's; the page says each part in its language, by `key`
  * (words/es.js `progress`).
  */
@@ -53,7 +53,7 @@ export const SCREENS: Readonly<Record<string, Screen>> = {
   p04: { code: "S13", name: "Tu autorización · Dos casillas", nodes: ["1185:1107", "1185:1140", "160:1592", "160:1442", "160:1994", "463:553"], surface: "paper", auth: "any", progress: [1, 1], back: "home" },
   // S13's optional box on a screen of its own, after the consent (D61): what is kept, asked with two buttons.
   "p04-keep": { code: "", name: "Qué guardamos", nodes: ["1184:160", "161:2101", "160:1392"], surface: "paper", auth: "in", progress: [1, 2], back: "p04", needs: "consent" },
-  // Optional questions for an existing student, from the home (D6, D34).
+  // Optional questions before handing over or starting to study (D6, D34).
   "family-likes": { code: "O02", name: "Queremos conocer un poco más a tu hijo", nodes: ["974:1259", "974:1531"], surface: "paper", auth: "in", progress: [2, 1], back: "home", needs: "interview" },
   "family-expect": { code: "", name: "Qué esperas de Aule", nodes: ["161:2101", "160:1374", "160:1392"], surface: "paper", auth: "in", progress: [2, 2], back: "family-likes", needs: "interview" },
   "family-tone": { code: "", name: "Cómo le habla Aule", nodes: ["161:2101", "160:1374", "160:1392"], surface: "paper", auth: "in", progress: [2, 3], back: "family-expect", needs: "interview" },

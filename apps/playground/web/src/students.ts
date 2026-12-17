@@ -6,7 +6,7 @@
 
 import type { Student } from "./account.ts";
 import { INTERESTS, MAX_INTERESTS, TONES, type MethodChoices, type Known } from "./contracts/student.ts";
-import { count, locale, t } from "./i18n.ts";
+import { count, t } from "./i18n.ts";
 import { getAccount } from "./screens.ts";
 import { NAME_MIN, NICKNAME_MAX, clean, watchField } from "./typed.ts";
 
@@ -68,15 +68,6 @@ export function chip(type: "checkbox" | "radio", name: string, value: string, te
 
 const checked = (name: string) =>
   [...document.querySelectorAll<HTMLInputElement>(`input[name="${name}"]:checked`)].map((input) => input.value);
-
-/** One line about a student for their row: what the family told Aule. */
-export function describe(student: Student) {
-  const parts = [];
-  if (student.grade) parts.push(gradeName(student.grade));
-  if (student.tone && student.tone !== "calido") parts.push(t("home.tone", { tone: t(`tone.${student.tone}`).toLocaleLowerCase(locale()) }));
-  if (student.interests?.length) parts.push(student.interests.slice(0, 3).map(interestName).join(", "));
-  return parts.join(" · ");
-}
 
 let editing: Student | null = null;
 let done: (id: string | null) => void = () => {};

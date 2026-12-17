@@ -2,6 +2,7 @@ import { consent } from "../../consent.ts";
 import { handOff } from "../../home.ts";
 import { language, t } from "../../i18n.ts";
 import { current as currentScreen, go, landing, setAccount } from "../../screens.ts";
+import { prepareQuestions } from "../../question-voice.ts";
 import { GRADES } from "../../steps.ts";
 import { call, nameAnswer, say, sessionClosed } from "../../students.ts";
 
@@ -9,6 +10,7 @@ import { call, nameAnswer, say, sessionClosed } from "../../students.ts";
 export async function saveChild(name: string, grade: string, start: boolean, stillCurrent: () => boolean) {
   const { permission, keep, locale } = consent.get();
   if (permission !== "accepted" || !GRADES.includes(grade)) return;
+  if (start) prepareQuestions();
   say("");
   let made;
   try {

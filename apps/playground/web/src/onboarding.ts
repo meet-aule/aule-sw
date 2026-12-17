@@ -7,18 +7,17 @@
 // when the name is saved, and the platform in one too: the child and the
 // consents are written together, with the language the consent was read in.
 //
-// The family questions are offered on the home after the first session,
-// for a child the family already has, and saved to their profile.
+// The family questions precede the hand-off or study (home.ts).
 
-import { getAccount, go, need, onAccount, onHide, onShow } from "./screens.ts";
+import { need, onAccount, onHide, onShow } from "./screens.ts";
 import { keepInTab } from "./child-draft.ts";
 import { consent } from "./consent.ts";
 
-import { beginInterview, interview } from "./interview.ts";
-import { playClip, prepareQuestions, QUESTIONS, stopClip } from "./question-voice.ts";
+import { interview } from "./interview.ts";
+import { playClip, QUESTIONS, stopClip } from "./question-voice.ts";
 
 need("consent", () => consent.get().permission === "accepted");
-need("interview", () => interview.get().current !== null);
+need("interview", () => interview.get().proceed !== null);
 
 /** Forgets every answer and empties the fields, as on signing out or going back to the family's students. */
 function drop() {
@@ -40,21 +39,11 @@ onAccount((account) => {
 // Back at the family's students, adding a child or an interview is over: the
 // next one starts from empty fields, not from the last one's answers.
 onShow("home", drop);
-onHide("home", stopClip);
+// The final thank-you belongs only to the screen that follows the questions.
+for (const screen of ["a02", "a04", "a05"]) onHide(screen, stopClip);
 for (const key of QUESTIONS) {
   onShow(`family-${key}`, () => playClip(key));
   onHide(`family-${key}`, stopClip);
 }
 document.addEventListener("visibilitychange", () => { if (document.hidden) stopClip(); });
 window.addEventListener("pagehide", stopClip);
-
-// «Cuéntale a Aule sobre {nombre}», on the home (home.js row).
-document.addEventListener("click", (event) => {
-  const link = (event.target as Element | null)?.closest?.<HTMLElement>("[data-interview]");
-  if (!link) return;
-  const student = (getAccount().students ?? []).find((one) => one.id === link.dataset.interview);
-  if (!student) return;
-  beginInterview(student);
-  prepareQuestions();
-  go("family-likes");
-});
