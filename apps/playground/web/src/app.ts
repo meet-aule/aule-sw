@@ -889,15 +889,18 @@ function setTutorState(state = $("tutor").dataset.state ?? "waiting") {
     line.setAttribute("aria-live", "off");
     write(line, "");
   } else {
-    line.removeAttribute("aria-live");
     if (state === "listening") {
       if (!wanted.mic) key = "ready_to_read";
       else if (manualTurns && !talking && !closingTurn) key = "your_turn";
     }
-    if (line.dataset.cue !== key) line.dataset.cue = key;
-    const language = sessionLanguage();
-    const text = words(`state_${key}`, language);
-    if (line.textContent !== text || line.lang !== language) write(line, text, language);
+    const idle = state === "waiting" || state === "initializing" || (state === "listening" && !talking && !closingTurn);
+    if (line.dataset.cue !== "started" || !idle) {
+      line.removeAttribute("aria-live");
+      if (line.dataset.cue !== key) line.dataset.cue = key;
+      const language = sessionLanguage();
+      const text = words(`state_${key}`, language);
+      if (line.textContent !== text || line.lang !== language) write(line, text, language);
+    }
   }
   // The tutor is speaking for a whole answer; the mouth moves while its voice sounds.
   const pause = state === "speaking" && Number.isFinite(voiceAt) && !voiceSounds;
@@ -1250,6 +1253,7 @@ function stopSteps() {
   stepTimer = undefined;
   stepOnCue = undefined;
   stepShown = ++stepAsked;
+  delete $("avatar-card").dataset.landscape;
   presentCard(null);
   lately = [];
   trustCard = false;
@@ -1304,6 +1308,24 @@ async function engineCall(path: string, id: string, more: { answer?: string; exp
   }
 }
 
+function showLandscape(stage: string) {
+  const card = $("avatar-card");
+  let landscape: string;
+  switch (stage.split(":", 1)[0]) {
+    case "rapport": landscape = "dawn"; break;
+    case "t1": landscape = "forest"; break;
+    case "t2":
+    case "tamizaje": landscape = "river"; break;
+    case "simulacion": landscape = "night"; break;
+    // Keep the last scene while the student pauses, decides or says goodbye.
+    case "ready": case "pausa": case "siguiente": case "finished": case "declined": case "terminada": return;
+    default:
+      delete card.dataset.landscape;
+      return;
+  }
+  if (card.dataset.landscape !== landscape) card.dataset.landscape = landscape;
+}
+
 async function showStep(id: string, given?: EngineStep) {
   const asked = ++stepAsked;
   const step = given ?? (await engineCall("api/step", id));
@@ -1317,6 +1339,7 @@ async function showStep(id: string, given?: EngineStep) {
   }
 
   if (FIRST_MEETING.has(step.stage ?? "")) firstMeeting = true;
+  if (step.stage) showLandscape(step.stage);
   showRoute(step.route ?? []);
   showCard(step.closed ? null : step.card ?? null);
   restoreChoices(step.closed ? null : step.choices);
@@ -2360,7 +2383,7 @@ function tutorMissing() {
  * first line is a status, never hidden, only empty, so that Aule not arriving
  * is said once, and politely; the second is not one.
  */
-function showIntro() {
+function showIntro(starting = false) {
   if (tutorLate) {
     write($("session-title"), recoveryText("missing_title"));
     write($("session-intro"), recoveryText("tutor_missing"));
@@ -2376,6 +2399,21 @@ function showIntro() {
   writeWords($("session-parent"), firstSession && !tutorLate ? "intro_parent" : "");
   // Aule not arriving is the card's first thing to read: its title is set in ink (the style sheet's).
   $("avatar-card").toggleAttribute("data-late", tutorLate);
+  const brief = !firstSession && !tutorLate;
+  $("avatar-card").toggleAttribute("data-brief", brief);
+  if (brief && starting) {
+    const joined = room;
+    const line = $("tutor-state");
+    // The heading already names the session for screen readers.
+    line.setAttribute("aria-live", "off");
+    line.dataset.cue = "started";
+    write(line, recoveryText("started"));
+    setTimeout(() => {
+      if (room !== joined || line.dataset.cue !== "started") return;
+      delete line.dataset.cue;
+      setTutorState();
+    }, 2400);
+  }
 }
 
 // «Mostrar mi tarea» in two steps (D31). First the camera turns on and the stage
@@ -2765,7 +2803,7 @@ async function join(session: Session, signal: AbortSignal, { resumed = false } =
   setTutorState("waiting");
   // Until the tutor is in, after a while, the page says Aule did not arrive.
   tutorTimer = setTimeout(tutorMissing, TUTOR_WAIT_MS);
-  showIntro();
+  showIntro(!resumed);
   room.remoteParticipants.forEach(watchTutor);
   sessionId = session.session_id ?? null;
   startClock(session.expiresInSeconds, session.optionalSeconds);
@@ -3379,6 +3417,7 @@ function teardown({ quiet = false } = {}) {
   homework.reset();
   homeworkReady = false;
   stopSteps();
+  delete $("tutor-state").dataset.cue;
   delete $("stage").dataset.rightSounds;
   delete $("stage").dataset.notYetSounds;
   answerStreak = 0;

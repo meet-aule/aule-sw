@@ -637,11 +637,25 @@ test("Actualizar pizarra leaves a step being gone over for the newest drawing, d
   assert.deepEqual(page.asked, []);
 });
 
+test("the landscape follows the activity, stays through pauses and returns to the mountains for correction", () => {
+  const card = { dataset: {} as { landscape?: string } };
+  const show = runInNewContext(`${source("showLandscape")}\nshowLandscape`, { $: () => card });
+  for (const [stage, scene] of [
+    ["rapport", "dawn"], ["t1", "forest"], ["ready", "forest"], ["t2", "river"], ["finished", "river"],
+    ["etapa1:2:teoria", undefined], ["tamizaje:3", "river"], ["etapa2:3:1", undefined],
+    ["simulacion:1", "night"], ["pausa", "night"], ["simulacion:2", "night"], ["correccion:1", undefined],
+  ]) {
+    show(stage);
+    assert.equal(card.dataset.landscape, scene, stage);
+  }
+});
+
 // Regression: #672. Neither a late poll nor a closed step may bring back a stale exercise.
 test("a look at the step that arrives after a later one is not shown: the card never steps back", async () => {
   // Every look the page was given, by the card's title, and each request for the step still open.
   const shown: (string | null)[] = [];
-  const asked: ((step: { card: typeof PIZZA | null } | null) => void)[] = [];
+  const asked: ((step: { card: typeof PIZZA | null; stage?: string } | null) => void)[] = [];
+  const avatar = { dataset: {} as { landscape?: string } };
   const showStep = runInNewContext(
     `let sessionId = "s1", stepAsked = 0, stepShown = 0, firstMeeting = false;
     const FIRST_MEETING = new Set();
@@ -651,17 +665,19 @@ test("a look at the step that arrives after a later one is not shown: the card n
     function stopSteps() { shown.push("stopped"); }
     const tutorGone = { check() { shown.push("platform asked"); } };
     function showCard(card) { shown.push(card?.title ?? null); }
+    ${source("showLandscape")}
     ${source("showStep")}
     showStep`,
-    { shown, asked },
+    { shown, asked, $: () => avatar },
   );
   // A poll asked for while PIZZA is on the card, still on its way when the answer typed on the
   // card comes back with the next exercise.
   const late = showStep("s1");
-  await showStep("s1", { card: CAKE });
+  await showStep("s1", { card: CAKE, stage: "simulacion:1" });
   assert.deepEqual(shown, [CAKE.title]);
-  asked.shift()!({ card: PIZZA });
+  asked.shift()!({ card: PIZZA, stage: "tamizaje:2" });
   await late;
+  assert.equal(avatar.dataset.landscape, "night");
   assert.deepEqual(shown, [CAKE.title], "the exercise already answered does not come back");
   // The looks that follow are shown as before, the end of the engine's session too.
   const next = showStep("s1");
@@ -733,13 +749,14 @@ test("following a session's steps trusts the card on screen only for a session c
 test("step reads coalesce tutor cues, keep a periodic fallback and stop on leave", async () => {
   const reads: (() => void)[] = [];
   const timers = new Map<number, () => void>();
+  const avatar = { dataset: {} as { landscape?: string } };
   const page = {
     presentCard: (card: unknown) => assert.equal(card, null),
     showStep: () => new Promise<void>(resolve => reads.push(resolve)),
     STEP_POLL_MS: 3000,
     setTimeout: (ask: () => void, ms: number) => { timers.set(ms, ask); return ms; },
     clearTimeout: (ms: number) => timers.delete(ms),
-    $: () => ({ hidden: false }),
+    $: (id: string) => id === "avatar-card" ? avatar : { hidden: false },
   };
   const control = runInNewContext(`
     let stepOnCue, stepTimer, stepAsked = 0, stepShown = 0;
@@ -763,7 +780,9 @@ test("step reads coalesce tutor cues, keep a periodic fallback and stop on leave
   control.cue();
   assert.deepEqual([...timers.keys()], [200]);
   timers.get(200)!();
+  avatar.dataset.landscape = "night";
   control.stop();
+  assert.equal(avatar.dataset.landscape, undefined);
   reads.shift()!();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(timers.size, 0);
