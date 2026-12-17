@@ -327,7 +327,7 @@ export default {
     name_refused: "Aule no puede usar ese nombre con un niño. Escribe otro: su nombre o un apodo.",
     grade_label: "¿En qué grado está?",
     grade_choose: "Elige su grado",
-    grade_later: "Prefiero decirlo después",
+    grade_error: "El grado es obligatorio.",
     later: "Empezar más tarde",
     start: "Empezar su primera sesión",
     done: "Listo. Aule ya conoce a {name}.",
@@ -479,7 +479,6 @@ export default {
   editor: {
     title: "Configurar a {name}",
     name_label: "Su nombre o apodo",
-    grade: "¿En qué grado está?",
     relationship: "¿Qué eres de {name}?",
     prefer_not: "Prefiero no decirlo",
     subjects: "Asignaturas que quieres reforzar",

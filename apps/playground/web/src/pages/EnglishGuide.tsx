@@ -15,7 +15,7 @@ export function EnglishGuide() {
         <ol>
           <li>Open <a href="./">playground.meetaule.com/session</a> in the browser of a phone, a tablet or a computer.</li>
           <li>Sign in with your Google account or with your email (we send you a six-digit code). No password needed. For a new account, we ask for your name on the same screen after checking the code.</li>
-          <li>Give your consent and write the name they like to be called and, if you like, their grade.</li>
+          <li>Give your consent, enter their preferred name and choose their grade.</li>
           <li>Tap <span lang="es">«Empezar su primera sesión»</span> (start their first session) and hand the phone or the computer to your child: the screen asks them <span lang="es">«¿Eres tú?»</span> (is this you?).</li>
         </ol>
         <p>

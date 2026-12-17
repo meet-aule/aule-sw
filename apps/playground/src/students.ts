@@ -8,7 +8,7 @@ import { PlatformError, platform, type Session, type SessionLanguages } from "./
 import { localeOf } from "../web/src/i18n.ts";
 import {
   INTERESTS, MAX_INTERESTS, GRADES, TONES, MASCOTS, SUBJECTS, OBJECTIVE_KINDS, RELATIONSHIPS, END_REASONS,
-  type Student, type Profile, type Subject, type Objective, type SchoolMethods, type Mascot, type Known, type SessionFacts,
+  type Student, type Profile, type Grade, type Subject, type Objective, type SchoolMethods, type Mascot, type Known, type SessionFacts,
 } from "../web/src/contracts/student.ts";
 export {
   GRADES, TONES, MASCOTS, SUBJECTS, OBJECTIVE_KINDS, RELATIONSHIPS, END_REASONS,
@@ -70,6 +70,7 @@ function texts(value: unknown, most: number, longest: number): string[] | null {
 }
 
 type Preferences = Pick<Profile, "interests" | "tone" | "note">;
+type GradedProfile = Profile & { grade: Grade };
 
 /** The three answers from the home. A partial save cannot change any other field. */
 export function preferencesFrom(body: Record<string, unknown>): Preferences | null {
@@ -82,9 +83,9 @@ export function preferencesFrom(body: Record<string, unknown>): Preferences | nu
 }
 
 /** The profile in what the page sent, or null when any part of it is not one. */
-export function profileFrom(body: Record<string, unknown>): Profile | null {
+export function profileFrom(body: Record<string, unknown>): GradedProfile | null {
   const name = typeof body.name === "string" ? body.name.trim() : "";
-  const grade = absent(body.grade) ? null : oneOf(GRADES, body.grade);
+  const grade = oneOf(GRADES, body.grade);
   const interests = texts(body.interests, MAX_INTERESTS, MAX_INTEREST_CHARS);
   const tone = body.tone === undefined ? "calido" : oneOf(TONES, body.tone);
   const note = body.note === undefined ? "" : typeof body.note === "string" ? body.note.trim() : null;
@@ -97,7 +98,7 @@ export function profileFrom(body: Record<string, unknown>): Profile | null {
   if (
     !name ||
     name.length > MAX_NAME_CHARS ||
-    (grade === null && !absent(body.grade)) ||
+    grade === null ||
     interests === null ||
     tone === null ||
     note === null ||
@@ -274,7 +275,7 @@ export async function createStudent(
   settings: Settings,
   token: string,
   familyId: string,
-  profile: Profile,
+  profile: GradedProfile,
   locale?: string,
 ): Promise<{ id: string; name: string }> {
   const created = (await platform(
@@ -304,7 +305,7 @@ export async function createStudent(
  * not show (the year of birth, the team's notes) is kept as it was, and a
  * consent is recorded only when the page answered it and the answer changed.
  */
-export async function saveStudent(settings: Settings, token: string, id: string, changes: Profile | Preferences): Promise<Student> {
+export async function saveStudent(settings: Settings, token: string, id: string, changes: GradedProfile | Preferences): Promise<Student> {
   const kept = await fetchChild(settings, token, id);
   let profile: Profile;
   if ("name" in changes) {

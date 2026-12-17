@@ -36,7 +36,7 @@ async function authorize(page: Page) {
   await page.locator("#keep-no").press("Enter");
 }
 
-test("name feedback, the optional grade and Enter start the same single profile", async ({ page }) => {
+test("name feedback, the required grade and Enter start the same single profile", async ({ page }) => {
   // Older Safari delivers a submit event without the button that sent it.
   await page.addInitScript(() => {
     Object.defineProperty(SubmitEvent.prototype, "submitter", { configurable: true, get: () => null });
@@ -47,7 +47,7 @@ test("name feedback, the optional grade and Enter start the same single profile"
   const note = page.locator("#child-name-typed");
   const grade = page.locator("#child-grade");
   await expect(grade).toHaveValue("");
-  await expect(grade.locator("option")).toHaveCount(13);
+  await expect(grade.locator("option")).toHaveCount(12);
   await name.press("Enter");
   await expect(page.locator("#child-name-error")).toBeVisible();
   await expect(name).toBeFocused();
@@ -63,7 +63,14 @@ test("name feedback, the optional grade and Enter start the same single profile"
   expect(writes).toEqual([]);
   await name.fill("Mati_Luz");
   await expect(note).toHaveText("Will be saved as: Mati Luz");
+  await name.press("Enter");
+  await expect(grade).toBeFocused();
+  await expect(grade).toHaveAttribute("aria-invalid", "true");
+  await expect(grade).toHaveAccessibleDescription("Grade is required.");
+  expect(writes).toEqual([]);
   await grade.selectOption("P3");
+  await expect(grade).not.toHaveAttribute("aria-invalid", "true");
+  await expect(grade).not.toHaveAttribute("aria-describedby");
   await name.dispatchEvent("keydown", { key: "Enter", isComposing: true });
   expect(writes).toEqual([]);
   try {
@@ -106,14 +113,17 @@ test("a plan with no sessions saves a cleaned paste, and a failed save can be re
     input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertFromPaste" }));
   });
   await expect(page.locator("#child-name-typed")).toContainText("invisible characters");
-  await page.locator("#child-grade").selectOption("later");
+  await save.click();
+  await expect(page.locator("#child-grade")).toBeFocused();
+  expect(writes).toEqual([]);
+  await page.locator("#child-grade").selectOption("S5");
   await save.click();
   await expect(page.locator("#message")).toContainText("Aule can't use that name");
   await expect(save).toBeEnabled();
   await save.click();
   await expect(page.locator('section[data-screen="home"]')).toBeVisible();
   expect(writes).toHaveLength(2);
-  for (const body of writes) expect(body).toMatchObject({ name: "Mati", grade: null });
+  for (const body of writes) expect(body).toMatchObject({ name: "Mati", grade: "S5" });
 });
 
 test("Back keeps an unfinished name and grade until the family returns home", async ({ page }) => {
@@ -216,6 +226,7 @@ test("a late save cannot clear a fresh draft or hand the new visit to the child"
   const name = page.locator("#child-name");
   try {
     await name.fill("Luz");
+    await page.locator("#child-grade").selectOption("P2");
     await page.locator("#child-start").click();
     await expect.poll(() => writes.length).toBe(1);
     await page.goBack();
@@ -228,6 +239,8 @@ test("a late save cannot clear a fresh draft or hand the new visit to the child"
     first.resolve();
     await returned;
     await expect(name).toHaveValue("Ana");
+    await expect(page.locator("#child-grade")).toHaveValue("");
+    await page.locator("#child-grade").selectOption("S1");
     await page.locator("#child-later").click();
     await expect(page.locator('section[data-screen="home"]')).toBeVisible();
     expect(writes.map((body) => body.name)).toEqual(["Luz", "Ana"]);
@@ -240,6 +253,7 @@ test("an expired sign-in clears the profile draft, in the tab too, and returns t
   const writes = await openName(page, "free", async () => "not_signed_in");
   await page.route("**/api/account", (route) => route.fulfill({ json: { signed_in: false, providers: ["email"] } }));
   await page.locator("#child-name").fill("Luz");
+  await page.locator("#child-grade").selectOption("P1");
   await page.locator("#child-later").click();
   await expect(page.locator('section[data-screen="p01"]')).toBeVisible();
   await expect(page.locator("#child-name")).toHaveValue("");

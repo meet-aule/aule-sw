@@ -277,6 +277,30 @@ test("sign-out stays at the foot of the sidebar while the links or the page scro
   await expect(page.locator("#team-panel")).toBeInViewport({ ratio: 1 });
 });
 
+test("a family can open an older profile without a grade and must choose one to save it", async ({ page }) => {
+  await signedIn(page);
+  const writes: unknown[] = [];
+  await page.route("**/api/student/save", (route) => {
+    writes.push(route.request().postDataJSON());
+    return route.fulfill({ json: { id: "synthetic" } });
+  });
+  await page.goto("./?lang=es");
+  await page.getByRole("button", { name: "Configurar a Alex" }).click();
+  const grade = page.locator("#student-grade");
+  await expect(grade).toHaveValue("");
+  await expect(grade).not.toHaveAttribute("aria-invalid", "true");
+  await page.locator("#save-student").click();
+  await expect(grade).toBeFocused();
+  await expect(grade).toHaveAccessibleDescription("El grado es obligatorio.");
+  expect(writes).toEqual([]);
+  await grade.selectOption("S2");
+  await expect(grade).not.toHaveAttribute("aria-invalid", "true");
+  await expect(grade).not.toHaveAttribute("aria-describedby");
+  await page.locator("#save-student").click();
+  await expect(page.locator("#home-title")).toBeVisible();
+  expect(writes).toEqual([expect.objectContaining({ student_id: "synthetic", grade: "S2" })]);
+});
+
 test("a student's settings stay under «Inicio», and starting to study hides the sidebar", async ({ page }) => {
   await signedIn(page);
   await page.goto("./");

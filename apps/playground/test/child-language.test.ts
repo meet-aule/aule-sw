@@ -9,7 +9,7 @@ import { runInNewContext } from "node:vm";
 const save = functionSource(await pageScript("screens/ChildName/save.ts"), "saveChild");
 
 /** Runs saveChild with the page in `pageLanguage` and returns what it asked the server to make. */
-async function made(pageLanguage: string) {
+async function made(pageLanguage: string, grade = "P4") {
   type Student = { name: string; language?: string };
   const sent: { path: string; body: Student }[] = [];
   const page = runInNewContext(`${save}; saveChild`, {
@@ -30,11 +30,15 @@ async function made(pageLanguage: string) {
     nameAnswer: () => "",
     sessionClosed: () => "",
   });
-  await page("Sam", "P4", false, () => true);
+  await page("Sam", grade, false, () => true);
   return sent.find((call) => call.path === "api/student")?.body;
 }
 
 test("a student made in the onboarding has its sessions in the page's language", async () => {
   assert.equal((await made("en"))?.language, "en");
   assert.equal((await made("es"))?.language, "es");
+});
+
+test("the onboarding never sends an empty or unrecognised grade, even when starting later", async () => {
+  for (const grade of ["", "later", "P7"]) assert.equal(await made("es", grade), undefined);
 });

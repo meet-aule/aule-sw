@@ -58,7 +58,7 @@ export type ObjectiveKind = (typeof OBJECTIVE_KINDS)[number];
 
 export type Profile = {
   name: string;
-  /** Not asked for by default: a family may leave it out. */
+  /** Older profiles may have no grade. Creating or editing a profile requires one. */
   grade: Grade | null;
   language: Language;
   interests: string[];

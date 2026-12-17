@@ -512,7 +512,7 @@ test("a new student's consents go with the locale the guardian read them in: one
     fetch(`http://127.0.0.1:${(linked.address() as AddressInfo).port}/playground/api/student`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: `aule_guardian=${"ef".repeat(32)}` },
-      body: JSON.stringify({ consent: true, name: "Mati", remembers: false, keeps_transcripts: false, consent_locale: consentLocale }),
+      body: JSON.stringify({ consent: true, name: "Mati", grade: "P3", remembers: false, keeps_transcripts: false, consent_locale: consentLocale }),
     });
   try {
     // As P04 was read: Spanish or English. Sent by no page, the platform records its own (es-PE).

@@ -2,6 +2,7 @@
 // Only a draft begun before sign-in can use this tab's sessionStorage (D34).
 // A signed-in family's answers and the optional memory choice stay in memory.
 
+import { GRADES } from "./contracts/student.ts";
 import { LANGUAGES, localeOf } from "./i18n.ts";
 import type { Store } from "./store.ts";
 import { NICKNAME_MAX } from "./typed.ts";
@@ -10,8 +11,6 @@ import { NICKNAME_MAX } from "./typed.ts";
 const KEY = "aule.new-child";
 // The locales a consent is read in: one of the page's languages'.
 const LOCALES: readonly string[] = Object.keys(LANGUAGES).map((language) => localeOf(language));
-// A bound on the grade read back: the name screen's list has no longer value, and shows only one it has.
-const GRADE_MAX = 8;
 
 /** A child being added, as the page holds it until the name is saved. */
 export type Draft = {
@@ -23,7 +22,7 @@ export type Draft = {
   locale: string | null;
   /** p10-name's field, as typed. */
   name: string;
-  /** p10-name's grade list: a grade's code, «later», or "" for none chosen. */
+  /** A school grade code, or "" until the family picks one. */
   grade: string;
   /** Set when consent is submitted signed out. Cleared on sign-in or withdrawal. */
   begunSignedOut: boolean;
@@ -64,7 +63,7 @@ export function draftFrom(text: string | null): Draft | null {
     keep: null,
     locale,
     name: typeof name === "string" && name.length <= NICKNAME_MAX ? name : "",
-    grade: typeof grade === "string" && grade.length <= GRADE_MAX ? grade : "",
+    grade: GRADES.find((code) => code === grade) ?? "",
     begunSignedOut: true,
   };
 }

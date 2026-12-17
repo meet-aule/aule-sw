@@ -8,7 +8,7 @@ import { call, nameAnswer, say, sessionClosed } from "../../students.ts";
 /** Saves the new profile after consent. A response from a form the family left cannot navigate a new visit. */
 export async function saveChild(name: string, grade: string, start: boolean, stillCurrent: () => boolean) {
   const { permission, keep, locale } = consent.get();
-  if (permission !== "accepted") return;
+  if (permission !== "accepted" || !GRADES.includes(grade)) return;
   say("");
   let made;
   try {
@@ -17,8 +17,7 @@ export async function saveChild(name: string, grade: string, start: boolean, sti
       // The language the guardian read it in, recorded with their answers.
       ...(locale ? { consent_locale: locale } : {}),
       name,
-      // The optional grade: «Prefiero decirlo después», or none chosen, is none.
-      grade: GRADES.includes(grade) ? grade : null,
+      grade,
       // Sessions in the language the family is using the page in; Settings changes it later.
       language: language(),
       interests: [],

@@ -57,7 +57,7 @@ export const SCREENS: Readonly<Record<string, Screen>> = {
   "family-likes": { code: "O02", name: "Queremos conocer un poco más a tu hijo", nodes: ["974:1259", "974:1531"], surface: "paper", auth: "in", progress: [2, 1], back: "home", needs: "interview" },
   "family-expect": { code: "", name: "Qué esperas de Aule", nodes: ["161:2101", "160:1374", "160:1392"], surface: "paper", auth: "in", progress: [2, 2], back: "family-likes", needs: "interview" },
   "family-tone": { code: "", name: "Cómo le habla Aule", nodes: ["161:2101", "160:1374", "160:1392"], surface: "paper", auth: "in", progress: [2, 3], back: "family-expect", needs: "interview" },
-  // The name, an optional grade, and the first session, in the place of the device's S18 and after S16 (D34).
+  // The name, school grade and first session, in the place of the device's S18 and after S16 (D34).
   "p10-name": { code: "", name: "¿Cómo lo llamamos?", nodes: ["617:988", "160:1469", "160:1909", "161:2101", "160:1355", "160:1392"], surface: "paper", auth: "any", progress: [1, 3], back: "p04-keep", needs: "consent" },
   p14: { code: "L04", name: "Revisa tu correo", nodes: ["160:1688", "160:1948"], surface: "paper", auth: "out", progress: null, back: "p03", needs: "email" },
   p15: { code: "", name: "Escríbenos", nodes: ["161:2101", "160:1392"], surface: "paper", auth: "out", progress: null, back: "p14" },
