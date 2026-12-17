@@ -115,6 +115,15 @@ test("on a 375 px phone Aule's card, the board, the conversation and the bar to 
   expect(bottom(talk)).toBeLessThanOrEqual(812);
   expect(tab.height).toBe((await page.evaluate(() => matchMedia("(pointer: coarse)").matches)) ? 44 : 34);
   expect(bottom(tab)).toBeLessThanOrEqual(chat.y);
+  // Even on a phone, a talk tip floats on the board without taking a row from the chat.
+  const tip = page.locator("#talk-coach");
+  await tip.evaluate((line) => { line.textContent = "Déjalo pulsado mientras hablas."; });
+  const hint = await box(page, "#talk-coach");
+  expect(Math.round(hint.y - board.y)).toBe(12);
+  expect(hint.x).toBeGreaterThanOrEqual(board.x + 15);
+  expect(right(hint)).toBeLessThanOrEqual(right(board) - 15);
+  expect(await box(page, ".session-chat")).toEqual(chat);
+  expect(await box(page, "#talk")).toEqual(talk);
   // «Terminar» is not on the screen: «Salir», among the tools, presses it.
   await expect(page.locator("#end")).toBeHidden();
   // Regression: #587, Aule's latest line started a pixel under «Terminar», which was drawn over

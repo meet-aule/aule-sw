@@ -85,7 +85,7 @@ session with no exercise, and `--state camera` the camera while the student
 aims it, opened from the board's tools. `--words` gives the exercise no
 drawing, so the board over its card is empty, and `--open` an open
 microphone, with its switch in place of the talk bar. `--returning` is a session that is not a first run (no first-run
-lines, no coach above the talk bar),
+lines, no talk tip on the board),
 `--also` adds the sizes around the required ones, `--only <size>` runs one,
 `--webkit` runs in Playwright's WebKit, and `--public <folder>` measures
 another copy of `public/`, for a before and after. Look at the pictures before saying a size

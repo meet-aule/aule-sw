@@ -56,7 +56,10 @@ export function LiveSession() {
                top of the board and moves nothing (D58). Under a camera's problem, what an adult can do:
                smaller, and not live, since the line above is (D33). */}
           <div className="session-notice">
-            <div className="session-message" data-message=""></div>
+            <div className="session-message" data-message="">
+              {/* Figma: web-only state of the talk button (D27). Its tip uses this spot while the alert line is free. */}
+              <p id="talk-coach" className="talk-coach" role="status"></p>
+            </div>
             <p className="device-note session-help" id="session-help"></p>
           </div>
           <div className="work">
@@ -215,13 +218,10 @@ export function LiveSession() {
       </div>
 
       {/* Under the board, one wide bar to talk (D58). The device does not listen all the time: a turn lasts
-           while the bar is held, or the space bar.
-           Figma: web-only state of the talk button: the coach line above it on a first run, and a hint
-           after a tap; inside it, while it is held, a bar with the level of the microphone, measured in
-           this browser. */}
+           while the bar is held, or the space bar. Inside it, while it is held, a bar with the level
+           of the microphone, measured in this browser. */}
       <div className="session-actions">
         <button type="button" className="compact" id="enable-playback" hidden></button>
-        <p id="talk-coach" className="talk-coach" role="status"></p>
         <button type="button" id="talk" className="talk" hidden aria-pressed="false" aria-keyshortcuts="Space">
           <span className="icon" data-icon="mic" aria-hidden="true"></span>
           <span id="talk-label">Mantén pulsado para hablar</span>
