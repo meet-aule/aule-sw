@@ -142,42 +142,6 @@ html[data-screen="p03"] main {
   overflow-wrap: anywhere;
 }
 
-/* From a campaign's link (D60, the Figma's D01 1199:2): the title is a sentence, set as the
-   code step's is; then «Cómo funciona», a copper label over four numbered steps, read from
-   the left in a block as wide as its longest line and centred under the title; and under
-   the card, that it is free. */
-
-.campaign-how {
-  width: fit-content;
-  max-width: min(100%, 600px);
-  margin-top: 28px;
-  text-align: start;
-}
-
-.campaign-how h3 {
-  margin: 0;
-  font: 600 14px/20px var(--sans);
-  color: var(--copper);
-}
-
-.campaign-how ol {
-  display: grid;
-  gap: 14px;
-  margin: 14px 0 0;
-  padding: 0 0 0 32px;
-  list-style: decimal;
-}
-
-.campaign-how li {
-  font: 400 16px/1.45 var(--sans);
-  color: var(--ink);
-}
-
-.campaign-how li::marker {
-  font: 400 18px var(--serif);
-  color: var(--copper);
-}
-
 .entry-free {
   margin-top: 16px;
   text-align: center;

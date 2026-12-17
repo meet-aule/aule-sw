@@ -38,16 +38,3 @@ export function shownWays(ways: Ways, opened: Opened, providers: readonly CodePr
  * while a new family can start at once (a closed beta puts it on the waiting list).
  */
 export const saysFree = (opened: Opened) => opened.campaign && !opened.returning && !opened.closedBeta;
-
-/**
- * The keys of the campaign's words that change with where it was opened: where the session is not said to be free
- * (saysFree), neither its eyebrow nor its title says so; in Facebook's or Instagram's browser the first step names
- * the email alone, since Google's row is hidden there. Pure.
- */
-export function campaignKeys(opened: Opened) {
-  return {
-    eyebrow: saysFree(opened) ? "campaign.eyebrow" : "campaign.eyebrow_back",
-    title: saysFree(opened) ? "campaign.title" : "campaign.title_back",
-    step_1: opened.social ? "campaign.step_1_email" : "campaign.step_1",
-  };
-}
