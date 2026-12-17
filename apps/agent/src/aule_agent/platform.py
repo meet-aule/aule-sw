@@ -59,8 +59,13 @@ MAX_NAME_CHARS = 40
 # child keeps returning to does not flood the reports; the categories only the
 # team is told of (safety.TEAM_ONLY) are part of the topic too.
 FLAG_COOLDOWN_SECONDS = 300.0
+# Each try at sending a flag; a flag that was not taken is tried again after a
+# pause, as turns are, until the platform takes it or refuses it for good.
 FLAG_TIMEOUT_SECONDS = 2.0
-MAX_FLAGS_IN_FLIGHT = 4
+FLAG_RETRY_SECONDS = 1.0
+# Flags waiting while the platform is unreachable. Past this a flag is dropped,
+# unless only the team is told of it (safety.TEAM_ONLY): that one always waits.
+MAX_PENDING_FLAGS = 20
 
 # What the platform answers, on the calls that speak for the whole session,
 # when the session is over for it: it has ended, or the agent's token is no
@@ -167,7 +172,14 @@ class Platform:
         self._written: list[Reply] = []
         self._clock = clock
         self._flagged_at: dict[tuple[str, str, str, tuple[str, ...]], float] = {}
-        self._flags: set[asyncio.Task[None]] = set()
+        # The flags not yet taken by the platform, oldest first, each with its
+        # number in the session (seq), which the platform keeps once; the one
+        # task that sends them; and whether the session is ending, when
+        # ``end`` sends them itself.
+        self._pending_flags: list[dict[str, Any]] = []
+        self._next_flag_seq = 0
+        self._flag_sender: asyncio.Task[None] | None = None
+        self._ending = False
         self._http_session: aiohttp.ClientSession | None = None
         self._pending: list[dict[str, Any]] = []
         self._next_seq = 0
@@ -500,7 +512,8 @@ class Platform:
         """Queues the report of a turn a safety gate stopped. Never waits, never raises.
 
         Only the fixed vocabulary of ``safety`` is sent; anything else is a bug
-        in the caller and is dropped rather than forwarded.
+        in the caller and is dropped rather than forwarded. A queued flag is
+        sent until the platform takes it, also as the session ends.
         """
         categories = list(dict.fromkeys(categories))
         if (
@@ -514,27 +527,59 @@ class Platform:
         # A new turn may beat the report of a care response to the platform.
         self._cared |= action in ("support", "adult_help")
         key = (gate, action, categories[0], tuple(c for c in categories if c in TEAM_ONLY))
+        team = key[3] != ()
         last = self._flagged_at.get(key)
         cooling = last is not None and self._clock() - last < FLAG_COOLDOWN_SECONDS
-        if cooling or len(self._flags) >= MAX_FLAGS_IN_FLIGHT:
+        if cooling:
+            return
+        if len(self._pending_flags) >= MAX_PENDING_FLAGS and not team:
+            logger.warning(
+                "flag dropped: too many waiting", extra={"waiting": len(self._pending_flags)}
+            )
             return
         self._flagged_at[key] = self._clock()
-        task = asyncio.create_task(self._send_flag(key, categories))
-        self._flags.add(task)
-        task.add_done_callback(self._flags.discard)
-
-    async def _send_flag(
-        self, key: tuple[str, str, str, tuple[str, ...]], categories: list[str]
-    ) -> None:
-        answer = await self._call(
-            "POST",
-            "/v1/agent/session/flags",
-            {"gate": key[0], "action": key[1], "categories": categories},
-            FLAG_TIMEOUT_SECONDS,
+        self._pending_flags.append(
+            {"seq": self._next_flag_seq, "gate": gate, "action": action, "categories": categories}
         )
-        if answer is None:
-            # A flag that did not arrive does not use up the cooldown.
-            self._flagged_at.pop(key, None)
+        self._next_flag_seq += 1
+        # One sender at a time, so a flag is never sent by two at once. A
+        # sender that has just finished counts as gone, so this flag is not
+        # left waiting for the next one. Once the session ends, ``end`` sends.
+        if not self._ending and (self._flag_sender is None or self._flag_sender.done()):
+            self._flag_sender = asyncio.create_task(self._send_flags())
+
+    async def _send_flags(self) -> None:
+        """Sends the waiting flags, oldest first, each until the platform takes
+        it or refuses it for good. Runs while there is one, also one queued
+        while it runs."""
+        while self._pending_flags:
+            if not await self._send_first_flag():
+                await asyncio.sleep(FLAG_RETRY_SECONDS)
+
+    async def _send_first_flag(self) -> bool:
+        """One try at the oldest waiting flag: True when it is done with, taken
+        by the platform or refused for good, and False when it waits for
+        another try. Also for a session the platform no longer serves: what a
+        gate stopped is what the team must hear of."""
+        flag = self._pending_flags[0]
+        try:
+            async with asyncio.timeout(FLAG_TIMEOUT_SECONDS):
+                await self._send("POST", "/v1/agent/session/flags", flag, FLAG_TIMEOUT_SECONDS)
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:  # the tutor never stops because of the platform
+            status = error.status if isinstance(error, Refused) else None
+            logger.warning(
+                "flag not taken", extra={"error": type(error).__name__, "status": status}
+            )
+            # A refusal for good (a malformed flag, a session that is over)
+            # would be refused again: it is not tried twice. A timeout, an
+            # outage or the platform being busy is tried again.
+            if status is None or status >= 500 or status in (408, 429):
+                return False
+        # This flag, by its number: never another one in its place.
+        self._pending_flags = [kept for kept in self._pending_flags if kept["seq"] != flag["seq"]]
+        return True
 
     async def report_once(self) -> str | None:
         """Sends a snapshot in bounded batches and returns the newest guidance."""
@@ -625,19 +670,26 @@ class Platform:
         """Reports what is left and closes the session, with the agent's own
         numbers about it (how long it lasted, what the model used) and the
         name of the provider that heard it."""
+        # Flags first, also for a session the platform refused already: what a
+        # gate stopped is what the team must hear of. Tried at once, not after
+        # the sender's pause, and for a bounded time; one a gate raises
+        # meanwhile goes too. A flag the sender was sending is sent again with
+        # its number, which the platform keeps once.
+        self._ending = True
+        if self._flag_sender is not None:
+            self._flag_sender.cancel()
+            await asyncio.gather(self._flag_sender, return_exceptions=True)
+        try:
+            async with asyncio.timeout(END_FLUSH_TIMEOUT_SECONDS):
+                await self._send_flags()
+        except TimeoutError:
+            logger.warning(
+                "session ended with unsent flags", extra={"flags": len(self._pending_flags)}
+            )
         if self.gone:
-            # Refused already: nothing to flush and nobody to tell.
-            for task in self._flags:
-                task.cancel()
-            await asyncio.gather(*self._flags, return_exceptions=True)
+            # Refused already: no turns to flush and nobody to tell.
             await self._close()
             return
-        if self._flags:
-            # Flags are best effort; the end of a session does not wait long for them.
-            _, late = await asyncio.wait(self._flags, timeout=FLAG_TIMEOUT_SECONDS)
-            for task in late:
-                task.cancel()
-            await asyncio.gather(*late, return_exceptions=True)
         try:
             async with asyncio.timeout(END_FLUSH_TIMEOUT_SECONDS):
                 while self._pending:
