@@ -81,7 +81,8 @@ export function LiveSession() {
               <h3 className="camera-title" id="camera-title">Toma la foto</h3>
               <p className="camera-aim" id="camera-aim" role="status" tabIndex={-1}></p>
               <div className="camera-view" id="camera-view" hidden>
-                <video id="camera" autoPlay muted playsInline></video>
+                {/* LiveKit starts playback on attach. An empty autoplay video loads WebKit controls even at sign-in. */}
+                <video id="camera" preload="none" muted playsInline></video>
               </div>
               <button type="button" className="ink-button send" id="cam-send" hidden>Listo</button>
               <button type="button" className="ink-link" id="cam-cancel" hidden>Cancelar</button>
