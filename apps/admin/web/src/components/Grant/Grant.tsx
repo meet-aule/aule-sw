@@ -7,6 +7,7 @@ import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "rea
 
 import { dialogName, get, post, reason, statusOf } from "../../api.ts";
 import { TIER_ID } from "../../labels.ts";
+import { ui } from "../../language.ts";
 import type { Standing, Tier } from "../../platform.ts";
 import { Message, panel } from "../Page/Page.tsx";
 import styles from "./Grant.module.css";
@@ -60,25 +61,25 @@ export function useGrants(say: Say): { grants: Grants; dialog: ReactNode } {
   const grants: Grants = {
     grant: (family, done) => setGranting({ family, done }),
     ungrant: (family, done) =>
-      confirmed(`¿Quitar el plan regalado a ${dialogName(family.name)}?`, "ungrant", family, "No se pudo quitar el plan. Inténtalo otra vez.", done, say),
+      confirmed(ui.confirmRevoke(dialogName(family.name)), "ungrant", family, ui.revokeFailed, done, say),
     acceptBeta: (family, done) =>
       confirmed(
-        `¿Aceptar a ${dialogName(family.name)} en la beta?\n\nSi la beta está cerrada, saldrá de la lista de espera. Se mantienen los límites de su plan.`,
+        ui.confirmBeta(dialogName(family.name)),
         "beta",
         family,
-        "No se pudo aceptar a la familia en la beta. Inténtalo otra vez.",
+        ui.acceptFailed,
         done,
         say,
       ),
     removeBeta: (family, done) =>
       confirmed(
-        `¿Quitar a ${dialogName(family.name)} de la beta?\n\nMientras la beta esté cerrada, vuelve a la lista de espera desde su próxima sesión.`,
+        ui.confirmRemoveBeta(dialogName(family.name)),
         "unbeta",
         family,
-        "No se pudo quitar a la familia de la beta. Inténtalo otra vez.",
+        ui.removeBetaFailed,
         done,
         say,
-        "Esta familia paga un plan: no se puede quitar de la beta mientras lo pague.",
+        ui.paidFamily,
       ),
   };
   return { grants, dialog: <GrantDialog granting={granting} closed={() => setGranting(null)} say={say} /> };
@@ -164,7 +165,7 @@ function GrantDialog({ granting, closed, say }: { granting: Granting | null; clo
     const typed = days.current?.value.trim() ?? "";
     const count = /^\d{1,3}$/.test(typed) ? Number(typed) : NaN;
     if (!(count >= 1 && count <= MAX_DAYS)) {
-      wrong(`Escribe los días, un número entero de 1 a ${MAX_DAYS}.`);
+      wrong(ui.invalidDays(MAX_DAYS));
       return days.current?.focus();
     }
     const tierId = tiers.length === 0 ? "" : (tier.current?.value ?? "");
@@ -178,7 +179,7 @@ function GrantDialog({ granting, closed, say }: { granting: Granting | null; clo
       await done();
     } catch (failure) {
       if (reason(failure) === "signed_out") return;
-      setSaid(statusOf(failure) === 400 ? "El servidor no aceptó este regalo. Revisa los días y el plan." : "No se pudo regalar el plan. Inténtalo otra vez.");
+      setSaid(statusOf(failure) === 400 ? ui.rejectedGrant : ui.grantFailed);
     } finally {
       busy.current = false;
       setSending(false);
@@ -188,12 +189,12 @@ function GrantDialog({ granting, closed, say }: { granting: Granting | null; clo
   return (
     <dialog id="grant-dialog" className={styles.dialog} aria-labelledby="grant-title" ref={dialog} onClose={closed}>
       <form id="grant-form" method="dialog" noValidate onSubmit={(event) => void send(event)}>
-        <h2 id="grant-title">Regalar plan</h2>
+        <h2 id="grant-title">{ui.grantPlan}</h2>
         <p id="grant-family" className={panel.lead}>
-          {granting ? `Para ${dialogName(granting.family.name)}.` : ""}
+          {granting ? ui.grantFor(dialogName(granting.family.name)) : ""}
         </p>
         <div className={panel.field}>
-          <label htmlFor="grant-days">Días</label>
+          <label htmlFor="grant-days">{ui.days}</label>
           <input
             id="grant-days"
             name="days"
@@ -209,11 +210,11 @@ function GrantDialog({ granting, closed, say }: { granting: Granting | null; clo
             onInput={() => wrong("")}
           />
           <p id="grant-days-hint" className={panel.hint}>
-            Un número entero de 1 a 366.
+            {ui.daysHelp}
           </p>
         </div>
         <div id="grant-tier-field" className={panel.field} hidden={tiers.length === 0}>
-          <label htmlFor="grant-tier">Plan de la beta</label>
+          <label htmlFor="grant-tier">{ui.betaPlan}</label>
           <select id="grant-tier" name="tier" value={chosen} onChange={(event) => setChosen(event.target.value)} ref={tier}>
             {tiers.map(({ id, name }) => (
               <option key={id} value={id}>
@@ -223,20 +224,19 @@ function GrantDialog({ granting, closed, say }: { granting: Granting | null; clo
           </select>
         </div>
         <div className={panel.field}>
-          <label htmlFor="grant-note">Por qué (opcional)</label>
-          <input id="grant-note" name="note" type="text" maxLength={500} autoComplete="off" placeholder="Pagó con Yape o Plin, beca, equipo…" ref={note} />
+          <label htmlFor="grant-note">{ui.why}</label>
+          <input id="grant-note" name="note" type="text" maxLength={500} autoComplete="off" placeholder={ui.whyExample} ref={note} />
         </div>
         <p className={panel.lead}>
-          Regalar un plan también acepta a la familia en la beta. En las cifras del piloto, un plan activado después de los primeros 7 días de la
-          familia cuenta como pagado, aunque sea un regalo.
+          {ui.grantHint}
         </p>
         <Message id="grant-error" text={said} role="alert" />
         <p className={panel.actions}>
           <button type="submit" id="grant-save" value="grant" className={panel.primary} disabled={sending}>
-            Regalar plan
+            {ui.grantPlan}
           </button>{" "}
           <button type="submit" value="cancel" formNoValidate className={panel.quiet}>
-            Cancelar
+            {ui.cancel}
           </button>
         </p>
       </form>
@@ -253,21 +253,21 @@ export function FamilyButtons({ family, done, grants }: { family: Grantee; done:
   return (
     <td>
       <button type="button" onClick={() => grants.grant(family, done)}>
-        Regalar plan
+        {ui.grantPlan}
       </button>
       {family.standing?.plan === "granted" && (
         <button type="button" className={panel.quiet} onClick={() => void grants.ungrant(family, done)}>
-          Quitar
+          {ui.revoke}
         </button>
       )}
       {knowsBeta(family) &&
         (family.beta_accepted_at ? (
           <button type="button" className={panel.quiet} onClick={() => void grants.removeBeta(family, done)}>
-            Quitar de la beta
+            {ui.removeBeta}
           </button>
         ) : (
           <button type="button" onClick={() => void grants.acceptBeta(family, done)}>
-            Aceptar en la beta
+            {ui.acceptBeta}
           </button>
         ))}
     </td>

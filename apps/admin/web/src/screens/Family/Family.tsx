@@ -10,36 +10,17 @@ import { type FormEvent, useEffect, useEffectEvent, useRef, useState } from "rea
 import { FAMILY_ID, get, post, reason, statusOf } from "../../api.ts";
 import { type Grantee, knowsBeta, useGrants } from "../../components/Grant/Grant.tsx";
 import { Message, Page, panel } from "../../components/Page/Page.tsx";
-import {
-  BETA_HINT,
-  CONSENTS,
-  HEARINGS,
-  LANGUAGES,
-  NONE,
-  NOTICES,
-  PLANS,
-  age,
-  betaText,
-  consentText,
-  day,
-  dayTime,
-  dayYear,
-  ending,
-  grantedBy,
-  hoursText,
-  label,
-  length,
-  mode,
-  noticesBy,
-  planDays,
-  planText,
-  serverHearing,
-  text,
-  trialText,
-  way,
-} from "../../labels.ts";
+import { HEARINGS, NONE, label, length, planDays, text } from "../../labels.ts";
+import { familiesPath, labels, ui } from "../../language.ts";
 import type { FamilyPage, Hearing, Notice, Session } from "../../platform.ts";
 import styles from "./Family.module.css";
+
+const {
+  BETA_HINT, CONSENTS, LANGUAGES, NOTICES, PLANS, age,
+  betaText, consentText, day, dayTime, dayYear, ending,
+  grantedBy, hoursText, mode, noticesBy, planText, serverHearing,
+  trialText, way,
+} = labels;
 
 const PAGE = 20;
 
@@ -68,11 +49,11 @@ type Shown = {
 };
 
 function shown(family: FamilyPage): Shown {
-  const facts = [family.source ? `Enlace: ${text(family.source)}` : "Sin enlace", `Se registró el ${dayYear(family.created_at)}`];
+  const facts = [family.source ? ui.sourceNamed(text(family.source)) : ui.noSource, ui.registered(dayYear(family.created_at))];
   const sessions = family.sessions ?? {};
-  const started = sessions.started === 1 ? "1 sesión empezada" : `${sessions.started ?? 0} sesiones empezadas`;
-  const last = sessions.last_started_at ? `; la última el ${dayTime(sessions.last_started_at)}` : "";
-  const open = (sessions.open ?? 0) > 0 ? `; ${sessions.open} abierta${sessions.open === 1 ? "" : "s"} ahora` : "";
+  const started = ui.startedCount(sessions.started ?? 0);
+  const last = sessions.last_started_at ? ui.latestSession(dayTime(sessions.last_started_at)) : "";
+  const open = sessions.open != null && sessions.open > 0 ? ui.openNow(sessions.open) : "";
   return {
     name: text(family.name),
     facts: facts.join(" · "),
@@ -159,7 +140,7 @@ function usePaged<T>(path: string, list: string, draw: (item: T) => string[], sa
       next.current = typeof answer.next === "string" ? answer.next : null;
       setMore(next.current !== null);
     } catch (error) {
-      if (reason(error) !== "signed_out") say("No se pudo cargar todo. Recarga la página.");
+      if (reason(error) !== "signed_out") say(ui.partialLoad);
     } finally {
       busy.current = false;
       setAsking(false);
@@ -171,7 +152,7 @@ function usePaged<T>(path: string, list: string, draw: (item: T) => string[], sa
 export function Family() {
   const [id] = useState(() => new URLSearchParams(location.search).get("id") ?? "");
   const known = FAMILY_ID.test(id);
-  const [message, setMessage] = useState(known ? "" : "Esa familia no existe.");
+  const [message, setMessage] = useState(known ? "" : ui.missingFamily);
   const [page, setPage] = useState<Shown | null>(null);
   // The family as the grant's buttons need it, once it is known to exist.
   const family = useRef<Grantee | null>(null);
@@ -220,8 +201,8 @@ export function Family() {
       family.current = { id, name: answer.name };
       return true;
     } catch (error) {
-      if (reason(error) === "not_found") setMessage("Esa familia ya no existe.");
-      else if (reason(error) !== "signed_out") setMessage("No se pudo cargar la familia. Recarga la página.");
+      if (reason(error) === "not_found") setMessage(ui.goneFamily);
+      else if (reason(error) !== "signed_out") setMessage(ui.familyFailed);
       return false;
     }
   }
@@ -237,11 +218,11 @@ export function Family() {
     setHearingError("");
     try {
       showHearing(await post<Hearing>(`/api/families/${id}/hearing`, { hearing: marked.value || null }));
-      setHearingDone("Guardado. Vale desde la próxima sesión de esta familia.");
+      setHearingDone(ui.providerSaved);
     } catch (error) {
       if (reason(error) !== "signed_out") {
         const refused = statusOf(error) === 400;
-        setHearingError(refused ? "El servidor no acepta ese proveedor. Recarga la página." : "No se pudo guardar el reconocimiento de voz. Inténtalo otra vez.");
+        setHearingError(refused ? ui.providerRejected : ui.providerFailed);
       }
     } finally {
       busy.current = false;
@@ -263,9 +244,9 @@ export function Family() {
   useEffect(() => void first(), []);
 
   return (
-    <Page title="Aule · Panel del equipo · Familia">
+    <Page title={ui.familyTitle} languageParams={known ? `id=${id}` : ""}>
       <p className={styles.back}>
-        <a href="/families">← Familias</a>
+        <a href={familiesPath}>{ui.backFamilies}</a>
       </p>
       <Message text={message} role="alert" />
 
@@ -276,65 +257,65 @@ export function Family() {
           {page?.facts}
         </p>
 
-        <h3>Adultos</h3>
+        <h3>{ui.adults}</h3>
         <div className={panel.scroll}>
           <table className={panel.facts}>
             <thead>
               <tr>
-                <th>Nombre</th>
-                <th>Correo</th>
-                <th>Idioma</th>
-                <th>Avisos</th>
-                <th>Desde</th>
+                <th>{ui.name}</th>
+                <th>{ui.email}</th>
+                <th>{ui.language}</th>
+                <th>{ui.notices}</th>
+                <th>{ui.since}</th>
               </tr>
             </thead>
             <Rows id="guardians" rows={page?.guardians ?? []} />
           </table>
         </div>
 
-        <h3>Alumnos</h3>
+        <h3>{ui.students}</h3>
         <div className={panel.scroll}>
           <table className={panel.facts}>
             <thead>
               <tr>
-                <th>Alumno</th>
-                <th>Edad</th>
-                <th>Grado</th>
-                <th>Voz</th>
-                <th>Transcripciones</th>
-                <th>Memoria</th>
-                <th>Desde</th>
+                <th>{ui.student}</th>
+                <th>{ui.ageLabel}</th>
+                <th>{ui.grade}</th>
+                <th>{ui.voice}</th>
+                <th>{ui.transcripts}</th>
+                <th>{ui.memory}</th>
+                <th>{ui.since}</th>
               </tr>
             </thead>
             <Rows id="children" rows={page?.children ?? []} />
           </table>
         </div>
 
-        <h3>Plan</h3>
+        <h3>{ui.plan}</h3>
         <p id="plan">{page?.plan}</p>
         <p id="trial" className={panel.lead}>
           {page?.trial}
         </p>
         <p id="hours" className={panel.lead} hidden={!page || page.hours === NONE}>
-          {page ? `Horas en los últimos 30 días: ${page.hours}.` : ""}
+          {page ? ui.familyHours(page.hours) : ""}
         </p>
         <p className={panel.actions}>
           <button type="button" id="grant" onClick={act((one) => grants.grant(one, done))}>
-            Regalar plan
+            {ui.grantPlan}
           </button>{" "}
           <button type="button" id="ungrant" className={panel.quiet} hidden={!page?.granted} onClick={act((one) => grants.ungrant(one, done))}>
-            Quitar
+            {ui.revoke}
           </button>
         </p>
 
         {/* Its place in the closed beta: hidden with a platform that does not say. */}
         <div id="beta-block" hidden={!page?.knowsBeta}>
-          <h3>Beta</h3>
+          <h3>{ui.beta}</h3>
           <p className={panel.lead}>{BETA_HINT}</p>
           <p id="beta">{page?.beta}</p>
           <p className={panel.actions}>
             <button type="button" id="beta-accept" hidden={!page?.knowsBeta || page.accepted} onClick={act((one) => grants.acceptBeta(one, done))}>
-              Aceptar en la beta
+              {ui.acceptBeta}
             </button>{" "}
             <button
               type="button"
@@ -343,7 +324,7 @@ export function Family() {
               hidden={!page?.knowsBeta || !page.accepted}
               onClick={act((one) => grants.removeBeta(one, done))}
             >
-              Quitar de la beta
+              {ui.removeBeta}
             </button>
           </p>
         </div>
@@ -351,12 +332,12 @@ export function Family() {
           <table className={panel.facts}>
             <thead>
               <tr>
-                <th>Plan</th>
-                <th>Desde</th>
-                <th>Hasta</th>
-                <th>Días</th>
-                <th>Nota</th>
-                <th>Por</th>
+                <th>{ui.plan}</th>
+                <th>{ui.since}</th>
+                <th>{ui.untilLabel}</th>
+                <th>{ui.days}</th>
+                <th>{ui.note}</th>
+                <th>{ui.grantedBy}</th>
               </tr>
             </thead>
             <Rows id="plans" rows={page?.plans ?? []} />
@@ -366,10 +347,10 @@ export function Family() {
         {/* Which provider recognizes this family's speech: its choices come from the platform,
             and the block stays hidden with a platform that does not say. */}
         <div id="hearing-block" hidden={!hearingShown}>
-          <h3 id="hearing-title">Reconocimiento de voz</h3>
+          <h3 id="hearing-title">{ui.recognition}</h3>
           <form id="hearing-form" className={styles.hearing} aria-labelledby="hearing-title" noValidate onSubmit={(event) => void saveHearing(event)}>
             <fieldset aria-describedby="hearing-hint">
-              <legend>Proveedor que reconoce lo que dicen los alumnos de esta familia</legend>
+              <legend>{ui.providerLabel}</legend>
               <div id="hearing-options" key={hearing?.drawn}>
                 {hearing?.options.map(([value, words], index) => (
                   <div key={index} className={styles.choice}>
@@ -380,12 +361,11 @@ export function Family() {
               </div>
             </fieldset>
             <p id="hearing-hint" className={panel.lead}>
-              La voz de los alumnos de esta familia se envía a ese proveedor para reconocer lo que dicen, desde la próxima sesión. Una sesión ya
-              abierta sigue con el que tenía.
+              {ui.providerHint}
             </p>
             <p className={panel.actions}>
               <button type="submit" id="hearing-save" disabled={saving}>
-                Guardar cambios
+                {ui.saveChanges}
               </button>
             </p>
           </form>
@@ -394,7 +374,7 @@ export function Family() {
           <Message id="hearing-done" text={hearingDone} role="status" tone="info" />
         </div>
 
-        <h3>Sesiones</h3>
+        <h3>{ui.sessions}</h3>
         <p id="sessions-summary" className={panel.lead}>
           {page?.sessions}
         </p>
@@ -402,13 +382,13 @@ export function Family() {
           <table className={panel.facts}>
             <thead>
               <tr>
-                <th>Fecha</th>
-                <th>Alumno</th>
-                <th>Duración</th>
-                <th>Cómo terminó</th>
-                <th>Modo</th>
-                <th>Vía</th>
-                <th>Reconocimiento</th>
+                <th>{ui.date}</th>
+                <th>{ui.student}</th>
+                <th>{ui.duration}</th>
+                <th>{ui.endReason}</th>
+                <th>{ui.mode}</th>
+                <th>{ui.via}</th>
+                <th>{ui.recognitionLabel}</th>
               </tr>
             </thead>
             <Rows id="sessions" rows={sessions.rows} />
@@ -416,22 +396,22 @@ export function Family() {
         </div>
         <p className={panel.more}>
           <button type="button" id="more-sessions" hidden={!sessions.more} disabled={sessions.asking} onClick={() => void sessions.load()}>
-            Más sesiones
+            {ui.moreSessions}
           </button>
         </p>
 
-        <h3>Avisos</h3>
-        <p className={panel.lead}>Lo que se le envió a la familia: el tipo y cuándo, nunca el texto.</p>
+        <h3>{ui.notices}</h3>
+        <p className={panel.lead}>{ui.noticesHelp}</p>
         <div className={panel.scroll}>
           <table className={panel.facts}>
             <thead>
               <tr>
-                <th>Fecha</th>
-                <th>Tipo</th>
-                <th>Alumno</th>
-                <th>Leído</th>
-                <th>Por correo</th>
-                <th>Al teléfono</th>
+                <th>{ui.date}</th>
+                <th>{ui.type}</th>
+                <th>{ui.student}</th>
+                <th>{ui.read}</th>
+                <th>{ui.byEmail}</th>
+                <th>{ui.byPhone}</th>
               </tr>
             </thead>
             <Rows id="notices" rows={notices.rows} />
@@ -439,7 +419,7 @@ export function Family() {
         </div>
         <p className={panel.more}>
           <button type="button" id="more-notices" hidden={!notices.more} disabled={notices.asking} onClick={() => void notices.load()}>
-            Más avisos
+            {ui.moreNotices}
           </button>
         </p>
       </section>

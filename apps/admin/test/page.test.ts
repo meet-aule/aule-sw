@@ -113,7 +113,7 @@ test("every reference is the console's own: no address of another site in the pa
   for (const address of ADDRESSES) {
     for (const element of (await drawn(address)).window.document.getElementById("root")!.querySelectorAll("[href], [src]")) {
       const reference = element.getAttribute("href") ?? element.getAttribute("src")!;
-      assert.ok(links.has(reference) || reference === "aule-logo.svg" || /^\/family\?id=[0-9a-f-]{36}$/.test(reference), `${address}: ${reference}`);
+      assert.ok(links.has(reference) || reference === "?lang=en" || reference === "aule-logo.svg" || /^\/family\?id=[0-9a-f-]{36}$/.test(reference), `${address}: ${reference}`);
     }
   }
 });
@@ -133,16 +133,15 @@ test("no source makes HTML from a string, runs a string as code, or logs", () =>
 test("a page sends people only to the console's fixed addresses, and never to one the request names", () => {
   const all = Object.values(code).join("\n");
   const moves = [...all.matchAll(/location\.(\w+)(\([^)]*\))?/g)].map(([whole]) => whole);
-  assert.deepEqual([...new Set(moves)].sort(), ["location.pathname", 'location.replace("/")', 'location.replace("/signin")', "location.search"]);
+  assert.deepEqual([...new Set(moves)].sort(), ["location.pathname", "location.replace(homePath)", "location.replace(signInPath)", "location.search"]);
   for (const [name, text] of Object.entries(code)) {
     assert.doesNotMatch(text, /location\.(hash|href|assign)|document\.referrer|window\.open|\.assign\(|pushState/, name);
   }
-  // Only «Familias» and a family's page read their address's query: the filters and the family's id, each
-  // checked before use (test/families.test.ts, test/family.test.ts). The page's path only picks one of
-  // a fixed list of screens.
+  // Only the language, the search filters and a family ID are read. All three
+  // are checked before use. The path only picks one of a fixed list of screens.
   for (const [name, text] of Object.entries(code)) {
     const reads = [...text.matchAll(/location\.search/g)].length;
-    assert.equal(reads, ["screens/Families/Families.tsx", "screens/Family/Family.tsx"].includes(name) ? 1 : 0, name);
+    assert.equal(reads, ["language.ts", "screens/Families/Families.tsx", "screens/Family/Family.tsx"].includes(name) ? 1 : 0, name);
     if (reads) assert.match(text, /new URLSearchParams\(location\.search\)/, name);
     assert.equal([...text.matchAll(/location\.pathname/g)].length, name === "main.tsx" ? 1 : 0, name);
   }
@@ -150,18 +149,32 @@ test("a page sends people only to the console's fixed addresses, and never to on
   // «Familias» writes its filters into its own address, and nowhere else.
   const written = [...all.matchAll(/history\.replaceState\(([^;]*)\);/g)].map(([, args]) => args);
   assert.deepEqual(written, ['null, "", written ? `/families?${written}` : "/families"']);
-  // A link is built from data only to a family's page, and only for a family's id.
-  const built_ = [...all.matchAll(/href=\{(`[^`]*`|[\w.]+)\}/g)].map(([, value]) => value);
-  assert.deepEqual(built_.sort(), ["`/family?id=${id}`", "address"]);
-  assert.match(code["components/FamilyLink/FamilyLink.tsx"], /if \(typeof id !== "string" \|\| !FAMILY_ID\.test\(id\)\) return shown;\s*return <a href=\{`\/family\?id=\$\{id\}`\}>/);
-  assert.match(code["components/Page/Page.tsx"], /const PAGES = \[\n(?:\s+\["\/[a-z]*", "[^"]+"\],\n){7}\] as const;/);
+  // Every link has a fixed destination. Only the validated ID and filters may
+  // supply extra parameters, and only the literal language code may be added.
+  const links = [...all.matchAll(/href=\{(.*?)\}(?=[ >])/g)].map(([, value]) => value);
+  assert.deepEqual(links.sort(), [
+    '`/family?id=${id}${english ? "&lang=en" : ""}`',
+    'english ? `${address}?lang=en` : address',
+    "familiesPath",
+    "familiesPath",
+    "switchTo",
+  ]);
+  assert.match(code["components/FamilyLink/FamilyLink.tsx"], /if \(typeof id !== "string" \|\| !FAMILY_ID\.test\(id\)\) return shown;\s*return <a href=/);
+  const header = code["components/Page/Page.tsx"];
+  assert.match(header, /const PAGES = \[\n(?:\s+\["\/[a-z]*", ui\.\w+\],\n){7}\] as const;/);
+  assert.ok(header.includes('const switchTo = `?lang=${language}${languageParams ? "&" + languageParams : ""}`;'));
+  const language = code["language.ts"];
+  assert.ok(language.includes('new URLSearchParams(location.search).get("lang") === "en"'));
+  assert.ok(language.includes('homePath = english ? "/?lang=en" : "/"'));
+  assert.ok(language.includes('signInPath = english ? "/signin?lang=en" : "/signin"'));
+  assert.ok(language.includes('familiesPath = english ? "/families?lang=en" : "/families"'));
   // Signed out on any data call, a page goes to the sign-in; signed in, the sign-in goes to the overview.
-  assert.match(code["api.ts"], /if \(response\.status !== 401 && response\.status !== 403\) return false;\s*location\.replace\("\/signin"\);/);
+  assert.match(code["api.ts"], /if \(response\.status !== 401 && response\.status !== 403\) return false;\s*location\.replace\(signInPath\);/);
   for (const [name, text] of Object.entries(code)) {
     if (["api.ts", "screens/SignIn/SignIn.tsx"].includes(name)) continue;
     assert.doesNotMatch(text, /\bfetch\(/, `${name} asks the API only through api.ts`);
   }
-  assert.match(code["screens/SignIn/SignIn.tsx"], /if \(status === 200\) return location\.replace\("\/"\);/);
+  assert.match(code["screens/SignIn/SignIn.tsx"], /if \(status === 200\) return location\.replace\(homePath\);/);
 });
 
 test("the screens take nothing of each other, the sign-in nothing of the pages behind it, and the words touch no page", () => {
@@ -177,14 +190,20 @@ test("the screens take nothing of each other, the sign-in nothing of the pages b
     "../../api.ts",
     "../../components/Page/Page.tsx",
     "../../credential.ts",
+    "../../language.ts",
     "./SignIn.module.css",
     "react",
     "react-dom",
   ]);
   // The words, the arithmetic, a passkey's JSON and the platform's shapes touch no page, so they are tested on their own.
-  for (const pure of ["credential.ts", "labels.ts", "platform.ts", "screens/Overview/pilot.ts"]) {
+  for (const pure of ["credential.ts", "labels.ts", "platform.ts", "screens/Overview/pilot.ts", "words/es.ts", "words/en.ts"]) {
     assert.doesNotMatch(code[pure].replace(/^\s*(\/\/|\*|\/\*\*).*$/gm, ""), /\bdocument\b|\blocation\b|\bfetch\b|\bwindow\b|\bnavigator\b/, pure);
-    assert.ok(imports(code[pure]).every((from) => from === "./platform.ts"), pure);
+    const allowed: Record<string, string[]> = {
+      "labels.ts": ["./platform.ts", "./words/es.ts"],
+      "screens/Overview/pilot.ts": ["../../words/es.ts"],
+      "words/en.ts": ["./es.ts"],
+    };
+    assert.deepEqual(imports(code[pure]), allowed[pure] ?? [], pure);
   }
 });
 
@@ -213,7 +232,8 @@ test("every page has Aule's logo over the panel's title, once, and its cuy in th
     // One image named «Aule», sized in the markup so the title does not move as it loads: not a heading, not a link.
     const [wordmark, title] = document.querySelector("main > header")!.children;
     assert.equal(wordmark.tagName, "P", address);
-    assert.equal(wordmark.children.length, 1, address);
+    assert.equal(wordmark.children.length, 2, address);
+    assert.equal(wordmark.lastElementChild!.getAttribute("href"), "?lang=en", address);
     const logo = wordmark.firstElementChild!;
     assert.deepEqual(["src", "alt", "width", "height"].map((name) => logo.getAttribute(name)), ["aule-logo.svg", "Aule", "81", "40"], address);
     assert.equal(title.outerHTML, "<h1>Panel del equipo</h1>", address);
@@ -268,7 +288,7 @@ test("the sign-in says the same thing whatever address is typed, in the panel's 
   const sent = document.getElementById("sent")!;
   assert.equal(sent.textContent, "Si es un correo del equipo, te enviamos un código de 12 letras y números. Vale 10 minutos.");
   for (const words of ["El código no es correcto o ya venció.", "Demasiados intentos. Espera unos minutos."]) {
-    assert.ok(code["screens/SignIn/SignIn.tsx"].includes(words), words);
+    assert.ok(code["words/es.ts"].includes(words), words);
   }
   // The team's code has letters: a keyboard of digits could not type it, and a
   // box of its exact length would cut one pasted with a space. What it looks
@@ -326,7 +346,7 @@ test("«Familias» and a family's page say what they are, in the panel's words",
     assert.match(page.body.textContent, /Con la beta abierta, las familias no necesitan aprobación del equipo/);
   }
   assert.equal(family.querySelector("main > header")!.nextElementSibling!.innerHTML, '<a href="/families">← Familias</a>');
-  for (const words of ["Adultos", "Alumnos", "Plan", "Sesiones", "Avisos", "Más sesiones", "Más avisos", "Regalar plan", "Quitar"]) {
+  for (const words of ["Adultos", "Alumnos", "Plan", "Sesiones", "Avisos", "Más sesiones", "Más avisos", "Regalar plan", "Quitar plan"]) {
     assert.ok(family.body.textContent.includes(words), words);
   }
   // A notice is listed by its kind and date: the page has no place for its words.
@@ -368,7 +388,7 @@ test("only the sign-in signs in with a passkey, with the browser's own picker, a
   }
   const signin = code["screens/SignIn/SignIn.tsx"];
   assert.match(signin, /navigator\.credentials\.get\(\{ publicKey: PublicKeyCredential\.parseRequestOptionsFromJSON\(publicKey\) \}\)/);
-  assert.match(signin, /if \(finished\.status === 200\) return location\.replace\("\/"\);/);
+  assert.match(signin, /if \(finished\.status === 200\) return location\.replace\(homePath\);/);
   const { document } = (await open("/signin", { credentials: null })).window;
   const box = document.querySelector<HTMLElement>("#passkey-box")!;
   assert.equal(box.hidden, true);

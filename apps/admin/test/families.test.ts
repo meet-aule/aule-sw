@@ -1,7 +1,7 @@
 // «Familias» (web/src/screens/Families) as it is built: the
 // filters read from the address and checked, what is asked of the API, the
 // rows drawn as text with a link only to a family's id, the pages after the
-// first, «Regalar plan» in its dialog and «Quitar», and the closed beta: its
+// first, «Regalar plan» in its dialog and «Quitar plan», and the closed beta: its
 // waiting list, where each family stands and the buttons that move it.
 process.env.TZ = "America/Lima";
 
@@ -66,7 +66,7 @@ test("each family is a row of facts, its name a link to its page, and every valu
     }),
   });
   assert.deepEqual(rows(opened.$("families")), [
-    ["Quispe", "cesar", "rosa@example.org", "2", "Regalado hasta 23 dic. · quedan 2 de 3", "—", "—", "4", "9", "131.5", "24 nov.", "Regalar planQuitar"],
+    ["Quispe", "cesar", "rosa@example.org", "2", "Regalado hasta 23 dic. · quedan 2 de 3", "—", "—", "4", "9", "131.5", "24 nov.", "Regalar planQuitar plan"],
     [hostile, "", "<b>ana</b>@example.org", "0", "Prueba · quedan 1 de 1", "—", "—", "4", "9", "131.5", "24 nov.", "Regalar plan"],
     ["Sin id", "cesar", "rosa@example.org", "2", "Sin plan", "—", "—", "4", "9", "131.5", "24 nov.", "Regalar plan"],
   ]);
@@ -164,7 +164,7 @@ async function grantIn(opened: Opened, days: string, note = "", tier = "") {
   await settle();
 }
 
-test("«Regalar plan» and «Quitar» write to the family's own address, and only that row shows its plan again", async () => {
+test("«Regalar plan» and «Quitar plan» write to the family's own address, and only that row shows its plan again", async () => {
   let standing = { plan: "granted", ends_at: "2026-12-23T15:00:00Z", used: 1, allowed: 3, left: 2, period: "week" };
   const opened = await open("/families", {
     confirms: [true],
@@ -186,7 +186,7 @@ test("«Regalar plan» and «Quitar» write to the family's own address, and onl
   await take.fire("click");
   await settle();
   assert.equal(rows(opened.$("families"))[0][4], "Prueba hasta 30 nov. · quedan 1 de 1", "the row shows the plan the family has now");
-  assert.equal(actions().textContent, "Regalar plan", "and «Quitar» is gone with the grant");
+  assert.equal(actions().textContent, "Regalar plan", "and «Quitar plan» is gone with the grant");
   standing = { plan: "granted", ends_at: "2026-12-25T15:00:00Z", used: 0, allowed: 3, left: 3, period: "week" };
   await actions().children[0].fire("click");
   assert.equal(opened.$("grant-dialog").open, true);
@@ -196,7 +196,7 @@ test("«Regalar plan» and «Quitar» write to the family's own address, and onl
   assert.equal(opened.$("grant-tier-field").hidden, true);
   await grantIn(opened, "30", "  beca  ");
   assert.equal(opened.$("grant-dialog").open, false);
-  assert.equal(actions().textContent, "Regalar planQuitar");
+  assert.equal(actions().textContent, "Regalar planQuitar plan");
   const writes = opened.asked.filter(({ method }) => method === "POST").map(({ path, body }) => [path, JSON.parse(body!)]);
   assert.deepEqual(writes, [
     [`/api/families/${ID}/ungrant`, {}],

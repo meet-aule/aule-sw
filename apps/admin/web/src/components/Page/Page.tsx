@@ -2,9 +2,10 @@
 // and, on every page but the sign-in, the console's pages with the one on
 // screen marked, and «Salir». Also the message line every page has.
 
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useLayoutEffect, useState } from "react";
 
 import { signOut } from "../../api.ts";
+import { alternative, english, ui } from "../../language.ts";
 import styles from "./Page.module.css";
 
 /** Class names, the ones that are set. */
@@ -12,20 +13,25 @@ export const cx = (...names: (string | false | null | undefined)[]): string => n
 
 /** The console's pages a person moves between, in the header's order: [its address, its link's words]. */
 const PAGES = [
-  ["/", "Resumen"],
-  ["/live", "En vivo"],
-  ["/tutoring", "Tutorías"],
-  ["/families", "Familias"],
-  ["/plans", "Planes"],
-  ["/orders", "Pedidos"],
-  ["/passkeys", "Passkeys"],
+  ["/", ui.overview],
+  ["/live", ui.live],
+  ["/tutoring", ui.tutoring],
+  ["/families", ui.families],
+  ["/plans", ui.plans],
+  ["/orders", ui.orders],
+  ["/passkeys", ui.passkeys],
 ] as const;
 
 /** Aule's logo, one image named «Aule», sized in the markup so the title does not move as it loads: not a heading, not a link. */
-export function Wordmark() {
+function Wordmark({ languageParams }: { languageParams: string }) {
+  const language = english ? "es" : "en";
+  const switchTo = `?lang=${language}${languageParams ? "&" + languageParams : ""}`;
   return (
     <p className={styles.wordmark}>
       <img src="aule-logo.svg" alt="Aule" width="81" height="40" />
+      <a href={switchTo} hrefLang={language} className={styles.language} title={ui.languageLink}>
+        <span lang={language}>{alternative}</span>
+      </a>
     </p>
   );
 }
@@ -44,7 +50,7 @@ function SignOut() {
         void signOut();
       }}
     >
-      Salir
+      {ui.signOut}
     </button>
   );
 }
@@ -52,12 +58,13 @@ function SignOut() {
 /**
  * A page of the console. `current` is its address in the header's links (a
  * family's page has none of its own), `header` what the header says under
- * them, and `nav` false for the sign-in, which has no links and no «Salir».
+ * them, and `nav` false for the sign-in, which has just the language link.
  */
 export function Page({
   title,
   current,
   nav = true,
+  languageParams = "",
   header,
   className,
   children,
@@ -65,20 +72,24 @@ export function Page({
   title: string;
   current?: string;
   nav?: boolean;
+  languageParams?: string;
   header?: ReactNode;
   className?: string;
   children: ReactNode;
 }) {
+  // Update the document's one title, including the one in the sign-in shell.
+  useLayoutEffect(() => {
+    document.title = title;
+  }, [title]);
   return (
     <main className={cx(styles.page, className)}>
-      <title>{title}</title>
       <header>
-        <Wordmark />
-        <h1>Panel del equipo</h1>
+        <Wordmark languageParams={languageParams} />
+        <h1>{ui.teamConsole}</h1>
         {nav && (
-          <nav className={styles.nav} aria-label="Consola del equipo">
+          <nav className={styles.nav} aria-label={ui.teamNavigation}>
             {PAGES.map(([address, words]) => (
-              <a key={address} href={address} aria-current={address === current ? "page" : undefined}>
+              <a key={address} href={english ? `${address}?lang=en` : address} aria-current={address === current ? "page" : undefined}>
                 {words}
               </a>
             ))}

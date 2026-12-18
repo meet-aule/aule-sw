@@ -9,26 +9,29 @@ import { type FormEvent, useEffect, useEffectEvent, useRef, useState } from "rea
 import { dialogName, get, post, reason, statusOf, thrown } from "../../api.ts";
 import { Message, Page, cx, panel } from "../../components/Page/Page.tsx";
 import { type Made, credentialJSON } from "../../credential.ts";
-import { dayTime, dayYear, text } from "../../labels.ts";
+import { text } from "../../labels.ts";
+import { labels, ui } from "../../language.ts";
 import type { Passkey } from "../../platform.ts";
 import styles from "./Passkeys.module.css";
+
+const { dayTime, dayYear } = labels;
 
 const MAX_PASSKEYS = 10;
 const MAX_NAME = 60;
 
 const WORDS = {
-  created: "Listo: ya puedes entrar con esta passkey.",
-  no_name: "Ponle un nombre a la passkey.",
-  long_name: "El nombre tiene hasta 60 letras, en una línea.",
-  sign_in_again: "Por seguridad, para crear una passkey tienes que haber entrado hace poco. Sal y vuelve a entrar, y créala enseguida.",
-  not_made: "No se creó la passkey.",
-  already_here: "Este dispositivo ya tiene una passkey tuya.",
-  blocked: "Este navegador no permitió crear la passkey aquí.",
-  unreadable: "Tu gestor de contraseñas no pudo completar la passkey. Si la guardó, bórrala allí y prueba con el llavero del navegador.",
-  failed: "No se pudo crear la passkey. Inténtalo otra vez.",
-  left_behind: "Si tu dispositivo o tu gestor de contraseñas guardó una passkey de Aule que no está en esta lista, bórrala allí.",
-  not_deleted: "No se pudo borrar la passkey. Inténtalo otra vez.",
-  not_loaded: "No se pudieron cargar tus passkeys. Recarga la página.",
+  created: ui.keyCreated,
+  no_name: ui.keyMissingName,
+  long_name: ui.keyInvalidName,
+  sign_in_again: ui.keyRecentLogin,
+  not_made: ui.keyNotCreated,
+  already_here: ui.keyAlreadyHere,
+  blocked: ui.keyBlocked,
+  unreadable: ui.keyUnreadable,
+  failed: ui.keyFailed,
+  left_behind: ui.keyOrphan,
+  not_deleted: ui.keyDeleteFailed,
+  not_loaded: ui.keysFailed,
 };
 
 /** The words for what went wrong, the console's answer or the browser's; `made` says whether the browser had made the passkey by then. */
@@ -97,7 +100,7 @@ export function Passkeys() {
    * device keeps its copy until the person deletes it there too.
    */
   async function remove(passkey: Passkey) {
-    const asked = `¿Borrar la passkey ${dialogName(passkey.label)}? Ya no podrás entrar con ella y se cerrarán las sesiones que abrió, incluida esta si entraste con ella. Bórrala también de tu dispositivo o de tu gestor de contraseñas.`;
+    const asked = ui.confirmDeleteKey(dialogName(passkey.label));
     if (!window.confirm(asked)) return;
     setDone("");
     try {
@@ -147,35 +150,34 @@ export function Passkeys() {
   useEffect(() => first(), []);
 
   return (
-    <Page title="Aule · Panel del equipo · Passkeys" current="/passkeys">
+    <Page title={ui.passkeysTitle} current="/passkeys">
       <Message text={message} role="alert" />
 
       <section aria-labelledby="passkeys-title">
-        <h2 id="passkeys-title">Tus passkeys</h2>
+        <h2 id="passkeys-title">{ui.yourKeys}</h2>
         <p className={panel.lead}>
-          Con una passkey (llave de acceso) entras al panel sin código, con la huella, la cara o el PIN de tu dispositivo. El código por correo
-          sigue funcionando. Para crear una, tienes que haber entrado al panel en los últimos 15 minutos.
+          {ui.passkeyHint}
         </p>
-        <Message id="unsupported" text="Este navegador no puede crear passkeys." hidden={supported} />
+        <Message id="unsupported" text={ui.keyUnsupported} hidden={supported} />
         {/* A name first, then the browser's own dialog makes the passkey. */}
         <form id="create-form" className={cx(panel.filters, styles.create)} noValidate onSubmit={(event) => void create(event)}>
-          <label htmlFor="label">Nombre</label>
-          <input id="label" name="label" type="text" maxLength={MAX_NAME} placeholder="Por ejemplo: MacBook de Ana" autoComplete="off" className={styles.name} ref={name} />
+          <label htmlFor="label">{ui.name}</label>
+          <input id="label" name="label" type="text" maxLength={MAX_NAME} placeholder={ui.keyExample} autoComplete="off" className={styles.name} ref={name} />
           <button type="submit" id="create" disabled={busy || !supported || count >= MAX_PASSKEYS}>
-            Crear passkey
+            {ui.createKey}
           </button>
         </form>
         <Message id="done" text={done} role="status" tone="info" />
         <p id="full" className={panel.lead} hidden={count < MAX_PASSKEYS}>
-          Tienes 10 passkeys, el máximo. Borra una para crear otra.
+          {ui.keyLimit}
         </p>
         <div className={panel.scroll}>
-          <table className={panel.facts}>
+          <table className={cx(panel.facts, styles.keys)}>
             <thead>
               <tr>
-                <th>Nombre</th>
-                <th>Creada</th>
-                <th>Último uso</th>
+                <th>{ui.name}</th>
+                <th>{ui.created}</th>
+                <th>{ui.lastUsed}</th>
                 <th></th>
               </tr>
             </thead>
@@ -187,7 +189,7 @@ export function Passkeys() {
                   <td>{dayTime(passkey.last_used_at)}</td>
                   <td>
                     <button type="button" onClick={() => void remove(passkey)}>
-                      Borrar
+                      {ui.delete}
                     </button>
                   </td>
                 </tr>
@@ -196,7 +198,7 @@ export function Passkeys() {
           </table>
         </div>
         <p id="none" className={panel.lead} hidden={!loaded || count > 0}>
-          Todavía no tienes passkeys.
+          {ui.noKeys}
         </p>
       </section>
     </Page>

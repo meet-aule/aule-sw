@@ -8,31 +8,34 @@ import { flushSync } from "react-dom";
 
 import { get, post, reason, statusOf } from "../../api.ts";
 import { Message, Page, panel } from "../../components/Page/Page.tsx";
-import { type TierField, hours, price, readTier, text, tierFields } from "../../labels.ts";
+import { type TierField, text, tierFields } from "../../labels.ts";
+import { labels, ui } from "../../language.ts";
 import type { Tier } from "../../platform.ts";
 import styles from "./Plans.module.css";
 
+const { hours, price, readTier } = labels;
+
 /** Each field of the form, by the name readTier gives a mistake, in the form's order: its id, label, hint and box. */
 const FIELDS: { name: TierField; label: string; hint: string; box: InputHTMLAttributes<HTMLInputElement> }[] = [
-  { name: "name", label: "Nombre", hint: "Como lo ve la familia, hasta 60 letras.", box: { type: "text", maxLength: 60, required: true } },
+  { name: "name", label: ui.name, hint: ui.planNameHint, box: { type: "text", maxLength: 60, required: true } },
   {
     name: "id",
-    label: "Código",
-    hint: "En minúsculas, con números, «-» o «_», como «basico». No cambia después de crearlo.",
+    label: ui.code,
+    hint: ui.planCodeHint,
     box: { type: "text", maxLength: 32, required: true, autoCapitalize: "none", autoCorrect: "off", spellCheck: "false" },
   },
-  { name: "price", label: "Precio en soles", hint: "Como 49.90. Escribe 0 para un plan gratis.", box: { type: "text", inputMode: "decimal", maxLength: 8, required: true } },
+  { name: "price", label: ui.priceInSoles, hint: ui.priceHint, box: { type: "text", inputMode: "decimal", maxLength: 8, required: true } },
   {
     name: "hours",
-    label: "Horas al mes",
-    hint: "Como 10 o 7.5, contadas en cualquier periodo de 30 días. Vacío: sin tope de horas.",
+    label: ui.hoursMonthly,
+    hint: ui.hoursHint,
     box: { type: "text", inputMode: "decimal", maxLength: 7 },
   },
-  { name: "sessions", label: "Sesiones por semana", hint: "Un número entero. Vacío: sin tope de sesiones.", box: { type: "text", inputMode: "numeric", maxLength: 3 } },
-  { name: "position", label: "Orden", hint: "Los planes se muestran de menor a mayor.", box: { type: "text", inputMode: "numeric", maxLength: 4, required: true } },
+  { name: "sessions", label: ui.sessionsWeekly, hint: ui.weeklyHint, box: { type: "text", inputMode: "numeric", maxLength: 3 } },
+  { name: "position", label: ui.displayOrder, hint: ui.orderHint, box: { type: "text", inputMode: "numeric", maxLength: 4, required: true } },
 ];
 
-const noCap = (value: unknown, shown: (value: unknown) => string) => (value === null || value === undefined ? "Sin tope" : shown(value));
+const noCap = (value: unknown, shown: (value: unknown) => string) => (value === null || value === undefined ? ui.unlimited : shown(value));
 
 export function Plans() {
   const [tiers, setTiers] = useState<Tier[]>([]);
@@ -82,7 +85,7 @@ export function Plans() {
     } catch (error) {
       if (reason(error) === "signed_out") return;
       setRetry(true);
-      setMessage("No se pudieron cargar los planes.");
+      setMessage(ui.plansFailed);
     }
   }
 
@@ -122,22 +125,22 @@ export function Plans() {
     }
     // A new plan with a code that is taken would change that plan instead.
     if (!editing && tiers.some(({ id }) => id === read.tier.id)) {
-      mark("id", "Ya hay un plan con ese código. Cámbialo, o edita ese plan en la lista.");
+      mark("id", ui.duplicateCode);
       return boxes.id.current?.focus();
     }
     busy.current = true;
     setSaving(true);
-    setStatus("Guardando…");
+    setStatus(ui.saving);
     try {
       await post(`/api/tiers/${encodeURIComponent(read.tier.id)}/save`, read.tier);
       closeForm();
-      setStatus(`Plan «${read.tier.name}» guardado.`);
+      setStatus(ui.savedPlan(read.tier.name));
       await load();
       newTier.current?.focus();
     } catch (error) {
       if (reason(error) === "signed_out") return;
       setStatus("");
-      setSaid(statusOf(error) === 400 ? "El servidor no aceptó este plan. Revisa los valores." : "No se pudo guardar el plan. Inténtalo otra vez.");
+      setSaid(statusOf(error) === 400 ? ui.planRejected : ui.planSaveFailed);
     } finally {
       busy.current = false;
       setSaving(false);
@@ -148,34 +151,33 @@ export function Plans() {
   useEffect(() => first(), []);
 
   return (
-    <Page title="Aule · Panel del equipo · Planes" current="/plans">
+    <Page title={ui.plansTitle} current="/plans">
       <Message text={message} role="alert" />
 
       <section aria-labelledby="tiers-title">
-        <h2 id="tiers-title">Planes</h2>
+        <h2 id="tiers-title">{ui.plans}</h2>
         <p className={panel.lead}>
-          Define el precio y los límites de uso de cada plan. Los planes no se eliminan. Si desactivas uno, deja de ofrecerse y las familias
-          que ya lo tienen lo conservan.
+          {ui.plansIntro}
         </p>
         <p id="status" role="status" hidden={!status}>
           {status}
         </p>
         <p className={panel.actions}>
           <button type="button" id="retry" hidden={!retry} onClick={() => void load()}>
-            Volver a cargar
+            {ui.reload}
           </button>
         </p>
         <div className={panel.scroll}>
           <table className={panel.facts}>
             <thead>
               <tr>
-                <th>Orden</th>
-                <th>Plan</th>
-                <th>Código</th>
-                <th>Precio</th>
-                <th>Horas al mes</th>
-                <th>Sesiones por semana</th>
-                <th>Estado</th>
+                <th>{ui.displayOrder}</th>
+                <th>{ui.plan}</th>
+                <th>{ui.code}</th>
+                <th>{ui.price}</th>
+                <th>{ui.hoursMonthly}</th>
+                <th>{ui.sessionsWeekly}</th>
+                <th>{ui.status}</th>
                 <th></th>
               </tr>
             </thead>
@@ -188,11 +190,11 @@ export function Plans() {
                   <td>{price(tier.price_cents, tier.currency)}</td>
                   <td>{noCap(tier.minutes_per_month, hours)}</td>
                   <td>{noCap(tier.sessions_per_week, String)}</td>
-                  <td>{tier.active === false ? "Inactivo" : "Activo"}</td>
+                  <td>{tier.active === false ? ui.inactive : ui.active}</td>
                   <td>
                     {/* Every row's button says «Editar»: its name says which plan. */}
-                    <button type="button" aria-label={`Editar ${text(tier.name ?? tier.id)}`} onClick={() => openForm(tier)}>
-                      Editar
+                    <button type="button" aria-label={ui.editPlan(text(tier.name ?? tier.id))} onClick={() => openForm(tier)}>
+                      {ui.edit}
                     </button>
                   </td>
                 </tr>
@@ -201,18 +203,18 @@ export function Plans() {
           </table>
         </div>
         <p id="empty" className={panel.lead} hidden={!loaded || tiers.length > 0}>
-          Todavía no hay planes.
+          {ui.noPlans}
         </p>
         <p className={panel.actions}>
           <button type="button" id="new-tier" ref={newTier} onClick={() => openForm()}>
-            Nuevo plan
+            {ui.newPlan}
           </button>
         </p>
       </section>
 
       {/* One plan, new or changed: it is checked before anything is sent. */}
       <section id="tier-section" className={styles.section} hidden={!formShown} aria-labelledby="tier-title">
-        <h2 id="tier-title">{editing ? `Editar ${text(editing.name ?? editing.id)}` : "Nuevo plan"}</h2>
+        <h2 id="tier-title">{editing ? ui.editPlan(text(editing.name ?? editing.id)) : ui.newPlan}</h2>
         <form
           id="tier-form"
           className={styles.form}
@@ -242,12 +244,12 @@ export function Plans() {
           ))}
           <div className={styles.choice}>
             <input id="tier-active" name="active" type="checkbox" ref={active} />
-            <label htmlFor="tier-active">Activo: se puede regalar y, si tiene precio, comprar</label>
+            <label htmlFor="tier-active">{ui.planActive}</label>
           </div>
           <Message id="tier-error" text={said} role="alert" />
           <p className={panel.actions}>
             <button type="submit" id="tier-save" className={panel.primary} disabled={saving}>
-              Guardar plan
+              {ui.savePlan}
             </button>{" "}
             <button
               type="button"
@@ -258,7 +260,7 @@ export function Plans() {
                 newTier.current?.focus();
               }}
             >
-              Cancelar
+              {ui.cancel}
             </button>
           </p>
         </form>

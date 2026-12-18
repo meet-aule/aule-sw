@@ -5,6 +5,7 @@ import { type FormEvent, useEffect, useEffectEvent, useRef, useState } from "rea
 import { get, post, reason, statusOf } from "../../api.ts";
 import { Message, Page, cx, panel } from "../../components/Page/Page.tsx";
 import { SpanishVoice } from "./TutoringVoice.tsx";
+import { ui } from "../../language.ts";
 import styles from "./Tutoring.module.css";
 
 const PATH = "/api/settings/primary-pace";
@@ -27,7 +28,7 @@ function valid(pair: Pair | null | undefined, ceiling: unknown): boolean {
 }
 
 export function Tutoring() {
-  const [status, setStatus] = useState("Cargando los ajustes…");
+  const [status, setStatus] = useState(ui.loadingSettings);
   const [message, setMessage] = useState("");
   const [retry, setRetry] = useState(false);
   const [formShown, setFormShown] = useState(false);
@@ -62,14 +63,14 @@ export function Tutoring() {
     if (!policy) return;
     const pair = values();
     const allowed = valid(pair, policy.ceiling_minutes);
-    setMessage(allowed ? "" : `Usa minutos enteros, con al menos 1 de duración prevista y hasta ${policy.ceiling_minutes} en total.`);
+    setMessage(allowed ? "" : ui.invalidMinutes(policy.ceiling_minutes));
     setStatus("");
     setSaveDisabled(!allowed || (pair.planned_minutes === policy.planned_minutes && pair.extra_minutes === policy.extra_minutes));
   }
 
   async function load() {
     setRetry(false);
-    setStatus("Cargando los ajustes…");
+    setStatus(ui.loadingSettings);
     setMessage("");
     try {
       showPolicy(await get<Partial<Policy>>(PATH));
@@ -79,7 +80,7 @@ export function Tutoring() {
       setFormShown(false);
       setRetry(true);
       setStatus("");
-      setMessage("No se pudieron cargar los ajustes de primaria.");
+      setMessage(ui.settingsFailed);
     }
   }
 
@@ -93,17 +94,17 @@ export function Tutoring() {
     setSaving(true);
     setSaveDisabled(true);
     setMessage("");
-    setStatus("Guardando…");
+    setStatus(ui.saving);
     try {
       showPolicy(await post<Partial<Policy>>(`${PATH}/save`, pair));
-      setStatus("Cambios guardados para las próximas tutorías.");
+      setStatus(ui.settingsSaved);
     } catch (error) {
       if (reason(error) === "signed_out") return;
       setStatus("");
       setMessage(
         statusOf(error) === 400
-          ? "El servidor rechazó estos valores. Vuelve a cargar los ajustes para consultar el límite actual."
-          : "No se pudo confirmar el guardado. Vuelve a intentarlo.",
+          ? ui.settingsRefused
+          : ui.saveUnconfirmed,
       );
       setRetry(statusOf(error) === 400);
       setSaveDisabled(false);
@@ -117,10 +118,10 @@ export function Tutoring() {
   useEffect(() => start(), []);
 
   return (
-    <Page title="Aule · Panel del equipo · Tutorías" current="/tutoring">
+    <Page title={ui.tutoringTitle} current="/tutoring">
       <section className={styles.settings} aria-labelledby="pace-title">
-        <h2 id="pace-title">Duración de las tutorías de primaria</h2>
-        <p className={cx(panel.lead, styles.lead)}>Estos ajustes se aplican a las próximas sesiones de 1.º a 6.º de primaria.</p>
+        <h2 id="pace-title">{ui.primaryLength}</h2>
+        <p className={cx(panel.lead, styles.lead)}>{ui.primaryHint}</p>
         <p id="status" role="status" hidden={!status}>
           {status}
         </p>
@@ -135,13 +136,13 @@ export function Tutoring() {
               void load();
             }}
           >
-            Volver a cargar
+            {ui.reload}
           </button>
         </div>
         <form id="pace-form" hidden={!formShown} onInput={edit} onSubmit={(event) => void save(event)}>
           <div className={styles.fields}>
             <label htmlFor="planned">
-              Duración prevista
+              {ui.plannedDuration}
               <span className={styles.minutes}>
                 <input
                   id="planned"
@@ -158,7 +159,7 @@ export function Tutoring() {
               </span>
             </label>
             <label htmlFor="extra">
-              Prórroga opcional
+              {ui.extraMinutes}
               <span className={styles.minutes}>
                 <input
                   id="extra"
@@ -176,14 +177,14 @@ export function Tutoring() {
             </label>
           </div>
           <p className={cx(panel.lead, styles.lead)} id="extra-hint">
-            El alumno puede pedir más tiempo para terminar su ejercicio. Escribe 0 para desactivar la prórroga.
+            {ui.extraHint}
           </p>
           <p className={cx(panel.lead, styles.lead)} id="ceiling">
-            {ceiling === null ? "" : `La duración prevista y la prórroga pueden sumar hasta ${ceiling} min.`}
+            {ceiling === null ? "" : ui.ceiling(ceiling)}
           </p>
           <div className={panel.actions}>
             <button id="save" type="submit" disabled={saveDisabled}>
-              Guardar cambios
+              {ui.saveChanges}
             </button>
           </div>
         </form>

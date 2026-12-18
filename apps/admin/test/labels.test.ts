@@ -6,46 +6,40 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import {
-  ENDINGS,
-  HEARINGS,
-  NONE,
-  NOTICES,
-  PLANS,
-  STATUSES,
-  age,
-  ago,
-  betaText,
-  clock,
-  clockSeconds,
-  consentText,
-  documentType,
-  day,
-  dayTime,
-  dayYear,
-  ending,
-  grantedBy,
-  hours,
-  hoursText,
-  label,
-  length,
-  mode,
-  noticesBy,
-  planDays,
-  planText,
-  price,
-  readTier,
-  serverHearing,
-  since,
-  tierFields,
-  tierName,
-  trialText,
-  verdict,
-  way,
-} from "../web/src/labels.ts";
+import { labelsFor, HEARINGS, NONE, label, length, planDays, tierFields, tierName } from "../web/src/labels.ts";
+import en from "../web/src/words/en.ts";
+import es from "../web/src/words/es.ts";
+
+const {
+  ENDINGS, NOTICES, PLANS, STATUSES, age, ago,
+  betaText, clock, clockSeconds, consentText, documentType, day,
+  dayTime, dayYear, ending, grantedBy, hours, hoursText,
+  mode, noticesBy, planText, price, readTier, serverHearing,
+  since, trialText, verdict, way,
+} = labelsFor(es);
 
 const AT = "2026-11-25T15:42:05Z"; // 10:42:05 in Lima
 const minutesLater = (minutes: number) => Date.parse(AT) + minutes * 60_000;
+
+test("English covers the same labels, preserving data, currency and deployment decisions", () => {
+  assert.deepEqual(Object.keys(en).sort(), Object.keys(es).sort());
+  const english = labelsFor(en);
+  assert.equal(english.dayTime(AT), "25 Nov, 10:42");
+  assert.equal(english.ago(AT, minutesLater(2)), "2 min ago");
+  assert.equal(english.age(1), "1 year old");
+  assert.equal(english.age(10), "10 years old");
+  assert.match(english.price(4990, "PEN"), /^PEN\s?49\.90$/);
+  assert.equal(english.planText({ plan: "paid", tier: { name: "Básico" }, ends_at: AT, left: 2, allowed: 3 }), "Paid · Básico until 25 Nov · 2 of 3 left");
+  assert.equal(english.planText({ plan: "future_plan" }), "future_plan");
+  assert.equal(english.hoursText({ minutes_used: 90, minutes_allowed: 600 }), "1.5 of 10 h");
+  assert.equal(english.readTier({ name: "" }).error, "Enter a plan name of up to 60 characters.");
+  assert.equal(english.verdict({ open: 0 }).text, "No sessions are open. You can deploy.");
+  for (const open of [undefined, null, "0", -1, 0.5, 0, 1, 2]) {
+    assert.equal(english.verdict({ open }).safe, open === 0);
+    assert.equal(english.verdict({ open }).safe, verdict({ open }).safe);
+  }
+  assert.match(english.verdict({ open: 3, overdue: 1, overdue_after_minutes: 70 }).text, /Do not deploy yet.*over 70 minutes/);
+});
 
 test("a deploy can go only when the platform says, in so many words, that no session is open", () => {
   assert.deepEqual(verdict({ open: 0, starting: 0, overdue: 0, overdue_after_minutes: 70 }), {

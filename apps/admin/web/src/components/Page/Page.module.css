@@ -29,6 +29,22 @@
 
 /* Aule's logo over the panel's title, at the size of the playground's paper screens
    (apps/playground/FIGMA.md D49). The console is always on paper: the brown letters. */
+.page .wordmark {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.language {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: var(--space-2);
+  font: 500 var(--text-small)/1.4 var(--sans);
+  text-underline-offset: 0.2em;
+}
+
 .page .wordmark img {
   display: block;
   width: auto;

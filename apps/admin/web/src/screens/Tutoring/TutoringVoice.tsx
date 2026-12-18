@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useEffectEvent, useRef, useState } from "rea
 
 import { get, post, reason } from "../../api.ts";
 import { cx, panel } from "../../components/Page/Page.tsx";
+import { ui } from "../../language.ts";
 import styles from "./Tutoring.module.css";
 
 const path = "/api/settings/spanish-tutor-voice";
@@ -24,12 +25,12 @@ export function SpanishVoice() {
 
   async function load() {
     setBusy(true);
-    setStatus("Cargando las voces…");
+    setStatus(ui.loadingVoices);
     try {
       show(await get<Settings>(path));
       setStatus("");
     } catch (error) {
-      if (reason(error) !== "signed_out") setStatus("No se pudieron cargar las voces.");
+      if (reason(error) !== "signed_out") setStatus(ui.voicesFailed);
     } finally {
       setBusy(false);
     }
@@ -40,12 +41,12 @@ export function SpanishVoice() {
     if (!settings || choice === settings.voice || pending.current) return;
     pending.current = true;
     setBusy(true);
-    setStatus("Guardando…");
+    setStatus(ui.saving);
     try {
       show(await post<Settings>(`${path}/save`, { voice: choice }));
-      setStatus("Voz guardada para las próximas tutorías.");
+      setStatus(ui.voiceSaved);
     } catch (error) {
-      if (reason(error) !== "signed_out") setStatus("No se pudo confirmar el cambio. Vuelve a intentarlo.");
+      if (reason(error) !== "signed_out") setStatus(ui.voiceFailed);
     } finally {
       pending.current = false;
       setBusy(false);
@@ -57,21 +58,21 @@ export function SpanishVoice() {
 
   return (
     <section className={styles.settings} aria-labelledby="voice-title">
-      <h2 id="voice-title">Voz del tutor en español</h2>
-      <p className={cx(panel.lead, styles.lead)}>Se aplica a las próximas tutorías en español que usen AssemblyAI para hablar.</p>
+      <h2 id="voice-title">{ui.spanishVoice}</h2>
+      <p className={cx(panel.lead, styles.lead)}>{ui.voiceHint}</p>
       {settings ? (
         <form id="voice-form" onSubmit={save}>
-          <label htmlFor="spanish-voice">Voz</label>
+          <label htmlFor="spanish-voice">{ui.voice}</label>
           <select id="spanish-voice" value={choice} disabled={busy} onChange={(e) => { setChoice(e.target.value); setStatus(""); }}>
             {settings.voices.map(({ id, name }) => (
-              <option key={id} value={id}>{name}{id === settings.default ? " (predeterminada)" : ""}</option>
+              <option key={id} value={id}>{name}{id === settings.default ? ui.defaultVoice : ""}</option>
             ))}
           </select>
           <div className={panel.actions}>
-            <button id="save-voice" type="submit" disabled={busy || choice === settings.voice}>Guardar voz</button>
+            <button id="save-voice" type="submit" disabled={busy || choice === settings.voice}>{ui.saveVoice}</button>
           </div>
         </form>
-      ) : !busy && status ? <button type="button" onClick={() => void load()}>Volver a cargar las voces</button> : null}
+      ) : !busy && status ? <button type="button" onClick={() => void load()}>{ui.reloadVoices}</button> : null}
       <p id="voice-status" role="status" hidden={!status}>{status}</p>
     </section>
   );

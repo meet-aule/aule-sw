@@ -13,3 +13,11 @@
   border-radius: var(--radius);
   background: var(--surface);
 }
+
+/* Keep the last action within reach on narrow screens. Long key names still scroll with the table. */
+@media (max-width: 420px) {
+  table.keys th,
+  table.keys td {
+    padding-inline: var(--space-1);
+  }
+}

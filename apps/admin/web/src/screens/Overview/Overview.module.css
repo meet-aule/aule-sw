@@ -33,3 +33,7 @@
 .pilot td {
   white-space: nowrap;
 }
+
+.definitions b {
+  display: block;
+}
