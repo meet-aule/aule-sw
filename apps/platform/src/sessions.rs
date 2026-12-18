@@ -112,6 +112,9 @@ pub struct NewSession {
     /// A regional hint for speech recognition, independent of the teaching language.
     #[serde(default)]
     speech_locale: Option<String>,
+    /// The face chosen for this room, even if saving it for next time is still in flight.
+    #[serde(default)]
+    tutor_mascot: Option<String>,
     /// What the family says this session is for.
     #[serde(default)]
     objective: Option<ObjectiveInput>,
@@ -197,6 +200,9 @@ pub async fn create_session(
     if body.language.as_deref().is_some_and(|language| !["es", "en"].contains(&language)) {
         return Err(ApiError::bad_request("language must be es or en"));
     }
+    if body.tutor_mascot.as_deref().is_some_and(|id| !crate::families::TUTOR_MASCOTS.contains(&id)) {
+        return Err(ApiError::bad_request("unknown tutor mascot"));
+    }
     // Only the people running the server can open an operator's session.
     if caller != Caller::Operator && body.audience != "child" {
         return Err(ApiError::Forbidden("a guardian can only start a child's session"));
@@ -224,6 +230,7 @@ pub async fn create_session(
         &body.audience,
         body.language,
         body.speech_locale,
+        body.tutor_mascot.as_deref(),
         // No device opens a session here: it is operated from the web (`surface`).
         None,
         objective,
@@ -246,6 +253,7 @@ pub async fn open_session(
     audience: &str,
     language: Option<String>,
     speech_locale: Option<String>,
+    tutor_mascot: Option<&str>,
     // The device that opens the session, which then is operated from it
     // (`surface`); none for every other route.
     device_id: Option<Uuid>,
@@ -396,6 +404,9 @@ pub async fn open_session(
         dispatch_metadata["tutor_name"] = tutor["name"].clone();
         dispatch_metadata["tutor_persona"] = tutor["persona"].clone();
         dispatch_metadata["tutor_persona_note"] = tutor["note"].clone();
+    }
+    if let Some(mascot) = tutor_mascot.or_else(|| child.as_ref()?.tutor_mascot.as_deref()) {
+        dispatch_metadata["tutor_mascot"] = json!(mascot);
     }
     if let Some(voice) = spanish_voice {
         dispatch_metadata["spanish_tutor_voice"] = json!(voice);
