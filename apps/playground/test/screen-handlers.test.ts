@@ -91,9 +91,9 @@ function lobby(options: { permissions?: { query(): never | Promise<never> } } = 
     },
   };
   const state = {
-    $, document, navigator, asked: 0, screen: "a05", suspended: 0,
+    $, document, navigator, asked: 0, screen: "a05", lobbyStep: "mic", suspended: 0,
     current: () => state.screen,
-    wanted: { mic: true }, joiningLobby: false, micTrouble: "mic_denied" as string | null,
+    wanted: { mic: true }, joiningLobby: false, micTrouble: "mic_busy" as string | null,
     progressiveBoard: { suspend: () => (state.suspended += 1) },
     askMicrophone: () => (state.asked += 1),
   };
@@ -124,6 +124,8 @@ test("coming back to the tab asks again only on A05, for a microphone wanted and
     return state;
   };
   assert.equal(back(() => {}).asked, 1);
+  assert.equal(back((state) => (state.lobbyStep = "pet")).asked, 0);
+  assert.equal(back((state) => (state.micTrouble = "mic_blocked")).asked, 0, "a tab switch must not repeat a denial");
   assert.equal(back(() => {}).suspended, 1, "the board's progress waits while the tab is away");
   assert.equal(back((_state, document) => (document.visibilityState = "hidden")).asked, 0, "going away is no reason");
   assert.equal(back((state) => (state.screen = "session")).asked, 0, "only on A05");
@@ -135,6 +137,7 @@ test("coming back to the tab asks again only on A05, for a microphone wanted and
 test("the browser allowing the microphone asks again; any other change does not, and a browser without the permission is fine", async () => {
   const { state, status } = lobby();
   await tick();
+  state.micTrouble = "mic_blocked";
   const permission = status();
   assert.ok(permission, "the microphone's permission is watched");
   permission.state = "denied";

@@ -83,7 +83,7 @@ test("the page points at fingerprinted files, and those are kept for a year", as
   assert.equal(style.headers.get("cache-control"), YEAR);
   const text = await style.text();
 
-  // The page's own fonts are the only files its stylesheet names, with the entry's logo for each palette (FIGMA.md D49).
+  // Fonts and artwork in the stylesheet are versioned with their contents.
   for (const name of ["fonts/sans.woff2", "fonts/sans-italic.woff2", "fonts/serif.woff2", "fonts/serif-italic.woff2", "fonts/caveat-semibold-latin.woff2"]) {
     const version = versionOf(text, name);
     assert.ok(version, `${name} is fingerprinted in the stylesheet`);
@@ -91,7 +91,7 @@ test("the page points at fingerprinted files, and those are kept for a year", as
     assert.equal(file.headers.get("cache-control"), YEAR, name);
     assert.equal(fingerprint(Buffer.from(await file.arrayBuffer())), version, `${name}'s version is its hash`);
   }
-  for (const name of ["aule-logo.svg", "aule-logo-dark.svg"]) {
+  for (const name of ["aule-logo.svg", "aule-logo-dark.svg", "microphone-meadow.svg"]) {
     const version = versionOf(text, name);
     assert.ok(version, `${name} is fingerprinted in the stylesheet`);
     const file = await fetch(`${base}/${name}?v=${version}`);

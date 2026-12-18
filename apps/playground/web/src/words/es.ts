@@ -32,7 +32,7 @@ export default {
     first: "Primera tutoría",
     sign_in: "Entra a Aule con tu cuenta familiar. La primera vez, revisa tu autorización, toca «Autorizo» y escribe el nombre o apodo del alumno.",
     choose: "Elige al alumno y abre su sesión. Puede traer una tarea, preparar una evaluación, revisar una que ya dio o explorar un tema nuevo.",
-    start: "En «Antes de empezar», elige la apariencia de Aule, tu tutor, como el cuy o el gato; en «Así hablas con Aule», mantén presionada la barra espaciadora, o el botón en un celular, y di «Hola, Aule». También puedes empezar escribiendo si prefieres usar el teclado.",
+    start: "En «Antes de empezar», elige cómo se verá Aule. En «¿Hablamos?», pulsa «Activar micrófono» y permite el acceso. Mantén pulsado el botón o la barra espaciadora y di «Hola, Aule». También puedes empezar escribiendo.",
     conversation: "Voz y escritura",
     talk: "Para pedir una pista, cuéntale a Aule qué intentaste y en qué paso te quedaste. Si aparece la barra «Mantén pulsado para hablar», mantenla pulsada mientras explicas tu idea.",
     type: "Durante la tutoría también puedes escribir en la caja «Escríbele a Aule…». Desplázate hacia arriba para releer una respuesta y toca «Ir al último mensaje» para seguir la conversación.",
@@ -697,9 +697,19 @@ export default {
     a05_title: "Antes de empezar",
     // A05 in steps (D61): the second's title and the third's, and «Seguir» from one to the next.
     // The microphone's step teaches the session's way to talk (AUL-59, D66).
-    mic_title: "Así hablas con Aule",
-    hold_key: "Mantén presionada la\u00a0barra\u00a0espaciadora y di «Hola,\u00a0Aule».",
-    hold_touch: "Mantén pulsado el\u00a0botón y di «Hola,\u00a0Aule».",
+    mic_title: "¿Hablamos?",
+    mic_step: "2 de 2",
+    mic_activate: "Activar micrófono",
+    mic_intro: "Cuando el navegador te pida acceso al micrófono, elige «Permitir».",
+    mic_intro_safari: "Cuando Safari te pregunte si puede usar tu micrófono, elige «Permitir».",
+    mic_blocked_title: "Falta activar el micrófono",
+    mic_safari_menu: "En Safari, abre [el menú de página] junto a la dirección y elige «Configuración del sitio web».",
+    mic_safari_menu_touch: "Toca [el menú de página] en Safari y elige «Configuración de sitio web».",
+    mic_site_allow: "En «Micrófono», elige «Permitir».",
+    mic_retry_blocked: "Volver a probar",
+    mic_say: "Di «Hola, Aule»",
+    hold_key: "Mantén pulsada la barra\u00a0espaciadora o el botón mientras hablas.",
+    hold_touch: "Suelta el botón cuando termines de hablar.",
     ready_title: "Todo está listo",
     lobby_next: "Seguir",
     // A05's mascots (AUL-11): the question over them and each animal's name (mascots.js MASCOTS).
@@ -730,7 +740,7 @@ export default {
     // A microphone that cannot be used, by what the browser said (micProblem), and
     // under it what an adult can do.
     mic_blocked: "Aule no puede escucharte.",
-    mic_blocked_help: "Un adulto puede permitir el micrófono junto a la dirección de la página (en iPhone, «aA») y tocar «Intentar otra vez».",
+    mic_blocked_help: "Abre los permisos del sitio junto a la dirección de la página.",
     mic_missing: "No encontramos un micrófono.",
     mic_missing_help: "Un adulto puede conectar uno o probar en otro celular o computadora.",
     mic_busy: "Otra app está usando el micrófono.",

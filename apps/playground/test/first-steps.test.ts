@@ -64,6 +64,16 @@ const SPEC_KEYS = [
   // A05 in steps (D61, D64): the microphone's step and a session left open's last one have titles of their own,
   // and «Seguir».
   "mic_title",
+  "mic_step",
+  "mic_activate",
+  "mic_intro",
+  "mic_intro_safari",
+  "mic_blocked_title",
+  "mic_safari_menu",
+  "mic_safari_menu_touch",
+  "mic_site_allow",
+  "mic_retry_blocked",
+  "mic_say",
   // The microphone's step teaches the session's way to talk (AUL-59): the space bar, or the button under a finger.
   "hold_key",
   "hold_touch",
@@ -245,7 +255,7 @@ test("the words are César's where he wrote them, and say «pulsado» as the liv
   assert.ok(words("choices_several", "es").includes(`«${words("choices_done", "es")}»`));
   assert.ok(words("choices_several", "en").includes(`“${words("choices_done", "en")}”`));
   // The hints and the adult's lines name the link they lead to, in each language.
-  for (const key of ["check_other_app", "mic_blocked_help", "mic_busy_help"]) {
+  for (const key of ["check_other_app", "mic_busy_help"]) {
     assert.ok(words(key, "es").includes(`«${words("retry", "es")}»`), key);
     assert.ok(words(key, "en").includes(`“${words("retry", "en")}”`), key);
   }
@@ -268,7 +278,7 @@ test("a child-facing line is one sentence: only César's AI disclosure has two (
   }
   assert.match(words("coach", "en"), /let go/);
   // A problem's line is the child's; what to do is the adult's, under it.
-  for (const problem of ["mic_blocked", "mic_missing", "mic_busy", "camera_blocked", "camera_busy"]) {
+  for (const problem of ["mic_missing", "mic_busy", "camera_blocked", "camera_busy"]) {
     assert.match(words(`${problem}_help`, "es"), /^Un adulto puede /, problem);
     assert.match(words(`${problem}_help`, "en"), /^A grown-up can /, problem);
     assert.doesNotMatch(words(problem, "es"), /adulto/, `${problem} speaks to the child`);
@@ -403,7 +413,12 @@ test("a camera the browser will not give for «Mostrar mi tarea» is named as su
     ["es", "junto a la dirección de la página (en iPhone, «aA»)"],
     ["en", "next to the page address (“aA” on an iPhone)"],
   ]) {
-    assert.ok(words("mic_blocked_help", language).includes(where), `mic_blocked_help in ${language}`);
+    assert.match(words("mic_site_allow", language), /Permitir|Allow/);
+    for (const key of ["mic_safari_menu", "mic_safari_menu_touch"]) {
+      assert.match(words(key, language), /Safari/);
+      assert.match(words(key, language), /\[[^\]]+\]/, "the menu icon has a name");
+    }
+    assert.doesNotMatch(words("mic_blocked_help", language), /Safari|iPhone|aA/);
     assert.ok(words("camera_blocked_help", language).includes(where), `camera_blocked_help in ${language}`);
   }
   assert.match(words("camera_blocked_help", "es"), /^Un adulto puede permitir la cámara/);

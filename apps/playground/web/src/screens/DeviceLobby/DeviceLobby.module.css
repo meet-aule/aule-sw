@@ -25,23 +25,251 @@
 }
 .screen[data-screen="a05"] .ink-body { gap: 12px; }
 .screen[data-screen="a05"] .ink-text { font: 400 1.125rem/1.5 var(--sans); }
-.screen[data-screen="a05"] .device-rows { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-/* The microphone's step (D66): Aule's face, the one chosen, large over the line that teaches the session's way
-   to talk, whose place the check's line takes while it has one; then the session's own talk bar, and under it
-   what an adult can do when the microphone cannot be used. */
-.screen[data-screen="a05"] .mic-check {
-  display: grid;
-  justify-items: center;
-  gap: 16px;
-  margin: 0;
+/* Only the microphone step has a header and a landscape. Keep the same mascot
+   element when a permission changes, so its canvas and the talk bar stay put. */
+.lobby-panel { display: contents; }
+.screen[data-screen="a05"][data-surface="ink"]:not([hidden]):has(#device-lobby[data-step="mic"]) {
+  min-height: auto;
+  padding-block: clamp(14px, 2vw, 24px);
+}
+.mic-nav, #mic-check { display: none; }
+#device-lobby[data-step="mic"] {
+  --pad: clamp(22px, 6vw, 51px);
+  --voice: #155c49;
+  --text-title: clamp(1.94rem, 4vw, 2.56rem);
+  position: relative;
+  width: 100%;
+  max-width: 1280px;
+  min-height: calc(100vh - 145px);
+  min-height: calc(100svh - 145px);
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  gap: 24px;
+}
+#device-lobby[data-step="mic"] .mic-nav {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 44px;
+}
+#mic-progress {
+  position: absolute;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 500 13px/1.4 var(--sans);
+  color: var(--muted);
+}
+#mic-progress::after {
+  content: "";
+  width: 27px;
+  height: 6px;
+  margin-left: 32px;
+  border-radius: 4px;
+  background: var(--voice);
+  box-shadow: -32px 0 #a4c0ae;
+}
+#device-lobby[data-step="mic"] #lobby-back {
+  position: absolute;
+  top: 0;
+  left: 0;
+  gap: 9px;
+  text-decoration: none;
+  font-size: 15px;
+}
+#device-lobby[data-step="mic"] #lobby-back::before {
+  content: "←";
+  font-size: 21px;
+}
+#device-lobby[data-step="mic"] .lobby-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 552px);
+  margin: auto;
+  padding: 0 var(--pad) 24px;
+  border-radius: 30px;
+  background: #fffefa;
+  box-shadow: 0 0 0 1px #33220a16, 0 2px 5px #4c381306, 0 18px 60px -26px #5f491e37;
   text-align: center;
 }
-.screen[data-screen="a05"] .check-face { width: 144px; height: 144px; }
-.screen[data-screen="a05"] .lobby-say { display: grid; place-items: center; }
-/* Wide enough for «Mantén presionada la barra espaciadora» on one line, so the key is named whole. */
-.screen[data-screen="a05"] .lobby-say > * { grid-area: 1 / 1; max-width: 40ch; text-wrap: balance; }
-.screen[data-screen="a05"] .lobby-say:has(.check-status:not(:empty)) .lobby-teach { visibility: hidden; }
-.screen[data-screen="a05"] #lobby-talk { --bar: 56px; }
+#device-lobby[data-step="mic"] #mic-check {
+  display: grid;
+  place-items: center;
+  position: relative;
+  margin: 0 calc(-1 * var(--pad)) 18px;
+  flex: none;
+  height: clamp(173px, 23.6vh, 205px);
+  overflow: hidden;
+  border-radius: 30px 30px 0 0;
+  background: #c2ebff url("microphone-meadow.svg") center bottom / cover;
+}
+#mic-check .mic-portrait {
+  display: grid;
+  position: absolute;
+  bottom: 4%;
+  width: 168px;
+  height: 168px;
+}
+#mic-check .check-face { width: 100%; height: 100%; }
+#mic-check .orb { position: absolute; inset: 18%; }
+#mic-check.has-mascot .orb { display: none; }
+#mic-check .check-face.pixels > wobnimo-mascot { filter: none; }
+.mic-reaction {
+  position: absolute;
+  top: 11%;
+  left: 78%;
+  width: 24%;
+  height: 24%;
+  pointer-events: none;
+}
+.mic-reaction > * { display: none; }
+[data-mic="permission"] .mic-hello,
+[data-mic="trouble"] .mic-question,
+[data-mic="voice"] .mic-waves,
+[data-mic="heard"] .mic-heart { display: block; }
+[data-mic="voice"] .mic-reaction { top: 24%; left: 82%; }
+[data-mic="trouble"] .mic-reaction { top: 3%; left: 75%; }
+#device-lobby[data-step="mic"][data-mic="trouble"] { --text-title: clamp(1.47rem, 3.2vw, 2.19rem); }
+#lobby-check.device-rows {
+  display: grid;
+  justify-items: center;
+  gap: 0;
+  margin: 0;
+  color: #565b53;
+}
+#lobby-check :is(.lobby-teach, .check-status, .check-help) {
+  margin: 0;
+  font: 420 1.03rem/1.5 var(--sans);
+  letter-spacing: -.014em;
+}
+.lobby-say { display: grid; place-items: center; width: 100%; max-width: 380px; }
+.lobby-say > * { grid-area: 1 / 1; text-wrap: balance; }
+.check-status:not(:empty) + .lobby-teach { visibility: hidden; }
+[data-mic="trouble"] .lobby-teach, [data-mic="permission"] .lobby-teach { display: none; }
+#lobby-check .check-help:not(:empty) { margin-top: 10px; max-width: 412px; font-size: 1rem; }
+#lobby-check strong { font-weight: 650; color: var(--ink); }
+#check-help > span {
+  display: block;
+  padding-inline-start: 35px;
+  position: relative;
+  text-align: left;
+  counter-increment: step;
+}
+#check-help { counter-reset: step; }
+.mic-page-menu {
+  display: inline-block;
+  width: 1.12em;
+  height: .67em;
+  border: 2px solid;
+  border-radius: 3px;
+  vertical-align: .12em;
+  position: relative;
+}
+.mic-page-menu::after {
+  content: "";
+  position: absolute;
+  inset: calc(100% + 4px) -1px auto;
+  height: 2px;
+  background: currentColor;
+  box-shadow: 0 4px currentColor;
+}
+#check-help > span + span { margin-top: 12px; }
+#check-help > span::before {
+  content: counter(step);
+  position: absolute;
+  inset-inline-start: 0;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  font: 650 13px var(--sans);
+  background: #f1ede2;
+  color: #64563e;
+}
+#device-lobby[data-mic="trouble"] .lobby-say:has(+ #check-help > span) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+#lobby-check > button {
+  --bar: 56px;
+  max-width: 376px;
+  min-height: var(--bar);
+  margin-top: 26px;
+  padding: 12px;
+  gap: 10px;
+  border-radius: 16px;
+  font: 600 1.0625rem/1.25 var(--sans);
+  letter-spacing: -.018em;
+}
+#mic-activate .icon { width: 23px; height: 23px; }
+#lobby-check :is(#mic-retry, #lobby-talk):not(:disabled):not([aria-pressed="true"]) {
+  background: var(--voice);
+  color: white;
+}
+#device-lobby[data-step="mic"] .ink-foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  padding: 0;
+  margin-top: 7px;
+  gap: 0;
+}
+#device-lobby[data-step="mic"] #join {
+  width: auto;
+  min-height: 46px;
+  background: transparent;
+  color: #51534c;
+  gap: 10px;
+  font-size: .94rem;
+  font-weight: 570;
+}
+#device-lobby:is([data-mic="trouble"], [data-mic="permission"])[data-step="mic"] #join::before {
+  content: "";
+  width: 20px;
+  height: 20px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2351534c' stroke-width='1.85' stroke-linecap='round'%3E%3Crect x='1.5' y='4.5' width='21' height='15' rx='3'/%3E%3Cpath d='M5.8 8.7h.1m4.1 0h.1m4.1 0h.1m4.1 0h.1M5.8 12h.1m4.1 0h.1m4.1 0h.1m4.1 0h.1M8 15.5h8'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+#device-lobby[data-step="mic"] #join:hover, #device-lobby[data-step="mic"] #lobby-back:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+@media (max-width: 730px) {
+  #device-lobby[data-step="mic"] .lobby-panel { padding-bottom: 18px; border-radius: 24px; }
+  #device-lobby[data-step="mic"] #mic-check {
+    height: clamp(143px, 21.4vh, 180px);
+    border-radius: 24px 24px 0 0;
+    margin-bottom: 14px;
+  }
+  #mic-progress { font-size: 0; }
+  #mic-check .mic-portrait { width: 145px; height: 145px; bottom: 2.4%; }
+  .mic-nav .wordmark img { width: 70px; height: auto; }
+  #lobby-check :is(.lobby-teach, .check-status, .check-help:not(:empty)) { font-size: .97rem; }
+  #lobby-check > button { --bar: 54px; margin-top: 22px; font-size: 1rem; }
+}
+@media (max-height: 740px) {
+  #device-lobby[data-step="mic"] { gap: 12px; }
+  #device-lobby[data-step="mic"] .lobby-panel { padding-bottom: 10px; }
+  #device-lobby[data-step="mic"] #mic-check { height: 134px; margin-bottom: 8px; }
+  #mic-check .mic-portrait { width: 127px; height: 127px; bottom: 1%; }
+  #lobby-check > button { --bar: 48px; margin-top: 16px; }
+}
+@media (max-height: 600px) {
+  #device-lobby[data-step="mic"] { --pad: 16px; gap: 8px; }
+  #device-lobby[data-step="mic"] #mic-check { height: 107px; margin-bottom: 2px; }
+  #mic-check .mic-portrait { width: 106px; height: 106px; }
+  #check-help > span + span { margin-top: 7px; }
+  #lobby-check .check-help:not(:empty) { margin-top: 4px; }
+  #lobby-check > button { margin-top: 12px; }
+}
 /* Heard (D70): the talk bar answers with one ring in the accent that grows and fades, and «Empezar la
    sesión», pressed for the child as they let go, sinks and comes back. Without motion, nothing moves:
    the line «Te escucho.» and the session opening say the same. */
@@ -57,12 +285,6 @@
 @media (prefers-reduced-motion: reduce) {
   .screen[data-screen="a05"] #lobby-talk[data-heard],
   .screen[data-screen="a05"] #join[data-auto] { animation: none; }
-}
-.screen[data-screen="a05"] .device-note { font: 400 1rem/1.5 var(--sans); }
-.screen[data-screen="a05"] .check-status { font: 400 1.125rem/1.5 var(--sans); }
-.screen[data-screen="a05"] .check-words { justify-items: center; text-align: center; }
-@media (min-width: 768px) {
-  .screen[data-screen="a05"] .check-face { width: 176px; height: 176px; }
 }
 .screen[data-screen="a05"] .ink-foot { border-top: 1px solid var(--line); padding-top: 16px; }
 

@@ -140,7 +140,7 @@ for (const language of ["es", "en"] as const) {
     await page.locator("#pet-name-hop").click();
     await expect(page.locator("#lobby-check")).toBeVisible();
     await expect(pets).toBeHidden();
-    await expect(page.locator("#a05-title")).toHaveText(language === "es" ? "Así hablas con Aule" : "This is how you talk to Aule");
+    await expect(page.locator("#a05-title")).toHaveText(language === "es" ? "¿Hablamos?" : "Shall we talk?");
     await expect.poll(() => page.evaluate(() => document.querySelector<HTMLInputElement>("#pets :checked")?.value)).toBe("hop");
     // Choosing keeps nothing yet; starting the session does.
     expect(seen.kept).toEqual([]);
@@ -272,7 +272,7 @@ for (const [name, way, button] of WAYS) {
     } else {
       await expect(page.getByRole("group", { name: "Elige la apariencia de Aule, tu tutor" })).toBeVisible();
       await expect(page.getByRole("radio", { name: "Cuy", exact: true })).toBeChecked();
-      await toTheStart(page);
+      await toTheStart(page, "text");
     }
     await expect(page.locator(button)).toBeVisible();
     expect(seen.kept).toEqual([]);

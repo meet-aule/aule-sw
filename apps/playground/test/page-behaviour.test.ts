@@ -249,7 +249,7 @@ test("the check hears the child's voice only while the button is held, and nothi
 
 test("a microphone A05 cannot use leaves its talk button unpressable, and a held one is let go (Pendiente 260:716)", () => {
   const state = {
-    $: elements(), preview: null, wanted: { mic: true }, mediaReady: false, joiningLobby: false, micTrouble: null as string | null,
+    $: elements(), preview: null, wanted: { mic: true }, micAsked: false, mediaReady: false, joiningLobby: false, micTrouble: null as string | null,
     released: 0, releaseLobbyTalk() { state.released += 1; }, showLobbyActions() {},
   };
   const { showPreview } = runInNewContext(`${functionSource(app, "showPreview")}\n({ showPreview })`, state);

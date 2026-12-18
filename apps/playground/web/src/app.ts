@@ -168,7 +168,7 @@ function startError(body: SessionError) {
 
 // These controls are mounted by the session and lobby page components.
 function $(id: "mascot" | "entry-face" | "ended-face" | "check-face" | `pet-${string}`): WobnimoMascotElement;
-function $(id: "answer-send" | "board-live" | "board-next" | "board-prev" | "board-toggle" | "cam" | "cam-cancel" | "cam-send" | "join" | "lobby-next" | "lobby-talk" | "mic" | "restart" | "resume" | "talk" | "upload"): HTMLButtonElement;
+function $(id: "answer-send" | "board-live" | "board-next" | "board-prev" | "board-toggle" | "cam" | "cam-cancel" | "cam-send" | "join" | "lobby-next" | "lobby-talk" | "mic-activate" | "mic-retry" | "mic" | "restart" | "resume" | "talk" | "upload"): HTMLButtonElement;
 function $(id: "answer-text" | "board-width" | "typed" | "upload-file"): HTMLInputElement;
 function $(id: "explanation-text"): HTMLTextAreaElement;
 function $(id: "board-width-value"): HTMLOutputElement;
@@ -2893,13 +2893,63 @@ function onLobbyLevel(level: number, now: number) {
   showCheck(now);
 }
 
-// The status line, «Intentar otra vez» and Aule's face, as things stand: one
-// line at a time, each written once.
+// The browser name affects the directions only. Permission always comes from getUserMedia.
+function safariTab() {
+  return /Version\/[^ ]+.*Safari\//.test(navigator.userAgent) && !homeScreenApp();
+}
+
+// Quoted labels appear in bold. Brackets supply the accessible name of Safari's page menu icon.
+function microphoneHint(element: HTMLElement, key: string) {
+  const language = sessionLanguage();
+  element.lang = languageOf(language);
+  const parts = words(key, language).split(/([«“][^»”]+[»”]|\[[^\]]+\])/);
+  element.replaceChildren(...parts.map((text, index) => {
+    if (index % 2 === 0) return text;
+    if (text.startsWith("[")) {
+      const icon = document.createElement("span");
+      icon.className = "mic-page-menu";
+      icon.setAttribute("role", "img");
+      icon.setAttribute("aria-label", text.slice(1, -1));
+      return icon;
+    }
+    const label = document.createElement("strong");
+    label.textContent = text.slice(1, -1);
+    return label;
+  }));
+}
+
+function showMicrophoneStep(key: string) {
+  const blocked = key === "mic_blocked";
+  const phase = micTrouble ? "trouble" : !mediaReady ? "permission" : check?.heard ? "heard" : "voice";
+  $("device-lobby").dataset.mic = phase;
+  const title = $("a05-title");
+  writeWords(title, blocked ? "mic_blocked_title" : mediaReady ? "mic_say" : "mic_title");
+  const enable = $("mic-activate");
+  if (phase === "permission") enable.hidden = false;
+  else hideKeepingFocus(enable, title);
+  $("lobby-talk").hidden = !mediaReady;
+  writeWords($("mic-retry-label"), blocked ? "mic_retry_blocked" : "retry");
+
+  const help = $("check-help");
+  if (blocked) {
+    const site = document.createElement("span");
+    const permission = document.createElement("span");
+    const menu = appleTouch() ? "mic_safari_menu_touch" : "mic_safari_menu";
+    microphoneHint(site, safariTab() ? menu : "mic_blocked_help");
+    microphoneHint(permission, "mic_site_allow");
+    help.replaceChildren(site, permission);
+  } else {
+    writeWords(help, micTrouble ? `${micTrouble}_help` : "");
+  }
+}
+
+// The level meter calls this every frame. Update the words only when the guidance changes.
 function showCheck(now = performance.now()) {
   let key = "";
   if (micTrouble) key = micTrouble;
-  else if (!mediaReady && wanted.mic) key = "mic_permission";
-  else if (check && wanted.mic) {
+  else if (!mediaReady && lobbyStep === "mic") {
+    key = micAsked && wanted.mic ? "mic_permission" : safariTab() ? "mic_intro_safari" : "mic_intro";
+  } else if (check && wanted.mic) {
     // The hints count only while the button is held: a student who has not pressed it yet is told how by
     // the line above it. No word of another app while the bar moves: something is heard, if not yet a voice.
     // A soft voice moves the bar without being heard, and is told to come closer.
@@ -2913,12 +2963,11 @@ function showCheck(now = performance.now()) {
   }
   if (key !== checkLine) {
     checkLine = key;
-    writeWords($("check-status"), key);
-    // Under the child's line, what an adult can do about it (first-steps.js *_help).
-    writeWords($("check-help"), micTrouble ? `${micTrouble}_help` : "");
+    if (key === "mic_intro" || key === "mic_intro_safari") microphoneHint($("check-status"), key);
+    else writeWords($("check-status"), key);
+    if (lobbyStep === "mic") showMicrophoneStep(key);
   }
-  // It runs on every frame of the meter: only what changes is written. Once the
-  // microphone works, «Intentar otra vez» goes, and its focus to A05's title.
+  // Move focus off the retry button when it disappears.
   const retry = Boolean(micTrouble) || key === "check_other_app";
   if (!retry) hideKeepingFocus($("mic-retry"), $("a05-title"));
   else if ($("mic-retry").hidden) $("mic-retry").hidden = false;
@@ -2967,8 +3016,8 @@ function stopPreview(session = false) {
 function showPreview() {
   const audio = preview?.getAudioTracks()[0];
   if (audio) audio.enabled = wanted.mic;
-  // The talk button holds once the microphone answers; while it cannot be used it cannot be pressed (the
-  // session's grey), and the check says why.
+  $("mic-activate").disabled = joiningLobby || (micAsked && wanted.mic && !micTrouble && !mediaReady);
+  $("mic-retry").disabled = joiningLobby;
   $("lobby-talk").disabled = joiningLobby || Boolean(micTrouble) || !mediaReady;
   if ($("lobby-talk").disabled) releaseLobbyTalk();
   showLobbyActions();
@@ -3032,9 +3081,8 @@ let lobbyShown = 0;
 // One decision a step: how Aule looks, then the microphone, whose step starts
 // the session (D64: a third step with one line said nothing more). «Seguir»
 // goes on, and «Volver» one step back; on the first step it is A05's own way
-// back. The microphone is asked for as its step shows, so the browser's
-// question does not come over the faces, and the check's hints count from
-// then. A session a reload left open has a last step of its own, «ready» (D22).
+// back. A new session asks for audio on a separate button press. An open
+// session has a last step of its own, «ready» (D22).
 type LobbyStep = "pet" | "mic" | "ready";
 // Each step's title, a key of first-steps.js. The last step's is the open session's question while there is one.
 const STEP_TITLES: Record<LobbyStep, string> = { pet: "a05_title", mic: "mic_title", ready: "ready_title" };
@@ -3048,13 +3096,17 @@ let micAsked = false;
 /** Shows A05's step and what goes with it: its part of the screen, its title and the buttons of its foot. */
 function showLobbyStep(step: LobbyStep) {
   lobbyStep = step;
+  $("device-lobby").dataset.step = step;
   if (step !== "mic") releaseLobbyTalk();
   const ready = step === "ready";
   const open = ready && Boolean(recoverable);
   $("pets").hidden = step !== "pet";
   $("lobby-check").hidden = step !== "mic";
   $("lobby-next").hidden = step !== "pet";
-  if (open) write($("a05-title"), recoveryText("resume_title"));
+  if (step === "mic") {
+    checkLine = null;
+    showCheck();
+  } else if (open) write($("a05-title"), recoveryText("resume_title"));
   else writeWords($("a05-title"), STEP_TITLES[step]);
   // «Empezar la sesión» on the microphone's step, and on the last one once the open session has closed.
   $("join").hidden = step === "pet" || open;
@@ -3079,7 +3131,8 @@ function enterLobbyStep(step: LobbyStep) {
   window.scrollTo(0, 0);
   $("a05-title").focus({ preventScroll: true });
   if (step === "pet") return;
-  if (!askForMicrophone() && step === "mic" && check && !check.heard) {
+  if (step === "ready") askForMicrophone();
+  if (step === "mic" && check && !check.heard) {
     check.since = performance.now();
     check.voiceAt = null;
     check.movedAt = null;
@@ -3087,12 +3140,10 @@ function enterLobbyStep(step: LobbyStep) {
   showCheck();
 }
 
-/** The microphone, asked for once a showing of A05 (the steps after the faces need it); whether it was asked now. */
 function askForMicrophone() {
-  if (!wanted.mic || micAsked) return false;
+  if (joiningLobby || (micAsked && wanted.mic)) return;
   micAsked = true;
   askMicrophone();
-  return true;
 }
 
 /** A05 on its last step in place of the step showing, for a session left open: one way back, «Volver», off A05. */
@@ -3116,14 +3167,15 @@ function openLobby() {
   writeWords($("lobby-teach"), matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches ? "hold_touch" : "hold_key");
   writeWords($("lobby-back"), "back");
   writeWords($("lobby-next"), "lobby_next");
-  writeWords($("mic-retry"), "retry");
+  writeWords($("mic-progress"), "mic_step");
+  writeWords($("mic-activate-label"), "mic_activate");
   checkLine = null;
   showLobbyStep("pet");
   showCheck();
   showPreview();
 }
 
-// The microphone alone, as A05's second step shows.
+// Keep the permission request in the activation gesture, before any await.
 async function askMicrophone() {
   if (joiningLobby) return;
   wanted.mic = true;
@@ -3160,11 +3212,11 @@ async function askMicrophone() {
   showCheck();
 }
 
-// A microphone the browser refused may be allowed in its settings meanwhile:
-// A05 asks again when the page comes back into view, and as soon as the
-// browser says it is allowed, where the browser says so.
-function askAgain() {
-  if (current() === "a05" && wanted.mic && !joiningLobby && micTrouble) askMicrophone();
+// After a denial wait for a retry or a permission grant. Returning to the
+// page can still recover a missing or busy microphone.
+function askAgain(granted = false) {
+  if (current() !== "a05" || lobbyStep === "pet" || !wanted.mic || joiningLobby || !micTrouble) return;
+  if (granted || micTrouble !== "mic_blocked") askMicrophone();
 }
 
 document.addEventListener("visibilitychange", () => {
@@ -3177,12 +3229,12 @@ try {
     ?.query({ name: "microphone" })
     .then((status) => {
       status.addEventListener("change", () => {
-        if (status.state === "granted") askAgain();
+        if (status.state === "granted") askAgain(true);
       });
     })
     .catch(() => undefined);
 } catch {
-  // A browser that does not know this permission: «Intentar otra vez» and coming back still ask.
+  // Browsers without microphone permission events still have the retry button.
 }
 
 // A05 starts at its first step each time it shows, and asks whether a session
@@ -3669,6 +3721,7 @@ $("lobby-talk").addEventListener("pointerdown", (event) => {
 for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) $("lobby-talk").addEventListener(type, releaseLobbyTalk);
 $("lobby-talk").addEventListener("contextmenu", (event) => event.preventDefault());
 
+$("mic-activate").addEventListener("click", askForMicrophone);
 $("mic-retry").addEventListener("click", () => askMicrophone());
 
 // A05's steps: «Seguir» goes on; «Volver» goes one step back, as the browser's

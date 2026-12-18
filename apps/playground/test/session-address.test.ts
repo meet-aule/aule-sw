@@ -131,7 +131,7 @@ function page(address: string, recovery: Error | { available: boolean; [key: str
       fetch: async () => ({ ok: true, json: answer }),
       closing: async () => undefined, lobbyShown: 1, lobbyEntry: { settled: Promise.resolve() },
       sessionRequest: () => ({ student_id: "k1" }),
-      $: () => ({}),
+      $: () => ({ dataset: {} }),
       write() {},
       writeWords() {},
       recoveryText: (key: string) => key,
