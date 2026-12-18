@@ -121,6 +121,7 @@ class Settings:
     # "ordinary" from it is taken, the small model reading the rest as before
     # (opinion.py). Jev already reads every turn for the physical-safety gate.
     jev_first_reading: bool = False
+    jev_intent: bool = True
     moderation: str = "openai"
     jev_images: bool = False
     # Kept out of the repr so a logged Settings never shows a key.
@@ -196,6 +197,9 @@ class Settings:
         moderation = get("AULE_MODERATION", "openai").lower()
         if moderation not in ("openai", "jev"):
             problems.append("AULE_MODERATION must be one of: openai, jev")
+        jev_intent = get("AULE_JEV_INTENT", "1")
+        if jev_intent not in ("0", "1"):
+            problems.append("AULE_JEV_INTENT must be 1, 0 or left out")
         jev_images = get("AULE_JEV_IMAGES", "0")
         if jev_images not in ("0", "1"):
             problems.append("AULE_JEV_IMAGES must be 0 or 1")
@@ -254,6 +258,7 @@ class Settings:
                 else None
             ),
             jev_first_reading=jev_first_reading,
+            jev_intent=jev_intent == "1",
             moderation=moderation,
             jev_images=jev_images == "1",
             openai_api_key=get(MODERATION_KEY) or None,

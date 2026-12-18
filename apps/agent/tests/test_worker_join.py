@@ -185,6 +185,8 @@ def happened(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
         session_max_minutes=20,
         break_minutes=30,
         early_reply=False,
+        jev_intent=True,
+        typesafe_api_key=None,
         voice_ahead=False,
         progressive_board=False,
         posthog_api_key=None,
@@ -235,6 +237,30 @@ async def test_nothing_is_started_or_said_before_the_person_is_in_the_room(happe
         await cleanup()
     assert happened[-1] == ("POST", "/v1/agent/session/end", happened[-1][2])
     assert happened.count(started) == 1
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_practice_reader_follows_the_intent_switch_and_closes_with_the_job(
+    happened, monkeypatch, enabled
+):
+    settings = worker.Settings.from_env()
+    settings.jev_intent = enabled
+    settings.typesafe_api_key = "synthetic"
+    tutor = Mock(wraps=worker.Tutor)
+    monkeypatch.setattr(worker, "Tutor", tutor)
+    ctx = Job(happened)
+    task = asyncio.create_task(worker.entrypoint(ctx))
+    await waiting_for_someone(ctx)
+    ctx.room.emit("participant_active", PERSON)
+    await asyncio.wait_for(task, timeout=5)
+    reader = tutor.call_args.kwargs["practice_help"]
+    if enabled:
+        assert isinstance(reader, worker.PracticeHelp)
+        assert reader.close in ctx.cleanups
+    else:
+        assert reader is None
+    for cleanup in ctx.cleanups:
+        await cleanup()
 
 
 @pytest.mark.parametrize(
