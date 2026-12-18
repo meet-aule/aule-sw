@@ -59,12 +59,17 @@ for (const [locale, message] of [
     test.use({ locale });
     test("a failed start shows how to try again without exposing technical details (#273)", async ({ page }) => {
       await openLobby(page, "granted");
+      // #691. The alert used to appear below every student, far off screen on a phone.
+      const students = ["Prueba", "Alex", "Beto", "Cami"].map((name, i) => ({ name, id: i ? "synthetic-" + i : "synthetic", language: "es" }));
+      await page.route("**/api/account", route => route.fulfill({ json: { signed_in: true, students } }));
       await page.route("**/api/session", route => route.fulfill({ status: 502, json: { error: "platform", message: "synthetic upstream detail" } }));
       await page.locator("#lobby-next").press("Enter");
       // The student speaks Spanish. Back on the family screen the message follows the adult's language.
       await page.getByRole("button", { name: "Empezar escribiendo" }).press("Enter");
       await expect(page.locator('section[data-screen="home"]')).toBeVisible();
+      await expect(page.locator(".student-go")).toHaveCount(students.length);
       await expect(page.getByRole("alert")).toHaveText(message);
+      await expect(page.getByRole("alert")).toBeInViewport({ ratio: 1 });
       await expect(page.locator(".student-go").first()).toBeVisible();
       expect(await asks(page)).toBe(0);
     });
