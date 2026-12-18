@@ -62,6 +62,8 @@ pub struct Config {
     /// team's routes, which the team's console calls, and only they get the
     /// console's codes (`signin::team_start`).
     pub admin_emails: Vec<String>,
+    /// Guardian addresses approved for unlimited internal testing.
+    pub developer_emails: Vec<String>,
     /// The team's console as a WebAuthn relying party: its passkeys are made
     /// for this RP id and accepted only from this origin (`passkeys`).
     pub admin_passkeys: AdminPasskeys,
@@ -252,6 +254,15 @@ impl Config {
         self.session_minutes
             .min(self.agent_max_minutes.unwrap_or(self.session_minutes))
             .min(crate::engine::MAX_SESSION_MINUTES)
+    }
+
+    pub(crate) fn quota_exempt_emails(&self) -> String {
+        self.admin_emails
+            .iter()
+            .chain(&self.developer_emails)
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join(",")
     }
 
     pub fn from_env() -> Result<Self, ConfigError> {
@@ -479,15 +490,20 @@ impl Config {
             problems.push("AULE_GOOGLE_CLIENT_ID must end in .apps.googleusercontent.com".into());
         }
 
-        let admin_emails: Vec<String> = get("AULE_ADMIN_EMAILS")
-            .unwrap_or_default()
-            .split(',')
-            .map(|email| email.trim().to_lowercase())
-            .filter(|email| !email.is_empty())
-            .collect();
-        if admin_emails.iter().any(|email| crate::signin::normalized_email(email).is_err()) {
-            problems.push("AULE_ADMIN_EMAILS must be email addresses separated by commas".into());
-        }
+        let mut email_list = |name| {
+            let emails: Vec<String> = get(name)
+                .unwrap_or_default()
+                .split(',')
+                .map(|email| email.trim().to_lowercase())
+                .filter(|email| !email.is_empty())
+                .collect();
+            if emails.iter().any(|email| crate::signin::normalized_email(email).is_err()) {
+                problems.push(format!("{name} must be email addresses separated by commas"));
+            }
+            emails
+        };
+        let admin_emails = email_list("AULE_ADMIN_EMAILS");
+        let developer_emails = email_list("AULE_DEVELOPER_EMAILS");
 
         // The production console's, unless told otherwise, so the server's
         // settings need nothing new.
@@ -697,6 +713,7 @@ impl Config {
             fcm_service_account: get("AULE_FCM_SERVICE_ACCOUNT").map(str::to_string),
             google_client_id,
             admin_emails,
+            developer_emails,
             admin_passkeys,
             free_access,
             closed_beta,
@@ -795,6 +812,7 @@ mod tests {
         assert!(config.mail.is_none() && config.events_webhook.is_none());
         assert!(config.github.is_none() && config.meta.is_none() && config.apple.is_none());
         assert!(config.admin_emails.is_empty());
+        assert!(config.developer_emails.is_empty());
         assert!(!config.free_access);
         assert_eq!((config.max_open_sessions, config.free_sessions_per_day), (None, None));
         assert_eq!(config.unpaid_minutes_per_day, None);
@@ -828,6 +846,13 @@ mod tests {
             Config::from_map(&env).unwrap().admin_emails,
             ["admin@example.org", "gonzalo@example.org"]
         );
+        env.insert("AULE_DEVELOPER_EMAILS".into(), " Tester@Example.org, ".into());
+        let config = Config::from_map(&env).unwrap();
+        assert_eq!(config.developer_emails, ["tester@example.org"]);
+        assert_eq!(config.quota_exempt_emails(), "admin@example.org,gonzalo@example.org,tester@example.org");
+        env.insert("AULE_DEVELOPER_EMAILS".into(), "example.org".into());
+        assert!(Config::from_map(&env).unwrap_err().to_string().contains("AULE_DEVELOPER_EMAILS"));
+        env.remove("AULE_DEVELOPER_EMAILS");
         env.insert("AULE_ADMIN_EMAILS".into(), "admin@example.org; nobody".into());
         assert!(Config::from_map(&env).unwrap_err().to_string().contains("AULE_ADMIN_EMAILS"));
         assert_eq!(config.timezone_offset_minutes, -300);
