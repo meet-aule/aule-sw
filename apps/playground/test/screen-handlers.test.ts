@@ -10,7 +10,7 @@ import { runInNewContext } from "node:vm";
 
 import { consent } from "../web/src/consent.ts";
 import { store } from "../web/src/store.ts";
-import { functionSource, functionsSource, pageScript, statementSource, withoutImports } from "./support/page-code.ts";
+import { noTeacher, functionSource, functionsSource, pageScript, statementSource, withoutImports } from "./support/page-code.ts";
 import { QUESTIONS } from "../web/src/question-voice.ts";
 import { beginInterview, finishInterview, interview } from "../web/src/interview.ts";
 import { planLine } from "../web/src/steps.ts";
@@ -162,6 +162,7 @@ test("an attempt closed with «Intentar otra vez» ends without the goodbye; any
     const played: { name: string }[] = [];
     const goodbye = { name: "goodbye" };
     const state = {
+      ...noTeacher,
       $, room: { disconnect() {} }, progressiveBoard: null, turnGeneration: 0, connectionLost: false, closingTurn: false,
       play: (sound: typeof goodbye) => played.push(sound), goodbye, clock: 0, tutorTimer: 0, aimTimer: 0, aimNoteTimer: 0,
       clearInterval() {}, clearTimeout() {}, tutorGone: { stop() {} }, stopSteps() {}, stopTalkMeter() {}, stopCoach() {},
@@ -187,6 +188,7 @@ test("a session that ends with the tutor's voice never heard tells the log how i
     const sent: string[] = [];
     const tutor = { kind: 4, audioTrackPublications: new Map(publications.map((on, i) => [`v${i}`, { isSubscribed: on }])) };
     const state = {
+      ...noTeacher,
       $: page(), progressiveBoard: null, turnGeneration: 0, connectionLost: false, closingTurn: false,
       room: { disconnect() {}, state: "connected", canPlaybackAudio: true, remoteParticipants: new Map([["tutor", tutor]]) },
       play() {}, goodbye: {}, clock: 0, tutorTimer: 0, aimTimer: 0, aimNoteTimer: 0,

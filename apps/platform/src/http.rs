@@ -126,6 +126,14 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/admin/families/{family_id}/sessions", get(crate::team::family_sessions))
         .route("/v1/admin/families/{family_id}/notices", get(crate::team::family_notices))
         .route("/v1/admin/sessions/open", get(crate::team::open_sessions))
+        .route(
+            "/v1/admin/teacher",
+            post(crate::teacher::console).layer(DefaultBodyLimit::max(crate::teacher::BODY_BYTES)),
+        )
+        .route(
+            "/v1/agent/session/teacher",
+            post(crate::teacher::agent).layer(DefaultBodyLimit::max(crate::teacher::BODY_BYTES)),
+        )
         // A team member's own passkeys for the console, from a session the
         // team's sign-in opened (auth::TeamMember)
         .route(

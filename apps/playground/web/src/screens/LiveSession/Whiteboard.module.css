@@ -247,6 +247,7 @@ html[data-screen="session"] body {
   display: none;
 }
 
+.tile-state[data-cue="teacher_back"]::before,
 .tile-state[data-cue="started"]::before {
   --symbol: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m10 2 2.6 7.4L20 12l-7.4 2.6L10 22l-2.6-7.4L0 12l7.4-2.6zM20 0l1.1 2.9L24 4l-2.9 1.1L20 8l-1.1-2.9L16 4l2.9-1.1z'/%3E%3C/svg%3E");
 }
@@ -1841,6 +1842,7 @@ html[data-screen="session"] body {
    their icons, leaving the drawing's caption in view. */
 @media (max-width: 359px) {
   .avatar-card > .clock::before,
+  .tile-state[data-cue="teacher_back"]::before,
   .tile-state[data-cue="started"]::before {
     display: none;
   }

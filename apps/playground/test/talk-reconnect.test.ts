@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { functionsSource, pageScript } from "./support/page-code.ts";
+import { noTeacher, functionsSource, pageScript } from "./support/page-code.ts";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
@@ -115,6 +115,7 @@ function page() {
   const mic: boolean[] = [], rpc: string[] = [], messages: string[] = [], reports: string[] = [];
   const button = { disabled: false, setAttribute() {} };
   const state = {
+    ...noTeacher, clearTimeout,
     progressiveBoard: null, sounds: null,
     manualTurns: true, talking: false, tutorReady: true, tutorIdentity: "synthetic-tutor",
     wanted: { mic: true }, connectionLost: false, turnGeneration: 0,

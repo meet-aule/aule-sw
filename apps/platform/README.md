@@ -594,6 +594,15 @@ console (`apps/admin`) signs its members in with codes of their own, or with a
 passkey (the first four routes, which need no token). What the team reads about
 the families is what it needs to look after them: never what a child said.
 
+[Voice handoff](../../contracts/session/teacher-handoff.md) requires a console
+session (`auth::TeamMember`) and membership in `AULE_TEACHER_EMAILS`, an optional
+subset of `AULE_ADMIN_EMAILS`. Leave it empty to disable the feature. A teacher
+still has the team's existing privileges. This is intended for existing staff.
+The live list returns an opaque offer only for a compatible worker. The platform
+rechecks the lesson and the family's voice permission on each exchange. Calls
+are bound to the current teacher login and held in one process. Deploy the
+platform and worker together. A restart ends pending and active calls.
+
 A team member's passkeys for the console take more than that
 (`auth::TeamMember`): a session the team's sign-in opened, which lasts 12 hours,
 and never the operator's token or a 30-day session, a team member's own from

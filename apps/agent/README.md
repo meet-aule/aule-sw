@@ -137,6 +137,21 @@ unused.
 
 Each call to the model is laid out for that cache just before it is sent (`providers.layout`, around the plugin's own client). The cache is a prefix match over tools, system prompt and messages, in that order, so the system prompt is two marked blocks, the rules (the same for every session of their kind) and the student's part (what is known of them, the plan and the tone, the same all session but for a late plan), and the history, which only grows, is marked where the newest turn ends and where the previous request ended. What changes between turns, the supervisor's guidance and the engine's rules for talk, is read for each request and sent last with the output-language rule after it, unmarked and not kept: at the end of the system prompt, or after the history with `AULE_NOTES_AFTER_HISTORY`. Either way the language rule is the last instruction of every request ([PROMPTS.md](PROMPTS.md)). The tutor still holds the whole prompt as its instructions, updated on every change; a reply is asked with them as they are when it is asked, so a turn whose rules the engine has just changed is answered within them. `tool_choice` is the same on every call, since a change of it drops the cached history.
 
+## A teacher leading a web lesson
+
+The [voice handoff](../../contracts/session/teacher-handoff.md) is opt-in on
+the platform. Only regular web lessons with manual turns and complete safety
+checks participate. The linked learner must accept. The agent interrupts the
+AI, pauses input, audio output and caption output, and restores the previous
+settings when the call ends. The microphone button still controls each learner
+turn. The teacher speaks naturally with pauses between phrases.
+
+The existing speech recognizer reads each short phrase. The input gates check
+the learner's words and the output gate checks the teacher's words before the
+original audio is relayed. This adds latency and recognition usage. Neither
+voice is synthesized. The normal safety replies and flags still apply. The
+agent adds no call audio or transcript to lesson history.
+
 ## How a child answers on the board
 
 With the progressive board, `show` takes `respond` and `answer`: what the

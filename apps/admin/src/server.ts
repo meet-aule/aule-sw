@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-import { FAMILY_READ, PASSKEY_WRITE, PRIMARY_PACE, SPANISH_VOICE, READS, TIER_WRITE, WRITE, apiRoutes } from "./api.ts";
+import { FAMILY_READ, PASSKEY_WRITE, PRIMARY_PACE, SPANISH_VOICE, READS, TEACHER, TEACHER_BYTES, TIER_WRITE, WRITE, apiRoutes } from "./api.ts";
 import { type AssetSource, cacheFor, keptUntilEdited, loadAssets, stillFresh } from "./assets.ts";
 import { VERSION, stamps } from "./build.ts";
 import { ConfigError, isLoopback, readSettings, type Settings } from "./config.ts";
@@ -52,7 +52,7 @@ const STATIC: Record<string, AssetSource> = {
 };
 // The pages' one script, React and every screen in it: the console's files it
 // names (the logo) get their fingerprinted addresses.
-const OWN_SCRIPTS = new Set(["/main.js"]);
+const OWN_SCRIPTS = new Set(["/main.js", "/teacher-mic.js"]);
 for (const path of OWN_SCRIPTS) STATIC[path] = { file: new URL(path.slice(1), publicDir), type: "text/javascript; charset=utf-8" };
 
 const SIGN_IN = new Set(["/api/signin/start", "/api/signin/verify", "/api/signin/passkey/start", "/api/signin/passkey/finish", "/api/signout"]);
@@ -188,7 +188,8 @@ export function createConsole(settings: Settings, options: Options = {}): TeamCo
   /**
    * The rules every write follows, before anything else is read: it comes from
    * the console's own pages, and it is a small JSON object, of at most 16 KB
-   * where it carries a passkey and 4 KB anywhere else. Null when the request
+   * where it carries a passkey, one bounded phrase on the live teaching route
+   * and 4 KB everywhere else. Null when the request
    * was refused (and answered).
    */
   async function writeBody(request: IncomingMessage, response: ServerResponse, path: string): Promise<Record<string, unknown> | null> {
@@ -202,7 +203,8 @@ export function createConsole(settings: Settings, options: Options = {}): TeamCo
       return null;
     }
     try {
-      return await readJson(request, CARRY_A_PASSKEY.has(path) ? MAX_PASSKEY_BODY_BYTES : MAX_BODY_BYTES);
+      const limit = path === TEACHER ? TEACHER_BYTES : CARRY_A_PASSKEY.has(path) ? MAX_PASSKEY_BODY_BYTES : MAX_BODY_BYTES;
+      return await readJson(request, limit);
     } catch {
       reply(response, 400, { error: "bad_request" });
       return null;
@@ -241,6 +243,14 @@ export function createConsole(settings: Settings, options: Options = {}): TeamCo
       if (!token) return reply(response, 401, { error: "signed_out" });
       return api.read(path, url.searchParams, request, response, token);
     }
+    if (path === TEACHER) {
+      if (method !== "POST") return notAllowed(response, "POST");
+      const token = sessions.tokenFor(request);
+      if (!token) return reply(response, 401, { error: "signed_out" });
+      const body = await writeBody(request, response, path);
+      if (!body) return;
+      return api.teacher(request, response, token, body);
+    }
     const write = WRITE.exec(path);
     const passkey = PASSKEY_WRITE.exec(path);
     const tier = TIER_WRITE.exec(path);
@@ -264,7 +274,11 @@ export function createConsole(settings: Settings, options: Options = {}): TeamCo
     // against its ETag on every load. A page is never kept.
     const cache = cacheFor(asset, url.searchParams.get("v"));
     const etag = cache === "no-store" ? undefined : `"${asset.hash}"`;
-    const sent = { ...SECURITY_HEADERS, "Cache-Control": cache, ...(etag ? { ETag: etag } : {}) };
+    const sent: Record<string, string> = { ...SECURITY_HEADERS, "Cache-Control": cache, ...(etag ? { ETag: etag } : {}) };
+    // A microphone gesture is meaningful only on the authenticated live page.
+    if (path === "/live" && sessions.tokenFor(request)) {
+      sent["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=(), payment=(), usb=()";
+    }
     if (etag && stillFresh(request.headers["if-none-match"], etag)) {
       response.writeHead(304, sent);
       return response.end();

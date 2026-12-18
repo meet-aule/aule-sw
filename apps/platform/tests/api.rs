@@ -344,6 +344,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         google_client_id: Some(GOOGLE_CLIENT.into()),
         developer_emails: Vec::new(),
         admin_emails: vec!["team@example.org".into()],
+        teacher_emails: vec![],
         // The console as the tests' browser would reach it.
         admin_passkeys: AdminPasskeys { rp_id: "localhost".into(), origin: "http://localhost:8092".into() },
         free_access: false,
@@ -396,6 +397,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         methods: Default::default(),
         webauthn: Some(webauthn),
         passkey_ceremonies: Default::default(),
+        teachers: Default::default(),
     };
     App { phones, rooms, router: http::router(state.clone()), state, llm, mail }
 }
@@ -7411,6 +7413,91 @@ async fn confirmed_plan_costs_use_complete_families_and_show_measurement_coverag
     .await
     .unwrap();
     assert_eq!(payments().await, [3, 2, 0]);
+}
+
+// Synthetic lesson and microphones. Only a designated console account can
+// invite, and only the linked session's agent can relay after acceptance.
+#[sqlx::test(migrations = false)]
+async fn teacher_handoff_needs_two_parties_one_login_and_current_consent(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let mut app = team_app(pool, &["team@example.org", "second@example.org", "staff@example.org"]);
+    Arc::make_mut(&mut app.state.config).teacher_emails =
+        vec!["team@example.org".into(), "second@example.org".into()];
+    app.router = http::router(app.state.clone());
+    let family_token = app.sign_in("team@example.org", "Team").await;
+    app.sign_in("second@example.org", "Second").await;
+    app.sign_in("staff@example.org", "Staff").await;
+    let owner = team_token(&app, "team@example.org").await;
+    let other = team_token(&app, "second@example.org").await;
+    let staff = team_token(&app, "staff@example.org").await;
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    let (_, session) =
+        app.admin(Method::POST, "/v1/sessions", Some(json!({"child_id": child,"audience":"child"}))).await;
+    let agent = agent_token(&app, &session);
+    let route = "/v1/agent/session/teacher";
+    let console = "/v1/admin/teacher";
+    let open = "/v1/admin/sessions/open";
+    let poll = json!({"action":"poll"});
+    assert_eq!(app.call(Method::POST, route, Some(&agent), Some(poll.clone())).await.0, StatusCode::CONFLICT);
+    let (status, start) = app.call(Method::GET, "/v1/agent/session", Some(&agent), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(start["teacher_handoff"], true);
+    assert_eq!(
+        app.call(Method::POST, route, Some(&agent), Some(poll.clone())).await.1,
+        json!({"state":"idle"})
+    );
+    let row = app.call(Method::GET, open, Some(&owner), None).await.1["sessions"][0].clone();
+    assert!(row["teacher_offer"].is_string());
+    assert!(!row.to_string().contains(session["session_id"].as_str().unwrap()));
+    let invite = json!({"action":"invite","offer":row["teacher_offer"]});
+    for who in [ADMIN, &family_token, &staff] {
+        assert_eq!(
+            app.call(Method::POST, console, Some(who), Some(invite.clone())).await.0,
+            StatusCode::FORBIDDEN
+        );
+    }
+    for who in [ADMIN, &family_token, &staff] {
+        assert!(
+            app.call(Method::GET, open, Some(who), None).await.1["sessions"][0]
+                .get("teacher_offer")
+                .is_none()
+        );
+    }
+    let (status, pending) = app.call(Method::POST, console, Some(&owner), Some(invite.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(pending["state"], "pending");
+    let call = &pending["call"];
+    assert_eq!(
+        app.call(Method::POST, console, Some(&other), Some(invite.clone())).await.0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(app.call(Method::POST, route, Some(&agent), Some(poll.clone())).await.1, pending);
+    let accept = json!({"action":"accept","call":call});
+    let voice = json!({"action":"voice","call":call,"audio":"AAABAA=="});
+    for blocked in [accept.clone(), voice.clone()] {
+        assert_eq!(
+            app.call(Method::POST, console, Some(&owner), Some(blocked)).await.0,
+            StatusCode::CONFLICT
+        );
+    }
+    assert_eq!(app.call(Method::POST, route, Some(&agent), Some(accept)).await.1["state"], "active");
+    let tick = json!({"action":"poll","call":call});
+    assert_eq!(
+        app.call(Method::POST, console, Some(&other), Some(tick.clone())).await.0,
+        StatusCode::CONFLICT
+    );
+    for (src, from, dest, to) in [(console, &owner, route, &agent), (route, &agent, console, &owner)] {
+        assert_eq!(app.call(Method::POST, src, Some(from), Some(voice.clone())).await.0, StatusCode::OK);
+        assert_eq!(
+            app.call(Method::POST, dest, Some(to), Some(tick.clone())).await.1["audio"],
+            voice["audio"]
+        );
+        assert!(app.call(Method::POST, dest, Some(to), Some(tick.clone())).await.1.get("audio").is_none());
+    }
+    app.consent(&child, "voice", false).await;
+    assert_ne!(app.call(Method::POST, console, Some(&owner), Some(tick)).await.0, StatusCode::OK);
+    assert_ne!(app.call(Method::POST, route, Some(&agent), Some(voice)).await.0, StatusCode::OK);
 }
 
 #[sqlx::test(migrations = false)]
