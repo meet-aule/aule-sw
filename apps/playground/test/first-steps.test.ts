@@ -105,9 +105,8 @@ const SPEC_KEYS = [
   "intro_parent",
   // Not the spec's: the talk button the coach speaks of, and «Mostrar mi tarea», in both languages.
   "teacher_question",
-  "teacher_info",
-  "teacher_delay",
   "teacher_permission",
+  "teacher_delay",
   "teacher_choice",
   "teacher_accept",
   "teacher_decline",
@@ -119,7 +118,6 @@ const SPEC_KEYS = [
   "teacher_retry",
   "teacher_failed",
   "teacher_back",
-  "teacher_talk",
   "teacher_listening",
   "talk_hold",
   "talk_listening",

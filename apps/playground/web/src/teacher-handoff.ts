@@ -100,6 +100,7 @@ export function setupHandoff(host: Host) {
     const offer = current;
     if (!offer || offer.ending || accept.disabled || offer.accepted) return;
     accept.disabled = true;
+    $("teacher-error").textContent = "";
     say(accept, "teacher_joining");
     try {
       const release = await host.microphone(offer.room);
@@ -108,7 +109,7 @@ export function setupHandoff(host: Host) {
       offer.release = release;
     } catch {
       if (offer === current) {
-        say($("teacher-info"), "teacher_microphone");
+        say($("teacher-error"), "teacher_microphone");
         say(accept, "teacher_accept");
         accept.disabled = false;
       }
@@ -144,10 +145,10 @@ export function setupHandoff(host: Host) {
         return;
       }
       say($("teacher-question"), "teacher_question");
-      say($("teacher-info"), "teacher_info");
       say($("teacher-permission"), "teacher_permission");
       say($("teacher-delay"), "teacher_delay");
       say($("teacher-choice"), "teacher_choice");
+      $("teacher-error").textContent = "";
       say($("teacher-decline"), "teacher_decline");
       say(accept, "teacher_accept");
       accept.disabled = false;

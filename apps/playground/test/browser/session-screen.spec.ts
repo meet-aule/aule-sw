@@ -889,11 +889,17 @@ async function invite(page: Page) {
 test("a learner can decline a teacher, then talk and return to Aule without losing a draft", async ({ page }) => {
   await session(page, { width: 375, height: 812 });
   await page.locator("#typed").fill("Borrador");
+  await shows(page, CIRCLE);
+  const hint = page.locator("#board figcaption");
+  await expect(hint).toBeVisible();
   await invite(page);
   const modal = page.locator("#teacher-invite");
   await expect(modal).toBeVisible();
   await expect(page.locator("#teacher-question")).toBeFocused();
-  await expect(modal).toContainText("solo te oirá");
+  // #700: one short explanation, including privacy and the way back.
+  await expect(modal).toHaveAccessibleName("¿Quieres hablar con un docente de Aule?");
+  await expect(modal).toHaveAccessibleDescription(/Solo te oye mientras pulsas el botón.*Puedes volver cuando quieras/);
+  await expect(modal.locator("p:visible")).toHaveCount(1);
   await page.keyboard.press("Space");
   await expect.poll(() => page.evaluate(() => window.standIn.asked.filter(x => x.method === "start_turn"))).toEqual([]);
   await page.locator("#teacher-decline").click();
@@ -902,6 +908,11 @@ test("a learner can decline a teacher, then talk and return to Aule without losi
   await invite(page);
   await page.locator("#teacher-accept").click();
   await expect(page.locator("#teacher-banner")).toBeVisible();
+  await expect(page.locator("#teacher-label")).toHaveText("Con un docente");
+  // #700: the drawing stays in view without prompting the learner to ask the paused AI.
+  await expect(page.locator("#board-drawing svg").first()).toBeVisible();
+  await expect(hint).toBeHidden();
+  await expect(page.locator("#talk-label")).toHaveText("Mantén pulsado para hablar");
   await expect(page.locator("#tutor-line")).toBeHidden();
   await expect(page.locator("#tutor")).toBeHidden();
   await expect(page.locator("#typed")).toBeHidden();
@@ -917,6 +928,7 @@ test("a learner can decline a teacher, then talk and return to Aule without losi
   await expect(page.locator("#teacher-banner")).toBeHidden();
   await expect(page.locator("#typed")).toHaveValue("Borrador");
   await expect(page.locator("#tutor-state")).toHaveText("Aule volvió.");
+  await expect(hint).toBeVisible();
   await expect(page.locator("#message")).toBeHidden();
   const steps = await page.evaluate(() => window.standIn.asked.filter(x => x.method === "teacher_handoff").map(x => JSON.parse(x.payload)));
   expect(steps).toEqual(["leave", "accept", "leave"].map(action => ({ action, call: CALL })));
@@ -925,7 +937,8 @@ test("a learner can decline a teacher, then talk and return to Aule without losi
 test("a teacher invitation uses the learner's language and never inherits an earlier microphone choice", async ({ page }) => {
   await session(page, { language: "en", typing: true });
   await invite(page);
-  await expect(page.locator("#teacher-question")).toHaveText("Would you like an Aule teacher to lead the lesson?");
+  await expect(page.locator("#teacher-question")).toHaveText("Want to talk to an Aule teacher?");
+  await expect(page.locator("#teacher-invite")).toHaveAccessibleDescription(/only hear you while you hold.*return at any time/);
   await page.keyboard.press("Escape");
   await expect(page.locator("#teacher-invite")).toBeHidden();
   await expect(page.locator("#mic")).toHaveAttribute("aria-pressed", "false");
@@ -969,4 +982,25 @@ test("a microphone permission granted after a declined teacher call is released"
   await expect(page.locator("#typed")).toBeEditable();
   expect(await page.evaluate(() => window.standIn.asked.filter(x => x.method === "teacher_handoff")
     .map(x => JSON.parse(x.payload).action))).toEqual(["leave"]);
+});
+
+// #700: a permission error must leave the invitation and its privacy choices intact.
+test("a blocked teacher microphone keeps the learner's choices and a new invitation clears the error", async ({ page }) => {
+  await session(page, { typing: true, width: 375, height: 667 });
+  await page.evaluate(() => {
+    Object.defineProperty(MediaDevices.prototype, "getUserMedia", {
+      configurable: true, value: async () => { throw new DOMException("Blocked", "NotAllowedError"); },
+    });
+  });
+  await invite(page);
+  await page.locator("#teacher-accept").click();
+  await expect(page.locator("#teacher-error")).toContainText("micrófono");
+  await expect(page.locator("#teacher-accept")).toBeEnabled();
+  await expect(page.locator("#teacher-invite")).toHaveAccessibleDescription(/Solo te oye.*Puedes volver/);
+  expect(await page.evaluate(() => window.standIn.asked.some(x => x.method === "teacher_handoff"))).toBe(false);
+  await page.locator("#teacher-decline").click();
+  await expect(page.locator("#teacher-invite")).toBeHidden();
+  await invite(page);
+  await expect(page.locator("#teacher-invite")).toBeVisible();
+  await expect(page.locator("#teacher-error")).toBeEmpty();
 });

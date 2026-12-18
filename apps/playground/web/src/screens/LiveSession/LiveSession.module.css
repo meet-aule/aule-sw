@@ -592,11 +592,19 @@
 /* An invitation is announced before any voice is shared. The return control
    then takes the tutor's place, above both the board and conversation. */
 #teacher-invite .end-confirm-title { margin-bottom: 12px; }
-#teacher-invite p { margin: 0 0 8px; line-height: 1.5; }
-#teacher-invite #teacher-choice { margin-bottom: 24px; }
-#teacher-invite .end-confirm-actions { gap: 16px; }
+#teacher-invite p { margin: 0; line-height: 1.5; }
+#teacher-info span { display: block; }
+#teacher-invite #teacher-error:not(:empty) { margin-top: 8px; }
+#teacher-invite .end-confirm-actions { gap: 16px; margin-top: 24px; }
 #teacher-invite .ink-button { padding-inline: 12px; }
 #teacher-invite .ink-button::before { inset: -6px -2px; }
+
+/* The learner can still see the exercise. Its AI hints and actions return
+   with the tutor, along with any answers already on the board. */
+.stage[inert] #board-drawing > figcaption,
+.stage[inert] #board-adjust,
+.stage[inert] .board-answer-hint,
+.stage[inert] .board-answer-done { display: none; }
 
 .avatar-card[data-teacher] {
   display: flex;
@@ -613,8 +621,8 @@
   flex: 1 1 240px;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: 8px;
   font: 600 var(--text-body)/1.25 var(--sans);
 }
 .teacher-banner > span { flex: 1 1 120px; }
-.teacher-banner > .compact { min-height: 44px; margin: 0; }
+.teacher-banner > .compact { min-height: 44px; margin: 0; padding-inline: 10px; }

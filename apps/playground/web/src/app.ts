@@ -2184,7 +2184,7 @@ function showTalk() {
   $("talk").setAttribute("aria-pressed", String(talking));
   // The label has a span of its own: the level bar sits next to it, in the
   // button. In the student's language, like the tip on the board.
-  const voice = handoff.active ? (talking ? "teacher_listening" : "teacher_talk") : (talking ? "talk_listening" : "talk_hold");
+  const voice = talking ? (handoff.active ? "teacher_listening" : "talk_listening") : "talk_hold";
   writeWords($("talk-label"), !wanted.mic ? "talk_off" : voice);
   // The line under Aule's face follows the hold: «Tu turno», then «Te escucho».
   setTutorState();
@@ -4207,7 +4207,7 @@ const handoff = setupHandoff({
     setRound($("mic"), wanted.mic);
     $("avatar-card").toggleAttribute("data-teacher", leading);
     $("type").hidden = leading;
-    $("stage").inert = leading;
+    $("stage").toggleAttribute("inert", leading);
     if (returned && room && !connectionLost) showIntro("returned");
     showTalk();
     showCamera();
