@@ -660,6 +660,7 @@ async def entrypoint(ctx: JobContext) -> None:
         timing=timing,
         early_reply=settings.early_reply,
         voice=voice,
+        tutor_mascot=dispatched(metadata).get("tutor_mascot"),
         voice_ahead=settings.voice_ahead,
     )
     # A photo of the homework read into a sheet the student accepts before the

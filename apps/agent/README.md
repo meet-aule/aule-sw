@@ -13,6 +13,7 @@ Design notes, measurements and history that are not needed to build, run, test o
 | `answers` | What of a child's turn goes to the platform's exercise checker, and in what form; pure, no IO |
 | `claims` | A learner's own arithmetic, verified exactly while nothing is registered with the checker: the results they give for operations they wrote, and a number that is the result of an operation at hand; pure, no IO |
 | `tutor` | The tutor's instructions, and where the gates and the camera plug into a turn |
+| `mascot_voice` | Adjusts the pitch of outgoing tutor speech for each mascot while keeping the team's base voice, original pace and word timings. Missing or unknown mascot IDs leave the audio unchanged. |
 | `prompts` | Canonical English tutor policy, optional capability rules and the final output-language rule; see the [prompt inventory](PROMPTS.md) |
 | `safety` | Who a session is for, and the two safety gates of [ARCHITECTURE.md](../../ARCHITECTURE.md) run together on every turn |
 | `moderation`, `jev_moderation` | Content moderation for student text, tutor replies and photos |

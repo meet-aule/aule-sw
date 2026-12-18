@@ -144,7 +144,9 @@ for (const language of ["es", "en"] as const) {
     await expect.poll(() => page.evaluate(() => document.querySelector<HTMLInputElement>("#pets :checked")?.value)).toBe("hop");
     // Choosing keeps nothing yet; starting the session does.
     expect(seen.kept).toEqual([]);
+    const opening = page.waitForRequest(request => request.url().endsWith("/api/session"));
     await page.locator("#join").press("Enter");
+    expect((await opening).postDataJSON().tutor_mascot).toBe("hop");
     await expect.poll(() => seen.kept).toEqual([{ student_id: "synthetic", mascot: "hop" }]);
     expect(seen.errors).toEqual([]);
   });

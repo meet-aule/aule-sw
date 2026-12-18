@@ -751,13 +751,13 @@ test("a session carries what the family said it is for, and nothing when they sa
   assert.equal((await post("session", { student_id: LIAM, objective: { kind: "play" } })).status, 400);
   assert.equal(seen.length, 0, "a session is not asked for with an objective that is not one");
 
-  await post("session", { student_id: LIAM, language: "es", objective }, COOKIE, { "X-Aule-Speech-Locale": "es-419" });
+  await post("session", { student_id: LIAM, language: "es", objective, tutor_mascot: "hummingbird" }, COOKIE, { "X-Aule-Speech-Locale": "es-419" });
   assert.deepEqual(seen.at(-1)?.body, {
-    audience: "child", progressive_board: true, language: "es", speech_locale: "es-419", child_id: LIAM, objective,
+    audience: "child", progressive_board: true, language: "es", speech_locale: "es-419", child_id: LIAM, objective, tutor_mascot: "hummingbird",
   });
 
-  // Only the edge supplies the recognition hint.
-  await post("session", { student_id: LIAM, language: "es", speech_locale: "es-419" });
+  // Only the edge supplies the recognition hint. Arbitrary voices never reach the agent.
+  await post("session", { student_id: LIAM, language: "es", speech_locale: "es-419", tutor_mascot: "custom", pitch: 12, spanish_tutor_voice: "custom" });
   assert.deepEqual(seen.at(-1)?.body, { audience: "child", progressive_board: true, language: "es", child_id: LIAM });
 });
 

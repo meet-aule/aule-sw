@@ -9,7 +9,7 @@ import { userAgent } from "./build.ts";
 import type { Language, Settings } from "./config.ts";
 
 import type { Session } from "../web/src/contracts/session.ts";
-import type { MethodChoices } from "../web/src/contracts/student.ts";
+import { MASCOTS, type Mascot, type MethodChoices } from "../web/src/contracts/student.ts";
 export type { MethodChoices } from "../web/src/contracts/student.ts";
 export type { Session } from "../web/src/contracts/session.ts";
 
@@ -281,19 +281,22 @@ export function supervisorView(settings: Settings, sessionId: string): Promise<u
   return platform(settings, `/v1/sessions/${encodeURIComponent(sessionId)}/supervisor`);
 }
 
-export type SessionLanguages = { language: Language; speech_locale?: string };
+export type SessionSpeech = { language: Language; speech_locale?: string; tutor_mascot?: Mascot };
 
-export function sessionLanguages(language: Language, edgeHint: unknown): SessionLanguages {
+export function sessionSpeech(language: Language, edgeHint: unknown, choice: unknown): SessionSpeech {
+  const speech: SessionSpeech = { language };
+  const mascot = MASCOTS.find((id) => id === choice);
+  if (mascot) speech.tutor_mascot = mascot;
   if (typeof edgeHint === "string" && /^([a-z]{2})-(?:[A-Z]{2}|[0-9]{3})$/.exec(edgeHint)?.[1] === language) {
-    return { language, speech_locale: edgeHint };
+    speech.speech_locale = edgeHint;
   }
-  return { language };
+  return speech;
 }
 
-export async function createSession(settings: Settings, languages: SessionLanguages): Promise<Session> {
+export async function createSession(settings: Settings, speech: SessionSpeech): Promise<Session> {
   if (settings.platform) {
     // The platform creates the session, so the supervisor plans and follows it.
-    const body = { audience: "operator", ...languages, child_id: settings.platform.childId ?? undefined };
+    const body = { audience: "operator", ...speech, child_id: settings.platform.childId ?? undefined };
     try {
       return (await platform(settings, "/v1/sessions", body)) as Session;
     } catch (error) {
@@ -302,7 +305,7 @@ export async function createSession(settings: Settings, languages: SessionLangua
       // the session starts without one, and the log says the setting is stale.
       if (!settings.platform.childId || !(error instanceof PlatformError) || error.status !== 404) throw error;
       console.error("playground: PLAYGROUND_CHILD_ID names no child the platform has; the session starts without one");
-      return (await platform(settings, "/v1/sessions", { audience: "operator", ...languages })) as Session;
+      return (await platform(settings, "/v1/sessions", { audience: "operator", ...speech })) as Session;
     }
   }
   const id = randomBytes(9).toString("base64url");
@@ -335,7 +338,7 @@ export async function createSession(settings: Settings, languages: SessionLangua
     agents: [
       new RoomAgentDispatch({
         agentName: settings.agentName,
-        metadata: JSON.stringify({ audience: "operator", ...languages }),
+        metadata: JSON.stringify({ audience: "operator", ...speech }),
       }),
     ],
   });
