@@ -3,6 +3,7 @@
 Use the [repository map](README.md#repository-layout) and the affected component's tests.
 For company decisions, follow [team notes](https://github.com/meet-aule/notes/blob/main/CONTEXT.md).
 Flag conflicts with the code. See [contributing](CONTRIBUTING.md) for checks and review.
+For behavior changes, use the [verification guide](CONTRIBUTING.md#verifying-changes).
 
 ## What stays out of this repository
 
