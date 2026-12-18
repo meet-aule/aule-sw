@@ -13,7 +13,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use sea_orm::ActiveValue::Set;
 use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+use sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect, TransactionTrait};
 use serde_json::{Value, json};
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -182,13 +182,17 @@ pub async fn on_event(state: &AppState, event: &Value) -> Result<(), DbErr> {
     let Some((family_id, nickname)) = child else { return Ok(()) };
     let language = crate::families::language(&state.db, family_id).await?;
 
+    let txn = state.db.begin().await?;
     let (kind, topic, title, body) = match event["type"].as_str() {
         Some(SESSION_REVIEWED) => {
+            if !crate::memory::lock_child(&txn, child_id).await? {
+                return Ok(());
+            }
             let summary: Option<String> = session_review::Entity::find_by_id(session_id)
                 .select_only()
                 .column(session_review::Column::GuardianSummary)
                 .into_tuple()
-                .one(&state.db)
+                .one(&txn)
                 .await?;
             let Some(summary) = summary else { return Ok(()) };
             ("session_summary", "", summary_title(&language, &nickname), summary)
@@ -222,8 +226,9 @@ pub async fn on_event(state: &AppState, event: &Value) -> Result<(), DbErr> {
             .do_nothing()
             .to_owned(),
     )
-    .exec_without_returning(&state.db)
+    .exec_without_returning(&txn)
     .await?;
+    txn.commit().await?;
     // Already told of this in this session: the event came twice, or the gate
     // did the same thing again.
     let created = (inserted > 0).then_some(notice_id);

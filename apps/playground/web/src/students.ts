@@ -70,7 +70,7 @@ const checked = (name: string) =>
   [...document.querySelectorAll<HTMLInputElement>(`input[name="${name}"]:checked`)].map((input) => input.value);
 
 let editing: Student | null = null;
-let done: (id: string | null) => void = () => {};
+let done: (id: string | null, rapport?: boolean) => void = () => {};
 
 /** The student the editor is open for, or null. */
 export function editingStudent() {
@@ -331,12 +331,12 @@ export function clearEditor() {
   $("known").hidden = true;
 }
 
-function close(result: string | null) {
+function close(result: string | null, rapport = false) {
   const finished = done;
   editing = null;
   refreshMemoryPage = null;
   done = () => {};
-  finished(result);
+  finished(result, rapport);
 }
 
 /** The words for what a line under a field says (typed.js `advice`), in the page's language. */
@@ -403,6 +403,29 @@ export async function saveStudent(event: Event) {
     if (editing === student) say(nameAnswer(error instanceof Error ? error.message : ""));
   } finally {
     $("save-student").disabled = false;
+  }
+}
+
+export async function restartRapport(forget: boolean) {
+  const student = editing;
+  if (!student || $("save-student").disabled || $("restart-rapport").hasAttribute("disabled")) return;
+  if (forget && !window.confirm(t("editor.rapport_confirm", { name: student.name }))) return;
+  const buttons = ["restart-rapport", "erase-learning", "save-student", "remove-student"];
+  for (const id of buttons) $(id).setAttribute("disabled", "");
+  say("");
+  try {
+    await call("api/student/rapport", { student_id: student.id, forget });
+    if (editing === student) close(student.id, true);
+  } catch (error) {
+    if (editing !== student) return;
+    const message = error instanceof Error ? error.message : "";
+    if (message === "session_active") say(t("editor.rapport_active"));
+    else if (message === "review_pending") say(t("editor.rapport_review"));
+    else if (message === "rapport_profile") say(t("editor.rapport_profile"));
+    else if (message === "rapport_unavailable") say(t("editor.rapport_unavailable"));
+    else say(t("editor.rapport_failed"));
+  } finally {
+    for (const id of buttons) $(id).removeAttribute("disabled");
   }
 }
 
