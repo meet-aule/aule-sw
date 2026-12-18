@@ -296,6 +296,10 @@ test.describe("the photo on a touch screen", () => {
     const photo = page.locator("#homework-photo");
     const small = (await photo.boundingBox())!;
     await expect(open).toBeVisible();
+    // Regression: #602, the icon's mask was painted white on the white photo surface.
+    const icon = open.locator(".icon");
+    await expect(icon).toBeVisible();
+    expect(await icon.evaluate(node => getComputedStyle(node).backgroundColor === getComputedStyle(node).color)).toBe(true);
     await open.tap();
     const enlarged = page.getByRole("dialog", { name: "Tu foto" });
     await expect(enlarged).toBeVisible();

@@ -209,7 +209,9 @@ export function LiveSession() {
             <div className="homework-surface homework-photo-surface">
               <canvas id="homework-photo" role="img" aria-label="Tu foto" width="0" height="0"></canvas>
               <button type="button" id="homework-expand" aria-haspopup="dialog" aria-controls="homework-focus" hidden>
-                <span className="icon" data-icon="fullscreen" aria-hidden="true"></span>
+                <span className="homework-expand-icon" aria-hidden="true">
+                  <span className="icon" data-icon="fullscreen"></span>
+                </span>
               </button>
             </div>
             <button type="button" className="board-tab" id="homework-retake">

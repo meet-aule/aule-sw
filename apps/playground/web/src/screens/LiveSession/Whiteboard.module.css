@@ -1025,11 +1025,12 @@ html[data-screen="session"] body {
   outline-offset: -4px;
 }
 
-#homework-expand .icon {
+.homework-expand-icon {
   display: grid;
   place-items: center;
   width: 32px;
   height: 32px;
+  font-size: 20px;
   border: 1px solid var(--line);
   border-radius: 50%;
   background: var(--board-white);
