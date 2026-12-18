@@ -864,14 +864,8 @@ pub async fn record_consent(
     if !body.granted {
         match body.purpose.as_str() {
             "memory" => {
-                session::Entity::update_many()
-                    .col_expr(session::Column::UseMemory, Expr::value(false))
-                    .filter(session::Column::ChildId.eq(child_id))
-                    .exec(&txn)
-                    .await?;
+                crate::memory::invalidate(&txn, child_id, true).await?;
                 memory::Entity::delete_many().filter(memory::Column::ChildId.eq(child_id)).exec(&txn).await?;
-                // The plan written ahead for the next session may have them in it.
-                crate::ahead::forget(&txn, child_id).await?;
             }
             "transcripts" => {
                 session::Entity::update_many()

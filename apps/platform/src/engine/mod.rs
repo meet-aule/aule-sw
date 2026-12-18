@@ -1770,6 +1770,7 @@ fn graded(
 /// A session's engine in this process.
 pub struct Live {
     engine: Engine,
+    memory_revision: i64,
     /// The wall time of the engine's clock at zero.
     anchor: OffsetDateTime,
     /// False while an input is being applied and stored. Left false by a
@@ -1802,7 +1803,7 @@ fn by_engine(session: &Session) -> ApiResult<()> {
     }
 }
 
-async fn setup(state: &AppState, session: &Session) -> ApiResult<Setup> {
+async fn setup(state: &AppState, session: &Session, bank: &Banco) -> ApiResult<Setup> {
     let not_runnable = ApiError::Conflict("the session cannot be run by the session engine");
     let Some(child_id) = session.child_id else { return Err(not_runnable) };
     let child = find_child(&state.db, child_id).await?;
@@ -1832,8 +1833,13 @@ async fn setup(state: &AppState, session: &Session) -> ApiResult<Setup> {
     // after the family's own list: the bank sets its exercises in the first
     // interest it recognises (AUL-14).
     let mut interests = child.interests;
-    if session.use_memory {
-        interests.extend(crate::memory::liked(&state.db, child_id).await?);
+    if session.use_memory
+        && bank.interes_de(&interests.join(", ")).is_none()
+        && let Some(interest) =
+            crate::memory::first_preference(&state.db, child_id, |text| bank.interes_de(text).is_some())
+                .await?
+    {
+        interests.push(interest);
     }
     Ok(Setup {
         student: child.nickname,
@@ -1849,7 +1855,7 @@ async fn setup(state: &AppState, session: &Session) -> ApiResult<Setup> {
 /// The session's engine rebuilt from its stored inputs.
 async fn load(state: &AppState, session: &Session) -> ApiResult<Live> {
     let bank = state.bank.clone().ok_or(ApiError::Unavailable("the session engine is off"))?;
-    let setup = setup(state, session).await?;
+    let setup = setup(state, session, &bank).await?;
     let rows = session_engine_input::Entity::find()
         .filter(session_engine_input::Column::SessionId.eq(session.id))
         .order_by_asc(session_engine_input::Column::Seq)
@@ -1866,13 +1872,14 @@ async fn load(state: &AppState, session: &Session) -> ApiResult<Live> {
         .collect::<ApiResult<_>>()?;
     Ok(Live {
         engine: Engine::replay(setup, bank, &records),
+        memory_revision: session.memory_revision,
         anchor,
         settled: true,
         used: std::time::Instant::now(),
     })
 }
 
-async fn live(state: &AppState, session: &Session) -> ApiResult<Arc<tokio::sync::Mutex<Live>>> {
+async fn cached(state: &AppState, session: &Session) -> ApiResult<Arc<tokio::sync::Mutex<Live>>> {
     if let Some(found) = state.engines.lock().expect("lock").get(&session.id).cloned() {
         return Ok(found);
     }
@@ -1880,6 +1887,16 @@ async fn live(state: &AppState, session: &Session) -> ApiResult<Arc<tokio::sync:
     let mut engines = state.engines.lock().expect("lock");
     engines.retain(|_, live| live.try_lock().map_or(true, |live| live.used.elapsed() < FORGET_AFTER));
     Ok(engines.entry(session.id).or_insert(built).clone())
+}
+
+/// Both the intent reader and the teaching engine must see the same
+/// interests. Replaying the recorded answers preserves the exercise.
+async fn live(state: &AppState, session: &Session) -> ApiResult<tokio::sync::OwnedMutexGuard<Live>> {
+    let mut live = cached(state, session).await?.lock_owned().await;
+    if live.memory_revision < session.memory_revision {
+        *live = load(state, session).await?;
+    }
+    Ok(live)
 }
 
 /// Drops the session's engine from this process, when the session is over.
@@ -1926,8 +1943,7 @@ async fn with_engine<T>(
     session: &Session,
     act: impl FnOnce(&mut Engine, u64) -> ApiResult<(T, Option<Value>)>,
 ) -> ApiResult<T> {
-    let live = live(state, session).await?;
-    let mut live = live.lock().await;
+    let mut live = live(state, session).await?;
     // Another process may have taken inputs, or the last call here failed half way.
     let stored = session_engine_input::Entity::find()
         .filter(session_engine_input::Column::SessionId.eq(session.id))
@@ -2192,7 +2208,6 @@ async fn line_for_jev(
         return Ok(None);
     }
     let live = live(state, session).await?;
-    let live = live.lock().await;
     Ok(if live.engine.started() { live.engine.line_for_jev(said) } else { None })
 }
 

@@ -1283,6 +1283,7 @@ class Tutor(Agent):
         gates: Gates,
         camera: Any = None,
         context: str = "",
+        context_without_plan: str = "",
         show: Show | None = None,
         persona: Persona | None = None,
         checker: Checker | None = None,
@@ -1374,6 +1375,7 @@ class Tutor(Agent):
         tools.append(end_session)
         # Tone is subordinate by explicit policy, not by its position in the prompt.
         self._context = context
+        self._context_without_plan = context_without_plan
         self._tone = persona_notes(persona)
         self._guidance = ""
         # Whether the student heard a caring line in this session: the model
@@ -2621,6 +2623,13 @@ class Tutor(Agent):
         self._guidance = guidance
         await self.update_instructions(self._instructions_now())
 
+    async def forget_plan(self) -> None:
+        """Drop memory-derived instructions, keeping the school method and safety rules."""
+        self._context = self._context_without_plan
+        self._guidance = ""
+        self._base = self._prompt().system
+        await self.update_instructions(self._instructions_now())
+
     async def plan(self, plan: str) -> None:
         """Takes the supervisor's plan when it arrives after the session began.
 
@@ -2755,6 +2764,9 @@ class Tutor(Agent):
         used the name were stopped one after another)."""
         line = f"The student's name is {self._student_name}."
         self._student_name = None
+        self._context_without_plan = self._context_without_plan.replace(
+            line, "Do not call the student by name."
+        )
         if line in self._context:
             self._context = self._context.replace(line, "Do not call the student by name.")
             self._base = self._prompt().system

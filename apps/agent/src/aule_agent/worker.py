@@ -649,6 +649,7 @@ async def entrypoint(ctx: JobContext) -> None:
         gates=gates,
         camera=camera,
         context=context,
+        context_without_plan=platform.instructions_without_plan if platform else "",
         show=show,
         board_exchange=board_exchange if progressive_board else None,
         offer=offer,
@@ -839,7 +840,13 @@ async def entrypoint(ctx: JobContext) -> None:
         tasks.append(
             asyncio.create_task(
                 platform.run(
-                    tutor.advise, tutor.plan, stop, gone=gone, pause=pause, written=written
+                    tutor.advise,
+                    tutor.plan,
+                    stop,
+                    gone=gone,
+                    pause=pause,
+                    written=written,
+                    forget=tutor.forget_plan,
                 )
             )
         )

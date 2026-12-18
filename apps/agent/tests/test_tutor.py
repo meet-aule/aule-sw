@@ -3109,3 +3109,34 @@ async def test_an_already_closed_script_ends_after_its_opening_instead_of_taking
     with patch.object(Tutor, "session", new_callable=PropertyMock, return_value=session):
         await tutor.on_enter()
     assert session.said == [("Synthetic goodbye.", True, True), "closed"]
+
+
+# A live tutor keeps its own prompt after the start handoff (#78, #482).
+@pytest.mark.parametrize("language", ["es", "en"])
+async def test_forgetting_replaces_the_live_prompt_without_restoring_a_blocked_name(language):
+    base = "The student's name is Alex.\nUse the method from their school."
+    tutor = Tutor(
+        language=language,
+        gates=ScriptedGates(ALLOW),
+        student_name="Alex",
+        context=base + "\nPet: Cirrus.",
+        context_without_plan=base,
+    )
+    updates = []
+
+    async def updated(text):
+        updates.append(text)
+
+    with patch.object(Tutor, "update_instructions", side_effect=updated):
+        await tutor._forget_the_name()
+        await tutor.plan("Practice with Cirrus.")
+        await tutor.advise("Use the pet.")
+        assert "Cirrus" in updates[-1] and "Use the pet." in updates[-1]
+        await tutor.forget_plan()
+        await tutor.plan("Start with addition.")
+        await tutor.advise("Give a smaller example.")
+    for text in [*updates[-3:], tutor._base, tutor._instructions_now()]:
+        assert "Cirrus" not in text and "Use the pet." not in text and "Alex" not in text
+        assert "Use the method from their school." in text
+        assert "Do not call the student by name." in text
+    assert "Start with addition." in updates[-1] and "Give a smaller example." in updates[-1]

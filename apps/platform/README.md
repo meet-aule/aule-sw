@@ -29,7 +29,7 @@ Design notes, measurements and history that are not needed to build, run, test o
 | Module | What it does |
 |---|---|
 | `learning` | The skill model (`skill_model`, pure), the history it is replayed from, calibrated question difficulty, the candidates for the next session; what MINEDU's teacher guides say of a skill's doubts (`explanations`), how each school method teaches it (`methods`) and what the methods lack (`method_gaps`): see [The school's method](#the-schools-method) |
-| `memory` | Statements about a child with pgvector embeddings; recall by meaning, or by date without an embedding model |
+| `memory` | Short observations with pgvector embeddings, word matching during outages and automatic retries |
 | `supervisor` | The brief before a session, guidance during it, the review after it |
 | `ahead` | The plan for a child's next session, written right after a review and kept until a session asks the same question ([in aule-docs](https://github.com/meet-aule/aule-docs/blob/main/apps/platform/README.md#the-plan-written-ahead)) |
 | `families`, `signin` | Families, guardians, children, append-only consent; sign-in by emailed code |
@@ -409,6 +409,28 @@ room and, with the family's consent, becomes one memory. Each eligible fact is a
 separate memory under the existing consent, embedding and deletion rules. Remembered preferences stay in memory so
 revoking permission removes them without changing the family's own list.
 
+### Remembering between lessons
+
+The mathematics engine uses the first interest the bank recognises from
+the family's list. If there is none and the session has permission, it
+looks for the newest remembered preference the bank can use. Preferences
+about pace and hints remain available to the planner.
+
+The live supervisor receives up to three observations, one per group.
+A search ranks by cosine distance. When either vector is missing it uses
+Spanish and English word matches, then recency. During partial recovery
+the two lists alternate, starting with the stronger word match. Items
+without a vector or matching words come last. A blank search returns
+the latest groups. A live lookup waits at most two seconds for the model.
+
+If a batch fails validation or the embedding model is unavailable, the worker
+saves the text. With embeddings configured, each minute it can queue a repair
+for one child. A job holds only the child's id, processes up to eight
+observations and runs behind ordinary jobs. It checks consent before the
+request and again before filling missing vectors. A repeated observation
+can also fill a missing vector in place. Neither path changes the date
+or restores a deleted row.
+
 ### Reports of what the AI said
 
 Google Play's AI-Generated Content policy asks an app that makes content with
@@ -723,6 +745,20 @@ claude mcp add --transport http aule <PLATFORM_URL>/v1/mcp --header "Authorizati
 | `POST /v1/agent/session/homework/read` | The result a student said for a problem of their own (`said`, their words, up to 500 characters), read by [`math-check`](../../engine/README.md) as their answers are, for the agent to send to `homework/verify` as `proposed`: `{"read": "165"}` for «me salen 165 libros» or «creo que es 165», `"5/2"` for «dos y medio». `null` when the words give no one number as the result («tengo 8 años», «está en la página 34», two numbers), when the number has two readings (`1.250`) or is a percentage. Nothing is stored. |
 | `POST /v1/agent/session/end` | Closes the session and queues its review. `metrics` (optional) is what the agent measured: an object of short names and numbers, such as `first_word_ms`, at most 64 of them; under `stt` the speech recognition provider that heard the session, kept when it is one of the [contract's](../../contracts/speech/hearings.json) `providers`; under `llm_model` the tutor's model, kept when it has the shape of a model's name; and under `client_browser` the family of the browser the session ran in, kept when it is `chrome`, `safari`, `firefox` or `other`. Anything else in it is dropped |
 
+When a session uses memory, its start response also includes
+`instructions_without_plan`. Deleting an observation or revoking consent
+increments `memory_revision` on affected sessions. Start and turn responses
+include this number when positive. Missing means zero. On the next successful
+report with a higher revision, the agent discards its plan and advice,
+restores the base instructions and accepts the replacement plan. It ignores
+older advice. The platform keeps the selected catalog skills and evidence,
+drops generated examples and retries a review that crossed the change.
+An earlier report's free-form next step is then excluded from planning.
+This cannot recall words already spoken or a request already sent.
+
+The nullable session column comes from [schema sync](#changing-the-schema).
+Update the platform, worker and agent together for the live reset to work.
+
 For `POST /v1/agent/session/turns`, a batch with an invalid turn stores none
 of its turns. The agent can correct the batch and reuse its sequence numbers.
 An accepted sequence number counts once, including any detected answer disclosure.
@@ -850,7 +886,7 @@ ignores both.
 
 ## Settings
 
-`.env.example` at the repository root lists them. Only `DATABASE_URL` and `AULE_ADMIN_TOKEN` are required: without LiveKit keys no session can be created (with them `LIVEKIT_URL` is required too: rooms are opened through LiveKit's server API there, at the address the agent connects to, and never through the public one), without mail settings nobody can sign in and notices stay in the app, without a Firebase service account there are no pushes, without `ANTHROPIC_API_KEY` plans come from the learner model alone and there is no guidance or review, and without `AULE_EMBEDDINGS_URL` memories are recalled by date.
+`.env.example` at the repository root lists them. Only `DATABASE_URL` and `AULE_ADMIN_TOKEN` are required: without LiveKit keys no session can be created (with them `LIVEKIT_URL` is required too: rooms are opened through LiveKit's server API there, at the address the agent connects to, and never through the public one), without mail settings nobody can sign in and notices stay in the app, without a Firebase service account there are no pushes, without `ANTHROPIC_API_KEY` plans come from the learner model alone and there is no guidance or review, and without `AULE_EMBEDDINGS_URL` memories are recalled by word matches and date.
 
 The embedding model must return 1024 dimensions (`bge-m3` does). Another size needs a migration.
 
