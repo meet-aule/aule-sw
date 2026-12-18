@@ -99,7 +99,7 @@ function lobby({ purpose = true, recoverable = null, answer = { ok: true, body: 
       return { ok: answer.ok, json: async () => answer.body };
     },
     browserNote: () => "test",
-    sessionRequest: () => ({ student_id: "student", language: "es" }),
+    sessionRequest: () => ({ student_id: "student", language: "es" }), worn: "cuy",
     startError: () => undefined,
     t,
     stopPreview: () => events.push("stopPreview"),

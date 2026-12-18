@@ -3,7 +3,7 @@
 // guardian, never as the team, so the platform only answers for their family.
 
 import { LANGUAGES, type Settings } from "./config.ts";
-import { PlatformError, platform, type Session, type SessionLanguages } from "./session.ts";
+import { PlatformError, platform, type Session, type SessionSpeech } from "./session.ts";
 
 import { rememberedSketch } from "./student-sketch.ts";
 import { localeOf } from "../web/src/i18n.ts";
@@ -543,14 +543,14 @@ export async function startSession(
   settings: Settings,
   token: string,
   id: string,
-  languages: SessionLanguages,
+  speech: SessionSpeech,
   objective?: Objective,
   practicing = false,
 ): Promise<Session> {
   const body = {
     audience: "child",
     progressive_board: true,
-    ...languages,
+    ...speech,
     child_id: id,
     ...(objective ? { objective } : {}),
     // The engine selects its own exercise; the conversational tutor can use this sheet's question.

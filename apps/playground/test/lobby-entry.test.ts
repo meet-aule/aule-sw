@@ -30,7 +30,7 @@ function lobby() {
       if (!elements.has(id)) elements.set(id, id === "level" ? { querySelector: () => null } : {});
       return elements.get(id)!;
     },
-    recoverable: undefined as Recovery | undefined,
+    recoverable: undefined as Recovery | undefined, worn: "cuy",
     lobbyEntry: new LobbyEntry(), readySounds() {}, showMessage() {}, current: () => "a05", lobbyShown: 1, lobbyAsked: 0, joiningLobby: false,
     wanted: { mic: true }, mediaReady: false, micTrouble: null, preview: null,
     checkLine: null, check: null, meter: null, micProblem, MICROPHONE: { echoCancellation: true },
