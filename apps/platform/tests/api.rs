@@ -852,6 +852,29 @@ async fn a_session_opened_through_the_api_is_operated_from_the_web(pool: PgPool)
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_room_uses_its_selected_mascot_even_before_the_profile_save(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool);
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    let path = format!("/v1/children/{child}/tutor_mascot");
+    let (status, _) = app.admin(Method::PUT, &path, Some(json!({"mascot": "rex"}))).await;
+    assert_eq!(status, StatusCode::OK);
+    let mut body = json!({"audience": "child", "child_id": child});
+    for expected in ["rex", "hummingbird"] {
+        let (status, session) = app.admin(Method::POST, "/v1/sessions", Some(body.clone())).await;
+        assert_eq!(status, StatusCode::CREATED);
+        let dispatch = app.dispatched(&session);
+        assert_eq!(dispatch["tutor_mascot"], expected);
+        assert!(session.get("tutor_mascot").is_none());
+        body["tutor_mascot"] = json!("hummingbird");
+    }
+    body["tutor_mascot"] = json!("unknown");
+    let (status, _) = app.admin(Method::POST, "/v1/sessions", Some(body)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_regional_speech_locale_only_reaches_the_agent_for_its_teaching_language(pool: PgPool) {
     aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);

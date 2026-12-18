@@ -405,7 +405,7 @@ pub async fn open_session(
         dispatch_metadata["tutor_persona"] = tutor["persona"].clone();
         dispatch_metadata["tutor_persona_note"] = tutor["note"].clone();
     }
-    if let Some(mascot) = tutor_mascot.or_else(|| child.as_ref()?.tutor_mascot.as_deref()) {
+    if let Some(mascot) = tutor_mascot.or_else(|| child.as_ref().map(|c| c.tutor_mascot.as_str())) {
         dispatch_metadata["tutor_mascot"] = json!(mascot);
     }
     if let Some(voice) = spanish_voice {
