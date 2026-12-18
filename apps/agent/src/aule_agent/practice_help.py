@@ -64,10 +64,9 @@ QUESTIONS = {
 }
 
 STEP = (
-    "For this reply the topic and method are already in progress. Explain what you meant in "
-    "your last line. Sentence one gives a concrete clue using only facts and numbers already "
-    "given. Leave all calculations to them. Sentence two asks them to try just that part. "
-    "Skip setup and questions about their class or previous attempts."
+    "The topic and method are already in progress. Begin by quoting a few words from your "
+    "last question. Give one concrete clue about those words, then ask them to try just that "
+    "part. No new example, calculations or setup questions. Leave the solution to them."
 )
 ASK = "Invite the question in five words or fewer, then wait. Ask nothing else."
 WAIT = "Just acknowledge briefly and wait while they try alone. No clues, reminders or questions."
