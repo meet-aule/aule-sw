@@ -48,7 +48,7 @@ const ADDRESSES = [...HEADED, "/signin"];
 const drawn = (address: string) => open(address, { answer: () => ({ status: 200, body: {} }) });
 
 test("the console is one page and its script, its stylesheet and its two drawings, and a screen for each address", async () => {
-  assert.deepEqual((await readdir(built)).sort(), ["aule-logo.svg", "icon.svg", "index.html", "main.js", "style.css"]);
+  assert.deepEqual((await readdir(built)).sort(), ["aule-logo.svg", "icon.svg", "index.html", "main.js", "style.css", "teacher-mic.js"]);
   assert.deepEqual((await readdir(new URL("src/screens/", web))).sort(), ["Families", "Family", "Live", "Orders", "Overview", "Passkeys", "Plans", "SignIn", "Tutoring"]);
   // Each address draws its own screen, named by its title; no other address draws anything.
   const titles: Record<string, string> = {};
@@ -269,7 +269,7 @@ test("the overview is today's panel, moved as it was, with «Salir» where «Vol
   for (const id of ["build", "message", "overview", "figures", "days", "pilot", "pilot-zone", "pilot-message", "pilot-figures", "weeks", "sources"]) {
     assert.ok(document.getElementById(id), id);
   }
-  for (const words of ["Últimos 14 días", "Piloto: las cuatro cifras", "Por enlace", "Activas en la 4.ª semana"]) {
+  for (const words of ["Últimos 14 días", "Familias del piloto", "Por semana de registro", "Por enlace", "Semana 4"]) {
     assert.ok(document.body.textContent.includes(words), words);
   }
   // The families moved to their own page; the overview counts them and links there.

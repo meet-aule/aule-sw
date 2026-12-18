@@ -212,6 +212,10 @@ surface:
   the homework (`homework` in `GET /v1/agent/session`), whatever the agent
   says it can do.
 
+- `teacher_handoff`: a web learner can accept or decline a [human teacher's
+  invitation](session/teacher-handoff.md). The teacher needs a separate console
+  sign-in and explicit permission. The default is off.
+
 Others come with their first reader, such as what a surface can display
 (nothing, a screen or e-ink), turns taken with a button, or typing; a device's
 may then depend on its model as well.

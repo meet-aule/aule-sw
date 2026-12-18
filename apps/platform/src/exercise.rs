@@ -895,23 +895,11 @@ fn misconception(exercise: &Exercise, given: Rational) -> Option<Misconception> 
     is(Rational::whole(1).over(answer)).then_some(Inverted)
 }
 
-/// "No sé", "ni idea", "I don't know": said instead of an answer.
+/// Use the same help requests for algebra and arithmetic. Only an explicit
+/// request about the exercise should advance the tutor's explanation.
 pub fn says_dont_know(said: &str) -> bool {
-    if aule_core::texto::problema_de_audio_o_imagen(said) {
-        return false;
-    }
-    let said = plain(said);
-    let words: Vec<&str> =
-        said.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).collect();
-    let has = |phrase: &[&str]| words.windows(phrase.len()).any(|window| window == phrase);
-    has(&["no", "se"])
-        || has(&["no", "lo", "se"])
-        || has(&["ni", "idea"])
-        || has(&["no", "entiendo"])
-        || has(&["no", "puedo"])
-        || has(&["don", "t", "know"])
-        || has(&["dont", "know"])
-        || has(&["no", "idea"])
+    !aule_core::texto::problema_de_audio_o_imagen(said)
+        && math_check::hear(said, Notation::UNKNOWN) == Heard::DontKnow
 }
 
 /// Whether what was said is about something other than this exercise: it

@@ -23,6 +23,25 @@ export const MAX_NOTE_CHARS = 500;
 
 export const PRIMARY_PACE = "/api/settings/primary-pace";
 export const SPANISH_VOICE = "/api/settings/spanish-tutor-voice";
+export const TEACHER = "/api/teacher";
+// One mono 16 kHz PCM16 phrase, ten seconds plus the JSON envelope.
+const PCM_BYTES = 16_000 * 2 * 10;
+export const TEACHER_BYTES = Math.ceil(PCM_BYTES / 3) * 4 + 256;
+
+function phrase(value: unknown): value is string {
+  if (typeof value !== "string" || !value || value.length >= TEACHER_BYTES) return false;
+  const pcm = Buffer.from(value, "base64");
+  return pcm.length > 0 && pcm.length <= PCM_BYTES && pcm.length % 2 === 0 && pcm.toString("base64") === value;
+}
+
+function voiceAction(body: Record<string, unknown>) {
+  const { action, offer, call, audio } = body;
+  if (action === "invite" && typeof offer === "string" && UUID.test(offer)) return { action, offer };
+  if (typeof call !== "string" || !UUID.test(call)) return null;
+  if (action === "poll" || action === "leave") return { action, call };
+  if (action === "voice" && phrase(audio)) return { action, call, audio };
+  return null;
+}
 const VOICE_TARGET = "/v1/admin/settings/spanish-tutor-voice";
 const PACE_TARGET = "/v1/admin/settings/primary-pace";
 
@@ -338,5 +357,26 @@ export function apiRoutes({ platform, sessions, commit, reply }: ApiParts) {
     });
   }
 
-  return { read, write, passkeyWrite, savePace, saveVoice, saveTier };
+  // The teacher can request a handoff. Accepting one belongs exclusively to
+  // the learner in the signed-in room. Keep both requests and replies narrow.
+  async function teacher(request: IncomingMessage, response: ServerResponse, token: string, body: Record<string, unknown>) {
+    const command = voiceAction(body);
+    if (!command) return reply(response, 400, { error: "bad_request" });
+    return asTeam(request, response, 200, async () => {
+      const result = await platform.teamCall(token, "POST", "/v1/admin/teacher", command);
+      if (result && typeof result === "object" && "state" in result) {
+        const { state } = result;
+        if (state === "idle") return { state };
+        if ((state === "pending" || state === "active") && "call" in result && typeof result.call === "string"
+          && UUID.test(result.call) && (command.action === "invite" ? state === "pending" : command.call === result.call)) {
+          const call = result.call;
+          if (!("audio" in result)) return { state, call };
+          if (state === "active" && command.action === "poll" && phrase(result.audio)) return { state, call, audio: result.audio };
+        }
+      }
+      return { state: "idle" };
+    }, undefined, "call_unavailable");
+  }
+
+  return { read, write, passkeyWrite, savePace, saveVoice, saveTier, teacher };
 }

@@ -1313,7 +1313,7 @@ test("the session puts Aule's face in its card and what it draws on a whiteboard
   // copy of the conversation's, kept from a screen reader), A16's two lines and «Intentar otra vez».
   const card = document.querySelector("#avatar-card.avatar-card");
   assert.ok(card);
-  assert.deepEqual(Array.from(card.children, child => child.id), ["session-title", "clock", "tutor", "tutor-line", "session-intro", "session-parent", "retry-session"]);
+  assert.deepEqual(Array.from(card.children, child => child.id), ["session-title", "clock", "teacher-banner", "tutor", "tutor-line", "session-intro", "session-parent", "retry-session"]);
   assert.ok(card.querySelector("#tutor[data-state=waiting] wobnimo-mascot#mascot"));
   assert.ok(card.querySelector('#tutor svg.tutor-landscape[aria-hidden=true][focusable=false]'));
   assert.ok(card.querySelector("p#tutor-state.tile-state[role=status]"));

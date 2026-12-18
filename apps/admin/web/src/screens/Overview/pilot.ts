@@ -1,7 +1,4 @@
-// The pilot's numbers as the team's panel shows them. The platform counts the
-// four per week of sign-up and link (GET /v1/metrics/weekly); these add them
-// up per week and per link, and say its two figures about the children. Pure
-// functions: the tests import them as they are.
+// Roll up the platform's weekly counts by sign-up week and by link.
 
 import es from "../../words/es.ts";
 
@@ -10,7 +7,8 @@ import es from "../../words/es.ts";
  * number that takes time comes with the families whose time for it is over:
  * `repeated` and `paying` out of `week1_over`, `week4` out of `week4_over`.
  */
-const COUNTS = ["families", "with_profile", "started", "week1_over", "repeated", "week4_over", "week4", "paying"] as const;
+const OUTCOMES = ["trial_completed", "paid", "first_month_over", "renewed"] as const;
+const COUNTS = ["families", "with_profile", "started", "week1_over", "repeated", "week4_over", "week4", "paying", ...OUTCOMES] as const;
 
 type Count = (typeof COUNTS)[number];
 export type Counts = Record<Count, number>;
@@ -24,11 +22,25 @@ const zero = (): Counts => Object.fromEntries(COUNTS.map((name) => [name, 0])) a
 
 /** The counts of a line, read as whole numbers: anything else counts as none. */
 function counts(line: Cohort): Counts {
-  return Object.fromEntries(COUNTS.map((name) => [name, Number.isInteger(line?.[name]) ? line[name] : 0])) as Counts;
+  return Object.fromEntries(COUNTS.map((name) => [name, whole(line?.[name])])) as Counts;
 }
 
 function add<T extends Counts>(total: T, line: Counts): T {
   for (const name of COUNTS) total[name] += line[name];
+  return total;
+}
+
+/** Never substitute the older access proxy for a confirmed purchase. */
+export function outcomeTotals(cohorts: readonly Cohort[]): Counts | null {
+  if (!cohorts.length) return null;
+  const total = zero();
+  for (const line of cohorts) {
+    if (typeof line?.week !== "string" || whole(line.families) !== line.families) return null;
+    if (!OUTCOMES.every((key) => whole(line[key]) === line[key])) return null;
+    const row = counts(line);
+    if (row.trial_completed > row.families || row.paid > row.families || row.first_month_over > row.paid || row.renewed > row.first_month_over) return null;
+    add(total, row);
+  }
   return total;
 }
 

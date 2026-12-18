@@ -988,6 +988,12 @@ pub async fn agent_start(
         start["script"] = engine::open(&state, &session, 0).await?;
         return Ok(Json(start));
     }
+    if session.audience == "child"
+        && session.surface.teacher_handoff()
+        && !state.config.teacher_emails.is_empty()
+    {
+        start["teacher_handoff"] = json!(true);
+    }
     let deadline = tokio::time::Instant::now() + BRIEF_WAIT;
     let brief = loop {
         if let Some(brief) = brief_at_start(&state.db, session.id).await? {

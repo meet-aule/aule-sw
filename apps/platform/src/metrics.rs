@@ -1,5 +1,5 @@
 //! What the team reads to know how the tutor is doing: one row of numbers per
-//! day, the pilot's four numbers per week of sign-ups, and how many children
+//! day, the pilot's sign-up cohorts, and how many children
 //! come back and how much they talk. Everything here is a count, a rate or a
 //! duration. No name, no id of a child and nothing anybody said is read or
 //! returned.
@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 use crate::auth::Staff;
 use crate::error::ApiResult;
 use crate::jobs::STALE_SESSION_HOURS;
-use crate::plans::SHORT_MINUTES;
+use crate::plans::{COUNTS, SHORT_MINUTES, TRIAL_DAYS, TRIAL_SESSIONS};
 use crate::state::AppState;
 
 /// The agent reports some 45 numbers (usage, timing per stage, the family's
@@ -396,11 +396,18 @@ pub async fn daily_report(state: &AppState, days: i32) -> ApiResult<Value> {
             Ok(day)
         })
         .collect::<Result<_, DbErr>>()?;
-    let family_costs = paid_family_costs::summary(&state.db, &state.config.admin_emails.join(",")).await?;
+    let family_costs = paid_family_costs::summary(&state.db, &state.config.quota_exempt_emails()).await?;
     Ok(json!({ "timezone_offset_minutes": offset, "days": days, "paid_family_costs_30d": family_costs }))
 }
 
-// The pilot's four numbers ---------------------------------------------------------
+/// Both reports require a receipt for this family's tutoring month.
+/// Refunds remove the entitlement. A device order or a grant is not a sale here.
+const PAID_MONTHS: &str = "select s.family_id, s.starts_at, s.ends_at
+    from billing_payments p
+    join billing_checkouts b on b.id = p.checkout_id and b.kind in ('plan', 'month')
+    join subscriptions s on s.id = p.access_id and s.family_id = b.family_id
+    where p.status = 'approved' and p.amount_cents > 0 and p.approved_at <= now()
+      and s.plan = 'paid' and s.ends_at > s.starts_at";
 
 /// A family has started once one of its sessions lasted this long.
 const STARTED_MINUTES: i32 = 10;
@@ -416,7 +423,7 @@ pub struct WeeklyQuery {
 }
 
 /// The families that signed up each week, in the server's local time, newest
-/// first, by the link they came from, and the pilot's four numbers for them.
+/// first, by the link they came from.
 /// A number that takes time is counted only among the families whose time for
 /// it is over, so a week still running does not read low:
 ///
@@ -425,12 +432,13 @@ pub struct WeeklyQuery {
 ///   `week1_over`, those whose seven days are over;
 /// - `week4`: a session on days 21 to 27 from their first, out of
 ///   `week4_over`, those whose fourth week is over;
-/// - `paying`: out of `week1_over` as well. Nobody can pay in the app yet, so
-///   a plan the team granted once a family's first week was over
-///   (`FIRST_WEEK_DAYS`) counts as paid, unless the team ended it within a day.
+/// - `trial_completed`: four completed sessions off plan in the first 30 days;
+/// - `paid`: families with a verified tutoring purchase to date;
+/// - `renewed`: a paid period starting when the first one ended, out of
+///   `first_month_over`, families whose first paid month has ended;
+/// - `paying`: legacy access proxy including grants, for older clients only.
 ///
-/// Sessions count as they do for the plan (`plans`), and the team's own
-/// families are left out.
+/// Sessions follow plan rules. Staff and developer families are excluded.
 ///
 /// Next to them, two numbers about children rather than families, in the same
 /// weeks (from the oldest one's Monday at midnight, local time) and from child
@@ -461,63 +469,12 @@ pub async fn weekly_report(state: &AppState, weeks: i32) -> ApiResult<Value> {
     let weeks = weeks.clamp(1, 52);
     let offset = state.config.timezone_offset_minutes;
     // The addresses were checked at start: none has a comma.
-    let team = state.config.admin_emails.join(",");
+    let team = state.config.quota_exempt_emails();
     let rows = state
         .db
         .query_all_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "with counted as (
-           select children.family_id, sessions.started_at
-           from sessions join children on children.id = sessions.child_id
-           where sessions.started_at is not null
-             and (sessions.ended_at is null or sessions.ended_at - sessions.started_at >= make_interval(mins => $3))
-         ),
-         cohort as (
-           select families.id, families.source,
-                  date_trunc('week', (families.created_at at time zone 'UTC') + make_interval(mins => $1))::date as week,
-                  (select min(counted.started_at) from counted where counted.family_id = families.id) as first
-           from families
-           where not exists (select 1 from guardians where guardians.family_id = families.id
-                               and guardians.email = any(string_to_array($2, ',')))
-         ),
-         -- One line per family. A family with no session yet has no first one,
-         -- so its weeks are null: never over.
-         per_family as (
-           select cohort.week, cohort.source,
-             exists (select 1 from children where children.family_id = cohort.id) as with_profile,
-             exists (
-               select 1 from sessions join children on children.id = sessions.child_id
-               where children.family_id = cohort.id
-                 and sessions.ended_at - sessions.started_at >= make_interval(mins => $5)
-                 -- One the housekeeping closed hours later has no known length.
-                 and sessions.ended_at < sessions.created_at + make_interval(hours => $6)) as started,
-             cohort.first <= now() - interval '7 days' as week1_over,
-             (select count(*) from counted where counted.family_id = cohort.id
-                and counted.started_at < cohort.first + interval '7 days') >= $7 as repeated,
-             cohort.first <= now() - interval '28 days' as week4_over,
-             exists (
-               select 1 from counted where counted.family_id = cohort.id
-                 and counted.started_at >= cohort.first + interval '21 days'
-                 and counted.started_at < cohort.first + interval '28 days') as week4,
-             exists (
-               select 1 from subscriptions where subscriptions.family_id = cohort.id
-                 and subscriptions.ends_at - subscriptions.starts_at >= make_interval(hours => $9)
-                 and (subscriptions.plan = 'paid'
-                      or subscriptions.starts_at >= cohort.first + make_interval(days => $8))) as paying
-           from cohort
-           where cohort.week > date_trunc('week', (now() at time zone 'UTC') + make_interval(mins => $1))::date - 7 * $4
-         )
-         select week::text as week, source, count(*) as families,
-           count(*) filter (where with_profile) as with_profile,
-           count(*) filter (where started) as started,
-           count(*) filter (where week1_over) as week1_over,
-           count(*) filter (where week1_over and repeated) as repeated,
-           count(*) filter (where week4_over) as week4_over,
-           count(*) filter (where week4_over and week4) as week4,
-           count(*) filter (where week1_over and paying) as paying
-         from per_family
-         group by week, source
-         order by week desc, source nulls last",
+            format!(include_str!("metrics/weekly.sql"), COUNTS = COUNTS, PAID_MONTHS = PAID_MONTHS),
             [
                 offset.into(),
                 team.as_str().into(),
@@ -528,6 +485,8 @@ pub async fn weekly_report(state: &AppState, weeks: i32) -> ApiResult<Value> {
                 REPEAT_SESSIONS.into(),
                 FIRST_WEEK_DAYS.into(),
                 UNDONE_GRANT_HOURS.into(),
+                TRIAL_DAYS.into(),
+                TRIAL_SESSIONS.into(),
             ],
         ))
         .await?;
@@ -546,6 +505,10 @@ pub async fn weekly_report(state: &AppState, weeks: i32) -> ApiResult<Value> {
                 "week4_over": count(row, "week4_over")?,
                 "week4": count(row, "week4")?,
                 "paying": count(row, "paying")?,
+                "trial_completed": count(row, "trial_completed")?,
+                "paid": count(row, "paid")?,
+                "first_month_over": count(row, "first_month_over")?,
+                "renewed": count(row, "renewed")?,
             }))
         })
         .collect::<Result<_, DbErr>>()?;
@@ -585,12 +548,11 @@ async fn children_and_talk(
     let row = db
         .query_one_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "with counted as (
+            format!("with counted as (
            select sessions.child_id, sessions.created_at, sessions.started_at, sessions.ended_at,
                   sessions.child_turns
            from sessions join children on children.id = sessions.child_id
-           where sessions.audience = 'child' and sessions.started_at is not null
-             and (sessions.ended_at is null or sessions.ended_at - sessions.started_at >= make_interval(mins => $3))
+           where {COUNTS}
              and not exists (select 1 from guardians where guardians.family_id = children.family_id
                                and guardians.email = any(string_to_array($2, ',')))
          ),
@@ -627,7 +589,7 @@ async fn children_and_talk(
            (select count(*) from per_child where back) as back_so_far,
            (select round((percentile_cont(0.5) within group (order by per_minute))::numeric, 1)::float8
             from talked) as median,
-           (select count(*) from talked) as sessions",
+           (select count(*) from talked) as sessions"),
             [weeks.into(), team.into(), SHORT_MINUTES.into(), STALE_SESSION_HOURS.into(), offset.into()],
         ))
         .await?

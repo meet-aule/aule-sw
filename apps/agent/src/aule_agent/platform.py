@@ -167,6 +167,7 @@ class Platform:
         self._scripted = False
         self._meeting = session.first_session
         self._practice_revision: int | None = None
+        self.teacher_handoff = False
         self._cared = False
         # What the engine wrote for something that reached it another way (an
         # answer typed on the page), until the tutor says it.
@@ -277,6 +278,12 @@ class Platform:
                 refused(status)
             return None
 
+    async def teacher(self, body: dict[str, Any]) -> dict[str, Any] | None:
+        """Ephemeral handoff. Never retry a phrase or add it to session reporting."""
+        if not self.teacher_handoff:
+            return None
+        return await self._call("POST", "/v1/agent/session/teacher", body, 3.0)
+
     async def start(self) -> str:
         """What the tutor should know before it says hello. Empty if unknown."""
         answer = await self._ask_to_start()
@@ -302,6 +309,7 @@ class Platform:
             self.student_grade = grade
         script = answer.get("script")
         self._meeting |= answer.get("first_session") is True
+        self.teacher_handoff = not self._meeting and answer.get("teacher_handoff") is True
         if self._meeting:
             self._scripted = True
             opening = reply_from(script)

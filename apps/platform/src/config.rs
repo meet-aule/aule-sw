@@ -64,6 +64,8 @@ pub struct Config {
     /// team's routes, which the team's console calls, and only they get the
     /// console's codes (`signin::team_start`).
     pub admin_emails: Vec<String>,
+    /// The subset of console sign-ins allowed to request voice handoff.
+    pub teacher_emails: Vec<String>,
     /// Guardian addresses approved for unlimited internal testing.
     pub developer_emails: Vec<String>,
     /// The team's console as a WebAuthn relying party: its passkeys are made
@@ -513,7 +515,11 @@ impl Config {
             emails
         };
         let admin_emails = email_list("AULE_ADMIN_EMAILS");
+        let teacher_emails = email_list("AULE_TEACHER_EMAILS");
         let developer_emails = email_list("AULE_DEVELOPER_EMAILS");
+        if !teacher_emails.iter().all(|teacher| admin_emails.contains(teacher)) {
+            problems.push("AULE_TEACHER_EMAILS must be a subset of AULE_ADMIN_EMAILS".into());
+        }
 
         // The production console's, unless told otherwise, so the server's
         // settings need nothing new.
@@ -724,6 +730,7 @@ impl Config {
             fcm_service_account: get("AULE_FCM_SERVICE_ACCOUNT").map(str::to_string),
             google_client_id,
             admin_emails,
+            teacher_emails,
             developer_emails,
             admin_passkeys,
             free_access,
@@ -834,6 +841,7 @@ mod tests {
         assert!(config.mail.is_none() && config.events_webhook.is_none());
         assert!(config.github.is_none() && config.meta.is_none() && config.apple.is_none());
         assert!(config.admin_emails.is_empty());
+        assert!(config.teacher_emails.is_empty());
         assert!(config.developer_emails.is_empty());
         assert!(!config.free_access);
         assert_eq!((config.max_open_sessions, config.free_sessions_per_day), (None, None));
@@ -868,6 +876,11 @@ mod tests {
             Config::from_map(&env).unwrap().admin_emails,
             ["admin@example.org", "gonzalo@example.org"]
         );
+        env.insert("AULE_TEACHER_EMAILS".into(), " Admin@Example.org ".into());
+        assert_eq!(Config::from_map(&env).unwrap().teacher_emails, ["admin@example.org"]);
+        env.insert("AULE_TEACHER_EMAILS".into(), "other@example.org".into());
+        assert!(Config::from_map(&env).unwrap_err().to_string().contains("AULE_TEACHER_EMAILS"));
+        env.remove("AULE_TEACHER_EMAILS");
         env.insert("AULE_DEVELOPER_EMAILS".into(), " Tester@Example.org, ".into());
         let config = Config::from_map(&env).unwrap();
         assert_eq!(config.developer_emails, ["tester@example.org"]);

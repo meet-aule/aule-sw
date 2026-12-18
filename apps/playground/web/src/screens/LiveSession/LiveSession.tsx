@@ -24,6 +24,10 @@ export function LiveSession() {
         <h2 className="session-title" id="session-title" tabIndex={-1}>La sesión empezó.</h2>
         {/* Shown once the tutor is in. */}
         <span id="clock" className="clock" role="timer" aria-label="Reloj de la sesión" hidden></span>
+        <div className="teacher-banner" id="teacher-banner" hidden>
+          <span id="teacher-label" role="status" aria-live="polite"></span>
+          <button type="button" className="compact" id="teacher-return"></button>
+        </div>
         <div className="tutor" id="tutor" data-state="waiting">
           <TutorLandscape />
           <div className="mascot face-box">
@@ -273,6 +277,19 @@ export function LiveSession() {
            Figma: Botón/Compacto 191:1396 */}
       <button type="button" className="compact" id="end" hidden>Terminar</button>
       {/* Figma: SE13 ¿Terminamos por hoy? · Aparato 974:903 (Vigente · Sesión · v3): «Terminar» asks before it ends the session. */}
+      <dialog id="teacher-invite" className="end-confirm" aria-labelledby="teacher-question" aria-describedby="teacher-info">
+        <h2 className="end-confirm-title" id="teacher-question" tabIndex={-1}></h2>
+        <p id="teacher-info">
+          <span id="teacher-permission"></span>
+          <span id="teacher-delay"></span>
+          <span id="teacher-choice"></span>
+        </p>
+        <p id="teacher-error" role="status"></p>
+        <div className="end-confirm-actions">
+          <button type="button" className="ink-button quiet" id="teacher-decline"></button>
+          <button type="button" className="ink-button" id="teacher-accept"></button>
+        </div>
+      </dialog>
       <dialog id="end-confirm" className="end-confirm" aria-labelledby="end-confirm-title">
         <p className="end-confirm-title" id="end-confirm-title" tabIndex={-1}>¿Terminamos por hoy?</p>
         <div className="end-confirm-actions">

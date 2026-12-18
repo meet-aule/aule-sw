@@ -1,6 +1,6 @@
 {
   "surfaces": {
-    "web": { "camera": true },
-    "device": { "camera": false }
+    "web": { "camera": true, "teacher_handoff": true },
+    "device": { "camera": false, "teacher_handoff": false }
   }
 }

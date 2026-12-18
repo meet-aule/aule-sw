@@ -8,8 +8,8 @@
 //! - Before teaching a skill, ask a couple of questions with no hints and no
 //!   "right" or "wrong", to see what the student can already do.
 //! - If those go well the skill is known: move on. If not, teach, then practise.
-//! - In practice a wrong answer gets a hint aimed at the mistake, then another,
-//!   then a worked example with other numbers. The exercise stays the same.
+//! - In practice, give a targeted hint, show the problem a different way,
+//!   then work a similar example with other numbers. The exercise stays open.
 //! - When hints run out, the exercise is worked out together and the idea is
 //!   taught again, and practice starts over.
 //! - Practice is done after a few exercises solved, each from a different angle.
@@ -27,7 +27,7 @@ use crate::exercise::{Exercise, Form, Misconception, Reading, Verdict, check, is
 pub const PROBES: usize = 2;
 /// Exercises to solve before a skill is done for the session.
 pub const PRACTICE_TARGET: usize = 3;
-/// Two questions that point the way, then a worked example with other numbers.
+/// A hint, another representation, then a worked example with other numbers.
 pub const HINTS: i32 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -104,6 +104,8 @@ pub enum Next {
     /// Ask another question to find the level.
     Probe,
     Hint,
+    /// Change how the same exercise is shown. Its answer is still the one to check.
+    Reframe,
     WorkedExample,
     /// Teach the idea, then practise.
     Teach,
@@ -181,6 +183,21 @@ fn aimed_at(misconception: Option<Misconception>) -> &'static str {
             "Only part of the solution: ask whether another value works too."
         }
         None => "Ask one short question that points at the first step.",
+    }
+}
+
+fn reframe(misconception: Option<Misconception>) -> &'static str {
+    match misconception {
+        Some(Misconception::AddedAcross | Misconception::KeptOneDenominator) => {
+            "Draw equal-length bars for the fractions and compare piece sizes."
+        }
+        Some(Misconception::MultipliedInstead | Misconception::DividedInstead) => {
+            "Show equal groups and label the known quantities."
+        }
+        Some(Misconception::TransposedSign | Misconception::DividedBackwards) => {
+            "Show the same inverse operation on both sides of the equation."
+        }
+        _ => "Show the first step differently with a sketch or familiar objects.",
     }
 }
 
@@ -335,8 +352,7 @@ pub fn judge(current: Current<'_>, past: &[Past], reading: &Reading) -> Outcome 
         };
     }
 
-    // Wrong, or asking for help: a hint, a second one, a worked example, and
-    // then it is worked out together.
+    // Keep the original question open through all three kinds of help.
     let hints = current.hints + 1;
     let open = |next, say: String| Outcome {
         status: Status::Open,
@@ -347,13 +363,12 @@ pub fn judge(current: Current<'_>, past: &[Past], reading: &Reading) -> Outcome 
     };
     if hints < HINTS {
         let lead = if dont_know { "They asked for help" } else { "Not right yet" };
-        return open(
-            Next::Hint,
-            format!(
-                "{lead}; do not give the answer. {} Same exercise again.",
-                aimed_at(reading.misconception)
-            ),
-        );
+        let (next, cue) = if hints == 1 {
+            (Next::Hint, aimed_at(reading.misconception))
+        } else {
+            (Next::Reframe, reframe(reading.misconception))
+        };
+        return open(next, format!("{lead}; do not give the answer. {cue} Same exercise again."));
     }
     if hints == HINTS {
         return open(
@@ -533,8 +548,43 @@ mod tests {
         );
     }
 
+    // Regression: #701. A second request for help used to repeat the first hint.
     #[test]
-    fn a_wrong_answer_in_practice_gets_hints_then_an_example_then_help() {
+    fn repeated_help_changes_the_explanation_without_counting_a_wrong_answer() {
+        for (expression, language, said) in [
+            ("3/4 + 1/8", "es", "no entiendo"),
+            ("3/4 + 1/8", "en", "I don't know"),
+            ("2x = 8", "es", "no lo entiendo"),
+            ("2x = 8", "en", "I don't get it"),
+        ] {
+            let exercise = Posed::parse(expression, crate::exercise::notation(language)).unwrap();
+            let help = exercise.check(expression, Form::Any, said, language);
+            assert_eq!(help.verdict, Verdict::DontKnow, "{expression}: {said}");
+            let current = Current { answer: &exercise.answer(), ..practice(0, 0) };
+            let first = judge(current, &[], &help);
+            let next = Current { attempts: first.attempts, hints: first.hints, ..current };
+            let second = judge(next, &[], &help);
+            assert_ne!(first.directive.say, second.directive.say);
+            assert!(second.directive.say.contains("sketch"));
+            assert_eq!((first.directive.next, second.directive.next), (Next::Hint, Next::Reframe));
+            assert_eq!((second.status, second.attempts, second.hints), (Status::Open, 0, 2));
+            assert_eq!(second.directive.reveal, None);
+        }
+    }
+
+    #[test]
+    fn a_technical_problem_does_not_consume_the_next_explanation() {
+        let expression = "2x = 8";
+        let problem = Posed::parse(expression, Notation::UNKNOWN).unwrap();
+        let current = Current { answer: &problem.answer(), ..practice(0, 1) };
+        for (lang, said) in [("es", "no se ve la pantalla"), ("en", "I can't hear you")] {
+            let outcome = judge(current, &[], &problem.check(expression, Form::Any, said, lang));
+            assert_eq!((outcome.directive.next, outcome.attempts, outcome.hints), (Next::AskAgain, 0, 1));
+        }
+    }
+
+    #[test]
+    fn a_wrong_answer_in_practice_gets_a_hint_then_a_new_representation_then_an_example() {
         let taught = [PROBE_WRONG, PROBE_WRONG];
         let wrong = reading(Verdict::Incorrect, Some(Misconception::KeptOneDenominator));
         let mut current = practice(0, 0);
@@ -548,7 +598,7 @@ mod tests {
             steps,
             [
                 (Status::Open, Next::Hint, None),
-                (Status::Open, Next::Hint, None),
+                (Status::Open, Next::Reframe, None),
                 (Status::Open, Next::WorkedExample, None),
                 // Only now, with the exercise closed, does the tutor get the answer.
                 (Status::Failed, Next::Teach, Some("7/8".to_string())),
@@ -558,11 +608,11 @@ mod tests {
         assert!(hint.directive.say.contains("kept one bottom number"));
         assert!(hint.directive.say.contains("do not give the answer"));
 
-        // "No sé" gets the next hint without a wrong mark, and in a probe settles it.
+        // "No sé" changes the explanation without a wrong mark, and in a probe settles it.
         let asked = judge(practice(1, 1), &taught, &reading(Verdict::DontKnow, None));
         assert_eq!(
             (asked.status, asked.attempts, asked.hints, asked.directive.next),
-            (Status::Open, 1, 2, Next::Hint)
+            (Status::Open, 1, 2, Next::Reframe)
         );
         assert!(asked.directive.say.starts_with("They asked for help"));
         let probe = judge(PROBE, &[PROBE_RIGHT], &reading(Verdict::DontKnow, None));

@@ -5,7 +5,7 @@
 // right answers climbs, and the sound of one not right yet, are
 // answer-sounds.test.ts's.
 import assert from "node:assert/strict";
-import { functionSource, pageScript } from "./support/page-code.ts";
+import { noTeacher, functionSource, pageScript } from "./support/page-code.ts";
 import { audio, page, pageWithAudio, type Tone } from "./support/sound-page.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -252,6 +252,7 @@ test("the count of answers praised and not right yet, the run of right answers, 
   const released = { voice: 0 };
   const elements = new Map<string, { dataset: Record<string, string>; hidden?: boolean; disabled?: boolean; replaceChildren?(): void }>([["stage", stage]]);
   const state = {
+    ...noTeacher,
     $: (id: string) => {
       if (!elements.has(id)) elements.set(id, { hidden: false, disabled: false, dataset: {}, replaceChildren() {} });
       return elements.get(id);

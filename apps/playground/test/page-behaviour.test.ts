@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-import { functionSource, functionsSource, numberConstant, pageScript, statementSource } from "./support/page-code.ts";
+import { noTeacher, functionSource, functionsSource, numberConstant, pageScript, statementSource } from "./support/page-code.ts";
 import type { Account, Plan } from "../web/src/account.ts";
 import type { Visual } from "../web/src/board-types.ts";
 import type { farewell } from "../web/src/screens/Farewell/state.ts";
@@ -392,6 +392,19 @@ test("one welcome gives way to the current hint, never covering a problem or res
   assert.equal(timers.length, 0);
   assert.equal(line.dataset.cue, "ready_to_read");
 
+  // A return belongs in the tutor's status, with the board still clear.
+  showIntro("returned");
+  setTutorState("listening");
+  assert.equal(line.dataset.cue, "teacher_back");
+  assert.equal(line.textContent, words("teacher_back", "es"));
+  assert.notEqual(line.getAttribute("aria-live"), "off");
+  timers.shift()!();
+  assert.equal(line.dataset.cue, "ready_to_read");
+  showIntro("returned");
+  setTutorState("speaking");
+  timers.shift()!();
+  assert.equal(line.dataset.cue, "speaking");
+
   showIntro(true);
   setTutorState("reconnecting");
   timers.shift()!();
@@ -614,6 +627,7 @@ test("Space holds to talk on the talk button and on the camera's buttons, and ne
   const listeners: Record<string, KeyboardHandler> = {};
   const turns = { started: 0, stopped: 0 };
   const state = {
+    ...noTeacher,
     document: { addEventListener: (type: string, handler: KeyboardHandler) => (listeners[type] = handler) },
     manualTurns: true, talking: false, current: () => "session",
     startTalking: () => (turns.started += 1),
@@ -854,6 +868,7 @@ test("a late chat failure leaves the next room's draft and send button alone", a
   const $ = elements();
   const messages: string[] = [];
   const state = {
+    ...noTeacher,
     $, room: { localParticipant: { sendText: async () => { throw new Error("disconnected"); } } },
     CHAT_TOPIC: "lk.chat", choicesNow: null, boardQuestion: null, progressiveBoard: null,
     words, sessionLanguage: () => "es", showMessage: (text: string) => messages.push(text),
@@ -872,6 +887,7 @@ test("an exercise submits only once and a late failure cannot interrupt another 
   const messages: string[] = [];
   let attempts = 0;
   const state = {
+    ...noTeacher,
     $, sessionId: "first", cardWaiting: false, cardOnScreen: { asks_answer: true }, progressiveBoard: null,
     engineCall: async () => { attempts++; throw new Error("offline"); },
     wordsIn, sessionLanguage: () => "es", showMessage: (text: string) => messages.push(text),

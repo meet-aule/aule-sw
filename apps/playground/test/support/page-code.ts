@@ -74,3 +74,10 @@ export function statementSource(text: string, opening: string, near?: string) {
 
 /** A top-level `import … from "…";` line removed, so a module runs as a script with its imports as stand-ins. */
 export const withoutImports = (text: string) => text.replace(/^import [^;]*;$/gm, "");
+
+/** A synthetic room with only the learner and the AI, for handler fixtures. */
+export const noTeacher = {
+  TEACHER: "aule.teacher",
+  teacherTimer: 0,
+  handoff: { active: false, changing: false, pending: false, turn: "", update() {}, disconnect() {}, reset() {} },
+};

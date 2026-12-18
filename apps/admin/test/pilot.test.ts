@@ -1,9 +1,9 @@
-// The pilot's four numbers as the team's panel adds them up (web/src/screens/Overview/pilot.ts),
+// The pilot's numbers as the team's panel adds them up (web/src/screens/Overview/pilot.ts),
 // from lines shaped like the platform's GET /v1/metrics/weekly.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { bySource, byWeek, childFigures, outOf, share, transferFigures, weekLabel, zoneLabel } from "../web/src/screens/Overview/pilot.ts";
+import { bySource, byWeek, childFigures, outcomeTotals, outOf, share, transferFigures, weekLabel, zoneLabel } from "../web/src/screens/Overview/pilot.ts";
 import en from "../web/src/words/en.ts";
 
 test("English pilot figures keep denominators, decimal precision and the reporting week", () => {
@@ -28,6 +28,20 @@ const line = (week: string, source: string | null, families: number, started: nu
   paying,
 });
 
+const NO_OUTCOMES = { trial_completed: 0, paid: 0, first_month_over: 0, renewed: 0 };
+
+test("a gift on an older platform or an incomplete cohort never appears as a purchase", () => {
+  const legacy = line("2026-11-02", "sample", 1, 1, 1, 1, 0, 0, 1);
+  const current = { ...legacy, ...NO_OUTCOMES };
+  assert.equal(outcomeTotals([current])?.paid, 0);
+  assert.equal(outcomeTotals([legacy, current]), null);
+  assert.equal(outcomeTotals([current, { ...current, families: "1" }]), null);
+  assert.equal(outcomeTotals([{ ...current, paid: -1 }]), null);
+  assert.equal(outcomeTotals([{ ...current, renewed: 1 }]), null);
+  assert.equal(outcomeTotals([{ ...current, trial_completed: 2 }]), null);
+  assert.equal(outcomeTotals([{ ...current, first_month_over: 1 }]), null);
+});
+
 const COHORTS = [
   line("2026-11-23", "pucp", 1, 0, 0, 0, 0, 0, 0),
   { ...line("2026-11-23", null, 2, 1, 0, 0, 0, 0, 0), with_profile: 2 },
@@ -42,7 +56,7 @@ test("each week adds up its links, newest first, with the links by name and the 
     weeks.map((week) => week.week),
     ["2026-11-23", "2026-11-02", "2026-10-26"],
   );
-  assert.deepEqual(weeks[0].total, { families: 6, with_profile: 2, started: 3, week1_over: 1, repeated: 1, week4_over: 0, week4: 0, paying: 0 });
+  assert.deepEqual(weeks[0].total, { ...NO_OUTCOMES, families: 6, with_profile: 2, started: 3, week1_over: 1, repeated: 1, week4_over: 0, week4: 0, paying: 0 });
   assert.deepEqual(
     weeks[0].sources.map((one) => [one.source, one.families]),
     [
@@ -51,7 +65,7 @@ test("each week adds up its links, newest first, with the links by name and the 
       [null, 2],
     ],
   );
-  assert.deepEqual(weeks[2].total, { families: 4, with_profile: 0, started: 3, week1_over: 4, repeated: 2, week4_over: 3, week4: 2, paying: 1 });
+  assert.deepEqual(weeks[2].total, { ...NO_OUTCOMES, families: 4, with_profile: 0, started: 3, week1_over: 4, repeated: 2, week4_over: 3, week4: 2, paying: 1 });
 });
 
 test("a week whose families all came without a link has no lines under its total", () => {
@@ -75,7 +89,7 @@ test("a line that is not what the platform sends counts as nothing", () => {
   assert.deepEqual(byWeek(null), []);
   assert.deepEqual(byWeek([{ source: "cesar", families: 2 }]), [], "no week");
   const [week] = byWeek([{ week: "2026-11-23", source: 7, families: "2", started: 1.5, paying: 1 }]);
-  assert.deepEqual(week.total, { families: 0, with_profile: 0, started: 0, week1_over: 0, repeated: 0, week4_over: 0, week4: 0, paying: 1 });
+  assert.deepEqual(week.total, { ...NO_OUTCOMES, families: 0, with_profile: 0, started: 0, week1_over: 0, repeated: 0, week4_over: 0, week4: 0, paying: 1 });
   assert.deepEqual(week.sources, [], "a source that is not text is no link");
   assert.deepEqual(bySource(undefined), []);
 });

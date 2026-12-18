@@ -3,7 +3,7 @@
 // how the session's page puts them in the conversation and closes them. The
 // page's own functions run against a stand-in for the few elements they touch.
 import assert from "node:assert/strict";
-import { functionSource, pageScript } from "./support/page-code.ts";
+import { noTeacher, functionSource, pageScript } from "./support/page-code.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
@@ -244,6 +244,7 @@ function page({ fails = false } = {}) {
   // What the page scrolled into sight where the session scrolls (D30).
   const revealed: HTMLElement[] = [];
   const state = {
+    ...noTeacher,
     progressiveBoard: null,
     document,
     choicesOf,

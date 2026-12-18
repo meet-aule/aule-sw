@@ -46,11 +46,12 @@ export async function get<T>(path: string): Promise<T> {
  * console checks. A failure is a Failure named signed_out, sign_in_again or
  * failed.
  */
-export async function post<T>(path: string, body: unknown): Promise<T> {
+export async function post<T>(path: string, body: unknown, options: Pick<RequestInit, "signal" | "keepalive"> = {}): Promise<T> {
   const response = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    ...options,
   });
   if (signedOut(response)) throw new Failure("signed_out", response.status);
   if (response.status === 409) {

@@ -6,7 +6,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-import { functionsSource, pageScript, statementSource } from "./support/page-code.ts";
+import { noTeacher, functionsSource, pageScript, statementSource } from "./support/page-code.ts";
 import { words } from "../web/src/first-steps.ts";
 import { t } from "../web/src/i18n.ts";
 
@@ -127,6 +127,7 @@ test("every press of the talk button asks the room to start its audio, even when
     localParticipant: { setMicrophoneEnabled: async () => undefined },
   };
   const state = {
+    ...noTeacher,
     room, manualTurns: true, talking: false, wanted: { mic: true }, tutorReady: true, tutorIdentity: "tutor",
     connectionLost: false, closingTurn: false, progressiveBoard: null, sounds: null, turnGeneration: 0, heldAt: 0,
     performance: { now: () => 0 }, talkVoice: null, heldLines: [], talkStarted: null,

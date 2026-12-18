@@ -72,6 +72,8 @@ pub struct AppState {
     /// Passkey ceremonies in progress, each for a few minutes and one use.
     /// Losing them costs a press of the button again.
     pub passkey_ceremonies: Arc<Mutex<crate::passkeys::Ceremonies>>,
+    /// Ephemeral voice handoffs. Restarting the platform cancels them.
+    pub teachers: crate::teacher::Calls,
 }
 
 impl AppState {
@@ -167,6 +169,7 @@ impl AppState {
             methods: Arc::default(),
             webauthn,
             passkey_ceremonies: Arc::default(),
+            teachers: Default::default(),
         }
     }
 }
