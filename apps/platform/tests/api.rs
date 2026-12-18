@@ -2516,6 +2516,75 @@ async fn what_a_family_types_is_kept_cleaned_and_a_name_with_a_digit_or_a_symbol
     );
 }
 
+#[sqlx::test(migrations = false)]
+async fn learning_statistics_are_optional_private_and_withdrawable(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool);
+    let guardian = app.sign_in("parent@example.org", "Sol").await;
+    let other = app.sign_in("other@example.org", "Luz").await;
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&guardian), None).await;
+    let add_path = format!("/v1/families/{}/children", me["family_id"].as_str().unwrap());
+    let add = |choice: Value| {
+        let body = json!({
+            "nickname": "Alex",
+            "consents": { "voice": true, "policy_version": POLICY, "statistics": choice }
+        });
+        app.call(Method::POST, &add_path, Some(&guardian), Some(body))
+    };
+    let choice = json!({
+        "granted": true, "sex": "female", "policy_version": "playground-statistics-v1", "locale": "es-PE"
+    });
+    for (key, value) in [
+        ("granted", json!(false)),
+        ("granted", json!("yes")),
+        ("sex", Value::Null),
+        ("sex", json!("other")),
+        ("locale", json!("free text")),
+        ("policy_version", json!(POLICY)),
+    ] {
+        let mut invalid = choice.clone();
+        invalid[key] = value;
+        assert_eq!(add(invalid).await.0, StatusCode::BAD_REQUEST);
+    }
+    assert_eq!(app.count("select count(*) from children").await, 0);
+    assert_eq!(app.count("select count(*) from statistics_consents").await, 0);
+    let (status, student) = add(choice.clone()).await;
+    assert_eq!(status, StatusCode::CREATED, "{student}");
+    let profile = format!("/v1/children/{}", student["id"].as_str().unwrap());
+    let path = format!("{profile}/statistics");
+    let get = || app.call(Method::GET, &path, Some(&guardian), None);
+    let set = |choice: Value| app.call(Method::PUT, &path, Some(&guardian), Some(choice));
+    assert_eq!(get().await.1, json!({"sex":"female"}));
+    assert_eq!(app.call(Method::GET, &path, Some(&other), None).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        app.call(Method::PUT, &path, Some(&other), Some(choice.clone())).await.0,
+        StatusCode::NOT_FOUND
+    );
+    for route in [&profile[..], "/v1/me"] {
+        let (status, ordinary) = app.call(Method::GET, route, Some(&guardian), None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(!ordinary.to_string().contains("female"));
+    }
+    let mut corrected = choice.clone();
+    corrected["sex"] = json!("male");
+    assert_eq!(set(corrected).await.0, StatusCode::OK);
+    assert_eq!(get().await.1, json!({"sex":"male"}));
+    let invalid = json!({"granted":false,"policy_version":"free-text","locale":"en-GB"});
+    assert_eq!(set(invalid).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(get().await.1, json!({"sex":"male"}));
+    let revoke = json!({"granted":false,"policy_version":"playground-statistics-v0","locale":"en-GB"});
+    assert_eq!(set(revoke).await.0, StatusCode::OK);
+    assert_eq!(get().await.1, json!({"sex":null}));
+    assert_eq!(app.count("select count(*) from child_statistics").await, 0);
+    let (_, ordinary) = app.call(Method::GET, &profile, Some(&guardian), None).await;
+    assert_eq!(ordinary["consent"], json!({"voice":true,"memory":false,"transcripts":false}));
+    assert_eq!(set(choice).await.0, StatusCode::OK);
+    assert_eq!(app.call(Method::DELETE, &profile, Some(&guardian), None).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(app.count("select count(*) from child_statistics").await, 0);
+    assert_eq!(app.count("select count(*) from statistics_consents where granted").await, 3);
+    assert_eq!(app.count("select count(*) from statistics_consents where not granted").await, 1);
+}
+
 /// A consent record as it is kept: purpose, answer, policy, locale, source and guardian.
 type Answered = (String, bool, String, String, String, Option<String>);
 

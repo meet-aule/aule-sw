@@ -8,6 +8,7 @@ import { PlatformError, platform, type Session, type SessionLanguages } from "./
 import { rememberedSketch } from "./student-sketch.ts";
 import { localeOf } from "../web/src/i18n.ts";
 import {
+  STATISTICS_POLICY, type StatisticsChoice,
   INTERESTS, MAX_INTERESTS, GRADES, TONES, MASCOTS, SUBJECTS, OBJECTIVE_KINDS, RELATIONSHIPS, END_REASONS,
   type Student, type Profile, type Grade, type Subject, type Objective, type SchoolMethods, type Mascot, type Known, type SessionFacts, type SummaryPage,
 } from "../web/src/contracts/student.ts";
@@ -157,6 +158,27 @@ export function consentLocaleFrom(value: unknown): string | null | undefined {
   return value === undefined ? undefined : oneOf(CONSENT_LOCALES, value);
 }
 
+/** Only the separate, versioned permission can carry a sex. No choice means no write. */
+export function statisticsFrom(value: unknown): StatisticsChoice | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const { granted, sex, locale, policy_version } = value as Record<string, unknown>;
+  if (!consentLocaleFrom(locale) || typeof locale !== "string" || typeof policy_version !== "string") return null;
+  if (!/^playground-statistics-v[0-9]{1,8}$/.test(policy_version)) return null;
+  if (granted === false && sex === undefined) return { granted, locale, policy_version };
+  if (granted === true && policy_version === STATISTICS_POLICY && (sex === "female" || sex === "male")) return { granted, sex, locale, policy_version };
+  return null;
+}
+
+export async function statistics(settings: Settings, token: string, id: string, choice?: StatisticsChoice) {
+  const data = await platform(settings, `${pathOf(id)}/statistics`, choice, token, choice ? "PUT" : undefined) as Record<string, unknown>;
+  if (choice) {
+    if (data?.granted !== choice.granted) throw new PlatformError("the statistics choice was not confirmed");
+    return { granted: choice.granted };
+  }
+  if (data?.sex !== null && data?.sex !== "female" && data?.sex !== "male") throw new PlatformError("invalid statistics response");
+  return { sex: data.sex };
+}
+
 /** A real day written as YYYY-MM-DD. */
 function isDay(text: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
@@ -292,6 +314,7 @@ export async function createStudent(
   familyId: string,
   profile: GradedProfile,
   locale?: string,
+  statistics?: StatisticsChoice,
 ): Promise<{ id: string; name: string }> {
   const created = (await platform(
     settings,
@@ -301,6 +324,7 @@ export async function createStudent(
       ...childBody(profile, true),
       consents: {
         voice: true,
+        ...(statistics ? { statistics } : {}),
         ...(profile.remembers === undefined ? {} : { memory: profile.remembers }),
         ...(profile.keepsTranscripts === undefined ? {} : { transcripts: profile.keepsTranscripts }),
         policy_version: POLICY_VERSION,

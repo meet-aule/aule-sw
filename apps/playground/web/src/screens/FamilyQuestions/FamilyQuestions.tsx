@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import styles from "../../Playground.module.css";
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
+import { StudentSketch } from "../../components/StudentSketch.tsx";
 import { INTERESTS, MAX_INTERESTS, TONES } from "../../contracts/student.ts";
 import { useT } from "../../hooks.ts";
 import { choose, finishInterview, GOALS, interview, MAX_GOALS } from "../../interview.ts";
@@ -57,7 +58,7 @@ function Choices({ step }: { step: "likes" | "expect" }) {
       <fieldset className="group" disabled={saving}
         aria-labelledby={`family-${step}-title`} aria-describedby={`family-${step}-help`}>
         <div className={likes ? styles.chips : "options"}>
-          {options.map(value => {
+          {options.map((value, index) => {
             const checked = picked.includes(value);
             const key = `${likes ? "interest" : "goal"}.${value}`;
             return (
@@ -66,6 +67,7 @@ function Choices({ step }: { step: "likes" | "expect" }) {
                   onChange={event => choose({ [field]: event.currentTarget.checked
                     ? [...picked, value] : picked.filter(one => one !== value) })} />
                 <span className={likes ? undefined : "option"} data-i18n={key}>{t(key)}</span>
+                {likes && current && <StudentSketch index={index} interest={INTERESTS[index]} />}
               </label>
             );
           })}

@@ -8,6 +8,7 @@ pub mod attempt;
 pub mod billing_checkout;
 pub mod billing_payment;
 pub mod child;
+pub mod child_statistics;
 pub mod complaint;
 pub mod complaint_year;
 pub mod consent_record;
@@ -40,6 +41,7 @@ pub mod session_model_usage;
 pub mod session_review;
 pub mod session_turn;
 pub mod skill;
+pub mod statistics_consent;
 pub mod subscription;
 pub mod team_alert;
 pub mod team_passkey;
@@ -53,6 +55,8 @@ pub fn schema() -> sea_orm::SchemaBuilder {
         .register(family_access_day::Entity)
         .register(guardian::Entity)
         .register(child::Entity)
+        .register(child_statistics::Entity)
+        .register(statistics_consent::Entity)
         .register(guardian_child::Entity)
         .register(skill::Entity)
         .register(item_difficulty::Entity)

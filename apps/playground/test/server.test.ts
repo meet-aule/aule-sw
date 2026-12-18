@@ -508,11 +508,11 @@ test("a new student's consents go with the locale the guardian read them in: one
     readSettings({ ...COMPLETE, AULE_PLATFORM_URL: `http://127.0.0.1:${(platform.address() as AddressInfo).port}`, AULE_ADMIN_TOKEN: "admin-token" }),
   );
   await new Promise<void>((resolve) => linked.listen(0, "127.0.0.1", resolve));
-  const create = (consentLocale: unknown) =>
+  const create = (consentLocale: unknown, statistics?: unknown) =>
     fetch(`http://127.0.0.1:${(linked.address() as AddressInfo).port}/playground/api/student`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: `aule_guardian=${"ef".repeat(32)}` },
-      body: JSON.stringify({ consent: true, name: "Mati", grade: "P3", remembers: false, keeps_transcripts: false, consent_locale: consentLocale }),
+      body: JSON.stringify({ consent: true, name: "Mati", grade: "P3", remembers: false, keeps_transcripts: false, consent_locale: consentLocale, statistics }),
     });
   try {
     // As P04 was read: Spanish or English. Sent by no page, the platform records its own (es-PE).
@@ -524,7 +524,60 @@ test("a new student's consents go with the locale the guardian read them in: one
     // Any other is no language the page has words in: refused before the platform is asked.
     made.length = 0;
     for (const sent of ["en-US", "es", "EN-GB", "", null, 42]) assert.equal((await create(sent)).status, 400, String(sent));
+    const statistics = { granted: true, sex: "female", policy_version: "playground-statistics-v1", locale: "en-GB" };
+    for (const change of [{ granted: false }, { granted: 1 }, { sex: null }, { sex: "text" }, { locale: "es" }, { policy_version: "old" }]) {
+      assert.equal((await create("es-PE", { ...statistics, ...change })).status, 400);
+    }
     assert.deepEqual(made, []);
+    assert.equal((await create("es-PE", statistics)).status, 201);
+    assert.deepEqual(made, [{ voice: true, memory: false, transcripts: false, policy_version: "playground-2026-11-v8", locale: "es-PE", statistics }]);
+  } finally {
+    linked.close();
+    platform.close();
+  }
+});
+
+test("only a signed-in guardian can read, correct and withdraw a statistics choice independently", async () => {
+  const id = "00000000-0000-0000-0000-000000000000"; // Synthetic child.
+  const token = "ef".repeat(32);
+  const seen: unknown[] = [];
+  const platform = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk as Buffer);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : null;
+    seen.push([request.method, request.url, request.headers.authorization, body]);
+    response.setHeader("Content-Type", "application/json");
+    response.end(JSON.stringify({ sex: "female", granted: body?.granted, extra: "private" }));
+  });
+  await new Promise<void>((resolve) => platform.listen(0, "127.0.0.1", resolve));
+  const linked = createPlayground(readSettings({
+    ...COMPLETE, AULE_PLATFORM_URL: `http://127.0.0.1:${(platform.address() as AddressInfo).port}`, AULE_ADMIN_TOKEN: "admin-token",
+  }));
+  await new Promise<void>((resolve) => linked.listen(0, "127.0.0.1", resolve));
+  const request = (statistics?: unknown, signedIn = true) =>
+    fetch(`http://127.0.0.1:${(linked.address() as AddressInfo).port}/playground/api/student/statistics`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: signedIn ? `aule_guardian=${token}` : "" },
+      body: JSON.stringify({ student_id: id, statistics }),
+    });
+  try {
+    const approve = { granted: true, sex: "male", policy_version: "playground-statistics-v1", locale: "es-PE" };
+    const revoke = { granted: false, policy_version: "playground-statistics-v0", locale: "es-PE" };
+    assert.equal((await request(undefined, false)).status, 401);
+    assert.equal((await request(approve, false)).status, 401);
+    assert.equal((await request({ ...revoke, sex: "male" })).status, 400);
+    assert.equal((await request({ ...approve, policy_version: revoke.policy_version })).status, 400);
+    assert.equal((await request({ ...revoke, policy_version: "other" })).status, 400);
+    assert.deepEqual(seen, []);
+    assert.deepEqual(await (await request()).json(), { sex: "female" });
+    assert.deepEqual(await (await request(approve)).json(), { granted: true });
+    assert.deepEqual(await (await request(revoke)).json(), { granted: false });
+    const path = `/v1/children/${id}/statistics`;
+    assert.deepEqual(seen, [
+      ["GET", path, `Bearer ${token}`, null],
+      ["PUT", path, `Bearer ${token}`, approve],
+      ["PUT", path, `Bearer ${token}`, revoke],
+    ]);
   } finally {
     linked.close();
     platform.close();

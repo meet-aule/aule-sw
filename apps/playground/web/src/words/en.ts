@@ -284,7 +284,7 @@ export default {
 
   child: {
     title: "Who will be learning with us?",
-    help: "Aule will use their name or nickname in the sessions: a short one is enough.",
+    help: "Enter the name or nickname they like to use.",
     name_label: "Their name or nickname",
     name_placeholder: "E.g. Mati",
     name_error: "Enter their name or a nickname.",
@@ -305,12 +305,29 @@ export default {
     name_invalid: "Use only letters, with one space, hyphen or apostrophe between words, {min} to {max} characters: no digits or symbols.",
   },
 
+  statistics: {
+    title: "Student’s sex",
+    about: "This helps us compare how girls and boys in the same grade are progressing. Your answer won’t change their lessons.",
+    female: "Female",
+    male: "Male",
+    skip: "Prefer not to answer",
+    permission: "I allow Aule to store this information for learning statistics only.",
+    withdraw: "You can withdraw permission and delete the answer in Settings.",
+    unsaved: "We’ll only save this answer with your permission.",
+    save: "Save this permission",
+    revoke: "Withdraw permission and delete the answer",
+    saved: "Your answer and permission have been saved.",
+    removed: "Permission withdrawn and answer deleted.",
+    loading: "Checking your choice…",
+    failed: "We couldn’t load your choice.",
+  },
+
   interview: {
     skip: "Skip for now",
     likes_title: "What does {name} like?",
-    likes_help: "Pick up to ten.",
+    likes_help: "Choose up to ten topics they’d enjoy seeing in examples.",
     expect_title: "What do you want from Aule?",
-    expect_help: "Pick up to two.",
+    expect_help: "Pick one or two goals to start with.",
     limit: "Uncheck one to pick another.",
     tone_title: "How would you like Aule to talk to them?",
     next: "Continue",

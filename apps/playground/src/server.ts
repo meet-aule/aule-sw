@@ -47,6 +47,8 @@ import {
   readStudents,
   removeStudent,
   saveStudent,
+  statistics,
+  statisticsFrom,
   startSession,
 } from "./students.ts";
 import {
@@ -642,9 +644,11 @@ export function createPlayground(
       const locale = consentLocaleFrom(body.consent_locale);
       // Nothing is created without the guardian's explicit yes on the page.
       if (!profile || locale === null || body.consent !== true) return json(response, 400, { error: "bad_request" });
+      const choice = body.statistics === undefined ? undefined : statisticsFrom(body.statistics);
+      if (choice === null || choice?.granted === false) return json(response, 400, { error: "bad_request" });
       const who = await account(settings, token);
       try {
-        return json(response, 201, await createStudent(settings, token, who.familyId, profile, locale));
+        return json(response, 201, await createStudent(settings, token, who.familyId, profile, locale, choice));
       } catch (error) {
         const refused = nameAnswer(error);
         if (refused) return json(response, 422, { error: refused });
@@ -676,6 +680,11 @@ export function createPlayground(
     if (typeof id !== "string" || !ID.test(id)) return json(response, 400, { error: "bad_request" });
     try {
       if (path === "/api/student/read") return json(response, 200, await readStudent(settings, token, id));
+      if (path === "/api/student/statistics") {
+        const choice = body.statistics === undefined ? undefined : statisticsFrom(body.statistics);
+        if (choice === null) return json(response, 400, { error: "bad_request" });
+        return json(response, 200, await statistics(settings, token, id, choice));
+      }
       if (path === "/api/student/save") {
         const profile = body.scope === "preferences" ? preferencesFrom(body) : profileFrom(body);
         if (!profile) return json(response, 400, { error: "bad_request" });
@@ -1095,6 +1104,7 @@ export function createPlayground(
         path === "/api/signout" ||
         path === "/api/student" ||
         path === "/api/student/read" ||
+        path === "/api/student/statistics" ||
         path === "/api/student/save" ||
         path === "/api/student/known" ||
         path === "/api/student/mascot" ||

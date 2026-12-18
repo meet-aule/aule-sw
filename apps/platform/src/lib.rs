@@ -22,6 +22,7 @@ pub mod http;
 pub mod jev;
 pub mod jobs;
 pub mod learning;
+mod learning_statistics;
 pub mod livekit;
 pub mod llm;
 pub mod mail;
