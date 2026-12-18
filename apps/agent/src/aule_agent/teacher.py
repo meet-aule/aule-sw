@@ -58,6 +58,7 @@ class TeacherHandoff:
         self._previous: tuple[bool, bool, bool] | None = None
         self._until = 0.0
         self._closed = False
+        self._clear_due = False
 
     @property
     def paused(self) -> bool:
@@ -167,11 +168,8 @@ class TeacherHandoff:
         self._link.start()
 
     def _active(self, answer: dict[str, Any] | None) -> bool:
-        return (
-            isinstance(answer, dict)
-            and answer.get("state") == "active"
-            and answer.get("call") == self._call
-        )
+        # Only a poll can carry a phrase. Other replies are acknowledgements.
+        return answer == {"state": "active", "call": self._call}
 
     async def _deliver(self, audio: str) -> bool:
         if not self._live():
@@ -210,9 +208,15 @@ class TeacherHandoff:
                 self._previous = None
                 self.present()
             if call:
-                # The browser can immediately start a fresh AI turn on reset.
+                # If signalling drops during the return, clear the stale banner
+                # after reconnecting, before offering any other call.
+                self._clear_due = True
                 with contextlib.suppress(Exception):
-                    await self._announce("")
+                    await self._clear_notice()
+
+    async def _clear_notice(self) -> None:
+        await self._announce("")
+        self._clear_due = False
 
     async def _poll(self) -> None:
         if self._call and (not self._linked() or (self.paused and not self._live())):
@@ -228,6 +232,8 @@ class TeacherHandoff:
         learner = self._participant()
         if learner is None:
             return
+        if self._clear_due:
+            await self._clear_notice()
         command = {"action": "poll"}
         if self._call:
             command["call"] = self._call
@@ -251,7 +257,7 @@ class TeacherHandoff:
                 self._learner = learner
                 await self._announce("pending")
             return
-        if not self._link or not self._active(result) or not self._live():
+        if not self._link or result.get("state") != "active" or not self._live():
             await self._finish()
             return
         self._until = time.monotonic() + 4

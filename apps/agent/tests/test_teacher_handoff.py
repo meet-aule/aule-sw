@@ -350,3 +350,34 @@ async def test_each_exit_restores_the_previous_controls(monkeypatch, fault):
     assert session.input.audio_enabled and session.output.audio_enabled
     assert not session.output.transcription_enabled
     assert bool(session.say.call_count) == (fault == "unsafe")
+
+
+async def test_a_lost_return_notice_is_retried_without_reopening_the_call(monkeypatch):
+    handoff, session, platform, link = control(monkeypatch)
+    await handoff._poll()
+    platform.return_value = ACTIVE
+    assert await handoff.answer(rpc("accept")) == "ok"
+    notices = handoff.room.local_participant.set_attributes
+    notices.reset_mock()
+    notices.side_effect = [ConnectionError(), None]
+    platform.return_value = {"state": "idle"}
+    await handoff._poll()
+    assert not handoff.paused and session.input.audio_enabled
+    assert notices.await_count == 1
+    await handoff._poll()
+    await handoff._poll()
+    assert notices.await_count == 2
+    assert all(args.args == ({"aule.teacher": ""},) for args in notices.await_args_list)
+    link.close.assert_awaited_once()
+    assert await handoff.answer(rpc("accept")) == "unavailable"
+
+
+async def test_audio_on_the_accept_response_cannot_start_a_call(monkeypatch):
+    handoff, session, platform, link = control(monkeypatch)
+    await handoff._poll()
+    platform.return_value = {**ACTIVE, "audio": audio.encode(PCM)}
+    assert await handoff.answer(rpc("accept")) == "unavailable"
+    link.start.assert_not_called()
+    link.receive.assert_not_called()
+    link.close.assert_awaited_once()
+    assert not handoff.paused and session.input.audio_enabled
