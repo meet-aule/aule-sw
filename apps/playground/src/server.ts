@@ -471,7 +471,7 @@ export function createPlayground(
       await platform(settings, `${endpoint}/end`, {}, token);
       // No photo from a phone outlives the session it was for.
       captures.end(saved.session.session_id);
-      if (!started) daily.giveBack(token);
+      if (!started && saved.countedToday !== false) daily.giveBack(token);
       clear();
       return json(response, 200, { ended: true });
     }
@@ -730,6 +730,7 @@ export function createPlayground(
     if (practicing && (body.language !== language || !matchesPractice(teachingContent, body.practice, language, objective))) {
       return json(response, 400, { error: "bad_request" });
     }
+    let countedToday = false;
     try {
       const previous = recoveryTicket(request);
       const saved = recoveries.get(previous, token);
@@ -742,10 +743,17 @@ export function createPlayground(
       if (practicing && (await readStudent(settings, token, id)).language !== language) {
         return json(response, 400, { error: "bad_request" });
       }
-      if (!settings.freeAccess && !daily.take(token)) return json(response, 429, { error: "daily_limit" });
+      if (!settings.freeAccess) {
+        countedToday = daily.take(token);
+        // The platform is authoritative about testing access. Only ask when the
+        // local limit would refuse the session.
+        if (!countedToday && (await readPlan(settings, token)).standing?.plan !== "team") {
+          return json(response, 429, { error: "daily_limit" });
+        }
+      }
       const speech = sessionSpeech(language, request.headers["x-aule-speech-locale"], body.tutor_mascot);
       const started = await startSession(settings, token, id, speech, objective, practicing);
-      const ticket = recoveries.remember(token, id, started);
+      const ticket = recoveries.remember(token, id, started, countedToday);
       response.setHeader("Set-Cookie", recoveryCookie(ticket, settings.basePath, started.expiresInSeconds + STATUS_GRACE_SECONDS));
       return json(response, 200, started);
     } catch (error) {
@@ -753,14 +761,14 @@ export function createPlayground(
       if (error instanceof PlatformError && error.status === 402) {
         // Today's free minutes are used across Aule: as with a full service,
         // nothing was opened, so this attempt is not one of the day's sessions.
-        if (error.message === "free_today_full" && !settings.freeAccess) daily.undo(token);
+        if (error.message === "free_today_full" && countedToday) daily.undo(token);
         return json(response, 402, { error: "plan_limit", reason: error.message });
       }
       // Every place is taken: nothing was opened, so this attempt is not one of
       // the day's sessions, however many times the family tries, and the page
       // is told how long to wait before the same request can be sent again.
       if (error instanceof PlatformError && error.status === 503 && error.code === "service_full") {
-        if (!settings.freeAccess) daily.undo(token);
+        if (countedToday) daily.undo(token);
         response.writeHead(503, {
           ...headers,
           "Retry-After": String(error.retryAfter ?? FULL_RETRY_SECONDS),

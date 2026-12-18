@@ -342,6 +342,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         events_webhook,
         fcm_service_account: None,
         google_client_id: Some(GOOGLE_CLIENT.into()),
+        developer_emails: Vec::new(),
         admin_emails: vec!["team@example.org".into()],
         // The console as the tests' browser would reach it.
         admin_passkeys: AdminPasskeys { rp_id: "localhost".into(), origin: "http://localhost:8092".into() },
@@ -6299,9 +6300,14 @@ async fn free_access_allows_used_and_expired_trials_without_staff_privileges(poo
     // Switching it off restores the original expired trial, without rewriting history.
     Arc::make_mut(&mut app.state.config).free_access = false;
     app.router = http::router(app.state.clone());
-    let (status, refused) = app.call(Method::POST, "/v1/sessions", Some(&ana), Some(body)).await;
+    let (status, refused) = app.call(Method::POST, "/v1/sessions", Some(&ana), Some(body.clone())).await;
     assert_eq!(status, StatusCode::PAYMENT_REQUIRED);
     assert_eq!(refused["error"]["message"], "trial_over");
+
+    children_leave(&app).await;
+    Arc::make_mut(&mut app.state.config).developer_emails = vec!["ana@example.org".into()];
+    app.router = http::router(app.state.clone());
+    assert_eq!(app.call(Method::POST, "/v1/sessions", Some(&ana), Some(body)).await.0, StatusCode::CREATED);
 }
 
 /// A family of its own whose guardian agreed to voice for its child: the
@@ -6610,9 +6616,22 @@ async fn free_access_gives_a_family_only_so_many_sessions_a_day(pool: PgPool) {
     app.router = http::router(app.state.clone());
     assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
     children_leave(&app).await;
-    // ...and without free access the plans decide alone, as before.
+    // The same exemption is available without giving the guardian console access.
     let config = Arc::make_mut(&mut app.state.config);
-    config.admin_emails = Vec::new();
+    config.admin_emails.clear();
+    config.developer_emails = vec!["ana@example.org".into()];
+    app.router = http::router(app.state.clone());
+    let (_, plan) = app.call(Method::GET, "/v1/me/plan", Some(&ana), None).await;
+    assert_eq!(plan["plan"], "team");
+    assert_eq!(plan["left"], Value::Null);
+    assert_eq!(plan["minutes_left"], Value::Null);
+    assert_eq!(plan["team"], false);
+    assert_eq!(app.call(Method::GET, "/v1/admin/families", Some(&ana), None).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
+    children_leave(&app).await;
+    // With free access and testing access off, the trial applies again.
+    let config = Arc::make_mut(&mut app.state.config);
+    config.developer_emails.clear();
     config.free_access = false;
     app.router = http::router(app.state.clone());
     assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
@@ -6638,13 +6657,16 @@ async fn the_families_without_a_plan_share_a_day_of_free_minutes(pool: PgPool) {
     aule_platform::migrate(&pool).await.unwrap();
     let mut app = app(pool);
     // Two sessions' worth: each lasts the tests' 20 minutes.
-    Arc::make_mut(&mut app.state.config).unpaid_minutes_per_day = Some(40);
+    let config = Arc::make_mut(&mut app.state.config);
+    config.unpaid_minutes_per_day = Some(40);
+    config.developer_emails = vec!["developer@example.org".into()];
     app.router = http::router(app.state.clone());
     let (ana, mateo) = family_ready(&app, "ana@example.org").await;
     let (luis, pablo) = family_ready(&app, "luis@example.org").await;
     let (rosa, inti) = family_ready(&app, "rosa@example.org").await;
     let (paying, paying_child) = family_ready(&app, "paid@example.org").await;
     let (team, team_child) = family_ready(&app, "team@example.org").await;
+    let (developer, developer_child) = family_ready(&app, "developer@example.org").await;
     sqlx::query(
         "insert into subscriptions (id, family_id, plan, starts_at, ends_at)
          select gen_random_uuid(), family_id, 'paid', now() - interval '1 day', now() + interval '29 days'
@@ -6655,10 +6677,11 @@ async fn the_families_without_a_plan_share_a_day_of_free_minutes(pool: PgPool) {
     .await
     .unwrap();
 
-    // A family with a plan and the team's are not held, and what they open
-    // takes none of the day's free minutes.
+    // Sessions from families with a plan or a testing exemption take none of
+    // the day's free minutes.
     assert_eq!(start_child_session(&app, &paying, &paying_child).await.0, StatusCode::CREATED);
     assert_eq!(start_child_session(&app, &team, &team_child).await.0, StatusCode::CREATED);
+    assert_eq!(start_child_session(&app, &developer, &developer_child).await.0, StatusCode::CREATED);
     // Two families on their trial take them all, and a third is told so.
     assert_eq!(start_child_session(&app, &ana, &mateo).await.0, StatusCode::CREATED);
     assert_eq!(start_child_session(&app, &luis, &pablo).await.0, StatusCode::CREATED);
@@ -6668,12 +6691,12 @@ async fn the_families_without_a_plan_share_a_day_of_free_minutes(pool: PgPool) {
         (refused["error"]["code"].as_str(), refused["error"]["message"].as_str()),
         (Some("plan_limit"), Some("free_today_full"))
     );
-    assert_eq!(app.count("select count(*) from sessions").await, 4, "a refused session leaves no row");
+    assert_eq!(app.count("select count(*) from sessions").await, 5, "a refused session leaves no row");
     // Its plan reads as before: the ceiling is the service's, not the family's.
     let (_, plan) = app.call(Method::GET, "/v1/me/plan", Some(&rosa), None).await;
     assert_eq!((plan["plan"].as_str(), plan["left"].as_i64()), (Some("trial"), Some(4)));
-    // With none left, a family with a plan and the team's still start.
-    for guardian in [&paying, &team] {
+    // With none left, exempt families and a family with a plan can still start.
+    for guardian in [&paying, &team, &developer] {
         let child = sibling(&app, guardian).await;
         assert_eq!(start_child_session(&app, guardian, &child).await.0, StatusCode::CREATED);
     }

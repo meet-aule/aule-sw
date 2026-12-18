@@ -9,6 +9,7 @@ import { COMPLETE } from "./fixtures.ts";
 
 const FAMILY_TOKEN = "ef".repeat(32);
 const TEAM_TOKEN = "fe".repeat(32);
+const DEVELOPER_TOKEN = "de".repeat(32);
 const STUDENT = "01a1f5f4-ede7-7028-a524-9d8e2f36b92c";
 const FAMILY = "01a1f5f4-ede7-7028-a524-9d8e2f36b92d";
 
@@ -36,9 +37,11 @@ const platform = createServer((request, response) => {
   const auth = request.headers.authorization;
   if (path === "/v1/auth/providers") return answer(200, { google: "client-1", github: null, meta: null, apple: null });
   const team = auth === `Bearer ${TEAM_TOKEN}`;
-  if (!team && auth !== `Bearer ${FAMILY_TOKEN}`) return answer(401, { error: { message: "who?" } });
+  const developer = auth === `Bearer ${DEVELOPER_TOKEN}`;
+  if (!team && !developer && auth !== `Bearer ${FAMILY_TOKEN}`) return answer(401, { error: { message: "who?" } });
   if (path === "/v1/me") return answer(200, { guardian: { name: "Ana" }, family_id: FAMILY, children: [] });
   if (path === "/v1/me/plan") {
+    if (developer) return answer(200, { plan: "team", left: null, team: false });
     return answer(200, { plan: "granted", ends_at: "2026-12-20T00:00:00Z", used: 3, allowed: 3, left: 0, period: "week", team });
   }
   if (path === "/v1/sessions") {
@@ -198,4 +201,18 @@ test("a start refused because Aule's free minutes of the day are used is said as
   } finally {
     counting.close();
   }
+});
+
+test("a developer can open sessions beyond the local daily cap without console access", async () => {
+  sessions = {
+    status: 201,
+    body: { session_id: "developer-session", serverUrl: "wss://x", token: "jwt", room: "r", expiresInSeconds: 600 },
+  };
+  const account = await (await fetch(`${base}/api/account`, { headers: as(DEVELOPER_TOKEN) })).json();
+  assert.equal(account.team, false);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const response = await post("session", { student_id: STUDENT }, DEVELOPER_TOKEN);
+    assert.equal(response.status, 200, await response.text());
+  }
+  assert.equal(asked, 5);
 });
