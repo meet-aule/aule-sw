@@ -102,6 +102,43 @@ async fn staff_can_fix_the_duration_of_one_familys_new_sessions(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn weekly_quota_only_charges_the_familys_valid_sessions(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool);
+    let (parent, child) = family_ready(&app, "weekly@example.org").await;
+    let family = family_of(&app, &parent).await;
+    let grant = format!("/v1/admin/families/{family}/grant");
+    assert_eq!(app.admin(Method::POST, &grant, Some(json!({"days": 30}))).await.0, StatusCode::CREATED);
+    for (audience, reason) in [
+        ("operator", None),
+        ("child", Some("agent_lost")),
+        ("child", Some("provider_error")),
+        ("child", Some("error")),
+    ] {
+        let session = app.past_session(&child, "1 day", 12).await;
+        sqlx::query("update sessions set audience = $2, end_reason = $3 where id = $1::uuid")
+            .bind(session)
+            .bind(audience)
+            .bind(reason)
+            .execute(&app.state.pool)
+            .await
+            .unwrap();
+    }
+    app.past_session(&child, "8 days", 20).await;
+    app.past_session(&child, "5 hours", 1).await;
+    app.past_session(&child, "4 hours", 2).await;
+    app.past_session(&child, "3 hours", 15).await;
+    let standing = plan(&app, &parent).await;
+    assert_eq!((&standing["used"], &standing["left"]), (&json!(2), &json!(1)));
+    let (status, room) = start(&app, &parent, &child).await;
+    assert_eq!(status, StatusCode::CREATED, "{room}");
+    ran(&app, "1 hour", 15, None).await;
+    assert_eq!(plan(&app, &parent).await["left"], 0);
+    let (status, answer) = start(&app, &parent, &child).await;
+    assert_eq!((status, refused(&answer).1), (StatusCode::PAYMENT_REQUIRED, Some("week_used")));
+}
+
+#[sqlx::test(migrations = false)]
 async fn with_the_defaults_the_one_tier_is_the_old_plan_and_nothing_changes(pool: PgPool) {
     aule_platform::migrate(&pool).await.unwrap();
     let mut app = app(pool);
