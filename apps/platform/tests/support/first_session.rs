@@ -287,6 +287,70 @@ async fn measure(pupil: &Pupil<'_>, form: &str) -> usize {
 }
 
 #[sqlx::test(migrations = false)]
+async fn guardians_can_reopen_rapport_without_a_screening_or_erase_learning(pool: PgPool) {
+    let (app, child) = setup(pool, true).await;
+    let guardian = app.sign_in("ana@example.org", "Ana").await;
+    let stranger = app.sign_in("other@example.org", "Other").await;
+    let route = format!("/v1/children/{child}/rapport");
+    let legacy = app.past_session(&child, "5 days", 10).await;
+    sqlx::query("update sessions set reviewed_at = now() where id = $1::uuid")
+        .bind(legacy)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+
+    // A prior lesson from before guided meetings used to skip rapport.
+    let (pupil, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("stone?"));
+    assert_eq!(
+        app.call(Method::POST, &route, Some(&guardian), Some(json!({"forget":false}))).await.0,
+        StatusCode::CONFLICT
+    );
+    pupil.says(json!({"said":"First"})).await;
+    pupil.says(json!({"said":"mica"})).await;
+    pupil.says(json!({"said":"no"})).await;
+    assert_eq!(measure(&pupil, "A").await, 16);
+    finish(&pupil).await;
+
+    let (status, _) = app.call(Method::POST, &route, Some(&stranger), Some(json!({"forget":true}))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, body) = app.call(Method::POST, &route, Some(&guardian), Some(json!({"forget":false}))).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (replay, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("stone?"));
+    assert_eq!(replay.step().await["stage"], "rapport");
+    let ending = replay.says(json!({"said":"First"})).await;
+    assert_eq!(ending["closed"], true);
+    assert!(said_in(&ending).ends_with("Done"));
+    finish(&replay).await;
+    assert_eq!(app.count("select count(*) from attempts").await, 16);
+
+    let (status, body) = app.call(Method::POST, &route, Some(&guardian), Some(json!({"forget":true}))).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    for count in [
+        "select count(*) from attempts",
+        "select count(*) from memories",
+        "select count(*) from session_reviews",
+        "select count(*) from session_engine_inputs",
+    ] {
+        assert_eq!(app.count(count).await, 0, "{count}");
+    }
+    assert_eq!(app.count("select count(*) from sessions where learning_erased").await, 3);
+    let (_, profile) = app.call(Method::GET, &format!("/v1/children/{child}"), Some(&guardian), None).await;
+    assert_eq!(profile["child"]["grade"], "P4");
+    assert_eq!(profile["child"]["interests"], json!([]));
+    assert_eq!(profile["consent"]["memory"], true);
+
+    let (reset, _) = start(&app, &child).await;
+    assert_eq!(reset.step().await["stage"], "rapport");
+    assert_eq!(reset.says(json!({"said":"First"})).await["closed"], true);
+    finish(&reset).await;
+    let (regular, _) = start(&app, &child).await;
+    assert_eq!(regular.says(json!({"said":"First"})).await["closed"], false);
+    assert_eq!(regular.step().await["stage"], "t1");
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_math_protocol_works_without_an_exercise_bank_and_preserves_separate_consent(pool: PgPool) {
     let (app, child) = setup(pool, false).await;
     let (pupil, opening) = start(&app, &child).await;

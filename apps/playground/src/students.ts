@@ -478,6 +478,10 @@ export async function known(settings: Settings, token: string, id: string, summa
   };
 }
 
+export function restartRapport(settings: Settings, token: string, id: string, forget: boolean): Promise<unknown> {
+  return platform(settings, `${pathOf(id)}/rapport`, { forget }, token);
+}
+
 /** Forgets one thing remembered about a student. */
 export function forget(settings: Settings, token: string, id: string, memoryId: string): Promise<unknown> {
   return platform(settings, `${pathOf(id)}/memories/${encodeURIComponent(memoryId)}`, undefined, token, "DELETE");

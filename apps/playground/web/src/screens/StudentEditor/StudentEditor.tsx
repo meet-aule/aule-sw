@@ -3,7 +3,7 @@ import { GradeField } from "../../components/GradeField/GradeField.tsx";
 import { EditStatistics } from "../../components/LearningStatistics.tsx";
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { useT } from "../../hooks.ts";
-import { removeStudent, saveStudent } from "../../students.ts";
+import { removeStudent, restartRapport, saveStudent } from "../../students.ts";
 
 const RELATIONSHIPS = ["MTH", "FTH", "STPMTH", "STPFTH", "GRMTH", "GRFTH", "AUNT", "UNCLE", "SIB", "GUARD", "FAMMEMB"];
 
@@ -17,6 +17,14 @@ export function StudentEditor() {
           <h2 className="question-title" id="editor-title" tabIndex={-1}></h2>
         </div>
         <div className="controls editor-fields">
+          <section className="group" aria-labelledby="rapport-settings">
+            <h3 id="rapport-settings" data-i18n="editor.rapport_title">{t("editor.rapport_title")}</h3>
+            <p className="small-help" data-i18n="editor.rapport_help">{t("editor.rapport_help")}</p>
+            <div className="add-row">
+              <button type="button" className="small" id="restart-rapport" onClick={() => restartRapport(false)} data-i18n="editor.rapport_start">{t("editor.rapport_start")}</button>
+            </div>
+            <button type="button" className="link danger" id="erase-learning" onClick={() => restartRapport(true)} data-i18n="editor.rapport_erase">{t("editor.rapport_erase")}</button>
+          </section>
           <div className="field">
             <label htmlFor="student-name" data-i18n="editor.name_label">{t("editor.name_label")}</label>
             <input id="student-name" type="text" maxLength={40} required autoComplete="off" aria-describedby="student-name-typed" />

@@ -44,6 +44,7 @@ import {
   preferencesFrom,
   profileFrom,
   readStudent,
+  restartRapport,
   readStudents,
   removeStudent,
   saveStudent,
@@ -713,12 +714,23 @@ export function createPlayground(
         await forget(settings, token, id, body.memory_id);
         return json(response, 200, { forgotten: body.memory_id });
       }
+      if (path === "/api/student/rapport") {
+        if (typeof body.forget !== "boolean") return json(response, 400, { error: "bad_request" });
+        await restartRapport(settings, token, id, body.forget);
+        return json(response, 200, { ready: true });
+      }
       if (path === "/api/student/remove") {
         await removeStudent(settings, token, id);
         return json(response, 200, { removed: id });
       }
     } catch (error) {
       if (unknownHere(error)) return json(response, 404, { error: "not_found" });
+      if (path === "/api/student/rapport" && error instanceof PlatformError) {
+        if (error.code === "session_open") return json(response, 409, { error: "session_active" });
+        if (error.status === 409) return json(response, 409, { error: "review_pending" });
+        if (error.status === 400) return json(response, 400, { error: "rapport_profile" });
+        if (error.status === 503) return json(response, 503, { error: "rapport_unavailable" });
+      }
       const refused = nameAnswer(error);
       if (refused) return json(response, 422, { error: refused });
       throw error;
@@ -1121,6 +1133,7 @@ export function createPlayground(
         path === "/api/student/sessions" ||
         path === "/api/student/forget" ||
         path === "/api/student/remove" ||
+        path === "/api/student/rapport" ||
         path === "/api/account/erase"
       ) {
         if (request.method !== "POST") return json(response, 405, { error: "method_not_allowed" });

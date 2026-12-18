@@ -723,3 +723,31 @@ test("an empty home draws Aule on a single translucent invitation and the whole 
   await expect(page.locator("#p04-title")).toBeVisible();
   await expect(page.locator("#consent")).not.toBeChecked();
 });
+
+test("student settings open the rapport hand-off and ask before erasing learning", async ({ page }) => {
+  await signedIn(page);
+  const requests: unknown[] = [];
+  await page.route("**/api/student/rapport", route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ready: true } });
+  });
+  await page.goto("./?lang=es");
+  const configure = page.getByRole("button", { name: "Configurar a Alex" });
+  await configure.click();
+  page.once("dialog", dialog => dialog.dismiss());
+  await page.getByRole("button", { name: "Borrar lo aprendido y volver a hacer el rapport" }).click();
+  expect(requests).toEqual([]);
+  await page.getByRole("button", { name: "Volver a hacer el rapport", exact: true }).click();
+  await page.getByRole("button", { name: "Sí, soy yo", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Antes de empezar" })).toBeVisible();
+
+  await page.goto("./?lang=es");
+  await configure.click();
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "Borrar lo aprendido y volver a hacer el rapport" }).click();
+  await expect(page.getByRole("button", { name: "Sí, soy yo", exact: true })).toBeVisible();
+  expect(requests).toEqual([
+    { student_id: "synthetic", forget: false },
+    { student_id: "synthetic", forget: true },
+  ]);
+});
