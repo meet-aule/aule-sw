@@ -26,6 +26,7 @@ pub fn router(state: AppState) -> Router {
             "/v1/children/{child_id}",
             get(families::get_child).put(families::update_child).delete(families::delete_child),
         )
+        .route("/v1/children/{child_id}/rapport", post(families::restart_rapport))
         .route("/v1/children/{child_id}/consents", post(families::record_consent))
         .route(
             "/v1/children/{child_id}/statistics",
@@ -482,6 +483,7 @@ async fn child_session_facts(
                         group by sk.name order by first limit 3) k), '[]'::jsonb) as skills
              from sessions s
              where s.child_id = $1 and s.audience = 'child' and s.status = 'ended'
+               and not s.learning_erased
                and s.started_at is not null and s.ended_at is not null
              order by s.started_at desc
              limit $2",

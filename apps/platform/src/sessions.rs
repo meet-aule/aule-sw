@@ -745,6 +745,14 @@ async fn prepare_brief(
     if !memory::lock_child(&txn, child.id).await? {
         return Ok(());
     }
+    if session_row::Entity::find_by_id(session_id)
+        .filter(session_row::Column::LearningErased.eq(false))
+        .one(&txn)
+        .await?
+        .is_none()
+    {
+        return Ok(());
+    }
     if let Some(academic) = academic {
         // This task starts at session creation, before any erasures.
         if memory::same_revision(&txn, session_id, 0).await? {
@@ -775,7 +783,11 @@ pub async fn plan_ahead(state: &AppState, session_id: Uuid) -> ApiResult<()> {
     if state.llm.is_none() {
         return Ok(());
     }
-    let Some(session) = session_row::Entity::find_by_id(session_id).one(&state.db).await? else {
+    let Some(session) = session_row::Entity::find_by_id(session_id)
+        .filter(session_row::Column::LearningErased.eq(false))
+        .one(&state.db)
+        .await?
+    else {
         return Ok(());
     };
     let Some(child_id) = session.child_id else { return Ok(()) };
@@ -1635,6 +1647,7 @@ pub async fn agent_flag(
 pub async fn review_session(state: &AppState, session_id: Uuid) -> ApiResult<()> {
     let session = session_row::Entity::find_by_id(session_id)
         .filter(session_row::Column::ReviewedAt.is_null())
+        .filter(session_row::Column::LearningErased.eq(false))
         .one(&state.db)
         .await?
         .map(Session::from);

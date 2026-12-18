@@ -62,7 +62,31 @@ pub(crate) async fn pick(
     let local = now + Duration::minutes(i64::from(state.config.timezone_offset_minutes));
     let day = u16::from(u8::from(local.month())) * 100 + u16::from(local.day());
     let new = |form| Progress::new(program, grade, child.age(now), day, form);
-    let progress = if let Some(row) = meetings(child.id).one(db).await? {
+    let requested = crate::entity::child::Entity::find_by_id(child.id)
+        .select_only()
+        .column(crate::entity::child::Column::RapportRequest)
+        .into_tuple::<Option<Uuid>>()
+        .one(db)
+        .await?
+        .flatten();
+    if let Some(requested) = requested
+        && meetings(child.id)
+            .filter(Expr::cust_with_values(
+                "engine_start #>> '{first_session,rapport_request}' = $1",
+                [requested.to_string()],
+            ))
+            .one(db)
+            .await?
+            .is_none()
+    {
+        let mut progress = new(Form::A);
+        progress.rapport_request = Some(requested);
+        progress.forget = true;
+        return Ok(Some(json!({"first_session":progress})));
+    }
+    let full_meetings =
+        meetings(child.id).filter(Expr::cust("engine_start #>> '{first_session,rapport_request}' is null"));
+    let progress = if let Some(row) = full_meetings.one(db).await? {
         let mut progress = restore(row.engine_start)?;
         if row.ended_at.is_none() || progress.phase == Phase::Declined || has_objective {
             return Ok(None);
@@ -89,13 +113,18 @@ pub(crate) async fn pick(
             progress
         }
     } else {
-        if session::Entity::find()
-            .filter(session::Column::ChildId.eq(child.id))
-            .filter(session::Column::Audience.eq("child"))
-            .filter(session::Column::StartedAt.is_not_null())
-            .one(db)
-            .await?
-            .is_some()
+        // Existing students can enter the guided flow too. Let them do
+        // work they deliberately brought before offering the first meeting.
+        if has_objective
+            && session::Entity::find()
+                .filter(session::Column::ChildId.eq(child.id))
+                .filter(session::Column::Audience.eq("child"))
+                .filter(session::Column::StartedAt.is_not_null())
+                .filter(session::Column::LearningErased.eq(false))
+                .filter(Expr::cust("engine_start #>> '{first_session,rapport_request}' is null"))
+                .one(db)
+                .await?
+                .is_some()
         {
             return Ok(None);
         }
@@ -370,5 +399,5 @@ pub(crate) async fn conclude(
     }
     let language = crate::families::language(&state.db, child.family_id).await?;
     input::Entity::delete_many().filter(input::Column::SessionId.eq(session.id)).exec(&state.db).await?;
-    Ok(Some(progress.report(program, &language)))
+    Ok(progress.rapport_request.is_none().then(|| progress.report(program, &language)))
 }

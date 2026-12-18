@@ -691,6 +691,110 @@ pub async fn get_child(
     Ok(Json(json!({ "child": child, "consent": consent, "relationship": relationship })))
 }
 
+#[derive(Deserialize)]
+pub struct RestartRapport {
+    forget: bool,
+}
+
+/// Queue a conversation-only meeting. Erasure keeps the account, permissions
+/// and the rows needed to account for sessions, and removes their learning data.
+pub async fn restart_rapport(
+    caller: Caller,
+    State(state): State<AppState>,
+    Path(child_id): Path<Uuid>,
+    Input(body): Input<RestartRapport>,
+) -> ApiResult<StatusCode> {
+    if caller.guardian_id().is_none() {
+        return Err(ApiError::Forbidden("only a guardian can restart rapport"));
+    }
+    child_for(&state.db, &caller, child_id).await?;
+    let txn = state.db.begin().await?;
+    let student = child::Entity::find_by_id(child_id)
+        .lock_exclusive()
+        .one(&txn)
+        .await?
+        .ok_or(ApiError::NotFound("child"))?;
+    if !state.config.first_session || state.first_session.is_none() {
+        return Err(ApiError::Unavailable("guided rapport is unavailable"));
+    }
+    if student.language != "es" || !student.grade.as_deref().is_some_and(crate::learning::is_grade) {
+        return Err(ApiError::bad_request("guided rapport needs Spanish and a supported grade"));
+    }
+    crate::plans::one_at_a_time(&txn, &state.config, child_id).await?;
+    if body.forget {
+        erase_learning(&txn, child_id).await?;
+    }
+    child::Entity::update_many()
+        .filter(child::Column::Id.eq(child_id))
+        .col_expr(child::Column::RapportRequest, Expr::value(Uuid::now_v7()))
+        .exec(&txn)
+        .await?;
+    txn.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn erase_learning(db: &impl ConnectionTrait, child_id: Uuid) -> ApiResult<()> {
+    // Reviews persist evidence in multiple transactions. A started review must
+    // finish before erasure, so it cannot write part of its evidence back.
+    if session::Entity::find()
+        .filter(session::Column::ChildId.eq(child_id))
+        .filter(session::Column::StartedAt.is_not_null())
+        .filter(session::Column::ReviewedAt.is_null())
+        .filter(session::Column::LearningErased.eq(false))
+        .one(db)
+        .await?
+        .is_some()
+    {
+        return Err(ApiError::Conflict("a session review is pending"));
+    }
+    crate::memory::invalidate(db, child_id, true).await?;
+    db.execute_raw(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "update sessions set learning_erased = true, keep_transcript = false,
+            use_memory = false, objective = null, engine_start = null
+         where child_id = $1",
+        [child_id.into()],
+    ))
+    .await?;
+    for table in ["attempts", "corrections", "memories", "session_reviews"] {
+        db.execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            format!("delete from {table} where child_id = $1"),
+            [child_id.into()],
+        ))
+        .await?;
+    }
+    for table in
+        ["session_turns", "session_engine_inputs", "session_briefs", "session_guidance", "session_exercises"]
+    {
+        db.execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            format!("delete from {table} where session_id in (select id from sessions where child_id = $1)"),
+            [child_id.into()],
+        ))
+        .await?;
+    }
+    db.execute_raw(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "with removed_events as (
+            delete from outbox where type = $2 and data->>'child_id' = ($1::uuid)::text
+         )
+         delete from notices where child_id = $1 and kind = 'session_summary'",
+        [child_id.into(), crate::events::SESSION_REVIEWED.into()],
+    ))
+    .await?;
+    db.execute_raw(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "update children set interests = '{}', subjects = '{}', notes = null,
+            tutor_name = 'Aule', tutor_persona = 'calido', tutor_persona_note = null, tutor_mascot = null,
+            school_methods = null, engine_profile = null, engine_profile_at = null
+         where id = $1",
+        [child_id.into()],
+    ))
+    .await?;
+    Ok(())
+}
+
 /// Erases the child and everything derived from them: sessions, transcripts,
 /// answers, memories and reviews go with the row, and so do the events
 /// written about them. The consent records stay, on purpose, as the proof of
