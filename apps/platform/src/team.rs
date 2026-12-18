@@ -151,6 +151,23 @@ pub(crate) async fn known_family(db: &impl ConnectionTrait, family_id: Uuid) -> 
     found.map(|_| ()).ok_or(ApiError::NotFound("family"))
 }
 
+/// All staff can inspect the counts. Voice requests require the short-lived
+/// console login, including when the same address has a family login.
+pub struct LiveViewer {
+    teacher: bool,
+}
+
+impl axum::extract::FromRequestParts<AppState> for LiveViewer {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut axum::http::request::Parts, state: &AppState) -> ApiResult<Self> {
+        let staff = Staff::from_request_parts(parts, state).await?;
+        let teacher = staff.email.is_some_and(|email| state.config.teacher_emails.contains(&email))
+            && crate::auth::TeamMember::from_request_parts(parts, state).await.is_ok();
+        Ok(Self { teacher })
+    }
+}
+
 /// Who is in a session now, and how many are open: what the team looks at
 /// before a deploy, which would end them. For each, the family and the
 /// child's nickname, since when, whether the engine runs it, and whether it
@@ -159,7 +176,7 @@ pub(crate) async fn known_family(db: &impl ConnectionTrait, family_id: Uuid) -> 
 /// tests too; the list stops at 100. One open past the session's length and
 /// 50 minutes more is `overdue`: more likely stuck than running, and closed
 /// by the housekeeping after 3 hours.
-pub async fn open_sessions(_: Staff, State(state): State<AppState>) -> ApiResult<Json<Value>> {
+pub async fn open_sessions(viewer: LiveViewer, State(state): State<AppState>) -> ApiResult<Json<Value>> {
     let overdue_after = state.config.session_minutes + STUCK_AFTER_MINUTES;
     let rows = state
         .db
@@ -167,7 +184,7 @@ pub async fn open_sessions(_: Staff, State(state): State<AppState>) -> ApiResult
             DbBackend::Postgres,
             // The counts are window aggregates: worked out over every open
             // session before the limit, and read in the same statement.
-            "select s.created_at, s.started_at, s.status, s.engine, s.audience,
+            "select s.id, s.created_at, s.started_at, s.status, s.engine, s.audience,
                     s.device_id is not null as device,
                     s.created_at < now() - make_interval(mins => $1) as overdue,
                     c.nickname, c.family_id, f.name as family,
@@ -191,7 +208,7 @@ pub async fn open_sessions(_: Staff, State(state): State<AppState>) -> ApiResult
     let sessions: Vec<Value> = rows
         .iter()
         .map(|row| {
-            Ok(json!({
+            let mut item = json!({
                 "family_id": row.try_get::<Option<Uuid>>("", "family_id")?,
                 "family": row.try_get::<Option<String>>("", "family")?,
                 "child": row.try_get::<Option<String>>("", "nickname")?,
@@ -202,7 +219,13 @@ pub async fn open_sessions(_: Staff, State(state): State<AppState>) -> ApiResult
                 "engine": row.try_get::<bool>("", "engine")?,
                 "via": if row.try_get::<bool>("", "device")? { "device" } else { "web" },
                 "overdue": row.try_get::<bool>("", "overdue")?,
-            }))
+            });
+            if viewer.teacher
+                && let Some(offer) = state.teachers.offer(row.try_get("", "id")?)
+            {
+                item["teacher_offer"] = json!(offer);
+            }
+            Ok(item)
         })
         .collect::<Result<_, DbErr>>()?;
     Ok(Json(json!({

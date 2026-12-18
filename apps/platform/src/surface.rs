@@ -40,6 +40,11 @@ impl Surface {
         }
     }
 
+    /// Whether the learner has a screen to accept, decline and end a voice handoff.
+    pub fn teacher_handoff(self) -> bool {
+        matches!(self, Self::Web)
+    }
+
     /// Whether the student can show the tutor something with a camera, such
     /// as their homework: a page can, and a device has none.
     pub fn camera(self) -> bool {
@@ -62,7 +67,12 @@ mod tests {
         let contract: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let surfaces: Map<String, Value> = Surface::ALL
             .into_iter()
-            .map(|surface| (surface.as_str().to_string(), json!({ "camera": surface.camera() })))
+            .map(|surface| {
+                (
+                    surface.as_str().to_string(),
+                    json!({ "camera": surface.camera(), "teacher_handoff": surface.teacher_handoff() }),
+                )
+            })
             .collect();
         assert_eq!(contract, json!({ "surfaces": surfaces }));
     }
