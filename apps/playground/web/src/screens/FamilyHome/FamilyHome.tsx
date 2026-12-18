@@ -39,7 +39,8 @@ export function FamilyHome() {
   const name = home.name.trim().replace(/\.+$/, "");
   const empty = home.students.length === 0;
   const lowBalance = home.plan?.left === 1 && (home.plan.allowed ?? 0) > 1;
-  const planDescription = !plan.open || lowBalance ? "plan-line" : undefined;
+  const showNotice = !empty && (lowBalance || (!plan.open && home.plan?.plan !== "waitlist"));
+  const planDescription = showNotice ? "student-start-notice" : plan.open ? undefined : "plan-line";
   const title = home.signedIn && empty ? "home.first"
     : !plan.open && home.heading?.key !== "recovery.resume_title" ? "home.students"
     : home.heading?.key ?? "home.title";
@@ -56,7 +57,7 @@ export function FamilyHome() {
             )}
           </p>
           <h2 className="question-title" id="home-title" tabIndex={-1} data-i18n={title}>{t(title)}</h2>
-          {plan.balance && (
+          {!showNotice && plan.balance && (
             <a id="home-plan" data-family-page="billing" href={sessionAddress(null, "billing")}>
               <span>
                 {plan.balance}
@@ -65,9 +66,10 @@ export function FamilyHome() {
               </span>
             </a>
           )}
-          {planDescription && <span id={planDescription} hidden>{plan.text}</span>}
+          {!showNotice && planDescription && <span id={planDescription} hidden>{plan.text}</span>}
         </div>
         <div className="controls">
+          {showNotice && <p className="student-start-notice" id="student-start-notice">{plan.text}</p>}
           {/* Figma: Fila/Alumno 161:2110, one per student. Under each, web-only and built from it, ul.student-sessions
                lists recent facts. «Ver resúmenes» opens the full summaries on their own screen (D43). */}
           <ul className={styles.studentList} id="student-list" aria-label={t("home.students")} data-i18n-attr="aria-label:home.students">
