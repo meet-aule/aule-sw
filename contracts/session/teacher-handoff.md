@@ -30,6 +30,15 @@ The agent advertises `aule.teacher` on its own participant as `pending:<call>`,
 learner. A different tab or a late action cannot claim the same offer again.
 Dropping either heartbeat, leaving, or ending a session withdraws the call.
 Returning to the AI requires a fresh invitation before a teacher can hear again.
+The platform gives each invitation 40 seconds and each side a nine-second
+lease. The agent also stops relaying if it loses confirmation for four seconds.
+A teacher checks in by polling. The learner can decline, cancel or leave.
+All three actions send `leave` to the linked agent.
+
+During an accepted call the existing `start_turn`, `end_turn` and `cancel_turn`
+RPCs carry the current call UUID as the payload. Ordinary AI turns keep the
+empty payload. Mismatches are unavailable. The browser releases a long press
+after 9.3 seconds so the end of the turn fits within the ten-second limit.
 
 ## Voice
 
@@ -40,7 +49,9 @@ credentials. There are no camera frames, stored recordings, names or transcripts
 in the exchange. A `voice` action includes `call` and `audio`, a standard Base64
 string of mono 16 kHz signed little-endian PCM16, up to ten seconds. An active
 poll can carry one such `audio` field from the opposite side. A voice send never
-drains the other side. Short-lived buffers are bounded and expire in memory.
+drains the other side. The platform keeps at most one phrase per direction
+for up to four seconds. The relay handles one phrase per direction at a time
+and allows at most one more waiting in each direction.
 A zero-length or malformed payload is not speech.
 
 The agent checks what the learner says with the input gates and what the teacher

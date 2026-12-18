@@ -28,6 +28,20 @@ notes, plan names and other user-entered data as written. The typed catalogues
 live in [web/src/words](web/src/words), and [test/language.test.ts](test/language.test.ts)
 checks navigation and the sign-in flow.
 
+## Leading a lesson
+
+In **En vivo** (**Live**), **Dirigir clase** (**Lead lesson**) appears for a
+designated team member when a compatible web lesson is available. The teacher
+reviews the choice and grants microphone permission. The microphone stays muted
+until the learner accepts. Speak in short phrases and pause for the safety checks.
+Mute stops new input and discards an unfinished phrase. The teacher can still
+hear the learner. Either side can return the lesson to Aule.
+
+This uses the [voice handoff contract](../../contracts/session/teacher-handoff.md).
+The platform controls access with `AULE_TEACHER_EMAILS`. The list defaults to
+empty. The console needs a secure browser context with a microphone and
+AudioWorklet support. A teacher receives no room credential or chat history.
+
 ## Routes
 
 | Method | Path | Needs | What it does |
@@ -60,6 +74,7 @@ checks navigation and the sign-in flow.
 | GET | `/api/families/{id}` | a session | The platform's `GET /v1/admin/families/{id}`: the family's page |
 | GET | `/api/families/{id}/sessions`, `/api/families/{id}/notices` | a session | The platform's same routes, with `before` and `limit` (1 to 50) |
 | GET | `/api/sessions/open` | a session | The platform's `GET /v1/admin/sessions/open` |
+| POST | `/api/teacher` | a designated team session, the write rules | Requests, polls, sends a phrase or ends a voice handoff via `/v1/admin/teacher` |
 | POST | `/api/families/{id}/grant` | a session, the write rules | `{days, note?, tier_id?}`: the platform's `POST /v1/admin/families/{id}/grant`, with an optional plan tier |
 | POST | `/api/families/{id}/ungrant` | a session, the write rules | The platform's `DELETE /v1/admin/families/{id}/grant` |
 | POST | `/api/families/{id}/beta` | a session, the write rules | The platform's `POST /v1/admin/families/{id}/beta`: records the family's acceptance |
