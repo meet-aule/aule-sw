@@ -71,13 +71,21 @@ export function Live() {
     setNotice("");
     setSelected(invitation);
     setPhase("confirm");
-    const call = new TeacherCall(setPhase, reason => {
+    const call = new TeacherCall(setPhase, (reason, released) => {
       if (current.current !== call) return;
       current.current = null;
       setSelected(null);
       setNotice(reason);
       refreshButton.current?.focus();
-      void refresh();
+      // A refresh racing the leave can miss the next offer for a full polling
+      // interval. Hide the spent offer immediately and read after the leave.
+      if (released) {
+        setRows(rows => rows.map(row => row.session.teacher_offer === invitation.offer
+          ? { ...row, session: { ...row.session, teacher_offer: undefined } } : row));
+      }
+      void Promise.resolve(released).then(() => {
+        if (refreshButton.current && !current.current) void refresh();
+      });
     });
     current.current = call;
   }

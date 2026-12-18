@@ -272,3 +272,58 @@ test("an unavailable microphone leaves the class with the AI and the English pan
   assert.ok(page.asked.every(req => req.method === "GET"));
   assert.ok([...walk(page.$("sessions"))].find(row => row.tagName === "BUTTON" && !row.disabled));
 });
+
+test("the teacher's mic stops at once and the live list waits for the server to release the lesson", async t => {
+  // A synthetic track with the same enable and stop signals as a browser microphone.
+  const track = { readyState: "live", enabled: true, addEventListener() {}, stop() { this.readyState = "ended"; } };
+  const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
+  const browser = {
+    AudioContext: class {
+      sampleRate = 16_000;
+      audioWorklet = { async addModule() {} };
+      async resume() {}
+      async close() {}
+      createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+    },
+    AudioWorkletNode: class {
+      port = { postMessage() {}, close() {} };
+      disconnect() {}
+    },
+    navigator: { mediaDevices: { getUserMedia: async () => stream } },
+  };
+  for (const [name, value] of Object.entries(browser)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, value });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, name, previous);
+      else Reflect.deleteProperty(globalThis, name);
+    });
+  }
+  const offer = "11111111-1111-4111-8111-111111111111";
+  const call = "22222222-2222-4222-8222-222222222222";
+  let finish!: (reply: ApiReply) => void;
+  let available: string | undefined = offer;
+  const page = await open("/live", { answer: (path, init) => {
+    if (path === "/api/sessions/open") return { status: 200, body: live([{ ...session(), teacher_offer: available }]) };
+    const { action } = JSON.parse(String(init.body));
+    if (action === "leave") return new Promise<ApiReply>(resolve => { finish = resolve; });
+    if (action === "invite") available = undefined;
+    return { status: 200, body: { state: action === "invite" ? "pending" : "active", call } };
+  } });
+  const lead = () => [...walk(page.$("sessions"))].find(row => row.tagName === "BUTTON");
+  await lead()!.fire("click");
+  await page.$("teacher-controls").children[0]!.fire("click");
+  assert.equal(track.enabled, true);
+  await page.$("teacher-controls").children[0]!.fire("click");
+  assert.equal(track.enabled, false);
+  await page.$("teacher-controls").children[1]!.fire("click");
+  assert.equal(track.readyState, "ended");
+  assert.equal(lead(), undefined);
+  assert.equal(page.asked.at(-1)?.method, "POST");
+  assert.deepEqual(JSON.parse(page.asked.at(-1)!.body!), { action: "leave", call });
+  available = "33333333-3333-4333-8333-333333333333";
+  finish({ status: 200, body: { state: "idle" } });
+  await settle();
+  assert.equal(page.asked.at(-1)?.path, "/api/sessions/open");
+  assert.equal(lead()?.textContent, "Dirigir clase");
+});

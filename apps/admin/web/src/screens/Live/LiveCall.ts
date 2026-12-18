@@ -5,11 +5,12 @@ import { TeacherVoice } from "./LiveVoice.ts";
 const PATH = "/api/teacher";
 type Response = { state: "idle" | "active" | "pending"; call?: string; audio?: string };
 export type Phase = "confirm" | "audio" | "waiting" | "active" | "muted";
+type Done = (reason: string, released?: Promise<unknown>) => void;
 
 // A keepalive leave can run as the teacher changes screens. End the local
 // microphone first even when the server is offline. The remote lease expires.
 function leave(call: string) {
-  void post(PATH, { action: "leave", call }, { keepalive: true }).catch(() => {});
+  return post(PATH, { action: "leave", call }, { keepalive: true }).catch(() => {});
 }
 
 /** A single use. A cancelled permission prompt or delayed server answer
@@ -22,9 +23,9 @@ export class TeacherCall {
   private active = false;
   private muted = false;
   private phase: (phase: Phase) => void;
-  private done: (reason: string) => void;
+  private done: Done;
 
-  constructor(phase: (phase: Phase) => void, done: (reason: string) => void) {
+  constructor(phase: (phase: Phase) => void, done: Done) {
     this.phase = phase;
     this.done = done;
   }
@@ -108,8 +109,8 @@ export class TeacherCall {
     this.stopped = true;
     clearTimeout(this.timer);
     this.voice?.close();
-    if (this.id) leave(this.id);
+    const released = this.id ? leave(this.id) : undefined;
     this.id = undefined;
-    this.done(reason);
+    this.done(reason, released);
   }
 }
