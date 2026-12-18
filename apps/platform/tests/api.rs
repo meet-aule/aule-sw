@@ -8455,12 +8455,13 @@ async fn the_platform_checks_the_tutors_exercises_and_says_what_to_do_next(pool:
     let (_, help) = answer("no sé").await;
     assert_eq!((help["verdict"].as_str(), help["next"].as_str()), (Some("dont_know"), Some("hint")));
     assert_eq!((help["attempts"].as_i64(), help["hints"].as_i64()), (Some(0), Some(1)));
-    let (_, hint) = answer("cuatro doceavos").await;
+    let (_, visual) = answer("cuatro doceavos").await;
     assert_eq!(
-        (hint["misconception"].as_str(), hint["next"].as_str(), hint["hints"].as_i64()),
-        (Some("added_across"), Some("hint"), Some(2))
+        (visual["misconception"].as_str(), visual["next"].as_str(), visual["hints"].as_i64()),
+        (Some("added_across"), Some("reframe"), Some(2))
     );
-    assert!(hint["say"].as_str().unwrap().contains("do not give the answer"));
+    assert!(visual["say"].as_str().unwrap().contains("do not give the answer"));
+    assert!(visual["say"].as_str().unwrap().contains("equal-length bars"));
     let (_, solved) = answer("ah, es siete octavos").await;
     assert_eq!(
         (solved["verdict"].as_str(), solved["closed"].as_bool(), solved["next"].as_str()),
@@ -8468,18 +8469,23 @@ async fn the_platform_checks_the_tutors_exercises_and_says_what_to_do_next(pool:
     );
     assert_eq!(solved["probe"], false);
 
-    // Stuck to the end: hint, hint, worked example, and only then the answer, to work it out together.
+    // A repeated mistake changes the explanation while keeping the answer hidden.
     pose("1/2 + 1/4").await;
     let mut nexts = Vec::new();
     let mut last = Value::Null;
     for _ in 0..4 {
-        last = answer("2/6").await.1;
+        let (_, reply) = answer("2/6").await;
+        if nexts.len() == 1 {
+            assert_ne!(last["say"], reply["say"]);
+            assert_eq!(reply["closed"], false);
+        }
+        last = reply;
         nexts.push(last["next"].as_str().unwrap().to_string());
         if nexts.len() < 4 {
             assert_eq!(last["reveal"], Value::Null, "{last}");
         }
     }
-    assert_eq!(nexts, ["hint", "hint", "worked_example", "teach"]);
+    assert_eq!(nexts, ["hint", "reframe", "worked_example", "teach"]);
     assert_eq!((last["reveal"].as_str(), last["closed"].as_bool()), (Some("3/4"), Some(true)));
 
     // Asking a new exercise leaves an unanswered one behind.
