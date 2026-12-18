@@ -445,6 +445,37 @@ test("the sidebar holds the allowance and the profile owns the one live legal fo
   await expect(page.locator("body > .site-footer")).toBeVisible();
 });
 
+test("a guardian can correct or withdraw learning statistics independently of a missing grade", async ({ page }) => {
+  await signedIn(page);
+  const requests: unknown[] = [];
+  await page.route("**/api/student/statistics", route => {
+    const body = route.request().postDataJSON();
+    requests.push(body);
+    return route.fulfill({ json: body.statistics ? { granted: body.statistics.granted } : { sex: "male" } });
+  });
+  await page.goto("./?lang=es");
+  await page.getByRole("button", { name: "Configurar a Alex" }).click();
+  const field = page.locator("#student-editor .learning-statistics");
+  await expect(field).toBeVisible();
+  expect(requests).toHaveLength(0);
+  await field.locator("summary").click();
+  await expect(field.locator('[value="male"]')).toBeChecked();
+  await field.locator('[value="female"]').check();
+  await expect(field.locator(".primary")).toBeDisabled();
+  await field.getByRole("checkbox").check();
+  await field.locator(".primary").click();
+  await expect(field.getByRole("status")).toContainText("Se guardaron");
+  await field.locator(".danger").click();
+  await expect(field.getByRole("status")).toContainText("borramos");
+  await expect(field.locator(".danger")).toHaveCount(0);
+  const consent = { policy_version: "playground-statistics-v1", locale: "es-PE" };
+  expect(requests).toEqual([
+    { student_id: "synthetic" },
+    { student_id: "synthetic", statistics: { ...consent, granted: true, sex: "female" } },
+    { student_id: "synthetic", statistics: { ...consent, granted: false } },
+  ]);
+});
+
 // Regression: #671. WebKit could deliver the phone breakpoint change after Enter had opened the profile.
 test("the profile stays open when the sidebar becomes the phone bar and back", async ({ page }) => {
   await signedIn(page);

@@ -22,6 +22,39 @@ async function openConsent(page: Page, language: "es" | "en") {
   return saved;
 }
 
+for (const language of ["es", "en"] as const) {
+  test(`${language}: learning statistics need a separate, deliberate choice even when the student has no memory`, async ({ page }) => {
+    const saved = await openConsent(page, language);
+    await page.locator("#consent").check();
+    await page.locator("#consent-ok").click();
+    // Intentionally answer by keyboard. A second tap in the same place is ignored (D61).
+    await expect(page.locator("#keep-no")).toBeVisible();
+    await page.locator("#keep-no").press("Enter");
+    await page.locator("#child-name").fill("Luz");
+    await page.locator("#child-grade").selectOption("P4");
+    const field = page.locator("#child-name-form .learning-statistics");
+    await expect(field).not.toHaveAttribute("open");
+    await field.locator("summary").click();
+    await expect(field.locator("input:checked")).toHaveCount(0);
+    await field.locator('[value="female"]').check();
+    const consent = field.getByRole("checkbox");
+    await expect(consent).not.toBeChecked();
+    await consent.check();
+    await field.locator('[value="male"]').check();
+    await expect(consent).not.toBeChecked();
+    await expect(field.locator("a")).toHaveAttribute("href", "https://meetaule.com/legal/privacy");
+    if (language === "es") await consent.check();
+    expect(saved).toHaveLength(0);
+    await page.locator("#child-later").click();
+    await expect(page.locator("#home-title")).toBeVisible();
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({ remembers: false, keeps_transcripts: false });
+    if (language === "es") {
+      expect(saved[0]).toMatchObject({ statistics: { sex: "male", granted: true, policy_version: "playground-statistics-v1", locale: "es-PE" } });
+    } else expect(saved[0]).not.toHaveProperty("statistics");
+  });
+}
+
 for (const [language, keepOnSave] of [["es", false], ["en", true]] as const) {
   test(`in ${language}, the consent comes alone, then what is kept, and the name screen sends the guardian's last answer and the language they read`, async ({ page }) => {
     const saved = await openConsent(page, language);
@@ -79,6 +112,7 @@ for (const [language, keepOnSave] of [["es", false], ["en", true]] as const) {
     await page.locator("#child-later").click();
     await expect(page.locator('section[data-screen="home"]')).toBeVisible();
     expect(saved).toHaveLength(1);
+    expect(saved[0]).not.toHaveProperty("statistics");
     // One request makes the child and records the consent, in the locale of the language P04 was read in.
     expect(saved[0]).toMatchObject({
       grade: "P4", consent: true, consent_locale: language === "es" ? "es-PE" : "en-GB", remembers: keepOnSave, keeps_transcripts: keepOnSave,

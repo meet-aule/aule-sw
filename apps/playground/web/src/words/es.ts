@@ -306,7 +306,7 @@ export default {
   // The child's name and grade, and the first session (in the place of P10 and S16).
   child: {
     title: "¿Quién va a aprender con nosotros?",
-    help: "Aule usará su nombre o apodo en las sesiones: basta uno corto.",
+    help: "Escribe el nombre o apodo que le gusta usar.",
     name_label: "Su nombre o apodo",
     name_placeholder: "Ej.: Mati",
     name_error: "Escribe su nombre o un apodo.",
@@ -331,13 +331,30 @@ export default {
     name_invalid: "Usa solo letras, con un espacio, guion o apóstrofo entre palabras, de {min} a {max} caracteres: sin números ni símbolos.",
   },
 
+  statistics: {
+    title: "Sexo del estudiante",
+    about: "Con este dato podemos comparar cómo avanzan las niñas y los niños del mismo grado. Tu respuesta no cambia las clases.",
+    female: "Femenino",
+    male: "Masculino",
+    skip: "Prefiero no responder",
+    permission: "Autorizo a Aule a guardar este dato solo para estadísticas de aprendizaje.",
+    withdraw: "Puedes retirar tu permiso y borrar el dato en «Configurar».",
+    unsaved: "Sin tu permiso, esta respuesta no se guarda.",
+    save: "Guardar este permiso",
+    revoke: "Retirar el permiso y borrar el dato",
+    saved: "Se guardaron el dato y tu permiso.",
+    removed: "Retiraste el permiso y borramos el dato.",
+    loading: "Consultando tu elección…",
+    failed: "No pudimos consultar tu elección.",
+  },
+
   // The family chooses before study. The selected goals form one short note for the tutor.
   interview: {
     skip: "Omitir por ahora",
     likes_title: "¿Qué le gusta a {name}?",
-    likes_help: "Elige hasta diez.",
+    likes_help: "Elige hasta diez temas que le gustaría encontrar en los ejemplos.",
     expect_title: "¿Qué esperas de Aule?",
-    expect_help: "Elige hasta dos.",
+    expect_help: "Elige una o dos metas para empezar.",
     limit: "Quita una opción para elegir otra.",
     tone_title: "¿Cómo te gustaría que le hable Aule?",
     next: "Seguir",

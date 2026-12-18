@@ -3,6 +3,14 @@ import type { Language } from "../i18n.ts";
 
 export const GRADES = ["P1", "P2", "P3", "P4", "P5", "P6", "S1", "S2", "S3", "S4", "S5"] as const;
 export type Grade = (typeof GRADES)[number];
+
+// Sent only with a guardian's explicit choice. Never part of a Student or a session.
+export const STATISTICS_POLICY = "playground-statistics-v1";
+export type ReportedSex = "female" | "male";
+export type StatisticsChoice = { policy_version: string; locale: string } & (
+  | { granted: true; sex: ReportedSex }
+  | { granted: false }
+);
 // Things many students like, to pick from; a family can add its own. These are
 // what is saved for each, the same in every language: the tutor reads them, and
 // a family that changes the page's language keeps what it chose.

@@ -34,9 +34,10 @@ export function StudentRow({ student, index, open, sessions }: { student: Studen
           <Icon><path d="M5 3h14v18H5zM9 8h6m-6 4h6m-6 4h3" /></Icon>
           {t("summary.see_summaries")}
         </button>
-        <button type="button" aria-label={t("home.configure_of", named)} onClick={() => edit(student)}>
+        <button type="button" className="student-settings" aria-label={t("home.configure_of", named)}
+          title={t("home.configure_of", named)} onClick={() => edit(student)}>
           <Icon><path d="M4 7h3m4 0h9M4 17h9m4 0h3" /><circle cx="9" cy="7" r="2" /><circle cx="15" cy="17" r="2" /></Icon>
-          {t("home.configure")}
+          <span>{t("home.configure")}</span>
         </button>
       </footer>
     </li>

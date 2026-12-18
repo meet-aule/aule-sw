@@ -2,12 +2,14 @@ import styles from "../../Playground.module.css";
 // The child's name and school grade (P10 and S16, FIGMA.md D34).
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { GradeField } from "../../components/GradeField/GradeField.tsx";
+import { LearningStatistics } from "../../components/LearningStatistics.tsx";
+import type { StatisticsChoice } from "../../contracts/student.ts";
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { TypedNote, unfit, useTypedNote } from "../../components/TypedNote/TypedNote.tsx";
 import { consent } from "../../consent.ts";
 import { useOnShow, useT } from "../../hooks.ts";
 import { language } from "../../i18n.ts";
-import { getAccount, onAccount } from "../../screens.ts";
+import { getAccount, onAccount, onHide } from "../../screens.ts";
 import { planLine } from "../../steps.ts";
 import { NICKNAME_MAX } from "../../typed.ts";
 import { saveChild } from "./save.ts";
@@ -21,12 +23,16 @@ export function ChildName() {
   const typed = useTypedNote({ asName: true });
   const [missing, setMissing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [showStatistics, setShowStatistics] = useState(false);
+  const [statistics, setStatistics] = useState<StatisticsChoice>();
   const [plan, setPlan] = useState({ open: true, text: "" });
   const attempt = useRef<symbol | null>(null);
   // The clicked button on Safari versions that omit SubmitEvent.submitter.
   const clicked = useRef<EventTarget | null>(null);
 
   function reset() {
+    setStatistics(undefined);
+    setShowStatistics(false);
     attempt.current = null;
     clicked.current = null;
     form.current?.reset();
@@ -35,8 +41,13 @@ export function ChildName() {
     setSaving(false);
   }
   useOnShow("home", reset);
+  useLayoutEffect(() => onHide("p10-name", () => {
+    setStatistics(undefined);
+    setShowStatistics(false);
+  }), []);
   useLayoutEffect(() => onAccount((account) => { if (!account.signed_in) reset(); }), []);
   useOnShow("p10-name", () => {
+    setShowStatistics(getAccount().signed_in === true);
     setPlan(planLine(getAccount().plan, language()));
     // The fields show what the draft holds: after a reload, the name and grade the tab kept (child-draft.ts).
     const draft = consent.get();
@@ -61,7 +72,7 @@ export function ChildName() {
     setSaving(true);
     const current = () => attempt.current === id;
     try {
-      await saveChild(read.kept, grade.current.value, start, current);
+      await saveChild(read.kept, grade.current.value, start, current, statistics);
     } finally {
       if (current()) {
         attempt.current = null;
@@ -96,10 +107,11 @@ export function ChildName() {
             <TypedNote id="child-name-typed" typed={typed} words={(key, values) => t(`typed.${key}`, values)} />
           </div>
           <GradeField id="child-grade" selectRef={grade} onChoose={(value) => consent.set({ grade: value })} />
+          {showStatistics && <LearningStatistics onChoose={setStatistics} />}
           <p className="question-help" id="child-plan" hidden={plan.open}>{plan.open ? "" : plan.text}</p>
         </div>
       </div>
-      <div className={styles.screenFoot}>
+      <div className={`${styles.screenFoot} question-actions`}>
         <button type="submit" className="link" id="child-later" data-i18n="child.later" hidden={!plan.open}
           disabled={saving} onClick={(event) => { clicked.current = event.currentTarget; }}>{t("child.later")}</button>
         <button type="submit" className="primary" id="child-start" data-i18n={plan.open ? "child.start" : "common.save"}

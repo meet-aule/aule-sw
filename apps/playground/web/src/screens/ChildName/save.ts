@@ -1,4 +1,5 @@
 import { consent } from "../../consent.ts";
+import type { StatisticsChoice } from "../../contracts/student.ts";
 import { handOff } from "../../home.ts";
 import { language, t } from "../../i18n.ts";
 import { current as currentScreen, go, landing, setAccount } from "../../screens.ts";
@@ -7,7 +8,7 @@ import { GRADES } from "../../steps.ts";
 import { call, nameAnswer, say, sessionClosed } from "../../students.ts";
 
 /** Saves the new profile after consent. A response from a form the family left cannot navigate a new visit. */
-export async function saveChild(name: string, grade: string, start: boolean, stillCurrent: () => boolean) {
+export async function saveChild(name: string, grade: string, start: boolean, stillCurrent: () => boolean, statistics?: StatisticsChoice) {
   const { permission, keep, locale } = consent.get();
   if (permission !== "accepted" || !GRADES.includes(grade)) return;
   if (start) prepareQuestions();
@@ -16,6 +17,7 @@ export async function saveChild(name: string, grade: string, start: boolean, sti
   try {
     made = await call("api/student", {
       consent: true,
+      ...(statistics?.granted ? { statistics } : {}),
       // The language the guardian read it in, recorded with their answers.
       ...(locale ? { consent_locale: locale } : {}),
       name,

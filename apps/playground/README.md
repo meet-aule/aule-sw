@@ -47,6 +47,17 @@ The last card opens consent for another student. With no students an
 existing sign-in sees the same action across the whole row, with a
 translucent reading cuy. A new registration still enters consent directly.
 
+When adding a student, a signed-in guardian can open an optional section
+under the grade. Only selecting the student's sex and explicitly granting
+permission sends an answer, together with the new profile. The registration
+draft, family list, student cards, tutor and session memory never receive
+this answer. It is for comparing progress across groups in the same grade.
+
+The editor reads the answer on demand through `POST api/student/statistics`
+with `student_id`. A write includes `statistics` with the separate choice
+described in the [platform API](../platform/README.md#learning-statistics).
+Corrections and withdrawals do not depend on saving other profile edits.
+
 Neither the profile interests nor the tutor mascot chooses the drawing.
 The sidebar spans the page. Its links, plan balance and profile stay in
 view while the cards scroll. The profile opens the legal links, live build

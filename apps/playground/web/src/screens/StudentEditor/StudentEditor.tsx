@@ -1,5 +1,6 @@
 import styles from "../../Playground.module.css";
 import { GradeField } from "../../components/GradeField/GradeField.tsx";
+import { EditStatistics } from "../../components/LearningStatistics.tsx";
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { useT } from "../../hooks.ts";
 import { removeStudent, saveStudent } from "../../students.ts";
@@ -77,6 +78,8 @@ export function StudentEditor() {
             </label>
             <p className="small-help" data-i18n="editor.kept_note">{t("editor.kept_note")}</p>
           </fieldset>
+
+          <EditStatistics />
 
           {/* What is kept about a student who already has sessions, to read and to prune. */}
           <section id="known" className="known" hidden>

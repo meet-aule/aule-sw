@@ -223,7 +223,8 @@ which takes a guardian's bearer only.
 | `GET /v1/notices`, `POST /v1/notices/{id}/read` | What the family has been told |
 | `PUT`, `DELETE /v1/push/tokens` | The app registers this phone for pushes each time it starts, and forgets it on sign-out. Body: `{"token", "platform"}` with `android`, `ios` or `web` |
 
-What stays after an erase, of a family or of one child, is `consent_records`:
+After erasure, the [learning statistics](#learning-statistics) permission
+history also survives without the answer. For tutoring, `consent_records` holds
 for each answer a guardian gave, the purpose (`voice`, `transcripts` or
 `memory`), whether it was granted, the policy version, the locale, how it was
 given and when, with the ids of the family, the child and the guardian. Once
@@ -323,6 +324,26 @@ name_refused`, and one they could not read waits, `503`.
 | `GET /v1/sessions/{id}/step` | Where a session the engine runs is, for the student's screen. 409 when the engine does not run the session or it has ended |
 | `POST /v1/sessions/{id}/answers` | An answer typed on that screen: `{"answer", "explanation"?}`. Returns the new step; the tutor collects what to say about it with its next report of turns |
 | `GET /v1/skills` | The skill catalog |
+
+### Learning statistics
+
+Only a signed-in guardian of this family may use `/v1/children/{id}/statistics`.
+GET returns `{"sex":null}` when no answer is held. A guardian may PUT a
+choice, or include it as `consents.statistics` when creating a child. A
+synthetic grant is shown below.
+
+```json
+{"granted":true,"sex":"female","locale":"es-PE","policy_version":"playground-statistics-v1"}
+```
+
+The answer is `female` or `male`, as reported by the guardian. The text is
+available in `es-PE` and `en-GB`. To withdraw, send `granted: false` and omit
+`sex`. A PUT returns only `granted`. Changes are serialized on the child and
+committed in one transaction. The answer lives only in `child_statistics`.
+Withdrawal removes it. Deleting the child or family cascades to that table.
+The app appends proof of grants and withdrawals to `statistics_consents`,
+without the answer. The original consent table has a frozen SQL check for
+the three tutoring purposes. The tutor and roster have no statistics field.
 
 ### Guided first meeting
 

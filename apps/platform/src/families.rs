@@ -321,6 +321,7 @@ pub struct ChildInput {
 #[derive(Deserialize)]
 pub struct NewConsents {
     voice: bool,
+    statistics: Option<crate::learning_statistics::Choice>,
     #[serde(default)]
     memory: Option<bool>,
     #[serde(default)]
@@ -331,6 +332,7 @@ pub struct NewConsents {
 }
 
 struct CheckedConsents {
+    statistics: Option<crate::learning_statistics::Choice>,
     /// Each purpose answered, `voice` first.
     answers: Vec<(&'static str, bool)>,
     policy_version: String,
@@ -354,6 +356,7 @@ impl NewConsents {
             .filter_map(|(purpose, granted)| granted.map(|granted| (purpose, granted)))
             .collect();
         Ok(CheckedConsents {
+            statistics: self.statistics,
             answers,
             policy_version: known_version(&self.policy_version, "consents.policy_version")?,
             locale: locale_of(self.locale.as_deref(), "consents.locale")?,
@@ -573,6 +576,13 @@ pub async fn create_child(
     .await?;
     set_relationship(&txn, &caller, created.id, child.relationship).await?;
     if let Some(consents) = consents {
+        if let Some(choice) = consents.statistics {
+            let caller = match caller {
+                Caller::Guardian { id, family_id } => crate::auth::Guardian { id, family_id },
+                Caller::Operator => return Err(ApiError::Forbidden("a guardian must answer")),
+            };
+            crate::learning_statistics::record(&txn, &caller, created.id, choice).await?;
+        }
         for (purpose, granted) in consents.answers {
             let answer = Answer {
                 family_id,
