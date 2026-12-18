@@ -78,6 +78,8 @@ export type FamilyPage = FamilyRow & {
 
 /** A session as a family's page and «En vivo» list it. */
 export type Session = {
+  /** One-use invitation handle for an eligible web lesson on the Live page. */
+  teacher_offer?: string;
   created_at?: string | null;
   seconds?: unknown;
   status?: string;

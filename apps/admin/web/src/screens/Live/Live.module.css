@@ -40,3 +40,39 @@
 .sessions tr[data-overdue="true"] td {
   color: var(--danger);
 }
+
+.join {
+  display: block;
+  margin-top: var(--space-1);
+  min-height: 44px;
+  padding: var(--space-1) var(--space-3);
+  color: var(--ink);
+  background: var(--surface);
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius);
+}
+
+.call {
+  padding: var(--space-4);
+  margin-bottom: var(--space-4);
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1.5px solid var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.call h3 {
+  font: 500 var(--text-subtitle)/1.25 var(--serif);
+  margin: 0 0 var(--space-2);
+  scroll-margin-block: var(--space-4);
+}
+
+.call p { max-width: 68ch; }
+.call .controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: 0;
+}
+
+.call .controls button { min-height: 44px; }
