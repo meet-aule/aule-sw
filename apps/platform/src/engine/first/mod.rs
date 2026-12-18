@@ -15,6 +15,7 @@ use aule_core::texto::normalizar;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use super::{Line, Turn, choices, visuals};
 use assessment::{Assessment, Form, Item};
@@ -40,6 +41,8 @@ struct Progress {
     band: String,
     period: String,
     phase: Phase,
+    #[serde(default)]
+    rapport_request: Option<Uuid>,
     assessment: Assessment,
     /// The student asked to keep nothing (`olvidar`): it holds for the rest
     /// of the meeting, in a later room too, and no memory is kept.
@@ -68,6 +71,7 @@ impl Progress {
             band: band.into(),
             period: period.into(),
             phase: if form == Form::A { Phase::Rapport } else { Phase::Ready },
+            rapport_request: None,
             assessment: Assessment::new(form, &program.test),
             forget: false,
         }
@@ -255,6 +259,14 @@ impl<'a> Runner<'a> {
                 break;
             }
             if self.progress.phase == Phase::Rapport {
+                if self.progress.rapport_request.is_some() {
+                    self.phase(Phase::Finished);
+                    out.lines.push(self.line(&self.program.common.puentes["a_despedida"]));
+                    out.lines.push(self.line(&self.program.common.despedida));
+                    self.dialogue.closed = true;
+                    out.closed = true;
+                    return;
+                }
                 // Every first meeting has its rapport and its T1: how long
                 // each lasts depends on the student, never whether it happens.
                 out.lines.push(self.line(&self.program.common.puentes["rapport_a_t1"]));
@@ -310,8 +322,15 @@ impl<'a> Runner<'a> {
                 out.lines.extend(self.question());
             }
         } else {
-            out.lines.push(self.line(&common.apertura));
-            out.lines.push(self.line(&common.encuadre));
+            if self.progress.rapport_request.is_some() {
+                out.lines.push(Line::fixed(
+                    "Soy Aule, una inteligencia artificial. Hoy vamos a conversar para conocernos. Puedes pasar una pregunta, pedirme que repita o decir «terminar».",
+                    None,
+                ));
+            } else {
+                out.lines.push(self.line(&common.apertura));
+                out.lines.push(self.line(&common.encuadre));
+            }
             // With the family's consent to memory the student is told what is
             // kept, and that "olvidar" keeps nothing (`Dialogue::memories`).
             if self.tree().is_some()
@@ -506,6 +525,12 @@ impl<'a> Runner<'a> {
         if intent == Some("empezar_ya") && self.tree().is_some() {
             // The interviews are not skipped: what is left of them is cut to
             // the questions they need (`short`), and the challenges follow.
+            if self.progress.rapport_request.is_some() {
+                out.lines
+                    .push(Line::fixed("Hoy estamos conversando. Si quieres acabar, di «terminar».", None));
+                out.lines.extend(self.question());
+                return out;
+            }
             out.lines.push(self.line(&common.situaciones["empezar_ya"]));
             self.dialogue.short = true;
             self.dialogue.active = None;

@@ -214,7 +214,7 @@ function handoff({ to = "s1", plan = { plan: "paid" } } = {}) {
   const $ = page();
   const student = { id: "s1", name: "Ana" };
   const state = {
-    $, handoff: to, confirmed: false, studied: [] as string[], edited: [] as [typeof student, boolean][],
+    $, handoff: to, rapportHandoff: false, confirmed: false, studied: [] as string[], edited: [] as [typeof student, boolean][],
     getAccount: () => ({ plan, students: [student] }),
     study: (id: string) => state.studied.push(id),
     edit: (...args: [typeof student, boolean]) => state.edited.push(args),

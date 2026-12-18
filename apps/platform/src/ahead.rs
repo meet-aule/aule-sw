@@ -98,6 +98,9 @@ pub async fn keep(
             return Ok(());
         }
     }
+    if session_review::Entity::find_by_id(session_id).one(&txn).await?.is_none() {
+        return Ok(());
+    }
     forget(&txn, child_id).await?;
     session_review::Entity::update_many()
         .col_expr(session_review::Column::NextBrief, Expr::value(kept))

@@ -46,6 +46,7 @@ let recovery: Promise<void>;
 const askedAbout = new Set<string>();
 // The student the name screen hands the browser over to (a02), by id; null otherwise.
 let handoff: string | null = null;
+let rapportHandoff = false;
 // Whether a child said «Sí, soy yo» on a02 in this visit. Page memory only.
 let confirmed = false;
 // The session the page's address named as it loaded (FIGMA.md D41), until the
@@ -152,6 +153,7 @@ onShow("home", () => {
   kind = undefined;
   request = null;
   handoff = null;
+  rapportHandoff = false;
   confirmed = false;
   const heading = homeHeading(new Date(), Math.random, familyHome.get().heading?.key);
   familyHome.set({ heading });
@@ -274,11 +276,18 @@ export async function startStudy(id: string) {
  * it is their session zero: led by Aule, it asks for nothing (AUL-11). A
  * sheet the family came with is still offered on SE00.
  */
-async function study(id: string, choice = ++studyChoice) {
+async function study(id: string, choice = ++studyChoice, rapport = false) {
   if (choice !== studyChoice) return;
   const student = (getAccount().students ?? []).find((one) => one.id === id);
   if (!student) return;
   chosen = student;
+  if (rapport) {
+    offeredSheet = null;
+    usingSheet = false;
+    kind = "";
+    request = asked(null);
+    return go("a05");
+  }
   const sheet = takePractice(student.language);
   offeredSheet = subjectsKept()?.includes(OWN_SUBJECT) ? sheet : null;
   usingSheet = false;
@@ -308,6 +317,7 @@ async function study(id: string, choice = ++studyChoice) {
  * account does not have them (yet), and nothing happens.
  */
 export function handOff(id: string) {
+  rapportHandoff = false;
   handoff = id;
   const student = handoffStudent();
   if (!student) return false;
@@ -319,7 +329,8 @@ export function confirmHandoff() {
   const student = handoffStudent();
   if (!student) return;
   confirmed = true;
-  study(student.id);
+  study(student.id, undefined, rapportHandoff);
+  rapportHandoff = false;
 }
 
 export function correctHandoff() {
@@ -334,12 +345,17 @@ export function correctHandoff() {
  * it. Summaries have their own screen.
  */
 function edit(student: Student, handingOver = false) {
-  openEditor(student, subjectsKept(), async (saved) => {
+  openEditor(student, subjectsKept(), async (saved, rapport) => {
     // Saved or removed: the family's students are read again, then the screen before.
     try {
       setAccount(await call("api/account"));
     } catch {
       return go("home", { message: t("home.account_failed") });
+    }
+    if (rapport && saved) {
+      handoff = saved;
+      rapportHandoff = true;
+      return go("a02", { replace: true, fresh: true });
     }
     // Removed from the hand-off: there is nobody to hand over to.
     if (handingOver && saved === null) {
@@ -405,6 +421,7 @@ onAccount((account) => {
   request = null;
   resumable = null;
   handoff = null;
+  rapportHandoff = false;
   confirmed = false;
   opened = null;
   askedAbout.clear();
