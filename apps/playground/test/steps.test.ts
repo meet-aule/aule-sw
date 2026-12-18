@@ -12,7 +12,6 @@ import {
   codeDigits,
   defaultSubject,
   greeting,
-  homePlan,
   kindKey,
   maskEmail,
   objectiveFor,
@@ -221,23 +220,9 @@ test("a plan the team gives at no cost, as the closed beta's, says its name and 
   for (const lang of ["es", "en"]) assert.doesNotMatch(planLine(beta, lang, now).text, /S\/|plan Aule|Aule plan/);
 });
 
-// Regression: #671 put every plan term on the student's home screen.
-test("the home balance is short, follows study eligibility and never promises a reset on the end date", () => {
-  const plan = { plan: "paid", left: 2, allowed: 3, ends_at: "2027-01-03T12:00:00Z" };
-  assert.equal(homePlan(plan, "es").balance, "Quedan 2 sesiones");
-  assert.equal(homePlan({ ...plan, plan: "granted", left: 1 }, "es").balance, "Queda 1 sesión");
-  assert.equal(homePlan({ ...plan, left: 0 }, "es").balance, "Sin sesiones");
-  assert.match(homePlan({ ...plan, left: 0, allowed: 1 }, "es").text, /^Usaste 1 sesión\./);
-  assert.equal(homePlan({ ...plan, plan: "trial", left: 1 }, "en").balance, "1 session left");
-  assert.equal(homePlan({ ...plan, plan: "trial", left: 0 }, "en").balance, "No sessions left");
-  assert.equal(homePlan({ ...plan, minutes_allowed: 60, minutes_left: 4 }, "es").balance, "Sin sesiones");
-  assert.equal(homePlan({ plan: "paid", allowed: null, minutes_allowed: 60, minutes_left: 18 }, "en").balance, "18 min left");
-  assert.equal(homePlan({ plan: "waitlist" }, "es").balance, "Lista de espera");
-  assert.equal(homePlan({ plan: "none" }, "en").balance, "Trial ended");
-  for (const kind of ["team", "free", "paid", "granted"]) {
-    assert.equal(homePlan({ plan: kind, left: null, allowed: null }, "es").balance, "");
-  }
-  assert.equal(homePlan(null, "en").balance, "");
+test("a plan's minute allowance can block study with weekly sessions left", () => {
+  const plan = { plan: "paid", left: 2, allowed: 3, minutes_allowed: 60, minutes_left: 4, ends_at: "2027-01-03T12:00:00Z" };
+  assert.equal(planLine(plan, "es").open, false);
 });
 
 test("billing distinguishes the plan end date from session recovery, and an expired plan keeps the checkout terms", () => {

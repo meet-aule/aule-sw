@@ -32,9 +32,8 @@ its account (`?page=account`) in a sidebar headed by Aule's logo
 (`web/src/components/FamilySidebar`, `web/src/family-navigation.ts`; FIGMA.md
 D56). The links are addresses: a reload stays on the page, and a link opened
 signed out leads there after the sign-in. `?billing=return`, where a payment
-comes back and where a plan's notice links, opens billing and asks the
-provider once. «Ayuda» opens the guides' index in the page's
-language. Each card has a handwritten name and actions for starting,
+comes back, opens billing and asks the provider once. «Ayuda» opens the
+guides' index in the page's language. Each card has a handwritten name and actions for starting,
 summaries and settings. On each visit the heading follows the local clock,
 the weekday and a few special dates. An open session takes priority.
 
@@ -64,12 +63,11 @@ an icon to see its name. Account and sign-out sit at the bottom. Below
 720 px, a button in the top bar opens the same links and sign-out with
 visible labels. Escape closes the menu or dismisses a label.
 
-Home shows the available sessions or minutes beside the greeting. The
-balance links to billing for the allowance, recovery rule and plan end
-date. The end date says how long the plan lasts. The platform does not
-report when the next session becomes available. If study is blocked,
-the student list keeps its settings and summaries. The disabled start
-button describes the reason to screen readers.
+Home shows a warning above the student cards when sessions are running
+low or study is blocked. The disabled start button describes the reason
+to screen readers. Billing shows the plan allowance, recovery rule and
+plan end date. The end date says how long the plan lasts. The platform
+does not report when the next session becomes available.
 
 The site and legal links stay in the page footer. Among the family pages,
 only the account shows the build details there.

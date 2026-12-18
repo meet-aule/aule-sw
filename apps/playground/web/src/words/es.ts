@@ -394,7 +394,6 @@ export default {
   // The family's sidebar uses the same names for hover, keyboard and screen readers.
   nav: {
     menu: "Menú de familia",
-    plan: "Mi plan",
     label: "Familia",
     home: "Inicio",
     billing: "Pagos",
@@ -403,12 +402,6 @@ export default {
 
   // The family's home, and a student's card on it.
   home: {
-    sessions_one: "Queda {n} sesión",
-    sessions_other: "Quedan {n} sesiones",
-    minutes: "Quedan {n} min",
-    no_sessions: "Sin sesiones",
-    waitlist: "Lista de espera",
-    expired: "Prueba terminada",
     start: "Empezar",
     docs: "Ayuda",
     new_tab: "(se abre en otra pestaña)",

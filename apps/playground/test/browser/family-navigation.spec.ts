@@ -396,7 +396,7 @@ test("the phone menu gives the page its full width and keeps every control withi
 
 // Regression: #671 moved all footer links and build ids into the profile beside the plan terms.
 // Synthetic siblings share a display name, but the actions continue to address distinct profiles.
-test("the sidebar holds actions only, with one home balance and one footer outside it at every width", async ({ page }) => {
+test("the sidebar holds actions only and the footer stays outside it at every width", async ({ page }) => {
   const plan = { plan: "paid", left: 2, allowed: 3, ends_at: "2027-01-03T12:00:00Z" };
   const students = ["Demo", "Demo", "A".repeat(40)].map((name, index) => ({
     id: "synthetic" + index, name, grade: index ? "P2" : null, interests: [], note: "", language: "es",
@@ -406,19 +406,15 @@ test("the sidebar holds actions only, with one home balance and one footer outsi
   await page.goto("./?lang=es");
   const sidebar = page.locator("#family-sidebar");
   const footer = page.locator("body > .site-footer");
-  const balance = page.locator("#home-plan");
   await expect(page.locator("#student-list h3")).toHaveText(students.map(student => student.name));
   await expect(sidebar.locator(".site-footer, #profile, #builds, #family-plan")).toHaveCount(0);
   await expect(sidebar).not.toContainText(/sesiones|enero|Reclamaciones/);
-  await expect(balance).toHaveAccessibleName("Quedan 2 sesiones · Mi plan");
-  await expect(balance).toHaveAttribute("href", /\?lang=es&page=billing$/);
   await expect(page.locator("#builds")).toHaveCount(1);
   await expect(page.locator("#builds")).toBeHidden();
   await expect(footer.locator("a")).toHaveText(["Aule", "Privacidad", "Términos", "Libro de Reclamaciones"]);
   await expect(footer.locator("a").last()).toHaveAttribute("href", /libro-de-reclamaciones$/);
   for (const width of [375, 768, 1024, 1280, 1440]) {
     await page.setViewportSize({ width, height: 800 });
-    await expect(balance).toBeVisible();
     await expect(footer).toBeVisible();
     if (width >= 720) {
       expect((await sidebar.boundingBox())!.width).toBeLessThanOrEqual(84);
@@ -497,10 +493,7 @@ test("a visible warning above the student cards explains the disabled actions", 
   await page.goto("./?lang=en");
   const start = page.getByRole("button", { name: "Start with Alex" });
   const other = page.getByRole("button", { name: "Start with Sam" });
-  const balance = page.locator("#home-plan");
   const notice = page.locator("#student-start-notice");
-  await expect(balance).toBeVisible();
-  await expect(balance).toHaveAccessibleName("No sessions left · My plan");
   await expect(notice).toBeVisible();
   await expect(notice).toHaveText(/all 3 sessions.*7 days.*3 January/s);
   await expect(page.locator("#family-plan, #plan-line")).toHaveCount(0);
@@ -514,14 +507,13 @@ test("a visible warning above the student cards explains the disabled actions", 
   }
   await expect(page.locator("#home-title")).toBeFocused();
   await page.keyboard.press(tab(browserName));
-  await expect(balance).toBeFocused();
-  await page.keyboard.press(tab(browserName));
   await expect(start).toBeFocused();
   await page.keyboard.press("Enter");
   await page.keyboard.press("Space");
   await start.click({ force: true });
   await expect(page.locator("#home-title")).toBeVisible();
-  await balance.press("Enter");
+  await openLinks(page);
+  await page.locator('nav [data-family-page="billing"]').press("Enter");
   await expect(page).toHaveURL(/\?lang=en&page=billing$/);
   await expect(page.locator("#billing-title")).toBeFocused();
   await expect(page.locator("#billing-balance")).toContainText("Plan valid until 3 January.");
@@ -534,14 +526,14 @@ test("a visible warning above the student cards explains the disabled actions", 
   await expect(page.locator("body > .site-footer #builds")).toBeVisible();
 
   await page.goto("./?lang=es");
-  await expect(balance).toHaveAccessibleName("Sin sesiones · Mi plan");
   await expect(notice).toBeVisible();
   await expect(notice).toHaveText(/Usaste tus 3 sesiones.*7 días.*3 de enero/s);
   await expect(page.locator(".student-go").first()).toHaveAccessibleDescription(/Usaste tus 3 sesiones.*7 días/);
   await expect(page.locator("#family-sidebar")).not.toContainText(/7 días|enero/);
 });
 
-test("the free tier keeps the brief balance and warns about low or exhausted sessions", async ({ page }) => {
+// Regression: #690 showed both the low balance by the greeting and the full warning above the cards.
+test("session warnings carry the free tier balance and keep the greeting clear", async ({ page }) => {
   await signedIn(page);
   const plan = {
     plan: "granted", left: 2, allowed: 3, ends_at: "2027-01-03T12:00:00Z",
@@ -551,28 +543,28 @@ test("the free tier keeps the brief balance and warns about low or exhausted ses
   await page.route("**/api/billing", route => route.fulfill({ json: { available: true, tiers: plans.tiers } }));
   await page.goto("./?lang=es");
   const start = page.locator(".student-go");
-  const balance = page.locator("#home-plan");
   await expect(start).toBeEnabled();
   await expect(start).not.toHaveAttribute("aria-describedby");
-  await expect(balance).toHaveAccessibleName("Quedan 2 sesiones · Mi plan");
+  const header = page.locator('section[data-screen="home"] .question');
+  await expect(header.getByRole("link")).toHaveCount(0);
 
   plan.left = 1;
   await page.reload();
-  await expect(balance).toHaveAccessibleName("Queda 1 sesión · Mi plan");
   const notice = page.locator("#student-start-notice");
   await expect(notice).toBeVisible();
   await expect(notice).toHaveText(/queda 1 sesión de 3.*se recupera a los 7 días/);
+  await expect(header.getByRole("link")).toHaveCount(0);
   await expect(start).toBeEnabled();
   await expect(start).toHaveAccessibleDescription(/queda 1 sesión de 3.*se recupera a los 7 días/);
 
   plan.left = 0;
   await page.reload();
-  await expect(balance).toHaveAccessibleName("Sin sesiones · Mi plan");
   await expect(notice).toBeVisible();
   await expect(notice).toHaveText(/ya usaste las 3 sesiones.*se recupera a los 7 días/);
   await expect(start).toBeDisabled();
   await expect(start).toHaveAccessibleDescription(/ya usaste las 3 sesiones.*se recupera a los 7 días/);
-  await balance.click();
+  await openLinks(page);
+  await page.locator('nav [data-family-page="billing"]').click();
   const billing = page.locator("#billing-panel");
   await expect(billing).toContainText("Cada sesión se recupera a los 7 días");
   expect((await billing.innerText()).match(/Plan gratuito/g)).toHaveLength(1);
@@ -581,26 +573,21 @@ test("the free tier keeps the brief balance and warns about low or exhausted ses
   plan.plan = "waitlist";
   await page.goto("./?lang=es");
   await expect(start).toBeDisabled();
-  await expect(balance).toHaveAccessibleName("Lista de espera · Mi plan");
   await expect(start).toHaveAccessibleDescription(/lista de espera/);
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText("lista de espera");
 });
 
-test("a long family name leaves room for the plan link on a small phone", async ({ page }) => {
+test("a long family name fits on a small phone", async ({ page }) => {
   await signedIn(page);
   const plan = { plan: "paid", left: 2, allowed: 3, ends_at: "2027-01-03T12:00:00Z" };
   await page.route("**/api/account", route => route.fulfill({ json: { ...family, name: "Familia de ejemplo con un nombre largo", plan } }));
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto("./?lang=es");
-  const balance = page.locator("#home-plan");
-  await expect(balance).toBeInViewport({ ratio: 1 });
   await page.evaluate(() => document.fonts.ready);
-  const greeting = (await page.locator("#hello").boundingBox())!;
-  const link = (await balance.boundingBox())!;
-  expect(greeting.x + greeting.width).toBeLessThan(link.x);
-  expect(link.height).toBeGreaterThanOrEqual(44);
+  await expect(page.locator("#hello")).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await expect(page.locator(".student-go")).toBeEnabled();
-  await expect(balance).toHaveAccessibleName("Quedan 2 sesiones · Mi plan");
 });
 
 test("ten student cards keep distinct drawings and every action within reach", async ({ page }) => {
