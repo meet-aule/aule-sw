@@ -184,6 +184,9 @@ class Platform:
         self._pending: list[dict[str, Any]] = []
         self._next_seq = 0
         self._after_guidance = 0
+        self._memory_revision = 0
+        self._forget_plan = False
+        self.instructions_without_plan = ""
         self._wake = asyncio.Event()
         # The plan, when the platform sends it after the session began; and
         # whether the tutor already has it.
@@ -314,6 +317,11 @@ class Platform:
             self._scripted = True
             self._opening = reply_from(script) or Reply()
         self.homework_course = course_from(answer.get("homework"))
+        revision = answer.get("memory_revision")
+        if type(revision) is int and revision > 0:
+            self._memory_revision = revision
+        profile = answer.get("instructions_without_plan")
+        self.instructions_without_plan = profile if isinstance(profile, str) else ""
         instructions = answer.get("instructions")
         return instructions if isinstance(instructions, str) else ""
 
@@ -624,6 +632,17 @@ class Platform:
             written = reply_from(answer.get("script"))
             if written is not None:
                 self._written.append(written)
+            # A deletion can fall between two batches of a single report.
+            # Stop, breaks and scripted classroom messages are independent.
+            revision = answer.get("memory_revision", 0)
+            if type(revision) is not int or revision < self._memory_revision:
+                continue
+            if revision > self._memory_revision:
+                self._memory_revision = revision
+                self._forget_plan = True
+                self._late_plan = None
+                self._plan_given = False
+                newest = None
             plan = answer.get("plan")
             if isinstance(plan, str) and plan.strip() and self._late_plan is None:
                 self._late_plan = plan
@@ -641,6 +660,7 @@ class Platform:
         gone: Callable[[], Awaitable[None]] | None = None,
         pause: Callable[[], Awaitable[None]] | None = None,
         written: Callable[[Reply], Awaitable[None]] | None = None,
+        forget: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         """Reports turns as they come and hands the plan, once, and guidance to
         the tutor; a warning or the end, once each, when the platform asks for
@@ -654,6 +674,10 @@ class Platform:
                 if gone:
                     await gone()
                 return
+            if self._forget_plan:
+                if forget:
+                    await forget()
+                self._forget_plan = False
             if plan and self._late_plan and not self._plan_given:
                 # Before the guidance of the same answer, which builds on it.
                 self._plan_given = True

@@ -7,7 +7,9 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use sea_orm::ActiveValue::Set;
-use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, DbErr, EntityTrait, Statement};
+use sea_orm::{
+    ConnectionTrait, DatabaseConnection, DbBackend, DbErr, EntityTrait, Statement, TransactionTrait,
+};
 use serde_json::Value;
 use tokio::time::Instant;
 use uuid::Uuid;
@@ -19,6 +21,7 @@ use crate::{events, sessions};
 pub const REVIEW_SESSION: &str = "review_session";
 /// Queued by a review: the plan for the child's next session (see `ahead`).
 pub const PLAN_AHEAD: &str = "plan_ahead";
+const REPAIR_EMBEDDINGS: &str = "repair_embeddings";
 const MAX_ATTEMPTS: i32 = 5;
 /// Hours a transcript survives a session whose review keeps failing, when the
 /// guardian did not agree to keep transcripts.
@@ -56,10 +59,10 @@ async fn claim(db: &DatabaseConnection) -> Result<Option<(i64, String, Value, i3
                  select id from jobs
                  where done_at is null and run_at <= now() and attempts < $1
                    and (locked_until is null or locked_until < now())
-                 order by run_at for update skip locked limit 1
+                 order by (kind = $2), run_at, id for update skip locked limit 1
              )
              returning id, kind, payload, attempts",
-            [MAX_ATTEMPTS.into()],
+            [MAX_ATTEMPTS.into(), REPAIR_EMBEDDINGS.into()],
         ))
         .await?;
     row.map(|row| {
@@ -79,6 +82,19 @@ async fn run(state: &AppState, kind: &str, payload: &Value) -> Result<(), String
     };
     let payment_id = || payload["payment_id"].as_str().ok_or("missing payment id");
     let done = match kind {
+        REPAIR_EMBEDDINGS => {
+            if let Some(embedder) = state.embedder.as_deref() {
+                // Stay well inside the interval between room checks. During
+                // an outage, reviews and safety events still take precedence.
+                let repair = crate::memory::repair_missing(&state.db, embedder, id("child_id")?);
+                let restored = tokio::time::timeout(Duration::from_secs(8), repair)
+                    .await
+                    .map_err(|_| "memory vector repair timed out".to_string())?
+                    .map_err(|error| error.to_string())?;
+                tracing::info!(restored, "memory vector repair finished");
+            }
+            return Ok(());
+        }
         "compact_memories" => {
             sqlx::query("select compact_child_memories($1)")
                 .bind(id("child_id")?)
@@ -200,6 +216,32 @@ pub async fn housekeeping(state: &AppState) -> Result<(), DbErr> {
          select 'compact_memories', jsonb_build_object('child_id',child_id,'day',(now() at time zone 'UTC')::date)
          from memories group by child_id having count(*) > 1 on conflict do nothing"
     )).await?;
+    if state.embedder.is_some() {
+        // Schedule at most one new batch per sweep, even with concurrent
+        // workers. A child waiting for a retry must not block another.
+        let txn = db.begin().await?;
+        txn.execute_raw(Statement::from_string(
+            DbBackend::Postgres,
+            "select pg_advisory_xact_lock(hashtextextended('repair_embeddings', 0))",
+        ))
+        .await?;
+        txn.execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "insert into jobs (kind,payload)
+             select $1, jsonb_build_object('child_id', m.child_id) from memories m
+             where m.embedding is null
+               and not exists (select 1 from jobs where kind=$1 and done_at is null
+                   and payload->>'child_id' = m.child_id::text
+                   and (attempts < $2 or run_at > now() - interval '30 minutes'))
+               and (m.session_id is null or exists (
+                   select 1 from sessions s where s.id=m.session_id and s.child_id=m.child_id and s.use_memory))
+               and (select granted from consent_records where child_id=m.child_id and purpose='memory'
+                    order by created_at desc,id desc limit 1)
+             order by m.created_at, m.id limit 1",
+            [REPAIR_EMBEDDINGS.into(), MAX_ATTEMPTS.into()],
+        )).await?;
+        txn.commit().await?;
+    }
     Ok(())
 }
 
