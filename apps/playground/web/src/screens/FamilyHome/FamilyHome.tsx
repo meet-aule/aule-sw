@@ -57,7 +57,7 @@ export function FamilyHome() {
             )}
           </p>
           <h2 className="question-title" id="home-title" tabIndex={-1} data-i18n={title}>{t(title)}</h2>
-          {!showNotice && plan.balance && (
+          {plan.balance && (
             <a id="home-plan" data-family-page="billing" href={sessionAddress(null, "billing")}>
               <span>
                 {plan.balance}

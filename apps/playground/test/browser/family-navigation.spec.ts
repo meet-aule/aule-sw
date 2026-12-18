@@ -497,10 +497,13 @@ test("a visible warning above the student cards explains the disabled actions", 
   await page.goto("./?lang=en");
   const start = page.getByRole("button", { name: "Start with Alex" });
   const other = page.getByRole("button", { name: "Start with Sam" });
+  const balance = page.locator("#home-plan");
   const notice = page.locator("#student-start-notice");
+  await expect(balance).toBeVisible();
+  await expect(balance).toHaveAccessibleName("No sessions left · My plan");
   await expect(notice).toBeVisible();
   await expect(notice).toHaveText(/all 3 sessions.*7 days.*3 January/s);
-  await expect(page.locator("#home-plan, #family-plan, #plan-line")).toHaveCount(0);
+  await expect(page.locator("#family-plan, #plan-line")).toHaveCount(0);
   await expect(page.locator("#home-title")).toHaveText("Your students");
   expect((await notice.boundingBox())!.y + (await notice.boundingBox())!.height)
     .toBeLessThanOrEqual((await page.locator("#student-list").boundingBox())!.y);
@@ -511,13 +514,14 @@ test("a visible warning above the student cards explains the disabled actions", 
   }
   await expect(page.locator("#home-title")).toBeFocused();
   await page.keyboard.press(tab(browserName));
+  await expect(balance).toBeFocused();
+  await page.keyboard.press(tab(browserName));
   await expect(start).toBeFocused();
   await page.keyboard.press("Enter");
   await page.keyboard.press("Space");
   await start.click({ force: true });
   await expect(page.locator("#home-title")).toBeVisible();
-  await openLinks(page);
-  await page.locator('nav [data-family-page="billing"]').press("Enter");
+  await balance.press("Enter");
   await expect(page).toHaveURL(/\?lang=en&page=billing$/);
   await expect(page.locator("#billing-title")).toBeFocused();
   await expect(page.locator("#billing-balance")).toContainText("Plan valid until 3 January.");
@@ -530,13 +534,14 @@ test("a visible warning above the student cards explains the disabled actions", 
   await expect(page.locator("body > .site-footer #builds")).toBeVisible();
 
   await page.goto("./?lang=es");
+  await expect(balance).toHaveAccessibleName("Sin sesiones · Mi plan");
   await expect(notice).toBeVisible();
   await expect(notice).toHaveText(/Usaste tus 3 sesiones.*7 días.*3 de enero/s);
   await expect(page.locator(".student-go").first()).toHaveAccessibleDescription(/Usaste tus 3 sesiones.*7 días/);
   await expect(page.locator("#family-sidebar")).not.toContainText(/7 días|enero/);
 });
 
-test("the free tier shows a brief balance or a warning, with the warning describing Start", async ({ page }) => {
+test("the free tier keeps the brief balance and warns about low or exhausted sessions", async ({ page }) => {
   await signedIn(page);
   const plan = {
     plan: "granted", left: 2, allowed: 3, ends_at: "2027-01-03T12:00:00Z",
@@ -553,7 +558,7 @@ test("the free tier shows a brief balance or a warning, with the warning describ
 
   plan.left = 1;
   await page.reload();
-  await expect(balance).toHaveCount(0);
+  await expect(balance).toHaveAccessibleName("Queda 1 sesión · Mi plan");
   const notice = page.locator("#student-start-notice");
   await expect(notice).toBeVisible();
   await expect(notice).toHaveText(/queda 1 sesión de 3.*se recupera a los 7 días/);
@@ -562,13 +567,12 @@ test("the free tier shows a brief balance or a warning, with the warning describ
 
   plan.left = 0;
   await page.reload();
-  await expect(balance).toHaveCount(0);
+  await expect(balance).toHaveAccessibleName("Sin sesiones · Mi plan");
   await expect(notice).toBeVisible();
   await expect(notice).toHaveText(/ya usaste las 3 sesiones.*se recupera a los 7 días/);
   await expect(start).toBeDisabled();
   await expect(start).toHaveAccessibleDescription(/ya usaste las 3 sesiones.*se recupera a los 7 días/);
-  await openLinks(page);
-  await page.locator('nav [data-family-page="billing"]').click();
+  await balance.click();
   const billing = page.locator("#billing-panel");
   await expect(billing).toContainText("Cada sesión se recupera a los 7 días");
   expect((await billing.innerText()).match(/Plan gratuito/g)).toHaveLength(1);
