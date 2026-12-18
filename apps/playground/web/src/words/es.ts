@@ -771,7 +771,7 @@ export default {
     teacher_stopping: "Cerrando la llamada…",
     teacher_retry: "Con el micrófono apagado, pulsa «Volver a Aule» otra vez.",
     teacher_failed: "No se pudo iniciar la llamada con el docente.",
-    teacher_back: "La llamada terminó y Aule sigue contigo.",
+    teacher_back: "Aule volvió.",
     teacher_talk: "Mantén pulsado para hablar con tu docente",
     teacher_listening: "Habla y suelta para enviar",
     talk_hold: "Mantén pulsado para hablar",

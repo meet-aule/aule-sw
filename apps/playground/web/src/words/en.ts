@@ -700,7 +700,7 @@ export default {
     teacher_stopping: "Ending the call…",
     teacher_retry: "Your microphone is off, so you can safely try “Back to Aule” again.",
     teacher_failed: "Couldn’t start the call with the teacher.",
-    teacher_back: "Your call ended and Aule is back.",
+    teacher_back: "Aule is back.",
     teacher_talk: "Hold to talk to your teacher",
     teacher_listening: "Speak and let go to send",
     talk_hold: "Hold to talk",

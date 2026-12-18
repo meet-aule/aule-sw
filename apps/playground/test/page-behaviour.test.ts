@@ -392,6 +392,19 @@ test("one welcome gives way to the current hint, never covering a problem or res
   assert.equal(timers.length, 0);
   assert.equal(line.dataset.cue, "ready_to_read");
 
+  // A return belongs in the tutor's status, with the board still clear.
+  showIntro("returned");
+  setTutorState("listening");
+  assert.equal(line.dataset.cue, "teacher_back");
+  assert.equal(line.textContent, words("teacher_back", "es"));
+  assert.notEqual(line.getAttribute("aria-live"), "off");
+  timers.shift()!();
+  assert.equal(line.dataset.cue, "ready_to_read");
+  showIntro("returned");
+  setTutorState("speaking");
+  timers.shift()!();
+  assert.equal(line.dataset.cue, "speaking");
+
   showIntro(true);
   setTutorState("reconnecting");
   timers.shift()!();

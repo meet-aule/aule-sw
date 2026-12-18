@@ -921,7 +921,8 @@ function setTutorState(state = $("tutor").dataset.state ?? "waiting") {
       else if (manualTurns && !talking && !closingTurn) key = "your_turn";
     }
     const idle = state === "waiting" || state === "initializing" || (state === "listening" && !talking && !closingTurn);
-    if (line.dataset.cue !== "started" || !idle) {
+    const brief = line.dataset.cue === "started" || line.dataset.cue === "teacher_back";
+    if (!brief || !idle) {
       line.removeAttribute("aria-live");
       if (line.dataset.cue !== key) line.dataset.cue = key;
       const language = sessionLanguage();
@@ -2056,9 +2057,9 @@ function watchTutor(participant: Participant) {
 async function showConnection(lost: boolean) {
   const connectedRoom = room;
   if (lost) {
+    connectionLost = true;
     handoff.disconnect();
     progressiveBoard?.suspend();
-    connectionLost = true;
     turnGeneration += 1;
     // Mute locally before any RPC: a signalling outage need not stop media.
     room?.localParticipant.setMicrophoneEnabled(false).catch(() => undefined);
@@ -2455,7 +2456,7 @@ function tutorMissing() {
  * first line is a status, never hidden, only empty, so that Aule not arriving
  * is said once, and politely; the second is not one.
  */
-function showIntro(starting = false) {
+function showIntro(starting: boolean | "returned" = false) {
   if (tutorLate) {
     write($("session-title"), recoveryText("missing_title"));
     write($("session-intro"), recoveryText("tutor_missing"));
@@ -2473,15 +2474,19 @@ function showIntro(starting = false) {
   $("avatar-card").toggleAttribute("data-late", tutorLate);
   const brief = !firstSession && !tutorLate;
   $("avatar-card").toggleAttribute("data-brief", brief);
-  if (brief && starting) {
+  const back = starting === "returned";
+  if (starting && (brief || (back && !tutorLate))) {
     const joined = room;
     const line = $("tutor-state");
-    // The heading already names the session for screen readers.
-    line.setAttribute("aria-live", "off");
-    line.dataset.cue = "started";
-    write(line, recoveryText("started"));
+    const cue = back ? "teacher_back" : "started";
+    // The heading names the session. A return to Aule is announced here
+    // once, without covering the work on the board or replacing an alert.
+    if (back) line.removeAttribute("aria-live");
+    else line.setAttribute("aria-live", "off");
+    line.dataset.cue = cue;
+    write(line, back ? words("teacher_back", sessionLanguage()) : recoveryText("started"));
     setTimeout(() => {
-      if (room !== joined || line.dataset.cue !== "started") return;
+      if (room !== joined || line.dataset.cue !== cue) return;
       delete line.dataset.cue;
       setTutorState();
     }, 2400);
@@ -4185,6 +4190,7 @@ const handoff = setupHandoff({
   message: key => showPassingMessage(words(key, sessionLanguage()), sessionLanguage()),
   change: status => {
     const leading = status !== "idle";
+    const returned = !leading && microphoneBeforeClass !== undefined;
     if (talking || closingTurn) {
       turnGeneration++;
       void stopTalking("cancel_turn");
@@ -4197,12 +4203,12 @@ const handoff = setupHandoff({
     } else if (!leading && microphoneBeforeClass !== undefined) {
       wanted.mic = microphoneBeforeClass;
       microphoneBeforeClass = undefined;
-      if (room && !connectionLost) showPassingMessage(words("teacher_back", sessionLanguage()), sessionLanguage());
     }
     setRound($("mic"), wanted.mic);
     $("avatar-card").toggleAttribute("data-teacher", leading);
     $("type").hidden = leading;
     $("stage").inert = leading;
+    if (returned && room && !connectionLost) showIntro("returned");
     showTalk();
     showCamera();
   },

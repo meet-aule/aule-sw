@@ -916,7 +916,8 @@ test("a learner can decline a teacher, then talk and return to Aule without losi
   await page.locator("#teacher-return").click();
   await expect(page.locator("#teacher-banner")).toBeHidden();
   await expect(page.locator("#typed")).toHaveValue("Borrador");
-  await expect(page.locator("#tutor-state")).toBeVisible();
+  await expect(page.locator("#tutor-state")).toHaveText("Aule volvió.");
+  await expect(page.locator("#message")).toBeHidden();
   const steps = await page.evaluate(() => window.standIn.asked.filter(x => x.method === "teacher_handoff").map(x => JSON.parse(x.payload)));
   expect(steps).toEqual(["leave", "accept", "leave"].map(action => ({ action, call: CALL })));
 });
