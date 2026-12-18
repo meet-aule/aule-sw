@@ -51,6 +51,26 @@ async function openLobby(page: Page, microphone: "granted" | "refused" | "voice"
 
 const asks = (page: Page) => page.evaluate(() => (window as unknown as { asks: number }).asks);
 
+for (const [locale, message] of [
+  ["es-PE", "No se pudo empezar la sesión. Vuelve a intentarlo en un momento."],
+  ["en-US", "We couldn't start the session. Try again in a moment."],
+] as const) {
+  test.describe(locale, () => {
+    test.use({ locale });
+    test("a failed start shows how to try again without exposing technical details (#273)", async ({ page }) => {
+      await openLobby(page, "granted");
+      await page.route("**/api/session", route => route.fulfill({ status: 502, json: { error: "platform", message: "synthetic upstream detail" } }));
+      await page.locator("#lobby-next").press("Enter");
+      // The student speaks Spanish. Back on the family screen the message follows the adult's language.
+      await page.getByRole("button", { name: "Empezar escribiendo" }).press("Enter");
+      await expect(page.locator('section[data-screen="home"]')).toBeVisible();
+      await expect(page.getByRole("alert")).toHaveText(message);
+      await expect(page.locator(".student-go").first()).toBeVisible();
+      expect(await asks(page)).toBe(0);
+    });
+  });
+}
+
 test("A05 asks one thing a step, and the microphone only on its own step", async ({ page }) => {
   await openLobby(page, "granted");
   const title = page.locator("#a05-title");

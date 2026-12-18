@@ -55,7 +55,7 @@ type TextReader = Parameters<TextStreamHandler>[0];
 type RecoveryOffer = { session_id: string; student_id: string };
 type ClosedSession = { available: false; session_id?: string; end_reason?: string | null; language?: string };
 type RecoveryResponse = (RecoveryOffer & { available: true; end_reason?: never; language?: never }) | ClosedSession;
-type SessionError = { error: string; reason?: string; message?: string };
+type SessionError = { error: string; reason?: string };
 type EndOptions = { resumable?: boolean; restart?: boolean; language?: string };
 type RouteStop = { name: string; detail?: string; state: string };
 type ExerciseCard = {
@@ -302,6 +302,15 @@ function writeWords(element: HTMLElement, key: string) {
   write(element, words(key, language), language);
 }
 
+// Check the fields the room and the clock need before starting either.
+function joinable(session: Session) {
+  return !!session && typeof session === "object" && !("error" in session)
+    && typeof session.token === "string" && session.token.trim().length > 0
+    && typeof session.serverUrl === "string" && /^wss?:\/\/\S+$/.test(session.serverUrl)
+    && Number.isSafeInteger(session.expiresInSeconds) && session.expiresInSeconds > 0
+    && (session.session_id === undefined || (typeof session.session_id === "string" && session.session_id.length > 0));
+}
+
 // Carrying on or closing a session; what went wrong is always one of the fixed
 // messages, never the browser's or a server's own words.
 type SessionActionBody = { session_id: string; student_id?: string };
@@ -318,8 +327,14 @@ async function sessionAction(action: "end" | "resume", body: SessionActionBody):
   } catch {
     throw new Error(recoveryText("failed"));
   }
-  if (!response.ok || "error" in answer) throw new Error(recoveryText("error" in answer ? answer.error : "failed"));
-  return answer;
+  if (!answer || typeof answer !== "object") throw new Error(recoveryText("failed"));
+  if ("error" in answer) throw new Error(recoveryText(typeof answer.error === "string" ? answer.error : "failed"));
+  if (response.ok) {
+    if ("available" in answer && answer.available === false && !("token" in answer)) return answer;
+    if (action === "end" && "ended" in answer && answer.ended === true) return answer;
+    if (action === "resume" && "token" in answer && answer.session_id === body.session_id && joinable(answer)) return answer;
+  }
+  throw new Error(recoveryText("failed"));
 }
 
 /**
@@ -3865,15 +3880,17 @@ async function startSession(signal: AbortSignal) {
       // Every place is taken for now. Said here, on A05, which stays as it is:
       // what was chosen for the session, the microphone and the camera are
       // kept, and the same button sends the same request in a few minutes.
-      if (body.error === "service_full") {
+      if (body?.error === "service_full") {
         if (!signal.aborted) showMessage(recoveryText("service_full"), "error", sessionLanguage());
         return;
       }
-      throw new Error(startError(body) ?? body.message ?? t("session.start_failed"));
+      if (!signal.aborted) joinFailed((body && startError(body)) || t("session.start_failed"));
+      return;
     }
     const body: Session = await response.json();
-    createdId = body.session_id;
+    createdId = typeof body?.session_id === "string" ? body.session_id : undefined;
     if (signal.aborted) return;
+    if (!joinable(body)) return joinFailed(t("session.start_failed"));
     // The session takes the microphone checked here; the camera opens only when the child asks.
     stopPreview(true);
     await join(body, signal);
@@ -3882,7 +3899,7 @@ async function startSession(signal: AbortSignal) {
     joinFailed(
       !navigator.onLine
         ? t("session.offline")
-        : errorText(error, "name") === "NotAllowedError" ? t("session.mic_blocked") : (errorText(error, "message") ?? t("session.start_failed")),
+        : errorText(error, "name") === "NotAllowedError" ? t("session.mic_blocked") : t("session.start_failed"),
     );
   } finally {
     if (signal.aborted && createdId) await sessionAction("end", { session_id: createdId }).catch(() => {});

@@ -1088,7 +1088,7 @@ export default {
     session_active: "Todavía hay una sesión en curso. Elige al mismo alumno para continuarla o cerrarla.",
     session_changed: "La sesión cambió en otra pestaña. Vuelve a elegir al alumno.",
     recovery_unavailable: "No pudimos comprobar la sesión. Espera un momento y vuelve a intentarlo.",
-    start_failed: "No se pudo empezar la sesión.",
+    start_failed: "No se pudo empezar la sesión. Vuelve a intentarlo en un momento.",
     offline: "No hay conexión a internet. Conéctate y vuelve a intentarlo.",
     mic_blocked: "El navegador bloqueó el micrófono. Permítelo y empieza otra vez.",
     answer: "Tu respuesta",

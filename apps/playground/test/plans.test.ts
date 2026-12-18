@@ -141,7 +141,8 @@ test("a full service is said as that, with how long to wait, and not as a platfo
     sessions = { status: 503, body, headers: { "Retry-After": "120" } };
     const failed = await post("session", { student_id: STUDENT, language: "es" }, FAMILY_TOKEN);
     assert.equal(failed.status, 502, JSON.stringify(body));
-    assert.equal((await failed.json()).error, "platform");
+    // Regression from #273. Even when the platform has a message, it does not belong in the family's reply.
+    assert.deepEqual(await failed.json(), { error: "platform" });
     assert.equal(failed.headers.get("retry-after"), null);
   }
 });

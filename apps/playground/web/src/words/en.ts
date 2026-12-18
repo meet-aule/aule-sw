@@ -977,7 +977,7 @@ export default {
     session_active: "There is still a session in progress. Choose the same student to continue it or close it.",
     session_changed: "The session changed in another tab. Choose the student again.",
     recovery_unavailable: "We could not check the session. Wait a moment and try again.",
-    start_failed: "The session could not be started.",
+    start_failed: "We couldn't start the session. Try again in a moment.",
     offline: "There is no internet connection. Connect and try again.",
     mic_blocked: "The browser blocked the microphone. Allow it and start again.",
     answer: "Your answer",

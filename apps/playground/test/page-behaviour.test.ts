@@ -67,9 +67,10 @@ type Recovery = { session_id: string };
 // --- Starting and carrying on a session from A05 -----------------------------------------------
 
 /** startSession and resumeSession with a platform the test answers; `events` is what they did, in order. */
-function lobby({ purpose = true, recoverable = null, answer = { ok: true, body: { session_id: "s1", token: "fixture" } }, closing }: {
+const joinDetails = { session_id: "s1", token: "fixture", serverUrl: "wss://example.invalid", expiresInSeconds: 60 };
+function lobby({ purpose = true, recoverable = null, answer = { ok: true, body: joinDetails }, closing }: {
   purpose?: boolean; recoverable?: Recovery | null; closing?: () => Promise<void>;
-  answer?: { ok: boolean; body: { session_id: string; token: string } | { error: string } };
+  answer?: { ok: boolean; body: unknown };
 } = {}) {
   const events: string[] = [];
   const $ = elements();
@@ -110,7 +111,7 @@ function lobby({ purpose = true, recoverable = null, answer = { ok: true, body: 
     endedMessage,
     endedOptions: () => ({}),
   };
-  const actions: { startSession(signal: AbortSignal): Promise<void>; resumeSession(signal: AbortSignal): Promise<void> } = runInNewContext(`${functionsSource(app, ["errorText", "startSession", "resumeSession"])}\n({ startSession, resumeSession })`, state);
+  const actions: { startSession(signal: AbortSignal): Promise<void>; resumeSession(signal: AbortSignal): Promise<void> } = runInNewContext(`${functionsSource(app, ["errorText", "joinable", "startSession", "resumeSession"])}\n({ startSession, resumeSession })`, state);
   return { state, events, $, ...actions };
 }
 
@@ -149,6 +150,46 @@ test("a close that takes a moment is not a silent wait: A05's status line says Â
   assert.equal(said, recoveryMessage("checking_title", "es"));
   assert.equal(page.$("recovery-note").textContent, "", "and the line is emptied once it has closed");
   assert.ok(page.events.includes("fetch api/session"));
+});
+
+// #273, #553. The browser and the platform speak through the page's own translated words.
+test("a broken start never opens a room or shows the platform's internal message", async () => {
+  for (const answer of [
+    { ok: false, body: { error: "platform", message: "upstream synthetic detail" } },
+    { ok: true, body: null }, { ok: true, body: {} }, { ok: true, body: { ...joinDetails, token: "" } },
+    { ok: true, body: { ...joinDetails, expiresInSeconds: 0 } },
+  ]) {
+    const { events, startSession } = lobby({ answer });
+    await startSession(new AbortController().signal);
+    assert.deepEqual(events, ["closed", "fetch api/session", `joinFailed ${t("session.start_failed")}`]);
+  }
+});
+
+test("only a valid reply can reopen a room or confirm it was closed", async () => {
+  for (const language of ["es", "en"]) {
+    let reply: unknown;
+    const action = runInNewContext(`${functionsSource(app, ["joinable", "sessionAction"])}\nsessionAction`, {
+      recoveryText: (key: string) => recoveryMessage(key, language),
+      fetch: async () => ({ ok: true, json: async () => reply }),
+    });
+    const body = { session_id: "s1" };
+    for (reply of [null, false, "upstream detail", {}, [], { token: "fixture" }, { available: true }]) {
+      for (const name of ["end", "resume"]) {
+        await assert.rejects(action(name, body), { message: recoveryMessage("failed", language) });
+      }
+    }
+    reply = { error: "session_active", message: "upstream detail" };
+    await assert.rejects(action("resume", body), { message: recoveryMessage("session_active", language) });
+    reply = { ...joinDetails, session_id: "other" };
+    await assert.rejects(action("resume", body), { message: recoveryMessage("failed", language) });
+    reply = joinDetails;
+    assert.equal(await action("resume", body), reply);
+    reply = { available: false };
+    assert.equal(await action("resume", body), reply);
+    assert.equal(await action("end", body), reply);
+    reply = { ended: true };
+    assert.equal(await action("end", body), reply);
+  }
 });
 
 test("a full service is said on the lobby, which stays as it is: the preview is kept and no room is joined", async () => {
