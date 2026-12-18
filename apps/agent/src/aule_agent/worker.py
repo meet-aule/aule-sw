@@ -24,6 +24,9 @@ from livekit.agents import (
     cli,
     room_io,
 )
+from livekit.agents import (
+    stt as speech,
+)
 from livekit.plugins import silero
 
 from . import (
@@ -65,6 +68,8 @@ from .reconnect import ReconnectGrace
 from .replies import reply
 from .safety import Audience, Gates, audience_of, build_gates, check_at_start
 from .script import Reply
+from .teacher import RPC as TEACHER_RPC
+from .teacher import TeacherHandoff
 from .timing import Timing
 from .tutor import Persona, Tutor, persona_from
 from .usage import Usage
@@ -167,6 +172,7 @@ async def enable_push_to_talk(
     gates: Gates | None = None,
     *,
     manual_flush: bool = False,
+    handoff: TeacherHandoff | None = None,
 ) -> None:
     """Hand turn-taking to the client's talk button. The attribute tells the page
     to show the hold-to-talk control; the RPCs it sends drive each turn: start on
@@ -184,7 +190,9 @@ async def enable_push_to_talk(
     # ends with the button held leaves its hold: the warnings then pass.
     quiet = quiet_idle_hearing()
 
-    async def start_turn(_: rtc.RpcInvocationData) -> str:
+    async def start_turn(data: rtc.RpcInvocationData) -> str:
+        if handoff and (result := handoff.button(data, "start")) is not None:
+            return result
         quiet.held(ctx, True)
         if timing is not None:
             timing.pressed()
@@ -206,7 +214,9 @@ async def enable_push_to_talk(
             hearing.hold_started()
         return "ok"
 
-    async def end_turn(_: rtc.RpcInvocationData) -> str:
+    async def end_turn(data: rtc.RpcInvocationData) -> str:
+        if handoff and (result := handoff.button(data, "end")) is not None:
+            return result
         quiet.held(ctx, False)
         if timing is not None:
             timing.released()
@@ -242,7 +252,9 @@ async def enable_push_to_talk(
                 timing.nothing_heard()
         return "ok"
 
-    async def cancel_turn(_: rtc.RpcInvocationData) -> str:
+    async def cancel_turn(data: rtc.RpcInvocationData) -> str:
+        if handoff and (result := handoff.button(data, "cancel")) is not None:
+            return result
         quiet.held(ctx, False)
         session.clear_user_turn()
         return "ok"
@@ -735,6 +747,40 @@ async def entrypoint(ctx: JobContext) -> None:
         taken=break_taken,
         primary=primary,
     )
+    handoff: TeacherHandoff | None = None
+    if (
+        platform
+        and platform.teacher_handoff
+        and not first_session
+        and audience == "child"
+        and settings.push_to_talk
+        and settings.gates_complete
+        and gates.checks_spoken
+    ):
+
+        def voice_hearing() -> speech.STT:
+            provider = build_stt(settings, stt_language)
+            provider.on("metrics_collected", usage.heard)
+            return provider
+
+        handoff = TeacherHandoff(
+            room=ctx.room,
+            session=session,
+            platform=platform,
+            gates=gates,
+            language=language,
+            hearing=voice_hearing,
+            context=lambda: tutor.chat_ctx.copy(),
+            present=pace.student_is_there,
+        )
+
+    def teacher_leads() -> bool:
+        return handoff is not None and handoff.paused
+
+    async def typed(_: AgentSession, event: room_io.TextInputEvent) -> None:
+        if not teacher_leads():
+            await tutor.typed(event.text)
+
     # The agent's own hop to LiveKit's server, for the log; the family's link
     # is what the page reports (``ClientLink``), and that goes with the session.
     link = Link()
@@ -832,10 +878,12 @@ async def entrypoint(ctx: JobContext) -> None:
 
         # In their own tasks: the reports do not wait for the tutor to speak.
         async def pause() -> None:
-            aside(pace.take_a_break())
+            if not teacher_leads():
+                aside(pace.take_a_break())
 
         async def written(lines: Reply) -> None:
-            aside(tutor.scripted_lines(lines))
+            if not teacher_leads():
+                aside(tutor.scripted_lines(lines))
 
         tasks.append(
             asyncio.create_task(
@@ -957,9 +1005,7 @@ async def entrypoint(ctx: JobContext) -> None:
             close_on_disconnect=audience != "child",
             # A typed message is judged like a spoken one. LiveKit's own
             # handler would hand it to the model unchecked.
-            text_input=room_io.TextInputOptions(
-                text_input_cb=lambda _, event: tutor.typed(event.text)
-            ),
+            text_input=room_io.TextInputOptions(text_input_cb=typed),
         ),
         # LiveKit would otherwise let anyone in the room drive the session:
         # send the model text that no gate reads, and read the tutor's
@@ -969,12 +1015,16 @@ async def entrypoint(ctx: JobContext) -> None:
     )
 
     async def show_work(_: rtc.RpcInvocationData) -> str:
+        if teacher_leads():
+            return "unavailable"
         # The page's button for showing work. It answers "ok" once the tutor
         # has an image to talk about and "no_frame" when the camera sent none.
         pace.student_spoke()
         return "ok" if await tutor.show_work() else "no_frame"
 
     async def show_photo(data: rtc.RpcInvocationData) -> str:
+        if teacher_leads():
+            return "unavailable"
         # A photo the student chose (contracts/photo): the payload is the id of
         # the byte stream it came in. "no_photo" when none such arrived.
         pace.student_spoke()
@@ -984,6 +1034,8 @@ async def entrypoint(ctx: JobContext) -> None:
         return "ok" if await tutor.show_work(photo) else "no_photo"
 
     async def answered(_: rtc.RpcInvocationData) -> str:
+        if teacher_leads():
+            return "unavailable"
         # The page sent the engine an answer the student typed. What the engine
         # wrote back comes with the next report, so the report is made now.
         pace.student_spoke()
@@ -1004,6 +1056,8 @@ async def entrypoint(ctx: JobContext) -> None:
     if readings is not None:
 
         async def homework(data: rtc.RpcInvocationData) -> str:
+            if teacher_leads():
+                return "unavailable"
             # What a screen asks about a photo of the homework, answered with
             # where its reading stands (contracts/homework). A payload that is
             # no request of the contract changes nothing, and nothing of it is
@@ -1024,6 +1078,8 @@ async def entrypoint(ctx: JobContext) -> None:
     if progressive_board:
 
         async def board_answer(data: rtc.RpcInvocationData) -> str:
+            if teacher_leads():
+                return "unavailable"
             # «Listo» on a drawing that takes an answer (contracts/board/answer.v1):
             # the tutor reads it against the drawing up, checks it and answers.
             pace.student_spoke()
@@ -1033,8 +1089,17 @@ async def entrypoint(ctx: JobContext) -> None:
         await ctx.room.local_participant.set_attributes({board.RPC: "1"})
     if settings.push_to_talk:
         await enable_push_to_talk(
-            ctx, session, timing, tutor, gates, manual_flush=hearing.capabilities.manual_flush
+            ctx,
+            session,
+            timing,
+            tutor,
+            gates,
+            manual_flush=hearing.capabilities.manual_flush,
+            handoff=handoff,
         )
+        if handoff:
+            ctx.room.local_participant.register_rpc_method(TEACHER_RPC, handoff.answer)
+            tasks.append(asyncio.create_task(handoff.run()))
     logger.info(
         "session started", extra={"audience": audience, "language": language, "surface": surface}
     )

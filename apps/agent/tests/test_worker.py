@@ -728,7 +728,8 @@ async def test_the_talk_button_is_told_whether_the_hearing_finalizes_only_when_a
     async def admit(ctx, settings, who, language, platform, observer=None):
         return Gates(), ""
 
-    async def push_to_talk(ctx, session, timing, hearing, gates, *, manual_flush):
+    async def push_to_talk(ctx, session, timing, hearing, gates, *, manual_flush, handoff):
+        assert handoff is None
         told.append((isinstance(hearing, Tutor), manual_flush))
 
     provider = SimpleNamespace(on=lambda event, callback: None)
@@ -793,7 +794,8 @@ async def test_a_session_is_heard_through_its_familys_hearing_when_the_worker_ca
     async def admit(ctx, settings, who, language, platform, observer=None):
         return Gates(), ""
 
-    async def push_to_talk(ctx, session, timing, hearing, gates, *, manual_flush):
+    async def push_to_talk(ctx, session, timing, hearing, gates, *, manual_flush, handoff):
+        assert handoff is None
         told.append(manual_flush)
 
     provider = SimpleNamespace(on=lambda event, callback: None)
@@ -1329,3 +1331,4 @@ async def test_a_press_gets_the_gates_connections_ready_without_waiting_for_them
         assert await room.local_participant.rpcs["start_turn"](None) == "ok"
         await started.wait()
     release.set()
+    assert await room.local_participant.rpcs["cancel_turn"](None) == "ok"
