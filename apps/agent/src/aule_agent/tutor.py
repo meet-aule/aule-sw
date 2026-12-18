@@ -1297,7 +1297,7 @@ class Tutor(Agent):
         timing: Timing | None = None,
         early_reply: bool = False,
         voice: tts.TTS | None = None,
-        tutor_mascot: str | None = None,
+        voice_pitch: float = 0.0,
         voice_ahead: bool = False,
         offer: Offer | None = None,
         board_exchange: board.Exchange | None = None,
@@ -1426,7 +1426,7 @@ class Tutor(Agent):
         # tool works, made once, and with `voice_ahead` the first sentence of
         # the reply the output gate is judging.
         self._voice = voice
-        self._tutor_mascot = tutor_mascot
+        self._voice_pitch = voice_pitch
         self._lines_voiced: dict[str, list[rtc.AudioFrame]] = {}
         self._held: HeldVoice | None = None
         # How often each was said, and how often a sentence was not (counts only).
@@ -3706,7 +3706,7 @@ class Tutor(Agent):
             held, frames = None, Agent.default.tts_node(self, _then(start, chunks), model_settings)
         first = True
         async with contextlib.aclosing(frames):  # type: ignore[type-var]
-            async for frame in mascot_voice.spoken(frames, self._tutor_mascot):
+            async for frame in mascot_voice.spoken(frames, self._voice_pitch):
                 if first:
                     first = False
                     if held is not None and held.first_audio is not None:

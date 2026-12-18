@@ -13,6 +13,7 @@ from livekit.agents.job import DEFAULT_PARTICIPANT_KINDS
 from livekit.agents.utils.participant import wait_for_participant
 
 from aule_agent import worker
+from aule_agent.config import Settings
 from aule_agent.observability import Observability
 from aule_agent.platform import Platform
 from aule_agent.worker import someone_joined
@@ -234,6 +235,50 @@ async def test_nothing_is_started_or_said_before_the_person_is_in_the_room(happe
         await cleanup()
     assert happened[-1] == ("POST", "/v1/agent/session/end", happened[-1][2])
     assert happened.count(started) == 1
+
+
+@pytest.mark.parametrize(
+    "language,choice,expected,pitch",
+    [
+        ("es", "mascot", "aai-danisa", 1.125),
+        ("es", "aai-ainhoa", "aai-ainhoa", 2.25),
+        ("es", "aai-dalma", "aai-dalma", 2.25),
+        ("es", None, None, 2.25),
+        ("es", "aai-untrusted", None, 2.25),
+        ("en", None, "aai-selena", 1.125),
+    ],
+)
+async def test_the_room_uses_the_character_or_staff_voice(
+    happened, monkeypatch, language, choice, expected, pitch
+):
+    for key in ("LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "ASSEMBLYAI_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.setenv(key, "synthetic")
+    monkeypatch.setenv("LIVEKIT_URL", "ws://localhost:7880")
+    monkeypatch.setenv("AULE_STT", "assemblyai")
+    monkeypatch.setenv("AULE_TTS", "assemblyai")
+    monkeypatch.delenv("AULE_ASSEMBLYAI_VOICE_ES", raising=False)
+    monkeypatch.delenv("AULE_TTS_VOICE", raising=False)
+    monkeypatch.setattr(worker, "Settings", Settings)
+    build = Mock(return_value=Service())
+    tutor = Mock(wraps=worker.Tutor)
+    monkeypatch.setattr(worker, "build_tts", build)
+    monkeypatch.setattr(worker, "Tutor", tutor)
+    ctx = Job(happened)
+    fields = json.loads(ctx.job.metadata)
+    fields.update(language=language, tutor_mascot="cuy")
+    if choice:
+        fields["spanish_tutor_voice"] = choice
+    ctx.job.metadata = json.dumps(fields)
+    task = asyncio.create_task(worker.entrypoint(ctx))
+    await waiting_for_someone(ctx)
+    ctx.room.emit("participant_active", PERSON)
+    await asyncio.wait_for(task, timeout=5)
+    settings, spoken = build.call_args.args
+    assert spoken == language
+    assert (settings.assemblyai_voice_es if language == "es" else settings.tts_voice) == expected
+    assert tutor.call_args.kwargs["voice_pitch"] == pitch
+    for cleanup in ctx.cleanups:
+        await cleanup()
 
 
 @pytest.mark.parametrize("linked", [True, False], ids=["platform", "no platform"])

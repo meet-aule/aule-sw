@@ -5,6 +5,7 @@ import pytest
 from aule_agent.config import (
     DEFAULT_SPANISH_TUTOR_VOICE,
     SPANISH_TUTOR_VOICES,
+    VOICE_BY_CHARACTER,
     ConfigError,
     Settings,
     build_commit,
@@ -107,10 +108,15 @@ def test_assemblyai_speaks_with_the_key_it_also_hears_with():
     assert settings.tts == "assemblyai"
 
 
-def test_the_worker_accepts_the_team_console_voices_and_uses_its_default():
+def test_the_team_console_default_is_a_mode_and_never_a_provider_id():
     catalog = json.loads((contracts_dir() / "speech/spanish-tutor-voices.json").read_text())
-    assert set(SPANISH_TUTOR_VOICES) == {voice["id"] for voice in catalog["voices"]}
-    assert DEFAULT_SPANISH_TUTOR_VOICE == catalog["default"]
+    assert catalog["default"] == VOICE_BY_CHARACTER
+    assert {voice["id"] for voice in catalog["voices"]} == {
+        VOICE_BY_CHARACTER,
+        *SPANISH_TUTOR_VOICES,
+    }
+    assert DEFAULT_SPANISH_TUTOR_VOICE in SPANISH_TUTOR_VOICES
+    assert VOICE_BY_CHARACTER not in SPANISH_TUTOR_VOICES
 
 
 def test_invalid_spanish_voice_is_reported_when_assemblyai_is_the_voice_provider():

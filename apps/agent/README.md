@@ -13,7 +13,7 @@ Design notes, measurements and history that are not needed to build, run, test o
 | `answers` | What of a child's turn goes to the platform's exercise checker, and in what form; pure, no IO |
 | `claims` | A learner's own arithmetic, verified exactly while nothing is registered with the checker: the results they give for operations they wrote, and a number that is the result of an operation at hand; pure, no IO |
 | `tutor` | The tutor's instructions, and where the gates and the camera plug into a turn |
-| `mascot_voice` | Adjusts the pitch of outgoing tutor speech for each mascot while keeping the team's base voice, original pace and word timings. Missing or unknown mascot IDs leave the audio unchanged. |
+| `mascot_voice` | Picks a fixed AssemblyAI voice per character and language at room start, then shifts pitch without changing word timing. Missing or unknown characters keep the original audio. Portuguese is available for synthesis tests only. |
 | `prompts` | Canonical English tutor policy, optional capability rules and the final output-language rule; see the [prompt inventory](PROMPTS.md) |
 | `safety` | Who a session is for, and the two safety gates of [ARCHITECTURE.md](../../ARCHITECTURE.md) run together on every turn |
 | `moderation`, `jev_moderation` | Content moderation for student text, tutor replies and photos |
@@ -397,8 +397,8 @@ Environment variables; `.env.example` at the repository root lists them all.
 | `AULE_JEV_IMAGES` | `0` (default) or `1` for isolated synthetic tests with `AULE_MODERATION=jev`. |
 | `TYPESAFE_API_KEY` | Physical safety and, when selected, Jev moderation. |
 | `POSTHOG_API_KEY`, `POSTHOG_HOST` | Optional AI observability: a PostHog project token (`phc_…`) and `https://eu.i.posthog.com`, both or neither |
-| `AULE_TTS_VOICE` | Optional voice ID for all languages of the selected TTS provider. With no explicit choice, AssemblyAI uses Dalma in Spanish and its plugin default in English. |
-| `AULE_ASSEMBLYAI_VOICE_ES` | Optional Spanish AssemblyAI voice for the worker, `aai-dalma` or `aai-ainhoa`. A linked session first uses a recognized `spanish_tutor_voice` from its platform dispatch. For an absent or unknown team choice the worker uses this variable, then `AULE_TTS_VOICE`, then Dalma. English and other providers use their usual voice. |
+| `AULE_TTS_VOICE` | Fallback voice for the selected provider. Linked English AssemblyAI rooms use the chosen character's voice when available. |
+| `AULE_ASSEMBLYAI_VOICE_ES` | Spanish AssemblyAI fallback. The platform sends `mascot` for character voices or fixes `aai-dalma` or `aai-ainhoa` for everyone. Without a matching voice, the worker uses this setting, then `AULE_TTS_VOICE`, then Dalma. |
 | `AULE_LLM_MODEL` | Default `claude-haiku-5-5`, as in production, with thinking disabled for tutor replies. `claude-sonnet-5-5` is also set up to speak, thinking only between tool calls. |
 | `AULE_LANGUAGE` | `es` (default) or `en`; a session can ask for the other |
 | `AULE_SESSION_MAX_MINUTES` | Optional worker ceiling in minutes (1–120). A session the platform opened ends at its own `limit_minutes` when that is shorter ([When a session ends](#when-a-session-ends)). Without an override, a platform-dispatched primary session uses its own limit. Other sessions default to 15 minutes. The platform reads the same setting, and with its `AULE_FIRST_HOUR_MINUTES` does not start unless this is set to at least as many minutes. |
