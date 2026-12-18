@@ -755,7 +755,7 @@ async def entrypoint(ctx: JobContext) -> None:
         and audience == "child"
         and settings.push_to_talk
         and settings.gates_complete
-        and gates.checks_spoken
+        and gates.complete
     ):
 
         def voice_hearing() -> speech.STT:

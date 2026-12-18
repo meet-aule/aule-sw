@@ -85,9 +85,12 @@ class TeacherHandoff:
     def button(self, data: rtc.RpcInvocationData, action: str) -> str | None:
         """The AI must never commit a turn meant for the teacher."""
         if not self.paused:
-            return None
+            # An ordinary AI turn has an empty payload. A delayed teacher turn
+            # cannot accidentally start or commit a new conversation with AI.
+            return "unavailable" if data.payload else None
         if (
-            self._link is None
+            data.payload != self._call
+            or self._link is None
             or not self._live()
             or not self._learner
             or self._learner.identity != data.caller_identity
@@ -97,7 +100,7 @@ class TeacherHandoff:
         return "ok"
 
     async def answer(self, data: rtc.RpcInvocationData) -> str:
-        if len(data.payload) > 128:
+        if not isinstance(data.payload, str) or len(data.payload) > 128:
             return "unavailable"
         try:
             command = json.loads(data.payload)
@@ -117,7 +120,7 @@ class TeacherHandoff:
             if command["action"] == "leave":
                 await self._finish()
                 return "ok"
-            if command["action"] != "accept" or self.paused:
+            if command["action"] != "accept" or self.paused or not self.gates.complete:
                 return "unavailable"
             try:
                 async with asyncio.timeout(6):
@@ -188,12 +191,9 @@ class TeacherHandoff:
             if link:
                 with contextlib.suppress(Exception):
                     await link.close()
-            if call:
+            if call and notify:
                 with contextlib.suppress(Exception):
-                    await self._announce("")
-                if notify:
-                    with contextlib.suppress(Exception):
-                        await self.platform.teacher({"action": "leave", "call": call})
+                    await self.platform.teacher({"action": "leave", "call": call})
         finally:
             if self._previous:
                 microphone, speaker, captions = self._previous
@@ -209,6 +209,10 @@ class TeacherHandoff:
                         setter(enabled)
                 self._previous = None
                 self.present()
+            if call:
+                # The browser can immediately start a fresh AI turn on reset.
+                with contextlib.suppress(Exception):
+                    await self._announce("")
 
     async def _poll(self) -> None:
         if self._call and (not self._linked() or (self.paused and not self._live())):
@@ -230,10 +234,15 @@ class TeacherHandoff:
         result = await self.platform.teacher(command)
         if not isinstance(result, dict) or result.get("state") == "idle":
             if self._call:
-                await self._finish(notify=False)
+                await self._finish(notify=not isinstance(result, dict))
             return
         call = _call(result.get("call"))
-        if not call or learner is not self._participant() or self._call not in (None, call):
+        if (
+            not call
+            or learner is not self._participant()
+            or self._call not in (None, call)
+            or set(result) - {"state", "call", "audio"}
+        ):
             await self._finish()
             return
         if result.get("state") == "pending" and not self.paused and "audio" not in result:

@@ -3,17 +3,19 @@
 import asyncio
 import base64
 import contextlib
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator
 
 from livekit import rtc
 from livekit.agents import llm, stt
 
+from .moderation import Decision
 from .safety import Gates
 
 RATE = 16_000
 MAX_BYTES = RATE * 2 * 10
 BLOCK = RATE * 2 // 50  # 20 ms
 MAX_WAIT = 8.0
+type Pending = asyncio.Queue[tuple[float, bytes]]
 
 
 def decode(audio: object) -> bytes:
@@ -35,7 +37,7 @@ def frames(audio: bytes) -> Iterator[rtc.AudioFrame]:
         yield rtc.AudioFrame(data, RATE, 1, len(data) // 2)
 
 
-async def _events(hearing: stt.STT, audio: bytes) -> AsyncIterator[stt.SpeechEvent]:
+async def _events(hearing: stt.STT, audio: bytes) -> AsyncGenerator[stt.SpeechEvent]:
     if not hearing.capabilities.streaming:
         yield await hearing.recognize(buffer=list(frames(audio)))
         return
@@ -52,17 +54,19 @@ async def _events(hearing: stt.STT, audio: bytes) -> AsyncIterator[stt.SpeechEve
 async def recognize(hearing: stt.STT, audio: bytes) -> str:
     words: list[str] = []
     interim = False
-    async for event in _events(hearing, audio):
-        if event.type == stt.SpeechEventType.INTERIM_TRANSCRIPT:
-            interim = True
-        if event.type == stt.SpeechEventType.FINAL_TRANSCRIPT:
-            if not event.alternatives or not isinstance(event.alternatives[0].text, str):
-                return ""
-            text = event.alternatives[0].text.strip()
-            if not text:
-                return ""
-            words.append(text)
-            interim = False
+    # Leaving on a malformed final must close the stream synchronously.
+    async with contextlib.aclosing(_events(hearing, audio)) as events:
+        async for event in events:
+            if event.type == stt.SpeechEventType.INTERIM_TRANSCRIPT:
+                interim = True
+            if event.type == stt.SpeechEventType.FINAL_TRANSCRIPT:
+                if not event.alternatives or not isinstance(event.alternatives[0].text, str):
+                    return ""
+                text = event.alternatives[0].text.strip()
+                if not text:
+                    return ""
+                words.append(text)
+                interim = False
     return "" if interim else " ".join(words)
 
 
@@ -95,8 +99,8 @@ class VoiceLink:
         self._stream: rtc.AudioStream | None = None
         self._publication: rtc.LocalTrackPublication | None = None
         self._held: bytearray | None = None
-        self._incoming: asyncio.Queue[bytes] = asyncio.Queue(maxsize=1)
-        self._outgoing: asyncio.Queue[bytes] = asyncio.Queue(maxsize=1)
+        self._incoming: Pending = asyncio.Queue(maxsize=1)
+        self._outgoing: Pending = asyncio.Queue(maxsize=1)
         self._closed = False
 
     async def open(self) -> None:
@@ -162,44 +166,57 @@ class VoiceLink:
         if self._live():
             self._enqueue(self._incoming, decode(audio))
 
-    def _enqueue(self, queue: asyncio.Queue[bytes], audio: bytes) -> None:
+    def _enqueue(self, queue: Pending, audio: bytes) -> None:
         try:
-            queue.put_nowait(audio)
+            queue.put_nowait((asyncio.get_running_loop().time(), audio))
         except asyncio.QueueFull:
             self._fail()
+
+    async def _phrase(self, student: bool, audio: bytes) -> None:
+        # Keep the recognized words and message local to this one check. No
+        # audio, text or chat message stays in a worker waiting for another turn.
+        async with asyncio.timeout(MAX_WAIT):
+            if not self.gates.complete:
+                self._fail()
+                return
+            text = await recognize(self.hearing, audio)
+            if not text or not self._live():
+                return
+            if student:
+                message = llm.ChatMessage(role="user", content=[text])
+                decision = await self.gates.heard(self.context(), message)
+            else:
+                decision = await self.gates.spoken(text)
+            if not isinstance(decision, Decision):
+                self._fail()
+                return
+            if not decision.allowed:
+                self._fail(decision.reply or "unavailable")
+                return
+            if not self._live():
+                return
+            if student:
+                if not await self.deliver(encode(audio)):
+                    self._fail()
+                return
+            self.present()
+        assert self._source is not None
+        async with asyncio.timeout(len(audio) / (2 * RATE) + 1):
+            for frame in frames(audio):
+                if not self._live():
+                    return
+                await self._source.capture_frame(frame)
 
     async def _relay(self, *, student: bool) -> None:
         queue = self._outgoing if student else self._incoming
         try:
             while self._live():
-                audio = await queue.get()
-                async with asyncio.timeout(MAX_WAIT):
-                    text = await recognize(self.hearing, audio)
-                    if not text or not self._live():
-                        continue
-                    if student:
-                        message = llm.ChatMessage(role="user", content=[text])
-                        decision = await self.gates.heard(self.context(), message)
-                    else:
-                        decision = await self.gates.spoken(text)
-                    if not decision.allowed:
-                        self._fail(decision.reply or "unavailable")
-                        return
-                    if not self._live():
-                        return
-                    if student:
-                        if not await self.deliver(encode(audio)):
-                            self._fail()
-                            return
-                    else:
-                        self.present()
-                if not student:
-                    assert self._source is not None
-                    for frame in frames(audio):
-                        if not self._live():
-                            return
-                        await self._source.capture_frame(frame)
-                del audio, text
+                enqueued, audio = await queue.get()
+                if asyncio.get_running_loop().time() - enqueued > MAX_WAIT:
+                    self._fail()
+                    return
+                await self._phrase(student, audio)
+                del audio
         except Exception:
             self._fail()
 
