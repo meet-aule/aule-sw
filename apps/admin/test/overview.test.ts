@@ -81,7 +81,7 @@ test("the pilot's weeks add up their links, the links add up over the weeks, and
   assert.equal(page.$("pilot").hidden, false);
   assert.equal(page.$("pilot-zone").textContent, "en hora de Perú");
   assert.deepEqual(rows(page.$("weeks")), [
-    ["Semana del 23 nov.", "todos", "4", "3 (75 %)", "2 (50 %)", "1 de 1 (100 %)", "—", "0 de 1 (0 %)"],
+    ["Semana del 23 nov.", "Todos los enlaces", "4", "3 (75 %)", "2 (50 %)", "1 de 1 (100 %)", "—", "0 de 1 (0 %)"],
     ["", "cesar", "3", "2 (67 %)", "2 (67 %)", "1 de 1 (100 %)", "—", "0 de 1 (0 %)"],
     ["", "sin enlace", "1", "1 (100 %)", "0 (0 %)", "—", "—", "—"],
     ["Semana del 16 nov.", "colegio-2", "2", "2 (100 %)", "2 (100 %)", "1 de 2 (50 %)", "—", "1 de 2 (50 %)"],
@@ -95,6 +95,27 @@ test("the pilot's weeks add up their links, the links add up over the weeks, and
   assert.equal(page.$("fraction-transfer").hidden, false);
   assert.deepEqual(figures(page.$("transfer-figures")).map(([value]) => value), ["1 de 3 (33 %)", "3 de 4 (75 %)", "1", "2"]);
   assert.equal(page.$("pilot-message").hidden, true);
+});
+
+test("the pilot separates completed trials, purchases and second months by week and by link", async () => {
+  const cohorts = WEEKLY.cohorts.map((row, index) => ({
+    ...row,
+    trial_completed: [2, 1, 1][index],
+    paid: [1, 0, 2][index],
+    first_month_over: [0, 0, 2][index],
+    renewed: [0, 0, 1][index],
+  }));
+  const answer = platform({ "/api/metrics/weekly": { status: 200, body: { ...WEEKLY, cohorts } } });
+  const page = await open("/", { answer });
+  assert.deepEqual(figures(page.$("outcome-figures")).map(([value]) => value), ["4 de 6 (67 %)", "3 de 6 (50 %)", "1 de 2 (50 %)"]);
+  assert.deepEqual(rows(page.$("weeks"))[0].slice(-3), ["3 (75 %)", "1 (25 %)", "—"]);
+  assert.deepEqual(rows(page.$("sources"))[1].slice(-3), ["1 (50 %)", "2 (100 %)", "1 de 2 (50 %)"]);
+  assert.doesNotMatch(page.$("pilot").textContent, /Con plan/);
+  const english = await open("/", { search: "?lang=en", answer });
+  assert.equal(rows(english.$("weeks"))[0][1], "All links");
+  assert.match(english.$("outcome-figures").textContent, /1 of 2 \(50%\)/);
+  assert.match(english.$("pilot").textContent, /Second month/);
+  assert.equal(english.window.document.querySelectorAll("#pilot [role=region][tabindex='0']").length, 2);
 });
 
 test("an older platform, a zone of its own and no families yet are each said", async () => {

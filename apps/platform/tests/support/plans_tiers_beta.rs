@@ -101,6 +101,7 @@ async fn staff_can_fix_the_duration_of_one_familys_new_sessions(pool: PgPool) {
     assert_eq!(lengths(&app, &restored).await, (20, 30));
 }
 
+// The weekly quota from #156 must respect the same exclusions as the minute cap in #443.
 #[sqlx::test(migrations = false)]
 async fn weekly_quota_only_charges_the_familys_valid_sessions(pool: PgPool) {
     aule_platform::migrate(&pool).await.unwrap();
