@@ -1212,6 +1212,7 @@ export default {
     send: "Enviar",
     again: "Tomar otra",
     retry: "Intentar otra vez",
+    preparing: "Preparando la foto…",
     sending: "Enviando la foto…",
     sent: "Listo. Mira la pantalla.",
     failed: "No se pudo enviar la foto.",

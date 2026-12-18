@@ -138,6 +138,8 @@ test("a photo goes the right way up, no side over 1024 and without its Exif, wit
   await expect(page.getByRole("status")).toHaveText("Listo. Mira la pantalla.");
   await expect(page.getByRole("button")).toHaveText(["Tomar otra"]);
   await expect(preview).toBeHidden();
+  // Regression: #601. A hidden canvas still held the image after a successful send.
+  await expect(page.locator("#photo-preview")).toHaveJSProperty("width", 0);
 
   expect(sent).toHaveLength(1);
   const [first] = sent;
@@ -196,7 +198,7 @@ test("while a photo is on its way the buttons take no press, and the keyboard ke
 });
 
 test("a code that expired, was spent or never was says to scan the new one, and offers nothing else", async ({ page }) => {
-  await photosTo(page, () => 401);
+  const sent = await photosTo(page, () => 401);
   const photo = await cameraPhoto(page);
   await page.goto(`foto#${CODE}`);
   await take(page, photo);
@@ -204,6 +206,78 @@ test("a code that expired, was spent or never was says to scan the new one, and 
   await expect(page.getByRole("status")).toHaveText("Este código ya venció. Escanea el nuevo en la pantalla.");
   await expect(page.getByRole("button")).toHaveCount(0);
   await expect(page.getByRole("img", { name: "La foto de tu tarea" })).toBeHidden();
+  await expect(page.locator("#photo-preview")).toHaveJSProperty("width", 0);
+  await page.locator("#photo-retry").dispatchEvent("click");
+  expect(sent).toHaveLength(1);
+});
+
+// Regression: #601. Scanning a second QR in this tab only changed the fragment.
+// The old picture and the original recipient both stayed selected.
+test("a new code in this tab starts empty and sends only a new selection to the new screen", async ({ page }) => {
+  const sent = await photosTo(page);
+  const photo = await cameraPhoto(page);
+  await page.goto(`foto#${CODE}`);
+  await take(page, photo);
+  await expect(page.locator("#photo-send")).toBeVisible();
+  const next = "Synthetic_code-9876543";
+  await page.evaluate(code => { location.hash = code; }, next);
+  await expect(page.getByRole("button")).toHaveText(["Abrir la cámara"]);
+  await expect(page.locator("#photo-preview")).toHaveJSProperty("width", 0);
+  await page.locator("#photo-send").dispatchEvent("click");
+  await take(page, photo);
+  await page.getByRole("button", { name: "Enviar" }).click();
+  await expect(page.getByRole("status")).toHaveText("Listo. Mira la pantalla.");
+  expect(sent.map(request => request.headers.authorization)).toEqual([`Bearer ${next}`]);
+});
+
+// A synthetic delay between drawing the replacement and producing its JPEG.
+async function holdEncoding(page: Page) {
+  await page.evaluate(() => {
+    const encode = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (...args) {
+      HTMLCanvasElement.prototype.toBlob = encode;
+      Object.assign(window, { finishPhoto: () => encode.apply(this, args) });
+    };
+  });
+}
+
+// Regression: #601. «Enviar» still sent the previous photo while the new JPEG was encoding.
+test("replacing a photo retires the first send button until the new file is ready", async ({ page }) => {
+  const sent = await photosTo(page);
+  const photo = await cameraPhoto(page);
+  await page.goto(`foto#${CODE}`);
+  await take(page, photo);
+  await expect(page.locator("#photo-send")).toBeVisible();
+  await holdEncoding(page);
+  await take(page, photo, "Tomar otra");
+  await page.waitForFunction(() => "finishPhoto" in window);
+  await expect(page.locator("#photo-send")).toBeHidden();
+  await expect(page.getByRole("status")).toHaveText("Preparando la foto…");
+  await page.locator("#photo-send").dispatchEvent("click");
+  await page.evaluate(() => (window as typeof window & { finishPhoto(): void }).finishPhoto());
+  await expect(page.locator("#photo-send")).toBeVisible();
+  expect(sent).toHaveLength(0);
+  await page.locator("#photo-send").click();
+  await expect(page.getByRole("status")).toHaveText("Listo. Mira la pantalla.");
+  expect(sent).toHaveLength(1);
+});
+
+// Regression: #601. A cached page could bring back the previous preview, including after a late encode.
+test("leaving before encoding finishes clears the picture even on a page restored from cache", async ({ page }) => {
+  const sent = await photosTo(page);
+  const photo = await cameraPhoto(page);
+  await page.goto(`foto#${CODE}`);
+  await holdEncoding(page);
+  await take(page, photo);
+  await page.waitForFunction(() => "finishPhoto" in window);
+  await page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    (window as typeof window & { finishPhoto(): void }).finishPhoto();
+  });
+  await expect(page.locator("#photo-preview")).toHaveJSProperty("width", 0);
+  await expect(page.getByRole("button")).toHaveText(["Abrir la cámara"]);
+  expect(sent).toHaveLength(0);
 });
 
 test("opened with no code, the page says to scan the screen's and opens no camera", async ({ page }) => {

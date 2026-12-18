@@ -1094,6 +1094,7 @@ export default {
     send: "Send",
     again: "Take another",
     retry: "Try again",
+    preparing: "Preparing the photo…",
     sending: "Sending the photo…",
     sent: "Done. Look at the screen.",
     failed: "The photo could not be sent.",
