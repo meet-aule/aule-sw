@@ -548,6 +548,7 @@ mod tests {
         );
     }
 
+    // Regression: #701. A second request for help used to repeat the first hint.
     #[test]
     fn repeated_help_changes_the_explanation_without_counting_a_wrong_answer() {
         for (expression, language, said) in [
