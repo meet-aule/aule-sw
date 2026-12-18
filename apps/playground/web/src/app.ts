@@ -3752,6 +3752,8 @@ $("pets").addEventListener("keydown", (event) => {
 // reload left open, or one that closed since) has not asked what a new
 // session is for: SE00 asks it, in A05's place, before any session is asked for.
 async function startSession(signal: AbortSignal) {
+  // Keep this room's voice in sync with its face even if the profile save is still pending.
+  const tutor_mascot = worn;
   $("transcript").replaceChildren();
   following = true;
   lines.clear();
@@ -3783,7 +3785,7 @@ async function startSession(signal: AbortSignal) {
     const response = await fetch("api/session", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Aule-Browser": browserNote() },
-      body: JSON.stringify(sessionRequest()),
+      body: JSON.stringify({ ...sessionRequest(), tutor_mascot }),
     });
     if (!response.ok) {
       const body: SessionError = await response.json();

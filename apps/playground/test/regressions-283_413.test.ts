@@ -104,7 +104,7 @@ test("a session started with no internet says there is no connection", async () 
       CLOSING_NOTE_MS: 1, setTimeout, clearTimeout, closing: async () => undefined,
       write: (target: ReturnType<typeof element>, text: string) => { target.textContent = text; }, recoveryText: (key: string) => key,
       fetch: async () => { throw new TypeError("Failed to fetch"); },
-      browserNote: () => "test", sessionRequest: () => ({ student_id: "student" }), startError: () => undefined, t,
+      browserNote: () => "test", sessionRequest: () => ({ student_id: "student" }), worn: "cuy", startError: () => undefined, t,
       stopPreview() {}, join: async () => assert.fail("no room without a session"),
       joinFailed: (line: string) => failed.push(line), navigator: { onLine },
       sessionAction: async () => ({}), showMessage() {}, sessionLanguage: () => "es",

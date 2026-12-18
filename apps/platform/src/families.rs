@@ -180,9 +180,8 @@ pub fn school_methods_offered(methods: &Methods) -> Value {
     }])
 }
 pub const TUTOR_PERSONAS: [&str; 4] = ["calido", "jugueton", "aventurero", "tranquilo"];
-/// The animals the tutor can look like on the family's screen, the cuy first
-/// and by default. Only the picture changes: the tutor is still called and
-/// still talks as the family set it.
+/// Each animal has a face and a voice pitch. The cuy is the default.
+/// The tutor's name and teaching persona remain the family's choice.
 pub const TUTOR_MASCOTS: [&str; 10] =
     ["cuy", "rex", "miso", "hop", "bao", "axolotl", "spinosaurus", "velociraptor", "hummingbird", "platypus"];
 /// What a guardian can be to a child: FHIR R4's `RelatedPerson.relationship`,
