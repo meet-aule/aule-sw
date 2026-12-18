@@ -3,7 +3,7 @@ import type { Billing, SaleTier } from "./api.ts";
 import { $, call } from "./students.ts";
 import { current, getAccount, onAccount, onHide, onShow } from "./screens.ts";
 import { language, locale, onLanguage, t } from "./i18n.ts";
-import { tierWords } from "./steps.ts";
+import { planLine, tierWords } from "./steps.ts";
 import { openedFromApp } from "./in-app.ts";
 
 const panel = $("billing-panel");
@@ -82,8 +82,11 @@ function draw() {
   if (state.waitlist) message("waitlist");
   else if (state.free_access) message("free");
   else if (included) message("included");
-  else if (freeTier) $("billing-state").textContent = t("billing.free_plan", { name: freeTier.name });
-  else if (state.paid_until && !["authorized", "paused"].includes(status)) {
+  else if (freeTier) {
+    $("billing-state").textContent = plan?.allowed != null || plan?.minutes_allowed != null
+      ? planLine(plan, language()).text
+      : t("billing.free_plan", { name: freeTier.name });
+  } else if (state.paid_until && !["authorized", "paused"].includes(status)) {
     const date = new Date(state.paid_until).toLocaleDateString(locale());
     $("billing-state").textContent = t("billing.paid_until", { date });
   } else if (!state.available) message("unavailable");

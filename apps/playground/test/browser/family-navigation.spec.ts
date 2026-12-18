@@ -34,7 +34,7 @@ test("the sidebar keeps each page's address, the keyboard's focus and the browse
   await page.route("**/api/billing", (route) => route.fulfill({ json: { available: false } }));
   await page.goto("./?lang=es&page=account");
   const nav = page.getByRole("navigation", { name: "Familia" });
-  const billing = page.locator('[data-family-page="billing"]');
+  const billing = page.locator('#family-links [data-family-page="billing"]');
   const account = page.locator('[data-family-page="account"]');
   await expect(account).toHaveAttribute("aria-current", "page");
   await expect(page.locator("#account-title")).toBeFocused();
@@ -114,7 +114,7 @@ test("a link to a family page opened signed out shows the sign-in alone, and lea
 test("signing out from the sidebar takes the account page off the address, so the next sign-in starts at the students", async ({ page }) => {
   await signedIn(page);
   await page.goto("./?page=account&lang=es");
-  await page.locator("#profile summary").click();
+  await openLinks(page);
   await page.locator("#family-sidebar").getByRole("button", { name: "Salir de la cuenta" }).click();
   await expect(page.locator("#p01-title")).toBeVisible();
   await expect(page.locator("#family-sidebar")).toBeHidden();
@@ -128,11 +128,10 @@ test("the sidebar changes language with the account and signs out from home by k
   await signedIn(page);
   await page.goto("./?page=account&lang=es");
   const sidebar = page.locator("#family-sidebar");
-  const trigger = sidebar.locator("#profile summary");
-  await trigger.press("Enter");
-  await expect(sidebar.getByRole("button", { name: "Salir de la cuenta" })).toBeVisible();
+  const exit = sidebar.locator("#sign-out");
+  await openLinks(page);
+  await expect(exit).toHaveAccessibleName("Salir de la cuenta");
   await page.keyboard.press("Escape");
-  await expect(trigger).toBeFocused();
   await page.locator("#account [data-language] summary").click();
   await page.locator('#account [data-code="en"]').click();
   await expect(page.locator("#account-title")).toHaveText("My account");
@@ -143,19 +142,15 @@ test("the sidebar changes language with the account and signs out from home by k
     await page.keyboard.press(tab(browserName));
     await expect(sidebar.getByRole("link", { name: "Home", exact: true })).toBeFocused();
   } else {
-    await trigger.focus();
+    await exit.focus();
     await page.keyboard.press("Shift+" + tab(browserName));
-    await expect(page.locator("#home-docs")).toBeFocused();
-    if (page.viewportSize()!.width < 1024) {
-      await expect(page.locator("#family-hint")).toBeVisible();
-      await expect(page.locator("#family-hint")).toHaveText("Documentation");
-    } else {
-      await expect(page.locator("#home-docs span").first()).toBeInViewport();
-    }
+    await expect(sidebar.getByRole("link", { name: "Account" })).toBeFocused();
+    await expect(page.locator("#family-hint")).toHaveText("Account");
+    await expect(page.locator("#family-hint")).toBeVisible();
   }
   await sidebar.getByRole("link", { name: "Home", exact: true }).click();
   await expect(page.locator("#home-title")).toBeVisible();
-  await trigger.press("Space");
+  await openLinks(page);
   await sidebar.getByRole("button", { name: "Sign out" }).press("Enter");
   await expect(page.locator("#p01-title")).toBeVisible();
   await expect(sidebar).toBeHidden();
@@ -169,20 +164,19 @@ test("the sidebar names each icon on hover or keyboard focus and Escape dismisse
   await page.goto("./?lang=es&page=account");
   const rail = page.locator("#family-sidebar");
   const hint = rail.locator("#family-hint");
-  const items = rail.locator("nav a, #profile summary");
-  const labels = ["Inicio", "Pagos", "Cuenta", "Documentación", "Panel del equipo", "Perfil"];
+  const items = rail.locator("nav a, #sign-out");
+  const labels = ["Inicio", "Pagos", "Ayuda", "Panel del equipo", "Cuenta", "Salir de la cuenta"];
   await expect(items).toHaveCount(labels.length);
   await expect(hint).toBeHidden();
   for (const [index, name] of labels.entries()) {
     const item = items.nth(index);
-    await expect(item).toHaveAccessibleName(index === 3 ? name + " (se abre en otra pestaña)" : name);
+    await expect(item).toHaveAccessibleName(index === 2 ? name + " (se abre en otra pestaña)" : name);
     expect(await item.locator("span.sr-only").first().evaluate((span) => span.getBoundingClientRect().width)).toBe(1);
   }
   if (hasTouch) {
     await items.first().tap();
     await expect(page.locator("#home-title")).toBeVisible();
     await expect(hint).toBeHidden();
-    await items.last().tap();
     await rail.locator("#sign-out").tap();
     await expect(page.locator("#p01-title")).toBeVisible();
     return;
@@ -212,7 +206,7 @@ test("the sidebar names each icon on hover or keyboard focus and Escape dismisse
   await items.first().hover();
   await expect(hint).toHaveText("Inicio");
   await page.keyboard.press(tab(browserName));
-  await expect(hint).toHaveText("Cuenta");
+  await expect(hint).toHaveText("Ayuda");
   await expect(hint).toBeVisible();
 });
 
@@ -266,12 +260,13 @@ test("account settings start closed and erasure needs both a valid email and exp
 });
 
 // Regression: #596, the sidebar had no sign-out and the cookie notice covered the last link on short screens.
-test("the profile with sign-out stays at the foot of the sidebar while the links or the page scroll, clear of the cookie notice", async ({ page }) => {
+test("sign-out stays at the foot of the sidebar while the links or the page scroll, clear of the cookie notice", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await signedIn(page, { team: true, notice: true });
   await page.goto("./?lang=es");
   const sidebar = page.locator("#family-sidebar");
-  const exit = sidebar.locator("#profile summary");
+  const exit = sidebar.locator("#sign-out");
+  const toggle = sidebar.locator("#family-toggle");
   await expect(exit).toBeVisible();
   const notice = page.locator("#cookies");
   await expect(notice).toBeVisible();
@@ -280,23 +275,24 @@ test("the profile with sign-out stays at the foot of the sidebar while the links
   expect(box.y + box.height).toBeGreaterThanOrEqual(776);
   expect(box.y + box.height).toBeLessThanOrEqual(800);
   expect((await notice.boundingBox())!.x).toBeGreaterThanOrEqual(box.x + box.width);
-  // Phones in either orientation have a top bar. Its menus scroll above the notice.
+  // On short phones the menu scrolls above the notice.
   for (const [width, height] of [[640, 320], [360, 360]]) {
     await page.setViewportSize({ width, height });
-    await expect(exit).toBeInViewport({ ratio: 1 });
+    await expect(toggle).toBeInViewport({ ratio: 1 });
     await expect(sidebar.locator("#family-hint")).toBeHidden();
-    const initial = await exit.boundingBox();
+    const initial = await toggle.boundingBox();
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    expect(await exit.boundingBox()).toEqual(initial);
+    expect(await toggle.boundingBox()).toEqual(initial);
     await openLinks(page);
     await page.locator("#team-panel").focus();
     await expect(page.locator("#team-panel")).toBeInViewport({ ratio: 1 });
     const menuBottom = await page.locator("#family-links").evaluate(el => el.getBoundingClientRect().bottom);
     expect(menuBottom).toBeLessThanOrEqual((await notice.boundingBox())!.y);
-    await exit.click();
-    await expect(page.locator("#family-links")).toBeHidden();
-    await sidebar.locator("#sign-out").click({ trial: true });
+    await exit.click({ trial: true });
+    await expect(exit).toBeInViewport({ ratio: 1 });
     await page.keyboard.press("Escape");
+    await expect(toggle).toBeFocused();
+    await expect(page.locator("#family-links")).toBeHidden();
   }
   await page.locator("#cookies-ok").click();
   await openLinks(page);
@@ -369,7 +365,7 @@ test("the phone menu gives the page its full width and keeps every control withi
     const sizes = await page.evaluate(() => {
       const box = (element: Element) => element.getBoundingClientRect();
       const sidebar = document.getElementById("family-sidebar")!;
-      const controls = [...sidebar.querySelectorAll<HTMLElement>("nav a, #profile summary, #family-toggle")].filter((item) => !item.hidden);
+      const controls = [...sidebar.querySelectorAll<HTMLElement>("nav a, #sign-out, #family-toggle")].filter((item) => !item.hidden);
       const shown = document.querySelector<HTMLElement>("section[data-screen]:not([hidden])")!;
       const visible = [...shown.querySelectorAll<HTMLElement>("*")].filter((element) => element.offsetParent !== null && !element.closest(".sr-only"));
       return {
@@ -394,12 +390,13 @@ test("the phone menu gives the page its full width and keeps every control withi
     expect(sizes.clipped, address).toBe(0);
   }
   // The menu keeps the full names of the desktop links.
-  await expect(page.locator("#home-docs")).toHaveAccessibleName("Documentación (se abre en otra pestaña)");
+  await expect(page.locator("#home-docs")).toHaveAccessibleName("Ayuda (se abre en otra pestaña)");
   await expect(page.locator("#team-panel")).toHaveAccessibleName("Panel del equipo");
 });
 
+// Regression: #671 moved all footer links and build ids into the profile beside the plan terms.
 // Synthetic siblings share a display name, but the actions continue to address distinct profiles.
-test("the sidebar holds the allowance and the profile owns the one live legal footer at every width", async ({ page }) => {
+test("the sidebar holds actions only, with one home balance and one footer outside it at every width", async ({ page }) => {
   const plan = { plan: "paid", left: 2, allowed: 3, ends_at: "2027-01-03T12:00:00Z" };
   const students = ["Demo", "Demo", "A".repeat(40)].map((name, index) => ({
     id: "synthetic" + index, name, grade: index ? "P2" : null, interests: [], note: "", language: "es",
@@ -407,39 +404,30 @@ test("the sidebar holds the allowance and the profile owns the one live legal fo
   await signedIn(page);
   await page.route("**/api/account", route => route.fulfill({ json: { ...family, students, plan } }));
   await page.goto("./?lang=es");
-  const menu = page.locator("#profile-menu");
-  const trigger = page.locator("#profile summary");
+  const sidebar = page.locator("#family-sidebar");
+  const footer = page.locator("body > .site-footer");
+  const balance = page.locator("#home-plan");
   await expect(page.locator("#student-list h3")).toHaveText(students.map(student => student.name));
-  await expect(page.locator("main #plan-line, body > .site-footer, [data-interview]")).toHaveCount(0);
-  await expect(page.locator("#family-sidebar #plan-line")).toHaveText("2 de 3 sesiones disponibles\nHasta el 3 de enero");
+  await expect(sidebar.locator(".site-footer, #profile, #builds, #family-plan")).toHaveCount(0);
+  await expect(sidebar).not.toContainText(/sesiones|enero|Reclamaciones/);
+  await expect(balance).toHaveAccessibleName("Quedan 2 sesiones · Mi plan");
+  await expect(balance).toHaveAttribute("href", /\?lang=es&page=billing$/);
   await expect(page.locator("#builds")).toHaveCount(1);
+  await expect(page.locator("#builds")).toBeHidden();
+  await expect(footer.locator("a")).toHaveText(["Aule", "Privacidad", "Términos", "Libro de Reclamaciones"]);
+  await expect(footer.locator("a").last()).toHaveAttribute("href", /libro-de-reclamaciones$/);
   for (const width of [375, 768, 1024, 1280, 1440]) {
     await page.setViewportSize({ width, height: 800 });
-    await expect(menu).toBeHidden();
-    if (width < 1024) {
-      await expect(trigger.locator("#plan-count")).toBeVisible();
-      await expect(trigger.locator("#plan-count")).toHaveText("2/3");
-    } else {
-      await expect(page.locator("#family-plan")).toBeVisible();
-      await expect(page.locator("#plan-period")).toHaveText("Cada 7 días");
+    await expect(balance).toBeVisible();
+    await expect(footer).toBeVisible();
+    if (width >= 720) {
+      expect((await sidebar.boundingBox())!.width).toBeLessThanOrEqual(84);
+      for (const name of await sidebar.locator("nav a span:first-of-type, #sign-out span").all()) {
+        if (await name.isVisible()) expect((await name.boundingBox())!.width).toBe(1);
+      }
     }
-    await trigger.press("Enter");
-    await expect(menu).toBeInViewport({ ratio: 1 });
-    await expect(menu.locator(".site-footer a")).toHaveText(["Aule", "Privacidad", "Términos", "Libro de Reclamaciones"]);
-    await expect(menu.locator("#builds")).toBeVisible();
-    await expect(page.locator("#family-plan")).toBeVisible();
-    const fraction = await page.locator("#plan-meter").evaluate(meter =>
-      meter.firstElementChild!.getBoundingClientRect().width / meter.getBoundingClientRect().width);
-    expect(fraction).toBeCloseTo(2 / 3, 2);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
-    await menu.locator("a").last().focus();
-    await page.keyboard.press("Escape");
-    await expect(trigger).toBeFocused();
-    await expect(menu).toBeHidden();
   }
-  await trigger.click();
-  await page.locator("#home-title").click();
-  await expect(menu).toBeHidden();
   await page.locator('[data-student="synthetic1"] .student-go').click();
   await expect(page.locator("#family-likes-title")).toHaveText("¿Qué le gusta a Demo?");
   await expect(page.locator("body > .site-footer")).toBeVisible();
@@ -476,102 +464,131 @@ test("a guardian can correct or withdraw learning statistics independently of a 
   ]);
 });
 
-// Regression: #671. WebKit could deliver the phone breakpoint change after Enter had opened the profile.
-test("the profile stays open when the sidebar becomes the phone bar and back", async ({ page }) => {
+// Regression: #679. A delayed breakpoint notification must not close a just-opened phone menu.
+test("the same controls work across a phone rotation and outside taps dismiss the menu", async ({ page }) => {
   await signedIn(page);
-  await page.route("**/api/account", route => route.fulfill({ json: {
-    ...family, plan: { plan: "paid", left: 2, allowed: 3, ends_at: "2027-01-03T12:00:00Z" },
-  } }));
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("./?lang=es");
-  const trigger = page.locator("#profile summary");
-  const menu = page.locator("#profile-menu");
-  await trigger.press("Enter");
-  await expect(menu).toBeVisible();
-  await page.setViewportSize({ width: 375, height: 800 });
-  await expect(menu.locator("#plan-line")).toBeVisible();
-  await expect(menu).toBeInViewport({ ratio: 1 });
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await expect(page.locator("#family-profile > #family-plan")).toBeVisible();
-  await expect(menu).toBeInViewport({ ratio: 1 });
-  await page.keyboard.press("Escape");
-  await expect(trigger).toBeFocused();
-  await expect(menu).toBeHidden();
+  const toggle = page.locator("#family-toggle");
+  const nav = page.locator("#family-links");
+  await expect(nav).toBeVisible();
+  for (const width of [375, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await toggle.press("Enter");
+    await expect(nav).toBeInViewport({ ratio: 1 });
+    await page.locator("#home-title").click({ position: { x: 1, y: 1 } });
+    await expect(nav).toBeHidden();
+    await toggle.press("Enter");
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(nav).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator("#sign-out")).toBeInViewport({ ratio: 1 });
+  }
 });
 
-// Regression: #671 moved the reason into the profile menu at compact widths.
-test("blocked Start buttons share one visible explanation with the profile closed", async ({ browserName, page }) => {
+test("a shared balance explains the disabled actions and opens plan details from the keyboard", async ({ page, browserName }) => {
   await signedIn(page);
   const plan = { plan: "paid", left: 0, allowed: 3, ends_at: "2027-01-03T12:00:00Z" };
   const students = [...family.students, { id: "synthetic-2", name: "Sam", language: "es" }];
   await page.route("**/api/account", route => route.fulfill({ json: { ...family, students, plan } }));
+  await page.route("**/api/billing", route => route.fulfill({ json: { available: true, subscription: { status: "authorized" } } }));
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("./?lang=en");
   const start = page.getByRole("button", { name: "Start with Alex" });
-  const reason = page.locator(".student-start-notice");
-  await expect(reason).toHaveCount(1);
-  await expect(page.locator("#profile-menu")).toBeHidden();
-  await expect(reason).toBeVisible();
-  await expect(reason).toContainText("0 of 3 sessions left");
-  await expect(start).toBeDisabled();
-  await expect(start).toHaveAccessibleDescription(/0 of 3 sessions left/);
-  const otherStart = page.getByRole("button", { name: "Start with Sam" });
-  await expect(otherStart).toBeDisabled();
-  await expect(otherStart).toHaveAccessibleDescription(/0 of 3 sessions left/);
+  const other = page.getByRole("button", { name: "Start with Sam" });
+  const balance = page.locator("#home-plan");
+  await expect(balance).toHaveCount(1);
+  await expect(balance).toBeVisible();
+  await expect(balance).toHaveAccessibleName("No sessions left · My plan");
+  await expect(page.locator("#home-title")).toHaveText("Your students");
+  await expect(page.locator("#plan-line")).toBeHidden();
+  await expect(page.locator("body > .site-footer a").nth(1)).toHaveText("Privacy");
+  for (const button of [start, other]) {
+    await expect(button).toBeDisabled();
+    await expect(button).toHaveAccessibleDescription(/all 3 sessions.*7 days/);
+  }
   await expect(page.locator("#home-title")).toBeFocused();
-  // WebKit uses Option-Tab to include buttons with its default tabbing preference.
-  await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+  await page.keyboard.press(tab(browserName));
+  await expect(balance).toBeFocused();
+  await page.keyboard.press(tab(browserName));
   await expect(start).toBeFocused();
   await page.keyboard.press("Enter");
   await page.keyboard.press("Space");
   await start.click({ force: true });
   await expect(page.locator("#home-title")).toBeVisible();
-  await expect(page.locator("#plan-count")).toHaveText("0/3");
-  await page.locator("#profile summary").click();
-  await expect(page.locator("#profile-menu #plan-line")).toContainText("0 of 3 sessions left");
-  await expect(page.locator("#profile-menu #plan-meter span")).toHaveCSS("width", "0px");
-  await expect(page.locator("#profile-menu .site-footer a").nth(1)).toHaveText("Privacy");
-  await page.goto("./?lang=es");
-  await expect(reason).toContainText("0 de 3 sesiones disponibles");
-  await expect(page.locator(".student-go").first()).toHaveAccessibleDescription(/0 de 3 sesiones disponibles/);
+  await balance.press("Enter");
+  await expect(page).toHaveURL(/\?lang=en&page=billing$/);
+  await expect(page.locator("#billing-title")).toBeFocused();
+  await expect(page.locator("#billing-balance")).toContainText("Plan valid until 3 January.");
+  await expect(page.locator("#billing-balance")).toContainText("7 days");
+  await expect(page.locator("#billing-offer")).toBeHidden();
+  await page.goBack();
+  await expect(start).toBeDisabled();
+  await openLinks(page);
+  await page.locator('[data-family-page="account"]').click();
+  await expect(page.locator("body > .site-footer #builds")).toBeVisible();
 
-  plan.left = 2;
-  await page.reload();
-  await expect(page.locator(".student-go").first()).toBeEnabled();
-  await expect(page.locator(".student-go").first()).not.toHaveAttribute("aria-describedby");
-  await expect(reason).toHaveCount(0);
+  await page.goto("./?lang=es");
+  await expect(balance).toHaveAccessibleName("Sin sesiones · Mi plan");
+  await expect(page.locator(".student-go").first()).toHaveAccessibleDescription(/Usaste tus 3 sesiones.*7 días/);
+  expect(await page.locator('section[data-screen="home"]').innerText()).not.toMatch(/7 días|enero/);
 });
 
-test("the free tier notice appears when one session remains or the allowance runs out", async ({ page }) => {
+test("the free tier keeps one brief balance and explains low or exhausted sessions on Start", async ({ page }) => {
   await signedIn(page);
   const plan = {
     plan: "granted", left: 2, allowed: 3, ends_at: "2027-01-03T12:00:00Z",
     tier: { name: "Plan gratuito", price_cents: 0, sessions_per_week: 3 },
   };
   await page.route("**/api/account", route => route.fulfill({ json: { ...family, plan } }));
+  await page.route("**/api/billing", route => route.fulfill({ json: { available: true, tiers: plans.tiers } }));
   await page.goto("./?lang=es");
   const start = page.locator(".student-go");
-  const notice = page.locator("#student-start-notice");
+  const balance = page.locator("#home-plan");
   await expect(start).toBeEnabled();
-  await expect(notice).toHaveCount(0);
+  await expect(start).not.toHaveAttribute("aria-describedby");
+  await expect(balance).toHaveAccessibleName("Quedan 2 sesiones · Mi plan");
 
   plan.left = 1;
   await page.reload();
-  await expect(notice).toHaveText(/queda 1 sesión de 3.*se recupera a los 7 días/);
+  await expect(balance).toHaveAccessibleName("Queda 1 sesión · Mi plan");
   await expect(start).toBeEnabled();
-  await expect(start).toHaveAccessibleDescription(/se recupera a los 7 días/);
+  await expect(start).toHaveAccessibleDescription(/queda 1 sesión de 3.*se recupera a los 7 días/);
 
   plan.left = 0;
   await page.reload();
-  await expect(notice).toHaveText(/ya usaste las 3 sesiones.*se recupera a los 7 días/);
+  await expect(balance).toHaveAccessibleName("Sin sesiones · Mi plan");
   await expect(start).toBeDisabled();
-  await expect(start).toHaveAccessibleDescription(/se recupera a los 7 días/);
+  await expect(start).toHaveAccessibleDescription(/ya usaste las 3 sesiones.*se recupera a los 7 días/);
+  await balance.click();
+  const billing = page.locator("#billing-panel");
+  await expect(billing).toContainText("Cada sesión se recupera a los 7 días");
+  expect((await billing.innerText()).match(/Plan gratuito/g)).toHaveLength(1);
+  await expect(page.locator("#billing-offer")).toBeHidden();
 
   plan.plan = "waitlist";
-  await page.reload();
+  await page.goto("./?lang=es");
   await expect(start).toBeDisabled();
-  await expect(notice).toHaveCount(0);
+  await expect(balance).toHaveAccessibleName("Lista de espera · Mi plan");
   await expect(start).toHaveAccessibleDescription(/lista de espera/);
+});
+
+test("a long family name leaves room for the plan link on a small phone", async ({ page }) => {
+  await signedIn(page);
+  const plan = { plan: "paid", left: 2, allowed: 3, ends_at: "2027-01-03T12:00:00Z" };
+  await page.route("**/api/account", route => route.fulfill({ json: { ...family, name: "Familia de ejemplo con un nombre largo", plan } }));
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto("./?lang=es");
+  const balance = page.locator("#home-plan");
+  await expect(balance).toBeInViewport({ ratio: 1 });
+  await page.evaluate(() => document.fonts.ready);
+  const greeting = (await page.locator("#hello").boundingBox())!;
+  const link = (await balance.boundingBox())!;
+  expect(greeting.x + greeting.width).toBeLessThan(link.x);
+  expect(link.height).toBeGreaterThanOrEqual(44);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await expect(page.locator(".student-go")).toBeEnabled();
+  await expect(balance).toHaveAccessibleName("Quedan 2 sesiones · Mi plan");
 });
 
 test("ten student cards keep distinct drawings and every action within reach", async ({ page }) => {
@@ -610,16 +627,16 @@ test("ten student cards keep distinct drawings and every action within reach", a
     });
     expect(layout, String(width)).toEqual({ columns: width < 760 ? 1 : 2, fits: true });
   }
-  // The sidebar background spans all ten cards. The profile stays at the foot of the viewport.
+  // The sidebar background spans all ten cards. Sign-out stays at the foot of the viewport.
   const sidebar = page.locator("#family-sidebar");
   expect(await sidebar.evaluate(side => Math.round(side.getBoundingClientRect().height))).toBe(await page.evaluate(() => document.documentElement.scrollHeight));
-  const profile = sidebar.locator("#profile summary");
-  const top = () => profile.evaluate(el => el.getBoundingClientRect().top);
+  const exit = sidebar.locator("#sign-out");
+  const top = () => exit.evaluate(el => el.getBoundingClientRect().top);
   const before = await top();
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   // Scroll positions are rounded to the device pixel, card heights can be fractional.
   expect(Math.abs(await top() - before)).toBeLessThan(1);
-  await expect(profile).toBeInViewport({ ratio: 1 });
+  await expect(exit).toBeInViewport({ ratio: 1 });
   await cards.last().getByRole("button", { name: "Configurar a Demo" }).click();
   await expect(page.locator("#student-grade")).toHaveValue("P2");
 });

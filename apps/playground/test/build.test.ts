@@ -93,18 +93,21 @@ test("the page carries the build in two meta tags, and nothing is left unstamped
   }
 });
 
-test("the family's account page ends with a faint line: the name, the version and the short commit", async () => {
-  const lastLine = async (origin: string) => {
+test("the account uses the one selectable footer build, with the version and short commit", async () => {
+  const footerBuild = async (origin: string, expected: string) => {
     const page = await (await fetch(`${origin}/`)).text();
-    const account = page.match(/<div class="controls" id="account">([\s\S]*?)<\/section>/)?.[1] ?? "";
-    // The last thing the page holds, before the tags that close its column.
-    return account.match(/(<p class="build">[^<]*<\/p>)(?:\s*<\/div>)+\s*$/)?.[1];
+    assert.equal(page.match(/id="builds"/g)?.length, 1);
+    assert.doesNotMatch(page, /<p class="build">/);
+    const build = page.match(/<footer class="site-footer">[\s\S]*?<span class="([\w-]+)" id="builds">([^<]+)<span id="build-engine"/);
+    assert.ok(build);
+    assert.equal(build[2], expected);
+    return build[1];
   };
-  assert.equal(await lastLine(base), `<p class="build">Aule ${VERSION} · ${COMMIT.slice(0, 7)}</p>`);
-  // Without a commit the line stops at the version: a family never reads "unknown".
-  assert.equal(await lastLine(plainBase), `<p class="build">Aule ${VERSION}</p>`);
+  const style = await footerBuild(base, `Aule ${VERSION} · ${COMMIT.slice(0, 7)}`);
+  // Without a commit the line stops at the version.
+  await footerBuild(plainBase, `Aule ${VERSION}`);
   const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
-  const rule = css.match(/(?:^|}|\*\/)\s*\.build \{([^}]*)\}/)?.[1] ?? "";
+  const rule = css.match(new RegExp(`\\.${style} \\{([^}]*)\\}`))?.[1] ?? "";
   assert.match(rule, /color: var\(--muted\)/, "faint");
   assert.doesNotMatch(rule, /user-select/, "left selectable");
 });
