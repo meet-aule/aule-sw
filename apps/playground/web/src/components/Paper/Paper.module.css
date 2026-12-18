@@ -453,6 +453,7 @@
 }
 
 /* Figma: Botón/Principal 160:1392 (Normal 160:1393, Deshabilitado 160:1395) */
+.secondary,
 .primary {
   display: flex;
   align-items: center;
@@ -474,9 +475,28 @@
   color: var(--muted);
 }
 
-.primary:focus-visible {
+.primary:focus-visible,
+.secondary:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
+}
+
+.secondary {
+  background: transparent;
+  border: 1px solid var(--muted);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+@media (hover: hover) {
+  .secondary:hover {
+    background: var(--surface);
+    border-color: var(--ink);
+  }
+}
+
+.secondary:active {
+  background: var(--picked);
 }
 
 /* A web addition: Botón/Principal in the error colour («Borrar mi cuenta»). */
@@ -691,15 +711,103 @@
   opacity: 0.55;
 }
 
-/* Figma: Panel/Qué guardamos 1184:160. The optional choice and privacy details stay visible. */
-.keep-card {
+/* Figma: Panel/Qué guardamos 1184:160. D71 separates the two uses of the permission. */
+.keep-frame .screen-body {
+  justify-content: center;
+  gap: var(--space-6);
+}
+
+.keep-details {
   display: grid;
-  gap: 10px;
+  gap: var(--space-4);
+  font: 400 var(--text-body)/1.45 var(--sans);
 }
 
-/* Its 44 px target reaches into the space around it, as «← Atrás»'s does. */
-.keep-card .link {
-  justify-self: start;
-  margin-block: -8px;
+.keep-details p {
+  display: flex;
+  gap: var(--space-3);
 }
 
+.keep-details svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--copper);
+}
+
+.keep-note {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+}
+
+.keep-note .link {
+  margin-block: -4px -8px;
+  font-size: inherit;
+}
+
+@media (max-width: 767px) {
+  .keep-frame .screen-body {
+    padding-top: var(--space-4);
+  }
+}
+
+/* Leave room for the notice on a short phone. Allow the page to scroll at larger text sizes. */
+@media (max-width: 767px) and (max-height: 700px), (max-height: 500px) {
+  .keep-frame .screen-body {
+    padding-top: var(--space-2);
+    gap: var(--space-3);
+  }
+
+  .keep-details {
+    gap: var(--space-3);
+    font-size: 15px;
+    line-height: 20px;
+  }
+
+  .keep-note {
+    padding-top: var(--space-2);
+  }
+
+  .keep-frame :local(.screenFoot) {
+    gap: var(--space-2);
+    padding-top: var(--space-2);
+  }
+
+  .keep-frame :local(.screenFoot) button {
+    min-height: 48px;
+  }
+}
+
+/* A phone turned sideways has room for the two actions on one line. */
+@media (min-width: 540px) and (max-height: 500px) {
+  .keep-frame .progress .segment-name {
+    min-height: 0;
+  }
+
+  .keep-frame .screen-body {
+    padding: var(--space-2) 0;
+    gap: var(--space-2);
+  }
+
+  .keep-details {
+    gap: var(--space-2);
+  }
+
+  .keep-note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    column-gap: var(--space-3);
+    padding-top: 0;
+  }
+
+  .keep-note .link {
+    margin-block: 0;
+  }
+
+  .keep-frame :local(.screenFoot) {
+    flex-direction: row;
+    padding: 0;
+    min-height: 0;
+  }
+}
