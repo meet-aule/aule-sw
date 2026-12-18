@@ -402,7 +402,7 @@ test("the guides and the documentation name the session's controls as the screen
     says(words.docs.photo, ["tools", "cam_label", "camera_send", "camera_cancel"]);
     assert.ok(!words.docs.photo.includes(words.first.show_work), `${lang}: the photo is taken from the tools`);
     // The lobby's steps since D61, the box to type in and its link, and the family's own steps.
-    says(words.docs.start, ["a05_title", "mic_title"]);
+    says(words.docs.start, ["a05_title", "mic_title", "mic_activate"]);
     says(words.docs.type, ["type_placeholder", "chat_latest"]);
     assert.ok(words.docs.sign_in.includes(quoted[lang](words.consent.ok)), `${lang} consent.ok: ${words.docs.sign_in}`);
     for (const label of [words.nav.home, words.summary.see_summaries]) assert.ok(words.docs.read_summary.includes(quoted[lang](label)), `${lang} ${label}`);
@@ -551,10 +551,10 @@ test("A05 asks for the microphone alone and has no camera; a session never turns
   const sessions = bodyOf(app, "ensureMicrophone");
   assert.match(sessions, /getUserMedia\(\{ audio: MICROPHONE \}\)/);
   assert.doesNotMatch(sessions, /video|Camera/);
-  // A05 shows its first step, the faces, without asking: the browser's question waits for the microphone's step.
+  // A fresh session asks from the activation click. lobby-steps.spec.ts counts requests in each browser.
   assert.doesNotMatch(bodyOf(app, "openLobby"), /getUserMedia|askMicrophone/);
-  assert.match(bodyOf(app, "askForMicrophone"), /if \(!wanted\.mic \|\| micAsked\) return false;\s*micAsked = true;\s*askMicrophone\(\);/);
-  assert.match(bodyOf(app, "enterLobbyStep"), /if \(step === "pet"\) return;\s*if \(!askForMicrophone\(\)/);
+  assert.match(app, /\$\("mic-activate"\)\.addEventListener\("click", askForMicrophone\)/);
+  assert.match(bodyOf(app, "enterLobbyStep"), /if \(step === "ready"\) askForMicrophone\(\);/);
   // The microphone starts on, and A05 has no camera of its own: no button, no preview.
   const wanted = app.match(/\nconst wanted = ([^;]*);/)?.[1];
   assert.ok(wanted, "what A05 starts with");
@@ -641,9 +641,9 @@ test("a microphone A05 cannot use is said in a status line, and its talk button 
   assert.match(talk, /<span class="talk-level" aria-hidden="true"><span id="lobby-level"><\/span><\/span>/);
   assert.match(css, /\.talk:disabled \{\s*background: var\(--line\);/);
   // The check's line takes the teaching line's place, right above the bar, while it has one (D66).
-  assert.match(html, /<div class="lobby-say"><p class="ink-text lobby-teach" id="lobby-teach"><\/p><p class="check-status" id="check-status" role="status"><\/p><\/div>/);
+  assert.match(html, /<div class="lobby-say"><p class="check-status" id="check-status" role="status"><\/p><p class="ink-text lobby-teach" id="lobby-teach"><\/p><\/div>/);
   assert.ok(html.indexOf('id="check-status"') < html.indexOf('id="lobby-talk"'), "above the bar");
-  assert.match(css, /\.lobby-say:has\(\.check-status:not\(:empty\)\) \.lobby-teach \{\s*visibility: hidden;/);
+  assert.match(css, /\.check-status:not\(:empty\) \+ \.lobby-teach \{\s*visibility: hidden;/);
   assert.match(html, /id="join-status"[^>]*role="status"/);
 });
 
@@ -815,7 +815,7 @@ test("the wordmark is Aule's logo: one image named «Aule» at the head of every
   starts.forEach(({ 1: id, 2: surface, index }, at) => {
     const screen = html.slice(index, starts[at + 1]?.index ?? html.indexOf("</main>"));
     if (["home", "billing", "account", "editor", "summaries"].includes(id)) return assert.equal(wordmarks(screen).length, 0, id);
-    assert.equal(wordmarks(screen).length, surface === "paper" || ["a02", "a04", "a04-details"].includes(id) ? 1 : 0, id);
+    assert.equal(wordmarks(screen).length, surface === "paper" || ["a02", "a04", "a04-details", "a05"].includes(id) ? 1 : 0, id);
     if (surface === "paper") assert.match(screen, /<header class="screen-head">\s*<div class="head-row">\s*<p class="wordmark">/, `${id}: first in its header's row`);
   });
   for (const guide of Object.values(guides)) {

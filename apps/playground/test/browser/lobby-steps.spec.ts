@@ -1,6 +1,7 @@
 // A05 in two steps, one decision each (FIGMA.md D61, D64), in each browser of playwright.config.ts:
 // how Aule looks, then the microphone, whose step starts the session. The browser is asked for the
-// microphone only as its step shows; «Volver» goes one step back, and on the first step leaves A05. The platform is stood in for by routes, and the microphone by a silent stream, or
+// microphone on an explicit press. «Volver» goes one step back, and on the first step leaves A05.
+// The platform is stood in for by routes, and the microphone by a silent stream, a tone or
 // by a refusal. That a repeat tap is not taken by the next step is test/session-address.test.ts's:
 // here it hangs on how long the test browsers take to draw the check's face.
 import { expect, test, type Page } from "@playwright/test";
@@ -58,14 +59,30 @@ test("A05 asks one thing a step, and the microphone only on its own step", async
   await expect(page.locator("#lobby-check")).toBeHidden();
   await expect(page.locator("#join")).toBeHidden();
   await expect(next).toHaveText("Seguir");
+  const primary = await next.evaluate(button => {
+    const { backgroundColor, color } = getComputedStyle(button);
+    return { backgroundColor, color };
+  });
   expect(await title.evaluate((heading) => getComputedStyle(heading, "::after").content)).toBe("none");
   expect(await asks(page)).toBe(0);
 
-  // The microphone alone, asked for now; no failure's words while it works. Its step teaches the session's way
-  // to talk and starts the session, by voice: no sound test, and no third step with one line (AUL-59).
+  // Choosing a mascot must not consume or dismiss the permission prompt.
   await next.press("Enter");
-  await expect(title).toHaveText("Así hablas con Aule");
+  await expect(title).toHaveText("¿Hablamos?");
   await expect(title).toBeFocused();
+  expect(await asks(page)).toBe(0);
+  const landscape = page.locator("#mic-check");
+  await expect(landscape).toBeVisible();
+  expect((await landscape.boundingBox())!.height).toBeGreaterThan(100);
+  await expect(landscape.locator(".mic-portrait")).toBeInViewport();
+  const enable = page.getByRole("button", { name: "Activar micrófono" });
+  await expect(enable).toHaveCSS("background-color", primary.backgroundColor);
+  await expect(enable).toHaveCSS("color", primary.color);
+  await expect(enable).toHaveCSS("border-radius", "16px");
+  await expect(page.locator("#join")).toHaveText("Empezar escribiendo");
+  await enable.press("Enter");
+  await expect(enable).toBeHidden();
+  await expect(title).toHaveText("Di «Hola, Aule»");
   await expect(page.locator("#pets")).toBeHidden();
   const teach = page.locator("#lobby-teach");
   await expect(teach).toHaveText(/barra\sespaciadora|el\sbotón/);
@@ -96,7 +113,7 @@ test("A05 asks one thing a step, and the microphone only on its own step", async
   await page.goBack();
   await expect(title).toHaveText("Antes de empezar");
   await page.goForward();
-  await expect(title).toHaveText("Así hablas con Aule");
+  await expect(title).toHaveText("Di «Hola, Aule»");
 
   // «Volver» one step back; the microphone already checked is not asked for again.
   await back.press("Enter");
@@ -111,15 +128,45 @@ test("A05 asks one thing a step, and the microphone only on its own step", async
   await expect(page.locator('section[data-screen="a05"]')).toBeHidden();
 });
 
-test("a refused microphone says so on its step, and the session starts by typing", async ({ page }) => {
+test("typing can open a session without a microphone request", async ({ page }) => {
+  await openLobby(page, "granted");
+  await page.locator("#lobby-next").press("Enter");
+  const request = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/api/session"));
+  await page.getByRole("button", { name: "Empezar escribiendo" }).press("Enter");
+  await request;
+  expect(await asks(page)).toBe(0);
+});
+
+test("a refused microphone says so on its step, and the session starts by typing", async ({ page, browserName, isMobile }) => {
   await openLobby(page, "refused");
   await page.locator("#lobby-next").press("Enter");
-  await expect(page.locator("#a05-title")).toHaveText("Así hablas con Aule");
+  await page.locator("#mic-activate").press("Enter");
+  await expect(page.locator("#a05-title")).toHaveText("Falta activar el micrófono");
+  await expect(page.locator("#lobby-talk")).toBeHidden();
+  await expect(page.locator("#check-help > span")).toHaveCount(2);
+  const help = page.locator("#check-help");
+  await expect(help).toContainText("Permitir");
+  if (browserName === "webkit") {
+    await expect(help.getByRole("img", { name: "el menú de página" })).toBeVisible();
+    await expect(help).toContainText(isMobile ? "Configuración de sitio web" : "Configuración del sitio web");
+  } else {
+    await expect(help).not.toContainText("Safari");
+  }
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expect(page.locator("#join")).toBeInViewport({ ratio: 1 });
+  await expect(page.locator("#mic-retry")).toBeInViewport({ ratio: 1 });
+  expect(await asks(page)).toBe(1);
+  await page.locator("#mic-retry").press("Enter");
+  await expect.poll(() => asks(page)).toBe(2);
   await expect(page.locator("#lobby-talk")).toBeDisabled();
   await expect(page.locator("#mic-retry")).toBeVisible();
   await expect(page.locator("#check-help")).not.toBeEmpty();
   await expect(page.locator("#join")).toHaveText("Empezar escribiendo");
   await expect(page.locator("#join")).toBeEnabled();
+  const request = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/api/session"));
+  await page.locator("#join").press("Enter");
+  await request;
+  expect(await asks(page)).toBe(2);
 });
 
 test("a session left open goes straight to the last step, to carry it on", async ({ page }) => {
@@ -149,6 +196,7 @@ test("once the check hears the child, letting go starts the session, with the ba
     return route.fulfill({ status: 429, json: { error: "daily_limit" } });
   });
   await page.locator("#lobby-next").press("Enter");
+  await page.locator("#mic-activate").press("Enter");
   const talk = page.locator("#lobby-talk");
   await expect(talk).toBeEnabled();
   await page.keyboard.down("Space");

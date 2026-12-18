@@ -127,6 +127,7 @@ const STATIC: Record<string, AssetSource> = {
   // Aule's logo at the head of the paper screens: its letters in brown and, for the entry's near-dark, in cream.
   "/open-book.svg": { file: new URL("open-book.svg", publicDir), type: "image/svg+xml" },
   "/cuy-read.png": { file: new URL("cuy-read.png", publicDir), type: "image/png" },
+  "/microphone-meadow.svg": { file: new URL("microphone-meadow.svg", publicDir), type: "image/svg+xml" },
   "/notebook.svg": { file: new URL("notebook.svg", publicDir), type: "image/svg+xml" },
   "/aule-logo.svg": { file: new URL("aule-logo.svg", publicDir), type: "image/svg+xml" },
   "/aule-logo-dark.svg": { file: new URL("aule-logo-dark.svg", publicDir), type: "image/svg+xml" },

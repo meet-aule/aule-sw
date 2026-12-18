@@ -55,7 +55,7 @@ for (const edit of [false, true]) {
     const requestedTopic = await topic.inputValue();
     await page.waitForTimeout(350);
     await page.locator("#details-next").press("Enter");
-    await toTheStart(page);
+    await toTheStart(page, "text");
     await expect(page.locator("#join")).toBeVisible();
     await page.waitForTimeout(350);
     const posted = page.waitForRequest(request => request.url().endsWith("/api/session") && request.method() === "POST");
