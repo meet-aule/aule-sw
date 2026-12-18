@@ -36,6 +36,7 @@ pub struct Model {
     #[sea_orm(column_type = "Text")]
     pub end_reason: Option<String>,
     pub speaking_seconds: Option<i32>,
+    #[sea_orm(default_value = false)]
     pub learning_erased: bool,
     pub reviewed_at: Option<TimeDateTimeWithTimeZone>,
     pub device_id: Option<Uuid>,
