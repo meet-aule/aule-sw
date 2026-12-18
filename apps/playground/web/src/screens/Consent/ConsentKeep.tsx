@@ -1,8 +1,6 @@
 import styles from "../../Playground.module.css";
-// Figma: S13's Panel/Qué guardamos 1184:160, on a screen of its own after the consent (FIGMA.md D61): its
-// one optional choice asked as two buttons of the same weight, Botón/Principal 160:1392, under
-// Pregunta/Base 161:2101. Nothing is chosen for the parent (D5): either answer goes on to the name. The
-// question names both things the answer keeps or not, what is learnt and the written conversations.
+// One optional decision after the initial permission (D5, D61). Neither button is preselected.
+import { FamilyIcon } from "../../components/FamilyIcon.tsx";
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { consent } from "../../consent.ts";
 import { useT } from "../../hooks.ts";
@@ -18,30 +16,28 @@ function answer(keep: boolean) {
 export function ConsentKeep() {
   const t = useT();
   return (
-    <div className="frame">
+    <div className="frame keep-frame">
       <ScreenHead t={t} back progress="steps" />
       <div className="screen-body">
-        <div className="question">
-          <h2 className="question-title" id="p04-keep-title" tabIndex={-1} data-i18n="consent.keep_title">{t("consent.keep_title")}</h2>
-          {/* What either answer is to: both buttons are described by it. */}
-          <p className="question-help" id="keep-help">
-            <span data-i18n="consent.keep_optional">{t("consent.keep_optional")}</span>{" "}
-            <span data-i18n="consent.keep_learning">{t("consent.keep_learning")}</span>{" "}
-            <span data-i18n="consent.keep_written">{t("consent.keep_written")}</span>{" "}
-            <span data-i18n="consent.keep_session">{t("consent.keep_session")}</span>
+        <h2 className="question-title" id="p04-keep-title" tabIndex={-1} data-i18n="consent.keep_title">{t("consent.keep_title")}</h2>
+        <div className="keep-details" id="keep-help">
+          <p>
+            <FamilyIcon><path d="M12 6C9 4 6 4 2 5v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1Zm0 0v14" /></FamilyIcon>
+            <span data-i18n="consent.keep_learning">{t("consent.keep_learning")}</span>
+          </p>
+          <p>
+            <FamilyIcon><path d="M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-8l-5 3v-3a3 3 0 0 1-2-3V7a3 3 0 0 1 3-3ZM8 9h8m-8 4h5" /></FamilyIcon>
+            <span data-i18n="consent.keep_written">{t("consent.keep_written")}</span>
           </p>
         </div>
-        <div className={`${styles.consentCard} keep-card`}>
-          <p className="small-help">
-            <strong data-i18n="consent.keep_no_recordings">{t("consent.keep_no_recordings")}</strong>{" "}
-            <span data-i18n="consent.keep_settings">{t("consent.keep_settings")}</span>
-          </p>
+        <div className="keep-note small-help">
+          <p id="keep-settings" data-i18n="consent.keep_settings">{t("consent.keep_settings")}</p>
           <a className="link" href="https://meetaule.com/legal/privacy" target="_blank" rel="noopener" data-i18n="consent.privacy">{t("consent.privacy")}</a>
         </div>
       </div>
       <div className={styles.screenFoot}>
-        <button type="button" className="primary" id="keep-yes" aria-describedby="keep-help" onClick={() => answer(true)} data-i18n="consent.keep_yes">{t("consent.keep_yes")}</button>
-        <button type="button" className="primary" id="keep-no" aria-describedby="keep-help" onClick={() => answer(false)} data-i18n="consent.keep_no">{t("consent.keep_no")}</button>
+        <button type="button" className="primary" id="keep-yes" aria-describedby="keep-help keep-settings" onClick={() => answer(true)} data-i18n="consent.keep_yes">{t("consent.keep_yes")}</button>
+        <button type="button" className="secondary" id="keep-no" aria-describedby="keep-help keep-settings" onClick={() => answer(false)} data-i18n="consent.keep_no">{t("consent.keep_no")}</button>
       </div>
     </div>
   );
