@@ -312,17 +312,6 @@ def _is_digits(piece: str) -> bool:
     return piece[0] in "0123456789"
 
 
-def may_need_help(text: str) -> bool:
-    """Skip clear quantities in either language, even during a code switch.
-    Standalone articles and pronouns as in "the bottom one" stay in context."""
-    return (
-        len(text) <= MAX_SAID_CHARS
-        and len(_WORD.findall(text)) >= 2
-        and not mentions_quantity(text, "es")
-        and not mentions_quantity(text, "en")
-    )
-
-
 def _asks_for_help(text: str) -> bool:
     """Whether ``text``, which holds no digit, plainly asks for help with the
     exercise: it says a help phrase, and nothing it says besides goes beyond

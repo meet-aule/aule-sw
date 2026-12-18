@@ -3041,7 +3041,7 @@ class Tutor(Agent):
             or turn.request_display
             or turn.homework_proposal
             or turn.board_interrupted
-            or not answers.may_need_help(turn.words)
+            or not homework_math.may_need_help(turn.words)
         ):
             return
         exercise = self._checker.exercise

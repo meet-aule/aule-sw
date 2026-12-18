@@ -28,6 +28,8 @@ def no_watch(monkeypatch):
         ("es", "Empecemos por la multiplicación.", "Me quedé en blanco justo aquí."),
         ("en", "Which part of 25 + 3 × 2 goes first?", "How do I even start?"),
         ("en", "Which number goes below?", "You lost me when you changed the bottom one."),
+        ("es", "¿Por dónde empezarías?", "Le di mil vueltas y sigo perdido."),
+        ("en", "Which part of 25 + 3 × 2 goes first?", "Why start with 3?"),
     ],
 )
 async def test_indirect_help_changes_only_this_reply(route, lang, line, child):
@@ -172,6 +174,7 @@ async def test_a_stopped_turn_and_its_follow_up_are_not_sent(stop):
     ("exercise", "words"),
     [
         (ORDER, "me sale 31"),
+        (ORDER, "I got 3, is that right?"),
         (ORDER, "creo que treinta y uno"),
         (ORDER, "me sale doscientos"),
         (ORDER, "I got seven eighths"),

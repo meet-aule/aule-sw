@@ -525,19 +525,29 @@ def _asks(sentence: str) -> bool:
     return "?" in _CHECK_IN.sub("", sentence) or _ASKS.search(sentence) is not None
 
 
+def _short_statement(said: str) -> bool:
+    return not _asks(said) and len(re.findall(r"[^\W_]+", said)) <= _MOST_RESULT_WORDS
+
+
 def _a_try(said: str, language: str) -> bool:
     """Whether what the learner said is only a short try at a result: one
     number in a few words, asking nothing."""
-    return (
-        not _asks(said)
-        and answers.quantities(said, language) == 1
-        and len(re.findall(r"[^\W_]+", said)) <= _MOST_RESULT_WORDS
-    )
+    return _short_statement(said) and answers.quantities(said, language) == 1
 
 
 def _says_a_number(said: str, language: str) -> bool:
     # "½" is a number too, in no digit and no word.
     return answers.mentions_quantity(said, language) or any(c.isnumeric() for c in said)
+
+
+def may_need_help(said: str) -> bool:
+    """Leave short numerical tries in either language to the existing checks.
+    A question or explanation can mention a number in the step that lost them."""
+    if len(said) > answers.MAX_SAID_CHARS or len(re.findall(r"[^\W\d_]+", said)) < 2:
+        return False
+    return not _short_statement(said) or not (
+        _says_a_number(said, "es") or _says_a_number(said, "en")
+    )
 
 
 @dataclass(frozen=True)
