@@ -24,6 +24,37 @@ For fixes, describe the regression and add a test that fails without the fix, ci
 the PR above it. Docs, wording and server infrastructure are exempt from that test.
 Maintainers update the [regression record](https://github.com/meet-aule/notes/blob/main/sources/doc-aule-sw-regressions.md).
 
+## Verifying changes
+
+- For a regression, start with the smallest synthetic input that fails on the base.
+  Keep the existing expectations and run the same regression on the fix. For a
+  migration or refactor, compare the old and new paths on the same inputs. Review
+  each expected difference explicitly. Record a red-to-green command or result in
+  the PR.
+- When a provider can vary its answer, feed both paths the same scripted reply
+  and compare stable facts such as a quota decision and its reason or the events
+  a tutor turn emits. Include the failure paths involved in the change, such as a
+  timeout, a malformed reply or a retry. Check live integration separately when
+  it matters to the change.
+- Review the fix through the normal entry point. Check that the test would catch
+  a shortcut that only works on the fixture and that assertions still cover the
+  behavior the caller relies on.
+- After an authorized rollout, verify the running revision and the behavior the
+  change targets. A health check covers availability. For changes to a decision,
+  check both expected outcomes where they can be exercised safely, using
+  synthetic accounts or the two sides of a fixture. For a production issue,
+  group observations by the failing step, error code and revision. Use aggregate
+  counts and the [repository's data boundary](AGENTS.md#what-stays-out-of-this-repository).
+- When review or an incident uncovers a repeatable failure, record the cause and
+  the check that caught it in the existing regression record. Put a focused
+  regression in the closest test suite when the same mistake can recur. Put
+  general guidance where future contributors will look for it.
+
+These practices adapt Anthropic's local reproduction, review and deployment
+verification, along with what it learned about catching failures that health
+checks missed. [Messages API migration](https://www.anthropic.com/research/migrating-api-to-rust) ·
+[Infrastructure postmortem](https://www.anthropic.com/research/a-postmortem-of-three-recent-issues)
+
 ## Browser UI changes
 
 Consult [Modern Web Guidance 1.0](https://github.com/GoogleChrome/modern-web-guidance/tree/v1.0.0/skills/modern-web-guidance/guides)
