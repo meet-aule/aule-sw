@@ -246,12 +246,12 @@ test("what is kept about a child is the parent's to choose: asked on a screen of
   assert.equal(p04.match(/type="checkbox"/g)?.length, 1);
   assert.match(box("consent"), /type="checkbox"/, "P04's box");
   assert.doesNotMatch(box("consent"), /\bchecked\b/, "P04's box is not ticked by default");
-  // The optional choice comes after it, as two buttons of the same weight: neither is chosen or marked.
+  // The optional step from #622 has one primary action, without choosing either answer for the parent.
   const keep = html.slice(html.indexOf('data-screen="p04-keep"'), html.indexOf('data-screen="family-likes"'));
   assert.ok(html.indexOf('data-screen="p04"') < html.indexOf('data-screen="p04-keep"'));
   assert.doesNotMatch(keep, /type="checkbox"|aria-pressed|aria-checked/);
   const answers = [...keep.matchAll(/<button type="button" class="([^"]+)" id="(keep-yes|keep-no)"/g)].map(([, kind, id]) => [id, kind]);
-  assert.deepEqual(answers, [["keep-yes", "primary"], ["keep-no", "primary"]]);
+  assert.deepEqual(answers, [["keep-yes", "primary"], ["keep-no", "secondary"]]);
   assert.match(keep, /href="https:\/\/meetaule\.com\/legal\/privacy"/);
   // The editor shows the existing choice. The onboarding is exercised in browser/consent.spec.ts.
   assert.match(scripts["students.ts"], /\$\("student-remembers"\)\.checked = student\.remembers === true/);
