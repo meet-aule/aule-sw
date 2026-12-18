@@ -27,6 +27,7 @@ import { hearNotYet } from "./not-yet.ts";
 import { soundContext } from "./sound-context.ts";
 import { notYet, rightSound } from "./answer-sounds.ts";
 import { TutorGone } from "./tutor-gone.ts";
+import { setupHandoff, TEACHER } from "./teacher-handoff.ts";
 import { browserFamily, followLink } from "./link-stats.ts";
 import { endedMessage, languageOf, recoveryMessage, sessionClock } from "./session-messages.ts";
 import { BAR_MOVES, BAR_STILL_MS, COACH_HOLD_MS, HINTS_MS, VOICE, WINDOW_MS, cameraProblem, heard, isTap, levelOf, micProblem, words } from "./first-steps.ts";
@@ -221,6 +222,7 @@ let homeworkReady = false;
 let turnGeneration = 0;
 let talkStarted = Promise.resolve(false);
 let closingTurn = false;
+let teacherTimer = 0;
 // Whether the tutor has come into this session at all; until it has, the clock
 // does not show and the session's «Cámara» cannot be pressed.
 let tutorCame = false;
@@ -1483,7 +1485,7 @@ $("answer").addEventListener("submit", async (event) => {
   event.preventDefault();
   const id = sessionId;
   const written = $("answer-text").value.trim();
-  if (!id || !written || $("answer-send").disabled || cardWaiting || !cardOnScreen?.asks_answer) return;
+  if (handoff.active || handoff.changing || !id || !written || $("answer-send").disabled || cardWaiting || !cardOnScreen?.asks_answer) return;
   lately = [];
   progressiveBoard?.suspend();
   $("answer-send").disabled = true;
@@ -1656,7 +1658,7 @@ async function sendDraft(text: string) {
 
 async function sendTyped(text: string, who: string) {
   const sending = room;
-  if (!text || !sending) return false;
+  if (!text || !sending || handoff.active || handoff.changing) return false;
   lately = [];
   const transcriptOffer = choicesNow;
   const boardOffer = boardQuestion;
@@ -2038,6 +2040,7 @@ function watchTutor(participant: Participant) {
   showTutorBuild(participant);
   const manual = participant.attributes[TURNS] === "manual";
   const ready = state !== "initializing";
+  if (room && manual && ready) handoff.update(room, participant.identity, participant.attributes[TEACHER]);
   if (manual === manualTurns && ready === tutorReady) return;
   manualTurns = manual;
   tutorReady = ready;
@@ -2053,6 +2056,7 @@ function watchTutor(participant: Participant) {
 async function showConnection(lost: boolean) {
   const connectedRoom = room;
   if (lost) {
+    handoff.disconnect();
     progressiveBoard?.suspend();
     connectionLost = true;
     turnGeneration += 1;
@@ -2085,6 +2089,7 @@ async function showConnection(lost: boolean) {
 // The tutor is not in the room: its tile says so, and the page asks the
 // platform until it comes back or the session is closed.
 function tutorLeft() {
+  handoff.reset();
   setTutorState("left");
   tutorGone.left();
 }
@@ -2174,11 +2179,12 @@ function showTalk() {
   $("mic").hidden = holdToTalk || !tutorReady;
   // Then the talk button is the wide bar under the board (style.css).
   document.querySelector("main")?.classList.toggle("push-to-talk", holdToTalk);
-  $("talk").disabled = !wanted.mic || !tutorReady || connectionLost || closingTurn;
+  $("talk").disabled = !wanted.mic || !tutorReady || connectionLost || closingTurn || handoff.changing;
   $("talk").setAttribute("aria-pressed", String(talking));
   // The label has a span of its own: the level bar sits next to it, in the
   // button. In the student's language, like the tip on the board.
-  writeWords($("talk-label"), !wanted.mic ? "talk_off" : talking ? "talk_listening" : "talk_hold");
+  const voice = handoff.active ? (talking ? "teacher_listening" : "teacher_talk") : (talking ? "talk_listening" : "talk_hold");
+  writeWords($("talk-label"), !wanted.mic ? "talk_off" : voice);
   // The line under Aule's face follows the hold: «Tu turno», then «Te escucho».
   setTutorState();
   showCoach();
@@ -2268,10 +2274,11 @@ function stopTalkMeter() {
 
 function turn(method: string) {
   if (!room || !tutorIdentity) return Promise.reject(new Error("No active tutor"));
-  return room.localParticipant.performRpc({ destinationIdentity: tutorIdentity, method, payload: "" });
+  return room.localParticipant.performRpc({ destinationIdentity: tutorIdentity, method, payload: handoff.turn });
 }
 
 async function startTalking() {
+  if (handoff.pending || handoff.changing) return;
   if (!room || !manualTurns || talking || !wanted.mic || !tutorReady || !tutorIdentity || connectionLost || closingTurn) return;
   const speaking = room;
   // Safari on iPhone and iPad can leave the tutor's voice silent once the
@@ -2279,9 +2286,11 @@ async function startTalking() {
   // iPad). Every press of the button is a tap, where audio may start again.
   Promise.resolve().then(() => speaking.startAudio()).catch(() => undefined);
   if (sounds && sounds.state !== "running") sounds.resume().catch(() => undefined);
-  progressiveBoard?.ask();
+  if (!handoff.active) progressiveBoard?.ask();
   const generation = ++turnGeneration;
   talking = true;
+  // Keep even a long press within the bridge's ten second phrase.
+  if (handoff.active) teacherTimer = window.setTimeout(() => void stopTalking(), 9300);
   heldAt = performance.now();
   talkVoice = null;
   heldLines = [];
@@ -2324,6 +2333,7 @@ async function startTalking() {
 }
 
 async function stopTalking(method = "end_turn") {
+  clearTimeout(teacherTimer);
   if (!talking) return;
   talking = false;
   closingTurn = true;
@@ -2370,8 +2380,9 @@ function showCamera() {
   updateCameraSend();
   $("camera-view").hidden = !shown;
   showStage();
-  $("cam").hidden = !tutorReady || aiming;
-  $("upload").hidden = !uploads || !tutorReady || aiming;
+  const busy = handoff.active || handoff.changing;
+  $("cam").hidden = !tutorReady || aiming || busy;
+  $("upload").hidden = !uploads || !tutorReady || aiming || busy;
   writeWords($("upload-words"), "upload_photo");
   $("upload").disabled = showing;
   if (photos) {
@@ -3550,6 +3561,8 @@ function teardown({ quiet = false } = {}) {
   releaseMicrophone(room);
   if (!room) return false;
   const leaving = room;
+  clearTimeout(teacherTimer);
+  handoff.disconnect();
   // The last report while the tutor is still named, then no more readings.
   link?.stop();
   link = null;
@@ -4017,7 +4030,7 @@ $("talk").addEventListener("contextmenu", (event) => event.preventDefault());
 // «Reportar» under a line of Aule's is another, and never reports with it.
 const SPACE_TALKS = ["talk", "lobby-talk", "cam", "cam-send", "cam-cancel", "tools-tab"];
 const typing = (target: Partial<Element> | null) => !!target?.tagName && ["INPUT", "SELECT", "TEXTAREA", "BUTTON"].includes(target.tagName) && !SPACE_TALKS.includes(target.id ?? "") && !target.closest?.(".choices") && !target.closest?.(".report-line");
-const spaceTalks = (event: KeyboardEvent) => event.code === "Space" && manualTurns && current() === "session" && !typing(event.target);
+const spaceTalks = (event: KeyboardEvent) => !handoff.pending && event.code === "Space" && manualTurns && current() === "session" && !typing(event.target);
 document.addEventListener("keydown", (event) => {
   if (!spaceTalks(event)) return;
   // Held down, the key repeats: none of it scrolls the page or presses the button under it.
@@ -4151,6 +4164,48 @@ const homework = setupHomeworkPhoto({
   },
   fetch: (input, init) => fetch(input, init),
   decode: decodePhoto,
+});
+
+let microphoneBeforeClass: boolean | undefined;
+const handoff = setupHandoff({
+  element: $, language: sessionLanguage,
+  eligible: () => current() === "session" && !firstMeeting && !connectionLost && !aiming && !showing
+    && !talking && !closingTurn && !microphoneOpening && !$("type-send").disabled && $("homework-review").hidden
+    && !document.querySelector("dialog[open]") && $("stage").dataset.shows !== "choose",
+  async microphone(connected) {
+    // A learner who joined by typing can grant the mic for this call alone.
+    const before = connected.localParticipant.getTrackPublication(Track.Source.Microphone)?.track?.mediaStreamTrack;
+    const borrowed = !wanted.mic && before?.readyState !== "live";
+    await ensureMicrophone(connected);
+    const track = connected.localParticipant.getTrackPublication(Track.Source.Microphone)?.track?.mediaStreamTrack;
+    return () => {
+      if (borrowed && (connected !== room || !wanted.mic)) track?.stop();
+    };
+  },
+  message: key => showPassingMessage(words(key, sessionLanguage()), sessionLanguage()),
+  change: status => {
+    const leading = status !== "idle";
+    if (talking || closingTurn) {
+      turnGeneration++;
+      void stopTalking("cancel_turn");
+    }
+    if (status === "teacher") {
+      microphoneBeforeClass = wanted.mic;
+      wanted.mic = true;
+      progressiveBoard?.suspend();
+      sessionTools.reset();
+    } else if (!leading && microphoneBeforeClass !== undefined) {
+      wanted.mic = microphoneBeforeClass;
+      microphoneBeforeClass = undefined;
+      if (room && !connectionLost) showPassingMessage(words("teacher_back", sessionLanguage()), sessionLanguage());
+    }
+    setRound($("mic"), wanted.mic);
+    $("avatar-card").toggleAttribute("data-teacher", leading);
+    $("type").hidden = leading;
+    $("stage").inert = leading;
+    showTalk();
+    showCamera();
+  },
 });
 
 const sessionTools = setupSessionTools($, sessionLanguage, {

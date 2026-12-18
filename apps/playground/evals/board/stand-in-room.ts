@@ -16,6 +16,7 @@ type Sent = { id: string; topic: string; attributes: Attributes; bytes: number }
 declare global {
   interface Window {
     standIn: {
+      localParticipant: { getTrackPublication(source: string): Publication | undefined };
       tutorJoins(attributes?: Attributes): void;
       says(text: string): void;
       offers(choices: { options: string[] }): void;

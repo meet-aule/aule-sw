@@ -588,3 +588,33 @@
     transition: none;
   }
 }
+
+/* An invitation is announced before any voice is shared. The return control
+   then takes the tutor's place, above both the board and conversation. */
+#teacher-invite .end-confirm-title { margin-bottom: 12px; }
+#teacher-invite p { margin: 0 0 8px; line-height: 1.5; }
+#teacher-invite #teacher-choice { margin-bottom: 24px; }
+#teacher-invite .end-confirm-actions { gap: 16px; }
+#teacher-invite .ink-button { padding-inline: 12px; }
+#teacher-invite .ink-button::before { inset: -6px -2px; }
+
+.avatar-card[data-teacher] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  background: var(--surface);
+}
+
+/* Keep Aule's previous message in the transcript, outside the live speaker's card. */
+#avatar-card[data-teacher] > :not(.teacher-banner, .clock) { display: none; }
+.avatar-card[data-teacher] > .clock { margin-inline-start: auto; }
+.teacher-banner:not([hidden]) {
+  display: flex;
+  flex: 1 1 240px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font: 600 var(--text-body)/1.25 var(--sans);
+}
+.teacher-banner > span { flex: 1 1 120px; }
+.teacher-banner > .compact { min-height: 44px; margin: 0; }

@@ -10,7 +10,7 @@ import type { RoomOptions } from "livekit-client";
 import type { Visual } from "../web/src/board-types.ts";
 import { testWindow } from "./support/dom.ts";
 import { entryHelp } from "../web/src/screens/Entry/help.ts";
-import { functionSource, functionsSource, pageScript, statementSource } from "./support/page-code.ts";
+import { noTeacher, functionSource, functionsSource, pageScript, statementSource } from "./support/page-code.ts";
 
 const app = await pageScript("app.ts");
 const html = await pageScript("index.html");
@@ -31,6 +31,7 @@ test("the microphone stays closed until the tutor is in the session and ready, t
   const mic: boolean[] = [];
   const state = {
     ParticipantKind: { AGENT: 4 }, AGENT_STATE: "state", TURNS: "turns", BOARD_RPC: "board", SHOW_WORK: "photos", HOMEWORK_ATTRIBUTE: "aule.homework", homeworkReady: false,
+    ...noTeacher,
     clearTimeout, tutorTimer: null, tutorGone: { back() {} }, tutorIdentity: null, progressiveBoard: null, tutorCame: true,
     tutorReady: false, manualTurns: false, talking: false, connectionLost: false, wanted: { mic: true },
     microphoneOpening: null,
@@ -99,6 +100,7 @@ test("a lost connection is said on the tutor's line and at the end, not shown as
   const ended: [string, string, ...unknown[]][] = [];
   const room = { localParticipant: { setMicrophoneEnabled: async () => undefined }, remoteParticipants: new Map() };
   const state = {
+    ...noTeacher,
     room: room as typeof room | null, progressiveBoard: null, connectionLost: false, turnGeneration: 0, talkStarted: Promise.resolve(false),
     manualTurns: false, tutorIdentity: null, tutorCame: false, ParticipantKind: { AGENT: 4 },
     stopTalking() {}, showTalk() {}, syncMicrophone() {}, tutorLeft() {}, turn: async () => undefined,
@@ -160,6 +162,7 @@ test("held turns show the talk button alone, marked for its place under the boar
   const $ = elements();
   const main = $("main");
   const state = {
+    ...noTeacher,
     $, document: { querySelector: () => main }, manualTurns: true, wanted: { mic: true }, tutorReady: true,
     connectionLost: false, closingTurn: false, talking: false,
     writeWords() {}, setTutorState() {}, showCoach() {}, sessionLanguage: () => "es", words: (key: string) => key,

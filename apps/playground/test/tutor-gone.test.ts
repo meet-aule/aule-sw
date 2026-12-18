@@ -3,7 +3,7 @@
 // back or the platform closes the session (`agent_lost`), and only then ends:
 // a tutor that drops and comes back within the platform's grace never ends it.
 import assert from "node:assert/strict";
-import { pageScript, statementSource } from "./support/page-code.ts";
+import { noTeacher, pageScript, statementSource } from "./support/page-code.ts";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
@@ -142,6 +142,7 @@ function sessionPage(answers: Recovery[]) {
       state.sessionId = null;
       return true;
     },
+    ...noTeacher,
     room: room as typeof room | null, sessionId: "s1" as string | null, ended: null,
     ParticipantKind: { AGENT: 4 }, clearTimeout, tutorTimer: null, tutorIdentity: "agent-1", tutorCame: true,
     progressiveBoard: null, BOARD_RPC: "board", AGENT_STATE: "state", SHOW_WORK: "photos", HOMEWORK_ATTRIBUTE: "aule.homework", homeworkReady: false, TURNS: "turns",

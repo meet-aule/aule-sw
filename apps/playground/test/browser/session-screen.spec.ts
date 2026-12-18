@@ -35,7 +35,9 @@ async function session(page: Page, { language = "es", team = false, firstRun = f
   await page.setViewportSize({ width, height });
   await page.addInitScript(() => {
     // A microphone that hears nothing, for A05 to check and the session to publish; and a printer that only counts.
-    Object.defineProperty(MediaDevices.prototype, "getUserMedia", { value: async () => new AudioContext().createMediaStreamDestination().stream });
+    Object.defineProperty(MediaDevices.prototype, "getUserMedia", {
+      configurable: true, value: async () => new AudioContext().createMediaStreamDestination().stream,
+    });
     const counted = window as unknown as { printed: number };
     counted.printed = 0;
     window.print = () => {
@@ -868,4 +870,102 @@ test("the board keeps the diagnostic expression and follows the next spoken prob
   const again = polls;
   await expect.poll(() => polls).toBeGreaterThan(again);
   await expect(page.locator("#answer-text")).toHaveValue("12");
+});
+
+// Synthetic voice handoff. Only the linked agent can advertise it. The
+// learner's yes, microphone turns and return all belong to that invitation.
+const CALL = "22222222-2222-4222-8222-222222222222";
+async function invite(page: Page) {
+  await page.evaluate(call => {
+    window.standIn.answers("teacher_handoff", text => {
+      const { action, call } = JSON.parse(text);
+      window.standIn.tutorJoins({ "aule.teacher": action === "accept" ? "active:" + call : "" });
+      return "ok";
+    });
+    window.standIn.tutorJoins({ "aule.teacher": "pending:" + call });
+  }, CALL);
+}
+
+test("a learner can decline a teacher, then talk and return to Aule without losing a draft", async ({ page }) => {
+  await session(page, { width: 375, height: 812 });
+  await page.locator("#typed").fill("Borrador");
+  await invite(page);
+  const modal = page.locator("#teacher-invite");
+  await expect(modal).toBeVisible();
+  await expect(page.locator("#teacher-question")).toBeFocused();
+  await expect(modal).toContainText("solo te oirá");
+  await page.keyboard.press("Space");
+  await expect.poll(() => page.evaluate(() => window.standIn.asked.filter(x => x.method === "start_turn"))).toEqual([]);
+  await page.locator("#teacher-decline").click();
+  await expect(modal).toBeHidden();
+  await expect(page.locator("#typed")).toHaveValue("Borrador");
+  await invite(page);
+  await page.locator("#teacher-accept").click();
+  await expect(page.locator("#teacher-banner")).toBeVisible();
+  await expect(page.locator("#tutor-line")).toBeHidden();
+  await expect(page.locator("#tutor")).toBeHidden();
+  await expect(page.locator("#typed")).toBeHidden();
+  await expect(page.locator("#talk")).toBeEnabled();
+  await page.keyboard.down("Space");
+  await expect(page.locator("#talk")).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.up("Space");
+  await expect(page.locator("#talk")).toBeEnabled();
+  await expect.poll(() => page.evaluate(() => window.standIn.asked
+    .filter(x => x.method === "start_turn" || x.method === "end_turn")
+    .map(({ method, payload }) => [method, payload]))).toEqual([["start_turn", CALL], ["end_turn", CALL]]);
+  await page.locator("#teacher-return").click();
+  await expect(page.locator("#teacher-banner")).toBeHidden();
+  await expect(page.locator("#typed")).toHaveValue("Borrador");
+  await expect(page.locator("#tutor-state")).toBeVisible();
+  const steps = await page.evaluate(() => window.standIn.asked.filter(x => x.method === "teacher_handoff").map(x => JSON.parse(x.payload)));
+  expect(steps).toEqual(["leave", "accept", "leave"].map(action => ({ action, call: CALL })));
+});
+
+test("a teacher invitation uses the learner's language and never inherits an earlier microphone choice", async ({ page }) => {
+  await session(page, { language: "en", typing: true });
+  await invite(page);
+  await expect(page.locator("#teacher-question")).toHaveText("Would you like an Aule teacher to lead the lesson?");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#teacher-invite")).toBeHidden();
+  await expect(page.locator("#mic")).toHaveAttribute("aria-pressed", "false");
+  await invite(page);
+  await page.locator("#teacher-accept").click();
+  await expect(page.locator("#teacher-return")).toHaveText("Back to Aule");
+  await expect(page.locator("#talk")).toBeVisible();
+  await page.evaluate(() => window.standIn.tutorJoins({ "aule.teacher": "" }));
+  await expect(page.locator("#teacher-banner")).toBeHidden();
+  await expect(page.locator("#mic")).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("#typed")).toBeEditable();
+  expect(await page.evaluate(() =>
+    window.standIn.localParticipant.getTrackPublication("microphone")?.track.mediaStreamTrack.readyState,
+  )).toBe("ended");
+  // A refresh with just the previous active attribute is not a fresh yes.
+  await page.evaluate(call => window.standIn.tutorJoins({ "aule.teacher": "active:" + call }), CALL);
+  await expect(page.locator("#talk")).toBeHidden();
+  await expect(page.locator("#typed")).toBeEditable();
+  await expect(page.locator("#teacher-banner")).toBeHidden();
+});
+
+test("a microphone permission granted after a declined teacher call is released", async ({ page }) => {
+  await session(page, { typing: true });
+  await page.evaluate(() => {
+    const get = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    // Keep the delay on the prototype even if WebKit replaces the MediaDevices wrapper.
+    Object.defineProperty(MediaDevices.prototype, "getUserMedia", { value: async () => {
+      await new Promise<void>(resolve => window.addEventListener("grant", () => resolve(), { once: true }));
+      return get({ audio: true });
+    } });
+  });
+  await invite(page);
+  await page.locator("#teacher-accept").click();
+  await expect(page.locator("#teacher-accept")).toBeDisabled();
+  await page.locator("#teacher-decline").click();
+  await page.evaluate(() => window.dispatchEvent(new Event("grant")));
+  await expect.poll(() => page.evaluate(() =>
+    window.standIn.localParticipant.getTrackPublication("microphone")?.track.mediaStreamTrack.readyState,
+  )).toBe("ended");
+  await expect(page.locator("#mic")).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("#typed")).toBeEditable();
+  expect(await page.evaluate(() => window.standIn.asked.filter(x => x.method === "teacher_handoff")
+    .map(x => JSON.parse(x.payload).action))).toEqual(["leave"]);
 });
