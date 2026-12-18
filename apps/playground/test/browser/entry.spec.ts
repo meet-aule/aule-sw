@@ -3,12 +3,13 @@
 // language changes, Aule's face is either defined or cleanly left out, and the code
 // step says what the emailed code is.
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 
 import { expect, test, type ConsoleMessage, type Page } from "@playwright/test";
 
-import en from "../../web/src/words/en.ts";
-import es from "../../web/src/words/es.ts";
-
+// Load the same language module as the other specs in Playwright's shared process.
+const { LANGUAGES } = createRequire(import.meta.url)("../../web/src/i18n.ts") as typeof import("../../web/src/i18n.ts");
+const { en, es } = LANGUAGES;
 const pub = new URL("../../public/", import.meta.url);
 
 /** Every module the page loads: index.html's own, and all they import, followed from the files. */
