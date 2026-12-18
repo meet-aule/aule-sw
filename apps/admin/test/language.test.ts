@@ -46,12 +46,12 @@ test("all nine console pages offer English, including accessible labels and the 
   }
 });
 
-test("the seven pilot definitions separate each label from its explanation in both languages", async () => {
+test("the legacy pilot definitions separate each label from its explanation in both languages", async () => {
   for (const search of ["?lang=es", "?lang=en"]) {
     const { document } = (await open("/", { search })).window;
     const labels = [...document.querySelectorAll("#pilot li b")];
     assert.equal(labels.length, 7);
-    const paying = labels.find(label => ["Pagan", "Paying"].includes(label.textContent))!.parentElement!.textContent;
+    const paying = labels.find(label => ["Con plan", "Plan access"].includes(label.textContent))!.parentElement!.textContent;
     assert.match(paying, /7 (días|days)/);
     assert.match(paying, /24 (horas|hours)/);
     assert.match(paying, search === "?lang=en" ? /paid plan or a complimentary plan/ : /plan pagado o recibió un plan de regalo/);

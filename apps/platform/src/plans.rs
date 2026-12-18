@@ -315,29 +315,20 @@ pub fn within_cap(planned: u32, limit: u32, cap: Option<u32>) -> (u32, u32) {
     (planned.min(limit), limit)
 }
 
-/// What makes a session count for the trial and for a tier's minutes, with
+/// What makes a session count for a plan, the trial and the pilot, with
 /// `SHORT_MINUTES` as `$3`: a child's (the operator's own sessions with a
 /// child's profile are not the family's), started and not ended within
 /// `SHORT_MINUTES`, and not one that failed on Aule's side: its tutor was lost
 /// (`agent_lost`), a provider failed (`provider_error`), or the service could
 /// not run it (`error`).
-const COUNTS: &str = "sessions.audience = 'child' and sessions.started_at is not null
+pub(crate) const COUNTS: &str = "sessions.audience = 'child' and sessions.started_at is not null
    and (sessions.ended_at is null or sessions.ended_at - sessions.started_at >= make_interval(mins => $3))
    and coalesce(sessions.end_reason, '') not in ('agent_lost', 'provider_error', 'error')";
 
 /// The family's sessions that count against a weekly cap, started since
 /// `since`.
 async fn counted(db: &impl ConnectionTrait, family_id: Uuid, since: OffsetDateTime) -> ApiResult<i64> {
-    let row = db
-        .query_one_raw(Statement::from_sql_and_values(
-            DbBackend::Postgres,
-            "select count(*) as counted from sessions join children on children.id = sessions.child_id
-             where children.family_id = $1 and sessions.started_at >= $2
-               and (sessions.ended_at is null or sessions.ended_at - sessions.started_at >= make_interval(mins => $3))",
-            [family_id.into(), since.into(), SHORT_MINUTES.into()],
-        ))
-        .await?;
-    Ok(row.map(|row| row.try_get::<i64>("", "counted")).transpose()?.unwrap_or(0))
+    Ok(trial_sessions(db, family_id, since, false).await?.0)
 }
 
 /// The longest a tutor may run a session, whatever the session's own length:

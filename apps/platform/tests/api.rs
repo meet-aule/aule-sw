@@ -5969,6 +5969,93 @@ async fn the_team_reads_the_pilots_four_numbers_by_week_of_sign_up_and_link(pool
 }
 
 #[sqlx::test(migrations = false)]
+async fn pilot_usage_counts_completed_sessions_off_plan_and_ignores_internal_traffic(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let mut app = app(pool);
+    Arc::make_mut(&mut app.state.config).developer_emails = vec!["developer@example.org".into()];
+    app.router = http::router(app.state.clone());
+    let (_, developer) = family_ready(&app, "developer@example.org").await;
+    app.past_session(&developer, "2 days", 20).await;
+    let (_, child) = family_ready(&app, "trial@example.org").await;
+    let report = async || {
+        let (status, report) = app.admin(Method::GET, "/v1/metrics/weekly", None).await;
+        assert_eq!(status, StatusCode::OK, "{report}");
+        report
+    };
+    for (audience, reason) in [("operator", None), ("child", Some("provider_error"))] {
+        let id = app.past_session(&child, "40 days", 18).await;
+        sqlx::query(
+            "update sessions set audience = $2, end_reason = $3, child_turns = 3 where id = $1::uuid",
+        )
+        .bind(id)
+        .bind(audience)
+        .bind(reason)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    }
+    let before = report().await;
+    let cohort = &before["cohorts"][0];
+    assert_eq!(cohort["families"], 1);
+    assert_eq!(cohort["started"], 0);
+    assert_eq!(cohort["week1_over"], 0);
+    assert_eq!(before["children"]["with_a_session"], 0);
+    assert_eq!(before["talk"]["sessions"], 0);
+    let first = app.past_session(&child, "10 days", 12).await;
+    for ago in ["9 days", "8 days"] {
+        app.past_session(&child, ago, 12).await;
+    }
+    let fourth = app.past_session(&child, "2 hours", 2).await;
+    let after = report().await;
+    let cohort = &after["cohorts"][0];
+    assert_eq!(cohort["started"], 1);
+    assert_eq!(cohort["repeated"], 1);
+    assert_eq!(cohort["trial_completed"], 1);
+    assert_eq!(cohort["paid"], 0);
+    // An in-progress fourth class, an expired trial and a gifted class cannot complete it.
+    sqlx::query("update sessions set ended_at = null, status = 'active' where id = $1::uuid")
+        .bind(&fourth)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(report().await["cohorts"][0]["trial_completed"], 0);
+    sqlx::query("update sessions set status = 'ended', ended_at = started_at + interval '2 minutes' where id = $1::uuid")
+        .bind(&fourth)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    sqlx::query("insert into subscriptions (id, family_id, plan, starts_at, ends_at)
+                 select gen_random_uuid(), family_id, 'granted', now() - interval '1 day', now() + interval '2 days'
+                 from children where id = $1::uuid")
+        .bind(&child)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    let granted = report().await;
+    assert_eq!(granted["cohorts"][0]["trial_completed"], 0);
+    assert_eq!(granted["cohorts"][0]["paid"], 0);
+    assert_eq!(granted["cohorts"][0]["paying"], 1, "legacy access metric");
+    sqlx::query("update subscriptions set starts_at = now(), ends_at = now() + interval '1 day'")
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(report().await["cohorts"][0]["trial_completed"], 1);
+    // Place the first and fourth starts exactly 30 days apart.
+    sqlx::query(
+        "update sessions s set created_at = f.started_at - interval '30 days',
+                 started_at = f.started_at - interval '30 days',
+                 ended_at = f.started_at - interval '30 days' + interval '12 minutes'
+                 from sessions f where s.id = $1::uuid and f.id = $2::uuid",
+    )
+    .bind(&first)
+    .bind(&fourth)
+    .execute(&app.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(report().await["cohorts"][0]["trial_completed"], 0);
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_childrens_numbers_count_the_same_weeks_as_the_families(pool: PgPool) {
     aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
@@ -7286,6 +7373,46 @@ async fn confirmed_plan_costs_use_complete_families_and_show_measurement_coverag
             "measured_sessions": 2, "median_usd": 4.11, "p90_usd": 7.4
         })
     );
+
+    // The same synthetic receipts feed the pilot. Overlaps do not buy a second month.
+    let payments = async || {
+        let (status, weekly) = app.admin(Method::GET, "/v1/metrics/weekly", None).await;
+        assert_eq!(status, StatusCode::OK, "{weekly}");
+        let row = &weekly["cohorts"][0];
+        ["paid", "first_month_over", "renewed"].map(|name| row[name].as_i64().unwrap())
+    };
+    assert_eq!(payments().await, [3, 0, 0]);
+    // Insert the previous month for one family. Two payments start at exactly
+    // its end, but only one family renewed. A second family came back after a gap.
+    for (id, gap) in [(&paid, 0), (&idle, 1)] {
+        receipt(id, "month", "approved", "paid").await;
+        sqlx::query(
+            "with period as (
+               select min(s.starts_at) - make_interval(days => $2) as finish
+               from subscriptions s join billing_payments p on p.access_id = s.id
+               join billing_checkouts b on b.id = p.checkout_id
+               where s.family_id = $1::uuid and b.kind = 'plan'
+             )
+             update subscriptions s set starts_at = period.finish - interval '1 month', ends_at = period.finish
+             from period, billing_payments p join billing_checkouts b on b.id = p.checkout_id
+             where p.access_id = s.id and s.family_id = $1::uuid and b.kind = 'month'",
+        )
+        .bind(id)
+        .bind(gap)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    }
+    assert_eq!(payments().await, [3, 2, 1]);
+    sqlx::query(
+        "update billing_payments set status = 'charged_back' where checkout_id in
+                 (select id from billing_checkouts where kind = 'plan' and family_id = $1::uuid)",
+    )
+    .bind(&paid)
+    .execute(&app.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(payments().await, [3, 2, 0]);
 }
 
 // Synthetic lesson and microphones. Only a designated console account can
