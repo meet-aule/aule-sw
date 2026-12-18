@@ -13,6 +13,12 @@ mod billing_cases;
 mod first_hour;
 #[path = "support/first_session.rs"]
 mod first_session;
+#[path = "support/memory_contract.rs"]
+mod memory_contract;
+#[path = "support/memory_pending.rs"]
+mod memory_pending;
+#[path = "support/memory_recovery.rs"]
+mod memory_recovery;
 #[path = "support/plans_tiers_beta.rs"]
 mod plans_tiers_beta;
 // Regression tests for fix pull requests, one file per range of PR numbers

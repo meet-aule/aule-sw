@@ -364,14 +364,9 @@ pub(crate) async fn conclude(
         let memories = dialogue.memories(program, &context);
         // remember rechecks current and session consent under the child
         // lock after embedding, and deduplicates a retried review.
-        if memory::remember(&state.db, state.embedder.as_deref(), child_id, Some(session.id), &memories)
+        memory::remember_session(state, session, child_id, &memories)
             .await
-            .is_err()
-        {
-            memory::remember(&state.db, None, child_id, Some(session.id), &memories)
-                .await
-                .map_err(|_| ApiError::Internal("first session memories could not be stored".into()))?;
-        }
+            .map_err(|_| ApiError::Internal("first session memories could not be stored".into()))?;
     }
     let language = crate::families::language(&state.db, child.family_id).await?;
     input::Entity::delete_many().filter(input::Column::SessionId.eq(session.id)).exec(&state.db).await?;

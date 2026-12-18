@@ -229,6 +229,19 @@ impl Brief {
         }
     }
 
+    /// Rebuild the chosen lesson from checked skills only. A forgotten
+    /// detail can also occur in the goal, the approach or an example.
+    pub(crate) fn without_memory(&self, candidates: &[Candidate]) -> Self {
+        let selected = self
+            .skills
+            .iter()
+            .filter_map(|skill| candidates.iter().find(|candidate| candidate.skill_id == skill.skill_id));
+        let mut plan = academic_brief(selected);
+        // The topic was already matched against the school's catalog.
+        plan.topic_skill_id.clone_from(&self.topic_skill_id);
+        plan
+    }
+
     /// The brief as the tutor reads it, added to its own instructions, to
     /// take up as `opening` says: started, offered, or kept for when the
     /// student brought nothing.
@@ -575,9 +588,11 @@ language. Keep schema keys, enums and skill IDs unchanged.",
 /// The plan when there is no supervisor model or it fails: the learner model's
 /// own first choices, with nothing invented.
 pub fn fallback_brief(candidates: &[Candidate]) -> Brief {
+    academic_brief(candidates.iter().take(2))
+}
+
+fn academic_brief<'a>(candidates: impl Iterator<Item = &'a Candidate>) -> Brief {
     let skills = candidates
-        .iter()
-        .take(2)
         .map(|candidate| BriefSkill {
             skill_id: candidate.skill_id.clone(),
             why: match candidate.reason {
@@ -1690,6 +1705,28 @@ language. Keep schema keys, enums and skill IDs unchanged."
         keys.sort();
         keys.dedup();
         assert_eq!(keys.len(), others.len() + 1, "every question has its own key");
+    }
+
+    // The current plan and topic method (#482, #660) must survive a
+    // memory reset without carrying across an example or switching skills.
+    #[test]
+    fn a_reset_preserves_the_selected_lesson_and_the_catalog_topic() {
+        let candidates = [
+            candidate("a", Reason::ReviewDue),
+            candidate("b", Reason::InProgress),
+            candidate("c", Reason::Asked),
+        ];
+        let mut plan = fallback_brief(&candidates[2..]);
+        plan.topic_skill_id = Some("c".into());
+        let expected = plan.clone();
+        let detail = "An example about an old hobby.".to_string();
+        plan.goal = detail.clone();
+        plan.remember.push(detail.clone());
+        plan.approach.push(detail.clone());
+        plan.skills[0].why = detail.clone();
+        plan.skills[0].start_with = detail.clone();
+        plan.skills.push(BriefSkill { skill_id: "unknown".into(), why: detail.clone(), start_with: detail });
+        assert_eq!(plan.without_memory(&candidates), expected);
     }
 
     #[test]

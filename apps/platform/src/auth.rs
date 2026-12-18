@@ -249,6 +249,7 @@ pub struct Session {
     pub language: String,
     pub status: String,
     pub use_memory: bool,
+    pub memory_revision: i64,
     pub created_at: OffsetDateTime,
     pub ended_at: Option<OffsetDateTime>,
     /// Whether the session engine runs the session; see `engine`.
@@ -266,6 +267,7 @@ impl From<crate::entity::session::Model> for Session {
             language: row.language,
             status: row.status,
             use_memory: row.use_memory,
+            memory_revision: row.memory_revision.unwrap_or_default(),
             created_at: row.created_at,
             ended_at: row.ended_at,
             engine: row.engine,

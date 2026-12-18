@@ -27,6 +27,9 @@ pub struct Model {
     pub agent_token_hash: String,
     pub keep_transcript: bool,
     pub use_memory: bool,
+    /// Null until the first erasure. Lets a worker or connected tutor detect
+    /// stale context even if the guardian forgot just one observation.
+    pub memory_revision: Option<i64>,
     pub created_at: TimeDateTimeWithTimeZone,
     pub started_at: Option<TimeDateTimeWithTimeZone>,
     pub ended_at: Option<TimeDateTimeWithTimeZone>,

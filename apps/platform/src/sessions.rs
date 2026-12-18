@@ -621,14 +621,21 @@ async fn planning_for(
     let last_next_step: Option<String> = if beyond_catalog {
         None
     } else {
-        session_review::Entity::find()
-            .filter(session_review::Column::ChildId.eq(child.id))
-            .order_by_desc(session_review::Column::CreatedAt)
-            .select_only()
-            .column(session_review::Column::NextStep)
-            .into_tuple::<Option<String>>()
-            .one(&state.db)
+        // A past review can mention the same fact in its free-form next
+        // step. Preserve the historical report, but do not feed it back
+        // into a new lesson after a deletion or fall through to older advice.
+        state
+            .db
+            .query_one_raw(Statement::from_sql_and_values(
+                DbBackend::Postgres,
+                "select case when coalesce(s.memory_revision, 0) = 0 then r.next_step end as next_step
+             from session_reviews r join sessions s on s.id = r.session_id
+             where r.child_id = $1 order by r.created_at desc, r.session_id desc limit 1",
+                [child.id.into()],
+            ))
             .await?
+            .map(|row| row.try_get::<Option<String>>("", "next_step"))
+            .transpose()?
             .flatten()
     };
     Ok(Planning {
@@ -730,15 +737,31 @@ async fn prepare_brief(
     if let Err(error) = learning::method_gaps::count(state, session_id, child, brief.brief()).await {
         tracing::warn!(%session_id, %error, "what the plan found missing in the methods was not counted");
     }
-    let brief = serde_json::to_value(&brief).map_err(|error| ApiError::Internal(error.to_string()))?;
+    // Preserve a teaching plan built solely from checked academic data.
+    // A forgotten detail can appear anywhere in the supervisor's prose.
+    let academic = use_memory.then(|| brief.brief().without_memory(&planning.candidates));
+    let mut brief = serde_json::to_value(&brief).map_err(|error| ApiError::Internal(error.to_string()))?;
+    let txn = state.db.begin().await?;
+    if !memory::lock_child(&txn, child.id).await? {
+        return Ok(());
+    }
+    if let Some(academic) = academic {
+        // This task starts at session creation, before any erasures.
+        if memory::same_revision(&txn, session_id, 0).await? {
+            brief["without_memory"] = json!(academic);
+        } else {
+            brief = json!(StoredBrief::new(academic, &planning.candidates, &planning.verified));
+        }
+    }
     session_brief::Entity::insert(session_brief::ActiveModel {
         session_id: Set(session_id),
         brief: Set(brief),
         ..Default::default()
     })
     .on_conflict_do_nothing()
-    .exec_without_returning(&state.db)
+    .exec_without_returning(&txn)
     .await?;
+    txn.commit().await?;
     Ok(())
 }
 
@@ -964,14 +987,13 @@ pub async fn agent_start(
         }
         None => None,
     };
-    let mut instructions = match plan {
-        Some(plan) => format!("{}\n\n{plan}", about_the_student(&state, &child)),
-        None => about_the_student(&state, &child),
+    let profile = about_the_student(&state, &child);
+    let opening = if zero { format!("\n\n{}", supervisor::SESSION_ZERO) } else { String::new() };
+    let base = format!("{profile}{opening}");
+    let instructions = match plan {
+        Some(plan) => format!("{profile}\n\n{plan}{opening}"),
+        None => base.clone(),
     };
-    if zero {
-        instructions.push_str("\n\n");
-        instructions.push_str(supervisor::SESSION_ZERO);
-    }
     // How many sessions this student has started before this one: lets a
     // written greeting vary without the agent keeping anything.
     let session_number = session_row::Entity::find()
@@ -994,6 +1016,19 @@ pub async fn agent_start(
         {
             start["homework"] = course;
         }
+    }
+    if session.use_memory {
+        // The tutor can drop an already delivered plan without dropping the
+        // student's profile, school method or session-zero instructions.
+        start["instructions_without_plan"] = json!(base);
+    }
+    let revision = memory::revision(&state.db, session.id).await?.ok_or(ApiError::NotFound("session"))?;
+    if revision != session.memory_revision {
+        start["instructions"] = json!(base);
+        start["brief"] = Value::Null;
+    }
+    if revision > 0 {
+        start["memory_revision"] = json!(revision);
     }
     Ok(Json(start))
 }
@@ -1248,25 +1283,38 @@ pub async fn agent_turns(
         }
         None => None,
     };
-    // "warn" or "end", repeated while it holds: the agent says each once.
-    let stop: Option<String> = session_row::Entity::find_by_id(session.id)
-        .select_only()
-        .column(session_row::Column::StopStep)
-        .into_tuple::<Option<String>>()
-        .one(&state.db)
-        .await?
-        .flatten();
     // "offer" while a break is due; the agent says it once and reports it taken.
     // The engine gives its own breaks, as lines of its script: a second offer
     // from here would be a second system of breaks.
     let pause =
         if engine::runs(&session) { None } else { pause(&state, &session, body.breaks_taken).await? };
-    let mut answer = json!({ "guidance": guidance, "plan": plan, "stop": stop, "pause": pause });
+    let mut answer = json!({ "pause": pause });
     // What the engine answered to something typed on the page, for the tutor to say.
     if engine::runs(&session)
         && let Some(script) = engine::queued(&state.db, session.id).await?
     {
         answer["script"] = script;
+    }
+    // Read this last. Erasure can race fetching a previously queued response.
+    // Keep breaks, safety, and board delivery independent of that response.
+    let (stop, revision) = session_row::Entity::find_by_id(session.id)
+        .select_only()
+        .columns([session_row::Column::StopStep, session_row::Column::MemoryRevision])
+        .into_tuple::<(Option<String>, Option<i64>)>()
+        .one(&state.db)
+        .await?
+        .ok_or(ApiError::NotFound("session"))?;
+    let revision = revision.unwrap_or_default();
+    answer["stop"] = json!(stop);
+    if revision > 0 {
+        answer["memory_revision"] = json!(revision);
+    }
+    if revision == session.memory_revision {
+        answer["guidance"] = json!(guidance);
+        answer["plan"] = json!(plan);
+    } else {
+        answer["guidance"] = json!([]);
+        answer["plan"] = Value::Null;
     }
     Ok(Json(answer))
 }
@@ -1297,6 +1345,9 @@ async fn watch(state: &AppState, session: &Session) -> ApiResult<()> {
         _ => Vec::new(),
     };
     let open_exercise = crate::practice::open_exercise(&state.db, session.id).await?;
+    if session.use_memory && !memory::same_revision(&state.db, session.id, session.memory_revision).await? {
+        return Ok(());
+    }
     let reading = supervisor::watch(llm.as_ref(), &brief, &turns, &memories, open_exercise.as_ref());
     let guidance = llm::SESSION
         .scope(session.id, reading)
@@ -1316,6 +1367,13 @@ async fn watch(state: &AppState, session: &Session) -> ApiResult<()> {
     if !guidance.is_empty() {
         let signals =
             serde_json::to_value(&guidance.signals).map_err(|error| ApiError::Internal(error.to_string()))?;
+        let txn = state.db.begin().await?;
+        if let Some(child_id) = session.child_id
+            && (!memory::lock_child(&txn, child_id).await?
+                || !memory::same_revision(&txn, session.id, session.memory_revision).await?)
+        {
+            return Ok(());
+        }
         session_guidance::Entity::insert(session_guidance::ActiveModel {
             session_id: Set(session.id),
             after_seq: Set(last.seq),
@@ -1323,8 +1381,9 @@ async fn watch(state: &AppState, session: &Session) -> ApiResult<()> {
             signals: Set(signals),
             ..Default::default()
         })
-        .exec_without_returning(&state.db)
+        .exec_without_returning(&txn)
         .await?;
+        txn.commit().await?;
     }
     Ok(())
 }
@@ -1630,6 +1689,9 @@ pub async fn review_session(state: &AppState, session_id: Uuid) -> ApiResult<()>
             .await
             .map_err(|error| ApiError::Internal(error.to_string()))?;
 
+        if !memory::same_revision(&state.db, session.id, session.memory_revision).await? {
+            return Err(ApiError::Conflict("memory changed during review"));
+        }
         // A second run replaces what the first one wrote.
         attempt::Entity::delete_many()
             .filter(attempt::Column::SessionId.eq(session.id))
@@ -1670,19 +1732,19 @@ pub async fn review_session(state: &AppState, session_id: Uuid) -> ApiResult<()>
             .collect();
         learning::record(&state.db, child_id, Some(session.id), "review", &attempts, now).await?;
 
-        if session.use_memory {
-            let embedder = state.embedder.as_deref();
-            if let Err(error) =
-                memory::remember(&state.db, embedder, child_id, Some(session.id), &review.memories).await
-            {
-                // A memory without an embedding is still found by date.
-                tracing::warn!(%session_id, %error, "memories were stored without embeddings");
-                memory::remember(&state.db, None, child_id, Some(session.id), &review.memories)
-                    .await
-                    .map_err(|error| ApiError::Internal(error.to_string()))?;
-            }
-        }
+        memory::remember_session(state, &session, child_id, &review.memories)
+            .await
+            .map_err(|error| ApiError::Internal(error.to_string()))?;
 
+        // If the guardian erased a source during the review, the existing
+        // job retries with a clean plan. Hold no lock during model calls.
+        let txn = state.db.begin().await?;
+        if !memory::lock_child(&txn, child_id).await? {
+            return Ok(());
+        }
+        if !memory::same_revision(&txn, session.id, session.memory_revision).await? {
+            return Err(ApiError::Conflict("memory changed during review"));
+        }
         // The engine's report, once written, is what the family reads: the
         // supervisor adds its next step and flags, not its own summary.
         let mut written = vec![session_review::Column::NextStep, session_review::Column::Flags];
@@ -1698,8 +1760,9 @@ pub async fn review_session(state: &AppState, session_id: Uuid) -> ApiResult<()>
             ..Default::default()
         })
         .on_conflict(OnConflict::column(session_review::Column::SessionId).update_columns(written).to_owned())
-        .exec_without_returning(&state.db)
+        .exec_without_returning(&txn)
         .await?;
+        txn.commit().await?;
         let data = json!({ "session_id": session.id, "child_id": child_id, "flags": review.flags });
         events::publish(&state.db, events::SESSION_REVIEWED, session.id, data).await?;
         family_told = true;

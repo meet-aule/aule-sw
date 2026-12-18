@@ -1117,3 +1117,62 @@ async def test_the_guided_interview_never_queues_a_transcript_but_still_polls():
     assert aside and aside.converse and not aside.closed
     broken = await platform.said("Something")
     assert broken and broken.closed and broken.converse is None
+
+
+# A deletion can fall between two reports of the same turn queue (#78, #308).
+async def test_forgetting_between_batches_drops_pending_text_but_keeps_class_controls(monkeypatch):
+    monkeypatch.setattr("aule_agent.platform.MAX_TURNS_PER_REPORT", 1)
+    send = Recorder(
+        {
+            "instructions": "Today's plan",
+            "instructions_without_plan": "School method.",
+            "memory_revision": 2,
+        },
+        {
+            "memory_revision": 2,
+            "plan": "Discard me",
+            "guidance": [{"id": 8, "instructions": "Discard this too"}],
+        },
+        {"memory_revision": 3, "stop": "warn", "pause": "offer"},
+        {
+            "memory_revision": 3,
+            "plan": "Fresh plan",
+            "guidance": [{"id": 9, "instructions": "New hint"}],
+        },
+        {"memory_revision": 2, "guidance": [{"id": 10, "instructions": "Stale"}]},
+        {
+            "memory_revision": 4,
+            "plan": "Academic fallback",
+            "guidance": [{"id": 11, "instructions": "Next hint"}],
+        },
+    )
+    platform = Platform(SESSION, send)
+    assert await platform.start() == "Today's plan"
+    assert platform.instructions_without_plan == "School method."
+    events = asyncio.Queue()
+
+    async def forget():
+        await events.put("forget")
+
+    async def pause():
+        await events.put("break")
+
+    worker = asyncio.create_task(
+        platform.run(events.put, events.put, events.put, pause=pause, forget=forget)
+    )
+    try:
+        platform.heard("user", "one")
+        platform.heard("assistant", "two")
+        for expected in ["forget", "warn", "break"]:
+            assert await asyncio.wait_for(events.get(), 1) == expected
+        platform.heard("user", "three")
+        for expected in ["Fresh plan", "New hint"]:
+            assert await asyncio.wait_for(events.get(), 1) == expected
+        platform.heard("user", "four")
+        platform.heard("assistant", "five")
+        for expected in ["forget", "Academic fallback", "Next hint"]:
+            assert await asyncio.wait_for(events.get(), 1) == expected
+        assert events.empty()
+    finally:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
