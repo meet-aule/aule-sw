@@ -34,7 +34,7 @@ import { aule, customCharacters } from "./characters/index.ts";
 import { Faces } from "./faces.ts";
 import { DEFAULT_MASCOT, MASCOTS, mascotOr, offeredMascot } from "./mascots.ts";
 import { canDrawFaces, dress, leaveOut, pixelate } from "./pixels.ts";
-import { count, t, wordsIn } from "./i18n.ts";
+import { count, onLanguage, t, wordsIn } from "./i18n.ts";
 import { limitKey } from "./steps.ts";
 import { hideWebOnly } from "./in-app.ts";
 import { setupSessionTools } from "./session-tools.ts";
@@ -646,18 +646,28 @@ window.addEventListener("unhandledrejection", (event) => {
 function shortCommit(commit: unknown) {
   return typeof commit === "string" && /^[0-9a-f]{4,40}$/.test(commit) ? commit.slice(0, 7) : null;
 }
+let engineBuild: string | null = null;
+let tutorBuild: string | null = null;
+function writeBuilds() {
+  if (engineBuild) $("build-engine").textContent = ` · ${t("footer.engine", { commit: engineBuild })}`;
+  if (tutorBuild) $("build-tutor").textContent = ` · ${t("footer.tutor", { commit: tutorBuild })}`;
+}
+onLanguage(writeBuilds);
 fetch("api/version")
   .then((response) => response.json())
   .then((answer: { engine?: unknown }) => {
-    const engine = shortCommit(answer.engine);
-    if (engine) $("build-engine").textContent = ` · motor ${engine}`;
+    engineBuild = shortCommit(answer.engine);
+    writeBuilds();
   })
   .catch(() => undefined);
 
 /** The tutor's build, from its attributes, beside the others in the footer. */
 function showTutorBuild(participant: Participant) {
   const tutor = shortCommit(participant.attributes?.["aule.version"]);
-  if (tutor) $("build-tutor").textContent = ` · tutor ${tutor}`;
+  if (tutor) {
+    tutorBuild = tutor;
+    writeBuilds();
+  }
 }
 
 /** Whether the page runs from a home-screen icon rather than a browser tab. */

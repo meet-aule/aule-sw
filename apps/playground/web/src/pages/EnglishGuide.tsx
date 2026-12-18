@@ -13,7 +13,7 @@ export function EnglishGuide() {
       <section id="sign-in" aria-labelledby="sign-in-title">
         <h2 id="sign-in-title"><span className={styles.guideNumber}>1</span>How to sign in</h2>
         <ol>
-          <li>Open <a href="./">playground.meetaule.com/session</a> in the browser of a phone, a tablet or a computer.</li>
+          <li>Open <a href="./?lang=en">playground.meetaule.com/session</a> in the browser of a phone, a tablet or a computer.</li>
           <li>Sign in with your Google account or with your email (we send you a six-digit code). No password needed. For a new account, we ask for your name on the same screen after checking the code.</li>
           <li>Give your consent, enter their preferred name and choose their grade.</li>
           <li>Tap “Start their first session”. You can answer three questions about their lessons or skip them. When prompted, pass the device to your child so they can confirm their name.</li>
@@ -115,7 +115,7 @@ export function EnglishGuide() {
 
       <div className={styles.guideFoot}>
         <a href="resources?lang=en">Open fraction activities for fifth grade</a>
-        <a className="primary" href="./">Open Aule</a>
+        <a className="primary" href="./?lang=en">Open Aule</a>
         <p>Questions? Write to <a href="mailto:support@meetaule.com">support@meetaule.com</a>.</p>
         <p className={styles.guideNote}>
           This page uses no advertising cookies. If you came through an invitation link, a cookie of our own remembers

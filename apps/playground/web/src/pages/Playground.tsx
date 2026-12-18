@@ -1,35 +1,36 @@
 import styles from "../Playground.module.css";
 import { Fragment } from "preact";
+import { LANGUAGES, SOURCE, type Language } from "../i18n.ts";
 import { SCREENS } from "../steps.ts";
 import { components } from "./screen-components.ts";
 import { FamilySidebar } from "../components/FamilySidebar/FamilySidebar.tsx";
 import { Metadata, BuildMetadata, Footer, comment } from "./Document.tsx";
 
-export function Playground() {
+export function Playground({ language = SOURCE }: { language?: Language }) {
+  const { page } = LANGUAGES[language];
   return (
-    <html lang="es" data-surface="paper">
+    <html lang={language} data-surface="paper">
       <head>
         <Metadata />
         <meta name="robots" content="noindex, nofollow" />
 
         <BuildMetadata />
-        <title data-i18n="page.title">Aule · Tu tutor con IA</title>
-        <meta name="description" content="Aule, el tutor con IA que conversa por voz con tu hijo y practica matemática sin darle la respuesta." data-i18n-attr="content:page.description" />
+        <title data-i18n="page.title">{page.title}</title>
+        <meta name="description" content={page.description} data-i18n-attr="content:page.description" />
         <meta name="theme-color" content="#f5f2ea" />
-        {/* A shared link's card (Facebook, WhatsApp): crawlers run no script, so they read the Spanish written here;
-            language.js rewrites it like the description. Few words, and the public site's brand image. */}
+        {/* Link previews see this language without running a script. The picker can still change it. */}
         <meta property="og:type" content="website" />
         <meta property="og:site_name" content="Aule" />
-        <meta property="og:title" content="Aule · Tu tutor con IA" data-i18n-attr="content:page.title" />
-        <meta property="og:description" content="Tu hijo practica matemática por voz." data-i18n-attr="content:page.card" />
-        <meta property="og:image" content="https://meetaule.com/img/og-brand-es-v8.png" data-i18n-attr="content:page.card_image" />
+        <meta property="og:title" content={page.title} data-i18n-attr="content:page.title" />
+        <meta property="og:description" content={page.card} data-i18n-attr="content:page.card" />
+        <meta property="og:image" content={page.card_image} data-i18n-attr="content:page.card_image" />
         <meta property="og:image:width" content="1200" />
         <meta property="og:image:height" content="630" />
-        <meta property="og:image:alt" content="Aule. Un tutor que te ayuda a pensar." data-i18n-attr="content:page.card_image_alt" />
+        <meta property="og:image:alt" content={page.card_image_alt} data-i18n-attr="content:page.card_image_alt" />
         <meta name="twitter:card" content="summary_large_image" />
         <link rel="icon" href="icon.svg" type="image/svg+xml" />
         <link rel="apple-touch-icon" href="apple-touch-icon.png" />
-        <link rel="manifest" href="manifest.webmanifest" />
+        <link rel="manifest" href={page.manifest} data-i18n-attr="href:page.manifest" />
         <link rel="stylesheet" href="style.css" />
         <link rel="preload" as="font" type="font/woff2" href="fonts/sans.woff2" crossOrigin="anonymous" />
         <link rel="preload" as="font" type="font/woff2" href="fonts/serif.woff2" crossOrigin="anonymous" />
@@ -86,7 +87,7 @@ export function Playground() {
           <button type="button" className="small" id="cookies-ok" data-i18n="cookies.ok">Entendido</button>
         </div>
 
-        <Footer session />
+        <Footer language={language} session />
 
         <svg className={styles.filters} width="0" height="0" aria-hidden="true" focusable="false">
           <filter id="flat" color-interpolation-filters="sRGB">

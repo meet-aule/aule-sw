@@ -135,6 +135,12 @@
   margin-block: 24px;
 }
 
+/* Leave the native picker enough room for the activity title and the arrow on a phone. */
+:local(.resourcePicker) .field select {
+  font-size: clamp(1rem, 5vw, 22px);
+  text-overflow: ellipsis;
+}
+
 :local(.resourceGuide) article {
   padding-top: 24px;
   border-top: 1px solid var(--line);
