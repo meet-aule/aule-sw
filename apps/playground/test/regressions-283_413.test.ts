@@ -111,7 +111,8 @@ test("a session started with no internet says there is no connection", async () 
     };
     const startSession = runInNewContext(`${functionsSource(app, ["errorText", "startSession"])}\nstartSession`, state);
     await startSession(new AbortController().signal);
-    assert.deepEqual(failed, [onLine ? "Failed to fetch" : t("session.offline")], String(onLine));
+    // #273, #405. An online network failure also has words in the reader's language.
+    assert.deepEqual(failed, [onLine ? t("session.start_failed") : t("session.offline")], String(onLine));
   }
 });
 

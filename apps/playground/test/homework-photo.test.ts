@@ -70,6 +70,38 @@ test("a late file is closed without showing or sending it in the next session", 
   assert.equal(($("homework-photo") as HTMLCanvasElement).width, 0);
 });
 
+// Regression: #602. The full-size view may never outlive the review or keep a second canvas.
+test("leaving a review closes the full-size photo and erases its only canvas", async () => {
+  const { homework, document, $ } = session();
+  homework.connect({ sendPhoto: async () => "photo", ask: async () => JSON.stringify({ state: "reading", revision: 2 }) });
+  const photo = $("homework-photo") as HTMLCanvasElement;
+  const dialog = $("homework-focus") as HTMLDialogElement;
+  await homework.fromCamera(document.createElement("canvas"));
+  $("homework-expand").click();
+  assert.equal(dialog.open, true);
+  assert.equal(dialog.querySelector("canvas"), photo);
+  homework.reset();
+  assert.equal(dialog.open, false);
+  assert.equal(dialog.querySelector("canvas"), null);
+  assert.equal($("homework-photo"), photo);
+  assert.deepEqual([photo.width, photo.height], [0, 0]);
+});
+
+test("a browser unable to open the photo dialog leaves the preview and the review controls in place", async () => {
+  const { homework, document, $ } = session();
+  const dialog = $("homework-focus") as HTMLDialogElement;
+  dialog.showModal = () => { throw new Error("dialog unavailable"); };
+  homework.connect({ sendPhoto: async () => "photo", ask: async () => JSON.stringify({ state: "reading", revision: 2 }) });
+  await homework.fromCamera(document.createElement("canvas"));
+  $("homework-expand").click();
+  homework.told(JSON.stringify({ state: "proposed", revision: 2, sheet: SHEET }));
+  assert.ok($("homework-photo").closest(".homework-panel"));
+  assert.equal(dialog.open, false);
+  assert.equal(($("homework-approve") as HTMLButtonElement).disabled, false);
+  assert.equal(($("homework-retake") as HTMLButtonElement).disabled, false);
+  homework.reset();
+});
+
 // Regression: #602, the page kept the photo after leaving review, and accepted a different revision.
 test("only approval of this reading can put up a sheet, and review releases the photo", async () => {
   const { homework, document, $, notices } = session();
@@ -89,6 +121,181 @@ test("only approval of this reading can put up a sheet, and review releases the 
 });
 
 const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+const reading = JSON.stringify({ state: "reading", revision: 2 });
+const proposal = JSON.stringify({ state: "proposed", revision: 2, sheet: SHEET });
+const approved = JSON.stringify({ state: "approved", revision: 2, sheet: SHEET });
+
+// Regression: #602. The stream and the RPC travel independently. A fast reading was lost
+// when the stream reached the page before the RPC identified the photo.
+test("an early sheet or failure waits for the matching photo number", async (t) => {
+  for (const result of [proposal, JSON.stringify({ state: "failed", revision: 2, reason: "no_homework" })]) {
+    const { homework, $, document, notices } = session();
+    t.after(homework.reset);
+    const reply = Promise.withResolvers<string>();
+    homework.connect({ sendPhoto: async () => "photo", ask: () => reply.promise });
+    const sent = homework.fromCamera(document.createElement("canvas"));
+    await settled();
+    homework.told(result);
+    homework.told(JSON.stringify({ state: "discarded", revision: 1 }));
+    assert.equal($("homework-sheet").hidden, true);
+    assert.deepEqual(notices, []);
+    reply.resolve(reading);
+    await sent;
+    assert.equal($("homework-sheet").hidden, result !== proposal);
+    assert.equal(homework.choosing(), result !== proposal);
+    assert.deepEqual(notices, result === proposal ? [] : ["homework_unread"]);
+  }
+});
+
+// Regression: #602. A stuck byte stream kept the photo on screen indefinitely.
+test("a stalled upload lets go of the photo and never starts a late reading", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { homework, $, document, notices } = session();
+  const upload = Promise.withResolvers<string>();
+  const asked: string[] = [];
+  homework.connect({
+    sendPhoto: () => upload.promise,
+    ask: async ({ action }) => { asked.push(action); return reading; },
+  });
+  const sent = homework.fromCamera(document.createElement("canvas"));
+  t.mock.timers.tick(30_000);
+  assert.equal($("homework-review").hidden, true);
+  assert.equal(($("homework-photo") as HTMLCanvasElement).width, 0);
+  assert.deepEqual(notices, ["homework_unseen"]);
+  upload.resolve("late");
+  await sent;
+  assert.deepEqual(asked, []);
+});
+
+// Regression: #602. A lost proposal used to make a student send the same photo again.
+test("a missing sheet is requested once before the deadline, without a second photo", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { homework, $, document, notices } = session();
+  const asked: string[] = [];
+  homework.connect({
+    sendPhoto: async () => "photo",
+    ask: async ({ action }) => { asked.push(action); return action === "read" ? reading : proposal; },
+  });
+  await homework.fromCamera(document.createElement("canvas"));
+  t.mock.timers.tick(25_000);
+  await settled();
+  t.mock.timers.tick(30_000);
+  assert.deepEqual(asked, ["read", "sync"]);
+  assert.equal($("homework-sheet").hidden, false);
+  assert.equal(($("homework-approve") as HTMLButtonElement).disabled, false);
+  assert.deepEqual(notices, []);
+});
+
+// Regression: #602. A delayed sync must never replace the next photo or authorize a new sheet.
+test("a timed-out reading cannot return through a late sync", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { homework, $, document, notices } = session();
+  const reply = Promise.withResolvers<string>();
+  homework.connect({ sendPhoto: async () => "photo", ask: async ({ action }) => action === "read" ? reading : reply.promise });
+  await homework.fromCamera(document.createElement("canvas"));
+  t.mock.timers.tick(30_000);
+  reply.resolve(proposal);
+  await settled();
+  assert.equal($("homework-review").hidden, true);
+  assert.equal($("board-swap").hidden, true);
+  assert.deepEqual(notices, ["homework_unseen"]);
+});
+
+// Regression: #602. When the approval response was lost the student and tutor disagreed.
+test("a lost approval response recovers the same approved reading without a second approval", async () => {
+  const { homework, $, document, notices } = session();
+  const asked: string[] = [];
+  homework.connect({
+    sendPhoto: async () => "photo",
+    ask: async ({ action }) => {
+      asked.push(action);
+      if (action === "approve") throw new Error("disconnected");
+      return action === "read" ? reading : approved;
+    },
+  });
+  await homework.fromCamera(document.createElement("canvas"));
+  homework.told(proposal);
+  $("homework-approve").click();
+  await settled();
+  assert.deepEqual(asked, ["read", "approve", "sync"]);
+  assert.equal($("board-swap").hidden, false);
+  assert.equal(($("homework-photo") as HTMLCanvasElement).width, 0);
+  assert.deepEqual(notices, []);
+});
+
+// Regression: #602. A reload dropped the student's approved work even though the tutor kept it.
+test("only a resumed session restores its approved sheet, with no photo or fresh approval", async () => {
+  for (const [resumed, state] of [[false, approved], [true, proposal], [true, approved], [true, "invalid"]] as const) {
+    const { homework, $ } = session();
+    const asked: string[] = [];
+    homework.connect({
+      sendPhoto: async () => "unused",
+      ask: async ({ action }) => { asked.push(action); return state; },
+    }, resumed);
+    homework.ready();
+    homework.ready();
+    await settled();
+    assert.deepEqual(asked, resumed ? ["sync"] : []);
+    assert.equal($("board-swap").hidden, !(resumed && state === approved));
+    assert.equal($("homework-review").hidden, true);
+    assert.equal(($("homework-photo") as HTMLCanvasElement).width, 0);
+    if (!$("board-swap").hidden) {
+      $("board-swap").click();
+      assert.match($("homework-big").textContent ?? "", /Tarea de fracciones/);
+    }
+  }
+});
+
+test("a late restoration does not bring the old sheet into a different session", async () => {
+  const { homework, $ } = session();
+  const reply = Promise.withResolvers<string>();
+  homework.connect({ sendPhoto: async () => "unused", ask: () => reply.promise }, true);
+  homework.ready();
+  homework.reset();
+  homework.connect({ sendPhoto: async () => "unused", ask: async () => approved });
+  reply.resolve(approved);
+  await settled();
+  assert.equal($("board-swap").hidden, true);
+  assert.equal($("homework-big").childElementCount, 0);
+});
+
+test("reconnection checks only the pending reading and waits for the student's approval", async (t) => {
+  const { homework, $, document } = session();
+  t.after(homework.reset);
+  const asked: string[] = [];
+  const reply = Promise.withResolvers<string>();
+  homework.connect({
+    sendPhoto: async () => "photo",
+    ask: async ({ action }) => { asked.push(action); return action === "read" ? reading : reply.promise; },
+  });
+  await homework.syncReading();
+  await homework.fromCamera(document.createElement("canvas"));
+  const first = homework.syncReading();
+  const second = homework.syncReading();
+  reply.resolve(proposal);
+  await Promise.all([first, second]);
+  await homework.syncReading();
+  assert.deepEqual(asked, ["read", "sync"]);
+  assert.equal($("homework-sheet").hidden, false);
+  assert.equal($("board-swap").hidden, true);
+});
+
+test("a sheet returned for another revision cannot replace a missing proposal", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { homework, $, document, notices } = session();
+  homework.connect({
+    sendPhoto: async () => "photo",
+    ask: async ({ action }) => action === "read" ? reading : JSON.stringify({
+      state: "proposed", revision: 1, sheet: { ...SHEET, revision: 1 },
+    }),
+  });
+  await homework.fromCamera(document.createElement("canvas"));
+  await homework.syncReading();
+  assert.equal($("homework-sheet").hidden, true);
+  t.mock.timers.tick(30_000);
+  assert.deepEqual(notices, ["homework_unseen"]);
+});
 
 // Regression: a photo taken again before the tutor's answer to "read" brought its number was never
 // told to the tutor, which went on reading it and answered the next photo that it was busy: the

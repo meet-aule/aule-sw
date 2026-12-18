@@ -1,6 +1,6 @@
 import { useRef } from "preact/hooks";
 
-type Props = { latest?(): void; send?(text: string): boolean };
+type Props = { latest?(): void; send?(text: string): Promise<boolean> };
 
 export function Conversation({ latest, send }: Props) {
   const field = useRef<HTMLInputElement>(null);
@@ -12,11 +12,14 @@ export function Conversation({ latest, send }: Props) {
       <button type="button" className="chat-latest" id="chat-latest" hidden onClick={latest}>Ir al último mensaje</button>
       <ol id="transcript" aria-label="Conversación" aria-live="polite" tabIndex={0}></ol>
       <p className="chat-empty" id="chat-empty">Aún no hay mensajes.</p>
-      <form id="type" className="type" autoComplete="off" onSubmit={event => {
+      <form id="type" className="type" autoComplete="off" onSubmit={async event => {
         event.preventDefault();
         const input = field.current;
-        const text = input?.value.trim();
-        if (input && text && send?.(text)) input.value = "";
+        if (!input) return;
+        const draft = input.value;
+        const text = draft.trim();
+        // Keep the student's words on failure, and any edits made while sending.
+        if (text && await send?.(text) && input.value === draft) input.value = "";
       }}>
         <input id="typed" ref={field} type="text" maxLength={500} aria-label="Mensaje para Aule" placeholder="Escríbele a Aule…" enterKeyHint="send" />
         <button type="submit" className="compact" id="type-send">Enviar</button>

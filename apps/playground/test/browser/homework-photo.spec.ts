@@ -30,7 +30,7 @@ test.describe.configure({ timeout: 90_000 });
 type Capture = { minted: number; revoked: number; photo: Buffer | null };
 
 /** A session with a tutor that reads homework, at a laptop's size; the phone's code is the test's. */
-async function session(page: Page, capture: Capture) {
+async function session(page: Page, capture: Capture, resumed = false) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.addInitScript(() => {
     Object.defineProperty(MediaDevices.prototype, "getUserMedia", { value: async () => new AudioContext().createMediaStreamDestination().stream });
@@ -38,6 +38,12 @@ async function session(page: Page, capture: Capture) {
   await page.route("**/api/**", (route) => route.fulfill({ json: { available: false } }));
   await page.route("**/api/step", (route) => route.fulfill({ status: 409, json: { error: "not_engine" } }));
   await page.route("**/api/session", (route) => route.fulfill({ json: SESSION }));
+  if (resumed) {
+    await page.route("**/api/session/recovery", (route) => route.fulfill({
+      json: { available: true, student_id: "synthetic", session_id: SESSION.session_id },
+    }));
+    await page.route("**/api/session/resume", (route) => route.fulfill({ json: SESSION }));
+  }
   await page.route("**/api/account", (route) => route.fulfill({ json: { signed_in: true, students: [{ id: "synthetic", name: "Prueba", language: "es" }] } }));
   await page.route("**/api/capture", (route) => {
     capture.minted += 1;
@@ -55,22 +61,27 @@ async function session(page: Page, capture: Capture) {
   await page.route(/\/session-client\.js(\?|$)/, async (route) => route.fulfill({ contentType: "text/javascript", body: await standIn }));
   await page.goto("./", { waitUntil: "load" });
   await page.locator(".student-go").first().click();
-  await toTheStart(page);
-  await page.locator("#join:enabled").waitFor();
-  // The microphone answered: the practice's talk button can be held (D66).
-  await page.locator("#lobby-talk:enabled").waitFor();
-  await page.waitForTimeout(1300);
-  await page.evaluate(() => document.getElementById("join")?.click());
+  if (resumed) {
+    await page.locator("#resume").press("Enter");
+  } else {
+    await toTheStart(page);
+    await page.locator("#join:enabled").waitFor();
+    // The microphone answered: the practice's talk button can be held (D66).
+    await page.locator("#lobby-talk:enabled").waitFor();
+    await page.waitForTimeout(1300);
+    await page.evaluate(() => document.getElementById("join")?.click());
+  }
   await page.waitForFunction(() => document.documentElement.dataset.screen === "session" && "standIn" in window);
-  await page.evaluate(() => {
+  await page.evaluate((sheet) => {
     window.standIn.answers("homework", (payload) => {
       const request = JSON.parse(payload);
+      if (request.action === "sync") return JSON.stringify({ state: "approved", revision: sheet.revision, sheet });
       if (request.action === "read") return JSON.stringify({ state: "reading", revision: 1 });
       if (request.action === "approve") return JSON.stringify({ state: "approved", revision: request.revision });
       return JSON.stringify({ state: "discarded", revision: request.revision });
     });
     window.standIn.tutorJoins({ "aule.turns": "manual", "aule.photos": "stream", "aule.homework": "1" });
-  });
+  }, SHEET);
   await page.locator("#talk:not([hidden])").waitFor();
   await page.waitForTimeout(500);
   await page.evaluate((drawing) => window.standIn.shows(drawing as never), CIRCLE);
@@ -95,6 +106,20 @@ const jpeg = async (page: Page) => {
 };
 
 const asked = (page: Page) => page.evaluate(() => window.standIn.asked.filter((call) => call.method === "homework").map((call) => JSON.parse(call.payload)));
+
+// Regression: #602. On reload the agent still had the approved sheet, but its tab was gone.
+test("resuming brings back the approved sheet without opening the camera or sending another photo", async ({ page }) => {
+  const capture: Capture = { minted: 0, revoked: 0, photo: null };
+  await session(page, capture, true);
+  await expect(page.locator("#board-swap")).toBeVisible();
+  await page.locator("#board-swap").click();
+  await expect(page.locator("#homework-big .homework-title")).toHaveText(SHEET.title);
+  await expect(page.locator("#homework-photo")).toHaveJSProperty("width", 0);
+  await expect(page.locator("#camera-view")).toBeHidden();
+  expect(await asked(page)).toEqual([{ action: "sync" }]);
+  expect(await page.evaluate(() => window.standIn.sent)).toEqual([]);
+  expect(capture.minted).toBe(0);
+});
 
 test("«Cámara» offers this device's camera and a code for the phone; the phone's photo is read, approved and swaps with the board", async ({ page }) => {
   const capture: Capture = { minted: 0, revoked: 0, photo: null };
@@ -154,7 +179,9 @@ test("«Cámara» offers this device's camera and a code for the phone; the phon
   await expect(page.locator("#homework-big")).toBeHidden();
   await expect(page.locator("#board-swap")).toBeHidden();
   // The stand-in has no frame yet. An early tap must not publish video or fall back to show_work.
-  await page.locator("#cam-send").click();
+  await expect(page.locator("#cam-send")).toBeDisabled();
+  await expect(page.locator("#cam-cancel")).toBeEnabled();
+  await page.locator("#cam-send").dispatchEvent("click");
   await expect(page.locator("#camera-view")).toBeVisible();
   expect(await page.evaluate(() => window.standIn.asked.some((call) => call.method === "show_work"))).toBe(false);
   await page.locator("#cam-cancel").click();
@@ -233,6 +260,7 @@ test("«Volver a tomar foto» drops the chosen file and the camera sends a singl
   await page.locator("#photo-here").click();
   await expect(page.locator("#camera-view")).toBeVisible();
   // A synthetic camera frame, without access to a camera.
+  await expect(page.locator("#cam-send")).toBeDisabled();
   await page.locator("#camera").evaluate(async (video: HTMLVideoElement) => {
     const source = document.createElement("canvas");
     source.width = 640;
@@ -241,6 +269,7 @@ test("«Volver a tomar foto» drops the chosen file and the camera sends a singl
     source.getContext("2d")!.fillRect(0, 0, 640, 480);
     await video.play();
   });
+  await expect(page.locator("#cam-send")).toBeEnabled();
   await page.locator("#cam-send").click();
   await expect(page.locator("#homework-review")).toBeVisible();
   await expect.poll(async () => (await asked(page)).at(-1)?.source).toBe("camera");
@@ -251,6 +280,48 @@ test("«Volver a tomar foto» drops the chosen file and the camera sends a singl
 
 test.describe("the photo on a touch screen", () => {
   test.use({ hasTouch: true });
+
+  // Regression: #602. A short sheet could clip the last line on a phone, with the
+  // student's handwriting too small to compare in the other half of the board.
+  test("a short sheet fits and the photo opens larger without sending another copy", async ({ page }) => {
+    const capture: Capture = { minted: 0, revoked: 0, photo: null };
+    await session(page, capture);
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.locator("#upload-file").setInputFiles({ name: "tarea.jpg", mimeType: "image/jpeg", buffer: await jpeg(page) });
+    await expect.poll(async () => (await asked(page)).at(-1)?.action).toBe("read");
+    await page.evaluate(sheet => window.standIn.tells("aule.homework", JSON.stringify({ state: "proposed", revision: 1, sheet })), SHEET);
+    const last = page.locator("#homework-sheet .homework-illegible");
+    await expect.soft(last).toBeInViewport({ ratio: 0.99 });
+    const open = page.getByRole("button", { name: "Ampliar foto" });
+    const photo = page.locator("#homework-photo");
+    const small = (await photo.boundingBox())!;
+    await expect(open).toBeVisible();
+    // Regression: #602, the icon's mask was painted white on the white photo surface.
+    const icon = open.locator(".icon");
+    await expect(icon).toBeVisible();
+    expect(await icon.evaluate(node => getComputedStyle(node).backgroundColor === getComputedStyle(node).color)).toBe(true);
+    await open.tap();
+    const enlarged = page.getByRole("dialog", { name: "Tu foto" });
+    await expect(enlarged).toBeVisible();
+    await expect(enlarged.locator("#homework-photo")).toBeVisible();
+    await expect(photo).toBeInViewport({ ratio: 0.99 });
+    expect((await photo.boundingBox())!.width).toBeGreaterThan(2 * small.width);
+    const close = enlarged.getByRole("button", { name: "Cerrar foto" });
+    await expect(close).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(open).toBeFocused();
+    await expect(page.locator(".homework-panel #homework-photo")).toBeVisible();
+    await open.press("Enter");
+    await page.setViewportSize({ width: 568, height: 320 });
+    await expect(close).toBeInViewport({ ratio: 0.99 });
+    await close.tap();
+    await expect(enlarged).toBeHidden();
+    expect(await asked(page)).toHaveLength(1);
+    expect(await page.evaluate(() => window.standIn.sent)).toHaveLength(1);
+    await page.locator("#homework-approve").tap();
+    await expect(photo).toHaveJSProperty("width", 0);
+    await expect(page.locator("#board-swap")).toBeVisible();
+  });
 
   // Regression: #602, a short screen clipped the QR and the review tabs reached into the conversation.
   test("both ways to take the photo fit, and each tab stays under its own panel in either orientation", async ({ page }) => {
@@ -324,7 +395,7 @@ test.describe("the photo on a touch screen", () => {
         return {
           beside: a.right <= b.left && a.top === b.top,
           tabs: [photo, sheet].every((panel) => {
-            const tab = panel.querySelector("button")!.getBoundingClientRect(), box = panel.getBoundingClientRect();
+            const tab = panel.querySelector(".board-tab")!.getBoundingClientRect(), box = panel.getBoundingClientRect();
             return tab.left >= box.left && tab.right <= box.right && tab.height >= 44 && tab.bottom <= review.getBoundingClientRect().bottom + 1;
           }),
           lines: [...sheet.querySelectorAll(".homework-item")].every((item) =>
@@ -334,6 +405,11 @@ test.describe("the photo on a touch screen", () => {
       });
       expect.soft(fit, String(width)).toEqual({ beside: true, tabs: true, lines: true, fits: true });
     }
+    // Longer sheets scroll to the final exercise without moving either tab off screen.
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.locator("#homework-sheet").evaluate(sheet => { sheet.parentElement!.scrollTop = sheet.scrollHeight; });
+    await expect(page.locator("#homework-sheet .homework-item").last()).toBeInViewport({ ratio: 0.99 });
+    await expect(page.locator("#homework-approve")).toBeInViewport({ ratio: 0.99 });
     await page.locator("#homework-approve").tap();
     // Neither tab can cover an instruction, even in the narrower column of a phone on its side.
     for (const tab of ["Tarea", "Pizarra"]) {

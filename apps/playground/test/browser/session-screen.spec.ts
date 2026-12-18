@@ -26,12 +26,12 @@ test.skip(({ browserName, isMobile }) => browserName !== "chromium" || isMobile,
 test.describe.configure({ timeout: 90_000 });
 
 type Options = {
-  language?: string; team?: boolean; firstRun?: boolean; tutor?: Record<string, string>;
+  language?: string; team?: boolean; firstRun?: boolean; tutor?: Record<string, string>; typing?: boolean;
   width?: number; height?: number; step?: () => object;
 };
 
 /** A session with its tutor in and one line said, at a laptop's size unless another is given. */
-async function session(page: Page, { language = "es", team = false, firstRun = false, tutor = {}, width = 1280, height = 800, step }: Options = {}) {
+async function session(page: Page, { language = "es", team = false, firstRun = false, tutor = {}, typing = false, width = 1280, height = 800, step }: Options = {}) {
   await page.setViewportSize({ width, height });
   await page.addInitScript(() => {
     // A microphone that hears nothing, for A05 to check and the session to publish; and a printer that only counts.
@@ -52,22 +52,44 @@ async function session(page: Page, { language = "es", team = false, firstRun = f
   await page.route(/\/session-client\.js(\?|$)/, async (route) => route.fulfill({ contentType: "text/javascript", body: await standIn }));
   await page.goto("./", { waitUntil: "load" });
   await page.locator(".student-go").first().click();
-  await toTheStart(page);
+  await toTheStart(page, typing ? "text" : "voice");
   await page.locator("#join:enabled").waitFor();
   // The microphone answered: the practice's talk button can be held (D66).
-  await page.locator("#lobby-talk:enabled").waitFor();
+  if (!typing) await page.locator("#lobby-talk:enabled").waitFor();
   // A05 ignores taps for 1.2 s after it shows (D20). Its faces keep moving, which on a slow
   // machine never looks still to a pointer: the button is pressed as a keyboard presses it.
   await page.waitForTimeout(1300);
   await page.evaluate(() => document.getElementById("join")?.click());
   await page.waitForFunction(() => document.documentElement.dataset.screen === "session" && "standIn" in window);
   await page.evaluate((attributes) => window.standIn.tutorJoins(attributes), { "aule.turns": "manual", "aule.photos": "stream", ...tutor });
-  await page.locator("#talk:not([hidden])").waitFor();
+  await page.locator(typing ? "#mic:not([hidden])" : "#talk:not([hidden])").waitFor();
   // A student's screen ignores taps for a moment after it shows (D20).
   await page.waitForTimeout(500);
   await page.evaluate(() => window.standIn.says("Mira la pizarra."));
   await page.locator('#transcript li[data-who="tutor"]').waitFor();
 }
+
+test("after starting by typing, a refused microphone stays off and can be tried again (#685)", async ({ page }) => {
+  await session(page, { typing: true });
+  await page.evaluate(() => {
+    const give = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    Object.defineProperty(navigator.mediaDevices, "getUserMedia", { value: async () => {
+      Object.defineProperty(navigator.mediaDevices, "getUserMedia", { value: give });
+      throw new DOMException("synthetic refusal", "NotAllowedError");
+    }, configurable: true });
+  });
+  const mic = page.locator("#mic");
+  await mic.click();
+  await expect(page.getByRole("alert")).toHaveText("Para hablar, permite el acceso al micrófono en tu navegador.");
+  await expect(mic).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("#talk")).toBeHidden();
+  await expect(page.locator("#typed")).toBeEditable();
+  await mic.click();
+  await expect(page.locator("#talk")).toBeEnabled();
+  await expect(page.locator("#talk")).toBeVisible();
+  await expect(mic).toBeHidden();
+  await expect(page.locator("#message")).toBeHidden();
+});
 
 const shows = async (page: Page, visual: object) => {
   await page.evaluate((drawing) => window.standIn.shows(drawing as never), visual);
@@ -486,6 +508,8 @@ test("what the page has to say floats over the top of the board, and nothing mov
   await page.locator("#typed").press("Enter");
   const said = page.getByRole("alert");
   await expect(said).toHaveText("No se pudo enviar el mensaje.");
+  // Regression from #547. An unsuccessful send leaves the draft available for a manual retry.
+  await expect(page.locator("#typed")).toHaveValue("tres octavos");
   await expect(hint).toBeEmpty();
   expect(await Promise.all(PARTS.map(place))).toEqual(before);
   // A pill 12 px under the board's top edge, in its middle, no wider than the board less 32 px,
@@ -516,6 +540,45 @@ test("what the page has to say floats over the top of the board, and nothing mov
   await tab(page).click();
   await page.waitForFunction(() => document.getElementById("stage")?.dataset.shows === "drawing");
   expect(await Promise.all(PARTS.map(place))).toEqual(phone);
+});
+
+test("a typed reply waits for delivery, can be retried once and leaves a newer draft alone (#547)", async ({ page }) => {
+  await session(page);
+  const input = page.locator("#typed");
+  const submit = page.locator("#type-send");
+  const replies = page.locator('#transcript li[data-who="you"]');
+  type Delivery = { sent: string[]; deliver(): void };
+  await page.evaluate(() => {
+    const standIn = window.standIn as unknown as { localParticipant: { sendText(text: string): Promise<void> } };
+    const pending = Object.assign(window, { sent: [] as string[], deliver: () => {} });
+    standIn.localParticipant.sendText = async text => {
+      pending.sent.push(text);
+      if (pending.sent.length === 1) throw new Error("synthetic interruption");
+      await new Promise<void>(resolve => { pending.deliver = resolve; });
+    };
+  });
+  await input.fill("tres octavos");
+  await input.press("Enter");
+  await expect(page.getByRole("alert")).toHaveText("No se pudo enviar el mensaje.");
+  await expect(input).toHaveValue("tres octavos");
+  await expect(replies).toHaveCount(0);
+  await submit.click();
+  await expect(submit).toBeDisabled();
+  await page.locator("#type").dispatchEvent("submit");
+  await expect(input).toHaveValue("tres octavos");
+  await page.evaluate(() => (window as unknown as Delivery).deliver());
+  await expect(replies).toHaveText(["tres octavos"]);
+  await expect(input).toHaveValue("");
+  await expect(submit).toBeEnabled();
+  await expect(page.locator("#message")).toBeHidden();
+  await input.fill("un cuarto");
+  await input.press("Enter");
+  await expect(submit).toBeDisabled();
+  await input.fill("otra respuesta");
+  await page.evaluate(() => (window as unknown as Delivery).deliver());
+  await expect(replies).toHaveText(["tres octavos", "un cuarto"]);
+  await expect(input).toHaveValue("otra respuesta");
+  expect(await page.evaluate(() => (window as unknown as Delivery).sent)).toEqual(["tres octavos", "tres octavos", "un cuarto"]);
 });
 
 test("no «Modo tinta» for Aule's team either: the tools are the six tiles, and the board draws as the page's own (D69)", async ({ page }) => {

@@ -1336,7 +1336,12 @@ test("the session puts Aule's face in its card and what it draws on a whiteboard
   assert.ok(stage);
   // Last, the ways to take a photo of the homework, under the camera's own title (D59).
   assert.deepEqual(Array.from(stage.children, child => child.id), ["board", "camera-title", "camera-aim", "camera-view", "cam-send", "cam-cancel", "photo-choose"]);
-  assert.ok(stage.querySelector("#camera-view[hidden] video#camera"));
+  const preview = stage.querySelector("#camera-view[hidden] video#camera");
+  assert.ok(preview);
+  // Regression: #602. On iPhone the idle video tried to load playback controls even on the sign-in page.
+  assert.equal(preview.hasAttribute("autoplay"), false);
+  assert.equal(preview.getAttribute("preload"), "none");
+  assert.ok(preview.hasAttribute("muted") && preview.hasAttribute("playsinline"));
   const emptyBoard = stage.querySelector("figure#board.board[hidden][aria-live=polite]");
   assert.ok(emptyBoard, "the session board starts hidden");
   assert.ok(emptyBoard.querySelector("#board-drawing:empty"), "there is no initial drawing");

@@ -311,7 +311,7 @@ html[data-answering] #board-drawing svg { -webkit-tap-highlight-color: transpare
 .board-controls #board-live { color: var(--copper); text-decoration: underline; }
 .board-controls #board-print { border-inline-start: 1px solid var(--line); border-radius: 0; }
 .board-controls #board-expand[aria-expanded="true"] { background: var(--ink); color: var(--surface); }
-#board-focus[open] {
+:is(#board-focus, #homework-focus)[open] {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -326,7 +326,7 @@ html[data-answering] #board-drawing svg { -webkit-tap-highlight-color: transpare
   background: var(--device-paper);
   color: var(--device-ink);
 }
-#board-focus::backdrop { background: rgb(28 20 16 / 65%); }
+:is(#board-focus, #homework-focus)::backdrop { background: rgb(28 20 16 / 65%); }
 #board-focus .stage { flex: 1 1 0; min-height: 0; }
 #board-focus .stage[data-shows="drawing"] { grid-template-rows: minmax(0, 1fr); }
 #board-focus .board-controls { flex: none; }
@@ -334,7 +334,7 @@ html[data-answering] #board-drawing svg { -webkit-tap-highlight-color: transpare
   #board-toggle-label { display: none; }
   .board-controls { gap: 0; padding-inline: 2px; }
   .board-controls #board-live { order: 2; margin-inline-start: auto; }
-  #board-focus[open] { width: 100vw; height: 100vh; height: 100dvh; margin: 0; border: 0; border-radius: 0; padding: max(6px, env(safe-area-inset-top)) 6px max(6px, env(safe-area-inset-bottom)); }
+  :is(#board-focus, #homework-focus)[open] { width: 100vw; height: 100vh; height: 100dvh; margin: 0; border: 0; border-radius: 0; padding: max(6px, env(safe-area-inset-top)) 6px max(6px, env(safe-area-inset-bottom)); }
 }
 /* Under a finger, on the board and with it enlarged, each of its buttons is 44 px each way. */
 @media (max-width: 559px), (pointer: coarse) {

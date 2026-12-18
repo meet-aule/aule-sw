@@ -16,6 +16,11 @@ async function openLobby(page: Page, microphone: "granted" | "refused" | "voice"
         if (microphone === "refused") throw new DOMException("Refused", "NotAllowedError");
         const context = new AudioContext();
         const stream = context.createMediaStreamDestination();
+        Object.assign(window, { loseMicrophone() {
+          const [track] = stream.stream.getAudioTracks();
+          track.stop();
+          track.dispatchEvent(new Event("ended"));
+        } });
         // «voice»: a steady tone, loud enough for the check to hear it as a child's voice.
         if (microphone === "voice") {
           const tone = context.createOscillator();
@@ -45,6 +50,31 @@ async function openLobby(page: Page, microphone: "granted" | "refused" | "voice"
 }
 
 const asks = (page: Page) => page.evaluate(() => (window as unknown as { asks: number }).asks);
+
+for (const [locale, message] of [
+  ["es-PE", "No se pudo empezar la sesión. Vuelve a intentarlo en un momento."],
+  ["en-US", "We couldn't start the session. Try again in a moment."],
+] as const) {
+  test.describe(locale, () => {
+    test.use({ locale });
+    test("a failed start shows how to try again without exposing technical details (#273)", async ({ page }) => {
+      await openLobby(page, "granted");
+      // #691. The alert used to appear below every student, far off screen on a phone.
+      const students = ["Prueba", "Alex", "Beto", "Cami"].map((name, i) => ({ name, id: i ? "synthetic-" + i : "synthetic", language: "es" }));
+      await page.route("**/api/account", route => route.fulfill({ json: { signed_in: true, students } }));
+      await page.route("**/api/session", route => route.fulfill({ status: 502, json: { error: "platform", message: "synthetic upstream detail" } }));
+      await page.locator("#lobby-next").press("Enter");
+      // The student speaks Spanish. Back on the family screen the message follows the adult's language.
+      await page.getByRole("button", { name: "Empezar escribiendo" }).press("Enter");
+      await expect(page.locator('section[data-screen="home"]')).toBeVisible();
+      await expect(page.locator(".student-go")).toHaveCount(students.length);
+      await expect(page.getByRole("alert")).toHaveText(message);
+      await expect(page.getByRole("alert")).toBeInViewport({ ratio: 1 });
+      await expect(page.locator(".student-go").first()).toBeVisible();
+      expect(await asks(page)).toBe(0);
+    });
+  });
+}
 
 test("A05 asks one thing a step, and the microphone only on its own step", async ({ page }) => {
   await openLobby(page, "granted");
@@ -126,6 +156,25 @@ test("A05 asks one thing a step, and the microphone only on its own step", async
   // On the first step, «Volver» leaves A05.
   await back.press("Enter");
   await expect(page.locator('section[data-screen="a05"]')).toBeHidden();
+});
+
+// Regression: #685. A disconnected microphone still showed an active talk button.
+test("losing the checked microphone offers typing and a retry without another prompt", async ({ page }) => {
+  await openLobby(page, "granted");
+  await page.locator("#lobby-next").press("Enter");
+  await page.locator("#mic-activate").press("Enter");
+  await expect(page.locator("#lobby-talk")).toBeEnabled();
+  await page.evaluate(() => (window as typeof window & { loseMicrophone(): void }).loseMicrophone());
+  await expect(page.locator("#lobby-talk")).toBeHidden();
+  await expect(page.locator("#join")).toHaveText("Empezar escribiendo");
+  await expect(page.locator("#mic-retry")).toBeVisible();
+  await expect(page.locator("#check-status")).toHaveText("Tu micrófono no está disponible.");
+  expect(await asks(page)).toBe(1);
+  await page.locator("#mic-retry").press("Enter");
+  await expect(page.locator("#lobby-talk")).toBeVisible();
+  await expect(page.locator("#lobby-talk")).toBeEnabled();
+  await expect(page.locator("#join")).toHaveText("Empezar la sesión");
+  expect(await asks(page)).toBe(2);
 });
 
 test("typing can open a session without a microphone request", async ({ page }) => {
