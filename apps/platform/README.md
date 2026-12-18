@@ -126,7 +126,7 @@ is `week_used` as before.
 Set `AULE_CLOSED_BETA=1` to require approval. This check takes precedence
 over `AULE_FREE_ACCESS`. A family on the `waitlist` has no trial, cannot start
 a session (including on a device, `402 plan_limit` with `beta_pending`) and
-cannot subscribe (`403 beta_pending`). Team families never wait. The team
+cannot subscribe (`403 beta_pending`). Team and developer families never wait. The team
 can accept a family with `POST /v1/admin/families/{id}/beta`. Granting or
 paying for a plan, linking an Aule device or activating its included months
 also records acceptance. Families who signed up before the setting existed
@@ -142,6 +142,13 @@ through its trial keeps the remaining days and sessions.
 the family's session history. For example, if a family used four qualifying
 sessions under a grant that has since expired, it can have four trial sessions
 left in closed mode and none in open mode. An active plan keeps its own limits.
+
+Set `AULE_DEVELOPER_EMAILS` on the platform to the comma-separated guardian
+sign-in addresses approved for internal testing. Their families use the
+existing unlimited `team` plan and are exempt from the browser's daily cap,
+the platform's free-family daily cap and the shared daily free-minute budget.
+The `team` permission in `/v1/me/plan` still depends on `AULE_ADMIN_EMAILS`.
+Service-wide concurrency and individual session duration still apply.
 
 `AULE_FREE_ACCESS=1` temporarily lets signed-in families start sessions without
 plan quotas or trial expiry. Set it on the platform and playground together.

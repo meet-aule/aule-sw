@@ -7,8 +7,8 @@
 //! sessions in any 30 days, or both; `paid`, the tier every plan from before
 //! tiers is on, gives three sessions in any seven days and no cap on minutes.
 //! A session counts once the tutor has started it, unless it ended within two
-//! minutes: a slip of the finger costs nothing. The families of Aule's team
-//! (`AULE_ADMIN_EMAILS`) are not counted: they use Aule to try it.
+//! minutes: a slip of the finger costs nothing. Team and developer families
+//! have unlimited access for testing.
 //!
 //! While the beta is closed (`AULE_CLOSED_BETA`), a family the team has not
 //! accepted waits (`Plan::Waitlist`): no session, no payment, no trial. Its
@@ -406,8 +406,8 @@ async fn seconds_held(db: &impl ConnectionTrait, family_id: Uuid, default_minute
 
 /// The seconds the sessions opened since `since` by the families without a
 /// plan have taken or may still take, every family's together: a session
-/// whose family had no plan, paid or granted, when it was opened, and is not
-/// the team's. Each is counted as `seconds_used` and `seconds_held` count a
+/// whose family had no plan, paid or granted, when it was opened and has no
+/// testing exemption. Each is counted as `seconds_used` and `seconds_held` count a
 /// family's: one that ended, what it ran if it counts (`COUNTS`); one open
 /// now, all of its own length.
 async fn unpaid_seconds(
@@ -442,7 +442,7 @@ async fn unpaid_seconds(
             [
                 since.into(),
                 // The addresses were checked at start: none has a comma.
-                config.admin_emails.join(",").into(),
+                config.quota_exempt_emails().into(),
                 SHORT_MINUTES.into(),
                 i32::try_from(config.session_minutes).unwrap_or(i32::MAX).into(),
                 i32::try_from(longest_minutes(config)).unwrap_or(i32::MAX).into(),
@@ -652,9 +652,14 @@ pub(crate) async fn held_between(
     Ok(plan.is_some())
 }
 
-/// Whether one of the family's guardians is on Aule's team.
-async fn is_team(db: &impl ConnectionTrait, family_id: Uuid, team: &[String]) -> ApiResult<bool> {
-    if team.is_empty() {
+/// Whether the family has an approved guardian for unlimited testing.
+async fn quota_exempt(
+    db: &impl ConnectionTrait,
+    config: &crate::config::Config,
+    family_id: Uuid,
+) -> ApiResult<bool> {
+    let emails = config.quota_exempt_emails();
+    if emails.is_empty() {
         return Ok(false);
     }
     let row = db
@@ -662,11 +667,11 @@ async fn is_team(db: &impl ConnectionTrait, family_id: Uuid, team: &[String]) ->
             DbBackend::Postgres,
             // The addresses were checked at start: none has a comma.
             "select exists(select 1 from guardians
-               where family_id = $1 and email = any(string_to_array($2, ','))) as team",
-            [family_id.into(), team.join(",").into()],
+               where family_id = $1 and email = any(string_to_array($2, ','))) as exempt",
+            [family_id.into(), emails.into()],
         ))
         .await?;
-    Ok(row.map(|row| row.try_get::<bool>("", "team")).transpose()?.unwrap_or(false))
+    Ok(row.map(|row| row.try_get::<bool>("", "exempt")).transpose()?.unwrap_or(false))
 }
 
 /// Whether the team has accepted the family into the beta. One that is not
@@ -694,12 +699,12 @@ pub(crate) async fn from_campaign(db: &impl ConnectionTrait, family_id: Uuid) ->
 }
 
 /// Whether the family waits to be let into the closed beta: the beta is
-/// closed, the family is not the team's, and the team has not accepted it.
+/// closed, the family has no testing exemption, and the team has not accepted it.
 /// With `AULE_CLOSED_BETA` off, no family waits.
 pub async fn waiting(state: &AppState, family_id: Uuid) -> ApiResult<bool> {
     let db = &state.db;
     Ok(state.config.closed_beta
-        && !is_team(db, family_id, &state.config.admin_emails).await?
+        && !quota_exempt(db, &state.config, family_id).await?
         && !accepted(db, family_id).await?)
 }
 
@@ -718,7 +723,7 @@ pub async fn standing(state: &AppState, family_id: Uuid, now: OffsetDateTime) ->
         minutes_from: month_ago,
         minutes_allowed: None,
     };
-    if is_team(db, family_id, &state.config.admin_emails).await? {
+    if quota_exempt(db, &state.config, family_id).await? {
         return Ok(Standing {
             used: counted(db, family_id, now - Duration::days(7)).await?,
             // The price is said as it always was: what a plan would cost.
@@ -1103,7 +1108,7 @@ pub async fn hold(
     .await?;
     // The day first: a family that used its day is told so, full or not.
     if let Some((ceiling, family_id)) = per_day
-        && !is_team(db, family_id, &config.admin_emails).await?
+        && !quota_exempt(db, config, family_id).await?
     {
         // Every session opened for the family's children today counts, started
         // or not and however short: each one took a room and a plan. One the
@@ -1127,9 +1132,9 @@ pub async fn hold(
     // Then today's free minutes, before the places open now: those come back
     // tomorrow, not in a few minutes. Only a family without a plan, paid or
     // granted, takes from them, on its trial too, as every new address has
-    // sessions free; one with a plan, and the team's, is not held.
+    // sessions free; families with a plan or testing exemption are not held.
     if let Some((ceiling, family_id)) = unpaid
-        && !is_team(db, family_id, &config.admin_emails).await?
+        && !quota_exempt(db, config, family_id).await?
         && !held_between(db, family_id, now, now).await?
     {
         let taken = unpaid_seconds(db, config, start_of_day(now, config.timezone_offset_minutes)).await?;

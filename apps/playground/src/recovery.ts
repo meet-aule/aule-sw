@@ -16,6 +16,7 @@ export type Recovery = {
   student: string;
   session: Omit<Session, "token">;
   expires: number;
+  countedToday?: boolean;
 };
 
 export function recoveryTicket(request: IncomingMessage): string | null {
@@ -41,11 +42,11 @@ export class RecoveryTickets {
     this.#context = Buffer.from(`${COOKIE}:v1:${settings.basePath}`);
   }
 
-  remember(token: string, student: string, session: Session): string {
+  remember(token: string, student: string, session: Session, countedToday?: boolean): string {
     // Pick fields explicitly: no room JWT, dispatch metadata or future profile
     // field added to the platform response may reach even an encrypted cookie.
     const entry: Recovery = {
-      owner: hash(token), student,
+      owner: hash(token), student, countedToday,
       session: {
         session_id: session.session_id, room: session.room, serverUrl: session.serverUrl,
         agentName: session.agentName, expiresInSeconds: session.expiresInSeconds, engine: session.engine,
@@ -88,6 +89,7 @@ function isRecovery(value: unknown): value is Recovery {
   return typeof entry.owner === "string" && /^[0-9a-f]{64}$/.test(entry.owner)
     && typeof entry.student === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(entry.student)
     && typeof entry.expires === "number" && Number.isSafeInteger(entry.expires)
+    && (entry.countedToday === undefined || typeof entry.countedToday === "boolean")
     && !!session && typeof session === "object"
     && typeof session.session_id === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(session.session_id)
     && typeof session.room === "string" && session.room.length > 0
