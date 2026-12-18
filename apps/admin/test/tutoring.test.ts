@@ -7,8 +7,12 @@ const path = "/api/settings/primary-pace";
 const defaults = { planned_minutes: 20, extra_minutes: 10, ceiling_minutes: 60 };
 const voicePath = "/api/settings/spanish-tutor-voice";
 const voices = {
-  voice: "aai-dalma", default: "aai-dalma",
-  voices: [{ id: "aai-dalma", name: "Dalma" }, { id: "aai-ainhoa", name: "Ainhoa" }],
+  voice: "mascot", default: "mascot",
+  voices: [
+    { id: "mascot", name: "By character" },
+    { id: "aai-dalma", name: "Dalma" },
+    { id: "aai-ainhoa", name: "Ainhoa" },
+  ],
 };
 const openPanel = (answer: ApiAnswer) => open("/tutoring", {
   answer: (url, init) => url === voicePath ? { status: 200, body: voices } : answer(url, init),
@@ -92,8 +96,9 @@ test("the team sees its Spanish voice, retries a failed save and keeps the saved
   const page = await open("/tutoring", { answer });
   await settle();
   const $ = page.$;
-  assert.equal($("spanish-voice").value, "aai-dalma");
-  assert.match($("spanish-voice").textContent, /Dalma \(predeterminada\)/);
+  assert.equal($("spanish-voice").value, "mascot");
+  assert.match($("spanish-voice").textContent, /Por personaje \(predeterminada\)/);
+  assert.match($("spanish-voice").textContent, /Dalma/);
   $("spanish-voice").value = "aai-ainhoa";
   await $("spanish-voice").fire("change");
   await $("voice-form").fire("submit");

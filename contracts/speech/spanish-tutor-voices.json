@@ -1,6 +1,7 @@
 {
-  "default": "aai-dalma",
+  "default": "mascot",
   "voices": [
+    { "id": "mascot", "name": "By character" },
     { "id": "aai-dalma", "name": "Dalma" },
     { "id": "aai-ainhoa", "name": "Ainhoa" }
   ]

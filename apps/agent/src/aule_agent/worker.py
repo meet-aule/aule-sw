@@ -32,6 +32,7 @@ from . import (
     choices,
     faces,
     homework_states,
+    mascot_voice,
     not_yet,
     observability,
     right_answer,
@@ -42,6 +43,7 @@ from .camera import Camera
 from .config import (
     LANGUAGES,
     MAX_SESSION_MINUTES,
+    VOICE_BY_CHARACTER,
     ConfigError,
     Settings,
     build_commit,
@@ -503,9 +505,11 @@ async def entrypoint(ctx: JobContext) -> None:
         ctx.shutdown(reason="invalid agent dispatch")
         return
     primary = PrimaryPace.from_dispatch(metadata) if linked else None
+    fields = dispatched(metadata)
+    spanish_voice = fields.get("spanish_tutor_voice") if linked else None
     settings = Settings.from_env(
         primary_limit_minutes=primary.limit_minutes if primary else None,
-        spanish_tutor_voice=dispatched(metadata).get("spanish_tutor_voice") if linked else None,
+        spanish_tutor_voice=spanish_voice,
     )
     # The family's hearing, when Aule's team chose one for it: for this
     # session, with all that follows from which provider hears (the language
@@ -522,6 +526,13 @@ async def entrypoint(ctx: JobContext) -> None:
     surface = session_surface(metadata)
     progressive_board = board_enabled(metadata, settings.progressive_board)
     language, stt_language = session_languages(metadata, settings)
+    settings, voice_pitch = mascot_voice.for_session(
+        settings,
+        language,
+        fields.get("tutor_mascot"),
+        by_character=linked is not None
+        and (language != "es" or spanish_voice == VOICE_BY_CHARACTER),
+    )
 
     # With a platform, the tutor starts from what is known about the student
     # and reports the conversation; without one it is a tutor with no memory.
@@ -661,7 +672,7 @@ async def entrypoint(ctx: JobContext) -> None:
         timing=timing,
         early_reply=settings.early_reply,
         voice=voice,
-        tutor_mascot=dispatched(metadata).get("tutor_mascot"),
+        voice_pitch=voice_pitch,
         voice_ahead=settings.voice_ahead,
     )
     # A photo of the homework read into a sheet the student accepts before the
