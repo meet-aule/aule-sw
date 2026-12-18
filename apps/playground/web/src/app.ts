@@ -167,7 +167,7 @@ function startError(body: SessionError) {
 
 // These controls are mounted by the session and lobby page components.
 function $(id: "mascot" | "entry-face" | "ended-face" | "check-face" | `pet-${string}`): WobnimoMascotElement;
-function $(id: "answer-send" | "board-live" | "board-next" | "board-prev" | "board-toggle" | "cam" | "cam-cancel" | "cam-send" | "join" | "lobby-next" | "lobby-talk" | "mic-activate" | "mic-retry" | "mic" | "restart" | "resume" | "talk" | "upload"): HTMLButtonElement;
+function $(id: "answer-send" | "board-live" | "board-next" | "board-prev" | "board-toggle" | "cam" | "cam-cancel" | "cam-send" | "join" | "lobby-next" | "lobby-talk" | "mic-activate" | "mic-retry" | "mic" | "restart" | "resume" | "talk" | "type-send" | "upload"): HTMLButtonElement;
 function $(id: "answer-text" | "board-width" | "typed" | "upload-file"): HTMLInputElement;
 function $(id: "explanation-text"): HTMLTextAreaElement;
 function $(id: "board-width-value"): HTMLOutputElement;
@@ -1118,11 +1118,7 @@ new ResizeObserver(() => followTranscript()).observe($("transcript"));
 mountConversation($("type").closest<HTMLElement>(".talking")!, () => {
   $("transcript").focus({ preventScroll: true });
   followTranscript(true);
-}, text => {
-  if (!room) return false;
-  void sendTyped(text, "you_typed");
-  return true;
-});
+}, sendDraft);
 
 // «Reportar» under each answer of Aule's (ai-report.ts, FIGMA.md D57), in a family's session:
 // an access-code session has no family to report for, and no platform to keep it.
@@ -1472,7 +1468,7 @@ $("answer").addEventListener("submit", async (event) => {
   event.preventDefault();
   const id = sessionId;
   const written = $("answer-text").value.trim();
-  if (!id || !written || cardWaiting || !cardOnScreen?.asks_answer) return;
+  if (!id || !written || $("answer-send").disabled || cardWaiting || !cardOnScreen?.asks_answer) return;
   lately = [];
   progressiveBoard?.suspend();
   $("answer-send").disabled = true;
@@ -1497,10 +1493,11 @@ $("answer").addEventListener("submit", async (event) => {
     cardShown = "";
     await showStep(id, next ?? undefined);
   } catch {
+    if (id !== sessionId) return;
     const language = sessionLanguage();
     showMessage(wordsIn(language, "session.answer_failed"), "error", language);
   } finally {
-    $("answer-send").disabled = false;
+    if (id === sessionId) $("answer-send").disabled = false;
   }
 });
 
@@ -1627,6 +1624,21 @@ function restoreChoices(carried: unknown) {
  * judges speech, and writes them in the conversation as theirs: `who` is how
  * the line is named. True once they have gone.
  */
+async function sendDraft(text: string) {
+  const sending = room;
+  const button = $("type-send");
+  if (!sending || button.disabled) return false;
+  button.disabled = true;
+  try {
+    const delivered = await sendTyped(text, "you_typed");
+    if (!delivered || sending !== room) return false;
+    if (message.textContent === words("message_failed", sessionLanguage())) showMessage("");
+    return true;
+  } finally {
+    if (sending === room) button.disabled = false;
+  }
+}
+
 async function sendTyped(text: string, who: string) {
   const sending = room;
   if (!text || !sending) return false;
@@ -1652,6 +1664,7 @@ async function sendTyped(text: string, who: string) {
     followTranscript(true);
     return true;
   } catch {
+    if (sending !== room) return false;
     const language = sessionLanguage();
     showMessage(words("message_failed", language), "error", language);
     return false;
@@ -3613,6 +3626,8 @@ function forgetWords() {
   lines.clear();
   heldLines = [];
   for (const id of ["typed", "answer-text", "upload-file"] as const) $(id).value = "";
+  $("type-send").disabled = false;
+  $("answer-send").disabled = false;
   $("explanation-text").value = "";
   for (const id of ["card-title", "card-statement", "card-help"]) $(id).textContent = "";
   $("route").replaceChildren();

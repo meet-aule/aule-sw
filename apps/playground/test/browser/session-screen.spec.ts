@@ -508,6 +508,8 @@ test("what the page has to say floats over the top of the board, and nothing mov
   await page.locator("#typed").press("Enter");
   const said = page.getByRole("alert");
   await expect(said).toHaveText("No se pudo enviar el mensaje.");
+  // Regression from #547. An unsuccessful send leaves the draft available for a manual retry.
+  await expect(page.locator("#typed")).toHaveValue("tres octavos");
   await expect(hint).toBeEmpty();
   expect(await Promise.all(PARTS.map(place))).toEqual(before);
   // A pill 12 px under the board's top edge, in its middle, no wider than the board less 32 px,
@@ -538,6 +540,45 @@ test("what the page has to say floats over the top of the board, and nothing mov
   await tab(page).click();
   await page.waitForFunction(() => document.getElementById("stage")?.dataset.shows === "drawing");
   expect(await Promise.all(PARTS.map(place))).toEqual(phone);
+});
+
+test("a typed reply waits for delivery, can be retried once and leaves a newer draft alone (#547)", async ({ page }) => {
+  await session(page);
+  const input = page.locator("#typed");
+  const submit = page.locator("#type-send");
+  const replies = page.locator('#transcript li[data-who="you"]');
+  type Delivery = { sent: string[]; deliver(): void };
+  await page.evaluate(() => {
+    const standIn = window.standIn as unknown as { localParticipant: { sendText(text: string): Promise<void> } };
+    const pending = Object.assign(window, { sent: [] as string[], deliver: () => {} });
+    standIn.localParticipant.sendText = async text => {
+      pending.sent.push(text);
+      if (pending.sent.length === 1) throw new Error("synthetic interruption");
+      await new Promise<void>(resolve => { pending.deliver = resolve; });
+    };
+  });
+  await input.fill("tres octavos");
+  await input.press("Enter");
+  await expect(page.getByRole("alert")).toHaveText("No se pudo enviar el mensaje.");
+  await expect(input).toHaveValue("tres octavos");
+  await expect(replies).toHaveCount(0);
+  await submit.click();
+  await expect(submit).toBeDisabled();
+  await page.locator("#type").dispatchEvent("submit");
+  await expect(input).toHaveValue("tres octavos");
+  await page.evaluate(() => (window as unknown as Delivery).deliver());
+  await expect(replies).toHaveText(["tres octavos"]);
+  await expect(input).toHaveValue("");
+  await expect(submit).toBeEnabled();
+  await expect(page.locator("#message")).toBeHidden();
+  await input.fill("un cuarto");
+  await input.press("Enter");
+  await expect(submit).toBeDisabled();
+  await input.fill("otra respuesta");
+  await page.evaluate(() => (window as unknown as Delivery).deliver());
+  await expect(replies).toHaveText(["tres octavos", "un cuarto"]);
+  await expect(input).toHaveValue("otra respuesta");
+  expect(await page.evaluate(() => (window as unknown as Delivery).sent)).toEqual(["tres octavos", "tres octavos", "un cuarto"]);
 });
 
 test("no «Modo tinta» for Aule's team either: the tools are the six tiles, and the board draws as the page's own (D69)", async ({ page }) => {

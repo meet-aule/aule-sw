@@ -808,6 +808,45 @@ test("A05's status line is never hidden, only empty, so a screen reader hears th
   assert.deepEqual([$("pets").hidden, $("lobby-check").hidden], [true, true]);
 });
 
+// Regressions from #547 and #676. A late failure belongs to the room that sent the words.
+test("a late chat failure leaves the next room's draft and send button alone", async () => {
+  const $ = elements();
+  const messages: string[] = [];
+  const state = {
+    $, room: { localParticipant: { sendText: async () => { throw new Error("disconnected"); } } },
+    CHAT_TOPIC: "lk.chat", choicesNow: null, boardQuestion: null, progressiveBoard: null,
+    words, sessionLanguage: () => "es", showMessage: (text: string) => messages.push(text),
+  };
+  const sendDraft = runInNewContext(`${functionsSource(app, ["sendTyped", "sendDraft"])}\nsendDraft`, state);
+  const sent = sendDraft("once");
+  assert.equal($("type-send").disabled, true);
+  state.room = { ...state.room };
+  assert.equal(await sent, false);
+  assert.equal($("type-send").disabled, true);
+  assert.deepEqual(messages, []);
+});
+
+test("an exercise submits only once and a late failure cannot interrupt another session", async () => {
+  const $ = elements();
+  const messages: string[] = [];
+  let attempts = 0;
+  const state = {
+    $, sessionId: "first", cardWaiting: false, cardOnScreen: { asks_answer: true }, progressiveBoard: null,
+    engineCall: async () => { attempts++; throw new Error("offline"); },
+    wordsIn, sessionLanguage: () => "es", showMessage: (text: string) => messages.push(text),
+  };
+  runInNewContext(statementSource(app, '$("answer").addEventListener("submit"'), state);
+  $("answer-text").value = "3/8";
+  const submit = $("answer").listeners.submit as unknown as (event: { preventDefault(): void }) => Promise<void>;
+  const first = submit({ preventDefault() {} });
+  const again = submit({ preventDefault() {} });
+  assert.equal(attempts, 1);
+  state.sessionId = "second";
+  await Promise.all([first, again]);
+  assert.equal($("answer-send").disabled, true);
+  assert.deepEqual(messages, [""]);
+});
+
 // --- Forgetting -------------------------------------------------------------------------------
 
 test("a session's words go with it: the conversation, the card and every field of the session are emptied", () => {
@@ -824,10 +863,13 @@ test("a session's words go with it: the conversation, the card and every field o
   const fields = [...session.matchAll(/<(?:input|textarea)\b[^>]*\bid="([^"]+)"/g)].map(([, id]) => id);
   assert.ok(fields.includes("typed") && fields.includes("upload-file"));
   for (const id of fields) $(id).value = "words of the session";
+  $("type-send").disabled = $("answer-send").disabled = true;
   $("board-width").min = "1";
   for (const id of ["card-title", "card-statement", "card-help"]) $(id).textContent = "an exercise";
   const { forgetWords } = runInNewContext(`${functionSource(app, "forgetWords")}\n({ forgetWords })`, state);
   forgetWords();
+  assert.equal($("type-send").disabled, false);
+  assert.equal($("answer-send").disabled, false);
   for (const id of fields) assert.ok(["", $(id).min].includes($(id).value), `#${id} is emptied`);
   for (const id of ["card-title", "card-statement", "card-help"]) assert.equal($(id).textContent, "", id);
   for (const id of ["transcript", "route"]) assert.equal($(id).cleared, 1, id);
