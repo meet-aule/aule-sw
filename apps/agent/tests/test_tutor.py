@@ -3140,3 +3140,16 @@ async def test_forgetting_replaces_the_live_prompt_without_restoring_a_blocked_n
         assert "Use the method from their school." in text
         assert "Do not call the student by name." in text
     assert "Start with addition." in updates[-1] and "Give a smaller example." in updates[-1]
+
+
+@pytest.mark.parametrize("with_closing_line", [True, False])
+async def test_practice_returns_to_regular_teaching_on_the_right_turn(with_closing_line):
+    lines = (Line("Done."),) if with_closing_line else ()
+    engine = ScriptedEngine([], Reply(lines=lines, resume=True))
+    tutor = Tutor(language="es", gates=ScriptedGates(*([ALLOW] * 8)), engine=engine)
+    session = Session()
+    first, _ = await scripted_turn(tutor, session, "Switch topic")
+    assert first == (not with_closing_line)
+    second, _ = await scripted_turn(tutor, session, "What now?")
+    assert second
+    assert engine.heard == ["Switch topic"]

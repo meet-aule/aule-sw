@@ -1176,3 +1176,54 @@ async def test_forgetting_between_batches_drops_pending_text_but_keeps_class_con
     finally:
         worker.cancel()
         await asyncio.gather(worker, return_exceptions=True)
+
+
+async def test_short_practice_follows_the_shown_revision_and_only_releases_explicitly():
+    send = Recorder(
+        {"skill_practice": True, "script": {"revision": 0, "lines": [{"say": "Alpha?"}]}},
+        {"revision": 1, "lines": [{"say": "Beta?"}]},
+        RuntimeError("missing reply"),
+        {"revision": 2, "lines": [{"say": "Gamma?"}]},
+        {"revision": 1, "lines": [], "resume": True},
+        {"revision": 3, "lines": [], "resume": True},
+    )
+    platform = Platform(SESSION, send)
+    await platform.start()
+    assert platform.scripted and platform.practicing and not platform.first_session
+    assert platform.opening().lines[0].say == "Alpha?"
+    assert (await platform.said("start")).lines[0].say == "Beta?"
+    assert (await platform.said("x")).lines
+    assert (await platform.said("retry")).lines[0].say == "Gamma?"
+    assert not (await platform.said("old")).resume
+    assert (await platform.said("other")) == Reply(resume=True)
+    assert not platform.scripted and not platform.practicing
+    assert [body["revision"] for _, _, body in send.calls[1:]] == [0, 1, 1, 2, 2]
+
+
+async def test_short_practice_never_turns_homework_into_a_scored_answer():
+    send = Recorder(
+        {"skill_practice": True, "script": {"revision": 4, "lines": [{"say": "Gamma?"}]}},
+        {"revision": 5, "resume": True, "lines": []},
+    )
+    platform = Platform(SESSION, send)
+    await platform.start()
+    assert await platform.leave_practice()
+    assert send.calls[-1][2] == {"said": "", "revision": 4, "handoff": True}
+    assert not await platform.leave_practice()
+    assert len(send.calls) == 2
+
+
+async def test_practice_handoff_cannot_release_a_guided_interview():
+    send = Recorder(
+        {
+            "first_session": True,
+            "skill_practice": True,
+            "script": {"revision": 0, "lines": [{"say": "Alpha?"}]},
+        },
+        {"revision": 1, "resume": True, "lines": []},
+    )
+    platform = Platform(SESSION, send)
+    await platform.start()
+    assert not platform.practicing and not await platform.leave_practice()
+    assert (await platform.said("other")).closed
+    assert platform.first_session and platform.scripted

@@ -1,0 +1,221 @@
+//! Selection runs under the existing child lock. Each answer and the new
+//! revision of its question commit together under the session lock.
+
+use aule_core::texto::normalizar;
+use sea_orm::sea_query::Expr;
+use sea_orm::{
+    ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, TransactionTrait,
+};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+
+use super::{Bank, Phase, Progress, Runner};
+use crate::auth::Session;
+use crate::entity::{attempt, session};
+use crate::error::{ApiError, ApiResult};
+use crate::families::Child;
+use crate::state::AppState;
+use crate::{learning, when};
+
+impl Bank {
+    /// An unambiguous, whole topic, never a word buried in a longer request.
+    pub(super) fn requested(&self, grade: &str, topic: &str) -> Option<&str> {
+        let text = normalizar(topic);
+        let mut found =
+            self.routes.iter().filter(|(_, r)| r.grade.as_str() <= grade && r.aliases.contains(&text));
+        let best = found.by_ref().map(|(_, r)| &r.grade).max()?;
+        let mut matches = self.routes.iter().filter(|(_, r)| &r.grade == best && r.aliases.contains(&text));
+        let (id, _) = matches.next()?;
+        matches.next().is_none().then_some(id.as_str())
+    }
+
+    pub(super) fn suggested<'a>(
+        &self,
+        grade: &str,
+        latest: &'a [attempt::Model],
+        declined: Option<&str>,
+    ) -> Option<&'a str> {
+        let mut considered = BTreeSet::new();
+        latest.iter().find_map(|row| {
+            let skill = row.skill_id.as_str();
+            if !considered.insert(skill) || row.correct || declined == Some(skill) {
+                return None;
+            }
+            self.routes.get(skill).filter(|r| r.grade.as_str() <= grade).map(|_| skill)
+        })
+    }
+}
+
+pub(crate) async fn pick(
+    state: &AppState,
+    db: &impl ConnectionTrait,
+    child: &Child,
+    objective: Option<&Value>,
+) -> ApiResult<Option<Value>> {
+    let Some(grade) = child.grade.as_deref().filter(|s| learning::is_grade(s)) else { return Ok(None) };
+    let bank = &state.practice_bank;
+    if !bank.active() {
+        return Ok(None);
+    }
+    let mut requested = None;
+    if let Some(objective) = objective {
+        if objective["kind"] != "explore"
+            || objective["subject"].as_str().is_some_and(|subject| subject != super::super::BANK_SUBJECT)
+        {
+            return Ok(None);
+        }
+        if let Some(topic) = objective["topic"].as_str().filter(|s| !s.trim().is_empty()) {
+            let Some(id) = bank.requested(grade, topic) else { return Ok(None) };
+            requested = Some(id);
+        } else if objective["subject"] != super::super::BANK_SUBJECT {
+            return Ok(None);
+        }
+    }
+    let last = session::Entity::find()
+        .filter(session::Column::ChildId.eq(child.id))
+        .filter(session::Column::Audience.eq("child"))
+        .filter(session::Column::LearningErased.eq(false))
+        .filter(session::Column::StartedAt.is_not_null())
+        .order_by_desc(session::Column::StartedAt)
+        .one(db)
+        .await?;
+    // Leave the child's first open meeting to the normal onboarding.
+    if requested.is_none() && last.is_none() {
+        return Ok(None);
+    }
+    let previous = last.and_then(|row| row.engine_start);
+    let declined = previous
+        .as_ref()
+        .map(|s| &s["skill_practice"])
+        .filter(|p| p["declined"] == true)
+        .and_then(|p| p["skill"].as_str());
+    let mut query=attempt::Entity::find().filter(attempt::Column::ChildId.eq(child.id))
+        .filter(attempt::Column::Source.is_in(["engine","tutor"]))
+        .filter(attempt::Column::EvaluatorRevision.is_not_null())
+        .filter(attempt::Column::At.lte(when::now()))
+        .filter(Expr::cust("not exists (select 1 from corrections c where c.child_id = attempts.child_id and c.skill_id = attempts.skill_id and c.at >= attempts.at)"));
+    if let Some(id) = requested {
+        query = query.filter(attempt::Column::SkillId.eq(id));
+    }
+    let history = query
+        .order_by_desc(attempt::Column::At)
+        .order_by_desc(attempt::Column::Id)
+        .limit(256)
+        .all(db)
+        .await?;
+    let Some(skill) = requested.or_else(|| bank.suggested(grade, &history, declined)) else {
+        return Ok(None);
+    };
+    let latest = history
+        .iter()
+        .filter(|row| row.skill_id == skill)
+        .filter_map(|row| row.question_id.clone())
+        .collect::<Vec<_>>();
+    let progress = Progress::new(skill, &bank.routes[skill], &latest);
+    Ok(Some(json!({"skill_practice":progress})))
+}
+
+fn restore<'a>(state: &'a AppState, start: Option<Value>) -> ApiResult<Runner<'a>> {
+    let conflict = || ApiError::Conflict("practice has changed");
+    let program = state.practice_bank.program.as_ref().ok_or_else(conflict)?;
+    let progress: Progress = serde_json::from_value(
+        start.and_then(|mut s| s.get_mut("skill_practice").map(Value::take)).ok_or_else(conflict)?,
+    )
+    .map_err(|_| conflict())?;
+    let route =
+        state.practice_bank.routes.get(&progress.skill).filter(|r| progress.valid(r)).ok_or_else(conflict)?;
+    Ok(Runner { program, route, progress })
+}
+
+async fn update(
+    state: &AppState,
+    room: &Session,
+    answer: Option<(&str, u64, bool)>,
+    cared: bool,
+) -> ApiResult<Value> {
+    let db = state.db.begin().await?;
+    let row = session::Entity::find_by_id(room.id)
+        .lock_exclusive()
+        .one(&db)
+        .await?
+        .ok_or(ApiError::NotFound("session"))?;
+    if row.status != "active" || row.learning_erased {
+        return Err(ApiError::Conflict("practice is not active"));
+    }
+    let child = row.child_id.ok_or(ApiError::NotFound("child"))?;
+    let mut runner = restore(state, row.engine_start)?;
+    let stopped = cared || super::super::first::care(&db, room.id).await?;
+    let mut reply = if stopped && runner.progress.active() {
+        runner.answer("", true)
+    } else if let Some((text, revision, handoff)) = answer
+        && revision == runner.progress.revision
+        && row.engine
+        && runner.progress.active()
+    {
+        if !text.trim().is_empty() {
+            super::super::count_child_turn(&db, room.id, text, None).await?;
+        }
+        if handoff {
+            runner.progress.revision += 1;
+            runner.release(&mut super::Reply::empty(), false);
+            runner.opening()
+        } else {
+            runner.answer(text, false)
+        }
+    } else {
+        // Reconnect or a retried POST. Never apply an old answer to a new item.
+        let reply = runner.opening().wire(&runner.progress);
+        db.commit().await?;
+        return Ok(reply);
+    };
+    if let Some(attempt) = reply.evidence.take() {
+        learning::record(&db, child, Some(room.id), "tutor", &[attempt], when::now()).await?;
+    }
+    let start = json!({"skill_practice":runner.progress});
+    session::Entity::update_many()
+        .col_expr(session::Column::EngineStart, Expr::value(start))
+        .col_expr(session::Column::Engine, Expr::value(runner.progress.phase != Phase::Released))
+        .filter(session::Column::Id.eq(room.id))
+        .exec(&db)
+        .await?;
+    db.commit().await?;
+    Ok(reply.wire(&runner.progress))
+}
+
+pub(crate) async fn open(state: &AppState, room: &Session) -> ApiResult<Value> {
+    update(state, room, None, false).await
+}
+
+pub(crate) async fn said(
+    state: &AppState,
+    room: &Session,
+    text: &str,
+    revision: Option<u64>,
+    cared: bool,
+    handoff: bool,
+) -> ApiResult<Value> {
+    let revision = revision.ok_or_else(|| ApiError::bad_request("practice revision required"))?;
+    update(state, room, Some((text, revision, handoff)), cared).await
+}
+
+pub(crate) async fn step(state: &AppState, room: &Session) -> ApiResult<Value> {
+    let row =
+        session::Entity::find_by_id(room.id).one(&state.db).await?.ok_or(ApiError::NotFound("session"))?;
+    if row.status == "ended" || row.learning_erased {
+        return Err(ApiError::Conflict("practice is not active"));
+    }
+    let runner = restore(state, row.engine_start)?;
+    let p = &runner.progress;
+    let card=(p.phase==Phase::Question).then(|| {
+        let task=runner.task();
+        json!({"mode":"practica","statement":task.display(),"visual":task.question().show,
+            "options":[],"asks_answer":false,"asks_explanation":false,"is_exercise":false,"hints_allowed":false})
+    });
+    let now = when::now();
+    let mut step = json!({"stage":p.phase,"route":[],"progress":null,"card":card,
+        "elapsed_seconds":(now-row.started_at.unwrap_or(now)).whole_seconds().max(0),"closed":p.phase==Phase::Stopped});
+    if let Some(options) = runner.opening().turn.lines.last().and_then(|l| l.choices.as_ref()) {
+        step["choices"] = json!(options);
+    }
+    Ok(step)
+}

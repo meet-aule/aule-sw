@@ -158,7 +158,7 @@ async fn snapshot(db: &impl ConnectionTrait, id: Uuid) -> ApiResult<Dialogue> {
     serde_json::from_value(row.input).map_err(|_| ApiError::Conflict("unknown interview state"))
 }
 
-async fn care(db: &impl ConnectionTrait, id: Uuid) -> ApiResult<bool> {
+pub(crate) async fn care(db: &impl ConnectionTrait, id: Uuid) -> ApiResult<bool> {
     Ok(session_flag::Entity::find()
         .filter(session_flag::Column::SessionId.eq(id))
         .filter(session_flag::Column::Action.is_in(["support", "adult_help"]))

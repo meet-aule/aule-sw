@@ -1,0 +1,389 @@
+//! The task catalog and the optional teaching program travel separately
+//! from the platform. Older catalogs are checked without running them.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Component, Path};
+
+use aule_core::texto::normalizar;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::super::{Line, answer::Answer, choices, visuals};
+use super::board::Board;
+use crate::learning::{CheckedItem, Skill, is_grade, is_slug};
+
+#[derive(Deserialize)]
+pub struct Manifest {
+    path: String,
+    grades: Vec<String>,
+    program: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct File {
+    grado: String,
+    tareas: Vec<Task>,
+    #[serde(default)]
+    rutas: Vec<Guide>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub(super) struct Task {
+    pub id: String,
+    pub habilidad: String,
+    pub enunciado: String,
+    pub respuesta: String,
+    #[serde(default)]
+    pub opciones: Vec<String>,
+    #[serde(default)]
+    pub lecturas: Vec<Vec<String>>,
+    pub pistas: [String; 2],
+    pub solucion: Option<String>,
+    #[serde(default)]
+    pub reto: bool,
+    #[serde(default)]
+    abierta: bool,
+    criterio: Option<String>,
+    #[serde(default)]
+    en_casa: bool,
+    pub unidad: Option<String>,
+    pub en_pantalla: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Guide {
+    habilidad: String,
+    #[serde(default)]
+    alias: Vec<String>,
+    ejemplo: String,
+    error: String,
+    pizarra: Board,
+}
+
+pub(super) struct Route {
+    pub grade: String,
+    pub name: String,
+    pub aliases: Vec<String>,
+    pub example: String,
+    pub mistake: String,
+    pub board: Value,
+    pub tasks: Vec<Task>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Program {
+    formato: u8,
+    idioma: String,
+    pub lineas: BTreeMap<String, String>,
+    pub lectores: BTreeMap<String, Vec<String>>,
+}
+
+#[derive(Default)]
+pub struct Bank {
+    pub(super) program: Option<Program>,
+    pub(super) routes: BTreeMap<String, Route>,
+    total: usize,
+    eligible: usize,
+}
+
+pub(super) fn fits(s: &str, max: usize) -> bool {
+    !s.trim().is_empty() && s.chars().count() <= max && !s.chars().any(char::is_control)
+}
+
+fn read<T: serde::de::DeserializeOwned>(root: &Path, path: &Path) -> Result<T, String> {
+    if path.as_os_str().is_empty() || !path.components().all(|c| matches!(c, Component::Normal(_))) {
+        return Err("task path must stay in the package".into());
+    }
+    let file = root.join(path).canonicalize().map_err(|e| format!("{}: {e}", path.display()))?;
+    if !file.starts_with(root) {
+        return Err("task path leaves the package".into());
+    }
+    let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", file.display()))
+}
+
+impl Program {
+    pub(super) fn matches(&self, key: &str, normalized: &str) -> bool {
+        self.lectores[key].iter().any(|w| normalizar(w) == normalized)
+    }
+
+    fn check(&self) -> Result<(), String> {
+        if self.formato != 1 || self.idioma != "es-PE" {
+            return Err("unsupported practice program".into());
+        }
+        for key in [
+            "offer", "ready", "check", "right", "assisted", "retry", "help", "unsure", "decline", "finish",
+            "revisit", "stop", "skip",
+        ] {
+            if !self.lineas.get(key).is_some_and(|s| {
+                fits(s, 220)
+                    && (key != "offer" || s.contains("{skill}"))
+                    && !s.replace(if key == "offer" { "{skill}" } else { "" }, "").contains(['{', '}'])
+            }) {
+                return Err(format!("invalid practice line {key}"));
+            }
+        }
+        let mut used = BTreeSet::new();
+        for key in [
+            "yes",
+            "no",
+            "next",
+            "help",
+            "skip",
+            "repeat",
+            "stop",
+            "change",
+            "posicion_1",
+            "posicion_2",
+            "posicion_3",
+            "posicion_4",
+            "opcion",
+            "excluye",
+        ] {
+            let Some(forms) = self.lectores.get(key) else {
+                return Err(format!("missing practice reader {key}"));
+            };
+            if forms.is_empty()
+                || forms.iter().any(|w| {
+                    !fits(w, 100)
+                        || normalizar(w).is_empty()
+                        || (!matches!(key, "opcion" | "excluye") && !used.insert(normalizar(w)))
+                })
+            {
+                return Err(format!("empty or ambiguous practice reader {key}"));
+            }
+        }
+        for keys in [["yes", "no"], ["next", "repeat"]] {
+            if choices(&keys.map(|k| self.lectores[k][0].clone())).is_none() {
+                return Err("invalid practice buttons".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Task {
+    pub fn key(&self) -> String {
+        format!("task.{}", self.id.replace('/', "."))
+    }
+
+    fn eligible(&self) -> bool {
+        !self.abierta && !self.en_casa
+    }
+
+    fn canonical(&self) -> &str {
+        if self.opciones.is_empty() {
+            self.respuesta.strip_prefix("S/").unwrap_or(&self.respuesta).trim()
+        } else {
+            &self.respuesta
+        }
+    }
+
+    pub fn grade(&self, text: &str, program: &Program) -> Option<bool> {
+        if !self.eligible() {
+            return None;
+        }
+        let answer = Answer {
+            respuesta: self.canonical(),
+            opciones: &self.opciones,
+            lecturas: &self.lecturas,
+            acepta: &[],
+        };
+        let mut words = text.trim();
+        if self.opciones.is_empty() {
+            words = words.strip_prefix("S/").unwrap_or(words).trim();
+            if let Some(unit) = &self.unidad
+                && let Some((body, last)) = words.rsplit_once(' ')
+                && last.eq_ignore_ascii_case(unit)
+            {
+                words = body.trim();
+            }
+        }
+        answer.grade(words, &program.lectores)
+    }
+
+    pub fn checked(&self, hints: u8) -> CheckedItem {
+        CheckedItem::new(
+            &serde_json::to_vec(self).expect("serializable task"),
+            "practice-v1",
+            i32::from(hints),
+        )
+    }
+
+    pub fn display(&self) -> &str {
+        self.en_pantalla.as_deref().unwrap_or(&self.enunciado)
+    }
+
+    pub fn question(&self) -> Line {
+        let mut line = Line::fixed(&self.enunciado, visuals::statement(None, self.display()));
+        line.choices = choices(&self.opciones);
+        line
+    }
+
+    fn validate(&self, program: Option<&Program>) -> Result<(), String> {
+        let invalid = || format!("invalid practice item {}", self.id);
+        if !self.id.split_once('/').is_some_and(|(skill, n)| {
+            skill == self.habilidad && n.parse::<u16>().is_ok_and(|i| i > 0 && i.to_string() == n)
+        }) || !is_slug(&self.key())
+            || !fits(&self.enunciado, 350)
+            || !fits(&self.respuesta, 250)
+            || self.pistas.iter().any(|s| !fits(s, 250))
+            || self.pistas[0] == self.pistas[1]
+            || self.abierta && !self.criterio.as_deref().is_some_and(|s| fits(s, 350))
+            || self.reto && !self.eligible()
+        {
+            return Err(invalid());
+        }
+        if !self.eligible() {
+            return Ok(());
+        }
+        if self.opciones.is_empty() {
+            if math_check::parse_rational(&self.canonical().replace(',', ".")).is_none() {
+                return Err(format!("non-numeric practice key {}", self.id));
+            }
+        } else if !(2..=4).contains(&self.opciones.len())
+            || !self.opciones.contains(&self.respuesta)
+            || self.opciones.iter().collect::<BTreeSet<_>>().len() != self.opciones.len()
+        {
+            return Err(format!("invalid practice alternatives {}", self.id));
+        }
+        let Some(program) = program else { return Ok(()) };
+        if !self.solucion.as_deref().is_some_and(|s| fits(s, 320))
+            || self.question().show.is_none()
+            || (!self.opciones.is_empty() && choices(&self.opciones).is_none())
+            || (!self.lecturas.is_empty() && self.lecturas.len() != self.opciones.len())
+            || self.grade(&self.respuesta, program) != Some(true)
+        {
+            return Err(format!("unplayable practice item {}", self.id));
+        }
+        let mut readings = BTreeSet::new();
+        for (i, forms) in self.lecturas.iter().enumerate() {
+            if forms.is_empty()
+                || forms.iter().any(|w| {
+                    !fits(w, 100)
+                        || normalizar(w).is_empty()
+                        || !readings.insert(normalizar(w))
+                        || self.grade(w, program) != Some(self.opciones[i] == self.respuesta)
+                })
+            {
+                return Err(format!("ambiguous practice reading {}", self.id));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Bank {
+    pub fn active(&self) -> bool {
+        self.program.is_some()
+    }
+
+    pub fn counts(&self) -> (usize, usize, usize) {
+        (self.total, self.eligible, self.routes.len())
+    }
+
+    pub fn load(root: &Path, section: &Manifest, catalog: &[Skill]) -> Result<Self, String> {
+        let root = root.canonicalize().map_err(|e| e.to_string())?;
+        let dir = Path::new(&section.path);
+        if section.path.is_empty()
+            || section.grades.is_empty()
+            || section.grades.iter().any(|g| !is_grade(g))
+            || section.grades.iter().collect::<BTreeSet<_>>().len() != section.grades.len()
+        {
+            return Err("expected distinct task grades and a path".into());
+        }
+        let program = section.program.as_ref().map(|p| read::<Program>(&root, &dir.join(p))).transpose()?;
+        if let Some(p) = &program {
+            p.check()?;
+        }
+        let mut bank = Self { program, ..Self::default() };
+        let mut ids = BTreeSet::new();
+        for grade in &section.grades {
+            let file: File = read(&root, &dir.join(format!("{}.json", grade.to_ascii_lowercase())))?;
+            if file.grado != *grade
+                || file.tareas.is_empty()
+                || bank.program.is_none() && !file.rutas.is_empty()
+            {
+                return Err(format!("wrong or empty task file for {grade}, or routes without a program"));
+            }
+            let mut expected: BTreeMap<_, _> = catalog
+                .iter()
+                .filter(|s| s.subject == "math" && s.grade.as_ref() == Some(grade))
+                .map(|s| (s.id.as_str(), s.name.as_str()))
+                .collect();
+            let mut grouped = BTreeMap::<String, Vec<Task>>::new();
+            for task in file.tareas {
+                if !expected.contains_key(task.habilidad.as_str()) || !ids.insert(task.id.clone()) {
+                    return Err(format!("duplicate or misplaced task {} in {grade}", task.id));
+                }
+                task.validate(bank.program.as_ref())?;
+                bank.total += 1;
+                let items = grouped.entry(task.habilidad.clone()).or_default();
+                if task.eligible() {
+                    bank.eligible += 1;
+                    items.push(task);
+                }
+            }
+            if let Some(id) = expected.keys().find(|id| grouped.get(**id).is_none_or(Vec::is_empty)) {
+                return Err(format!("no independent practice for {id}"));
+            }
+            if bank.program.is_none() {
+                continue;
+            }
+            for guide in file.rutas {
+                let id = guide.habilidad;
+                let Some(name) = expected.remove(id.as_str()) else {
+                    return Err(format!("duplicate or misplaced practice route {id}"));
+                };
+                let tasks = grouped.remove(&id).unwrap_or_default();
+                let exits = tasks.iter().filter(|t| t.reto).count();
+                if exits < 2
+                    || tasks.len() - exits < 2
+                    || tasks
+                        .iter()
+                        .map(|t| t.display().split_whitespace().collect::<Vec<_>>())
+                        .collect::<BTreeSet<_>>()
+                        .len()
+                        != tasks.len()
+                    || tasks
+                        .iter()
+                        .map(|t| t.enunciado.split_whitespace().collect::<Vec<_>>())
+                        .collect::<BTreeSet<_>>()
+                        .len()
+                        != tasks.len()
+                    || !fits(name, 160)
+                    || !fits(&guide.ejemplo, 450)
+                    || !fits(&guide.error, 280)
+                    || guide.alias.iter().any(|s| !fits(s, 100) || normalizar(s).is_empty())
+                {
+                    return Err(format!("incomplete practice route {id}"));
+                }
+                let board =
+                    guide.pizarra.visual().ok_or_else(|| format!("invalid worked example visual {id}"))?;
+                let aliases = guide
+                    .alias
+                    .iter()
+                    .chain(std::iter::once(&id))
+                    .map(|s| normalizar(s))
+                    .chain(std::iter::once(normalizar(name)))
+                    .collect();
+                bank.routes.insert(
+                    id,
+                    Route {
+                        grade: grade.clone(),
+                        name: name.into(),
+                        aliases,
+                        example: guide.ejemplo,
+                        mistake: guide.error,
+                        board,
+                        tasks,
+                    },
+                );
+            }
+            if let Some(id) = expected.keys().next() {
+                return Err(format!("missing practice route {id}"));
+            }
+        }
+        Ok(bank)
+    }
+}

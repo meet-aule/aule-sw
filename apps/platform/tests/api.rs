@@ -21,6 +21,8 @@ mod memory_pending;
 mod memory_recovery;
 #[path = "support/plans_tiers_beta.rs"]
 mod plans_tiers_beta;
+#[path = "support/skill_practice.rs"]
+mod skill_practice;
 // Regression tests for fix pull requests, one file per range of PR numbers
 // (the regression record in the team notes lists the checks).
 #[path = "support/regressions_014_182.rs"]
@@ -329,6 +331,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         agent_max_minutes: None,
         first_hour_minutes: None,
         first_session: false,
+        skill_practice: false,
         break_every_minutes: 30,
         transcript_hours: 24,
         engine_homework: 0,
@@ -392,6 +395,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         intents: Default::default(),
         bank: Some(test_bank()),
         first_session: None,
+        practice_bank: Default::default(),
         explanations: Default::default(),
         methods: Default::default(),
         webauthn: Some(webauthn),

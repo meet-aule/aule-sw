@@ -38,6 +38,7 @@ struct ContentManifest {
     #[serde(default)]
     metodos: Option<ContentFile>,
     sesion_cero: Option<ContentFile>,
+    tasks: Option<aule_platform::engine::lesson::Manifest>,
 }
 
 #[derive(serde::Deserialize)]
@@ -51,6 +52,7 @@ struct ContentPackage {
     skills: Vec<learning::Skill>,
     explanations: Explanations,
     methods: learning::methods::Methods,
+    practice: aule_platform::engine::lesson::Bank,
     /// The first meeting's program, or why it does not load. A server that
     /// does not run first meetings starts without it, so that a package and
     /// a platform of different formats never stop the rest (`main`).
@@ -113,7 +115,13 @@ fn load_content(directory: &Path) -> Result<ContentPackage, String> {
         .sesion_cero
         .as_ref()
         .map(|section| aule_platform::engine::first::Program::load(directory, &section.path, &ids));
-    Ok(ContentPackage { manifest, bank, skills, explanations, methods, first_session })
+    let practice = manifest
+        .tasks
+        .as_ref()
+        .map(|tasks| aule_platform::engine::lesson::Bank::load(directory, tasks, &skills))
+        .transpose()?
+        .unwrap_or_default();
+    Ok(ContentPackage { manifest, bank, skills, explanations, methods, first_session, practice })
 }
 
 #[tokio::main]
@@ -130,6 +138,13 @@ async fn main() {
     if command == "check-content" {
         let path = std::env::args().nth(2).unwrap_or_else(|| fail("check-content", "a directory is needed"));
         let content = load_content(Path::new(&path)).unwrap_or_else(|error| fail("content package", error));
+        if content.manifest.tasks.is_some() {
+            let (total, eligible, routes) = content.practice.counts();
+            let n = content.practice.check_routes().unwrap_or_else(|e| fail("skill practice", e));
+            println!(
+                "Practice: {total} tasks, {eligible} checkable, {routes} routes, {n} simulations passed"
+            );
+        }
         if let Some(meeting) = &content.first_session {
             let meeting = meeting.as_ref().unwrap_or_else(|error| fail("first session", error));
             let n = meeting.check_routes().unwrap_or_else(|error| fail("first session", &error));
@@ -179,6 +194,12 @@ async fn main() {
     if matches!(command.as_str(), "serve" | "worker") && config.first_session && first_session.is_none() {
         fail("content package", "AULE_FIRST_SESSION needs a package with sesion_cero");
     }
+    if matches!(command.as_str(), "serve" | "worker")
+        && config.skill_practice
+        && !content.as_ref().is_some_and(|c| c.practice.active())
+    {
+        fail("content package", "AULE_SKILL_PRACTICE needs a package with tasks.program");
+    }
     // The platform's queries are short: compiling one with JIT costs more than
     // it saves, and a parallel plan only adds workers to wait for.
     let options = config
@@ -210,6 +231,7 @@ async fn main() {
             "content package loaded"
         );
         state.bank = Some(Arc::new(content.bank));
+        state.practice_bank = Arc::new(content.practice);
         state.first_session = first_session.map(Arc::new);
         state.explanations = Arc::new(content.explanations);
         state.methods = Arc::new(content.methods);

@@ -1,0 +1,213 @@
+//! Authored practice uses only synthetic tokens and a toy skill here.
+
+use super::*;
+use aule_platform::{
+    engine::lesson::{Bank, Manifest},
+    learning::Skill,
+};
+use std::fs;
+
+fn catalog() -> Vec<Skill> {
+    vec![
+        serde_json::from_value(json!({"id":"mock.item","name":"Alpha","grade":"P4","subject":"math"}))
+            .unwrap(),
+    ]
+}
+
+fn fixture(mutate: impl FnOnce(&mut Value, &mut Value, &mut Value)) -> Result<Bank, String> {
+    let dir = std::env::temp_dir().join(format!("aule-practice-{}", uuid::Uuid::now_v7()));
+    let root = dir.join("items");
+    fs::create_dir_all(&root).unwrap();
+    let mut manifest = json!({"path":"items","grades":["P4"],"program":"test.json"});
+    let mut program = json!({
+        "formato":1,"idioma":"es-PE",
+        "lineas":{"offer":"Try {skill}?","ready":"Ready?","check":"Check","right":"Right","assisted":"With help",
+            "retry":"Retry","help":"Help","unsure":"Again?","decline":"Your turn.","finish":"Done","revisit":"Later","stop":"Bye","skip":"Skip"},
+        "lectores":{"yes":["yes"],"no":["no"],"next":["go"],"help":["help"],"skip":["skip"],"repeat":["again"],
+            "stop":["stop"],"change":["switch"],"posicion_1":["first"],"posicion_2":["second"],"posicion_3":["third"],
+            "posicion_4":["fourth"],"opcion":["choice"],"excluye":["except"]}
+    });
+    let mut items = (1..=6)
+        .map(|n| {
+            json!({
+                "id":format!("mock.item/{n}"),"habilidad":"mock.item","enunciado":format!("Code {n}?"),
+                "respuesta":"13","pistas":["A","B"],"solucion":"Worked","reto":n==3 || n==4
+            })
+        })
+        .collect::<Vec<_>>();
+    items[1]["opciones"] = json!(["14", "13"]);
+    items[1]["lecturas"] = json!([["green"], ["gold"]]);
+    items[4]["en_casa"] = json!(true);
+    items[5]["abierta"] = json!(true);
+    items[5]["criterio"] = json!("Rubric");
+    let mut file = json!({"grado":"P4","tareas":items,"rutas":[{
+        "habilidad":"mock.item","alias":["Orbit"],"ejemplo":"Sample","error":"Contrast",
+        "pizarra":{"title":"Chart","drawing":{"kind":"dot_array","rows":2,"columns":3}}
+    }]});
+    mutate(&mut manifest, &mut program, &mut file);
+    fs::write(root.join("test.json"), program.to_string()).unwrap();
+    fs::write(root.join("p4.json"), file.to_string()).unwrap();
+    let spec: Manifest = serde_json::from_value(manifest).unwrap();
+    let result = Bank::load(&dir, &spec, &catalog());
+    fs::remove_dir_all(&dir).unwrap();
+    result
+}
+
+#[test]
+fn validates_every_declared_task_and_simulates_real_replies() {
+    let bank = fixture(|_, _, _| {}).unwrap();
+    assert_eq!(bank.counts(), (6, 4, 1));
+    assert_eq!(bank.check_routes().unwrap(), 7);
+    let old = fixture(|manifest, _, file| {
+        manifest.as_object_mut().unwrap().remove("program");
+        file.as_object_mut().unwrap().remove("rutas");
+    })
+    .unwrap();
+    assert!(!old.active());
+    assert_eq!(old.counts(), (6, 4, 0));
+    assert!(fixture(|m, _, _| m["path"] = json!("gone")).is_err());
+    assert!(fixture(|m, _, _| m["path"] = json!("../items")).is_err());
+    assert!(fixture(|m, _, _| m["grades"] = json!(["P4", "P4"])).is_err());
+    assert!(fixture(|_, p, _| p["lectores"]["yes"] = json!(["no"])).is_err());
+    assert!(fixture(|_, _, f| f["tareas"][2]["id"] = json!("mock.item/2")).is_err());
+    assert!(fixture(|_, _, f| f["tareas"][1]["respuesta"] = json!("15")).is_err());
+    assert!(fixture(|_, _, f| f["tareas"][3]["en_casa"] = json!(true)).is_err());
+    assert!(fixture(|_, _, f| f["tareas"][2]["enunciado"] = json!("Code 1?")).is_err());
+    assert!(fixture(|_, _, f| f["rutas"][0]["pizarra"]["drawing"]["answer"] = json!(true)).is_err());
+    assert!(fixture(|_, _, f| f["rutas"][0]["pizarra"]["drawing"]["columns"] = json!(100)).is_err());
+    assert!(fixture(|_, _, f| f["rutas"] = json!([])).is_err());
+}
+
+pub(super) fn enable(app: &mut App, enabled: bool) {
+    Arc::make_mut(&mut app.state.config).skill_practice = enabled;
+    app.state.practice_bank = Arc::new(fixture(|_, _, _| {}).unwrap());
+    app.router = http::router(app.state.clone());
+}
+
+async fn setup(pool: PgPool, enabled: bool) -> (App, String) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let mut app = app(pool);
+    enable(&mut app, enabled);
+    aule_platform::learning::upsert_skills(&app.state.db, &catalog()).await.unwrap();
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    (app, child)
+}
+
+fn ask() -> Value {
+    json!({"kind":"explore","subject":"matematica","topic":"Orbit"})
+}
+
+async fn join(app: &App, token: &str) -> Value {
+    let (status, start) = app.call(Method::GET, "/v1/agent/session?homework=1", Some(token), None).await;
+    assert_eq!(status, StatusCode::OK, "{start}");
+    assert_eq!(start["skill_practice"], true);
+    assert!(start["homework"].is_null() && start["first_session"].is_null());
+    start["script"].clone()
+}
+
+async fn post(app: &App, token: &str, body: Value) -> Value {
+    let (status, reply) = app.call(Method::POST, "/v1/agent/session/said", Some(token), Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{reply}");
+    reply
+}
+
+#[sqlx::test(migrations = false)]
+async fn three_items_reconnect_retry_assistance_and_a_real_handoff(pool: PgPool) {
+    let (app, child) = setup(pool, true).await;
+    let (room, token) = engine_session(&app, &child, ask()).await;
+    assert_eq!(room["engine"], true);
+    let id = room["session_id"].as_str().unwrap();
+    let script = join(&app, &token).await;
+    assert_eq!(script["revision"], 0);
+    assert_eq!(said_in(&script), "Try Alpha?");
+    let contract = visual_contract();
+    assert_lines(&contract, &script["lines"]);
+    let reply = post(&app, &token, json!({"said":"yes","revision":0})).await;
+    assert_lines(&contract, &reply["lines"]);
+    assert_eq!(reply["lines"][0]["show"]["kind"], "dot_array");
+    let first = post(&app, &token, json!({"said":"go","revision":1})).await;
+    assert_eq!(said_in(&first), "Code 1?");
+    assert_eq!(join(&app, &token).await, first);
+    let blocked =
+        app.admin(Method::POST, &format!("/v1/sessions/{id}/answers"), Some(json!({"answer":"13"}))).await;
+    assert_eq!(blocked.0, StatusCode::CONFLICT);
+    let wrong = post(&app, &token, json!({"said":"15","revision":2})).await;
+    assert_eq!(said_in(&wrong), "Retry | A");
+    let tap = json!({"said":"13","revision":3});
+    let (a, b) = tokio::join!(post(&app, &token, tap.clone()), post(&app, &token, tap));
+    for r in [&a, &b] {
+        assert_eq!(r["revision"], 4);
+        assert!(said_in(r).ends_with("Code 2?"));
+        assert_lines(&contract, &r["lines"]);
+    }
+    assert_eq!(
+        app.count("select count(*) from attempts where not correct and credit=0.5 and hints=1").await,
+        1
+    );
+    let next = post(&app, &token, json!({"said":"gold","revision":4})).await;
+    assert_eq!(said_in(&next), "Right | Check | Code 3?");
+    assert_eq!(app.count("select count(*) from attempts where correct and choice").await, 1);
+    let done = post(&app, &token, json!({"said":"trece","revision":5})).await;
+    assert_eq!(done["resume"], true, "{done}");
+    assert_eq!(done["right"], true);
+    assert_eq!(done["closed"], false);
+    assert_eq!(post(&app, &token, json!({"said":"13","revision":5})).await["resume"], true);
+    assert_eq!(
+        app.count("select count(*) from attempts where item_revision is not null and source='tutor'").await,
+        3
+    );
+    assert_eq!(app.count("select count(*) from sessions where not engine and status='active'").await, 1);
+    assert_eq!(app.count("select count(*) from sessions where engine_start::text like '%trece%'").await, 0);
+    assert_eq!(app.count("select count(*) from memories").await, 0);
+    let (status, normal) = app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(normal["script"].is_null());
+    assert_eq!(
+        app.call(Method::POST, "/v1/agent/session/end", Some(&token), Some(json!({}))).await.0,
+        StatusCode::NO_CONTENT
+    );
+    let (_, next_token) = engine_session(&app, &child, ask()).await;
+    join(&app, &next_token).await;
+    for (i, text) in ["yes", "go", "skip", "skip"].iter().enumerate() {
+        let reply = post(&app, &next_token, json!({"said":text,"revision":i})).await;
+        if i == 3 {
+            assert!(said_in(&reply).ends_with("Code 4?"))
+        }
+    }
+    let help = post(&app, &next_token, json!({"said":"help","revision":4})).await;
+    assert_eq!(help["resume"], true);
+    assert_eq!(app.count("select count(*) from attempts").await, 3);
+}
+
+#[sqlx::test(migrations = false)]
+async fn honors_the_family_and_never_scores_a_decline_or_a_care_response(pool: PgPool) {
+    let (app, child) = setup(pool, true).await;
+    for objective in [
+        Value::Null,
+        json!({"kind":"homework","topic":"Orbit"}),
+        json!({"kind":"exam_prep","topic":"Orbit"}),
+        json!({"kind":"explore","topic":"Not Orbit"}),
+        json!({"kind":"explore","subject":"other","topic":"Orbit"}),
+    ] {
+        let (room, _) = engine_session(&app, &child, objective).await;
+        assert_eq!(room["engine"], false, "{room}");
+    }
+    let (_, token) = engine_session(&app, &child, ask()).await;
+    join(&app, &token).await;
+    let decline = post(&app, &token, json!({"said":"no","revision":0})).await;
+    assert_eq!(decline["resume"], true);
+    let (_, token) = engine_session(&app, &child, ask()).await;
+    join(&app, &token).await;
+    let care = post(&app, &token, json!({"said":"yes","cared":true,"revision":0})).await;
+    assert_eq!(care["closed"], true);
+    assert_eq!(care["lines"], json!([]));
+    assert_eq!(app.count("select count(*) from attempts").await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn disabled_practice_never_selects_the_program(pool: PgPool) {
+    let (app, child) = setup(pool, false).await;
+    let (room, _) = engine_session(&app, &child, ask()).await;
+    assert_eq!(room["engine"], false);
+}

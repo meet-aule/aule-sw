@@ -716,3 +716,40 @@ async fn without_the_family_consent_nothing_tells_the_student_of_memory(pool: Pg
     let told = said_in(&opening);
     assert!(!told.contains("recuerdo") && told.ends_with("Name?"), "{told}");
 }
+
+#[sqlx::test(migrations = false)]
+async fn skill_practice_follows_an_actual_screening_miss_in_the_next_open_room(pool: PgPool) {
+    let (mut app, child) = setup(pool, false).await;
+    super::skill_practice::enable(&mut app, true);
+    let (pupil, _) = start(&app, &child).await;
+    for word in ["First", "mica", "sí"] {
+        pupil.says(json!({"said":word})).await;
+    }
+    for _ in 0..16 {
+        let step = pupil.step().await;
+        let statement = step["card"]["statement"].as_str().unwrap();
+        let answer = if statement.contains(" blue ") { "nueve" } else { "ocho" };
+        if pupil.says(json!({"said":answer})).await["closed"] == true {
+            break;
+        }
+    }
+    finish(&pupil).await;
+    assert!(app.count("select count(*) from attempts where skill_id='mock.item' and not correct").await > 0);
+    let (room, token) = engine_session(&app, &child, Value::Null).await;
+    assert_eq!(room["engine"], true);
+    let (status, start) = app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK, "{start}");
+    assert_eq!(start["skill_practice"], true);
+    assert_eq!(said_in(&start["script"]), "Try Alpha?");
+    let (status, release) = app
+        .call(
+            Method::POST,
+            "/v1/agent/session/said",
+            Some(&token),
+            Some(json!({"said":"","revision":0,"handoff":true})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(release["resume"], true);
+    assert_eq!(app.count("select count(*) from attempts where source='tutor'").await, 0);
+}

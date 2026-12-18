@@ -353,6 +353,49 @@ The app appends proof of grants and withdrawals to `statistics_consents`,
 without the answer. The original consent table has a frozen SQL check for
 the three tutoring purposes. The tutor and roster have no statistics field.
 
+### Optional skill practice
+
+`AULE_SKILL_PRACTICE=1` lets the platform offer a short practice sequence
+inside a child's Spanish Mathematics session. The setting defaults to off.
+Enable it only after deploying the compatible agent and checking the package.
+Run `aule-platform check-content "$AULE_CONTENT_DIR"` before switching
+versions. Keep the package in place until rooms using it have drained.
+
+- A first meeting or a scheduled course still takes priority. A named
+  exploration must match one skill or alias at the closest eligible grade.
+  Homework, exam preparation, other subjects and unmatched topics stay
+  with their usual tutor.
+- With no requested topic, look for a recent checked difficulty at or below
+  the student's grade. A newer independent success, a guardian correction or
+  a decline in the last session can displace it. There is no automatic offer
+  at an open first meeting.
+- An accepted offer presents a worked example on the board. Two practice
+  items can each give two hints. A separate check uses the first response.
+  Correct after help earns the same partial credit as assisted tutor work.
+  Skips, silence and unreadable answers supply no evidence. A care response
+  stops the script. A request to work on a photo, a decline or a change of
+  subject returns control to the ordinary tutor in the same room.
+
+The manifest may declare `tasks.path` and `tasks.grades`. Each listed grade
+requires a corresponding lowercase JSON file in that directory, with
+`grado` and `tareas` linked to the catalog. The loader checks a declared bank
+even when practice is off. Without `tasks.program` it only validates the
+bank. That file supplies format 1, locale, fixed lines and readers. Each
+grade then supplies one `rutas` entry per skill, with a worked example,
+an error to address, a read-only visual and optional aliases. Each route
+requires two distinct practice items and two alternate exit items (`reto`).
+An item supplies an exact numerical key or tappable alternatives, two hints
+and a solution. Home activities and open tasks cannot be scored or selected.
+See the [synthetic contract tests](tests/support/skill_practice.rs).
+
+The existing `script`, `said` and `step` routes carry the sequence. An opening
+marked `skill_practice` includes a revision. Each answer must carry the
+revision of the prompt the agent showed. A stale request replays the current
+prompt. An explicit `resume` hands the room back to the tutor. Only the
+platform can authorize this transition. The progress record holds task IDs,
+phase and counters. Checked evidence and progress commit in the same
+transaction. The usual transcript and memory consents still apply.
+
 ### Guided first meeting
 
 `AULE_FIRST_SESSION=1` selects a guided first meeting for a child learning

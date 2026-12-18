@@ -28,7 +28,7 @@ use crate::state::AppState;
 use policy::{Current, Past, Posed, Stage, Status, judge, stage};
 
 /// What an answer is worth to the learner model when it needed help.
-const ASSISTED_CREDIT: f64 = 0.5;
+pub(crate) const ASSISTED_CREDIT: f64 = 0.5;
 
 impl Status {
     /// As it is stored.
