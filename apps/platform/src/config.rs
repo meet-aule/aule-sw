@@ -30,6 +30,8 @@ pub struct Config {
     pub first_hour_minutes: Option<u32>,
     /// Run the package's first meeting and follow-up measurement.
     pub first_session: bool,
+    /// Offer authored skill practice after onboarding.
+    pub skill_practice: bool,
     /// Minutes of work after which a break is offered.
     pub break_every_minutes: u32,
     /// Hours a transcript is kept when the guardian agreed to keep it.
@@ -322,6 +324,14 @@ impl Config {
             Some("1") => true,
             _ => {
                 problems.push("AULE_FREE_ACCESS must be 1, 0 or left out".into());
+                false
+            }
+        };
+        let skill_practice = match get("AULE_SKILL_PRACTICE") {
+            None | Some("0") => false,
+            Some("1") => true,
+            _ => {
+                problems.push("AULE_SKILL_PRACTICE must be 1, 0 or left out".into());
                 false
             }
         };
@@ -703,6 +713,7 @@ impl Config {
             agent_max_minutes,
             first_hour_minutes,
             first_session,
+            skill_practice,
             break_every_minutes,
             transcript_hours,
             engine_homework,
@@ -763,6 +774,17 @@ mod tests {
         assert_eq!(Config::from_map(&env).unwrap().primary_ceiling_minutes(), 45);
         env.insert("AULE_SESSION_MINUTES".into(), "12".into());
         assert_eq!(Config::from_map(&env).unwrap().primary_ceiling_minutes(), 12);
+    }
+
+    #[test]
+    fn practice_is_an_independent_opt_in() {
+        let mut env = complete();
+        assert!(!Config::from_map(&env).unwrap().skill_practice);
+        env.insert("AULE_SKILL_PRACTICE".into(), "1".into());
+        assert!(Config::from_map(&env).unwrap().skill_practice);
+        assert!(!Config::from_map(&env).unwrap().first_session);
+        env.insert("AULE_SKILL_PRACTICE".into(), "on".into());
+        assert!(Config::from_map(&env).is_err());
     }
 
     #[test]

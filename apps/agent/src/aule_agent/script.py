@@ -63,6 +63,8 @@ class Reply:
     # The engine's own check found the answer right, in a stage that tells the
     # student so: the screen is told before the lines are said (``right_answer``).
     right: bool = False
+    # Set only by the practice client after checking the reply revision.
+    resume: bool = False
 
 
 class Engine(Protocol):

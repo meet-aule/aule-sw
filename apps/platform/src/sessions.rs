@@ -315,10 +315,17 @@ pub async fn open_session(
         _ => None,
     };
     let guided = meeting.is_some();
-    let runs_engine = guided
+    let full_course = guided
         || (engine
             && child.is_some()
             && engine::goal(state.bank.as_deref(), objective.as_ref(), &language).is_some());
+    let practice = match student {
+        Some(child) if !full_course && state.config.skill_practice && language == "es" => {
+            engine::lesson::pick(state, &txn, child, objective.as_ref()).await?
+        }
+        _ => None,
+    };
+    let runs_engine = full_course || practice.is_some();
     // The minute of the day where the family lives, for the engine's night (PAU-07).
     let local = crate::when::now() + Duration::minutes(i64::from(state.config.timezone_offset_minutes));
     let minute = u16::from(local.hour()) * 60 + u16::from(local.minute());
@@ -339,6 +346,7 @@ pub async fn open_session(
     let engine_plan = primary_pace.map(|pace| pace.planned_minutes);
     let engine_start = match (&child, runs_engine) {
         _ if guided => meeting,
+        _ if practice.is_some() => practice,
         (Some(child), true) => {
             let kept = match start_at {
                 Some(kept) => kept,
@@ -871,7 +879,7 @@ async fn plan_for_the_tutor(
     brief: &Brief,
     opening: Opening,
 ) -> ApiResult<Option<String>> {
-    if engine::runs(session) {
+    if engine::runs(session) && !session.skill_practice {
         return Ok(brief.as_notes());
     }
     let school = child.and_then(|child| state.methods.school(child.school_methods.as_ref()));
@@ -1029,7 +1037,9 @@ pub async fn agent_start(
     if engine::runs(&session) {
         start["script"] = engine::open(&state, &session, homework).await?;
         // An agent that reads photos of the homework is told against what.
-        if homework > 0
+        if session.skill_practice {
+            start["skill_practice"] = json!(true);
+        } else if homework > 0
             && let Some(course) = engine::homework_course(state.bank.as_deref())
         {
             start["homework"] = course;

@@ -17,8 +17,10 @@
 //! they are deleted with the session's turns (see `sessions::review_session`,
 //! `jobs::housekeeping` and `families::record_consent`).
 
+mod answer;
 pub mod first;
 mod intent;
+pub mod lesson;
 mod visuals;
 
 pub use intent::Intents;
@@ -2025,6 +2027,9 @@ pub async fn open(state: &AppState, session: &Session, homework: u8) -> ApiResul
     if session.first_session {
         return first::open(state, session).await;
     }
+    if session.skill_practice {
+        return lesson::open(state, session).await;
+    }
     with_engine(state, session, |engine, at_ms| Ok((engine.open(at_ms, homework).script(), None))).await
 }
 
@@ -2104,6 +2109,10 @@ pub async fn conclude(state: &AppState, session: &Session) -> ApiResult<Option<S
     let (true, Some(child_id)) = (runs(session), session.child_id) else { return Ok(None) };
     if session.first_session {
         return first::conclude(state, session, child_id).await;
+    }
+    // Each practice result already committed with its question.
+    if session.skill_practice {
+        return Ok(None);
     }
     let live = match load(state, session).await {
         Ok(live) => live,
@@ -2185,6 +2194,11 @@ fn checked(text: &str, what: &'static str) -> ApiResult<()> {
 pub struct SaidInput {
     /// What the student said, in their words.
     said: String,
+    /// The practice prompt this turn answers. Ignored by other courses.
+    revision: Option<u64>,
+    /// The child brought their work to the tutor during a practice offer.
+    #[serde(default)]
+    handoff: bool,
     /// A care response already stopped a turn, even if its flag is still queued.
     #[serde(default)]
     cared: bool,
@@ -2220,7 +2234,9 @@ pub async fn said(
     if session.status == "ended" {
         return Err(ApiError::Conflict("the session has ended"));
     }
-    by_engine(&session)?;
+    if !session.skill_practice {
+        by_engine(&session)?;
+    }
     // Nothing said: only time has passed. The agent may call this on a timer.
     let silence = body.said.trim().is_empty();
     if !silence {
@@ -2228,6 +2244,11 @@ pub async fn said(
     }
     if let Some(explanation) = body.explanation.as_deref().filter(|text| !text.trim().is_empty()) {
         checked(explanation, "explanation")?;
+    }
+    if session.skill_practice {
+        return Ok(Json(
+            lesson::said(&state, &session, &body.said, body.revision, body.cared, body.handoff).await?,
+        ));
     }
     if session.first_session {
         return Ok(Json(first::said(&state, &session, &body.said, body.cared).await?));
@@ -2288,7 +2309,7 @@ pub async fn homework(
         return Err(ApiError::Conflict("the session has ended"));
     }
     by_engine(&session)?;
-    if session.first_session {
+    if session.first_session || session.skill_practice {
         return Err(ApiError::Conflict("this session takes no homework"));
     }
     let levels = aule_core::config::Config::default().niveles_por_tema;
@@ -2345,6 +2366,9 @@ pub async fn step(
     Path(session_id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
     let session = session_for(&state, &caller, session_id).await?;
+    if session.skill_practice {
+        return Ok(Json(lesson::step(&state, &session).await?));
+    }
     if session.first_session {
         return Ok(Json(first::step(&state, &session).await?));
     }
@@ -2368,7 +2392,7 @@ pub async fn typed(
     Body(body): Body<TypedInput>,
 ) -> ApiResult<Json<Value>> {
     let session = session_for(&state, &caller, session_id).await?;
-    if session.first_session {
+    if session.first_session || session.skill_practice {
         return Err(ApiError::Conflict("use the gated chat or voice for this session"));
     }
     checked(&body.answer, "answer")?;

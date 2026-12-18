@@ -166,6 +166,7 @@ class Platform:
         self._opening = Reply()
         self._scripted = False
         self._meeting = session.first_session
+        self._practice_revision: int | None = None
         self.teacher_handoff = False
         self._cared = False
         # What the engine wrote for something that reached it another way (an
@@ -321,6 +322,9 @@ class Platform:
             )
             self._opening = opening if opening is not None and valid else _meeting_unavailable()
             return ""
+        elif answer.get("skill_practice") is True:
+            self._scripted = True
+            self._opening = self._practice_reply(script, opening=True)
         elif isinstance(script, dict):
             self._scripted = True
             self._opening = reply_from(script) or Reply()
@@ -349,6 +353,53 @@ class Platform:
         """Whether the session engine runs this session."""
         return self._scripted
 
+    @property
+    def practicing(self) -> bool:
+        return self._practice_revision is not None
+
+    def _practice_reply(self, answer: object, *, opening: bool = False) -> Reply:
+        """Only a confirmed handoff can put the model back in charge.
+        A missing POST response may already have advanced the server.
+        Keep the revision so the next turn replays the right prompt."""
+        fallback = (
+            _meeting_unavailable() if opening else Reply(lines=(Line(say=reply("clarify", "es")),))
+        )
+        if not isinstance(answer, dict) or not isinstance(answer.get("lines"), list):
+            return fallback
+        revision = answer.get("revision")
+        if type(revision) is not int or revision < (self._practice_revision or 0):
+            return fallback
+        resume = not opening and answer.get("resume") is True
+        written = reply_from(answer)
+        if written is None and resume and not answer["lines"]:
+            written = Reply()
+        if (
+            written is None
+            or written.converse
+            or written.awaits
+            or written.over
+            or written.board_help != "off"
+            or (written.closed and resume)
+            or len(written.lines) != len(answer["lines"])
+        ):
+            return fallback
+        if resume:
+            self._scripted = False
+            self._practice_revision = None
+        else:
+            self._practice_revision = revision
+        return replace(written, resume=resume)
+
+    async def leave_practice(self) -> bool:
+        """Hand a request to work on a photo back to the ordinary tutor."""
+        if not self.practicing:
+            return False
+        body = {"said": "", "revision": self._practice_revision, "handoff": True}
+        if self._cared:
+            body["cared"] = True
+        answer = await self._call("POST", "/v1/agent/session/said", body, CHECK_TIMEOUT_SECONDS)
+        return self._practice_reply(answer).resume
+
     def opening(self) -> Reply:
         return self._opening
 
@@ -357,11 +408,15 @@ class Platform:
         back. None when it has nothing to say or could not be reached: the
         model answers then, as in a session without an engine."""
         body: dict[str, Any] = {"said": text}
-        if self._meeting and self._cared:
+        if self.practicing:
+            body["revision"] = self._practice_revision
+        if (self._meeting or self.practicing) and self._cared:
             body["cared"] = True
         if self._progressive_board and not self._meeting:
             body["board"] = True
         answer = await self._call("POST", "/v1/agent/session/said", body, CHECK_TIMEOUT_SECONDS)
+        if "revision" in body:
+            return self._practice_reply(answer)
         written = reply_from(answer)
         if self._meeting and (
             written is None

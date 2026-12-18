@@ -648,7 +648,10 @@ async def entrypoint(ctx: JobContext) -> None:
             raise
 
     homework_model = None
-    if platform and not platform.scripted:
+    # A short, optional practice segment in a regular session can release
+    # the room mid-turn. Keep its ordinary tools ready for that handoff.
+    teaching = bool(platform and (not platform.scripted or platform.practicing))
+    if teaching:
         homework_model = build_homework_llm()
         homework_model.on("metrics_collected", usage.add)
         if observer is not None:
@@ -674,13 +677,13 @@ async def entrypoint(ctx: JobContext) -> None:
         first_session=first_session,
         # With the session engine the answers are its own to check, and the
         # model gets no tools to pose or check an exercise by itself.
-        checker=platform if platform and not platform.scripted else None,
+        checker=platform if teaching else None,
         engine=platform if platform and platform.scripted else None,
         reader=reader,
         homework_model=homework_model,
         # The platform offers the breaks of a session, unless the engine runs
         # it and has breaks of its own.
-        breaks=bool(platform and not platform.scripted),
+        breaks=teaching,
         timing=timing,
         early_reply=settings.early_reply,
         voice=voice,
@@ -693,7 +696,7 @@ async def entrypoint(ctx: JobContext) -> None:
     # (``reader``). What each read uses is counted with the tutor's own calls.
     readings = (
         None
-        if platform and platform.scripted
+        if platform and not teaching
         else homework_states.Readings(
             take=lambda stream: photos.take(stream, FRESH_PHOTO_SECONDS),
             tutor=tutor,
@@ -1014,13 +1017,21 @@ async def entrypoint(ctx: JobContext) -> None:
         record=False,
     )
 
+    async def return_to_own_work() -> bool:
+        if not platform or not platform.practicing:
+            return True
+        if not await platform.leave_practice():
+            return False
+        tutor.resume_teaching()
+        return True
+
     async def show_work(_: rtc.RpcInvocationData) -> str:
         if teacher_leads():
             return "unavailable"
         # The page's button for showing work. It answers "ok" once the tutor
         # has an image to talk about and "no_frame" when the camera sent none.
         pace.student_spoke()
-        return "ok" if await tutor.show_work() else "no_frame"
+        return "ok" if await return_to_own_work() and await tutor.show_work() else "no_frame"
 
     async def show_photo(data: rtc.RpcInvocationData) -> str:
         if teacher_leads():
@@ -1031,7 +1042,7 @@ async def entrypoint(ctx: JobContext) -> None:
         photo = await photos.take(data.payload, FRESH_PHOTO_SECONDS)
         if photo is None:
             return "no_photo"
-        return "ok" if await tutor.show_work(photo) else "no_photo"
+        return "ok" if await return_to_own_work() and await tutor.show_work(photo) else "no_photo"
 
     async def answered(_: rtc.RpcInvocationData) -> str:
         if teacher_leads():
@@ -1069,6 +1080,8 @@ async def entrypoint(ctx: JobContext) -> None:
                 # A photo sent, accepted or taken again is the student's doing;
                 # a screen that asks where things stand may only have reloaded.
                 pace.student_spoke()
+            if request["action"] == "read" and not await return_to_own_work():
+                return homework_states.encoded({"state": "failed", "reason": "unavailable"})
             return await readings.asked(request, data.caller_identity)
 
         ctx.room.local_participant.register_rpc_method(homework_states.RPC, homework)

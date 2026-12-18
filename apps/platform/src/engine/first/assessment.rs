@@ -219,71 +219,13 @@ impl Item {
     /// exclude one are the program's (`posicion_1`..`posicion_4`, `opcion`,
     /// `excluye`), in its language.
     pub fn grade(&self, text: &str, common: &Common) -> Option<bool> {
-        let normalized = texto::normalizar(text);
-        if text.trim() == self.respuesta || self.acepta.iter().any(|a| a.eq_ignore_ascii_case(text.trim())) {
-            return Some(true);
+        super::super::answer::Answer {
+            respuesta: &self.respuesta,
+            opciones: &self.opciones,
+            acepta: &self.acepta,
+            lecturas: &self.lecturas,
         }
-        if !self.opciones.is_empty() {
-            if let Some(option) = self.opciones.iter().find(|o| o.as_str() == text.trim()) {
-                return Some(option == &self.respuesta);
-            }
-            // Positions must be explicit, a whole answer. In particular,
-            // "two" can be the numerical answer even when it is the first option.
-            let position = ["posicion_1", "posicion_2", "posicion_3", "posicion_4"].iter().position(|key| {
-                common.readers(key).iter().any(|phrase| texto::normalizar(phrase) == normalized)
-            });
-            if let Some(index) = position {
-                return Some(self.opciones.get(index)? == &self.respuesta);
-            }
-            if common.has_word(&normalized, "opcion") {
-                return None;
-            }
-            if !text.contains(['+', '-', '−', '^', '(', ')'])
-                && let Some(index) = self
-                    .lecturas
-                    .iter()
-                    .position(|forms| forms.iter().any(|form| texto::normalizar(form) == normalized))
-            {
-                return Some(self.opciones.get(index)? == &self.respuesta);
-            }
-            if self.opciones.iter().all(|o| math_check::parse_rational(&o.replace(',', ".")).is_some()) {
-                let mut found = self.opciones.iter().filter(|o| numeric(o, text) == Some(true));
-                let option = found.next()?;
-                return found.next().is_none().then_some(option == &self.respuesta);
-            }
-            // Never discard signs and punctuation to match expressions,
-            // points or decimals. The exact choice above is still valid.
-            if self.opciones.iter().any(|o| o.contains(['+', '-', '−', '²', '^', '(', ')', ',', '.']))
-                || text.contains(['+', '-', '−', '^', '(', ')'])
-            {
-                return None;
-            }
-            // A bare number is read as an answer, never an option index.
-            let mut matching = self.opciones.iter().filter(|o| texto::normalizar(o) == normalized);
-            if let Some(option) = matching.next() {
-                return (matching.next().is_none() && !normalized.is_empty())
-                    .then_some(option == &self.respuesta);
-            }
-            if common.has_word(&normalized, "excluye") {
-                return None;
-            }
-            let mut found =
-                self.opciones.iter().filter(|o| texto::leer_opcion(text, std::slice::from_ref(o)).is_some());
-            let choice = found.next()?;
-            return found.next().is_none().then_some(choice == &self.respuesta);
-        }
-        numeric(&self.respuesta, text)
-    }
-}
-
-fn numeric(answer: &str, text: &str) -> Option<bool> {
-    let expected = math_check::parse_rational(&answer.replace(',', "."))?;
-    match math_check::judge(&[math_check::Answer::any(expected)], text, crate::exercise::notation("es"))
-        .verdict
-    {
-        math_check::Verdict::Correct => Some(true),
-        math_check::Verdict::Incorrect | math_check::Verdict::WrongForm => Some(false),
-        _ => None,
+        .grade(text, &common.lectores)
     }
 }
 

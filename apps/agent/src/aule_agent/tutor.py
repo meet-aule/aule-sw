@@ -2918,6 +2918,16 @@ class Tutor(Agent):
         if said.closed:
             self.session.shutdown()
 
+    def resume_teaching(self) -> None:
+        """The practice segment has given this session back to the tutor."""
+        if not self._first_session:
+            self._engine = None
+            self._script_line = None
+            self._open_question = None
+            self._script_over = False
+            self._awaits = None
+            self._script_turn += 1
+
     async def _scripted(self, text: str) -> bool:
         """Lets the engine answer what the student said. True when the turn is
         over and the model must not be called."""
@@ -2963,6 +2973,10 @@ class Tutor(Agent):
             # once they have been heard.
             self.session.shutdown()
             return True
+        if reply.resume and not self._first_session:
+            self.resume_teaching()
+            # A change of subject needs an answer on this very turn.
+            return bool(reply.lines)
         return reply.converse is None
 
     def _instructions_now(self) -> str:
