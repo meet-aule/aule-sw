@@ -858,6 +858,7 @@ test("the home reads the family's account again each time it shows: a closed sig
     const events: string[] = [];
     let account = drawn;
     const state = {
+      homeVisit: 1,
       call: async () => {
         if (latest instanceof Error) throw latest;
         return latest;
@@ -882,6 +883,42 @@ test("the home reads the family's account again each time it shows: a closed sig
   assert.deepEqual(await run({ signed_in: true, name: "Ana", students: [] }), [true, ["set"]]);
   assert.deepEqual(await run({ signed_in: true, name: "Ana", students: [{ id: "s", name: "Example A" }] }), [true, ["set", "draw"]]);
   assert.deepEqual(await run({ signed_in: true }, { screen: "a02" }), [false, []]);
+});
+
+// Regression: #671. Going away and back meant the screen was "home" again even though
+// an older visit's account and session checks still belonged to a different family.
+test("late account, sign-out and recovery responses cannot change a newer visit to home", async () => {
+  for (const old of [{ signed_in: false }, { signed_in: true, students: [] }, new Error("offline")]) {
+    const events: string[] = [];
+    const reply = Promise.withResolvers<void>();
+    const state = {
+      homeVisit: 1, studyChoice: 0, resumable: null as string | null, opened: "old-link",
+      getAccount: () => ({ signed_in: true, name: "New" }), current: () => "home",
+      call: async (path: string) => {
+        await reply.promise;
+        if (path === "api/session/recovery") return { available: true, session_id: "old-link", student_id: "old" };
+        if (old instanceof Error) throw old;
+        return old;
+      },
+      landing: () => "p01", sessionClosed: () => "closed",
+      drawHome: () => events.push("draw"), setAccount: () => events.push("set"),
+      study: () => events.push("study"), readdress: () => events.push("address"), go: () => events.push("go"),
+    };
+    const actions: { readAgain(): Promise<boolean>; findResumable(): Promise<void> } = runInNewContext(
+      functionSource(home, "readAgain") + "\n" + functionSource(home, "findResumable") + "\n({ readAgain, findResumable })", state,
+    );
+    const refresh = actions.readAgain();
+    const recovery = actions.findResumable();
+    state.homeVisit += 2;
+    state.opened = "new-link";
+    state.resumable = "next";
+    reply.resolve();
+    await recovery;
+    assert.equal(await refresh, false);
+    assert.equal(state.opened, "new-link");
+    assert.equal(state.resumable, "next");
+    assert.deepEqual(events, []);
+  }
 });
 
 test("a tile on A04 («No lo sé» among them) is an answer, and a platform that keeps no subjects asks nothing (D22)", () => {

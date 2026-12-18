@@ -47,6 +47,7 @@ test("a student's first session skips SE00 and starts led by Aule; later ones as
       ({ study, state: () => ({ kind, request }) })`,
       {
         OWN_SUBJECT, sessionZero, sessionsOf: seen,
+        current: () => "home", studyChoice: 0,
         getAccount: () => ({ students: [{ id: "k1", language: "es" }] }),
         takePractice: () => sheet,
         subjectsKept: () => kept,
@@ -78,6 +79,32 @@ test("a student's first session skips SE00 and starts led by Aule; later ones as
   // Nothing to ask, or a session to carry on: A05 as before.
   assert.deepEqual((await run("k1", { latest: [], kept: null })).went, ["a05"]);
   assert.deepEqual((await run("k1", { latest: [{ seconds: 600 }], resumable: "k1" })).went, ["a05"]);
+});
+
+// Regression: #671. A late first-session check could pull the family out of another screen
+// or overwrite a newer start for the very same student.
+test("only the latest study choice can navigate from the screen that made it", async () => {
+  const home = await read("home.ts");
+  for (const next of ["summaries", "again"]) {
+    const delayed = Promise.withResolvers<{ seconds: number }[]>();
+    const student = { id: "synthetic", language: "es" };
+    const went: string[] = [];
+    let screen = "home", calls = 0;
+    const study: (id: string) => Promise<void> = runInNewContext(
+      "let chosen, kind, request, offeredSheet, usingSheet, resumable;\n" + functionSource(home, "study") + "\nstudy", {
+        OWN_SUBJECT, sessionZero, getAccount: () => ({ students: [student] }), current: () => screen, studyChoice: 0,
+        takePractice: () => null, subjectsKept: () => ["matematica"], asked: () => ({ student_id: student.id }),
+        latestOf: () => ++calls === 1 ? delayed.promise : Promise.resolve([{ seconds: 600 }]),
+        go: (to: string) => went.push(to),
+      },
+    );
+    const pending = study(student.id);
+    if (next === "again") await study(student.id);
+    else screen = next;
+    delayed.resolve([]);
+    await pending;
+    assert.deepEqual(went, next === "again" ? ["a04"] : []);
+  }
 });
 
 /**
