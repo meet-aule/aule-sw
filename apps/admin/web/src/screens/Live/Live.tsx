@@ -176,58 +176,62 @@ export function Live() {
           </button>
         </p>
         <p role="status" className={panel.lead} hidden={!notice}>{notice}</p>
-        {selected && (
+        {selected ? (
           <section className={styles.call} aria-labelledby="teacher-title">
-            <h3 tabIndex={-1} ref={title} id="teacher-title">{ui.teacherLead} · {selected.name}</h3>
-            <div role="status" aria-atomic="true">
+            <h3 tabIndex={-1} ref={title} id="teacher-title">
+              {active ? ui.teacherActive : ui.teacherLead} · {selected.name}
+            </h3>
+            <div id="teacher-state" role="status" aria-atomic="true">
               {phase === "confirm" && <p>{ui.teacherConfirm}</p>}
               {phase === "audio" && <p>{ui.teacherAudio}</p>}
-              {phase === "waiting" && <p>{ui.teacherWaiting} {ui.teacherQuiet}</p>}
-              {active && <p><strong>{ui.teacherActive}</strong> · {phase === "active" ? ui.teacherOn : ui.teacherOff}</p>}
+              {phase === "waiting" && <p>{ui.teacherWaiting}</p>}
+              {active && <p>{phase === "active" ? ui.teacherOn : ui.teacherOff}</p>}
             </div>
             <div id="teacher-controls" className={panel.actions + " " + styles.controls}>
-              {phase === "confirm" && (
-                <button type="button" className={panel.primary} onClick={() => void current.current?.invite(selected.offer)}>
+              {!active && (
+                <button type="button" className={panel.primary} disabled={phase !== "confirm"}
+                  onClick={() => void current.current?.invite(selected.offer)}>
                   {ui.teacherRequest}
                 </button>
               )}
               {active && (
-                <button type="button" className={panel.primary} onClick={() => current.current?.toggle()}>
+                <button type="button" className={panel.primary} aria-describedby="teacher-state" onClick={() => current.current?.toggle()}>
                   {phase === "active" ? ui.teacherMute : ui.teacherUnmute}
                 </button>
               )}
               <button type="button" onClick={() => current.current?.stop()}>{active ? ui.teacherReturn : ui.teacherCancel}</button>
             </div>
           </section>
+        ) : (
+          <>
+            <div className={panel.scroll}>
+              <table className={panel.facts}>
+                <thead>
+                  <tr>
+                    <th>{ui.family}</th>
+                    <th>{ui.student}</th>
+                    <th>{ui.since}</th>
+                    <th>{ui.status}</th>
+                    <th>{ui.mode}</th>
+                    <th>{ui.via}</th>
+                  </tr>
+                </thead>
+                <tbody id="sessions" className={styles.sessions}>
+                  {rows.map((row, index) => (
+                    <SessionRow key={row.session.teacher_offer ?? index} {...row} select={message ? null : choose} />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p id="more" className={panel.lead} hidden={!more}>
+              {ui.tooManySessions}
+            </p>
+            <ul className={panel.notes}>
+              <li>{ui.restartWarning}</li>
+              <li>{ui.refreshHint}</li>
+            </ul>
+          </>
         )}
-        <div className={panel.scroll}>
-          <table className={panel.facts}>
-            <thead>
-              <tr>
-                <th>{ui.family}</th>
-                <th>{ui.student}</th>
-                <th>{ui.since}</th>
-                <th>{ui.status}</th>
-                <th>{ui.mode}</th>
-                <th>{ui.via}</th>
-              </tr>
-            </thead>
-            <tbody id="sessions" className={styles.sessions}>
-              {rows.map((row, index) => (
-                <SessionRow key={row.session.teacher_offer ?? index} {...row} select={selected || !!message ? null : choose} />
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p id="more" className={panel.lead} hidden={!more}>
-          {ui.tooManySessions}
-        </p>
-        <ul className={panel.notes}>
-          <li>
-            {ui.restartWarning}
-          </li>
-          <li>{ui.refreshHint}</li>
-        </ul>
       </section>
     </Page>
   );

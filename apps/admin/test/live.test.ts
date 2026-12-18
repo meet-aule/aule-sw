@@ -248,7 +248,10 @@ test("the live page has no teacher action without an eligible offer and never pr
   assert.ok(!page.$("sessions").textContent.includes(offer));
   await buttons[0]!.fire("click");
   assert.ok(page.$("teacher-title").focused);
-  assert.ok(![...walk(page.$("sessions"))].some(row => row.tagName === "BUTTON"));
+  // #700: the call replaces the roster, but keeps the live safety verdict.
+  assert.ok(!page.window.document.getElementById("sessions"));
+  assert.equal(page.$("verdict").hidden, false);
+  assert.match(page.$("verdict").textContent, /no despliegues/);
   assert.match(page.$("teacher-title").textContent, /Mateo/);
   await page.$("refresh").fire("click");
   assert.ok(page.asked.every(req => req.method === "GET"));
@@ -265,7 +268,7 @@ test("an unavailable microphone leaves the class with the AI and the English pan
   assert.equal(lead?.textContent, "Lead lesson");
   await lead!.fire("click");
   const button = page.$("teacher-controls").children[0]!;
-  assert.equal(button.textContent, "Request handoff");
+  assert.equal(button.textContent, "Ask to join");
   await button.fire("click");
   assert.match(page.window.document.body.textContent, /microphone/i);
   assert.equal(page.window.document.getElementById("teacher-title"), null);
@@ -301,21 +304,38 @@ test("the teacher's mic stops at once and the live list waits for the server to 
   }
   const offer = "11111111-1111-4111-8111-111111111111";
   const call = "22222222-2222-4222-8222-222222222222";
+  let accept!: (reply: ApiReply) => void;
   let finish!: (reply: ApiReply) => void;
   let available: string | undefined = offer;
   const page = await open("/live", { answer: (path, init) => {
     if (path === "/api/sessions/open") return { status: 200, body: live([{ ...session(), teacher_offer: available }]) };
     const { action } = JSON.parse(String(init.body));
     if (action === "leave") return new Promise<ApiReply>(resolve => { finish = resolve; });
-    if (action === "invite") available = undefined;
-    return { status: 200, body: { state: action === "invite" ? "pending" : "active", call } };
+    if (action === "poll") return new Promise<ApiReply>(resolve => { accept = resolve; });
+    available = undefined;
+    return { status: 200, body: { state: "pending", call } };
   } });
   const lead = () => [...walk(page.$("sessions"))].find(row => row.tagName === "BUTTON");
   await lead()!.fire("click");
-  await page.$("teacher-controls").children[0]!.fire("click");
+  const controls = page.$("teacher-controls");
+  await controls.children[0]!.fire("click");
+  // #700: a second tap on the request must never land on Cancel.
+  assert.equal(controls.children[0]!.disabled, true);
+  assert.equal(controls.children[1]!.textContent, "Cancelar");
+  assert.equal(track.enabled, false);
+  accept({ status: 200, body: { state: "active", call } });
+  await settle();
   assert.equal(track.enabled, true);
+  assert.ok(!page.window.document.getElementById("sessions"));
+  assert.match(page.$("teacher-title").textContent, /En clase.*Mateo/);
+  assert.match(page.window.document.body.textContent, /Micrófono encendido/);
   await page.$("teacher-controls").children[0]!.fire("click");
   assert.equal(track.enabled, false);
+  assert.match(page.window.document.body.textContent, /Micrófono silenciado/);
+  assert.equal(page.$("teacher-controls").children[0]!.textContent, "Reactivar");
+  await page.$("teacher-controls").children[0]!.fire("click");
+  assert.equal(track.enabled, true);
+  assert.equal(page.$("teacher-controls").children[0]!.textContent, "Silenciar");
   await page.$("teacher-controls").children[1]!.fire("click");
   assert.equal(track.readyState, "ended");
   assert.equal(lead(), undefined);

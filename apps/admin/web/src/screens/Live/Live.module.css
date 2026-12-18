@@ -75,4 +75,11 @@
   margin-bottom: 0;
 }
 
-.call .controls button { min-height: 44px; }
+.call .controls button { min-height: 44px; min-width: 7rem; }
+
+/* Keep the request's space so a second tap cannot hit Cancel. On a phone
+   allow two lines for the confirmation and the microphone status. */
+.call .controls button:disabled { visibility: hidden; }
+@media (max-width: 640px) {
+  .call p { min-height: 3em; }
+}
