@@ -223,7 +223,7 @@ export function planLine(plan: Plan | null | undefined, lang: string = SOURCE, n
     if (minutes && minutes.left < MIN_SESSION_MINUTES) return { text: wordsIn(lang, "plan.month_used", minutes.values), open: false };
     if (plan.allowed != null) {
       const values = { date, allowed: plan.allowed };
-      return { text: left > 0 ? countIn(lang, "plan.left", left, values) : wordsIn(lang, "plan.used", values), open: left > 0 };
+      return { text: left > 0 ? countIn(lang, "plan.left", left, values) : countIn(lang, "plan.used", plan.allowed, { date }), open: left > 0 };
     }
     if (minutes) return { text: countIn(lang, "plan.minutes_left", minutes.left, minutes.values), open: true };
     return { text: wordsIn(lang, "plan.no_cap", { date }), open: true };
@@ -238,6 +238,22 @@ export function planLine(plan: Plan | null | undefined, lang: string = SOURCE, n
   if (app) return { text: wordsIn(lang, "plan.over_app"), open: false };
   const { price, includes } = tierWords(tier, lang);
   return { text: wordsIn(lang, "plan.over", { price, includes }), open: false };
+}
+
+/** Only the usable balance belongs beside the students. Billing has the full terms. */
+export function homePlan(plan: Plan | null | undefined, lang: string) {
+  const status = planLine(plan, lang);
+  const balance = () => {
+    if (!plan || plan.plan === "team" || plan.plan === "free") return "";
+    if (plan.plan === "waitlist") return wordsIn(lang, "home.waitlist");
+    if (plan.plan === "none") return wordsIn(lang, "home.expired");
+    // A cap on minutes can block study even with weekly sessions left.
+    if (!status.open) return wordsIn(lang, "home.no_sessions");
+    if (plan.left != null) return countIn(lang, "home.sessions", plan.left);
+    if (plan.minutes_left != null) return wordsIn(lang, "home.minutes", { n: plan.minutes_left });
+    return "";
+  };
+  return { ...status, balance: balance() };
 }
 
 // The limits whose words send the family to «Pagos» to buy:

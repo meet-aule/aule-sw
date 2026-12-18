@@ -7,8 +7,6 @@ import { runInNewContext } from "node:vm";
 
 import { testWindow } from "./support/dom.ts";
 import { pageScript, pageSource, withoutImports } from "./support/page-code.ts";
-import { planLine } from "../web/src/steps.ts";
-import { wordsIn } from "../web/src/i18n.ts";
 import type { Account } from "../web/src/account.ts";
 
 const markup = (await pageSource("index.html")).match(/<aside [^>]*id="family-sidebar"[\s\S]*?<\/aside>/)?.[0];
@@ -17,7 +15,7 @@ const script = withoutImports(await pageScript("family-navigation.ts"));
 
 function family({ team = false, language = "es" } = {}) {
   const { document, MouseEvent } = testWindow();
-  document.body.innerHTML = markup + '<div id="cookies"></div><footer class="site-footer"></footer>';
+  document.body.innerHTML = markup!;
   const sidebar = document.getElementById("family-sidebar")!;
   const shown = new Map<string, () => void>();
   const hidden = new Map<string, () => void>();
@@ -27,7 +25,7 @@ function family({ team = false, language = "es" } = {}) {
   let accountChanged: (account: Account) => void = () => assert.fail("the sidebar does not watch the account");
   let languageChanged: () => void = () => assert.fail("the sidebar does not watch the language");
   runInNewContext(script, {
-    document, window: document.defaultView, planLine, t: (key: string) => wordsIn(language, key),
+    document, window: document.defaultView,
     $: (id: string) => document.getElementById(id),
     current: () => showing,
     getAccount: () => account,
