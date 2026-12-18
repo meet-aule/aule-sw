@@ -26,6 +26,9 @@ export const PHOTO_SIDE = 1024;
 // How long the screen waits for the sheet after the tutor says it is reading: its own limit, 20 s, and
 // the time its answer takes to arrive.
 const READ_MS = 30_000;
+// The tutor reads for at most 20 s and has 5 s to deliver the sheet. Ask once for a missed
+// result, without sending another copy of the photo or extending the deadline.
+const SYNC_MS = 25_000;
 // How often the screen asks whether the phone's photo is in, and how long before a code ends it asks
 // for the next.
 const TAKE_MS = 2_000;
@@ -144,6 +147,12 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
   // When the chooser showed: its ways take no press for a moment (D20).
   let chosenAt = 0;
   let readTimer: ReturnType<typeof setTimeout> | undefined;
+  let syncTimer: ReturnType<typeof setTimeout> | undefined;
+  let syncing = false;
+  let restoring = false;
+  // The text stream can beat the RPC that identifies this reading. Only while waiting for
+  // that number, keep one checked result per revision (the contract bounds them).
+  let early: Map<number, HomeworkState> | null = null;
   // The phone's code: asked for as the chooser opens, and ended as it closes.
   let phone = 0;
   let phoneTimer: ReturnType<typeof setTimeout> | undefined;
@@ -156,6 +165,13 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
     // Where the keyboard is now: if what had it goes out of sight, it moves to what took its place.
     const active = document.activeElement as HTMLElement | null;
     const review = view === "reading" || view === "proposed";
+    if (view !== "proposed") approving = false;
+    if (view !== "reading") {
+      clearTimeout(readTimer);
+      clearTimeout(syncTimer);
+      early = null;
+      syncing = false;
+    }
     // The approved sheet has its own copy. Neither an approved nor a discarded photo stays
     // in a hidden canvas, and a new reading starts at the top of an empty panel.
     if (!review && !$("homework-review").hidden) {
@@ -297,19 +313,28 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
     shown.getContext("2d")?.drawImage(canvas, 0, 0);
   }
 
+  function deadline(mine: number) {
+    clearTimeout(readTimer);
+    readTimer = setTimeout(() => {
+      if (mine === generation) failed("unavailable");
+    }, READ_MS);
+  }
+
   async function read(canvas: HTMLCanvasElement, source: PhotoSource) {
     const asking = room;
     if (!asking) return;
     const mine = ++generation;
-    clearTimeout(readTimer);
     view = "reading";
     revision = null;
     proposed = null;
     preview(canvas);
     draw();
+    // Bound the byte stream as well as the reading.
+    deadline(mine);
     try {
       const stream = await asking.sendPhoto(canvas);
       if (mine !== generation) return;
+      early = new Map();
       const answer = stateFrom(await asking.ask({ action: "read", stream, source }));
       if (mine !== generation) {
         // The student went back for another photo before this reading had its number, so «Volver a
@@ -321,9 +346,11 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
       page.shown();
       if (answer?.state === "reading") {
         revision = answer.revision;
-        readTimer = setTimeout(() => {
-          if (mine === generation) failed("unavailable");
-        }, READ_MS);
+        const result = early.get(revision);
+        early = null;
+        if (result) return receive(result);
+        syncTimer = setTimeout(syncReading, SYNC_MS);
+        deadline(mine);
         return;
       }
       failed(answer?.state === "failed" ? answer.reason : "unavailable");
@@ -335,7 +362,6 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
   /** What the tutor said came of a reading, in a line over the board; then the board or the chooser. */
   function failed(reason: string) {
     generation += 1;
-    clearTimeout(readTimer);
     revision = null;
     proposed = null;
     // A page with no homework on it, or none that could be read: another photo. Set aside by a gate,
@@ -358,11 +384,16 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
     phoneOpen(phone);
   }
 
-  function told(text: unknown) {
-    const state: HomeworkState | null = stateFrom(text);
-    if (!state || revision === null || !("revision" in state) || state.revision !== revision) return;
+  // A stream can finish a reading. Only a direct answer can confirm an approval.
+  function receive(state: HomeworkState) {
+    if (state.state !== "proposed" && state.state !== "failed" && state.state !== "discarded") return;
+    if (state.revision === undefined) return;
+    if (early) {
+      early.set(state.revision, state);
+      return;
+    }
+    if (state.revision !== revision) return;
     if (state.state === "proposed" && view === "reading") {
-      clearTimeout(readTimer);
       proposed = state.sheet;
       drawSheet($("homework-sheet"), state.sheet, page.say, page.language());
       view = "proposed";
@@ -377,6 +408,45 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
     }
   }
 
+  async function sync(asking: HomeworkRoom) {
+    try {
+      return stateFrom(await asking.ask({ action: "sync" }));
+    } catch {
+      return null;
+    }
+  }
+
+  async function syncReading() {
+    if (!room || view !== "reading" || revision === null || syncing) return;
+    const mine = generation;
+    syncing = true;
+    const state = await sync(room);
+    if (mine !== generation) return;
+    syncing = false;
+    if (view === "reading" && state) receive(state);
+  }
+
+  function accept(sheet: Sheet) {
+    accepted = sheet;
+    drawSheet($("homework-big"), sheet, page.say, page.language());
+    homeworkBig = false;
+    revision = null;
+    proposed = null;
+    view = "closed";
+    draw();
+  }
+
+  // A resumed room announces the tutor's capabilities asynchronously, sometimes repeatedly.
+  // Only restore a sheet already approved in that room. The photo is never recovered.
+  async function ready() {
+    if (!room || !restoring) return;
+    restoring = false;
+    if (view !== "closed" || accepted) return;
+    const mine = generation;
+    const state = await sync(room);
+    if (mine === generation && view === "closed" && state?.state === "approved" && state.sheet) accept(state.sheet);
+  }
+
   async function approve() {
     const asking = room;
     const sheet = proposed;
@@ -386,24 +456,20 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
     // with an approved sheet and the screen with none.
     approving = true;
     draw();
+    let answer: HomeworkState | null;
     try {
-      const answer = stateFrom(await asking.ask({ action: "approve", revision }));
-      approving = false;
-      if (mine !== generation) return;
-      if (answer?.state !== "approved" || answer.revision !== sheet.revision) {
-        return failed(answer?.state === "failed" ? answer.reason : "unavailable");
-      }
-      accepted = sheet;
-      drawSheet($("homework-big"), sheet, page.say, page.language());
-      homeworkBig = false;
-      revision = null;
-      proposed = null;
-      view = "closed";
-      draw();
+      answer = stateFrom(await asking.ask({ action: "approve", revision }));
     } catch {
-      approving = false;
-      if (mine === generation) failed("unavailable");
+      if (mine !== generation) return;
+      // The tutor may already have accepted it. Never submit the same work again.
+      answer = await sync(asking);
     }
+    if (mine !== generation) return;
+    approving = false;
+    if (answer?.state !== "approved" || answer.revision !== sheet.revision) {
+      return failed(answer?.state === "failed" ? answer.reason : "unavailable");
+    }
+    accept(sheet);
   }
 
   function retake() {
@@ -412,7 +478,6 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
     if (asking && revision !== null && (view === "reading" || view === "proposed")) {
       asking.ask({ action: "retake", revision }).catch(() => undefined);
     }
-    clearTimeout(readTimer);
     revision = null;
     proposed = null;
     choose();
@@ -438,10 +503,13 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
 
   draw();
   return {
-    /** The session's room, while a session is joined; null as it ends. */
-    connect(joined: HomeworkRoom | null) {
+    /** Attach the room while a session is joined. reset() releases it on exit. */
+    connect(joined: HomeworkRoom, resumed = false) {
       room = joined;
+      restoring = resumed;
     },
+    ready,
+    syncReading,
     /** «Cámara» among the tools, with a tutor that reads homework: frame 3. */
     open() {
       if (!room || view === "reading" || view === "proposed") return;
@@ -475,7 +543,10 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
       if (joined !== room || mine !== generation) return;
       return read(canvas, "file");
     },
-    told,
+    told(text: unknown) {
+      const state = stateFrom(text);
+      if (state) receive(state);
+    },
     /** Aule drew something new: the board comes back big. */
     painted() {
       if (!homeworkBig) return;
@@ -492,14 +563,13 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
     reset() {
       phoneClose();
       generation += 1;
-      clearTimeout(readTimer);
+      restoring = false;
       room = null;
       view = "closed";
       revision = null;
       proposed = null;
       accepted = null;
       homeworkBig = false;
-      approving = false;
       $("homework-big").replaceChildren();
       draw();
     },

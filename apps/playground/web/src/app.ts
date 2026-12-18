@@ -102,7 +102,6 @@ const TURNS = "aule.turns";
 // is then for one picture at a time, not for watching.
 const SHOW_WORK = "aule.show_work";
 const PHOTO_TOPIC = "aule.photo";
-const PHOTO_SIDE = 1024;
 // The picture is taken from the first frame after the request; the camera
 // stays on a moment longer so the student sees what was shown.
 const SHOWN_MS = 1500;
@@ -2001,7 +2000,13 @@ function watchTutor(participant: Participant) {
   setTutorState(state);
   // A tutor that looks at a photo the child chose says so (contracts/photo).
   usePhotos(participant.attributes[SHOW_WORK] === "rpc", participant.attributes["aule.photos"] === "stream");
-  homeworkReady = participant.attributes[HOMEWORK_ATTRIBUTE] === "1";
+  const readsHomework = participant.attributes[HOMEWORK_ATTRIBUTE] === "1";
+  if (homeworkReady !== readsHomework) {
+    homeworkReady = readsHomework;
+    // A change of tutor must not turn a still photo into a live publication.
+    if (aiming && !showing) void stopAiming();
+  }
+  if (homeworkReady) void homework.ready();
   showTutorBuild(participant);
   const manual = participant.attributes[TURNS] === "manual";
   const ready = state !== "initializing";
@@ -2321,6 +2326,7 @@ function showCamera() {
   const on = !!publication?.track && !publication.isMuted && publication.track.mediaStreamTrack?.readyState !== "ended";
   const shown = aimTrack ?? (on ? publication.track : null);
   if (shown) shown.attach($("camera"));
+  updateCameraSend();
   $("camera-view").hidden = !shown;
   showStage();
   $("cam").hidden = !tutorReady || aiming;
@@ -2430,6 +2436,21 @@ function showIntro(starting = false) {
   }
 }
 
+// Metadata can give a phone its video dimensions before it has a frame to copy.
+// Listen for playback too: loadeddata alone may be skipped in data saver mode.
+function cameraHasFrame() {
+  const video = $("camera");
+  return video.readyState >= video.HAVE_CURRENT_DATA && video.videoWidth > 0 && video.videoHeight > 0;
+}
+
+function updateCameraSend() {
+  if (aimTrack && !showing) $("cam-send").disabled = homeworkReady && !cameraHasFrame();
+}
+
+for (const event of ["loadeddata", "canplay", "playing", "resize", "emptied"]) {
+  $("camera").addEventListener(event, updateCameraSend);
+}
+
 // «Mostrar mi tarea» in two steps (D31). First the camera turns on and the stage
 // shows what it sees, on this device only: the child points it at their work.
 // This may be the first time the browser is asked for the camera, and it is the
@@ -2448,6 +2469,7 @@ async function aimCamera() {
   try {
     track = await createLocalVideoTrack(CAMERA);
   } catch (error) {
+    if (room !== aimed || !aiming) return;
     aiming = false;
     cameraTrouble(errorText(error, "name"));
     if (room) showCamera();
@@ -2544,7 +2566,7 @@ async function showWork() {
     sent = { track, room: sending };
     // A publish that fails left nothing in the room to take back.
     await sending.localParticipant.publishTrack(track, { source: Track.Source.Camera }).catch((error) => {
-      sent = null;
+      if (sent?.track === track) sent = null;
       throw error;
     });
     // The camera went off while it was being published (the session ended): the
@@ -2572,10 +2594,12 @@ async function showWork() {
     const language = sessionLanguage();
     if (room === sending) showPassingMessage(words("camera_unseen", language), language);
   } finally {
-    showing = false;
-    $("cam-send").disabled = false;
-    $("cam-cancel").disabled = false;
-    await stopAiming();
+    if (room === sending) {
+      showing = false;
+      $("cam-send").disabled = false;
+      $("cam-cancel").disabled = false;
+      await stopAiming();
+    }
   }
 }
 
@@ -2611,7 +2635,7 @@ async function streamPhoto(sending: SessionRoom, canvas: HTMLCanvasElement) {
 }
 
 // «Subir una foto»: a photo the child already has. The page decodes it here, makes
-// it no larger than PHOTO_SIDE a side and sends its RGBA pixels to the tutor as a
+// it fit the same size as a homework photo and sends its RGBA pixels to the tutor as a
 // byte stream, so the tutor never reads an image format; then it asks the tutor to
 // look, as «Listo» does for the camera (contracts/photo). Nothing is kept.
 async function sendPhoto(file?: File) {
@@ -2622,33 +2646,19 @@ async function sendPhoto(file?: File) {
   showMessage("");
   try {
     const picture = await decodePhoto(file);
-    const scale = Math.min(1, PHOTO_SIDE / Math.max(picture.width, picture.height));
-    const width = Math.max(1, Math.round(picture.width * scale));
-    const height = Math.max(1, Math.round(picture.height * scale));
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const drawing = canvas.getContext("2d");
-    if (!drawing) {
+    let canvas;
+    try {
+      if (room !== sending) return;
+      canvas = photoCanvas(document, picture, picture.width, picture.height);
+    } finally {
       picture.close();
-      throw new Error("Canvas unavailable");
     }
-    drawing.drawImage(picture, 0, 0, width, height);
-    picture.close();
-    const pixels = drawing.getImageData(0, 0, width, height).data;
-    const writer = await sending.localParticipant.streamBytes({
-      topic: PHOTO_TOPIC,
-      attributes: { width: String(width), height: String(height) },
-      destinationIdentities: [tutorIdentity],
-      totalSize: pixels.byteLength,
-    });
-    await writer.write(new Uint8Array(pixels.buffer));
-    await writer.close();
+    const stream = await streamPhoto(sending, canvas);
     if (room !== sending) return;
     const seen = await sending.localParticipant.performRpc({
       destinationIdentity: tutorIdentity,
       method: "show_photo",
-      payload: writer.info.id,
+      payload: stream,
     });
     if (seen !== "ok") throw new Error("no photo");
     if (room !== sending) return;
@@ -2662,9 +2672,11 @@ async function sendPhoto(file?: File) {
     const language = sessionLanguage();
     if (room === sending) showPassingMessage(words("photo_unseen", language), language);
   } finally {
-    showing = false;
-    $("upload-file").value = "";
-    if (room === sending) showCamera();
+    if (room === sending) {
+      showing = false;
+      $("upload-file").value = "";
+      showCamera();
+    }
   }
 }
 
@@ -2765,7 +2777,10 @@ async function join(session: Session, signal: AbortSignal, { resumed = false } =
     .on(RoomEvent.TrackUnmuted, inRoom(showCamera))
     .on(RoomEvent.Reconnecting, inRoom(() => showConnection(true)))
     .on(RoomEvent.SignalReconnecting, inRoom(() => showConnection(true)))
-    .on(RoomEvent.Reconnected, inRoom(() => showConnection(false)))
+    .on(RoomEvent.Reconnected, inRoom(() => {
+      void showConnection(false);
+      if (homeworkReady) void homework.syncReading();
+    }))
     .on(RoomEvent.Disconnected, (reason) => {
       if (room !== connectedRoom) return;
       const id = sessionId;
@@ -2809,7 +2824,7 @@ async function join(session: Session, signal: AbortSignal, { resumed = false } =
       if (room !== connectedRoom || !tutorIdentity) return Promise.reject(new Error("No active tutor"));
       return connectedRoom.localParticipant.performRpc({ destinationIdentity: tutorIdentity, method: HOMEWORK_RPC, payload: JSON.stringify(request) });
     },
-  });
+  }, resumed);
   // The tutor came and its voice never reached this page: said once, for the log.
   setTimeout(() => {
     if (room === connectedRoom && tutorCame && !tutorVoiceCame) report("no tutor voice 20 s after joining");
@@ -3959,8 +3974,15 @@ $("cam-send").addEventListener("click", async () => {
   if (!homeworkReady || !aiming || showing) return showWork();
   const joined = room;
   const video = $("camera") as HTMLVideoElement;
-  if (!joined || !video.videoWidth || !video.videoHeight) return;
-  const still = photoCanvas(document, video, video.videoWidth, video.videoHeight);
+  if (!joined || !aimTrack || !cameraHasFrame()) return;
+  let still;
+  try {
+    still = photoCanvas(document, video, video.videoWidth, video.videoHeight);
+  } catch (error) {
+    await stopAiming();
+    if (room === joined) cameraTrouble(errorText(error, "name"));
+    return;
+  }
   await stopAiming();
   if (room === joined) homework.fromCamera(still);
 });
