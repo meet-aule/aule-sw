@@ -468,13 +468,19 @@ test("the profile stays open when the sidebar becomes the phone bar and back", a
   await expect(menu).toBeHidden();
 });
 
-test("an exhausted allowance still blocks study and explains why from the profile", async ({ page }) => {
+test("an exhausted allowance still blocks study and explains why on Home and in the profile", async ({ page }) => {
   await signedIn(page);
   const plan = { plan: "paid", left: 0, allowed: 3, ends_at: "2027-01-03T12:00:00Z" };
   await page.route("**/api/account", route => route.fulfill({ json: { ...family, plan } }));
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("./?lang=en");
-  await expect(page.locator(".student-go")).toBeDisabled();
+  const start = page.getByRole("button", { name: "Start with Alex" });
+  await expect(start).toBeDisabled();
+  await expect(page.locator("#home-plan-status")).toBeVisible();
+  await expect(start).toHaveAccessibleDescription(/0 of 3 sessions left/);
+  await start.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#home-title")).toBeVisible();
   await expect(page.locator("#plan-count")).toHaveText("0/3");
   await page.locator("#profile summary").click();
   await expect(page.locator("#profile-menu #plan-line")).toContainText("0 of 3 sessions left");
@@ -508,7 +514,7 @@ test("ten student cards keep distinct drawings and every action within reach", a
           const drawing = sprite.getBoundingClientRect();
           const scale = drawing.width / sprite.width;
           if (![2, 3].includes(scale) || drawing.height !== scale * sprite.height) return false;
-          return box.height >= 200 && box.right <= innerWidth && name.right <= drawing.left &&
+          return box.right <= innerWidth && name.right <= drawing.left &&
             [...node.querySelectorAll("button")].every(button => {
               const rect = button.getBoundingClientRect();
               return rect.height >= 44 && rect.left >= box.left && rect.right <= box.right && rect.bottom <= box.bottom;
@@ -516,7 +522,7 @@ test("ten student cards keep distinct drawings and every action within reach", a
         }),
       };
     });
-    expect(layout, String(width)).toEqual({ columns: width < 760 ? 1 : 2, fits: true });
+    expect(layout, String(width)).toEqual({ columns: width < 1100 ? 1 : 2, fits: true });
   }
   // The sidebar background spans all ten cards. The profile stays at the foot of the viewport.
   const sidebar = page.locator("#family-sidebar");
@@ -532,28 +538,26 @@ test("ten student cards keep distinct drawings and every action within reach", a
   await expect(page.locator("#student-grade")).toHaveValue("P2");
 });
 
-test("a remembered drawing appears quietly, while the local greeting survives session reads", async ({ page }) => {
+test("a remembered drawing appears quietly, while the dashboard title stays stable through session reads", async ({ page }) => {
   await signedIn(page);
-  const atEleven = await page.evaluate(() => new Date(2026, 0, 6, 11, 11).getTime());
-  await page.clock.setFixedTime(atEleven);
   const student = { ...family.students[0], interests: ["música"], remembers: true, sketch: "" };
   await page.route("**/api/account", route => route.fulfill({ json: { ...family, students: [student] } }));
   await page.goto("./?lang=es");
   const heading = page.locator("#home-title");
   const drawing = page.locator("#student-list .student-sketch");
-  await expect(heading).toHaveText("11:11. ¿Quién pide un deseo?");
+  await expect(heading).toHaveText("Tus alumnos");
   const pixels = () => drawing.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
   const initial = await pixels();
   student.interests = ["fútbol"];
   await page.reload();
-  await expect(heading).toHaveText("11:11. ¿Quién pide un deseo?");
+  await expect(heading).toHaveText("Tus alumnos");
   expect(await pixels()).toBe(initial);
   student.interests = [];
   student.sketch = "dinosaurios";
   await page.route("**/api/student/sessions", route => route.fulfill({ json: { sessions: [{ day: "2026-01-01", minutes: 6 }] } }));
   await page.goto("./?lang=en");
   await expect(page.locator(".student-sessions")).toBeVisible();
-  await expect(heading).toHaveText("11:11. Who’s making a wish?");
+  await expect(heading).toHaveText("Your students");
   expect(await pixels()).not.toBe(initial);
   await expect(drawing).toHaveAttribute("aria-hidden", "true");
   await expect(page.locator("#student-list")).not.toContainText("dinosaurios");
@@ -564,28 +568,31 @@ test("a remembered drawing appears quietly, while the local greeting survives se
   await expect(page.locator("#family-likes-title")).toBeHidden();
 });
 
-test("an empty home draws Aule on a single translucent invitation and the whole card opens consent", async ({ page }) => {
+test("an empty home has one add action and opens consent by keyboard", async ({ page }) => {
   await signedIn(page);
   await page.route("**/api/account", route => route.fulfill({ json: { ...family, students: [] } }));
   await page.goto("./?lang=es");
   const card = page.getByRole("button", { name: "Agregar un alumno", exact: true });
-  await expect(page.locator("#home-title")).toHaveText("¿A quién le damos la bienvenida?");
+  await expect(page.locator("#home-title")).toHaveText("Tus alumnos");
   await expect(card).toHaveCount(1);
-  const sprite = card.locator("canvas");
+  const sprite = page.locator(".family-home-empty canvas");
   await expect(sprite).toHaveAttribute("aria-hidden", "true");
   await expect.poll(() => sprite.evaluate((node: HTMLCanvasElement) => {
     const pixels = node.getContext("2d")!.getImageData(0, 0, node.width, node.height).data;
-    const opacity = Number(getComputedStyle(node).opacity);
-    return opacity > 0 && opacity < 1 && pixels.some(value => value !== 0);
+    return pixels.some(value => value !== 0);
   })).toBe(true);
   for (const width of [375, 768, 1024, 1280, 1440]) {
     await page.setViewportSize({ width, height: 800 });
     const size = (await card.boundingBox())!;
-    expect(size.width).toBeGreaterThan(300);
-    expect(size.height).toBeGreaterThan(200);
+    expect(size.width).toBeGreaterThanOrEqual(44);
+    expect(size.height).toBeGreaterThanOrEqual(44);
     expect(size.x + size.width).toBeLessThanOrEqual(width);
   }
-  await card.click({ position: { x: 20, y: 20 } });
+  await expect(page.getByRole("list", { name: "Tus alumnos" })).toHaveCount(0);
+  await card.focus();
+  await expect(card).toBeFocused();
+  await expect(card).toHaveCSS("outline-width", "3px");
+  await page.keyboard.press("Enter");
   await expect(page.locator("#p04-title")).toBeVisible();
   await expect(page.locator("#consent")).not.toBeChecked();
 });

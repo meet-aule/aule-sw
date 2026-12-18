@@ -60,7 +60,7 @@ function drawProfile() {
   const meter = $("plan-meter");
   meter.hidden = !quota;
   (meter.firstElementChild as HTMLElement).style.width = quota ? `${Math.min(100, Math.max(0, left / cap * 100))}%` : "";
-  $("plan-count").textContent = quota ? `${left}/${cap}` : text ? t("nav.plan") : "";
+  $("plan-count").textContent = quota ? `${left}/${cap}` : "";
   if (!account.signed_in) profile.open = false;
 }
 

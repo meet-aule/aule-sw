@@ -84,7 +84,7 @@ for (const [language, keepOnSave] of [["es", false], ["en", true]] as const) {
       grade: "P4", consent: true, consent_locale: language === "es" ? "es-PE" : "en-GB", remembers: keepOnSave, keeps_transcripts: keepOnSave,
     });
     await expect(page.locator("#student-list [data-student]")).toHaveCount(1);
-    await expect(page.locator(".student-add canvas")).toHaveCount(0);
+    await expect(page.locator(".family-home-empty canvas")).toHaveCount(0);
     await page.locator("#add-student").click({ position: { x: 20, y: 20 } });
     await expect(permission).not.toBeChecked();
     await expect(next).toBeDisabled();

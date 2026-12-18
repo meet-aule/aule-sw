@@ -13,7 +13,6 @@ import { OWN_SUBJECT, objectiveFor, planLine, sessionZero } from "./steps.ts";
 import { back, current, getAccount, go, landing, need, onAccount, onHide, onShow, readdress, sessionNamed, setAccount } from "./screens.ts";
 import { languageOf } from "./first-steps.ts";
 import { familyHome } from "./screens/FamilyHome/state.ts";
-import { homeHeading } from "./screens/FamilyHome/heading.ts";
 import { openSummaries } from "./reviews.ts";
 import teachingContent from "./teaching-content.js";
 import { linkedPractice, matchesPractice } from "./practice-intent.ts";
@@ -147,12 +146,11 @@ onShow("home", () => {
   request = null;
   handoff = null;
   confirmed = false;
-  const heading = homeHeading(new Date(), Math.random, familyHome.get().heading?.key);
-  familyHome.set({ heading });
+  familyHome.set({ canResume: false });
   drawHome();
   recovery = findResumable().then(() => {
     if (visit === homeVisit && current() === "home" && resumable) {
-      familyHome.set({ heading: { ...heading, key: "recovery.resume_title" } });
+      familyHome.set({ canResume: true });
     }
   });
   // The latest sessions once the account is read again: after a session it has

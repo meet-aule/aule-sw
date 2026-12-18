@@ -55,7 +55,7 @@ test("the Andean layer is gone, and the favicon and touch icons stay", () => {
   }
   // Only faces and the family's sketches get the pixel treatment. Keep a second mascot out of the lobby (AUL-59).
   assert.equal(css.split("pixelated").length - 1, 2);
-  assert.match(css, /\.student-sketch,\s*\.student-add canvas \{[^}]*image-rendering: pixelated;[^}]*filter: url\(#flat\);/);
+  assert.match(css, /\.student-sketch,\s*\.family-home-empty canvas \{[^}]*image-rendering: pixelated;[^}]*filter: url\(#flat\);/);
   assert.doesNotMatch(css, /#a05-title::after|cuy-read\.png/);
   assert.match(css, /\.face-box\.pixels > wobnimo-mascot \{[^}]*image-rendering: pixelated;/);
   assert.ok(!/class="dancers"|signin-tabs|signin-mascot/.test(html));
@@ -1016,8 +1016,7 @@ test("the code step says the code comes every time and is not a password (AUL-10
   }
 });
 
-test("family and student greetings use the landing's handwriting and the footer contains only navigation", async () => {
-  assert.match(html, /class="question-step greeting" id="hello"/);
+test("student greetings use the landing's handwriting and the footer contains only navigation", async () => {
   assert.match(html, /class="ink-text greeting" id="a04-hello"/);
   assert.match(css, /\.question \.greeting,\s*\.purpose-heading \.greeting,\s*\.entry \.question-step \{\s*font: 600 22px\/1\.3 var\(--hand\)/);
   // Every page has it, the documentation and the activities too: the way to the Libro de Reclamaciones.
@@ -1229,7 +1228,7 @@ test("the home says what each child did in their latest sessions, facts only, an
   assert.ok(html.includes('data-screen="summaries"'));
   // The home itself never shows a review's words, a topic or what was said.
   for (const text of [home, scripts["summaries.ts"]]) assert.doesNotMatch(text, /guardian_summary|next_step|\.summary\b|\.topic\b|transcript/);
-  assert.match(scripts["screens/FamilyHome/FamilyHome.tsx"], /web-only and built from it, ul\.student-sessions/);
+  assert.match(draw, /<ul className="student-sessions"/);
 });
 
 test("A16's second line shows on a first run, now that the home says what each session was", () => {
