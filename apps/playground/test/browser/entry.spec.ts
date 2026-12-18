@@ -6,6 +6,9 @@ import { readFileSync } from "node:fs";
 
 import { expect, test, type ConsoleMessage, type Page } from "@playwright/test";
 
+import en from "../../web/src/words/en.ts";
+import es from "../../web/src/words/es.ts";
+
 const pub = new URL("../../public/", import.meta.url);
 
 /** Every module the page loads: index.html's own, and all they import, followed from the files. */
@@ -92,6 +95,19 @@ test("every module loads, and LiveKit's client is there", async ({ page }) => {
   expect(seen.errors).toEqual([]);
 });
 
+// Regression from #542: the first greeting kept the prerendered language until someone used the picker.
+test("an English link greets the family in English on first load and reload", async ({ page }) => {
+  async function expectEnglishEntry() {
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.locator("#p01-title")).toHaveText(en.entry.title);
+    expect(Object.values(en.lines)).toContain(await page.locator("#entry-greeting").innerText());
+  }
+  await openEntry(page, "./?lang=en");
+  await expectEnglishEntry();
+  await page.reload();
+  await expectEnglishEntry();
+});
+
 test("the language picker changes the page to English and back", async ({ page }) => {
   const seen = await openEntry(page);
   const picker = page.locator('section[data-screen="p01"] [data-language] details');
@@ -99,10 +115,12 @@ test("the language picker changes the page to English and back", async ({ page }
   await picker.locator('button[data-code="en"]').click();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await expect(page.locator("#p01-title")).toHaveText("Sign in to Aule");
+  expect(Object.values(en.lines)).toContain(await page.locator("#entry-greeting").innerText());
   await expect(picker).not.toHaveAttribute("open", "");
   await picker.locator("summary").click();
   await picker.locator('button[data-code="es"]').click();
   await expect(page.locator("#p01-title")).toHaveText("Entra a Aule");
+  expect(Object.values(es.lines)).toContain(await page.locator("#entry-greeting").innerText());
   expect(seen.errors).toEqual([]);
 });
 
