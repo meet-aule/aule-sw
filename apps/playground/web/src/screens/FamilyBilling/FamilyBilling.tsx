@@ -1,16 +1,10 @@
 import styles from "../../Playground.module.css";
-import { useAccount } from "../../account.ts";
-import { planLine } from "../../steps.ts";
-import { useLanguage, useT } from "../../hooks.ts";
+import { useT } from "../../hooks.ts";
 
-// The account supplies the study allowance. billing.ts reads the payment status separately.
+// «Mi plan y mis pagos», a page of the family's sidebar. billing.ts reads the plan as the page
+// shows and draws it into these places: the markup holds the words and the controls only.
 export function FamilyBilling() {
   const t = useT();
-  const language = useLanguage();
-  const { plan } = useAccount();
-  // For a free grant the allowance itself is the billing status.
-  const showBalance = plan?.plan === "trial" || plan?.plan === "paid"
-    || (plan?.plan === "granted" && plan.tier?.price_cents !== 0);
   return (
     <div className="frame">
       <div className="screen-body">
@@ -18,7 +12,6 @@ export function FamilyBilling() {
           <h2 className="question-title" id="billing-title" tabIndex={-1} data-i18n="billing.title">{t("billing.title")}</h2>
         </div>
         <div className="controls" id="billing-panel">
-          {showBalance && <p id="billing-balance">{planLine(plan, language).text}</p>}
           <p className="small-help" id="billing-state" role="status" aria-live="polite"></p>
           <div id="billing-offer" hidden>
             <fieldset id="billing-plans">

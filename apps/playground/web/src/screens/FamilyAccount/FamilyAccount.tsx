@@ -5,6 +5,8 @@ import { useT } from "../../hooks.ts";
 // Keep the email field and the irreversible action behind an explicit choice.
 export function FamilyAccount() {
   const t = useT();
+  // The HTTP server stamps the build after prerendering; hydration reads that same stamp.
+  const build = typeof document === "undefined" ? "{{build}}" : document.querySelector("#account .build")?.textContent;
   return (
     <div className="frame">
       <div className="screen-body">
@@ -41,6 +43,8 @@ export function FamilyAccount() {
               </form>
             </details>
           </div>
+          {/* The build, for a report to the team: the name and numbers only (src/build.ts). */}
+          <p className="build">{build}</p>
         </div>
       </div>
     </div>

@@ -1,10 +1,9 @@
 import { useEffect, useRef } from "preact/hooks";
 import styles from "../../Playground.module.css";
-import { go, sessionAddress } from "../../screens.ts";
-import { homePlan } from "../../steps.ts";
+import { go } from "../../screens.ts";
+import { planLine } from "../../steps.ts";
 import { useStore } from "../../store.ts";
 import { familyHome } from "./state.ts";
-import { FamilyIcon as Icon } from "../../components/FamilyIcon.tsx";
 import { StudentRow } from "./StudentRow.tsx";
 import { useLanguage, useT } from "../../hooks.ts";
 
@@ -35,18 +34,17 @@ export function FamilyHome() {
   const t = useT();
   const language = useLanguage();
   const home = useStore(familyHome);
-  const plan = homePlan(home.plan, language);
+  const plan = planLine(home.plan, language);
   const name = home.name.trim().replace(/\.+$/, "");
   const empty = home.students.length === 0;
   const lowBalance = home.plan?.left === 1 && (home.plan.allowed ?? 0) > 1;
-  const planDescription = !plan.open || lowBalance ? "plan-line" : undefined;
-  const title = home.signedIn && empty ? "home.first"
-    : !plan.open && home.heading?.key !== "recovery.resume_title" ? "home.students"
-    : home.heading?.key ?? "home.title";
+  const showNotice = !empty && (lowBalance || (!plan.open && home.plan?.plan !== "waitlist"));
+  const planDescription = showNotice ? "student-start-notice" : plan.open ? undefined : "plan-line";
+  const title = home.signedIn && empty ? "home.first" : home.heading?.key ?? "home.title";
   return (
     <div className="frame">
       <div className="screen-body">
-        <div className="question home-overview">
+        <div className="question">
           <p className="question-step greeting" id="hello">
             {home.signedIn && (name ? t("home.hello", { name }) : t("home.hello_plain"))}
             {home.signedIn && home.heading && (
@@ -56,18 +54,9 @@ export function FamilyHome() {
             )}
           </p>
           <h2 className="question-title" id="home-title" tabIndex={-1} data-i18n={title}>{t(title)}</h2>
-          {plan.balance && (
-            <a id="home-plan" data-family-page="billing" href={sessionAddress(null, "billing")}>
-              <span>
-                {plan.balance}
-                <span className="sr-only"> · {t("nav.plan")}</span>
-                <Icon><path d="m9 6 6 6-6 6" /></Icon>
-              </span>
-            </a>
-          )}
-          {planDescription && <span id={planDescription} hidden>{plan.text}</span>}
         </div>
         <div className="controls">
+          {showNotice && <p className="student-start-notice" id="student-start-notice">{plan.text}</p>}
           {/* Figma: Fila/Alumno 161:2110, one per student. Under each, web-only and built from it, ul.student-sessions
                lists recent facts. «Ver resúmenes» opens the full summaries on their own screen (D43). */}
           <ul className={styles.studentList} id="student-list" aria-label={t("home.students")} data-i18n-attr="aria-label:home.students">

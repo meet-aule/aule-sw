@@ -12,7 +12,6 @@ import {
   codeDigits,
   defaultSubject,
   greeting,
-  homePlan,
   kindKey,
   maskEmail,
   objectiveFor,
@@ -221,38 +220,19 @@ test("a plan the team gives at no cost, as the closed beta's, says its name and 
   for (const lang of ["es", "en"]) assert.doesNotMatch(planLine(beta, lang, now).text, /S\/|plan Aule|Aule plan/);
 });
 
-// Regression: #671 put every plan term on the student's home screen.
-test("the home balance is short, follows study eligibility and never promises a reset on the end date", () => {
-  const plan = { plan: "paid", left: 2, allowed: 3, ends_at: "2027-01-03T12:00:00Z" };
-  assert.equal(homePlan(plan, "es").balance, "Quedan 2 sesiones");
-  assert.equal(homePlan({ ...plan, plan: "granted", left: 1 }, "es").balance, "Queda 1 sesión");
-  assert.equal(homePlan({ ...plan, left: 0 }, "es").balance, "Sin sesiones");
-  assert.match(homePlan({ ...plan, left: 0, allowed: 1 }, "es").text, /^Usaste 1 sesión\./);
-  assert.equal(homePlan({ ...plan, plan: "trial", left: 1 }, "en").balance, "1 session left");
-  assert.equal(homePlan({ ...plan, plan: "trial", left: 0 }, "en").balance, "No sessions left");
-  assert.equal(homePlan({ ...plan, minutes_allowed: 60, minutes_left: 4 }, "es").balance, "Sin sesiones");
-  assert.equal(homePlan({ plan: "paid", allowed: null, minutes_allowed: 60, minutes_left: 18 }, "en").balance, "18 min left");
-  assert.equal(homePlan({ plan: "waitlist" }, "es").balance, "Lista de espera");
-  assert.equal(homePlan({ plan: "none" }, "en").balance, "Trial ended");
-  for (const kind of ["team", "free", "paid", "granted"]) {
-    assert.equal(homePlan({ plan: kind, left: null, allowed: null }, "es").balance, "");
-  }
-  assert.equal(homePlan(null, "en").balance, "");
-});
-
-test("billing distinguishes the plan end date from session recovery, and an expired plan keeps the checkout terms", () => {
+test("the sidebar gives the balance and end date, and an expired plan keeps the checkout terms", () => {
   const now = Date.parse("2026-11-23T12:00:00Z");
   const price = { amount_cents: 5900, currency: "PEN", sessions_per_week: 3 };
   // Paid subscriptions and access granted by the team have the same rolling allowance.
   for (const kind of ["paid", "granted"]) {
     const line = planLine({ plan: kind, ends_at: "2026-12-20T12:00:00Z", left: 2, allowed: 3, price }, "es", now);
     assert.equal(line.open, true);
-    assert.equal(line.text, "2 de 3 sesiones disponibles\nPlan vigente hasta el 20 de diciembre.", kind);
+    assert.equal(line.text, "2 de 3 sesiones disponibles\nHasta el 20 de diciembre", kind);
     assert.doesNotMatch(line.text, /regalado/);
   }
   const used = planLine({ plan: "granted", ends_at: "2026-12-20T12:00:00Z", left: 0, allowed: 3, price }, "es", now);
   assert.equal(used.open, false);
-  assert.equal(used.text, "Usaste tus 3 sesiones. Recuperas cada una 7 días después de usarla.\nPlan vigente hasta el 20 de diciembre.");
+  assert.equal(used.text, "0 de 3 sesiones disponibles. Cada sesión se recupera a los 7 días de usarla.\nHasta el 20 de diciembre");
   assert.deepEqual(planLine({ plan: "none", left: 0, allowed: 0, price }, "es", now), {
     text: "Tu prueba gratis terminó. El plan Aule cuesta S/59 al mes e incluye 3 sesiones cada 7 días. Abre «Pagos» para ver tus opciones.",
     open: false,

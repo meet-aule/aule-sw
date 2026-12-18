@@ -10,7 +10,6 @@ export const onAccount = stop;
 export const getAccount = () => ({ signed_in: false });
 export const setAccount = nothing;
 export const current = () => null;
-export const sessionAddress = () => "./";
 export const landing = () => null;
 export const go = nothing;
 export const back = nothing;

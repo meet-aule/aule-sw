@@ -74,7 +74,7 @@ export default {
     "refresh": "¿Ya pagaste? Actualizar",
     "history": "Pagos",
     "free": "Acceso gratuito.",
-    "unavailable": "Los pagos no están disponibles en este momento. Para contactar con Aule, abre la Guía para familias en «Ayuda».",
+    "unavailable": "Los pagos no están disponibles en este momento. Para contactar con Aule, abre la Guía para familias en Documentación.",
     "error": "No pudimos confirmar el cambio. Actualiza el estado antes de volver a intentarlo.",
     "confirm_cancel": "¿Cancelar la renovación mensual? Conservas el acceso por el tiempo ya pagado.",
     "accept": "Marca la autorización de renovación mensual para continuar.",
@@ -394,6 +394,8 @@ export default {
   // The family's sidebar uses the same names for hover, keyboard and screen readers.
   nav: {
     menu: "Menú de familia",
+    profile: "Perfil",
+    week: "Cada 7 días",
     plan: "Mi plan",
     label: "Familia",
     home: "Inicio",
@@ -403,14 +405,8 @@ export default {
 
   // The family's home, and a student's card on it.
   home: {
-    sessions_one: "Queda {n} sesión",
-    sessions_other: "Quedan {n} sesiones",
-    minutes: "Quedan {n} min",
-    no_sessions: "Sin sesiones",
-    waitlist: "Lista de espera",
-    expired: "Prueba terminada",
     start: "Empezar",
-    docs: "Ayuda",
+    docs: "Documentación",
     new_tab: "(se abre en otra pestaña)",
     title: "¿Quién va a estudiar hoy?",
     first: "¿A quién le damos la bienvenida?",
@@ -473,10 +469,9 @@ export default {
     free_tier_left_one: "{name} · gratis · queda {n} sesión de {allowed}. Cada sesión se recupera a los 7 días de usarla.",
     free_tier_left_other: "{name} · gratis · quedan {n} de {allowed} sesiones. Cada sesión se recupera a los 7 días de usarla.",
     free_tier_used: "{name} · gratis · ya usaste las {allowed} sesiones. Cada sesión se recupera a los 7 días de usarla.",
-    left_one: "Queda {n} sesión de {allowed}\nPlan vigente hasta el {date}.",
-    left_other: "{n} de {allowed} sesiones disponibles\nPlan vigente hasta el {date}.",
-    used_one: "Usaste {n} sesión. La recuperas a los 7 días.\nPlan vigente hasta el {date}.",
-    used_other: "Usaste tus {n} sesiones. Recuperas cada una 7 días después de usarla.\nPlan vigente hasta el {date}.",
+    left_one: "Queda {n} sesión de {allowed}\nHasta el {date}",
+    left_other: "{n} de {allowed} sesiones disponibles\nHasta el {date}",
+    used: "0 de {allowed} sesiones disponibles. Cada sesión se recupera a los 7 días de usarla.\nHasta el {date}",
     over: "Tu prueba gratis terminó. El plan Aule cuesta S/{price} al mes e incluye {includes}. Abre «Pagos» para ver tus opciones.",
     over_app: "Tu prueba gratis terminó.",
     limit_trial_used: "Usaste tus 4 sesiones gratis. Mira «Pagos».",

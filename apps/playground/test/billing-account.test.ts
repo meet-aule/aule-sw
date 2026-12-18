@@ -8,7 +8,7 @@ import type { Account, Plan } from "../web/src/account.ts";
 import type { Billing } from "../web/src/api.ts";
 import { wordsIn } from "../web/src/i18n.ts";
 import { appFrom } from "../web/src/in-app.ts";
-import { planLine, tierWords } from "../web/src/steps.ts";
+import { tierWords } from "../web/src/steps.ts";
 
 const script = await pageScript("billing.ts");
 const source = script.replace(/^import .*;\n/gm, "").replace(/^export /gm, "");
@@ -64,7 +64,7 @@ function page(plan?: Plan, { search = "", cookie = "" } = {}) {
     $, current: () => showing, getAccount: () => account, onAccount: (watch: typeof accountChanged) => { accountChanged = watch; },
     onShow(screen: string, handler: () => void) { if (screen === "billing") shown = handler; },
     onHide(screen: string, handler: () => void) { if (screen === "billing") hidden = handler; },
-    onLanguage() {}, language: () => "es", locale: () => "es-PE", t: (key: string, values?: Parameters<typeof wordsIn>[2]) => wordsIn("es", key, values), planLine, tierWords,
+    onLanguage() {}, language: () => "es", locale: () => "es-PE", t: (key: string, values?: Parameters<typeof wordsIn>[2]) => wordsIn("es", key, values), tierWords,
     openedFromApp: () => appFrom(location.search, document.cookie),
     call(path: string, body?: unknown) {
       const response = Promise.withResolvers<Reply>();
