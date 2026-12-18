@@ -860,16 +860,15 @@ async fn the_room_uses_its_selected_mascot_even_before_the_profile_save(pool: Pg
     let path = format!("/v1/children/{child}/tutor_mascot");
     let (status, _) = app.admin(Method::PUT, &path, Some(json!({"mascot": "rex"}))).await;
     assert_eq!(status, StatusCode::OK);
-    let mut body = json!({"audience": "child", "child_id": child});
-    for expected in ["rex", "hummingbird"] {
-        let (status, session) = app.admin(Method::POST, "/v1/sessions", Some(body.clone())).await;
+    for (choice, expected) in [(None, "rex"), (Some("hummingbird"), "hummingbird"), (None, "rex")] {
+        let body = json!({"audience": "child", "child_id": child, "tutor_mascot": choice});
+        let (status, session) = app.admin(Method::POST, "/v1/sessions", Some(body)).await;
         assert_eq!(status, StatusCode::CREATED);
         let dispatch = app.dispatched(&session);
         assert_eq!(dispatch["tutor_mascot"], expected);
         assert!(session.get("tutor_mascot").is_none());
-        body["tutor_mascot"] = json!("hummingbird");
     }
-    body["tutor_mascot"] = json!("unknown");
+    let body = json!({"audience": "child", "child_id": child, "tutor_mascot": "unknown"});
     let (status, _) = app.admin(Method::POST, "/v1/sessions", Some(body)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }

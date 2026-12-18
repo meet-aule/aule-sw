@@ -40,15 +40,17 @@ class _Pitch:
         self.graph.configure()
         self.audio = bytearray()
 
-    def push(self, data: memoryview) -> None:
+    def push(self, data: memoryview, *, last: bool = False) -> None:
         frame = av.AudioFrame(format="s16", layout="mono", samples=data.nbytes // 2)
         frame.sample_rate = self.shifted
         frame.planes[0].update(data.cast("B"))
         self.graph.push(frame)
+        if last:
+            self.graph.push(None)
         while True:
             try:
                 part = self.graph.pull()
-            except av.error.BlockingIOError:
+            except (av.error.BlockingIOError, av.error.EOFError):
                 break
             self.audio.extend(memoryview(part.planes[0])[: part.samples * 2])
 
@@ -95,7 +97,7 @@ async def spoken(
         # Advance the last analysis window past the final consonant. Only the
         # original number of samples can leave ready(), even for a short word.
         try:
-            pitch.push(memoryview(bytes(2 * pitch.rate // 10)))
+            pitch.push(memoryview(bytes(2 * (pitch.rate // 10))), last=True)
         except (av.FFmpegError, ValueError):
             pass
         for ready in pitch.ready(waiting):
