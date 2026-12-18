@@ -19,7 +19,7 @@ from fakes import CURRENT_WORLD, THOUGHT, Delays, TurnPlan, World
 from livekit.agents import Agent, llm
 from livekit.agents.utils import is_given
 
-from aule_agent import answers
+from aule_agent import answers, mascot_voice
 from aule_agent.config import STT_KEYS, Settings
 from aule_agent.prompts import response_language
 from aule_agent.providers import (
@@ -671,8 +671,6 @@ async def test_the_client_tells_a_decline_with_its_category_and_the_text_still_r
 async def test_assemblyai_voice_uses_tts_1_1_in_the_session_language(
     monkeypatch, language, spoken, global_voice, spanish_voice, team_choice, expected
 ):
-    from livekit.plugins.assemblyai.tts import DEFAULT_VOICE
-
     monkeypatch.setenv("ASSEMBLYAI_API_KEY", "synthetic")
     settings = Settings.from_env(
         {
@@ -684,6 +682,31 @@ async def test_assemblyai_voice_uses_tts_1_1_in_the_session_language(
         },
         spanish_tutor_voice=team_choice,
     )
+    await check_voice_socket(monkeypatch, settings, language, spoken, expected)
+
+
+@pytest.mark.parametrize(
+    "language,spoken,mascot,expected",
+    [
+        ("es", "spanish", "hummingbird", "aai-amara"),
+        ("en", "english", "rex", "aai-gregorio"),
+        ("pt", "portuguese", "cuy", "aai-isadora"),
+        ("pt", "portuguese", "bao", "aai-caio"),
+        ("es", "spanish", None, "aai-dalma"),
+    ],
+)
+async def test_character_voice_reaches_the_speech_provider(
+    monkeypatch, language, spoken, mascot, expected
+):
+    monkeypatch.setenv("ASSEMBLYAI_API_KEY", "synthetic")
+    settings = Settings.from_env({**ENV, "AULE_TTS": "assemblyai", "ASSEMBLYAI_API_KEY": "test"})
+    selected, _ = mascot_voice.for_session(settings, language, mascot, by_character=True)
+    await check_voice_socket(monkeypatch, selected, language, spoken, expected)
+
+
+async def check_voice_socket(monkeypatch, settings, language, spoken, expected):
+    from livekit.plugins.assemblyai.tts import DEFAULT_VOICE
+
     built = build_tts(settings, language)
     socket = AsyncMock()
     socket.receive.side_effect = [

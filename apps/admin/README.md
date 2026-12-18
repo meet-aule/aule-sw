@@ -51,7 +51,7 @@ checks navigation and the sign-in flow.
 | POST | `/api/signout` | the write rules | Ends the session, with or without one: `200 {"signed_in":false}` |
 | GET | `/api/settings/primary-pace` | a session | The platform’s effective primary-school timing and deployment ceiling in minutes |
 | POST | `/api/settings/primary-pace/save` | a session, the write rules | Forwards `planned_minutes` and `extra_minutes` to `PUT /v1/admin/settings/primary-pace`. Zero extra minutes disables the extension. The setting applies to future sessions. |
-| GET | `/api/settings/spanish-tutor-voice` | a session | Current Spanish synthesis voice and the choices available to the team. Dalma is the default, and Ainhoa is the alternative. |
+| GET | `/api/settings/spanish-tutor-voice` | a session | Spanish voices follow the character by default. The team can also choose Dalma or Ainhoa for everyone. |
 | POST | `/api/settings/spanish-tutor-voice/save` | a session, the write rules | Forwards `voice` to the staff settings endpoint. Applies to new Spanish tutoring rooms that use AssemblyAI for speech synthesis. |
 | GET | `/api/build` | a session | `{admin: {version, commit}, platform: {version, commit}}` |
 | GET | `/api/metrics/daily` | a session | The platform's `GET /v1/metrics/daily?days=14` |

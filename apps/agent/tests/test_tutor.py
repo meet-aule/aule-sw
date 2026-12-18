@@ -2484,9 +2484,9 @@ async def words(*chunks):
         yield chunk
 
 
-@pytest.mark.parametrize(("language", "mascot"), [("es", "hummingbird"), ("en", "rex")])
-async def test_a_mascot_sounds_the_same_in_new_and_cached_speech(language, mascot):
-    tutor = Tutor(language=language, gates=ScriptedGates(), tutor_mascot=mascot)
+@pytest.mark.parametrize(("language", "pitch"), [("es", 1.75), ("en", -0.5)])
+async def test_a_mascot_sounds_the_same_in_new_and_cached_speech(language, pitch):
+    tutor = Tutor(language=language, gates=ScriptedGates(), voice_pitch=pitch)
     text = "Hola" if language == "es" else "Hello"
     pcm = (10_000 * np.sin(2 * np.pi * 200 * np.arange(480) / 24_000)).astype(np.int16)
     frames = [rtc.AudioFrame(pcm.tobytes(), 24_000, 1, 480) for _ in range(20)]

@@ -1,24 +1,47 @@
-"""Give each mascot a pitch relative to the tutor voice selected by the team."""
+"""Choose the tutor's voice once per room and keep word timings when shifting pitch."""
 
 from collections import deque
 from collections.abc import AsyncIterable, AsyncIterator, Iterator
+from dataclasses import replace
 
 import av
 from livekit import rtc
 
-# Semitones. Keep the shifts modest so words stay clear in either language.
-PITCH = {
-    "hummingbird": 3.5,
-    "axolotl": 2.75,
-    "cuy": 2.25,
-    "hop": 1.75,
-    "miso": 1.25,
-    "platypus": 0.75,
-    "velociraptor": -0.5,
-    "bao": -1.5,
-    "rex": -2.25,
-    "spinosaurus": -3.0,
+from .config import Settings
+
+_BRIGHT = {"es": "aai-amara", "en": "aai-lawanda", "pt": "aai-bruna"}
+_WARM = {"es": "aai-danisa", "en": "aai-selena", "pt": "aai-isadora"}
+_CALM = {"es": "aai-carlosjesus", "en": "aai-jason", "pt": "aai-caio"}
+_DEEP = {"es": "aai-franciscorafael", "en": "aai-gregorio", "pt": "aai-brendo"}
+
+# Voice group, semitones on that voice, original semitones on a shared voice.
+# The deepest voices already sit low. Keep both dinosaurs close to their natural pitch.
+CHARACTERS = {
+    "hummingbird": (_BRIGHT, 1.75, 3.5),
+    "axolotl": (_BRIGHT, 1.375, 2.75),
+    "cuy": (_WARM, 1.125, 2.25),
+    "hop": (_WARM, 0.875, 1.75),
+    "miso": (_WARM, 0.625, 1.25),
+    "platypus": (_CALM, 0.375, 0.75),
+    "velociraptor": (_CALM, -0.25, -0.5),
+    "bao": (_CALM, -0.75, -1.5),
+    "rex": (_DEEP, 0.5, -2.25),
+    "spinosaurus": (_DEEP, -0.5, -3.0),
 }
+
+
+def for_session(
+    settings: Settings, language: str, mascot: object, *, by_character: bool
+) -> tuple[Settings, float]:
+    """Use only catalog IDs from this table. Older rooms keep their shared voice."""
+    if not isinstance(mascot, str) or mascot not in CHARACTERS:
+        return settings, 0.0
+    voices, shift, shared_shift = CHARACTERS[mascot]
+    if not by_character or settings.tts != "assemblyai" or language not in voices:
+        return settings, shared_shift
+    if language == "es":
+        return replace(settings, assemblyai_voice_es=voices[language]), shift
+    return replace(settings, tts_voice=voices[language]), shift
 
 
 class _Pitch:
@@ -70,10 +93,10 @@ class _Pitch:
 
 
 async def spoken(
-    frames: AsyncIterable[rtc.AudioFrame], mascot: object
+    frames: AsyncIterable[rtc.AudioFrame], semitones: float
 ) -> AsyncIterator[rtc.AudioFrame]:
     """Filter only the tutor's outgoing audio. Unsupported streams pass through."""
-    shift = PITCH.get(mascot) if isinstance(mascot, str) else None
+    shift = semitones
     pitch = None
     waiting: deque[rtc.AudioFrame] = deque()
     async for frame in frames:
@@ -89,7 +112,7 @@ async def spoken(
                 for ready in pitch.ready(waiting):
                     yield ready
                 continue
-        shift = None
+        shift = 0.0
         while waiting:
             yield waiting.popleft()
 

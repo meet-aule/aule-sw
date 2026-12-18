@@ -3720,11 +3720,15 @@ async fn spanish_voice_is_a_staff_preference_snapshotted_for_new_spanish_rooms(p
     }
     let (status, initial) = server.call(Method::GET, path, Some(&team), None).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(initial["voice"], "aai-dalma");
-    assert_eq!(initial["default"], "aai-dalma");
+    assert_eq!(initial["voice"], "mascot");
+    assert_eq!(initial["default"], "mascot");
     assert_eq!(
         initial["voices"],
-        json!([{"id": "aai-dalma", "name": "Dalma"}, {"id": "aai-ainhoa", "name": "Ainhoa"}])
+        json!([
+            {"id": "mascot", "name": "By character"},
+            {"id": "aai-dalma", "name": "Dalma"},
+            {"id": "aai-ainhoa", "name": "Ainhoa"}
+        ])
     );
     for invalid in [json!({}), json!({"voice": "deepgram"}), json!({"voice": "aai-dalma", "family_id": 1})] {
         assert_eq!(
@@ -3740,7 +3744,7 @@ async fn spanish_voice_is_a_staff_preference_snapshotted_for_new_spanish_rooms(p
         session
     }
     let first = room(&server, "es").await;
-    assert_eq!(server.dispatched(&first)["spanish_tutor_voice"], "aai-dalma");
+    assert_eq!(server.dispatched(&first)["spanish_tutor_voice"], "mascot");
     let (status, updated) = server.call(Method::PUT, path, Some(&team), Some(ainhoa)).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(updated["voice"], "aai-ainhoa");
@@ -3749,9 +3753,13 @@ async fn spanish_voice_is_a_staff_preference_snapshotted_for_new_spanish_rooms(p
     let next = room(&restarted, "es").await;
     assert_eq!(restarted.dispatched(&next)["spanish_tutor_voice"], "aai-ainhoa");
     assert!(restarted.dispatched(&room(&restarted, "en").await).get("spanish_tutor_voice").is_none());
-    assert_eq!(server.dispatched(&first)["spanish_tutor_voice"], "aai-dalma");
-    let reset = json!({"voice": "aai-dalma"});
+    assert_eq!(server.dispatched(&first)["spanish_tutor_voice"], "mascot");
+    let dalma = json!({"voice": "aai-dalma"});
+    assert_eq!(restarted.call(Method::PUT, path, Some(&team), Some(dalma)).await.0, StatusCode::OK);
+    assert_eq!(restarted.dispatched(&room(&restarted, "es").await)["spanish_tutor_voice"], "aai-dalma");
+    let reset = json!({"voice": "mascot"});
     assert_eq!(restarted.call(Method::PUT, path, Some(&team), Some(reset)).await, (StatusCode::OK, initial));
+    assert_eq!(restarted.dispatched(&room(&restarted, "es").await)["spanish_tutor_voice"], "mascot");
 }
 
 #[sqlx::test(migrations = false)]

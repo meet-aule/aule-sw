@@ -65,7 +65,9 @@ export function SpanishVoice() {
           <label htmlFor="spanish-voice">{ui.voice}</label>
           <select id="spanish-voice" value={choice} disabled={busy} onChange={(e) => { setChoice(e.target.value); setStatus(""); }}>
             {settings.voices.map(({ id, name }) => (
-              <option key={id} value={id}>{name}{id === settings.default ? ui.defaultVoice : ""}</option>
+              <option key={id} value={id}>
+                {id === "mascot" ? ui.voiceByCharacter : name}{id === settings.default ? ui.defaultVoice : ""}
+              </option>
             ))}
           </select>
           <div className={panel.actions}>
