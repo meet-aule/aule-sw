@@ -41,7 +41,7 @@
   color: var(--danger);
 }
 
-.join {
+.sessions td button.join {
   display: block;
   margin-top: var(--space-1);
   min-height: 44px;

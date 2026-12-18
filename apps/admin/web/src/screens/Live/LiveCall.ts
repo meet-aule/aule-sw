@@ -80,6 +80,8 @@ export class TeacherCall {
       }
       this.timer = setTimeout(() => void this.poll(), this.active ? 350 : 900);
     } catch (error) {
+      // An expired call no longer exists. Do not send a second leave for it.
+      if (statusOf(error) === 409) this.id = undefined;
       this.stop(statusOf(error) === 409 ? (this.active ? ui.teacherEnded : ui.teacherDeclined) : ui.teacherLost);
     }
   }

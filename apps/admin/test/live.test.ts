@@ -22,6 +22,7 @@ type Session = {
   engine: boolean;
   via: string;
   overdue: boolean;
+  teacher_offer?: string;
 };
 
 const session = (more: Partial<Session> = {}): Session => ({
@@ -233,4 +234,41 @@ test("«Salir» ends the session and goes to the sign-in", async () => {
   assert.deepEqual(page.asked.at(-1), { path: "/api/signout", method: "POST", body: "{}" });
   assert.deepEqual(page.moves, ["/signin"]);
   assert.equal(page.$("signout").disabled, true);
+});
+
+// Synthetic teacher invitation. The panel only gets an opaque, single-use offer.
+test("the live page has no teacher action without an eligible offer and never prompts on refresh", async () => {
+  const offer = "11111111-1111-4111-8111-111111111111";
+  const page = await open("/live", {
+    answer: answering(live([session(), { ...session(), teacher_offer: "bad" }, { ...session(), teacher_offer: offer }])),
+  });
+  const buttons = [...walk(page.$("sessions"))].filter(element => element.tagName === "BUTTON");
+  assert.equal(buttons.length, 1);
+  assert.equal(buttons[0]!.textContent, "Dirigir clase");
+  assert.ok(!page.$("sessions").textContent.includes(offer));
+  await buttons[0]!.fire("click");
+  assert.ok(page.$("teacher-title").focused);
+  assert.ok(![...walk(page.$("sessions"))].some(row => row.tagName === "BUTTON"));
+  assert.match(page.$("teacher-title").textContent, /Mateo/);
+  await page.$("refresh").fire("click");
+  assert.ok(page.asked.every(req => req.method === "GET"));
+  await page.$("teacher-controls").children[1]!.fire("click");
+  assert.equal(page.window.document.getElementById("teacher-title"), null);
+  assert.ok(page.$("refresh").focused);
+  assert.ok(page.asked.every(req => req.method === "GET"));
+});
+
+test("an unavailable microphone leaves the class with the AI and the English panel can try again", async () => {
+  const offer = "11111111-1111-4111-8111-111111111111";
+  const page = await open("/live", { search: "?lang=en", answer: answering(live([{ ...session(), teacher_offer: offer }])) });
+  const lead = [...walk(page.$("sessions"))].find(row => row.tagName === "BUTTON");
+  assert.equal(lead?.textContent, "Lead lesson");
+  await lead!.fire("click");
+  const button = page.$("teacher-controls").children[0]!;
+  assert.equal(button.textContent, "Request handoff");
+  await button.fire("click");
+  assert.match(page.window.document.body.textContent, /microphone/i);
+  assert.equal(page.window.document.getElementById("teacher-title"), null);
+  assert.ok(page.asked.every(req => req.method === "GET"));
+  assert.ok([...walk(page.$("sessions"))].find(row => row.tagName === "BUTTON" && !row.disabled));
 });

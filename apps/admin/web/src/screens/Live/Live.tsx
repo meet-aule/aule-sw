@@ -36,9 +36,9 @@ function SessionRow({ session, since: opened, select }: Row & { select: Select |
       <td>{session.family_id ? <FamilyLink id={session.family_id} name={session.family} /> : session.audience === "operator" ? ui.teamTest : NONE}</td>
       <td>
         {text(session.child ?? NONE)}
-        {typeof offer === "string" && FAMILY_ID.test(offer) && (
+        {select && typeof offer === "string" && FAMILY_ID.test(offer) && (
           <button type="button" className={styles.join} aria-label={ui.teacherLead + " · " + name}
-            disabled={!select} onClick={() => select?.({ offer, name })}>
+            onClick={() => select({ offer, name })}>
             {ui.teacherLead}
           </button>
         )}
@@ -177,7 +177,7 @@ export function Live() {
               {phase === "waiting" && <p>{ui.teacherWaiting} {ui.teacherQuiet}</p>}
               {active && <p><strong>{ui.teacherActive}</strong> · {phase === "active" ? ui.teacherOn : ui.teacherOff}</p>}
             </div>
-            <div className={panel.actions + " " + styles.controls}>
+            <div id="teacher-controls" className={panel.actions + " " + styles.controls}>
               {phase === "confirm" && (
                 <button type="button" className={panel.primary} onClick={() => void current.current?.invite(selected.offer)}>
                   {ui.teacherRequest}
