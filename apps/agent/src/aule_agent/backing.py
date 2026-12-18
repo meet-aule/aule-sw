@@ -388,12 +388,6 @@ def _drawn_time(drawn: Mapping[str, object]) -> tuple[int, int] | None:
     return hour % 12, minute
 
 
-def _drawn_fractions(drawn: Mapping[str, object]) -> set[Fraction]:
-    """The values a drawing of fractions shows: a visual's fractions or a
-    board's rows of bars (``depiction.rows``)."""
-    return {Fraction(top, bottom) for top, bottom in depiction.rows(drawn)}
-
-
 # A clause that speaks of a part as such: «cada parte es un quinto», «una de
 # las cinco partes», "one fifth is one piece". Any other tells an amount («la
 # parte roja es un cuarto», «aquí tienes un cuarto de la pizza»). Of every
