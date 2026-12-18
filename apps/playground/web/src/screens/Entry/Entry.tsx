@@ -9,6 +9,7 @@ import { useAccount } from "../../account.ts";
 import { openedFromCampaign } from "../../campaign.ts";
 import { LanguagePicker } from "../../components/LanguagePicker/LanguagePicker.tsx";
 import { useLanguageChange, useOnShow, useT } from "../../hooks.ts";
+import { t as currentText } from "../../i18n.ts";
 import { current, onHide } from "../../screens.ts";
 import { returning, signIn } from "../../signin-page.ts";
 import { type CodeProvider, emailInvalid, providerLink, waysFor } from "../../signin.ts";
@@ -68,7 +69,8 @@ export function Entry() {
   useOnShow("p01", () => {
     const now: Opened = { campaign: openedFromCampaign(), returning: returning(), social: openedInSocialBrowser(), closedBeta: false };
     setShown(now);
-    setEyebrow(greeting(now.returning, t));
+    // On first show, useT() can still be rendering the prerendered language.
+    setEyebrow(greeting(now.returning, currentText));
     // Google refuses to sign in inside Facebook's or Instagram's browser: its script is not even loaded there.
     if (now.social) return;
     needGoogle();
