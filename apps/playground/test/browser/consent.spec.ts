@@ -76,14 +76,20 @@ for (const [language, keepOnSave] of [["es", false], ["en", true]] as const) {
     // What is kept: a question and two answers, neither chosen for the parent.
     await expect(page.locator("#p04-keep-title")).toHaveText(
       language === "es"
-        ? "¿Guardamos lo que aprende y sus conversaciones?"
-        : "Shall we keep what they learn and their conversations?",
+        ? "¿Activamos la memoria de Aule?"
+        : "Turn on Aule’s memory?",
     );
-    await expect(yes).toHaveText(language === "es" ? "Sí, guardar" : "Yes, keep them");
-    for (const answer of [yes, no]) await expect(answer).toHaveAttribute("aria-describedby", "keep-help");
+    await expect(yes).toHaveText(language === "es" ? "Sí, guardar" : "Yes, save");
+    for (const answer of [yes, no]) {
+      await expect(answer).toHaveAccessibleDescription(
+        language === "es"
+          ? /gustos.*aprende.*cada conversación por escrito.*sin audio ni video.*Opcional.*Configurar/
+          : /interests and progress.*each conversation as text.*without audio or video.*Optional.*Settings/,
+      );
+    }
     await expect(no).toHaveText(language === "es" ? "Ahora no" : "Not now");
     for (const answer of [yes, no]) await expect(answer).not.toHaveAttribute("aria-pressed");
-    await expect(page.locator('section[data-screen="p04-keep"] .keep-card').getByRole("link")).toBeVisible();
+    await expect(page.locator('section[data-screen="p04-keep"]').getByRole("link")).toBeVisible();
     // A first answer, then Back and the other one: the last answer is the one saved. Given once the
     // question has settled: a tap where «Autorizo» was is not taken for its first 0.6 s (D61), and a
     // phone's «Sí, guardar» or «Ahora no» sits there.
@@ -125,13 +131,48 @@ for (const [language, keepOnSave] of [["es", false], ["en", true]] as const) {
   });
 }
 
+// #622 gave both actions a solid fill. The hierarchy must not hide the way to decline.
+test("only saving is filled, and either choice is easy to tap on a small phone", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  const saved = await openConsent(page, "es");
+  await page.locator("#consent").check();
+  await page.locator("#consent-ok").click();
+  const yes = page.locator("#keep-yes");
+  const no = page.locator("#keep-no");
+  await expect(yes).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const solid = await yes.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await expect(no).not.toHaveCSS("background-color", solid);
+  await expect(no).toHaveCSS("border-top-style", "solid");
+  await expect(no).toHaveCSS("font-weight", "500");
+  const privacy = page.locator('section[data-screen="p04-keep"]').getByRole("link");
+  const notice = page.locator("#cookies");
+  for (const [width, height] of [[375, 667], [844, 390]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(notice).toBeVisible();
+    for (const control of [privacy, yes, no]) {
+      await expect(control).not.toBeFocused();
+      await expect(control).toBeInViewport({ ratio: 1 });
+      // Intersection with the viewport alone misses the fixed cookie notice.
+      await expect.poll(async () => {
+        const box = await control.boundingBox();
+        const cookies = await notice.boundingBox();
+        return !!box && !!cookies && box.height >= 44 && box.y + box.height <= cookies.y;
+      }).toBe(true);
+    }
+  }
+  await no.press("Enter");
+  await expect(page.locator("#child-name")).toBeVisible();
+  expect(saved).toEqual([]);
+});
+
 test("revoking permission blocks Forward, and signed-in consent stays out of tab storage", async ({ page }) => {
   const saved = await openConsent(page, "es");
   const permission = page.locator("#consent");
   await permission.press("Space");
   await page.locator("#consent-ok").click();
-  const card = page.locator('section[data-screen="p04-keep"] .keep-card');
-  await expect(card.getByRole("link", { name: "Política de privacidad" })).toBeVisible();
+  const screen = page.locator('section[data-screen="p04-keep"]');
+  await expect(screen.getByRole("link", { name: "Política de privacidad" })).toBeVisible();
   await page.goBack();
   await expect(page.locator("#p04-title")).toBeVisible();
   await permission.press("Space");
