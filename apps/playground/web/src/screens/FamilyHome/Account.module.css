@@ -24,6 +24,15 @@ html[data-family] [data-screen="home"] .frame {
 [data-screen="home"] .screen-body { gap: clamp(26px, 3vw, 40px); }
 #hello { font-size: 25px; }
 #hello svg { margin-inline-start: 8px; vertical-align: -0.04em; }
+.student-start-notice {
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border-inline-start: 3px solid var(--copper);
+  border-radius: 4px var(--radius) var(--radius) 4px;
+  background: var(--picked);
+  color: var(--ink);
+  font: 400 14px/1.5 var(--sans);
+}
 :local(.studentList) {
   display: grid;
   gap: 24px;

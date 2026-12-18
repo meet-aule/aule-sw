@@ -215,7 +215,7 @@ export function planLine(plan: Plan | null | undefined, lang: string = SOURCE, n
       return { text: wordsIn(lang, "plan.month_used", { date: dateOf(plan.ends_at), allowed: plan.minutes_allowed }), open: false };
     }
     if (plan.allowed == null) return { text: wordsIn(lang, "plan.free_tier", values), open: true };
-    return { text: wordsIn(lang, left > 0 ? "plan.free_tier_left" : "plan.free_tier_used", values), open: left > 0 };
+    return { text: left > 0 ? countIn(lang, "plan.free_tier_left", left, values) : wordsIn(lang, "plan.free_tier_used", values), open: left > 0 };
   }
   if (plan.plan === "paid" || plan.plan === "granted") {
     const date = dateOf(plan.ends_at);

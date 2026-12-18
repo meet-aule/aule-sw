@@ -37,6 +37,9 @@ export function FamilyHome() {
   const plan = planLine(home.plan, language);
   const name = home.name.trim().replace(/\.+$/, "");
   const empty = home.students.length === 0;
+  const lowBalance = home.plan?.left === 1 && (home.plan.allowed ?? 0) > 1;
+  const showNotice = !empty && (lowBalance || (!plan.open && home.plan?.plan !== "waitlist"));
+  const planDescription = showNotice ? "student-start-notice" : plan.open ? undefined : "plan-line";
   const title = home.signedIn && empty ? "home.first" : home.heading?.key ?? "home.title";
   return (
     <div className="frame">
@@ -53,10 +56,11 @@ export function FamilyHome() {
           <h2 className="question-title" id="home-title" tabIndex={-1} data-i18n={title}>{t(title)}</h2>
         </div>
         <div className="controls">
+          {showNotice && <p className="student-start-notice" id="student-start-notice">{plan.text}</p>}
           {/* Figma: Fila/Alumno 161:2110, one per student. Under each, web-only and built from it, ul.student-sessions
                lists recent facts. «Ver resúmenes» opens the full summaries on their own screen (D43). */}
           <ul className={styles.studentList} id="student-list" aria-label={t("home.students")} data-i18n-attr="aria-label:home.students">
-            {home.students.map((student, index) => <StudentRow key={student.id} index={index} student={student} open={plan.open} sessions={home.sessions.get(student.id) ?? []} />)}
+            {home.students.map((student, index) => <StudentRow key={student.id} index={index} student={student} open={plan.open} planDescription={planDescription} sessions={home.sessions.get(student.id) ?? []} />)}
             <li className="student-add">
               <button type="button" id={empty ? "add-first" : "add-student"} onClick={() => go("p04")}>
                 {home.signedIn && empty && <ReadingCuy />}
