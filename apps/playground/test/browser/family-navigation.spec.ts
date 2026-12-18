@@ -499,18 +499,79 @@ test("the profile stays open when the sidebar becomes the phone bar and back", a
   await expect(menu).toBeHidden();
 });
 
-test("an exhausted allowance still blocks study and explains why from the profile", async ({ page }) => {
+// Regression: #671 moved the reason into the profile menu at compact widths.
+test("blocked Start buttons share one visible explanation with the profile closed", async ({ browserName, page }) => {
   await signedIn(page);
   const plan = { plan: "paid", left: 0, allowed: 3, ends_at: "2027-01-03T12:00:00Z" };
-  await page.route("**/api/account", route => route.fulfill({ json: { ...family, plan } }));
+  const students = [...family.students, { id: "synthetic-2", name: "Sam", language: "es" }];
+  await page.route("**/api/account", route => route.fulfill({ json: { ...family, students, plan } }));
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("./?lang=en");
-  await expect(page.locator(".student-go")).toBeDisabled();
+  const start = page.getByRole("button", { name: "Start with Alex" });
+  const reason = page.locator(".student-start-notice");
+  await expect(reason).toHaveCount(1);
+  await expect(page.locator("#profile-menu")).toBeHidden();
+  await expect(reason).toBeVisible();
+  await expect(reason).toContainText("0 of 3 sessions left");
+  await expect(start).toBeDisabled();
+  await expect(start).toHaveAccessibleDescription(/0 of 3 sessions left/);
+  const otherStart = page.getByRole("button", { name: "Start with Sam" });
+  await expect(otherStart).toBeDisabled();
+  await expect(otherStart).toHaveAccessibleDescription(/0 of 3 sessions left/);
+  await expect(page.locator("#home-title")).toBeFocused();
+  // WebKit uses Option-Tab to include buttons with its default tabbing preference.
+  await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+  await expect(start).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Space");
+  await start.click({ force: true });
+  await expect(page.locator("#home-title")).toBeVisible();
   await expect(page.locator("#plan-count")).toHaveText("0/3");
   await page.locator("#profile summary").click();
   await expect(page.locator("#profile-menu #plan-line")).toContainText("0 of 3 sessions left");
   await expect(page.locator("#profile-menu #plan-meter span")).toHaveCSS("width", "0px");
   await expect(page.locator("#profile-menu .site-footer a").nth(1)).toHaveText("Privacy");
+  await page.goto("./?lang=es");
+  await expect(reason).toContainText("0 de 3 sesiones disponibles");
+  await expect(page.locator(".student-go").first()).toHaveAccessibleDescription(/0 de 3 sesiones disponibles/);
+
+  plan.left = 2;
+  await page.reload();
+  await expect(page.locator(".student-go").first()).toBeEnabled();
+  await expect(page.locator(".student-go").first()).not.toHaveAttribute("aria-describedby");
+  await expect(reason).toHaveCount(0);
+});
+
+test("the free tier notice appears when one session remains or the allowance runs out", async ({ page }) => {
+  await signedIn(page);
+  const plan = {
+    plan: "granted", left: 2, allowed: 3, ends_at: "2027-01-03T12:00:00Z",
+    tier: { name: "Plan gratuito", price_cents: 0, sessions_per_week: 3 },
+  };
+  await page.route("**/api/account", route => route.fulfill({ json: { ...family, plan } }));
+  await page.goto("./?lang=es");
+  const start = page.locator(".student-go");
+  const notice = page.locator("#student-start-notice");
+  await expect(start).toBeEnabled();
+  await expect(notice).toHaveCount(0);
+
+  plan.left = 1;
+  await page.reload();
+  await expect(notice).toHaveText(/queda 1 sesión de 3.*se recupera a los 7 días/);
+  await expect(start).toBeEnabled();
+  await expect(start).toHaveAccessibleDescription(/se recupera a los 7 días/);
+
+  plan.left = 0;
+  await page.reload();
+  await expect(notice).toHaveText(/ya usaste las 3 sesiones.*se recupera a los 7 días/);
+  await expect(start).toBeDisabled();
+  await expect(start).toHaveAccessibleDescription(/se recupera a los 7 días/);
+
+  plan.plan = "waitlist";
+  await page.reload();
+  await expect(start).toBeDisabled();
+  await expect(notice).toHaveCount(0);
+  await expect(start).toHaveAccessibleDescription(/lista de espera/);
 });
 
 test("ten student cards keep distinct drawings and every action within reach", async ({ page }) => {

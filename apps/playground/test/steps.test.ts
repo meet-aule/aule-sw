@@ -205,9 +205,14 @@ test("a plan the team gives at no cost, as the closed beta's, says its name and 
     price: { amount_cents: 0, currency: "PEN", sessions_per_week: 3 },
     tier: { id: "beta", name: "Beta cerrada", price_cents: 0, currency: "PEN", sessions_per_week: 3, minutes_per_month: null },
   };
-  assert.deepEqual(planLine(beta, "es", now), { text: "Beta cerrada · gratis · 2 de 3 sesiones esta semana", open: true });
-  assert.deepEqual(planLine(beta, "en", now), { text: "Beta cerrada · free · 2 of 3 sessions left this week", open: true });
-  assert.equal(planLine({ ...beta, used: 3, left: 0 }, "es", now).open, false);
+  assert.deepEqual(planLine(beta, "es", now), { text: "Beta cerrada · gratis · quedan 2 de 3 sesiones. Cada sesión se recupera a los 7 días de usarla.", open: true });
+  assert.deepEqual(planLine(beta, "en", now), { text: "Beta cerrada · free · 2 of 3 sessions left. Each session returns 7 days after use.", open: true });
+  assert.equal(planLine({ ...beta, used: 2, left: 1 }, "es", now).text,
+    "Beta cerrada · gratis · queda 1 sesión de 3. Cada sesión se recupera a los 7 días de usarla.");
+  assert.deepEqual(planLine({ ...beta, used: 3, left: 0 }, "es", now), {
+    text: "Beta cerrada · gratis · ya usaste las 3 sesiones. Cada sesión se recupera a los 7 días de usarla.",
+    open: false,
+  });
   assert.deepEqual(planLine({ ...beta, allowed: null, left: null, tier: { ...beta.tier, sessions_per_week: null } }, "es", now), {
     text: "Beta cerrada · gratis",
     open: true,

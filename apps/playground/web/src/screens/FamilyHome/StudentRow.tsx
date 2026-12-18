@@ -7,7 +7,7 @@ import { sessionLine } from "../../summaries.ts";
 import type { SessionFacts } from "../../contracts/student.ts";
 import type { Student } from "../../account.ts";
 
-export function StudentRow({ student, index, open, sessions }: { student: Student; index: number; open: boolean; sessions: SessionFacts[] }) {
+export function StudentRow({ student, index, open, planDescription, sessions }: { student: Student; index: number; open: boolean; planDescription?: string; sessions: SessionFacts[] }) {
   const t = useT();
   const language = useLanguage();
   const named = { name: student.name };
@@ -24,7 +24,7 @@ export function StudentRow({ student, index, open, sessions }: { student: Studen
       </ul>
       <footer className="student-actions">
         <button type="button" className="student-go" aria-label={t("summary.start_with", named)}
-          aria-disabled={!open || undefined} aria-describedby={open ? undefined : "plan-line"}
+          aria-disabled={!open || undefined} aria-describedby={planDescription}
           onClick={() => { if (open) void startStudy(student.id); }}>
           <span>{t("home.start")}</span>
           <Icon><path d="M4 12h16m-6-6 6 6-6 6" /></Icon>

@@ -466,8 +466,9 @@ export default {
     trial_used: "Usaste tus {allowed} sesiones gratis",
     // A plan the team grants at no cost, such as the closed beta's.
     free_tier: "{name} · gratis",
-    free_tier_left: "{name} · gratis · {n} de {allowed} sesiones esta semana",
-    free_tier_used: "{name} · gratis · usaste las {allowed} sesiones de esta semana",
+    free_tier_left_one: "{name} · gratis · queda {n} sesión de {allowed}. Cada sesión se recupera a los 7 días de usarla.",
+    free_tier_left_other: "{name} · gratis · quedan {n} de {allowed} sesiones. Cada sesión se recupera a los 7 días de usarla.",
+    free_tier_used: "{name} · gratis · ya usaste las {allowed} sesiones. Cada sesión se recupera a los 7 días de usarla.",
     left_one: "Queda {n} sesión de {allowed}\nHasta el {date}",
     left_other: "{n} de {allowed} sesiones disponibles\nHasta el {date}",
     used: "0 de {allowed} sesiones disponibles. Cada sesión se recupera a los 7 días de usarla.\nHasta el {date}",
