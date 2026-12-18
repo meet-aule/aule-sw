@@ -281,6 +281,44 @@ test("«Volver a tomar foto» drops the chosen file and the camera sends a singl
 test.describe("the photo on a touch screen", () => {
   test.use({ hasTouch: true });
 
+  // Regression: #602. A short sheet could clip the last line on a phone, with the
+  // student's handwriting too small to compare in the other half of the board.
+  test("a short sheet fits and the photo opens larger without sending another copy", async ({ page }) => {
+    const capture: Capture = { minted: 0, revoked: 0, photo: null };
+    await session(page, capture);
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.locator("#upload-file").setInputFiles({ name: "tarea.jpg", mimeType: "image/jpeg", buffer: await jpeg(page) });
+    await expect.poll(async () => (await asked(page)).at(-1)?.action).toBe("read");
+    await page.evaluate(sheet => window.standIn.tells("aule.homework", JSON.stringify({ state: "proposed", revision: 1, sheet })), SHEET);
+    const last = page.locator("#homework-sheet .homework-illegible");
+    await expect.soft(last).toBeInViewport({ ratio: 0.99 });
+    const open = page.getByRole("button", { name: "Ampliar foto" });
+    const photo = page.locator("#homework-photo");
+    const small = (await photo.boundingBox())!;
+    await expect(open).toBeVisible();
+    await open.tap();
+    const enlarged = page.getByRole("dialog", { name: "Tu foto" });
+    await expect(enlarged).toBeVisible();
+    await expect(enlarged.locator("#homework-photo")).toBeVisible();
+    await expect(photo).toBeInViewport({ ratio: 0.99 });
+    expect((await photo.boundingBox())!.width).toBeGreaterThan(2 * small.width);
+    const close = enlarged.getByRole("button", { name: "Cerrar foto" });
+    await expect(close).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(open).toBeFocused();
+    await expect(page.locator(".homework-panel #homework-photo")).toBeVisible();
+    await open.press("Enter");
+    await page.setViewportSize({ width: 568, height: 320 });
+    await expect(close).toBeInViewport({ ratio: 0.99 });
+    await close.tap();
+    await expect(enlarged).toBeHidden();
+    expect(await asked(page)).toHaveLength(1);
+    expect(await page.evaluate(() => window.standIn.sent)).toHaveLength(1);
+    await page.locator("#homework-approve").tap();
+    await expect(photo).toHaveJSProperty("width", 0);
+    await expect(page.locator("#board-swap")).toBeVisible();
+  });
+
   // Regression: #602, a short screen clipped the QR and the review tabs reached into the conversation.
   test("both ways to take the photo fit, and each tab stays under its own panel in either orientation", async ({ page }) => {
     const capture: Capture = { minted: 0, revoked: 0, photo: null };
@@ -353,7 +391,7 @@ test.describe("the photo on a touch screen", () => {
         return {
           beside: a.right <= b.left && a.top === b.top,
           tabs: [photo, sheet].every((panel) => {
-            const tab = panel.querySelector("button")!.getBoundingClientRect(), box = panel.getBoundingClientRect();
+            const tab = panel.querySelector(".board-tab")!.getBoundingClientRect(), box = panel.getBoundingClientRect();
             return tab.left >= box.left && tab.right <= box.right && tab.height >= 44 && tab.bottom <= review.getBoundingClientRect().bottom + 1;
           }),
           lines: [...sheet.querySelectorAll(".homework-item")].every((item) =>
@@ -363,6 +401,11 @@ test.describe("the photo on a touch screen", () => {
       });
       expect.soft(fit, String(width)).toEqual({ beside: true, tabs: true, lines: true, fits: true });
     }
+    // Longer sheets scroll to the final exercise without moving either tab off screen.
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.locator("#homework-sheet").evaluate(sheet => { sheet.parentElement!.scrollTop = sheet.scrollHeight; });
+    await expect(page.locator("#homework-sheet .homework-item").last()).toBeInViewport({ ratio: 0.99 });
+    await expect(page.locator("#homework-approve")).toBeInViewport({ ratio: 0.99 });
     await page.locator("#homework-approve").tap();
     // Neither tab can cover an instruction, even in the narrower column of a phone on its side.
     for (const tab of ["Tarea", "Pizarra"]) {

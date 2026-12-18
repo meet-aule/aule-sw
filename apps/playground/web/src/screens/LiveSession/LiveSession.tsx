@@ -208,6 +208,9 @@ export function LiveSession() {
           <div className="homework-panel">
             <div className="homework-surface homework-photo-surface">
               <canvas id="homework-photo" role="img" aria-label="Tu foto" width="0" height="0"></canvas>
+              <button type="button" id="homework-expand" aria-haspopup="dialog" aria-controls="homework-focus" hidden>
+                <span className="icon" data-icon="fullscreen" aria-hidden="true"></span>
+              </button>
             </div>
             <button type="button" className="board-tab" id="homework-retake">
               <span className="icon" data-icon="replay" aria-hidden="true"></span>
@@ -224,6 +227,9 @@ export function LiveSession() {
               <span id="homework-approve-label">Aprobar contenido</span>
             </button>
           </div>
+          <dialog id="homework-focus">
+            <button type="button" className="primary" id="homework-close">Cerrar foto</button>
+          </dialog>
         </div>
       </div>
 

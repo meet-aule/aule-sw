@@ -850,6 +850,8 @@ export default {
     // is said beside an exercise, and what is said when no sheet came.
     photo_phone: "O tómala con tu celular",
     homework_photo: "Tu foto",
+    homework_expand: "Ampliar foto",
+    homework_close: "Cerrar foto",
     homework_reading: "Aule está dibujando…",
     homework_retake: "Volver a tomar foto",
     homework_approve: "Aprobar contenido",

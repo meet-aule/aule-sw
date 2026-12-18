@@ -160,6 +160,32 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
 
   const button = (id: string) => $(id) as HTMLButtonElement;
 
+  // As with board-focus.ts, move the actual surface into the dialog. There is only
+  // one copy of the preview to forget, even if the tutor replies while it is open.
+  const photo = $("homework-photo") as HTMLCanvasElement;
+  const expand = button("homework-expand");
+  const dialog = $("homework-focus") as HTMLDialogElement;
+  expand.hidden = typeof dialog.showModal !== "function";
+  function restorePhoto() {
+    if (!dialog.open && dialog.contains(photo)) expand.before(photo);
+  }
+  function closePhoto() {
+    if (dialog.open) dialog.close();
+    restorePhoto();
+  }
+  expand.addEventListener("click", () => {
+    if (dialog.open || (view !== "reading" && view !== "proposed") || !photo.width) return;
+    dialog.prepend(photo);
+    try {
+      dialog.showModal();
+      $("homework-close").focus({ preventScroll: true });
+    } catch {
+      closePhoto();
+    }
+  });
+  $("homework-close").addEventListener("click", closePhoto);
+  dialog.addEventListener("close", restorePhoto);
+
   function draw() {
     const document = $("whiteboard").ownerDocument;
     // Where the keyboard is now: if what had it goes out of sight, it moves to what took its place.
@@ -175,8 +201,8 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
     // The approved sheet has its own copy. Neither an approved nor a discarded photo stays
     // in a hidden canvas, and a new reading starts at the top of an empty panel.
     if (!review && !$("homework-review").hidden) {
+      closePhoto();
       $("homework-sheet").replaceChildren();
-      const photo = $("homework-photo") as HTMLCanvasElement;
       photo.width = photo.height = 0;
     }
     $("photo-choose").hidden = view !== "choosing";
@@ -204,14 +230,18 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
       ["board-swap-label", homeworkBig ? "homework_tab_board" : "homework_tab_sheet"],
       ["photo-here-label", "cam_label"], ["photo-phone-label", "photo_phone"], ["homework-reading", "homework_reading"],
       ["homework-retake-label", "homework_retake"], ["homework-approve-label", "homework_approve"],
+      ["homework-close", "homework_close"],
     ] as const) {
       // Written only when it changes: a live region is not read out again for the same words.
       const words = page.say(key);
       if ($(id).textContent !== words) $(id).textContent = words;
       $(id).lang = page.language();
     }
-    $("homework-photo").setAttribute("aria-label", page.say("homework_photo"));
-    $("homework-photo").lang = page.language();
+    photo.setAttribute("aria-label", page.say("homework_photo"));
+    dialog.setAttribute("aria-label", page.say("homework_photo"));
+    expand.title = page.say("homework_expand");
+    expand.setAttribute("aria-label", expand.title);
+    photo.lang = dialog.lang = expand.lang = page.language();
     page.staged();
     if (document.documentElement.dataset.screen === "session" && (!active || active === document.body || !active.getClientRects().length)) {
       const next = view === "reading" ? "homework-reading" : view === "proposed" ? "homework-approve"
@@ -307,10 +337,9 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
   // ---- Reading ---------------------------------------------------------------------------------
 
   function preview(canvas: HTMLCanvasElement) {
-    const shown = $("homework-photo") as HTMLCanvasElement;
-    shown.width = canvas.width;
-    shown.height = canvas.height;
-    shown.getContext("2d")?.drawImage(canvas, 0, 0);
+    photo.width = canvas.width;
+    photo.height = canvas.height;
+    photo.getContext("2d")?.drawImage(canvas, 0, 0);
   }
 
   function deadline(mine: number) {

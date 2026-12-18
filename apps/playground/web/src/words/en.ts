@@ -759,6 +759,8 @@ export default {
     // A photo of the homework read into a sheet (homework-photo.ts, D59).
     photo_phone: "Or take it with your phone",
     homework_photo: "Your photo",
+    homework_expand: "Enlarge photo",
+    homework_close: "Close photo",
     homework_reading: "Aule is drawing…",
     homework_retake: "Take the photo again",
     homework_approve: "Approve",

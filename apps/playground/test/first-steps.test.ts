@@ -183,6 +183,8 @@ const SPEC_KEYS = [
   // and what is said when no sheet came.
   "photo_phone",
   "homework_photo",
+  "homework_expand",
+  "homework_close",
   "homework_reading",
   "homework_retake",
   "homework_approve",

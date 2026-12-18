@@ -70,6 +70,38 @@ test("a late file is closed without showing or sending it in the next session", 
   assert.equal(($("homework-photo") as HTMLCanvasElement).width, 0);
 });
 
+// Regression: #602. The full-size view may never outlive the review or keep a second canvas.
+test("leaving a review closes the full-size photo and erases its only canvas", async () => {
+  const { homework, document, $ } = session();
+  homework.connect({ sendPhoto: async () => "photo", ask: async () => JSON.stringify({ state: "reading", revision: 2 }) });
+  const photo = $("homework-photo") as HTMLCanvasElement;
+  const dialog = $("homework-focus") as HTMLDialogElement;
+  await homework.fromCamera(document.createElement("canvas"));
+  $("homework-expand").click();
+  assert.equal(dialog.open, true);
+  assert.equal(dialog.querySelector("canvas"), photo);
+  homework.reset();
+  assert.equal(dialog.open, false);
+  assert.equal(dialog.querySelector("canvas"), null);
+  assert.equal($("homework-photo"), photo);
+  assert.deepEqual([photo.width, photo.height], [0, 0]);
+});
+
+test("a browser unable to open the photo dialog leaves the preview and the review controls in place", async () => {
+  const { homework, document, $ } = session();
+  const dialog = $("homework-focus") as HTMLDialogElement;
+  dialog.showModal = () => { throw new Error("dialog unavailable"); };
+  homework.connect({ sendPhoto: async () => "photo", ask: async () => JSON.stringify({ state: "reading", revision: 2 }) });
+  await homework.fromCamera(document.createElement("canvas"));
+  $("homework-expand").click();
+  homework.told(JSON.stringify({ state: "proposed", revision: 2, sheet: SHEET }));
+  assert.ok($("homework-photo").closest(".homework-panel"));
+  assert.equal(dialog.open, false);
+  assert.equal(($("homework-approve") as HTMLButtonElement).disabled, false);
+  assert.equal(($("homework-retake") as HTMLButtonElement).disabled, false);
+  homework.reset();
+});
+
 // Regression: #602, the page kept the photo after leaving review, and accepted a different revision.
 test("only approval of this reading can put up a sheet, and review releases the photo", async () => {
   const { homework, document, $, notices } = session();
