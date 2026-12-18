@@ -81,7 +81,8 @@ export function LiveSession() {
               <h3 className="camera-title" id="camera-title">Toma la foto</h3>
               <p className="camera-aim" id="camera-aim" role="status" tabIndex={-1}></p>
               <div className="camera-view" id="camera-view" hidden>
-                <video id="camera" autoPlay muted playsInline></video>
+                {/* LiveKit starts playback on attach. An empty autoplay video loads WebKit controls even at sign-in. */}
+                <video id="camera" preload="none" muted playsInline></video>
               </div>
               <button type="button" className="ink-button send" id="cam-send" hidden>Listo</button>
               <button type="button" className="ink-link" id="cam-cancel" hidden>Cancelar</button>
@@ -208,6 +209,11 @@ export function LiveSession() {
           <div className="homework-panel">
             <div className="homework-surface homework-photo-surface">
               <canvas id="homework-photo" role="img" aria-label="Tu foto" width="0" height="0"></canvas>
+              <button type="button" id="homework-expand" aria-haspopup="dialog" aria-controls="homework-focus" hidden>
+                <span className="homework-expand-icon" aria-hidden="true">
+                  <span className="icon" data-icon="fullscreen"></span>
+                </span>
+              </button>
             </div>
             <button type="button" className="board-tab" id="homework-retake">
               <span className="icon" data-icon="replay" aria-hidden="true"></span>
@@ -224,6 +230,9 @@ export function LiveSession() {
               <span id="homework-approve-label">Aprobar contenido</span>
             </button>
           </div>
+          <dialog id="homework-focus">
+            <button type="button" className="primary" id="homework-close">Cerrar foto</button>
+          </dialog>
         </div>
       </div>
 

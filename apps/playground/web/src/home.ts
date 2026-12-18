@@ -119,6 +119,8 @@ const sessionsOf = new Map<string, SessionFacts[]>();
  * as it is.
  */
 let homeVisit = 0;
+// A tap can wait for recovery, an interview or recent sessions. A later tap wins at every step.
+let studyChoice = 0;
 function drawSessions() {
   const visit = homeVisit;
   for (const student of getAccount().students ?? []) {
@@ -130,7 +132,11 @@ function drawSessions() {
   }
 }
 
-onHide("home", () => { homeVisit++; });
+onHide("home", () => {
+  homeVisit++;
+  // A different destination supersedes the session link we were checking.
+  opened = null;
+});
 
 function drawHome() {
   const account = getAccount();
@@ -170,13 +176,16 @@ onShow("home", () => {
  * home still shows, signed in.
  */
 async function readAgain() {
+  const visit = homeVisit;
+  const stillHere = () => visit === homeVisit && current() === "home" && getAccount().signed_in === true;
   let latest: Account;
   try {
     latest = await call("api/account");
   } catch {
-    return current() === "home" && getAccount().signed_in === true;
+    return stillHere();
   }
-  if (current() !== "home" || getAccount().signed_in !== true) return false;
+  // A slow response, including a signed-out one, only belongs to the visit that asked.
+  if (!stillHere()) return false;
   if (latest.signed_in !== true) {
     // Each module forgets what it drew about the family before signing in shows.
     setAccount(latest);
@@ -193,18 +202,21 @@ async function readAgain() {
 }
 
 async function findResumable() {
+  const visit = homeVisit;
+  const choice = studyChoice;
   resumable = null;
   const named = opened;
   try {
     const answer = await call("api/session/recovery");
+    if (visit !== homeVisit || current() !== "home") return;
     if (answer.available) resumable = answer.student_id;
     // Opened at the address of this family's open session: straight to A05 to
     // carry it on, as choosing its student after a reload does (D22).
-    if (named && answer.available && answer.session_id === named && current() === "home") study(answer.student_id);
+    if (named && answer.available && answer.session_id === named && choice === studyChoice) study(answer.student_id);
   } catch {
     // A05 asks again when it shows.
   }
-  if (!named) return;
+  if (!named || visit !== homeVisit) return;
   // Asked once: from here on the page is as at its own address.
   opened = null;
   readdress();
@@ -241,17 +253,18 @@ function needsQuestions(student: Student) {
 export async function startStudy(id: string) {
   const student = getAccount().students?.find(one => one.id === id);
   if (!student || current() !== "home") return;
+  const choice = ++studyChoice;
   if (needsQuestions(student)) {
     prepareQuestions();
     const visit = homeVisit;
     await recovery;
-    if (visit !== homeVisit || current() !== "home") return;
+    if (choice !== studyChoice || visit !== homeVisit || current() !== "home") return;
     // The home refresh can finish while recovery is being checked.
     const latest = getAccount().students?.find(one => one.id === id);
     if (!latest || !planLine(getAccount().plan).open) return;
-    if (needsQuestions(latest)) return askFamily(latest, () => study(id));
+    if (needsQuestions(latest)) return askFamily(latest, () => study(id, choice));
   }
-  return study(id);
+  return study(id, choice);
 }
 
 /**
@@ -261,7 +274,8 @@ export async function startStudy(id: string) {
  * it is their session zero: led by Aule, it asks for nothing (AUL-11). A
  * sheet the family came with is still offered on SE00.
  */
-async function study(id: string) {
+async function study(id: string, choice = ++studyChoice) {
+  if (choice !== studyChoice) return;
   const student = (getAccount().students ?? []).find((one) => one.id === id);
   if (!student) return;
   chosen = student;
@@ -271,9 +285,10 @@ async function study(id: string) {
   kind = undefined;
   request = asked(null);
   if (!subjectsKept() || id === resumable) return go("a05");
+  const from = current();
   const zero = !offeredSheet && sessionZero(await latestOf(id));
-  // Another student, or another screen, while the sessions were read.
-  if (chosen !== student) return;
+  // The family can open summaries or make another choice, even for the same student.
+  if (chosen !== student || choice !== studyChoice || current() !== from) return;
   if (zero) {
     kind = "";
     return go("a05");

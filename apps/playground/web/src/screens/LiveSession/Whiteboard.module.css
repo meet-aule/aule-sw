@@ -1003,9 +1003,49 @@ html[data-screen="session"] body {
 }
 
 .homework-photo-surface {
+  position: relative;
   align-items: center;
   justify-content: center;
   padding: 12px;
+}
+
+/* The whole panel is a target, including the white space around a landscape photo. */
+#homework-expand:not([hidden]) {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  padding: 5px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--ink);
+  cursor: zoom-in;
+  outline-offset: -4px;
+}
+
+.homework-expand-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  font-size: 20px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--board-white);
+}
+
+#homework-focus #homework-photo {
+  flex: 1 1 0;
+  width: 100%;
+  min-height: 0;
+}
+
+#homework-close {
+  align-self: center;
+  flex: none;
+  min-height: 44px;
 }
 
 #homework-photo {
@@ -1245,6 +1285,16 @@ html[data-screen="session"] body {
   .homework-photo-surface {
     padding: 4px;
   }
+
+  /* Keep short sheets readable beside the photo. Longer ones scroll inside their own panel. */
+  .homework-review .homework-item {
+    padding-block: 6px;
+    column-gap: 6px;
+  }
+
+  .homework-review .homework-title {
+    margin-bottom: 8px;
+  }
 }
 
 /* Under a board too narrow for both, «Herramientas» in its middle and the homework's tab at its
@@ -1276,7 +1326,7 @@ html[data-screen="session"] body {
     padding: 6px;
   }
 
-  .homework-item {
+  .homework-review .homework-item {
     column-gap: 4px;
   }
 

@@ -23,7 +23,10 @@ interface LobbyActions {
 }
 
 function lobby() {
-  const permission = Promise.withResolvers<{ getTracks?(): { stop(): void }[] }>();
+  const permission = Promise.withResolvers<{
+    getTracks?(): { stop(): void }[];
+    getAudioTracks?(): { readyState: string; addEventListener(): void }[];
+  }>();
   const elements = new Map<string, Control>();
   const state = {
     $: (id: string) => {
@@ -79,11 +82,27 @@ test("starting by typing claims the action once and releases a late microphone g
   assert.equal(state.$("join").disabled, false, "an attempt that stays in the lobby can be retried");
 });
 
+// Regression: #685. A grant arriving after Back and re-entry started listening in the new lobby.
+test("a microphone request belongs to one visit even when the next student has not asked yet", async () => {
+  const { state, permission, askMicrophone } = lobby();
+  const opening = askMicrophone();
+  state.lobbyShown += 2;
+  let stopped = false;
+  permission.resolve({
+    getTracks: () => [{ stop() { stopped = true; } }],
+    getAudioTracks: () => [{ readyState: "live", addEventListener() {} }],
+  });
+  await opening;
+  assert.equal(stopped, true);
+  assert.equal(state.preview, null);
+  assert.equal(state.mediaReady, false);
+});
+
 test("denying capture allows typing and granting permission keeps the voice path", async () => {
   for (const granted of [false, true]) {
     const { state, permission, askMicrophone, runLobbyAction, watchTutor } = lobby();
     const checked = askMicrophone();
-    if (granted) permission.resolve({});
+    if (granted) permission.resolve({ getAudioTracks: () => [{ readyState: "live", addEventListener() {} }] });
     else permission.reject(new DOMException("Permission denied", "NotAllowedError"));
     await checked;
     assert.equal(state.$("join").disabled, false);

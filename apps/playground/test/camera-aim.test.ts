@@ -402,6 +402,67 @@ test("a session that ends while the browser asks for the camera turns it off at 
   assert.equal(publishes(events), 0);
 });
 
+// Regression: #602. Refusing a permission after leaving the room cancelled the next preview.
+test("a camera refusal from a previous session leaves the new preview alone", async () => {
+  const { state, messages, element } = page();
+  const open = state.createLocalVideoTrack;
+  const first = Promise.withResolvers<Track>();
+  state.createLocalVideoTrack = () => first.promise;
+  const asking = state.aimCamera();
+  state.room = { localParticipant: page().state.room!.localParticipant };
+  state.aiming = false;
+  state.createLocalVideoTrack = open;
+  await state.aimCamera();
+  first.reject(Object.assign(new Error("refused"), { name: "NotAllowedError" }));
+  await asking;
+  assert.deepEqual(messages, []);
+  assert.equal(state.aiming, true);
+  assert.equal(element("cam-send").hidden, false);
+});
+
+// Regression: #602. The old room's finally block turned off the next session's camera.
+test("a late reply to the previous picture cannot stop a new session's camera", async () => {
+  const { state, element } = page();
+  const answer = Promise.withResolvers<string>();
+  state.room!.localParticipant.performRpc = () => answer.promise;
+  await state.aimCamera();
+  const sending = state.showWork();
+  await tick();
+  await state.stopAiming();
+  state.showing = false;
+  state.room = { localParticipant: page().state.room!.localParticipant };
+  await state.aimCamera();
+  const next = state.aimTrack;
+  answer.resolve("ok");
+  await sending;
+  assert.equal(state.aimTrack, next);
+  assert.equal(next?.stopped, false);
+  assert.equal(element("cam-send").hidden, false);
+});
+
+// Regression: #602. A late decode still opened a stream and reset the new session's controls
+// on the original photo path, when the tutor accepts images without transcribing a sheet.
+test("a file still decoding as the student leaves cannot start an upload", async () => {
+  const picture = Promise.withResolvers<{ close(): void }>();
+  const events: string[] = [];
+  const input = { value: "new selection" };
+  const ctx = {
+    room: { localParticipant: {} }, tutorIdentity: "synthetic", uploads: true, showing: false,
+    $: () => input, showMessage() {}, decodePhoto: () => picture.promise,
+    photoCanvas() { events.push("draw"); }, streamPhoto() { events.push("send"); },
+    sessionLanguage: () => "es", showCamera() {}, document: {},
+  };
+  const send = runInNewContext(functionsSource(app, ["sendPhoto"]) + "\nsendPhoto", ctx);
+  const pending = send({});
+  ctx.room = { localParticipant: {} };
+  ctx.showing = true;
+  picture.resolve({ close() { events.push("close"); } });
+  await pending;
+  assert.deepEqual(events, ["close"]);
+  assert.equal(input.value, "new selection");
+  assert.equal(ctx.showing, true);
+});
+
 test("a picture the tutor could not see is said, and the camera still goes off", async () => {
   const { state, events, messages } = page();
   state.room!.localParticipant.performRpc = async ({ method }) => {

@@ -291,6 +291,7 @@ function family() {
   const startStudy = runInNewContext([
     withoutImports(onboarding),
     "const askedAbout = new Set(), recovery = Promise.resolve(), homeVisit = 1, resumable = null;",
+    "let studyChoice = 0;",
     'const current = () => "home";',
     functionsSource(home, ["startStudy", "needsQuestions", "askFamily"]),
     "startStudy",
@@ -329,6 +330,19 @@ test("skipping the questions for one child does not skip them for a sibling with
   page.show("home");
   await page.startStudy("s1");
   assert.equal(interview.get().current?.id, "s1");
+});
+
+// Regression: #671. Recovery can finish after the family has already chosen a sibling.
+test("a pending interview follows the last student picked on the home screen", async () => {
+  for (const note of ["", "synthetic note"]) {
+    const page = family();
+    const { students } = page.state.getAccount();
+    students.push({ ...students[0], id: "s2", note });
+    await Promise.all([page.startStudy("s1"), page.startStudy("s2")]);
+    assert.equal(page.state.went.length, note ? 0 : 1);
+    assert.equal(interview.get().current?.id, note ? undefined : "s2");
+    assert.deepEqual(page.state.studied, note ? ["s2"] : []);
+  }
 });
 
 test("a plan that ran out during the home refresh cannot start an interview", async () => {

@@ -66,6 +66,32 @@ test("the sidebar keeps each page's address, the keyboard's focus and the browse
   await expect(page).toHaveURL(/\?lang=es$/);
 });
 
+// Regression: #671. A slow refresh from the previous visit replaced the current student cards.
+test("returning to home keeps the newer student list when an earlier account read arrives last", async ({ page }) => {
+  await signedIn(page);
+  const release = Promise.withResolvers<void>();
+  let reads = 0;
+  await page.route("**/api/account", async (route) => {
+    const visit = ++reads;
+    if (visit === 2) await release.promise;
+    const student = visit < 3 ? family.students[0] : { id: "new", name: "Beto", language: "es" };
+    await route.fulfill({ headers: { "X-Example-Read": String(visit) }, json: { ...family, students: [student] } });
+  });
+  await page.goto("./?lang=es");
+  await expect.poll(() => reads).toBe(2);
+  await openLinks(page);
+  await page.locator('[data-family-page="account"]').press("Enter");
+  await expect(page.locator("#account-title")).toBeVisible();
+  await page.goBack();
+  const cards = page.locator("[data-student] h3");
+  await expect(cards).toHaveText(["Beto"]);
+  const old = page.waitForResponse(response => response.headers()["x-example-read"] === "2");
+  release.resolve();
+  await (await old).finished();
+  await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  await expect(cards).toHaveText(["Beto"]);
+});
+
 test("a payment's return asks the provider once and opens billing, in the page's language", async ({ page }) => {
   await signedIn(page, { team: true });
   const asked: string[] = [];

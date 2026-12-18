@@ -13,11 +13,11 @@ import { codeIn, photoFrom } from "./phone-photo.ts";
 // platform twice about it; past this the page stops waiting and offers to try again.
 const SEND_MS = 45_000;
 
-type State = "ready" | "taken" | "sending" | "sent" | "failed" | "unreadable" | "expired";
+type State = "ready" | "preparing" | "taken" | "sending" | "sent" | "failed" | "unreadable" | "expired";
 
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const file = element<HTMLInputElement>("photo-file");
-const preview = element<HTMLCanvasElement>("photo-preview");
+let preview = element<HTMLCanvasElement>("photo-preview");
 const said = element<HTMLParagraphElement>("photo-said");
 const take = element<HTMLButtonElement>("photo-take");
 const send = element<HTMLButtonElement>("photo-send");
@@ -26,6 +26,7 @@ const again = element<HTMLButtonElement>("photo-again");
 
 // What the page says in each state, under the title.
 const SAID: Partial<Record<State, string>> = {
+  preparing: "phone.preparing",
   sending: "phone.sending",
   sent: "phone.sent",
   failed: "phone.failed",
@@ -34,6 +35,7 @@ const SAID: Partial<Record<State, string>> = {
 };
 // How it says it: quietly while the photo is on its way, large once it is there, and a problem as one.
 const TONE: Partial<Record<State, string>> = {
+  preparing: photoStyles.photoWait,
   sending: photoStyles.photoWait,
   sent: photoStyles.photoDone,
   failed: photoStyles.photoWrong,
@@ -43,9 +45,17 @@ const TONE: Partial<Record<State, string>> = {
 // Where the keyboard goes when the control it was on goes.
 const NEXT: Partial<Record<State, HTMLButtonElement>> = { taken: send, sent: again, failed: retry, unreadable: again };
 
-const code = codeIn(location.hash);
+let code = codeIn(location.hash);
 let photo: Uint8Array<ArrayBuffer> | null = null;
 let now: State = "ready";
+let selection = 0;
+let picker: number | null = null;
+let sending: AbortController | null = null;
+
+function forgetPhoto() {
+  photo = null;
+  preview.width = preview.height = 0;
+}
 
 function show(state: State) {
   now = state;
@@ -62,7 +72,7 @@ function show(state: State) {
   // Another photo is the lesser choice, but where the one taken could not be read.
   again.className = state === "unreadable" ? "primary" : "link";
   // The photo shows until it has gone.
-  preview.hidden = !photo || state === "expired";
+  preview.hidden = !photo;
   const words = SAID[state];
   said.textContent = words ? t(words) : "";
   said.className = [photoStyles.photoSaid, TONE[state]].filter(Boolean).join(" ");
@@ -71,9 +81,10 @@ function show(state: State) {
 }
 
 async function upload() {
-  if (!photo || !code || now === "sending") return;
+  if (!photo || !code || code !== codeIn(location.hash) || (now !== "taken" && now !== "failed")) return;
   show("sending");
   const stop = new AbortController();
+  sending = stop;
   const late = setTimeout(() => stop.abort(), SEND_MS);
   try {
     // Only the code and the picture: no cookie, no referrer, and the page's own Origin, which the server asks for.
@@ -88,17 +99,21 @@ async function upload() {
       signal: stop.signal,
     });
     // A code that never was, an expired one and a spent one (it takes three photos) are one 401.
-    if (answer.status === 204) photo = null;
+    if (sending !== stop) return;
+    if (answer.status === 204 || answer.status === 401) forgetPhoto();
     show(answer.status === 204 ? "sent" : answer.status === 401 ? "expired" : "failed");
   } catch {
-    show("failed");
+    if (sending === stop) show("failed");
   } finally {
+    if (sending === stop) sending = null;
     clearTimeout(late);
   }
 }
 
 const camera = () => {
-  if (now !== "sending") file.click();
+  if (!code || now === "sending" || now === "expired") return;
+  picker = selection;
+  file.click();
 };
 take.addEventListener("click", camera);
 again.addEventListener("click", camera);
@@ -108,14 +123,37 @@ file.addEventListener("change", async () => {
   const picked = file.files?.[0];
   // The same photo chosen again is a change too.
   file.value = "";
-  if (!picked) return;
+  if (!picked || picker !== selection || now === "sending" || code !== codeIn(location.hash)) return;
+  const mine = ++selection;
+  forgetPhoto();
+  show("preparing");
+  // Only publish the preview and its JPEG together. A slower previous selection can finish
+  // out of order, so encode on a detached canvas that can never draw over the new one.
+  const frame = preview.cloneNode(false) as HTMLCanvasElement;
   try {
-    photo = await photoFrom(picked, preview);
+    const jpeg = await photoFrom(picked, frame);
+    if (mine !== selection) return;
+    preview.replaceWith(frame);
+    preview = frame;
+    photo = jpeg;
     show("taken");
   } catch {
-    photo = null;
-    show("unreadable");
+    if (mine === selection) show("unreadable");
   }
 });
 
+// Scanning a second QR can change just the fragment in the current tab. Neither that
+// destination nor a restored page may inherit a picture or an in-flight confirmation.
+function reset() {
+  selection++;
+  picker = null;
+  sending?.abort();
+  sending = null;
+  file.value = "";
+  forgetPhoto();
+  code = codeIn(location.hash);
+  show(code ? "ready" : "expired");
+}
+window.addEventListener("hashchange", reset);
+window.addEventListener("pagehide", reset);
 show(code ? "ready" : "expired");

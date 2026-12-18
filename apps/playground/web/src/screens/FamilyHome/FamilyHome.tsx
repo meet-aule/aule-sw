@@ -46,7 +46,7 @@ export function FamilyHome() {
   return (
     <div className="frame">
       <div className="screen-body">
-        <div className="question">
+        <div className="question" data-message="">
           <p className="question-step greeting" id="hello">
             {home.signedIn && (name ? t("home.hello", { name }) : t("home.hello_plain"))}
             {home.signedIn && home.heading && (

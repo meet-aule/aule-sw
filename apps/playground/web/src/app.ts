@@ -55,7 +55,7 @@ type TextReader = Parameters<TextStreamHandler>[0];
 type RecoveryOffer = { session_id: string; student_id: string };
 type ClosedSession = { available: false; session_id?: string; end_reason?: string | null; language?: string };
 type RecoveryResponse = (RecoveryOffer & { available: true; end_reason?: never; language?: never }) | ClosedSession;
-type SessionError = { error: string; reason?: string; message?: string };
+type SessionError = { error: string; reason?: string };
 type EndOptions = { resumable?: boolean; restart?: boolean; language?: string };
 type RouteStop = { name: string; detail?: string; state: string };
 type ExerciseCard = {
@@ -102,7 +102,6 @@ const TURNS = "aule.turns";
 // is then for one picture at a time, not for watching.
 const SHOW_WORK = "aule.show_work";
 const PHOTO_TOPIC = "aule.photo";
-const PHOTO_SIDE = 1024;
 // The picture is taken from the first frame after the request; the camera
 // stays on a moment longer so the student sees what was shown.
 const SHOWN_MS = 1500;
@@ -168,7 +167,7 @@ function startError(body: SessionError) {
 
 // These controls are mounted by the session and lobby page components.
 function $(id: "mascot" | "entry-face" | "ended-face" | "check-face" | `pet-${string}`): WobnimoMascotElement;
-function $(id: "answer-send" | "board-live" | "board-next" | "board-prev" | "board-toggle" | "cam" | "cam-cancel" | "cam-send" | "join" | "lobby-next" | "lobby-talk" | "mic-activate" | "mic-retry" | "mic" | "restart" | "resume" | "talk" | "upload"): HTMLButtonElement;
+function $(id: "answer-send" | "board-live" | "board-next" | "board-prev" | "board-toggle" | "cam" | "cam-cancel" | "cam-send" | "join" | "lobby-next" | "lobby-talk" | "mic-activate" | "mic-retry" | "mic" | "restart" | "resume" | "talk" | "type-send" | "upload"): HTMLButtonElement;
 function $(id: "answer-text" | "board-width" | "typed" | "upload-file"): HTMLInputElement;
 function $(id: "explanation-text"): HTMLTextAreaElement;
 function $(id: "board-width-value"): HTMLOutputElement;
@@ -303,6 +302,15 @@ function writeWords(element: HTMLElement, key: string) {
   write(element, words(key, language), language);
 }
 
+// Check the fields the room and the clock need before starting either.
+function joinable(session: Session) {
+  return !!session && typeof session === "object" && !("error" in session)
+    && typeof session.token === "string" && session.token.trim().length > 0
+    && typeof session.serverUrl === "string" && /^wss?:\/\/\S+$/.test(session.serverUrl)
+    && Number.isSafeInteger(session.expiresInSeconds) && session.expiresInSeconds > 0
+    && (session.session_id === undefined || (typeof session.session_id === "string" && session.session_id.length > 0));
+}
+
 // Carrying on or closing a session; what went wrong is always one of the fixed
 // messages, never the browser's or a server's own words.
 type SessionActionBody = { session_id: string; student_id?: string };
@@ -319,8 +327,14 @@ async function sessionAction(action: "end" | "resume", body: SessionActionBody):
   } catch {
     throw new Error(recoveryText("failed"));
   }
-  if (!response.ok || "error" in answer) throw new Error(recoveryText("error" in answer ? answer.error : "failed"));
-  return answer;
+  if (!answer || typeof answer !== "object") throw new Error(recoveryText("failed"));
+  if ("error" in answer) throw new Error(recoveryText(typeof answer.error === "string" ? answer.error : "failed"));
+  if (response.ok) {
+    if ("available" in answer && answer.available === false && !("token" in answer)) return answer;
+    if (action === "end" && "ended" in answer && answer.ended === true) return answer;
+    if (action === "resume" && "token" in answer && answer.session_id === body.session_id && joinable(answer)) return answer;
+  }
+  throw new Error(recoveryText("failed"));
 }
 
 /**
@@ -1119,11 +1133,7 @@ new ResizeObserver(() => followTranscript()).observe($("transcript"));
 mountConversation($("type").closest<HTMLElement>(".talking")!, () => {
   $("transcript").focus({ preventScroll: true });
   followTranscript(true);
-}, text => {
-  if (!room) return false;
-  void sendTyped(text, "you_typed");
-  return true;
-});
+}, sendDraft);
 
 // «Reportar» under each answer of Aule's (ai-report.ts, FIGMA.md D57), in a family's session:
 // an access-code session has no family to report for, and no platform to keep it.
@@ -1473,7 +1483,7 @@ $("answer").addEventListener("submit", async (event) => {
   event.preventDefault();
   const id = sessionId;
   const written = $("answer-text").value.trim();
-  if (!id || !written || cardWaiting || !cardOnScreen?.asks_answer) return;
+  if (!id || !written || $("answer-send").disabled || cardWaiting || !cardOnScreen?.asks_answer) return;
   lately = [];
   progressiveBoard?.suspend();
   $("answer-send").disabled = true;
@@ -1498,10 +1508,11 @@ $("answer").addEventListener("submit", async (event) => {
     cardShown = "";
     await showStep(id, next ?? undefined);
   } catch {
+    if (id !== sessionId) return;
     const language = sessionLanguage();
     showMessage(wordsIn(language, "session.answer_failed"), "error", language);
   } finally {
-    $("answer-send").disabled = false;
+    if (id === sessionId) $("answer-send").disabled = false;
   }
 });
 
@@ -1628,6 +1639,21 @@ function restoreChoices(carried: unknown) {
  * judges speech, and writes them in the conversation as theirs: `who` is how
  * the line is named. True once they have gone.
  */
+async function sendDraft(text: string) {
+  const sending = room;
+  const button = $("type-send");
+  if (!sending || button.disabled) return false;
+  button.disabled = true;
+  try {
+    const delivered = await sendTyped(text, "you_typed");
+    if (!delivered || sending !== room) return false;
+    if (message.textContent === words("message_failed", sessionLanguage())) showMessage("");
+    return true;
+  } finally {
+    if (sending === room) button.disabled = false;
+  }
+}
+
 async function sendTyped(text: string, who: string) {
   const sending = room;
   if (!text || !sending) return false;
@@ -1653,6 +1679,7 @@ async function sendTyped(text: string, who: string) {
     followTranscript(true);
     return true;
   } catch {
+    if (sending !== room) return false;
     const language = sessionLanguage();
     showMessage(words("message_failed", language), "error", language);
     return false;
@@ -2001,7 +2028,13 @@ function watchTutor(participant: Participant) {
   setTutorState(state);
   // A tutor that looks at a photo the child chose says so (contracts/photo).
   usePhotos(participant.attributes[SHOW_WORK] === "rpc", participant.attributes["aule.photos"] === "stream");
-  homeworkReady = participant.attributes[HOMEWORK_ATTRIBUTE] === "1";
+  const readsHomework = participant.attributes[HOMEWORK_ATTRIBUTE] === "1";
+  if (homeworkReady !== readsHomework) {
+    homeworkReady = readsHomework;
+    // A change of tutor must not turn a still photo into a live publication.
+    if (aiming && !showing) void stopAiming();
+  }
+  if (homeworkReady) void homework.ready();
   showTutorBuild(participant);
   const manual = participant.attributes[TURNS] === "manual";
   const ready = state !== "initializing";
@@ -2072,7 +2105,9 @@ function tutorDeparted(connectedRoom: SessionRoom, participant: Participant) {
 // session ask for the same microphone, since the session's is A05's.
 const MICROPHONE = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, voiceIsolation: true };
 
-let microphoneOpening: Promise<void> | null = null;
+// The track can exist before publication shows it in the room. Keep its owner and
+// a way to stop it through that gap, even if the browser or LiveKit takes its time.
+let microphoneOpening: { room: SessionRoom; promise: Promise<void>; stop(): void } | null = null;
 
 /**
  * The session's microphone, published and closed, so that holding the talk button only opens it:
@@ -2081,16 +2116,19 @@ let microphoneOpening: Promise<void> | null = null;
  * gives no microphone.
  */
 function ensureMicrophone(connected: SessionRoom): Promise<void> {
+  if (room !== connected) return Promise.resolve();
+  if (microphoneOpening?.room === connected) return microphoneOpening.promise;
   const published = connected.localParticipant.getTrackPublication(Track.Source.Microphone);
   if (published?.track && published.track.mediaStreamTrack.readyState === "live") return Promise.resolve();
-  microphoneOpening ??= (async () => {
-    let track = heldMicrophone;
-    heldMicrophone = null;
+  let track = heldMicrophone;
+  heldMicrophone = null;
+  const promise: Promise<void> = (async () => {
     try {
       // A microphone that ended (unplugged, or taken back by the browser) is published again.
       if (published?.track) await connected.localParticipant.unpublishTrack(published.track);
+      if (room !== connected) return;
       if (track?.readyState !== "live") [track = null] = (await navigator.mediaDevices.getUserMedia({ audio: MICROPHONE })).getAudioTracks();
-      if (!track) throw new DOMException("no microphone", "NotFoundError");
+      if (track?.readyState !== "live") throw new DOMException("no microphone", "NotFoundError");
       // Closed until a press opens it: nothing of the room is heard before.
       track.enabled = false;
       if (room !== connected) return track.stop();
@@ -2099,18 +2137,25 @@ function ensureMicrophone(connected: SessionRoom): Promise<void> {
     } catch (error) {
       track?.stop();
       throw error;
-    } finally {
-      microphoneOpening = null;
     }
-  })();
-  return microphoneOpening;
+  })().finally(() => {
+    // Run after assignment even if the browser throws synchronously, and leave
+    // any subsequent room's request alone.
+    if (microphoneOpening?.promise === promise) microphoneOpening = null;
+  });
+  microphoneOpening = { room: connected, promise, stop: () => track?.stop() };
+  return promise;
 }
 
 // Open only when the tutor is there and turns end by themselves; with a talk
 // button the microphone is closed between turns.
 function syncMicrophone(): Promise<unknown> | undefined {
   // A microphone on its way in is waited for: the room opens that one, not a second of its own.
-  if (microphoneOpening) return microphoneOpening.then(syncMicrophone, syncMicrophone);
+  const active = room;
+  if (active && microphoneOpening?.room === active) {
+    const refresh = () => room === active ? syncMicrophone() : undefined;
+    return microphoneOpening.promise.then(refresh, refresh);
+  }
   return room?.localParticipant.setMicrophoneEnabled(!connectionLost && wanted.mic && tutorReady && !manualTurns);
 }
 
@@ -2247,6 +2292,7 @@ async function startTalking() {
     try {
       // Published since the session joined; a press asks only where that failed or it ended.
       await ensureMicrophone(speaking);
+      if (room !== speaking || generation !== turnGeneration || !talking || connectionLost) return false;
       await speaking.localParticipant.setMicrophoneEnabled(true);
       if (room !== speaking || generation !== turnGeneration || !talking || connectionLost) {
         await speaking.localParticipant.setMicrophoneEnabled(false);
@@ -2321,6 +2367,7 @@ function showCamera() {
   const on = !!publication?.track && !publication.isMuted && publication.track.mediaStreamTrack?.readyState !== "ended";
   const shown = aimTrack ?? (on ? publication.track : null);
   if (shown) shown.attach($("camera"));
+  updateCameraSend();
   $("camera-view").hidden = !shown;
   showStage();
   $("cam").hidden = !tutorReady || aiming;
@@ -2430,6 +2477,21 @@ function showIntro(starting = false) {
   }
 }
 
+// Metadata can give a phone its video dimensions before it has a frame to copy.
+// Listen for playback too: loadeddata alone may be skipped in data saver mode.
+function cameraHasFrame() {
+  const video = $("camera");
+  return video.readyState >= video.HAVE_CURRENT_DATA && video.videoWidth > 0 && video.videoHeight > 0;
+}
+
+function updateCameraSend() {
+  if (aimTrack && !showing) $("cam-send").disabled = homeworkReady && !cameraHasFrame();
+}
+
+for (const event of ["loadeddata", "canplay", "playing", "resize", "emptied"]) {
+  $("camera").addEventListener(event, updateCameraSend);
+}
+
 // «Mostrar mi tarea» in two steps (D31). First the camera turns on and the stage
 // shows what it sees, on this device only: the child points it at their work.
 // This may be the first time the browser is asked for the camera, and it is the
@@ -2448,6 +2510,7 @@ async function aimCamera() {
   try {
     track = await createLocalVideoTrack(CAMERA);
   } catch (error) {
+    if (room !== aimed || !aiming) return;
     aiming = false;
     cameraTrouble(errorText(error, "name"));
     if (room) showCamera();
@@ -2544,7 +2607,7 @@ async function showWork() {
     sent = { track, room: sending };
     // A publish that fails left nothing in the room to take back.
     await sending.localParticipant.publishTrack(track, { source: Track.Source.Camera }).catch((error) => {
-      sent = null;
+      if (sent?.track === track) sent = null;
       throw error;
     });
     // The camera went off while it was being published (the session ended): the
@@ -2572,10 +2635,12 @@ async function showWork() {
     const language = sessionLanguage();
     if (room === sending) showPassingMessage(words("camera_unseen", language), language);
   } finally {
-    showing = false;
-    $("cam-send").disabled = false;
-    $("cam-cancel").disabled = false;
-    await stopAiming();
+    if (room === sending) {
+      showing = false;
+      $("cam-send").disabled = false;
+      $("cam-cancel").disabled = false;
+      await stopAiming();
+    }
   }
 }
 
@@ -2611,7 +2676,7 @@ async function streamPhoto(sending: SessionRoom, canvas: HTMLCanvasElement) {
 }
 
 // «Subir una foto»: a photo the child already has. The page decodes it here, makes
-// it no larger than PHOTO_SIDE a side and sends its RGBA pixels to the tutor as a
+// it fit the same size as a homework photo and sends its RGBA pixels to the tutor as a
 // byte stream, so the tutor never reads an image format; then it asks the tutor to
 // look, as «Listo» does for the camera (contracts/photo). Nothing is kept.
 async function sendPhoto(file?: File) {
@@ -2622,33 +2687,19 @@ async function sendPhoto(file?: File) {
   showMessage("");
   try {
     const picture = await decodePhoto(file);
-    const scale = Math.min(1, PHOTO_SIDE / Math.max(picture.width, picture.height));
-    const width = Math.max(1, Math.round(picture.width * scale));
-    const height = Math.max(1, Math.round(picture.height * scale));
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const drawing = canvas.getContext("2d");
-    if (!drawing) {
+    let canvas;
+    try {
+      if (room !== sending) return;
+      canvas = photoCanvas(document, picture, picture.width, picture.height);
+    } finally {
       picture.close();
-      throw new Error("Canvas unavailable");
     }
-    drawing.drawImage(picture, 0, 0, width, height);
-    picture.close();
-    const pixels = drawing.getImageData(0, 0, width, height).data;
-    const writer = await sending.localParticipant.streamBytes({
-      topic: PHOTO_TOPIC,
-      attributes: { width: String(width), height: String(height) },
-      destinationIdentities: [tutorIdentity],
-      totalSize: pixels.byteLength,
-    });
-    await writer.write(new Uint8Array(pixels.buffer));
-    await writer.close();
+    const stream = await streamPhoto(sending, canvas);
     if (room !== sending) return;
     const seen = await sending.localParticipant.performRpc({
       destinationIdentity: tutorIdentity,
       method: "show_photo",
-      payload: writer.info.id,
+      payload: stream,
     });
     if (seen !== "ok") throw new Error("no photo");
     if (room !== sending) return;
@@ -2662,9 +2713,11 @@ async function sendPhoto(file?: File) {
     const language = sessionLanguage();
     if (room === sending) showPassingMessage(words("photo_unseen", language), language);
   } finally {
-    showing = false;
-    $("upload-file").value = "";
-    if (room === sending) showCamera();
+    if (room === sending) {
+      showing = false;
+      $("upload-file").value = "";
+      showCamera();
+    }
   }
 }
 
@@ -2765,7 +2818,10 @@ async function join(session: Session, signal: AbortSignal, { resumed = false } =
     .on(RoomEvent.TrackUnmuted, inRoom(showCamera))
     .on(RoomEvent.Reconnecting, inRoom(() => showConnection(true)))
     .on(RoomEvent.SignalReconnecting, inRoom(() => showConnection(true)))
-    .on(RoomEvent.Reconnected, inRoom(() => showConnection(false)))
+    .on(RoomEvent.Reconnected, inRoom(() => {
+      void showConnection(false);
+      if (homeworkReady) void homework.syncReading();
+    }))
     .on(RoomEvent.Disconnected, (reason) => {
       if (room !== connectedRoom) return;
       const id = sessionId;
@@ -2809,7 +2865,7 @@ async function join(session: Session, signal: AbortSignal, { resumed = false } =
       if (room !== connectedRoom || !tutorIdentity) return Promise.reject(new Error("No active tutor"));
       return connectedRoom.localParticipant.performRpc({ destinationIdentity: tutorIdentity, method: HOMEWORK_RPC, payload: JSON.stringify(request) });
     },
-  });
+  }, resumed);
   // The tutor came and its voice never reached this page: said once, for the log.
   setTimeout(() => {
     if (room === connectedRoom && tutorCame && !tutorVoiceCame) report("no tutor voice 20 s after joining");
@@ -2832,7 +2888,9 @@ async function join(session: Session, signal: AbortSignal, { resumed = false } =
 
   // The microphone goes in now, closed: the first press finds it there. Without it the session
   // goes on by typing, and a press asks again and says what the browser answered.
-  if (wanted.mic) await ensureMicrophone(connectedRoom).catch((error) => report(`microphone not ready: ${errorText(error, "name") ?? "Error"}`));
+  if (wanted.mic) await ensureMicrophone(connectedRoom).catch((error) => {
+    if (room === connectedRoom) report(`microphone not ready: ${errorText(error, "name") ?? "Error"}`);
+  });
   if (room !== connectedRoom) return;
   try {
     await syncMicrophone();
@@ -3005,6 +3063,10 @@ function stopLobbyMicrophone(keep = false) {
 function releaseMicrophone(left?: SessionRoom | null) {
   heldMicrophone?.stop();
   heldMicrophone = null;
+  if (left && microphoneOpening?.room === left) {
+    microphoneOpening.stop();
+    microphoneOpening = null;
+  }
   left?.localParticipant.getTrackPublication(Track.Source.Microphone)?.track?.mediaStreamTrack.stop();
 }
 
@@ -3180,6 +3242,7 @@ async function askMicrophone() {
   if (joiningLobby) return;
   wanted.mic = true;
   const asked = ++lobbyAsked;
+  const visit = lobbyShown;
   stopLobbyMicrophone();
   mediaReady = false;
   micTrouble = null;
@@ -3196,16 +3259,38 @@ async function askMicrophone() {
     trouble = micProblem(errorText(error, "name"));
   }
   // Left while the browser asked, or asked again since: nothing keeps this microphone.
-  if (asked !== lobbyAsked || current() !== "a05") {
+  if (visit !== lobbyShown || asked !== lobbyAsked || current() !== "a05") {
     stream?.getTracks().forEach((track) => track.stop());
     return;
+  }
+  const audio = stream?.getAudioTracks()[0];
+  if (stream && audio?.readyState !== "live") {
+    stream.getTracks().forEach((track) => track.stop());
+    stream = null;
+    trouble = micProblem("NotFoundError");
   }
   preview = stream;
   micTrouble = trouble;
   mediaReady = !trouble;
-  if (preview) {
+  if (preview && audio) {
+    // A revoked permission or unplugged device is no longer a successful voice check.
+    // The same track may already belong to the room by the time this event arrives.
+    const lost = () => {
+      if (preview !== stream || current() !== "a05") return;
+      stopLobbyMicrophone();
+      mediaReady = false;
+      micTrouble = micProblem();
+      showPreview();
+      showCheck();
+    };
+    audio.addEventListener("ended", lost, { once: true });
     startCheck();
-    meter = startMeter(preview, null, onLobbyLevel);
+    // A locally stopped track can be ended without an event. The existing level check
+    // already runs while this preview is open, so no second polling loop is needed.
+    meter = startMeter(preview, null, (level, now) => {
+      if (audio.readyState === "ended") lost();
+      else onLobbyLevel(level, now);
+    });
     if (!meter) check = null;
   }
   showPreview();
@@ -3475,6 +3560,7 @@ function teardown({ quiet = false } = {}) {
   turnGeneration += 1;
   connectionLost = false;
   closingTurn = false;
+  talkStarted = Promise.resolve(false);
   if (!quiet) play(goodbye);
   clearInterval(clock);
   clearTimeout(tutorTimer);
@@ -3555,6 +3641,8 @@ function forgetWords() {
   lines.clear();
   heldLines = [];
   for (const id of ["typed", "answer-text", "upload-file"] as const) $(id).value = "";
+  $("type-send").disabled = false;
+  $("answer-send").disabled = false;
   $("explanation-text").value = "";
   for (const id of ["card-title", "card-statement", "card-help"]) $(id).textContent = "";
   $("route").replaceChildren();
@@ -3792,15 +3880,17 @@ async function startSession(signal: AbortSignal) {
       // Every place is taken for now. Said here, on A05, which stays as it is:
       // what was chosen for the session, the microphone and the camera are
       // kept, and the same button sends the same request in a few minutes.
-      if (body.error === "service_full") {
+      if (body?.error === "service_full") {
         if (!signal.aborted) showMessage(recoveryText("service_full"), "error", sessionLanguage());
         return;
       }
-      throw new Error(startError(body) ?? body.message ?? t("session.start_failed"));
+      if (!signal.aborted) joinFailed((body && startError(body)) || t("session.start_failed"));
+      return;
     }
     const body: Session = await response.json();
-    createdId = body.session_id;
+    createdId = typeof body?.session_id === "string" ? body.session_id : undefined;
     if (signal.aborted) return;
+    if (!joinable(body)) return joinFailed(t("session.start_failed"));
     // The session takes the microphone checked here; the camera opens only when the child asks.
     stopPreview(true);
     await join(body, signal);
@@ -3809,7 +3899,7 @@ async function startSession(signal: AbortSignal) {
     joinFailed(
       !navigator.onLine
         ? t("session.offline")
-        : errorText(error, "name") === "NotAllowedError" ? t("session.mic_blocked") : (errorText(error, "message") ?? t("session.start_failed")),
+        : errorText(error, "name") === "NotAllowedError" ? t("session.mic_blocked") : t("session.start_failed"),
     );
   } finally {
     if (signal.aborted && createdId) await sessionAction("end", { session_id: createdId }).catch(() => {});
@@ -3880,29 +3970,31 @@ async function resumeSession(signal: AbortSignal) {
 
 $("mic").addEventListener("click", async () => {
   const activeRoom = room;
-  if (!activeRoom || !tutorReady) return;
-  wanted.mic = !wanted.mic;
-  setRound($("mic"), wanted.mic);
-  setTutorState();
-  if (manualTurns) {
-    if (!wanted.mic) await stopTalking("cancel_turn");
-    // Turned on with a click: the browser is asked now, not in the middle of the first press,
-    // which says what it answered if this fails.
-    else await ensureMicrophone(activeRoom).catch(() => undefined);
-    showTalk();
-  } else {
-    $("mic").disabled = true;
-    try {
-      await syncMicrophone();
-    } catch (error) {
-      if (room !== activeRoom) return;
-      wanted.mic = false;
-      setRound($("mic"), false);
-      setTutorState();
-      const language = sessionLanguage();
-      showMessage(words(micProblem(errorText(error, "name")), language), "error", language);
-    } finally {
-      if (room === activeRoom) $("mic").disabled = false;
+  const button = $("mic");
+  if (!activeRoom || !tutorReady || button.disabled) return;
+  button.disabled = true;
+  const enable = !wanted.mic;
+  try {
+    // From typing, wait for a live microphone before offering the hold-to-talk button.
+    if (manualTurns && enable) await ensureMicrophone(activeRoom);
+    if (room !== activeRoom || !tutorReady) return;
+    wanted.mic = enable;
+    if (!manualTurns) await syncMicrophone();
+    else if (!enable) await stopTalking("cancel_turn");
+    if (room !== activeRoom) return;
+    const language = sessionLanguage();
+    if (enable && ["mic_permission", "mic_missing", "mic_busy", "mic_unavailable"].some(key => message.textContent === words(key, language))) showMessage("");
+  } catch (error) {
+    if (room !== activeRoom) return;
+    wanted.mic = false;
+    const language = sessionLanguage();
+    const problem = micProblem(errorText(error, "name"));
+    showPassingMessage(words(problem === "mic_blocked" ? "mic_permission" : problem, language), language);
+  } finally {
+    if (room === activeRoom) {
+      button.disabled = false;
+      setRound(button, wanted.mic);
+      showTalk();
     }
   }
 });
@@ -3959,8 +4051,15 @@ $("cam-send").addEventListener("click", async () => {
   if (!homeworkReady || !aiming || showing) return showWork();
   const joined = room;
   const video = $("camera") as HTMLVideoElement;
-  if (!joined || !video.videoWidth || !video.videoHeight) return;
-  const still = photoCanvas(document, video, video.videoWidth, video.videoHeight);
+  if (!joined || !aimTrack || !cameraHasFrame()) return;
+  let still;
+  try {
+    still = photoCanvas(document, video, video.videoWidth, video.videoHeight);
+  } catch (error) {
+    await stopAiming();
+    if (room === joined) cameraTrouble(errorText(error, "name"));
+    return;
+  }
   await stopAiming();
   if (room === joined) homework.fromCamera(still);
 });

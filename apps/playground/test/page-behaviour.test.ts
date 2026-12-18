@@ -67,9 +67,10 @@ type Recovery = { session_id: string };
 // --- Starting and carrying on a session from A05 -----------------------------------------------
 
 /** startSession and resumeSession with a platform the test answers; `events` is what they did, in order. */
-function lobby({ purpose = true, recoverable = null, answer = { ok: true, body: { session_id: "s1", token: "fixture" } }, closing }: {
+const joinDetails = { session_id: "s1", token: "fixture", serverUrl: "wss://example.invalid", expiresInSeconds: 60 };
+function lobby({ purpose = true, recoverable = null, answer = { ok: true, body: joinDetails }, closing }: {
   purpose?: boolean; recoverable?: Recovery | null; closing?: () => Promise<void>;
-  answer?: { ok: boolean; body: { session_id: string; token: string } | { error: string } };
+  answer?: { ok: boolean; body: unknown };
 } = {}) {
   const events: string[] = [];
   const $ = elements();
@@ -110,7 +111,7 @@ function lobby({ purpose = true, recoverable = null, answer = { ok: true, body: 
     endedMessage,
     endedOptions: () => ({}),
   };
-  const actions: { startSession(signal: AbortSignal): Promise<void>; resumeSession(signal: AbortSignal): Promise<void> } = runInNewContext(`${functionsSource(app, ["errorText", "startSession", "resumeSession"])}\n({ startSession, resumeSession })`, state);
+  const actions: { startSession(signal: AbortSignal): Promise<void>; resumeSession(signal: AbortSignal): Promise<void> } = runInNewContext(`${functionsSource(app, ["errorText", "joinable", "startSession", "resumeSession"])}\n({ startSession, resumeSession })`, state);
   return { state, events, $, ...actions };
 }
 
@@ -149,6 +150,46 @@ test("a close that takes a moment is not a silent wait: A05's status line says �
   assert.equal(said, recoveryMessage("checking_title", "es"));
   assert.equal(page.$("recovery-note").textContent, "", "and the line is emptied once it has closed");
   assert.ok(page.events.includes("fetch api/session"));
+});
+
+// #273, #553. The browser and the platform speak through the page's own translated words.
+test("a broken start never opens a room or shows the platform's internal message", async () => {
+  for (const answer of [
+    { ok: false, body: { error: "platform", message: "upstream synthetic detail" } },
+    { ok: true, body: null }, { ok: true, body: {} }, { ok: true, body: { ...joinDetails, token: "" } },
+    { ok: true, body: { ...joinDetails, expiresInSeconds: 0 } },
+  ]) {
+    const { events, startSession } = lobby({ answer });
+    await startSession(new AbortController().signal);
+    assert.deepEqual(events, ["closed", "fetch api/session", `joinFailed ${t("session.start_failed")}`]);
+  }
+});
+
+test("only a valid reply can reopen a room or confirm it was closed", async () => {
+  for (const language of ["es", "en"]) {
+    let reply: unknown;
+    const action = runInNewContext(`${functionsSource(app, ["joinable", "sessionAction"])}\nsessionAction`, {
+      recoveryText: (key: string) => recoveryMessage(key, language),
+      fetch: async () => ({ ok: true, json: async () => reply }),
+    });
+    const body = { session_id: "s1" };
+    for (reply of [null, false, "upstream detail", {}, [], { token: "fixture" }, { available: true }]) {
+      for (const name of ["end", "resume"]) {
+        await assert.rejects(action(name, body), { message: recoveryMessage("failed", language) });
+      }
+    }
+    reply = { error: "session_active", message: "upstream detail" };
+    await assert.rejects(action("resume", body), { message: recoveryMessage("session_active", language) });
+    reply = { ...joinDetails, session_id: "other" };
+    await assert.rejects(action("resume", body), { message: recoveryMessage("failed", language) });
+    reply = joinDetails;
+    assert.equal(await action("resume", body), reply);
+    reply = { available: false };
+    assert.equal(await action("resume", body), reply);
+    assert.equal(await action("end", body), reply);
+    reply = { ended: true };
+    assert.equal(await action("end", body), reply);
+  }
 });
 
 test("a full service is said on the lobby, which stays as it is: the preview is kept and no room is joined", async () => {
@@ -808,6 +849,45 @@ test("A05's status line is never hidden, only empty, so a screen reader hears th
   assert.deepEqual([$("pets").hidden, $("lobby-check").hidden], [true, true]);
 });
 
+// Regressions from #547 and #676. A late failure belongs to the room that sent the words.
+test("a late chat failure leaves the next room's draft and send button alone", async () => {
+  const $ = elements();
+  const messages: string[] = [];
+  const state = {
+    $, room: { localParticipant: { sendText: async () => { throw new Error("disconnected"); } } },
+    CHAT_TOPIC: "lk.chat", choicesNow: null, boardQuestion: null, progressiveBoard: null,
+    words, sessionLanguage: () => "es", showMessage: (text: string) => messages.push(text),
+  };
+  const sendDraft = runInNewContext(`${functionsSource(app, ["sendTyped", "sendDraft"])}\nsendDraft`, state);
+  const sent = sendDraft("once");
+  assert.equal($("type-send").disabled, true);
+  state.room = { ...state.room };
+  assert.equal(await sent, false);
+  assert.equal($("type-send").disabled, true);
+  assert.deepEqual(messages, []);
+});
+
+test("an exercise submits only once and a late failure cannot interrupt another session", async () => {
+  const $ = elements();
+  const messages: string[] = [];
+  let attempts = 0;
+  const state = {
+    $, sessionId: "first", cardWaiting: false, cardOnScreen: { asks_answer: true }, progressiveBoard: null,
+    engineCall: async () => { attempts++; throw new Error("offline"); },
+    wordsIn, sessionLanguage: () => "es", showMessage: (text: string) => messages.push(text),
+  };
+  runInNewContext(statementSource(app, '$("answer").addEventListener("submit"'), state);
+  $("answer-text").value = "3/8";
+  const submit = $("answer").listeners.submit as unknown as (event: { preventDefault(): void }) => Promise<void>;
+  const first = submit({ preventDefault() {} });
+  const again = submit({ preventDefault() {} });
+  assert.equal(attempts, 1);
+  state.sessionId = "second";
+  await Promise.all([first, again]);
+  assert.equal($("answer-send").disabled, true);
+  assert.deepEqual(messages, [""]);
+});
+
 // --- Forgetting -------------------------------------------------------------------------------
 
 test("a session's words go with it: the conversation, the card and every field of the session are emptied", () => {
@@ -824,10 +904,13 @@ test("a session's words go with it: the conversation, the card and every field o
   const fields = [...session.matchAll(/<(?:input|textarea)\b[^>]*\bid="([^"]+)"/g)].map(([, id]) => id);
   assert.ok(fields.includes("typed") && fields.includes("upload-file"));
   for (const id of fields) $(id).value = "words of the session";
+  $("type-send").disabled = $("answer-send").disabled = true;
   $("board-width").min = "1";
   for (const id of ["card-title", "card-statement", "card-help"]) $(id).textContent = "an exercise";
   const { forgetWords } = runInNewContext(`${functionSource(app, "forgetWords")}\n({ forgetWords })`, state);
   forgetWords();
+  assert.equal($("type-send").disabled, false);
+  assert.equal($("answer-send").disabled, false);
   for (const id of fields) assert.ok(["", $(id).min].includes($(id).value), `#${id} is emptied`);
   for (const id of ["card-title", "card-statement", "card-help"]) assert.equal($(id).textContent, "", id);
   for (const id of ["transcript", "route"]) assert.equal($(id).cleared, 1, id);
@@ -858,6 +941,7 @@ test("the home reads the family's account again each time it shows: a closed sig
     const events: string[] = [];
     let account = drawn;
     const state = {
+      homeVisit: 1,
       call: async () => {
         if (latest instanceof Error) throw latest;
         return latest;
@@ -882,6 +966,42 @@ test("the home reads the family's account again each time it shows: a closed sig
   assert.deepEqual(await run({ signed_in: true, name: "Ana", students: [] }), [true, ["set"]]);
   assert.deepEqual(await run({ signed_in: true, name: "Ana", students: [{ id: "s", name: "Example A" }] }), [true, ["set", "draw"]]);
   assert.deepEqual(await run({ signed_in: true }, { screen: "a02" }), [false, []]);
+});
+
+// Regression: #671. Going away and back meant the screen was "home" again even though
+// an older visit's account and session checks still belonged to a different family.
+test("late account, sign-out and recovery responses cannot change a newer visit to home", async () => {
+  for (const old of [{ signed_in: false }, { signed_in: true, students: [] }, new Error("offline")]) {
+    const events: string[] = [];
+    const reply = Promise.withResolvers<void>();
+    const state = {
+      homeVisit: 1, studyChoice: 0, resumable: null as string | null, opened: "old-link",
+      getAccount: () => ({ signed_in: true, name: "New" }), current: () => "home",
+      call: async (path: string) => {
+        await reply.promise;
+        if (path === "api/session/recovery") return { available: true, session_id: "old-link", student_id: "old" };
+        if (old instanceof Error) throw old;
+        return old;
+      },
+      landing: () => "p01", sessionClosed: () => "closed",
+      drawHome: () => events.push("draw"), setAccount: () => events.push("set"),
+      study: () => events.push("study"), readdress: () => events.push("address"), go: () => events.push("go"),
+    };
+    const actions: { readAgain(): Promise<boolean>; findResumable(): Promise<void> } = runInNewContext(
+      functionSource(home, "readAgain") + "\n" + functionSource(home, "findResumable") + "\n({ readAgain, findResumable })", state,
+    );
+    const refresh = actions.readAgain();
+    const recovery = actions.findResumable();
+    state.homeVisit += 2;
+    state.opened = "new-link";
+    state.resumable = "next";
+    reply.resolve();
+    await recovery;
+    assert.equal(await refresh, false);
+    assert.equal(state.opened, "new-link");
+    assert.equal(state.resumable, "next");
+    assert.deepEqual(events, []);
+  }
 });
 
 test("a tile on A04 («No lo sé» among them) is an answer, and a platform that keeps no subjects asks nothing (D22)", () => {
