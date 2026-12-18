@@ -18,7 +18,12 @@ prefers an explicit `?lang=`, then the saved choice and the browser preference.
 The sign-in request uses the interface language. The student's session
 language controls child-facing screens and speech. Translation keys live in
 `web/src/words/` and `test/i18n.test.ts` checks parity. Both languages share
-documentation fragments such as `/docs?lang=en#developers`.
+documentation fragments such as `/docs?lang=en#developers`. The family
+guide, documentation and activity links keep that language on the way back
+to Aule. An explicit `?lang=en` also selects the English link preview and
+installation manifest before any JavaScript runs. The picker updates the
+manifest and build labels in place. Both installations use the same start
+address so opening Aule still respects the family's saved choice.
 
 ### The family's pages
 

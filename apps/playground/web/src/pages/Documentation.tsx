@@ -26,7 +26,7 @@ export function Documentation() {
         <a className={documentationStyles.docsSkip} href="#article" data-i18n="docs.skip">Saltar al contenido</a>
         <header className="docs-header">
           <div className={documentationStyles.docsHeaderInner}>
-            <a className={documentationStyles.docsBrand} href="docs" data-docs-link="">
+            <a className={documentationStyles.docsBrand} href="docs" data-language-link="">
               <img src="aule-logo.svg" alt="Aule" width="81" height="40" />
               <span data-i18n="docs.brand">Documentación</span>
               <span className={documentationStyles.docsBrandShort} aria-hidden="true">Docs</span>
@@ -38,7 +38,7 @@ export function Documentation() {
             </button>
             <div className={documentationStyles.docsHeaderActions}>
               <div className="language" data-language="" hidden></div>
-              <a className={documentationStyles.docsHome} href="./" data-docs-link=""><span data-i18n="docs.home">Abrir Aule</span><span aria-hidden="true">→</span></a>
+              <a className={documentationStyles.docsHome} href="./" data-language-link=""><span data-i18n="docs.home">Abrir Aule</span><span aria-hidden="true">→</span></a>
             </div>
           </div>
         </header>
@@ -49,9 +49,9 @@ export function Documentation() {
           <div className="docs-navigation" id="docs-navigation">
             <nav className={documentationStyles.docsLibrary} aria-labelledby="explore-label">
               <h2 id="explore-label" data-i18n="docs.browse">Explorar</h2>
-              <a href="docs" aria-current="page" data-docs-link="" data-i18n="docs.overview">Cómo usar Aule</a>
+              <a href="docs" aria-current="page" data-language-link="" data-i18n="docs.overview">Cómo usar Aule</a>
               <a href="guia" data-family-guide="" data-i18n="docs.families">Guía para familias</a>
-              <a href="resources" data-docs-link="" data-i18n="docs.resources">Actividades de fracciones</a>
+              <a href="resources" data-language-link="" data-i18n="docs.resources">Actividades de fracciones</a>
             </nav>
             <nav className={documentationStyles.contents} aria-labelledby="contents-label">
               <h2 id="contents-label" data-i18n="docs.contents">En esta página</h2>
@@ -87,7 +87,7 @@ export function Documentation() {
               <p data-i18n="docs.draw">Cuando Aule dibuje una figura, toca la parte que te interesa y pregunta por ella. Si estás comparando dos rectángulos, mueve el ancho para ver cómo cambia la forma con el mismo perímetro.</p>
               <p data-i18n="docs.board_review">Para volver a un paso de la pizarra, toca «Herramientas» y luego «Repetir»: las flechas te llevan al paso, y puedes reproducir la explicación o preguntarle a Aule por ese dibujo. «Agrandar» lo muestra más grande. Para guardar los pasos y sus explicaciones, toca «Imprimir» antes de terminar la sesión.</p>
               <p data-i18n="docs.photo">Para consultar un ejercicio en papel, toca «Herramientas» y luego «Cámara», y elige si tomas la foto con este equipo o con tu celular. Encuadra la página y toca «Listo» cuando quieras mostrársela a Aule. «Cancelar» cierra la cámara.</p>
-              <a href="resources" data-docs-link="" data-i18n="docs.practice">Abrir una actividad de fracciones</a>
+              <a href="resources" data-language-link="" data-i18n="docs.practice">Abrir una actividad de fracciones</a>
             </section>
             <section aria-labelledby="progress">
               <h2 id="progress" tabIndex={-1} data-i18n="docs.progress">Resúmenes del alumno</h2>

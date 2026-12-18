@@ -27,7 +27,7 @@ export function Footer({ language = "es", session = false, translated = session 
       <a href="https://meetaule.com/legal/privacy" data-i18n={translated ? "footer.privacy" : undefined}>{wordsIn(language, "footer.privacy")}</a>
       <a href="https://meetaule.com/legal/terms" data-i18n={translated ? "footer.terms" : undefined}>{wordsIn(language, "footer.terms")}</a>
       <a href="https://meetaule.com/libro-de-reclamaciones" lang={translated || language === "en" ? "es" : undefined}>Libro de Reclamaciones</a>
-      {session && <span className={styles.builds} id="builds" lang="en">{"{{build}}"}<span id="build-engine"></span><span id="build-tutor"></span></span>}
+      {session && <span className={styles.builds} id="builds">{"{{build}}"}<span id="build-engine"></span><span id="build-tutor"></span></span>}
     </footer>
   );
 }

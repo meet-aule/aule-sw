@@ -1,4 +1,5 @@
 import { renderToString } from "preact-render-to-string";
+import { wordsIn } from "../i18n.ts";
 import css from "./Unsubscribe.module.css?inline";
 import { messages, type NoticePage } from "./notice-messages.ts";
 
@@ -20,7 +21,7 @@ function Unsubscribe({ language, page }: { language: "es" | "en"; page: NoticePa
           {page === "confirm" && (
             <form method="post">
               <input type="hidden" name="List-Unsubscribe" value="One-Click" />
-              <button>{language === "en" ? "Unsubscribe" : "Dejar de recibir avisos"}</button>
+              <button>{wordsIn(language, "footer.unsubscribe")}</button>
             </form>
           )}
         </main>

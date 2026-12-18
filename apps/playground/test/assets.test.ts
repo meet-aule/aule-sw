@@ -23,6 +23,29 @@ const YEAR = "public, max-age=31536000, immutable";
 const versionOf = (text: string, name: string) =>
   text.match(new RegExp(`${name.replace(/\./g, "\\.")}\\?v=([0-9a-f]{12})`))?.[1];
 
+// Regression from #618: a reader without JavaScript sees the link's original metadata.
+test("the shared card and installation are already in the link's language before scripts run", async () => {
+  for (const [tag, locale, card, image, description] of [
+    ["EN-gb", "en-GB", "Your child practises maths by voice.", "og-brand-en", "Your AI tutor"],
+    ["es", "es-PE", "Tu hijo practica matemática por voz.", "og-brand-es", "Tu tutor con IA"],
+    ["unknown", "es-PE", "Tu hijo practica matemática por voz.", "og-brand-es", "Tu tutor con IA"],
+  ]) {
+    const response = await fetch(`${base}/?lang=${tag}`);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    const html = await response.text();
+    assert.ok(html.includes(`property="og:description" content="${card}"`), tag);
+    assert.ok(html.includes(`property="og:image" content="https://meetaule.com/img/${image}`), tag);
+    const href = html.match(/<link rel="manifest" href="([^"]+)"/)?.[1];
+    assert.ok(href && /\.webmanifest\?v=[0-9a-f]{12}$/.test(href));
+    const download = await fetch(`${base}/${href}`);
+    assert.equal(download.headers.get("cache-control"), YEAR);
+    const manifest = await download.json();
+    assert.equal(manifest.lang, locale);
+    assert.ok(manifest.description.startsWith(description));
+    assert.ok(versionOf(JSON.stringify(manifest), "icon.svg"));
+  }
+});
+
 test("a shared activity opens without signing in and includes the editable materials' licence", async () => {
   const query = "?activity=add-fractions&lang=en";
   const redirect = await fetch(new URL("/resources/" + query, base), { redirect: "manual" });

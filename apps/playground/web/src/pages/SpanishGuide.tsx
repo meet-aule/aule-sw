@@ -13,7 +13,7 @@ export function SpanishGuide() {
       <section id="entrar" aria-labelledby="entrar-title">
         <h2 id="entrar-title"><span className={styles.guideNumber}>1</span>Cómo entrar</h2>
         <ol>
-          <li>Abre <a href="./">playground.meetaule.com/session</a> en el navegador de un celular, una tablet o una computadora.</li>
+          <li>Abre <a href="./?lang=es">playground.meetaule.com/session</a> en el navegador de un celular, una tablet o una computadora.</li>
           <li>Entra con tu cuenta de Google o con tu correo (te enviamos un código de seis dígitos). No necesitas contraseña. Si la cuenta es nueva, después de comprobar el código te pedimos tu nombre en esa misma pantalla.</li>
           <li>Da tu autorización, escribe cómo le gusta que lo llamen y elige su grado.</li>
           <li>Toca «Empezar su primera sesión». Puedes responder tres preguntas sobre sus clases u omitirlas. Cuando Aule te lo indique, pásale el dispositivo a tu hijo para que confirme su nombre.</li>
@@ -115,7 +115,7 @@ export function SpanishGuide() {
 
       <div className={styles.guideFoot}>
         <a href="resources?lang=es">Actividades abiertas de fracciones para quinto de primaria</a>
-        <a className="primary" href="./">Entrar a Aule</a>
+        <a className="primary" href="./?lang=es">Entrar a Aule</a>
         <p>¿Dudas? Escríbenos a <a href="mailto:support@meetaule.com">support@meetaule.com</a>.</p>
         <p className={styles.guideNote}>
           Esta página no usa cookies de publicidad. Si llegaste por un enlace de invitación, una cookie propia lo
