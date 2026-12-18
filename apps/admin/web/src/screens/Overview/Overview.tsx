@@ -1,16 +1,16 @@
 // «Resumen», the team's overview: how Aule is used and what it costs, how
-// many families there are, and the pilot's four numbers. The families
+// many families there are, and the pilot's numbers. The families
 // themselves, with their plans, are on «Familias». The console signs the team
 // in; the platform decides who is on the team on every call.
 
 import { useEffect, useState } from "react";
 
 import { get, reason } from "../../api.ts";
-import { Build, Message, Page, cx, panel } from "../../components/Page/Page.tsx";
+import { Build, Message, Page, panel } from "../../components/Page/Page.tsx";
 import { text } from "../../labels.ts";
 import { familiesPath, ui } from "../../language.ts";
 import styles from "./Overview.module.css";
-import { type Counts, type Weekly, byWeek, bySource, childFigures, outOf, share, transferFigures, weekLabel, zoneLabel } from "./pilot.ts";
+import { type Counts, type Weekly, byWeek, bySource, childFigures, outcomeTotals, outOf, share, transferFigures, weekLabel, zoneLabel } from "./pilot.ts";
 
 /** A figure in a box: [its label, its value]. */
 type Figure = [string, string | number];
@@ -45,12 +45,14 @@ type Shown = {
 type Pilot = {
   zone: string;
   figures: Figure[];
+  outcomes: Figure[];
   transfer: Figure[];
   /** A week's total, in bold, then a line per link when its families came by more than one. */
-  weeks: { total: boolean; cells: string[] }[];
-  sources: string[][];
+  weeks: PilotRow[];
+  sources: PilotRow[];
   said: string;
 };
+type PilotRow = { total?: boolean; cells: string[] };
 
 const money = (value: unknown) => (typeof value === "number" ? value.toFixed(2) : "");
 
@@ -94,37 +96,48 @@ function overview(metrics: Daily, familiesTotal: unknown): Shown {
 // when its families came by more than one; then each link over all the weeks.
 const NO_LINK = ui.noLink;
 
-function pilotCells(line: Counts, hasProfileCounts: boolean): string[] {
+function pilotCells(line: Counts, hasProfileCounts: boolean, verified: boolean): string[] {
   return [
     String(line.families),
     hasProfileCounts ? share(line.with_profile, line.families, ui) : "—",
     share(line.started, line.families, ui),
     outOf(line.repeated, line.week1_over, ui),
     outOf(line.week4, line.week4_over, ui),
-    outOf(line.paying, line.week1_over, ui),
+    ...(verified
+      ? [share(line.trial_completed, line.families, ui), share(line.paid, line.families, ui), outOf(line.renewed, line.first_month_over, ui)]
+      : [outOf(line.paying, line.week1_over, ui)]),
   ];
 }
 
 function pilot(weekly: Weekly): Pilot {
   const cohorts = weekly.cohorts ?? [];
   const hasProfileCounts = cohorts.every((line) => Number.isInteger(line.with_profile));
+  const totals = outcomeTotals(cohorts);
+  const cells = (line: Counts) => pilotCells(line, hasProfileCounts, totals !== null);
   return {
     zone: zoneLabel(weekly.timezone_offset_minutes, ui),
     // The children back within a week, and how much a child talks in a session.
     figures: childFigures(weekly, ui),
+    outcomes: totals
+      ? [
+          [ui.trialCompleted, outOf(totals.trial_completed, totals.families, ui)],
+          [ui.purchased, outOf(totals.paid, totals.families, ui)],
+          [ui.renewed, outOf(totals.renewed, totals.first_month_over, ui)],
+        ]
+      : [],
     transfer: transferFigures(weekly.fraction_transfer, ui),
     weeks: byWeek(cohorts).flatMap((week) => {
       // A week whose families all came the same way names it on its own line.
       const [only, ...others] = week.sources;
       const split = others.length > 0;
-      const name = split ? "todos" : only ? (only.source ?? NO_LINK) : NO_LINK;
+      const name = split ? ui.allSources : (only?.source ?? NO_LINK);
       const lines = split ? week.sources : [];
       return [
-        { total: true, cells: [weekLabel(week.week, ui), name, ...pilotCells(week.total, hasProfileCounts)] },
-        ...lines.map((line) => ({ total: false, cells: ["", line.source ?? NO_LINK, ...pilotCells(line, hasProfileCounts)] })),
+        { total: true, cells: [weekLabel(week.week, ui), name, ...cells(week.total)] },
+        ...lines.map((line) => ({ total: false, cells: ["", line.source ?? NO_LINK, ...cells(line)] })),
       ];
     }),
-    sources: bySource(cohorts).map((line) => [line.source ?? NO_LINK, ...pilotCells(line, hasProfileCounts)]),
+    sources: bySource(cohorts).map((line) => ({ cells: [line.source ?? NO_LINK, ...cells(line)] })),
     said: cohorts.length ? "" : ui.noWeeklyFamilies,
   };
 }
@@ -149,16 +162,33 @@ function Figures({ id, figures }: { id: string; figures: Figure[] }) {
   );
 }
 
-/** A row of the pilot's tables: its link's code whole on one line. */
-function PilotRow({ cells, total, link }: { cells: string[]; total?: boolean; link: number }) {
+function PilotTable({ id, rows, verified }: { id: "weeks" | "sources"; rows: PilotRow[]; verified: boolean }) {
+  const weeks = id === "weeks";
+  const columns = [
+    ...(weeks ? [ui.week] : []),
+    ui.source, ui.families, ui.withStudent, ui.started, ui.returned, ui.weekFour,
+    ...(verified ? [ui.trialCompleted, ui.purchased, ui.renewed] : [ui.legacyAccess]),
+  ];
   return (
-    <tr className={total ? styles.week : undefined}>
-      {cells.map((cell, index) => (
-        <td key={index} className={index === link ? panel.code : undefined}>
-          {cell}
-        </td>
-      ))}
-    </tr>
+    <>
+      <h3 id={`${id}-title`}>{weeks ? ui.byWeek : ui.byLink}</h3>
+      <div className={panel.scroll} tabIndex={0} role="region" aria-labelledby={`${id}-title`}>
+        <table className={styles.pilot}>
+          <thead>
+            <tr>{columns.map((label) => <th scope="col" key={label}>{label}</th>)}</tr>
+          </thead>
+          <tbody id={id}>
+            {rows.map(({ total, cells }, index) => (
+              <tr className={total ? styles.week : undefined} key={index}>
+                {cells.map((cell, column) => (
+                  <td key={column} className={column === (weeks ? 1 : 0) ? panel.code : undefined}>{cell}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 
@@ -188,7 +218,7 @@ export function Overview() {
         },
         (error: unknown) => {
           if (!current || reason(error) === "signed_out") return;
-          setNumbers({ zone: ui.peruTime, figures: [], transfer: [], weeks: [], sources: [], said: ui.pilotError });
+          setNumbers({ zone: ui.peruTime, figures: [], outcomes: [], transfer: [], weeks: [], sources: [], said: ui.pilotError });
         },
       );
       // The panel works without this line: a failure leaves it out.
@@ -207,6 +237,8 @@ export function Overview() {
   }, []);
 
   const costs = shown?.costs ?? null;
+  const outcomes = numbers?.outcomes ?? [];
+  const verified = outcomes.length > 0;
   return (
     <Page title={ui.overviewTitle} current="/" header={<Build text={build} />}>
       <Message text={message} role="alert" />
@@ -258,15 +290,14 @@ export function Overview() {
         </p>
       </section>
 
-      {/* The pilot's four numbers per week of sign-up and per link (pilot.ts). */}
-      <section id="pilot" hidden={!numbers} aria-labelledby="pilot-title">
+      <section id="pilot" className={styles.cohorts} hidden={!numbers} aria-labelledby="pilot-title">
         <h2 id="pilot-title">{ui.pilotTitle}</h2>
         <p className={panel.lead}>
           {ui.registrationGroups}<code>?src=</code>{ui.weekStart}{" "}
           <span id="pilot-zone">{numbers?.zone ?? ui.peruTime}</span>{ui.excludeTeam}
         </p>
         <Message id="pilot-message" text={numbers?.said ?? ""} />
-        {/* Two figures about the children of the weeks shown (pilot.ts childFigures). */}
+        {verified && <Figures id="outcome-figures" figures={outcomes} />}
         <Figures id="pilot-figures" figures={numbers?.figures ?? []} />
         <section id="fraction-transfer" hidden={!numbers?.transfer.length} aria-labelledby="transfer-title">
           <h3 id="transfer-title">{ui.fractionsLater}</h3>
@@ -275,58 +306,29 @@ export function Overview() {
           </p>
           <Figures id="transfer-figures" figures={numbers?.transfer ?? []} />
         </section>
-        <div className={panel.scroll}>
-          <table className={styles.pilot}>
-            <thead>
-              <tr>
-                <th>{ui.week}</th>
-                <th>{ui.source}</th>
-                <th>{ui.families}</th>
-                <th>{ui.withStudent}</th>
-                <th>{ui.started}</th>
-                <th>{ui.returned}</th>
-                <th>{ui.weekFour}</th>
-                <th>{ui.paying}</th>
-              </tr>
-            </thead>
-            <tbody id="weeks">
-              {numbers?.weeks.map((row, index) => (
-                <PilotRow key={index} cells={row.cells} total={row.total} link={1} />
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <h3>{ui.byLink}</h3>
-        <div className={panel.scroll}>
-          <table className={styles.pilot}>
-            <thead>
-              <tr>
-                <th>{ui.source}</th>
-                <th>{ui.families}</th>
-                <th>{ui.withStudent}</th>
-                <th>{ui.started}</th>
-                <th>{ui.returned}</th>
-                <th>{ui.weekFour}</th>
-                <th>{ui.paying}</th>
-              </tr>
-            </thead>
-            <tbody id="sources">
-              {numbers?.sources.map((cells, index) => (
-                <PilotRow key={index} cells={cells} link={0} />
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <ul className={cx(panel.notes, styles.definitions)}>
-          <li><b>{ui.withStudent}</b> {ui.withStudentHelp}</li>
-          <li><b>{ui.started}</b> {ui.startedHelp}</li>
-          <li><b>{ui.returned}</b> {ui.returnedHelp}</li>
-          <li><b>{ui.weekFour}</b> {ui.weekFourHelp}</li>
-          <li><b>{ui.paying}</b> {ui.payingHelp}</li>
-          <li>{ui.sessionRule}</li>
-          <li><b>{ui.returnedChildrenLabel}</b> {ui.returnedChildrenHelp}</li>
-          <li><b>{ui.turnsLabel}</b> {ui.turnsHelp}</li>
-        </ul>
+        <PilotTable id="weeks" rows={numbers?.weeks ?? []} verified={verified} />
+        <PilotTable id="sources" rows={numbers?.sources ?? []} verified={verified} />
+        <details className={styles.definitions}>
+          <summary>{ui.howCounted}</summary>
+          <ul className={panel.notes}>
+            <li><b>{ui.withStudent}</b> {ui.withStudentHelp}</li>
+            <li><b>{ui.started}</b> {ui.startedHelp}</li>
+            <li><b>{ui.returned}</b> {ui.returnedHelp}</li>
+            <li><b>{ui.weekFour}</b> {ui.weekFourHelp}</li>
+            {verified ? (
+              <>
+                <li><b>{ui.trialCompleted}</b> {ui.trialHelp}</li>
+                <li><b>{ui.purchased}</b> {ui.purchaseHelp}</li>
+                <li><b>{ui.renewed}</b> {ui.renewalHelp}</li>
+              </>
+            ) : (
+              <li><b>{ui.legacyAccess}</b> {ui.legacyAccessHelp}</li>
+            )}
+            <li>{ui.sessionRule}</li>
+            <li><b>{ui.returnedChildrenLabel}</b> {ui.returnedChildrenHelp}</li>
+            <li><b>{ui.turnsLabel}</b> {ui.turnsHelp}</li>
+          </ul>
+        </details>
       </section>
     </Page>
   );

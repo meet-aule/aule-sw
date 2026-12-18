@@ -8,8 +8,24 @@
   margin: var(--space-3) 0 var(--space-6);
 }
 
+.cohorts {
+  container-type: inline-size;
+}
+
+.cohorts .figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+}
+
+@container (29rem <= width < 59rem) {
+  .cohorts .figures:has(> :nth-child(4)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .figure {
-  min-width: 140px;
+  min-width: min(140px, 100%);
+  overflow-wrap: anywhere;
   padding: var(--space-3) var(--space-4);
   border: 1.5px solid var(--line);
   border-radius: var(--radius);
@@ -31,7 +47,33 @@
 
 .pilot th,
 .pilot td {
+  font-variant-numeric: tabular-nums;
+}
+
+.pilot th {
+  vertical-align: bottom;
+  text-wrap: balance;
+}
+
+.pilot td {
   white-space: nowrap;
+}
+
+.pilot tr > :first-child:not(:empty),
+.pilot td:empty + td {
+  position: sticky;
+  inset-inline-start: 0;
+  background: var(--surface);
+  min-inline-size: 8rem;
+  max-inline-size: max(8rem, 40vw);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.definitions summary {
+  cursor: pointer;
+  padding-block: var(--space-3);
+  font-weight: 600;
 }
 
 .definitions b {

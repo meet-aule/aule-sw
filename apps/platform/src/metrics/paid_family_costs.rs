@@ -5,13 +5,13 @@ use std::collections::BTreeMap;
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, DbErr, Statement};
 use serde_json::{Value, json};
 
-use super::{Tokens, audio_costs, cents, tokens_cost};
+use super::{PAID_MONTHS, Tokens, audio_costs, cents, tokens_cost};
 
 pub(super) async fn summary(db: &DatabaseConnection, team: &str) -> Result<Value, DbErr> {
     let rows = db
         .query_all_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            include_str!("paid_family_costs.sql"),
+            format!(include_str!("paid_family_costs.sql"), PAID_MONTHS = PAID_MONTHS),
             [team.into()],
         ))
         .await?;

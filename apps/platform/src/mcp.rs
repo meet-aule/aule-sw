@@ -191,9 +191,10 @@ pub fn tools() -> Vec<Value> {
         tool(
             "metrics_weekly",
             "Weekly pilot metrics",
-            "The pilot's numbers for the families that signed up in each of the last 12 weeks, by the \
-             link code they came from (started, repeated, week 4, paying), children coming back and how \
-             much they talk. The team's own families are left out. Counts and link codes only.",
+            "Sign-ups in the last 12 weeks by week and link, session activity, trials and purchases. \
+             Use paid for confirmed tutoring purchases and renewed out of first_month_over for a \
+             consecutive second month. The legacy paying field includes gifts. Staff and developer \
+             families are excluded. Only counts, rates and link codes.",
             json!({}),
             true,
             false,

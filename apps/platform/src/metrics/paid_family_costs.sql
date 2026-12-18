@@ -1,12 +1,10 @@
 -- One receipt buys one entitlement. Renewals can overlap, so membership in a
 -- paid interval is tested with EXISTS instead of multiplying sessions.
-with periods as (
-    select s.family_id, s.starts_at, s.ends_at
-    from billing_payments p
-    join billing_checkouts b on b.id = p.checkout_id and b.kind in ('plan', 'month')
-    join subscriptions s on s.id = p.access_id and s.family_id = b.family_id
-    where p.status = 'approved' and s.plan = 'paid'
-      and s.starts_at < now() and s.ends_at > now() - interval '30 days'
+with paid_months as (
+    {PAID_MONTHS}
+), periods as (
+    select * from paid_months s
+    where s.starts_at < now() and s.ends_at > now() - interval '30 days'
       and not exists (select 1 from guardians g where g.family_id = s.family_id
                       and g.email = any(string_to_array($1, ',')))
 ), enrolled as (
@@ -51,7 +49,7 @@ with periods as (
 )
 select count(s.id) as sessions, count(*) filter (where s.measured) as measured,
        sum(s.stt_seconds) as heard, sum(s.tts_chars) as spoken,
-       coalesce(t.models, '{}'::jsonb) as tutor_models, coalesce(p.models, '{}'::jsonb) as models
+       coalesce(t.models, jsonb_build_object()) as tutor_models, coalesce(p.models, jsonb_build_object()) as models
 from enrolled e left join sessions_in_period s using (family_id)
 left join tutor_by_family t on t.family_id = e.family_id
 left join platform_by_family p on p.family_id = e.family_id

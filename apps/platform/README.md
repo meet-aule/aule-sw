@@ -669,7 +669,7 @@ their address. It is tried again while no mail at all could be sent.
 | `PUT /v1/admin/tiers/{id}` | Creates the tier or changes it, and answers with it. `id` is 1 to 32 lowercase letters, digits, `-` or `_`, starting with a letter. Body: `name` (1 to 60 characters), `price_cents` (0 to 1000000; 0 is a tier the team grants and nobody buys), `currency` (`PEN`), `minutes_per_month` (1 to 43200) and `sessions_per_week` (1 to 168), each null for no cap, `active` and `position` (0 to 1000). A field left out stays as it is, so changing one resets nothing; a new tier needs `name` and `price_cents`, and is otherwise active, first and without caps. A tier is never deleted: `active: false` retires it. A change applies to what is bought or granted from then on: a plan already paid or granted, and the renewals of a checkout, keep what they were bought with. With `paid` retired, a grant must name its `tier_id` |
 | `PUT /v1/admin/families/{id}/hearing` | `{"hearing": "deepgram"}` or `"assemblyai"`: the provider that [hears this family's sessions](#which-provider-hears-a-family), from the next one that is opened. Answers with the family's `hearing` as its page has it. `400` for any other value, `404` for a family that is not there. The log says who chose it |
 | `DELETE /v1/admin/families/{id}/hearing` | No choice: the agent's own setting again, from the next session. The same answer |
-| `GET /v1/metrics/weekly?weeks=12` | The pilot's four numbers, for the families that signed up each week (Monday to Sunday, in the configured local time) and by the link they came from: how many there are and how many `started` (a session of 10 minutes or more; one the housekeeping closed has no known length). A number that takes time counts only the families whose time for it is over, so a week still running does not read low: `repeated` (3 sessions in the 7 days from their first) out of `week1_over`, those whose 7 days are over; `week4` (a session on days 21 to 27 from their first) out of `week4_over`, those whose fourth week is over; and `paying`, out of `week1_over` too. Nobody can pay in the app yet, so a plan the team granted once a family's first 7 days were over counts as paid, even one given as a gift, unless the team ended it within a day. Sessions count as they do for the plan, and the team's own families (`AULE_ADMIN_EMAILS`) are left out. Next to the cohorts, two numbers about children rather than families, in the same weeks and from child sessions only, counted as for the plan: `children.back_in_week1`, those with a second session within 7 days of their first, out of `children.week1_over`, those whose 7 days are over, and `children.back_so_far` out of `children.with_a_session`, all whose first session falls in those weeks; and `talk.median_child_turns_per_minute`, the median of the child's turns per minute (from start to end, breaks included) over the sessions started in those weeks with a known length (one decimal, `null` when there is none), with how many `talk.sessions` that is. A turn is one the agent reported; in a session the engine runs it is anything the child sent to the engine (said, written in the chat, tapped, or typed in the answer box), counted by the platform as it comes, since the agent reports only the turns its model answered there. Counts and link codes only |
+| `GET /v1/metrics/weekly?weeks=12` | [Pilot outcomes](#pilot-outcomes) by local sign-up week and source link. Staff and developer families are excluded. |
 | `GET /v1/metrics/daily?days=14` | One object per day, newest first: sessions (started, never started, under a minute, median length, seconds to start), how the talk was shared, exercises (posed, not checkable, correct, failed, first-try rate, hints, and how many had their answer said by the tutor while still open), turns stopped by each safety gate, sessions warned and closed for not working, what the agent measured, what reached the family, and `cost_usd`: what the day's sessions cost by service (the tutor's model, speech to text, the voice, the platform's own model calls), in total and per hour of session, from the measured usage and the dated list prices in `metrics.rs`. Speech to text is the seconds the agent reports (`stt_seconds`: the audio sent to Deepgram, and for a session [heard through AssemblyAI](#which-provider-hears-a-family) the time its connection was open, which is what each bills), at Deepgram's list price a minute; AssemblyAI's is 2.7% less. Counts, rates, durations and dollars only |
 | `GET /v1/metrics/method-gaps` | What to curate next: each school method and catalog skill that a plan found no guide for, the most asked for first (200 at most): `{gaps: [{method, skill_id, skill, plans, last_at}]}`, with `skill` the catalog's name and `method` `desconocido` for children whose guardian chose none. See [The school's method](#the-schools-method). Ids, counts and dates only |
 | `POST /v1/mcp` | The [MCP server for the team's agents](#mcp-for-the-teams-agents): one JSON-RPC 2.0 message per request; a request gets one JSON answer, a notification `202` with no body. Tools give the numbers above, the families by id and figures only, tiers, grants and the closed beta. Never a name, an address or anything said |
@@ -681,6 +681,36 @@ counts those the checker marked right on the first try. Dividing it by
 `practice_resolved` gives `first_try_rate`, rounded to two decimals. A day with
 zero resolved practice exercises has zero for both counts and `null` for the rate
 and `hints_per_exercise`. The tutor's answer disclosures are counted separately.
+
+### Pilot outcomes
+
+Each family belongs to one Monday–Sunday sign-up week and one source. Sum
+counts before dividing. A zero denominator means the observation period is
+still open. The plan and pilot exclude operator sessions, sessions shorter
+than two minutes and sessions lost to a service failure.
+
+| Count | Definition | Denominator |
+|---|---|---|
+| `with_profile` | Has at least one student | `families` |
+| `started` | Completed a session of at least ten minutes | `families` |
+| `repeated` | Three sessions in the first seven days | `week1_over` |
+| `week4` | A session on days 21–27 after the first | `week4_over` |
+| `trial_completed` | Four completed sessions outside plan coverage in the first 30 days after the first session | `families` |
+| `paid` | At least one approved, positive tutoring payment with a matching paid month | `families` |
+| `renewed` | A second paid period starts exactly when the first ends | `first_month_over` |
+
+Completion requires a known session length. The pilot uses a fixed 30-day
+window even when a closed-beta grant extends a family's trial access.
+Trial and purchase shares show progress to date. Only families whose first
+paid month has ended enter the renewal rate. Device orders, refunds and
+grants are excluded from purchases.
+The legacy `paying` field includes certain grants after day seven and remains
+available for older clients. Use `paid` to measure purchases.
+
+`children` counts students whose first session falls in the reporting weeks.
+Compare `back_in_week1` with `week1_over` and `back_so_far` with
+`with_a_session`. The `talk` block reports the median student turns per
+minute, including breaks, and the number of measured sessions.
 
 ### MCP for the team's agents
 
