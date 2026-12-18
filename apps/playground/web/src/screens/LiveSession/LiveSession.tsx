@@ -277,10 +277,11 @@ export function LiveSession() {
            Figma: Botón/Compacto 191:1396 */}
       <button type="button" className="compact" id="end" hidden>Terminar</button>
       {/* Figma: SE13 ¿Terminamos por hoy? · Aparato 974:903 (Vigente · Sesión · v3): «Terminar» asks before it ends the session. */}
-      <dialog id="teacher-invite" className="end-confirm" aria-labelledby="teacher-question" aria-describedby="teacher-info teacher-permission teacher-choice">
+      <dialog id="teacher-invite" className="end-confirm" aria-labelledby="teacher-question" aria-describedby="teacher-info teacher-permission teacher-delay teacher-choice">
         <h2 className="end-confirm-title" id="teacher-question" tabIndex={-1}></h2>
         <p id="teacher-info" role="status"></p>
         <p id="teacher-permission"></p>
+        <p id="teacher-delay"></p>
         <p id="teacher-choice"></p>
         <div className="end-confirm-actions">
           <button type="button" className="ink-button quiet" id="teacher-decline"></button>

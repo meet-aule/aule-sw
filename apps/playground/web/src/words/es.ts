@@ -758,7 +758,8 @@ export default {
     intro_parent: "Tu papá o mamá recibe un resumen de lo que hacemos.",
     // The talk button, as the coach speaks of it.
     teacher_question: "¿Quieres seguir la clase con un docente de Aule?",
-    teacher_info: "Aule hará una pausa. Podrás hablar con una persona del equipo. Las voces se oyen con un pequeño retraso.",
+    teacher_info: "Aule hará una pausa mientras una persona del equipo dirige la clase.",
+    teacher_delay: "Cada frase tarda un momento en llegar.",
     teacher_permission: "El docente solo te oirá cuando mantengas pulsado el botón para hablar.",
     teacher_choice: "Puedes volver a Aule cuando quieras.",
     teacher_accept: "Aceptar",

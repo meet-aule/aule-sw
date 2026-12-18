@@ -146,6 +146,7 @@ export function setupHandoff(host: Host) {
       say($("teacher-question"), "teacher_question");
       say($("teacher-info"), "teacher_info");
       say($("teacher-permission"), "teacher_permission");
+      say($("teacher-delay"), "teacher_delay");
       say($("teacher-choice"), "teacher_choice");
       say($("teacher-decline"), "teacher_decline");
       say(accept, "teacher_accept");
