@@ -366,7 +366,6 @@ export default {
 
   nav: {
     menu: "Family menu",
-    plan: "My plan",
     label: "Family",
     home: "Home",
     billing: "Billing",
@@ -374,12 +373,6 @@ export default {
   },
 
   home: {
-    sessions_one: "{n} session left",
-    sessions_other: "{n} sessions left",
-    minutes: "{n} min left",
-    no_sessions: "No sessions left",
-    waitlist: "On the waiting list",
-    expired: "Trial ended",
     start: "Start",
     docs: "Help",
     new_tab: "(opens in a new tab)",

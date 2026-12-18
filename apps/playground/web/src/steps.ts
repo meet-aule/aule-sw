@@ -240,22 +240,6 @@ export function planLine(plan: Plan | null | undefined, lang: string = SOURCE, n
   return { text: wordsIn(lang, "plan.over", { price, includes }), open: false };
 }
 
-/** Only the usable balance belongs beside the students. Billing has the full terms. */
-export function homePlan(plan: Plan | null | undefined, lang: string) {
-  const status = planLine(plan, lang);
-  const balance = () => {
-    if (!plan || plan.plan === "team" || plan.plan === "free") return "";
-    if (plan.plan === "waitlist") return wordsIn(lang, "home.waitlist");
-    if (plan.plan === "none") return wordsIn(lang, "home.expired");
-    // A cap on minutes can block study even with weekly sessions left.
-    if (!status.open) return wordsIn(lang, "home.no_sessions");
-    if (plan.left != null) return countIn(lang, "home.sessions", plan.left);
-    if (plan.minutes_left != null) return wordsIn(lang, "home.minutes", { n: plan.minutes_left });
-    return "";
-  };
-  return { ...status, balance: balance() };
-}
-
 // The limits whose words send the family to «Pagos» to buy:
 // inside the family app they say only what happened (in-app.js).
 const BOUGHT_ON_THE_WEB = ["trial_used", "trial_over"];
