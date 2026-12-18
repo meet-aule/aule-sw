@@ -245,7 +245,7 @@ async fn classify(state: &AppState, id: Uuid, raw: &str) -> ApiResult<Option<(u3
         return Ok(None);
     }
     let dialogue = snapshot(&state.db, id).await?;
-    if dialogue.paused || dialogue.closed || dialogue.silences > 0 {
+    if dialogue.paused || dialogue.closed || dialogue.following_up || dialogue.silences > 0 {
         return Ok(None);
     }
     let Some(active) = dialogue.active.as_deref() else { return Ok(None) };
@@ -270,7 +270,13 @@ async fn classify(state: &AppState, id: Uuid, raw: &str) -> ApiResult<Option<(u3
     Ok(slot.classify(&state.intents, raw, common).await.map(|v| (dialogue.revision, v)))
 }
 
-async fn update(state: &AppState, session: &Session, said: Option<&str>, cared: bool) -> ApiResult<Turn> {
+async fn update(
+    state: &AppState,
+    session: &Session,
+    said: Option<&str>,
+    cared: bool,
+    followup: bool,
+) -> ApiResult<(Turn, bool)> {
     let program = program(state)?;
     let interpretation = match said {
         Some(raw) if !cared => classify(state, session.id, raw).await?,
@@ -316,7 +322,7 @@ async fn update(state: &AppState, session: &Session, said: Option<&str>, cared: 
         || said.is_some_and(|raw| program.common.intent(&normalizar(raw)) == Some("parar"))
         || care(&db, session.id).await?;
     let out = if stopped {
-        runner.answer("", None, true)
+        runner.answer("", None, true, false)
     } else if runner.dialogue.revision == 0 {
         // Speech before the first opening answers no question.
         runner.opening()
@@ -327,7 +333,7 @@ async fn update(state: &AppState, session: &Session, said: Option<&str>, cared: 
         if !text.trim().is_empty() && !runner.dialogue.closed {
             super::super::count_child_turn(&db, session.id, text, None).await?;
         }
-        runner.answer(text, interpretation.map(|(_, id)| id), false)
+        runner.answer(text, interpretation.map(|(_, id)| id), false, followup)
     } else {
         runner.opening()
     };
@@ -382,7 +388,7 @@ async fn update(state: &AppState, session: &Session, said: Option<&str>, cared: 
     if let Some(name) = named {
         check_pet_name(state, session.id, name);
     }
-    Ok(out)
+    Ok((out, runner.progress.phase == Phase::Rapport && !runner.dialogue.paused && !runner.dialogue.closed))
 }
 
 /// Reads the pet's name with the platform's readers of a child's name
@@ -437,11 +443,23 @@ async fn keep_name_check(db: &DatabaseConnection, id: Uuid, name: &str, verdict:
 }
 
 pub(crate) async fn open(state: &AppState, session: &Session) -> ApiResult<Value> {
-    Ok(update(state, session, None, false).await?.script())
+    let (out, rapport) = update(state, session, None, false, false).await?;
+    let mut reply = out.script();
+    reply["rapport"] = json!(rapport);
+    Ok(reply)
 }
 
-pub(crate) async fn said(state: &AppState, session: &Session, raw: &str, cared: bool) -> ApiResult<Value> {
-    Ok(update(state, session, Some(raw), cared).await?.reply())
+pub(crate) async fn said(
+    state: &AppState,
+    session: &Session,
+    raw: &str,
+    cared: bool,
+    followup: bool,
+) -> ApiResult<Value> {
+    let (out, rapport) = update(state, session, Some(raw), cared, followup).await?;
+    let mut reply = out.reply();
+    reply["rapport"] = json!(rapport);
+    Ok(reply)
 }
 
 pub(crate) async fn step(state: &AppState, session: &Session) -> ApiResult<Value> {

@@ -191,6 +191,7 @@ class Platform:
         self._memory_revision = 0
         self._forget_plan = False
         self.instructions_without_plan = ""
+        self.rapport = False
         self._wake = asyncio.Event()
         # The plan, when the platform sends it after the session began; and
         # whether the tutor already has it.
@@ -323,6 +324,7 @@ class Platform:
                 and len(opening.lines) == len(script["lines"])
             )
             self._opening = opening if opening is not None and valid else _meeting_unavailable()
+            self.rapport = valid and isinstance(script, dict) and script.get("rapport") is True
             return ""
         elif answer.get("skill_practice") is True:
             self._scripted = True
@@ -439,6 +441,8 @@ class Platform:
             body["revision"] = self._practice_revision
         if (self._meeting or self.practicing) and self._cared:
             body["cared"] = True
+        elif self.rapport:
+            body["rapport_followup"] = True
         if self._progressive_board and not self._meeting:
             body["board"] = True
         answer = await self._call("POST", "/v1/agent/session/said", body, CHECK_TIMEOUT_SECONDS)
@@ -459,7 +463,12 @@ class Platform:
                 and (written.converse not in Stage or written.lines or written.closed)
             )
         ):
+            self.rapport = False
             return _meeting_unavailable()
+        if self._meeting and isinstance(answer, dict):
+            self.rapport = (
+                answer.get("rapport") is True and written is not None and not written.closed
+            )
         return written
 
     async def homework(self, report: Reading) -> Reply | None:

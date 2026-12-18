@@ -8791,7 +8791,9 @@ impl Pupil<'_> {
             .unwrap()
             .keys()
             .map(String::as_str)
-            .filter(|field| !["awaits", "right"].contains(field) && (!board || *field != "board_help"))
+            .filter(|field| {
+                !["awaits", "right", "rapport"].contains(field) && (!board || *field != "board_help")
+            })
             .collect();
         assert_eq!(fields, ["closed", "converse", "lines"], "{response}");
         assert!(response.get("awaits").is_none_or(|awaits| awaits == "homework_photo"), "{response}");

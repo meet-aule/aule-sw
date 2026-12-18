@@ -260,3 +260,16 @@ bridge (when the deployment sets `AULE_DEVICE_WEBSOCKET_URL`) and clears any
 saved `token`. To talk, the device asks `/ota/session` for a session and opens
 that WebSocket with the session's `token` as `Authorization: Bearer <token>`,
 held in memory only.
+
+### First meeting conversation
+
+A voice worker that supports conversational follow-ups sends
+`{"said":"I drew a little dragon with paper wings.","rapport_followup":true}`
+to `POST /v1/agent/session/said`. A response
+`{"lines":[],"converse":"rapport_followup","closed":false,"rapport":true}`
+grants one brief follow-up about the student's current answer. The answer to
+that follow-up does not populate a scripted slot. The engine then returns to
+its pending question, or handles a request to skip, pause or stop. The
+optional reply boolean `rapport` lets the worker use shorter silence prompts
+only while getting to know the student. Without opt-in, the engine sends its
+scripted lines as before.

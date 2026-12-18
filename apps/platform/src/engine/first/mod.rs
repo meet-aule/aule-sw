@@ -332,6 +332,7 @@ impl<'a> Runner<'a> {
     }
 
     fn opening(&mut self) -> Turn {
+        self.dialogue.following_up = false;
         let mut out = turn();
         let common = &self.program.common;
         if self.dialogue.closed {
@@ -439,7 +440,7 @@ impl<'a> Runner<'a> {
         withdrawn
     }
 
-    fn answer(&mut self, raw: &str, interpretation: Option<String>, care: bool) -> Turn {
+    fn answer(&mut self, raw: &str, interpretation: Option<String>, care: bool, followup: bool) -> Turn {
         let mut out = turn();
         let common = &self.program.common;
         let text = normalizar(raw);
@@ -482,6 +483,7 @@ impl<'a> Runner<'a> {
         // answer is a name: "se llama Galleta" says "se llama".
         let named = naming && self.heard_name(raw, interpretation.as_deref()).is_some();
         if (audio_check || withdrawn || missing) && !distress {
+            self.dialogue.following_up = false;
             // Silence probes and privacy choices never grant assent, fill
             // another slot or count as assessment evidence.
             if missing {
@@ -496,6 +498,7 @@ impl<'a> Runner<'a> {
             && !distress
             && intent != Some("paso")
         {
+            self.dialogue.following_up = false;
             out.lines.push(self.line(&reply.decir));
             out.lines.extend(self.question());
             return out;
@@ -528,6 +531,7 @@ impl<'a> Runner<'a> {
             return out;
         }
         if distress {
+            self.dialogue.following_up = false;
             self.dialogue.remember_signal(&text, "incomodo");
             if self.progress.phase == Phase::T2 && self.progress.assessment.two_misses() {
                 self.progress.assessment.exhausted(&self.program.test);
@@ -542,6 +546,7 @@ impl<'a> Runner<'a> {
             return out;
         }
         if let Some(key @ ("por_que" | "tarea_propia" | "repite")) = intent {
+            self.dialogue.following_up = false;
             if key == "por_que" && self.dialogue.signal("por_ques") {
                 self.dialogue.paused = true;
                 out.lines.extend(self.question());
@@ -555,6 +560,7 @@ impl<'a> Runner<'a> {
             return out;
         }
         if intent == Some("empezar_ya") && self.tree().is_some() {
+            self.dialogue.following_up = false;
             // The interviews are not skipped: what is left of them is cut to
             // the questions they need (`short`), and the challenges follow.
             if self.progress.rapport_request.is_some() {
@@ -567,6 +573,14 @@ impl<'a> Runner<'a> {
             self.dialogue.short = true;
             self.dialogue.active = None;
             self.next(&mut out, None);
+            return out;
+        }
+        if std::mem::take(&mut self.dialogue.following_up) {
+            if followup && intent.is_none() && self.can_follow_up(raw) {
+                self.follow_up(&mut out);
+            } else {
+                out.lines.extend(self.question());
+            }
             return out;
         }
         if self.progress.phase == Phase::T2 {
@@ -582,9 +596,37 @@ impl<'a> Runner<'a> {
                 _ => None,
             };
         } else {
+            let rapport = self.progress.phase == Phase::Rapport;
             self.interview_answer(&mut out, raw, &text, intent, interpretation);
+            if rapport
+                && followup
+                && intent.is_none()
+                && !naming
+                && !self.dialogue.retry
+                && self.can_follow_up(raw)
+            {
+                self.follow_up(&mut out);
+            }
         }
         out
+    }
+
+    fn can_follow_up(&self, words: &str) -> bool {
+        self.progress.phase == Phase::Rapport
+            && !self.dialogue.paused
+            && !self.dialogue.closed
+            && self.node().is_some()
+            && self.dialogue.followups < 2
+            && words.split_whitespace().take(6).count() == 6
+            && !words.contains(['?', '¿'])
+            && !dialogue::sensitive(words, &self.program.common)
+    }
+
+    fn follow_up(&mut self, out: &mut Turn) {
+        self.dialogue.followups += 1;
+        self.dialogue.following_up = true;
+        out.lines.clear();
+        out.converse = Some("rapport_followup".into());
     }
 
     /// The pet's name in an answer: Jev's reading when it gave one (`heard`,

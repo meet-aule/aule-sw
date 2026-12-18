@@ -15,7 +15,7 @@ Model names below are source defaults; environment overrides can change routing.
 | Spoken tutor | [prompts.py](src/aule_agent/prompts.py), assembled by [tutor.py](src/aule_agent/tutor.py) | Haiku 5.5, thinking disabled (Sonnet 5.5 is also set up) | Final language rule: Peruvian Spanish (`es`) or English (`en`), including screen text; language-practice examples may use the language being learned |
 | Guided skill practice | [understand.rs](../platform/src/engine/lesson/understand.rs) and [practice_help.py](src/aule_agent/practice_help.py) | Jev 1.14.0 and Haiku | A gated, unresolved utterance and the stage can request a pause, clarification or help. A single tool-free response can reflect the student's words, rephrase the visible example or use the current released clue. The check admits no generated hints. |
 | Indirect requests in practice | [practice_help.py](src/aule_agent/practice_help.py) | Jev 1.14.0 | One request with three probabilities can guide a single reply to explain a step, invite a question or give the student time to try |
-| Rapport and T1 asides | [interview.py](src/aule_agent/interview.py) | Same voice model | One brief spoken answer under the selected interview policy. The script owns the next question. |
+| Rapport follow-ups and interview asides | [interview.py](src/aule_agent/interview.py) | Same voice model | One brief aside or one conversational follow-up under the selected interview policy. The script owns the assessment and its questions. |
 | Session plan | [supervisor::plan](../platform/src/supervisor.rs) | Haiku 5.5, low effort | Structured JSON; internal prose in English |
 | Live guidance | [supervisor::watch](../platform/src/supervisor.rs) | Haiku 5.5 | Structured JSON; internal prose in English |
 | Session review | [supervisor::review](../platform/src/supervisor.rs) | Haiku 5.5, high effort | Structured JSON; parent summary in the profile language, memories in the language spoken, internal next step in English |
@@ -33,17 +33,19 @@ Do not translate classifier labels, JSON keys, enums or tool identifiers.
 
 ## Guided first meeting
 
-A meeting uses the same script transport as a lesson. For a meeting only,
-`converse` selects a local policy for one turn. The only keys are `rapport`
-(interests) and `t1` (experiences across subjects). An unknown key ends the
-meeting with a fixed line. Assessment, transitions and closing use scripted
-lines and grant no model turn.
+A meeting uses the same script transport as a lesson. In a meeting,
+`converse` selects the local policy for one turn. `rapport` and `t1` answer
+a student's aside with `end_session` as their only tool. `rapport_followup`
+asks one question grounded in the current answer and uses no tools. A
+meeting allows at most two of these turns. The engine holds the scripted
+question open until the follow-up ends. An unknown key ends the meeting
+with a fixed line. Assessment and stage transitions use scripted lines.
 
-The model gets the current question after both input gates, the interview
-policy and the output language. The only tool is `end_session`. The gates
-keep their own conversation context. The teaching prompt, lesson tools,
-student profile, prior answers, camera and supervisor notes stay outside
-this request. [Delivery tests](tests/test_interview.py) inspect both languages,
+The model sees only this turn's words, after both input gates, plus the
+interview policy and the output language. The follow-up has a four-second
+deadline including the output gate. Empty, rejected or unusable replies
+get a reviewed question. The teaching prompt, student profile, earlier
+answers, camera and supervisor notes stay outside the request. [Delivery tests](tests/test_interview.py) inspect both languages,
 both placements of the language rule and a simulated voice session.
 
 ## Tutor composition

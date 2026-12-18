@@ -356,6 +356,34 @@ async fn guardians_can_reopen_rapport_without_a_screening_or_erase_learning(pool
     let (regular, _) = start(&app, &child).await;
     assert_eq!(regular.says(json!({"said":"First"})).await["closed"], false);
     assert_eq!(regular.step().await["stage"], "t1");
+
+async fn a_chatty_child_gets_two_followups_without_answering_the_next_slot(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, |file, program| {
+        if file == "rapport.json" {
+            let second = interview("wood");
+            let mut node = second["nodos"][0].clone();
+            node["prioridad"] = json!(2);
+            program["casillas"].as_array_mut().unwrap().push(second["casillas"][0].clone());
+            program["nodos"].as_array_mut().unwrap().push(node);
+        }
+    })
+    .await;
+    let (pupil, opening) = start(&app, &child).await;
+    assert_eq!(opening["rapport"], true);
+    let say = |words: &str| json!({"said":words,"rapport_followup":true});
+    for words in ["El cuarzo parece un castillo cuando lo giro", "La torre de cuarzo brilla al moverla"] {
+        let response = pupil.says(say(words)).await;
+        assert_eq!(response["converse"], "rapport_followup");
+        assert_eq!(response["lines"], json!([]));
+        assert_eq!(response["rapport"], true);
+    }
+    let response = pupil.says(say("También encontré mica en la torre brillante")).await;
+    assert!(response["converse"].is_null());
+    assert!(said_in(&response).ends_with("wood?"));
+    let response = pupil.says(say("terminar")).await;
+    assert_eq!(response["closed"], true);
+    assert_eq!(response["rapport"], false);
+    finish(&pupil).await;
 }
 
 #[sqlx::test(migrations = false)]

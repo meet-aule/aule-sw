@@ -19,6 +19,10 @@ pub(super) struct Dialogue {
     pub paused: bool,
     #[serde(default)]
     pub silences: u8,
+    #[serde(default)]
+    pub followups: u8,
+    #[serde(default)]
+    pub following_up: bool,
     pub short: bool,
     pub closed: bool,
     pub phase_start: u32,
