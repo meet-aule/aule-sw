@@ -25,6 +25,7 @@ from .board_answers.checks import BoardCheck
 from .config import build_commit, dispatched
 from .homework import Course, Reading, course_from
 from .interview import Stage
+from .practice_help import Guidance
 from .replies import reply
 from .safety import FLAG_ACTIONS, FLAG_CATEGORIES, FLAG_GATES, TEAM_ONLY
 from .script import Line, Reply, reply_from
@@ -167,6 +168,7 @@ class Platform:
         self._scripted = False
         self._meeting = session.first_session
         self._practice_revision: int | None = None
+        self.practice_check_in = False
         self.teacher_handoff = False
         self._cared = False
         # What the engine wrote for something that reached it another way (an
@@ -361,6 +363,7 @@ class Platform:
         """Only a confirmed handoff can put the model back in charge.
         A missing POST response may already have advanced the server.
         Keep the revision so the next turn replays the right prompt."""
+        self.practice_check_in = False
         fallback = (
             _meeting_unavailable() if opening else Reply(lines=(Line(say=reply("clarify", "es")),))
         )
@@ -375,7 +378,6 @@ class Platform:
             written = Reply()
         if (
             written is None
-            or written.converse
             or written.awaits
             or written.over
             or written.board_help != "off"
@@ -383,6 +385,31 @@ class Platform:
             or len(written.lines) != len(answer["lines"])
         ):
             return fallback
+        if written.converse:
+            if (
+                opening
+                or self._practice_revision is None
+                or revision != self._practice_revision + 1
+                or resume
+                or written.lines
+                or written.closed
+                or written.right
+            ):
+                return fallback
+            if written.converse in (
+                "practice_wait",
+                "practice_ask",
+                "practice_locate",
+                "practice_choose",
+            ):
+                written = Reply(lines=(Line(say=reply(written.converse, "es")),))
+            else:
+                guidance = Guidance.read(written.converse, answer.get("practice_focus"))
+                if guidance is None:
+                    return fallback
+                written = Reply(guidance=guidance)
+        elif answer.get("check_in") is True and written.lines and not written.closed and not resume:
+            self.practice_check_in = True
         if resume:
             self._scripted = False
             self._practice_revision = None
@@ -602,6 +629,7 @@ class Platform:
             logger.error("flag dropped: outside the fixed vocabulary")
             return
         # A new turn may beat the report of a care response to the platform.
+        self.practice_check_in = False
         self._cared |= action in ("support", "adult_help")
         key = (gate, action, categories[0], tuple(c for c in categories if c in TEAM_ONLY))
         team = key[3] != ()

@@ -330,6 +330,22 @@ async def watched(made, time, seconds):
     return task
 
 
+async def test_practice_offers_one_interruptible_clue_only_while_the_student_can_use_it():
+    made, session, time = pace()
+    made.practice_check_in = lambda: True
+    session.user_state = "speaking"
+    await watched(made, time, 40)
+    assert not session.said
+    session.user_state = "listening"
+    await watched(made, time, 80)
+    assert [text for _, text, _, _ in session.said] == [line("practice_check_in")]
+    assert session.said[0][-1]
+    made.student_spoke()
+    made.practice_check_in = lambda: False
+    await watched(made, time, 60)
+    assert len(session.said) == 1
+
+
 async def test_a_silent_student_is_asked_once_and_then_the_session_closes():
     made, session, time = pace()
 

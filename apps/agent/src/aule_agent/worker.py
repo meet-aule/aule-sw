@@ -786,6 +786,9 @@ async def entrypoint(ctx: JobContext) -> None:
     def teacher_leads() -> bool:
         return handoff is not None and handoff.paused
 
+    if platform and platform.practicing:
+        pace.practice_check_in = lambda: platform.practice_check_in and not teacher_leads()
+
     async def typed(_: AgentSession, event: room_io.TextInputEvent) -> None:
         if not teacher_leads():
             await tutor.typed(event.text)
