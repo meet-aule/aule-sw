@@ -428,9 +428,11 @@ form B at least 30 days after finishing A, only when there is no requested
 activity. An explicit stop ends the interview. The session and agent time
 limits still apply.
 
-For new baselines both forms select by the pair's A identifier. When
-adjacent upper bands share a question pool, advancing to the upper band
-draws from the other end of the pool. Skipping stays in the same band.
+For new baselines both forms select by the pair's A identifier. If two
+adjacent bands share a question pool, the band farther from the starting
+level draws from the other end of the pool. This works in both directions,
+so an easier question and a pass follow different paths. A pass keeps the
+current band.
 A resumed assessment and its follow-up keep the baseline's selection
 rule. Question limits, scoring and the conditions for stopping stay the same.
 
