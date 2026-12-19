@@ -299,3 +299,56 @@ async fn reads_only_unresolved_turns_and_never_sends_a_key_or_scores_a_request(p
     assert!(seen.try_recv().is_err());
     server.abort();
 }
+
+// Regression after #702. Reuse the public toy lesson and the test bank title.
+#[sqlx::test(migrations = false)]
+async fn typed_practice_topic_matches_the_catalog_after_compatibility_normalization(pool: PgPool) {
+    let (mut app, child) = setup(pool, true).await;
+    app.state.practice_bank = Arc::new(
+        fixture(|_, _, f| {
+            f["rutas"][0]["alias"] = json!(["Ｏrbit Ⅲ"]);
+        })
+        .unwrap(),
+    );
+    app.router = http::router(app.state.clone());
+    for text in ["Ｏrbit Ⅲ", "Orbit III"] {
+        let (_, token) = engine_session(&app, &child, json!({"kind":"explore","topic":text})).await;
+        assert_eq!(join(&app, &token).await["lines"][0]["say"], "Try Alpha?");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn only_an_exact_eligible_exploration_can_narrow_a_course_request(pool: PgPool) {
+    let (mut app, child) = setup(pool, true).await;
+    let title = test_bank().tema.clone();
+    let topic = format!("Orbit {title}");
+    app.state.practice_bank = Arc::new(
+        fixture(|_, _, f| {
+            f["rutas"][0]["alias"] = json!([title, topic]);
+        })
+        .unwrap(),
+    );
+    app.router = http::router(app.state.clone());
+
+    let (_, token) = engine_session(&app, &child, json!({"kind":"explore","topic":topic})).await;
+    assert_eq!(join(&app, &token).await["lines"][0]["say"], "Try Alpha?");
+    for (kind, text) in [
+        ("explore", title),
+        ("explore", format!("Other {topic}")),
+        ("homework", topic.clone()),
+        ("exam_prep", topic.clone()),
+    ] {
+        let (room, token) = engine_session(&app, &child, json!({"kind":kind,"topic":text})).await;
+        assert_eq!(room["engine"], true, "{room}");
+        let (status, start) = app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+        assert_eq!(status, StatusCode::OK, "{start}");
+        assert!(start["skill_practice"].is_null(), "{start}");
+    }
+    Arc::make_mut(&mut app.state.config).skill_practice = false;
+    app.router = http::router(app.state.clone());
+    let (room, token) = engine_session(&app, &child, json!({"kind":"explore","topic":topic})).await;
+    assert_eq!(room["engine"], true, "{room}");
+    let (status, start) = app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK, "{start}");
+    assert!(start["skill_practice"].is_null(), "{start}");
+}

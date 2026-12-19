@@ -162,6 +162,20 @@ impl Program {
     }
 }
 
+// Match the entire unit, including internal words that can also be
+// arithmetic operators. Leave the numeric literal and its sign untouched.
+fn without_unit<'a>(words: &'a str, unit: &str) -> &'a str {
+    let mut body = words.trim_end_matches(['.', ',', '!']).trim_end();
+    for part in unit.split_whitespace().rev() {
+        let Some((prefix, last)) = body.rsplit_once(char::is_whitespace) else { return words };
+        if !last.eq_ignore_ascii_case(part) && last.to_lowercase() != part.to_lowercase() {
+            return words;
+        }
+        body = prefix.trim_end();
+    }
+    body
+}
+
 impl Task {
     pub fn key(&self) -> String {
         format!("task.{}", self.id.replace('/', "."))
@@ -192,11 +206,8 @@ impl Task {
         let mut words = text.trim();
         if self.opciones.is_empty() {
             words = words.strip_prefix("S/").unwrap_or(words).trim();
-            if let Some(unit) = &self.unidad
-                && let Some((body, last)) = words.rsplit_once(' ')
-                && last.eq_ignore_ascii_case(unit)
-            {
-                words = body.trim();
+            if let Some(unit) = &self.unidad {
+                words = without_unit(words, unit);
             }
         }
         // During a conversation a number can be the source of confusion.
@@ -222,7 +233,7 @@ impl Task {
     pub fn checked(&self, hints: u8) -> CheckedItem {
         CheckedItem::new(
             &serde_json::to_vec(self).expect("serializable task"),
-            "practice-v1",
+            "practice-v2",
             i32::from(hints),
         )
     }
@@ -270,6 +281,11 @@ impl Task {
             || (!self.opciones.is_empty() && choices(&self.opciones).is_none())
             || (!self.lecturas.is_empty() && self.lecturas.len() != self.opciones.len())
             || self.grade(&self.respuesta, program) != Some(true)
+            || (self.opciones.is_empty()
+                && self.unidad.as_ref().is_some_and(|unit| {
+                    !fits(unit, 100)
+                        || self.grade(&format!("{} {unit}", self.respuesta), program) != Some(true)
+                }))
         {
             return Err(format!("unplayable practice item {}", self.id));
         }
@@ -371,19 +387,24 @@ impl Bank {
                     || !fits(name, 160)
                     || !fits(&guide.ejemplo, 450)
                     || !fits(&guide.error, 280)
-                    || guide.alias.iter().any(|s| !fits(s, 100) || normalizar(s).is_empty())
+                    || guide.alias.iter().any(|s| !fits(s, 100))
                 {
                     return Err(format!("incomplete practice route {id}"));
                 }
                 let board =
                     guide.pizarra.visual().ok_or_else(|| format!("invalid worked example visual {id}"))?;
-                let aliases = guide
+                // Family topics already went through the typed-text cleaner.
+                // Match using the same compatibility forms, keep the original display text.
+                let aliases: Vec<_> = guide
                     .alias
                     .iter()
-                    .chain(std::iter::once(&id))
-                    .map(|s| normalizar(s))
-                    .chain(std::iter::once(normalizar(name)))
+                    .map(String::as_str)
+                    .chain([id.as_str(), name])
+                    .map(|s| normalizar(&crate::typed::clean(s)))
                     .collect();
+                if aliases.iter().any(String::is_empty) {
+                    return Err(format!("empty practice topic in {id}"));
+                }
                 bank.routes.insert(
                     id,
                     Route {

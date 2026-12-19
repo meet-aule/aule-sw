@@ -206,3 +206,22 @@ fn a_number_in_response_to_a_clue_can_be_an_intermediate_result() {
     assert!(!solved.correct);
     assert!(!r.progress.after_clue);
 }
+
+// Regression after #702. A synthetic compound unit contains an operator word.
+#[test]
+fn numeric_practice_accepts_the_full_authored_unit_without_losing_a_sign() {
+    let task: Task = serde_json::from_value(json!({
+        "id": "mock.id/1", "habilidad": "mock.id", "enunciado": "Rate?",
+        "respuesta": "3.125", "pistas": ["A", "B"], "unidad": "pulsos por órbita"
+    }))
+    .unwrap();
+    let program: Program = serde_json::from_value(json!({
+        "formato": 1, "idioma": "es-PE", "lineas": {}, "lectores": {}
+    }))
+    .unwrap();
+    for text in ["3.125", "3.125 pulsos por órbita", "3,125 PULSOS  POR ÓRBITA."] {
+        assert_eq!(task.grade(text, &program), Some(true), "{text}");
+    }
+    assert_eq!(task.grade("-3.125 pulsos por órbita", &program), Some(false));
+    assert_eq!(task.grade("pulsos por órbita", &program), None);
+}

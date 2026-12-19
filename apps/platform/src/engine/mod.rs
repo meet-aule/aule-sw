@@ -148,6 +148,14 @@ pub enum Goal {
     Explore,
 }
 
+/// The title alone still selects the whole course even if a skill uses
+/// the same alias. A longer, exact skill name can narrow an exploration.
+fn course_title(topic: &str, bank_topic: &str) -> bool {
+    let title = texto::normalizar(bank_topic);
+    let text = texto::normalizar(topic);
+    text == title || title.strip_suffix("es") == Some(&text)
+}
+
 /// A mention in an exclusion is not a request to start the exercise bank.
 fn requests_bank_topic(topic: &str, bank_topic: &str) -> bool {
     let plural = texto::normalizar(bank_topic);

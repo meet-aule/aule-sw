@@ -361,10 +361,12 @@ Enable it only after deploying the compatible agent and checking the package.
 Run `aule-platform check-content "$AULE_CONTENT_DIR"` before switching
 versions. Keep the package in place until rooms using it have drained.
 
-- A first meeting or a scheduled course still takes priority. A named
-  exploration must match one skill or alias at the closest eligible grade.
-  Homework, exam preparation, other subjects and unmatched topics stay
-  with their usual tutor.
+- A first meeting takes priority. A request for the whole course by title
+  still starts the course when enabled. A more specific exploration matching
+  one skill or alias at the closest eligible grade can open that lesson
+  even when its name contains the course title. The platform cleans typed
+  topics and catalog names the same way for matching. Homework, exams and
+  unmatched topics keep their usual routing.
 - With no requested topic, look for a recent checked difficulty at or below
   the student's grade. A newer independent success, a guardian correction or
   a decline in the last session can displace it. There is no automatic offer
@@ -397,7 +399,10 @@ grade then supplies one `rutas` entry per skill, with a worked example,
 an error to address, a read-only visual and optional aliases. Each route
 requires two distinct practice items and two alternate exit items (`reto`).
 An item supplies an exact numerical key or tappable alternatives, two hints
-and a solution. Home activities and open tasks cannot be scored or selected.
+and a solution. A numeric answer may include the complete unit in `unidad`,
+even when that unit contains several words. The loader checks both variants.
+The evaluator records `practice-v2` for this reader. Home activities and
+open tasks cannot be scored or selected.
 See the [synthetic contract tests](tests/support/skill_practice.rs).
 
 The existing `script`, `said` and `step` routes carry the sequence. An opening
@@ -434,6 +439,14 @@ for the first meeting. A later room resumes an unfinished phase or offers
 form B at least 30 days after finishing A, only when there is no requested
 activity. An explicit stop ends the interview. The session and agent time
 limits still apply.
+
+For new baselines both forms select by the pair's A identifier. If two
+adjacent bands share a question pool, the band farther from the starting
+level draws from the other end of the pool. This works in both directions,
+so an easier question and a pass follow different paths. A pass keeps the
+current band.
+A resumed assessment and its follow-up keep the baseline's selection
+rule. Question limits, scoring and the conditions for stopping stay the same.
 
 The interview reads taps and words locally first. On an opted-in category
 only, the existing Jev setting allows a typed choice from an unclear answer.
