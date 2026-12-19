@@ -51,6 +51,7 @@ pub(crate) async fn pick(
     db: &impl ConnectionTrait,
     child: &Child,
     objective: Option<&Value>,
+    full_course: bool,
 ) -> ApiResult<Option<Value>> {
     let Some(grade) = child.grade.as_deref().filter(|s| learning::is_grade(s)) else { return Ok(None) };
     let bank = &state.practice_bank;
@@ -65,6 +66,10 @@ pub(crate) async fn pick(
             return Ok(None);
         }
         if let Some(topic) = objective["topic"].as_str().filter(|s| !s.trim().is_empty()) {
+            if full_course && state.bank.as_ref().is_some_and(|b| super::super::course_title(topic, &b.tema))
+            {
+                return Ok(None);
+            }
             let Some(id) = bank.requested(grade, topic) else { return Ok(None) };
             requested = Some(id);
         } else if objective["subject"] != super::super::BANK_SUBJECT {

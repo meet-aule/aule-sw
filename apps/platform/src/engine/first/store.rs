@@ -100,7 +100,7 @@ pub(crate) async fn pick(
             let mut again = new(Form::B);
             // Repeat on the same scale even across a school year boundary.
             again.grade = progress.grade;
-            again.assessment.order = progress.assessment.order;
+            again.assessment.follow_baseline(progress.assessment);
             again
         } else {
             // A new room can continue completed phases and already graded
