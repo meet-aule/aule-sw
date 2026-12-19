@@ -211,3 +211,144 @@ async fn disabled_practice_never_selects_the_program(pool: PgPool) {
     let (room, _) = engine_session(&app, &child, ask()).await;
     assert_eq!(room["engine"], false);
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_follow_up_does_not_restart_the_example_or_drop_the_exercise(pool: PgPool) {
+    let (app, child) = setup(pool, true).await;
+    let (_, token) = engine_session(&app, &child, ask()).await;
+    join(&app, &token).await;
+    post(&app, &token, json!({"said":"yes","revision":0})).await;
+    let explain = post(&app, &token, json!({"said":"help","revision":1})).await;
+    assert_eq!(explain["converse"], "practice_example");
+    assert_eq!(explain["lines"], json!([]));
+    let first = post(&app, &token, json!({"said":"go","revision":2})).await;
+    assert_eq!(said_in(&first), "Code 1?");
+    let long =
+        post(&app, &token, json!({"said":"I was trying to work it out in my head","revision":3})).await;
+    assert!(long["resume"].is_null());
+    assert_eq!(app.count("select count(*) from attempts").await, 0);
+    assert_eq!(said_in(&join(&app, &token).await), "Code 1?");
+    let right = post(&app, &token, json!({"said":"13","revision":4})).await;
+    assert_eq!(right["right"], true);
+    assert_eq!(app.count("select count(*) from attempts where correct and hints=0").await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn reads_only_unresolved_turns_and_never_sends_a_key_or_scores_a_request(pool: PgPool) {
+    use aule_platform::{engine::Intents, jev::Jev};
+    use axum::{Json, Router, routing};
+    use std::time::Duration;
+
+    let (mut app, child) = setup(pool, true).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (send, mut seen) = tokio::sync::mpsc::unbounded_channel();
+    let endpoint = format!("http://{}/", listener.local_addr().unwrap());
+    let service=Router::new().route("/",routing::post(move |Json(body):Json<Value>| async move {
+        send.send(body["state"].clone()).unwrap();
+        let label=match body["state"]["utterance"].as_str().unwrap() {
+            "Give me a minute" => "wait",
+            "First I drew circles" => "listen",
+            "late" => { tokio::time::sleep(Duration::from_millis(500)).await; "help" }
+            _ => "help",
+        };
+        let mut p=body["questions"]["want"]["criteria"].clone();
+        for (k,v) in p.as_object_mut().unwrap() { *v=json!(u8::from(k==label)); }
+        Json(json!({"model":body["model"],"answers":{"want":{"type":"choice","choice":label,"probabilities":p,"confidence":1.0}}}))
+    }));
+    let server = tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
+    app.state.intents = Intents::with(Jev::at(endpoint, "fake".into(), Duration::from_millis(200)));
+    app.router = http::router(app.state.clone());
+    let (_, token) = engine_session(&app, &child, ask()).await;
+    join(&app, &token).await;
+    post(&app, &token, json!({"said":"yes","revision":0})).await;
+    let start = post(&app, &token, json!({"said":"go","revision":1})).await;
+    assert_eq!(start["check_in"], true);
+    for (n, (words, kind)) in [
+        ("Give me a minute", "practice_wait"),
+        ("First I drew circles", "practice_listen"),
+        ("No entiendo el 13", "practice_clue"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let received = post(&app, &token, json!({"said":words,"revision":n+2})).await;
+        assert_eq!(received["converse"], *kind, "{received}");
+        assert!(received["check_in"].is_null());
+        assert_eq!(seen.try_recv().unwrap(), json!({"stage":"practice","utterance":words}));
+        if n == 0 {
+            assert!(join(&app, &token).await["check_in"].is_null());
+        }
+        if n == 2 {
+            assert_eq!(received["practice_focus"], "Code 1?\nA");
+        } else {
+            assert!(received["practice_focus"].is_null());
+        }
+    }
+    post(&app, &token, json!({"said":"Please explain","revision":4})).await;
+    assert_eq!(app.count("select count(*) from attempts").await, 0);
+    let ok = post(&app, &token, json!({"said":"13","revision":5})).await;
+    assert_eq!(ok["right"], true);
+    assert_eq!(app.count("select count(*) from attempts where not correct and hints=1").await, 1);
+    let late = post(&app, &token, json!({"said":"late","revision":6})).await;
+    assert_eq!(said_in(&late), "Again?");
+    assert_eq!(seen.try_recv().unwrap()["utterance"], "late");
+    let exit = post(&app, &token, json!({"said":"gold","revision":7})).await;
+    assert!(exit["check_in"].is_null());
+    let care = post(&app, &token, json!({"said":"never send","revision":8,"cared":true})).await;
+    assert_eq!(care["closed"], true);
+    assert!(seen.try_recv().is_err());
+    server.abort();
+}
+
+// Regression after #702. Reuse the public toy lesson and the test bank title.
+#[sqlx::test(migrations = false)]
+async fn typed_practice_topic_matches_the_catalog_after_compatibility_normalization(pool: PgPool) {
+    let (mut app, child) = setup(pool, true).await;
+    app.state.practice_bank = Arc::new(
+        fixture(|_, _, f| {
+            f["rutas"][0]["alias"] = json!(["Ｏrbit Ⅲ"]);
+        })
+        .unwrap(),
+    );
+    app.router = http::router(app.state.clone());
+    for text in ["Ｏrbit Ⅲ", "Orbit III"] {
+        let (_, token) = engine_session(&app, &child, json!({"kind":"explore","topic":text})).await;
+        assert_eq!(join(&app, &token).await["lines"][0]["say"], "Try Alpha?");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn only_an_exact_eligible_exploration_can_narrow_a_course_request(pool: PgPool) {
+    let (mut app, child) = setup(pool, true).await;
+    let title = test_bank().tema.clone();
+    let topic = format!("Orbit {title}");
+    app.state.practice_bank = Arc::new(
+        fixture(|_, _, f| {
+            f["rutas"][0]["alias"] = json!([title, topic]);
+        })
+        .unwrap(),
+    );
+    app.router = http::router(app.state.clone());
+
+    let (_, token) = engine_session(&app, &child, json!({"kind":"explore","topic":topic})).await;
+    assert_eq!(join(&app, &token).await["lines"][0]["say"], "Try Alpha?");
+    for (kind, text) in [
+        ("explore", title),
+        ("explore", format!("Other {topic}")),
+        ("homework", topic.clone()),
+        ("exam_prep", topic.clone()),
+    ] {
+        let (room, token) = engine_session(&app, &child, json!({"kind":kind,"topic":text})).await;
+        assert_eq!(room["engine"], true, "{room}");
+        let (status, start) = app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+        assert_eq!(status, StatusCode::OK, "{start}");
+        assert!(start["skill_practice"].is_null(), "{start}");
+    }
+    Arc::make_mut(&mut app.state.config).skill_practice = false;
+    app.router = http::router(app.state.clone());
+    let (room, token) = engine_session(&app, &child, json!({"kind":"explore","topic":topic})).await;
+    assert_eq!(room["engine"], true, "{room}");
+    let (status, start) = app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK, "{start}");
+    assert!(start["skill_practice"].is_null(), "{start}");
+}

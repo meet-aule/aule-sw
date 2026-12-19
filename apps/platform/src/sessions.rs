@@ -315,17 +315,17 @@ pub async fn open_session(
         _ => None,
     };
     let guided = meeting.is_some();
-    let full_course = guided
-        || (engine
-            && child.is_some()
-            && engine::goal(state.bank.as_deref(), objective.as_ref(), &language).is_some());
+    let full_course = engine
+        && !guided
+        && child.is_some()
+        && engine::goal(state.bank.as_deref(), objective.as_ref(), &language).is_some();
     let practice = match student {
-        Some(child) if !full_course && state.config.skill_practice && language == "es" => {
-            engine::lesson::pick(state, &txn, child, objective.as_ref()).await?
+        Some(child) if !guided && state.config.skill_practice && language == "es" => {
+            engine::lesson::pick(state, &txn, child, objective.as_ref(), full_course).await?
         }
         _ => None,
     };
-    let runs_engine = full_course || practice.is_some();
+    let runs_engine = guided || full_course || practice.is_some();
     // The minute of the day where the family lives, for the engine's night (PAU-07).
     let local = crate::when::now() + Duration::minutes(i64::from(state.config.timezone_offset_minutes));
     let minute = u16::from(local.hour()) * 60 + u16::from(local.minute());

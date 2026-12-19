@@ -152,6 +152,10 @@ impl Bank {
 }
 
 impl Item {
+    fn pair_id(&self) -> &str {
+        self.paralelo_de.as_deref().unwrap_or(&self.id)
+    }
+
     fn cell(&self) -> String {
         format!("{}:{}", self.punto, self.tramo)
     }
@@ -261,6 +265,13 @@ impl Observation {
 pub(super) struct Assessment {
     pub form: Form,
     pub order: Vec<String>,
+    // Applications already in progress must keep the selection order
+    // that produced their baseline, even after reconnecting or starting B.
+    #[serde(default)]
+    paired_order: bool,
+    // Keep the previous order for a baseline that only paired upper pools.
+    #[serde(default)]
+    paired_lower: bool,
     pub levels: Map<u8>,
     domain_index: usize,
     level: u8,
@@ -275,6 +286,8 @@ impl Assessment {
         Self {
             form,
             order: test.competencias.iter().map(|d| d.id.clone()).collect(),
+            paired_order: true,
+            paired_lower: true,
             levels: Map::new(),
             domain_index: 0,
             level: START,
@@ -285,16 +298,36 @@ impl Assessment {
         }
     }
 
+    pub fn follow_baseline(&mut self, earlier: Self) {
+        self.order = earlier.order;
+        self.paired_order = earlier.paired_order;
+        self.paired_lower = earlier.paired_lower;
+    }
+
     pub fn current<'a>(&self, grade: &str, test: &Test, bank: &'a Bank) -> Option<&'a Item> {
         let domain = self.order.get(self.domain_index)?;
-        let cell =
-            test.tabla_por_grado.get(grade)?.get(*LEVELS.get(usize::from(self.level.checked_sub(1)?))?)?;
-        bank.0.values().find(|i| {
+        let table = test.tabla_por_grado.get(grade)?;
+        let index = usize::from(self.level.checked_sub(1)?);
+        let cell = table.get(*LEVELS.get(index)?)?;
+        let mut available = bank.0.values().filter(|i| {
             i.forma == self.form
                 && &i.competencia == domain
                 && !self.seen.contains(&i.id)
                 && &i.cell() == cell
-        })
+        });
+        if !self.paired_order {
+            return available.next();
+        }
+        // At either edge, moving farther from the starting band in a
+        // shared pool must take a different pair from staying in place.
+        let shared_above = self.level > START && table.get(LEVELS[index - 1]) == Some(cell);
+        let shared_below =
+            self.paired_lower && self.level < START && table.get(LEVELS[index + 1]) == Some(cell);
+        if shared_above || shared_below {
+            available.max_by_key(|item| item.pair_id())
+        } else {
+            available.min_by_key(|item| item.pair_id())
+        }
     }
 
     pub fn counts(&self, domain: &str) -> (usize, usize) {
@@ -468,6 +501,116 @@ mod tests {
             "respuesta":options[0],"tiempo_s":30
         }))
         .unwrap()
+    }
+
+    // Synthetic paired pool. B deliberately reverses the lexical order.
+    fn paired_pool() -> (Test, Bank) {
+        let test: Test = serde_json::from_value(json!({
+            "competencias":[{"id":"mock","nombre":"Mock","en":"Mock"}],
+            "lineas":{},"puntos_del_banco":["P1"],
+            "tabla_por_grado":{"P1":{
+                "L1":"P1:nucleo","L2":"P1:nucleo","L3":"P1:completo",
+                "L4":"P1:completo","L5":"P1:nucleo","L6":"P1:nucleo"
+            }},
+            "modelo":{"dificultad_semilla":{},"confianza":0.8}
+        }))
+        .unwrap();
+        let mut bank = Bank(Map::new());
+        for form in [Form::A, Form::B] {
+            for i in 0..3 {
+                let mut candidate = item(&["1", "2"], &[]);
+                candidate.forma = form;
+                // Deliberately reverse the lexical order in B.
+                candidate.id = if form == Form::A { format!("a{i}") } else { format!("b{}", 2 - i) };
+                candidate.paralelo_de = (form == Form::B).then(|| format!("a{i}"));
+                bank.0.insert(candidate.id.clone(), candidate);
+            }
+        }
+        (test, bank)
+    }
+
+    #[test]
+    fn a_saved_upper_only_baseline_keeps_its_lower_order_in_both_forms() {
+        let (test, bank) = paired_pool();
+        let mut serialized = serde_json::to_value(Assessment::new(Form::A, &test)).unwrap();
+        serialized.as_object_mut().unwrap().remove("paired_lower");
+        let mut earlier: Assessment = serde_json::from_value(serialized).unwrap();
+        earlier.level = 1;
+        earlier.seen.push("a0".into());
+        assert_eq!(earlier.current("P1", &test, &bank).unwrap().id, "a1");
+        let mut follow_up = Assessment::new(Form::B, &test);
+        follow_up.follow_baseline(earlier);
+        follow_up.level = 1;
+        follow_up.seen.push("b2".into());
+        assert_eq!(follow_up.current("P1", &test, &bank).unwrap().id, "b1");
+        follow_up.level = 6;
+        assert_eq!(follow_up.current("P1", &test, &bank).unwrap().id, "b0");
+    }
+
+    // Regression after #702. A short assessment can have only two turns
+    // left when entering a shared lower pool. Asking for an easier item
+    // must take a different path from passing at the same level.
+    #[test]
+    fn descending_and_staying_use_distinct_pairs_in_a_shared_lower_pool() {
+        let (test, bank) = paired_pool();
+        for (form, ids) in [(Form::A, ["a0", "a1", "a2"]), (Form::B, ["b2", "b1", "b0"])] {
+            let mut state = Assessment::new(form, &test);
+            state.level = START - 1;
+            state.presented = 1;
+            let current = |s: &Assessment| s.current("P1", &test, &bank).unwrap();
+            let first = current(&state);
+            assert_eq!(first.id, ids[0]);
+            for (answer, easier, expected) in
+                [(None, false, ids[1]), (None, true, ids[2]), (Some(false), false, ids[2])]
+            {
+                let mut next = state.clone();
+                next.observe(first, answer, easier, &test, 3, crate::when::now());
+                assert_eq!(current(&next).id, expected);
+                assert_eq!(next.evidence.len(), usize::from(answer.is_some()));
+                let saved = serde_json::to_value(&next).unwrap();
+                let mut restored: Assessment = serde_json::from_value(saved).unwrap();
+                let last = current(&restored);
+                assert_eq!(last.id, expected);
+                restored.observe(last, None, false, &test, 3, crate::when::now());
+                assert!(restored.finished());
+            }
+        }
+    }
+
+    // Regression after #702. Only two turns can remain when a pupil first
+    // reaches L5. The third candidate used to be unreachable.
+    #[test]
+    fn advancing_and_staying_use_distinct_pairs_in_a_shared_upper_pool() {
+        let (test, bank) = paired_pool();
+        for (form, ids) in [(Form::A, ["a0", "a1", "a2"]), (Form::B, ["b2", "b1", "b0"])] {
+            let mut state = Assessment::new(form, &test);
+            state.level = 5;
+            state.presented = 2;
+            let current = |s: &Assessment| s.current("P1", &test, &bank).unwrap().id.clone();
+            assert_eq!(current(&state), ids[0]);
+            let mut skipped = state.clone();
+            let next = state.current("P1", &test, &bank).unwrap();
+            skipped.observe(next, None, false, &test, 4, crate::when::now());
+            state.observe(next, Some(true), false, &test, 4, crate::when::now());
+            assert_eq!(current(&skipped), ids[1]);
+            assert_eq!(current(&state), ids[2]);
+            let mut saved = serde_json::to_value(&state).unwrap();
+            saved.as_object_mut().unwrap().remove("paired_order");
+            saved.as_object_mut().unwrap().remove("paired_lower");
+            let legacy: Assessment = serde_json::from_value(saved).unwrap();
+            assert!(!legacy.paired_order);
+            if form == Form::A {
+                assert_eq!(current(&legacy), "a1");
+                let mut follow_up = Assessment::new(Form::B, &test);
+                follow_up.follow_baseline(legacy);
+                follow_up.level = 5;
+                assert_eq!(current(&follow_up), "b0");
+            }
+            assert_eq!(
+                current(&serde_json::from_value(serde_json::to_value(&state).unwrap()).unwrap()),
+                ids[2]
+            );
+        }
     }
 
     #[test]
