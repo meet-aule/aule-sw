@@ -161,6 +161,30 @@ REPLIES: dict[str, dict[str, str]] = {
         "neck slowly to one side and the other, and drink some water if you have some nearby. "
         "Tell me when you are back and we'll carry on.",
     },
+    "practice_wait": {
+        "es": "Claro, tómate tu tiempo.",
+        "en": "Of course, take your time.",
+    },
+    "practice_ask": {
+        "es": "Cuéntame, ¿qué duda tienes?",
+        "en": "Go ahead, what's your question?",
+    },
+    "practice_choose": {
+        "es": "¿Cómo prefieres seguir? Podemos verlo juntos, darte tiempo o cambiar de tema.",
+        "en": "What would you like to do? We can work together, take a moment or switch topics.",
+    },
+    "practice_listen": {
+        "es": "Te escucho, sigue.",
+        "en": "I'm listening, go on.",
+    },
+    "practice_locate": {
+        "es": "Vamos más despacio. ¿Hasta qué parte me seguiste?",
+        "en": "Let's slow down. What's the last part that made sense?",
+    },
+    "practice_check_in": {
+        "es": "Si te trabaste, puedes pedirme una pista. Si sigues pensando, te espero.",
+        "en": "If you're stuck, you can ask for a clue. If you're still thinking, I'll wait.",
+    },
     # A student who has said nothing for a while: asked once, then the session closes.
     "still_there": {
         "es": "¿Sigues ahí? Si quieres seguir, dime algo.",

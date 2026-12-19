@@ -78,6 +78,7 @@ from .homework import Reading
 from .moderation import Decision
 from .observability import TURN, new_turn
 from .pace import requests_extension
+from .practice_help import Guidance
 from .prompts import CHECKING, INSTRUCTIONS, PACED, SCREEN, response_language
 from .providers import (
     DECLINED,
@@ -336,6 +337,7 @@ class _Turn:
     words: str = ""
     # Permission for this turn alone. A new scripted turn cannot inherit it.
     aside: interview.Stage | None = None
+    guidance: Guidance | None = None
     check: TurnCheck | None = None
     practice_note: str = ""
     view: board.View | None = None
@@ -2688,6 +2690,8 @@ class Tutor(Agent):
                 self._language,
                 MAY_BE_LEAVING if answered.leaving and not answered.end_asked else "",
             )
+        if answered.guidance is not None:
+            return answered.guidance.prompt(self._language)
         if self._board:
             turn = answered
             if turn.view and turn.board_help == "explain":
@@ -2942,6 +2946,12 @@ class Tutor(Agent):
             return False
         await self._after_the_photo()
         reply = await self._engine.said(text)
+        if reply and reply.guidance and not self._first_session:
+            turn = self._turn_answered()
+            turn.guidance = reply.guidance
+            turn.words = text
+            turn.board_help = "off"
+            return False
         self._turn_answered().board_help = reply.board_help if reply is not None else "off"
         # Like the rules for talk, what the engine waits for is what its
         # answer says; no answer, and the turn is the model's, as without it.
@@ -3013,17 +3023,18 @@ class Tutor(Agent):
             return None
         if not self._first_session:
             await self._read_board(turn)
+        scripted = self._engine is not None
         if await self._scripted(words):
             await self._keep(message)
             return None
-        if self._first_session:
+        if self._first_session or turn.guidance is not None:
             # Only an authorized aside reaches here. No lesson checks can
             # evaluate the answer or add a tool result to the conversation.
             turn.passed = True
             return []
         checked = await self._check_after_the_gates(turn, words)
         checked += await self._answered_on_the_board(turn)
-        if not checked:
+        if not checked and not scripted:
             await self._read_practice_help(turn)
         return checked
 
@@ -3824,6 +3835,11 @@ class Tutor(Agent):
             if turn is not self._turn or turn.aside is None or not turn.passed or turn.end_asked:
                 return
             chat_ctx = interview.context(prompt.text, turn.words)
+        elif turn.guidance is not None:
+            if turn is not self._turn or not turn.passed or self._engine is None:
+                return
+            chat_ctx = turn.guidance.context(prompt.text, turn.words)
+            tools = []
         unclear_amount = turn.check is not None and turn.check.kind == "unclear_amount"
         if unclear_amount or turn.homework_proposal or turn.board_reply:
 
@@ -3880,7 +3896,7 @@ class Tutor(Agent):
         # it sets aside is left out, and the model answers the words alone. No
         # reference to either is kept for this: nothing holds a photo once read.
         shown = self._shown is not None
-        frame = None if early is not None else self._frame_for(chat_ctx)
+        frame = None if early is not None or turn.guidance else self._frame_for(chat_ctx)
         if frame is not None and not shown and not (await self._gates.seen(frame)).allowed:
             frame = None
         # In free talk what a reply says is held to the session (``backing``).
@@ -3963,6 +3979,16 @@ class Tutor(Agent):
                     # Asked again, the request is a new one.
                     early.drop()
                     early = None
+                if turn.guidance:
+                    # The fixed activity can continue even with no language model.
+                    if turn is self._turn:
+                        if turn.guidance.kind == "practice_clue":
+                            yield turn.guidance.focus.splitlines()[-1]
+                        elif turn.guidance.kind == "practice_listen":
+                            yield reply("practice_listen", self._language)
+                        else:
+                            yield reply("practice_locate", self._language)
+                    return
                 if not self._failed(failure):
                     return
                 if line := self._hold_on():
@@ -4007,7 +4033,9 @@ class Tutor(Agent):
                 "closing sentences left out of a reply",
                 extra={"chars": len(written) - len(said), "all": not said},
             )
-        asked = self._open_question
+        # Practice asides already invite the next step. Repeating the entire
+        # question here would talk over the student's own train of thought.
+        asked = None if self._turn_answered().guidance else self._open_question
         if asked is None:
             return (self._short(said) if short else said) or (written and self._script_line) or ""
         answered = asking.without(said)

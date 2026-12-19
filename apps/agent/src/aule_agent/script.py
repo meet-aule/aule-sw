@@ -12,6 +12,7 @@ from typing import Any, Literal, Protocol
 
 from . import choices, visuals
 from .homework import Reading
+from .practice_help import Guidance
 
 # The longest line that is said. A line of the script is a sentence or two.
 MAX_LINE_CHARS = 1200
@@ -65,6 +66,7 @@ class Reply:
     right: bool = False
     # Set only by the practice client after checking the reply revision.
     resume: bool = False
+    guidance: Guidance | None = None
 
 
 class Engine(Protocol):

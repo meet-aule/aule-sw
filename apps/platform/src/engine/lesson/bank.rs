@@ -199,6 +199,23 @@ impl Task {
                 words = body.trim();
             }
         }
+        // During a conversation a number can be the source of confusion.
+        // Require a result, or an explicit option, before accepting evidence.
+        if words.split_whitespace().nth(1).is_some() && !self.opciones.iter().any(|o| o == words) {
+            let normalized = normalizar(words);
+            let named = !self.opciones.is_empty()
+                && (self.lecturas.iter().flatten().any(|form| normalizar(form) == normalized)
+                    || (1..=4).any(|n| program.matches(&format!("posicion_{n}"), &normalized)));
+            if !named
+                && (words.contains(['?', '¿'])
+                    || !matches!(
+                        math_check::hear_result(words, crate::exercise::notation("es")),
+                        math_check::Heard::Number { .. }
+                    ))
+            {
+                return None;
+            }
+        }
         answer.grade(words, &program.lectores)
     }
 
