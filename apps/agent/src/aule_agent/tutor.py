@@ -90,7 +90,7 @@ from .providers import (
     Prompt,
 )
 from .replies import ADULT_HELP_SEQUENCE, ANSWERABLE, CARING, MEANWHILE, REPLIES, reply
-from .safety import AFTER_A_CARING_LINE, Gates
+from .safety import AFTER_A_CARING_LINE, MAX_TUTOR_LINE_CHARS, Gates
 from .script import Awaits, Engine, Line, Reply
 from .timing import Timing
 
@@ -337,6 +337,7 @@ class _Turn:
     # Permission for this turn alone. A new scripted turn cannot inherit it.
     aside: interview.Stage | None = None
     check: TurnCheck | None = None
+    practice_note: str = ""
     view: board.View | None = None
     board_read: bool = False
     board_reply: str = ""
@@ -1287,6 +1288,7 @@ class Tutor(Agent):
         show: Show | None = None,
         persona: Persona | None = None,
         checker: Checker | None = None,
+        practice_help: Callable[[str, str], Awaitable[str]] | None = None,
         student_name: str | None = None,
         homework_model: llm.LLM | None = None,
         session_number: int | None = None,
@@ -1317,8 +1319,8 @@ class Tutor(Agent):
         # sentence of a reply while the output gate judges it (``HeldVoice``).
         # `checker` judges answers to computations, so the model neither has to
         # work them out nor holds the answer of an exercise that is still open.
-        # `student_name`, `session_number` and `session_zero` only choose and
-        # fill the greeting.
+        # `student_name` and `session_number` choose and fill the greeting.
+        # During session zero the open conversation is for getting acquainted.
         # `engine` is the session engine: what it wrote is said as written, and
         # the model speaks only when the student leaves the script. `reader`
         # reads a photo of the homework for it when it waits for one.
@@ -1341,6 +1343,7 @@ class Tutor(Agent):
         # judged against the exercise before, or against none.
         self._checking = asyncio.Lock()
         self._checker = checker
+        self._practice_help = practice_help
         self._homework_model = homework_model
         self._homework_solution: homework_math.CheckedProblem | None = None
         # What the homework verifier last compared: its calculation, the
@@ -1989,13 +1992,16 @@ class Tutor(Agent):
         self._open_answer = None
         return f"{turn.view.note} {wait}"
 
+    def _last_line(self) -> str:
+        for item in reversed(self.chat_ctx.items):
+            if item.type == "message" and item.role == "assistant":
+                return (item.text_content or "").strip()
+        return ""
+
     def _after_a_fixed_line(self) -> bool:
         """Whether the tutor's last line was a fixed one that is not part of the
         work: a gate's reply, the output gate's in place of a reply included."""
-        for item in reversed(self.chat_ctx.items):
-            if item.type == "message" and item.role == "assistant":
-                return (item.text_content or "").strip() in self._fixed_lines
-        return False
+        return self._last_line() in self._fixed_lines
 
     async def _check_after_the_gates(self, turn: _Turn, words: str) -> list[llm.ChatItem]:
         """Checks the student's answer, or their "no sé", to the exercise open,
@@ -2703,6 +2709,7 @@ class Tutor(Agent):
             notes=_joined(
                 self._guidance,
                 self._rules_for_talk,
+                answered.practice_note,
                 AFTER_A_CARING_LINE if self._cared else "",
                 board_note,
                 (
@@ -3015,7 +3022,49 @@ class Tutor(Agent):
             turn.passed = True
             return []
         checked = await self._check_after_the_gates(turn, words)
-        return checked + await self._answered_on_the_board(turn)
+        checked += await self._answered_on_the_board(turn)
+        if not checked:
+            await self._read_practice_help(turn)
+        return checked
+
+    async def _read_practice_help(self, turn: _Turn) -> None:
+        """Offer a cue to this reply only, outside the checker's lock."""
+        if (
+            self._practice_help is None
+            or self._engine is not None
+            or self._checker is None
+            or self._early is not None
+            or turn is not self._turn
+            or not turn.words
+            or turn.leaving
+            or turn.board_reply
+            or turn.request_display
+            or turn.homework_proposal
+            or turn.board_interrupted
+            or not homework_math.may_need_help(turn.words)
+        ):
+            return
+        exercise = self._checker.exercise
+        line = self._last_line()
+        if exercise is not None:
+            if (
+                exercise.probe
+                or not turn.check
+                or turn.check.exercise != exercise.id
+                or turn.check.kind != "left"
+                or self._asked_something_else(exercise)
+            ):
+                return
+            line = line or exercise.expression
+        elif (
+            turn.check is not None
+            or self._session_zero
+            or not (asking.asks(line) or answers.mentions_quantity(line, self._language))
+        ):
+            return
+        note = await self._practice_help(line[-MAX_TUTOR_LINE_CHARS:], turn.words)
+        if turn is self._turn and self._checker.exercise is exercise:
+            turn.practice_note = note
 
     async def on_user_turn_completed(
         self, turn_ctx: llm.ChatContext, new_message: llm.ChatMessage

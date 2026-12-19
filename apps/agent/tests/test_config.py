@@ -147,6 +147,13 @@ async def test_jev_reads_first_only_when_turned_on_and_the_gates_get_it_then(mon
     await on.close()
 
 
+def test_practice_intent_reading_uses_the_engines_switch():
+    assert Settings.from_env(COMPLETE).jev_intent
+    assert not Settings.from_env({**COMPLETE, "AULE_JEV_INTENT": "0"}).jev_intent
+    with pytest.raises(ConfigError, match="AULE_JEV_INTENT"):
+        Settings.from_env({**COMPLETE, "AULE_JEV_INTENT": "off"})
+
+
 def test_the_notes_stay_in_the_system_prompt_unless_moved_after_the_history():
     assert Settings.from_env(COMPLETE).notes_after_history is False
     assert Settings.from_env({**COMPLETE, "AULE_NOTES_AFTER_HISTORY": "1"}).notes_after_history

@@ -13,6 +13,7 @@ Model names below are source defaults; environment overrides can change routing.
 | Function | Source | Default model | Output contract |
 |---|---|---|---|
 | Spoken tutor | [prompts.py](src/aule_agent/prompts.py), assembled by [tutor.py](src/aule_agent/tutor.py) | Haiku 5.5, thinking disabled (Sonnet 5.5 is also set up) | Final language rule: Peruvian Spanish (`es`) or English (`en`), including screen text; language-practice examples may use the language being learned |
+| Indirect requests in practice | [practice_help.py](src/aule_agent/practice_help.py) | Jev 1.14.0 | One request with three probabilities can guide a single reply to explain a step, invite a question or give the student time to try |
 | Rapport and T1 asides | [interview.py](src/aule_agent/interview.py) | Same voice model | One brief spoken answer under the selected interview policy. The script owns the next question. |
 | Session plan | [supervisor::plan](../platform/src/supervisor.rs) | Haiku 5.5, low effort | Structured JSON; internal prose in English |
 | Live guidance | [supervisor::watch](../platform/src/supervisor.rs) | Haiku 5.5 | Structured JSON; internal prose in English |

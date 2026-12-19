@@ -63,6 +63,7 @@ from .observability import Observability
 from .pace import Pace, PrimaryPace, says_tired, session_minutes
 from .photos import Photos
 from .platform import HOMEWORK_CAPABILITY, Platform, platform_session
+from .practice_help import PracticeHelp
 from .providers import build_homework_llm, build_llm, build_stt, build_tts, session_hearing
 from .reconnect import ReconnectGrace
 from .replies import reply
@@ -648,10 +649,14 @@ async def entrypoint(ctx: JobContext) -> None:
             raise
 
     homework_model = None
+    practice_help = None
     # A short, optional practice segment in a regular session can release
     # the room mid-turn. Keep its ordinary tools ready for that handoff.
     teaching = bool(platform and (not platform.scripted or platform.practicing))
     if teaching:
+        if platform and settings.jev_intent and settings.typesafe_api_key:
+            practice_help = PracticeHelp(settings.typesafe_api_key, platform.student_name)
+            ctx.add_shutdown_callback(practice_help.close)
         homework_model = build_homework_llm()
         homework_model.on("metrics_collected", usage.add)
         if observer is not None:
@@ -681,6 +686,7 @@ async def entrypoint(ctx: JobContext) -> None:
         engine=platform if platform and platform.scripted else None,
         reader=reader,
         homework_model=homework_model,
+        practice_help=practice_help,
         # The platform offers the breaks of a session, unless the engine runs
         # it and has breaks of its own.
         breaks=teaching,
