@@ -48,6 +48,8 @@ struct Progress {
     quiet: u8,
     #[serde(default)]
     thinking: bool,
+    #[serde(default)]
+    after_clue: bool,
     unknown: u8,
     declined: bool,
 }
@@ -73,6 +75,7 @@ impl Progress {
             tried: false,
             quiet: 0,
             thinking: false,
+            after_clue: false,
             unknown: 0,
             declined: false,
         }
@@ -299,6 +302,11 @@ impl<'a> Runner<'a> {
                     // Stop measuring. Let the tutor work through the obstacle
                     // with them instead of reading the answer or moving on.
                     self.release(&mut out, false);
+                } else if !help && result == Some(false) && self.progress.after_clue {
+                    // They may be answering the small step in the clue. Return
+                    // to the original question once, without marking it wrong.
+                    self.progress.after_clue = false;
+                    self.prompt(&mut out);
                 } else if !help && result.is_none() {
                     self.clarify(&mut out);
                 } else {
@@ -326,6 +334,7 @@ impl<'a> Runner<'a> {
                         } else {
                             let index = usize::from(self.progress.hints);
                             self.progress.hints += 1;
+                            self.progress.after_clue = true;
                             if want == Want::Help || (help && index == 1) {
                                 return Reply::aside(
                                     "practice_clue",
@@ -386,6 +395,7 @@ impl<'a> Runner<'a> {
         }
         self.progress.index += 1;
         self.progress.hints = 0;
+        self.progress.after_clue = false;
         self.progress.tried = false;
         self.progress.unknown = 0;
         if self.task().reto {

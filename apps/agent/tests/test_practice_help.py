@@ -282,7 +282,7 @@ async def test_guided_help_is_scoped_to_one_step_and_still_checked(route):
     words = "Me pierdo con los puntitos."
     await route(tutor, Session(), words)
     assert not platform.practice_check_in
-    model = Model("Junta los puntitos de a dos.")
+    model = Model("Junta los puntitos de a dos. ¿Cuánto da otro ejercicio?")
     await step(tutor, model)
     ((ctx, prompt),) = model.requests
     assert [m.role for m in ctx.items] == ["system", "user"]
@@ -291,7 +291,7 @@ async def test_guided_help_is_scoped_to_one_step_and_still_checked(route):
         "current_step": "Alpha?\nGroup the dots.",
     }
     assert "Older unrelated" not in prompt.text and words not in prompt.text
-    assert gates.spoken_texts == ["Junta los puntitos de a dos."]
+    assert gates.spoken_texts == ["Junta los puntitos de a dos. Alpha?"]
     await route(tutor, Session(), "Espera un poquito")
     assert tutor._turn.guidance is None and platform.practicing
     assert not platform.practice_check_in

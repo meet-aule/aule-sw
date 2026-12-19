@@ -4033,9 +4033,18 @@ class Tutor(Agent):
                 "closing sentences left out of a reply",
                 extra={"chars": len(written) - len(said), "all": not said},
             )
-        # Practice asides already invite the next step. Repeating the entire
-        # question here would talk over the student's own train of thought.
-        asked = None if self._turn_answered().guidance else self._open_question
+        asked = self._open_question
+        if guidance := self._turn_answered().guidance:
+            # A new problem would send its answer to the wrong checker.
+            if guidance.kind == "practice_listen":
+                return asking.without(said) or reply("practice_listen", self._language)
+            if guidance.kind == "practice_example":
+                asked = reply("practice_try", self._language)
+            else:
+                task, clue = guidance.focus.splitlines()
+                if not asking.without(said):
+                    return clue
+                asked = asking.question(task) or task
         if asked is None:
             return (self._short(said) if short else said) or (written and self._script_line) or ""
         answered = asking.without(said)

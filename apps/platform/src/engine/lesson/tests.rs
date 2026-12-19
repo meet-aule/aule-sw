@@ -185,3 +185,24 @@ fn four_turn_paths_preserve_the_check_and_assisted_credit() {
         }
     }
 }
+
+#[test]
+fn a_number_in_response_to_a_clue_can_be_an_intermediate_result() {
+    let (program, route) = lesson();
+    let mut r = Runner { program: &program, route: &route, progress: Progress::new("sample", &route, &[]) };
+    r.progress.phase = Phase::Question;
+    for hints in 1..=2 {
+        let hint = r.respond("stuck", false, Want::Help);
+        assert_eq!(hint.turn.converse.as_deref(), Some("practice_clue"));
+        let intermediate = r.answer("10", false);
+        assert_eq!(intermediate.turn.lines[0].say, "Code?");
+        assert!(intermediate.evidence.is_none());
+        assert_eq!(r.progress.hints, hints);
+        assert!(!r.progress.tried);
+        assert_eq!(r.progress.index, 0);
+    }
+    let solved = r.answer("13", false).evidence.unwrap();
+    assert_eq!(solved.credit, Some(crate::practice::ASSISTED_CREDIT));
+    assert!(!solved.correct);
+    assert!(!r.progress.after_clue);
+}

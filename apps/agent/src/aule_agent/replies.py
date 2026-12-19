@@ -177,6 +177,10 @@ REPLIES: dict[str, dict[str, str]] = {
         "es": "Te escucho, sigue.",
         "en": "I'm listening, go on.",
     },
+    "practice_try": {
+        "es": "¿Lo intentamos o lo vemos de otra forma?",
+        "en": "Ready to try, or should we look at it another way?",
+    },
     "practice_locate": {
         "es": "Vamos más despacio. ¿Hasta qué parte me seguiste?",
         "en": "Let's slow down. What's the last part that made sense?",
