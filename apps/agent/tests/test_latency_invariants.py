@@ -1375,8 +1375,10 @@ VERDICTS = {
     # Changed on purpose: a line said once a photo of the homework was read
     # into a sheet whose words passed the gates ("homework_read"), with no word
     # of the sheet in it; no other line changed.
+    # Seven bilingual practice lines added for pauses, clarification, the
+    # example and an idle check-in. All 36 prior lines and care sets are unchanged.
     "replies": (
-        "d40e812c3f9770b5f919908cf040a1e8e0100344671a10917dd91fd8bbb59253",
+        "e0a16aa21812747536324713f0395ae13ae33008c9c853d19eedbe46d231d53f",
         lambda: [
             replies.REPLIES,
             replies.ADULT_HELP_SEQUENCE,
