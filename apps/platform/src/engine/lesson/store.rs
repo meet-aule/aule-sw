@@ -9,9 +9,9 @@ use sea_orm::{
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-use super::{Bank, Phase, Progress, Runner};
+use super::{Bank, Phase, Progress, Runner, Want};
 use crate::auth::Session;
-use crate::entity::{attempt, session};
+use crate::entity::{attempt, child, session};
 use crate::error::{ApiError, ApiResult};
 use crate::families::Child;
 use crate::state::AppState;
@@ -132,12 +132,52 @@ fn restore<'a>(state: &'a AppState, start: Option<Value>) -> ApiResult<Runner<'a
     Ok(Runner { program, route, progress })
 }
 
+// As in the first meeting, read only unresolved speech before taking the lock.
+// update rechecks the revision, active session and care response after the await.
+async fn understand(state: &AppState, room: &Session, text: &str, revision: u64) -> ApiResult<Want> {
+    if !state.intents.on() || !room.engine || text.trim().is_empty() || text.chars().count() > 500 {
+        return Ok(Want::Other);
+    }
+    let Some(row) = session::Entity::find_by_id(room.id).one(&state.db).await? else {
+        return Ok(Want::Other);
+    };
+    if row.status != "active" || !row.engine || row.learning_erased {
+        return Ok(Want::Other);
+    }
+    let runner = restore(state, row.engine_start)?;
+    if runner.progress.revision != revision
+        || !runner.needs_reading(text)
+        || super::super::first::care(&state.db, room.id).await?
+    {
+        return Ok(Want::Other);
+    }
+    let Some(child_id) = row.child_id else { return Ok(Want::Other) };
+    let Some(name) = child::Entity::find_by_id(child_id)
+        .select_only()
+        .column(child::Column::Nickname)
+        .into_tuple::<String>()
+        .one(&state.db)
+        .await?
+    else {
+        return Ok(Want::Other);
+    };
+    let words = normalizar(text);
+    if normalizar(&name).split_whitespace().any(|n| words.split_whitespace().any(|w| w == n)) {
+        return Ok(Want::Other);
+    }
+    Ok(runner.understand(&state.intents, text).await)
+}
+
 async fn update(
     state: &AppState,
     room: &Session,
     answer: Option<(&str, u64, bool)>,
     cared: bool,
 ) -> ApiResult<Value> {
+    let reading = match answer {
+        Some((text, revision, false)) if !cared => understand(state, room, text, revision).await?,
+        _ => Want::Other,
+    };
     let db = state.db.begin().await?;
     let row = session::Entity::find_by_id(room.id)
         .lock_exclusive()
@@ -165,7 +205,7 @@ async fn update(
             runner.release(&mut super::Reply::empty(), false);
             runner.opening()
         } else {
-            runner.answer(text, false)
+            runner.respond(text, false, reading)
         }
     } else {
         // Reconnect or a retried POST. Never apply an old answer to a new item.

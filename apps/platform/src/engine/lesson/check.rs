@@ -45,7 +45,13 @@ impl Bank {
                                 let hint = runner.answer(say("help"), false);
                                 if hint.evidence.is_some()
                                     || runner.progress.hints != n
-                                    || hint.turn.lines.len() < 2
+                                    || (n == 1 && hint.turn.lines.len() < 2)
+                                    || (n == 2
+                                        && (hint.turn.converse.as_deref() != Some("practice_clue")
+                                            || !hint
+                                                .focus
+                                                .as_deref()
+                                                .is_some_and(|f| f.ends_with(&task.pistas[1]))))
                                 {
                                     return Err(error());
                                 }

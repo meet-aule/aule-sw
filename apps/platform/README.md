@@ -378,6 +378,18 @@ versions. Keep the package in place until rooms using it have drained.
   stops the script. A request to work on a photo, a decline or a change of
   subject returns control to the ordinary tutor in the same room.
 
+A short pause during an exercise can prompt one offer of help after 25
+seconds. Explicit thinking time suppresses the offer, including on reconnect.
+After two clues, a further request for help returns the turn to the regular
+tutor without disclosing the key or scoring a request. A request for help
+during the independent check ends that check without credit.
+
+Answers and explicit commands use the local readers. When configured, Jev
+can interpret other gated speech from the stage and the utterance. A reading
+cannot supply evidence. The platform rechecks care and the current revision
+before using it. The agent accepts a teaching aside only for the next revision,
+using the approved example or a single released clue. No new setting is needed.
+
 The manifest may declare `tasks.path` and `tasks.grades`. Each listed grade
 requires a corresponding lowercase JSON file in that directory, with
 `grado` and `tareas` linked to the catalog. The loader checks a declared bank

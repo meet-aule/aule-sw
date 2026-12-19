@@ -37,6 +37,7 @@ BREAK_COOLDOWN_SECONDS = 300.0
 # there, and the session closes if they still say nothing. Long enough for an
 # exercise worked out in a notebook; silence while the tutor talks or during a
 # break does not count.
+PRACTICE_CHECK_IN_SECONDS = 25.0
 IDLE_ASK_SECONDS = 180.0
 IDLE_CLOSE_SECONDS = 60.0
 IDLE_POLL_SECONDS = 5.0
@@ -166,6 +167,8 @@ class Pace:
         self._resume: asyncio.Task[None] | None = None
         self._heard_at = self._started
         self._asked_if_there = False
+        self.practice_check_in: Callable[[], bool] | None = None
+        self._offered_help = False
         self.closed_for_time = False
         self.closed_for_inactivity = False
         self.closed_after_goodbye = False
@@ -286,7 +289,17 @@ class Pace:
                 self._heard_at = now
                 continue
             silent = now - self._heard_at
-            if not self._asked_if_there and silent >= IDLE_ASK_SECONDS:
+            if (
+                self.practice_check_in is not None
+                and not self._offered_help
+                and not self._asked_if_there
+                and PRACTICE_CHECK_IN_SECONDS <= silent < IDLE_ASK_SECONDS
+                and self._session.agent_state in ("listening", "idle")
+                and self.practice_check_in()
+            ):
+                self._offered_help = True
+                await self._say("practice_check_in", remembered=True, interruptible=True)
+            elif not self._asked_if_there and silent >= IDLE_ASK_SECONDS:
                 self._asked_if_there = True
                 await self._say("still_there", remembered=True)
                 self._heard_at = self._clock()
@@ -309,6 +322,7 @@ class Pace:
         turn the gates let through.
         """
         self._heard_at = self._clock()
+        self._offered_help = False
         self._asked_if_there = False
 
     def student_spoke(self, *, tired: bool = False) -> None:
