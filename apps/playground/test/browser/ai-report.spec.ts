@@ -127,6 +127,11 @@ test("on a 360 px phone the reasons fit the screen, each large enough to tap", a
   await page.setViewportSize({ width: 360, height: 740 });
   await reportsTo(page);
   await summaries(page);
+  // On #702 and #703 Chromium measured the 44 px link at 43.99997 px during the screen's translation.
+  // Measure the resting targets. With reduced motion there is no animation to wait for.
+  await page.locator('.screen[data-screen="summaries"]').evaluate(async (screen) => {
+    await Promise.all(screen.getAnimations().map((animation) => animation.finished));
+  });
   // On a phone the control has the full page width beneath the family bar (D56).
   const bar = (await page.locator("#family-sidebar").boundingBox())!;
   expect(bar.width).toBe(360);
