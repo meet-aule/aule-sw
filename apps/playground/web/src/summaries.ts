@@ -7,7 +7,7 @@
 // so it says how many were practised. Pure: nothing here touches the page, so
 // the tests import it as it is.
 
-import type { SessionFacts } from "./contracts/student.ts";
+import type { FirstMeeting, SessionFacts } from "./contracts/student.ts";
 import { SOURCE, countIn, keysOf, languageOf, localeOf, wordsIn } from "./i18n.ts";
 
 // The words are with the page's others (words/es.js `summary` and `subject`,
@@ -80,4 +80,13 @@ export function sessionLine(facts: Partial<SessionFacts> | null | undefined, { l
     .filter(Boolean)
     .join(" · ");
   return { when, what };
+}
+
+/**
+ * The home's line for a student's first meeting while it is in progress, a
+ * room of it cut short included («Primera sesión · en progreso»): their next
+ * session takes it up. "" for any other state, or none.
+ */
+export function firstMeetingLine(meeting: FirstMeeting | undefined, { language = "es" }: { language?: unknown } = {}) {
+  return meeting === "in_progress" ? homeWords("first_in_progress", languageOf(language)) : "";
 }

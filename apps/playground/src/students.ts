@@ -9,7 +9,7 @@ import { rememberedSketch } from "./student-sketch.ts";
 import { localeOf } from "../web/src/i18n.ts";
 import {
   STATISTICS_POLICY, type StatisticsChoice,
-  INTERESTS, MAX_INTERESTS, GRADES, TONES, MASCOTS, SUBJECTS, OBJECTIVE_KINDS, RELATIONSHIPS, END_REASONS,
+  INTERESTS, MAX_INTERESTS, GRADES, TONES, MASCOTS, SUBJECTS, OBJECTIVE_KINDS, RELATIONSHIPS, END_REASONS, FIRST_MEETING,
   type Student, type Profile, type Grade, type Subject, type Objective, type SchoolMethods, type Mascot, type Known, type SessionFacts, type SummaryPage,
 } from "../web/src/contracts/student.ts";
 export {
@@ -202,7 +202,7 @@ type Child = {
 };
 type Consent = { voice?: unknown; memory?: unknown; transcripts?: unknown };
 
-function studentOf(child: Child, consent: Consent, relationship: unknown): Student {
+function studentOf(child: Child, consent: Consent, relationship: unknown, firstMeeting?: unknown): Student {
   if (typeof child.id !== "string" || typeof child.nickname !== "string") {
     throw new PlatformError("the platform sent no student");
   }
@@ -226,7 +226,15 @@ function studentOf(child: Child, consent: Consent, relationship: unknown): Stude
     mascot: oneOf(MASCOTS, child.tutor_mascot) ?? "cuy",
     // From a platform that keeps it: what the family chose, or null for «No lo sé».
     ...("school_methods" in child ? { schoolMethods: schoolMethods(child.school_methods) ?? null } : {}),
+    ...meetingOf(firstMeeting),
   };
+}
+
+/** How the student's first meeting stands, from a platform that says it (`first_session.status`). */
+function meetingOf(meeting: unknown): Pick<Student, "firstMeeting"> {
+  const status = meeting && typeof meeting === "object" ? (meeting as { status?: unknown }).status : undefined;
+  const known = oneOf(FIRST_MEETING, status);
+  return known ? { firstMeeting: known } : {};
 }
 
 const pathOf = (id: string) => `/v1/children/${encodeURIComponent(id)}`;
@@ -235,18 +243,24 @@ async function fetchChild(
   settings: Settings,
   token: string,
   id: string,
-): Promise<{ child: Child; consent: Consent; relationship: unknown }> {
+): Promise<{ child: Child; consent: Consent; relationship: unknown; firstMeeting: unknown }> {
   const answer = (await platform(settings, pathOf(id), undefined, token)) as {
     child?: Child;
     consent?: Consent;
     relationship?: unknown;
+    first_session?: unknown;
   };
-  return { child: answer.child ?? {}, consent: answer.consent ?? {}, relationship: answer.relationship };
+  return {
+    child: answer.child ?? {},
+    consent: answer.consent ?? {},
+    relationship: answer.relationship,
+    firstMeeting: answer.first_session,
+  };
 }
 
 export async function readStudent(settings: Settings, token: string, id: string): Promise<Student> {
   const kept = await fetchChild(settings, token, id);
-  return studentOf(kept.child, kept.consent, kept.relationship);
+  return studentOf(kept.child, kept.consent, kept.relationship, kept.firstMeeting);
 }
 
 // Only enrich the family list. Profile reads, edits and session startup never need the drawing.

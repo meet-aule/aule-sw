@@ -33,9 +33,9 @@ const lines = await read("screens/Entry/lines.ts");
 test("a student's first session skips SE00 and starts led by Aule; later ones ask what for", async () => {
   const home = await read("home.ts");
   type Session = { seconds: number };
-  const run = async (id: string, { latest, kept = ["matematica"], sheet = null, resumable = null, seen = new Map() }: {
+  const run = async (id: string, { latest, kept = ["matematica"], sheet = null, resumable = null, seen = new Map(), firstMeeting }: {
     latest: Session[] | Error; kept?: string[] | null; sheet?: { id: string } | null;
-    resumable?: string | null; seen?: Map<string, Session[]>;
+    resumable?: string | null; seen?: Map<string, Session[]>; firstMeeting?: string;
   }) => {
     const went: string[] = [], asked: [string, string][] = [];
     const page: { study(id: string): Promise<void>; state(): { kind: string; request: unknown } } = runInNewContext(
@@ -48,7 +48,7 @@ test("a student's first session skips SE00 and starts led by Aule; later ones as
       {
         OWN_SUBJECT, sessionZero, sessionsOf: seen,
         current: () => "home", studyChoice: 0,
-        getAccount: () => ({ students: [{ id: "k1", language: "es" }] }),
+        getAccount: () => ({ students: [{ id: "k1", language: "es", ...(firstMeeting ? { firstMeeting } : {}) }] }),
         takePractice: () => sheet,
         subjectsKept: () => kept,
         go: (screen: string) => went.push(screen),
@@ -79,6 +79,16 @@ test("a student's first session skips SE00 and starts led by Aule; later ones as
   // Nothing to ask, or a session to carry on: A05 as before.
   assert.deepEqual((await run("k1", { latest: [], kept: null })).went, ["a05"]);
   assert.deepEqual((await run("k1", { latest: [{ seconds: 600 }], resumable: "k1" })).went, ["a05"]);
+  // A first meeting cut short is taken up at once: no SE00, no objective, no sheet, nothing to read first.
+  for (const sheet of [null, { id: "sheet" }]) {
+    const cut = await run("k1", { latest: [{ seconds: 600 }], sheet, firstMeeting: "in_progress" });
+    assert.deepEqual([cut.went, cut.kind, cut.asked], [["a05"], "", []]);
+    assert.deepEqual(JSON.parse(JSON.stringify(cut.request)), { student_id: "k1", language: "es" });
+  }
+  // Once it is over, SE00 asks again.
+  for (const firstMeeting of ["finished", "declined"]) {
+    assert.deepEqual((await run("k1", { latest: [{ seconds: 600 }], firstMeeting })).went, ["a04"], firstMeeting);
+  }
 });
 
 // Regression: #671. A late first-session check could pull the family out of another screen
