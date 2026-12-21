@@ -1033,7 +1033,7 @@ test("a tile on A04 («No lo sé» among them) is an answer, and a platform that
   assert.equal(purposeAsked(), true);
 });
 
-test("a first run is what a02 confirmed, or a trial with no session yet", () => {
+test("a first run is a child a02 handed the browser to, or a trial with no session yet", () => {
   const state = { confirmed: false, getAccount: (): { plan: Plan | null } => ({ plan: null }) };
   const { firstRun } = runInNewContext(`${functionSource(home, "firstRun")}\n({ firstRun })`, state);
   assert.equal(firstRun(), false);

@@ -24,11 +24,9 @@ import {
 
 // The spec's words (§7), in its order: César's own for the hand-off, the bar's line and A16.
 const SPEC_KEYS = [
-  // Cesar's feedback of 15 Dec (AUL-59): the parent is told to pass the device first.
+  // Cesar's feedback of 15 Dec (AUL-59): the parent is told to pass the device. The web asks no
+  // «¿Eres …?» (the owner, 16 Dec, AUL-65; FIGMA.md D72).
   "handoff_pass",
-  "handoff_title",
-  "handoff_yes",
-  "handoff_no",
   "back",
   // The design pass's (24 Nov): A04 and its details in the student's language, as a02 and A05 are.
   "a04_hello",
@@ -242,18 +240,15 @@ test("every word is there in Spanish and in English, calm, with the name in the 
     }
     assert.equal(namings(key, "es"), namings(key, "en"), `${key} says the name as often in both`);
   }
-  assert.equal(namings("handoff_title", "es"), 1);
+  assert.equal(namings("handoff_pass", "es"), 1);
   assert.deepEqual(
     KEYS.filter((key) => namings(key, "es") > 0),
-    ["handoff_pass", "handoff_title", "a04_hello"],
-    "only the lines of the hand-off and A04's greeting name the child",
+    ["handoff_pass", "a04_hello"],
+    "only the hand-off's line and A04's greeting name the child",
   );
 });
 
 test("the words are César's where he wrote them, and say «pulsado» as the live bar does (AUL-9, D55)", () => {
-  assert.equal(words("handoff_title", "es", { name: "Mati" }), "¿Eres Mati?");
-  assert.equal(words("handoff_yes", "es"), "Sí, soy yo");
-  assert.equal(words("handoff_no", "es"), "No soy yo");
   assert.equal(words("handoff_pass", "es", { name: "Mati" }), "Pásale el\u00a0dispositivo a Mati");
   assert.equal(words("intro_title", "es"), "Hola, mi nombre es Aule");
   assert.equal(words("intro_title", "en"), "Hi, my name is Aule");
@@ -317,9 +312,9 @@ test("A04's tiles, its details and A05 have their words in both languages, as th
 });
 
 test("a name takes the place of {name} as it is written, «$» and all", () => {
-  assert.equal(words("handoff_title", "es", { name: "Mati" }), "¿Eres Mati?");
-  assert.equal(words("handoff_title", "en", { name: "Mati" }), "Are you Mati?");
-  assert.equal(words("handoff_title", "es", { name: "$& $1" }), "¿Eres $& $1?");
+  assert.equal(words("handoff_pass", "es", { name: "Mati" }), "Pásale el\u00a0dispositivo a Mati");
+  assert.equal(words("handoff_pass", "en", { name: "Mati" }), "Hand the device to Mati");
+  assert.equal(words("handoff_pass", "es", { name: "$& $1" }), "Pásale el\u00a0dispositivo a $& $1");
   assert.equal(words("a04_title", "es", { name: "Mati" }), "¿Qué hacemos hoy?", "a line without {name} stays as it is");
 });
 

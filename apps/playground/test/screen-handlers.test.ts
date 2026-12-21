@@ -209,54 +209,35 @@ test("a session that ends with the tutor's voice never heard tells the log how i
   assert.deepEqual(end(true, [true]), []);
 });
 
-// --- a02: «Sí, soy yo» and «No soy yo» ---------------------------------------------------------
+// --- a02: the hand-off goes on by itself -----------------------------------------------------
 
-/** a02's two answers, from home.js, with the student the browser was handed to. */
+/** a02's going on, from home.js, with the student the browser was handed to. */
 function handoff({ to = "s1", plan = { plan: "paid" } } = {}) {
-  const $ = page();
   const student = { id: "s1", name: "Ana" };
   const state = {
-    $, handoff: to, rapportHandoff: false, confirmed: false, studied: [] as string[], edited: [] as [typeof student, boolean][],
+    handoff: to, rapportHandoff: false, confirmed: false, studied: [] as string[],
     getAccount: () => ({ plan, students: [student] }),
     study: (id: string) => state.studied.push(id),
-    edit: (...args: [typeof student, boolean]) => state.edited.push(args),
   };
-  const { firstRun }: { firstRun(): boolean } = runInNewContext(
-    [
-      functionsSource(home, ["handoffStudent", "firstRun", "confirmHandoff", "correctHandoff"]),
-      '$("a02-yes").addEventListener("click", confirmHandoff);',
-      '$("a02-no").addEventListener("click", correctHandoff);',
-      "({ firstRun })",
-    ].join("\n"),
+  const { firstRun, handedOver }: { firstRun(): boolean; handedOver(): void } = runInNewContext(
+    `${functionsSource(home, ["handoffStudent", "firstRun", "handedOver"])}\n({ firstRun, handedOver })`,
     state,
   );
-  return { state, $, student, firstRun };
+  return { state, firstRun, handedOver };
 }
 
-test("«Sí, soy yo» starts the student's session as a first run", async () => {
-  const { state, $, firstRun } = handoff();
-  assert.equal(firstRun(), false, "a family on a paid plan, before a02 was answered");
-  await $("a02-yes").click();
+test("a02 going on starts the student's session as a first run, with no «¿Eres …?» on the web (D72)", () => {
+  const { state, firstRun, handedOver } = handoff();
+  assert.equal(firstRun(), false, "a family on a paid plan, before a02 went on");
+  handedOver();
   assert.deepEqual(state.studied, ["s1"]);
   assert.equal(firstRun(), true);
-  assert.deepEqual(state.edited, []);
 });
 
-test("«No soy yo» opens Configurar for the student, to come back to a02, and starts nothing", async () => {
-  const { state, $, student, firstRun } = handoff();
-  await $("a02-no").click();
-  assert.equal(state.edited.length, 1);
-  assert.equal(state.edited[0][0], student);
-  assert.equal(state.edited[0][1], true, "saving goes back to a02");
-  assert.deepEqual(state.studied, []);
-  assert.equal(firstRun(), false);
-});
-
-test("a02 answered for a student the account no longer has does nothing", async () => {
-  const { state, $, firstRun } = handoff({ to: "gone" });
-  await $("a02-yes").click();
-  await $("a02-no").click();
-  assert.deepEqual([state.studied, state.edited, firstRun()], [[], [], false]);
+test("a02 going on for a student the account no longer has does nothing", () => {
+  const { state, firstRun, handedOver } = handoff({ to: "gone" });
+  handedOver();
+  assert.deepEqual([state.studied, firstRun()], [[], false]);
 });
 
 // --- onboarding.js, run whole -------------------------------------------------------------------

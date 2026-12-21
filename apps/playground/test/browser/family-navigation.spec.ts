@@ -738,14 +738,21 @@ test("student settings open the rapport hand-off and ask before erasing learning
   await page.getByRole("button", { name: "Borrar lo aprendido y volver a hacer el rapport" }).click();
   expect(requests).toEqual([]);
   await page.getByRole("button", { name: "Volver a hacer el rapport", exact: true }).click();
-  await page.getByRole("button", { name: "Sí, soy yo", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Antes de empezar" })).toBeVisible();
+  // The hand-off asks nobody «¿Eres …?» on the web (D72): it goes on to the session by itself.
+  await expect(page.locator("#a02-title")).toHaveText("Pásale el dispositivo a Alex");
+  await expect(page.getByRole("heading", { name: "Antes de empezar" })).toBeVisible({ timeout: 10_000 });
 
   await page.goto("./?lang=es");
   await configure.click();
   page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: "Borrar lo aprendido y volver a hacer el rapport" }).click();
-  await expect(page.getByRole("button", { name: "Sí, soy yo", exact: true })).toBeVisible();
+  await expect(page.locator("#a02-title")).toHaveText("Pásale el dispositivo a Alex");
+  // «Volver» within the 3 s leaves the hand-off, and nothing starts after.
+  await page.locator("#a02-back").click();
+  await expect(page.locator("#home-title")).toBeVisible();
+  await page.waitForTimeout(3_500);
+  await expect(page.locator("#home-title")).toBeVisible();
+  await expect(page.locator("#a05-title")).toBeHidden();
   expect(requests).toEqual([
     { student_id: "synthetic", forget: false },
     { student_id: "synthetic", forget: true },

@@ -91,14 +91,12 @@ test("name feedback, the required grade and Enter start the same single profile"
   await expect(page.locator("#family-likes-title")).toHaveText("What does Mati Luz like?");
   await page.getByRole("button", { name: "Skip for now" }).click();
   await expect(page.locator('section[data-screen="a02"]')).toBeVisible();
-  // The parent is told to pass the device, and then the student is asked (AUL-59), both in the
-  // student's language, as the whole hand-off is.
-  await expect(page.locator("#a02-pass")).toHaveText("Pásale el dispositivo a Mati Luz");
-  await expect(page.locator("#a02-pass")).toBeFocused();
-  await expect(page.locator("#a02-title")).toHaveText("¿Eres Mati Luz?", { timeout: 10_000 });
-  await expect(page.locator("#a02-title")).toBeVisible();
+  // The parent is told to pass the device (AUL-59), in the student's language, as the whole hand-off is. The web
+  // asks no «¿Eres …?» (D72): «Volver» is the one button, and after 3 s the student's session starts by itself.
+  await expect(page.locator("#a02-title")).toHaveText("Pásale el dispositivo a Mati Luz");
   await expect(page.locator("#a02-title")).toBeFocused();
-  await expect(page.locator("#a02-pass")).toBeHidden();
+  await expect(page.locator('section[data-screen="a02"] button')).toHaveText(["Volver"]);
+  await expect(page.locator("#a05-title")).toBeVisible({ timeout: 10_000 });
   expect(writes).toHaveLength(1);
 });
 

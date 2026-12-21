@@ -68,7 +68,7 @@ export const SCREENS: Readonly<Record<string, Screen>> = {
   summaries: { code: "", name: "Resúmenes", nodes: ["161:2101", "161:2096"], surface: "paper", auth: "in", progress: null, back: "home", needs: "summaries" },
   editor: { code: "", name: "Configurar", nodes: ["161:2101", "160:1355", "160:1374", "160:1397", "160:1392", "161:2104"], surface: "paper", auth: "in", progress: null, back: "home", needs: "editing" },
   // The hand-off from p10-name's «Empezar su primera sesión»: the parent's browser becomes the child's screen.
-  a02: { code: "", name: "¿Eres tú?", nodes: ["190:806", "410:1375"], surface: "ink", auth: "in", progress: null, back: "home", needs: "handoff" },
+  a02: { code: "", name: "Pásale el dispositivo", nodes: ["410:1375"], surface: "ink", auth: "in", progress: null, back: "home", needs: "handoff" },
   a04: { code: "SE00", name: "¿Qué hacemos hoy?", nodes: ["974:818", "1183:1825"], surface: "ink", auth: "in", progress: null, back: "home", needs: "student" },
   "a04-details": { code: "", name: "Detalles", nodes: ["974:818", "410:1394", "160:1392"], surface: "ink", auth: "in", progress: null, back: "a04", needs: "objective" },
   a05: { code: "A05", name: "Antes de empezar", nodes: ["260:654", "260:716", "974:1082"], surface: "ink", auth: "in", progress: null, back: "a04", needs: "student" },
