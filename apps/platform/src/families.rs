@@ -688,7 +688,13 @@ pub async fn get_child(
     let child = child_for(&state.db, &caller, child_id).await?;
     let consent = current_consent(&state.db, child_id).await?;
     let relationship = relationship_of(&state.db, &caller, child_id).await?;
-    Ok(Json(json!({ "child": child, "consent": consent, "relationship": relationship })))
+    // How the guided first meeting stands, so an unfinished one can be shown
+    // and taken up; null where the child is not offered one.
+    let first_session =
+        crate::engine::first::status(&state, &child).await?.map(|status| json!({ "status": status }));
+    Ok(Json(json!({
+        "child": child, "consent": consent, "relationship": relationship, "first_session": first_session,
+    })))
 }
 
 #[derive(Deserialize)]
@@ -970,6 +976,7 @@ pub async fn record_consent(
             "memory" => {
                 crate::memory::invalidate(&txn, child_id, true).await?;
                 memory::Entity::delete_many().filter(memory::Column::ChildId.eq(child_id)).exec(&txn).await?;
+                crate::engine::first::forget_kept(&txn, child_id).await?;
             }
             "transcripts" => {
                 session::Entity::update_many()

@@ -1,20 +1,24 @@
 //! The session row keeps the same program for the room's lifetime and
-//! only the assessment progress that may outlive it. The latest interpreted
-//! interview replaces a single temporary input, removed on review even if
-//! transcripts are kept. No raw utterance is needed to replay a question.
+//! only the progress that may outlive it. The latest interpreted interview
+//! replaces a single temporary input, removed on review even if transcripts
+//! are kept. No raw utterance is needed to replay a question. What a later
+//! room of an unfinished meeting takes up of the interviews rides in the
+//! progress (`Dialogue::carried`): the answers in it only under the family's
+//! consent to memory, in the room that took them up last, until the meeting
+//! ends.
 
 use sea_orm::ActiveValue::Set;
-use sea_orm::sea_query::{Expr, OnConflict};
+use sea_orm::sea_query::{Expr, IntoCondition, OnConflict};
 use sea_orm::{
-    ColumnTrait, ConnectionTrait, DatabaseConnection, DbBackend, DbErr, EntityTrait, QueryFilter, QueryOrder,
-    QuerySelect, Statement, TransactionTrait,
+    ColumnTrait, Condition, ConnectionTrait, DatabaseConnection, DbBackend, DbErr, EntityTrait, QueryFilter,
+    QueryOrder, QuerySelect, Statement, TransactionTrait,
 };
 use serde_json::{Value, json};
 use time::Duration;
 use uuid::Uuid;
 
 use super::content::{Kind, for_age};
-use super::{Dialogue, Form, Phase, Program, Progress, Runner, Turn, dialogue, normalizar};
+use super::{Carried, Dialogue, Form, Phase, Program, Progress, Runner, Turn, dialogue, normalizar};
 use crate::auth::Session;
 use crate::entity::{child, session, session_engine_input as input, session_flag};
 use crate::error::{ApiError, ApiResult};
@@ -45,6 +49,56 @@ fn meetings(child_id: Uuid) -> sea_orm::Select<session::Entity> {
         .filter(session::Column::StartedAt.is_not_null())
         .filter(Expr::cust("engine_start -> 'first_session' is not null"))
         .order_by_desc(session::Column::StartedAt)
+}
+
+/// Every meeting but the conversation-only ones a guardian asks for.
+fn full_meetings(child_id: Uuid) -> sea_orm::Select<session::Entity> {
+    meetings(child_id).filter(Expr::cust("engine_start #>> '{first_session,rapport_request}' is null"))
+}
+
+/// Removes the answers a later room would take up (`Carried::kept`) from the
+/// rows matched.
+async fn drop_kept(db: &impl ConnectionTrait, rows: impl IntoCondition) -> Result<(), DbErr> {
+    session::Entity::update_many()
+        .col_expr(
+            session::Column::EngineStart,
+            Expr::cust("engine_start #- '{first_session,interview,kept}'"),
+        )
+        .filter(rows)
+        .filter(Expr::cust("engine_start #> '{first_session,interview,kept}' is not null"))
+        .exec(db)
+        .await?;
+    Ok(())
+}
+
+/// The family took back its consent to memory: no room takes up the
+/// interviews' answers any more.
+pub(crate) async fn forget_kept(db: &impl ConnectionTrait, child_id: Uuid) -> Result<(), DbErr> {
+    drop_kept(db, session::Column::ChildId.eq(child_id)).await
+}
+
+/// How the child's first meeting stands, from its stored progress:
+/// `not_started`, `in_progress` (started, then neither finished nor declined,
+/// whether or not its room is still open), `finished` or `declined`. None
+/// when guided first meetings are not offered to the child.
+pub(crate) async fn status(state: &AppState, child: &Child) -> ApiResult<Option<&'static str>> {
+    if !state.config.first_session
+        || state.first_session.is_none()
+        || child.language != "es"
+        || !child.grade.as_deref().is_some_and(learning::is_grade)
+    {
+        return Ok(None);
+    }
+    let first = full_meetings(child.id)
+        .filter(Expr::cust("engine_start #>> '{first_session,assessment,form}' = 'A'"))
+        .one(&state.db)
+        .await?;
+    let Some(row) = first else { return Ok(Some("not_started")) };
+    Ok(Some(match restore(row.engine_start)?.phase {
+        Phase::Finished => "finished",
+        Phase::Declined => "declined",
+        _ => "in_progress",
+    }))
 }
 
 /// Called under the child lock, before the session is inserted. Only the
@@ -84,15 +138,14 @@ pub(crate) async fn pick(
         progress.forget = true;
         return Ok(Some(json!({"first_session":progress})));
     }
-    let full_meetings =
-        meetings(child.id).filter(Expr::cust("engine_start #>> '{first_session,rapport_request}' is null"));
-    let progress = if let Some(row) = full_meetings.one(db).await? {
+    let progress = if let Some(row) = full_meetings(child.id).one(db).await? {
         let mut progress = restore(row.engine_start)?;
-        if row.ended_at.is_none() || progress.phase == Phase::Declined || has_objective {
+        if row.ended_at.is_none() || progress.phase == Phase::Declined {
             return Ok(None);
         }
         if progress.phase == Phase::Finished {
             if progress.assessment.form != Form::A
+                || has_objective
                 || row.ended_at.is_none_or(|at| now - at < Duration::days(30))
             {
                 return Ok(None);
@@ -103,13 +156,21 @@ pub(crate) async fn pick(
             again.assessment.follow_baseline(progress.assessment);
             again
         } else {
-            // A new room can continue completed phases and already graded
-            // items, never names or personal answers from the previous room.
+            // An unfinished first meeting comes before anything asked for: it
+            // is taken up where it stopped (`status`). A later measurement
+            // still waits for a session with nothing requested.
+            if has_objective && progress.assessment.form != Form::A {
+                return Ok(None);
+            }
+            // A new room continues the phase, the graded items and the
+            // interviews' answered questions. Their answers and the pet's name
+            // come along only under the family's consent (`Dialogue::carried`).
             progress.assessment.carried = progress.assessment.evidence.len();
             if progress.phase == Phase::T2 {
                 // Another room must ask again before revealing the next item.
                 progress.phase = Phase::Ready;
             }
+            progress.resumed = Some(progress.phase);
             progress
         }
     } else {
@@ -235,7 +296,15 @@ async fn update(state: &AppState, session: &Session, said: Option<&str>, cared: 
     let progress = restore(row.engine_start)?;
     let now = when::now();
     let elapsed = (now - row.started_at.unwrap_or(now)).whole_seconds().max(0) as u32;
-    let dialogue = snapshot(&db, session.id).await?;
+    let mut dialogue = snapshot(&db, session.id).await?;
+    // The answers a room may take up, and keep for a later one, follow the
+    // family's consent to memory and the student's "olvidar".
+    let keep = row.use_memory && !progress.forget;
+    let took_up = dialogue.revision == 0 && progress.resumed.is_some();
+    if took_up {
+        dialogue.take_up(&progress.interview, keep);
+    }
+    let ended_before = matches!(progress.phase, Phase::Finished | Phase::Declined);
     let heard = dialogue.pet_name.clone();
     let mut runner = Runner { program, progress, dialogue, name: &name, now, elapsed };
     // A revocation clears use_memory for every existing room, including
@@ -271,6 +340,12 @@ async fn update(state: &AppState, session: &Session, said: Option<&str>, cared: 
         runner.dialogue.pet_name = None;
     }
     runner.dialogue.revision = runner.dialogue.revision.saturating_add(1);
+    let ended = matches!(runner.progress.phase, Phase::Finished | Phase::Declined);
+    runner.progress.interview = if ended || runner.progress.rapport_request.is_some() {
+        Carried::default()
+    } else {
+        runner.dialogue.carried(program, keep && !runner.progress.forget)
+    };
     session::Entity::update_many()
         .filter(session::Column::Id.eq(session.id))
         .col_expr(session::Column::EngineStart, Expr::value(json!({"first_session":runner.progress})))
@@ -292,6 +367,18 @@ async fn update(state: &AppState, session: &Session, said: Option<&str>, cared: 
     .exec_without_returning(&db)
     .await?;
     db.commit().await?;
+    // Only the room that took the answers up last holds them, and no room
+    // once the meeting has ended. After the turn, so consent never waits on it.
+    let ends = ended && !ended_before && runner.progress.rapport_request.is_none();
+    if took_up || ends {
+        let mut rows = Condition::all().add(session::Column::ChildId.eq(child_id));
+        if !ends {
+            rows = rows.add(session::Column::Id.ne(session.id));
+        }
+        if let Err(error) = drop_kept(&state.db, rows).await {
+            tracing::warn!(%error, "an earlier room of a first meeting still holds its answers");
+        }
+    }
     if let Some(name) = named {
         check_pet_name(state, session.id, name);
     }
@@ -321,16 +408,31 @@ fn check_pet_name(state: &AppState, session_id: Uuid, name: String) {
 async fn keep_name_check(db: &DatabaseConnection, id: Uuid, name: &str, verdict: &str) -> Result<(), DbErr> {
     let txn = db.begin().await?;
     session::Entity::find_by_id(id).lock_exclusive().one(&txn).await?;
-    txn.execute_raw(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        // A name not found fine is dropped with its verdict: nothing keeps it.
-        "update session_engine_inputs set input = case when $3 = 'fine' \
-           then jsonb_set(input, '{name_checked}', to_jsonb($3::text)) \
-           else jsonb_set(input - 'pet_name', '{name_checked}', to_jsonb($3::text)) end \
-         where session_id = $1 and seq = 0 and input ->> 'pet_name' = $2",
-        [id.into(), name.into(), verdict.into()],
-    ))
-    .await?;
+    let checked = txn
+        .execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            // A name not found fine is dropped with its verdict: nothing keeps it.
+            "update session_engine_inputs set input = case when $3 = 'fine' \
+               then jsonb_set(input, '{name_checked}', to_jsonb($3::text)) \
+               else jsonb_set(input - 'pet_name', '{name_checked}', to_jsonb($3::text)) end \
+             where session_id = $1 and seq = 0 and input ->> 'pet_name' = $2",
+            [id.into(), name.into(), verdict.into()],
+        ))
+        .await?
+        .rows_affected();
+    // A name found fine after the room's last turn still reaches a later
+    // room, where the last turn kept the answers and the name's slot.
+    if checked > 0 && verdict == "fine" {
+        txn.execute_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "update sessions set engine_start = \
+               jsonb_set(engine_start, '{first_session,interview,kept,pet_name}', to_jsonb($2::text)) \
+             where id = $1 and use_memory \
+               and engine_start #> '{first_session,interview,kept,slots,mascota_nombre}' = jsonb_build_array($3::text)",
+            [id.into(), name.into(), super::content::SAID.into()],
+        ))
+        .await?;
+    }
     txn.commit().await
 }
 
@@ -387,7 +489,11 @@ pub(crate) async fn conclude(
     learning::record(&state.db, child_id, Some(session.id), "engine", &attempts, now).await?;
     let program = program(state)?;
     let child = crate::families::find_child(&state.db, child_id).await?;
-    if row.use_memory && !progress.forget && !care(&state.db, session.id).await? {
+    let cared = care(&state.db, session.id).await?;
+    if !row.use_memory || progress.forget || cared {
+        drop_kept(&state.db, session::Column::Id.eq(session.id)).await?;
+    }
+    if row.use_memory && !progress.forget && !cared {
         let dialogue = snapshot(&state.db, session.id).await?;
         let context = super::Context { band: &progress.band, period: &progress.period, minutes: 0 };
         let memories = dialogue.memories(program, &context);
@@ -399,5 +505,8 @@ pub(crate) async fn conclude(
     }
     let language = crate::families::language(&state.db, child.family_id).await?;
     input::Entity::delete_many().filter(input::Column::SessionId.eq(session.id)).exec(&state.db).await?;
-    Ok(progress.rapport_request.is_none().then(|| progress.report(program, &language)))
+    // One summary per meeting: the room that ends it tells the family about
+    // all of it. A room cut before the end leaves the meeting in progress.
+    let ended = matches!(progress.phase, Phase::Finished | Phase::Declined);
+    Ok((ended && progress.rapport_request.is_none()).then(|| progress.report(program, &language)))
 }

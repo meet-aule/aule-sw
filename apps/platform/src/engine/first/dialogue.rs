@@ -39,6 +39,35 @@ pub(super) struct Dialogue {
     recent: Vec<Signal>,
 }
 
+/// The interviews as a later room of the same meeting takes them up
+/// (`Progress::interview`, `store::pick`). The questions answered and the
+/// slots they settled are package ids, never what was said. What was
+/// answered is carried only under the family's consent to memory and while
+/// the student has not asked to forget (`kept`): the same facts the meeting
+/// may remember. Without it a later room knows a slot was settled, not how,
+/// and asks only what does not depend on the answer.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(super) struct Carried {
+    #[serde(default)]
+    asked: BTreeSet<String>,
+    #[serde(default)]
+    settled: BTreeSet<String>,
+    #[serde(default)]
+    short: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kept: Option<Kept>,
+}
+
+/// What was answered: option ids, a name slot's `SAID`, and the pet's name
+/// once the readers of names found it fine.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(super) struct Kept {
+    #[serde(default)]
+    slots: Map<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pet_name: Option<String>,
+}
+
 #[derive(Serialize, Deserialize)]
 struct Signal {
     words: usize,
@@ -389,6 +418,40 @@ impl Dialogue {
             self.pet_name.as_deref()
         } else {
             None
+        }
+    }
+
+    /// What a later room may take up. A question still open is asked again.
+    pub fn carried(&self, program: &Program, keep: bool) -> Carried {
+        let settled = |id: &String| {
+            program
+                .rapport
+                .node(id)
+                .or_else(|| program.t1.node(id))
+                .is_some_and(|node| self.slots.contains_key(&node.llena))
+        };
+        Carried {
+            asked: self.asked.iter().filter(|&id| settled(id)).cloned().collect(),
+            settled: self.slots.keys().cloned().collect(),
+            short: self.short,
+            kept: keep.then(|| Kept { slots: self.slots.clone(), pet_name: self.pet().map(str::to_string) }),
+        }
+    }
+
+    /// A room that takes up a meeting starts where the last one left it:
+    /// each settled slot stays settled, with its answer only when `keep`.
+    pub fn take_up(&mut self, carried: &Carried, keep: bool) {
+        let kept = carried.kept.as_ref().filter(|_| keep);
+        self.asked = carried.asked.clone();
+        self.short = carried.short;
+        self.slots = carried
+            .settled
+            .iter()
+            .map(|id| (id.clone(), kept.and_then(|k| k.slots.get(id)).cloned().unwrap_or_default()))
+            .collect();
+        if let Some(name) = kept.and_then(|k| k.pet_name.clone()) {
+            self.pet_name = Some(name);
+            self.name_checked = Some("fine".into());
         }
     }
 

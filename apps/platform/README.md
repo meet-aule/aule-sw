@@ -435,10 +435,20 @@ both policies. The grade selects questions. Age selects wording and time limits,
 with a grade fallback when age is unavailable. Both interviews always run: how long each lasts depends
 on the student, never whether it happens, and a wish to start the challenges
 only cuts what is left of them to their required questions. A requested activity can wait
-for the first meeting. A later room resumes an unfinished phase or offers
-form B at least 30 days after finishing A, only when there is no requested
-activity. An explicit stop ends the interview. The session and agent time
-limits still apply.
+for the first meeting. A first meeting a room left unfinished comes first, even
+before a requested activity: the next room takes it up in the same phase, at
+the interviews' next unanswered question, after the program's `retoma` line
+(optional; a room that takes up the challenges asks to go on with the
+challenges' `retoma` instead of introducing them again). It carries which
+questions were answered; their answers and the pet's name only under the
+family's consent to memory and without `olvidar`, in the room that took them
+up last, until the meeting ends or the consent is taken back. Form B comes at
+least 30 days after finishing A, only when there is no requested activity, and
+an unfinished one waits for such a session too. `GET /v1/children/{id}` says
+how the first meeting stands (`first_session.status`: `not_started`,
+`in_progress`, `finished` or `declined`; null where none is offered). The
+family gets one summary per meeting, from the room that ends it. An explicit
+stop ends the interview. The session and agent time limits still apply.
 
 For new baselines both forms select by the pair's A identifier. If two
 adjacent bands share a question pool, the band farther from the starting
