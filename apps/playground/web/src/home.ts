@@ -274,7 +274,9 @@ export async function startStudy(id: string) {
  * platform keeps no subjects or the student's last session is still open
  * (then A05 offers to carry it on, and asks SE00 only to start another), or
  * it is their session zero: led by Aule, it asks for nothing (AUL-11). A
- * sheet the family came with is still offered on SE00.
+ * sheet the family came with is still offered on SE00. A first meeting in
+ * progress asks for nothing either: the platform takes it up in the next
+ * session, whatever that session would be asked for.
  */
 async function study(id: string, choice = ++studyChoice, rapport = false) {
   if (choice !== studyChoice) return;
@@ -294,6 +296,11 @@ async function study(id: string, choice = ++studyChoice, rapport = false) {
   kind = undefined;
   request = asked(null);
   if (!subjectsKept() || id === resumable) return go("a05");
+  if (student.firstMeeting === "in_progress") {
+    offeredSheet = null;
+    kind = "";
+    return go("a05");
+  }
   const from = current();
   const zero = !offeredSheet && sessionZero(await latestOf(id));
   // The family can open summaries or make another choice, even for the same student.

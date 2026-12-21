@@ -627,6 +627,8 @@ export default {
     provider_error: "se cortó por un problema de Aule",
     error: "se cortó por un problema de Aule",
     agent_lost: "se cortó por un problema de Aule",
+    // A first meeting cut short, which the student's next session takes up (firstMeetingLine).
+    first_in_progress: "Primera sesión · en progreso",
     list: "Últimas sesiones de {name}",
     see_summaries: "Ver resúmenes",
     // Its name starts with the words it shows, for whoever says them to reach it (WCAG 2.5.3).

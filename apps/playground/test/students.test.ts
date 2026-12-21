@@ -101,7 +101,10 @@ const platform = createServer(async (request, response) => {
     return answer(422, { error: { code: refusedName, message: "the platform's own words" } });
   }
   if (path === `/v1/children/${LIAM}` && method === "GET") {
-    return answer(200, { child: liam(), consent: { voice: true, memory: memoryConsent, transcripts: false }, relationship: "GRMTH" });
+    return answer(200, {
+      child: liam(), consent: { voice: true, memory: memoryConsent, transcripts: false }, relationship: "GRMTH",
+      first_session: { status: "in_progress" },
+    });
   }
   if (path === `/v1/children/${LIAM}` && method === "PUT") return answer(200, liam());
   if (path === `/v1/children/${LIAM}/tutor_mascot` && method === "PUT") return answer(200, { ...liam(), tutor_mascot: body.mascot });
@@ -310,6 +313,8 @@ test("the account lists each student as the family set them up, and the subjects
       relationship: "GRMTH",
       // The tutor's mascot of the latest session, offered first on A05.
       mascot: "rex",
+      // A first meeting cut short, which the student's next session takes up.
+      firstMeeting: "in_progress",
     },
     // A student that cannot be read is still there to choose.
     { id: SOFIA, name: "Sofía" },

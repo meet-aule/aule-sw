@@ -95,12 +95,23 @@ export type Profile = {
 /** A subject's method, by the platform's ids for both: `{ math: "fichas" }`. */
 export type SchoolMethods = Record<string, string>;
 
+/**
+ * How a student's guided first meeting stands, as the platform derives it
+ * from the meeting's stored progress. One in progress was started and neither
+ * finished nor declined, even if its room was cut: the platform takes it up in
+ * their next session, whatever that session is asked for.
+ */
+export const FIRST_MEETING = ["not_started", "in_progress", "finished", "declined"] as const;
+export type FirstMeeting = (typeof FIRST_MEETING)[number];
+
 /** A student as the page shows them: the profile, and the mascot their latest session had. */
 export type Student = Profile & {
   id: string;
   mascot: Mascot;
   /** Read-only illustration from a remembered preference. Never part of a profile write. */
   sketch?: (typeof INTERESTS)[number];
+  /** Read-only, absent where the platform offers no guided first meeting. Never part of a profile write. */
+  firstMeeting?: FirstMeeting;
 };
 
 /** What the family says a session is for, before it starts. */

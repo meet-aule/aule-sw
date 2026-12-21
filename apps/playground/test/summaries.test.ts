@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { pageScript } from "./support/page-code.ts";
 import { test } from "node:test";
 
-import { KEYS, SUBJECTS, homeWords, sessionLine, subjectName } from "../web/src/summaries.ts";
+import { KEYS, SUBJECTS, firstMeetingLine, homeWords, sessionLine, subjectName } from "../web/src/summaries.ts";
 import { words } from "../web/src/first-steps.ts";
 
 import type { SessionFacts } from "../web/src/contracts/student.ts";
@@ -137,6 +137,18 @@ test("an ordinary ending adds nothing; an unusual one is said last", () => {
   for (const ending of ["provider_error", "error", "agent_lost"] as const) {
     assert.equal(line({ ending }).what, "Aule eligió el tema · se cortó por un problema de Aule", ending);
     assert.equal(line({ ending }, "en").what, "Aule chose the topic · stopped by a problem on Aule's side", ending);
+  }
+});
+
+test("a first meeting cut short reads as in progress on the card, beside how its room ended", () => {
+  // The cut room still says how it ended; the student's card also says the meeting is not over.
+  assert.equal(line({ ending: "device_offline" }).what, "Aule eligió el tema · se cortó la conexión");
+  assert.equal(firstMeetingLine("in_progress"), "Primera sesión · en progreso");
+  assert.equal(firstMeetingLine("in_progress", { language: "en" }), "First session · in progress");
+  assert.equal(firstMeetingLine("in_progress", { language: "xx" }), "Primera sesión · en progreso");
+  // Any other state, or a platform that does not say it, adds no line.
+  for (const meeting of ["not_started", "finished", "declined", undefined] as const) {
+    assert.equal(firstMeetingLine(meeting), "", String(meeting));
   }
 });
 
