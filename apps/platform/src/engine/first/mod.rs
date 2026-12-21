@@ -9,7 +9,7 @@ mod dialogue;
 mod store;
 
 pub use content::Program;
-pub(crate) use store::{care, conclude, levels, open, pick, said, step};
+pub(crate) use store::{care, conclude, forget_kept, levels, open, pick, said, status, step};
 
 use aule_core::texto::normalizar;
 use serde::{Deserialize, Serialize};
@@ -20,7 +20,7 @@ use uuid::Uuid;
 use super::{Line, Turn, choices, visuals};
 use assessment::{Assessment, Form, Item};
 use content::{Kind, Lines, Node, SAID, Tree, for_age};
-use dialogue::{Context, Dialogue};
+use dialogue::{Carried, Context, Dialogue};
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -48,6 +48,13 @@ struct Progress {
     /// of the meeting, in a later room too, and no memory is kept.
     #[serde(default)]
     forget: bool,
+    /// The phase where this room took up a meeting an earlier room left
+    /// unfinished (`store::pick`): it says so (`retoma`) and goes on there.
+    #[serde(default)]
+    resumed: Option<Phase>,
+    /// Where the interviews stand, for a later room (`Dialogue::carried`).
+    #[serde(default)]
+    interview: Carried,
 }
 
 impl Progress {
@@ -74,6 +81,8 @@ impl Progress {
             rapport_request: None,
             assessment: Assessment::new(form, &program.test),
             forget: false,
+            resumed: None,
+            interview: Carried::default(),
         }
     }
 
@@ -180,8 +189,14 @@ impl<'a> Runner<'a> {
         }
         if self.dialogue.paused || self.progress.phase == Phase::Ready {
             let common = &self.program.common;
-            let prompt = if self.dialogue.paused { "pausa" } else { "continuar" };
-            let mut line = self.line(&common.situaciones[prompt]);
+            let prompt = if self.dialogue.paused {
+                &common.situaciones["pausa"]
+            } else if self.takes_up_challenges() {
+                &self.program.test.lineas["retoma"]
+            } else {
+                &common.situaciones["continuar"]
+            };
+            let mut line = self.line(prompt);
             line.choices = choices(&[common.lectores["si"][0].clone(), common.lectores["no"][0].clone()]);
             return Some(line);
         }
@@ -202,6 +217,16 @@ impl<'a> Runner<'a> {
             }
             _ => None,
         }
+    }
+
+    /// A room that takes up the challenges of an earlier one asks to go on
+    /// with them (the challenges' `retoma`, optional in the program) instead
+    /// of introducing them again: the options were just said in the
+    /// `encuadre`. Without that line the room introduces them as before.
+    fn takes_up_challenges(&self) -> bool {
+        self.progress.resumed == Some(Phase::Ready)
+            && self.progress.phase == Phase::Ready
+            && self.program.test.lineas.contains_key("retoma")
     }
 
     fn phase(&mut self, phase: Phase) {
@@ -339,7 +364,14 @@ impl<'a> Runner<'a> {
             {
                 out.lines.push(self.line(lines));
             }
-            if self.progress.phase == Phase::Ready {
+            // A room that takes up the meeting says it goes on where the last
+            // one stopped, then asks the next question of that phase.
+            if self.progress.resumed.is_some()
+                && let Some(lines) = common.situaciones.get("retoma")
+            {
+                out.lines.push(self.line(lines));
+            }
+            if self.progress.phase == Phase::Ready && !self.takes_up_challenges() {
                 out.lines.push(self.line(&self.program.test.lineas["entrada"]));
             }
             self.next(&mut out, None);
