@@ -747,7 +747,9 @@ test("student settings open the rapport hand-off and ask before erasing learning
   page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: "Borrar lo aprendido y volver a hacer el rapport" }).click();
   await expect(page.locator("#a02-title")).toHaveText("Pásale el dispositivo a Alex");
-  // «Volver» within the 3 s leaves the hand-off, and nothing starts after.
+  // «Volver» within the 3 s leaves the hand-off, and nothing starts after. The tap waits out the ink screen's first
+  // 300 ms, which take none (screens.ts INK_SETTLE_MS).
+  await page.waitForTimeout(500);
   await page.locator("#a02-back").click();
   await expect(page.locator("#home-title")).toBeVisible();
   await page.waitForTimeout(3_500);
