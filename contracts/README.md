@@ -263,13 +263,21 @@ held in memory only.
 
 ### First meeting conversation
 
-A voice worker that supports conversational follow-ups sends
+In a first meeting the voice worker sends every answer with
+`"rapport_followup":true`, as in
 `{"said":"I drew a little dragon with paper wings.","rapport_followup":true}`
-to `POST /v1/agent/session/said`. A response
-`{"lines":[],"converse":"rapport_followup","closed":false,"rapport":true}`
-grants one brief follow-up about the student's current answer. The answer to
-that follow-up does not populate a scripted slot. The engine then returns to
-its pending question, or handles a request to skip, pause or stop. The
-optional reply boolean `rapport` lets the worker use shorter silence prompts
-only while getting to know the student. Without opt-in, the engine sends its
-scripted lines as before.
+to `POST /v1/agent/session/said`. When the student told a story in the
+rapport, the engine may grant one question about it:
+
+```json
+{"lines":[{"say":"Dragons with wings!","show":null,"reword":false,"echoes":false},
+  {"say":"Tell me more?","show":null,"reword":true,"echoes":false}],
+ "converse":"rapport_followup","closed":false}
+```
+
+The worker says the lines before the last, then the model's one question. The
+last line, marked `reword`, is the program's own question: it is said only
+when the model's is late or unusable. No other meeting reply has a `reword`
+line, and an aside (`rapport`, `t1`) has no lines. The answer to the question
+fills what it can, and the engine then asks the question it held. Without
+the flag, nothing is granted and the engine's lines are said as before.

@@ -35,18 +35,22 @@ Do not translate classifier labels, JSON keys, enums or tool identifiers.
 
 A meeting uses the same script transport as a lesson. In a meeting,
 `converse` selects the local policy for one turn. `rapport` and `t1` answer
-a student's aside with `end_session` as their only tool. `rapport_followup`
-asks one question grounded in the current answer and uses no tools. A
-meeting allows at most two of these turns. The engine holds the scripted
-question open until the follow-up ends. An unknown key ends the meeting
-with a fixed line. Assessment and stage transitions use scripted lines.
+a student's aside with `end_session` as their only tool; they never correct
+the student or explain a fact. A program that has its own line for a curious
+question (`curiosidad`) grants neither. `rapport_followup` asks one question
+grounded in a story the student just told and uses no tools. The engine
+grants at most three in a meeting, never for an answer with a disclosure, and
+holds its next question until the student answers. Its reply ends with the
+program's own question marked `reword`, which is said when the model's is
+late, rejected or not one question. An unknown key ends the meeting with a
+fixed line. Assessment and stage transitions use scripted lines.
 
 The model sees only this turn's words, after both input gates, plus the
 interview policy and the output language. The follow-up has a four-second
-deadline including the output gate. Empty, rejected or unusable replies
-get a reviewed question. The teaching prompt, student profile, earlier
-answers, camera and supervisor notes stay outside the request. [Delivery tests](tests/test_interview.py) inspect both languages,
-both placements of the language rule and a simulated voice session.
+deadline including the output gate. The teaching prompt, student profile,
+earlier answers, camera and supervisor notes stay outside the request.
+[Delivery tests](tests/test_interview.py) inspect both languages, both
+placements of the language rule and a simulated voice session.
 
 ## Tutor composition
 

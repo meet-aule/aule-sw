@@ -337,6 +337,8 @@ class _Turn:
     words: str = ""
     # Permission for this turn alone. A new scripted turn cannot inherit it.
     aside: interview.Stage | None = None
+    # The program's own question about a story, said when the model's is not.
+    fallback: str = ""
     guidance: Guidance | None = None
     check: TurnCheck | None = None
     practice_note: str = ""
@@ -2970,6 +2972,9 @@ class Tutor(Agent):
             if rules is not None:
                 turn.aside = interview.Stage(rules)
                 turn.words = text
+                # The line a model may word is its fallback, not said now.
+                turn.fallback = next((line.say for line in reply.lines if line.reword), "")
+                reply = replace(reply, lines=tuple(line for line in reply.lines if not line.reword))
             # An interview key is never a note on the teaching prompt.
             rules = None
         if (rules or "") != self._rules_for_talk:
@@ -3855,7 +3860,7 @@ class Tutor(Agent):
                     # A missed deadline or gate outage leaves a reviewed question.
                     words = ""
                 if turn is self._turn and not turn.end_asked:
-                    yield interview.followup(words, self._language)
+                    yield interview.followup(words, turn.fallback)
                 self._model_done_at = time.monotonic()
                 logger.info(
                     "rapport follow-up", extra={"seconds": round(self._model_done_at - started, 1)}

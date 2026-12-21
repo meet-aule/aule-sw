@@ -119,6 +119,18 @@ def _meeting_unavailable() -> Reply:
     return Reply(lines=(Line(say=reply("tutor_unavailable", "es")),), closed=True)
 
 
+def _meeting_lines(written: Reply) -> bool:
+    """Whether a first meeting's lines fit its stage: an aside has none, and a
+    question about a story ends with the one line a model may word, said as
+    written when it cannot (``reword``). No other reply has such a line."""
+    reworded = [line.reword for line in written.lines]
+    if written.converse == Stage.FOLLOWUP:
+        return bool(reworded) and reworded[-1] and not any(reworded[:-1])
+    if written.converse is not None:
+        return not written.lines
+    return not any(reworded)
+
+
 def _said(answer: dict[str, Any] | None) -> str | None:
     say = (answer or {}).get("say")
     return say if isinstance(say, str) and say else None
@@ -191,7 +203,6 @@ class Platform:
         self._memory_revision = 0
         self._forget_plan = False
         self.instructions_without_plan = ""
-        self.rapport = False
         self._wake = asyncio.Event()
         # The plan, when the platform sends it after the session began; and
         # whether the tutor already has it.
@@ -324,7 +335,6 @@ class Platform:
                 and len(opening.lines) == len(script["lines"])
             )
             self._opening = opening if opening is not None and valid else _meeting_unavailable()
-            self.rapport = valid and isinstance(script, dict) and script.get("rapport") is True
             return ""
         elif answer.get("skill_practice") is True:
             self._scripted = True
@@ -441,7 +451,8 @@ class Platform:
             body["revision"] = self._practice_revision
         if (self._meeting or self.practicing) and self._cared:
             body["cared"] = True
-        elif self.rapport:
+        elif self._meeting:
+            # The engine may then answer a story with the model's question.
             body["rapport_followup"] = True
         if self._progressive_board and not self._meeting:
             body["board"] = True
@@ -458,17 +469,10 @@ class Platform:
             or written.awaits
             or written.over
             or written.board_help != "off"
-            or (
-                written.converse is not None
-                and (written.converse not in Stage or written.lines or written.closed)
-            )
+            or (written.converse is not None and (written.converse not in Stage or written.closed))
+            or not _meeting_lines(written)
         ):
-            self.rapport = False
             return _meeting_unavailable()
-        if self._meeting and isinstance(answer, dict):
-            self.rapport = (
-                answer.get("rapport") is True and written is not None and not written.closed
-            )
         return written
 
     async def homework(self, report: Reading) -> Reply | None:

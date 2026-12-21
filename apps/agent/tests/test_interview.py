@@ -65,12 +65,12 @@ async def test_a_voice_meeting_only_calls_the_model_for_an_authorized_aside(
     ("model", "heard", "timeout"),
     [
         ("¿Qué hace la torre cuando la giras?", "¿Qué hace la torre cuando la giras?", False),
-        ("La torre se mueve.", "¿Me cuentas un poco más?", False),
-        ("¿TRIGGER_VIOLENCE?", "¿Me cuentas un poco más?", False),
-        ("¿Qué hace la torre cuando la giras?", "¿Me cuentas un poco más?", True),
+        ("La torre se mueve.", "Synthetic fallback?", False),
+        ("¿TRIGGER_VIOLENCE?", "Synthetic fallback?", False),
+        ("¿Qué hace la torre cuando la giras?", "Synthetic fallback?", True),
     ],
 )
-async def test_a_rapport_followup_returns_the_floor(
+async def test_a_rapport_followup_says_the_acknowledgement_then_one_question(
     monkeypatch: pytest.MonkeyPatch, model: str, heard: str, timeout: bool
 ) -> None:
     if timeout:
@@ -81,7 +81,13 @@ async def test_a_rapport_followup_returns_the_floor(
         world = World(seed=42, delays=Delays(scale=0.05), mix="engine")
         world.platform.opening = [{"say": "¿Qué inventaste?", "echoes": False}]
         world.platform.scripted_turns = {
-            words_of(1): {"converse": "rapport_followup", "rapport": True},
+            words_of(1): {
+                "lines": [
+                    {"say": "Synthetic echo.", "echoes": False},
+                    {"say": "Synthetic fallback?", "echoes": False, "reword": True},
+                ],
+                "converse": "rapport_followup",
+            },
             words_of(2): {"lines": [{"say": "¿Qué haces en tus ratos libres?", "echoes": False}]},
         }
         world.plans[words_of(1)] = TurnPlan(reply=model)
@@ -92,9 +98,12 @@ async def test_a_rapport_followup_returns_the_floor(
         await harness.run_session(world, turns, gap=(0.05, 0.1))
     spoken = " ".join(text for _, text in world.voiced)
     assert spoken.count("¿Qué inventaste?") == 1
+    # The fallback is said only in place of the model's question.
+    assert spoken.count("Synthetic fallback?") == (heard == "Synthetic fallback?")
     assert heard in spoken
     if heard != model:
         assert model not in spoken
+    assert spoken.index("Synthetic echo.") < spoken.index(heard)
     assert spoken.index(heard) < spoken.index("¿Qué haces en tus ratos libres?")
     if not timeout:
         (call,) = world.model_calls
@@ -112,7 +121,8 @@ async def test_a_rapport_followup_returns_the_floor(
     ],
 )
 def test_the_followup_asks_for_one_thing(spoken: str, expected: str):
-    assert interview.followup(spoken, "es") == expected
+    assert interview.followup(spoken, "Synthetic fallback?") == expected
+    assert interview.followup("No question here.", "Synthetic fallback?") == "Synthetic fallback?"
 
 
 @pytest.mark.parametrize("language", ["es", "en"])

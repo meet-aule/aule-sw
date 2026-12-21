@@ -236,9 +236,12 @@ async fn classify(state: &AppState, id: Uuid, raw: &str) -> ApiResult<Option<(u3
         return Ok(None);
     }
     let program = program(state)?;
-    let text = normalizar(raw);
+    // What the answer tells, without what it asks back ("¿por qué?"): an
+    // answer that also asks is still read for what it tells.
+    let told = dialogue::statement(raw);
+    let text = normalizar(&told);
     let common = &program.common;
-    if common.intent(&text).is_some()
+    if !matches!(common.intent(&text), None | Some("por_que" | "ya_dicho" | "no_sabe"))
         || common.recognizes(&text, "pregunta")
         || common.pregunta_al_tutor.iter().any(|r| super::dialogue::matches_phrase(&text, &r.palabras))
     {
@@ -254,7 +257,7 @@ async fn classify(state: &AppState, id: Uuid, raw: &str) -> ApiResult<Option<(u3
     };
     let Some(slot) = program.slot(&node.llena) else { return Ok(None) };
     if node.opciones.values().flatten().any(|b| b.texto == raw.trim())
-        || !slot.read(node, "6_17", raw, common).is_empty()
+        || !slot.read(node, "6_17", &told, common).is_empty()
         || care(&state.db, id).await?
     {
         return Ok(None);
@@ -267,7 +270,7 @@ async fn classify(state: &AppState, id: Uuid, raw: &str) -> ApiResult<Option<(u3
         let heard = dialogue::name_by_jev(&state.intents, asked, raw).await;
         return Ok(heard.map(|name| (dialogue.revision, name.unwrap_or_default())));
     }
-    Ok(slot.classify(&state.intents, raw, common).await.map(|v| (dialogue.revision, v)))
+    Ok(slot.classify(&state.intents, &told, common).await.map(|v| (dialogue.revision, v)))
 }
 
 async fn update(
@@ -276,7 +279,7 @@ async fn update(
     said: Option<&str>,
     cared: bool,
     followup: bool,
-) -> ApiResult<(Turn, bool)> {
+) -> ApiResult<Turn> {
     let program = program(state)?;
     let interpretation = match said {
         Some(raw) if !cared => classify(state, session.id, raw).await?,
@@ -318,9 +321,7 @@ async fn update(
     if !row.use_memory || runner.progress.forget {
         runner.without_memory();
     }
-    let stopped = cared
-        || said.is_some_and(|raw| program.common.intent(&normalizar(raw)) == Some("parar"))
-        || care(&db, session.id).await?;
+    let stopped = cared || said.is_some_and(|raw| runner.stops(raw)) || care(&db, session.id).await?;
     let out = if stopped {
         runner.answer("", None, true, false)
     } else if runner.dialogue.revision == 0 {
@@ -388,7 +389,7 @@ async fn update(
     if let Some(name) = named {
         check_pet_name(state, session.id, name);
     }
-    Ok((out, runner.progress.phase == Phase::Rapport && !runner.dialogue.paused && !runner.dialogue.closed))
+    Ok(out)
 }
 
 /// Reads the pet's name with the platform's readers of a child's name
@@ -443,10 +444,7 @@ async fn keep_name_check(db: &DatabaseConnection, id: Uuid, name: &str, verdict:
 }
 
 pub(crate) async fn open(state: &AppState, session: &Session) -> ApiResult<Value> {
-    let (out, rapport) = update(state, session, None, false, false).await?;
-    let mut reply = out.script();
-    reply["rapport"] = json!(rapport);
-    Ok(reply)
+    Ok(update(state, session, None, false, false).await?.script())
 }
 
 pub(crate) async fn said(
@@ -456,10 +454,7 @@ pub(crate) async fn said(
     cared: bool,
     followup: bool,
 ) -> ApiResult<Value> {
-    let (out, rapport) = update(state, session, Some(raw), cared, followup).await?;
-    let mut reply = out.reply();
-    reply["rapport"] = json!(rapport);
-    Ok(reply)
+    Ok(update(state, session, Some(raw), cared, followup).await?.reply())
 }
 
 pub(crate) async fn step(state: &AppState, session: &Session) -> ApiResult<Value> {
