@@ -222,6 +222,11 @@ impl Item {
     /// The words that choose an option by its place, name an option or
     /// exclude one are the program's (`posicion_1`..`posicion_4`, `opcion`,
     /// `excluye`), in its language.
+    /// Whether the student answers by choosing one of the options.
+    pub fn chooses(&self) -> bool {
+        !self.opciones.is_empty()
+    }
+
     pub fn grade(&self, text: &str, common: &Common) -> Option<bool> {
         super::super::answer::Answer {
             respuesta: &self.respuesta,

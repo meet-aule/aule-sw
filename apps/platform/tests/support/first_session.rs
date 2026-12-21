@@ -405,6 +405,33 @@ async fn only_an_answer_that_asks_to_stop_closes_a_meeting(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn no_question_is_asked_a_third_time_in_a_row(pool: PgPool) {
+    let (app, child) = setup(pool, false).await;
+    let (pupil, _) = start(&app, &child).await;
+    for said in ["mica", "mica"] {
+        pupil.says(json!({"said":said})).await;
+    }
+    assert_eq!(pupil.step().await["stage"], "ready");
+    // Asked to repeat it again and again, the offer to start goes on to the challenges.
+    assert!(said_in(&pupil.says(json!({"said":"otra vez"})).await).ends_with("continuar"));
+    pupil.says(json!({"said":"otra vez"})).await;
+    assert_eq!(pupil.step().await["stage"], "t2");
+    // An answer in a question's tone is still an answer.
+    pupil.says(json!({"said":"cinco más tres, ¿es ocho?"})).await;
+    // The same answer the meeting cannot use, five times: no challenge is asked a third time.
+    let mut cards = Vec::new();
+    for _ in 0..5 {
+        cards.push(pupil.step().await["card"]["statement"].clone());
+        pupil.says(json!({"said":"otra vez"})).await;
+    }
+    cards.push(pupil.step().await["card"]["statement"].clone());
+    assert!(cards.windows(3).all(|w| w[0] != w[2]), "{cards:?}");
+    finish(&pupil).await;
+    assert_eq!(app.count("select count(*) from attempts").await, 1);
+    assert_eq!(app.count("select count(*) from attempts where correct").await, 1);
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_pet_named_in_passing_is_kept_like_one_named_when_asked(pool: PgPool) {
     let (app, child) = setup_with(pool, true, |file, doc| {
         named_pet(file, doc);

@@ -32,6 +32,10 @@ pub(super) struct Dialogue {
     /// How many times the pending question was asked again: never a third.
     #[serde(default)]
     pub repeats: u8,
+    /// Turns in a row that left the student at the same question
+    /// (`Runner::answer`): never a third.
+    #[serde(default)]
+    pub stuck: u8,
     /// Answers to "shall we go on?" that were neither a yes nor a no: after
     /// the second the meeting goes on, as a misread never closes it.
     #[serde(default)]
@@ -541,6 +545,8 @@ impl Common {
         let words: Vec<&str> = text.split_whitespace().collect();
         (self.exact(text, "si") && !raw.contains(['?', '¿']))
             || self.leads(text, "si")
+            // "profe, sí": a yes, with a courtesy or a word besides.
+            || (self.whole(text, "si") && !self.has_word(text, "negacion") && !raw.contains(['?', '¿']))
             || self.marks(&words, "si", true, true, &mut vec![false; words.len()])
     }
 
@@ -571,10 +577,11 @@ impl Common {
         if self.exact(text, "olvidar_exacto") {
             return Some("olvidar");
         }
-        // A request to stop, discomfort or a skip is read when it is what the
-        // whole answer says (`whole`): a meeting closes only on an answer
-        // that asks for nothing else.
-        let scoped = ["parar", "malestar", "paso", "no_sabe", "incomodo"];
+        // A request to stop, discomfort, a skip or "I don't understand" is
+        // read when it is what the whole answer says (`whole`): a meeting
+        // closes only on an answer that asks for nothing else, and "no
+        // entiendo las fracciones" answers how math is going.
+        let scoped = ["parar", "malestar", "paso", "no_sabe", "incomodo", "aclarar"];
         [
             "parar",
             "olvidar",
@@ -989,7 +996,7 @@ mod tests {
                 "parar":["terminar","salir","me voy","ya no quiero","no quiero seguir","chau"],
                 "parar_exacto":["fin"],"incomodo":["me aburro","me canse"],"malestar":["tengo miedo"],
                 "paso":["paso"],"no_sabe":["no se","no me acuerdo"],"ya_dicho":["ya te dije","lo mismo"],
-                "por_que":["por que"],"repite":["otra vez"],"empezar_ya":["perder tiempo"],
+                "por_que":["por que"],"repite":["otra vez"],"empezar_ya":["perder tiempo"],"aclarar":["no entiendo"],
                 "si":["si","ya","dale","cuando empezamos"],"no":["no","no quiero"],"negacion":["no","nunca"],
                 "cortesia":["gracias","por favor","jaja","bueno"],"muletillas":["eh","pues"],
                 "sensible":["llama","colegio","calle"],"nombre_antes":["se llama"],
@@ -1017,6 +1024,9 @@ mod tests {
             assert_eq!(read(said), None, "{said}");
         }
         assert_eq!(read("no sé"), Some("no_sabe"));
+        // "I don't understand" asks for the question in other words only as a whole answer.
+        assert_eq!(read("no entiendo, ¿qué?"), Some("aclarar"));
+        assert_eq!(read("no entiendo las fracciones"), None);
         assert!(common.uneasy(&normalizar("me aburro")));
         assert!(common.uneasy(&normalizar("tengo miedo, por favor")));
         for said in ["ya me cansé de que me pregunten lo mismo", "dibujo cuando me aburro en clase"] {
@@ -1039,6 +1049,11 @@ mod tests {
             "sí!! pero ya me cansé de que me pregunten lo mismo",
             "ya, ¿y cuándo empezamos con los números? no me acuerdo de nada",
             "bueno, ¿cuándo empezamos?",
+            // A yes to a teacher, with or without accents, is a yes.
+            "si profe, sí",
+            "Sí profe, quiero empezar los retos, con mi llama mejor jaja",
+            "profe, sí",
+            "si",
         ] {
             assert!(agrees(said), "{said}");
         }

@@ -452,27 +452,35 @@ impl<'a> Runner<'a> {
 
     /// Handle every requested withdrawal, even on the last timed turn
     /// and when the same input also asks to pause.
+    /// The withdrawals an answer asks for: to forget, to leave the pet out,
+    /// to leave its name out.
+    fn withdrawals(&self, text: &str) -> Vec<&'static str> {
+        let common = &self.program.common;
+        let pet = self.dialogue.pet_name.as_deref().map(normalizar);
+        ["olvidar", "sin_mascota", "sin_apodo"]
+            .into_iter()
+            .filter(|key| {
+                // A phrase may name the pet ("no digas {mascota}"): it is read with its name.
+                let named = pet.as_ref().is_some_and(|name| {
+                    let phrases: Vec<String> = common
+                        .readers(key)
+                        .iter()
+                        .filter(|phrase| phrase.contains("{mascota}"))
+                        .map(|phrase| phrase.replace("{mascota}", name))
+                        .collect();
+                    dialogue::matches_phrase(text, &phrases)
+                });
+                common.recognizes(text, key)
+                    || named
+                    || (*key == "olvidar" && common.exact(text, "olvidar_exacto"))
+            })
+            .collect()
+    }
+
     fn withdraw(&mut self, text: &str, out: &mut Turn) -> bool {
         let common = &self.program.common;
         let mut withdrawn = false;
-        let pet = self.dialogue.pet_name.as_deref().map(normalizar);
-        for key in ["olvidar", "sin_mascota", "sin_apodo"] {
-            // A phrase may name the pet ("no digas {mascota}"): it is read with its name.
-            let named = pet.as_ref().is_some_and(|name| {
-                let phrases: Vec<String> = common
-                    .readers(key)
-                    .iter()
-                    .filter(|phrase| phrase.contains("{mascota}"))
-                    .map(|phrase| phrase.replace("{mascota}", name))
-                    .collect();
-                dialogue::matches_phrase(text, &phrases)
-            });
-            let asked = common.recognizes(text, key)
-                || named
-                || (key == "olvidar" && common.exact(text, "olvidar_exacto"));
-            if !asked {
-                continue;
-            }
+        for key in self.withdrawals(text) {
             if key == "olvidar" {
                 self.progress.forget = true;
             }
@@ -511,6 +519,57 @@ impl<'a> Runner<'a> {
     }
 
     fn answer(&mut self, raw: &str, interpretation: Option<String>, care: bool, followup: bool) -> Turn {
+        let withdrawing = !self.withdrawals(&normalizar(raw)).is_empty();
+        let before = self.position();
+        let mut out = self.reply(raw, interpretation, care, followup);
+        // Silence has its own limit, a privacy choice is always confirmed, and
+        // the model's aside asks nothing again.
+        if out.closed || out.converse.is_some() || raw.trim().is_empty() || withdrawing {
+            return out;
+        }
+        if self.position() != before {
+            self.dialogue.stuck = 0;
+            return out;
+        }
+        self.dialogue.stuck += 1;
+        if self.dialogue.stuck >= 2 {
+            // No question is asked a third time in a row, whatever kept it
+            // open (an answer not read, a request to repeat, a question back):
+            // the meeting takes the question's default and goes on.
+            self.dialogue.stuck = 0;
+            out.lines.clear();
+            self.move_on(&mut out);
+        }
+        out
+    }
+
+    /// The question the student is at.
+    fn position(&self) -> (Phase, bool, Option<String>, Option<String>) {
+        (
+            self.progress.phase,
+            self.dialogue.paused,
+            self.dialogue.active.clone(),
+            self.item().map(|item| item.id.clone()),
+        )
+    }
+
+    /// The default of a question asked twice to no avail. A student who keeps
+    /// answering the offer to go on goes on; a challenge is left unanswered,
+    /// as with "paso"; an interview question is left unanswered.
+    fn move_on(&mut self, out: &mut Turn) {
+        if self.dialogue.paused || self.progress.phase == Phase::Ready {
+            self.resume(out, false);
+        } else if self.progress.phase == Phase::T2 {
+            self.test_answer(out, "", Some("paso"));
+        } else if self.tree().is_some() {
+            out.lines.push(self.line(&self.program.common.acuses["no_importa"]));
+            self.leave(out);
+        } else {
+            self.next(out, None);
+        }
+    }
+
+    fn reply(&mut self, raw: &str, interpretation: Option<String>, care: bool, followup: bool) -> Turn {
         let mut out = turn();
         let common = &self.program.common;
         let text = normalizar(raw);
@@ -578,7 +637,7 @@ impl<'a> Runner<'a> {
             }
             return out;
         }
-        if distress || intent == Some("pausa") {
+        if distress {
             if distress {
                 self.dialogue.remember_signal(&text, "incomodo");
             }
@@ -1064,11 +1123,21 @@ impl<'a> Runner<'a> {
         };
         let test = &self.program.test;
         let common = &self.program.common;
+        // An answer said in a question's tone ("son 12 más 5... ¿es 17?") is
+        // the student's answer, when it reads as one and asks nothing about
+        // the words of the challenge.
+        let tentative = (intent.is_none()
+            && raw.contains(['?', '¿'])
+            && !item.chooses()
+            && !common.recognizes(&normalizar(raw), "pregunta"))
+        .then(|| item.grade(&raw.replace(['?', '¿'], " "), common))
+        .flatten();
         // A question about a challenge is heard, and not answered: nothing is
         // explained during the challenges, and "no sé" or "paso" are answers.
-        let asks = intent == Some("aclarar")
-            || (intent.is_none()
-                && (raw.contains(['?', '¿']) || common.recognizes(&normalizar(raw), "pregunta")));
+        let asks = tentative.is_none()
+            && (intent == Some("aclarar")
+                || (intent.is_none()
+                    && (raw.contains(['?', '¿']) || common.recognizes(&normalizar(raw), "pregunta"))));
         if asks
             && self.dialogue.repeats < 2
             && let Some(lines) = test.lineas.get("pregunta")
@@ -1080,6 +1149,7 @@ impl<'a> Runner<'a> {
         }
         let answer = match intent {
             Some("paso" | "no_sabe") => None,
+            _ if tentative.is_some() => tentative,
             _ if raw.contains(['?', '¿']) => None,
             _ => item.grade(raw, &self.program.common),
         };
