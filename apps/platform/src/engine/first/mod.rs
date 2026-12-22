@@ -809,7 +809,9 @@ impl<'a> Runner<'a> {
         let pets = if naming { None } else { self.pets() };
         let (screened, pet) =
             if naming { (raw.to_string(), None) } else { dialogue::screened(raw, pets.as_deref(), common) };
-        if let Some(name) = pet {
+        // Where no rule found the name, Jev's reading of this answer.
+        let heard = self.dialogue.pet_heard.take().filter(|_| pets.is_some());
+        if let Some(name) = pet.or(heard) {
             self.keep_pet_name(name);
         }
         if story {
@@ -1247,21 +1249,10 @@ impl<'a> Runner<'a> {
     /// The words for a pet, when a name told in passing may be kept: in the
     /// rapport, while the pet's name is unknown and its question not open.
     fn pets(&self) -> Option<Vec<String>> {
-        let tree = &self.program.rapport;
-        if self.progress.phase != Phase::Rapport
-            || tree.slot("mascota_nombre").is_none()
-            || self.dialogue.slots.contains_key("mascota_nombre")
-            || self.dialogue.pet_name.is_some()
-        {
+        if self.progress.phase != Phase::Rapport || !self.dialogue.pet_unknown() {
             return None;
         }
-        let species =
-            tree.slot("mascota_especie").into_iter().flat_map(|s| &s.valores).flat_map(|v| &v.palabras);
-        let words: Vec<String> = species
-            .chain(self.program.common.readers("mascotas"))
-            .map(|word| normalizar(word))
-            .filter(|word| !word.is_empty() && !word.contains(' '))
-            .collect();
+        let words = self.program.pet_words();
         (!words.is_empty()).then_some(words)
     }
 
