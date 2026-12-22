@@ -733,6 +733,25 @@ async fn a_curious_question_is_kept_for_another_day_once_and_an_answer_with_one_
     finish(&pupil).await;
 }
 
+/// `curious`, with words for a curious question asked again.
+fn curious_again(file: &str, doc: &mut Value) {
+    curious(file, doc);
+    if file == "programa.json" {
+        doc["situaciones"]["curiosidad_otra"] = lines("tambien");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_curious_question_asked_again_is_told_so_in_few_words(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, curious_again).await;
+    let (pupil, _) = start(&app, &child).await;
+    let says = |words: &'static str| pupil.says(json!({"said":words}));
+    assert!(said_in(&says("¿y la luna es una estrella?").await).starts_with("curiosidad | "));
+    let again = said_in(&says("¿y las estrellas son soles?").await);
+    assert!(again.starts_with("tambien | ") && !again.contains("curiosidad"), "{again}");
+    finish(&pupil).await;
+}
+
 /// `curious`, with questions any answer closes.
 fn open_questions(file: &str, doc: &mut Value) {
     curious(file, doc);

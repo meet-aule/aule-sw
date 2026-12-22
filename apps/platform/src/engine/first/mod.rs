@@ -970,11 +970,18 @@ impl<'a> Runner<'a> {
                         self.dialogue.curious = true;
                         out.lines.push(self.line(lines));
                         self.hear(&mut out, told.as_deref().unwrap_or_default(), followup);
-                    } else if let Some(told) = told {
-                        // Then what it tells is heard as any answer is.
-                        self.interview_answer(&mut out, &told, &normalizar(&told), None, None, followup);
                     } else {
-                        self.again(&mut out);
+                        // Asked again, it is told so in few words, where the
+                        // program has them (`curiosidad_otra`).
+                        if let Some(lines) = common.situaciones.get("curiosidad_otra") {
+                            out.lines.push(self.line(lines));
+                        }
+                        if let Some(told) = told {
+                            // Then what it tells is heard as any answer is.
+                            self.interview_answer(&mut out, &told, &normalizar(&told), None, None, followup);
+                        } else {
+                            self.again(&mut out);
+                        }
                     }
                 } else if dialogue::sensitive(raw, common) {
                     self.interview_answer(&mut out, "", "", Some("paso"), None, false);
