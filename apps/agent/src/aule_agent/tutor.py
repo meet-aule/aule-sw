@@ -3384,15 +3384,12 @@ class Tutor(Agent):
         self._drew = False
         turn = self._starts_a_turn()
         self._reads_leaving(turn, text)
-        # As with the talk button: what was still to be said waits for the answer.
-        self._floor_taken = True
+        # Someone who types or taps reads the question on the screen, maybe before it is
+        # said: their words are never early.
+        self._unsaid = ()
+        await self._interrupt(wait=UNCUT_WAIT_SECONDS)
         message = llm.ChatMessage(role="user", content=[text])
-        try:
-            await self._interrupt(wait=UNCUT_WAIT_SECONDS)
-            allowed = await self._may_answer(self.chat_ctx.copy(), message)
-        finally:
-            self._floor_taken = False
-        if not allowed:
+        if not await self._may_answer(self.chat_ctx.copy(), message):
             return None
         if await self._after_input(turn, message) is None:
             return None

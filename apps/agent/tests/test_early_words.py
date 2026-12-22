@@ -121,6 +121,20 @@ async def test_a_goodbye_is_said_whole():
     assert session.said == [ACK.say, "¡Hasta la próxima!"] and session.closed
 
 
+async def test_what_is_typed_is_never_early():
+    # Who types reads the question on the screen, before it is said.
+    tutor, session, engine = meeting(ACK.say, Reply(lines=(ACK, QUESTION)), Reply(closed=True))
+    await scripted_turn(tutor, session, "me gusta dibujar")
+    with (
+        patch.object(Tutor, "session", new_callable=PropertyMock, return_value=session),
+        patch.object(Tutor, "update_chat_ctx"),
+        patch.object(Tutor, "update_instructions"),
+    ):
+        await tutor.typed("sí, un perro")
+
+    assert engine.early == [False, False]
+
+
 @pytest.mark.parametrize(("sent", "read"), [(True, True), ("yes", False), (None, False)])
 def test_the_engine_says_when_it_only_asks_again(sent, read):
     answer = reply_from({"lines": [{"say": "¿Y tú?", "echoes": False}], "again": sent})
