@@ -223,15 +223,15 @@ function firstSessions({ students = [] as Kid[], reread = [] as Kid[] | Error, p
     confirmed: false, studyChoice: 0, studied: [] as [string, boolean][], went: [] as [string, unknown][], reads: 0,
     account: { plan, students } as Family,
     screen: "family-tone",
-    getAccount: () => state.account,
+    getAccount: (): Family => state.account,
     setAccount: (account: Family) => { state.account = account; },
-    call: async (path: string) => {
+    call: async (path: string): Promise<Family> => {
       assert.equal(path, "api/account");
       state.reads++;
       if (reread instanceof Error) throw reread;
       return { plan, students: reread };
     },
-    current: () => state.screen,
+    current: (): string => state.screen,
     go: (to: string, options: { message?: string }) => state.went.push([to, options.message]),
     t: (key: string) => key,
     // study() goes on to SE00 or A05, unless (moves: false) something keeps it from showing either.
