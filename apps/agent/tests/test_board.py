@@ -1236,8 +1236,8 @@ NEXT_EXERCISE = {"kind": "exercise", "lines": ["64 - 28 = ?"]}
 
 
 # A tap on the drawing up, between the read and the drawing, lost the tutor's next exercise.
-@pytest.mark.parametrize("moves,shown", [(0, True), (1, True), (2, False)])
-async def test_a_whole_drawing_is_sent_once_more_when_the_student_touched_the_board(moves, shown):
+@pytest.mark.parametrize("moves,shown", [(0, True), (1, True), (4, True), (5, False)])
+async def test_a_whole_drawing_is_sent_again_when_the_student_touched_the_board(moves, shown):
     page = Page(moves=moves)
     tutor = Tutor(
         language="es",
@@ -1248,6 +1248,34 @@ async def test_a_whole_drawing_is_sent_once_more_when_the_student_touched_the_bo
     assert await hear(tutor, Session(), "Dame otro.")
     assert (await tool(tutor, "show")(dict(NEXT_EXERCISE)) == SHOWN) is shown
     assert page.drawn == ([NEXT_EXERCISE] if shown else [])
+
+
+# Bars go up as a step, on a path of their own: with a finger on the circle they never arrived.
+@pytest.mark.parametrize("during,shown", [(1, True), (4, True), (5, False), ("redrawn", False)])
+async def test_bars_are_sent_again_only_when_the_student_just_pointed_at_the_drawing(during, shown):
+    screen = Screen()
+    circle = {"kind": "circles", "rows": [[3, 8]]}
+    screen.scene = circle
+    left = 1 if during == "redrawn" else during
+
+    async def exchange(request):
+        nonlocal left
+        if "scene" in request and left:
+            left -= 1
+            if during == "redrawn":
+                screen.scene = {"kind": "bars", "rows": [[1, 4]]}
+            screen.point_at(f"r1c{left + 1}")
+        return await screen.exchange(request)
+
+    tutor = Tutor(
+        language="en", gates=ScriptedGates(*[ALLOW] * 4), show=AsyncMock(), board_exchange=exchange
+    )
+    assert await hear(tutor, Session(), "Now draw bars showing 5/6")
+    await tool(tutor, "show")(
+        {"kind": "fraction_bars", "fractions": [{"numerator": 5, "denominator": 6}]}
+    )
+    assert (screen.scene["rows"] == [[5, 6]]) is shown
+    assert screen.actions == int(shown)
 
 
 async def test_a_drawing_is_not_sent_again_once_the_student_speaks():

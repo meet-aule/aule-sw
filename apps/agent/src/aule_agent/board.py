@@ -827,6 +827,10 @@ class View:
         return {"action": "add_bar" if current else "start_bars", "numerator": n, "denominator": d}
 
 
+# How many times one drawing is sent while the student's taps move the board under it.
+TRIES = 5
+
+
 async def exchange(call: Exchange, message: dict) -> dict:
     """A missing/older screen, disconnection or lost acknowledgement leaves the voice usable."""
     try:
