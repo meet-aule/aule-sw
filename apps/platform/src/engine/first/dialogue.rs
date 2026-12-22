@@ -326,7 +326,10 @@ pub(super) fn matches_phrase(text: &str, phrases: &[String]) -> bool {
 // The general safety gates run first. These additional exclusions keep a
 // personal disclosure out of interview classification and model asides.
 pub(super) fn sensitive(raw: &str, common: &Common) -> bool {
-    raw.contains(['@', ':'])
+    // A colon before a space introduces ("la última: el mar"); one inside a
+    // word is an address.
+    raw.contains('@')
+        || raw.split_whitespace().any(|word| word.trim_end_matches(':').contains(':'))
         || raw.chars().any(char::is_numeric)
         || common.has_word(&normalizar(raw), "sensible")
 }
@@ -545,10 +548,10 @@ pub(super) fn read_leave(result: &Value) -> Option<bool> {
 
 /// A Noul above this says the student affirms a value as their own.
 const OWN_MIN: f64 = 0.5;
-const OWN_TRUE: &str = "The child says this holds for themselves: they like it, do it, have it or choose it, \
-     even while hesitating or among other things.";
+const OWN_TRUE: &str = "Answering `asked`, the child says this holds for themselves: they like it, do it, have it \
+     or choose it, as `asked` puts it, even while hesitating or among other things.";
 const OWN_FALSE: &str = "The child denies it, says it holds for someone else (a sibling, a parent, a friend) \
-     and not for themselves, or only mentions it.";
+     and not for themselves, only mentions it, or only wishes for it when `asked` is about what they have.";
 
 /// The question about each value an answer names (`Slot::named`): whether
 /// the student affirms it as their own. Sent with the question the tutor
@@ -1521,6 +1524,8 @@ mod tests {
         // A clause with a disclosure is never read; the rest of the answer is.
         let (told, name) = screened("juego Minecraft, y dibujo en el cuaderno del colegio", None, &common);
         assert_eq!((told.as_str(), name), ("juego Minecraft,", None));
+        assert!(!sensitive("la última: el mar", &common));
+        assert!(sensitive("mira https://ejemplo.pe", &common) && sensitive("correo:ana", &common));
         // What follows a name is dropped with what it discloses.
         let (told, name) = screened("mi perro se llama Bobby y vivo en la calle Lima", Some(&pets), &common);
         assert_eq!((told.as_str(), name.as_deref()), ("mi perro", Some("Bobby")));
