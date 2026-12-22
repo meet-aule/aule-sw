@@ -323,6 +323,99 @@ fn talkative(file: &str, doc: &mut Value) {
     }
 }
 
+/// `talkative`, with requests to stop of more than a word.
+fn leaving(file: &str, doc: &mut Value) {
+    talkative(file, doc);
+    if file == "programa.json" {
+        doc["lectores"]["parar"] = json!([
+            "terminar",
+            "salir",
+            "me voy",
+            "quiero salir",
+            "me quiero ir",
+            "ya no quiero",
+            "no quiero seguir",
+            "quiero terminar"
+        ]);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_request_to_leave_inside_an_answer_gets_the_choice_and_closes_nothing_by_itself(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, leaving).await;
+    let (pupil, _) = start(&app, &child).await;
+    let says = |words: &'static str| pupil.says(json!({"said":words}));
+    let offered = says("Las dos cosas, a veces juego y a veces miro... ¿falta mucho? quiero salir ya").await;
+    assert_eq!((offered["closed"].clone(), said_in(&offered)), (json!(false), "pausa".to_string()));
+    // A yes goes on.
+    let back = says("sí").await;
+    assert!(back["closed"] == false && said_in(&back).ends_with('?') && !said_in(&back).contains("pausa"));
+    assert_eq!(said_in(&says("ya no quiero seguir, me aburrí, quiero ir a jugar").await), "pausa");
+    // An answer that is neither yes nor no is asked once more, then the meeting goes on.
+    assert_eq!(said_in(&says("zzz zzz").await), "pausa_otra");
+    let on = says("zzz zzz").await;
+    assert!(on["closed"] == false && !said_in(&on).contains("pausa"), "{on}");
+    assert_eq!(said_in(&says("quiero terminar ya porque tengo tarea").await), "pausa");
+    says("sí").await;
+    // What the student does is no request to leave.
+    for words in ["salir con mis amigas", "me aburro en clase", "no quiero que me jalen en mate"] {
+        let reply = says(words).await;
+        assert!(reply["closed"] != true && !said_in(&reply).contains("pausa"), "{words}: {reply}");
+    }
+    assert_eq!(said_in(&says("me quiero ir ya, me está llamando mi mamá").await), "pausa");
+    // Offered the choice, asking again to leave closes.
+    let bye = says("me quiero ir ya, me está llamando mi mamá").await;
+    assert_eq!(bye["closed"], true);
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn jev_reads_whether_an_answer_asks_to_leave_with_the_question_it_answers(pool: PgPool) {
+    use aule_platform::{engine::Intents, jev::Jev};
+    use axum::{Json, Router, routing};
+    use std::time::Duration;
+
+    let (mut app, child) = setup_with(pool, false, leaving).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (send, mut seen) = tokio::sync::mpsc::unbounded_channel();
+    let endpoint = format!("http://{}/", listener.local_addr().unwrap());
+    let service = Router::new().route(
+        "/",
+        routing::post(move |Json(body): Json<Value>| async move {
+            if body["questions"].get("leaves_now").is_none() {
+                return Json(json!({}));
+            }
+            send.send(body["state"].clone()).unwrap();
+            let p = if body["state"]["answer"] == "me quiero ir ya, me está llamando mi mamá" {
+                0.9
+            } else {
+                0.1
+            };
+            Json(json!({"model":body["model"],"answers":{"leaves_now":{"type":"noul","noul":p}}}))
+        }),
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
+    app.state.intents = Intents::with(Jev::at(endpoint, "fake".into(), Duration::from_millis(500)));
+    app.router = http::router(app.state.clone());
+    let (pupil, _) = start(&app, &child).await;
+    // Words the rules alone would offer the choice for: Jev reads that they tell, not ask.
+    let friends = pupil.says(json!({"said":"quiero salir con mis amigas al parque"})).await;
+    assert!(!said_in(&friends).contains("pausa"), "{friends}");
+    // Jev gets the answer and the question it answers, nothing else.
+    assert_eq!(
+        seen.try_recv().unwrap(),
+        json!({"asked":"stone?","answer":"quiero salir con mis amigas al parque"})
+    );
+    let leave = pupil.says(json!({"said":"me quiero ir ya, me está llamando mi mamá"})).await;
+    assert_eq!(said_in(&leave), "pausa");
+    assert_eq!(seen.try_recv().unwrap()["answer"], "me quiero ir ya, me está llamando mi mamá");
+    // Answers without words of stopping go to no such question.
+    pupil.says(json!({"said":"sí"})).await;
+    assert!(seen.try_recv().is_err());
+    server.abort();
+    finish(&pupil).await;
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_story_gets_one_question_of_the_model_and_the_next_question_waits(pool: PgPool) {
     let (app, child) = setup_with(pool, false, talkative).await;

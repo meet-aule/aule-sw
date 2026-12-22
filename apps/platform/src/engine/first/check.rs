@@ -123,7 +123,7 @@ impl Runner<'_> {
                     Profile::Curious => {
                         if !asked_why {
                             for _ in 0..3 {
-                                check_reply(&self.answer(&readers["por_que"][0], None, false, false))?;
+                                check_reply(&self.answer(&readers["por_que"][0], None, false, false, false))?;
                             }
                             asked_why = true;
                         }
@@ -140,7 +140,7 @@ impl Runner<'_> {
                 },
                 Phase::Declined => return Err("unexpected end of interview"),
             };
-            let reply = self.answer(answer, None, false, false);
+            let reply = self.answer(answer, None, false, false, false);
             check_reply(&reply)?;
             // The readers of names are not asked offline: the curious student's
             // pet is taken as read fine, so its name goes through every line.

@@ -518,10 +518,19 @@ impl<'a> Runner<'a> {
         withdrawn
     }
 
-    fn answer(&mut self, raw: &str, interpretation: Option<String>, care: bool, followup: bool) -> Turn {
+    /// `leaving`: the answer asks to leave the meeting now, inside a longer
+    /// answer (`store::leaving`). It is offered the choice to stop.
+    fn answer(
+        &mut self,
+        raw: &str,
+        interpretation: Option<String>,
+        care: bool,
+        followup: bool,
+        leaving: bool,
+    ) -> Turn {
         let withdrawing = !self.withdrawals(&normalizar(raw)).is_empty();
         let before = self.position();
-        let mut out = self.reply(raw, interpretation, care, followup);
+        let mut out = self.reply(raw, interpretation, care, followup, leaving);
         // Silence has its own limit, a privacy choice is always confirmed, and
         // the model's aside asks nothing again.
         if out.closed || out.converse.is_some() || raw.trim().is_empty() || withdrawing {
@@ -570,7 +579,14 @@ impl<'a> Runner<'a> {
         }
     }
 
-    fn reply(&mut self, raw: &str, interpretation: Option<String>, care: bool, followup: bool) -> Turn {
+    fn reply(
+        &mut self,
+        raw: &str,
+        interpretation: Option<String>,
+        care: bool,
+        followup: bool,
+        leaving: bool,
+    ) -> Turn {
         let mut out = turn();
         let common = &self.program.common;
         let text = normalizar(raw);
@@ -605,7 +621,10 @@ impl<'a> Runner<'a> {
         let refusal = common.exact(&text, "no");
         let declining_permission =
             refusal && self.node().and_then(|n| self.program.slot(&n.llena)).is_some_and(|s| s.permission());
-        let distress = common.uneasy(&text) || (intent == Some("incomodo") && !declining_permission);
+        // Asking to leave inside a longer answer is offered the choice to
+        // stop, as discomfort is: it closes nothing by itself.
+        let distress =
+            leaving || common.uneasy(&text) || (intent == Some("incomodo") && !declining_permission);
         let missing = self.tree().is_some() && self.node().is_none() && !self.dialogue.paused;
         // The answer to the pet's name says "se llama", which elsewhere marks
         // a disclosure: here only `dialogue::name_in` reads it.
@@ -630,7 +649,14 @@ impl<'a> Runner<'a> {
             .find(|r| dialogue::matches_phrase(&text, &r.palabras))
             .filter(|_| !distress && intent != Some("paso"));
         if self.dialogue.paused || self.progress.phase == Phase::Ready {
-            if let Some(reply) = to_tutor {
+            if leaving && self.dialogue.paused {
+                // Offered the choice, the student asks again to leave.
+                self.stop(&mut out, "parar");
+            } else if leaving {
+                self.dialogue.paused = true;
+                self.dialogue.pause_asks = 0;
+                out.lines.extend(self.question());
+            } else if let Some(reply) = to_tutor {
                 out.lines.push(self.line(&reply.decir));
                 out.lines.extend(self.question());
             } else {

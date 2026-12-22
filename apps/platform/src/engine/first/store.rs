@@ -273,6 +273,41 @@ async fn classify(state: &AppState, id: Uuid, raw: &str) -> ApiResult<Option<(u3
     Ok(slot.classify(&state.intents, &told, common).await.map(|v| (dialogue.revision, v)))
 }
 
+/// Whether an answer asks to leave the meeting now while it says more than
+/// that ("…, ¿falta mucho? quiero salir ya"): the student is offered the
+/// choice. Jev reads the whole answer with the question it answers, so a word
+/// of `parar` that tells what the student does ("salir con mis amigas") offers
+/// nothing. Without Jev's reading, and for an answer no model may read, a
+/// phrase of two words or more does (`Common::says_leave`). An answer that as
+/// a whole asks to stop closes on its own (`Runner::stops`), and impatience
+/// to start the challenges starts them.
+async fn leaving(state: &AppState, id: Uuid, raw: &str) -> ApiResult<bool> {
+    let program = program(state)?;
+    let common = &program.common;
+    let text = normalizar(raw);
+    // Impatience ("…o me voy a otra cosa") asks for the challenges.
+    if !common.may_leave(&text) || matches!(common.intent(&text), Some("parar" | "empezar_ya")) {
+        return Ok(false);
+    }
+    let dialogue = snapshot(&state.db, id).await?;
+    if dialogue.closed {
+        return Ok(false);
+    }
+    let asked = dialogue
+        .active
+        .as_deref()
+        .and_then(|active| program.rapport.node(active).or_else(|| program.t1.node(active)))
+        .and_then(|node| for_age(&node.pregunta, "9_12"))
+        .and_then(|lines| lines.first())
+        .map_or("", String::as_str);
+    let read = if state.intents.on() && !dialogue::sensitive(raw, common) {
+        dialogue::leaves_by_jev(&state.intents, asked, raw).await
+    } else {
+        None
+    };
+    Ok(read.unwrap_or_else(|| common.says_leave(&text)))
+}
+
 async fn update(
     state: &AppState,
     session: &Session,
@@ -284,6 +319,10 @@ async fn update(
     let interpretation = match said {
         Some(raw) if !cared => classify(state, session.id, raw).await?,
         _ => None,
+    };
+    let leaves = match said {
+        Some(raw) if !cared => leaving(state, session.id, raw).await?,
+        _ => false,
     };
     let db = state.db.begin().await?;
     let row = session::Entity::find_by_id(session.id)
@@ -323,7 +362,7 @@ async fn update(
     }
     let stopped = cared || said.is_some_and(|raw| runner.stops(raw)) || care(&db, session.id).await?;
     let out = if stopped {
-        runner.answer("", None, true, false)
+        runner.answer("", None, true, false, false)
     } else if runner.dialogue.revision == 0 {
         // Speech before the first opening answers no question.
         runner.opening()
@@ -334,7 +373,7 @@ async fn update(
         if !text.trim().is_empty() && !runner.dialogue.closed {
             super::super::count_child_turn(&db, session.id, text, None).await?;
         }
-        runner.answer(text, interpretation.map(|(_, id)| id), false, followup)
+        runner.answer(text, interpretation.map(|(_, id)| id), false, followup, leaves)
     } else {
         runner.opening()
     };

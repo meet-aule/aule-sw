@@ -371,6 +371,58 @@ impl Serialize for InOrder<'_> {
     }
 }
 
+/// Whether the student asks to leave the meeting now, as Jev reads the whole
+/// answer with the question it answers: `None` when Jev gives no reading.
+pub(super) async fn leaves_by_jev(intents: &Intents, asked: &str, raw: &str) -> Option<bool> {
+    let jev = intents.jev.as_ref()?;
+    let result = jev.ask(&leave_request(asked, raw)).await.ok()?;
+    read_leave(&result)
+}
+
+/// What a reading needs to offer the choice to stop: to be more likely than not.
+const LEAVES_MIN: f64 = 0.5;
+const LEAVE_INSTRUCTIONS: &str =
+    "In `answer` to the tutor's `asked`, does the child ask to stop or leave this tutoring session now?";
+const LEAVE_TRUE: &str = "The child says they want to stop, end, quit or leave this session or conversation now, \
+     or to go now, even inside a longer answer that also answers `asked`.";
+const LEAVE_FALSE: &str = "The child answers `asked` or talks about their life: going out with friends, being \
+     bored in class, not wanting to fail, or what they like. Nothing asks to end this session now.";
+
+#[derive(Serialize)]
+pub(super) struct LeaveAsked<'a> {
+    model: &'static str,
+    state: NameState<'a>,
+    questions: LeaveQuestions,
+}
+
+#[derive(Serialize)]
+struct LeaveQuestions {
+    leaves_now: Noul,
+}
+
+pub(super) fn leave_request<'a>(asked: &'a str, raw: &'a str) -> LeaveAsked<'a> {
+    LeaveAsked {
+        model: intent::MODEL,
+        state: NameState { asked, answer: raw },
+        questions: LeaveQuestions {
+            leaves_now: Noul {
+                kind: "noul",
+                instructions: LEAVE_INSTRUCTIONS,
+                criteria: Meanings { yes: LEAVE_TRUE, no: LEAVE_FALSE },
+            },
+        },
+    }
+}
+
+pub(super) fn read_leave(result: &Value) -> Option<bool> {
+    let answer = &result["answers"]["leaves_now"];
+    if result["model"] != intent::MODEL || answer["type"] != "noul" {
+        return None;
+    }
+    let p = answer["noul"].as_f64().filter(|p| (0.0..=1.0).contains(p))?;
+    Some(p > LEAVES_MIN)
+}
+
 /// The question about a pet's name: whether the answer gives one, and which
 /// of its own words it is. Sent with the question the tutor asked and the
 /// child's answer, nothing else. Written as a struct, in the order it is
@@ -551,6 +603,21 @@ impl Common {
             // "profe, sí": a yes, with a courtesy or a word besides.
             || (self.whole(text, "si") && !self.has_word(text, "negacion") && !raw.contains(['?', '¿']))
             || self.marks(&words, "si", true, true, &mut vec![false; words.len()]) > 0
+    }
+
+    /// Whether an answer may ask to leave the meeting: it has words of
+    /// `parar` somewhere ("…, quiero salir ya", but also "salir con mis
+    /// amigas"). Jev reads whether it does (`leaves_by_jev`).
+    pub fn may_leave(&self, text: &str) -> bool {
+        self.recognizes(text, "parar")
+    }
+
+    /// Without Jev's reading, an answer asks to leave when it has a phrase of
+    /// `parar` of two words or more, not denied ("me quiero ir ya, mi mamá me
+    /// llama"): one word ("salir") is what the student does as often as not.
+    pub fn says_leave(&self, text: &str) -> bool {
+        let words: Vec<&str> = text.split_whitespace().collect();
+        self.marks(&words, "parar", true, true, &mut vec![false; words.len()]) > 0
     }
 
     /// Discomfort with the meeting itself, as the whole answer: not a
@@ -989,7 +1056,7 @@ mod tests {
             "formato":1,"fases":[],"reloj":{},"apertura":{},"encuadre":{},"puentes":{},"despedida":{},
             "acuses":{},"situaciones":{},"pregunta_al_tutor":[],"resumen":{},"calendario":[],
             "lectores":{
-                "parar":["terminar","salir","me voy","ya no quiero","no quiero seguir","chau","me quiero ir"],
+                "parar":["terminar","salir","me voy","ya no quiero","no quiero seguir","chau","me quiero ir","quiero salir","quiero terminar"],
                 "parar_exacto":["fin"],"incomodo":["me aburro","me canse"],"malestar":["tengo miedo"],
                 "paso":["paso"],"no_sabe":["no se","no me acuerdo"],"ya_dicho":["ya te dije","lo mismo"],
                 "por_que":["por que"],"repite":["otra vez"],"empezar_ya":["perder tiempo"],"aclarar":["no entiendo"],
@@ -1034,6 +1101,21 @@ mod tests {
         assert_eq!(read("no entiendo las fracciones"), None);
         assert!(common.uneasy(&normalizar("me aburro")));
         assert!(common.uneasy(&normalizar("tengo miedo, por favor")));
+        // Asking to leave inside a longer answer: Jev reads it; without Jev, a
+        // phrase of two words or more does, and a single word does not.
+        for said in [
+            "Las dos cosas, a veces juego y a veces miro... ¿falta mucho? quiero salir ya",
+            "ya no quiero seguir, me aburrí, quiero ir a jugar",
+            "me quiero ir ya, me está llamando mi mamá",
+            "quiero terminar ya porque tengo tarea",
+        ] {
+            let text = normalizar(said);
+            assert!(common.may_leave(&text) && common.says_leave(&text), "{said}");
+            assert_ne!(common.intent(&text), Some("parar"), "{said}");
+        }
+        for said in ["salir con mis amigas", "me aburro en clase", "no quiero que me jalen en mate"] {
+            assert!(!common.says_leave(&normalizar(said)), "{said}");
+        }
         // A withdrawal is honoured besides, and the discomfort is still heard.
         assert!(common.uneasy(&normalizar("otro tema, tengo miedo")));
         for said in ["ya me cansé de que me pregunten lo mismo", "dibujo cuando me aburro en clase"] {
@@ -1169,6 +1251,23 @@ mod tests {
             name_candidates("uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece")
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn jev_reads_a_request_to_leave_with_the_question_it_answers() {
+        let request =
+            serde_json::to_value(leave_request("¿Qué haces los sábados?", "salir con mis amigas")).unwrap();
+        assert_eq!(
+            request["state"],
+            json!({"asked":"¿Qué haces los sábados?","answer":"salir con mis amigas"})
+        );
+        assert_eq!(request["questions"]["leaves_now"]["type"], "noul");
+        let reading =
+            |model: &str, p: f64| json!({"model":model,"answers":{"leaves_now":{"type":"noul","noul":p}}});
+        assert_eq!(read_leave(&reading(intent::MODEL, 0.9)), Some(true));
+        assert_eq!(read_leave(&reading(intent::MODEL, 0.2)), Some(false));
+        assert_eq!(read_leave(&reading(intent::MODEL, 1.5)), None);
+        assert_eq!(read_leave(&reading("other", 0.9)), None);
     }
 
     #[test]
