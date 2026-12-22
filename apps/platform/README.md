@@ -761,6 +761,10 @@ their address. It is tried again while no mail at all could be sent.
 | `GET /v1/metrics/method-gaps` | What to curate next: each school method and catalog skill that a plan found no guide for, the most asked for first (200 at most): `{gaps: [{method, skill_id, skill, plans, last_at}]}`, with `skill` the catalog's name and `method` `desconocido` for children whose guardian chose none. See [The school's method](#the-schools-method). Ids, counts and dates only |
 | `POST /v1/mcp` | The [MCP server for the team's agents](#mcp-for-the-teams-agents): one JSON-RPC 2.0 message per request; a request gets one JSON answer, a notification `202` with no body. Tools give the numbers above, the families by id and figures only, tiers, grants and the closed beta. Never a name, an address or anything said |
 
+The daily report leaves out staff and developer families, simulated students among
+them. `sessions.team_started` counts the sessions they started, and `cost_usd` still
+has every session, since each one is paid for.
+
 In the daily report, `exercises.practice_resolved` counts practice exercises that
 ended with a correct answer or exhausted the available hints. Diagnostic questions
 and unfinished exercises fall outside that count. `practice_first_try_right`

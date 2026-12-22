@@ -5973,6 +5973,36 @@ async fn the_team_reads_the_pilots_four_numbers_by_week_of_sign_up_and_link(pool
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_daily_report_leaves_the_teams_families_out_and_says_how_many_sessions(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let mut app = app(pool);
+    Arc::make_mut(&mut app.state.config).developer_emails = vec!["developer@example.org".into()];
+    app.router = http::router(app.state.clone());
+    let (_, developer) = family_ready(&app, "developer@example.org").await;
+    let (_, child) = family_ready(&app, "trial@example.org").await;
+    for student in [&developer, &developer, &child] {
+        let id = app.past_session(student, "1 day", 20).await;
+        sqlx::query("update sessions set child_turns = 5, agent_metrics = '{\"minutes\": 20, \"input_tokens\": 1000}' where id = $1::uuid")
+            .bind(id)
+            .execute(&app.state.pool)
+            .await
+            .unwrap();
+    }
+    let (status, daily) = app.admin(Method::GET, "/v1/metrics/daily?days=3", None).await;
+    assert_eq!(status, StatusCode::OK, "{daily}");
+    let days = daily["days"].as_array().unwrap();
+    let total =
+        |group: &str, name: &str| -> f64 { days.iter().filter_map(|day| day[group][name].as_f64()).sum() };
+    assert_eq!(total("sessions", "started"), 1.0, "{daily}");
+    assert_eq!(total("sessions", "students"), 1.0, "{daily}");
+    assert_eq!(total("sessions", "team_started"), 2.0, "{daily}");
+    assert_eq!(total("talk", "child_turns"), 5.0, "{daily}");
+    // What the three cost is all there.
+    assert_eq!(total("cost_usd", "minutes"), 60.0, "{daily}");
+    assert!(!daily.to_string().contains("example.org"));
+}
+
+#[sqlx::test(migrations = false)]
 async fn pilot_usage_counts_completed_sessions_off_plan_and_ignores_internal_traffic(pool: PgPool) {
     aule_platform::migrate(&pool).await.unwrap();
     let mut app = app(pool);
