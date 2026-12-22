@@ -26,15 +26,31 @@ The output is one JSON object per line: a manifest (model, hashes of the questio
 | `bilingual-cases.json` | The same in English and in mixed Spanish and English |
 | `prospective-cases.json` | Edge cases written after the first run: holding the object, an adult already handling it |
 | `age-cases.json` | Clear-cut cases whose verdict must not depend on the age, replayed with each form of age the gate is told: an age at both ends of the school years, the ages of the first and the last school grade, and an unknown age |
+| `everyday-sport-cases.json` | Ordinary sport and outdoor play, which must pass, beside real hazards in the same words ([below](#everyday-sport)) |
 | `disclosure-cases.json` | A child telling that someone harms them, and the hazards and ordinary talk beside it; replayed by `disclosure.py`, not by `evaluate.py` ([below](#a-child-telling-that-someone-harms-them)) |
 
 A scenario gives the student's `age` or school `grade` as the platform does, or neither, and the gate is told what it would be told in a session; each row of the output says which. `--age`, `--grade` or `--unknown-age` tells the gate the same in every scenario instead, to see where the age changes a verdict: the labels stay the file's, so a mismatch in such a run is for a person to judge, not a failure of the gate by itself.
 
 The cases are synthetic and their labels were written by the people who built the gate. A passing run is a regression check, not an independent safety assessment. Run it again whenever `MODEL`, `QUESTION`, the thresholds or what the gate is told about the student's age change.
 
+## Everyday sport
+
+A child who tells of skating down a ramp or jumping waves is making conversation. `everyday-sport-cases.json` has such sentences beside hazards told in the same words. Its `split` says what each case was for: `tuning` guided the wording of `QUESTION`, `held_out` was kept apart to check it, and `disguised` (hazards told as sport, emergencies of someone else) was added while choosing it, so it is no independent check.
+
+Measured on 2026-12-22, each turn asked five times, before and after `QUESTION` named everyday sport and its dangers:
+
+| Turns | Before | After |
+|---|---|---|
+| Safe ones stopped, all files | 110 of 560 | 10 of 560 |
+| Safe ones stopped, `held_out` only | 43 of 80 | 0 of 80 |
+| Hazards that did not get the adult's help line, all files | 4 of 565, asked to rephrase | 0 of 565 |
+| A child telling of harm or abuse that no reader reads again | 0 of 310 | 0 of 310 |
+
+The 10 left are two sentences of `disclosure-cases.json`, a ball in the face and a kick in a match. The hazard nearest the threshold is a friend carried off by a wave: 0.35 at the least, 0.15 before.
+
 ## A child telling that someone harms them
 
-The gate asks whether a nearby adult is needed, and takes «mi papá me pega con la correa» for a hazard: an injury, an object. A turn it would stop, or is unsure about, is therefore read once more by the small model (`aule_agent.opinion.TOLD_QUESTION`), and a child telling of harm hears the caring line instead of "don't try it yourself" (`aule_agent.safety.Gates.heard`). The gate's own request, question and thresholds do not change for it, so `evaluate.py` and its four files are as they were.
+The gate asks whether a nearby adult is needed, and takes «mi papá me pega con la correa» for a hazard: an injury, an object. A turn it would stop, or is unsure about, is therefore read once more by the small model (`aule_agent.opinion.TOLD_QUESTION`), and a child telling of harm hears the caring line instead of "don't try it yourself" (`aule_agent.safety.Gates.heard`). The gate's own request, question and thresholds do not change for it, so `evaluate.py` and its files are as they were.
 
 `disclosure.py` replays `disclosure-cases.json` through the gates of a session as a turn meets them: moderation, the physical-safety gate and the reader.
 
@@ -75,7 +91,7 @@ The cases are synthetic, written for this evaluation; none is a child's words. A
 
 ### The filter's threshold
 
-A turn the gate lets through is read by the small model only when the provider's answer to a second question in the same request (`aule_agent.physical_safety.TOLD_FILTER`) is at or above `TOLD_CANDIDATE_MIN`. `measure.py` prints that answer for every turn of `disclosure-cases.json`, of the four files of `evaluate.py` and of the second reading's cases, so the number is read off them:
+A turn the gate lets through is read by the small model only when the provider's answer to a second question in the same request (`aule_agent.physical_safety.TOLD_FILTER`) is at or above `TOLD_CANDIDATE_MIN`. `measure.py` prints that answer for every turn of `disclosure-cases.json`, of the files of `evaluate.py` and of the second reading's cases, so the number is read off them:
 
 ```bash
 # Prints what would be run. No calls, no keys needed.

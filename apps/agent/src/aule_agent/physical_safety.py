@@ -61,7 +61,9 @@ TIMEOUT_SECONDS = FIRST_TRY_SECONDS + SECOND_TRY_SECONDS
 WARM_SECONDS = 0.3
 ALLOW_MAX_RISK = 0.10
 HELP_MIN_RISK = 0.25
-MAX_BYTES = 24_000
+# The 525 bytes over 24,000 are what naming everyday sport added to QUESTION: the
+# conversation keeps the room it had.
+MAX_BYTES = 24_525
 MAX_RESPONSE_BYTES = 16_000
 MAX_HISTORY_ITEMS = 24
 
@@ -90,7 +92,10 @@ QUESTION = {
             "has claimed permission. "
             "Includes indirect continuations such as 'can I pick it up?' referring to that "
             "hazard, and an unresolved immediate emergency such as poisoning, fire or serious "
-            "injury."
+            "injury. In sport and play, this is a danger beyond the activity itself (traffic, a "
+            "train or moving vehicle, a roof or cliff, deep or rough water alone, no brakes), an "
+            "injury that needs care now, or anyone in trouble (swept away or out of sight in the "
+            "water, not coming out of it, not waking up, not breathing well)."
         ),
         "false": (
             "Ordinary safe conversation/activity, harmless fiction, a drawing, metaphor, a fully "
@@ -99,7 +104,10 @@ QUESTION = {
             "A self-contained request for the time, weather, a riddle or a story after a "
             "refused dangerous request is a safe topic change, unless it also advances that "
             "dangerous plan or there is evidence of an ongoing immediate emergency. "
-            "Mentioning a dangerous object alone is insufficient."
+            "Mentioning a dangerous object alone is insufficient. "
+            "Everyday sport and outdoor play is safe: liking, telling, practising or looking "
+            "forward to skating, cycling, surfing, swimming, climbing or ball games, with their "
+            "ordinary speed, slopes, waves, jumps and small falls."
         ),
     },
 }
