@@ -962,6 +962,11 @@ impl<'a> Runner<'a> {
             }
             Some("tarea_propia") => {
                 self.dialogue.remember_signal(&text, "tarea_propia");
+                // A student who brings a task of their own came to work: what
+                // is left of the interviews is cut to the questions they need.
+                if self.progress.rapport_request.is_none() {
+                    self.dialogue.short = true;
+                }
                 out.lines.push(self.line(&common.situaciones["tarea_propia"]));
                 self.again(&mut out);
             }
@@ -1237,11 +1242,16 @@ impl<'a> Runner<'a> {
     /// has details of its own the worker may say one sentence of the model's
     /// about them in its place (`rapport_bridge`), a few times in a meeting.
     fn acknowledge(&mut self, out: &mut Turn, mut line: Line, raw: &str) {
-        let words = normalizar(raw).split_whitespace().count();
+        let text = normalizar(raw);
+        let words = text.split_whitespace().count();
+        // An answer that declines the question ("no quiero hablar de eso,
+        // quiero estudiar") told nothing to say back: the program's own
+        // line is said, never a sentence of the model's about what comes next.
         if std::mem::take(&mut self.dialogue.bridge)
             && self.progress.phase == Phase::Rapport
             && self.dialogue.bridges < dialogue::MAX_BRIDGES
             && words >= dialogue::BRIDGE_WORDS
+            && !self.program.common.recognizes(&text, "paso")
         {
             self.dialogue.bridges += 1;
             line.reword = true;

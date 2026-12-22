@@ -465,6 +465,28 @@ async fn a_story_gets_one_question_of_the_model_and_the_next_question_waits(pool
     finish(&pupil).await;
 }
 
+/// `talkative`, with a second question the interview can do without.
+fn optional_second(file: &str, doc: &mut Value) {
+    talkative(file, doc);
+    if file == "rapport.json" {
+        doc["casillas"][1]["requerida"] = json!(false);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_task_of_their_own_cuts_the_rapport_to_what_it_needs(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, optional_second).await;
+    let (pupil, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("stone?"));
+    // They came to work: they are told when, and the question is asked once more.
+    let own = pupil.says(json!({"said":"tengo un ejercicio propio"})).await;
+    assert_eq!(said_in(&own), "tarea_propia | stone?");
+    // The question the interview can do without is left out.
+    let on = pupil.says(json!({"said":"cuarzo"})).await;
+    assert!(!said_in(&on).contains("wood?") && said_in(&on).ends_with("tile?"), "{on}");
+    finish(&pupil).await;
+}
+
 /// `talkative`, with lines for a student who asks how long is left.
 fn patient(file: &str, doc: &mut Value) {
     talkative(file, doc);
