@@ -274,7 +274,7 @@ async fn classify(state: &AppState, id: Uuid, raw: &str) -> ApiResult<Option<(u3
     // U": which of the values named are the student's own.
     if slot.tipo != Kind::Nombre
         && !slot.permission()
-        && !slot.negative(common)
+        && !slot.names_by_negation(&told, common)
         && common.nuanced(&text)
         && !dialogue::sensitive(&told, common)
         && let Some(own) = dialogue::own_by_jev(&state.intents, slot, asked, &told, common).await

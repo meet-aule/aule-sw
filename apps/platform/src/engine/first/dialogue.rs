@@ -1233,13 +1233,16 @@ impl Slot {
         found
     }
 
-    /// Whether a value is told with a negation ("no tengo"): an answer that
-    /// denies may name it, and the program's words read it.
-    pub fn negative(&self, common: &Common) -> bool {
-        self.valores
-            .iter()
-            .flat_map(|value| value.palabras.iter().chain(&value.palabras_indirectas))
-            .any(|phrase| common.has_word(&normalizar(phrase), "negacion"))
+    /// Whether the answer names a value in words with a negation ("no tengo
+    /// equipo"): its "no" is the value, and the program's words read it.
+    pub fn names_by_negation(&self, raw: &str, common: &Common) -> bool {
+        let text = normalizar(raw);
+        self.valores.iter().flat_map(|value| value.palabras.iter().chain(&value.palabras_indirectas)).any(
+            |phrase| {
+                common.has_word(&normalizar(phrase), "negacion")
+                    && matches_phrase(&text, std::slice::from_ref(phrase))
+            },
+        )
     }
 
     /// The values an answer names, also those it denies or tells of someone
@@ -1554,12 +1557,23 @@ mod tests {
         assert_eq!(read(&likes, "el fútbol no me gusta, series sí"), ["series"]);
         assert_eq!(read(&likes, "No, me gusta el fútbol"), ["football"]);
         assert!(read(&likes, "no me gusta el fútbol").is_empty());
-        let teams = slot("opcion", json!([value("alianza", &["alianza"]), value("u", &["universitario"])]));
+        let teams = slot(
+            "opcion",
+            json!([
+                value("alianza", &["alianza"]),
+                value("u", &["universitario"]),
+                value("none", &["no tengo equipo"])
+            ]),
+        );
         let said = "Alianza, aunque mi hermano es hincha de Universitario";
         assert_eq!(read(&teams, said), ["alianza"]);
         // Such an answer goes to Jev with the question it answers, about
         // each value it names, as named.
         assert!(common.nuanced(&normalizar(said)) && !common.nuanced("alianza y universitario"));
+        // Unless the "no" is the value's own words.
+        assert!(
+            teams.names_by_negation("no tengo equipo", &common) && !teams.names_by_negation(said, &common)
+        );
         let named = teams.named(said, &common);
         assert_eq!(named, ["alianza", "u"]);
         let request = own_request(&teams, "team?", said, &named);
