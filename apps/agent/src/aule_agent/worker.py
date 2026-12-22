@@ -164,6 +164,8 @@ class Hearing(Protocol):
 
     def hold_started(self) -> None: ...
 
+    def hold_ended(self, *, heard: bool) -> None: ...
+
 
 async def enable_push_to_talk(
     ctx: JobContext,
@@ -242,9 +244,14 @@ async def enable_push_to_talk(
             and session.user_state != "speaking"
             and not hearing.awaiting_final
         )
-        heard = await session.commit_user_turn(
-            transcript_timeout=0.0 if settled else COMMIT_TRANSCRIPT_TIMEOUT_SECONDS
-        )
+        heard = ""
+        try:
+            heard = await session.commit_user_turn(
+                transcript_timeout=0.0 if settled else COMMIT_TRANSCRIPT_TIMEOUT_SECONDS
+            )
+        finally:
+            if hearing is not None:
+                hearing.hold_ended(heard=bool(heard.strip()))
         if timing is not None:
             # A commit with no words is no turn: nothing answers it.
             if heard.strip():
@@ -258,6 +265,8 @@ async def enable_push_to_talk(
             return result
         quiet.held(ctx, False)
         session.clear_user_turn()
+        if hearing is not None:
+            hearing.hold_ended(heard=False)
         return "ok"
 
     local = ctx.room.local_participant
