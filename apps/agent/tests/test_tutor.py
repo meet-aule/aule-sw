@@ -470,6 +470,41 @@ async def test_a_support_decision_precedes_a_goodbye_on_voice_and_text():
     assert not hasattr(session, "replies_to")
 
 
+async def test_a_question_about_a_story_that_nobody_heard_is_said_once_the_room_is_quiet(
+    monkeypatch,
+):
+    monkeypatch.setattr("aule_agent.tutor.FOLLOWUP_OWED_SECONDS", 0.0)
+    session = Session()
+    session.user_state = session.agent_state = "listening"
+    tutor = Tutor(language="es", gates=ScriptedGates())
+    turn, question = tutor._turn, "¿Qué armaste con las fichas?"
+    heard = SimpleNamespace(
+        chat_items=[llm.ChatMessage(role="assistant", content=[question])], interrupted=False
+    )
+    silent = SimpleNamespace(chat_items=[], interrupted=False)
+
+    async def after(speech):
+        tutor._after_the_followup(turn, question, speech)
+        await asyncio.gather(*list(tutor._watches))
+
+    with patch.object(Tutor, "session", new_callable=PropertyMock, return_value=session):
+        # Said to the student, it is not said again.
+        await after(heard)
+        assert session.said == []
+        # While someone speaks it waits for nobody: the turn is theirs.
+        session.user_state = "speaking"
+        await after(silent)
+        assert session.said == []
+        # Over with nothing said and the room quiet, the question is said.
+        session.user_state = "listening"
+        await after(silent)
+        assert session.said == [(question, True, True)]
+        # A student who took the turn is not asked over.
+        tutor._starts_a_turn()
+        await after(silent)
+        assert len(session.said) == 1
+
+
 async def test_a_typed_message_is_judged_like_a_spoken_one_before_the_model_sees_it():
     gates, session = ScriptedGates(ALLOW), Session()
 
