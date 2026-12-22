@@ -19,6 +19,11 @@ from aule_agent.tutor import Tutor
 ACK, QUESTION = Line("¡Qué bonito!"), Line("¿Tienes una mascota?")
 
 
+@pytest.fixture(autouse=True)
+def no_wait_after_the_goodbye(monkeypatch):
+    monkeypatch.setattr(tutor_module, "GOODBYE_SECONDS", 0.0)
+
+
 class Meeting(Engine):
     """The platform's engine in a first meeting: what each turn told it about its words."""
 

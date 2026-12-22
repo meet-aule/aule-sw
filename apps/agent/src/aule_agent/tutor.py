@@ -551,6 +551,9 @@ _WHILE_A_TOOL_WORKS = frozenset(
 # not heard: nobody answers a question in its first word. A student who says "three"
 # three times presses the button again just as the next question begins.
 QUESTION_HEARD_SECONDS = 1.5
+# What a first meeting waits between its goodbye and closing the room, so that its last
+# word is heard: the voice is a little behind on the student's side.
+GOODBYE_SECONDS = 1.5
 SHOWN_WORK = {"es": "Mira mi trabajo.", "en": "Look at my work."}
 # How long the button waits for the camera to send what it sees now. It has to
 # end well before the page stops waiting for the answer: of the time a caller
@@ -3164,6 +3167,8 @@ class Tutor(Agent):
         if reply.closed:
             # The engine's last lines were its goodbye; the session closes
             # once they have been heard.
+            if self._first_session:
+                await asyncio.sleep(GOODBYE_SECONDS)
             self.session.shutdown()
             return True
         if reply.resume and not self._first_session:
