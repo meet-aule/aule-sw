@@ -1634,7 +1634,7 @@ class Tutor(Agent):
                             )
                         if change:
                             return await self._board_step(
-                                turn, {"kind": "board_step", "change": change}
+                                turn, {"kind": "board_step", "change": change}, asked_whole=True
                             )
 
                     async def guarded(visual: dict) -> bool | None:
@@ -1968,7 +1968,9 @@ class Tutor(Agent):
                 self._open_answer = None
             logger.info("exercise before cleared from the board")
 
-    async def _board_step(self, turn: _Turn, arguments: dict[str, object]) -> str:
+    async def _board_step(
+        self, turn: _Turn, arguments: dict[str, object], *, asked_whole: bool = False
+    ) -> str:
         wait = "Keep the visible drawing. Ask one question and wait for the learner."
         if turn is not self._turn or turn.board_interrupted or turn.board_used or not turn.passed:
             return wait
@@ -2015,7 +2017,9 @@ class Tutor(Agent):
             return wait
         assert isinstance(step, dict)
         change = {"scene": scene, "keepPoint": step["action"] in ("mark", "add_bar")}
-        for _ in range(board.TRIES):
+        # The tutor's own next step gives way to a part the student points at: the tutor
+        # hears which one. A drawing asked for whole does not depend on it, and goes again.
+        for _ in range(board.TRIES if asked_whole else 1):
             result = await board.exchange(self._board, {"expect": view.revision, **change})
             turn.view = board.View.acknowledged(result, labels=self._diagram_labels)
             if (
@@ -2027,8 +2031,6 @@ class Tutor(Agent):
                 or turn.board_interrupted
             ):
                 break
-            # The student only pointed at a part of the same drawing: the step still
-            # follows from it, and goes again as a whole drawing does.
             view = turn.view
         if turn is not self._turn or turn.board_interrupted:
             return wait
