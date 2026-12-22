@@ -626,6 +626,14 @@ impl<'a> Runner<'a> {
             {
                 None
             }
+            // "¿por qué ronronean los gatos?" asks about the world, not why
+            // the tutor asks: a curious question like any other.
+            Some("por_que")
+                if !common.whole(&text, "por_que")
+                    && !dialogue::asked(raw).iter().any(|q| common.whole(&normalizar(q), "por_que")) =>
+            {
+                None
+            }
             intent => intent,
         };
         // An answer to the model's question about a story, when it is one.
@@ -906,7 +914,7 @@ impl<'a> Runner<'a> {
                 }
                 self.leave(&mut out);
             }
-            None if questioning => {
+            None if questioning && !naming => {
                 if let Some(lines) = common.situaciones.get("curiosidad") {
                     let told = told.chars().any(char::is_alphanumeric).then_some(told);
                     if !self.dialogue.curious {
@@ -1332,7 +1340,7 @@ impl<'a> Runner<'a> {
             self.acknowledge(out, ack, raw);
         } else if self.dialogue.signal("inquieto") && matches!(key.as_str(), "otro" | "no_claro") {
             out.lines.push(self.line(&common.situaciones["broma"]));
-        } else if node.acuse.as_deref() != Some("ninguno") {
+        } else if eases || node.acuse.as_deref() != Some("ninguno") {
             let lines = match key.as_str() {
                 "otro" => common.acuses.get("otro").unwrap_or(&common.acuses["no_importa"]),
                 "paso" | "no_sabe" if eases => {

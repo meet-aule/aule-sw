@@ -305,6 +305,7 @@ fn talkative(file: &str, doc: &mut Value) {
             }
             let readers = &mut doc["lectores"];
             readers["ya_dicho"] = json!(["ya te dije", "lo mismo"]);
+            readers["por_que"] = json!(["por qué", "por qué me preguntas"]);
             readers["aclarar"] = json!(["no entiendo"]);
             readers["parar"] = json!(["terminar", "salir", "me voy"]);
             readers["si"] = json!(["sí", "dale"]);
@@ -515,7 +516,8 @@ async fn what_an_answer_tells_is_its_answer_and_no_question_is_asked_a_third_tim
     let read = pupil.says(json!({"said":"cuarzo y mica!! ¿por qué me preguntas eso?"})).await;
     assert_eq!(said_in(&read), "por_que | neutro | wood?");
     // A curious question is kept for another day: no model corrects or teaches.
-    let curious = pupil.says(json!({"said":"¿y la luna es una estrella?"})).await;
+    // One that asks why about the world is curious too.
+    let curious = pupil.says(json!({"said":"¿por qué la luna brilla de noche?"})).await;
     assert!(curious["converse"].is_null());
     assert_eq!(said_in(&curious), "curiosidad | wood?");
     // A third time, the question is left and the meeting goes on.

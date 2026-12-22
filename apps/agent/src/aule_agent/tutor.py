@@ -2906,12 +2906,21 @@ class Tutor(Agent):
         only are logged, never the words."""
         started = time.monotonic()
         words, outcome = "", "model"
+        # The question they answered: the engine's, or the model's follow-up.
+        asked = next(
+            (
+                item.text_content or ""
+                for item in reversed(self.chat_ctx.items)
+                if item.type == "message" and item.role == "assistant"
+            ),
+            "",
+        )
         prompt = interview.prompt(interview.Stage.BRIDGE, self._language, "")
         request = REQUEST.set(prompt)
         try:
             async with asyncio.timeout(RAPPORT_BRIDGE_SECONDS):
                 answer = await self.session.llm.chat(
-                    chat_ctx=interview.context(prompt.text, heard),
+                    chat_ctx=interview.context(prompt.text, f"Aule: {asked}\nStudent: {heard}"),
                     tools=[],
                     conn_options=APIConnectOptions(max_retry=0, timeout=RAPPORT_BRIDGE_SECONDS),
                 ).collect()
