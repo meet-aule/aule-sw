@@ -76,6 +76,8 @@ async def test_a_rapport_followup_says_the_acknowledgement_then_one_question(
 ) -> None:
     if timeout:
         monkeypatch.setattr(tutor_module, "RAPPORT_RESPONSE_SECONDS", 0.001)
+    # A question the student heard is not owed: with no wait, it would be said twice.
+    monkeypatch.setattr(tutor_module, "FOLLOWUP_OWED_SECONDS", 0.0)
     metadata = {**json.loads(harness.METADATA), "first_session": True}
     monkeypatch.setattr(harness, "METADATA", json.dumps(metadata))
     with harness.offline():
@@ -101,7 +103,7 @@ async def test_a_rapport_followup_says_the_acknowledgement_then_one_question(
     assert spoken.count("¿Qué inventaste?") == 1
     # The fallback is said only in place of the model's question.
     assert spoken.count("Synthetic fallback?") == (heard == "Synthetic fallback?")
-    assert heard in spoken
+    assert spoken.count(heard) == 1
     if heard != model:
         assert model not in spoken
     assert spoken.index("Synthetic echo.") < spoken.index(heard)
