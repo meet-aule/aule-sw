@@ -954,6 +954,51 @@ async fn a_pet_named_in_passing_is_said_back_with_the_question_about_it(pool: Pg
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_pet_named_before_the_animal_is_heard_by_jev(pool: PgPool) {
+    use aule_platform::{engine::Intents, jev::Jev};
+    use axum::{Json, Router, routing};
+    use std::time::Duration;
+
+    let (mut app, child) = setup_with(pool, true, pet_play).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (send, mut seen) = tokio::sync::mpsc::unbounded_channel();
+    let endpoint = format!("http://{}/", listener.local_addr().unwrap());
+    let service = Router::new().route(
+        "/",
+        routing::post(move |Json(body): Json<Value>| async move {
+            if body["questions"].get("name_words").is_none() {
+                return Json(json!({}));
+            }
+            send.send(body["state"]["answer"].clone()).unwrap();
+            Json(json!({"model":body["model"],"answers":{
+                "gives_a_name":{"type":"noul","noul":0.95},
+                "name_words":{"type":"choice","choice":"Garfieldo","probabilities":{"Garfieldo":0.9}}}}))
+        }),
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
+    app.state.intents = Intents::with(Jev::at(endpoint, "fake".into(), Duration::from_millis(500)));
+    app.router = http::router(app.state.clone());
+    let (pupil, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("stone?"));
+    // An answer that tells of no pet is not sent to be read for a name.
+    pupil.says(json!({"said":"cuarzo, y juego con Garfieldo"})).await;
+    assert!(seen.try_recv().is_err());
+    // The name before the animal: no word of the program finds it, and Jev
+    // points at it. It is kept like one a rule found.
+    let told = "mica, y le doy de comer a Garfieldo mi gato";
+    let heard = pupil.says(json!({"said":told})).await;
+    assert!(said_in(&heard).ends_with("wood?"), "{heard}");
+    assert_eq!(seen.try_recv().unwrap(), json!(told));
+    wait_for_name(&app, "select count(*) from session_engine_inputs where input->>'name_checked' = 'fine'")
+        .await;
+    // The name's own question is never asked.
+    let next = pupil.says(json!({"said":"mica"})).await;
+    assert!(!said_in(&next).contains("Name?"), "{next}");
+    server.abort();
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_math_protocol_works_without_an_exercise_bank_and_preserves_separate_consent(pool: PgPool) {
     let (app, child) = setup(pool, false).await;
     let (pupil, opening) = start(&app, &child).await;

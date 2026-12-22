@@ -293,6 +293,37 @@ async fn classify(state: &AppState, id: Uuid, raw: &str) -> ApiResult<Option<(u3
     Ok(slot.classify(&state.intents, &told, common).await.map(|v| (dialogue.revision, Reading::Chosen(v))))
 }
 
+/// A pet named on the way in an answer to another question of the rapport,
+/// where the program's words find no name ("le doy de comer a Nemo, mi pez"):
+/// Jev points at it among the answer's own words, with the revision it was
+/// read at. Asked only of an answer that tells of a pet, while its name is
+/// unknown; the name is read like any other before anything says it
+/// (`check_pet_name`).
+async fn pet_on_the_way(state: &AppState, id: Uuid, raw: &str) -> ApiResult<Option<(u32, String)>> {
+    if !state.intents.on() {
+        return Ok(None);
+    }
+    let program = program(state)?;
+    let common = &program.common;
+    let pets = program.pet_words();
+    let Some((told, candidates)) = dialogue::pet_on_the_way(raw, &pets, common) else { return Ok(None) };
+    let dialogue = snapshot(&state.db, id).await?;
+    if dialogue.paused || dialogue.closed || !dialogue.pet_unknown() {
+        return Ok(None);
+    }
+    // In the rapport only, and not at the question about the name itself,
+    // which has its own reading (`classify`).
+    let Some(node) = dialogue.active.as_deref().and_then(|active| program.rapport.node(active)) else {
+        return Ok(None);
+    };
+    if program.slot(&node.llena).is_none_or(|slot| slot.tipo == Kind::Nombre) || care(&state.db, id).await? {
+        return Ok(None);
+    }
+    let asked = for_age(&node.pregunta, "9_12").and_then(|lines| lines.first()).map_or("", String::as_str);
+    let name = dialogue::pet_by_jev(&state.intents, asked, &told, &candidates, &pets, common).await;
+    Ok(name.map(|name| (dialogue.revision, name)))
+}
+
 /// Whether an answer asks to leave the meeting now while it says more than
 /// that ("…, ¿falta mucho? quiero salir ya"): the student is offered the
 /// choice. Jev reads the whole answer with the question it answers, so a word
@@ -342,12 +373,14 @@ async fn update(
     bridge: bool,
 ) -> ApiResult<Turn> {
     let program = program(state)?;
-    // Both readings may wait for Jev: at once, not one after the other.
-    let (reading, leaves) = match said {
-        Some(raw) if !cared => {
-            tokio::try_join!(classify(state, session.id, raw), leaving(state, session.id, raw))?
-        }
-        _ => (None, false),
+    // The readings may wait for Jev: at once, not one after the other.
+    let (reading, leaves, pet) = match said {
+        Some(raw) if !cared => tokio::try_join!(
+            classify(state, session.id, raw),
+            leaving(state, session.id, raw),
+            pet_on_the_way(state, session.id, raw)
+        )?,
+        _ => (None, false, None),
     };
     let db = state.db.begin().await?;
     let row = session::Entity::find_by_id(session.id)
@@ -407,6 +440,9 @@ async fn update(
             super::super::count_child_turn(&db, session.id, text, None).await?;
         }
         runner.dialogue.bridge = bridge;
+        // A name read for another question's answer is no name of this one's.
+        runner.dialogue.pet_heard =
+            pet.filter(|(revision, _)| *revision == runner.dialogue.revision).map(|(_, name)| name);
         runner.answer(text, interpretation, false, followup, leaves)
     } else {
         runner.opening()

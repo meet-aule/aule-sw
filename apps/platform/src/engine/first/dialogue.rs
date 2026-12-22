@@ -72,6 +72,10 @@ pub(super) struct Dialogue {
     /// turn only, never kept.
     #[serde(skip)]
     pub own: Option<(String, Vec<String>)>,
+    /// Jev's reading of a pet named on the way in this turn's answer, where
+    /// no rule found the name (`store::pet_on_the_way`): never kept.
+    #[serde(skip)]
+    pub pet_heard: Option<String>,
     /// The worker may say the model's sentence about what the student told in
     /// place of the program's acknowledgement (`rapport_bridge`): this turn only.
     #[serde(skip)]
@@ -544,6 +548,54 @@ pub(super) async fn name_by_jev(intents: &Intents, asked: &str, raw: &str) -> Op
     }
     let result = jev.ask(&name_request(asked, &told, &candidates)).await.ok()?;
     read_name(&result, &candidates)
+}
+
+/// What Jev is asked a pet's name in, of an answer to another question, and
+/// the words it may point at: what of the answer may be read (`screened`),
+/// when it tells of a pet in the program's words and no rule found the name
+/// ("le doy de comer a Nemo, mi pez": the name before the animal).
+pub(super) fn pet_on_the_way(raw: &str, pets: &[String], common: &Common) -> Option<(String, Vec<String>)> {
+    let (told, named) = screened(raw, Some(pets), common);
+    if named.is_some() {
+        return None;
+    }
+    let told = told_name(&told)?;
+    let words: Vec<String> = told.split_whitespace().map(normalizar).collect();
+    if !names_pet(&words, pets, common) {
+        return None;
+    }
+    let candidates = name_candidates(&told);
+    (!candidates.is_empty()).then_some((told, candidates))
+}
+
+/// Jev's reading of a pet named on the way (`pet_on_the_way`), written as a
+/// name is, or `None`. The question is the one for the answer to the pet's
+/// name, as it is: it read 36 invented answers right this way (2026-12-22,
+/// jev-1.14.0), 16 with a name before or after the animal, in Spanish and
+/// English, and 20 with a person, a place, a day, a game, a show, a brand or
+/// a breed beside a pet (a Noul of 0.94 or more against 0.09 or less). A word
+/// for a pet, or one the program says is no name, is never kept as one.
+pub(super) async fn pet_by_jev(
+    intents: &Intents,
+    asked: &str,
+    told: &str,
+    candidates: &[String],
+    pets: &[String],
+    common: &Common,
+) -> Option<String> {
+    let jev = intents.jev.as_ref()?;
+    let result = jev.ask(&name_request(asked, told, candidates)).await.ok()?;
+    let name = read_name(&result, candidates)??;
+    let words: Vec<&str> = name.split_whitespace().collect();
+    let not_names = common.readers("no_es_nombre");
+    if words
+        .iter()
+        .map(|word| normalizar(word))
+        .any(|w| pets.contains(&w) || not_names.iter().any(|n| normalizar(n) == w))
+    {
+        return None;
+    }
+    as_name(&words, common.readers("titulos"), common)
 }
 
 /// What an answer to the pet's name tells, for its readers: the answer, or
@@ -1072,6 +1124,12 @@ pub(super) struct Context<'a> {
 }
 
 impl Dialogue {
+    /// Whether a pet's name told on the way may still be kept: none is known
+    /// and the question about it was not answered.
+    pub fn pet_unknown(&self) -> bool {
+        !self.slots.contains_key("mascota_nombre") && self.pet_name.is_none()
+    }
+
     pub fn value(&self, id: &str) -> Option<&str> {
         self.slots.get(id)?.first().map(String::as_str)
     }
@@ -1579,6 +1637,31 @@ mod tests {
             }
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn a_pet_named_on_the_way_is_asked_of_jev_where_no_rule_names_it() {
+        let common = readers();
+        let pets = vec!["gato".to_string(), "pez".to_string()];
+        // The name before the animal: no rule finds it. Jev is sent what may
+        // be read, never a clause with a disclosure, and may point at any of
+        // its words.
+        let said = "le doy de comer a Nemo mi pez, y dibujo en el cuaderno del colegio";
+        let (told, candidates) = pet_on_the_way(said, &pets, &common).unwrap();
+        assert_eq!(told, "le doy de comer a Nemo mi pez,");
+        assert!(
+            candidates.contains(&"Nemo".to_string()) && !candidates.iter().any(|c| c.contains("colegio"))
+        );
+        // Not asked: a name a rule finds, an answer that tells of no pet, one
+        // that only asks, and one with nothing left to read.
+        for said in [
+            "tengo un gato que se llama Michi",
+            "juego con Nemo en el parque",
+            "¿Nemo es un pez?",
+            "mi pez vive en el 3B",
+        ] {
+            assert_eq!(pet_on_the_way(said, &pets, &common), None, "{said}");
+        }
     }
 
     #[test]

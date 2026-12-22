@@ -507,6 +507,23 @@ impl Program {
     pub(super) fn slot(&self, id: &str) -> Option<&Slot> {
         self.rapport.slot(id).or_else(|| self.t1.slot(id))
     }
+
+    /// The words for a pet, each one word: the kinds of pet the rapport asks
+    /// about and the program's own (`mascotas`). None when the rapport asks
+    /// no pet's name, so none is kept.
+    pub(super) fn pet_words(&self) -> Vec<String> {
+        let tree = &self.rapport;
+        if tree.slot("mascota_nombre").is_none() {
+            return Vec::new();
+        }
+        let species =
+            tree.slot("mascota_especie").into_iter().flat_map(|s| &s.valores).flat_map(|v| &v.palabras);
+        species
+            .chain(self.common.readers("mascotas"))
+            .map(|word| aule_core::texto::normalizar(word))
+            .filter(|word| !word.is_empty() && !word.contains(' '))
+            .collect()
+    }
 }
 
 impl Tree {
