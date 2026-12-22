@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "playwright-core": "1.65.2"
+    "playwright-core": "1.66.0"
   },
   "scripts": {
     "test": "node --test cases.test.ts"
