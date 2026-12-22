@@ -810,12 +810,25 @@ impl<'a> Runner<'a> {
         // What may be read: never a clause with a disclosure, and the pet's
         // name when one is told in passing.
         let pets = if naming { None } else { self.pets() };
-        let (screened, pet) =
-            if naming { (raw.to_string(), None) } else { dialogue::screened(raw, pets.as_deref(), common) };
+        // A name the answer begins by giving is the pet's when the answer
+        // before told of the pet, or the question is about it.
+        let after_pet = std::mem::take(&mut self.dialogue.pet_recent)
+            || self.node().is_some_and(|n| n.llena.starts_with("mascota_"));
+        let (screened, pet) = if naming {
+            (raw.to_string(), None)
+        } else {
+            dialogue::screened_after(raw, pets.as_deref(), after_pet, common)
+        };
         // Where no rule found the name, Jev's reading of this answer.
         let heard = self.dialogue.pet_heard.take().filter(|_| pets.is_some());
-        if let Some(name) = pet.or(heard) {
+        let pet = pet.or(heard);
+        // The pet's name is all the answer tells: no disclosure to pass over.
+        let only_pet = pet.is_some() && !screened.chars().any(char::is_alphanumeric);
+        if let Some(name) = pet {
             self.keep_pet_name(name);
+        } else {
+            self.dialogue.pet_recent = self.dialogue.value("mascota_tiene") != Some("no")
+                && pets.as_deref().is_some_and(|pets| dialogue::tells_of_pet(raw, pets, common));
         }
         if story {
             match intent {
@@ -845,6 +858,12 @@ impl<'a> Runner<'a> {
         let questioning = dialogue::questions(&screened) || (!marked && common.inquires(&text));
         // The model is given the student's words as said: never with a disclosure.
         let followup = followup && !dialogue::sensitive(raw, common);
+        if only_pet && intent.is_none() && !story {
+            // Heard, and the question it answered nothing of is asked once more.
+            out.lines.push(self.line(&common.acuses["neutro"]));
+            self.again(&mut out);
+            return out;
+        }
         let disclosed = intent.is_none()
             && !named
             && dialogue::sensitive(raw, common)
@@ -1576,8 +1595,11 @@ impl<'a> Runner<'a> {
             "stage": self.progress.phase, "route": [], "progress": null,
             "elapsed_seconds": self.elapsed, "closed": closed, "card": card,
         });
+        // While the model asks about a story, the question that waits is
+        // not on the screen yet, and neither are its answers to tap.
         if started
             && self.dialogue.silences == 0
+            && !self.dialogue.following_up
             && let Some(offered) = self.question().and_then(|q| q.choices)
         {
             step["choices"] = json!(offered);

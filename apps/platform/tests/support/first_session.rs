@@ -448,10 +448,13 @@ async fn a_story_gets_one_question_of_the_model_and_the_next_question_waits(pool
     let lines = story["lines"].as_array().unwrap();
     assert_eq!(said_in(&story), "neutro | cuentame");
     assert!(lines[..1].iter().all(|line| line["reword"] == false) && lines[1]["reword"] == true);
+    // The question that waits is not on the screen yet: nor are its answers to tap.
+    assert!(pupil.step().await["choices"].is_null());
     // The answer to the model's question fills what it can, then the question waits no more.
     let back = pupil.says(say("Brilla mucho con la luz de la ventana")).await;
     assert!(back["converse"].is_null());
     assert_eq!(said_in(&back), "neutro | wood?");
+    assert!(!pupil.step().await["choices"].is_null());
     // Without the worker's flag, or with a disclosure, the model asks nothing.
     let plain = pupil.says(json!({"said":"Encontré mica en el río con mi hermana mayor"})).await;
     assert!(plain["converse"].is_null() && said_in(&plain).ends_with("tile?"));
@@ -990,6 +993,26 @@ async fn a_pet_named_in_passing_is_said_back_with_the_question_about_it(pool: Pg
     // The name's own question is never asked.
     let next = pupil.says(json!({"said":"mica"})).await;
     assert!(!said_in(&next).contains("Name?") && !said_in(&next).contains("Hi"), "{next}");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_name_given_right_after_telling_of_a_pet_is_the_pets(pool: PgPool) {
+    let (app, child) = setup_with(pool, true, pet_play).await;
+    let (pupil, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("stone?"));
+    // The pet is told of in one answer and named in the next: no disclosure
+    // to pass over, and the question it answered nothing of is asked again.
+    pupil.says(json!({"said":"cuarzo, y juego con mi gato"})).await;
+    let named = pupil.says(json!({"said":"se llama Garfieldo"})).await;
+    assert!(said_in(&named).starts_with("neutro | ") && !said_in(&named).contains("no_importa"), "{named}");
+    wait_for_name(&app, "select count(*) from session_engine_inputs where input->>'name_checked' = 'fine'")
+        .await;
+    // The name's own question is never asked.
+    for _ in 0..2 {
+        let next = pupil.says(json!({"said":"mica"})).await;
+        assert!(!said_in(&next).contains("Name?"), "{next}");
+    }
     finish(&pupil).await;
 }
 
