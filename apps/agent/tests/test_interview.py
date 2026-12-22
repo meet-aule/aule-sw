@@ -182,8 +182,15 @@ def test_a_bridge_is_one_sentence_about_what_was_said():
     ],
 )
 def test_the_followup_asks_for_one_thing(spoken: str, expected: str):
-    assert interview.followup(spoken, "Synthetic fallback?") == expected
-    assert interview.followup("No question here.", "Synthetic fallback?") == "Synthetic fallback?"
+    assert interview.followup(spoken, "Synthetic fallback?", "Una nave") == expected
+    fallback = "Synthetic fallback?"
+    assert interview.followup("No question here.", fallback, "Una nave") == fallback
+
+
+def test_a_followup_about_something_only_the_examples_have_is_not_asked():
+    asked = "¿Qué le preguntarías a tu perrita?"
+    assert interview.followup(asked, "Synthetic fallback?", "Quiero volar") == "Synthetic fallback?"
+    assert interview.followup(asked, "Synthetic fallback?", "Mi perrita ladra") == asked
 
 
 @pytest.mark.parametrize("language", ["es", "en"])

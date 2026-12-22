@@ -146,7 +146,7 @@ struct Signal {
 /// The most questions the model asks about a student's stories in a meeting.
 pub(super) const MAX_FOLLOWUPS: u8 = 3;
 /// The most sentences of the model in place of an acknowledgement in a meeting.
-pub(super) const MAX_BRIDGES: u8 = 6;
+pub(super) const MAX_BRIDGES: u8 = 10;
 /// The fewest words an answer tells for the model to acknowledge it: fewer
 /// name the value alone, and the program's `eco` says it back.
 pub(super) const BRIDGE_WORDS: usize = 4;
@@ -725,6 +725,45 @@ impl Common {
 
     pub fn recognizes(&self, text: &str, key: &str) -> bool {
         self.lectores.get(key).is_some_and(|words| matches_phrase(text, words))
+    }
+
+    /// Whether an answer asks something by its words alone. "Creo que es 32"
+    /// gives an answer, though "qué es" asks.
+    pub fn inquires(&self, text: &str) -> bool {
+        let text = self.readers("da_respuesta").iter().fold(format!(" {text} "), |text, phrase| {
+            text.replace(&format!(" {} ", normalizar(phrase)), " | ")
+        });
+        self.recognizes(text.trim(), "pregunta")
+    }
+
+    /// The answer a student gives after telling something else, by the last of
+    /// the phrases that give one (`da_respuesta`): "mi hermana tiene 14 años,
+    /// pero creo que es 32" gives "32". None when a number follows it in
+    /// another clause ("me sale 21, no, 32").
+    pub fn given(&self, told: &str) -> Option<String> {
+        let words: Vec<&str> = told.split_whitespace().collect();
+        let folded: Vec<String> = words.iter().map(|word| normalizar(word)).collect();
+        let mut from = None;
+        for phrase in self.readers("da_respuesta") {
+            let phrase = normalizar(phrase);
+            let phrase: Vec<&str> = phrase.split_whitespace().collect();
+            if phrase.is_empty() {
+                continue;
+            }
+            for (at, window) in folded.windows(phrase.len()).enumerate() {
+                if window == phrase.as_slice() && (at == 0 || !self.has_word(&folded[at - 1], "negacion")) {
+                    from = from.max(Some(at + phrase.len()));
+                }
+            }
+        }
+        let rest = &words[from?..];
+        let end =
+            rest.iter().position(|word| word.ends_with([',', '.', ';', '!'])).map_or(rest.len(), |at| at + 1);
+        if rest[end..].iter().any(|word| word.contains(char::is_numeric)) {
+            return None;
+        }
+        let given = rest[..end].join(" ");
+        Some(given.trim_end_matches([',', '.', ';', '!']).to_string()).filter(|given| !given.is_empty())
     }
 
     pub fn exact(&self, text: &str, key: &str) -> bool {
@@ -1553,6 +1592,19 @@ mod tests {
         for said in ["mi perro negro duerme", "mi gato. Rocky duerme", "mi gato Es gordo"] {
             assert_eq!(screened(said, Some(&pets), &common).1, None, "{said}");
         }
+    }
+
+    #[test]
+    fn an_answer_is_heard_among_other_words_and_is_no_question() {
+        let mut common = readers();
+        common.lectores.insert("pregunta".into(), vec!["que es".into()]);
+        common.lectores.insert("da_respuesta".into(), vec!["creo que es".into(), "me sale".into()]);
+        assert!(!common.inquires("creo que es 32") && common.inquires("que es la moda"));
+        let given = |told: &str| common.given(told);
+        assert_eq!(given("mi hermana tiene 14 años, pero yo creo que es 32").as_deref(), Some("32"));
+        assert_eq!(given("a ver, me sale 1/4, ayer vi una combi").as_deref(), Some("1/4"));
+        assert_eq!(given("me sale 21, no, 32"), None);
+        assert_eq!(given("mi hermana tiene 14 años"), None);
     }
 
     fn slot(kind: &str, values: Value) -> Slot {

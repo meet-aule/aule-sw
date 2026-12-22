@@ -337,6 +337,8 @@ class _Turn:
     words: str = ""
     # Permission for this turn alone. A new scripted turn cannot inherit it.
     aside: interview.Stage | None = None
+    # The question ``words`` answer, for the model that asks about a story.
+    asked: str = ""
     # The program's own question about a story, said when the model's is not.
     fallback: str = ""
     guidance: Guidance | None = None
@@ -2899,15 +2901,9 @@ class Tutor(Agent):
         # Counts only: what is said is never logged.
         logger.info("said from the script", extra={"lines": said, "left_out": len(lines) - said})
 
-    async def _bridged(self, lines: tuple[Line, ...], heard: str) -> tuple[Line, ...]:
-        """A first meeting's lines with the model's sentence about what the
-        student told in place of the program's acknowledgement, when it comes in
-        time, passes the gate and says something they said. Counts and outcomes
-        only are logged, never the words."""
-        started = time.monotonic()
-        words, outcome = "", "model"
-        # The question they answered: the engine's, or the model's follow-up.
-        asked = next(
+    def _last_said(self) -> str:
+        """The question a student in a first meeting answered: the engine's, or the model's."""
+        return next(
             (
                 item.text_content or ""
                 for item in reversed(self.chat_ctx.items)
@@ -2915,6 +2911,15 @@ class Tutor(Agent):
             ),
             "",
         )
+
+    async def _bridged(self, lines: tuple[Line, ...], heard: str) -> tuple[Line, ...]:
+        """A first meeting's lines with the model's sentence about what the
+        student told in place of the program's acknowledgement, when it comes in
+        time, passes the gate and says something they said. Counts and outcomes
+        only are logged, never the words."""
+        started = time.monotonic()
+        words, outcome = "", "model"
+        asked = self._last_said()
         prompt = interview.prompt(interview.Stage.BRIDGE, self._language, "")
         request = REQUEST.set(prompt)
         try:
@@ -3025,6 +3030,7 @@ class Tutor(Agent):
             elif rules is not None:
                 turn.aside = interview.Stage(rules)
                 turn.words = text
+                turn.asked = self._last_said()
                 # The line a model may word is its fallback, not said now.
                 turn.fallback = next((line.say for line in reply.lines if line.reword), "")
                 reply = replace(reply, lines=tuple(line for line in reply.lines if not line.reword))
@@ -3895,6 +3901,9 @@ class Tutor(Agent):
                 return
             chat_ctx = interview.context(prompt.text, turn.words)
             if turn.aside is interview.Stage.FOLLOWUP:
+                chat_ctx = interview.context(
+                    prompt.text, f"Aule: {turn.asked}\nStudent: {turn.words}"
+                )
                 REQUEST.set(prompt)
                 started = time.monotonic()
                 words = ""
@@ -3919,7 +3928,7 @@ class Tutor(Agent):
                     # A missed deadline or gate outage leaves a reviewed question.
                     words = ""
                     outcome = "failed"
-                question = interview.followup(words, turn.fallback)
+                question = interview.followup(words, turn.fallback, turn.words)
                 if outcome == "model" and question == turn.fallback:
                     outcome = "unusable"
                 if turn is self._turn and not turn.end_asked:
