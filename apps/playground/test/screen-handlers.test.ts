@@ -12,7 +12,6 @@ import { runInNewContext } from "node:vm";
 import { consent } from "../web/src/consent.ts";
 import { store } from "../web/src/store.ts";
 import { noTeacher, functionSource, functionsSource, pageScript, statementSource, withoutImports } from "./support/page-code.ts";
-import { QUESTIONS } from "../web/src/question-voice.ts";
 import { FAMILY_ANSWERS } from "../web/src/contracts/family-words.ts";
 import { beginInterview, finishInterview, interview } from "../web/src/interview.ts";
 import { planLine } from "../web/src/steps.ts";
