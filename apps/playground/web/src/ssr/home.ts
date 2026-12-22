@@ -2,7 +2,7 @@
 const nothing = () => {};
 export { nothing as edit, nothing as startStudy, nothing as openSummaries };
 export const gradeName = () => "";
-export { nothing as confirmHandoff, nothing as correctHandoff };
+export { nothing as handedOver };
 export const handoffStudent = () => null;
 export const activity = () => null;
 export { nothing as choose };

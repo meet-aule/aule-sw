@@ -170,7 +170,7 @@ export default {
     account: "Cuenta",
     summaries: "Resúmenes",
     editor: "Configurar",
-    a02: "¿Eres tú?",
+    a02: "Pásale el dispositivo",
     a04: "¿Qué hacemos hoy?",
     "a04-details": "Detalles",
     a05: "Antes de empezar",
@@ -663,12 +663,9 @@ export default {
   // student's language. «pulsado» is the live button's word. What only an
   // adult can fix has a line of its own, for them (*_help).
   first: {
-    // a02: the question, with the student's name, its two tiles and the way back.
-    // For the parent, before the student is asked (AUL-59): it goes on its own.
+    // a02: for the parent, with the student's name (AUL-59), and the way back. It goes on
+    // by itself; on the web nobody is asked «¿Eres …?» (D25).
     handoff_pass: "Pásale el\u00a0dispositivo a {name}",
-    handoff_title: "¿Eres {name}?",
-    handoff_yes: "Sí, soy yo",
-    handoff_no: "No soy yo",
     back: "Volver",
     // SE00: the greeting over César's title, and the options (steps.js KINDS).
     a04_hello: "Hola, {name}.",

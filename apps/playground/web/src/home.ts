@@ -47,7 +47,7 @@ const askedAbout = new Set<string>();
 // The student the name screen hands the browser over to (a02), by id; null otherwise.
 let handoff: string | null = null;
 let rapportHandoff = false;
-// Whether a child said «Sí, soy yo» on a02 in this visit. Page memory only.
+// Whether a child was handed the browser on a02 in this visit. Page memory only.
 let confirmed = false;
 // The session the page's address named as it loaded (FIGMA.md D41), until the
 // home has asked whether this family can carry it on; null then, or with none.
@@ -91,8 +91,8 @@ export function purposeAsked() {
 
 /**
  * Whether the session about to start is a first run, when A16's words and the
- * coach of the talk button show: the child said «Sí, soy yo» on a02 in this
- * visit, or no session of the family's trial has counted yet.
+ * coach of the talk button show: the child was handed the browser on a02 in
+ * this visit, or no session of the family's trial has counted yet.
  * Held in this page's memory only; the home and signing out forget it.
  */
 export function firstRun() {
@@ -312,11 +312,12 @@ async function study(id: string, choice = ++studyChoice, rapport = false) {
   go("a04");
 }
 
-// --- a02 ¿Eres tú? (after A02, deleted from the Figma): the hand-off ---------------------------
+// --- a02 (after A02 ¿Eres tú?, deleted from the Figma): the hand-off -----------------------
 //
 // The name screen's «Empezar su primera sesión» hands the parent's browser over
-// to the child just made. On the device the child confirms the profile on A02
-// while the parent's P11 waits; on the web both are here, so one screen does it.
+// to the child just made. On the device the child confirms the profile on A02;
+// on the web the parent is right there, so a02 only says to pass the browser,
+// and the session starts (D25).
 
 /**
  * Hands the browser over to the student `id` (a02), in the place of the steps
@@ -332,7 +333,8 @@ export function handOff(id: string) {
   return true;
 }
 
-export function confirmHandoff() {
+/** The student has the browser: their session starts, as a first run. */
+export function handedOver() {
   const student = handoffStudent();
   if (!student) return;
   confirmed = true;
@@ -340,18 +342,10 @@ export function confirmHandoff() {
   rapportHandoff = false;
 }
 
-export function correctHandoff() {
-  const student = handoffStudent();
-  if (student) edit(student, true);
-}
-
 // --- A student's settings ---------------------------------------------------------------
 
-/**
- * Opens Configurar for a student; from a02 (`handingOver`), saving goes back to
- * it. Summaries have their own screen.
- */
-function edit(student: Student, handingOver = false) {
+/** Opens Configurar for a student. Summaries have their own screen. */
+function edit(student: Student) {
   openEditor(student, subjectsKept(), async (saved, rapport) => {
     // Saved or removed: the family's students are read again, then the screen before.
     try {
@@ -363,11 +357,6 @@ function edit(student: Student, handingOver = false) {
       handoff = saved;
       rapportHandoff = true;
       return go("a02", { replace: true, fresh: true });
-    }
-    // Removed from the hand-off: there is nobody to hand over to.
-    if (handingOver && saved === null) {
-      handoff = null;
-      return go("home", { replace: true, fresh: true });
     }
     back();
   });

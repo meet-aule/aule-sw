@@ -1179,7 +1179,10 @@ test("an email that is missing or is not one is said under the field: a red edge
 test("a02 hands the browser to the child: first-steps.js's words in the child's language, the name as the parent wrote it", () => {
   const a02 = html.slice(html.indexOf('data-screen="a02"'), html.indexOf('data-screen="a04"'));
   assert.match(a02, /aria-labelledby="a02-title"/);
-  for (const id of ["a02-yes", "a02-no", "a02-back"]) assert.match(a02, new RegExp(`<button type="button"[^>]*id="${id}"`), id);
+  assert.match(a02, /<h2 class="ink-title" id="a02-title" tabindex="-1"/);
+  // «Volver» is its one button: the web asks no «¿Eres …?», and the screen goes on by itself (D72).
+  assert.deepEqual([...a02.matchAll(/<button\b[^>]*\bid="([\w-]+)"/g)].map(([, id]) => id), ["a02-back"]);
+  assert.doesNotMatch(html, /a02-yes|a02-no|a02-pass|¿Eres/);
   assert.doesNotMatch(html, /done-start/);
   // What a first run is runs in page-behaviour.test.ts (firstRun).
   // Source check kept: the child's name does not stay on the page once the family signs out. Signing out is
@@ -1298,7 +1301,7 @@ test("each new state of the first steps names where it comes from in the Figma, 
   assert.match(session, /web-only state of the talk button/);
   assert.match(session, /web-only state of the session: the whiteboard/);
   assert.match(session, /Botón\/Compacto 191:1396/);
-  assert.match(scripts["screens/Handoff/Handoff.tsx"], /Cuadro\/Opción 190:806/);
+  assert.match(scripts["screens/Handoff/Handoff.tsx"], /Enlace\/Base · Aparato 410:1375/);
 });
 
 /** The session's section, from its opening tag to the end screen's. */
