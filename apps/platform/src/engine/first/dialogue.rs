@@ -64,6 +64,9 @@ pub(super) struct Dialogue {
     /// meeting, never again.
     #[serde(default)]
     pub curious: bool,
+    /// The line for small talk with the tutor (`Question::una_vez`) was said.
+    #[serde(default)]
+    pub small_talk: bool,
     /// Jev's reading of the values the answer to a question (its id) names
     /// that the student affirms as their own (`store::classify`): for this
     /// turn only, never kept.
@@ -114,6 +117,8 @@ pub(super) struct Carried {
     /// The line for a curious question was said in the meeting.
     #[serde(default)]
     curious: bool,
+    #[serde(default)]
+    small_talk: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     kept: Option<Kept>,
 }
@@ -233,7 +238,10 @@ pub(super) fn screened(raw: &str, pets: Option<&[String]>, common: &Common) -> (
             && let Some(pets) = pets
             && let Some((name, before)) = pet_named(clause, pets, common)
         {
-            if !sensitive(&before, common) {
+            // "Tengo una llama que se llama Chaska": the animal is no disclosure.
+            let rest: Vec<&str> =
+                before.split_whitespace().filter(|w| !pets.contains(&normalizar(w))).collect();
+            if !sensitive(&rest.join(" "), common) {
                 named = Some(name);
                 kept.push(before);
             }
@@ -953,6 +961,7 @@ impl Dialogue {
             short: self.short,
             followups: self.followups,
             curious: self.curious,
+            small_talk: self.small_talk,
             kept: keep.then(|| Kept { slots: self.slots.clone(), pet_name: self.pet().map(str::to_string) }),
         }
     }
@@ -965,6 +974,7 @@ impl Dialogue {
         self.short = carried.short;
         self.followups = carried.followups;
         self.curious = carried.curious;
+        self.small_talk = carried.small_talk;
         self.slots = carried
             .settled
             .iter()
@@ -1529,6 +1539,10 @@ mod tests {
         // What follows a name is dropped with what it discloses.
         let (told, name) = screened("mi perro se llama Bobby y vivo en la calle Lima", Some(&pets), &common);
         assert_eq!((told.as_str(), name.as_deref()), ("mi perro", Some("Bobby")));
+        // An animal whose name is also a word of a disclosure is told all the same.
+        let animals = vec!["llama".to_string()];
+        let (told, name) = screened("tengo una llama que se llama Chaska", Some(&animals), &common);
+        assert_eq!((told.as_str(), name.as_deref()), ("tengo una llama que", Some("Chaska")));
         // A name written as one right after the word for the pet is its name.
         let said = "sí, mi gato Garfieldo está echado en la cama";
         let (told, name) = screened(said, Some(&pets), &common);
