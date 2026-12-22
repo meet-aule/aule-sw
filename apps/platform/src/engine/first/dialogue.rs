@@ -67,6 +67,10 @@ pub(super) struct Dialogue {
     /// The line for small talk with the tutor (`Question::una_vez`) was said.
     #[serde(default)]
     pub small_talk: bool,
+    /// The value an answer gave its question (its id) beside a request to
+    /// leave: taken as its answer if the meeting goes on (`Runner::resume`).
+    #[serde(default)]
+    pub aside: Option<(String, String)>,
     /// Jev's reading of the values the answer to a question (its id) names
     /// that the student affirms as their own (`store::classify`): for this
     /// turn only, never kept.

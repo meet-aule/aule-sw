@@ -740,6 +740,9 @@ impl<'a> Runner<'a> {
                     return out;
                 }
             }
+            // What the answer tells besides is kept for when the meeting
+            // goes on: its question is not asked again (`resume`).
+            self.dialogue.aside = if leaving { self.told_beside(raw) } else { None };
             self.dialogue.paused = true;
             self.dialogue.pause_asks = 0;
             out.lines.extend(self.question());
@@ -1078,6 +1081,17 @@ impl<'a> Runner<'a> {
         }
     }
 
+    /// The value an answer gives the pending question, with the question's
+    /// id, when the answer also asks to leave ("juego de delantero… ¿falta
+    /// mucho? quiero salir ya"): never a name nor a permission.
+    fn told_beside(&self, raw: &str) -> Option<(String, String)> {
+        let (node, tree) = (self.node()?, self.tree()?);
+        let slot = tree.slot(&node.llena).filter(|slot| slot.tipo != Kind::Nombre && !slot.permission())?;
+        let told = dialogue::statement(raw);
+        let value = slot.read(node, &self.progress.band, &told, &self.program.common).into_iter().next()?;
+        Some((node.id.clone(), value))
+    }
+
     /// Whether the student asks to stop: the whole answer says so
     /// (`Common::whole`), and it does not answer the question asked ("salir
     /// a jugar" is what they like doing).
@@ -1147,11 +1161,17 @@ impl<'a> Runner<'a> {
     fn resume(&mut self, out: &mut Turn, complaint: bool) {
         self.dialogue.paused = false;
         self.dialogue.pause_asks = 0;
+        // What the answer that asked to leave told its question, if that
+        // question is still the one pending.
+        let told =
+            self.dialogue.aside.take().filter(|(asked, _)| self.node().is_some_and(|n| n.id == *asked));
         if self.progress.phase == Phase::Ready {
             self.phase(Phase::T2);
             self.next(out, None);
         } else if self.tree().is_some() && self.node().is_none() {
             self.next(out, None);
+        } else if let Some((_, value)) = told {
+            self.interview_answer(out, "", "", None, Some(value), false);
         } else if self.tree().is_some() && (complaint || self.dialogue.repeats > 0) {
             self.leave(out);
         } else {

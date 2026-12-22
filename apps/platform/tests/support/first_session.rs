@@ -343,6 +343,22 @@ fn leaving(file: &str, doc: &mut Value) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn what_an_answer_tells_beside_a_request_to_leave_is_kept_for_when_the_meeting_goes_on(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, leaving).await;
+    let (pupil, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("stone?"));
+    let offered = pupil.says(json!({"said":"cuarzo, eso me gusta... ¿falta mucho? quiero salir ya"})).await;
+    assert_eq!(said_in(&offered), "pausa");
+    // Going on, the question it answered is not asked again.
+    let on = pupil.says(json!({"said":"sí"})).await;
+    assert!(
+        on["closed"] == false && !said_in(&on).contains("stone") && said_in(&on).ends_with("wood?"),
+        "{on}"
+    );
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_request_to_leave_inside_an_answer_gets_the_choice_and_closes_nothing_by_itself(pool: PgPool) {
     let (app, child) = setup_with(pool, false, leaving).await;
     let (pupil, _) = start(&app, &child).await;
