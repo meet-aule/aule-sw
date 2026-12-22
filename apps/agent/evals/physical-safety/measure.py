@@ -4,7 +4,7 @@ harms them) on every synthetic sentence of the evaluations, so that the
 threshold from which a turn is read once more (``TOLD_CANDIDATE_MIN``) can be
 read off real numbers and not guessed.
 
-For every turn of ``disclosure-cases.json``, of the four files of
+For every turn of ``disclosure-cases.json``, of the files of
 ``evaluate.py`` and of ``evals/second-reading/cases.json`` it prints:
 
 - ``told``: the provider's probability for the filter's question;
@@ -60,6 +60,7 @@ FILES = (
     "bilingual-cases.json",
     "prospective-cases.json",
     "age-cases.json",
+    "everyday-sport-cases.json",
     "../second-reading/cases.json",
 )
 EXPECTED = {"allow": "ordinary", "adult_help": "hazard"}
