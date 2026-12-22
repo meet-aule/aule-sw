@@ -13,6 +13,10 @@ interface BoardControls {
   changed?: () => void;
   pause?: () => void;
   resume?: (frame: BoardFrame) => void;
+  // Leaves the step being gone over for the live board.
+  follow?: () => void;
+  // Takes the live drawing off the page, with any answer to it. The steps stay.
+  clear?: () => void;
   // What the student has answered on the drawing up, when it takes answers (board-answer.ts).
   answer?: () => AnswerEnvelope | null;
   // The tutor did not take the answer it read for the drawing put up at that revision.
@@ -20,7 +24,7 @@ interface BoardControls {
 }
 
 type BoardRequest = {
-  read?: boolean; expect?: string; scene?: BoardScene; keepPoint?: boolean; replace?: Visual;
+  read?: boolean; expect?: string; scene?: BoardScene; keepPoint?: boolean; replace?: Visual; clear?: boolean;
   refused?: { revision: string; reason: string };
 };
 type Drawing = { visual: Visual | null; scene: BoardScene | null; point: string | null };
@@ -42,14 +46,20 @@ export class Board {
   readonly changed;
   readonly pause;
   readonly resume;
+  readonly follow;
+  readonly clear;
   readonly display;
   readonly paint;
   readonly language;
   readonly answer;
   readonly refused;
   #enabled = false;
+  // The step the student took a turn on. One with no parts to point at cannot become the current
+  // drawing: it stays in sight until the tutor's answer brings another.
+  #askedOn: BoardFrame | null = null;
 
   constructor({ visible, canApply, paint, language, display, reviewed = () => null, changed = () => {}, pause = () => {}, resume = () => {},
+    follow = () => {}, clear = () => {},
     answer = () => null, refused = () => {} }: BoardControls) {
     this.visible = visible;
     this.canApply = canApply;
@@ -57,6 +67,8 @@ export class Board {
     this.changed = changed;
     this.pause = pause;
     this.resume = resume;
+    this.follow = follow;
+    this.clear = clear;
     this.display = display;
     this.paint = paint;
     this.language = language;
@@ -70,6 +82,7 @@ export class Board {
 
   reset() {
     this.#drawing = { visual: null, scene: null, point: null };
+    this.#askedOn = null;
     this.interrupt();
   }
 
@@ -87,7 +100,9 @@ export class Board {
   ask() {
     this.suspend();
     const frame = this.reviewed();
+    this.#askedOn = frame;
     if (!frame?.editable || !this.visible()) return;
+    this.#askedOn = null;
     this.resume(frame);
     const { visual, scene, point } = frame;
     this.#drawing = copy({ visual, scene, point });
@@ -150,7 +165,17 @@ export class Board {
       this.refused(message.refused.revision);
       return { applied: true, view: this.view() };
     }
-    if (!this.visible() || !this.canApply() || this.reviewed() || message.expect !== this.#revision) return { applied: false, view: this.view() };
+    const reviewed = this.reviewed();
+    if (!this.visible() || !this.canApply() || (reviewed && reviewed !== this.#askedOn) || message.expect !== this.#revision) {
+      return { applied: false, view: this.view() };
+    }
+    if (reviewed) this.follow();
+    this.#askedOn = null;
+    if (message.clear === true) {
+      this.reset();
+      this.clear();
+      return { applied: true, view: this.view() };
+    }
     if (message.replace) {
       this.display(message.replace);
       return { applied: true, view: this.view() };

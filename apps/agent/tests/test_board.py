@@ -14,6 +14,7 @@ from test_config import COMPLETE
 from test_tutor import (
     ALLOW,
     HAZARD,
+    ScriptedChecker,
     ScriptedEngine,
     ScriptedGates,
     Session,
@@ -1196,3 +1197,137 @@ async def test_method_visuals_need_a_capable_board_and_use_the_output_gate(kind,
     else:
         assert "written exercise" in told
         assert exchange.await_count == 1
+
+
+class Page:
+    """A screen that takes whole drawings and clears. ``moves`` are the student's
+    taps before the next changes arrive: each moves the revision under them."""
+
+    def __init__(self, *, moves=0, reading=False, hidden=False):
+        self.revision = str(uuid4())
+        self.moves, self.reading, self.hidden = moves, reading, hidden
+        self.drawn, self.cleared = [], 0
+
+    async def exchange(self, request):
+        applied = False
+        if not request.get("read"):
+            if self.moves:
+                self.moves -= 1
+                self.revision = str(uuid4())
+            if request["expect"] == self.revision and not self.reading and not self.hidden:
+                applied = True
+                self.revision = str(uuid4())
+                if request.get("clear"):
+                    self.cleared += 1
+                else:
+                    self.drawn.append(request["replace"])
+        view = {"revision": self.revision, "scene": None, "point": None}
+        return json.dumps(
+            {
+                "applied": applied,
+                "view": None if self.hidden else view,
+                "exerciseOptions": True,
+                "answers": ["number_line.point"],
+            }
+        )
+
+
+NEXT_EXERCISE = {"kind": "exercise", "lines": ["64 - 28 = ?"]}
+
+
+# A tap on the drawing up, between the read and the drawing, lost the tutor's next exercise.
+@pytest.mark.parametrize("moves,shown", [(0, True), (1, True), (2, False)])
+async def test_a_whole_drawing_is_sent_once_more_when_the_student_touched_the_board(moves, shown):
+    page = Page(moves=moves)
+    tutor = Tutor(
+        language="es",
+        gates=ScriptedGates(ALLOW, ALLOW),
+        show=AsyncMock(),
+        board_exchange=page.exchange,
+    )
+    assert await hear(tutor, Session(), "Dame otro.")
+    assert (await tool(tutor, "show")(dict(NEXT_EXERCISE)) == SHOWN) is shown
+    assert page.drawn == ([NEXT_EXERCISE] if shown else [])
+
+
+async def test_a_drawing_is_not_sent_again_once_the_student_speaks():
+    page = Page(moves=1)
+
+    async def exchange(request):
+        answer = await page.exchange(request)
+        if "replace" in request:
+            tutor.board_interrupted()
+        return answer
+
+    tutor = Tutor(
+        language="es", gates=ScriptedGates(ALLOW, ALLOW), show=AsyncMock(), board_exchange=exchange
+    )
+    assert await hear(tutor, Session(), "Dame otro.")
+    assert await tool(tutor, "show")(dict(NEXT_EXERCISE)) != SHOWN
+    assert page.drawn == []
+
+
+# The script went silent: a line whose drawing the screen refused was never said, nor the rest.
+@pytest.mark.parametrize("why", ["reading", "hidden", None])
+async def test_the_script_is_said_and_its_drawing_kept_when_the_screen_cannot_confirm_it(why):
+    page = Page(**({why: True} if why else {}))
+    stream = AsyncMock(return_value=None)
+    tutor = Tutor(language="es", gates=ScriptedGates(), show=stream, board_exchange=page.exchange)
+    session = Session()
+    lines = (Line("Mira esta cuenta.", show=NEXT_EXERCISE), Line("¿Cuánto da?"))
+    with patch.object(Tutor, "session", new_callable=PropertyMock, return_value=session):
+        await tutor.scripted_lines(Reply(lines=lines))
+    assert [said[0] for said in session.said] == ["Mira esta cuenta.", "¿Cuánto da?"]
+    if why:
+        stream.assert_awaited_once_with(NEXT_EXERCISE)
+    else:
+        stream.assert_not_awaited()
+        assert page.drawn == [NEXT_EXERCISE]
+
+
+async def test_the_turn_that_leaves_practice_can_draw_again():
+    screen = Screen()
+    tutor = Tutor(
+        language="es",
+        gates=ScriptedGates(*[ALLOW] * 4),
+        engine=ScriptedEngine((), Reply(resume=True)),
+        show=AsyncMock(),
+        board_exchange=screen.exchange,
+    )
+    free, _ = await scripted_turn(tutor, Session(), "Mejor veamos fracciones.")
+    assert free and "paused" not in tutor._prompt().notes
+    step = {"action": "start_bars", "numerator": 1, "denominator": 2}
+    await tool(tutor, "show")({"kind": "board_step", "change": step})
+    assert screen.scene == {"kind": "bars", "rows": [[1, 2]]}
+
+
+@pytest.mark.parametrize(
+    "drawn,posed,cleared",
+    [
+        ({"kind": "exercise", "lines": ["25 + 17 = ?"]}, "64 - 28", True),
+        # The board already shows what is posed, and the numbers may be only part of it.
+        ({"kind": "exercise", "lines": ["64 - 28 = ?"]}, "64 - 28", False),
+        ({"kind": "exercise", "lines": ["Ana tiene 64 fichas y da veintiocho."]}, "64 - 28", False),
+        ({"kind": "exercise", "lines": ["¿Cuál es mayor?"]}, "64 - 28", False),
+        # A picture can serve the next question too.
+        ({"kind": "rectangle", "width": 8.5, "height": 3, "unit": "m"}, "64 - 28", False),
+    ],
+)
+async def test_a_new_exercise_clears_the_written_one_before_it(drawn, posed, cleared):
+    page = Page()
+    tutor = Tutor(
+        language="es",
+        gates=ScriptedGates(*[ALLOW] * 6),
+        show=AsyncMock(),
+        board_exchange=page.exchange,
+        checker=ScriptedChecker(posed="Exercise open."),
+    )
+    assert await hear(tutor, Session(), "Empecemos.")
+    assert await tool(tutor, "show")(dict(drawn)) == SHOWN
+    assert await hear(tutor, Session(), "Ya entendí, otro.")
+    await tool(tutor, "pose_exercise")({"expression": posed})
+    assert page.cleared == int(cleared)
+    # The board is still the tutor's to draw on in this turn.
+    assert await tool(tutor, "show")({"kind": "exercise", "lines": ["64 - 28 = ?"]}) == SHOWN
+    await tool(tutor, "pose_exercise")({"expression": "9 + 5"})
+    assert page.cleared == int(cleared), "a drawing of this very turn stays"

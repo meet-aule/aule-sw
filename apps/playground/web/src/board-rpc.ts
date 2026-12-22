@@ -11,9 +11,11 @@ export const BOARD_RPC = "aule.board.v1";
 // the tutor draws any other to be answered by voice. A board that takes the tutor's exercise
 // options takes answers too; the session engine's takes neither, as its card has its own.
 export function registerBoard(room: BoardRoom, board: Board, isTutor: (id: string) => boolean,
-  { exerciseOptions, answers = exerciseOptions ? TAKES : [] }: { exerciseOptions: boolean; answers?: readonly string[] }) {
+  options: { readonly exerciseOptions: boolean; readonly answers?: readonly string[] }) {
   room.localParticipant.registerRpcMethod(BOARD_RPC, async ({ callerIdentity, payload }) => {
     if (!isTutor(callerIdentity) || payload.length > 8192) return "{}";
+    // Read at each call: practice the engine runs can hand the room back to the tutor.
+    const { exerciseOptions, answers = exerciseOptions ? TAKES : [] } = options;
     return JSON.stringify({ ...board.handle(JSON.parse(payload)), diagrams: true, perimeter: true, counterIcons: true, methodVisuals: true, exerciseOptions, answers });
   });
 }

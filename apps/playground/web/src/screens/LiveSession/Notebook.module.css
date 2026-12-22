@@ -202,6 +202,11 @@ html[data-answering] .stage #board-drawing {
 }
 html[data-answering] .stage #board-drawing > svg { height: auto; max-height: 100%; }
 html[data-answering] .stage .board-question { overflow: visible; }
+/* Cards to move have one line under them that says how. A drawing that fills the board gives that
+   line its room, however many rows it takes: the line was cut in half on a laptop. */
+html[data-answering] .stage #board-drawing:has(.board-arrange-note) { display: flex; flex-direction: column; }
+html[data-answering] .stage #board-drawing:has(.board-arrange-note) > svg { flex: 0 1 auto; min-height: min(100%, 160px); }
+html[data-answering] .stage #board-drawing > .board-answer:has(.board-arrange-note) { flex: none; }
 .board-answer-note:empty { display: none; }
 /* Over «Listo», in the figure's own rows: what a send that failed has to say is in sight. A line
    sets it apart from the keys that scroll over it, which the box's edge may cut. */
