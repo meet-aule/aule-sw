@@ -14,6 +14,10 @@ import type { Fraction, RenderOptions, Visual } from "../web/src/board-types.ts"
 import { renderVisual } from "../web/src/visuals.ts";
 import * as kinds from "../web/src/visuals/kinds.ts";
 import { columnOperands, drawings, fraction, hundredths, mustPart, numberLine, polygon, random, readable, type NumberLineCase, type Random } from "./support/board-cases.ts";
+import { setMaps } from "../web/src/visuals/maps.ts";
+import { MAPS } from "./support/maps.ts";
+
+setMaps(MAPS);
 
 const near = (a: number, b: number, tolerance = 1e-6) => Math.abs(a - b) <= tolerance;
 const LANGUAGES = ["es", "en"] as const;

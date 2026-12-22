@@ -8,6 +8,8 @@ import { renderVisual } from "../web/src/visuals.ts";
 import { setMaps } from "../web/src/visuals/maps.ts";
 import { MAPS } from "./support/maps.ts";
 
+setMaps(MAPS);
+
 type Map = Visual<"map">;
 const rings = (svg: string) => [...svg.matchAll(/<g data-marker="\d+"><circle cx="([^"]+)" cy="([^"]+)" r="([^"]+)"/g)].map((m) => ({ x: +m[1], y: +m[2], r: +m[3] }));
 const dots = (svg: string) => [...svg.matchAll(/<circle cx="([^"]+)" cy="([^"]+)" r="6"/g)].map((m) => ({ x: +m[1], y: +m[2] }));

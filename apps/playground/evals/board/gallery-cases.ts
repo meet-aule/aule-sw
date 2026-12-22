@@ -5,7 +5,10 @@
 // synthetic.
 import type { Visual } from '../../web/src/board-types.ts';
 import { readFileSync } from 'node:fs';
-import '../../test/support/maps.ts';
+import { MAPS } from '../../test/support/maps.ts';
+import { setMaps } from '../../web/src/visuals/maps.ts';
+
+setMaps(MAPS);
 
 const C = <K extends Visual['kind']>(kind: K, name: string, visual: Omit<Visual<K>, 'kind'>, language?: string) =>
   ({ kind, name, visual: { kind, ...visual } as Visual<K>, language });
