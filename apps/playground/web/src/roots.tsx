@@ -17,7 +17,6 @@ import { FamilyBilling } from "./screens/FamilyBilling/FamilyBilling.tsx";
 import { FamilyHome } from "./screens/FamilyHome/FamilyHome.tsx";
 import { FamilySummaries } from "./screens/FamilySummaries/FamilySummaries.tsx";
 import { Farewell } from "./screens/Farewell/Farewell.tsx";
-import { Handoff } from "./screens/Handoff/Handoff.tsx";
 import { FamilyExpectations, FamilyInterests, FamilyTone } from "./screens/FamilyQuestions/FamilyQuestions.tsx";
 import { StudentEditor } from "./screens/StudentEditor/StudentEditor.tsx";
 import { WriteUs } from "./screens/WriteUs/WriteUs.tsx";
@@ -38,7 +37,6 @@ export const ROOTS: Readonly<Record<string, ComponentType>> = {
   "account": FamilyAccount,
   "summaries": FamilySummaries,
   "editor": StudentEditor,
-  "a02": Handoff,
   "a04": ActivityChoices,
   "a04-details": ActivityDetails,
   "session-end": Farewell,

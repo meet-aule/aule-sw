@@ -170,7 +170,6 @@ export default {
     account: "Cuenta",
     summaries: "Resúmenes",
     editor: "Configurar",
-    a02: "Pásale el dispositivo",
     a04: "¿Qué hacemos hoy?",
     "a04-details": "Detalles",
     a05: "Antes de empezar",
@@ -663,9 +662,8 @@ export default {
   // student's language. «pulsado» is the live button's word. What only an
   // adult can fix has a line of its own, for them (*_help).
   first: {
-    // a02: for the parent, with the student's name (AUL-59), and the way back. It goes on
-    // by itself; on the web nobody is asked «¿Eres …?» (D25).
-    handoff_pass: "Pásale el\u00a0dispositivo a {name}",
+    // The way back of the student's screens. The web hands nothing over: «Pásale el
+    // dispositivo» and «¿Eres …?» are the device's own (FIGMA.md D72).
     back: "Volver",
     // SE00: the greeting over César's title, and the options (steps.js KINDS).
     a04_hello: "Hola, {name}.",

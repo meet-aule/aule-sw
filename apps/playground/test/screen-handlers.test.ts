@@ -1,5 +1,6 @@
 // The screens' own handlers, run: A05 asking for the microphone again, a quiet
-// end, a02's hand-off and the interview. The name form runs in browser/child-name.spec.ts.
+// end, a first session straight after making a child, and the interview. The name form runs in
+// browser/child-name.spec.ts.
 // The tests take app.js's and home.js's handlers by name and run onboarding.js whole,
 // with its imports as stand-ins. Each element remembers its listeners, so a test
 // presses, submits and types as a person would and looks at what came of it.
@@ -209,35 +210,85 @@ test("a session that ends with the tutor's voice never heard tells the log how i
   assert.deepEqual(end(true, [true]), []);
 });
 
-// --- a02: the hand-off goes on by itself -----------------------------------------------------
+// --- A first session, straight after the steps that made the child (D72) ---------------------
 
-/** a02's going on, from home.js, with the student the browser was handed to. */
-function handoff({ to = "s1", plan = { plan: "paid" } } = {}) {
-  const student = { id: "s1", name: "Ana" };
+type Kid = { id: string; name: string };
+/**
+ * home.js's first session, with an account that has `students` and, read again, `reread` (an Error when the read
+ * fails), on the screen `screen`.
+ */
+function firstSessions({ students = [] as Kid[], reread = [] as Kid[] | Error, plan = { plan: "paid" }, moves = true } = {}) {
   const state = {
-    handoff: to, rapportHandoff: false, confirmed: false, studied: [] as string[],
-    getAccount: () => ({ plan, students: [student] }),
-    study: (id: string) => state.studied.push(id),
+    confirmed: false, studyChoice: 0, studied: [] as [string, boolean][], went: [] as [string, unknown][], reads: 0,
+    account: { plan, students },
+    screen: "family-tone",
+    getAccount: () => state.account,
+    setAccount: (account: typeof state.account) => { state.account = account; },
+    call: async (path: string) => {
+      assert.equal(path, "api/account");
+      state.reads++;
+      if (reread instanceof Error) throw reread;
+      return { plan, students: reread };
+    },
+    current: () => state.screen,
+    go: (to: string, options: { message?: string }) => state.went.push([to, options.message]),
+    t: (key: string) => key,
+    // study() goes on to SE00 or A05, unless (moves: false) something keeps it from showing either.
+    study: async (id: string, choice: number, rapport: boolean) => {
+      assert.equal(choice, state.studyChoice, "the session's own choice");
+      state.studied.push([id, rapport]);
+      if (moves) state.screen = "a05";
+    },
   };
-  const { firstRun, handedOver }: { firstRun(): boolean; handedOver(): void } = runInNewContext(
-    `${functionsSource(home, ["handoffStudent", "firstRun", "handedOver"])}\n({ firstRun, handedOver })`,
+  const run: { firstRun(): boolean; firstSession(id: string, rapport?: boolean): Promise<void> } = runInNewContext(
+    `${functionsSource(home, ["studentNamed", "firstSession", "firstRun"])}\n({ firstRun, firstSession })`,
     state,
   );
-  return { state, firstRun, handedOver };
+  return { state, ...run };
 }
 
-test("a02 going on starts the student's session as a first run, with no «¿Eres …?» on the web (D72)", () => {
-  const { state, firstRun, handedOver } = handoff();
-  assert.equal(firstRun(), false, "a family on a paid plan, before a02 went on");
-  handedOver();
-  assert.deepEqual(state.studied, ["s1"]);
-  assert.equal(firstRun(), true);
+const ANA = { id: "s1", name: "Ana" };
+
+test("a child just made goes straight to their first session, as a first run, with no screen between (D72)", async () => {
+  const { state, firstRun, firstSession } = firstSessions({ students: [ANA] });
+  assert.equal(firstRun(), false, "a family on a paid plan, before the session started");
+  await firstSession("s1");
+  assert.deepEqual(state.studied, [["s1", false]]);
+  assert.deepEqual([state.reads, state.went, firstRun()], [0, [], true]);
+  // From Configurar, «Volver a hacer el rapport» goes the same way, as a rapport.
+  state.screen = "editor";
+  await firstSession("s1", true);
+  assert.deepEqual([state.studied.at(-1), state.went], [["s1", true], []]);
 });
 
-test("a02 going on for a student the account no longer has does nothing", () => {
-  const { state, firstRun, handedOver } = handoff({ to: "gone" });
-  handedOver();
-  assert.deepEqual([state.studied, firstRun()], [[], false]);
+test("a child the account does not have yet is read once more, and the session goes on: never a dead end", async () => {
+  const { state, firstRun, firstSession } = firstSessions({ students: [], reread: [ANA] });
+  await firstSession("s1");
+  assert.deepEqual([state.reads, state.studied, state.went, firstRun()], [1, [["s1", false]], [], true]);
+});
+
+test("an account that cannot be read, or still lacks the child, goes to the home with the account's error, from where «Empezar» tries again", async () => {
+  for (const reread of [new Error("offline"), []]) {
+    const { state, firstRun, firstSession } = firstSessions({ students: [], reread });
+    await firstSession("s1");
+    assert.deepEqual([state.reads, state.studied, firstRun()], [1, [], false]);
+    assert.deepEqual(state.went, [["home", "home.account_failed"]]);
+  }
+});
+
+test("a session that does not move on sends the family home with the error, never leaving them where nothing moves", async () => {
+  const { state, firstSession } = firstSessions({ students: [ANA], moves: false });
+  await firstSession("s1");
+  assert.deepEqual(state.studied, [["s1", false]]);
+  assert.deepEqual(state.went, [["home", "home.account_failed"]]);
+});
+
+test("a family that left the screen while the account was read is not moved", async () => {
+  const { state, firstSession } = firstSessions({ students: [], reread: [ANA] });
+  const going = firstSession("s1");
+  state.screen = "home";
+  await going;
+  assert.deepEqual([state.studied, state.went], [[], []]);
 });
 
 // --- onboarding.js, run whole -------------------------------------------------------------------

@@ -272,7 +272,7 @@
 /* The student's screens before and after the session are drawn as the session is (D58, D63): its
    plain paper, its ink and its card, with no ruled lines, no band and no relief. The device's
    tokens are the page's here; black on white is the device's own (D32). */
-html:is([data-screen="a02"], [data-screen="a04"], [data-screen="a04-details"], [data-screen="a05"], [data-screen="session-end"]) body {
+html:is([data-screen="a04"], [data-screen="a04-details"], [data-screen="a05"], [data-screen="session-end"]) body {
   --device-ink: var(--ink);
   --device-paper: var(--surface);
   min-height: 100vh;
@@ -303,14 +303,6 @@ html:is([data-screen="a02"], [data-screen="a04"], [data-screen="a04-details"], [
   border: solid currentColor;
   border-width: 0 1.6px 1.6px 0;
   transform: rotate(135deg);
-}
-/* a02 while the parent passes the device (D64): a line under the words fills in the 3 s they stay, so it is
-   plain that the screen goes on by itself; still for someone who asked for less motion. */
-:local(.passBar) { height: 3px; margin-block: -4px 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
-:local(.passBar) > span { display: block; height: 100%; background: var(--ink); transform-origin: left; animation: pass-fill 3s linear forwards; }
-@keyframes pass-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-@media (prefers-reduced-motion: reduce) {
-  :local(.passBar) > span { animation: none; }
 }
 :local(.purposeSheet) {
   padding: var(--space-4);
@@ -395,14 +387,6 @@ html:is([data-screen="a02"], [data-screen="a04"], [data-screen="a04-details"], [
 /* A card that is the whole screen has more room from a tablet up (A05's and the farewell's too). */
 @media (min-width: 768px) {
   :local(.purposeSheet) { padding: var(--space-8); }
-}
-
-html[data-screen="a02"] body { display: flex; flex-direction: column; }
-html[data-screen="a02"] main { display: grid; flex: 1; }
-html[data-screen="a02"] .screen[data-screen="a02"]:not([hidden]) {
-  display: grid;
-  align-items: center;
-  min-height: auto;
 }
 
 /* Web adaptation of Campo/Línea · Aparato 410:1394 in the purpose notebook. */

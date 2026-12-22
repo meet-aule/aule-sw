@@ -738,23 +738,14 @@ test("student settings open the rapport hand-off and ask before erasing learning
   await page.getByRole("button", { name: "Borrar lo aprendido y volver a hacer el rapport" }).click();
   expect(requests).toEqual([]);
   await page.getByRole("button", { name: "Volver a hacer el rapport", exact: true }).click();
-  // The hand-off asks nobody «¿Eres …?» on the web (D72): it goes on to the session by itself.
-  await expect(page.locator("#a02-title")).toHaveText("Pásale el dispositivo a Alex");
-  await expect(page.getByRole("heading", { name: "Antes de empezar" })).toBeVisible({ timeout: 10_000 });
+  // The web hands nothing over (D72): the rapport's session comes straight.
+  await expect(page.getByRole("heading", { name: "Antes de empezar" })).toBeVisible();
 
   await page.goto("./?lang=es");
   await configure.click();
   page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: "Borrar lo aprendido y volver a hacer el rapport" }).click();
-  await expect(page.locator("#a02-title")).toHaveText("Pásale el dispositivo a Alex");
-  // «Volver» within the 3 s leaves the hand-off, and nothing starts after. The tap waits out the ink screen's first
-  // 300 ms, which take none (screens.ts INK_SETTLE_MS).
-  await page.waitForTimeout(500);
-  await page.locator("#a02-back").click();
-  await expect(page.locator("#home-title")).toBeVisible();
-  await page.waitForTimeout(3_500);
-  await expect(page.locator("#home-title")).toBeVisible();
-  await expect(page.locator("#a05-title")).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Antes de empezar" })).toBeVisible();
   expect(requests).toEqual([
     { student_id: "synthetic", forget: false },
     { student_id: "synthetic", forget: true },

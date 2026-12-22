@@ -87,17 +87,47 @@ test("name feedback, the required grade and Enter start the same single profile"
   } finally {
     pending.resolve();
   }
-  // The guardian gets the optional questions before passing the device.
+  // The guardian gets the optional questions, and then the student's first session comes straight: the web hands
+  // nothing over, with no screen and no wait between (D72).
   await expect(page.locator("#family-likes-title")).toHaveText("What does Mati Luz like?");
   await page.getByRole("button", { name: "Skip for now" }).click();
-  await expect(page.locator('section[data-screen="a02"]')).toBeVisible();
-  // The parent is told to pass the device (AUL-59), in the student's language, as the whole hand-off is. The web
-  // asks no «¿Eres …?» (D72): «Volver» is the one button, and after 3 s the student's session starts by itself.
-  await expect(page.locator("#a02-title")).toHaveText("Pásale el dispositivo a Mati Luz");
-  await expect(page.locator("#a02-title")).toBeFocused();
-  await expect(page.locator('section[data-screen="a02"] button')).toHaveText(["Volver"]);
-  await expect(page.locator("#a05-title")).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator("#a05-title")).toBeVisible();
+  await expect(page.locator('section[data-screen="a02"]')).toHaveCount(0);
   expect(writes).toHaveLength(1);
+});
+
+test("«Done» on a new student's questions goes straight to their first session, even before the account has them", async ({ page }) => {
+  await openName(page);
+  // The account read right after making the student does not have them yet, as a slow platform may answer.
+  let behind = false;
+  await page.route("**/api/student", (route) => {
+    behind = true;
+    return route.fallback();
+  });
+  await page.route("**/api/account", (route) => {
+    if (!behind) return route.fallback();
+    behind = false;
+    return route.fulfill({ json: { signed_in: true, students: [], plan: { plan: "free" } } });
+  });
+  const saves: unknown[] = [];
+  await page.route("**/api/student/save", (route) => {
+    const body = route.request().postDataJSON();
+    saves.push(body);
+    return route.fulfill({ json: { id: body.student_id, name: "Renata", grade: "P3", interests: body.interests, tone: body.tone, note: body.note } });
+  });
+  await page.locator("#child-name").fill("Renata");
+  await page.locator("#child-grade").selectOption("P3");
+  await page.locator("#child-start").click();
+  const step = page.locator('section[data-screen^="family-"]:visible');
+  await expect(page.locator("#family-likes-title")).toHaveText("What does Renata like?");
+  await step.locator("label.chip").first().click();
+  await step.locator("button.primary").click();
+  await step.locator("label.pick").first().click();
+  await step.locator("button.primary").click();
+  await expect(step.locator("button.primary")).toHaveText("Done");
+  await step.locator("button.primary").click();
+  await expect(page.locator("#a05-title")).toBeVisible();
+  expect(saves).toHaveLength(1);
 });
 
 test("a plan with no sessions saves a cleaned paste, and a failed save can be retried", async ({ page }) => {

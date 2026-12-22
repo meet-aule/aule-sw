@@ -24,7 +24,7 @@ async function made(pageLanguage: string, grade = "P4") {
     t: (key: string) => key,
     setAccount() {},
     currentScreen: () => "p10-name",
-    handOff: () => false,
+    startFirst: async () => {},
     go() {},
     landing: () => "p01",
     nameAnswer: () => "",

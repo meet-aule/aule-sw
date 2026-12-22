@@ -981,7 +981,7 @@ test("the home reads the family's account again each time it shows: a closed sig
   assert.deepEqual(await run({ signed_in: false }), [false, ["set", "go p01 closed"]]);
   assert.deepEqual(await run({ signed_in: true, name: "Ana", students: [] }), [true, ["set"]]);
   assert.deepEqual(await run({ signed_in: true, name: "Ana", students: [{ id: "s", name: "Example A" }] }), [true, ["set", "draw"]]);
-  assert.deepEqual(await run({ signed_in: true }, { screen: "a02" }), [false, []]);
+  assert.deepEqual(await run({ signed_in: true }, { screen: "a05" }), [false, []]);
 });
 
 // Regression: #671. Going away and back meant the screen was "home" again even though
@@ -1033,7 +1033,7 @@ test("a tile on A04 («No lo sé» among them) is an answer, and a platform that
   assert.equal(purposeAsked(), true);
 });
 
-test("a first run is a child a02 handed the browser to, or a trial with no session yet", () => {
+test("a first run is a session started straight after making a child, or a trial with no session yet", () => {
   const state = { confirmed: false, getAccount: (): { plan: Plan | null } => ({ plan: null }) };
   const { firstRun } = runInNewContext(`${functionSource(home, "firstRun")}\n({ firstRun })`, state);
   assert.equal(firstRun(), false);
