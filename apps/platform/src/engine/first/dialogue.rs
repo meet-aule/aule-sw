@@ -500,8 +500,8 @@ impl Common {
     /// Where a reader's phrases are in the answer, word by word, leaving out
     /// a phrase negated by the word before it ("no me aburro"); `longer`
     /// takes only phrases of more than one word.
-    fn marks(&self, words: &[&str], key: &str, negatable: bool, longer: bool, covered: &mut [bool]) -> bool {
-        let mut found = false;
+    fn marks(&self, words: &[&str], key: &str, negatable: bool, longer: bool, covered: &mut [bool]) -> usize {
+        let mut found = 0;
         for phrase in self.readers(key) {
             let phrase = normalizar(phrase);
             let phrase: Vec<&str> = phrase.split_whitespace().collect();
@@ -512,7 +512,7 @@ impl Common {
                 if words[at..at + phrase.len()] == phrase[..]
                     && !(negatable && at > 0 && self.has_word(words[at - 1], "negacion"))
                 {
-                    found = true;
+                    found = found.max(phrase.len());
                     covered[at..at + phrase.len()].fill(true);
                 }
             }
@@ -522,20 +522,22 @@ impl Common {
 
     /// Whether the answer as a whole says what a reader reads: its phrases,
     /// yeses, courtesies and fillers (`si`, `cortesia`, `muletillas`) and at
-    /// most one word besides. "ya no quiero seguir, gracias" asks to stop; "ver series y
+    /// most one word besides, or two after a phrase of three words or more
+    /// ("me quiero ir de aquí"). "ya no quiero seguir, gracias" asks to stop; "ver series y
     /// salir con mis amigas" tells what the student likes, and "dibujo cuando
     /// me aburro en clase" is no discomfort. A word of a reader inside a
     /// longer answer is part of what it tells, never a request by itself.
     pub fn whole(&self, text: &str, key: &str) -> bool {
         let words: Vec<&str> = text.split_whitespace().collect();
         let mut covered = vec![false; words.len()];
-        if !self.marks(&words, key, true, false, &mut covered) {
+        let longest = self.marks(&words, key, true, false, &mut covered);
+        if longest == 0 {
             return false;
         }
         for neutral in ["si", "cortesia", "muletillas"] {
             self.marks(&words, neutral, false, false, &mut covered);
         }
-        covered.iter().filter(|c| !**c).count() <= 1
+        covered.iter().filter(|c| !**c).count() <= if longest >= 3 { 2 } else { 1 }
     }
 
     /// A yes to "shall we go on?": the whole answer, or an answer that begins
@@ -547,7 +549,7 @@ impl Common {
             || self.leads(text, "si")
             // "profe, sí": a yes, with a courtesy or a word besides.
             || (self.whole(text, "si") && !self.has_word(text, "negacion") && !raw.contains(['?', '¿']))
-            || self.marks(&words, "si", true, true, &mut vec![false; words.len()])
+            || self.marks(&words, "si", true, true, &mut vec![false; words.len()]) > 0
     }
 
     /// Discomfort with the meeting itself, as the whole answer: not a
@@ -562,10 +564,7 @@ impl Common {
         }
         if self.exact(text, "parar_exacto")
             || self.lectores.get("parar_final").is_some_and(|endings| {
-                endings.iter().any(|ending| {
-                    format!(" {text}").ends_with(&format!(" {}", normalizar(ending)))
-                        && self.whole(text, "parar_final")
-                })
+                endings.iter().any(|ending| format!(" {text}").ends_with(&format!(" {}", normalizar(ending))))
             })
         {
             return Some("parar");
@@ -993,7 +992,7 @@ mod tests {
             "formato":1,"fases":[],"reloj":{},"apertura":{},"encuadre":{},"puentes":{},"despedida":{},
             "acuses":{},"situaciones":{},"pregunta_al_tutor":[],"resumen":{},"calendario":[],
             "lectores":{
-                "parar":["terminar","salir","me voy","ya no quiero","no quiero seguir","chau"],
+                "parar":["terminar","salir","me voy","ya no quiero","no quiero seguir","chau","me quiero ir"],
                 "parar_exacto":["fin"],"incomodo":["me aburro","me canse"],"malestar":["tengo miedo"],
                 "paso":["paso"],"no_sabe":["no se","no me acuerdo"],"ya_dicho":["ya te dije","lo mismo"],
                 "por_que":["por que"],"repite":["otra vez"],"empezar_ya":["perder tiempo"],"aclarar":["no entiendo"],
@@ -1010,7 +1009,14 @@ mod tests {
     fn only_an_answer_that_asks_for_nothing_else_stops_a_meeting() {
         let common = readers();
         let read = |said: &str| common.intent(&normalizar(said));
-        for said in ["terminar", "ya no quiero seguir, gracias", "chau", "bueno, me voy", "fin"] {
+        for said in [
+            "terminar",
+            "ya no quiero seguir, gracias",
+            "chau",
+            "bueno, me voy",
+            "fin",
+            "me quiero ir de aquí",
+        ] {
             assert_eq!(read(said), Some("parar"), "{said}");
         }
         // Invented answers like ones that closed meetings: a word of a request
@@ -1020,6 +1026,8 @@ mod tests {
             "juego Minecraft y dibujo cuando me aburro en clase. no sé si cuenta",
             "a veces me cuesta, no quiero que me jalen en mate",
             "no quiero terminar todavía",
+            "me voy a jugar",
+            "salir con amigos",
         ] {
             assert_eq!(read(said), None, "{said}");
         }
