@@ -505,6 +505,54 @@ async def test_a_question_about_a_story_that_nobody_heard_is_said_once_the_room_
         assert len(session.said) == 1
 
 
+async def test_a_reply_stuck_with_the_question_about_a_story_unsaid_is_ended_and_asked(monkeypatch):
+    monkeypatch.setattr("aule_agent.tutor.FOLLOWUP_OWED_SECONDS", 0.0)
+    monkeypatch.setattr("aule_agent.tutor.FOLLOWUP_STUCK_SECONDS", 0.0)
+    question = "¿Qué armaste con las fichas?"
+
+    class Reply:
+        """The reply the question is said with, as the tutor watches it."""
+
+        def __init__(self, over=False):
+            self.over, self.cut, self.watched = over, 0, []
+
+        def done(self):
+            return self.over
+
+        def add_done_callback(self, callback):
+            self.watched.append(callback)
+
+        def remove_done_callback(self, callback):
+            self.watched.remove(callback)
+
+        def interrupt(self):
+            self.cut += 1
+
+    async def owed(state, *, over=False, taken=False):
+        session = Session()
+        session.user_state, session.agent_state = "listening", state
+        session.current_speech = reply = Reply(over)
+        tutor = Tutor(language="es", gates=ScriptedGates())
+        with patch.object(Tutor, "session", new_callable=PropertyMock, return_value=session):
+            tutor._owes(tutor._turn, question)
+            if taken:
+                tutor._starts_a_turn()
+            await asyncio.gather(*list(tutor._watches))
+        return reply, session.said
+
+    # Neither over nor being said: it is ended, no longer watched, and asked.
+    reply, said = await owed("listening")
+    assert (reply.cut, reply.watched, said) == (1, [], [(question, True, True)])
+    # Being said, over, or with the turn taken by the student: left as it is.
+    for state, how in [
+        ("speaking", {}),
+        ("listening", {"over": True}),
+        ("listening", {"taken": True}),
+    ]:
+        reply, said = await owed(state, **how)
+        assert (reply.cut, len(reply.watched), said) == (0, 1, []), (state, how)
+
+
 async def test_a_typed_message_is_judged_like_a_spoken_one_before_the_model_sees_it():
     gates, session = ScriptedGates(ALLOW), Session()
 

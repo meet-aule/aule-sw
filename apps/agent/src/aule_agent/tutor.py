@@ -412,6 +412,9 @@ RAPPORT_RESPONSE_SECONDS = 4.0
 # How long a question about a story that nobody heard waits for the room to be
 # quiet before it is said: the student may be about to take the turn.
 FOLLOWUP_OWED_SECONDS = 4.0
+# How long the reply that question is said with may go on without being said:
+# a voice held for a noise that does not end, or one that never came.
+FOLLOWUP_STUCK_SECONDS = 8.0
 # The acknowledgement comes before the next question, with nothing said meanwhile.
 RAPPORT_BRIDGE_SECONDS = 2.5
 # Failed steps in a row that end the session: the first is tried once more,
@@ -3207,8 +3210,40 @@ class Tutor(Agent):
         """Watches the reply a question about a story is said with: a meeting
         never waits in silence for a question the student did not hear."""
         speech = self.session.current_speech
-        if speech is not None:
-            speech.add_done_callback(lambda done: self._after_the_followup(turn, question, done))
+        if speech is None:
+            return
+
+        def over(done: SpeechHandle) -> None:
+            self._after_the_followup(turn, question, done)
+
+        speech.add_done_callback(over)
+        self._in_background(self._unstick(turn, question, speech, over))
+
+    async def _unstick(
+        self,
+        turn: _Turn,
+        question: str,
+        speech: SpeechHandle,
+        over: Callable[[SpeechHandle], None],
+    ) -> None:
+        """Ends a reply with the question that, after a while, is neither over
+        nor being said: the student waits for a question that is not coming.
+        It is then owed whole, whatever of it was said (``_ask_owed``)."""
+        await asyncio.sleep(FOLLOWUP_STUCK_SECONDS)
+        if speech.done() or turn is not self._turn:
+            return
+        try:
+            tutor, student = self.session.agent_state, self.session.user_state
+        except RuntimeError:
+            return
+        if tutor == "speaking":
+            return
+        # Where it stopped, for the logs: never its words.
+        logger.warning("rapport follow-up stuck", extra={"state": tutor, "student": student})
+        speech.remove_done_callback(over)
+        with contextlib.suppress(RuntimeError):
+            speech.interrupt()
+        await self._ask_owed(turn, question)
 
     def _after_the_followup(self, turn: _Turn, question: str, speech: SpeechHandle) -> None:
         """The reply with the question about a story is over. With some of it
