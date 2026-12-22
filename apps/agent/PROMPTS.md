@@ -58,7 +58,8 @@ Jev, with the question it answers, which of the values it names the student
 affirms as their own. Without a reading, the program's words decide, and they
 skip a value denied or told of someone else.
 
-The model sees only this turn's words, after both input gates, plus the
+The model sees only this turn's words, after both input gates (and, for
+`rapport_bridge`, the question they answer), plus the
 interview policy and the output language. The follow-up has a four-second
 deadline including the output gate. The teaching prompt, student profile,
 earlier answers, camera and supervisor notes stay outside the request.
