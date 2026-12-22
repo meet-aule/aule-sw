@@ -815,7 +815,7 @@ test("the wordmark is Aule's logo: one image named «Aule» at the head of every
   starts.forEach(({ 1: id, 2: surface, index }, at) => {
     const screen = html.slice(index, starts[at + 1]?.index ?? html.indexOf("</main>"));
     if (["home", "billing", "account", "editor", "summaries"].includes(id)) return assert.equal(wordmarks(screen).length, 0, id);
-    assert.equal(wordmarks(screen).length, surface === "paper" || ["a02", "a04", "a04-details", "a05"].includes(id) ? 1 : 0, id);
+    assert.equal(wordmarks(screen).length, surface === "paper" || ["a04", "a04-details", "a05"].includes(id) ? 1 : 0, id);
     if (surface === "paper") assert.match(screen, /<header class="screen-head">\s*<div class="head-row">\s*<p class="wordmark">/, `${id}: first in its header's row`);
   });
   for (const guide of Object.values(guides)) {
@@ -1034,7 +1034,7 @@ test("the student's screens before and after the session are the session's flat 
   // paper for the lobby, and three browns for words and buttons: three looks in five screens.
   const last = (found: string) => found.split("\n").at(-1)?.trim() ?? "";
   const body = (selector: RegExp) => rules(css).filter(([found]) => selector.test(last(found))).map(([, rule]) => rule).join("\n");
-  const page = body(/^html:is\(\[data-screen="a02"\], \[data-screen="a04"\], \[data-screen="a04-details"\], \[data-screen="a05"\], \[data-screen="session-end"\]\) body$/);
+  const page = body(/^html:is\(\[data-screen="a04"\], \[data-screen="a04-details"\], \[data-screen="a05"\], \[data-screen="session-end"\]\) body$/);
   assert.match(page, /--device-ink: var\(--ink\);\s*--device-paper: var\(--surface\);[\s\S]*background: var\(--bg\);/);
   // No page is ruled: the family's fibres are the only pattern left on a paper.
   assert.deepEqual([...css.matchAll(/repeating-linear-gradient\([^;]*;/g)].map(([found]) => found).filter((found) => !found.includes("--fibre")), []);
@@ -1176,18 +1176,12 @@ test("an email that is missing or is not one is said under the field: a red edge
   assert.match(rule(".entry-card .field-error::before"), /content: "!" \/ "";/);
 });
 
-test("a02 hands the browser to the child: first-steps.js's words in the child's language, the name as the parent wrote it", () => {
-  const a02 = html.slice(html.indexOf('data-screen="a02"'), html.indexOf('data-screen="a04"'));
-  assert.match(a02, /aria-labelledby="a02-title"/);
-  assert.match(a02, /<h2 class="ink-title" id="a02-title" tabindex="-1"/);
-  // «Volver» is its one button: the web asks no «¿Eres …?», and the screen goes on by itself (D72).
-  assert.deepEqual([...a02.matchAll(/<button\b[^>]*\bid="([\w-]+)"/g)].map(([, id]) => id), ["a02-back"]);
-  assert.doesNotMatch(html, /a02-yes|a02-no|a02-pass|¿Eres/);
+test("the web hands nothing over: no screen between the steps that made a child and their first session (D72)", () => {
+  // «Pásale el dispositivo» and «¿Eres …?» are the device's alone; the page has neither, nor a screen for them.
+  assert.doesNotMatch(html, /data-screen="a02"|id="a02-|Pásale el|¿Eres|Hand the device/);
+  assert.ok(!("a02" in SCREENS));
   assert.doesNotMatch(html, /done-start/);
-  // What a first run is runs in page-behaviour.test.ts (firstRun).
-  // Source check kept: the child's name does not stay on the page once the family signs out. Signing out is
-  // handled by a listener of home.js that no Node test can load, so its emptying of the name is read.
-  assert.ok(scripts["screens/Handoff/Handoff.tsx"].includes("useFamilyReset(() => setStudent(null))"));
+  // What a first run is runs in page-behaviour.test.ts (firstRun); the way there, in browser/child-name.spec.ts.
 });
 
 test("a child's screen says one short sentence an element, and what only an adult can fix has a line of its own (D33)", () => {
@@ -1227,7 +1221,7 @@ test("the home says what each child did in their latest sessions, facts only, an
   assert.match(blocks(home, "onAccount((account) =>").join("\n"), /sessionsOf\.clear\(\)/);
   // A whole 44 px target.
   assert.match(rules(css).find(([selector]) => selector.replace(/\/\*[\s\S]*?\*\//g, "").trim() === ".student-actions button")?.[1] ?? "", /min-height: 44px;/);
-  const editor = html.slice(html.indexOf('data-screen="editor"'), html.indexOf('data-screen="a02"'));
+  const editor = html.slice(html.indexOf('data-screen="editor"'), html.indexOf('data-screen="a04"'));
   assert.doesNotMatch(editor, /id="past"|id="past-title"/);
   assert.ok(html.includes('data-screen="summaries"'));
   // The home itself never shows a review's words, a topic or what was said.
@@ -1301,7 +1295,6 @@ test("each new state of the first steps names where it comes from in the Figma, 
   assert.match(session, /web-only state of the talk button/);
   assert.match(session, /web-only state of the session: the whiteboard/);
   assert.match(session, /Botón\/Compacto 191:1396/);
-  assert.match(scripts["screens/Handoff/Handoff.tsx"], /Enlace\/Base · Aparato 410:1375/);
 });
 
 /** The session's section, from its opening tag to the end screen's. */

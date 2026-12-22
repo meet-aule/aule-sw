@@ -24,7 +24,7 @@ export async function saveInterview() {
     setAccount({ ...account, students: account.students?.map(student => student.id === draft.id ? saved : student) });
     await finishInterview();
     // The session history can take a moment. Play only on the resulting screen.
-    if (["a02", "a04", "a05"].includes(current() ?? "")) playClip("thanks");
+    if (["a04", "a05"].includes(current() ?? "")) playClip("thanks");
   } catch {
     if (active()) say(t("common.save_failed"));
   } finally {

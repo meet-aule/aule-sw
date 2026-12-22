@@ -1,6 +1,6 @@
 import { consent } from "../../consent.ts";
 import type { StatisticsChoice } from "../../contracts/student.ts";
-import { handOff } from "../../home.ts";
+import { startFirst } from "../../home.ts";
 import { language, t } from "../../i18n.ts";
 import { current as currentScreen, go, landing, setAccount } from "../../screens.ts";
 import { prepareQuestions } from "../../question-voice.ts";
@@ -51,7 +51,8 @@ export async function saveChild(name: string, grade: string, start: boolean, sti
   if (account?.signed_in) setAccount(account);
   if (currentScreen() !== "p10-name") return;
   // The steps that made the child are over: Back does not make it again. With a
-  // session left, «Empezar su primera sesión» hands the browser to the child.
-  if (start && handOff(made.id)) return;
+  // session left, «Empezar su primera sesión» goes on to the family's questions and
+  // then straight to the child's first session (FIGMA.md D72).
+  if (start) return startFirst(made.id);
   go("home", { replace: true, fresh: true, message: t("child.done", { name: made.name }), tone: "info" });
 }

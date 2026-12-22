@@ -159,7 +159,6 @@ export default {
     account: "Account",
     summaries: "Summaries",
     editor: "Settings",
-    a02: "Hand the device over",
     a04: "What shall we do today?",
     "a04-details": "Details",
     a05: "Before we start",
@@ -606,7 +605,6 @@ export default {
   },
 
   first: {
-    handoff_pass: "Hand the device to {name}",
     back: "Back",
     a04_hello: "Hi, {name}.",
     a04_title: "What shall we do today?",

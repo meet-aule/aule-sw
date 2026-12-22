@@ -150,7 +150,7 @@ test("what is saved is each subject's method by its id, and null when Â«No lo sÃ
 });
 
 test("Configurar has the place for the lists, hidden until there are methods, and no box to write a school in", () => {
-  const form = html.slice(html.indexOf('id="student-editor"'), html.indexOf('data-screen="a02"'));
+  const form = html.slice(html.indexOf('id="student-editor"'), html.indexOf('data-screen="a04"'));
   assert.match(form, /<div id="student-methods" class="controls editor-fields" hidden><\/div>/);
   assert.ok(form.indexOf('id="subjects-field"') < form.indexOf('id="student-methods"'), "after the subjects");
   // The boxes a family can write in are the name, another interest and the note: none is for a school.

@@ -1,7 +1,6 @@
 // A signed-in family: its students (the home, built from v8's Fila/Alumno
-// 161:2110 and Acción/Pequeña 161:2104), a student's settings, the hand-off
-// to a child just made (a02, after A02 ¿Eres tú?, now deleted from the Figma), and what a session
-// is for, asked the way the device asks it (SE00 ¿Qué hacemos hoy? · Aparato
+// 161:2110 and Acción/Pequeña 161:2104), a student's settings, the first
+// session of a child just made (FIGMA.md D72), and what a session is for, asked the way the device asks it (SE00 ¿Qué hacemos hoy? · Aparato
 // 974:818). The session itself is app.js's; this builds the request it is
 // asked with, and says whether it is the student's first run.
 
@@ -21,7 +20,7 @@ import { t } from "./i18n.ts";
 import { beginInterview } from "./interview.ts";
 import { prepareQuestions } from "./question-voice.ts";
 
-export { gradeName, edit, handoffStudent, openSummaries };
+export { gradeName, edit, openSummaries };
 
 // The student a session is for, and what for: undefined until a tile is
 // chosen, "" when it is left to Aule, else the kind.
@@ -44,10 +43,8 @@ let resumable: string | null = null;
 let recovery: Promise<void>;
 // A family can decline all choices. Remember that decision only for this visit.
 const askedAbout = new Set<string>();
-// The student the name screen hands the browser over to (a02), by id; null otherwise.
-let handoff: string | null = null;
-let rapportHandoff = false;
-// Whether a child was handed the browser on a02 in this visit. Page memory only.
+// Whether a first session was started in this visit, for a child just made or
+// whose rapport starts again (firstSession). Page memory only.
 let confirmed = false;
 // The session the page's address named as it loaded (FIGMA.md D41), until the
 // home has asked whether this family can carry it on; null then, or with none.
@@ -61,12 +58,6 @@ export function openedSession() {
 need("student", () => chosen !== null);
 need("objective", () => chosen !== null && Boolean(kind));
 need("editing", () => editingStudent() !== null);
-need("handoff", () => handoffStudent() !== undefined);
-
-/** The student being handed over to, as the account has them now. */
-function handoffStudent() {
-  return handoff === null ? undefined : (getAccount().students ?? []).find((one) => one.id === handoff);
-}
 
 /** The body of the request for a session: the chosen student's, and what for. */
 export function sessionRequest() {
@@ -91,8 +82,8 @@ export function purposeAsked() {
 
 /**
  * Whether the session about to start is a first run, when A16's words and the
- * coach of the talk button show: the child was handed the browser on a02 in
- * this visit, or no session of the family's trial has counted yet.
+ * coach of the talk button show: a first session started in this visit
+ * (firstSession), or no session of the family's trial has counted yet.
  * Held in this page's memory only; the home and signing out forget it.
  */
 export function firstRun() {
@@ -152,8 +143,6 @@ onShow("home", () => {
   usingSheet = false;
   kind = undefined;
   request = null;
-  handoff = null;
-  rapportHandoff = false;
   confirmed = false;
   const heading = homeHeading(new Date(), Math.random, familyHome.get().heading?.key);
   familyHome.set({ heading });
@@ -312,34 +301,58 @@ async function study(id: string, choice = ++studyChoice, rapport = false) {
   go("a04");
 }
 
-// --- a02 (after A02 ¿Eres tú?, deleted from the Figma): the hand-off -----------------------
+// --- A first session, straight from the steps that made the student -----------------------
 //
-// The name screen's «Empezar su primera sesión» hands the parent's browser over
-// to the child just made. On the device the child confirms the profile on A02;
-// on the web the parent is right there, so a02 only says to pass the browser,
-// and the session starts (D25).
+// On the device the parent passes it to the child, who confirms the profile
+// (A02). On the web the parent is right there, so nothing is handed over: the
+// student's next screen comes straight after the steps that made them (D72).
 
 /**
- * Hands the browser over to the student `id` (a02), in the place of the steps
- * that made them, so Back does not make them again; false when the family's
- * account does not have them (yet), and nothing happens.
+ * The student `id` as the account has them, reading the account once more when
+ * it does not have them yet (a student made or saved a moment ago); undefined
+ * when that read fails or still lacks them.
  */
-export function handOff(id: string) {
-  rapportHandoff = false;
-  handoff = id;
-  const student = handoffStudent();
-  if (!student) return false;
-  askFamily(student, () => go("a02", { replace: true, fresh: true }), true);
-  return true;
+async function studentNamed(id: string) {
+  const known = (getAccount().students ?? []).find((one) => one.id === id);
+  if (known) return known;
+  try {
+    setAccount(await call("api/account"));
+  } catch {
+    return undefined;
+  }
+  return (getAccount().students ?? []).find((one) => one.id === id);
 }
 
-/** The student has the browser: their session starts, as a first run. */
-export function handedOver() {
-  const student = handoffStudent();
-  if (!student) return;
+/**
+ * A child just made: the family's questions, in the place of the steps that
+ * made them so Back does not make them again, then their first session. A
+ * student the account cannot be read with goes to the home with the account's
+ * error, where «Empezar» tries again.
+ */
+export async function startFirst(id: string) {
+  const from = current();
+  const student = await studentNamed(id);
+  if (current() !== from) return;
+  if (!student) return go("home", { replace: true, fresh: true, message: t("home.account_failed") });
+  askFamily(student, () => firstSession(id), true);
+}
+
+/**
+ * The first session of a child just made, or of one whose rapport starts
+ * again, as a first run: straight to their next screen. Never a dead end: when
+ * the student cannot be read, or nothing moved on, the home says so, and its
+ * «Empezar» tries again.
+ */
+async function firstSession(id: string, rapport = false) {
+  const from = current();
+  const student = await studentNamed(id);
+  if (current() !== from) return;
+  const failed = () => go("home", { replace: true, fresh: true, message: t("home.account_failed") });
+  if (!student) return failed();
   confirmed = true;
-  study(student.id, undefined, rapportHandoff);
-  rapportHandoff = false;
+  const choice = ++studyChoice;
+  await study(student.id, choice, rapport);
+  if (choice === studyChoice && current() === from) failed();
 }
 
 // --- A student's settings ---------------------------------------------------------------
@@ -353,11 +366,7 @@ function edit(student: Student) {
     } catch {
       return go("home", { message: t("home.account_failed") });
     }
-    if (rapport && saved) {
-      handoff = saved;
-      rapportHandoff = true;
-      return go("a02", { replace: true, fresh: true });
-    }
+    if (rapport && saved) return firstSession(saved, true);
     back();
   });
   go("editor");
@@ -365,7 +374,7 @@ function edit(student: Student) {
 
 // --- SE00 ¿Qué hacemos hoy? ----------------------------------------------------------------
 //
-// SE00, its details and A05 speak in the student's language, as a02 does: their
+// SE00, its details and A05 speak in the student's language: their
 // words are first-steps.js's, and each element is marked with the language.
 
 /** The language of the chosen student's screens: theirs when the page has words in it, else Spanish. */
@@ -416,8 +425,6 @@ onAccount((account) => {
   kind = undefined;
   request = null;
   resumable = null;
-  handoff = null;
-  rapportHandoff = false;
   confirmed = false;
   opened = null;
   askedAbout.clear();

@@ -207,7 +207,7 @@ function section(id: string) {
   return node.outerHTML;
 }
 const PAPER = ["p01", "p03", "p04", "p04-keep", "family-likes", "family-expect", "family-tone", "p10-name", "p14", "p15", "home", "summaries", "editor"];
-const INK = ["a02", "a04", "a04-details", "a05", "session", "session-end"];
+const INK = ["a04", "a04-details", "a05", "session", "session-end"];
 // What the page says the same in every language: its name, an arrow, a full stop, the support address,
 // the build's line, and a language's own name.
 const SAME = ["Aule", "←", ".", "support@meetaule.com", "{{build}}", "Español", "English"];
@@ -240,7 +240,7 @@ test("on a student's screens, a word the page does not name is one of the studen
   for (const id of INK) {
     assert.ok(section(id), id);
     for (const text of unnamed(section(id))) {
-      if (["a02", "a04", "a04-details", "a05"].includes(id) && text === "Aule") continue; // The logo keeps its name in every language.
+      if (["a04", "a04-details", "a05"].includes(id) && text === "Aule") continue; // The logo keeps its name in every language.
       // «(opcional)» stands inside its label, which the script writes whole.
       const key = studentKey(text) ?? studentKey(text.replace(/\s*\(opcional\)$/, ""));
       assert.ok(key, `${id}: «${text}» is not one of the student's words`);

@@ -40,7 +40,7 @@ onAccount((account) => {
 // next one starts from empty fields, not from the last one's answers.
 onShow("home", drop);
 // The final thank-you belongs only to the screen that follows the questions.
-for (const screen of ["a02", "a04", "a05"]) onHide(screen, stopClip);
+for (const screen of ["a04", "a05"]) onHide(screen, stopClip);
 for (const key of QUESTIONS) {
   onShow(`family-${key}`, () => playClip(key));
   onHide(`family-${key}`, stopClip);

@@ -324,15 +324,7 @@ test("a signed-out visit starts at the shared entry, and the code goes back to i
   assert.equal(SCREENS.summaries.back, "home");
 });
 
-test("a02, the hand-off, is web-only after the device's A02, on ink: no progress, it needs the child handed over, and it goes back to the home", () => {
-  const { a02 } = SCREENS;
-  assert.equal(a02.code, "", "A02 was deleted from the Figma on 1 Dec 2026");
-  // Its one link, «Volver»: the web asks no «¿Eres …?», so Cuadro/Opción 190:806 is not drawn here (D72).
-  assert.deepEqual(a02.nodes, ["410:1375"]);
-  assert.equal(a02.surface, "ink");
-  assert.equal(a02.auth, "in");
-  assert.equal(a02.progress, null);
-  assert.equal(drawn("a02"), "plain");
-  assert.equal(a02.needs, "handoff");
-  assert.equal(a02.back, "home");
+test("the web has no hand-off screen: A02 and its «Pásale el dispositivo» are the device's alone (D72)", () => {
+  assert.ok(!("a02" in SCREENS));
+  assert.ok(Object.values(SCREENS).every((screen) => screen.needs !== "handoff"));
 });
