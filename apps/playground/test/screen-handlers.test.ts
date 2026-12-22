@@ -213,6 +213,7 @@ test("a session that ends with the tutor's voice never heard tells the log how i
 // --- A first session, straight after the steps that made the child (D72) ---------------------
 
 type Kid = { id: string; name: string };
+type Family = { plan: { plan: string }; students: Kid[] };
 /**
  * home.js's first session, with an account that has `students` and, read again, `reread` (an Error when the read
  * fails), on the screen `screen`.
@@ -220,10 +221,10 @@ type Kid = { id: string; name: string };
 function firstSessions({ students = [] as Kid[], reread = [] as Kid[] | Error, plan = { plan: "paid" }, moves = true } = {}) {
   const state = {
     confirmed: false, studyChoice: 0, studied: [] as [string, boolean][], went: [] as [string, unknown][], reads: 0,
-    account: { plan, students },
+    account: { plan, students } as Family,
     screen: "family-tone",
     getAccount: () => state.account,
-    setAccount: (account: typeof state.account) => { state.account = account; },
+    setAccount: (account: Family) => { state.account = account; },
     call: async (path: string) => {
       assert.equal(path, "api/account");
       state.reads++;
