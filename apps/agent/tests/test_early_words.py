@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import PropertyMock, patch
 
 import pytest
-from test_tutor import Engine, ScriptedGates, scripted_turn
+from test_tutor import ScriptedEngine, ScriptedGates, scripted_turn
 
 from aule_agent import tutor as tutor_module
 from aule_agent.script import Line, Reply, reply_from
@@ -24,7 +24,7 @@ def no_wait_after_the_goodbye(monkeypatch):
     monkeypatch.setattr(tutor_module, "GOODBYE_SECONDS", 0.0)
 
 
-class Meeting(Engine):
+class Meeting(ScriptedEngine):
     """The platform's engine in a first meeting: what each turn told it about its words."""
 
     def __init__(self, *replies: Reply | None) -> None:
