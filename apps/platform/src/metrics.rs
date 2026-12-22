@@ -284,7 +284,9 @@ pub async fn daily(
 pub const MAX_DAYS: i32 = 90;
 
 /// `daily()`'s answer for the last `days` (kept from 1 to `MAX_DAYS`): what
-/// the route and the team's agents (`mcp`) read.
+/// the route and the team's agents (`mcp`) read. Staff and developer families
+/// are left out, as in `weekly`: their started sessions are `team_started`.
+/// The cost has every session, since each one is paid for.
 pub async fn daily_report(state: &AppState, days: i32) -> ApiResult<Value> {
     let days = days.clamp(1, MAX_DAYS);
     let offset = state.config.timezone_offset_minutes;
@@ -299,11 +301,23 @@ pub async fn daily_report(state: &AppState, days: i32) -> ApiResult<Value> {
              (now() + make_interval(mins => $2))::date,
              interval '1 day') d
          ),
-         s as (
-           select *, (created_at + make_interval(mins => $2))::date as day,
-                  extract(epoch from (ended_at - coalesce(started_at, created_at))) as seconds
+         team as (
+           select distinct family_id from guardians where email = any(string_to_array($3, ','))
+         ),
+         every_session as (
+           select sessions.*, (sessions.created_at + make_interval(mins => $2))::date as day,
+                  extract(epoch from (sessions.ended_at - coalesce(sessions.started_at, sessions.created_at))) as seconds,
+                  exists (select 1 from children join team on team.family_id = children.family_id
+                          where children.id = sessions.child_id) as of_team
            from sessions
-           where created_at > now() - make_interval(days => $1 + 1)
+           where sessions.created_at > now() - make_interval(days => $1 + 1)
+         ),
+         s as (
+           select * from every_session where not of_team
+         ),
+         told as (
+           select (created_at + make_interval(mins => $2))::date as day, emailed_at from notices
+           where not exists (select 1 from team where team.family_id = notices.family_id)
          ),
          e as (
            select x.*, s.day from session_exercises x join s on s.id = x.session_id
@@ -323,6 +337,8 @@ pub async fn daily_report(state: &AppState, days: i32) -> ApiResult<Value> {
                             from family_access_days where day = b.day),
            'sessions', jsonb_build_object(
              'started', (select count(*) from s where s.day = b.day and started_at is not null),
+             'team_started', (select count(*) from every_session t
+                              where t.day = b.day and t.of_team and t.started_at is not null),
              'as_child', (select count(*) from s where s.day = b.day and audience = 'child' and started_at is not null),
              'never_started', (select count(*) from s where s.day = b.day and started_at is null),
              'under_a_minute', (select count(*) from s where s.day = b.day and seconds < 60),
@@ -375,15 +391,12 @@ pub async fn daily_report(state: &AppState, days: i32) -> ApiResult<Value> {
                        group by m.key) t),
            'family', jsonb_build_object(
              'reviews', (select count(*) from session_reviews r join s on s.id = r.session_id where s.day = b.day),
-             'notices', (select count(*) from notices n
-                         where (n.created_at + make_interval(mins => $2))::date = b.day),
-             'notices_emailed', (select count(*) from notices n
-                                 where (n.created_at + make_interval(mins => $2))::date = b.day
-                                   and n.emailed_at is not null)
+             'notices', (select count(*) from told where told.day = b.day),
+             'notices_emailed', (select count(*) from told where told.day = b.day and told.emailed_at is not null)
            )
          )
          from bounds b left join practice p on p.day = b.day order by b.day desc",
-            [days.into(), offset.into()],
+            [days.into(), offset.into(), state.config.quota_exempt_emails().into()],
         ))
         .await?;
     let costs = costs(&state.db, days, offset).await?;

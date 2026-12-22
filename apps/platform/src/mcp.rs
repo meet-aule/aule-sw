@@ -182,7 +182,8 @@ pub fn tools() -> Vec<Value> {
             "Daily metrics",
             "One object per day, newest first, in the service's local time: sessions, talk, exercises, \
              safety gate stops, breaks, what the agent measured, notices, and cost_usd (tutor, supervisor, \
-             speech_to_text, voice, total, per_hour). Counts, rates, durations and dollars only.",
+             speech_to_text, voice, total, per_hour). Staff and developer families are left out of all but \
+             cost_usd; sessions.team_started counts theirs. Counts, rates, durations and dollars only.",
             json!({ "days": { "type": "integer", "minimum": 1, "maximum": metrics::MAX_DAYS,
                               "description": "How many days back, today included." } }),
             true,
