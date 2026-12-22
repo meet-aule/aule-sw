@@ -1278,6 +1278,30 @@ async def test_bars_are_sent_again_only_when_the_student_just_pointed_at_the_dra
     assert screen.actions == int(shown)
 
 
+# Circles had their fraction written under them and bars asked for the same way had none.
+@pytest.mark.parametrize("hidden,sent", [({}, True), ({"labelled": False}, None)])
+async def test_bars_asked_for_whole_have_their_fraction_written_unless_it_is_the_question(
+    hidden, sent
+):
+    screen, changes = Screen(), []
+
+    async def exchange(request):
+        if "scene" in request:
+            changes.append(request)
+        return await screen.exchange(request)
+
+    tutor = Tutor(
+        language="en", gates=ScriptedGates(*[ALLOW] * 6), show=AsyncMock(), board_exchange=exchange
+    )
+    for n, d in [(5, 6), (2, 3)]:
+        assert await hear(tutor, Session(), f"Now draw bars showing {n}/{d}")
+        await tool(tutor, "show")(
+            {"kind": "fraction_bars", "fractions": [{"numerator": n, "denominator": d, **hidden}]}
+        )
+    assert screen.scene["rows"] == [[5, 6], [2, 3]]
+    assert [change.get("labelled") for change in changes] == [sent, sent]
+
+
 async def test_a_drawing_is_not_sent_again_once_the_student_speaks():
     page = Page(moves=1)
 

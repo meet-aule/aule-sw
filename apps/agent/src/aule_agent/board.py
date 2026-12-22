@@ -827,6 +827,14 @@ class View:
         return {"action": "add_bar" if current else "start_bars", "numerator": n, "denominator": d}
 
 
+def writes_its_fraction(visual: dict) -> bool:
+    """Whether the bars of a show call have their fraction written beside them. The call
+    hides it (``labelled: false``) when the fraction is what the student has to find."""
+    return visual["kind"] == "fraction_bars" and all(
+        fraction.get("labelled") is not False for fraction in visual["fractions"]
+    )
+
+
 # How many times one drawing is sent while the student's taps move the board under it.
 TRIES = 5
 

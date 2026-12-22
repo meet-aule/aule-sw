@@ -23,7 +23,9 @@ export function sceneOf(visual: Visual): BoardScene | null {
   return null;
 }
 
-export function visualOf(scene: BoardScene | null | undefined, existing: Visual | null): Visual | null {
+// A bar or circle the scene adds has its fraction written only when the tutor says so (`labelled`):
+// without a word on it, the fraction may be what the student is asked.
+export function visualOf(scene: BoardScene | null | undefined, existing: Visual | null, labelled = false): Visual | null {
   if (scene?.kind === "diagram") return scene;
   if (scene?.kind === "perimeter") return validPerimeter(scene) ? scene : null;
   if (scene?.kind === "rectangle") return { ...existing, kind: "rectangle", width: scene.width, height: scene.height, unit: "cm" };
@@ -34,7 +36,7 @@ export function visualOf(scene: BoardScene | null | undefined, existing: Visual 
     ...authored,
     kind: scene.kind === "circles" ? "fraction_circle" : "fraction_bars",
     fractions: scene.rows.map(([numerator, denominator], i) => ({
-      ...(fractions?.[i] ?? { labelled: false }), numerator, denominator,
+      ...(fractions?.[i] ?? { labelled }), numerator, denominator,
     })),
   };
 }
