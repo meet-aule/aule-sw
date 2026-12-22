@@ -71,6 +71,10 @@ pub(super) struct Dialogue {
     /// gates could not clear: the pass tells nothing of them. This turn only.
     #[serde(default)]
     pub unheard: bool,
+    /// The challenges are over and the student was asked how they felt
+    /// (`Common::cierre`): their next answer gets the goodbye.
+    #[serde(default)]
+    pub parting: bool,
     /// The student spoke before the pending question began to be heard:
     /// unless they ask to stop or are uneasy, their words answer nothing and
     /// the question is asked again. This turn only.

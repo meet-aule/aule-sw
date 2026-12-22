@@ -213,6 +213,12 @@ impl<'a> Runner<'a> {
         if self.dialogue.closed {
             return None;
         }
+        if self.dialogue.parting {
+            let parting = self.program.common.cierre.as_ref()?;
+            let mut line = self.line(&parting.pregunta);
+            line.choices = choices(&parting.opciones);
+            return Some(line);
+        }
         if self.dialogue.paused || self.progress.phase == Phase::Ready {
             let common = &self.program.common;
             let prompt = if self.dialogue.paused {
@@ -365,10 +371,7 @@ impl<'a> Runner<'a> {
             if self.progress.phase == Phase::Rapport {
                 if self.progress.rapport_request.is_some() {
                     self.phase(Phase::Finished);
-                    out.lines.push(self.line(&self.program.common.puentes["a_despedida"]));
-                    out.lines.push(self.line(&self.program.common.despedida));
-                    self.dialogue.closed = true;
-                    out.closed = true;
+                    self.farewell(out);
                     return;
                 }
                 // Every first meeting has its rapport and its T1: how long
@@ -385,17 +388,60 @@ impl<'a> Runner<'a> {
                 self.progress.assessment.exhausted(&self.program.test);
             }
             if self.progress.assessment.finished() {
+                let late = self.expired();
                 self.phase(Phase::Finished);
                 out.lines.push(self.line(&self.program.test.lineas["cierre"]));
-                out.lines.push(self.line(&self.program.common.puentes["a_despedida"]));
-                out.lines.push(self.line(&self.program.common.despedida));
-                self.dialogue.closed = true;
-                out.closed = true;
+                if self.program.common.cierre.is_some() && !late {
+                    // How the challenges felt is asked before the goodbye,
+                    // while there is time: the meeting is finished already,
+                    // whatever they answer and also if they leave now.
+                    self.dialogue.parting = true;
+                    out.lines.extend(self.question());
+                    return;
+                }
+                self.farewell(out);
                 return;
             }
         }
         out.lines.extend(self.name_said_back());
         out.lines.extend(self.question());
+    }
+
+    fn farewell(&mut self, out: &mut Turn) {
+        out.lines.push(self.line(&self.program.common.puentes["a_despedida"]));
+        out.lines.push(self.line(&self.program.common.despedida));
+        self.dialogue.closed = true;
+        out.closed = true;
+    }
+
+    /// The answer to how the challenges felt (`Common::cierre`), then the
+    /// goodbye. The meeting ends here whatever is said: a request to stop or
+    /// a care alert only leaves the answer without its line.
+    fn part(&mut self, out: &mut Turn, raw: &str, text: &str, care: bool) {
+        let common = &self.program.common;
+        let stops = care || common.intent(text) == Some("parar");
+        if std::mem::take(&mut self.dialogue.early) && !stops && !common.uneasy(text) {
+            // Said before the question was heard: it is asked again.
+            out.lines.extend(self.question());
+            out.again = true;
+            return;
+        }
+        self.dialogue.parting = false;
+        if stops {
+            out.lines.push(self.line(&common.situaciones["parar"]));
+            self.dialogue.closed = true;
+            out.closed = true;
+            return;
+        }
+        let withdrawn = self.withdraw(text, out);
+        if !withdrawn
+            && !raw.trim().is_empty()
+            && let Some(parting) = &common.cierre
+        {
+            let reply = parting.respuestas.iter().find(|r| dialogue::matches_phrase(text, &r.palabras));
+            out.lines.push(self.line(reply.map_or(&parting.otro, |r| &r.decir)));
+        }
+        self.farewell(out);
     }
 
     /// A pet's name told in passing, said back once it may be said
@@ -667,6 +713,10 @@ impl<'a> Runner<'a> {
         let story = std::mem::take(&mut self.dialogue.following_up);
         if self.dialogue.closed {
             out.closed = true;
+            return out;
+        }
+        if self.dialogue.parting {
+            self.part(&mut out, raw, &text, care);
             return out;
         }
         // Only an answer that as a whole asks to stop (`stops`), a care alert
@@ -1585,6 +1635,11 @@ impl<'a> Runner<'a> {
             && self.dialogue.repeats < 2
             && let Some(lines) = test.lineas.get("pregunta")
         {
+            // A second question about the same challenge has its own words,
+            // when the program has them: the first is read again, the second
+            // is told why nothing is explained.
+            let again = test.lineas.get("pregunta_otra").filter(|_| self.dialogue.repeats > 0);
+            let lines = again.unwrap_or(lines);
             self.dialogue.repeats += 1;
             out.lines.push(self.line(lines));
             out.lines.extend(self.question());
