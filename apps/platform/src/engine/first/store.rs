@@ -440,6 +440,7 @@ async fn update(
         }
         runner.dialogue.bridge = worker.bridge;
         runner.dialogue.unheard = worker.unheard;
+        runner.dialogue.early = worker.early;
         // A name read for another question's answer is no name of this one's.
         runner.dialogue.pet_heard =
             pet.filter(|(revision, _)| *revision == runner.dialogue.revision).map(|(_, name)| name);
@@ -565,6 +566,8 @@ pub(crate) struct Worker {
     pub bridge: bool,
     /// It left the question for the student: the pass is not theirs.
     pub unheard: bool,
+    /// The student spoke before the pending question began to be heard.
+    pub early: bool,
 }
 
 pub(crate) async fn said(

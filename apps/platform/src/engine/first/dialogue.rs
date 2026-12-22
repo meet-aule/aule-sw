@@ -71,6 +71,11 @@ pub(super) struct Dialogue {
     /// gates could not clear: the pass tells nothing of them. This turn only.
     #[serde(default)]
     pub unheard: bool,
+    /// The student spoke before the pending question began to be heard:
+    /// unless they ask to stop or are uneasy, their words answer nothing and
+    /// the question is asked again. This turn only.
+    #[serde(default)]
+    pub early: bool,
     /// The choice to stop was offered to a student who keeps asking why:
     /// after their yes, each why is answered and the choice not offered again.
     #[serde(default)]

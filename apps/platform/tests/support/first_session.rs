@@ -575,6 +575,25 @@ async fn how_long_is_left_is_answered_and_asked_again_shortens_the_interviews(po
 }
 
 #[sqlx::test(migrations = false)]
+async fn words_said_before_the_question_was_heard_answer_nothing(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, talkative).await;
+    let (pupil, _) = start(&app, &child).await;
+    // However often: no slot is filled and the question is never left.
+    for _ in 0..4 {
+        let early = pupil.says(json!({"said":"cuarzo","early":true})).await;
+        assert_eq!(early["again"], true, "{early}");
+        assert!(said_in(&early).ends_with("stone?"), "{early}");
+    }
+    let answered = pupil.says(json!({"said":"mica"})).await;
+    assert!(answered["again"].is_null(), "{answered}");
+    assert_eq!(said_in(&answered), "neutro | wood?");
+    // A request to stop is heard as always.
+    let stop = pupil.says(json!({"said":"terminar","early":true})).await;
+    assert!(stop["again"].is_null() && stop["closed"] == true, "{stop}");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn two_questions_the_student_skips_ease_the_interview(pool: PgPool) {
     let (app, child) = setup_with(pool, false, patient).await;
     let (pupil, _) = start(&app, &child).await;

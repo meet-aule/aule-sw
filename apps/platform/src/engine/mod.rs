@@ -547,6 +547,10 @@ pub struct Turn {
     /// (`contracts/right-answer`). Never in the screening or the simulated
     /// exam, which take an answer and say nothing of it.
     pub right: bool,
+    /// What the student said came before the pending question was heard
+    /// (`SaidInput::early`) and answered nothing: the worker says again what
+    /// it had left unsaid, in place of these lines.
+    pub again: bool,
 }
 
 impl Turn {
@@ -560,6 +564,9 @@ impl Turn {
         }
         if self.right {
             reply["right"] = json!(true);
+        }
+        if self.again {
+            reply["again"] = json!(true);
         }
         reply
     }
@@ -1060,7 +1067,15 @@ impl Engine {
         }
         let (converse, board_help) = (reply == Reply::Free).then(|| self.rules()).unzip();
         let right = std::mem::take(&mut self.right);
-        Turn { lines, converse, board_help, closed: self.closed(), awaits: self.awaits(), right }
+        Turn {
+            lines,
+            converse,
+            board_help,
+            closed: self.closed(),
+            awaits: self.awaits(),
+            right,
+            again: false,
+        }
     }
 
     /// The options of the exercise on the card, while it waits for its
@@ -2225,6 +2240,10 @@ pub struct SaidInput {
     /// clear their words, so `said` is the worker's own pass, not theirs.
     #[serde(default)]
     unheard: bool,
+    /// The student spoke before the pending question began to be heard: in a
+    /// first meeting their words answer nothing (`Turn::again`).
+    #[serde(default)]
+    early: bool,
     /// The voice worker can use the engine's policy for the interactive board.
     #[serde(default)]
     board: bool,
@@ -2278,6 +2297,7 @@ pub async fn said(
             followup: body.rapport_followup,
             bridge: body.rapport_bridge,
             unheard: body.unheard,
+            early: body.early,
         };
         return Ok(Json(first::said(&state, &session, &body.said, body.cared, worker).await?));
     }

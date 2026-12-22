@@ -126,7 +126,15 @@ struct Runner<'a> {
 }
 
 fn turn() -> Turn {
-    Turn { lines: vec![], converse: None, board_help: None, closed: false, awaits: None, right: false }
+    Turn {
+        lines: vec![],
+        converse: None,
+        board_help: None,
+        closed: false,
+        awaits: None,
+        right: false,
+        again: false,
+    }
 }
 
 impl<'a> Runner<'a> {
@@ -567,7 +575,7 @@ impl<'a> Runner<'a> {
         }
         // Silence has its own limit, a privacy choice is always confirmed, and
         // the model's aside asks nothing again.
-        if out.closed || out.converse.is_some() || raw.trim().is_empty() || withdrawing {
+        if out.closed || out.converse.is_some() || raw.trim().is_empty() || withdrawing || out.again {
             if self.position() != before {
                 self.dialogue.stuck = 0;
             }
@@ -681,7 +689,10 @@ impl<'a> Runner<'a> {
             }
             return out;
         }
-        let audio_check = std::mem::take(&mut self.dialogue.silences) > 0;
+        // Said before the pending question was heard (`Dialogue::early`): it
+        // is no answer to it, and no sign that the student is back either.
+        let early = std::mem::take(&mut self.dialogue.early);
+        let audio_check = !early && std::mem::take(&mut self.dialogue.silences) > 0;
         let refusal = common.exact(&text, "no");
         let declining_permission =
             refusal && self.node().and_then(|n| self.program.slot(&n.llena)).is_some_and(|s| s.permission());
@@ -697,13 +708,20 @@ impl<'a> Runner<'a> {
         // A disclosure stays one, also at the name's question, unless the
         // answer is a name: "se llama Galleta" says "se llama".
         let named = naming && self.heard_name(raw, interpretation.as_deref()).is_some();
-        if (audio_check || withdrawn || missing) && !distress {
-            // Silence probes and privacy choices never grant assent, fill
-            // another slot or count as assessment evidence.
+        if (audio_check || withdrawn || missing || early) && !distress {
+            // Silence probes, privacy choices and words said before the
+            // question never grant assent, fill another slot or count as
+            // assessment evidence.
             if missing {
                 self.next(&mut out, None);
             } else {
                 out.lines.extend(self.question());
+            }
+            if early && !withdrawn && !missing {
+                // The worker says again what it had left unsaid: a question
+                // of the model's about a story still waits for its answer.
+                out.again = true;
+                self.dialogue.following_up = story;
             }
             return out;
         }
