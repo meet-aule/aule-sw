@@ -13,6 +13,7 @@ import pytest
 from test_tutor import ScriptedEngine, ScriptedGates, scripted_turn
 
 from aule_agent import tutor as tutor_module
+from aule_agent.moderation import Action, Decision
 from aule_agent.script import Line, Reply, reply_from
 from aule_agent.tutor import Tutor
 
@@ -34,6 +35,16 @@ class Meeting(ScriptedEngine):
     async def said(self, text, *, unheard=False, early=False):
         self.early.append(early)
         return await super().said(text)
+
+
+class OpenGates(ScriptedGates):
+    """Lets every turn through."""
+
+    async def heard(self, context, message):
+        return Decision(Action.ALLOW)
+
+    async def spoken(self, text):
+        return Decision(Action.ALLOW)
 
 
 class Session:
@@ -63,7 +74,7 @@ class Session:
 
 def meeting(at: str | None, *replies: Reply | None) -> tuple[Tutor, Session, Meeting]:
     engine, session = Meeting(*replies), Session(at)
-    tutor = Tutor(language="es", gates=ScriptedGates(), engine=engine, first_session=True)
+    tutor = Tutor(language="es", gates=OpenGates(), engine=engine, first_session=True)
     session.press = tutor.hold_started
     return tutor, session, engine
 
