@@ -634,8 +634,11 @@ fn curious(file: &str, doc: &mut Value) {
     talkative(file, doc);
     if file == "programa.json" {
         doc["situaciones"]["cuenta"] = lines("cuenta");
+        doc["situaciones"]["perdida"] = lines("perdida");
+        doc["lectores"]["perdida"] = json!(["se fue al cielo"]);
+        doc["lectores"]["sin_mascota"] = json!(["se fue al cielo"]);
         doc["pregunta_al_tutor"] =
-            json!([{"palabras":["y tu","tienes mascota"],"decir":lines("sobre_aule")}]);
+            json!([{"palabras":["y tu","tienes mascota"],"decir":lines("sobre_aule"),"una_vez":true}]);
     }
 }
 
@@ -652,9 +655,12 @@ async fn a_curious_question_is_kept_for_another_day_once_and_an_answer_with_one_
     // Once in a meeting: then the question is asked no third time.
     let again = said_in(&says("¿y las estrellas son soles?").await);
     assert!(!again.contains("curiosidad") && again.ends_with("tile?"), "{again}");
-    // A tag said on the way makes no answer a question.
-    let read = said_in(&says("mica, ¿sabes?").await);
-    assert!(read.starts_with("neutro") && !read.contains("curiosidad"), "{read}");
+    // Small talk is answered once: then the answer that comes with it is heard.
+    let read = said_in(&says("mica, ¿y tú?").await);
+    assert!(read.starts_with("neutro") && !read.contains("sobre_aule"), "{read}");
+    // A loss gets its own line, once.
+    assert!(said_in(&says("se fue al cielo").await).starts_with("perdida"));
+    assert!(!said_in(&says("se fue al cielo").await).contains("perdida"));
     finish(&pupil).await;
 }
 

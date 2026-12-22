@@ -91,6 +91,10 @@ struct IntentExample {
 pub(super) struct Question {
     pub palabras: Vec<String>,
     pub decir: Lines,
+    /// Small talk ("¿y tú?") gets its line once in a meeting; then what the
+    /// answer tells is heard with no line.
+    #[serde(default)]
+    pub una_vez: bool,
 }
 
 #[derive(Deserialize)]

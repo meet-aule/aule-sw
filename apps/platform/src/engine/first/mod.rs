@@ -175,11 +175,12 @@ impl<'a> Runner<'a> {
             }
             // A slot the student answered, said as the package says its value.
             for key in holes(original) {
-                if let Some(value) = self
-                    .program
-                    .slot(key)
-                    .filter(|slot| slot.tipo != Kind::Nombre)
-                    .and_then(|slot| self.dialogue.spoken(slot).into_iter().next())
+                if let Some(value) =
+                    self.program.slot(key).filter(|slot| slot.tipo != Kind::Nombre).and_then(|slot| {
+                        // Another interest is never the first one said twice.
+                        let first = interest.as_ref().filter(|_| original.contains("{interes}"));
+                        self.dialogue.spoken(slot).into_iter().find(|value| Some(value) != first)
+                    })
                 {
                     text = text.replace(&format!("{{{key}}}"), &value);
                 }
@@ -498,6 +499,12 @@ impl<'a> Runner<'a> {
         let common = &self.program.common;
         let mut withdrawn = false;
         for key in self.withdrawals(text) {
+            // A loss is met with its own line, once: told again, what the
+            // answer tells of it is heard.
+            let loss = key == "sin_mascota" && common.recognizes(text, "perdida");
+            if loss && self.dialogue.slots.get("mascota_tiene").is_some_and(Vec::is_empty) {
+                continue;
+            }
             if key == "olvidar" {
                 self.progress.forget = true;
             }
@@ -529,7 +536,8 @@ impl<'a> Runner<'a> {
             }) {
                 self.dialogue.active = None;
             }
-            out.lines.push(self.line(&common.situaciones[key]));
+            let lines = common.situaciones.get("perdida").filter(|_| loss);
+            out.lines.push(self.line(lines.unwrap_or(&common.situaciones[key])));
             withdrawn = true;
         }
         withdrawn
@@ -826,6 +834,16 @@ impl<'a> Runner<'a> {
         if named && matches!(intent, Some("ya_dicho" | "repite" | "por_que")) {
             self.interview_answer(&mut out, raw, &text, None, interpretation, false);
             return out;
+        }
+        // Small talk already answered is not answered again when the answer
+        // tells something too.
+        let to_tutor = to_tutor.filter(|reply| {
+            !(reply.una_vez
+                && self.dialogue.small_talk
+                && dialogue::statement(&screened).chars().any(char::is_alphanumeric))
+        });
+        if to_tutor.is_some_and(|reply| reply.una_vez) {
+            self.dialogue.small_talk = true;
         }
         // What the answer tells is its answer, also when it asks something
         // back, says "no sé", "otra vez" or "ya te dije" on the way.
