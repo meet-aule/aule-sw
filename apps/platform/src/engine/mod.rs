@@ -2221,6 +2221,10 @@ pub struct SaidInput {
     /// The worker can say the model's sentence in place of an acknowledgement.
     #[serde(default)]
     rapport_bridge: bool,
+    /// The worker leaves the question for the student: its gates could not
+    /// clear their words, so `said` is the worker's own pass, not theirs.
+    #[serde(default)]
+    unheard: bool,
     /// The voice worker can use the engine's policy for the interactive board.
     #[serde(default)]
     board: bool,
@@ -2270,10 +2274,12 @@ pub async fn said(
         ));
     }
     if session.first_session {
-        return Ok(Json(
-            first::said(&state, &session, &body.said, body.cared, body.rapport_followup, body.rapport_bridge)
-                .await?,
-        ));
+        let worker = first::Worker {
+            followup: body.rapport_followup,
+            bridge: body.rapport_bridge,
+            unheard: body.unheard,
+        };
+        return Ok(Json(first::said(&state, &session, &body.said, body.cared, worker).await?));
     }
     // What the student wants, read by Jev where it can change what the engine
     // does (`Engine::line_for_jev`), before the engine is taken: nothing

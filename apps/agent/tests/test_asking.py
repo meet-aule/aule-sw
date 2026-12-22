@@ -127,7 +127,7 @@ class Engine:
     def opening(self) -> Reply:
         return Reply()
 
-    async def said(self, text: str) -> Reply | None:
+    async def said(self, text: str, *, unheard: bool = False) -> Reply | None:
         return None
 
 

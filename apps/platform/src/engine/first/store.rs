@@ -369,8 +369,7 @@ async fn update(
     session: &Session,
     said: Option<&str>,
     cared: bool,
-    followup: bool,
-    bridge: bool,
+    worker: Worker,
 ) -> ApiResult<Turn> {
     let program = program(state)?;
     // The readings may wait for Jev: at once, not one after the other.
@@ -439,11 +438,12 @@ async fn update(
         if !text.trim().is_empty() && !runner.dialogue.closed {
             super::super::count_child_turn(&db, session.id, text, None).await?;
         }
-        runner.dialogue.bridge = bridge;
+        runner.dialogue.bridge = worker.bridge;
+        runner.dialogue.unheard = worker.unheard;
         // A name read for another question's answer is no name of this one's.
         runner.dialogue.pet_heard =
             pet.filter(|(revision, _)| *revision == runner.dialogue.revision).map(|(_, name)| name);
-        runner.answer(text, interpretation, false, followup, leaves)
+        runner.answer(text, interpretation, false, worker.followup, leaves)
     } else {
         runner.opening()
     };
@@ -553,7 +553,18 @@ async fn keep_name_check(db: &DatabaseConnection, id: Uuid, name: &str, verdict:
 }
 
 pub(crate) async fn open(state: &AppState, session: &Session) -> ApiResult<Value> {
-    Ok(update(state, session, None, false, false, false).await?.script())
+    Ok(update(state, session, None, false, Worker::default()).await?.script())
+}
+
+/// What the voice worker says of a turn beside the student's words.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Worker {
+    /// It can say the model's question about a story.
+    pub followup: bool,
+    /// It can say the model's sentence in place of an acknowledgement.
+    pub bridge: bool,
+    /// It left the question for the student: the pass is not theirs.
+    pub unheard: bool,
 }
 
 pub(crate) async fn said(
@@ -561,10 +572,9 @@ pub(crate) async fn said(
     session: &Session,
     raw: &str,
     cared: bool,
-    followup: bool,
-    bridge: bool,
+    worker: Worker,
 ) -> ApiResult<Value> {
-    Ok(update(state, session, Some(raw), cared, followup, bridge).await?.reply())
+    Ok(update(state, session, Some(raw), cared, worker).await?.reply())
 }
 
 pub(crate) async fn step(state: &AppState, session: &Session) -> ApiResult<Value> {

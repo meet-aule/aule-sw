@@ -302,3 +302,7 @@ The worker says one sentence of the model's in place of the line marked `reword`
 or that line as written when the sentence is late or unusable, then the rest.
 The engine grants a follow-up or a bridge in a turn, never both. Without
 the flag, nothing is granted and the engine's lines are said as before.
+
+When its gates cannot clear what the student said a second time in a row, the
+worker leaves the question for them: `{"said":"paso","unheard":true}`. The
+engine goes on to its next question and counts no skip of the student's.

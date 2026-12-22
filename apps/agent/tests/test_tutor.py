@@ -1174,7 +1174,7 @@ class ScriptedEngine:
     def opening(self):
         return self._opening
 
-    async def said(self, text):
+    async def said(self, text, *, unheard=False):
         self.heard.append(text)
         return self.replies.pop(0) if self.replies else None
 

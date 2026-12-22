@@ -67,6 +67,10 @@ pub(super) struct Dialogue {
     /// The line for small talk with the tutor (`Question::una_vez`) was said.
     #[serde(default)]
     pub small_talk: bool,
+    /// The worker left this turn's question for the student, whose words its
+    /// gates could not clear: the pass tells nothing of them. This turn only.
+    #[serde(default)]
+    pub unheard: bool,
     /// The choice to stop was offered to a student who keeps asking why:
     /// after their yes, each why is answered and the choice not offered again.
     #[serde(default)]

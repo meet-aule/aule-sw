@@ -575,6 +575,30 @@ async fn how_long_is_left_is_answered_and_asked_again_shortens_the_interviews(po
 }
 
 #[sqlx::test(migrations = false)]
+async fn two_questions_the_student_skips_ease_the_interview(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, patient).await;
+    let (pupil, _) = start(&app, &child).await;
+    let first = pupil.says(json!({"said":"paso"})).await;
+    assert!(!said_in(&first).contains("facil"), "{first}");
+    let second = pupil.says(json!({"said":"paso"})).await;
+    assert!(said_in(&second).contains("facil"), "{second}");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_pass_of_the_workers_is_not_a_skip_of_the_students(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, patient).await;
+    let (pupil, _) = start(&app, &child).await;
+    // The worker left the first question, its gates unsure of the student's
+    // words, and the student skips the next: one skip of theirs eases nothing.
+    for body in [json!({"said":"paso","unheard":true}), json!({"said":"paso"})] {
+        let reply = pupil.says(body).await;
+        assert!(!said_in(&reply).contains("facil"), "{reply}");
+    }
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn asking_twice_for_the_challenges_ends_the_rapport(pool: PgPool) {
     let (app, child) = setup_with(pool, false, patient).await;
     let (pupil, _) = start(&app, &child).await;

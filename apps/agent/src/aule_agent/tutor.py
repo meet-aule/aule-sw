@@ -3073,13 +3073,14 @@ class Tutor(Agent):
             self._awaits = None
             self._script_turn += 1
 
-    async def _scripted(self, text: str) -> bool:
+    async def _scripted(self, text: str, *, unheard: bool = False) -> bool:
         """Lets the engine answer what the student said. True when the turn is
-        over and the model must not be called."""
+        over and the model must not be called. ``unheard``: the words are the
+        worker's own, to leave a question (``Engine.said``)."""
         if self._engine is None:
             return False
         await self._after_the_photo()
-        reply = await self._engine.said(text)
+        reply = await self._engine.said(text, unheard=unheard)
         if reply and reply.guidance and not self._first_session:
             turn = self._turn_answered()
             turn.guidance = reply.guidance
@@ -3863,7 +3864,11 @@ class Tutor(Agent):
             key = ADULT_HELP_SEQUENCE[hazards]
         if key == "clarify":
             self._unsure_before = True
-            if unsure_before and self._first_session and await self._scripted(interview.PASS):
+            if (
+                unsure_before
+                and self._first_session
+                and await self._scripted(interview.PASS, unheard=True)
+            ):
                 # Asked to rephrase once already, a student who is only telling a
                 # story has no other words for it: the meeting leaves its question
                 # and goes on. Their words reach neither the engine nor a model.

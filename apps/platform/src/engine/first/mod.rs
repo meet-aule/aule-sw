@@ -9,7 +9,7 @@ mod dialogue;
 mod store;
 
 pub use content::Program;
-pub(crate) use store::{care, conclude, forget_kept, levels, open, pick, said, status, step};
+pub(crate) use store::{Worker, care, conclude, forget_kept, levels, open, pick, said, status, step};
 
 use aule_core::texto::normalizar;
 use serde::{Deserialize, Serialize};
@@ -1436,7 +1436,11 @@ impl<'a> Runner<'a> {
             tracing::info!(reason, question = %node.id, "rapport follow-up not granted");
         }
         let story = followup && denied.is_ok();
-        self.dialogue.remember_signal(text, if story && key == "no_claro" { "historia" } else { &key });
+        // A pass of the worker's is no sign of a student who skips or is quiet.
+        let unheard = self.dialogue.unheard;
+        if !unheard {
+            self.dialogue.remember_signal(text, if story && key == "no_claro" { "historia" } else { &key });
+        }
         // What the answer told in passing ("juego con mi gato"), also when it
         // answers nothing asked, said back once.
         let known = self.dialogue.slots.clone();
@@ -1473,7 +1477,7 @@ impl<'a> Runner<'a> {
         }
         // The model's one request of this turn is its question about the story.
         self.dialogue.bridge &= !story && !skipped && intent.is_none() && slot.tipo != Kind::Nombre;
-        if skipped && self.progress.phase == Phase::Rapport {
+        if skipped && !unheard && self.progress.phase == Phase::Rapport {
             self.dialogue.skips = self.dialogue.skips.saturating_add(1);
         }
         let eases = skipped && !self.dialogue.easy && self.dialogue.skips >= dialogue::EASY_AFTER;
