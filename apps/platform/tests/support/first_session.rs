@@ -338,7 +338,24 @@ fn leaving(file: &str, doc: &mut Value) {
             "no quiero seguir",
             "quiero terminar"
         ]);
+        doc["lectores"]["seguir"] = json!(["continuar", "sigamos"]);
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_an_answer_tells_beside_a_request_to_leave_is_kept_for_when_the_meeting_goes_on(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, leaving).await;
+    let (pupil, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("stone?"));
+    let offered = pupil.says(json!({"said":"cuarzo, eso me gusta... ¿falta mucho? quiero salir ya"})).await;
+    assert_eq!(said_in(&offered), "pausa");
+    // Going on, the question it answered is not asked again.
+    let on = pupil.says(json!({"said":"sí"})).await;
+    assert!(
+        on["closed"] == false && !said_in(&on).contains("stone") && said_in(&on).ends_with("wood?"),
+        "{on}"
+    );
+    finish(&pupil).await;
 }
 
 #[sqlx::test(migrations = false)]
@@ -358,6 +375,10 @@ async fn a_request_to_leave_inside_an_answer_gets_the_choice_and_closes_nothing_
     assert!(on["closed"] == false && !said_in(&on).contains("pausa"), "{on}");
     assert_eq!(said_in(&says("quiero terminar ya porque tengo tarea").await), "pausa");
     says("sí").await;
+    // A yes in the question's own words goes on, whatever it asks besides.
+    assert_eq!(said_in(&says("quiero terminar ya porque tengo tarea").await), "pausa");
+    let on = says("quiero continuar, dale. ¿y qué pregunta sigue?").await;
+    assert!(on["closed"] == false && said_in(&on).ends_with('?') && !said_in(&on).contains("pausa"), "{on}");
     // What the student does is no request to leave.
     for words in ["salir con mis amigas", "me aburro en clase", "no quiero que me jalen en mate"] {
         let reply = says(words).await;
@@ -709,6 +730,25 @@ async fn a_curious_question_is_kept_for_another_day_once_and_an_answer_with_one_
     // A loss gets its own line, once.
     assert!(said_in(&says("se fue al cielo").await).starts_with("perdida"));
     assert!(!said_in(&says("se fue al cielo").await).contains("perdida"));
+    finish(&pupil).await;
+}
+
+/// `curious`, with words for a curious question asked again.
+fn curious_again(file: &str, doc: &mut Value) {
+    curious(file, doc);
+    if file == "programa.json" {
+        doc["situaciones"]["curiosidad_otra"] = lines("tambien");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_curious_question_asked_again_is_told_so_in_few_words(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, curious_again).await;
+    let (pupil, _) = start(&app, &child).await;
+    let says = |words: &'static str| pupil.says(json!({"said":words}));
+    assert!(said_in(&says("¿y la luna es una estrella?").await).starts_with("curiosidad | "));
+    let again = said_in(&says("¿y las estrellas son soles?").await);
+    assert!(again.starts_with("tambien | ") && !again.contains("curiosidad"), "{again}");
     finish(&pupil).await;
 }
 

@@ -67,6 +67,10 @@ pub(super) struct Dialogue {
     /// The line for small talk with the tutor (`Question::una_vez`) was said.
     #[serde(default)]
     pub small_talk: bool,
+    /// The value an answer gave its question (its id) beside a request to
+    /// leave: taken as its answer if the meeting goes on (`Runner::resume`).
+    #[serde(default)]
+    pub aside: Option<(String, String)>,
     /// Jev's reading of the values the answer to a question (its id) names
     /// that the student affirms as their own (`store::classify`): for this
     /// turn only, never kept.
@@ -304,7 +308,19 @@ fn pet_named(clause: &str, pets: &[String], after_pet: bool, common: &Common) ->
             {
                 continue;
             }
-            let rest = words[at..].join(" ");
+            // Of two pets named in one clause ("una tortuga que se llama
+            // Lentita y un loro que se llama Pepe"), the first: its name ends
+            // where the next one is given.
+            let end = (at + phrase.len()..folded.len())
+                .find(|&next| {
+                    common.readers("nombre_antes").iter().any(|other| {
+                        let other: Vec<String> =
+                            normalizar(other).split_whitespace().map(str::to_string).collect();
+                        !other.is_empty() && folded[next..].starts_with(&other)
+                    })
+                })
+                .unwrap_or(words.len());
+            let rest = words[at..end].join(" ");
             let found = name_in(
                 &rest,
                 common.readers("nombre_antes"),
@@ -959,6 +975,14 @@ impl Common {
             // "profe, sí": a yes, with a courtesy or a word besides.
             || (self.whole(text, "si") && !self.has_word(text, "negacion") && !raw.contains(['?', '¿']))
             || self.marks(&words, "si", true, true, &mut vec![false; words.len()]) > 0
+    }
+
+    /// A yes to "shall we go on?" in the question's own words (`seguir`),
+    /// wherever they come in the answer and whatever it asks besides
+    /// ("quiero continuar, pero ¿cuánto falta?"). Denied, it is none ("ya
+    /// no quiero continuar").
+    pub fn goes_on(&self, text: &str) -> bool {
+        self.recognizes(text, "seguir") && !self.has_word(text, "negacion")
     }
 
     /// Whether an answer may ask to leave the meeting: it has words of
@@ -1665,6 +1689,24 @@ mod tests {
     }
 
     #[test]
+    fn a_yes_to_go_on_is_heard_in_the_questions_own_words() {
+        let mut common = readers();
+        common.lectores.insert("seguir".into(), vec!["continuar".into(), "sigamos".into()]);
+        let goes = |said: &str| common.goes_on(&normalizar(said));
+        for said in
+            ["quiero continuar, pero ¿cuánto falta?", "Quiero continuar, dale. ¿Qué sigue?", "sigamos"]
+        {
+            assert!(goes(said), "{said}");
+        }
+        // Denied, it is no yes; nor are other words.
+        for said in ["no quiero continuar", "nunca más, ni continuar", "zzz"] {
+            assert!(!goes(said), "{said}");
+        }
+        // A program without these words reads none.
+        assert!(!readers().goes_on("quiero continuar"));
+    }
+
+    #[test]
     fn only_an_answer_that_asks_for_nothing_else_stops_a_meeting() {
         let common = readers();
         let read = |said: &str| common.intent(&normalizar(said));
@@ -1789,6 +1831,9 @@ mod tests {
         }
         let (_, name) = screened("tengo un gato, se llama Luna y es gris", Some(&pets), &common);
         assert_eq!(name.as_deref(), Some("Luna"));
+        // Of two pets named in one clause, the first one's name.
+        let said = "tengo un gato que se llama Michi y un perro que se llama Bobby";
+        assert_eq!(screened(said, Some(&pets), &common).1.as_deref(), Some("Michi"));
         // A name written as one right after the word for the pet is its name.
         let said = "sí, mi gato Garfieldo está echado en la cama";
         let (told, name) = screened(said, Some(&pets), &common);

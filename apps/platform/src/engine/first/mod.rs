@@ -740,6 +740,9 @@ impl<'a> Runner<'a> {
                     return out;
                 }
             }
+            // What the answer tells besides is kept for when the meeting
+            // goes on: its question is not asked again (`resume`).
+            self.dialogue.aside = if leaving { self.told_beside(raw) } else { None };
             self.dialogue.paused = true;
             self.dialogue.pause_asks = 0;
             out.lines.extend(self.question());
@@ -967,11 +970,18 @@ impl<'a> Runner<'a> {
                         self.dialogue.curious = true;
                         out.lines.push(self.line(lines));
                         self.hear(&mut out, told.as_deref().unwrap_or_default(), followup);
-                    } else if let Some(told) = told {
-                        // Then what it tells is heard as any answer is.
-                        self.interview_answer(&mut out, &told, &normalizar(&told), None, None, followup);
                     } else {
-                        self.again(&mut out);
+                        // Asked again, it is told so in few words, where the
+                        // program has them (`curiosidad_otra`).
+                        if let Some(lines) = common.situaciones.get("curiosidad_otra") {
+                            out.lines.push(self.line(lines));
+                        }
+                        if let Some(told) = told {
+                            // Then what it tells is heard as any answer is.
+                            self.interview_answer(&mut out, &told, &normalizar(&told), None, None, followup);
+                        } else {
+                            self.again(&mut out);
+                        }
                     }
                 } else if dialogue::sensitive(raw, common) {
                     self.interview_answer(&mut out, "", "", Some("paso"), None, false);
@@ -1078,6 +1088,17 @@ impl<'a> Runner<'a> {
         }
     }
 
+    /// The value an answer gives the pending question, with the question's
+    /// id, when the answer also asks to leave ("juego de delantero… ¿falta
+    /// mucho? quiero salir ya"): never a name nor a permission.
+    fn told_beside(&self, raw: &str) -> Option<(String, String)> {
+        let (node, tree) = (self.node()?, self.tree()?);
+        let slot = tree.slot(&node.llena).filter(|slot| slot.tipo != Kind::Nombre && !slot.permission())?;
+        let told = dialogue::statement(raw);
+        let value = slot.read(node, &self.progress.band, &told, &self.program.common).into_iter().next()?;
+        Some((node.id.clone(), value))
+    }
+
     /// Whether the student asks to stop: the whole answer says so
     /// (`Common::whole`), and it does not answer the question asked ("salir
     /// a jugar" is what they like doing).
@@ -1102,12 +1123,13 @@ impl<'a> Runner<'a> {
     /// The answer to "shall we go on?" (`pausa`) or "shall we start the
     /// challenges?" (`continuar`). A short no or discomfort ends the
     /// meeting. A yes goes on, also one that keeps talking ("sí, dale, pero
-    /// rápido"). An answer that is neither is asked once more, and then the
+    /// rápido") or says it in the question's words ("quiero continuar, pero
+    /// ¿cuánto falta?"). An answer that is neither is asked once more, and then the
     /// meeting goes on: a misread never closes it.
     fn go_on(&mut self, out: &mut Turn, raw: &str, text: &str, intent: Option<&str>) {
         let common = &self.program.common;
         let clarifying = matches!(intent, Some("por_que" | "repite" | "aclarar" | "cuanto_falta"));
-        let yes = common.agrees(raw, text);
+        let yes = common.agrees(raw, text) || common.goes_on(text);
         let no = !yes
             && (common.exact(text, "no")
                 || common.uneasy(text)
@@ -1115,6 +1137,10 @@ impl<'a> Runner<'a> {
         if no {
             self.stop(out, "parar");
         } else if yes || (self.dialogue.pause_asks > 0 && !clarifying) {
+            if yes && intent == Some("cuanto_falta") {
+                // A yes that asks how long is told so before going on.
+                out.lines.extend(self.how_long());
+            }
             self.resume(out, intent == Some("ya_dicho"));
         } else {
             match intent {
@@ -1142,11 +1168,17 @@ impl<'a> Runner<'a> {
     fn resume(&mut self, out: &mut Turn, complaint: bool) {
         self.dialogue.paused = false;
         self.dialogue.pause_asks = 0;
+        // What the answer that asked to leave told its question, if that
+        // question is still the one pending.
+        let told =
+            self.dialogue.aside.take().filter(|(asked, _)| self.node().is_some_and(|n| n.id == *asked));
         if self.progress.phase == Phase::Ready {
             self.phase(Phase::T2);
             self.next(out, None);
         } else if self.tree().is_some() && self.node().is_none() {
             self.next(out, None);
+        } else if let Some((_, value)) = told {
+            self.interview_answer(out, "", "", None, Some(value), false);
         } else if self.tree().is_some() && (complaint || self.dialogue.repeats > 0) {
             self.leave(out);
         } else {
