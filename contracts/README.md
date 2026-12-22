@@ -67,8 +67,9 @@ learner's selected part. Every change must match that revision. A tap, a new
 press to speak, a new drawing, hiding the screen or a reconnect invalidates
 outstanding changes. The tutor sends a whole drawing (`replace`) again, five times
 at most, when only the revision moved, since it does not build on what was up. It does
-the same with a step (`scene`) while the drawing it builds on has not changed and the
-student only pointed at a part. `clear` takes the live drawing off the board and keeps
+the same with bars asked for whole, which go up as a step (`scene`), while the drawing
+under them has not changed. A step the tutor wrote itself is not sent again: it gives
+way to the part the student pointed at. `clear` takes the live drawing off the board and keeps
 it among the steps. While the student goes back over a
 step, changes are refused until they take a turn on it: the tutor's answer then returns
 the board to the live drawing. An interrupted turn keeps the drawing on the screen.
