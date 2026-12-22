@@ -1102,12 +1102,13 @@ impl<'a> Runner<'a> {
     /// The answer to "shall we go on?" (`pausa`) or "shall we start the
     /// challenges?" (`continuar`). A short no or discomfort ends the
     /// meeting. A yes goes on, also one that keeps talking ("sí, dale, pero
-    /// rápido"). An answer that is neither is asked once more, and then the
+    /// rápido") or says it in the question's words ("quiero continuar, pero
+    /// ¿cuánto falta?"). An answer that is neither is asked once more, and then the
     /// meeting goes on: a misread never closes it.
     fn go_on(&mut self, out: &mut Turn, raw: &str, text: &str, intent: Option<&str>) {
         let common = &self.program.common;
         let clarifying = matches!(intent, Some("por_que" | "repite" | "aclarar" | "cuanto_falta"));
-        let yes = common.agrees(raw, text);
+        let yes = common.agrees(raw, text) || common.goes_on(text);
         let no = !yes
             && (common.exact(text, "no")
                 || common.uneasy(text)
@@ -1115,6 +1116,10 @@ impl<'a> Runner<'a> {
         if no {
             self.stop(out, "parar");
         } else if yes || (self.dialogue.pause_asks > 0 && !clarifying) {
+            if yes && intent == Some("cuanto_falta") {
+                // A yes that asks how long is told so before going on.
+                out.lines.extend(self.how_long());
+            }
             self.resume(out, intent == Some("ya_dicho"));
         } else {
             match intent {

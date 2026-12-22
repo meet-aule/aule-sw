@@ -961,6 +961,14 @@ impl Common {
             || self.marks(&words, "si", true, true, &mut vec![false; words.len()]) > 0
     }
 
+    /// A yes to "shall we go on?" in the question's own words (`seguir`),
+    /// wherever they come in the answer and whatever it asks besides
+    /// ("quiero continuar, pero ¿cuánto falta?"). Denied, it is none ("ya
+    /// no quiero continuar").
+    pub fn goes_on(&self, text: &str) -> bool {
+        self.recognizes(text, "seguir") && !self.has_word(text, "negacion")
+    }
+
     /// Whether an answer may ask to leave the meeting: it has words of
     /// `parar` somewhere ("…, quiero salir ya", but also "salir con mis
     /// amigas"). Jev reads whether it does (`leaves_by_jev`).
@@ -1662,6 +1670,24 @@ mod tests {
         ] {
             assert_eq!(pet_on_the_way(said, &pets, &common), None, "{said}");
         }
+    }
+
+    #[test]
+    fn a_yes_to_go_on_is_heard_in_the_questions_own_words() {
+        let mut common = readers();
+        common.lectores.insert("seguir".into(), vec!["continuar".into(), "sigamos".into()]);
+        let goes = |said: &str| common.goes_on(&normalizar(said));
+        for said in
+            ["quiero continuar, pero ¿cuánto falta?", "Quiero continuar, dale. ¿Qué sigue?", "sigamos"]
+        {
+            assert!(goes(said), "{said}");
+        }
+        // Denied, it is no yes; nor are other words.
+        for said in ["no quiero continuar", "nunca más, ni continuar", "zzz"] {
+            assert!(!goes(said), "{said}");
+        }
+        // A program without these words reads none.
+        assert!(!readers().goes_on("quiero continuar"));
     }
 
     #[test]

@@ -338,6 +338,7 @@ fn leaving(file: &str, doc: &mut Value) {
             "no quiero seguir",
             "quiero terminar"
         ]);
+        doc["lectores"]["seguir"] = json!(["continuar", "sigamos"]);
     }
 }
 
@@ -358,6 +359,10 @@ async fn a_request_to_leave_inside_an_answer_gets_the_choice_and_closes_nothing_
     assert!(on["closed"] == false && !said_in(&on).contains("pausa"), "{on}");
     assert_eq!(said_in(&says("quiero terminar ya porque tengo tarea").await), "pausa");
     says("sí").await;
+    // A yes in the question's own words goes on, whatever it asks besides.
+    assert_eq!(said_in(&says("quiero terminar ya porque tengo tarea").await), "pausa");
+    let on = says("quiero continuar, dale. ¿y qué pregunta sigue?").await;
+    assert!(on["closed"] == false && said_in(&on).ends_with('?') && !said_in(&on).contains("pausa"), "{on}");
     // What the student does is no request to leave.
     for words in ["salir con mis amigas", "me aburro en clase", "no quiero que me jalen en mate"] {
         let reply = says(words).await;
