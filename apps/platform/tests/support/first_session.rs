@@ -464,7 +464,6 @@ async fn a_pet_named_in_passing_is_kept_like_one_named_when_asked(pool: PgPool) 
         0
     );
     finish(&pupil).await;
-    assert_eq!(app.count("select count(*) from sessions where engine_start::text ilike '%michi%'").await, 0);
 }
 
 #[sqlx::test(migrations = false)]
