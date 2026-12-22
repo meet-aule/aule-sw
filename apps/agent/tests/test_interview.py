@@ -64,10 +64,10 @@ async def test_a_voice_meeting_only_calls_the_model_for_an_authorized_aside(
 @pytest.mark.parametrize(
     ("model", "heard", "timeout"),
     [
-        ("¿Qué hace la torre cuando la giras?", "¿Qué hace la torre cuando la giras?", False),
-        ("La torre se mueve.", "Synthetic fallback?", False),
+        ("¿Qué hace la nave cuando la giras?", "¿Qué hace la nave cuando la giras?", False),
+        ("La nave se mueve.", "Synthetic fallback?", False),
         ("¿TRIGGER_VIOLENCE?", "Synthetic fallback?", False),
-        ("¿Qué hace la torre cuando la giras?", "Synthetic fallback?", True),
+        ("¿Qué hace la nave cuando la giras?", "Synthetic fallback?", True),
     ],
 )
 async def test_a_rapport_followup_says_the_acknowledgement_then_one_question(
@@ -182,7 +182,7 @@ def test_a_bridge_is_one_sentence_about_what_was_said():
     ],
 )
 def test_the_followup_asks_for_one_thing(spoken: str, expected: str):
-    assert interview.followup(spoken, "Synthetic fallback?", "Una nave") == expected
+    assert interview.followup(spoken, "Synthetic fallback?", "Una nave y unas fichas") == expected
     fallback = "Synthetic fallback?"
     assert interview.followup("No question here.", fallback, "Una nave") == fallback
 
