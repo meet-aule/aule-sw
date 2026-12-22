@@ -180,6 +180,8 @@ async def test_a_meeting_goes_on_when_the_gate_is_unsure_twice(
     assert spoken.index(reply("clarify", "es")) < spoken.index("¿Qué te gusta dibujar?")
     assert [allowed for _, allowed in world.decided] == [False, False]
     assert not world.model_calls
+    # The pass is the worker's: the engine counts no skip of the student's.
+    assert world.platform.unheard == [True]
 
 
 def test_a_bridge_is_one_sentence_about_what_was_said():

@@ -43,6 +43,9 @@ pub(super) struct Common {
     pub lectores: Map<Vec<String>>,
     pub situaciones: Map<Lines>,
     pub pregunta_al_tutor: Vec<Question>,
+    /// Asked once the challenges are over, before the goodbye.
+    #[serde(default)]
+    pub cierre: Option<Parting>,
     #[serde(default)]
     comprobaciones: Vec<IntentExample>,
     pub resumen: Map<Summary>,
@@ -95,6 +98,21 @@ pub(super) struct Question {
     /// answer tells is heard with no line.
     #[serde(default)]
     pub una_vez: bool,
+}
+
+/// How the challenges felt, asked as a friend would after an exam, and what
+/// is said back before the goodbye. It is no question of the interview:
+/// nothing is kept of the answer.
+#[derive(Deserialize)]
+pub(super) struct Parting {
+    pub pregunta: Lines,
+    /// What the screen offers to tap.
+    #[serde(default)]
+    pub opciones: Vec<String>,
+    /// Said back to the first of these that the answer names.
+    pub respuestas: Vec<Question>,
+    /// Said back to any other answer.
+    pub otro: Lines,
 }
 
 #[derive(Deserialize)]
@@ -326,6 +344,15 @@ impl Program {
         }
         for question in &common.pregunta_al_tutor {
             self.check_lines(&question.decir)?;
+        }
+        if let Some(parting) = &common.cierre {
+            let said = parting.respuestas.iter().map(|reply| &reply.decir);
+            for lines in [&parting.pregunta, &parting.otro].into_iter().chain(said) {
+                self.check_lines(lines)?;
+            }
+            if !parting.opciones.is_empty() && crate::engine::choices(&parting.opciones).is_none() {
+                return Err("the choices of the closing question do not fit a screen".into());
+            }
         }
         for key in [
             "parar",

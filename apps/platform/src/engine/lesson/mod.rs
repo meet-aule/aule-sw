@@ -117,6 +117,7 @@ impl Reply {
                 lines: vec![],
                 converse: None,
                 board_help: None,
+                again: false,
                 closed: false,
                 awaits: None,
                 right: false,
