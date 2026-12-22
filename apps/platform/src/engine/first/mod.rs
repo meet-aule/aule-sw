@@ -632,7 +632,7 @@ impl<'a> Runner<'a> {
         // A request to repeat or a why inside a longer answer is part of what
         // it tells ("…me ayuda más que intentarlo otra vez", "para que…"),
         // unless the answer asks it ("¿por qué me preguntas eso?").
-        let intent = match common.intent(&text) {
+        let intent = match self.intent(raw, &text) {
             Some(key @ ("repite" | "por_que"))
                 if text.split_whitespace().count() > dialogue::ASIDE_WORDS
                     && !dialogue::asked(raw).iter().any(|q| common.recognizes(&normalizar(q), key)) =>
@@ -649,6 +649,12 @@ impl<'a> Runner<'a> {
             }
             intent => intent,
         };
+        // "No entendí tu pregunta, ¿qué quieres saber?" asks for the question
+        // in other words: what it tells says so, whatever it asks.
+        let intent = intent.or_else(|| {
+            (raw.contains(['?', '¿']) && common.whole(&normalizar(&dialogue::statement(raw)), "aclarar"))
+                .then_some("aclarar")
+        });
         // An answer to the model's question about a story, when it is one.
         let story = std::mem::take(&mut self.dialogue.following_up);
         if self.dialogue.closed {
@@ -749,7 +755,6 @@ impl<'a> Runner<'a> {
                 return out;
             }
             self.dialogue.short = true;
-            self.dialogue.active = None;
             self.dialogue.hurries = self.dialogue.hurries.saturating_add(1);
             if self.dialogue.hurries > 1 && self.progress.phase == Phase::Rapport {
                 // Asked again, the rapport is over.
@@ -757,7 +762,15 @@ impl<'a> Runner<'a> {
                 self.phase(Phase::T1);
             } else {
                 out.lines.push(self.line(&common.situaciones["empezar_ya"]));
+                // What the answer tells besides its hurry is still its
+                // answer ("me quedo con el mar, ¿y cuándo empezamos?").
+                let told = dialogue::statement(raw);
+                if self.reads(&told, None) {
+                    self.interview_answer(&mut out, &told, &normalizar(&told), None, None, false);
+                    return out;
+                }
             }
+            self.dialogue.active = None;
             self.next(&mut out, None);
             return out;
         }
@@ -880,8 +893,13 @@ impl<'a> Runner<'a> {
         }
         if let Some(reply) = to_tutor {
             out.lines.push(self.line(&reply.decir));
-            self.told_in_passing(&mut out, &told);
-            self.again(&mut out);
+            if named {
+                // The pet's name told with a question back ("es Nemo, ¿y tú
+                // tienes mascota?") is the answer.
+                self.interview_answer(&mut out, &told, &normalizar(&told), None, interpretation, false);
+            } else {
+                self.hear(&mut out, &told, followup);
+            }
             return out;
         }
         // A question about the options ("¿Minecraft cuenta como videojuego?")
@@ -911,13 +929,12 @@ impl<'a> Runner<'a> {
                 self.dialogue.remember_signal(&text, "por_que");
                 let line = if self.dialogue.signal("por_ques") { "turno_libre" } else { "por_que" };
                 out.lines.push(self.line(&common.situaciones[line]));
-                self.again(&mut out);
+                self.hear(&mut out, &told, followup);
             }
             Some("cuanto_falta") => {
                 self.dialogue.remember_signal(&text, "cuanto_falta");
                 out.lines.extend(self.how_long());
-                self.told_in_passing(&mut out, &told);
-                self.again(&mut out);
+                self.hear(&mut out, &told, followup);
             }
             Some("tarea_propia") => {
                 self.dialogue.remember_signal(&text, "tarea_propia");
@@ -944,12 +961,10 @@ impl<'a> Runner<'a> {
                         // A curious question is welcome and kept for another
                         // day, once in a meeting: the first meeting answers
                         // no question of knowledge and corrects nothing.
+                        // What the answer told with it is heard.
                         self.dialogue.curious = true;
                         out.lines.push(self.line(lines));
-                        if let Some(told) = &told {
-                            self.told_in_passing(&mut out, told);
-                        }
-                        self.again(&mut out);
+                        self.hear(&mut out, told.as_deref().unwrap_or_default(), followup);
                     } else if let Some(told) = told {
                         // Then what it tells is heard as any answer is.
                         self.interview_answer(&mut out, &told, &normalizar(&told), None, None, followup);
@@ -997,6 +1012,57 @@ impl<'a> Runner<'a> {
             _ => return None,
         };
         self.program.common.situaciones.get(key).map(|lines| self.line(lines))
+    }
+
+    /// The intent of an answer. Words to hurry that are an option of the
+    /// question asked ("tranquilas y al grano"), or that the end of a
+    /// sentence and the start of the next make ("…por dónde empezar. Ya
+    /// vi…"), ask for nothing: the answer is read past them.
+    fn intent(&self, raw: &str, text: &str) -> Option<&'static str> {
+        let common = &self.program.common;
+        let intent = common.intent(text);
+        if intent != Some("empezar_ya") {
+            return intent;
+        }
+        let slot = self.node().and_then(|node| self.program.slot(&node.llena));
+        let hurries = dialogue::sentences(raw).any(|sentence| {
+            let said = normalizar(sentence);
+            let said = match slot {
+                Some(slot) => slot.without_values(&said),
+                None => said,
+            };
+            common.recognizes(&said, "empezar_ya")
+        });
+        if hurries { intent } else { common.intent_past(text, intent) }
+    }
+
+    /// Hears what an answer told besides the question it asked, once that
+    /// question got its line. When it tells something (`dialogue::TOLD_WORDS`)
+    /// it is the answer to the pending question, though no word of the
+    /// program reads it; "no sé" or "paso" skip it. Else, and for a
+    /// permission, which must be explicit, the question is asked again.
+    fn hear(&mut self, out: &mut Turn, told: &str, followup: bool) {
+        let common = &self.program.common;
+        let text = normalizar(told);
+        let open = self
+            .node()
+            .and_then(|node| self.program.slot(&node.llena))
+            .is_some_and(|slot| slot.tipo != Kind::Nombre && !slot.permission());
+        match common.intent(&text) {
+            Some(skip @ ("no_sabe" | "paso")) if open => {
+                self.interview_answer(out, told, &text, Some(skip), None, false);
+            }
+            None if open
+                && common.tells(&text, dialogue::TOLD_WORDS)
+                && !common.recognizes(&text, "aclarar") =>
+            {
+                self.interview_answer(out, told, &text, None, None, followup);
+            }
+            _ => {
+                self.told_in_passing(out, told);
+                self.again(out);
+            }
+        }
     }
 
     /// What an answer that answers nothing asked told in passing ("¿y tú
@@ -1215,14 +1281,19 @@ impl<'a> Runner<'a> {
     /// is, or nothing (`dialogue::as_name`).
     fn heard_name(&self, raw: &str, heard: Option<&str>) -> Option<String> {
         let common = &self.program.common;
+        let told;
         let words: Vec<&str> = match heard {
             Some(heard) => heard.split_whitespace().collect(),
-            None => dialogue::name_in(
-                raw,
-                common.readers("nombre_antes"),
-                common.readers("muletillas"),
-                common.readers("no_es_nombre"),
-            )?,
+            None => {
+                // Of an answer that also asks something, what it tells.
+                told = dialogue::told_name(raw)?;
+                dialogue::name_in(
+                    &told,
+                    common.readers("nombre_antes"),
+                    common.readers("muletillas"),
+                    common.readers("no_es_nombre"),
+                )?
+            }
         };
         dialogue::as_name(&words, common.readers("titulos"), common)
     }

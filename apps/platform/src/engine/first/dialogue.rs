@@ -157,6 +157,9 @@ pub(super) const STORY_WORDS: usize = 5;
 /// The fewest words of a question asked to the tutor: "¿sabes?" or "¿en
 /// serio?" said on the way ask nothing.
 pub(super) const QUESTION_WORDS: usize = 3;
+/// The fewest words an answer tells, besides a question it asks, to be heard
+/// as the answer: "y tú" or "jaja" before a question tell nothing.
+pub(super) const TOLD_WORDS: usize = 3;
 /// The most words of an answer that asks to repeat or why by a phrase inside
 /// it: "creo que una pista me ayuda más que intentarlo otra vez" tells.
 pub(super) const ASIDE_WORDS: usize = 6;
@@ -218,6 +221,12 @@ pub(super) fn asked(raw: &str) -> Vec<String> {
 /// (`QUESTION_WORDS`), not a tag said on the way ("¿sabes?").
 pub(super) fn questions(raw: &str) -> bool {
     asked(raw).iter().any(|q| normalizar(q).split_whitespace().count() >= QUESTION_WORDS)
+}
+
+/// The sentences of an answer: a reader's phrase is said within one, never
+/// by the end of one and the start of the next ("…por dónde empezar. Ya vi…").
+pub(super) fn sentences(raw: &str) -> impl Iterator<Item = &str> {
+    raw.split(['.', '!', '?', ';', '\n', '¿', '¡', '…']).filter(|s| s.chars().any(char::is_alphanumeric))
 }
 
 /// The clauses of an answer, each with the mark that ends it.
@@ -472,18 +481,42 @@ const NAME_FALSE: &str = "The child gives no name: says they do not know, that i
      animal, asks something back, or talks about something else.";
 const WORDS_INSTRUCTIONS: &str = "Which words of `answer` are the pet's name?";
 
+/// Whether an answer is longer than one whose every span is an option.
+fn long_answer(raw: &str) -> bool {
+    raw.split_whitespace().filter(|token| token.chars().any(char::is_alphabetic)).count() > NAME_ANSWER_WORDS
+}
+
 /// Every run of one or two words of the answer that could be a name, as the
 /// child said them, once each and in the order said. Jev picks among them, so
-/// it never writes a name: it can only point at the child's own words.
+/// it never writes a name: it can only point at the child's own words. Of a
+/// long answer, only the words written as a name inside a sentence ("mi
+/// mascota es Nemo, un pez, y mi hermano…"): a capital that begins none.
 pub(super) fn name_candidates(raw: &str) -> Vec<String> {
+    if long_answer(raw) {
+        let mut seen = BTreeSet::new();
+        let mut candidates = Vec::new();
+        let mut begins = true;
+        for token in raw.split_whitespace() {
+            let word = token.trim_matches(|c: char| !c.is_alphabetic());
+            if word.is_empty() {
+                continue;
+            }
+            if !begins
+                && word.chars().next().is_some_and(char::is_uppercase)
+                && name_shaped(&[word])
+                && seen.insert(normalizar(word))
+            {
+                candidates.push(word.to_string());
+            }
+            begins = token.ends_with(['.', '!', '?', '…']);
+        }
+        return candidates;
+    }
     let words: Vec<&str> = raw
         .split_whitespace()
         .map(|token| token.trim_matches(|c: char| !c.is_alphabetic()))
         .filter(|word| !word.is_empty())
         .collect();
-    if words.len() > NAME_ANSWER_WORDS {
-        return Vec::new();
-    }
     let mut seen = BTreeSet::new();
     let mut candidates = Vec::new();
     for length in 1..=2 {
@@ -497,19 +530,29 @@ pub(super) fn name_candidates(raw: &str) -> Vec<String> {
 }
 
 /// Jev's reading of the pet's name (`name_request`, `read_name`), or `None`
-/// when Jev is off, late or gives no answer of this question's. An answer
-/// shaped like an address, a number or a question is not sent.
+/// when Jev is off, late or gives no answer of this question's. Of an answer
+/// that also asks something, what it tells is sent ("es Nemo, ¿y tú tienes
+/// mascota?"); one shaped like an address or a number, or that only asks, is
+/// not sent. A long answer with nothing written as a name is left to the
+/// program's words.
 pub(super) async fn name_by_jev(intents: &Intents, asked: &str, raw: &str) -> Option<Option<String>> {
     let jev = intents.jev.as_ref()?;
-    if raw.contains(['?', '¿', '@', ':', '/']) || raw.chars().any(char::is_numeric) {
-        return None;
-    }
-    let candidates = name_candidates(raw);
+    let told = told_name(raw)?;
+    let candidates = name_candidates(&told);
     if candidates.is_empty() {
-        return Some(None);
+        return (!long_answer(&told)).then_some(None);
     }
-    let result = jev.ask(&name_request(asked, raw, &candidates)).await.ok()?;
+    let result = jev.ask(&name_request(asked, &told, &candidates)).await.ok()?;
     read_name(&result, &candidates)
+}
+
+/// What an answer to the pet's name tells, for its readers: the answer, or
+/// its part that asks nothing. None for an address, a number or a question
+/// alone ("¿Galleta?").
+pub(super) fn told_name(raw: &str) -> Option<String> {
+    let told = if raw.contains(['?', '¿']) { statement(raw) } else { raw.to_string() };
+    let unreadable = told.contains(['@', ':', '/']) || told.chars().any(char::is_numeric);
+    (!unreadable && told.chars().any(char::is_alphabetic)).then_some(told)
 }
 
 /// Options in the order given: a JSON object of the platform's would sort
@@ -888,6 +931,12 @@ impl Common {
     }
 
     pub fn intent(&self, text: &str) -> Option<&'static str> {
+        self.intent_past(text, None)
+    }
+
+    /// The intent of an answer, read past one it only seems to have (`not`):
+    /// what its other words say, in the same order.
+    pub fn intent_past(&self, text: &str, not: Option<&str>) -> Option<&'static str> {
         if self.exact(text, "seguir_exacto") {
             return Some("repite");
         }
@@ -930,7 +979,35 @@ impl Common {
             "incomodo",
         ]
         .into_iter()
+        .filter(|key| Some(*key) != not)
         .find(|key| if scoped.contains(key) { self.whole(text, key) } else { self.recognizes(text, key) })
+    }
+
+    /// Whether an answer tells something by itself: at least `least` words
+    /// besides courtesies, fillers, yeses and the words of a question
+    /// ("jaja", "y tú").
+    pub fn tells(&self, text: &str, least: usize) -> bool {
+        let words: Vec<&str> = text.split_whitespace().collect();
+        let mut covered = vec![false; words.len()];
+        for key in ["cortesia", "muletillas", "si", "pregunta"] {
+            self.marks(&words, key, false, false, &mut covered);
+        }
+        covered.iter().filter(|c| !**c).count() >= least
+    }
+
+    /// Whether a value's words come as what the student prefers, with the
+    /// words of the answer `before` them (`readable`): their part of the
+    /// answer, from the last mark or "pero", begins with a phrase of
+    /// `prefiere`, or has one word before it ("…me aburren. Mejor problemas",
+    /// "pero yo prefiero las series"). "Me va mejor en geometría" prefers
+    /// nothing: its "mejor" tells how it goes.
+    pub fn prefers(&self, before: &[&str]) -> bool {
+        let start = before
+            .iter()
+            .rposition(|word| matches!(*word, "." | ",") || self.has_word(word, "contraste"))
+            .map_or(0, |at| at + 1);
+        let part = &before[start..];
+        self.begins(part, "prefiere") || (part.len() > 1 && self.begins(&part[1..], "prefiere"))
     }
 
     /// Whether a value's words, with the words of the answer `before` and
@@ -1304,21 +1381,24 @@ impl Slot {
                         !screen || !common.not_own(&tokens[..first], &tokens[last + 1..])
                     });
                 if let Some(start) = start {
-                    matches.push((key.len(), start, &value.id));
+                    let chosen = common.prefers(&tokens[..at_word[start]]);
+                    matches.push((key.len(), start, &value.id, chosen));
                 }
             }
         }
         // A word inside a longer phrase that was found is that phrase:
         // "jugar fútbol" is football, not games.
         let spans: Vec<(usize, usize)> =
-            matches.iter().map(|&(length, start, _)| (start, start + length)).collect();
-        matches.retain(|&(length, start, _)| {
+            matches.iter().map(|&(length, start, _, _)| (start, start + length)).collect();
+        matches.retain(|&(length, start, _, _)| {
             !spans.iter().any(|&(from, to)| to - from > length && from <= start && start + length <= to)
         });
-        // What was named first comes first: "la playa con mi familia" is the beach.
-        matches.sort_by_key(|&(length, start, _)| (start, std::cmp::Reverse(length)));
+        // What the student says they prefer comes first ("las fracciones me
+        // aburren, mejor problemas" is problems); else what was named first:
+        // "la playa con mi familia" is the beach.
+        matches.sort_by_key(|&(length, start, _, chosen)| (!chosen, start, std::cmp::Reverse(length)));
         let mut found: Vec<String> = Vec::new();
-        for (_, _, id) in matches {
+        for (_, _, id, _) in matches {
             if !found.contains(id) {
                 found.push(id.clone());
             }
@@ -1341,6 +1421,19 @@ impl Slot {
         }
         found.truncate(1);
         found
+    }
+
+    /// Normalized `text` without the words of this slot's values: what an
+    /// answer says besides the options it names.
+    pub fn without_values(&self, text: &str) -> String {
+        let rest = self
+            .valores
+            .iter()
+            .flat_map(|value| &value.palabras)
+            .fold(format!(" {text} "), |rest, phrase| {
+                rest.replace(&format!(" {} ", normalizar(phrase)), " | ")
+            });
+        rest.trim().to_string()
     }
 
     /// Whether the answer names a value in words with a negation ("no tengo
@@ -1774,6 +1867,58 @@ mod tests {
         ] {
             assert_eq!(read(said).as_deref(), name, "{said}");
         }
+    }
+
+    #[test]
+    fn a_name_is_read_in_what_an_answer_tells_and_in_a_long_one_where_written_as_one() {
+        assert_eq!(told_name("Es Galleta, ¿y tú tienes mascota?").as_deref(), Some("Es Galleta,"));
+        assert_eq!(told_name("se llama Galleta").as_deref(), Some("se llama Galleta"));
+        // A question alone, a number or an address tells no name.
+        for said in ["¿Galleta?", "Rex 2", "es galleta@correo, ¿y tú?"] {
+            assert_eq!(told_name(said), None, "{said}");
+        }
+        // Of a long answer, the words written as a name inside a sentence.
+        let long = "Mi mascota es Galleta, un pez. Jaja y mi hermano ya gritó otra vez desde su cuarto";
+        assert_eq!(name_candidates(long), ["Galleta"]);
+    }
+
+    #[test]
+    fn what_the_student_prefers_is_the_answer_though_named_second() {
+        let mut common = readers();
+        common.lectores.insert("contraste".into(), vec!["pero".into()]);
+        common.lectores.insert("prefiere".into(), vec!["mejor".into(), "prefiero".into()]);
+        let read = |slot: &Slot, said: &str| slot.by_words(&readable(said), false, &common);
+        let topics = slot(
+            "opcion",
+            json!([
+                value("fractions", &["fracciones"]),
+                value("problems", &["problemas"]),
+                value("geometry", &["geometria"])
+            ]),
+        );
+        let said = "las fracciones me aburren. Mejor problemas, pero que no sean largos";
+        assert_eq!(read(&topics, said), ["problems"]);
+        assert_eq!(read(&topics, "fracciones, pero yo prefiero problemas"), ["problems"]);
+        // Without a preference, what is named first.
+        assert_eq!(read(&topics, "fracciones y problemas"), ["fractions"]);
+        // "Mejor" that tells how it goes prefers nothing.
+        assert_eq!(read(&topics, "las fracciones, me va mejor en geometría"), ["fractions"]);
+    }
+
+    #[test]
+    fn an_answer_tells_something_besides_courtesies_and_the_words_of_a_question() {
+        let mut common = readers();
+        common.lectores.insert("pregunta".into(), vec!["y tu".into()]);
+        assert!(common.tells("aprendi a patinar", TOLD_WORDS));
+        for said in ["", "jaja", "y tu", "jaja bueno y tu", "eh pues gracias"] {
+            assert!(!common.tells(said, TOLD_WORDS), "{said}");
+        }
+        // Read past a hurry it only seems to have, the answer says what else it says.
+        assert_eq!(common.intent("perder tiempo otra vez"), Some("empezar_ya"));
+        assert_eq!(common.intent_past("perder tiempo otra vez", Some("empezar_ya")), Some("repite"));
+        // The words of a slot's values are no part of what else it says.
+        let pace = slot("opcion", json!([value("calm", &["tranquilas", "al grano"])]));
+        assert_eq!(pace.without_values("prefiero tranquilas y al grano"), "prefiero | y |");
     }
 
     #[test]
