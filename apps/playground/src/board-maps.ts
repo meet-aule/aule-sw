@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { Maps } from "../web/src/visuals/map.ts";
+import type { Maps } from "../web/src/visuals/maps.ts";
 
 /** What the page draws maps from, without the reviewed routes; null when the package has none. */
 export function readBoardMaps(directory: string): Maps | null {

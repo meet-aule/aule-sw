@@ -5,7 +5,7 @@ import { test } from "node:test";
 import type { Visual } from "../web/src/board-types.ts";
 import { readBoardMaps } from "../src/board-maps.ts";
 import { renderVisual } from "../web/src/visuals.ts";
-import { setMaps } from "../web/src/visuals/map.ts";
+import { setMaps } from "../web/src/visuals/maps.ts";
 import { MAPS } from "./support/maps.ts";
 
 type Map = Visual<"map">;

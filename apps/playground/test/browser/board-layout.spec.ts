@@ -12,10 +12,13 @@ import { createRequire } from "node:module";
 import { expect, test } from "@playwright/test";
 
 import { drawings, mustPart, random, readable } from "../support/board-cases.ts";
+import { MAPS } from "../support/maps.ts";
 
 const { renderVisual } = createRequire(import.meta.url)("../../web/src/visuals.ts") as {
   renderVisual(visual: unknown, board?: unknown, language?: string): string;
 };
+// The drawings' own instance of the maps, which is not the one an import gives here.
+(createRequire(import.meta.url)("../../web/src/visuals/maps.ts") as { setMaps: (maps: unknown) => void }).setMaps(MAPS);
 const { TYPE } = createRequire(import.meta.url)("../../web/src/board-svg.ts") as { TYPE: { min: number; floor: number } };
 const inter = readFileSync(new URL("../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2", import.meta.url));
 

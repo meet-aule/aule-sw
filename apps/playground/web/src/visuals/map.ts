@@ -10,6 +10,7 @@ import type { Visual } from "../board-types.ts";
 import { wordsIn } from "../i18n.ts";
 import { fitted, GREY, H, INK, rounded, SPACE, STROKE, text, textWidth, TYPE, W } from "./design.ts";
 import { marker, MARKER_RADIUS } from "./label-image.ts";
+import { boardMaps, type Maps } from "./maps.ts";
 import { named } from "./reveal.ts";
 import type { Frame } from "./types.ts";
 
@@ -25,27 +26,6 @@ const ROUTE = 2.5;
 // air round them, and never fewer than this from south to north.
 const AIR = 3;
 const LEAST_SPAN = 16;
-
-/** What the page needs of the content's maps: all but the reviewed routes, which are the tutor's. */
-export type Maps = {
-  maps: Partial<Record<Visual<"map">["map"], { es: string; en: string; frame: [number, number, number, number]; outline: string }>>;
-  places: { es: string; en: string; at: [number, number] }[];
-  countries: [string, string, number, number, number][];
-  outlines: Record<string, { grid: number; path: string; highlight?: string }>;
-};
-
-let maps: Maps | null = null;
-export const setMaps = (loaded: Maps | null) => { maps = loaded; };
-export const hasMaps = () => maps !== null;
-
-/** Asks the server for the maps, once. Without them the lesson goes on, and the tutor is told so. */
-export async function loadMaps() {
-  if (maps) return;
-  try {
-    const response = await fetch("/board-maps.json");
-    if (response.ok) setMaps(await response.json() as Maps | null);
-  } catch { /* Asked again in the next session. */ }
-}
 
 type Place = { name: string; longitude: number; latitude: number };
 type Bounds = { west: number; south: number; east: number; north: number };
@@ -116,9 +96,10 @@ function ringsOf(dots: Point[], route: boolean, box: { left: number; top: number
 }
 
 export function map(v: Visual<"map">, { top, language }: Frame) {
+  const maps = boardMaps();
   const chosen = maps?.maps[v.map], outline = chosen && maps?.outlines[chosen.outline];
   if (!maps || !outline) throw new Error("map: not among the maps this page has");
-  const places = (v.places ?? []).map((name) => found(maps!.places, name, language));
+  const places = (v.places ?? []).map((name) => found(maps.places, name, language));
   const listed = v.hideNames ? [] : places;
   const world = v.map === "world";
   // The names go beside a tall map, and under the world's.

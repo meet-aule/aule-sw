@@ -12,7 +12,7 @@ import { LobbyEntry, connectFromLobby } from "./lobby-entry.ts";
 import { firstRun, openedSession, purposeAsked, sessionRequest } from "./home.ts";
 import { addressFor, back, current, getAccount, go, goStep, leaveScreen, need, onAccount, onHide, onShow, onStep, readdress, sessionAddress } from "./screens.ts";
 import { TOPIC as VISUAL_TOPIC, renderVisual, selectVisualPart } from "./visuals.ts";
-import { loadMaps } from "./visuals/map.ts";
+import { loadMaps } from "./visuals/maps.ts";
 import { mountControls } from "./visuals/tools.ts";
 import { setupBoardFocus } from "./board-focus.ts";
 import { setupBoardDock } from "./board-dock.ts";
