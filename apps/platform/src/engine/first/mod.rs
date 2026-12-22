@@ -1610,7 +1610,11 @@ impl<'a> Runner<'a> {
         // the student's answer, when it reads as one and asks nothing about
         // the words of the challenge.
         let marked = raw.contains(['?', '¿']);
-        let tentative = (intent.is_none() && marked && !item.chooses() && !common.inquires(&normalizar(raw)))
+        // More words ask about a challenge than about the interviews
+        // (`duda_reto`): "¿cuánto era?", "qué hay que hacer".
+        let text = normalizar(raw);
+        let inquires = common.inquires(&text) || common.recognizes(&text, "duda_reto");
+        let tentative = (intent.is_none() && marked && !item.chooses() && !inquires)
             .then(|| item.grade(&raw.replace(['?', '¿'], " "), common))
             .flatten()
             .or_else(|| {
@@ -1628,9 +1632,8 @@ impl<'a> Runner<'a> {
             });
         // A question about a challenge is heard, and not answered: nothing is
         // explained during the challenges, and "no sé" or "paso" are answers.
-        let asks = tentative.is_none()
-            && (intent == Some("aclarar")
-                || (intent.is_none() && (raw.contains(['?', '¿']) || common.inquires(&normalizar(raw)))));
+        let asks =
+            tentative.is_none() && (intent == Some("aclarar") || (intent.is_none() && (marked || inquires)));
         if asks
             && self.dialogue.repeats < 2
             && let Some(lines) = test.lineas.get("pregunta")

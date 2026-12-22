@@ -860,6 +860,9 @@ async fn an_answer_to_a_challenge_is_heard_among_other_words(pool: PgPool) {
 /// `natural`, with the lines for a question about a challenge.
 fn doubtful(file: &str, doc: &mut Value) {
     natural(file, doc);
+    if file == "programa.json" {
+        doc["lectores"]["duda_reto"] = json!(["cuánto era"]);
+    }
     if file == "t2/pruebas.json" {
         doc["lineas"]["pregunta"] = lines("pregunta");
         doc["lineas"]["pregunta_otra"] = lines("pregunta_otra");
@@ -882,7 +885,7 @@ async fn a_question_about_a_challenge_keeps_it_open_and_is_no_answer(pool: PgPoo
     // again, the second time with the words for it.
     let first = said_in(&pupil.says(json!({"said":"¿y eso cómo se cuenta?"})).await);
     assert!(first.starts_with("pregunta | "), "{first}");
-    let second = said_in(&pupil.says(json!({"said":"pero que es eso"})).await);
+    let second = said_in(&pupil.says(json!({"said":"cuánto era, 8"})).await);
     assert!(second.starts_with("pregunta_otra | "), "{second}");
     assert_eq!(card, pupil.step().await["card"]);
     // Their answer is then graded like any other.
