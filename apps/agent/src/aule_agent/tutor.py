@@ -1640,7 +1640,10 @@ class Tutor(Agent):
                             )
                         if change:
                             return await self._board_step(
-                                turn, {"kind": "board_step", "change": change}, asked_whole=True
+                                turn,
+                                {"kind": "board_step", "change": change},
+                                asked_whole=True,
+                                labelled=board.writes_its_fraction(raw_arguments),
                             )
 
                     async def guarded(visual: dict) -> bool | None:
@@ -1975,7 +1978,12 @@ class Tutor(Agent):
             logger.info("exercise before cleared from the board")
 
     async def _board_step(
-        self, turn: _Turn, arguments: dict[str, object], *, asked_whole: bool = False
+        self,
+        turn: _Turn,
+        arguments: dict[str, object],
+        *,
+        asked_whole: bool = False,
+        labelled: bool = False,
     ) -> str:
         wait = "Keep the visible drawing. Ask one question and wait for the learner."
         if turn is not self._turn or turn.board_interrupted or turn.board_used or not turn.passed:
@@ -2023,6 +2031,8 @@ class Tutor(Agent):
             return wait
         assert isinstance(step, dict)
         change = {"scene": scene, "keepPoint": step["action"] in ("mark", "add_bar")}
+        if labelled:
+            change["labelled"] = True
         # The tutor's own next step gives way to a part the student points at: the tutor
         # hears which one. A drawing asked for whole does not depend on it, and goes again.
         for _ in range(board.TRIES if asked_whole else 1):

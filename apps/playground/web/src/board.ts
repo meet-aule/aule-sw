@@ -24,7 +24,7 @@ interface BoardControls {
 }
 
 type BoardRequest = {
-  read?: boolean; expect?: string; scene?: BoardScene; keepPoint?: boolean; replace?: Visual; clear?: boolean;
+  read?: boolean; expect?: string; scene?: BoardScene; keepPoint?: boolean; labelled?: boolean; replace?: Visual; clear?: boolean;
   refused?: { revision: string; reason: string };
 };
 type Drawing = { visual: Visual | null; scene: BoardScene | null; point: string | null };
@@ -181,7 +181,7 @@ export class Board {
       return { applied: true, view: this.view() };
     }
     const scene = message.scene;
-    const visual = visualOf(scene, message.keepPoint ? this.#drawing.visual : null);
+    const visual = visualOf(scene, message.keepPoint ? this.#drawing.visual : null, message.labelled === true);
     if (!scene || !visual) return { applied: false, view: this.view() };
     const point = message.keepPoint ? this.#drawing.point : null;
     const drawParts = changedDiagramParts(scene, this.#drawing.scene);
