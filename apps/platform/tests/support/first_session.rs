@@ -209,7 +209,15 @@ async fn setup_with(pool: PgPool, memory: bool, change: impl FnMut(&str, &mut Va
 }
 
 async fn start<'a>(app: &'a App, child: &str) -> (Pupil<'a>, Value) {
-    let body = json!({"child_id":child,"audience":"child","progressive_board":true});
+    start_with(app, child, Value::Null).await
+}
+
+/// A student's session, asked for with `objective` when it is not null.
+async fn start_with<'a>(app: &'a App, child: &str, objective: Value) -> (Pupil<'a>, Value) {
+    let mut body = json!({"child_id":child,"audience":"child","progressive_board":true});
+    if !objective.is_null() {
+        body["objective"] = objective;
+    }
     let (status, session) = app.admin(Method::POST, "/v1/sessions", Some(body)).await;
     assert_eq!(status, StatusCode::CREATED, "{session}");
     assert_eq!(session["engine"], true);
@@ -420,8 +428,18 @@ async fn each_fact_is_embedded_once_and_names_and_words_never_reach_progress(poo
         app.count("select count(*) from memories where embedding is not null and kind='preference'").await,
         2
     );
+    // Never what was said. Under the family's consent the answers ride only in
+    // what a later room of the unfinished meeting takes up.
     assert_eq!(
-        app.count("select count(*) from sessions where engine_start::text ~* 'cuarzo|mica|mateo'").await,
+        app.count("select count(*) from sessions where engine_start::text ~* 'cuarzo|mateo'").await,
+        0
+    );
+    assert_eq!(
+        app.count(
+            "select count(*) from sessions
+             where (engine_start #- '{first_session,interview,kept}')::text ~* 'mica'"
+        )
+        .await,
         0
     );
     let (resumed, _) = start(&app, &child).await;
@@ -433,8 +451,190 @@ async fn each_fact_is_embedded_once_and_names_and_words_never_reach_progress(poo
     resumed.says(json!({"said":"ocho"})).await;
     finish(&resumed).await;
     assert_eq!(app.count("select count(*) from attempts").await, 2);
+    assert_eq!(app.count("select count(*) from sessions where engine_start::text ~* 'mica'").await, 1);
     app.consent(&child, "memory", false).await;
     assert_eq!(app.count("select count(*) from memories").await, 0);
+    assert_eq!(app.count("select count(*) from sessions where engine_start::text ~* 'mica'").await, 0);
+}
+
+/// A program that says how a later room takes a meeting up (`retoma`, in
+/// the program and in the challenges' lines), with a second rapport question
+/// that depends on the first answer.
+fn takes_up(file: &str, doc: &mut Value) {
+    match file {
+        "programa.json" => doc["situaciones"]["retoma"] = lines("retoma"),
+        "t2/pruebas.json" => doc["lineas"]["retoma"] = lines("retoma retos"),
+        "rapport.json" => {
+            doc["casillas"].as_array_mut().unwrap().push(json!({"id":"pebble","tipo":"opcion","valores":[
+                {"id":"round","dice":"round","significa":"Round","palabras":["redonda"]},
+                {"id":"flat","dice":"flat","significa":"Flat","palabras":["plana"]}
+            ]}));
+            doc["nodos"].as_array_mut().unwrap().push(json!({"id":"pebble","llena":"pebble",
+                "cuando":{"todas":[{"casilla":"pebble","estado":"desconocida"},{"casilla":"stone","contiene":"mica"}]},
+                "prioridad":2,"pregunta":lines("pebble?"),
+                "opciones":{"6_17":[{"texto":"Round","valor":"round"},{"texto":"Flat","valor":"flat"}]}}));
+        }
+        _ => {}
+    }
+}
+
+/// What a guardian's app reads of how the child's first meeting stands.
+async fn first_status(app: &App, child: &str) -> Value {
+    app.admin(Method::GET, &format!("/v1/children/{child}"), None).await.1["first_session"]["status"].clone()
+}
+
+/// How many rows of the room hold `pattern` anywhere in their progress.
+async fn holding(app: &App, room: &Pupil<'_>, pattern: &str) -> i64 {
+    sqlx::query_scalar("select count(*) from sessions where id::text = $1 and engine_start::text ilike $2")
+        .bind(&room.session)
+        .bind(format!("%{pattern}%"))
+        .fetch_one(&app.state.pool)
+        .await
+        .unwrap()
+}
+
+/// Answers every challenge right until the meeting closes.
+async fn through_the_challenges(pupil: &Pupil<'_>) {
+    for _ in 0..16 {
+        assert_eq!(pupil.step().await["stage"], "t2");
+        if pupil.says(json!({"said":"ocho"})).await["closed"] == true {
+            return;
+        }
+    }
+    panic!("the challenges did not close");
+}
+
+/// The family is told once, about the whole meeting.
+async fn summaries(app: &App) -> i64 {
+    app.deliver_events().await;
+    let reviews = app.count("select count(*) from session_reviews").await;
+    assert_eq!(app.count("select count(*) from notices where kind = 'session_summary'").await, reviews);
+    reviews
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_meeting_cut_in_its_rapport_goes_on_at_its_next_question_with_what_the_family_allows(pool: PgPool) {
+    let (app, child) = setup_with(pool, true, |file, doc| {
+        named_pet(file, doc);
+        takes_up(file, doc);
+    })
+    .await;
+    assert_eq!(first_status(&app, &child).await, "not_started");
+    let (first, opening) = start(&app, &child).await;
+    assert_eq!(said_in(&opening), "Synthetic AI | Intro | recuerdo | Name?");
+    pupil_names_galleta(&app, &first).await;
+    assert_eq!(said_in(&first.says(json!({"said":"mica"})).await), "neutro | pebble?");
+    finish(&first).await;
+    // A cut leaves the meeting in progress, and the family waits for its summary.
+    assert_eq!(first_status(&app, &child).await, "in_progress");
+    assert_eq!(summaries(&app).await, 0);
+    assert_eq!(holding(&app, &first, "galleta").await, 1);
+
+    // The next room goes on at the next unanswered question, the pet's name and the answers taken up.
+    let (second, opening) = start(&app, &child).await;
+    assert_eq!(said_in(&opening), "Synthetic AI | Intro | recuerdo | retoma | pebble?");
+    assert_eq!((holding(&app, &first, "galleta").await, holding(&app, &second, "galleta").await), (0, 1));
+    assert_eq!(said_in(&second.says(json!({"said":"Round"})).await), "neutro | rapport_a_t1 | tile?");
+    assert_eq!(said_in(&second.says(json!({"said":"mica"})).await), "neutro | t1_a_t2 | entrada | continuar");
+    second.says(json!({"said":"sí"})).await;
+    let statement = second.step().await["card"]["statement"].as_str().unwrap().to_string();
+    assert!(statement.starts_with("Galleta A P4 red nucleo"), "{statement}");
+    through_the_challenges(&second).await;
+    finish(&second).await;
+    assert_eq!(first_status(&app, &child).await, "finished");
+    assert_eq!(summaries(&app).await, 1);
+    // Once the meeting ends no row keeps the answers, and the name is one memory.
+    assert_eq!(
+        app.count("select count(*) from sessions where engine_start::text ilike '%galleta%'").await,
+        0
+    );
+    assert_eq!(app.count("select count(*) from memories where content = 'Pet Galleta.'").await, 1);
+}
+
+/// The first room names the pet, and its name reads fine.
+async fn pupil_names_galleta(app: &App, pupil: &Pupil<'_>) {
+    assert_eq!(said_in(&pupil.says(json!({"said":"Se llama galleta"})).await), "Nice! | stone?");
+    wait_for_name(app, "select count(*) from session_engine_inputs where input->>'name_checked' = 'fine'")
+        .await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn without_consent_a_later_room_knows_what_was_answered_not_the_answers(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, takes_up).await;
+    let (first, _) = start(&app, &child).await;
+    assert_eq!(said_in(&first.says(json!({"said":"mica"})).await), "neutro | pebble?");
+    finish(&first).await;
+    assert_eq!(holding(&app, &first, "\"mica\"").await, 0);
+    // Cut in the rapport: what depended on the answer is not asked, and nothing is asked twice.
+    let (second, opening) = start(&app, &child).await;
+    assert_eq!(said_in(&opening), "Synthetic AI | Intro | retoma | rapport_a_t1 | tile?");
+    finish(&second).await;
+    // Cut in T1, before its question was answered: it is asked again.
+    let (third, opening) = start(&app, &child).await;
+    assert_eq!(said_in(&opening), "Synthetic AI | Intro | retoma | tile?");
+    assert_eq!(said_in(&third.says(json!({"said":"mica"})).await), "neutro | t1_a_t2 | entrada | continuar");
+    third.says(json!({"said":"sí"})).await;
+    assert_eq!(third.step().await["stage"], "t2");
+    assert_eq!(
+        app.count("select count(*) from sessions where engine_start::text ~* '\"(mica|quartz)\"'").await,
+        0
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_meeting_cut_during_the_challenges_asks_to_go_on_and_tells_the_family_once(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, takes_up).await;
+    let (first, _) = start(&app, &child).await;
+    assert_eq!(said_in(&first.says(json!({"said":"First"})).await), "neutro | rapport_a_t1 | tile?");
+    first.says(json!({"said":"mica"})).await;
+    first.says(json!({"said":"sí"})).await;
+    for _ in 0..2 {
+        first.says(json!({"said":"ocho"})).await;
+    }
+    finish(&first).await;
+    assert_eq!(summaries(&app).await, 0);
+
+    // The options were said in the introduction: the challenges are not introduced again.
+    let (second, opening) = start(&app, &child).await;
+    assert_eq!(said_in(&opening), "Synthetic AI | Intro | retoma | retoma retos");
+    assert_eq!(second.step().await["stage"], "ready");
+    assert_eq!(second.step().await["choices"]["options"], json!(["sí", "no"]));
+    assert_eq!(said_in(&second.says(json!({"said":"no se oye"})).await), "repite | retoma retos");
+    let (_, rejoin) = app.call(Method::GET, "/v1/agent/session", Some(&second.token), None).await;
+    assert_eq!(said_in(&rejoin["script"]), "vuelve | retoma retos");
+    second.says(json!({"said":"sí"})).await;
+    through_the_challenges(&second).await;
+    finish(&second).await;
+    assert_eq!(summaries(&app).await, 1);
+    assert_eq!(app.count("select count(*) from attempts where correct").await, 16);
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_unfinished_first_meeting_comes_before_an_objective(pool: PgPool) {
+    // The program as production has it before `retoma`: the meeting is taken up all the same.
+    let (app, child) = setup(pool, false).await;
+    let (first, _) = start(&app, &child).await;
+    first.says(json!({"said":"First"})).await;
+    finish(&first).await;
+    let homework = json!({"kind":"homework","subject":"matematica","topic":"Fracciones","due":null});
+    let (second, opening) = start_with(&app, &child, homework.clone()).await;
+    assert_eq!(said_in(&opening), "Synthetic AI | Intro | tile?");
+    second.says(json!({"said":"mica"})).await;
+    second.says(json!({"said":"sí"})).await;
+    second.says(json!({"said":"ocho"})).await;
+    finish(&second).await;
+    assert_eq!(first_status(&app, &child).await, "in_progress");
+    let (third, opening) = start_with(&app, &child, homework.clone()).await;
+    assert_eq!(said_in(&opening), "Synthetic AI | Intro | entrada | continuar");
+    third.says(json!({"said":"sí"})).await;
+    through_the_challenges(&third).await;
+    finish(&third).await;
+    assert_eq!(first_status(&app, &child).await, "finished");
+    assert_eq!(summaries(&app).await, 1);
+    // A finished meeting no longer comes first.
+    let body = json!({"child_id":child,"audience":"child","objective":homework});
+    let (_, ordinary) = app.admin(Method::POST, "/v1/sessions", Some(body)).await;
+    assert_eq!(ordinary["engine"], false);
 }
 
 #[sqlx::test(migrations = false)]
@@ -679,8 +879,13 @@ async fn the_pet_is_named_once_its_name_reads_fine_and_memory_needs_only_the_fam
     pupil.says(json!({"said":"sí"})).await;
     let statement = pupil.step().await["card"]["statement"].as_str().unwrap().to_string();
     assert!(statement.starts_with("Galleta A P4 red nucleo"), "{statement}");
+    // Only in what a later room of this unfinished meeting may take up.
     assert_eq!(
-        app.count("select count(*) from sessions where engine_start::text ilike '%galleta%'").await,
+        app.count(
+            "select count(*) from sessions
+             where (engine_start #- '{first_session,interview,kept}')::text ilike '%galleta%'"
+        )
+        .await,
         0
     );
     finish(&pupil).await;

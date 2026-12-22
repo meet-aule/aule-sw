@@ -38,6 +38,28 @@ impl Program {
                 }
             }
         }
+        // A room that takes up an unfinished meeting opens in the phase where
+        // the last one stopped, with the program's lines for it.
+        if let Some(grade) = self.test.tabla_por_grado.keys().next() {
+            for age in [7, 10, 15] {
+                for (phase, name) in [(Phase::Rapport, "rapport"), (Phase::T1, "t1"), (Phase::Ready, "ready")]
+                {
+                    let mut progress = Progress::new(self, grade, Some(age), 401, Form::A);
+                    progress.phase = phase;
+                    progress.resumed = Some(phase);
+                    let mut runner = Runner {
+                        program: self,
+                        progress,
+                        dialogue: Dialogue::default(),
+                        name: "",
+                        now: crate::when::now(),
+                        elapsed: 0,
+                    };
+                    check_reply(&runner.opening())
+                        .map_err(|why| format!("age {age} resumed in {name}: {why}"))?;
+                }
+            }
+        }
         Ok(count)
     }
 }

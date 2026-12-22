@@ -3,7 +3,7 @@ import { StudentSketch } from "../../components/StudentSketch.tsx";
 import { FamilyIcon as Icon } from "../../components/FamilyIcon.tsx";
 import { edit, gradeName, openSummaries, startStudy } from "../../home.ts";
 import { useLanguage, useT } from "../../hooks.ts";
-import { sessionLine } from "../../summaries.ts";
+import { firstMeetingLine, sessionLine } from "../../summaries.ts";
 import type { SessionFacts } from "../../contracts/student.ts";
 import type { Student } from "../../account.ts";
 
@@ -11,12 +11,14 @@ export function StudentRow({ student, index, open, planDescription, sessions }: 
   const t = useT();
   const language = useLanguage();
   const named = { name: student.name };
+  const meeting = firstMeetingLine(student.firstMeeting, { language });
   return (
     <li className={styles.studentRow} data-student={student.id}>
       <StudentSketch index={index} interest={student.remembers ? student.sketch : undefined} />
       <h3>{student.name}</h3>
       {student.grade && <small>{gradeName(student.grade)}</small>}
-      <ul className="student-sessions" aria-label={t("summary.list", named)} hidden={!sessions.length}>
+      <ul className="student-sessions" aria-label={t("summary.list", named)} hidden={!sessions.length && !meeting}>
+        {meeting && <li><b>{meeting}</b></li>}
         {sessions.map((facts, index) => {
           const { when, what } = sessionLine(facts, { language });
           return <li key={index}><b>{when}</b>{" "}<span>{what}</span></li>;

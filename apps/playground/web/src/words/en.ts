@@ -577,6 +577,7 @@ export default {
     provider_error: "stopped by a problem on Aule's side",
     error: "stopped by a problem on Aule's side",
     agent_lost: "stopped by a problem on Aule's side",
+    first_in_progress: "First session · in progress",
     list: "{name}'s latest sessions",
     see_summaries: "See summaries",
     see_summaries_of: "See summaries for {name}",
