@@ -44,6 +44,15 @@ pub struct Model {
     /// method's id only: never the school's name.
     #[sea_orm(column_type = "JsonBinary")]
     pub school_methods: Option<Json>,
+    /// What the family told Aule, in their own words: how the child is, what
+    /// they hope for and what to be careful with. Read by the family and told
+    /// to the tutor; no part of the child's profile (`families::FamilyWords`).
+    #[sea_orm(column_type = "Text")]
+    pub family_about: Option<String>,
+    #[sea_orm(column_type = "Text")]
+    pub family_hopes: Option<String>,
+    #[sea_orm(column_type = "Text")]
+    pub family_care: Option<String>,
     #[sea_orm(belongs_to, from = "family_id", to = "id", on_delete = "Cascade")]
     pub family: BelongsTo<super::family::Entity>,
 }

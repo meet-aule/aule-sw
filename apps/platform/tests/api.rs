@@ -9,6 +9,8 @@ mod ai_reports;
 mod authenticator;
 #[path = "support/billing_cases.rs"]
 mod billing_cases;
+#[path = "support/family_words.rs"]
+mod family_words;
 #[path = "support/first_hour.rs"]
 mod first_hour;
 #[path = "support/first_session.rs"]

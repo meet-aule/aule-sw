@@ -33,6 +33,10 @@ pub fn router(state: AppState) -> Router {
             get(crate::learning_statistics::read).put(crate::learning_statistics::save),
         )
         .route("/v1/children/{child_id}/tutor_mascot", put(families::set_tutor_mascot))
+        .route(
+            "/v1/children/{child_id}/family_words",
+            get(families::get_family_words).put(families::set_family_words),
+        )
         .route("/v1/children/{child_id}/skills", get(child_skills))
         .route("/v1/children/{child_id}/attempts", post(record_attempts))
         .route("/v1/children/{child_id}/corrections", post(record_correction))

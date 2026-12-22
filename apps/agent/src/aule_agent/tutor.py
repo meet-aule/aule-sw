@@ -73,6 +73,8 @@ from . import (
     right_answer,
     visuals,
 )
+from .family import Family, care_notes
+from .family import notes as family_notes
 from .greetings import greeting as written_greeting
 from .homework import Reading
 from .moderation import Decision
@@ -1302,6 +1304,7 @@ class Tutor(Agent):
         context_without_plan: str = "",
         show: Show | None = None,
         persona: Persona | None = None,
+        family: Family | None = None,
         checker: Checker | None = None,
         practice_help: Callable[[str, str], Awaitable[str]] | None = None,
         student_name: str | None = None,
@@ -1394,7 +1397,11 @@ class Tutor(Agent):
         # Tone is subordinate by explicit policy, not by its position in the prompt.
         self._context = context
         self._context_without_plan = context_without_plan
-        self._tone = persona_notes(persona)
+        # What the family told (family.py). A first meeting is told only what to
+        # keep away from: the rest it asks the student.
+        family = family or Family()
+        self._care = care_notes(family)
+        self._tone = _joined(persona_notes(persona), family_notes(family))
         self._guidance = ""
         # Whether the student heard a caring line in this session: the model
         # is then told so (``safety.AFTER_A_CARING_LINE``), until the end.
@@ -2767,7 +2774,10 @@ class Tutor(Agent):
             return interview.prompt(
                 answered.aside,
                 self._language,
-                MAY_BE_LEAVING if answered.leaving and not answered.end_asked else "",
+                _joined(
+                    self._care,
+                    MAY_BE_LEAVING if answered.leaving and not answered.end_asked else "",
+                ),
             )
         if answered.guidance is not None:
             return answered.guidance.prompt(self._language)
@@ -2994,7 +3004,7 @@ class Tutor(Agent):
         started = time.monotonic()
         words, outcome = "", "model"
         asked = self._last_said()
-        prompt = interview.prompt(interview.Stage.BRIDGE, self._language, "")
+        prompt = interview.prompt(interview.Stage.BRIDGE, self._language, self._care)
         request = REQUEST.set(prompt)
         try:
             async with asyncio.timeout(RAPPORT_BRIDGE_SECONDS):

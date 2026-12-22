@@ -413,6 +413,20 @@ pub async fn open_session(
         dispatch_metadata["tutor_persona"] = tutor["persona"].clone();
         dispatch_metadata["tutor_persona_note"] = tutor["note"].clone();
     }
+    if let Some(child) = &child {
+        let told = crate::families::family_words(&state.db, child.id).await?;
+        // What to be careful with holds from the first meeting on. The rest
+        // waits: that meeting asks the student, and follows its script.
+        for (field, words) in [
+            ("family_care", told.care),
+            ("family_about", told.about.filter(|_| !guided)),
+            ("family_hopes", told.hopes.filter(|_| !guided)),
+        ] {
+            if let Some(words) = words {
+                dispatch_metadata[field] = json!(words);
+            }
+        }
+    }
     if let Some(mascot) = tutor_mascot.or_else(|| child.as_ref().map(|c| c.tutor_mascot.as_str())) {
         dispatch_metadata["tutor_mascot"] = json!(mascot);
     }
