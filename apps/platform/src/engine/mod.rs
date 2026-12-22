@@ -2210,6 +2210,8 @@ pub struct SaidInput {
     /// A care response already stopped a turn, even if its flag is still queued.
     #[serde(default)]
     cared: bool,
+    #[serde(default)]
+    rapport_followup: bool,
     /// The voice worker can use the engine's policy for the interactive board.
     #[serde(default)]
     board: bool,
@@ -2259,7 +2261,7 @@ pub async fn said(
         ));
     }
     if session.first_session {
-        return Ok(Json(first::said(&state, &session, &body.said, body.cared).await?));
+        return Ok(Json(first::said(&state, &session, &body.said, body.cared, body.rapport_followup).await?));
     }
     // What the student wants, read by Jev where it can change what the engine
     // does (`Engine::line_for_jev`), before the engine is taken: nothing

@@ -8,7 +8,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::super::{Intents, intent};
-use super::content::{Common, Condition, Kind, Map, Node, Program, SAID, Slot, Tree, for_age, holes};
+use super::content::{
+    Common, Condition, Kind, Map, Node, OptionValue, Program, SAID, Slot, Tree, for_age, holes,
+};
 use crate::memory::NewMemory;
 
 #[derive(Default, Serialize, Deserialize)]
@@ -19,6 +21,25 @@ pub(super) struct Dialogue {
     pub paused: bool,
     #[serde(default)]
     pub silences: u8,
+    /// Questions the model asked about what the student told (`converse`
+    /// `rapport_followup`), at most `MAX_FOLLOWUPS` in a meeting.
+    #[serde(default)]
+    pub followups: u8,
+    /// The model asked about a story: the next answer is to its question,
+    /// and the question that waits (`active`) is asked after it.
+    #[serde(default)]
+    pub following_up: bool,
+    /// How many times the pending question was asked again: never a third.
+    #[serde(default)]
+    pub repeats: u8,
+    /// Turns in a row that left the student at the same question
+    /// (`Runner::answer`): the third goes on.
+    #[serde(default)]
+    pub stuck: u8,
+    /// Answers to "shall we go on?" that were neither a yes nor a no: after
+    /// the second the meeting goes on, as a misread never closes it.
+    #[serde(default)]
+    pub pause_asks: u8,
     pub short: bool,
     pub closed: bool,
     pub phase_start: u32,
@@ -54,6 +75,9 @@ pub(super) struct Carried {
     settled: BTreeSet<String>,
     #[serde(default)]
     short: bool,
+    /// The model's questions about a story already spent in the meeting.
+    #[serde(default)]
+    followups: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     kept: Option<Kept>,
 }
@@ -74,6 +98,104 @@ struct Signal {
     unclear: bool,
     why: bool,
     discomfort: bool,
+    #[serde(default)]
+    skipped: bool,
+}
+
+/// The most questions the model asks about a student's stories in a meeting.
+pub(super) const MAX_FOLLOWUPS: u8 = 3;
+/// The fewest words of an answer the model may ask about: a story, not a choice.
+pub(super) const STORY_WORDS: usize = 5;
+/// What an answer tells, without what it asks: "me gustan los dinosaurios.
+/// ¿por qué me preguntas?" tells "me gustan los dinosaurios".
+pub(super) fn statement(raw: &str) -> String {
+    fn keep(clause: &mut String, asking: bool, told: &mut Vec<String>) {
+        if !asking && !clause.trim().is_empty() {
+            told.push(clause.trim().to_string());
+        }
+        clause.clear();
+    }
+    let mut told = Vec::new();
+    let mut clause = String::new();
+    let mut asking = false;
+    for c in raw.chars() {
+        match c {
+            '¿' => {
+                keep(&mut clause, asking, &mut told);
+                asking = true;
+            }
+            '?' => {
+                keep(&mut clause, true, &mut told);
+                asking = false;
+            }
+            '.' | '!' | ';' | '\n' => {
+                keep(&mut clause, asking, &mut told);
+                asking = false;
+            }
+            c => clause.push(c),
+        }
+    }
+    keep(&mut clause, asking, &mut told);
+    told.join(". ")
+}
+
+/// The clauses of an answer, each with the mark that ends it.
+fn clauses(raw: &str) -> impl Iterator<Item = &str> {
+    raw.split_inclusive(['.', '!', '?', ';', ',', '\n']).filter(|c| c.chars().any(char::is_alphanumeric))
+}
+
+/// What of an answer may be read: its clauses without a disclosure
+/// (`sensitive`), and the pet's name when `pets` is given and a clause names
+/// one in passing ("tengo un gato que se llama Michi"): a word for a pet at
+/// most three words before a phrase that gives a name. Of that clause only
+/// what comes before the name is read; the name is for the readers of names.
+pub(super) fn screened(raw: &str, pets: Option<&[String]>, common: &Common) -> (String, Option<String>) {
+    let mut kept = Vec::new();
+    let mut named = None;
+    for clause in clauses(raw) {
+        if named.is_none()
+            && let Some(pets) = pets
+            && let Some((name, before)) = pet_named(clause, pets, common)
+        {
+            if !sensitive(&before, common) {
+                named = Some(name);
+                kept.push(before);
+            }
+            continue;
+        }
+        if !sensitive(clause, common) {
+            kept.push(clause.trim().to_string());
+        }
+    }
+    (kept.join(" "), named)
+}
+
+fn pet_named(clause: &str, pets: &[String], common: &Common) -> Option<(String, String)> {
+    let words: Vec<&str> = clause.split_whitespace().collect();
+    let folded: Vec<String> = words.iter().map(|w| normalizar(w)).collect();
+    for phrase in common.readers("nombre_antes") {
+        let phrase: Vec<String> = normalizar(phrase).split_whitespace().map(str::to_string).collect();
+        if phrase.is_empty() || phrase.len() > folded.len() {
+            continue;
+        }
+        for at in 0..=folded.len() - phrase.len() {
+            if folded[at..at + phrase.len()] != phrase[..]
+                || !folded[at.saturating_sub(3)..at].iter().any(|w| pets.contains(w))
+            {
+                continue;
+            }
+            let rest = words[at..].join(" ");
+            let found = name_in(
+                &rest,
+                common.readers("nombre_antes"),
+                common.readers("muletillas"),
+                common.readers("no_es_nombre"),
+            )?;
+            let name = as_name(&found, common.readers("titulos"), common)?;
+            return Some((name, words[..at].join(" ")));
+        }
+    }
+    None
 }
 
 pub(super) fn matches_phrase(text: &str, phrases: &[String]) -> bool {
@@ -249,6 +371,58 @@ impl Serialize for InOrder<'_> {
     }
 }
 
+/// Whether the student asks to leave the meeting now, as Jev reads the whole
+/// answer with the question it answers: `None` when Jev gives no reading.
+pub(super) async fn leaves_by_jev(intents: &Intents, asked: &str, raw: &str) -> Option<bool> {
+    let jev = intents.jev.as_ref()?;
+    let result = jev.ask(&leave_request(asked, raw)).await.ok()?;
+    read_leave(&result)
+}
+
+/// What a reading needs to offer the choice to stop: to be more likely than not.
+const LEAVES_MIN: f64 = 0.5;
+const LEAVE_INSTRUCTIONS: &str =
+    "In `answer` to the tutor's `asked`, does the child ask to stop or leave this tutoring session now?";
+const LEAVE_TRUE: &str = "The child says they want to stop, end, quit or leave this session or conversation now, \
+     or to go now, even inside a longer answer that also answers `asked`.";
+const LEAVE_FALSE: &str = "The child answers `asked` or talks about their life: going out with friends, being \
+     bored in class, not wanting to fail, or what they like. Nothing asks to end this session now.";
+
+#[derive(Serialize)]
+pub(super) struct LeaveAsked<'a> {
+    model: &'static str,
+    state: NameState<'a>,
+    questions: LeaveQuestions,
+}
+
+#[derive(Serialize)]
+struct LeaveQuestions {
+    leaves_now: Noul,
+}
+
+pub(super) fn leave_request<'a>(asked: &'a str, raw: &'a str) -> LeaveAsked<'a> {
+    LeaveAsked {
+        model: intent::MODEL,
+        state: NameState { asked, answer: raw },
+        questions: LeaveQuestions {
+            leaves_now: Noul {
+                kind: "noul",
+                instructions: LEAVE_INSTRUCTIONS,
+                criteria: Meanings { yes: LEAVE_TRUE, no: LEAVE_FALSE },
+            },
+        },
+    }
+}
+
+pub(super) fn read_leave(result: &Value) -> Option<bool> {
+    let answer = &result["answers"]["leaves_now"];
+    if result["model"] != intent::MODEL || answer["type"] != "noul" {
+        return None;
+    }
+    let p = answer["noul"].as_f64().filter(|p| (0.0..=1.0).contains(p))?;
+    Some(p > LEAVES_MIN)
+}
+
 /// The question about a pet's name: whether the answer gives one, and which
 /// of its own words it is. Sent with the question the tutor asked and the
 /// child's answer, nothing else. Written as a struct, in the order it is
@@ -360,6 +534,98 @@ impl Common {
         self.lectores.get(key).is_some_and(|words| words.iter().any(|v| normalizar(v) == text))
     }
 
+    /// Whether the answer begins with one of a reader's phrases and goes on:
+    /// "sí, dale, pero rápido" begins with a yes. Not when a negation follows
+    /// it ("ya no", "si no lo tienes").
+    pub fn leads(&self, text: &str, key: &str) -> bool {
+        let words: Vec<&str> = text.split_whitespace().collect();
+        self.readers(key).iter().any(|phrase| {
+            let phrase = normalizar(phrase);
+            let length = phrase.split_whitespace().count();
+            length > 0
+                && words.len() > length
+                && words[..length].join(" ") == phrase
+                && !self.has_word(words[length], "negacion")
+        })
+    }
+
+    /// Where a reader's phrases are in the answer, word by word, leaving out
+    /// a phrase negated by the word before it ("no me aburro"); `longer`
+    /// takes only phrases of more than one word.
+    fn marks(&self, words: &[&str], key: &str, negatable: bool, longer: bool, covered: &mut [bool]) -> usize {
+        let mut found = 0;
+        for phrase in self.readers(key) {
+            let phrase = normalizar(phrase);
+            let phrase: Vec<&str> = phrase.split_whitespace().collect();
+            if phrase.is_empty() || phrase.len() > words.len() || (longer && phrase.len() < 2) {
+                continue;
+            }
+            for at in 0..=words.len() - phrase.len() {
+                if words[at..at + phrase.len()] == phrase[..]
+                    && !(negatable && at > 0 && self.has_word(words[at - 1], "negacion"))
+                {
+                    found = found.max(phrase.len());
+                    covered[at..at + phrase.len()].fill(true);
+                }
+            }
+        }
+        found
+    }
+
+    /// Whether the answer as a whole says what a reader reads: its phrases,
+    /// yeses, courtesies and fillers (`si`, `cortesia`, `muletillas`), the
+    /// withdrawals the meeting honours anyway (`olvidar`, `sin_mascota`,
+    /// `sin_apodo`) and at most one word besides, or two after a phrase of three words or more
+    /// ("me quiero ir de aquí"). "ya no quiero seguir, gracias" asks to stop; "ver series y
+    /// salir con mis amigas" tells what the student likes, and "dibujo cuando
+    /// me aburro en clase" is no discomfort. A word of a reader inside a
+    /// longer answer is part of what it tells, never a request by itself.
+    pub fn whole(&self, text: &str, key: &str) -> bool {
+        let words: Vec<&str> = text.split_whitespace().collect();
+        let mut covered = vec![false; words.len()];
+        let longest = self.marks(&words, key, true, false, &mut covered);
+        if longest == 0 {
+            return false;
+        }
+        for neutral in ["si", "cortesia", "muletillas", "olvidar", "sin_mascota", "sin_apodo"] {
+            self.marks(&words, neutral, false, false, &mut covered);
+        }
+        covered.iter().filter(|c| !**c).count() <= if longest >= 3 { 2 } else { 1 }
+    }
+
+    /// A yes to "shall we go on?": the whole answer, or an answer that begins
+    /// with one ("sí, pero paso a paso", "ya, ¿y cuándo empezamos?") or says
+    /// one of more than a word ("dale, cuándo empezamos").
+    pub fn agrees(&self, raw: &str, text: &str) -> bool {
+        let words: Vec<&str> = text.split_whitespace().collect();
+        (self.exact(text, "si") && !raw.contains(['?', '¿']))
+            || self.leads(text, "si")
+            // "profe, sí": a yes, with a courtesy or a word besides.
+            || (self.whole(text, "si") && !self.has_word(text, "negacion") && !raw.contains(['?', '¿']))
+            || self.marks(&words, "si", true, true, &mut vec![false; words.len()]) > 0
+    }
+
+    /// Whether an answer may ask to leave the meeting: it has words of
+    /// `parar` somewhere ("…, quiero salir ya", but also "salir con mis
+    /// amigas"). Jev reads whether it does (`leaves_by_jev`).
+    pub fn may_leave(&self, text: &str) -> bool {
+        self.recognizes(text, "parar")
+    }
+
+    /// Without Jev's reading, an answer asks to leave when it has a phrase of
+    /// `parar` of two words or more, not denied ("me quiero ir ya, mi mamá me
+    /// llama"): one word ("salir") is what the student does as often as not.
+    pub fn says_leave(&self, text: &str) -> bool {
+        let words: Vec<&str> = text.split_whitespace().collect();
+        self.marks(&words, "parar", true, true, &mut vec![false; words.len()]) > 0
+    }
+
+    /// Discomfort with the meeting itself, as the whole answer: not a
+    /// complaint that a question was asked before ("ya te dije").
+    pub fn uneasy(&self, text: &str) -> bool {
+        !self.recognizes(text, "ya_dicho") && (self.whole(text, "malestar") || self.whole(text, "incomodo"))
+    }
+
     pub fn intent(&self, text: &str) -> Option<&'static str> {
         if self.exact(text, "seguir_exacto") {
             return Some("repite");
@@ -378,6 +644,11 @@ impl Common {
         if self.exact(text, "olvidar_exacto") {
             return Some("olvidar");
         }
+        // A request to stop, discomfort, a skip or "I don't understand" is
+        // read when it is what the whole answer says (`whole`): a meeting
+        // closes only on an answer that asks for nothing else, and "no
+        // entiendo las fracciones" answers how math is going.
+        let scoped = ["parar", "malestar", "paso", "no_sabe", "incomodo", "aclarar"];
         [
             "parar",
             "olvidar",
@@ -387,6 +658,8 @@ impl Common {
             "empezar_ya",
             "tarea_propia",
             "paso",
+            "ya_dicho",
+            "aclarar",
             // After accent folding, "no se oye" also contains "no sé".
             // A request to repeat is never an assessment response.
             "repite",
@@ -395,7 +668,7 @@ impl Common {
             "incomodo",
         ]
         .into_iter()
-        .find(|key| self.recognizes(text, key))
+        .find(|key| if scoped.contains(key) { self.whole(text, key) } else { self.recognizes(text, key) })
     }
 }
 
@@ -434,6 +707,7 @@ impl Dialogue {
             asked: self.asked.iter().filter(|&id| settled(id)).cloned().collect(),
             settled: self.slots.keys().cloned().collect(),
             short: self.short,
+            followups: self.followups,
             kept: keep.then(|| Kept { slots: self.slots.clone(), pet_name: self.pet().map(str::to_string) }),
         }
     }
@@ -444,6 +718,7 @@ impl Dialogue {
         let kept = carried.kept.as_ref().filter(|_| keep);
         self.asked = carried.asked.clone();
         self.short = carried.short;
+        self.followups = carried.followups;
         self.slots = carried
             .settled
             .iter()
@@ -464,14 +739,18 @@ impl Dialogue {
     pub fn remember_signal(&mut self, text: &str, kind: &str) {
         self.recent.push(Signal {
             words: if matches!(kind, "paso" | "no_sabe") { 0 } else { text.split_whitespace().count() },
-            unclear: matches!(kind, "no_claro" | "otro"),
+            unclear: kind == "no_claro",
             why: kind == "por_que",
             discomfort: kind == "incomodo",
+            skipped: matches!(kind, "paso" | "no_sabe"),
         });
         if self.recent.len() > 3 {
             self.recent.remove(0);
         }
-        self.short |= self.signal("callado") || self.signal("inquieto");
+        // A quiet student is asked with choices, never asked less: the
+        // shorter interview is for one who skips every question or is not
+        // understood.
+        self.short |= self.signal("esquivo") || self.signal("inquieto");
     }
 
     pub fn signal(&self, name: &str) -> bool {
@@ -479,6 +758,7 @@ impl Dialogue {
         match name {
             "callado" => r.len() == 3 && r.iter().all(|s| s.words <= 2),
             "comprometido" => r.len() == 3 && r.iter().map(|s| s.words).sum::<usize>() >= 24,
+            "esquivo" => r.len() == 3 && r.iter().all(|s| s.skipped),
             "por_ques" => r.len() == 3 && r.iter().all(|s| s.why),
             "inquieto" => r.iter().filter(|s| s.unclear).count() >= 2,
             "incomodo" => r.iter().filter(|s| s.discomfort).count() >= 2,
@@ -533,7 +813,25 @@ impl Dialogue {
         self.active = Some(node.id.clone());
         self.asked.insert(node.id.clone());
         self.retry = false;
+        self.repeats = 0;
         Some(node)
+    }
+
+    /// Puts the pending question back, unasked: the model asked about a
+    /// story in its place.
+    pub fn reopen(&mut self) -> Option<String> {
+        let id = self.active.take()?;
+        self.asked.remove(&id);
+        Some(id)
+    }
+
+    /// A value learned since `known` that the tutor says back (`eco`): the
+    /// first of the first slot filled that has one.
+    pub fn learned<'a>(&self, tree: &'a Tree, known: &Map<Vec<String>>) -> Option<&'a OptionValue> {
+        tree.casillas.iter().filter(|slot| !known.contains_key(&slot.id)).find_map(|slot| {
+            let id = self.slots.get(&slot.id)?.first()?;
+            slot.valores.iter().find(|v| &v.id == id && v.eco.is_some())
+        })
     }
 
     pub fn other_slots(&mut self, tree: &Tree, node: &Node, text: &str, common: &Common) {
@@ -624,6 +922,13 @@ impl Slot {
                 }
             }
         }
+        // A word inside a longer phrase that was found is that phrase:
+        // "jugar fútbol" is football, not games.
+        let spans: Vec<(usize, usize)> =
+            matches.iter().map(|&(length, start, _)| (start, start + length)).collect();
+        matches.retain(|&(length, start, _)| {
+            !spans.iter().any(|&(from, to)| to - from > length && from <= start && start + length <= to)
+        });
         matches.sort_by_key(|&(length, start, _)| (std::cmp::Reverse(length), start));
         if self.tipo == Kind::Lista {
             matches.sort_by_key(|m| m.1);
@@ -661,7 +966,12 @@ impl Slot {
             }
             return Vec::new();
         }
-        let values = self.by_words(&text, false, common);
+        let mut values = self.by_words(&text, false, common);
+        // What would tell it in passing tells it when asked too: "tengo un
+        // gato" answers whether there is a pet.
+        if values.is_empty() && self.indirecta {
+            values = self.by_words(&text, true, common);
+        }
         if !values.is_empty() {
             return values;
         }
@@ -740,6 +1050,136 @@ mod tests {
         .unwrap()
     }
 
+    /// Synthetic readers in Spanish, enough for the decisions below.
+    fn readers() -> Common {
+        serde_json::from_value(json!({
+            "formato":1,"fases":[],"reloj":{},"apertura":{},"encuadre":{},"puentes":{},"despedida":{},
+            "acuses":{},"situaciones":{},"pregunta_al_tutor":[],"resumen":{},"calendario":[],
+            "lectores":{
+                "parar":["terminar","salir","me voy","ya no quiero","no quiero seguir","chau","me quiero ir","quiero salir","quiero terminar"],
+                "parar_exacto":["fin"],"incomodo":["me aburro","me canse"],"malestar":["tengo miedo"],
+                "paso":["paso"],"no_sabe":["no se","no me acuerdo"],"ya_dicho":["ya te dije","lo mismo"],
+                "por_que":["por que"],"repite":["otra vez"],"empezar_ya":["perder tiempo"],"aclarar":["no entiendo"],
+                "si":["si","ya","dale","cuando empezamos"],"no":["no","no quiero"],"negacion":["no","nunca"],
+                "cortesia":["gracias","por favor","jaja","bueno"],"muletillas":["eh","pues"],"sin_mascota":["otro tema"],
+                "sensible":["llama","colegio","calle"],"nombre_antes":["se llama"],
+                "no_es_nombre":["no","es","y"],"titulos":["don"]
+            }
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn only_an_answer_that_asks_for_nothing_else_stops_a_meeting() {
+        let common = readers();
+        let read = |said: &str| common.intent(&normalizar(said));
+        for said in [
+            "terminar",
+            "ya no quiero seguir, gracias",
+            "chau",
+            "bueno, me voy",
+            "fin",
+            "me quiero ir de aquí",
+        ] {
+            assert_eq!(read(said), Some("parar"), "{said}");
+        }
+        // Invented answers like ones that closed meetings: a word of a request
+        // to stop, of discomfort or of a skip is part of what they tell.
+        for said in [
+            "ver series y salir con mis amigas, supongo",
+            "juego Minecraft y dibujo cuando me aburro en clase. no sé si cuenta",
+            "a veces me cuesta, no quiero que me jalen en mate",
+            "no quiero terminar todavía",
+            "me voy a jugar",
+            "salir con amigos",
+        ] {
+            assert_eq!(read(said), None, "{said}");
+        }
+        assert_eq!(read("no sé"), Some("no_sabe"));
+        // "I don't understand" asks for the question in other words only as a whole answer.
+        assert_eq!(read("no entiendo, ¿qué?"), Some("aclarar"));
+        assert_eq!(read("no entiendo las fracciones"), None);
+        assert!(common.uneasy(&normalizar("me aburro")));
+        assert!(common.uneasy(&normalizar("tengo miedo, por favor")));
+        // Asking to leave inside a longer answer: Jev reads it; without Jev, a
+        // phrase of two words or more does, and a single word does not.
+        for said in [
+            "Las dos cosas, a veces juego y a veces miro... ¿falta mucho? quiero salir ya",
+            "ya no quiero seguir, me aburrí, quiero ir a jugar",
+            "me quiero ir ya, me está llamando mi mamá",
+            "quiero terminar ya porque tengo tarea",
+        ] {
+            let text = normalizar(said);
+            assert!(common.may_leave(&text) && common.says_leave(&text), "{said}");
+            assert_ne!(common.intent(&text), Some("parar"), "{said}");
+        }
+        for said in ["salir con mis amigas", "me aburro en clase", "no quiero que me jalen en mate"] {
+            assert!(!common.says_leave(&normalizar(said)), "{said}");
+        }
+        // A withdrawal is honoured besides, and the discomfort is still heard.
+        assert!(common.uneasy(&normalizar("otro tema, tengo miedo")));
+        for said in ["ya me cansé de que me pregunten lo mismo", "dibujo cuando me aburro en clase"] {
+            assert!(!common.uneasy(&normalizar(said)), "{said}");
+        }
+        // Impatience with the meeting asks for the challenges, not to leave.
+        let impatient =
+            "ya pe, no me hagas perder tiempo. ¿tienes el ejercicio o no? si no, me voy a otra cosa";
+        assert_eq!(read(impatient), Some("empezar_ya"));
+    }
+
+    #[test]
+    fn a_yes_that_goes_on_talking_is_a_yes() {
+        let common = readers();
+        let agrees = |said: &str| common.agrees(said, &normalizar(said));
+        for said in [
+            "sí",
+            "sí jaja, dale",
+            "sí, pero paso a paso",
+            "sí!! pero ya me cansé de que me pregunten lo mismo",
+            "ya, ¿y cuándo empezamos con los números? no me acuerdo de nada",
+            "bueno, ¿cuándo empezamos?",
+            // A yes to a teacher, with or without accents, is a yes.
+            "si profe, sí",
+            "Sí profe, quiero empezar los retos, con mi llama mejor jaja",
+            "profe, sí",
+            "si",
+        ] {
+            assert!(agrees(said), "{said}");
+        }
+        for said in ["¿sí?", "si no lo tienes me voy", "no", "ya no", "no, gracias"] {
+            assert!(!agrees(said), "{said}");
+        }
+        assert!(common.whole(&normalizar("no, gracias"), "no"));
+        assert!(!common.whole(&normalizar("no me acuerdo de nada de ecuaciones"), "no"));
+    }
+
+    #[test]
+    fn what_an_answer_tells_is_read_without_what_it_asks_or_discloses() {
+        assert_eq!(
+            statement("jugar rompecabezas!! y dinosaurios. ¿por qué me preguntas eso?"),
+            "jugar rompecabezas. y dinosaurios"
+        );
+        assert_eq!(
+            statement("ya te dije que me gusta el espacio!! me escuchas? y la luna es una estrella"),
+            "ya te dije que me gusta el espacio. y la luna es una estrella"
+        );
+        let common = readers();
+        let pets = vec!["gato".to_string(), "perro".to_string()];
+        let said = "ah y animales también! tengo un gato que se llama Tutankamishi, es re gordo";
+        let (told, name) = screened(said, Some(&pets), &common);
+        assert_eq!(name.as_deref(), Some("Tutankamishi"));
+        assert_eq!(told, "ah y animales también! tengo un gato que es re gordo");
+        // Without the words for a pet no name is kept, and the clause that
+        // says "se llama" is a disclosure like any other.
+        assert_eq!(screened(said, None, &common), ("ah y animales también! es re gordo".to_string(), None));
+        // A clause with a disclosure is never read; the rest of the answer is.
+        let (told, name) = screened("juego Minecraft, y dibujo en el cuaderno del colegio", None, &common);
+        assert_eq!((told.as_str(), name), ("juego Minecraft,", None));
+        // What follows a name is dropped with what it discloses.
+        let (told, name) = screened("mi perro se llama Bobby y vivo en la calle Lima", Some(&pets), &common);
+        assert_eq!((told.as_str(), name.as_deref()), ("mi perro", Some("Bobby")));
+    }
+
     #[test]
     fn a_pet_name_is_read_by_rules_and_nothing_else_is_kept() {
         let words = |list: &[&str]| list.iter().map(|w| (*w).to_string()).collect::<Vec<_>>();
@@ -811,6 +1251,23 @@ mod tests {
             name_candidates("uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece")
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn jev_reads_a_request_to_leave_with_the_question_it_answers() {
+        let request =
+            serde_json::to_value(leave_request("¿Qué haces los sábados?", "salir con mis amigas")).unwrap();
+        assert_eq!(
+            request["state"],
+            json!({"asked":"¿Qué haces los sábados?","answer":"salir con mis amigas"})
+        );
+        assert_eq!(request["questions"]["leaves_now"]["type"], "noul");
+        let reading =
+            |model: &str, p: f64| json!({"model":model,"answers":{"leaves_now":{"type":"noul","noul":p}}});
+        assert_eq!(read_leave(&reading(intent::MODEL, 0.9)), Some(true));
+        assert_eq!(read_leave(&reading(intent::MODEL, 0.2)), Some(false));
+        assert_eq!(read_leave(&reading(intent::MODEL, 1.5)), None);
+        assert_eq!(read_leave(&reading("other", 0.9)), None);
     }
 
     #[test]

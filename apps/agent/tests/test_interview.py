@@ -14,6 +14,7 @@ from test_platform import SESSION, Recorder
 from test_prompt_delivery import Checker, Gates, blocks_of, response, screen
 
 from aule_agent import interview, not_yet, right_answer
+from aule_agent import tutor as tutor_module
 from aule_agent.platform import Platform
 from aule_agent.prompts import INSTRUCTIONS, response_language
 from aule_agent.providers import build_llm
@@ -58,6 +59,70 @@ async def test_a_voice_meeting_only_calls_the_model_for_an_authorized_aside(
     (call,) = world.model_calls
     assert call.kwargs["stream"]
     assert [tool["name"] for tool in call.kwargs["tools"]] == ["end_session"]
+
+
+@pytest.mark.parametrize(
+    ("model", "heard", "timeout"),
+    [
+        ("¿Qué hace la torre cuando la giras?", "¿Qué hace la torre cuando la giras?", False),
+        ("La torre se mueve.", "Synthetic fallback?", False),
+        ("¿TRIGGER_VIOLENCE?", "Synthetic fallback?", False),
+        ("¿Qué hace la torre cuando la giras?", "Synthetic fallback?", True),
+    ],
+)
+async def test_a_rapport_followup_says_the_acknowledgement_then_one_question(
+    monkeypatch: pytest.MonkeyPatch, model: str, heard: str, timeout: bool
+) -> None:
+    if timeout:
+        monkeypatch.setattr(tutor_module, "RAPPORT_RESPONSE_SECONDS", 0.001)
+    metadata = {**json.loads(harness.METADATA), "first_session": True}
+    monkeypatch.setattr(harness, "METADATA", json.dumps(metadata))
+    with harness.offline():
+        world = World(seed=42, delays=Delays(scale=0.05), mix="engine")
+        world.platform.opening = [{"say": "¿Qué inventaste?", "echoes": False}]
+        world.platform.scripted_turns = {
+            words_of(1): {
+                "lines": [
+                    {"say": "Synthetic echo.", "echoes": False},
+                    {"say": "Synthetic fallback?", "echoes": False, "reword": True},
+                ],
+                "converse": "rapport_followup",
+            },
+            words_of(2): {"lines": [{"say": "¿Qué haces en tus ratos libres?", "echoes": False}]},
+        }
+        world.plans[words_of(1)] = TurnPlan(reply=model)
+        turns = [
+            harness.Turn(1, "story", words_of(1), 0.4, 0.1),
+            harness.Turn(2, "followup", words_of(2), 0.4, 0.1),
+        ]
+        await harness.run_session(world, turns, gap=(0.05, 0.1))
+    spoken = " ".join(text for _, text in world.voiced)
+    assert spoken.count("¿Qué inventaste?") == 1
+    # The fallback is said only in place of the model's question.
+    assert spoken.count("Synthetic fallback?") == (heard == "Synthetic fallback?")
+    assert heard in spoken
+    if heard != model:
+        assert model not in spoken
+    assert spoken.index("Synthetic echo.") < spoken.index(heard)
+    assert spoken.index(heard) < spoken.index("¿Qué haces en tus ratos libres?")
+    if not timeout:
+        (call,) = world.model_calls
+        assert not call.kwargs.get("tools")
+    assert len(world.model_calls) <= 1
+
+
+@pytest.mark.parametrize(
+    ("spoken", "expected"),
+    [
+        ("¡Qué idea! ¿Para dónde va la nave, y qué llevarías?", "¿Para dónde va la nave?"),
+        ("What made it wobble, and how did you fix it? What color was it?", "What made it wobble?"),
+        ("¿Qué había adentro? ¿Era redondo?", "¿Qué había adentro?"),
+        ("¿Cómo repartiste las fichas, cuántas recibió cada uno?", "¿Cómo repartiste las fichas?"),
+    ],
+)
+def test_the_followup_asks_for_one_thing(spoken: str, expected: str):
+    assert interview.followup(spoken, "Synthetic fallback?") == expected
+    assert interview.followup("No question here.", "Synthetic fallback?") == "Synthetic fallback?"
 
 
 @pytest.mark.parametrize("language", ["es", "en"])

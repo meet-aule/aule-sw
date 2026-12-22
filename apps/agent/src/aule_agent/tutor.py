@@ -337,6 +337,8 @@ class _Turn:
     words: str = ""
     # Permission for this turn alone. A new scripted turn cannot inherit it.
     aside: interview.Stage | None = None
+    # The program's own question about a story, said when the model's is not.
+    fallback: str = ""
     guidance: Guidance | None = None
     check: TurnCheck | None = None
     practice_note: str = ""
@@ -404,6 +406,7 @@ EARLY_REPLY_SECONDS = 5.0
 # How long one step of the model may take, the watchdog's time: a step not
 # over by then failed, as a request the model refused did.
 STEP_SECONDS = NO_REPLY_SECONDS
+RAPPORT_RESPONSE_SECONDS = 4.0
 # Failed steps in a row that end the session: the first is tried once more,
 # after a fixed line, and there is no third try.
 MODEL_FAILURES_TO_END = 2
@@ -2969,6 +2972,9 @@ class Tutor(Agent):
             if rules is not None:
                 turn.aside = interview.Stage(rules)
                 turn.words = text
+                # The line a model may word is its fallback, not said now.
+                turn.fallback = next((line.say for line in reply.lines if line.reword), "")
+                reply = replace(reply, lines=tuple(line for line in reply.lines if not line.reword))
             # An interview key is never a note on the teaching prompt.
             rules = None
         if (rules or "") != self._rules_for_talk:
@@ -3835,6 +3841,31 @@ class Tutor(Agent):
             if turn is not self._turn or turn.aside is None or not turn.passed or turn.end_asked:
                 return
             chat_ctx = interview.context(prompt.text, turn.words)
+            if turn.aside is interview.Stage.FOLLOWUP:
+                REQUEST.set(prompt)
+                started = time.monotonic()
+                words = ""
+                try:
+                    async with asyncio.timeout(RAPPORT_RESPONSE_SECONDS):
+                        stream = Agent.default.llm_node(self, chat_ctx, [], model_settings)
+                        async with contextlib.aclosing(aiter(stream)) as chunks:
+                            async for chunk in chunks:
+                                words += _text_of(chunk)
+                                if len(words) > 280:
+                                    words = ""
+                                    break
+                        if words and not (await self._gates.spoken(words)).allowed:
+                            words = ""
+                except Exception:
+                    # A missed deadline or gate outage leaves a reviewed question.
+                    words = ""
+                if turn is self._turn and not turn.end_asked:
+                    yield interview.followup(words, turn.fallback)
+                self._model_done_at = time.monotonic()
+                logger.info(
+                    "rapport follow-up", extra={"seconds": round(self._model_done_at - started, 1)}
+                )
+                return
         elif turn.guidance is not None:
             if turn is not self._turn or not turn.passed or self._engine is None:
                 return

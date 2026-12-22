@@ -236,16 +236,19 @@ async fn classify(state: &AppState, id: Uuid, raw: &str) -> ApiResult<Option<(u3
         return Ok(None);
     }
     let program = program(state)?;
-    let text = normalizar(raw);
+    // What the answer tells, without what it asks back ("¿por qué?"): an
+    // answer that also asks is still read for what it tells.
+    let told = dialogue::statement(raw);
+    let text = normalizar(&told);
     let common = &program.common;
-    if common.intent(&text).is_some()
+    if !matches!(common.intent(&text), None | Some("por_que" | "ya_dicho" | "no_sabe"))
         || common.recognizes(&text, "pregunta")
         || common.pregunta_al_tutor.iter().any(|r| super::dialogue::matches_phrase(&text, &r.palabras))
     {
         return Ok(None);
     }
     let dialogue = snapshot(&state.db, id).await?;
-    if dialogue.paused || dialogue.closed || dialogue.silences > 0 {
+    if dialogue.paused || dialogue.closed || dialogue.following_up || dialogue.silences > 0 {
         return Ok(None);
     }
     let Some(active) = dialogue.active.as_deref() else { return Ok(None) };
@@ -254,7 +257,7 @@ async fn classify(state: &AppState, id: Uuid, raw: &str) -> ApiResult<Option<(u3
     };
     let Some(slot) = program.slot(&node.llena) else { return Ok(None) };
     if node.opciones.values().flatten().any(|b| b.texto == raw.trim())
-        || !slot.read(node, "6_17", raw, common).is_empty()
+        || !slot.read(node, "6_17", &told, common).is_empty()
         || care(&state.db, id).await?
     {
         return Ok(None);
@@ -267,14 +270,59 @@ async fn classify(state: &AppState, id: Uuid, raw: &str) -> ApiResult<Option<(u3
         let heard = dialogue::name_by_jev(&state.intents, asked, raw).await;
         return Ok(heard.map(|name| (dialogue.revision, name.unwrap_or_default())));
     }
-    Ok(slot.classify(&state.intents, raw, common).await.map(|v| (dialogue.revision, v)))
+    Ok(slot.classify(&state.intents, &told, common).await.map(|v| (dialogue.revision, v)))
 }
 
-async fn update(state: &AppState, session: &Session, said: Option<&str>, cared: bool) -> ApiResult<Turn> {
+/// Whether an answer asks to leave the meeting now while it says more than
+/// that ("…, ¿falta mucho? quiero salir ya"): the student is offered the
+/// choice. Jev reads the whole answer with the question it answers, so a word
+/// of `parar` that tells what the student does ("salir con mis amigas") offers
+/// nothing. Without Jev's reading, and for an answer no model may read, a
+/// phrase of two words or more does (`Common::says_leave`). An answer that as
+/// a whole asks to stop closes on its own (`Runner::stops`), and impatience
+/// to start the challenges starts them.
+async fn leaving(state: &AppState, id: Uuid, raw: &str) -> ApiResult<bool> {
+    let program = program(state)?;
+    let common = &program.common;
+    let text = normalizar(raw);
+    // Impatience ("…o me voy a otra cosa") asks for the challenges.
+    if !common.may_leave(&text) || matches!(common.intent(&text), Some("parar" | "empezar_ya")) {
+        return Ok(false);
+    }
+    let dialogue = snapshot(&state.db, id).await?;
+    if dialogue.closed {
+        return Ok(false);
+    }
+    let asked = dialogue
+        .active
+        .as_deref()
+        .and_then(|active| program.rapport.node(active).or_else(|| program.t1.node(active)))
+        .and_then(|node| for_age(&node.pregunta, "9_12"))
+        .and_then(|lines| lines.first())
+        .map_or("", String::as_str);
+    let read = if state.intents.on() && !dialogue::sensitive(raw, common) {
+        dialogue::leaves_by_jev(&state.intents, asked, raw).await
+    } else {
+        None
+    };
+    Ok(read.unwrap_or_else(|| common.says_leave(&text)))
+}
+
+async fn update(
+    state: &AppState,
+    session: &Session,
+    said: Option<&str>,
+    cared: bool,
+    followup: bool,
+) -> ApiResult<Turn> {
     let program = program(state)?;
     let interpretation = match said {
         Some(raw) if !cared => classify(state, session.id, raw).await?,
         _ => None,
+    };
+    let leaves = match said {
+        Some(raw) if !cared => leaving(state, session.id, raw).await?,
+        _ => false,
     };
     let db = state.db.begin().await?;
     let row = session::Entity::find_by_id(session.id)
@@ -312,11 +360,9 @@ async fn update(state: &AppState, session: &Session, said: Option<&str>, cared: 
     if !row.use_memory || runner.progress.forget {
         runner.without_memory();
     }
-    let stopped = cared
-        || said.is_some_and(|raw| program.common.intent(&normalizar(raw)) == Some("parar"))
-        || care(&db, session.id).await?;
+    let stopped = cared || said.is_some_and(|raw| runner.stops(raw)) || care(&db, session.id).await?;
     let out = if stopped {
-        runner.answer("", None, true)
+        runner.answer("", None, true, false, false)
     } else if runner.dialogue.revision == 0 {
         // Speech before the first opening answers no question.
         runner.opening()
@@ -327,7 +373,7 @@ async fn update(state: &AppState, session: &Session, said: Option<&str>, cared: 
         if !text.trim().is_empty() && !runner.dialogue.closed {
             super::super::count_child_turn(&db, session.id, text, None).await?;
         }
-        runner.answer(text, interpretation.map(|(_, id)| id), false)
+        runner.answer(text, interpretation.map(|(_, id)| id), false, followup, leaves)
     } else {
         runner.opening()
     };
@@ -437,11 +483,17 @@ async fn keep_name_check(db: &DatabaseConnection, id: Uuid, name: &str, verdict:
 }
 
 pub(crate) async fn open(state: &AppState, session: &Session) -> ApiResult<Value> {
-    Ok(update(state, session, None, false).await?.script())
+    Ok(update(state, session, None, false, false).await?.script())
 }
 
-pub(crate) async fn said(state: &AppState, session: &Session, raw: &str, cared: bool) -> ApiResult<Value> {
-    Ok(update(state, session, Some(raw), cared).await?.reply())
+pub(crate) async fn said(
+    state: &AppState,
+    session: &Session,
+    raw: &str,
+    cared: bool,
+    followup: bool,
+) -> ApiResult<Value> {
+    Ok(update(state, session, Some(raw), cared, followup).await?.reply())
 }
 
 pub(crate) async fn step(state: &AppState, session: &Session) -> ApiResult<Value> {

@@ -38,6 +38,9 @@ class Line:
     # What the student can tap under it once it has been said (``choices``):
     # the engine's own words, as its lines are.
     choices: dict[str, Any] | None = None
+    # A model may word this one instead; it is said as written when it cannot
+    # (a first meeting's question about a story, ``interview.followup``).
+    reword: bool = False
 
 
 @dataclass(frozen=True)
@@ -102,6 +105,7 @@ def lines_from(value: object) -> tuple[Line, ...]:
                 # Anything but a plain "no" is taken as "it may".
                 echoes=item.get("echoes") is not False,
                 choices=offered if tappable else None,
+                reword=item.get("reword") is True,
             )
         )
     return tuple(lines)

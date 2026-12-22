@@ -260,3 +260,24 @@ bridge (when the deployment sets `AULE_DEVICE_WEBSOCKET_URL`) and clears any
 saved `token`. To talk, the device asks `/ota/session` for a session and opens
 that WebSocket with the session's `token` as `Authorization: Bearer <token>`,
 held in memory only.
+
+### First meeting conversation
+
+In a first meeting the voice worker sends every answer with
+`"rapport_followup":true`, as in
+`{"said":"I drew a little dragon with paper wings.","rapport_followup":true}`
+to `POST /v1/agent/session/said`. When the student told a story in the
+rapport, the engine may grant one question about it:
+
+```json
+{"lines":[{"say":"Dragons with wings!","show":null,"reword":false,"echoes":false},
+  {"say":"Tell me more?","show":null,"reword":true,"echoes":false}],
+ "converse":"rapport_followup","closed":false}
+```
+
+The worker says the lines before the last, then the model's one question. The
+last line, marked `reword`, is the program's own question: it is said only
+when the model's is late or unusable. No other meeting reply has a `reword`
+line, and an aside (`rapport`, `t1`) has no lines. The answer to the question
+fills what it can, and the engine then asks the question it held. Without
+the flag, nothing is granted and the engine's lines are said as before.

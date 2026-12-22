@@ -150,6 +150,11 @@ pub(super) struct OptionValue {
     #[serde(default)]
     pub palabras_indirectas: Vec<String>,
     pub competencia: Option<String>,
+    /// What the tutor says on learning this value, when the question that
+    /// learned it has no line of its own for it (`Branch::decir`), or when
+    /// another answer told it in passing.
+    #[serde(default)]
+    pub eco: Option<Lines>,
 }
 
 #[derive(Deserialize)]
@@ -164,9 +169,17 @@ pub(super) struct Node {
     #[serde(default)]
     pub opciones: Map<Vec<Button>>,
     pub repregunta: Option<Lines>,
+    /// The question in other words, with what it is about, for a student who
+    /// says they did not understand it. It keeps the question's options.
+    #[serde(default)]
+    pub aclaracion: Option<Lines>,
     #[serde(default)]
     pub ramas: Map<Branch>,
     pub acuse: Option<String>,
+    /// A rapport question that invites a story: a long answer to it may get
+    /// one question in the model's words about what was told.
+    #[serde(default)]
+    pub conversa: bool,
 }
 
 #[derive(Deserialize)]
@@ -258,7 +271,7 @@ impl Program {
             }
         }
         for lines in [&common.apertura, &common.encuadre, &common.despedida] {
-            check_lines(lines)?;
+            self.check_lines(lines)?;
         }
         for (groups, required) in [
             (&common.puentes, &["rapport_a_t1", "t1_a_t2", "a_despedida"][..]),
@@ -290,11 +303,11 @@ impl Program {
                 return Err("incomplete group of first session lines".into());
             }
             for lines in groups.values() {
-                check_lines(lines)?;
+                self.check_lines(lines)?;
             }
         }
         for question in &common.pregunta_al_tutor {
-            check_lines(&question.decir)?;
+            self.check_lines(&question.decir)?;
         }
         for key in [
             "parar",
@@ -349,6 +362,10 @@ impl Program {
                 return Err(format!("first session intent example {} changed", index + 1));
             }
         }
+        // The model's follow-up is the rapport's: the T1 asks about classes.
+        if self.t1.nodos.iter().any(|node| node.conversa) {
+            return Err("only rapport questions invite a story".into());
+        }
         let mut slots = BTreeSet::new();
         let mut nodes = BTreeSet::new();
         for tree in [&self.rapport, &self.t1] {
@@ -388,6 +405,9 @@ impl Program {
                 {
                     return Err(format!("invalid first session slot {}", slot.id));
                 }
+                for lines in slot.valores.iter().filter_map(|v| v.eco.as_ref()) {
+                    self.check_lines(lines)?;
+                }
             }
             for node in &tree.nodos {
                 let slot = tree.slot(&node.llena).ok_or("unknown interview slot")?;
@@ -401,9 +421,11 @@ impl Program {
                 {
                     return Err(format!("invalid interview node {}", node.id));
                 }
-                check_lines(&node.pregunta)?;
-                if let Some(lines) = &node.repregunta {
-                    check_lines(lines)?;
+                for lines in [Some(&node.pregunta), node.repregunta.as_ref(), node.aclaracion.as_ref()]
+                    .into_iter()
+                    .flatten()
+                {
+                    self.check_lines(lines)?;
                 }
                 for options in node.opciones.values() {
                     let labels: Vec<_> = options.iter().map(|o| o.texto.clone()).collect();
@@ -434,7 +456,7 @@ impl Program {
                         return Err(format!("invalid branch of {}", node.id));
                     }
                     if let Some(lines) = &branch.decir {
-                        check_lines(lines)?;
+                        self.check_lines(lines)?;
                     }
                 }
             }
@@ -500,7 +522,10 @@ impl Condition {
             Self::Mode { modo } => matches!(modo.as_str(), "normal" | "corto"),
             Self::Band { banda } => banda.iter().all(|b| BANDS.contains(&b.as_str())),
             Self::Signal { senal } => {
-                matches!(senal.as_str(), "callado" | "comprometido" | "por_ques" | "inquieto" | "incomodo")
+                matches!(
+                    senal.as_str(),
+                    "callado" | "comprometido" | "esquivo" | "por_ques" | "inquieto" | "incomodo"
+                )
             }
             Self::Period { periodo } => {
                 periodo.iter().all(|p| p == "clases" || program.common.calendario.iter().any(|c| &c.id == p))
@@ -514,7 +539,21 @@ pub(super) fn holes(text: &str) -> impl Iterator<Item = &str> {
     text.split('{').skip(1).map(|part| part.split_once('}').map_or("", |(key, _)| key))
 }
 
-fn check_lines(lines: &Lines) -> Result<(), String> {
+impl Program {
+    /// A hole a line may have: the student's name, the pet's name, the first
+    /// interest, or a slot the student answers with one of its values, said
+    /// as the package says it (`{mascota_especie}`).
+    fn hole(&self, key: &str) -> bool {
+        matches!(key, "nombre" | "interes" | "mascota")
+            || self.slot(key).is_some_and(|slot| slot.tipo != Kind::Nombre && !slot.permission())
+    }
+
+    fn check_lines(&self, lines: &Lines) -> Result<(), String> {
+        check_lines(lines, |key| self.hole(key))
+    }
+}
+
+fn check_lines(lines: &Lines, hole: impl Fn(&str) -> bool) -> Result<(), String> {
     let mut coverage = [0; 3];
     for (range, alternatives) in lines {
         let bands: &[usize] = match range.as_str() {
@@ -535,7 +574,7 @@ fn check_lines(lines: &Lines) -> Result<(), String> {
                 line.trim().is_empty()
                     || line.chars().count() > 160
                     || line.matches('{').count() != line.matches('}').count()
-                    || holes(line).any(|s| !matches!(s, "nombre" | "interes" | "mascota"))
+                    || holes(line).any(|key| !hole(key))
             })
         {
             return Err("invalid spoken line or missing neutral variant".into());
