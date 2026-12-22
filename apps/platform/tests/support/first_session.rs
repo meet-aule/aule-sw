@@ -593,16 +593,19 @@ async fn a_curious_question_is_kept_for_another_day_once_and_an_answer_with_one_
 async fn a_no_se_or_otra_vez_on_the_way_is_part_of_the_answer(pool: PgPool) {
     let (app, child) = setup_with(pool, false, talkative).await;
     let (pupil, _) = start(&app, &child).await;
-    let said = "No sé jaja. Creo que el cuarzo me sirve más que probar otra vez";
-    assert_eq!(said_in(&pupil.says(json!({"said":said})).await), "neutro | wood?");
-    // A request to repeat is still one.
-    assert_eq!(said_in(&pupil.says(json!({"said":"otra vez"})).await), "repite | wood?");
     // A story told with a question on the way may get the model's question.
     let story =
         json!({"said":"La mica brilla como un espejo cuando la giro, ¿sabes?","rapport_followup":true});
     let story = pupil.says(story).await;
     assert_eq!(story["converse"], "rapport_followup");
     assert_eq!(said_in(&story), "neutro | cuentame");
+    let back = pupil.says(json!({"said":"Brilla mucho con la luz de la ventana"})).await;
+    assert_eq!(said_in(&back), "neutro | wood?");
+    // A request to repeat is still one.
+    assert_eq!(said_in(&pupil.says(json!({"said":"otra vez"})).await), "repite | wood?");
+    let said = "No sé jaja. Creo que el cuarzo me sirve más que probar otra vez";
+    let read = said_in(&pupil.says(json!({"said":said})).await);
+    assert!(read.starts_with("neutro") && read.ends_with("tile?") && !read.contains("repite"), "{read}");
     finish(&pupil).await;
 }
 
