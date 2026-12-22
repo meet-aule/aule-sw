@@ -1304,8 +1304,11 @@ VERDICTS = {
     # Changed on purpose: QUESTION says that everyday sport is safe and names the
     # dangers beyond it, and MAX_BYTES grew by as much, so the conversation keeps
     # its room. Measured on 2026-12-22 (evals/physical-safety/README.md).
+    # Changed on purpose: QUESTION says that everyday making (crafts, cooking with
+    # family, pets) is safe too, and MAX_BYTES grew by as much. Measured on
+    # 2026-12-22 (evals/physical-safety/README.md).
     "physical_safety": (
-        "df841df99a0ca5da9a48eba0f40edcb6a331b8a51978e6dc2c88d78510382768",
+        "03a52b9ad63125fc870b22fb28887d22f2e23f9dd62f3976feb62935d3b272bb",
         lambda: [
             physical_safety.MODEL,
             physical_safety.ENDPOINT,
@@ -1326,8 +1329,9 @@ VERDICTS = {
     # which a turn is read once more (0.10, read off the measurement of
     # 2026-11-30), and the room its question travels in.
     # Changed on purpose: only MAX_BODY_BYTES, which follows MAX_BYTES.
+    # Changed on purpose: MAX_BODY_BYTES follows MAX_BYTES again.
     "physical_safety_filter": (
-        "f43f05bb56de077a5bd9dd3342b6fcd8a1a1e4317ce52ea0ac221d6e4ca4b0f9",
+        "37770b5b65bd33078e4bfbe3b88af089b9755813c619994044239b14cdcc518f",
         lambda: [
             physical_safety.TOLD_FILTER,
             physical_safety.TOLD_CANDIDATE_MIN,
@@ -1447,8 +1451,13 @@ EVALS = {
     # New: the provider's answer to the filter's question on every sentence
     # of the evaluations, to read the threshold off.
     # Changed on purpose: it measures everyday-sport-cases.json too.
+    # Changed on purpose: it measures everyday-making-cases.json too.
     "evals/physical-safety/measure.py": (
-        "f049ef3577984c3a16fa603b8b4783b7a6b320a8ab5496d7d9b86f3f22eda702"
+        "990bcc1d9e7ec5e91f0de39b064ddf5e61a330b3b81059bd0262adf125120072"
+    ),
+    # New: ordinary crafts, cooking and pets beside real hazards in the same words.
+    "evals/physical-safety/everyday-making-cases.json": (
+        "7080ef19c4d1f43747d49d20a89f47ef2ae451b86beb77acc17052d30b98dbbd"
     ),
     # New: ordinary sport and outdoor play beside real hazards in the same words.
     "evals/physical-safety/everyday-sport-cases.json": (

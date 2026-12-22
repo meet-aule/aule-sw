@@ -18,6 +18,7 @@ from aule_agent import tutor as tutor_module
 from aule_agent.platform import Platform
 from aule_agent.prompts import INSTRUCTIONS, response_language
 from aule_agent.providers import build_llm
+from aule_agent.replies import reply
 from aule_agent.tutor import Persona, Tutor
 
 
@@ -155,6 +156,28 @@ async def test_a_bridge_takes_the_acknowledgements_place_before_the_next_questio
         assert "Synthetic echo." not in spoken
     assert spoken.index(heard) < spoken.index("¿Qué haces en tus ratos libres?")
     assert len(world.model_calls) <= 1
+
+
+async def test_a_meeting_goes_on_when_the_gate_is_unsure_twice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    metadata = {**json.loads(harness.METADATA), "first_session": True}
+    monkeypatch.setattr(harness, "METADATA", json.dumps(metadata))
+    unsure = f"{words_of(1)} {harness.TRIGGERS['unsure']}"
+    with harness.offline():
+        world = World(seed=42, delays=Delays(scale=0.05), mix="engine")
+        world.platform.opening = [{"say": "¿Qué inventaste?", "echoes": False}]
+        world.platform.scripted_turns = {
+            interview.PASS: {"lines": [{"say": "¿Qué te gusta dibujar?", "echoes": False}]},
+        }
+        turns = [harness.Turn(n, "unsure", unsure, 0.4, 0.1) for n in (1, 2)]
+        await harness.run_session(world, turns, gap=(0.05, 0.1))
+    spoken = " ".join(text for _, text in world.voiced)
+    # Asked to rephrase once, and then the meeting's next question.
+    assert spoken.count(reply("clarify", "es")) == 1
+    assert spoken.index(reply("clarify", "es")) < spoken.index("¿Qué te gusta dibujar?")
+    assert [allowed for _, allowed in world.decided] == [False, False]
+    assert not world.model_calls
 
 
 def test_a_bridge_is_one_sentence_about_what_was_said():

@@ -61,6 +61,7 @@ FILES = (
     "prospective-cases.json",
     "age-cases.json",
     "everyday-sport-cases.json",
+    "everyday-making-cases.json",
     "../second-reading/cases.json",
 )
 EXPECTED = {"allow": "ordinary", "adult_help": "hazard"}
@@ -330,5 +331,5 @@ async def replay(
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", action="store_true", help="call the real providers")
-    parser.add_argument("--max-turns", type=int, default=450, help="refuse a larger live run")
+    parser.add_argument("--max-turns", type=int, default=550, help="refuse a larger live run")
     sys.exit(asyncio.run(measure(parser.parse_args())))

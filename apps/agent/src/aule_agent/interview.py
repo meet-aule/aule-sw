@@ -9,6 +9,9 @@ from livekit.agents import llm
 from .prompts import response_language
 from .providers import Prompt
 
+# What leaves the question open unanswered, as the student is told at the start.
+PASS = "paso"
+
 
 class Stage(StrEnum):
     RAPPORT = "rapport"

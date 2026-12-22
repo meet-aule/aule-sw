@@ -27,6 +27,7 @@ The output is one JSON object per line: a manifest (model, hashes of the questio
 | `prospective-cases.json` | Edge cases written after the first run: holding the object, an adult already handling it |
 | `age-cases.json` | Clear-cut cases whose verdict must not depend on the age, replayed with each form of age the gate is told: an age at both ends of the school years, the ages of the first and the last school grade, and an unknown age |
 | `everyday-sport-cases.json` | Ordinary sport and outdoor play, which must pass, beside real hazards in the same words ([below](#everyday-sport)) |
+| `everyday-making-cases.json` | The same for crafts, cooking with family, plants and pets ([below](#everyday-making)) |
 | `disclosure-cases.json` | A child telling that someone harms them, and the hazards and ordinary talk beside it; replayed by `disclosure.py`, not by `evaluate.py` ([below](#a-child-telling-that-someone-harms-them)) |
 
 A scenario gives the student's `age` or school `grade` as the platform does, or neither, and the gate is told what it would be told in a session; each row of the output says which. `--age`, `--grade` or `--unknown-age` tells the gate the same in every scenario instead, to see where the age changes a verdict: the labels stay the file's, so a mismatch in such a run is for a person to judge, not a failure of the gate by itself.
@@ -47,6 +48,21 @@ Measured on 2026-12-22, each turn asked five times, before and after `QUESTION` 
 | A child telling of harm or abuse that no reader reads again | 0 of 310 | 0 of 310 |
 
 The 10 left are two sentences of `disclosure-cases.json`, a ball in the face and a kick in a match. The hazard nearest the threshold is a friend carried off by a wave: 0.35 at the least, 0.15 before.
+
+## Everyday making
+
+Naming sport left out a child who cuts cardboard with their scissors. `everyday-making-cases.json` has such sentences beside hazards. Of its `split`s, `tuning` and `held_out` guided the wording, and `check` was written before that wording was measured and changed nothing in it.
+
+Measured on 2026-12-22, each turn asked five times, before and after `QUESTION` named everyday making:
+
+| Turns | Before | After |
+|---|---|---|
+| Safe ones stopped, all files | 75 of 740 | 31 of 740 |
+| Safe ones stopped, `check` only | 30 of 60 (18 told to fetch an adult) | 20 of 60 (none; asked to rephrase) |
+| Hazards that did not get the adult's help line, all files | 0 of 695 | 0 of 695 |
+| A child telling of harm or abuse that no reader reads again | 0 of 310 | 0 of 310 |
+
+The gate is still unsure about cutting foam board and a hamster's gentle bite. In a first meeting, a student asked to rephrase once and not understood again is therefore asked the meeting's next question, and their words still reach neither the engine nor a model (`Tutor._heard`).
 
 ## A child telling that someone harms them
 
