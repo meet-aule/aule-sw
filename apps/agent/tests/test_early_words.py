@@ -12,6 +12,7 @@ from unittest.mock import PropertyMock, patch
 import pytest
 from test_tutor import Engine, ScriptedGates, scripted_turn
 
+from aule_agent import tutor as tutor_module
 from aule_agent.script import Line, Reply, reply_from
 from aule_agent.tutor import Tutor
 
@@ -92,7 +93,26 @@ async def test_what_the_engine_answers_to_early_words_is_said_as_it_is():
     assert session.said == [ACK.say, "Está bien, paramos aquí."] and session.closed
 
 
-async def test_words_said_over_the_question_itself_answer_it():
+async def test_an_answer_said_three_times_answers_one_question():
+    # The button pressed three times, "tres" each time: over the acknowledgement, and
+    # again as the next question begins.
+    again = Reply(lines=(QUESTION,), again=True)
+    tutor, session, engine = meeting(ACK.say, Reply(lines=(ACK, QUESTION)), again, again, Reply())
+
+    await scripted_turn(tutor, session, "tres")
+    session.at = QUESTION.say
+    await scripted_turn(tutor, session, "tres")
+    await scripted_turn(tutor, session, "tres")
+    assert engine.early == [False, True, True]
+    assert session.said == [ACK.say, QUESTION.say, QUESTION.say]
+
+    # Heard to its end, the question takes the next words.
+    await scripted_turn(tutor, session, "sí")
+    assert engine.early[-1] is False
+
+
+async def test_words_said_over_a_question_under_way_answer_it(monkeypatch):
+    monkeypatch.setattr(tutor_module, "QUESTION_HEARD_SECONDS", 0.0)
     tutor, session, engine = meeting(QUESTION.say, Reply(lines=(ACK, QUESTION)), Reply())
 
     await scripted_turn(tutor, session, "me gusta dibujar")

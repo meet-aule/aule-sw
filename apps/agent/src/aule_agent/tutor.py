@@ -547,6 +547,10 @@ _WHILE_A_TOOL_WORKS = frozenset(
     REPLIES[key][language] for key in MEANWHILE for language in ("es", "en")
 )
 # What the button that shows the work stands for, as the student's own turn.
+# In a first meeting, a question cut sooner than this after it was sent to the voice was
+# not heard: nobody answers a question in its first word. A student who says "three"
+# three times presses the button again just as the next question begins.
+QUESTION_HEARD_SECONDS = 1.5
 SHOWN_WORK = {"es": "Mira mi trabajo.", "en": "Look at my work."}
 # How long the button waits for the camera to send what it sees now. It has to
 # end well before the page stops waiting for the answer: of the time a caller
@@ -2975,9 +2979,21 @@ class Tutor(Agent):
                 if turn != self._script_turn:
                     break
             # One after the other: a drawing goes up with the line it belongs to.
+            began = time.monotonic()
             played = await self.session.say(
                 line.say, add_to_chat_ctx=True, allow_interruptions=True
             )
+            if (
+                self._floor_taken
+                and self._first_session
+                and not whole
+                and played.interrupted
+                and index == len(lines) - 1
+                and line.say != self._script_line
+                and time.monotonic() - began < QUESTION_HEARD_SECONDS
+            ):
+                self._unsaid = (line,)
+                break
             said += 1
             heard = turn == self._script_turn and not played.interrupted
             if heard and line.say not in self._fixed_lines:
