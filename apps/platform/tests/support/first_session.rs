@@ -519,6 +519,38 @@ async fn an_answer_with_details_may_be_acknowledged_by_the_model(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn an_answer_that_asks_or_declines_is_acknowledged_by_the_program(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, talkative).await;
+    let (pupil, _) = start(&app, &child).await;
+    let say = |words: &str| json!({"said":words,"rapport_bridge":true});
+    let asked = pupil.says(say("cuarzo, guardo uno en mi bolsillo, ¿sabes?")).await;
+    assert!(asked["converse"].is_null(), "{asked}");
+    let declined = pupil.says(say("de eso paso, mejor hablemos de la mica")).await;
+    assert!(declined["converse"].is_null(), "{declined}");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_choice_to_stop_for_whys_is_offered_once_in_a_meeting(pool: PgPool) {
+    let (app, child) = setup(pool, true).await;
+    let (pupil, _) = start(&app, &child).await;
+    let mut offered = 0;
+    for _ in 0..4 {
+        if said_in(&pupil.says(json!({"said":"¿por qué?"})).await).ends_with("pausa") {
+            offered += 1;
+        }
+    }
+    assert_eq!(offered, 1);
+    pupil.says(json!({"said":"sí"})).await;
+    // After their yes, a why is answered and the choice is not offered again.
+    for _ in 0..3 {
+        let next = pupil.says(json!({"said":"¿por qué?"})).await;
+        assert!(!said_in(&next).ends_with("pausa"), "{next}");
+    }
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_disclosure_never_reaches_the_model_that_acknowledges(pool: PgPool) {
     let (app, child) = setup_with(pool, false, talkative).await;
     let (pupil, _) = start(&app, &child).await;

@@ -67,6 +67,10 @@ pub(super) struct Dialogue {
     /// The line for small talk with the tutor (`Question::una_vez`) was said.
     #[serde(default)]
     pub small_talk: bool,
+    /// The choice to stop was offered to a student who keeps asking why:
+    /// after their yes, each why is answered and the choice not offered again.
+    #[serde(default)]
+    pub why_offered: bool,
     /// The answer before told of a pet whose name is not known: a name the
     /// next answer begins by giving is its name (`screened_after`).
     #[serde(default)]

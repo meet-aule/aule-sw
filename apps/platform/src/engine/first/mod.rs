@@ -790,7 +790,11 @@ impl<'a> Runner<'a> {
                 out.lines.push(self.line(&reply.decir));
                 out.lines.extend(self.question());
             } else if let Some(key @ ("por_que" | "tarea_propia" | "repite")) = intent {
-                if key == "por_que" && self.dialogue.signal("por_ques") {
+                // The choice to stop is offered for whys once in a meeting.
+                if key == "por_que"
+                    && self.dialogue.signal("por_ques")
+                    && !std::mem::replace(&mut self.dialogue.why_offered, true)
+                {
                     self.dialogue.paused = true;
                     self.dialogue.pause_asks = 0;
                 } else {
@@ -853,6 +857,13 @@ impl<'a> Runner<'a> {
             return out;
         }
         let marked = raw.contains(['?', '¿']);
+        // An answer that asks a question of its own, or declines this one
+        // ("no quiero hablar de eso, quiero estudiar"), is acknowledged by
+        // the program: a sentence of the model's about it tends to invite
+        // more questions or to promise what comes next.
+        if marked || common.recognizes(&text, "paso") {
+            self.dialogue.bridge = false;
+        }
         let asks = marked || common.inquires(&text);
         // A question to the tutor, not a tag said on the way ("¿sabes?").
         let questioning = dialogue::questions(&screened) || (!marked && common.inquires(&text));
@@ -944,7 +955,9 @@ impl<'a> Runner<'a> {
         }
         match intent {
             Some("por_que") => {
-                if self.dialogue.signal("por_ques") {
+                if self.dialogue.signal("por_ques")
+                    && !std::mem::replace(&mut self.dialogue.why_offered, true)
+                {
                     self.dialogue.paused = true;
                     self.dialogue.pause_asks = 0;
                     out.lines.extend(self.question());
@@ -1242,16 +1255,11 @@ impl<'a> Runner<'a> {
     /// has details of its own the worker may say one sentence of the model's
     /// about them in its place (`rapport_bridge`), a few times in a meeting.
     fn acknowledge(&mut self, out: &mut Turn, mut line: Line, raw: &str) {
-        let text = normalizar(raw);
-        let words = text.split_whitespace().count();
-        // An answer that declines the question ("no quiero hablar de eso,
-        // quiero estudiar") told nothing to say back: the program's own
-        // line is said, never a sentence of the model's about what comes next.
+        let words = normalizar(raw).split_whitespace().count();
         if std::mem::take(&mut self.dialogue.bridge)
             && self.progress.phase == Phase::Rapport
             && self.dialogue.bridges < dialogue::MAX_BRIDGES
             && words >= dialogue::BRIDGE_WORDS
-            && !self.program.common.recognizes(&text, "paso")
         {
             self.dialogue.bridges += 1;
             line.reword = true;
