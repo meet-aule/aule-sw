@@ -559,6 +559,157 @@ async fn a_pet_named_in_passing_is_kept_like_one_named_when_asked(pool: PgPool) 
     finish(&pupil).await;
 }
 
+/// `talkative`, with a line for a question about the options and one for a
+/// question about the tutor.
+fn curious(file: &str, doc: &mut Value) {
+    talkative(file, doc);
+    if file == "programa.json" {
+        doc["situaciones"]["cuenta"] = lines("cuenta");
+        doc["pregunta_al_tutor"] =
+            json!([{"palabras":["y tu","tienes mascota"],"decir":lines("sobre_aule")}]);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_curious_question_is_kept_for_another_day_once_and_an_answer_with_one_is_heard(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, curious).await;
+    let (pupil, _) = start(&app, &child).await;
+    let says = |words: &'static str| pupil.says(json!({"said":words}));
+    // A question about the tutor gets its own line, never the curious one.
+    assert_eq!(said_in(&says("Y tú, ¿tienes mascota?").await), "sobre_aule | stone?");
+    // A question about the options is a yes, and the answer.
+    assert_eq!(said_in(&says("¿el cuarzo cuenta?").await), "cuenta | neutro | wood?");
+    assert_eq!(said_in(&says("¿y la luna es una estrella?").await), "curiosidad | wood?");
+    // Once in a meeting: then the question is asked no third time.
+    let again = said_in(&says("¿y las estrellas son soles?").await);
+    assert!(!again.contains("curiosidad") && again.ends_with("tile?"), "{again}");
+    // A tag said on the way makes no answer a question.
+    let read = said_in(&says("mica, ¿sabes?").await);
+    assert!(read.starts_with("neutro") && !read.contains("curiosidad"), "{read}");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_no_se_or_otra_vez_on_the_way_is_part_of_the_answer(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, talkative).await;
+    let (pupil, _) = start(&app, &child).await;
+    let said = "No sé jaja. Creo que el cuarzo me sirve más que probar otra vez";
+    assert_eq!(said_in(&pupil.says(json!({"said":said})).await), "neutro | wood?");
+    // A request to repeat is still one.
+    assert_eq!(said_in(&pupil.says(json!({"said":"otra vez"})).await), "repite | wood?");
+    // A story told with a question on the way may get the model's question.
+    let story =
+        json!({"said":"La mica brilla como un espejo cuando la giro, ¿sabes?","rapport_followup":true});
+    let story = pupil.says(story).await;
+    assert_eq!(story["converse"], "rapport_followup");
+    assert_eq!(said_in(&story), "neutro | cuentame");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn jev_reads_which_values_named_are_the_students_own(pool: PgPool) {
+    use aule_platform::{engine::Intents, jev::Jev};
+    use axum::{Json, Router, routing};
+    use std::time::Duration;
+
+    let (mut app, child) = setup_with(pool, false, |file, doc| {
+        if file == "programa.json" {
+            doc["lectores"]["matices"] = json!(["mi hermano"]);
+        }
+    })
+    .await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (send, mut seen) = tokio::sync::mpsc::unbounded_channel();
+    let endpoint = format!("http://{}/", listener.local_addr().unwrap());
+    // Jev says the student's own is the mica, whatever else they name.
+    let service = Router::new().route(
+        "/",
+        routing::post(move |Json(body): Json<Value>| async move {
+            send.send(body.clone()).unwrap();
+            let answers: serde_json::Map<String, Value> = body["questions"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(|id| {
+                    let p = if id == "mica" { 0.9 } else { 0.1 };
+                    (id.clone(), json!({"type":"noul","noul":p}))
+                })
+                .collect();
+            Json(json!({"model":body["model"],"answers":answers}))
+        }),
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
+    app.state.intents = Intents::with(Jev::at(endpoint, "fake".into(), Duration::from_millis(500)));
+    app.router = http::router(app.state.clone());
+    let (pupil, _) = start(&app, &child).await;
+    // Invented answers like ones that filled a slot with what was denied or
+    // was someone else's.
+    let denied = "Pienso que cuarzo no, jaja. Prefiero mica";
+    assert!(said_in(&pupil.says(json!({"said":denied})).await).ends_with("tile?"));
+    let request = seen.try_recv().unwrap();
+    assert_eq!(request["state"], json!({"asked":"stone?","answer":denied}));
+    assert_eq!(request["questions"].as_object().unwrap().len(), 2);
+    assert!(seen.try_recv().is_err(), "one question to Jev for the answer");
+    // The words alone would keep both: what the brother collects is not
+    // the student's.
+    let brother = "Creo que mica, pero mi hermano colecciona cuarzo";
+    pupil.says(json!({"said":brother})).await;
+    assert_eq!(seen.try_recv().unwrap()["state"], json!({"asked":"tile?","answer":brother}));
+    assert!(seen.try_recv().is_err());
+    for query in [
+        "select count(*) from session_engine_inputs where input->'slots'->'stone' = '[\"mica\"]'::jsonb",
+        "select count(*) from session_engine_inputs where input->'slots'->'tile' = '[\"mica\"]'::jsonb",
+    ] {
+        assert_eq!(app.count(query).await, 1, "{query}");
+    }
+    server.abort();
+    finish(&pupil).await;
+}
+
+/// `named_pet`, with the pet's name asked late, a question that names the
+/// pet and a line that says its name back.
+fn pet_play(file: &str, doc: &mut Value) {
+    named_pet(file, doc);
+    match file {
+        "programa.json" => {
+            doc["lectores"]["mascotas"] = json!(["gato"]);
+            doc["situaciones"]["nombre_mascota"] = json!({"6_17":["Hi {mascota}!","Hi!"]});
+        }
+        "rapport.json" => {
+            doc["nodos"].as_array_mut().unwrap().last_mut().unwrap()["prioridad"] = json!(5);
+            for (id, priority) in [("play", 2), ("wood", 3)] {
+                let extra = interview(id);
+                let mut node = extra["nodos"][0].clone();
+                node["prioridad"] = json!(priority);
+                if id == "play" {
+                    node["pregunta"] = json!({"6_17":["Play {mascota}?","Play?"]});
+                }
+                doc["casillas"].as_array_mut().unwrap().push(extra["casillas"][0].clone());
+                doc["nodos"].as_array_mut().unwrap().push(node);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_pet_named_in_passing_is_said_back_with_the_question_about_it(pool: PgPool) {
+    let (app, child) = setup_with(pool, true, pet_play).await;
+    let (pupil, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("stone?"));
+    // While its readers read the name, the question that says it waits.
+    let told = pupil.says(json!({"said":"cuarzo, y mi gato Garfieldo duerme"})).await;
+    assert!(said_in(&told).ends_with("wood?"), "{told}");
+    wait_for_name(&app, "select count(*) from session_engine_inputs where input->>'name_checked' = 'fine'")
+        .await;
+    let named = pupil.says(json!({"said":"mica"})).await;
+    assert!(said_in(&named).ends_with("Hi Garfieldo! | Play Garfieldo?"), "{named}");
+    // The name's own question is never asked.
+    let next = pupil.says(json!({"said":"mica"})).await;
+    assert!(!said_in(&next).contains("Name?") && !said_in(&next).contains("Hi"), "{next}");
+    finish(&pupil).await;
+}
+
 #[sqlx::test(migrations = false)]
 async fn the_math_protocol_works_without_an_exercise_bank_and_preserves_separate_consent(pool: PgPool) {
     let (app, child) = setup(pool, false).await;

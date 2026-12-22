@@ -228,10 +228,20 @@ pub(crate) async fn care(db: &impl ConnectionTrait, id: Uuid) -> ApiResult<bool>
         .is_some())
 }
 
-/// A model may only choose from the offered values when rules could not.
-/// Wait for it outside the transaction. A concurrent change invalidates the
-/// reading instead of applying one answer to the next question.
-async fn classify(state: &AppState, id: Uuid, raw: &str) -> ApiResult<Option<(u32, String)>> {
+/// What Jev read of an answer, outside the transaction.
+enum Reading {
+    /// The one value it chose, or the pet's name, when rules read none.
+    Chosen(String),
+    /// Of the values an answer that denies something or speaks of someone
+    /// else names, those that are the student's own, for the question (its id).
+    Own(String, Vec<String>),
+}
+
+/// A model may only choose from the offered values when rules could not, or
+/// tell which of those an answer names are the student's own. Wait for it
+/// outside the transaction. A concurrent change invalidates the reading
+/// instead of applying one answer to the next question.
+async fn classify(state: &AppState, id: Uuid, raw: &str) -> ApiResult<Option<(u32, Reading)>> {
     if !state.intents.on() {
         return Ok(None);
     }
@@ -256,21 +266,31 @@ async fn classify(state: &AppState, id: Uuid, raw: &str) -> ApiResult<Option<(u3
         return Ok(None);
     };
     let Some(slot) = program.slot(&node.llena) else { return Ok(None) };
-    if node.opciones.values().flatten().any(|b| b.texto == raw.trim())
-        || !slot.read(node, "6_17", &told, common).is_empty()
-        || care(&state.db, id).await?
+    if node.opciones.values().flatten().any(|b| b.texto == raw.trim()) || care(&state.db, id).await? {
+        return Ok(None);
+    }
+    let asked = for_age(&node.pregunta, "9_12").and_then(|lines| lines.first()).map_or("", String::as_str);
+    // "fútbol no, prefiero series", "Alianza, aunque mi hermano es de la
+    // U": which of the values named are the student's own.
+    if slot.tipo != Kind::Nombre
+        && !slot.permission()
+        && !slot.negative(common)
+        && common.nuanced(&text)
+        && !dialogue::sensitive(&told, common)
+        && let Some(own) = dialogue::own_by_jev(&state.intents, slot, asked, &told, common).await
     {
+        return Ok(Some((dialogue.revision, Reading::Own(node.id.clone(), own))));
+    }
+    if !slot.read(node, "6_17", &told, common).is_empty() {
         return Ok(None);
     }
     if slot.tipo == Kind::Nombre {
         // Jev points at the words of the answer that are the pet's name; an
         // empty reading is its "no name", which no rule reads again.
-        let asked =
-            for_age(&node.pregunta, "9_12").and_then(|lines| lines.first()).map_or("", String::as_str);
         let heard = dialogue::name_by_jev(&state.intents, asked, raw).await;
-        return Ok(heard.map(|name| (dialogue.revision, name.unwrap_or_default())));
+        return Ok(heard.map(|name| (dialogue.revision, Reading::Chosen(name.unwrap_or_default()))));
     }
-    Ok(slot.classify(&state.intents, &told, common).await.map(|v| (dialogue.revision, v)))
+    Ok(slot.classify(&state.intents, &told, common).await.map(|v| (dialogue.revision, Reading::Chosen(v))))
 }
 
 /// Whether an answer asks to leave the meeting now while it says more than
@@ -316,13 +336,12 @@ async fn update(
     followup: bool,
 ) -> ApiResult<Turn> {
     let program = program(state)?;
-    let interpretation = match said {
-        Some(raw) if !cared => classify(state, session.id, raw).await?,
-        _ => None,
-    };
-    let leaves = match said {
-        Some(raw) if !cared => leaving(state, session.id, raw).await?,
-        _ => false,
+    // Both readings may wait for Jev: at once, not one after the other.
+    let (reading, leaves) = match said {
+        Some(raw) if !cared => {
+            tokio::try_join!(classify(state, session.id, raw), leaving(state, session.id, raw))?
+        }
+        _ => (None, false),
     };
     let db = state.db.begin().await?;
     let row = session::Entity::find_by_id(session.id)
@@ -367,13 +386,21 @@ async fn update(
         // Speech before the first opening answers no question.
         runner.opening()
     } else if let Some(text) = said {
-        if interpretation.as_ref().is_some_and(|(rev, _)| *rev != runner.dialogue.revision) {
-            return Err(ApiError::Conflict("the interview question changed"));
-        }
+        let interpretation = match reading {
+            Some((revision, _)) if revision != runner.dialogue.revision => {
+                return Err(ApiError::Conflict("the interview question changed"));
+            }
+            Some((_, Reading::Own(question, own))) => {
+                runner.dialogue.own = Some((question, own));
+                None
+            }
+            Some((_, Reading::Chosen(value))) => Some(value),
+            None => None,
+        };
         if !text.trim().is_empty() && !runner.dialogue.closed {
             super::super::count_child_turn(&db, session.id, text, None).await?;
         }
-        runner.answer(text, interpretation.map(|(_, id)| id), false, followup, leaves)
+        runner.answer(text, interpretation, false, followup, leaves)
     } else {
         runner.opening()
     };

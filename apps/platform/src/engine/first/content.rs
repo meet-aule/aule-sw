@@ -155,6 +155,10 @@ pub(super) struct OptionValue {
     /// another answer told it in passing.
     #[serde(default)]
     pub eco: Option<Lines>,
+    /// The value an answer that names several of the others has: "los dos"
+    /// for "el mar, y un bosque cerca". One in a slot at most.
+    #[serde(default)]
+    pub varios: bool,
 }
 
 #[derive(Deserialize)]
@@ -180,6 +184,13 @@ pub(super) struct Node {
     /// one question in the model's words about what was told.
     #[serde(default)]
     pub conversa: bool,
+}
+
+impl Node {
+    /// Whether the question says the pet's name in some words (`{mascota}`).
+    pub fn names_pet(&self) -> bool {
+        self.pregunta.values().flatten().any(|line| holes(line).any(|key| key == "mascota"))
+    }
 }
 
 #[derive(Deserialize)]
@@ -388,6 +399,8 @@ impl Program {
                         && (slot.id.starts_with("mascota_")
                             || slot.valores.iter().any(|v| matches!(v.id.as_str(), "si" | "no"))))
                     || (slot.tipo == Kind::Lista && !(1..=3).contains(&slot.max))
+                    || slot.valores.iter().filter(|v| v.varios).count()
+                        > usize::from(slot.tipo == Kind::Opcion)
                     || (slot.tipo != Kind::Nombre && slot.valores.is_empty())
                     || slot.valores.iter().any(|v| {
                         !is_slug(&v.id)

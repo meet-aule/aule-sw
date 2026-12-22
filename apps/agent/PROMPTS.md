@@ -37,13 +37,22 @@ A meeting uses the same script transport as a lesson. In a meeting,
 `converse` selects the local policy for one turn. `rapport` and `t1` answer
 a student's aside with `end_session` as their only tool; they never correct
 the student or explain a fact. A program that has its own line for a curious
-question (`curiosidad`) grants neither. `rapport_followup` asks one question
-grounded in a story the student just told and uses no tools. The engine
-grants at most three in a meeting, never for an answer with a disclosure, and
-holds its next question until the student answers. Its reply ends with the
-program's own question marked `reword`, which is said when the model's is
-late, rejected or not one question. An unknown key ends the meeting with a
-fixed line. Assessment and stage transitions use scripted lines.
+question (`curiosidad`) grants neither; that line is said once in a meeting,
+and what a later question tells is read as an answer. `rapport_followup` asks
+one question grounded in a story the student just told and uses no tools. The
+engine grants at most three in a meeting, never for an answer with a
+disclosure, and holds its next question until the student answers. It logs
+why a requested follow-up was not granted, by reason only. Its reply ends
+with the program's own question marked `reword`, which is said when the
+model's is late, rejected or not one question. The worker logs each outcome
+(`model`, `late`, `gated`, `failed` or `unusable`), never the words. An
+unknown key ends the meeting with a fixed line. Assessment and stage
+transitions use scripted lines.
+
+When an answer denies something or speaks of someone else, the engine asks
+Jev, with the question it answers, which of the values it names the student
+affirms as their own. Without a reading, the program's words decide, and they
+skip a value denied or told of someone else.
 
 The model sees only this turn's words, after both input gates, plus the
 interview policy and the output language. The follow-up has a four-second
