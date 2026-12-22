@@ -233,10 +233,11 @@ fn clauses(raw: &str) -> impl Iterator<Item = &str> {
 pub(super) fn screened(raw: &str, pets: Option<&[String]>, common: &Common) -> (String, Option<String>) {
     let mut kept = Vec::new();
     let mut named = None;
+    let mut after_pet = false;
     for clause in clauses(raw) {
         if named.is_none()
             && let Some(pets) = pets
-            && let Some((name, before)) = pet_named(clause, pets, common)
+            && let Some((name, before)) = pet_named(clause, pets, after_pet, common)
         {
             // "Tengo una llama que se llama Chaska": the animal is no disclosure.
             let rest: Vec<&str> =
@@ -247,6 +248,10 @@ pub(super) fn screened(raw: &str, pets: Option<&[String]>, common: &Common) -> (
             }
             continue;
         }
+        after_pet = pets.is_some_and(|pets| {
+            let words: Vec<String> = clause.split_whitespace().map(normalizar).collect();
+            names_pet(&words, pets, common) && !clause.ends_with(['?', '.', '!'])
+        });
         if !sensitive(clause, common) {
             kept.push(clause.trim().to_string());
         }
@@ -254,7 +259,23 @@ pub(super) fn screened(raw: &str, pets: Option<&[String]>, common: &Common) -> (
     (kept.join(" "), named)
 }
 
-fn pet_named(clause: &str, pets: &[String], common: &Common) -> Option<(String, String)> {
+/// Whether some of the words name an animal: not the "llama" of "se llama",
+/// which gives a name to anyone.
+fn names_pet(words: &[String], pets: &[String], common: &Common) -> bool {
+    words.iter().enumerate().any(|(at, word)| pets.contains(word) && !gives_name(&words[..=at], common))
+}
+
+/// Whether the words end with a phrase that gives a name (`nombre_antes`).
+fn gives_name(words: &[String], common: &Common) -> bool {
+    common.readers("nombre_antes").iter().any(|phrase| {
+        let phrase = normalizar(phrase);
+        let phrase: Vec<&str> = phrase.split_whitespace().collect();
+        !phrase.is_empty() && words.len() >= phrase.len() && words[words.len() - phrase.len()..] == phrase[..]
+    })
+}
+
+/// `after_pet`: the clause before tells of a pet ("tengo dos gatos, se llaman...").
+fn pet_named(clause: &str, pets: &[String], after_pet: bool, common: &Common) -> Option<(String, String)> {
     let words: Vec<&str> = clause.split_whitespace().collect();
     let folded: Vec<String> = words.iter().map(|w| normalizar(w)).collect();
     for phrase in common.readers("nombre_antes") {
@@ -264,7 +285,9 @@ fn pet_named(clause: &str, pets: &[String], common: &Common) -> Option<(String, 
         }
         for at in 0..=folded.len() - phrase.len() {
             if folded[at..at + phrase.len()] != phrase[..]
-                || !folded[at.saturating_sub(3)..at].iter().any(|w| pets.contains(w))
+                || !((at == 0 && after_pet)
+                    || (at.saturating_sub(3)..at)
+                        .any(|i| pets.contains(&folded[i]) && !gives_name(&folded[..=i], common)))
             {
                 continue;
             }
@@ -287,7 +310,9 @@ fn pet_named(clause: &str, pets: &[String], common: &Common) -> Option<(String, 
         word.trim_matches(|c: char| !c.is_alphabetic()).chars().next().is_some_and(char::is_uppercase)
     };
     for at in 1..words.len() {
+        // A word that is also one of a disclosure ("me llama Ana") is no pet here.
         if !pets.contains(&folded[at - 1])
+            || common.has_word(&folded[at - 1], "sensible")
             || !words[at - 1].ends_with(char::is_alphanumeric)
             || !capital(words[at])
         {
@@ -1582,6 +1607,12 @@ mod tests {
         let animals = vec!["llama".to_string()];
         let (told, name) = screened("tengo una llama que se llama Chaska", Some(&animals), &common);
         assert_eq!((told.as_str(), name.as_deref()), ("tengo una llama que", Some("Chaska")));
+        // "Se llama" gives a name to anyone: it names no animal.
+        for said in ["en Roblox hay una que se llama Escondidas", "mi hermana se llama Ana y me llama Lu"] {
+            assert_eq!(screened(said, Some(&animals), &common).1, None, "{said}");
+        }
+        let (_, name) = screened("tengo un gato, se llama Luna y es gris", Some(&pets), &common);
+        assert_eq!(name.as_deref(), Some("Luna"));
         // A name written as one right after the word for the pet is its name.
         let said = "sí, mi gato Garfieldo está echado en la cama";
         let (told, name) = screened(said, Some(&pets), &common);
