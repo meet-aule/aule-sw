@@ -32,7 +32,7 @@ from typing import NamedTuple
 import aiohttp
 from livekit.agents import llm
 
-from .jev import ENDPOINT, MODEL, noul_probabilities, read_response
+from .jev import BASE, ENDPOINT, MODEL, noul_probabilities, read_response
 from .jev import StatusError as _StatusError
 from .moderation import Action, Decision, Probe, probe_of
 
@@ -44,7 +44,7 @@ logger = logging.getLogger("aule.agent.physical_safety")
 # conversation and runs no model, so it is what a session asks before it
 # starts. The list names aliases only (jev-latest), not the pinned MODEL,
 # which the provider takes all the same; every verdict says which model gave it.
-MODELS_ENDPOINT = "https://api.typesafe.ai/v1/models"
+MODELS_ENDPOINT = f"{BASE}/v1/models"
 PROBE_SECONDS = 4.0
 MAX_MODELS_BYTES = 64_000
 # The provider answers in about 80 ms, hazards included, and one answer in a

@@ -7,7 +7,11 @@ from collections.abc import Collection
 import aiohttp
 
 MODEL = "jev-1.14.0"
-ENDPOINT = "https://api.typesafe.ai/v1/systemone"
+# US-only processing, as the privacy assessment lists TypeSafe. From 16 January
+# 2027 api.typesafe.ai may also answer from the EU and Asia Pacific; this host
+# keeps requests in the US at 1.1 times the model rate.
+BASE = "https://api.us.typesafe.ai"
+ENDPOINT = f"{BASE}/v1/systemone"
 
 
 class StatusError(ValueError):
