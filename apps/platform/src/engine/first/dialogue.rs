@@ -308,7 +308,19 @@ fn pet_named(clause: &str, pets: &[String], after_pet: bool, common: &Common) ->
             {
                 continue;
             }
-            let rest = words[at..].join(" ");
+            // Of two pets named in one clause ("una tortuga que se llama
+            // Lentita y un loro que se llama Pepe"), the first: its name ends
+            // where the next one is given.
+            let end = (at + phrase.len()..folded.len())
+                .find(|&next| {
+                    common.readers("nombre_antes").iter().any(|other| {
+                        let other: Vec<String> =
+                            normalizar(other).split_whitespace().map(str::to_string).collect();
+                        !other.is_empty() && folded[next..].starts_with(&other)
+                    })
+                })
+                .unwrap_or(words.len());
+            let rest = words[at..end].join(" ");
             let found = name_in(
                 &rest,
                 common.readers("nombre_antes"),
@@ -1819,6 +1831,9 @@ mod tests {
         }
         let (_, name) = screened("tengo un gato, se llama Luna y es gris", Some(&pets), &common);
         assert_eq!(name.as_deref(), Some("Luna"));
+        // Of two pets named in one clause, the first one's name.
+        let said = "tengo un gato que se llama Michi y un perro que se llama Bobby";
+        assert_eq!(screened(said, Some(&pets), &common).1.as_deref(), Some("Michi"));
         // A name written as one right after the word for the pet is its name.
         let said = "sí, mi gato Garfieldo está echado en la cama";
         let (told, name) = screened(said, Some(&pets), &common);
