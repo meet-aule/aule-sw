@@ -69,6 +69,26 @@ pub(super) struct Dialogue {
     /// turn only, never kept.
     #[serde(skip)]
     pub own: Option<(String, Vec<String>)>,
+    /// The worker may say the model's sentence about what the student told in
+    /// place of the program's acknowledgement (`rapport_bridge`): this turn only.
+    #[serde(skip)]
+    pub bridge: bool,
+    /// Sentences the model said in place of an acknowledgement, at most
+    /// `MAX_BRIDGES` in a meeting.
+    #[serde(default)]
+    pub bridges: u8,
+    /// Rapport questions the student passed or did not know (`EASY_AFTER`).
+    #[serde(default)]
+    pub skips: u8,
+    /// The rapport goes on with its easy questions first (`Node::facil`).
+    #[serde(default)]
+    pub easy: bool,
+    /// Times the student asked how long is left (`cuanto_falta`).
+    #[serde(default)]
+    pub how_long: u8,
+    /// Times the student asked to go to the challenges (`empezar_ya`).
+    #[serde(default)]
+    pub hurries: u8,
     asked: BTreeSet<String>,
     recent: Vec<Signal>,
 }
@@ -120,6 +140,13 @@ struct Signal {
 
 /// The most questions the model asks about a student's stories in a meeting.
 pub(super) const MAX_FOLLOWUPS: u8 = 3;
+/// The most sentences of the model in place of an acknowledgement in a meeting.
+pub(super) const MAX_BRIDGES: u8 = 6;
+/// The fewest words an answer tells for the model to acknowledge it: fewer
+/// name the value alone, and the program's `eco` says it back.
+pub(super) const BRIDGE_WORDS: usize = 4;
+/// Rapport questions passed or not known before the easy ones go first.
+pub(super) const EASY_AFTER: u8 = 2;
 /// The fewest words of an answer the model may ask about: a story, not a choice.
 pub(super) const STORY_WORDS: usize = 5;
 /// The fewest words of a question asked to the tutor: "¿sabes?" or "¿en
@@ -816,6 +843,7 @@ impl Common {
             "malestar",
             "empezar_ya",
             "tarea_propia",
+            "cuanto_falta",
             "paso",
             "ya_dicho",
             "aclarar",
@@ -849,7 +877,8 @@ impl Common {
             .any(|(at, word)| self.has_word(word, "negacion") && !self.hedges(&part[at..]));
         let denied_after = after.first().is_some_and(|word| self.has_word(word, "negacion"))
             && !self.begins(after, "no_sabe");
-        denied || denied_after || self.recognizes(&part.join(" "), "ajeno")
+        let part = part.join(" ");
+        denied || denied_after || self.recognizes(&part, "ajeno") || self.recognizes(&part, "descarta")
     }
 
     /// Whether an answer needs Jev to read which values it names are the
@@ -1027,7 +1056,11 @@ impl Dialogue {
             })
             // A question that names the pet waits while its name is read,
             // when another can go first: it is asked with the name.
-            .min_by_key(|n| (Some(n.id.as_str()) != preferred, naming && n.names_pet(), n.prioridad))?;
+            // A student who passed questions is asked the easy ones first.
+            .min_by_key(|n| {
+                let hard = self.easy && !n.facil;
+                (Some(n.id.as_str()) != preferred, naming && n.names_pet(), hard, n.prioridad)
+            })?;
         self.active = Some(node.id.clone());
         self.asked.insert(node.id.clone());
         self.retry = false;

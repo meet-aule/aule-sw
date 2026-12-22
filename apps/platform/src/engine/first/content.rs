@@ -184,6 +184,9 @@ pub(super) struct Node {
     /// one question in the model's words about what was told.
     #[serde(default)]
     pub conversa: bool,
+    /// A light rapport question, asked first of a student who passes them.
+    #[serde(default)]
+    pub facil: bool,
 }
 
 impl Node {
@@ -372,6 +375,13 @@ impl Program {
             if common.intent(&aule_core::texto::normalizar(&case.texto)) != Some(case.intencion.as_str()) {
                 return Err(format!("first session intent example {} changed", index + 1));
             }
+        }
+        if common.lectores.contains_key("cuanto_falta")
+            && !["cuanto_falta", "cuanto_falta_t1", "cuanto_falta_t2"]
+                .iter()
+                .all(|key| common.situaciones.contains_key(*key))
+        {
+            return Err("a program that hears how long is left answers it in every phase".into());
         }
         // The model's follow-up is the rapport's: the T1 asks about classes.
         if self.t1.nodos.iter().any(|node| node.conversa) {

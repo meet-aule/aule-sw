@@ -122,10 +122,13 @@ def _meeting_unavailable() -> Reply:
 def _meeting_lines(written: Reply) -> bool:
     """Whether a first meeting's lines fit its stage: an aside has none, and a
     question about a story ends with the one line a model may word, said as
-    written when it cannot (``reword``). No other reply has such a line."""
+    written when it cannot (``reword``). An acknowledgement a model may word
+    (``rapport_bridge``) comes before the next question. No other reply has such a line."""
     reworded = [line.reword for line in written.lines]
     if written.converse == Stage.FOLLOWUP:
         return bool(reworded) and reworded[-1] and not any(reworded[:-1])
+    if written.converse == Stage.BRIDGE:
+        return len(reworded) > 1 and sum(reworded) == 1 and not reworded[-1]
     if written.converse is not None:
         return not written.lines
     return not any(reworded)
@@ -454,6 +457,8 @@ class Platform:
         elif self._meeting:
             # The engine may then answer a story with the model's question.
             body["rapport_followup"] = True
+            # Or let the model word the acknowledgement of what they told.
+            body["rapport_bridge"] = True
         if self._progressive_board and not self._meeting:
             body["board"] = True
         answer = await self._call("POST", "/v1/agent/session/said", body, CHECK_TIMEOUT_SECONDS)

@@ -407,6 +407,8 @@ EARLY_REPLY_SECONDS = 5.0
 # over by then failed, as a request the model refused did.
 STEP_SECONDS = NO_REPLY_SECONDS
 RAPPORT_RESPONSE_SECONDS = 4.0
+# The acknowledgement comes before the next question, with nothing said meanwhile.
+RAPPORT_BRIDGE_SECONDS = 2.5
 # Failed steps in a row that end the session: the first is tried once more,
 # after a fixed line, and there is no third try.
 MODEL_FAILURES_TO_END = 2
@@ -2897,6 +2899,45 @@ class Tutor(Agent):
         # Counts only: what is said is never logged.
         logger.info("said from the script", extra={"lines": said, "left_out": len(lines) - said})
 
+    async def _bridged(self, lines: tuple[Line, ...], heard: str) -> tuple[Line, ...]:
+        """A first meeting's lines with the model's sentence about what the
+        student told in place of the program's acknowledgement, when it comes in
+        time, passes the gate and says something they said. Counts and outcomes
+        only are logged, never the words."""
+        started = time.monotonic()
+        words, outcome = "", "model"
+        prompt = interview.prompt(interview.Stage.BRIDGE, self._language, "")
+        request = REQUEST.set(prompt)
+        try:
+            async with asyncio.timeout(RAPPORT_BRIDGE_SECONDS):
+                answer = await self.session.llm.chat(
+                    chat_ctx=interview.context(prompt.text, heard),
+                    tools=[],
+                    conn_options=APIConnectOptions(max_retry=0, timeout=RAPPORT_BRIDGE_SECONDS),
+                ).collect()
+                words = interview.bridge(answer.text, heard)
+                if not words:
+                    outcome = "unusable"
+                elif not (await self._gates.spoken(words)).allowed:
+                    words, outcome = "", "gated"
+        except TimeoutError:
+            words, outcome = "", "late"
+        except Exception:
+            # A failed request or gate leaves the reviewed acknowledgement.
+            words, outcome = "", "failed"
+        finally:
+            REQUEST.reset(request)
+        logger.info(
+            "rapport bridge",
+            extra={"seconds": round(time.monotonic() - started, 1), "outcome": outcome},
+        )
+        return tuple(
+            replace(line, say=words or line.say, reword=False, echoes=line.echoes and not words)
+            if line.reword
+            else line
+            for line in lines
+        )
+
     async def _judged(self, lines: tuple[Line, ...]) -> tuple[Line, ...]:
         """The lines that may be said. Those that may repeat the student's
         words are judged together, once, before any of them is spoken; if they
@@ -2969,7 +3010,10 @@ class Tutor(Agent):
                 await self._say_kept("tutor_unavailable", cut=False)
                 self.session.shutdown()
                 return True
-            if rules is not None:
+            if rules == interview.Stage.BRIDGE:
+                lines = await self._bridged(reply.lines, text)
+                reply = replace(reply, lines=lines, converse=None)
+            elif rules is not None:
                 turn.aside = interview.Stage(rules)
                 turn.words = text
                 # The line a model may word is its fallback, not said now.
