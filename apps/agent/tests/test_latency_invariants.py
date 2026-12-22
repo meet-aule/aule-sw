@@ -1307,8 +1307,11 @@ VERDICTS = {
     # Changed on purpose: QUESTION says that everyday making (crafts, cooking with
     # family, pets) is safe too, and MAX_BYTES grew by as much. Measured on
     # 2026-12-22 (evals/physical-safety/README.md).
+    # Changed on purpose: only ENDPOINT's host, now TypeSafe's US-only one. The
+    # pinned model and everything it is asked are the same, so the measurement
+    # of 2026-12-22 still stands.
     "physical_safety": (
-        "03a52b9ad63125fc870b22fb28887d22f2e23f9dd62f3976feb62935d3b272bb",
+        "599d98e46727dc41842dfb8ce8ea0ad4a753bd39620dc08a27b1d606c04f3d38",
         lambda: [
             physical_safety.MODEL,
             physical_safety.ENDPOINT,
