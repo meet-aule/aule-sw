@@ -33,7 +33,7 @@ pub(super) struct Dialogue {
     #[serde(default)]
     pub repeats: u8,
     /// Turns in a row that left the student at the same question
-    /// (`Runner::answer`): never a third.
+    /// (`Runner::answer`): the third goes on.
     #[serde(default)]
     pub stuck: u8,
     /// Answers to "shall we go on?" that were neither a yes nor a no: after
@@ -521,8 +521,9 @@ impl Common {
     }
 
     /// Whether the answer as a whole says what a reader reads: its phrases,
-    /// yeses, courtesies and fillers (`si`, `cortesia`, `muletillas`) and at
-    /// most one word besides, or two after a phrase of three words or more
+    /// yeses, courtesies and fillers (`si`, `cortesia`, `muletillas`), the
+    /// withdrawals the meeting honours anyway (`olvidar`, `sin_mascota`,
+    /// `sin_apodo`) and at most one word besides, or two after a phrase of three words or more
     /// ("me quiero ir de aquí"). "ya no quiero seguir, gracias" asks to stop; "ver series y
     /// salir con mis amigas" tells what the student likes, and "dibujo cuando
     /// me aburro en clase" is no discomfort. A word of a reader inside a
@@ -534,7 +535,7 @@ impl Common {
         if longest == 0 {
             return false;
         }
-        for neutral in ["si", "cortesia", "muletillas"] {
+        for neutral in ["si", "cortesia", "muletillas", "olvidar", "sin_mascota", "sin_apodo"] {
             self.marks(&words, neutral, false, false, &mut covered);
         }
         covered.iter().filter(|c| !**c).count() <= if longest >= 3 { 2 } else { 1 }
@@ -600,11 +601,7 @@ impl Common {
             "incomodo",
         ]
         .into_iter()
-        .find_map(|key| {
-            let found =
-                if scoped.contains(&key) { self.whole(text, key) } else { self.recognizes(text, key) };
-            found.then_some(key)
-        })
+        .find(|key| if scoped.contains(key) { self.whole(text, key) } else { self.recognizes(text, key) })
     }
 }
 
@@ -997,7 +994,7 @@ mod tests {
                 "paso":["paso"],"no_sabe":["no se","no me acuerdo"],"ya_dicho":["ya te dije","lo mismo"],
                 "por_que":["por que"],"repite":["otra vez"],"empezar_ya":["perder tiempo"],"aclarar":["no entiendo"],
                 "si":["si","ya","dale","cuando empezamos"],"no":["no","no quiero"],"negacion":["no","nunca"],
-                "cortesia":["gracias","por favor","jaja","bueno"],"muletillas":["eh","pues"],
+                "cortesia":["gracias","por favor","jaja","bueno"],"muletillas":["eh","pues"],"sin_mascota":["otro tema"],
                 "sensible":["llama","colegio","calle"],"nombre_antes":["se llama"],
                 "no_es_nombre":["no","es","y"],"titulos":["don"]
             }
@@ -1037,6 +1034,8 @@ mod tests {
         assert_eq!(read("no entiendo las fracciones"), None);
         assert!(common.uneasy(&normalizar("me aburro")));
         assert!(common.uneasy(&normalizar("tengo miedo, por favor")));
+        // A withdrawal is honoured besides, and the discomfort is still heard.
+        assert!(common.uneasy(&normalizar("otro tema, tengo miedo")));
         for said in ["ya me cansé de que me pregunten lo mismo", "dibujo cuando me aburro en clase"] {
             assert!(!common.uneasy(&normalizar(said)), "{said}");
         }

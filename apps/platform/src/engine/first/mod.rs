@@ -532,10 +532,11 @@ impl<'a> Runner<'a> {
             return out;
         }
         self.dialogue.stuck += 1;
-        if self.dialogue.stuck >= 2 {
-            // No question is asked a third time in a row, whatever kept it
-            // open (an answer not read, a request to repeat, a question back):
-            // the meeting takes the question's default and goes on.
+        if self.dialogue.stuck >= 3 {
+            // A question is asked again twice at most, whatever kept it open
+            // (an answer not read, a request to repeat, a question back): at
+            // the third such answer the meeting takes the question's default
+            // and goes on.
             self.dialogue.stuck = 0;
             out.lines.clear();
             self.move_on(&mut out);
