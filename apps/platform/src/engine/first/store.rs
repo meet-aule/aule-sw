@@ -251,7 +251,7 @@ async fn classify(state: &AppState, id: Uuid, raw: &str) -> ApiResult<Option<(u3
     let told = dialogue::statement(raw);
     let text = normalizar(&told);
     let common = &program.common;
-    if !matches!(common.intent(&text), None | Some("por_que" | "ya_dicho" | "no_sabe"))
+    if !matches!(common.intent(&text), None | Some("por_que" | "ya_dicho" | "no_sabe" | "cuanto_falta"))
         || common.recognizes(&text, "pregunta")
         || common.pregunta_al_tutor.iter().any(|r| super::dialogue::matches_phrase(&text, &r.palabras))
     {
@@ -334,6 +334,7 @@ async fn update(
     said: Option<&str>,
     cared: bool,
     followup: bool,
+    bridge: bool,
 ) -> ApiResult<Turn> {
     let program = program(state)?;
     // Both readings may wait for Jev: at once, not one after the other.
@@ -400,6 +401,7 @@ async fn update(
         if !text.trim().is_empty() && !runner.dialogue.closed {
             super::super::count_child_turn(&db, session.id, text, None).await?;
         }
+        runner.dialogue.bridge = bridge;
         runner.answer(text, interpretation, false, followup, leaves)
     } else {
         runner.opening()
@@ -510,7 +512,7 @@ async fn keep_name_check(db: &DatabaseConnection, id: Uuid, name: &str, verdict:
 }
 
 pub(crate) async fn open(state: &AppState, session: &Session) -> ApiResult<Value> {
-    Ok(update(state, session, None, false, false).await?.script())
+    Ok(update(state, session, None, false, false, false).await?.script())
 }
 
 pub(crate) async fn said(
@@ -519,8 +521,9 @@ pub(crate) async fn said(
     raw: &str,
     cared: bool,
     followup: bool,
+    bridge: bool,
 ) -> ApiResult<Value> {
-    Ok(update(state, session, Some(raw), cared, followup).await?.reply())
+    Ok(update(state, session, Some(raw), cared, followup, bridge).await?.reply())
 }
 
 pub(crate) async fn step(state: &AppState, session: &Session) -> ApiResult<Value> {

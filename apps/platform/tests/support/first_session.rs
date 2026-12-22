@@ -440,6 +440,73 @@ async fn a_story_gets_one_question_of_the_model_and_the_next_question_waits(pool
     finish(&pupil).await;
 }
 
+/// `talkative`, with lines for a student who asks how long is left.
+fn patient(file: &str, doc: &mut Value) {
+    talkative(file, doc);
+    if file == "programa.json" {
+        for key in ["cuanto_falta", "cuanto_falta_t1", "cuanto_falta_t2", "opciones"] {
+            doc["situaciones"][key] = lines(key);
+        }
+        doc["lectores"]["cuanto_falta"] = json!(["cuánto falta", "cuántas preguntas"]);
+        doc["acuses"]["facil"] = lines("facil");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_answer_with_details_may_be_acknowledged_by_the_model(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, talkative).await;
+    let (pupil, _) = start(&app, &child).await;
+    let say = |words: &str| json!({"said":words,"rapport_bridge":true});
+    let told = pupil.says(say("cuarzo, guardo uno en mi bolsillo")).await;
+    assert_eq!(told["converse"], "rapport_bridge");
+    assert_eq!(said_in(&told), "neutro | wood?");
+    assert_eq!((&told["lines"][0]["reword"], &told["lines"][1]["reword"]), (&json!(true), &json!(false)));
+    // The value alone, or a disclosure, is acknowledged by the program.
+    let short = pupil.says(say("mica")).await;
+    assert!(short["converse"].is_null() && short["lines"][0]["reword"] == false, "{short}");
+    // The T1 has no such sentence.
+    assert_eq!(pupil.step().await["stage"], "t1");
+    let class = pupil.says(say("cuarzo, el que vimos en la clase")).await;
+    assert!(class["converse"].is_null(), "{class}");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_disclosure_never_reaches_the_model_that_acknowledges(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, talkative).await;
+    let (pupil, _) = start(&app, &child).await;
+    let told = pupil.says(json!({"said":"hay cuarzo, en la calle de mi casa","rapport_bridge":true})).await;
+    assert!(told["converse"].is_null(), "{told}");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn how_long_is_left_is_answered_and_asked_again_shortens_the_interviews(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, patient).await;
+    let (pupil, _) = start(&app, &child).await;
+    let says = |words: &'static str| pupil.says(json!({"said":words}));
+    // The answer beside the question is heard too.
+    assert_eq!(said_in(&says("cuarzo. ¿cuánto falta?").await), "cuanto_falta | neutro | wood?");
+    let again = says("¿cuántas preguntas son?").await;
+    assert_eq!(said_in(&again), "empezar_ya | wood?");
+    // After that the meeting just goes on.
+    let third = says("¿cuánto falta?").await;
+    assert!(!said_in(&third).contains("falta") && said_in(&third).ends_with("tile?"), "{third}");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn asking_twice_for_the_challenges_ends_the_rapport(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, patient).await;
+    let (pupil, _) = start(&app, &child).await;
+    let says = |words: &'static str| pupil.says(json!({"said":words}));
+    assert!(said_in(&says("iniciar").await).starts_with("empezar_ya"));
+    assert_eq!(pupil.step().await["stage"], "rapport");
+    assert_eq!(said_in(&says("iniciar").await), "rapport_a_t1 | tile?");
+    assert_eq!(pupil.step().await["stage"], "t1");
+    finish(&pupil).await;
+}
+
 #[sqlx::test(migrations = false)]
 async fn what_an_answer_tells_is_its_answer_and_no_question_is_asked_a_third_time(pool: PgPool) {
     let (app, child) = setup_with(pool, false, talkative).await;

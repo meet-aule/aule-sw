@@ -112,6 +112,67 @@ async def test_a_rapport_followup_says_the_acknowledgement_then_one_question(
 
 
 @pytest.mark.parametrize(
+    ("model", "heard", "timeout"),
+    [
+        ("¡Una torre de tapitas, qué idea!", "¡Una torre de tapitas, qué idea!", False),
+        ("¿Y qué torre armaste?", "Synthetic echo.", False),
+        ("TRIGGER_VIOLENCE torre de tapitas", "Synthetic echo.", False),
+        ("¡Una torre de tapitas, qué idea!", "Synthetic echo.", True),
+    ],
+)
+async def test_a_bridge_takes_the_acknowledgements_place_before_the_next_question(
+    monkeypatch: pytest.MonkeyPatch, model: str, heard: str, timeout: bool
+) -> None:
+    if timeout:
+        monkeypatch.setattr(tutor_module, "RAPPORT_BRIDGE_SECONDS", 0.001)
+    metadata = {**json.loads(harness.METADATA), "first_session": True}
+    monkeypatch.setattr(harness, "METADATA", json.dumps(metadata))
+    # The words of the stand-in student are fixed; the sentence is read against these.
+    grounded = interview.bridge
+    monkeypatch.setattr(
+        interview, "bridge", lambda text, _: grounded(text, "armé una torre con tapitas")
+    )
+    with harness.offline():
+        world = World(seed=42, delays=Delays(scale=0.05), mix="engine")
+        world.platform.opening = [{"say": "¿Qué inventaste?", "echoes": False}]
+        world.platform.scripted_turns = {
+            words_of(1): {
+                "lines": [
+                    {"say": "Synthetic echo.", "echoes": False, "reword": True},
+                    {"say": "¿Qué haces en tus ratos libres?", "echoes": False},
+                ],
+                "converse": "rapport_bridge",
+            },
+        }
+        world.plans[words_of(1)] = TurnPlan(reply=model)
+        turns = [harness.Turn(1, "bridge", words_of(1), 0.4, 0.1)]
+        await harness.run_session(world, turns, gap=(0.05, 0.1))
+    spoken = " ".join(text for _, text in world.voiced)
+    assert heard in spoken
+    if heard != model:
+        assert model not in spoken
+    else:
+        assert "Synthetic echo." not in spoken
+    assert spoken.index(heard) < spoken.index("¿Qué haces en tus ratos libres?")
+    assert len(world.model_calls) <= 1
+
+
+def test_a_bridge_is_one_sentence_about_what_was_said():
+    heard = "mi hámster corre en su rueda toda la noche"
+    said = "¡Toda la noche en su rueda, qué energía!"
+    assert interview.bridge(said, heard) == said
+    for bad in (
+        "",
+        "¡Qué lindo!",
+        "¡Qué interesante es todo lo que cuentas!",
+        "¡Una rueda! ¿De qué color es?",
+        "Corre mucho. Es de noche. Tiene una rueda.",
+        "rueda " * 30,
+    ):
+        assert interview.bridge(bad, heard) == "", bad
+
+
+@pytest.mark.parametrize(
     ("spoken", "expected"),
     [
         ("¡Qué idea! ¿Para dónde va la nave, y qué llevarías?", "¿Para dónde va la nave?"),
