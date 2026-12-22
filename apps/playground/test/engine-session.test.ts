@@ -157,6 +157,7 @@ function cardPage() {
     const boardHistory = { selected: null, live: null, record() {}, follow() { followed.count += 1; this.selected = null; } };
     const progressiveBoard = { canApply: () => !student.speaking, reset() {} };
     let boardQuestion = null, boardShows = null, boardControls;
+    const boardAnswers = { drawn() {} };
     let closingTurn = false, connectionLost = false;
     let sessionId = "s1", engineBoard = true, step = null, unanswered = false;
     async function showStep(id) {
@@ -657,7 +658,7 @@ test("a look at the step that arrives after a later one is not shown: the card n
   const asked: ((step: { card: typeof PIZZA | null; stage?: string } | null) => void)[] = [];
   const avatar = { dataset: {} as { landscape?: string } };
   const showStep = runInNewContext(
-    `let sessionId = "s1", stepAsked = 0, stepShown = 0, firstMeeting = false;
+    `let sessionId = "s1", stepAsked = 0, stepShown = 0, firstMeeting = false, engineBoard = true;
     const FIRST_MEETING = new Set();
     const engineCall = () => new Promise((resolve) => asked.push(resolve));
     function showRoute() {}

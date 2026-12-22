@@ -5,7 +5,7 @@ import { Board } from "../web/src/board.ts";
 import { BOARD_RPC, registerBoard } from "../web/src/board-rpc.ts";
 import { perimeterWidths } from "../web/src/board-scene.ts";
 import { renderVisual, selectVisualPart } from "../web/src/visuals.ts";
-import type { BoardScene, Visual } from "../web/src/board-types.ts";
+import type { BoardFrame, BoardScene, Visual } from "../web/src/board-types.ts";
 
 type Step = { scene: BoardScene };
 type Reply = {
@@ -194,4 +194,45 @@ test("a pizza drawn by the tutor reports the exact slice that was selected", asy
   const {scene, point} = await page.read();
   assert.deepEqual(scene, {kind: "circles", rows: [[0,4]]});
   assert.equal(point, "r1c3");
+});
+
+test("a step gone back over gives way to a drawing only once the student has asked about it", () => {
+  const drawn: Visual[] = [];
+  const step = { visual: { kind: "exercise", lines: ["7 + 5"] }, scene: null, point: null, options: undefined, editable: false } as unknown as BoardFrame;
+  const other = { ...step };
+  let reviewed: BoardFrame | null = null;
+  const board: Board = new Board({
+    visible: () => true, canApply: () => true, language: () => "es", paint: (visual) => { drawn.push(visual); },
+    display: (visual) => board.replace(visual), reviewed: () => reviewed, follow: () => { reviewed = null; board.interrupt(); },
+  });
+  const next: Visual = { kind: "exercise", lines: ["9 + 6"] };
+  const puts = () => board.handle({ expect: board.view()?.revision, replace: next }).applied;
+  reviewed = step;
+  assert.equal(puts(), false, "only reading");
+  board.ask();
+  assert.equal(reviewed, step, "what they ask about stays in sight");
+  reviewed = other;
+  assert.equal(puts(), false, "they went on to read another step");
+  reviewed = step;
+  board.ask();
+  assert.equal(board.handle({ expect: "stale", replace: next }).applied, false);
+  assert.equal(reviewed, step);
+  assert.equal(puts(), true);
+  assert.equal(reviewed, null);
+  assert.deepEqual(drawn, [next]);
+});
+
+test("the tutor clears only the board it read", async () => {
+  const page = tab();
+  await page.apply(examples.fraction[0]);
+  const { revision } = await page.read();
+  assert.equal((await page.rpc({ expect: "stale", clear: true })).applied, false);
+  assert.notEqual((await page.read()).scene, null);
+  page.canApply(false);
+  assert.equal((await page.rpc({ expect: revision, clear: true })).applied, false, "the student is speaking");
+  page.canApply(true);
+  const cleared = await page.rpc({ expect: revision, clear: true });
+  assert.equal(cleared.applied, true);
+  assert.equal(cleared.view?.scene, null);
+  assert.notEqual(cleared.view?.revision, revision);
 });

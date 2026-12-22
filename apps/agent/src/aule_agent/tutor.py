@@ -1732,7 +1732,9 @@ class Tutor(Agent):
                     self._posed_elsewhere = (
                         before.id if told is None and before is not None else None
                     )
-                    return await self._checked_after_a_pose(checker, before, told or UNCHECKED)
+                    answer = await self._checked_after_a_pose(checker, before, told or UNCHECKED)
+                await self._clear_the_exercise_before(expression)
+                return answer
 
             @function_tool(raw_schema=CHECK_ANSWER)
             async def check_answer(raw_arguments: dict[str, object]) -> str:
@@ -1904,13 +1906,24 @@ class Tutor(Agent):
 
     async def _replace_board(self, turn: _Turn, visual: dict) -> bool:
         assert self._board and turn.view
-        revision = turn.view.revision
         code = visual.get("kind") == "code"
         if code:
             logger.info("code board sent", extra={"turn": TURN.get()})
-        result = await board.exchange(self._board, {"expect": revision, "replace": visual})
-        turn.view = board.View.acknowledged(result, labels=self._diagram_labels)
-        applied = result.get("applied") is True and turn.view is not None
+        # A whole drawing does not depend on what was up. One refused only because the
+        # student touched the board after it was read goes once more, on what it is now.
+        for _ in range(2):
+            revision = turn.view.revision
+            result = await board.exchange(self._board, {"expect": revision, "replace": visual})
+            turn.view = board.View.acknowledged(result, labels=self._diagram_labels)
+            applied = result.get("applied") is True and turn.view is not None
+            if (
+                applied
+                or turn.view is None
+                or turn.view.revision == revision
+                or turn is not self._turn
+                or turn.board_interrupted
+            ):
+                break
         if applied:
             # Whatever was up is gone, and with it any answer to it.
             self._open_answer = None
@@ -1920,6 +1933,38 @@ class Tutor(Agent):
                 "code board acknowledgement", extra={"turn": TURN.get(), "applied": applied}
             )
         return applied
+
+    async def _clear_the_exercise_before(self, posed: str) -> None:
+        """Takes a written exercise off the board when the one just posed is
+        another, so the student does not read one question and hear the next.
+        A picture stays: the next question may be about it too. So does an
+        exercise with the numbers of the one posed: it is that one."""
+        turn, drawn = self._turn_answered(), self._drawn
+        if (
+            self._board is None
+            or turn.view is None
+            or turn is not self._turn
+            or turn.board_used
+            or turn.board_interrupted
+            or drawn is None
+            or self._showing != "exercise"
+        ):
+            return
+        up, new = (set(re.findall(r"\d+", text)) for text in (visuals.text_of(dict(drawn)), posed))
+        if up <= new or new <= up:
+            return
+        opened = self._open_answer
+        result = await board.exchange(self._board, {"expect": turn.view.revision, "clear": True})
+        view = board.View.acknowledged(result, labels=self._diagram_labels)
+        if view is None or turn.board_used:
+            # Nothing told, or a drawing of this turn went up meanwhile, with a view of its own.
+            return
+        turn.view = view
+        if result.get("applied") is True:
+            self._showing = self._drawn = None
+            if self._open_answer is opened:
+                self._open_answer = None
+            logger.info("exercise before cleared from the board")
 
     async def _board_step(self, turn: _Turn, arguments: dict[str, object]) -> str:
         wait = "Keep the visible drawing. Ask one question and wait for the learner."
@@ -2880,10 +2925,12 @@ class Tutor(Agent):
                     await self._read_board(learner)
                     if turn != self._script_turn or learner.board_interrupted:
                         break
-                if learner.view:
-                    if not await self._replace_board(learner, line.show):
-                        break
-                elif not self._board or learner.board_legacy:
+                shown = bool(learner.view) and await self._replace_board(learner, line.show)
+                if turn != self._script_turn or learner.board_interrupted:
+                    break
+                if not shown:
+                    # A screen that cannot confirm it now (hidden, or on an earlier step)
+                    # keeps it as its newest drawing. The line is said all the same.
                     await self._show(line.show)
                 if turn != self._script_turn:
                     break
@@ -2993,6 +3040,8 @@ class Tutor(Agent):
             self._engine = None
             self._script_line = None
             self._open_question = None
+            # This turn's reply is the tutor's own, and so is the board.
+            self._turn_answered().board_help = "explain"
             self._script_over = False
             self._awaits = None
             self._script_turn += 1

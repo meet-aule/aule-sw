@@ -1364,6 +1364,11 @@ async function showStep(id: string, given?: EngineStep) {
   }
 
   if (FIRST_MEETING.has(step.stage ?? "")) firstMeeting = true;
+  // Practice handed the room back (aule-platform, lesson): the tutor draws and asks from here on.
+  if (step.stage === "released") {
+    engineBoard = false;
+    stopSteps();
+  }
   if (step.stage) showLandscape(step.stage);
   showRoute(step.route ?? []);
   showCard(step.closed ? null : step.card ?? null);
@@ -1438,6 +1443,7 @@ function presentCard(card: ExerciseCard | null) {
 function clearCardDrawing() {
   boardQuestion?.controls.close();
   boardQuestion = null;
+  boardAnswers.drawn(null);
   progressiveBoard?.reset();
   boardHistory.live = null;
   if (!boardHistory.selected) {
@@ -1488,7 +1494,7 @@ $("answer").addEventListener("submit", async (event) => {
   const written = $("answer-text").value.trim();
   if (handoff.active || handoff.changing || !id || !written || $("answer-send").disabled || cardWaiting || !cardOnScreen?.asks_answer) return;
   lately = [];
-  progressiveBoard?.suspend();
+  progressiveBoard?.ask();
   $("answer-send").disabled = true;
   showMessage("");
   try {
@@ -2782,6 +2788,8 @@ async function join(session: Session, signal: AbortSignal, { resumed = false } =
       boardHistory.live = null;
       paintBoard(frame.visual, frame.options);
     },
+    follow: () => boardHistory.follow(),
+    clear: () => clearCardDrawing(),
     canApply: () => !talking && (manualTurns || !connectedRoom.localParticipant.isSpeaking),
     answer: () => boardAnswers.response(),
     refused: revision => boardAnswers.refused(revision),
@@ -2792,7 +2800,7 @@ async function join(session: Session, signal: AbortSignal, { resumed = false } =
   const isTutor = (identity: string) => room === connectedRoom &&
     connectedRoom.remoteParticipants.get(identity)?.kind === ParticipantKind.AGENT &&
     (!tutorIdentity || identity === tutorIdentity);
-  registerBoard(connectedRoom, surface, isTutor, { exerciseOptions: !engineBoard });
+  registerBoard(connectedRoom, surface, isTutor, { get exerciseOptions() { return !engineBoard; } });
   let localSpeaking = false;
   room
     .on(RoomEvent.AudioPlaybackStatusChanged, () => {

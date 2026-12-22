@@ -65,7 +65,11 @@ The linked learner's screen handles the LiveKit RPC `aule.board.v1`. A read
 returns its revision, visible rows or rectangle, the tutor's mark and the
 learner's selected part. Every change must match that revision. A tap, a new
 press to speak, a new drawing, hiding the screen or a reconnect invalidates
-outstanding changes. An interrupted turn keeps the drawing on the screen.
+outstanding changes. The tutor sends a whole drawing (`replace`) once more when only
+the revision moved, since it does not build on what was up. `clear` takes the live
+drawing off the board and keeps it among the steps. While the student goes back over a
+step, changes are refused until they take a turn on it: the tutor's answer then returns
+the board to the live drawing. An interrupted turn keeps the drawing on the screen.
 Each new learner turn reads the screen again. All board state lives in the
 room and tab for the session's lifetime.
 
