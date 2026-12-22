@@ -9,14 +9,17 @@ tutor's ``show`` tool: the model can only ask for what a screen can draw.
 
 import json
 import math
+import os
 from decimal import Decimal
 from fractions import Fraction
 from functools import cache
+from pathlib import Path
 from typing import Any
 
 from jsonschema import Draft202012Validator, ValidationError
 
 from . import arrange, board_answers, board_choices, plane, plot
+from .closing import plain
 from .events import contracts_dir
 
 # The room's text-stream topic visuals travel on.
@@ -82,6 +85,7 @@ BOARD_FIELDS = {
     "explanation": ("prompt",),
     "graded_group": ("questions", "hint"),
     "label_image": ("shapes", "markers", "choices", "hideChoices"),
+    "map": ("map", "places", "route", "hideNames"),
 }
 MEASURING_FIELDS = ("ruler", "protractor")
 BOARD_HELP = (
@@ -91,6 +95,8 @@ BOARD_HELP = (
     "0–100 grid, numbered markers {x, y, label} named from choices; respond {mode: label}, or "
     "labels for several each, answer {labels}. A ruler {length, unit} goes on a polygon or "
     "label_image, a protractor also on a clock; on a polygon both take its units and corners."
+    " map: for history and geography; name real places, their position is known. route only "
+    "for a reviewed one."
 )
 # Markers nearer than this on the grid would cover each other's number.
 MARKERS_APART = 14
@@ -337,6 +343,8 @@ def _drawing_problems(visual: dict[str, Any]) -> list[str]:
         return plane.problems(visual)
     if kind == "label_image":
         return _label_image_problems(visual)
+    if kind == "map":
+        return _map_problems(visual)
     if kind == "contour":
         for index, segment in enumerate(visual["segments"]):
             if segment["from"] + len(segment["values"]) > visual["count"]:
@@ -554,6 +562,59 @@ def _label_image_problems(visual: dict[str, Any]) -> list[str]:
 
 
 Exact = int | Fraction
+
+
+@cache
+def maps() -> dict[str, Any] | None:
+    """The content package's maps (contracts/content/maps.v1.schema.json), if it has any."""
+    directory = os.environ.get("AULE_CONTENT_DIR")
+    path = Path(directory) / "maps" / "maps.json" if directory else None
+    return json.loads(path.read_text(encoding="utf-8")) if path and path.is_file() else None
+
+
+def _map_problems(visual: dict[str, Any]) -> list[str]:
+    """A place that is not on this map, or a route nobody reviewed: told with what there is."""
+    known = maps()
+    if known is None or visual["map"] not in known["maps"]:
+        return ["map: there is no such map here. Explain without one."]
+    west, south, east, north = known["maps"][visual["map"]]["frame"]
+    inside: dict[str, str] = {}
+    for place in known["places"]:
+        longitude, latitude = place["at"]
+        if west <= longitude <= east and south <= latitude <= north:
+            inside.update({plain(place["es"]): place["es"], plain(place["en"]): place["es"]})
+    chosen: list[str] = []
+    for index, name in enumerate(visual.get("places", [])):
+        place = inside.get(plain(name))
+        if place is None:
+            names = ", ".join(dict.fromkeys(inside.values()))
+            return [f"places[{index}]: not on this map. Use only: {names}."]
+        if place in chosen:
+            return [f"places[{index}]: already marked."]
+        chosen.append(place)
+    if visual.get("route") and route_of(chosen) is None:
+        routes = "; ".join(f"{r['name']}: {', '.join(r['places'])}" for r in known["routes"])
+        return [f"route: not a reviewed route. Leave route out, or use one of these: {routes}."]
+    return []
+
+
+def route_of(places: list[str]) -> dict[str, Any] | None:
+    """The reviewed route these places follow, all of it or some of its stops in order."""
+    known = maps() or {"places": [], "routes": []}
+    spanish = {plain(place["en"]): plain(place["es"]) for place in known["places"]}
+    named = [spanish.get(plain(place), plain(place)) for place in places]
+    for route in known["routes"]:
+        stops = iter([plain(stop) for stop in route["places"]])
+        if len(named) > 1 and all(place in stops for place in named):
+            return route
+    return None
+
+
+def route_facts(visual: dict[str, Any]) -> str:
+    """What the content says of the reviewed route a map draws, for the tutor to teach from."""
+    if visual.get("kind") != "map" or not visual.get("route"):
+        return ""
+    return (route_of(list(visual["places"])) or {}).get("facts", "")
 
 
 def _exact(coordinate: float) -> Exact:

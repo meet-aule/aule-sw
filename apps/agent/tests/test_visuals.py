@@ -96,6 +96,27 @@ def test_what_a_screen_cannot_draw_is_refused(visual):
     assert visuals.problems(visual)
 
 
+def test_a_place_the_map_does_not_have_is_answered_with_the_ones_it_has():
+    (said,) = visuals.problems({"kind": "map", "map": "peru", "places": ["Isla Once"]})
+    assert "Puerto Uno" in said and "Monte Seis" in said and "Ciudad Trece" not in said
+    # Without accents or capitals, and by either name.
+    for name in ("bahia tres", "BAHÍA TRES", "Bay Three"):
+        assert not visuals.problems({"kind": "map", "map": "peru", "places": [name]})
+
+
+def test_a_route_is_a_reviewed_one_whole_or_some_of_its_stops_in_order():
+    whole = json.loads((contracts_dir() / "visuals" / "examples" / "map.json").read_text())
+    assert not visuals.problems(whole)
+    assert not visuals.problems({**whole, "places": ["Isla Once", "Puerto Uno"]})
+    (said,) = visuals.problems({**whole, "places": ["Puerto Uno", "Isla Once"]})
+    assert "Viaje de prueba: Isla Once, Villa Cinco" in said
+
+
+def test_without_maps_in_the_content_no_map_is_drawn(monkeypatch):
+    monkeypatch.setattr(visuals, "maps", lambda: None)
+    assert "without one" in visuals.problems({"kind": "map", "map": "peru"})[0]
+
+
 def test_the_tool_is_the_contract():
     tool = visuals.tool_schema()
 
@@ -301,6 +322,15 @@ OFF_SCREEN = [
     ({"kind": "clock", "hour": 3, "ruler": {"length": 6}}, "kind"),
     ({"kind": "rectangle", "width": 3, "height": 2, "protractor": {}}, "kind"),
     ({"kind": "clock", "hour": 3, "protractor": {"corner": 1}}, "protractor"),
+    # A map's places: known, on that map, and once each.
+    ({"kind": "map", "map": "peru", "places": ["Puerto Uno", "Atlántida"]}, "places[1]"),
+    ({"kind": "map", "map": "peru", "places": ["Isla Once"]}, "places[0]"),
+    ({"kind": "map", "map": "south_america", "places": ["Puerto Uno", "port one"]}, "places[1]"),
+    # An order of stops nobody reviewed.
+    (
+        {"kind": "map", "map": "peru", "places": ["Puerto Uno", "Cabo Cuatro"], "route": True},
+        "route",
+    ),
     # A label_image's drawing and its markers.
     ({**LABELLED, "shapes": [{"shape": "line", "points": [[0, 0]]}]}, "shapes[0]"),
     ({**LABELLED, "shapes": [{"shape": "text", "points": [[5, 5]]}]}, "shapes[0]"),

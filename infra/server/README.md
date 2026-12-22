@@ -276,7 +276,8 @@ Install the approved `packages/pe-mathematics` directory from a specific
 against the package. Point `/opt/aule-content/current` to the approved directory
 and start `platform worker playground` once the open session count is zero.
 The installed wrapper resolves the link and Compose mounts that revision
-read-only. The platform logs the content version on startup.
+read-only. The tutor checks the board's maps against the same package: when `maps/maps.json`
+changed, run `aule-compose.sh agent-swap` too. The platform logs the content version on startup.
 To revert the bank, point the link back to the previous revision and start the
 same services again. Skill imports upsert existing IDs and keep their history.
 

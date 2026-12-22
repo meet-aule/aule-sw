@@ -1,0 +1,6 @@
+{
+  "kind": "map",
+  "title": "Tres ciudades",
+  "map": "world",
+  "places": ["Ciudad Trece", "Torre Catorce", "Molino Quince"]
+}

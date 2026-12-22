@@ -88,6 +88,10 @@ x-agent: &agent
   env_file:
     - ${AULE_ENV_FILE:-.env}
     - ${AULE_DISPATCH_ENV_FILE:-/dev/null}
+  environment: &agent-environment
+    AULE_CONTENT_DIR: ${AULE_CONTENT_PACKAGE:+/run/aule-content}
+  volumes:
+    - *content-package
   build:
     context: .
     dockerfile: apps/agent/Dockerfile
@@ -126,6 +130,7 @@ services:
   agent-b:
     <<: *agent
     environment:
+      <<: *agent-environment
       AULE_HEALTH_PORT: "8082"
 
   postgres:

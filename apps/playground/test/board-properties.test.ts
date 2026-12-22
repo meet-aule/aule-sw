@@ -871,7 +871,7 @@ test("every kind has a name in Spanish and in English, which a drawing with no t
         // one to write in says its box and what goes around it after that name, and one of the
         // measure-and-label kinds says the name first, then what it shows.
         const more = ["number_line", "bar_model", "column_operation", "long_division", "clock", "coordinate_plane", "categorizer", "matcher", "orderer", "sorter", "plot"];
-        const first = ["definition", "explanation", "graded_group", "label_image"];
+        const first = ["definition", "explanation", "graded_group", "label_image", "map"];
         const writes = ["expression", "matrix", "numeric_input"].includes(kind);
         if (writes && !named.startsWith(`${names[l]}: `)) fail(`named "${named}", not after "${names[l]}"`, visual);
         if (!writes && (first.includes(kind) ? !named.startsWith(`${names[l]}. `) : named !== names[l] && !more.includes(kind))) {

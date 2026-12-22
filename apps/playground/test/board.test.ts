@@ -14,6 +14,7 @@ type Reply = {
   diagrams?: boolean;
   counterIcons?: boolean;
   methodVisuals?: boolean;
+  maps?: boolean;
   exerciseOptions?: boolean;
 };
 const examples: Record<string, Step[]> = JSON.parse(
@@ -73,6 +74,7 @@ test("the board advertises pictograms on its first read", async () => {
   const capabilities = await tab().rpc({ read: true });
   assert.equal(capabilities.counterIcons, true);
   assert.equal(capabilities.methodVisuals, true);
+  assert.equal(capabilities.maps, false, "a page the server gave no maps says so");
 });
 
 test("the tutor sees whether this session can submit an exercise from the board", async () => {
