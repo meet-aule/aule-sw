@@ -2259,11 +2259,7 @@ pub async fn said(
     // Nothing said: only time has passed. The agent may call this on a timer.
     let silence = body.said.trim().is_empty();
     if !silence {
-        checked_to(
-            &body.said,
-            "said",
-            if session.first_session { MAX_STORY_CHARS } else { MAX_SAID_CHARS },
-        )?;
+        checked_to(&body.said, "said", if session.first_session { MAX_STORY_CHARS } else { MAX_SAID_CHARS })?;
     }
     if let Some(explanation) = body.explanation.as_deref().filter(|text| !text.trim().is_empty()) {
         checked(explanation, "explanation")?;
