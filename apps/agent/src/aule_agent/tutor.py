@@ -409,6 +409,12 @@ EARLY_REPLY_SECONDS = 5.0
 # over by then failed, as a request the model refused did.
 STEP_SECONDS = NO_REPLY_SECONDS
 RAPPORT_RESPONSE_SECONDS = 4.0
+# How long a question about a story that nobody heard waits for the room to be
+# quiet before it is said: the student may be about to take the turn.
+FOLLOWUP_OWED_SECONDS = 4.0
+# How long the reply that question is said with may go on without being said:
+# a voice held for a noise that does not end, or one that never came.
+FOLLOWUP_STUCK_SECONDS = 8.0
 # The acknowledgement comes before the next question, with nothing said meanwhile.
 RAPPORT_BRIDGE_SECONDS = 2.5
 # Failed steps in a row that end the session: the first is tried once more,
@@ -3202,6 +3208,73 @@ class Tutor(Agent):
         if turn is self._turn and self._checker.exercise is exercise:
             turn.practice_note = note
 
+    def _owes(self, turn: _Turn, question: str) -> None:
+        """Watches the reply a question about a story is said with: a meeting
+        never waits in silence for a question the student did not hear."""
+        speech = self.session.current_speech
+        if speech is None:
+            return
+
+        def over(done: SpeechHandle) -> None:
+            self._after_the_followup(turn, question, done)
+
+        speech.add_done_callback(over)
+        self._in_background(self._unstick(turn, question, speech, over))
+
+    async def _unstick(
+        self,
+        turn: _Turn,
+        question: str,
+        speech: SpeechHandle,
+        over: Callable[[SpeechHandle], None],
+    ) -> None:
+        """Ends a reply with the question that, after a while, is neither over
+        nor being said: the student waits for a question that is not coming.
+        It is then owed whole, whatever of it was said (``_ask_owed``)."""
+        await asyncio.sleep(FOLLOWUP_STUCK_SECONDS)
+        if speech.done() or turn is not self._turn:
+            return
+        try:
+            tutor, student = self.session.agent_state, self.session.user_state
+        except RuntimeError:
+            return
+        if tutor == "speaking":
+            return
+        # Where it stopped, for the logs: never its words.
+        logger.warning("rapport follow-up stuck", extra={"state": tutor, "student": student})
+        speech.remove_done_callback(over)
+        with contextlib.suppress(RuntimeError):
+            speech.interrupt()
+        await self._ask_owed(turn, question)
+
+    def _after_the_followup(self, turn: _Turn, question: str, speech: SpeechHandle) -> None:
+        """The reply with the question about a story is over. With some of it
+        said, the student has it, or cut it to speak. With nothing said, the
+        question is owed: it is said once the room is quiet (``_ask_owed``)."""
+        said = any(
+            item.type == "message"
+            and item.role == "assistant"
+            and (item.text_content or "").strip()
+            for item in speech.chat_items
+        )
+        if said:
+            return
+        # How it went, for the logs: never its words.
+        logger.warning("rapport follow-up not heard", extra={"interrupted": speech.interrupted})
+        self._in_background(self._ask_owed(turn, question))
+
+    async def _ask_owed(self, turn: _Turn, question: str) -> None:
+        """Says the question nobody heard, unless the student took the turn or
+        someone is speaking."""
+        await asyncio.sleep(FOLLOWUP_OWED_SECONDS)
+        try:
+            quiet = "speaking" not in (self.session.user_state, self.session.agent_state)
+        except RuntimeError:
+            # The session ended while waiting: there is nobody left to ask.
+            return
+        if quiet and turn is self._turn and not turn.end_asked:
+            await self.session.say(question, add_to_chat_ctx=True, allow_interruptions=True)
+
     async def on_user_turn_completed(
         self, turn_ctx: llm.ChatContext, new_message: llm.ChatMessage
     ) -> None:
@@ -4000,6 +4073,7 @@ class Tutor(Agent):
                 if outcome == "model" and question == turn.fallback:
                     outcome = "unusable"
                 if turn is self._turn and not turn.end_asked:
+                    self._owes(turn, question)
                     yield question
                 self._model_done_at = time.monotonic()
                 logger.info(
