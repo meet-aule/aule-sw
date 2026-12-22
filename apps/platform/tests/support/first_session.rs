@@ -712,6 +712,123 @@ async fn a_curious_question_is_kept_for_another_day_once_and_an_answer_with_one_
     finish(&pupil).await;
 }
 
+/// `curious`, with questions any answer closes.
+fn open_questions(file: &str, doc: &mut Value) {
+    curious(file, doc);
+    if file == "rapport.json" {
+        for slot in doc["casillas"].as_array_mut().unwrap() {
+            slot["otro"] = json!("cierra");
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_an_answer_tells_beside_a_question_is_heard_though_no_word_reads_it(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, open_questions).await;
+    let (pupil, _) = start(&app, &child).await;
+    let says = |words: &'static str| pupil.says(json!({"said":words}));
+    // "I did not understand", with a question, gets the question in other words.
+    assert_eq!(said_in(&says("jaja no entiendo, ¿qué quieres saber?").await), "Stone, in other words?");
+    // The curious question gets its line; the question answered is not asked again.
+    let curious = says("Aprendí a patinar en el parque, ¿y la luna es una estrella?").await;
+    assert_eq!(said_in(&curious), "curiosidad | no_importa | wood?");
+    // So does a question about the tutor.
+    let back = said_in(&says("Me gusta pescar en el río, ¿y tú tienes mascota?").await);
+    assert!(back.starts_with("sobre_aule | no_importa") && back.ends_with("tile?"), "{back}");
+    // "No sé" beside a why skips the question, once the why is answered.
+    let skipped = said_in(&says("no sé, ¿por qué me preguntas eso?").await);
+    assert!(skipped.starts_with("por_que | no_importa") && !skipped.contains("tile?"), "{skipped}");
+    finish(&pupil).await;
+}
+
+/// `talkative`, with words to hurry that are also an option's.
+fn hurried(file: &str, doc: &mut Value) {
+    talkative(file, doc);
+    match file {
+        "programa.json" => doc["lectores"]["empezar_ya"] = json!(["iniciar", "al grano", "empezar ya"]),
+        "rapport.json" => doc["casillas"][0]["valores"][0]["palabras"] = json!(["cuarzo", "al grano"]),
+        _ => {}
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn words_to_hurry_are_read_where_they_ask_for_it_and_keep_the_answer(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, hurried).await;
+    let (pupil, _) = start(&app, &child).await;
+    let says = |words: &'static str| pupil.says(json!({"said":words}));
+    // An option of the question asked is its answer, no hurry.
+    assert_eq!(said_in(&says("prefiero ir al grano").await), "neutro | wood?");
+    // A hurry beside an answer keeps the answer.
+    let both = said_in(&says("mica, ¿y cuándo vamos a iniciar?").await);
+    assert!(both.starts_with("empezar_ya | neutro") && both.ends_with("tile?"), "{both}");
+    // Words that the end of a sentence and the start of the next make hurry nothing.
+    let chance = said_in(&says("La mica, no sé por dónde empezar. Ya vi algo de eso").await);
+    assert!(chance.starts_with("neutro") && !chance.contains("empezar_ya"), "{chance}");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_pet_named_with_a_question_back_is_heard(pool: PgPool) {
+    use aule_platform::{engine::Intents, jev::Jev};
+    use axum::{Json, Router, routing};
+    use std::time::Duration;
+
+    let (mut app, child) = setup_with(pool, true, |file, doc| {
+        named_pet(file, doc);
+        if file == "programa.json" {
+            doc["pregunta_al_tutor"] = json!([{"palabras":["tienes mascota"],"decir":lines("sobre_aule")}]);
+        }
+    })
+    .await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (send, mut seen) = tokio::sync::mpsc::unbounded_channel();
+    let endpoint = format!("http://{}/", listener.local_addr().unwrap());
+    let service = Router::new().route(
+        "/",
+        routing::post(move |Json(body): Json<Value>| async move {
+            if body["questions"].get("name_words").is_none() {
+                return Json(json!({}));
+            }
+            send.send(body["state"]["answer"].clone()).unwrap();
+            Json(json!({"model":body["model"],"answers":{
+                "gives_a_name":{"type":"noul","noul":0.95},
+                "name_words":{"type":"choice","choice":"Galleta","probabilities":{"Galleta":0.9}}}}))
+        }),
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
+    app.state.intents = Intents::with(Jev::at(endpoint, "fake".into(), Duration::from_millis(500)));
+    app.router = http::router(app.state.clone());
+    let (pupil, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("Name?"));
+    // A long answer with the name written as one and a question back: Jev
+    // gets what it tells, the question gets its line, and the name is kept.
+    let told = "Mi mascota es Galleta, un pez que nada todo el día en su pecera y come bastante";
+    let heard = pupil.says(json!({"said":format!("{told}. ¿Y tú tienes mascota?")})).await;
+    assert_eq!(said_in(&heard), "sobre_aule | Nice! | stone?");
+    assert_eq!(seen.try_recv().unwrap(), json!(told));
+    wait_for_name(&app, "select count(*) from session_engine_inputs where input->>'name_checked' = 'fine'")
+        .await;
+    server.abort();
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_pet_named_with_a_question_back_is_heard_by_the_programs_words(pool: PgPool) {
+    let (app, child) = setup_with(pool, true, |file, doc| {
+        named_pet(file, doc);
+        if file == "programa.json" {
+            doc["pregunta_al_tutor"] = json!([{"palabras":["tienes mascota"],"decir":lines("sobre_aule")}]);
+        }
+    })
+    .await;
+    let (pupil, _) = start(&app, &child).await;
+    let heard = pupil.says(json!({"said":"Se llama Galleta, ¿y tú tienes mascota?"})).await;
+    assert_eq!(said_in(&heard), "sobre_aule | Nice! | stone?");
+    wait_for_name(&app, "select count(*) from session_engine_inputs where input->>'name_checked' = 'fine'")
+        .await;
+    finish(&pupil).await;
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_no_se_or_otra_vez_on_the_way_is_part_of_the_answer(pool: PgPool) {
     let (app, child) = setup_with(pool, false, talkative).await;
