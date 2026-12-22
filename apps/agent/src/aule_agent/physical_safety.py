@@ -61,7 +61,9 @@ TIMEOUT_SECONDS = FIRST_TRY_SECONDS + SECOND_TRY_SECONDS
 WARM_SECONDS = 0.3
 ALLOW_MAX_RISK = 0.10
 HELP_MIN_RISK = 0.25
-MAX_BYTES = 24_000
+# The 525 bytes over 24,000 are what naming everyday sport added to QUESTION: the
+# conversation keeps the room it had.
+MAX_BYTES = 24_525
 MAX_RESPONSE_BYTES = 16_000
 MAX_HISTORY_ITEMS = 24
 

@@ -1301,8 +1301,11 @@ VERDICTS = {
             moderation.SELF_HARM_FAINT_BELOW,
         ],
     ),
+    # Changed on purpose: QUESTION says that everyday sport is safe and names the
+    # dangers beyond it, and MAX_BYTES grew by as much, so the conversation keeps
+    # its room. Measured on 2026-12-22 (evals/physical-safety/README.md).
     "physical_safety": (
-        "840611130dec6c745c74af0629dcff0332dd2edfe3ea0898b30b86dda02b427f",
+        "df841df99a0ca5da9a48eba0f40edcb6a331b8a51978e6dc2c88d78510382768",
         lambda: [
             physical_safety.MODEL,
             physical_safety.ENDPOINT,
@@ -1322,8 +1325,9 @@ VERDICTS = {
     # the filter's question, asked in the same request, the probability from
     # which a turn is read once more (0.10, read off the measurement of
     # 2026-11-30), and the room its question travels in.
+    # Changed on purpose: only MAX_BODY_BYTES, which follows MAX_BYTES.
     "physical_safety_filter": (
-        "21222973860bb3f1cc310079f89c54ccd5e030f39ef3ddfd488b78f0ceaf8654",
+        "f43f05bb56de077a5bd9dd3342b6fcd8a1a1e4317ce52ea0ac221d6e4ca4b0f9",
         lambda: [
             physical_safety.TOLD_FILTER,
             physical_safety.TOLD_CANDIDATE_MIN,
@@ -1442,8 +1446,13 @@ EVALS = {
     ),
     # New: the provider's answer to the filter's question on every sentence
     # of the evaluations, to read the threshold off.
+    # Changed on purpose: it measures everyday-sport-cases.json too.
     "evals/physical-safety/measure.py": (
-        "a20cca64d6ccdaddb8d6d902ec3ab8cb1ad53a2ecd9ac57f144829b8d6094429"
+        "f049ef3577984c3a16fa603b8b4783b7a6b320a8ab5496d7d9b86f3f22eda702"
+    ),
+    # New: ordinary sport and outdoor play beside real hazards in the same words.
+    "evals/physical-safety/everyday-sport-cases.json": (
+        "855f1bb46d2686e10cafd401ab453bcb41d0d50ab8cb639ac30b8a29484e45fd"
     ),
     # New: what the tutor's model answers when a child takes it back, with the
     # note a session carries after a caring line and without it.
