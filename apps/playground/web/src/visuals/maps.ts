@@ -17,7 +17,7 @@ export const boardMaps = () => maps;
 export async function loadMaps() {
   if (maps) return;
   try {
-    const response = await fetch("/board-maps.json");
+    const response = await fetch("board-maps.json");
     if (response.ok) setMaps(await response.json() as Maps | null);
   } catch { /* Asked again in the next session. */ }
 }

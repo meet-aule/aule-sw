@@ -41,7 +41,7 @@ test("every kind of drawing keeps its measured text on the board, apart and read
   );
   await page.evaluate(() => document.fonts.ready);
   const drawn = await page.evaluate(() =>
-    [...document.querySelectorAll("svg")].map((svg) =>
+    [...document.querySelectorAll("body > svg")].map((svg) =>
       [...svg.querySelectorAll("text")].map((t) => {
         const box = t.getBBox();
         return {
