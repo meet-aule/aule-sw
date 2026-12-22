@@ -202,7 +202,7 @@ type Child = {
 };
 type Consent = { voice?: unknown; memory?: unknown; transcripts?: unknown };
 
-function studentOf(child: Child, consent: Consent, relationship: unknown, firstMeeting?: unknown): Student {
+function studentOf(child: Child, consent: Consent, relationship: unknown, firstMeeting?: unknown, told?: unknown): Student {
   if (typeof child.id !== "string" || typeof child.nickname !== "string") {
     throw new PlatformError("the platform sent no student");
   }
@@ -227,6 +227,7 @@ function studentOf(child: Child, consent: Consent, relationship: unknown, firstM
     // From a platform that keeps it: what the family chose, or null for «No lo sé».
     ...("school_methods" in child ? { schoolMethods: schoolMethods(child.school_methods) ?? null } : {}),
     ...meetingOf(firstMeeting),
+    ...(told === true ? { told } : {}),
   };
 }
 
@@ -243,24 +244,26 @@ async function fetchChild(
   settings: Settings,
   token: string,
   id: string,
-): Promise<{ child: Child; consent: Consent; relationship: unknown; firstMeeting: unknown }> {
+): Promise<{ child: Child; consent: Consent; relationship: unknown; firstMeeting: unknown; told: unknown }> {
   const answer = (await platform(settings, pathOf(id), undefined, token)) as {
     child?: Child;
     consent?: Consent;
     relationship?: unknown;
     first_session?: unknown;
+    family_told?: unknown;
   };
   return {
     child: answer.child ?? {},
     consent: answer.consent ?? {},
     relationship: answer.relationship,
     firstMeeting: answer.first_session,
+    told: answer.family_told,
   };
 }
 
 export async function readStudent(settings: Settings, token: string, id: string): Promise<Student> {
   const kept = await fetchChild(settings, token, id);
-  return studentOf(kept.child, kept.consent, kept.relationship, kept.firstMeeting);
+  return studentOf(kept.child, kept.consent, kept.relationship, kept.firstMeeting, kept.told);
 }
 
 // Only enrich the family list. Profile reads, edits and session startup never need the drawing.

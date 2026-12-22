@@ -78,6 +78,7 @@ import { reportOf } from "./ai-report.ts";
 import { CLIPS } from "../web/src/contracts/voice.ts";
 import { languageNamed } from "../web/src/i18n.ts";
 import { matchesPractice } from "../web/src/practice-intent.ts";
+import { heard, MAX_SPEECH_BYTES, readWords, saveWords, speechFrom, wordsFrom } from "./family-words.ts";
 import { readTeachingContent } from "./teaching-content.ts";
 import { unsubscribe } from "./unsubscribe.ts";
 import { appApi, LIMITS, readBody, type Limits } from "./passthrough.ts";
@@ -174,6 +175,10 @@ const MAX_BODY_BYTES = 2_000;
 const MAX_SIGN_IN_BYTES = 8_000;
 // A student's profile: a name, up to ten interests and a line from the family.
 const MAX_PROFILE_BYTES = 4_000;
+// Three answers in the family's own words, each letter in up to three bytes.
+const MAX_WORDS_BYTES = 20_000;
+// The recordings of a student's family written down in an hour: many times three questions.
+const SPEECH_AN_HOUR = 30;
 // Apple's form: a code, the state, a signed token and, the first time, a name.
 const MAX_FORM_BYTES = 8_000;
 // An address that looks like one; the platform checks it properly.
@@ -375,6 +380,8 @@ export function createPlayground(
   const assets = keptUntilEdited(publicDir, () => loadAssets(sources, OWN_SCRIPTS, renderPage));
   const assetFor = async (path: string) => (await assets.get()).get(path);
   const limiter = new GuessLimiter();
+  // By student, and only of a family that was signed in: one entry each, gone with a restart.
+  const spoken = new Map<string, GuessLimiter>();
   // Wrong capture codes, counted apart from wrong access codes: neither locks the other out.
   const captureGuesses = new GuessLimiter();
   const clientName = clientNamer(settings);
@@ -569,7 +576,10 @@ export function createPlayground(
     if (!settings.platform) return json(response, 404, { error: "not_found" });
     let body: Record<string, unknown>;
     try {
-      const limit = path === "/api/signin" ? MAX_SIGN_IN_BYTES : path.startsWith("/api/student") ? MAX_PROFILE_BYTES : MAX_BODY_BYTES;
+      const limit = path === "/api/signin" ? MAX_SIGN_IN_BYTES
+        : path === "/api/student/transcribe" && guardianToken(request) ? MAX_SPEECH_BYTES
+        : path === "/api/student/words" ? MAX_WORDS_BYTES
+        : path.startsWith("/api/student") ? MAX_PROFILE_BYTES : MAX_BODY_BYTES;
       body = await readJson(request, limit);
     } catch {
       return json(response, 400, { error: "bad_request" });
@@ -691,6 +701,31 @@ export function createPlayground(
         const profile = body.scope === "preferences" ? preferencesFrom(body) : profileFrom(body);
         if (!profile) return json(response, 400, { error: "bad_request" });
         return json(response, 200, await saveStudent(settings, token, id, profile));
+      }
+      // What the family tells Aule: read without answers in the body, kept with the three of them.
+      if (path === "/api/student/words") {
+        const voice = settings.deepgramApiKey !== "";
+        if (body.about === undefined) return json(response, 200, { ...(await readWords(settings, token, id)), voice });
+        const words = wordsFrom(body);
+        if (!words) return json(response, 400, { error: "bad_request" });
+        return json(response, 200, { ...(await saveWords(settings, token, id, words)), voice });
+      }
+      if (path === "/api/student/transcribe") {
+        const speech = speechFrom(body);
+        if (!speech) return json(response, 400, { error: "bad_request" });
+        if (!settings.deepgramApiKey) return json(response, 404, { error: "not_found" });
+        // Only for a student of the family's own: the platform refuses anyone else here.
+        await readWords(settings, token, id);
+        const asked = spoken.get(id) ?? new GuessLimiter(SPEECH_AN_HOUR, 3_600_000);
+        spoken.set(id, asked);
+        if (asked.blocked()) return json(response, 429, { error: "too_many_attempts" });
+        asked.recordFailure();
+        try {
+          return json(response, 200, { words: await heard(settings.deepgramApiKey, speech, language) });
+        } catch {
+          // Never the provider's words: they could be the family's.
+          return json(response, 502, { error: "speech" });
+        }
       }
       if (path === "/api/student/known") return json(response, 200, await known(settings, token, id, body.scope === "summaries"));
       // The tutor's mascot the student chose on A05, for their next session to offer first.
@@ -1127,6 +1162,8 @@ export function createPlayground(
         path === "/api/student/read" ||
         path === "/api/student/statistics" ||
         path === "/api/student/save" ||
+        path === "/api/student/words" ||
+        path === "/api/student/transcribe" ||
         path === "/api/student/known" ||
         path === "/api/student/mascot" ||
         path === "/api/student/memories" ||

@@ -196,8 +196,7 @@ html[data-family] [data-screen="home"] .frame {
   .frame .question-actions { flex-direction: column-reverse; gap: 0; }
 }
 
-/* Three short questions. Give the illustrations a fixed space so picking
-   an interest never moves the next one under the family's finger. */
+/* Three questions the family answers in its own words. */
 [data-screen^="family-"] .screen-body, #child-name-form .screen-body {
   gap: 22px;
   padding-block: 24px;
@@ -219,60 +218,43 @@ html[data-family] [data-screen="home"] .frame {
 html:is([data-screen^="family-"], [data-screen^="p04"], [data-screen="p10-name"]) .progress .fill {
   background: var(--copper);
 }
-[data-screen="family-likes"] :local(.chips) {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-}
-[data-screen="family-likes"] .chip {
-  --pen: #914824;
-  --wash: #ffc26b;
-  display: grid;
-}
-[data-screen="family-likes"] .chip:nth-child(4n + 2) { --pen: #2d567a; --wash: #81c5fc; }
-[data-screen="family-likes"] .chip:nth-child(4n + 3) { --pen: #82435d; --wash: #ff9db5; }
-[data-screen="family-likes"] .chip:nth-child(4n) { --pen: #335f49; --wash: #a1da72; }
-.chip .student-sketch {
-  position: absolute;
-  justify-self: center;
-  top: 11px;
-  color: var(--pen);
-  pointer-events: none;
-}
-[data-screen^="family-"] :is(.chip > span, .option, .tone > span) {
-  background: var(--surface);
-  border: 1px solid #bfb6a9;
-  border-radius: 14px;
-}
-[data-screen="family-likes"] .chip > span {
+/* A question to answer aloud: the button first, the same words in writing under it. */
+.family-talk { display: grid; gap: 10px; }
+.family-mic {
+  display: flex;
+  align-items: center;
   justify-content: center;
-  padding: 47px 4px 12px;
-  font: 500 14px/1.3 var(--sans);
-  text-align: center;
-}
-[data-screen^="family-"] input:checked + :is(span, .option) {
+  gap: 12px;
+  width: 100%;
+  min-height: 72px;
+  padding: 12px 20px;
+  border: 1.5px solid var(--copper);
+  border-radius: 14px;
   background: #fff1db;
-  border-color: var(--copper);
-  box-shadow: inset 0 0 0 1px var(--copper);
+  color: var(--ink);
+  font: 600 18px/1.2 var(--sans);
 }
-[data-screen="family-likes"] .chip input:checked + span::after {
-  position: absolute;
-  top: 6px;
-  right: 8px;
-  color: var(--copper);
+.family-mic svg {
+  width: 28px;
+  height: 28px;
+  fill: none;
+  stroke: var(--copper);
+  stroke-width: 2;
+  stroke-linecap: round;
 }
-[data-screen^="family-"] input:disabled:not(:checked) + span { opacity: 0.65; }
-[data-screen^="family-"] .tone > span { padding: 18px; gap: 6px; font-size: 14px; }
-[data-screen^="family-"] .tone b { font-size: 16px; }
-@media (hover: hover) {
-  [data-screen^="family-"] label:hover input:not(:disabled) + span { border-color: var(--copper); }
-}
-@media (max-width: 580px) {
-  [data-screen="family-likes"] :local(.chips) { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-  [data-screen="family-likes"] .chip > span { font-size: 13px; }
-}
-@media (max-width: 340px) {
-  [data-screen="family-likes"] :local(.chips) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.family-mic[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--surface); }
+.family-mic[aria-pressed="true"] svg { fill: var(--surface); stroke: none; }
+.family-mic:disabled { opacity: 0.65; }
+.family-mic:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.family-clock { font-variant-numeric: tabular-nums; }
+.family-answer textarea {
+  min-height: 132px;
+  padding: 12px 14px;
+  border: 1px solid #928476;
+  border-radius: 14px;
+  background: var(--surface);
+  font-size: 18px;
+  line-height: 1.45;
 }
 
 /* Statistics are an optional disclosure in the guardian's forms. */

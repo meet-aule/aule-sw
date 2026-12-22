@@ -2,8 +2,6 @@ import { CLIPS, type Clip } from "./contracts/voice.ts";
 import { language } from "./i18n.ts";
 import { soundContext } from "./sound-context.ts";
 
-export const QUESTIONS = ["likes", "expect", "tone"] as const;
-
 let playback: { audio: AudioContext; ready: Promise<boolean> } | undefined;
 let playing: AudioBufferSourceNode | undefined;
 let visit = 0;
@@ -28,12 +26,12 @@ function load(audio: AudioContext, key: Clip) {
 }
 
 /** Called in the start button's click, before navigating or awaiting anything. */
-export function prepareQuestions() {
+export function prepareThanks() {
   try {
     const audio = soundContext();
     const ready = audio.state === "running" ? Promise.resolve(true) : audio.resume().then(() => true, () => false);
     playback = { audio, ready };
-    for (const key of QUESTIONS) void load(audio, key);
+    void load(audio, "thanks");
   } catch {
     playback = undefined;
   }

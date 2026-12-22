@@ -451,7 +451,7 @@ test("the sidebar holds actions only and the footer stays outside it at every wi
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
   }
   await page.locator('[data-student="synthetic1"] .student-go').click();
-  await expect(page.locator("#family-likes-title")).toHaveText("¿Qué le gusta a Demo?");
+  await expect(page.locator("#family-about-title")).toHaveText("Cuéntanos de Demo");
   await expect(page.locator("body > .site-footer")).toBeVisible();
 });
 
@@ -695,7 +695,7 @@ test("a remembered drawing appears quietly, while the local greeting survives se
   await expect(page.locator(".card-interest, .student-favorite")).toHaveCount(0);
   await page.locator(".student-go").click();
   await expect(page.locator("#a05-title")).toBeVisible();
-  await expect(page.locator("#family-likes-title")).toBeHidden();
+  await expect(page.locator("#family-about-title")).toBeHidden();
 });
 
 test("an empty home draws Aule on a single translucent invitation and the whole card opens consent", async ({ page }) => {

@@ -43,9 +43,9 @@ test("registration ends at the profile and the optional family questions have th
     p04: "2/2 1/3*",
     "p04-keep": "2/2 2/3*",
     "p10-name": "2/2 3/3*",
-    "family-likes": "2/2 3/3 1/3*",
-    "family-expect": "2/2 3/3 2/3*",
-    "family-tone": "2/2 3/3 3/3*",
+    "family-about": "2/2 3/3 1/3*",
+    "family-hopes": "2/2 3/3 2/3*",
+    "family-care": "2/2 3/3 3/3*",
   };
   for (const [id, parts] of Object.entries(expected)) assert.equal(drawn(id), parts, id);
   // Wherever there is progress, one part is the current one.
@@ -61,9 +61,9 @@ test("outside registration and the questions, the header is the plain line", () 
   assert.equal(drawn("p04", "back"), "2/2 1/3*", "adding a child is onboarding, whoever starts it");
 });
 
-test("the family goes from home straight to interests, expectations and tone, with no intro or grade", () => {
+test("the family goes from home straight to how the student is, what is hoped for and what to be careful with, with no intro or grade", () => {
   let back = "home";
-  for (const id of ["family-likes", "family-expect", "family-tone"]) {
+  for (const id of ["family-about", "family-hopes", "family-care"]) {
     assert.equal(SCREENS[id].auth, "in", id);
     assert.equal(SCREENS[id].needs, "interview", id);
     assert.equal(SCREENS[id].surface, "paper", id);

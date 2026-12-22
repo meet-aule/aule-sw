@@ -112,6 +112,8 @@ export type Student = Profile & {
   sketch?: (typeof INTERESTS)[number];
   /** Read-only, absent where the platform offers no guided first meeting. Never part of a profile write. */
   firstMeeting?: FirstMeeting;
+  /** Read-only: the family told Aule something about them. What it told is asked for on its own (family-words.ts). */
+  told?: true;
 };
 
 /** What the family says a session is for, before it starts. */

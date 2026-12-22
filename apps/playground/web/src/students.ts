@@ -7,7 +7,8 @@
 import type { Student } from "./account.ts";
 import { INTERESTS, MAX_INTERESTS, TONES, type MethodChoices, type Known } from "./contracts/student.ts";
 import { count, t } from "./i18n.ts";
-import { getAccount } from "./screens.ts";
+import { reopenInterview } from "./interview.ts";
+import { getAccount, go } from "./screens.ts";
 import { NAME_MIN, NICKNAME_MAX, clean, watchField } from "./typed.ts";
 
 // These IDs refer to the controls in the prerendered playground.
@@ -403,6 +404,19 @@ export async function saveStudent(event: Event) {
     if (editing === student) say(nameAnswer(error instanceof Error ? error.message : ""));
   } finally {
     $("save-student").disabled = false;
+  }
+}
+
+/** What the family told Aule, on the questions' own screens; saving it comes back to the family's students. */
+export async function openTold() {
+  const student = editing;
+  if (!student) return;
+  say("");
+  try {
+    await reopenInterview(student, () => go("home"));
+    if (editing === student) go("family-about");
+  } catch {
+    if (editing === student) say(t("common.save_failed"));
   }
 }
 

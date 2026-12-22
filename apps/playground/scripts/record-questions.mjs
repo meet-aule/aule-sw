@@ -22,7 +22,7 @@ if (language === "--mp3") {
   }
 } else {
   const takes = lines.filter(({ lang, key }) => (!language || language === lang) && (!question || question === key));
-  if (!takes.length) throw new Error("Choose es, en or fr and optionally likes, expect, tone or thanks");
+  if (!takes.length) throw new Error("Choose es, en or fr and optionally thanks");
   execFileSync("docker", ["compose", "exec", "-T", "agent", "/app/.venv/bin/python", "-", JSON.stringify(takes)], {
     stdio: ["pipe", "inherit", "inherit"],
     input: `

@@ -111,22 +111,33 @@ French recordings are stored for future use. The interface and tutor still suppo
 
 Update the matching `voice` key in `web/src/words/` and the recorded line
 in `web/src/contracts/voice.ts`. The latter lists every file and transcript.
-`test/interview.test.ts` checks both languages and all twelve files.
+`test/interview.test.ts` checks every language and file.
 
 From the repository root with Node 24, ffmpeg and a running agent, use
-the following commands to replace the Spanish tone prompt. The first runs
+the following commands to replace the Spanish thank-you. The first runs
 `docker compose exec -T agent /app/.venv/bin/python -` with the agent’s own
 AssemblyAI key. It prints JSON lines of base64 mono PCM at 24 kHz. The
 second trims leading silence and writes 64 kb/s MP3s. Omit the question
-for all four lines or both arguments for all three languages. Listen and
+for every line or both arguments for all three languages. Listen and
 check the transcripts before committing the new recordings.
 
 ```sh
 takes=$(mktemp)
-node apps/playground/scripts/record-questions.mjs es tone > "$takes"
+node apps/playground/scripts/record-questions.mjs es thanks > "$takes"
 node apps/playground/scripts/record-questions.mjs --mp3 < "$takes"
 rm "$takes"
 ```
+
+### What families say
+
+Before a student's first session, and later from their settings, the family is
+asked three questions: how the student is, what they hope for and what Aule must
+be careful with. They answer aloud or in writing, and can skip any of them. With
+`DEEPGRAM_API_KEY`, the key the agent hears with, a recording of up to two minutes
+goes to the server once, is written down by the provider (asked to keep nothing)
+and is dropped; its words show on the page for the family to correct. Without the
+key there is only the box to type in. The platform keeps the three answers apart
+from the profile: only the family reads them, and the tutor is told them.
 
 ### What families type
 
