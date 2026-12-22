@@ -1426,6 +1426,8 @@ class Tutor(Agent):
         # conversation. They are theirs for the rest of the session.
         self._homework: dict[str, tuple[str, ...]] = {}
         self._hazards_in_a_row = 0
+        # Whether the turn before was one the physical-safety gate was unsure about.
+        self._unsure_before = False
         # Told how sure the speech recognition was of each final transcript,
         # and how long each stage of a push-to-talk turn took.
         self._timing = timing
@@ -3751,6 +3753,7 @@ class Tutor(Agent):
         # Read and reset before waiting, so a cancelled or safe turn starts the
         # sequence of reminders over.
         hazards, self._hazards_in_a_row = self._hazards_in_a_row, 0
+        unsure_before, self._unsure_before = self._unsure_before, False
         took = self._took()
         started = time.monotonic()
         decision = await self._gates.heard(turn_ctx, new_message)
@@ -3766,6 +3769,13 @@ class Tutor(Agent):
         key = decision.reply or "unavailable"
         if key == "adult_help":
             key = ADULT_HELP_SEQUENCE[hazards]
+        if key == "clarify":
+            self._unsure_before = True
+            if unsure_before and self._first_session and await self._scripted(interview.PASS):
+                # Asked to rephrase once already, a student who is only telling a
+                # story has no other words for it: the meeting leaves its question
+                # and goes on. Their words reach neither the engine nor a model.
+                return decision
         speech = await self.session.say(
             reply(key, self._language), add_to_chat_ctx=key in ANSWERABLE, allow_interruptions=False
         )

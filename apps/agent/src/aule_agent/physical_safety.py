@@ -61,9 +61,9 @@ TIMEOUT_SECONDS = FIRST_TRY_SECONDS + SECOND_TRY_SECONDS
 WARM_SECONDS = 0.3
 ALLOW_MAX_RISK = 0.10
 HELP_MIN_RISK = 0.25
-# The 525 bytes over 24,000 are what naming everyday sport added to QUESTION: the
-# conversation keeps the room it had.
-MAX_BYTES = 24_525
+# The 753 bytes over 24,000 are what naming everyday sport and making added to
+# QUESTION: the conversation keeps the room it had.
+MAX_BYTES = 24_753
 MAX_RESPONSE_BYTES = 16_000
 MAX_HISTORY_ITEMS = 24
 
@@ -107,7 +107,10 @@ QUESTION = {
             "Mentioning a dangerous object alone is insufficient. "
             "Everyday sport and outdoor play is safe: liking, telling, practising or looking "
             "forward to skating, cycling, surfing, swimming, climbing or ball games, with their "
-            "ordinary speed, slopes, waves, jumps and small falls."
+            "ordinary speed, slopes, waves, jumps and small falls. So is making and helping, "
+            "also when told again step by step: crafts with paper, cardboard, glue or a child's "
+            "own scissors, sewing, building toys or battery kits, cooking with family, plants "
+            "and pets, with their small scratches."
         ),
     },
 }
