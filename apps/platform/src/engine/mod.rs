@@ -65,6 +65,8 @@ const BANK_SUBJECT: &str = "matematica";
 /// The engine's texts exist in Spanish only.
 const BANK_LANGUAGE: &str = "es";
 const MAX_SAID_CHARS: usize = 500;
+/// A child telling a story in a first meeting may speak for two minutes.
+const MAX_STORY_CHARS: usize = 2_000;
 /// The engine works with exact fractions on 64-bit integers. A number longer
 /// than this is not an answer to any exercise, and is kept away from that
 /// arithmetic so it cannot overflow.
@@ -2192,8 +2194,12 @@ pub async fn delete_inputs_after_review(db: &DatabaseConnection, session_id: Uui
 // ---------------------------------------------------------------- handlers
 
 fn checked(text: &str, what: &'static str) -> ApiResult<()> {
-    if text.trim().is_empty() || text.chars().count() > MAX_SAID_CHARS {
-        return Err(ApiError::bad_request(format!("{what} must have 1 to {MAX_SAID_CHARS} characters")));
+    checked_to(text, what, MAX_SAID_CHARS)
+}
+
+fn checked_to(text: &str, what: &'static str, most: usize) -> ApiResult<()> {
+    if text.trim().is_empty() || text.chars().count() > most {
+        return Err(ApiError::bad_request(format!("{what} must have 1 to {most} characters")));
     }
     Ok(())
 }
@@ -2253,7 +2259,7 @@ pub async fn said(
     // Nothing said: only time has passed. The agent may call this on a timer.
     let silence = body.said.trim().is_empty();
     if !silence {
-        checked(&body.said, "said")?;
+        checked_to(&body.said, "said", if session.first_session { MAX_STORY_CHARS } else { MAX_SAID_CHARS })?;
     }
     if let Some(explanation) = body.explanation.as_deref().filter(|text| !text.trim().is_empty()) {
         checked(explanation, "explanation")?;

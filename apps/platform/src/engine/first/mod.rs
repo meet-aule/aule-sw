@@ -474,6 +474,11 @@ impl<'a> Runner<'a> {
     /// to leave its name out.
     fn withdrawals(&self, text: &str) -> Vec<&'static str> {
         let common = &self.program.common;
+        // "Después se me olvida todo" tells of the student's own memory.
+        let text = &common.readers("olvido").iter().fold(format!(" {text} "), |text, phrase| {
+            text.replace(&format!(" {} ", normalizar(phrase)), " | ")
+        });
+        let text = text.trim();
         let pet = self.dialogue.pet_name.as_deref().map(normalizar);
         ["olvidar", "sin_mascota", "sin_apodo"]
             .into_iter()
@@ -817,9 +822,9 @@ impl<'a> Runner<'a> {
             return out;
         }
         let marked = raw.contains(['?', '¿']);
-        let asks = marked || common.recognizes(&text, "pregunta");
+        let asks = marked || common.inquires(&text);
         // A question to the tutor, not a tag said on the way ("¿sabes?").
-        let questioning = dialogue::questions(&screened) || (!marked && common.recognizes(&text, "pregunta"));
+        let questioning = dialogue::questions(&screened) || (!marked && common.inquires(&text));
         // The model is given the student's words as said: never with a disclosure.
         let followup = followup && !dialogue::sensitive(raw, common);
         let disclosed = intent.is_none()
@@ -885,7 +890,7 @@ impl<'a> Runner<'a> {
         if marked
             && intent.is_none()
             && !naming
-            && !common.recognizes(&text, "pregunta")
+            && !common.inquires(&text)
             && self.node().and_then(|n| self.program.slot(&n.llena)).is_some_and(|s| !s.permission())
             && self.reads(&unasked, None)
         {
@@ -1401,18 +1406,28 @@ impl<'a> Runner<'a> {
         // An answer said in a question's tone ("son 12 más 5... ¿es 17?") is
         // the student's answer, when it reads as one and asks nothing about
         // the words of the challenge.
-        let tentative = (intent.is_none()
-            && raw.contains(['?', '¿'])
-            && !item.chooses()
-            && !common.recognizes(&normalizar(raw), "pregunta"))
-        .then(|| item.grade(&raw.replace(['?', '¿'], " "), common))
-        .flatten();
+        let marked = raw.contains(['?', '¿']);
+        let tentative = (intent.is_none() && marked && !item.chooses() && !common.inquires(&normalizar(raw)))
+            .then(|| item.grade(&raw.replace(['?', '¿'], " "), common))
+            .flatten()
+            .or_else(|| {
+                // The answer among other words ("tiene 14 años... creo que es
+                // 32"), or beside a check ("moda, ¿está bien?").
+                let told = dialogue::statement(raw);
+                let checks =
+                    dialogue::asked(raw).iter().all(|q| common.recognizes(&normalizar(q), "comprueba"));
+                (intent.is_none() && checks)
+                    .then(|| {
+                        let given = common.given(&told).and_then(|given| item.grade(&given, common));
+                        given.or_else(|| marked.then(|| item.grade(&told, common)).flatten())
+                    })
+                    .flatten()
+            });
         // A question about a challenge is heard, and not answered: nothing is
         // explained during the challenges, and "no sé" or "paso" are answers.
         let asks = tentative.is_none()
             && (intent == Some("aclarar")
-                || (intent.is_none()
-                    && (raw.contains(['?', '¿']) || common.recognizes(&normalizar(raw), "pregunta"))));
+                || (intent.is_none() && (raw.contains(['?', '¿']) || common.inquires(&normalizar(raw)))));
         if asks
             && self.dialogue.repeats < 2
             && let Some(lines) = test.lineas.get("pregunta")

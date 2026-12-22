@@ -304,6 +304,11 @@ async fn classify(state: &AppState, id: Uuid, raw: &str) -> ApiResult<Option<(u3
 async fn leaving(state: &AppState, id: Uuid, raw: &str) -> ApiResult<bool> {
     let program = program(state)?;
     let common = &program.common;
+    // Read without its clauses with a disclosure, which no model may read: a
+    // number in a long story ("puse 15 en vez de 25") does not keep Jev from
+    // telling "quiero terminar y ver qué sigue" from a goodbye.
+    let (screened, _) = dialogue::screened(raw, None, common);
+    let raw = if common.may_leave(&normalizar(&screened)) { screened.as_str() } else { raw };
     let text = normalizar(raw);
     // Impatience ("…o me voy a otra cosa") asks for the challenges.
     if !common.may_leave(&text) || matches!(common.intent(&text), Some("parar" | "empezar_ya")) {

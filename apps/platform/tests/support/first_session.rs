@@ -628,6 +628,54 @@ async fn a_pet_named_in_passing_is_kept_like_one_named_when_asked(pool: PgPool) 
     finish(&pupil).await;
 }
 
+/// `talkative`, with the words a natural answer comes with.
+fn natural(file: &str, doc: &mut Value) {
+    talkative(file, doc);
+    if file == "programa.json" {
+        doc["lectores"]["pregunta"] = json!(["que es"]);
+        doc["lectores"]["da_respuesta"] = json!(["creo que es"]);
+        doc["lectores"]["comprueba"] = json!(["esta bien"]);
+        doc["lectores"]["olvido"] = json!(["se me descarta todo"]);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_talkative_student_is_heard_whole(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, natural).await;
+    let (pupil, _) = start(&app, &child).await;
+    // Two minutes of speech are an answer like any other.
+    let story = format!("{} y lo que más me gusta es el cuarzo", "ayer salimos a caminar ".repeat(40));
+    assert!(said_in(&pupil.says(json!({"said":story})).await).starts_with("neutro"));
+    // "Se me olvida todo" asks to forget nothing.
+    let read = said_in(&pupil.says(json!({"said":"mica, pero después se me descarta todo"})).await);
+    assert!(read.starts_with("neutro") && !read.contains("olvidar"), "{read}");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_answer_to_a_challenge_is_heard_among_other_words(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, |file, doc| {
+        if file == "programa.json" {
+            natural(file, doc);
+        }
+    })
+    .await;
+    let (pupil, _) = start(&app, &child).await;
+    for _ in 0..8 {
+        if pupil.step().await["stage"] == "ready" {
+            break;
+        }
+        pupil.says(json!({"said":"mica"})).await;
+    }
+    pupil.says(json!({"said":"sí"})).await;
+    assert_eq!(pupil.step().await["stage"], "t2");
+    pupil.says(json!({"said":"creo que es 8"})).await;
+    pupil.says(json!({"said":"mi hermana tiene 14 años, pero yo creo que es 8"})).await;
+    pupil.says(json!({"said":"8, ¿está bien?"})).await;
+    finish(&pupil).await;
+    assert_eq!(app.count("select count(*) from attempts where correct").await, 3);
+}
+
 /// `talkative`, with a line for a question about the options and one for a
 /// question about the tutor.
 fn curious(file: &str, doc: &mut Value) {

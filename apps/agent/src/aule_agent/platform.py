@@ -54,6 +54,8 @@ MAX_PENDING_TURNS = 50
 ROLES = {"user": "child", "assistant": "tutor"}
 # What the platform may ask when a student is not working.
 STOPS = ("warn", "end")
+# The longest answer the platform reads in a first meeting: two minutes of speech.
+MAX_STORY_CHARS = 2_000
 # The longest name the platform accepts for a student.
 MAX_NAME_CHARS = 40
 # One flag per gate, action and gravest category in this time, so a topic a
@@ -449,7 +451,7 @@ class Platform:
         """Hands what the student said to the engine and returns what it wrote
         back. None when it has nothing to say or could not be reached: the
         model answers then, as in a session without an engine."""
-        body: dict[str, Any] = {"said": text}
+        body: dict[str, Any] = {"said": text[:MAX_STORY_CHARS] if self._meeting else text}
         if self.practicing:
             body["revision"] = self._practice_revision
         if (self._meeting or self.practicing) and self._cared:
