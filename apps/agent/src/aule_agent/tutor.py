@@ -3845,6 +3845,8 @@ class Tutor(Agent):
                 REQUEST.set(prompt)
                 started = time.monotonic()
                 words = ""
+                # How the model's question went, for the logs: never its words.
+                outcome = "model"
                 try:
                     async with asyncio.timeout(RAPPORT_RESPONSE_SECONDS):
                         stream = Agent.default.llm_node(self, chat_ctx, [], model_settings)
@@ -3856,14 +3858,23 @@ class Tutor(Agent):
                                     break
                         if words and not (await self._gates.spoken(words)).allowed:
                             words = ""
+                            outcome = "gated"
+                except TimeoutError:
+                    words = ""
+                    outcome = "late"
                 except Exception:
                     # A missed deadline or gate outage leaves a reviewed question.
                     words = ""
+                    outcome = "failed"
+                question = interview.followup(words, turn.fallback)
+                if outcome == "model" and question == turn.fallback:
+                    outcome = "unusable"
                 if turn is self._turn and not turn.end_asked:
-                    yield interview.followup(words, turn.fallback)
+                    yield question
                 self._model_done_at = time.monotonic()
                 logger.info(
-                    "rapport follow-up", extra={"seconds": round(self._model_done_at - started, 1)}
+                    "rapport follow-up",
+                    extra={"seconds": round(self._model_done_at - started, 1), "outcome": outcome},
                 )
                 return
         elif turn.guidance is not None:
