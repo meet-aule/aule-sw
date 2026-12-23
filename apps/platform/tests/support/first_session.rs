@@ -782,10 +782,14 @@ async fn asking_twice_for_the_challenges_ends_the_rapport(pool: PgPool) {
 async fn a_why_that_wonders_about_what_was_told_is_a_curious_question(pool: PgPool) {
     let (app, child) = setup_with(pool, false, talkative).await;
     let (pupil, _) = start(&app, &child).await;
-    // "¿Por qué será?" wonders about the cat, not about the tutor's question.
+    // "¿Por qué será?" wonders about the cat, not about the tutor's question:
+    // beside an answer it is part of what the answer tells.
     let wonders =
         said_in(&pupil.says(json!({"said":"cuarzo, y mi gata se sube a la mesa, ¿por qué será?"})).await);
-    assert!(wonders.starts_with("curiosidad") && !wonders.contains("por_que"), "{wonders}");
+    assert_eq!(wonders, "neutro | wood?");
+    // By itself it is a curious question, kept for another day.
+    let alone = said_in(&pupil.says(json!({"said":"¿por qué será?"})).await);
+    assert!(alone.starts_with("curiosidad") && alone.ends_with("wood?"), "{alone}");
     finish(&pupil).await;
 }
 
