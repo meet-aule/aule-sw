@@ -380,6 +380,10 @@ pub async fn open_session(
         Some(child) => crate::hearing::chosen(&txn, child.family_id).await?,
         None => None,
     };
+    let agent_name = match &child {
+        Some(child) => crate::plans::agent_for(&txn, &state.config, child.family_id).await?,
+        None => state.config.agent_name.as_str(),
+    };
     let SessionPace { planned_minutes, limit_minutes, first_hour, .. } = pace;
     let engine_plan = primary_pace.map(|pace| pace.planned_minutes);
     let engine_start = match (&child, runs_engine) {
@@ -480,13 +484,8 @@ pub async fn open_session(
     if let Some(hearing) = hearing {
         dispatch_metadata["hearing"] = json!(hearing);
     }
-    let opened = rooms
-        .open(&NewRoom {
-            name: &room,
-            agent_name: &state.config.agent_name,
-            dispatch_metadata: &dispatch_metadata,
-        })
-        .await;
+    let opened =
+        rooms.open(&NewRoom { name: &room, agent_name, dispatch_metadata: &dispatch_metadata }).await;
     if let Err(error) = opened {
         tracing::warn!(%session_id, %error, "the session's room could not be opened");
         // Nobody can join it. Closed now, it never started and counts for nothing.
@@ -522,7 +521,7 @@ pub async fn open_session(
         "serverUrl": livekit.public_url,
         "token": token,
         "room": room,
-        "agentName": state.config.agent_name,
+        "agentName": agent_name,
         // What a clock on the page counts down: the session, not the token.
         "expiresInSeconds": session_seconds,
         "optionalSeconds": primary_pace.map_or(0, |pace| (pace.limit_minutes - pace.planned_minutes) * 60),

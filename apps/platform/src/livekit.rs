@@ -218,7 +218,7 @@ impl Rooms for LiveKitRooms {
             .http
             .post(format!("{}/twirp/livekit.RoomService/CreateRoom", self.livekit.service_url))
             .bearer_auth(api_token(&self.livekit, crate::when::now().unix_timestamp()))
-            .json(&create_room(room, self.livekit.dispatch_key.as_ref())?)
+            .json(&create_room(room, self.livekit.dispatch_key_for(room.agent_name))?)
             .send()
             .await
             .map_err(|error| RoomError(error.without_url().to_string()))?;
@@ -282,6 +282,7 @@ mod tests {
             api_key: "key".into(),
             api_secret: "secret".into(),
             dispatch_key: None,
+            trial_agent: None,
         }
     }
 

@@ -181,8 +181,31 @@ pub struct LiveKit {
     /// room: the agent's `LIVEKIT_URL`, as http:// or https://.
     pub service_url: String,
     pub dispatch_key: Option<crate::livekit::DispatchKey>,
+    pub trial_agent: Option<TrialAgent>,
     pub api_key: String,
     pub api_secret: String,
+}
+
+impl LiveKit {
+    /// What seals a dispatch for this agent.
+    pub fn dispatch_key_for(&self, agent_name: &str) -> Option<&crate::livekit::DispatchKey> {
+        match &self.trial_agent {
+            Some(trial) if trial.name == agent_name => Some(&trial.dispatch_key),
+            _ => self.dispatch_key.as_ref(),
+        }
+    }
+}
+
+/// A tutor on trial, such as one hosted elsewhere: it takes the sessions of a
+/// few internal testers in place of `Config::agent_name`.
+#[derive(Clone, Debug)]
+pub struct TrialAgent {
+    pub name: String,
+    /// Guardian addresses, all of them among `Config::developer_emails`: a
+    /// family's session never goes to a tutor on trial.
+    pub emails: Vec<String>,
+    /// Its own, so that it cannot open the dispatch of a family's session.
+    pub dispatch_key: crate::livekit::DispatchKey,
 }
 
 #[derive(Clone, Debug)]
@@ -360,7 +383,7 @@ impl Config {
             }
         };
 
-        let livekit = match (get("LIVEKIT_API_KEY"), get("LIVEKIT_API_SECRET")) {
+        let mut livekit = match (get("LIVEKIT_API_KEY"), get("LIVEKIT_API_SECRET")) {
             (Some(api_key), Some(api_secret)) => {
                 let public_url = get("AULE_LIVEKIT_PUBLIC_URL").or(get("LIVEKIT_URL")).unwrap_or_default();
                 if !public_url.starts_with("ws://") && !public_url.starts_with("wss://") {
@@ -405,6 +428,7 @@ impl Config {
                 }
                 Some(LiveKit {
                     dispatch_key,
+                    trial_agent: None,
                     public_url: public_url.to_string(),
                     service_url,
                     api_key: api_key.to_string(),
@@ -517,8 +541,33 @@ impl Config {
         let admin_emails = email_list("AULE_ADMIN_EMAILS");
         let teacher_emails = email_list("AULE_TEACHER_EMAILS");
         let developer_emails = email_list("AULE_DEVELOPER_EMAILS");
+        let trial_emails = email_list("AULE_TRIAL_AGENT_EMAILS");
         if !teacher_emails.iter().all(|teacher| admin_emails.contains(teacher)) {
             problems.push("AULE_TEACHER_EMAILS must be a subset of AULE_ADMIN_EMAILS".into());
+        }
+
+        let agent_name = get("AULE_AGENT_NAME").unwrap_or("aule-tutor").to_string();
+        let trial_name = get("AULE_TRIAL_AGENT_NAME");
+        let trial_key = get("AULE_TRIAL_AGENT_DISPATCH_KEY");
+        if trial_name.is_some() || trial_key.is_some() || !trial_emails.is_empty() {
+            let shared = [get("AULE_DISPATCH_KEY"), get("LIVEKIT_API_SECRET")];
+            let own_key = trial_key
+                .filter(|key| !shared.iter().flatten().any(|other| other.eq_ignore_ascii_case(key)))
+                .and_then(crate::livekit::DispatchKey::from_hex);
+            let testers = !trial_emails.is_empty()
+                && trial_emails.iter().all(|tester| developer_emails.contains(tester));
+            match (trial_name.filter(|name| *name != agent_name), own_key, livekit.as_mut()) {
+                (Some(name), Some(dispatch_key), Some(livekit)) if testers => {
+                    livekit.trial_agent =
+                        Some(TrialAgent { name: name.to_string(), emails: trial_emails, dispatch_key });
+                }
+                _ => problems.push(
+                    "AULE_TRIAL_AGENT_NAME, AULE_TRIAL_AGENT_EMAILS and AULE_TRIAL_AGENT_DISPATCH_KEY go \
+                     together and need LiveKit: a name other than AULE_AGENT_NAME, addresses that are in \
+                     AULE_DEVELOPER_EMAILS, and a key of its own, 32 bytes in hex"
+                        .into(),
+                ),
+            }
         }
 
         // The production console's, unless told otherwise, so the server's
@@ -705,7 +754,7 @@ impl Config {
             addr,
             admin_token,
             livekit,
-            agent_name: get("AULE_AGENT_NAME").unwrap_or("aule-tutor").to_string(),
+            agent_name,
             agent_hearing: get("AULE_STT")
                 .and_then(|name| crate::hearing::provider(&name.to_ascii_lowercase()))
                 .map(str::to_string),
@@ -1177,6 +1226,49 @@ mod tests {
             (embeddings.url.as_str(), embeddings.model.as_str()),
             ("http://127.0.0.1:11434/v1", "bge-m3")
         );
+    }
+
+    #[test]
+    fn a_tutor_on_trial_takes_only_testers_and_has_a_key_of_its_own() {
+        let mut env = complete();
+        env.insert("LIVEKIT_API_KEY".into(), "example".into());
+        env.insert("LIVEKIT_API_SECRET".into(), "secret".into());
+        env.insert("LIVEKIT_URL".into(), "wss://voice.livekit.cloud".into());
+        env.insert("AULE_DISPATCH_KEY".into(), "ab".repeat(32));
+        env.insert("AULE_DEVELOPER_EMAILS".into(), "tester@example.org,other@example.org".into());
+        assert!(Config::from_map(&env).unwrap().livekit.unwrap().trial_agent.is_none());
+
+        env.insert("AULE_TRIAL_AGENT_NAME".into(), "aule-tutor-trial".into());
+        env.insert("AULE_TRIAL_AGENT_EMAILS".into(), " Tester@Example.org ".into());
+        env.insert("AULE_TRIAL_AGENT_DISPATCH_KEY".into(), "cd".repeat(32));
+        let livekit = Config::from_map(&env).unwrap().livekit.unwrap();
+        let trial = livekit.trial_agent.as_ref().unwrap();
+        assert_eq!(
+            (trial.name.as_str(), trial.emails.as_slice()),
+            ("aule-tutor-trial", &["tester@example.org".to_string()][..])
+        );
+        let key = |agent| livekit.dispatch_key_for(agent).unwrap() as *const _;
+        assert!(std::ptr::eq(key("aule-tutor-trial"), &trial.dispatch_key));
+        assert!(std::ptr::eq(key("aule-tutor"), livekit.dispatch_key.as_ref().unwrap()));
+
+        // Any one of them missing, or not what it must be, is said at start.
+        let families = "AB".repeat(32);
+        for (name, value) in [
+            ("AULE_TRIAL_AGENT_NAME", ""),
+            ("AULE_TRIAL_AGENT_NAME", "aule-tutor"),
+            ("AULE_TRIAL_AGENT_EMAILS", ""),
+            ("AULE_TRIAL_AGENT_EMAILS", "tester@example.org,family@example.org"),
+            ("AULE_TRIAL_AGENT_DISPATCH_KEY", ""),
+            ("AULE_TRIAL_AGENT_DISPATCH_KEY", "invalid"),
+            ("AULE_TRIAL_AGENT_DISPATCH_KEY", families.as_str()),
+        ] {
+            let mut env = env.clone();
+            env.insert(name.into(), value.into());
+            assert!(
+                Config::from_map(&env).unwrap_err().0.contains("AULE_TRIAL_AGENT_NAME"),
+                "{name}={value}"
+            );
+        }
     }
 
     #[test]
