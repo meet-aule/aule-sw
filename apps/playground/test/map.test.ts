@@ -32,8 +32,23 @@ test("a map puts each place where it is, north up and east to the right", () => 
 
 test("a route joins its places in order, and only when asked for", () => {
   const arrows = (svg: string) => svg.split('stroke-width="2.5"').length - 1;
-  assert.equal(arrows(renderVisual(route)), 3);
+  const spread: Map = { ...route, places: ["Isla Once", "Villa Cinco", "Faro Doce"] };
+  assert.equal(arrows(renderVisual(spread)), 2);
   assert.equal(arrows(renderVisual({ ...route, route: undefined })), 0);
+});
+
+test("stops too near each other are also drawn closer, each with one number and every stretch with its arrow", () => {
+  const svg = renderVisual(route), heads = svg.split('marker-end="url(#arrow)"').length - 1;
+  assert.deepEqual([...svg.matchAll(/data-marker="(\d+)"/g)].map((m) => m[1]).sort(), ["0", "1", "2", "3"]);
+  // The one between the two groups of stops is on both maps.
+  assert.equal(heads, 4);
+  const [far, first, second, third] = [...svg.matchAll(/data-marker="(\d+)"><circle cx="([^"]+)"/g)].sort((a, b) => +a[1] - +b[1]).map((m) => +m[2]);
+  assert.ok(Math.min(first, second, third) > far);
+  // The whole route near together, or no route, is one map.
+  const one = (visual: Map) => renderVisual(visual).split("preserveAspectRatio").length - 1;
+  assert.equal(one(route), 2);
+  assert.equal(one({ ...route, places: ["Villa Cinco", "Cabo Cuatro", "Puerto Uno"] }), 1);
+  assert.equal(one({ ...route, route: undefined }), 1);
 });
 
 test("places close together keep their numbers apart, and off every dot", () => {
