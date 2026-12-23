@@ -181,7 +181,7 @@ def happened(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
         language="es",
         stt="deepgram",
         push_to_talk=False,
-        krisp_noise_cancellation=False,
+        krisp=None,
         session_max_minutes=20,
         break_minutes=30,
         early_reply=False,

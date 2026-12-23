@@ -1023,11 +1023,15 @@ async def entrypoint(ctx: JobContext) -> None:
     ctx.add_shutdown_callback(cleanup_then_last_events)
 
     audio_input = room_io.AudioInputOptions()
-    if settings.krisp_noise_cancellation:
-        # Importing the plugin loads its native library into this process.
+    # Importing a plugin loads its native library into this process.
+    if settings.krisp == "noise":
         from livekit.plugins import noise_cancellation
 
         audio_input.noise_cancellation = noise_cancellation.NC()
+    elif settings.krisp == "voices":
+        from livekit.plugins import krisp
+
+        audio_input.noise_cancellation = krisp.voice_isolation()
 
     await session.start(
         agent=tutor,
