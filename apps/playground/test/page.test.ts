@@ -10,6 +10,7 @@ import { runInNewContext } from "node:vm";
 
 import { testWindow } from "./support/dom.ts";
 
+import { SPEECH_URL } from "../web/src/contracts/family-words.ts";
 import es from "../web/src/words/es.ts";
 import en from "../web/src/words/en.ts";
 import { createSignIn } from "../web/src/signin.ts";
@@ -597,15 +598,19 @@ test("A05 asks for the microphone alone and has no camera; a session never turns
   assert.match(app, /if \(photos\) return homeworkReady && !aiming \? homework\.open\(\) : aimCamera\(\);/);
 });
 
-test("only the family's own recorder records, and what a family answers is never kept on the device", () => {
+test("a family's voice is never recorded and goes only to the speech provider, and what a family answers is never kept on the device", () => {
   // Source check kept: a capture or speech API on a hidden path could leak private answers.
   for (const [name, source] of Object.entries(scripts)) {
     assert.doesNotMatch(source, /SpeechRecognition|speechSynthesis|SpeechSynthesisUtterance|api\/student\/interview/, name);
-    if (name !== "family-recorder.ts") assert.doesNotMatch(source, /MediaRecorder/, name);
+    assert.doesNotMatch(source, /MediaRecorder/, name);
     if (/^(interview|question-voice|family-recorder)\.|^screens\/FamilyQuestions\//.test(name)) {
-      assert.doesNotMatch(source, /localStorage|sessionStorage|indexedDB|sendBeacon|WebSocket|publishData/, name);
+      assert.doesNotMatch(source, /localStorage|sessionStorage|indexedDB|sendBeacon|publishData/, name);
+      if (name !== "family-recorder.ts") assert.doesNotMatch(source, /WebSocket/, name);
     }
   }
+  // The one connection of the family's voice goes to the students' speech provider, and nowhere else.
+  assert.deepEqual(scripts["family-recorder.ts"].match(/new WebSocket\([^)]*\)/g), ["new WebSocket(`${SPEECH_URL}/v3/ws?${query}`)"]);
+  assert.equal(SPEECH_URL, "wss://streaming.assemblyai.com");
 });
 
 test("the child's microphone check stays on the device, without recording, recognition or playback", () => {
