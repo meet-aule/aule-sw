@@ -1594,14 +1594,16 @@ impl Slot {
 
     /// What a slot keeps of the values named: a list the first few, an
     /// option the first one, or the value that means several when the
-    /// answer names two others ("el mar, y un bosque cerca").
+    /// answer names two others ("el mar, y un bosque cerca") or names it
+    /// along with another ("bien, aunque a veces me cuesta").
     fn settle(&self, mut found: Vec<String>) -> Vec<String> {
         if self.tipo == Kind::Lista {
             found.truncate(self.max);
             return found;
         }
         if let Some(all) = self.valores.iter().find(|v| v.varios)
-            && found.iter().filter(|id| **id != all.id).count() >= 2
+            && (found.iter().filter(|id| **id != all.id).count() >= 2
+                || (found.len() >= 2 && found.contains(&all.id)))
         {
             return vec![all.id.clone()];
         }
@@ -2028,6 +2030,8 @@ mod tests {
         let scenes = slot("opcion", json!([value("forest", &["bosque"]), value("sea", &["mar"]), both]));
         assert_eq!(read(&scenes, "el mar, aunque con un bosque cerca"), ["both"]);
         assert_eq!(read(&scenes, "el mar"), ["sea"]);
+        // And of the answer that names it after another.
+        assert_eq!(read(&scenes, "el mar, bueno, los dos"), ["both"]);
         // "no sé" said on the way denies nothing; a "no" that goes on does.
         let help = slot("opcion", json!([value("hint", &["una pista"]), value("example", &["un ejemplo"])]));
         let said = "No sé jaja. Creo que una pista me sirve más que volver a intentarlo";
