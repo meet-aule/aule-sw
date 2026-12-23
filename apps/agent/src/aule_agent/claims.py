@@ -16,8 +16,8 @@ mixed number, "6 octavos", an amount written with a separator for thousands,
 an operation on an amount said in two parts ("4 con 20 por 5"), a number that
 goes on into something else ("47 x 36 son 2 multiplicaciones").
 A fact holds only the numbers the child said, never a result they did not
-give. A result they put right themselves before the turn is over ("son 54, no,
-56") is no mistake: only the right one is told.
+give. Of a number they change before the turn is over ("son 54, no, 56") only
+the last one is theirs.
 
 Pure: no IO, and nothing here logs.
 """
@@ -26,6 +26,7 @@ import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from fractions import Fraction
+from itertools import pairwise
 
 from . import answers
 
@@ -141,12 +142,19 @@ _NEXT = frozenset(
     "y e o entonces pero pues creo verdad cierto no si sí asi así and or so then but "
     "right i".split()
 )
-# What stands between a result and the one a child puts in its place, and
-# nothing else: "son 54, no, 56", "it is 54, sorry, 56".
-_PUTS_RIGHT = re.compile(
-    r"(?:[\s\d,.;:!?¿¡…-]|\b(?:ay|ah|uy|eh|no|perd[oó]n|digo|espera|mentira|bueno|"
-    r"mejor\s+dicho|o\s+sea|me\s+equivoqu[eé]|era|eran|es|son|da|dan|sale|salen|"
-    r"oh|sorry|wait|actually|i\s+mean|it|is)\b)+",
+# What stands between a number and the one a child puts in its place, and
+# nothing else: a change of mind among marks and the words that give a result
+# ("son 54, no, 56", "it is 54, sorry, it's 56"). A "no" that goes on into the
+# number is none: "son 54, no 56" may well insist on the first.
+_MIND = (
+    r"perd[oó]n|digo|espera|mentira|mejor\s+dicho|me\s+equivoqu[eé]|ups|"
+    r"oops|sorry|wait|actually|i\s+mean"
+)
+_NO = rf"(?:ay|ah|uy|oh)\W+no|(?:no\W+)*no(?=\s*[,.;:!…]|\W+(?:{_MIND})\b)"
+_CHANGES_MIND = re.compile(rf"\b(?:{_MIND}|{_NO})\b", re.IGNORECASE)
+_NOTHING_ELSE = re.compile(
+    rf"(?:[\s,.;:!?¿¡…-]|\b(?:{_MIND}|{_NO}|ay|ah|uy|eh|oh|bueno|creo(?:\s+que)?|me|nos|era|eran|"
+    r"es|son|da|dan|sale|salen|i\s+think|it['’]s|that['’]s|it|is|was)\b)*",
     re.IGNORECASE,
 )
 # A reply that says the answer is not right yet, and one that asks for a
@@ -182,12 +190,14 @@ class _Item:
 @dataclass(frozen=True)
 class _Read:
     """What a text states: the results given for operations, the operations
-    left without one, and the numbers that stand on their own."""
+    left without one, the numbers that stand on their own, and where those
+    that were changed for another one start."""
 
     items: tuple[_Item, ...]
     given: tuple[tuple[_Item, _Item], ...]
     asked: tuple[_Item, ...]
     alone: tuple[_Item, ...]
+    changed: frozenset[int]
 
 
 def _item(found: re.Match[str]) -> _Item:
@@ -265,22 +275,56 @@ def _known(item: _Item, text: str, language: str) -> _Item:
     return item
 
 
+def _lines_apart(text: str) -> str:
+    """``text``, as long as it was, with nothing going on from one line into
+    the next: not the "5" of "Reto 5" into the "40 x 36" under it. Only a
+    result does, written under its operation ("47 x 36", "= 1692")."""
+    first, *lines = text.split("\n")
+    for line in lines:
+        result = line.lstrip().startswith("=") or (
+            first.rstrip().endswith("=") and _NUMBER_ALONE.fullmatch(line.strip()) is not None
+        )
+        first += (" " if result else ";") + line
+    return first
+
+
+def _same(one: _Item, other: _Item) -> bool:
+    """Whether two operations are one, with its numbers in any order."""
+    return one.value == other.value and (
+        sorted(_NUMBERS.findall(one.key)) == sorted(_NUMBERS.findall(other.key))
+    )
+
+
 def _read(text: str, language: str) -> _Read:
-    # Nothing goes on from one line into the next: not the "5" of "Reto 5" into
-    # the "40 x 36" under it, nor an equals sign into the number of a list.
-    text = text.replace("\n", ";")
+    text = _lines_apart(text)
     items = tuple(_known(_item(found), text, language) for found in _ITEM.finditer(text))
+    instead = {
+        one.start: other
+        for one, other in pairwise(items)
+        if not one.operation
+        and not other.operation
+        and _NOTHING_ELSE.fullmatch(text, one.end, other.start)
+        and _CHANGES_MIND.search(text, one.end, other.start)
+    }
     given: list[tuple[_Item, _Item]] = []
     stated: set[int] = set()
-    for left, right in zip(items, items[1:], strict=False):
+    changed = set(instead)
+    for left, right in pairwise(items):
         if not left.operation or not _GIVES.fullmatch(text, left.end, right.start):
             continue
+        while right.start in instead:
+            right = instead[right.start]
         stated.update((left.start, right.start))
         if (
             left.value is not None
             and right.value is not None
             and not _goes_on(text, right.end, language)
         ):
+            if given and _same(given[-1][0], left):
+                # The operation said again, with another result: "7 x 8 = 54.
+                # No, 7 x 8 = 56".
+                if _NOTHING_ELSE.fullmatch(text, given[-1][1].end, left.start):
+                    changed.update(item.start for item in given.pop())
             given.append((left, right))
     asked = tuple(
         item
@@ -292,11 +336,12 @@ def _read(text: str, language: str) -> _Read:
         for item in items
         if not item.operation
         and item.start not in stated
+        and item.start not in changed
         and item.value is not None
         and not _joined_before(text, item.start, language)
         and not _goes_on(text, item.end, language)
     )
-    return _Read(items, tuple(given), asked, alone)
+    return _Read(items, tuple(given), asked, alone, frozenset(changed))
 
 
 def _unjudged(operation: _Item, result: _Item) -> bool:
@@ -311,22 +356,6 @@ def _unjudged(operation: _Item, result: _Item) -> bool:
         return ":" in operation.key or "/" in operation.key
     figures = len(re.split(r"[.,]", result.key)[1]) if re.search(r"[.,]", result.key) else 0
     return bool(figures) and abs(exact - said) < Fraction(1, 10**figures)
-
-
-def _put_right(operation: _Item, result: _Item, read: _Read, words: str) -> bool:
-    """Whether the learner gives the right result further on in the turn, in
-    place of ``result``: for the same operation said again, or on its own with
-    only a change of mind before it. "2 por 3 son 5 y tengo 6 cajas" is not
-    that."""
-    return any(
-        again.start > operation.start and again.key == operation.key and later.value == again.value
-        for again, later in read.given
-    ) or any(
-        number.start > result.start
-        and number.value == operation.value
-        and _PUTS_RIGHT.fullmatch(words, result.end, number.start) is not None
-        for number in read.alone
-    )
 
 
 def _at_hand(theirs: Sequence[str], tutors: Sequence[str], language: str) -> Iterator[_Item]:
@@ -355,6 +384,7 @@ def check(
     ``leave`` is an operation nothing is said about here, however it is
     written: the exercise the platform has open, whose answer it alone
     judges."""
+    words = _lines_apart(words)
     read = _read(words, language)
     left_out = answers.value(leave) if leave else None
     found: list[tuple[int, Fact]] = []
@@ -363,8 +393,9 @@ def check(
     asked_last = _read(last, language).asked
     near = {item.key for item in (*asked_last, *read.items) if item.operation}
     direct = True
-    # An operation written without a result states nothing to verify.
-    verified = {item.start for item in read.asked}
+    # An operation written without a result states nothing to verify, and a
+    # number changed for another one is not what they say.
+    verified = {item.start for item in read.asked} | read.changed
     for operation, result in read.given:
         if operation.value == left_out:
             continue
@@ -372,9 +403,6 @@ def check(
         if not right and result.operation and answers.value(result.first) == operation.value:
             # The result, written on into the next step: "5 x 3 = 15 + 2".
             said, right = result.first, True
-        if not right and _put_right(operation, result, read, words):
-            verified.update((operation.start, result.start))
-            continue
         if right or (not _unjudged(operation, result) and _ends_there(words, result.end)):
             found.append((result.start, Fact(operation.shown, said, right)))
             verified.update((operation.start, result.start))

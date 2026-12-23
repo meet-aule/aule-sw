@@ -495,17 +495,42 @@ def test_two_things_said_in_a_sentence_are_still_two():
         ("8 por 7 son 54, no, 56", "es"),
         ("8 por 7 son 54. No, espera, son 56", "es"),
         ("8 por 7 son 52, no, 54... perdón, 56", "es"),
+        ("8 por 7 son 54 digo 56", "es"),
+        ("8 por 7 son 54... ay no, me equivoqué, me da 56", "es"),
         ("8 por 7 son 54, digo, 8 por 7 son 56", "es"),
+        ("7 por 8 son 54. No, 8 por 7 son 56", "es"),
         ("8 times 7 is 54, sorry, 56", "en"),
+        ("8 times 7 is 54, no wait, it's 56", "en"),
     ],
 )
 def test_a_result_they_put_right_in_the_same_turn_is_no_mistake(words, language):
     assert facts(words, language=language) == [("8 × 7", "56", True)]
 
 
-def test_a_number_that_counts_something_else_puts_nothing_right():
-    assert ("2 × 3", "5", False) in facts("2 por 3 son 5 y tengo 6 cajas")
-    assert ("8 × 7", "54", False) in facts("8 por 7 son 56, digo, 8 por 7 son 54")
+def test_of_a_number_they_change_only_the_last_one_is_theirs():
+    # The right one changed for a wrong one, on its own too.
+    assert facts("8 por 7 son 56, no, 54") == [("8 × 7", "54", False)]
+    assert facts("8 por 7 son 56, digo, 8 por 7 son 54") == [("8 × 7", "54", False)]
+    asked = "¿Cuánto es 8 por 7?"
+    assert facts("56, no, 54", tutors=[asked], last=asked) == []
+    assert facts("54, no, 56", tutors=[asked], last=asked) == [("8 × 7", "56", True)]
+    # Changed for the whole part or for a rounding, neither of which is a mistake.
+    assert facts("10 entre 3 son 4, no, 3") == facts("10 : 3 = 4, no, 3.33") == []
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "2 por 3 son 5 y tengo 6 cajas",
+        "2 por 3 son 5, 6 cajas",
+        "2 por 3 son 5. Son 6 cajas",
+        "2 x 3 = 5\n6",
+        "2 por 3 son 5, no 6",
+        "2 por 3 son 5 pero mi hermana dice que 2 por 3 son 6",
+    ],
+)
+def test_a_right_number_after_a_wrong_one_does_not_hide_it(words):
+    assert ("2 × 3", "5", False) in facts(words)
 
 
 def test_a_number_on_its_own_is_matched_with_the_operations_at_hand():
@@ -526,8 +551,15 @@ def test_each_line_is_read_on_its_own():
     for board in ("Reto 5\n40 x 36", "7 x 36\n40 x 36", "Cuesta 4 soles\n40 x 36 = ?"):
         assert facts("1440", tutors=[board]) == [("40 × 36", "1440", True)]
     assert facts("7 x 36 = 252\n- 40 x 36 = 1440") == [("7 × 36", "252", True)]
+    assert facts("7 x 36 = 250\n40 x 36 = 1440") == [
+        ("7 × 36", "250", False),
+        ("40 × 36", "1440", True),
+    ]
     # The number of the next exercise is no result of the one before.
     assert facts("1) 7 x 36 =\n2) 40 x 36 =") == []
+    # But for a result under its operation, which is read as its result.
+    assert facts("7 x 36\n= 250") == facts("7 x 36 =\n250") == [("7 × 36", "250", False)]
+    assert facts("252", tutors=["7 x 36\n= 252"], last="7 x 36\n= 252") == []
 
 
 def test_a_result_the_tutor_stated_itself_is_not_an_operation_left_open():
