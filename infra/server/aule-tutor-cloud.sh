@@ -9,6 +9,9 @@
 #
 # As aule-admin, on the server. No setting's value is printed or given as an argument.
 set -euo pipefail
+# LiveKit's CLI looks for a file of its own where it is run, and fails in a folder that aule-admin
+# may not read, such as the home of whoever came in by SSH.
+cd /
 
 FILE=/etc/aule/tutor-cloud.env
 # Out of use it is the same file under another name, and it is still deployed and asked for.
