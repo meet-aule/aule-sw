@@ -400,6 +400,7 @@ def facts(words, theirs=(), tutors=(), language="es", **more):
         ("1/2 + 1/4 = 0,75", [("1/2 + 1/4", "0,75", True)]),
         ("(40 + 7) x 36 = 1692", [("(40 + 7) × 36", "1692", True)]),
         ("3 x 4 son 12 manzanas", [("3 × 4", "12", True)]),
+        ("3 x 4 son 13 manzanas", [("3 × 4", "13", False)]),
         ("7 x 36 es 152 creo", [("7 × 36", "152", False)]),
         # A chain of equal sides, and a result written on into the next step.
         (
@@ -439,7 +440,6 @@ def test_english_is_read_the_same_way():
         "2x + 3 = 11",
         "el 30-11-2026 es feriado",
         "47 x 36 son 2 multiplicaciones",
-        "3 x 4 son 13 manzanas",
         # The answer in a sentence of its own waits for its exercise to be posed.
         "Estoy haciendo 25 + 3 × 2. Me salió 56. ¿Está bien?",
         "Me salió 31",
@@ -447,6 +447,61 @@ def test_english_is_read_the_same_way():
 )
 def test_what_cannot_be_judged_exactly_is_left_unjudged_never_called_wrong(words):
     assert facts(words) == []
+
+
+@pytest.mark.parametrize(
+    ("words", "language", "wrong"),
+    [
+        ("40 menos 28 son 14 patas de más", "es", ("40 − 28", "14")),
+        ("si todos fueran cuyes, 10 por 4 son 48 patas, seguro", "es", ("10 × 4", "48")),
+        ("5 más 4 son 10 cabezas, ¿no?", "es", ("5 + 4", "10")),
+        ("20 entre 4 son 6 bolsas y ya", "es", ("20 ÷ 4", "6")),
+        ("3 por 4,20 son 12,80 soles", "es", ("3 × 4,20", "12,80")),
+        ("3/4 menos 1/8 son 4/8 litros", "es", ("3/4 − 1/8", "4/8")),
+        ("40 menos 28 son 14 porque presté", "es", ("40 − 28", "14")),
+        ("7 times 6 is 48 candies", "en", ("7 × 6", "48")),
+    ],
+)
+def test_a_slip_said_with_what_it_counts_is_a_mistake_all_the_same(words, language, wrong):
+    assert facts(words, language=language) == [(*wrong, False)]
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        # Another unit, the steps, pairs.
+        "30 más 30 son 1 hora",
+        "5 por 200 son 1 kilo",
+        "47 x 36 son 5 pasos",
+        "4 más 2 son 3 pares",
+        "11 más 3 son 2 pm",
+        # As many as it takes, and rounded for what it counts.
+        "25 entre 4 son 7 autos",
+        "7,5 más 3 son 11 soles",
+        # A part of the result, and what a story comes to as it is told.
+        "8 más 7 son 10 más otros 5",
+        "5 más 3 por 2 son 16 patas",
+        # One of the operation's own numbers, and nothing to be near of.
+        "6 entre 2 son 2 partes",
+        "5 menos 5 son 1 manzana",
+    ],
+)
+def test_a_number_that_counts_something_else_is_left_unjudged(words):
+    assert facts(words) == []
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        "14 patas, no, 12 patas",
+        "14 patas de más, no, 12",
+        "14 patas no espera 12 patas",
+        "14 patas. Ay no, me equivoqué, son 12",
+    ],
+)
+def test_a_slip_they_put_right_after_its_noun_is_no_mistake(changed):
+    assert facts(f"40 menos 28 son {changed}") == [("40 − 28", "12", True)]
+    assert facts("40 menos 28 son 14 patas, digo, doce patas") == []
 
 
 @pytest.mark.parametrize(
