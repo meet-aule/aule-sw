@@ -4,6 +4,11 @@ export AULE_ENV_FILE=/etc/aule/aule.env
 if [ -r /etc/aule/dispatch.env ]; then
   export AULE_DISPATCH_ENV_FILE=/etc/aule/dispatch.env
 fi
+# While it is there, the platform and its worker ask for the tutor on LiveKit in place of the slot
+# that runs here (README.md, «The tutor on LiveKit»).
+if [ -r /etc/aule/tutor-cloud.env ]; then
+  export AULE_TUTOR_CLOUD_ENV_FILE=/etc/aule/tutor-cloud.env
+fi
 export AULE_DB_PORT=5434
 export AULE_AGENT_MEMORY=6g
 export AULE_UID=1001 AULE_GID=1001
@@ -204,4 +209,11 @@ if ! compose up -d --no-deps --no-build --wait --wait-timeout 180 "$new"; then
   exit 1
 fi
 echo "aule-compose: $new takes new sessions"
-[ -z "$old" ] || drain "$old"
+code=0
+[ -z "$old" ] || drain "$old" || code=1
+# While the platform asks for the tutor on LiveKit, that one gets the commit and the settings of
+# the slot just started, which is its way back.
+if [ -n "${AULE_TUTOR_CLOUD_ENV_FILE:-}" ]; then
+  /etc/aule/aule-tutor-cloud.sh deploy || code=1
+fi
+exit "$code"

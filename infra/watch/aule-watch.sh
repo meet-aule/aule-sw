@@ -27,6 +27,10 @@ REMIND_SECONDS=$((6 * 3600))
 # so that one restarting leaves the other serving; it is checked once it exists.
 TUNNEL=aule-family-mobile-tunnel
 TUNNEL_SPARE=aule-tunnel-2
+# While this file is there the platform asks for the tutor on LiveKit, and the one that runs
+# here is the way back (infra/server/README.md: The tutor on LiveKit).
+TUTOR_CLOUD=/etc/aule/tutor-cloud.env
+TUTOR_CLOUD_SCRIPT=/etc/aule/aule-tutor-cloud.sh
 mkdir -p "$STATE_DIR"
 
 # shellcheck source=infra/watch/aule-watch-common.sh
@@ -148,6 +152,17 @@ model_ok() {
   CHECK_DETAIL="Anthropic no respondió a una pregunta mínima"
   return 1
 }
+# The tutor on LiveKit: LiveKit says it runs, and its way to the platform is open. The script says
+# what is wrong without any setting's value, and is asked once more before it counts.
+tutor_cloud_ok() {
+  local said try
+  for try in 1 2; do
+    said=$(timeout 60 "$TUTOR_CLOUD_SCRIPT" status 2>&1) && return 0
+    [ "$try" = 1 ] && sleep 5
+  done
+  CHECK_DETAIL="aule-tutor-cloud.sh status: ${said:-sin respuesta}"
+  return 1
+}
 disk_ok() {
   local used
   CHECK_DETAIL="no se pudo medir el disco"
@@ -253,7 +268,7 @@ host=$(hostname)
 when=$(date -u '+%Y-%m-%d %H:%M UTC')
 
 if [ "${1:-}" = "--test" ]; then
-  mail "Aule: prueba de alertas" "Las alertas de $host están activas ($when). Revisan cada 5 minutos: plataforma, página, consola del equipo, tutor, modelo del tutor (crédito y clave), LiveKit, puente de dispositivos (en el servidor y en device.meetaule.com), túnel de Cloudflare, base de datos, worker, embeddings, página pública, consola pública, tienda, disco, respaldo cada 6 horas, su restauración semanal, que el servidor de casa descargue los respaldos cada noche y que producción no quede atrás de main. Si algo falla llega un correo, y otro cuando vuelve a funcionar."
+  mail "Aule: prueba de alertas" "Las alertas de $host están activas ($when). Revisan cada 5 minutos: plataforma, página, consola del equipo, tutor (el de este servidor y, si atiende las clases, el de LiveKit), modelo del tutor (crédito y clave), LiveKit, puente de dispositivos (en el servidor y en device.meetaule.com), túnel de Cloudflare, base de datos, worker, embeddings, página pública, consola pública, tienda, disco, respaldo cada 6 horas, su restauración semanal, que el servidor de casa descargue los respaldos cada noche y que producción no quede atrás de main. Si algo falla llega un correo, y otro cuando vuelve a funcionar."
   exit $?
 fi
 
@@ -262,6 +277,7 @@ check "página de sesión" http http://127.0.0.1:8090/session/healthz
 check "consola del equipo" http http://127.0.0.1:8092/healthz
 check "consola pública (admin.meetaule.com)" http https://admin.meetaule.com/healthz
 check "tutor (agente de voz)" tutor_ok
+if [ -e "$TUTOR_CLOUD" ]; then check "tutor en LiveKit (atiende las clases)" tutor_cloud_ok; fi
 check "modelo del tutor (Anthropic: crédito o clave)" model_ok
 check "LiveKit (audio)" livekit_ok
 check "puente de dispositivos" healthy aule-sw-device-bridge-1
@@ -302,6 +318,14 @@ if [[ " ${failing[*]} " == *"túnel de Cloudflare"* ]]; then
 docker ps --all --filter name=tunnel
 docker logs --since 15m --tail 80 $TUNNEL
 docker logs --since 15m --tail 80 $TUNNEL_SPARE
+
+$help"
+fi
+if [[ " ${failing[*]} " == *"tutor en LiveKit"* ]]; then
+  help="Las clases las atiende el tutor que corre en LiveKit, y ninguna puede empezar mientras falle. El tutor de este servidor sigue en marcha y puede atenderlas: como aule-admin, en /opt/aule-sw,
+mv $TUTOR_CLOUD $TUTOR_CLOUD.off
+/etc/aule/aule-compose.sh -f compose.yaml -f /etc/aule/compose.anthropic.yaml -f /etc/aule/compose.livekit-cloud.yaml up -d --no-deps --no-build platform worker
+Qué tiene el de LiveKit: $TUTOR_CLOUD_SCRIPT status (infra/server/README.md, «The tutor on LiveKit»).
 
 $help"
 fi
