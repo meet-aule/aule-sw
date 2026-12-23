@@ -107,7 +107,8 @@ function draw() {
   // plans, no checkout and no «¿Ya pagaste?», which is about a web payment.
   const canOffer = state.available && !state.waitlist && !state.free_access && !included && !freeTier
     && !inApp && !["authorized", "paused", "creating"].includes(status);
-  $("billing-refresh").hidden = inApp;
+  // Nor is it asked of a family whose plan is paid and renewing.
+  $("billing-refresh").hidden = inApp || (status === "authorized" && plan?.plan === "paid");
   const tiers = canOffer ? saleTiers(state) : [];
   $("billing-offer").hidden = tiers.length === 0;
   // The offer already says there is no subscription.
