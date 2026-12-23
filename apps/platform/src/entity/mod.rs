@@ -21,6 +21,7 @@ pub mod firmware;
 pub mod guardian;
 pub mod guardian_child;
 pub mod guardian_session;
+pub mod improvement_consent;
 pub mod item_difficulty;
 pub mod job;
 pub mod login_code;
@@ -57,6 +58,7 @@ pub fn schema() -> sea_orm::SchemaBuilder {
         .register(child::Entity)
         .register(child_statistics::Entity)
         .register(statistics_consent::Entity)
+        .register(improvement_consent::Entity)
         .register(guardian_child::Entity)
         .register(skill::Entity)
         .register(item_difficulty::Entity)

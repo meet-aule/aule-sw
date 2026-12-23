@@ -424,7 +424,10 @@ pub async fn tell_ai_report(state: &AppState, payload: &Value) -> ApiResult<()> 
         .filter(ai_report::Column::Reason.eq(report.reason.as_str()))
         .count(&state.db)
         .await?;
-    let hours = state.config.transcript_hours;
+    let hours = match session.kept_to_improve {
+        Some(true) => crate::improvement::HOURS,
+        _ => state.config.transcript_hours,
+    };
     let transcript = match (session.keep_transcript, session.ended_at) {
         (false, _) => Transcript::NotKept,
         (true, Some(ended)) => Transcript::KeptUntil(ended + time::Duration::hours(i64::from(hours))),

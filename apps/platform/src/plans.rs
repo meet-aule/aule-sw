@@ -644,7 +644,7 @@ pub(crate) async fn held_between(
 }
 
 /// Whether the family has an approved guardian for unlimited testing.
-async fn quota_exempt(
+pub(crate) async fn quota_exempt(
     db: &impl ConnectionTrait,
     config: &crate::config::Config,
     family_id: Uuid,

@@ -320,7 +320,7 @@ pub async fn open_session(
     // A child's profile is only used with the guardian's consent, whoever is
     // at the microphone. Without consent for voice there is no session.
     let txn = state.db.begin().await?;
-    let (keep_transcript, use_memory) = match &child {
+    let (keep_transcript, use_memory, kept_to_improve) = match &child {
         Some(child) => {
             child::Entity::find_by_id(child.id)
                 .select_only()
@@ -338,9 +338,12 @@ pub async fn open_session(
             if held {
                 crate::plans::one_at_a_time(&txn, &state.config, child.id).await?;
             }
-            (consent["transcripts"], consent["memory"])
+            // Never an experiment: others of the family may speak in one.
+            let improve = !is_experiment(objective.as_ref())
+                && crate::improvement::kept(&txn, &state.config, child.family_id, child.id).await?;
+            (consent["transcripts"] || improve, consent["memory"], improve)
         }
-        None => (false, false),
+        None => (false, false, false),
     };
     let experiment = is_experiment(objective.as_ref());
     let student = child.as_ref().filter(|_| audience == "child");
@@ -419,6 +422,7 @@ pub async fn open_session(
         agent_token_hash: Set(token_hash(&agent_token)),
         keep_transcript: Set(keep_transcript),
         use_memory: Set(use_memory),
+        kept_to_improve: Set(Some(kept_to_improve)),
         device_id: Set(device_id),
         objective: Set(objective.clone()),
         engine: Set(runs_engine),

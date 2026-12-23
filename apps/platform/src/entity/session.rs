@@ -27,6 +27,9 @@ pub struct Model {
     pub agent_token_hash: String,
     pub keep_transcript: bool,
     pub use_memory: bool,
+    /// Whether what is said is kept for `improvement::HOURS`, without the
+    /// student's name. None for a session opened before the platform asked.
+    pub kept_to_improve: Option<bool>,
     /// Null until the first erasure. Lets a worker or connected tutor detect
     /// stale context even if the guardian forgot just one observation.
     pub memory_revision: Option<i64>,
