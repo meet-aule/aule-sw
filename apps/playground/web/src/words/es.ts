@@ -1258,7 +1258,7 @@ export default {
 
   cookies: {
     label: "Aviso de cookies",
-    text: "Solo cookies propias y necesarias, nada de publicidad: tu cuenta, tu sesión y, si te invitaron, tu enlace hasta que entres.",
+    text: "Solo usamos cookies necesarias.",
     policy: "Política de cookies",
     ok: "Entendido",
   },

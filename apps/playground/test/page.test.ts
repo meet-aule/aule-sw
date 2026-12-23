@@ -500,14 +500,11 @@ test("the page's words for an ended trial and a used week are the plan's, and th
   const notice = html.match(/<div id="cookies"[\s\S]*?<\/div>/)?.[0] ?? "";
   const said = notice.replace(/<!--[\s\S]*?-->/g, "").replace(/\s+/g, " ");
   // Only the necessary ones, which is why «Entendido» is the one answer (the policy rests storage
-  // without consent on «estrictamente necesario»); the link's cookie only for whoever came by an
-  // invitation, and how long it lasts; none for advertising; the policy's own section.
-  assert.match(said, /Solo cookies propias y necesarias/);
-  assert.match(said, /si te invitaron, tu enlace hasta que entres/);
-  assert.match(said, /nada de publicidad/);
+  // without consent on «estrictamente necesario»). What each one is for is in the policy's own section.
+  assert.match(said, /Solo usamos cookies necesarias\./);
   assert.match(notice, /<a href="https:\/\/meetaule\.com\/legal\/privacy#cookies" data-i18n="cookies\.policy">Política de cookies<\/a>/);
   // In English it promises the same, no more and no less.
-  assert.equal(en.cookies.text, "Only our own, necessary cookies, no advertising: your account, your session and, if you were invited, your link until you sign in.");
+  assert.equal(en.cookies.text, "We only use necessary cookies.");
   // The notice never named the sign-in providers, and since D46 the entry does not either.
   assert.doesNotMatch(said, /Google|GitHub|Facebook|Apple/);
   assert.doesNotMatch(html, /usan sus propias cookies|ways-note/);
