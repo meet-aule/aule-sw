@@ -1550,8 +1550,11 @@ EVALS = {
     # now say to call pose_exercise before asking it, and the copies follow.
     # Changed on purpose: the platform's directive after a missed question that
     # finds the level names no Spanish word to say, and the copy follows.
+    # Changed on purpose: the verified turn it judges replies by says that both
+    # its results were waited for (``Checked.awaited``). The same replies count
+    # as refusals.
     "evals/pedagogy/own_homework.py": (
-        "0df09dea238d311b299bd8acd2e4f50f323322beab11a1bfe36500a7c98cd7e5"
+        "70bbf855698da418809d3e59e5f29af30073b820f94187724f1089e0b0d43f27"
     ),
     "evals/pedagogy/test_budget.py": (
         "b3d4d30d4013a7b32d289de5b75a3ef25beb94f85d5c72275656056edbec6d49"
