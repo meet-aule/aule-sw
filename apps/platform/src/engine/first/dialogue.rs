@@ -1007,19 +1007,35 @@ impl Common {
         })
     }
 
-    /// A yes that begins the answer and is more than a bare "si" or "ya", which
-    /// also begin a condition or a complaint ("si me equivoco, ¿pasa algo?",
-    /// "ya me cansé"): "sí quiero, ¿y si me sale mal?", "dale, ¿hay dibujos?".
-    pub fn leads_plainly(&self, text: &str) -> bool {
+    /// A yes in an answer that also asks or tells something, where a bare "si"
+    /// or "ya" may begin a condition or a complaint ("si me equivoco, ¿pasa
+    /// algo?", "ya me cansé"): a yes of more words wherever it is said
+    /// (`yes_within`), or one that begins the answer, past fillers and
+    /// courtesies ("eh sí jaja, pero si me sale mal…", "dale, ¿hay dibujos?").
+    /// There a bare "si" or "ya" is a yes when written with its accent or
+    /// closed by a mark ("Sí... pero", "ya, ¿y cuántos son?"), and none
+    /// before a negation ("claro que no").
+    pub fn agrees_plainly(&self, raw: &str, text: &str) -> bool {
         let words: Vec<&str> = text.split_whitespace().collect();
-        self.readers("si").iter().any(|phrase| {
-            let phrase = normalizar(phrase);
-            let length = phrase.split_whitespace().count();
-            !matches!(phrase.as_str(), "" | "si" | "ya")
-                && words.len() > length
-                && words[..length].join(" ") == phrase
-                && !self.has_word(words[length], "negacion")
-        })
+        if !self.recognizes(text, "no_sabe") && self.yes_within(&words) {
+            return true;
+        }
+        // The words as written, with what each reads as.
+        let said: Vec<(&str, String)> = raw
+            .split_whitespace()
+            .map(|word| (word, normalizar(word)))
+            .filter(|(_, word)| !word.is_empty())
+            .collect();
+        let filler = |word: &str| self.has_word(word, "muletillas") || self.has_word(word, "cortesia");
+        let Some(start) = said.iter().position(|(_, word)| self.exact(word, "si") || !filler(word)) else {
+            return false;
+        };
+        let (written, word) = &said[start];
+        let rest = &said[start + 1..];
+        let denied = rest.iter().take(2).any(|(_, next)| self.has_word(next, "negacion"));
+        let closed = rest.is_empty() || written.ends_with([',', '.', '!', ';']);
+        let bare = matches!(word.as_str(), "si" | "ya");
+        self.exact(word, "si") && !denied && (!bare || closed || written.to_lowercase().contains('í'))
     }
 
     /// Where a reader's phrases are in the answer, word by word, leaving out
@@ -1944,12 +1960,25 @@ mod tests {
         for said in ["¿sí?", "si no lo tienes me voy", "no", "ya no", "no, gracias"] {
             assert!(!agrees(said), "{said}");
         }
-        // A yes that begins an answer with a question in it, and is no condition.
-        let plainly = |said: &str| common.leads_plainly(&normalizar(said));
-        for said in ["sí quiero jaja, ¿y si me sale mal no pasa nada?", "dale, ¿hay dibujos?"] {
+        // A yes in an answer with a question in it, and no condition.
+        let plainly = |said: &str| common.agrees_plainly(said, &normalizar(said));
+        for said in [
+            "sí quiero jaja, ¿y si me sale mal no pasa nada?",
+            "dale, ¿hay dibujos?",
+            "eh sí jaja, pero si me sale mal no me digas que soy malo",
+            "Sí... pero si me pongo nerviosa, ¿puedo decir paso?",
+            "si, pero ¿y si me sale mal?",
+            "¿son cortos y sin nota? eso me gusta jaja. sí quiero empezar",
+        ] {
             assert!(plainly(said), "{said}");
         }
-        for said in ["si me equivoco, ¿pasa algo?", "ya me cansé", "si no quiero, ¿qué pasa?", "dale"] {
+        for said in [
+            "si me equivoco, ¿pasa algo?",
+            "ya me cansé",
+            "si no quiero, ¿qué pasa?",
+            "dale que no, ¿puedo irme?",
+            "no sé si quiero, ¿es difícil?",
+        ] {
             assert!(!plainly(said), "{said}");
         }
         // A yes of more than a word, said after something else, is a yes.

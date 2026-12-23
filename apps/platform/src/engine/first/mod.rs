@@ -790,7 +790,7 @@ impl<'a> Runner<'a> {
                 out.lines.extend(self.question());
             } else if let Some(reply) = to_tutor {
                 out.lines.push(self.line(&reply.decir));
-                if common.leads_plainly(&text) || common.goes_on(&text) {
+                if common.agrees_plainly(raw, &text) || common.goes_on(&text) {
                     // "Sí quiero, ¿y si me sale mal no pasa nada?": answered,
                     // and its yes goes on.
                     self.resume(&mut out, false);
