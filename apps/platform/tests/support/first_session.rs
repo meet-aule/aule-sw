@@ -1421,6 +1421,30 @@ async fn what_a_story_tells_in_passing_is_said_back_and_the_model_asks_nothing_o
     finish(&pupil).await;
 }
 
+/// `talkative`, with a slot told in passing whose value the tutor says as it
+/// says one of the first question's.
+fn said_the_same(file: &str, doc: &mut Value) {
+    talkative(file, doc);
+    if file == "rapport.json" {
+        doc["casillas"].as_array_mut().unwrap().push(json!({"id":"gem","tipo":"opcion","indirecta":true,
+            "valores":[{"id":"rose","dice":"quartz","significa":"Rose quartz","palabras":[],
+                "palabras_indirectas":["cuarzo rosa"],"eco":lines("gem!")}]}));
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_the_tutor_said_back_before_is_not_said_back_again(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, said_the_same).await;
+    let (pupil, _) = start(&app, &child).await;
+    assert_eq!(said_in(&pupil.says(json!({"said":"cuarzo"})).await), "neutro | wood?");
+    // The rose quartz is told in passing and kept; "quartz" was said before.
+    let said = said_in(&pupil.says(json!({"said":"mica, como mi cuarzo rosa"})).await);
+    assert!(said.starts_with("neutro | ") && !said.contains("gem!"), "{said}");
+    let kept = "select count(*) from session_engine_inputs where input->'slots'->'gem' = '[\"rose\"]'::jsonb";
+    assert_eq!(app.count(kept).await, 1);
+    finish(&pupil).await;
+}
+
 /// `pet_play`, where "se llama" marks a disclosure, as it does in a package.
 fn pet_play_guarded(file: &str, doc: &mut Value) {
     pet_play(file, doc);
