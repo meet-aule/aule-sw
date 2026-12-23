@@ -263,6 +263,8 @@ test("once the check hears the child, letting go starts the session, with the ba
   await expect.poll(() => starts).toBe(1);
 });
 
+test.describe("coming back", () => {
+test.use({ locale: "es-PE" });
 test("a student who comes back starts at the microphone with their face, and changes it from there (D77)", async ({ page }) => {
   const last = { day: new Date().toISOString(), minutes: 18, kind: null, subject: null, skills: [], tried: 6, breaks: 0, ending: "child_ended" };
   await openLobby(page, "granted", false, [last]);
@@ -286,4 +288,5 @@ test("a student who comes back starts at the microphone with their face, and cha
   // One «Volver» leaves: the faces are not a step behind.
   await page.locator("#lobby-back").press("Enter");
   await expect(page.locator('section[data-screen="a05"]')).toBeHidden();
+});
 });
