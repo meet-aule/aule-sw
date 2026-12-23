@@ -621,6 +621,8 @@ pub async fn start_session(
         None,
         // The device opens it, so it is operated from the device (`surface`).
         Some(device_id),
+        // A device proves its own identity, not the account at the microphone.
+        None,
         None,
         false,
         None,

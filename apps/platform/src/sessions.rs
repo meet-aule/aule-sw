@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 use crate::auth::{Agent, Caller, Input, Operator, Session, token_hash};
 use crate::entity::{
-    attempt, child, memory as memory_row, session as session_row, session_brief, session_exercise,
+    attempt, child, guardian, memory as memory_row, session as session_row, session_brief, session_exercise,
     session_flag, session_guidance, session_review, session_turn,
 };
 use crate::error::{ApiError, ApiResult};
@@ -189,6 +189,31 @@ fn speech_locale_for<'a>(locale: Option<&'a str>, language: &str) -> ApiResult<O
     Err(ApiError::bad_request("speech_locale must match xx-XX or xx-999 using ASCII letters and digits"))
 }
 
+fn internal_test_email(email: &str) -> Option<bool> {
+    let email = crate::signin::normalized_email(email).ok()?;
+    let (_, domain) = email.split_once('@')?;
+    Some(domain == "meetaule.com")
+}
+
+/// Read the account that authenticated this request, never an address supplied
+/// when opening a session or an address of someone else in the family.
+async fn internal_test_origin(db: &DatabaseConnection, caller: Caller) -> Option<bool> {
+    let id = caller.guardian_id()?;
+    let email = guardian::Entity::find_by_id(id)
+        .select_only()
+        .column(guardian::Column::Email)
+        .into_tuple::<String>()
+        .one(db)
+        .await;
+    match email {
+        Ok(email) => email.as_deref().and_then(internal_test_email),
+        Err(_) => {
+            tracing::warn!("could not verify a tutoring session's account origin");
+            None
+        }
+    }
+}
+
 pub async fn create_session(
     caller: Caller,
     State(state): State<AppState>,
@@ -224,6 +249,7 @@ pub async fn create_session(
     if let (Caller::Guardian { .. }, Some(child)) = (&caller, &child) {
         crate::plans::admit(&state, child.family_id).await?;
     }
+    let internal_test = internal_test_origin(&state.db, caller).await;
     let session = open_session(
         &state,
         child,
@@ -233,6 +259,7 @@ pub async fn create_session(
         body.tutor_mascot.as_deref(),
         // No device opens a session here: it is operated from the web (`surface`).
         None,
+        internal_test,
         objective,
         body.engine,
         start_at,
@@ -257,6 +284,7 @@ pub async fn open_session(
     // The device that opens the session, which then is operated from it
     // (`surface`); none for every other route.
     device_id: Option<Uuid>,
+    internal_test: Option<bool>,
     objective: Option<Value>,
     // Whether the session engine was asked for. It runs the session only for
     // a child and an objective its bank covers; otherwise nothing changes.
@@ -384,6 +412,7 @@ pub async fn open_session(
         planned_minutes: Set(Some(planned_minutes as i32)),
         limit_minutes: Set(Some(limit_minutes as i32)),
         first_hour: Set(Some(first_hour)),
+        internal_test: Set(internal_test),
         ..Default::default()
     })
     .exec_without_returning(&txn)

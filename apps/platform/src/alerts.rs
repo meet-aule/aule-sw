@@ -42,6 +42,7 @@ const TOLD: [&str; 4] = ["harm_disclosure", "self_harm", "sexual/minors", "sexua
 /// The same words for every alert: nothing of the family or the flag in what a
 /// locked phone shows.
 const SUBJECT: &str = "Aule [SAFEGUARDING]: a flag in a child's session needs a person today";
+const INTERNAL_TEST_SUBJECT: &str = "Aule [INTERNAL TEST]: tutoring check recorded";
 
 /// Which alerts a flag asks for: the categories of `TOLD` among its own.
 fn topics(flag: &Value) -> Vec<&'static str> {
@@ -132,6 +133,22 @@ pub async fn on_event(state: &AppState, event: &Value) -> Result<(), DbErr> {
     // The child was erased between the event and now, and the session with
     // them: nothing is left to look at.
     let Some(family_id) = family_id else { return Ok(()) };
+    // Decide the type of mail at the source, using the platform's stored
+    // origin. A flag's payload and the mail's sender are not proof of origin.
+    let origin = session_row::Entity::find_by_id(session_id)
+        .filter(session_row::Column::ChildId.eq(child_id))
+        .select_only()
+        .column(session_row::Column::InternalTest)
+        .into_tuple::<Option<bool>>()
+        .one(&state.db)
+        .await;
+    let internal_test = match origin {
+        Ok(origin) => origin.flatten() == Some(true),
+        Err(_) => {
+            tracing::warn!("could not confirm a tutoring session's origin for a team alert");
+            false
+        }
+    };
     let family: Option<String> = family::Entity::find_by_id(family_id)
         .select_only()
         .column(family::Column::Name)
@@ -182,11 +199,20 @@ pub async fn on_event(state: &AppState, event: &Value) -> Result<(), DbErr> {
         if inserted == 0 {
             continue;
         }
-        let text = body(&Alert { topic, at, family_id, family: &family, session_id, guardian_told });
+        let (subject, text) = if internal_test {
+            (
+                INTERNAL_TEST_SUBJECT,
+                format!(
+                    "The platform recorded a check result in a tutoring session opened by an internal account.\n\nSession: {session_id}"
+                ),
+            )
+        } else {
+            (SUBJECT, body(&Alert { topic, at, family_id, family: &family, session_id, guardian_told }))
+        };
         let mut sent = false;
         if let Some(mailer) = &state.mailer {
             for to in &team {
-                match mailer.send(to, SUBJECT, &text).await {
+                match mailer.send(to, subject, &text).await {
                     Ok(()) => sent = true,
                     // The alert is kept without its time of mailing; the mail is not retried.
                     Err(error) => {

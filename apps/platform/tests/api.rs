@@ -5055,6 +5055,61 @@ fn mailed_to(app: &App, address: &str) -> Vec<(String, String)> {
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_account_that_opens_a_session_controls_only_the_team_mail_priority(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let recipient = "equipo@test.invalid";
+    let mut app = team_app(pool, &[recipient]);
+    Arc::make_mut(&mut app.state.config).free_access = true;
+    app.router = http::router(app.state.clone());
+
+    // Synthetic accounts. The operator uses the same child as the internal
+    // account, but the family's email is not the operator's identity.
+    let (internal, internal_child) = family_ready(&app, "fixture+test@meetaule.com").await;
+    let (external, external_child) = family_ready(&app, "fixture@meetaule.com.test.invalid").await;
+    let mut sessions = Vec::new();
+    for (account, child, expected) in
+        [(&internal, &internal_child, Some(true)), (&external, &external_child, Some(false))]
+    {
+        let (status, session) = start_child_session(&app, account, child).await;
+        assert_eq!(status, StatusCode::CREATED, "{session}");
+        let agent = app.dispatched(&session)["platform_token"].as_str().unwrap().to_string();
+        sessions.push((session["session_id"].as_str().unwrap().to_string(), agent, expected));
+    }
+    let (session, agent) = app.session(&internal_child).await;
+    sessions.push((session, agent, None));
+
+    for (session, agent, expected) in sessions {
+        let id: uuid::Uuid = session.parse().unwrap();
+        let origin: Option<bool> = sqlx::query_scalar("select internal_test from sessions where id = $1")
+            .bind(id)
+            .fetch_one(&app.state.pool)
+            .await
+            .unwrap();
+        assert_eq!(origin, expected);
+        app.mail.sent.lock().unwrap().clear();
+        assert_eq!(
+            flagged(&app, &agent, "moderation_input", "support", &["self_harm"]).await,
+            StatusCode::NO_CONTENT
+        );
+        app.deliver_events().await;
+
+        let mails = mailed_to(&app, recipient);
+        assert_eq!(mails.len(), 1);
+        let (subject, body) = &mails[0];
+        if expected == Some(true) {
+            assert_eq!(subject, "Aule [INTERNAL TEST]: tutoring check recorded");
+            assert!(!body.contains("self_harm") && !body.contains("Family:") && !body.contains('@'));
+        } else {
+            assert_eq!(subject, "Aule [SAFEGUARDING]: a flag in a child's session needs a person today");
+            assert!(body.contains("Flag: self_harm ("));
+        }
+        assert!(body.contains(&format!("Session: {session}")));
+    }
+    assert_eq!(app.count("select count(*) from team_alerts where mailed_at is not null").await, 3);
+    assert_eq!(app.count("select count(*) from notices").await, 3);
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_team_is_mailed_once_of_a_safeguarding_flag_in_a_session(pool: PgPool) {
     aule_platform::migrate(&pool).await.unwrap();
     let team = ["equipo@test.invalid", "guardia@test.invalid"];

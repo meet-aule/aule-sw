@@ -23,6 +23,9 @@ pub struct Model {
     /// `AULE_FIRST_HOUR_MINUTES` (`sessions::SessionPace`). None for a session
     /// opened before the platform kept it.
     pub first_hour: Option<bool>,
+    /// Whether a verified account in Aule's domain opened this session. None
+    /// when no account could be identified or the session predates the check.
+    pub internal_test: Option<bool>,
     #[sea_orm(unique, column_type = "Text")]
     pub agent_token_hash: String,
     pub keep_transcript: bool,
