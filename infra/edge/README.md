@@ -1,6 +1,6 @@
 # Edge
 
-Four Cloudflare Workers run from strict TypeScript in [`src/`](src/). Each has
+Five Cloudflare Workers run from strict TypeScript in [`src/`](src/). Each has
 its own `wrangler.<name>.jsonc`. The shop and landing page are deployed from
 [aule-store](https://github.com/meet-aule/aule-store).
 
@@ -9,6 +9,7 @@ its own `wrangler.<name>.jsonc`. The shop and landing page are deployed from
 | Playground | `playground.meetaule.com` | Tunnel binding `ORIGIN` to the browser server. The mobile API has its own HTTPS origin. |
 | Admin | `admin.meetaule.com` | Tunnel binding `ORIGIN` to the team console. |
 | Device | `device.meetaule.com` | Tunnel bindings `PLATFORM` and `BRIDGE`. |
+| Agent | `agent.meetaule.com` | Tunnel binding `PLATFORM`, for a tutor hosted elsewhere. |
 | OTA | `ota.meetaule.com` | Static firmware assets. |
 
 ## The way to the server
@@ -128,6 +129,22 @@ Create the two VPC services against the existing tunnel with
 the bridge to 8095. The provisioned bindings are in
 [`wrangler.device.jsonc`](wrangler.device.jsonc). Install the matching
 `EDGE_SECRET` through Wrangler and use the smoke checks above.
+
+## A tutor hosted elsewhere
+
+The tutor on the server asks the platform on loopback. One hosted on LiveKit
+Cloud goes through `agent.meetaule.com`, whose Worker forwards only the
+agent API (`/v1/agent/session` and the routes under it that the agent calls).
+A request needs the Worker's `AGENT_KEY` in `X-Aule-Agent-Key`, which stops
+there, and the session's own bearer, which the platform checks. Without the
+key every address answers 401. Only the bearer, the body, its type and the
+user agent go on.
+
+Set the same 32 random bytes in hex as the Worker's `AGENT_KEY` (`wrangler
+secret put`) and as the hosted tutor's `AULE_PLATFORM_KEY`. Smoke test: GET
+`/v1/agent/session` answers the Worker's 401 `unauthorized` without the key,
+and the platform's own 401 with the key and no bearer. Deleting the secret
+closes the way.
 
 ## OTA firmware
 
