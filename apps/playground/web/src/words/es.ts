@@ -285,6 +285,7 @@ export default {
     agree_camera: "para conversar con él y, si usa la cámara,",
     agree_notebook: "las imágenes de su cuaderno",
     agree_purpose: "para revisar sus ejercicios.",
+    providers: "Para funcionar, Aule usa proveedores en Estados Unidos.",
     // The optional choice on a screen of its own (D61): its question and its two answers, neither chosen for the parent.
     keep_title: "¿Activamos la memoria de Aule?",
     keep_yes: "Sí, guardar",

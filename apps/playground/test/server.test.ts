@@ -519,7 +519,7 @@ test("a new student's consents go with the locale the guardian read them in: one
     for (const [sent, recorded] of [["es-PE", "es-PE"], ["en-GB", "en-GB"], [undefined, undefined]] as const) {
       made.length = 0;
       assert.equal((await create(sent)).status, 201, String(sent));
-      assert.deepEqual(made, [{ voice: true, memory: false, transcripts: false, policy_version: "playground-2026-11-v8", ...(recorded ? { locale: recorded } : {}) }]);
+      assert.deepEqual(made, [{ voice: true, memory: false, transcripts: false, policy_version: "playground-2026-12-v9", ...(recorded ? { locale: recorded } : {}) }]);
     }
     // Any other is no language the page has words in: refused before the platform is asked.
     made.length = 0;
@@ -530,7 +530,7 @@ test("a new student's consents go with the locale the guardian read them in: one
     }
     assert.deepEqual(made, []);
     assert.equal((await create("es-PE", statistics)).status, 201);
-    assert.deepEqual(made, [{ voice: true, memory: false, transcripts: false, policy_version: "playground-2026-11-v8", locale: "es-PE", statistics }]);
+    assert.deepEqual(made, [{ voice: true, memory: false, transcripts: false, policy_version: "playground-2026-12-v9", locale: "es-PE", statistics }]);
   } finally {
     linked.close();
     platform.close();

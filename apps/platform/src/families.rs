@@ -31,7 +31,8 @@ pub const PURPOSES: [&str; 3] = ["voice", "transcripts", "memory"];
 /// record names the text that was read, so a guardian's yes to any other is
 /// refused: a new text comes here before a client shows it. A no is not held
 /// to the list: taking consent back must never fail for a text's name.
-pub const POLICY_VERSIONS: [&str; 2] = ["playground-2026-11-v8", "app-2026-11-v2"];
+/// The page's earlier text stays for pages open since before the change.
+pub const POLICY_VERSIONS: [&str; 3] = ["playground-2026-12-v9", "playground-2026-11-v8", "app-2026-11-v2"];
 
 /// A review and an in-app notice are shared. Use the first guardian's language
 /// for both, independently of the student's tutoring language.

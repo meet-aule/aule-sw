@@ -245,6 +245,7 @@ test("what is kept about a child is the parent's to choose: asked on a screen of
   // P04 holds the parent's own consent alone, never ticked for them.
   const p04 = html.slice(html.indexOf('id="consent-form"'), html.indexOf('id="consent-ok"'));
   assert.equal(p04.match(/type="checkbox"/g)?.length, 1);
+  assert.match(p04, /id="consent-providers"[\s\S]*Estados Unidos[\s\S]*href="https:\/\/meetaule\.com\/legal\/privacy"/);
   assert.match(box("consent"), /type="checkbox"/, "P04's box");
   assert.doesNotMatch(box("consent"), /\bchecked\b/, "P04's box is not ticked by default");
   // The optional step from #622 has one primary action, without choosing either answer for the parent.

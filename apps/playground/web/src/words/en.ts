@@ -265,6 +265,7 @@ export default {
     agree_camera: "to talk with them and, if they use the camera,",
     agree_notebook: "the images of their notebook",
     agree_purpose: "to check their exercises.",
+    providers: "To work, Aule uses providers in the United States.",
     keep_title: "Turn on Aule’s memory?",
     keep_yes: "Yes, save",
     keep_no: "Not now",

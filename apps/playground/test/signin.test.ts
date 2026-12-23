@@ -152,7 +152,7 @@ test("a student is created only signed in, with a name, a grade and the guardian
   // remembering is granted only on the guardian's own yes.
   assert.deepEqual(
     seen.filter((call) => call.method === "POST").map((call) => [call.path, (call.body as { consents?: unknown }).consents]),
-    [["/v1/families/fam-1/children", { voice: true, policy_version: "playground-2026-11-v8" }]],
+    [["/v1/families/fam-1/children", { voice: true, policy_version: "playground-2026-12-v9" }]],
   );
 });
 
