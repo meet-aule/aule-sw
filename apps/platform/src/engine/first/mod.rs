@@ -444,12 +444,14 @@ impl<'a> Runner<'a> {
         self.farewell(out);
     }
 
-    /// A pet's name told in passing, said back once it may be said
-    /// (`nombre_mascota`), before the first question that names the pet.
+    /// A pet's name told in passing, said back (`nombre_mascota`) before the
+    /// first question that names the pet: with the name once it may be said,
+    /// in the words without it while its readers still read it.
     fn name_said_back(&mut self) -> Option<Line> {
         let node = self.node()?;
         let lines = self.program.common.situaciones.get("nombre_mascota")?;
-        if !self.dialogue.pet_told || self.dialogue.pet().is_none() || !node.names_pet() {
+        let reading = self.dialogue.pet_name.is_some() && self.dialogue.name_checked.is_none();
+        if !self.dialogue.pet_told || !(reading || self.dialogue.pet().is_some()) || !node.names_pet() {
             return None;
         }
         self.dialogue.pet_told = false;
@@ -1202,7 +1204,7 @@ impl<'a> Runner<'a> {
     fn told_in_passing(&mut self, out: &mut Turn, told: &str) {
         let (Some(tree), Some(node)) = (self.tree(), self.node()) else { return };
         let known = self.dialogue.slots.clone();
-        self.dialogue.other_slots(tree, node, told, &self.program.common);
+        self.dialogue.other_slots(tree, node, true, told, &self.program.common);
         if let Some(lines) = self.dialogue.learned(tree, &known, &node.llena).and_then(|v| v.eco.as_ref()) {
             out.lines.push(self.line(lines));
         }
@@ -1368,8 +1370,10 @@ impl<'a> Runner<'a> {
     }
 
     /// The answer to the model's question about a story. What it tells fills
-    /// what it can; the question that waited is asked next, unless the story
-    /// already answered it.
+    /// what it can; the question that waited is asked next, unless it was
+    /// asked before the story and the story answered it. A question not yet
+    /// heard is answered only by what is told in passing: "my dog runs fast"
+    /// names no power of the student's.
     fn after_story(&mut self, out: &mut Turn, raw: &str) {
         let (Some(tree), Some(node)) = (self.tree(), self.node()) else {
             self.next(out, None);
@@ -1377,7 +1381,10 @@ impl<'a> Runner<'a> {
         };
         let common = &self.program.common;
         let text = normalizar(raw);
-        if let Some(slot) = tree.slot(&node.llena)
+        // Whether the question that waits was asked before the story.
+        let asked = self.dialogue.retry;
+        if asked
+            && let Some(slot) = tree.slot(&node.llena)
             && slot.tipo != Kind::Nombre
             && !slot.permission()
             && !slot.read(node, &self.progress.band, raw, common).is_empty()
@@ -1386,15 +1393,15 @@ impl<'a> Runner<'a> {
             return;
         }
         let known = self.dialogue.slots.clone();
-        self.dialogue.other_slots(tree, node, raw, common);
-        let ack = match self.dialogue.learned(tree, &known, &node.llena).and_then(|v| v.eco.as_ref()) {
+        self.dialogue.other_slots(tree, node, asked, raw, common);
+        let besides = if asked { node.llena.as_str() } else { "" };
+        let ack = match self.dialogue.learned(tree, &known, besides).and_then(|v| v.eco.as_ref()) {
             Some(lines) => lines,
             None => common.acuses.get("seguimiento").unwrap_or(&common.acuses["neutro"]),
         };
         let ack = self.line(ack);
         self.acknowledge(out, ack, raw);
         // A question the student could not answer before is not asked a third time.
-        let asked = self.dialogue.retry;
         let pending = self.dialogue.reopen();
         self.next(out, pending.as_deref());
         if asked && self.dialogue.active == pending {
@@ -1532,7 +1539,7 @@ impl<'a> Runner<'a> {
         // answers nothing asked, said back once.
         let known = self.dialogue.slots.clone();
         if !matches!(key.as_str(), "paso" | "no_sabe") {
-            self.dialogue.other_slots(tree, node, raw, common);
+            self.dialogue.other_slots(tree, node, true, raw, common);
         }
         let passing = self.dialogue.learned(tree, &known, &node.llena).and_then(|v| v.eco.as_ref());
         if key == "no_claro" && story {
