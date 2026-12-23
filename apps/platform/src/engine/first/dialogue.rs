@@ -1,4 +1,4 @@
-//! What can be learned without storing a transcript. There is one closed or
+//! What can be learned without reading a transcript. There is one closed or
 //! filled slot per answer, even for a learner who skips a whole interview.
 
 use std::collections::BTreeSet;

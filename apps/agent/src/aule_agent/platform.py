@@ -462,6 +462,11 @@ class Platform:
         ``early`` marks words said before the pending question began to be
         heard: they are no answer to it."""
         body: dict[str, Any] = {"said": text[:MAX_STORY_CHARS] if self._meeting else text}
+        if self._meeting and not unheard:
+            # The engine answers most of these turns, and then nothing else
+            # reports them. The platform keeps them only where the family
+            # keeps transcripts.
+            self.heard("user", text)
         if unheard:
             body["unheard"] = True
         if early and self._meeting:
@@ -634,9 +639,7 @@ class Platform:
         checked of the student's turn (``claims.reported``): the review that
         writes the family's summary reads it above the tutor's words."""
         text = (text or "").strip()
-        # The guided interview has no transcript. The engine already
-        # received the gated answer. Stop signals still arrive on polls.
-        if self._meeting or role not in ROLES or not text or self.gone:
+        if role not in ROLES or not text or self.gone:
             return
         turn: dict[str, Any] = {"seq": self._next_seq, "role": ROLES[role], "content": text}
         if verified and ROLES[role] == "child":

@@ -20,7 +20,7 @@ use uuid::Uuid;
 use super::content::{Kind, for_age};
 use super::{Carried, Dialogue, Form, Phase, Program, Progress, Runner, Turn, dialogue, normalizar};
 use crate::auth::Session;
-use crate::entity::{child, session, session_engine_input as input, session_flag};
+use crate::entity::{child, session, session_engine_input as input, session_flag, session_turn};
 use crate::error::{ApiError, ApiResult};
 use crate::families::Child;
 use crate::state::AppState;
@@ -461,6 +461,9 @@ async fn update(
         runner.dialogue.pet_name = None;
     }
     runner.dialogue.revision = runner.dialogue.revision.saturating_add(1);
+    if runner.progress.forget && row.keep_transcript {
+        keep_no_words(&db, session.id).await?;
+    }
     let ended = matches!(runner.progress.phase, Phase::Finished | Phase::Declined);
     runner.progress.interview = if ended || runner.progress.rapport_request.is_some() {
         Carried::default()
@@ -504,6 +507,18 @@ async fn update(
         check_pet_name(state, session.id, name);
     }
     Ok(out)
+}
+
+/// A student who asks to keep nothing: what this room wrote down goes, and what
+/// is still on its way is not stored (`sessions::agent_turns`).
+async fn keep_no_words(db: &impl ConnectionTrait, id: Uuid) -> Result<(), DbErr> {
+    session::Entity::update_many()
+        .filter(session::Column::Id.eq(id))
+        .col_expr(session::Column::KeepTranscript, Expr::value(false))
+        .exec(db)
+        .await?;
+    session_turn::Entity::delete_many().filter(session_turn::Column::SessionId.eq(id)).exec(db).await?;
+    Ok(())
 }
 
 /// Reads the pet's name with the platform's readers of a child's name

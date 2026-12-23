@@ -1743,7 +1743,7 @@ async fn each_fact_is_embedded_once_and_names_and_words_never_reach_progress(poo
     let said = json!({"turns":[{"seq":0,"role":"child","content":"Synthetic words"}]});
     let (status, _) = app.call(Method::POST, "/v1/agent/session/turns", Some(&pupil.token), Some(said)).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(app.count("select count(*) from session_turns").await, 0);
+    assert_eq!(app.count("select count(*) from session_turns").await, 1);
     pupil.says(json!({"said":"cuarzo y mica"})).await;
     let request = pupil.says(json!({"said":"paso"})).await;
     assert!(said_in(&request).ends_with("Save?"));
@@ -2100,6 +2100,52 @@ async fn a_withdrawal_during_the_test_cancels_interview_memory_not_the_next_ques
     finish(&pupil).await;
     assert_eq!(app.count("select count(*) from memories").await, 0);
     assert_eq!(app.count("select count(*) from attempts where correct").await, 1);
+}
+
+/// Reports one synthetic turn of the student's, as the agent does.
+async fn report(pupil: &Pupil<'_>, seq: i32) {
+    let said = json!({"turns":[{"seq":seq,"role":"child","content":"Synthetic words"}]});
+    let (status, _) =
+        pupil.app.call(Method::POST, "/v1/agent/session/turns", Some(&pupil.token), Some(said)).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_first_meeting_is_written_down_only_where_the_family_keeps_transcripts(pool: PgPool) {
+    let (app, child) = setup(pool, false).await;
+    let (pupil, _) = start(&app, &child).await;
+    report(&pupil, 0).await;
+    assert_eq!(app.count("select count(*) from session_turns").await, 0);
+    finish(&pupil).await;
+
+    app.consent(&child, "transcripts", true).await;
+    let (pupil, _) = start(&app, &child).await;
+    report(&pupil, 0).await;
+    finish(&pupil).await;
+    // The review leaves it: its time is what deletes it (`jobs::housekeeping`).
+    assert_eq!(app.count("select count(*) from session_turns").await, 1);
+    sqlx::query("update sessions set ended_at=now()-interval '25 hours' where id::text=$1")
+        .bind(&pupil.session)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    aule_platform::jobs::housekeeping(&app.state).await.unwrap();
+    assert_eq!(app.count("select count(*) from session_turns").await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_student_who_asks_to_keep_nothing_leaves_no_words(pool: PgPool) {
+    let (app, child) = setup(pool, true).await;
+    app.consent(&child, "transcripts", true).await;
+    let (pupil, _) = start(&app, &child).await;
+    pupil.says(json!({"said":"mica"})).await;
+    report(&pupil, 0).await;
+    assert_eq!(app.count("select count(*) from session_turns").await, 1);
+    pupil.says(json!({"said":"descarta todo"})).await;
+    assert_eq!(app.count("select count(*) from session_turns").await, 0);
+    // What was still on its way is not stored either.
+    report(&pupil, 1).await;
+    assert_eq!(app.count("select count(*) from session_turns").await, 0);
 }
 
 #[sqlx::test(migrations = false)]
