@@ -12,6 +12,7 @@ What runs on aule-prod outside the containers, kept here so a new server can be 
 | `install-age.sh`, `age.version` | `/usr/local/bin/age`, `age-keygen`, `age-inspect` | Installs the age release the backups use, pinned by version and sha256 ([The pinned age](#the-pinned-age)) |
 | `aule-backup-prune.sh` | `/etc/aule/aule-backup-prune.sh` | Keeps the 168 newest backups, seven days, and deletes the rest ([Retention](#retention)) |
 | `aule-backup-fetch.sh` | `/etc/aule/aule-backup-fetch.sh` | The one command the home server's backup key runs: its nightly fetch, read-only, and a note of when it finished |
+| `pull-backups.py` | (the home server, `~/.local/lib/aule/pull-backups.py`) | Its nightly download of the encrypted dumps from the bucket, with a permission that only reads it ([The home server's copy](#the-home-servers-copy)) |
 | `RESTORE.md` | `/etc/aule/RESTORE.md` | How to restore one |
 | `aule-restore-check.sh` | `/etc/aule/aule-restore-check.sh` | Weekly restore of a new backup into a temporary database, decrypted with the restore-test key |
 | `backup-tests.sh` | (run by hand from a machine with both SSH aliases) | Backup and restore tests across both servers |
@@ -667,10 +668,62 @@ Dumps encrypted to classic keys, made before the keys were post-quantum, are
 pruned within seven days, here, on the home server and in the bucket: keep the
 classic founders' key until then to open them, then destroy it.
 
+## The home server's copy
+
+With a bucket, the home server takes the dumps from it every night and has no
+way into this server. `pull-backups.py` signs a token of ten minutes with a key
+made there, which never leaves it, and trades it for a Google token of an hour
+that can only list and read the bucket (Workload Identity Federation, so no
+service account key; the private infrastructure repository holds the provider,
+the key's public half and the permission). It downloads the encrypted dumps it
+does not have yet. One gets its name only if its size and MD5 are the bucket's
+and it starts as an age file, and its SHA-256 goes beside it for the
+[health check](#offsite-copy-health). It writes nothing to the bucket.
+
+Install it as the pull user, on the home server:
+
+```sh
+umask 077; mkdir -p ~/.config/aule ~/.local/lib/aule
+install -m 750 pull-backups.py ~/.local/lib/aule/
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out ~/.config/aule/backup-pull.key
+# The public half, for the provider
+~/.local/lib/aule/pull-backups.py public-key ~/.config/aule/backup-pull.key
+```
+
+`~/.config/aule/backup-pull.json`, mode 600, says where and as whom:
+
+```json
+{
+  "bucket": "<bucket, without gs://>",
+  "audience": "//iam.googleapis.com/projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>",
+  "issuer": "<the provider's issuer>",
+  "subject": "<the subject its condition names>",
+  "key": "/home/<pull user>/.config/aule/backup-pull.key",
+  "key_id": "<kid of the public half>"
+}
+```
+
+and `~/bin/pull-aule-backups.sh`, which the nightly wrapper calls, runs it:
+
+```sh
+exec python3 "$HOME/.local/lib/aule/pull-backups.py" \
+  "$HOME/.config/aule/backup-pull.json" "$HOME/respaldos/aule-sw"
+```
+
+A line `refused: 400` in the log is the token (the key, its id, the issuer, the
+subject or the clock), and `refused: 403` the permission on the bucket. To cut
+the home server off, delete the provider or the permission.
+
+Test without an account or a network:
+
+```sh
+python3 -m unittest discover -s infra/server -p 'test_pull_backups.py' -v
+```
+
 ## The home server's fetch
 
-The home server copies the backups to itself every night
-([Offsite copy health](#offsite-copy-health)): rsync over SSH, as `aule-admin`,
+For a server without a bucket. The home server copies the backups to itself
+every night ([Offsite copy health](#offsite-copy-health)): rsync over SSH, as `aule-admin`,
 with a key of its own that can do one thing. Its line in
 `/home/aule-admin/.ssh/authorized_keys` ties it to one command and takes
 everything else away (`restrict`: no terminal, no forwarding):
@@ -750,8 +803,9 @@ status directories. It holds only
 and SSH credentials' permissions unchanged. Install `aule-backup-prune.sh` in the
 pull user's `~/.local/lib/aule/` too (mode 750): after a pull that worked, the
 wrapper keeps the same 168 newest dumps there as on the server ([Retention](#retention)).
-If `~/bin/pull-aule-backups.sh` copies only some names, it must copy
-`*.sql.gz.age` and its `.sha256` as well as `*.sql.gz`.
+`~/bin/pull-aule-backups.sh` is the copy itself, [from the
+bucket](#the-home-servers-copy) or, without one, [from the
+server](#the-home-servers-fetch).
 
 Replace the existing nightly cron command with `~/bin/aule-offsite-backup.sh`,
 keeping its schedule and log. The wrapper locks concurrent runs, calls the
