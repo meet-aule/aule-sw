@@ -99,9 +99,11 @@ _ITEM = re.compile(
     re.IGNORECASE,
 )
 _PIECE = re.compile(rf"{_NUMBER}|{_WORD_SIGN}|\S", re.IGNORECASE)
-# An operation right after a sign is the end of a longer one: "20 soles menos 8
-# más 5 son 17". Not after ":", which also opens what is said next.
-_SIGN_BEFORE = re.compile(rf"(?:[+*×·÷]|\b(?:{_WORD_SIGN}))\s*$", re.IGNORECASE)
+# A sign right before an operation (``_cut``). Not ":", which also opens what is
+# said next, nor one that starts a sentence.
+_SIGN_BEFORE = re.compile(
+    rf"(?<=[^\s,.;:!?…])[\s,]*(?:[+*×·÷]|\b(?:{_WORD_SIGN}))\s*$", re.IGNORECASE
+)
 _NUMBERS = re.compile(_NUMBER)
 _NUMBER_ALONE = re.compile(r"-?(?:\d+/\d+|\d+(?:[.,]\d+)?)")
 # What stands between an operation and the result given for it, and nothing
@@ -413,6 +415,16 @@ def _unjudged(operation: _Item, result: _Item) -> bool:
     return bool(figures) and abs(exact - said) < Fraction(1, 10**figures)
 
 
+def _cut(text: str, operation: _Item, read: _Read) -> bool:
+    """Whether an operation is only the end of a longer one, whose first number
+    has its noun: "20 soles menos 8 más 5 son 17". A sign after the result of
+    another joins two that are whole: "7 por 4 son 28, más 3 por 2 son 6"."""
+    if _SIGN_BEFORE.search(text, 0, operation.start) is None:
+        return False
+    before = [item.start for item in read.items if item.start < operation.start]
+    return not before or before[-1] not in {result.start for _, result in read.given}
+
+
 def _slip(text: str, operation: _Item, result: _Item) -> bool:
     """Whether a wrong result with a word after it is the operation's all the
     same: "40 menos 28 son 14 patas". The word may name what the number counts,
@@ -496,7 +508,7 @@ def check(
             said, right = result.first, True
         if right or (
             not _unjudged(operation, result)
-            and not _SIGN_BEFORE.search(words, 0, operation.start)
+            and not _cut(words, operation, read)
             and (_ends_there(words, result.end) or _slip(words, operation, result))
             and not _changed_in_words(words, result.end, language)
         ):
