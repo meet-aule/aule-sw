@@ -64,7 +64,7 @@ jobs:
       # Squashed, the title and the description are a commit message on main, in public and
       # for good (AGENTS.md, «What stays out of this repository»). The script reads them from
       # the event's file, never through the shell, and an edit of either runs it again.
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         if: ${{ !cancelled() }}
         with:
           sparse-checkout: scripts
