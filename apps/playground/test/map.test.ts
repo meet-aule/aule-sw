@@ -16,7 +16,7 @@ const dots = (svg: string) => [...svg.matchAll(/<circle cx="([^"]+)" cy="([^"]+)
 const route: Map = { kind: "map", map: "south_america", places: ["Isla Once", "Villa Cinco", "Cabo Cuatro", "Puerto Uno"], route: true };
 
 test("the page gets the maps without the reviewed routes, and none when the package has none", () => {
-  assert.deepEqual(Object.keys(MAPS).sort(), ["countries", "divisions", "maps", "outlines", "places"]);
+  assert.deepEqual(Object.keys(MAPS).sort(), ["countries", "divisions", "maps", "outlines", "physical", "places"]);
   assert.equal(readBoardMaps(""), null);
   assert.equal(readBoardMaps("/nowhere"), null);
   setMaps(null);
@@ -32,8 +32,23 @@ test("a map puts each place where it is, north up and east to the right", () => 
 
 test("a route joins its places in order, and only when asked for", () => {
   const arrows = (svg: string) => svg.split('stroke-width="2.5"').length - 1;
-  assert.equal(arrows(renderVisual(route)), 3);
+  const spread: Map = { ...route, places: ["Isla Once", "Villa Cinco", "Faro Doce"] };
+  assert.equal(arrows(renderVisual(spread)), 2);
   assert.equal(arrows(renderVisual({ ...route, route: undefined })), 0);
+});
+
+test("stops too near each other are also drawn closer, each with one number and every stretch with its arrow", () => {
+  const svg = renderVisual(route), heads = svg.split('marker-end="url(#arrow)"').length - 1;
+  assert.deepEqual([...svg.matchAll(/data-marker="(\d+)"/g)].map((m) => m[1]).sort(), ["0", "1", "2", "3"]);
+  // The one between the two groups of stops is on both maps.
+  assert.equal(heads, 4);
+  const [far, first, second, third] = [...svg.matchAll(/data-marker="(\d+)"><circle cx="([^"]+)"/g)].sort((a, b) => +a[1] - +b[1]).map((m) => +m[2]);
+  assert.ok(Math.min(first, second, third) > far);
+  // The whole route near together, or no route, is one map.
+  const one = (visual: Map) => renderVisual(visual).split('fill="#eee"').length - 1;
+  assert.equal(one(route), 2);
+  assert.equal(one({ ...route, places: ["Villa Cinco", "Cabo Cuatro", "Puerto Uno"] }), 1);
+  assert.equal(one({ ...route, route: undefined }), 1);
 });
 
 test("places close together keep their numbers apart, and off every dot", () => {
@@ -102,4 +117,20 @@ test("a department or province the page does not know, or without the package's 
   setMaps({ ...MAPS, divisions: undefined });
   assert.throws(() => renderVisual({ kind: "map", map: "peru", divided: true }), /no departments/);
   setMaps(MAPS);
+});
+
+test("Peru's relief says what altitude each shade is, and its rivers go under the numbers of those named", () => {
+  const relief: Map = { kind: "map", map: "peru", relief: true };
+  const plainRelief = renderVisual(relief);
+  assert.match(plainRelief, />Altitud \(m\):<.*>0 a 500<.*>500 a 2000<.*>más de 2000</s);
+  assert.equal(rings(plainRelief).length, 0);
+  const named = renderVisual({ ...relief, rivers: ["Río Corto", "rio largo"] });
+  assert.match(named, />1\. Río Corto<.*>2\. Río Largo</s);
+  // Only those two have the wide line.
+  assert.equal([...named.matchAll(/stroke-linecap="round" vector-effect="non-scaling-stroke" stroke-width="3"/g)].length, 2);
+  // Rivers alone leave the land flat, and a quiz names none.
+  const quiz = renderVisual({ kind: "map", map: "peru", rivers: ["Río Largo"], hideNames: true });
+  assert.doesNotMatch(quiz, /#929292|#d4d4d4|Río Largo|Altitud/);
+  assert.throws(() => renderVisual({ ...relief, rivers: ["Nilo"] }), /a river the map does not know/);
+  assert.equal(rings(renderVisual({ ...relief, places: ["Puerto Uno"] })).length, 1);
 });

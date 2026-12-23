@@ -153,6 +153,29 @@ def test_the_tutor_is_told_which_number_is_which():
     assert visuals.map_facts({**peru, "divisions": ["Región Sur"]}) == ""
 
 
+def test_a_river_is_one_of_the_content_s_and_the_shades_are_altitudes():
+    peru = {"kind": "map", "map": "peru"}
+    assert visuals._map_problems({**peru, "relief": True, "rivers": ["rio largo"]}) == []
+    assert visuals._map_problems({**peru, "rivers": ["Río Largo", "Nilo"]}) == [
+        "rivers[1]: not on this map. Use only: Río Largo, Río Corto."
+    ]
+    assert visuals._map_problems({**peru, "rivers": ["Río Largo", "rio largo"]}) == [
+        "rivers[1]: already marked."
+    ]
+    told = visuals.map_facts({**peru, "relief": True})
+    assert "from 500, 2000 metres" in told and "Río Largo, Río Corto" in told
+    assert "not the limits of costa, sierra and selva" in told
+    assert visuals.map_facts({**peru, "rivers": ["Río Largo"]}) == ""
+
+
+def test_a_package_without_relief_says_so(monkeypatch):
+    known = {key: value for key, value in visuals.maps().items() if key != "physical"}
+    monkeypatch.setattr(visuals, "maps", lambda: known)
+    assert visuals._map_problems({"kind": "map", "map": "peru", "relief": True}) == [
+        "relief, rivers: this map has neither here. Leave them out."
+    ]
+
+
 def test_a_package_without_departments_says_so(monkeypatch):
     without = {**visuals.maps(), "divisions": {}}
     monkeypatch.setattr(visuals, "maps", lambda: without)
