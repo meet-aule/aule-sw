@@ -1722,6 +1722,51 @@ impl Slot {
         if named.is_empty() && self.indirecta { self.found(&text, true, common, false) } else { named }
     }
 
+    /// Of two options an answer names by short words that are one inside
+    /// the other ("tengo", "no tengo"), the one it tells in full
+    /// (`palabras_indirectas`): "tengo que pensar… pero no tengo mascota"
+    /// says "tengo" and has no pet. None where the answer tells none or
+    /// more than one in full.
+    fn told_in_full(&self, text: &str, common: &Common) -> Option<String> {
+        if self.tipo != Kind::Opcion || !self.indirecta {
+            return None;
+        }
+        let named = self.found(text, false, common, true);
+        let full = self.found(text, true, common, true);
+        let [only] = full.as_slice() else {
+            return None;
+        };
+        let value = |id: &String| self.valores.iter().find(|v| &v.id == id);
+        let inside =
+            |short: &str, long: &str| short != long && format!(" {long} ").contains(&format!(" {short} "));
+        let nested = |a: &OptionValue, b: &OptionValue| {
+            a.palabras.iter().map(|phrase| normalizar(phrase)).any(|x| {
+                b.palabras.iter().map(|phrase| normalizar(phrase)).any(|y| inside(&x, &y) || inside(&y, &x))
+            })
+        };
+        let told = value(only)?;
+        named
+            .iter()
+            .filter(|id| *id != only)
+            .filter_map(value)
+            .any(|other| nested(told, other))
+            .then(|| only.clone())
+            .filter(|_| named.contains(only))
+    }
+
+    /// Another of this option's values than `held`, told in full by an
+    /// answer (`palabras_indirectas`): what corrects a value read before.
+    pub fn corrects(&self, held: &str, raw: &str, common: &Common) -> Option<String> {
+        if self.tipo != Kind::Opcion || !self.indirecta {
+            return None;
+        }
+        let full = self.found(&readable(raw), true, common, true);
+        match full.as_slice() {
+            [only] if only != held => Some(only.clone()),
+            _ => None,
+        }
+    }
+
     pub fn read(&self, node: &Node, band: &str, raw: &str, common: &Common) -> Vec<String> {
         let text = normalizar(raw);
         if !raw.contains(['?', '¿'])
@@ -1744,6 +1789,9 @@ impl Slot {
             return Vec::new();
         }
         let words = readable(raw);
+        if let Some(value) = self.told_in_full(&words, common) {
+            return vec![value];
+        }
         let mut values = self.by_words(&words, false, common);
         // What would tell it in passing tells it when asked too: "tengo un
         // gato" answers whether there is a pet.
