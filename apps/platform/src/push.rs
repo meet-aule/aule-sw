@@ -85,11 +85,31 @@ impl std::fmt::Debug for ServiceAccount {
     }
 }
 
+/// Whom Google takes this server for when it sends a push.
+enum Identity {
+    /// A service account, by the key file Google gives for it.
+    Key { account: ServiceAccount, key: EncodingKey },
+    /// The account of the Google Cloud machine this runs on. The machine's metadata server, at
+    /// this address, gives its access tokens, so there is no key here to copy or to rotate.
+    Machine { metadata: String },
+}
+
+/// Answers only from inside the machine, over plain HTTP.
+const METADATA: &str = "http://metadata.google.internal";
+
 pub struct Fcm {
     client: reqwest::Client,
-    account: ServiceAccount,
-    key: EncodingKey,
+    project_id: String,
+    identity: Identity,
     access: Mutex<Option<(String, Instant)>>,
+}
+
+/// Whether this could be a Google Cloud project's id: it goes in the address of every push.
+pub fn is_project_id(id: &str) -> bool {
+    (6..=30).contains(&id.len())
+        && id.starts_with(|first: char| first.is_ascii_lowercase())
+        && !id.ends_with('-')
+        && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
 /// The signed request that asks Google for an access token.
@@ -139,7 +159,16 @@ impl Fcm {
     pub fn new(account: ServiceAccount) -> Result<Self, PushError> {
         let key = EncodingKey::from_rsa_pem(account.private_key.as_bytes())
             .map_err(|_| PushError("the service account's private key could not be read".into()))?;
-        Ok(Self { client: reqwest::Client::new(), account, key, access: Mutex::new(None) })
+        Ok(Self::sent_by(account.project_id.clone(), Identity::Key { account, key }))
+    }
+
+    /// Sends as the Google Cloud machine this runs on, whose account may send this project's pushes.
+    pub fn from_this_machine(project_id: String) -> Self {
+        Self::sent_by(project_id, Identity::Machine { metadata: METADATA.into() })
+    }
+
+    fn sent_by(project_id: String, identity: Identity) -> Self {
+        Self { client: reqwest::Client::new(), project_id, identity, access: Mutex::new(None) }
     }
 
     async fn access_token(&self) -> Result<String, PushError> {
@@ -148,15 +177,21 @@ impl Fcm {
         {
             return Ok(token.clone());
         }
-        let assertion = assertion(&self.account, &self.key, crate::when::now().unix_timestamp())?;
-        let response = self
-            .client
-            .post(&self.account.token_uri)
+        let request = match &self.identity {
+            Identity::Key { account, key } => {
+                let assertion = assertion(account, key, crate::when::now().unix_timestamp())?;
+                self.client.post(&account.token_uri).form(&[
+                    ("grant_type", "urn:ietf:params:oauth:grant-type:jwt-bearer"),
+                    ("assertion", assertion.as_str()),
+                ])
+            }
+            Identity::Machine { metadata } => self
+                .client
+                .get(format!("{metadata}/computeMetadata/v1/instance/service-accounts/default/token"))
+                .header("Metadata-Flavor", "Google"),
+        };
+        let response = request
             .timeout(Duration::from_secs(10))
-            .form(&[
-                ("grant_type", "urn:ietf:params:oauth:grant-type:jwt-bearer"),
-                ("assertion", assertion.as_str()),
-            ])
             .send()
             .await
             .map_err(|error| PushError(error.without_url().to_string()))?;
@@ -179,7 +214,7 @@ impl Pusher for Fcm {
         let access = self.access_token().await?;
         let response = self
             .client
-            .post(format!("https://fcm.googleapis.com/v1/projects/{}/messages:send", self.account.project_id))
+            .post(format!("https://fcm.googleapis.com/v1/projects/{}/messages:send", self.project_id))
             .timeout(Duration::from_secs(10))
             .bearer_auth(access)
             .json(&message(token, push))
@@ -288,6 +323,13 @@ pub async fn unregister(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use axum::http::HeaderMap;
+    use axum::routing::get;
+    use axum::{Json, Router};
+
     use super::*;
 
     #[test]
@@ -340,5 +382,42 @@ mod tests {
 
         assert!(printed.contains("aule") && !printed.contains("secret"));
         assert!(Fcm::new(account).is_err(), "a key that is not a key is refused at start");
+    }
+
+    #[test]
+    fn a_project_s_id_is_told_from_anything_that_would_change_the_address() {
+        for id in ["example-12345", "abcdef", "a23456"] {
+            assert!(is_project_id(id), "{id}");
+        }
+        for id in ["", "short", "Example-1", "1example", "example-", "example/../other", &"a".repeat(31)] {
+            assert!(!is_project_id(id), "{id}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_google_cloud_machine_sends_as_itself_and_keeps_its_token() {
+        let asked = Arc::new(AtomicUsize::new(0));
+        let count = asked.clone();
+        let metadata = Router::new().route(
+            "/computeMetadata/v1/instance/service-accounts/default/token",
+            get(move |headers: HeaderMap| async move {
+                count.fetch_add(1, Ordering::SeqCst);
+                // Google's server refuses a request without this header.
+                if headers.get("Metadata-Flavor").is_none_or(|flavor| flavor != "Google") {
+                    return Err(StatusCode::FORBIDDEN);
+                }
+                Ok(Json(json!({ "access_token": "machine", "expires_in": 3599, "token_type": "Bearer" })))
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, metadata).await.unwrap() });
+        let fcm =
+            Fcm::sent_by("example-12345".into(), Identity::Machine { metadata: format!("http://{address}") });
+
+        assert_eq!(fcm.access_token().await.unwrap(), "machine");
+        assert_eq!(fcm.access_token().await.unwrap(), "machine");
+
+        assert_eq!(asked.load(Ordering::SeqCst), 1, "a token is used until it is about to expire");
     }
 }

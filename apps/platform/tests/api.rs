@@ -346,7 +346,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         jev_intent: true,
         mail: None,
         events_webhook,
-        fcm_service_account: None,
+        fcm: None,
         google_client_id: Some(GOOGLE_CLIENT.into()),
         developer_emails: Vec::new(),
         admin_emails: vec!["team@example.org".into()],

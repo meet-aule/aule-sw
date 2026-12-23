@@ -12,7 +12,10 @@ fi
 export AULE_DB_PORT=5434
 export AULE_AGENT_MEMORY=6g
 export AULE_UID=1001 AULE_GID=1001
-export AULE_FCM_KEY_FILE=/etc/aule/firebase.json
+# The key that sends pushes, on a server that keeps one (AULE_FCM_PROJECT in .env.example needs none).
+if [ -r /etc/aule/firebase.json ]; then
+  export AULE_FCM_KEY_FILE=/etc/aule/firebase.json
+fi
 # Resolve the selected content revision before Compose compares the mount.
 # A new revision then recreates the API and worker on a content-only release.
 content_package="${AULE_CONTENT_PACKAGE:-/opt/aule-content/current}"

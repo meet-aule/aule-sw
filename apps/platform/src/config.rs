@@ -55,8 +55,8 @@ pub struct Config {
     pub jev_intent: bool,
     pub mail: Option<Mail>,
     pub events_webhook: Option<EventsWebhook>,
-    /// Path of the Firebase service account key, for push notifications.
-    pub fcm_service_account: Option<String>,
+    /// How push notifications are sent. Without it there are none.
+    pub fcm: Option<FcmAccess>,
     /// The Google client that guardians' sign-ins must have been issued for.
     /// Without one, the emailed code is the only way in.
     pub google_client_id: Option<String>,
@@ -164,6 +164,15 @@ pub struct Mail {
     pub from: String,
     /// Public family page, including its base path, for email actions.
     pub public_url: String,
+}
+
+/// How pushes reach Firebase Cloud Messaging.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FcmAccess {
+    /// As the Google Cloud machine this runs on, to this project: no key is kept.
+    ThisMachine { project_id: String },
+    /// With a service account's key, in the file at this path.
+    KeyFile(String),
 }
 
 /// Where events are delivered outside the platform, signed with the secret.
@@ -521,6 +530,24 @@ impl Config {
             }
         };
 
+        let fcm = match (get("AULE_FCM_PROJECT"), get("AULE_FCM_SERVICE_ACCOUNT")) {
+            (Some(_), Some(_)) => {
+                problems.push(
+                    "AULE_FCM_PROJECT sends pushes with no key and AULE_FCM_SERVICE_ACCOUNT with one: set only one"
+                        .into(),
+                );
+                None
+            }
+            (Some(project), None) => {
+                if !crate::push::is_project_id(project) {
+                    problems.push("AULE_FCM_PROJECT must be a Google Cloud project's id".into());
+                }
+                Some(FcmAccess::ThisMachine { project_id: project.to_string() })
+            }
+            (None, Some(path)) => Some(FcmAccess::KeyFile(path.to_string())),
+            (None, None) => None,
+        };
+
         let google_client_id = get("AULE_GOOGLE_CLIENT_ID").map(str::to_string);
         if google_client_id.as_deref().is_some_and(|id| !crate::google::is_client_id(id)) {
             problems.push("AULE_GOOGLE_CLIENT_ID must end in .apps.googleusercontent.com".into());
@@ -776,7 +803,7 @@ impl Config {
             jev_intent,
             mail,
             events_webhook,
-            fcm_service_account: get("AULE_FCM_SERVICE_ACCOUNT").map(str::to_string),
+            fcm,
             google_client_id,
             admin_emails,
             teacher_emails,
@@ -877,6 +904,26 @@ mod tests {
         assert_eq!(Config::from_map(&env).unwrap().first_hour_minutes, Some(90));
         env.insert("AULE_FIRST_HOUR_MINUTES".into(), " ".into());
         assert_eq!(Config::from_map(&env).unwrap().first_hour_minutes, None);
+    }
+
+    #[test]
+    fn pushes_are_sent_as_this_machine_or_with_a_key_and_never_both() {
+        let mut env = complete();
+        assert_eq!(Config::from_map(&env).unwrap().fcm, None);
+        env.insert("AULE_FCM_SERVICE_ACCOUNT".into(), "/run/secrets/firebase.json".into());
+        assert_eq!(
+            Config::from_map(&env).unwrap().fcm,
+            Some(FcmAccess::KeyFile("/run/secrets/firebase.json".into()))
+        );
+        env.insert("AULE_FCM_PROJECT".into(), "example-12345".into());
+        assert!(Config::from_map(&env).unwrap_err().to_string().contains("set only one"));
+        env.remove("AULE_FCM_SERVICE_ACCOUNT");
+        assert_eq!(
+            Config::from_map(&env).unwrap().fcm,
+            Some(FcmAccess::ThisMachine { project_id: "example-12345".into() })
+        );
+        env.insert("AULE_FCM_PROJECT".into(), "example/../other".into());
+        assert!(Config::from_map(&env).unwrap_err().to_string().contains("AULE_FCM_PROJECT"));
     }
 
     #[test]

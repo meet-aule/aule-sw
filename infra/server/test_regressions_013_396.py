@@ -61,6 +61,12 @@ class ComposeSettingsTests(unittest.TestCase):
             self.assertIn("<<: [*platform, *service]", block(text, name, "  "), name)
         # Without a key, nothing of this machine's is mounted there.
         self.assertIn("- /dev/null:/run/secrets/firebase.json:ro", block(composed({}), "x-platform", ""))
+        # The server names a key only while it keeps one: with AULE_FCM_PROJECT it keeps none.
+        self.assertIn(
+            "if [ -r /etc/aule/firebase.json ]; then\n"
+            "  export AULE_FCM_KEY_FILE=/etc/aule/firebase.json\nfi\n",
+            (ROOT / "infra" / "server" / "aule-compose.sh").read_text(),
+        )
 
     # Regression: #44, the server sets the agent's memory limit. Both of the tutor's
     # slots take it from the one definition they share.

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::config::Config;
+use crate::config::{Config, FcmAccess};
 use crate::google::{Google, IdentityProvider};
 use crate::livekit::{LiveKitRooms, Rooms};
 use crate::llm::{Anthropic, Llm};
@@ -102,14 +102,17 @@ impl AppState {
                 None
             }
         });
-        let pusher = config.fcm_service_account.as_deref().and_then(|path| {
-            let account = std::fs::read_to_string(path)
-                .map_err(|error| error.to_string())
-                .and_then(|text| {
-                    serde_json::from_str::<ServiceAccount>(&text).map_err(|error| error.to_string())
-                })
-                .and_then(|account| Fcm::new(account).map_err(|error| error.to_string()));
-            match account {
+        let pusher = config.fcm.as_ref().and_then(|access| {
+            let fcm = match access {
+                FcmAccess::ThisMachine { project_id } => Ok(Fcm::from_this_machine(project_id.clone())),
+                FcmAccess::KeyFile(path) => std::fs::read_to_string(path)
+                    .map_err(|error| error.to_string())
+                    .and_then(|text| {
+                        serde_json::from_str::<ServiceAccount>(&text).map_err(|error| error.to_string())
+                    })
+                    .and_then(|account| Fcm::new(account).map_err(|error| error.to_string())),
+            };
+            match fcm {
                 Ok(fcm) => Some(Arc::new(fcm) as Arc<dyn Pusher>),
                 Err(error) => {
                     tracing::error!(%error, "push is off: AULE_FCM_SERVICE_ACCOUNT could not be used");

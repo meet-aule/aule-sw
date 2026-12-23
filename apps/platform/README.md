@@ -35,7 +35,7 @@ Design notes, measurements and history that are not needed to build, run, test o
 | `families`, `signin` | Families, guardians, children, append-only consent; sign-in by emailed code |
 | `passkeys` | The team console's passkeys, checked with webauthn-rs: the ceremonies in progress, a team member adding, listing and deleting their own, and signing in with one |
 | `devices` | Registration, claim codes, signed check-in and sessions, firmware |
-| `events`, `notices`, `alerts`, `push` | The outbox and its delivery; what families are told; what the team is mailed about a safeguarding flag or a family's report of what the AI said; pushes through Firebase Cloud Messaging |
+| `events`, `notices`, `alerts`, `push` | The outbox and its delivery; what families are told; what the team is mailed about a safeguarding flag or a family's report of what the AI said; pushes through Firebase Cloud Messaging, sent as the Google Cloud machine it runs on or with a service account's key |
 | `sessions` | Starting a session (its room and the token to join it), the agent's API for one session, the review job and the job that plans the next session |
 | `engine` | A session run by the session engine (`engine/`): what the student said becomes the engine's inputs, what the engine answers becomes lines for the tutor and steps for the page. A number given for an exercise is read by [`math-check`](../../engine/README.md), as the hearing writes Spanish when it was said and with nothing known of its comma or point when it was typed; the form it must take stays the bank's rule, and a turn that cannot be read is asked for again, never marked wrong |
 | `billing` | Hosted Mercado Pago subscriptions, months paid at once with their reminders, durable device orders, verified receipts, included months and reconciliation; see [BILLING.md](BILLING.md) |
@@ -1021,7 +1021,7 @@ ignores both.
 
 ## Settings
 
-`.env.example` at the repository root lists them. Only `DATABASE_URL` and `AULE_ADMIN_TOKEN` are required: without LiveKit keys no session can be created (with them `LIVEKIT_URL` is required too: rooms are opened through LiveKit's server API there, at the address the agent connects to, and never through the public one), without mail settings nobody can sign in and notices stay in the app, without a Firebase service account there are no pushes, without `ANTHROPIC_API_KEY` plans come from the learner model alone and there is no guidance or review, and without `AULE_EMBEDDINGS_URL` memories are recalled by word matches and date.
+`.env.example` at the repository root lists them. Only `DATABASE_URL` and `AULE_ADMIN_TOKEN` are required: without LiveKit keys no session can be created (with them `LIVEKIT_URL` is required too: rooms are opened through LiveKit's server API there, at the address the agent connects to, and never through the public one), without mail settings nobody can sign in and notices stay in the app, without `AULE_FCM_PROJECT` or `AULE_FCM_SERVICE_ACCOUNT` there are no pushes, without `ANTHROPIC_API_KEY` plans come from the learner model alone and there is no guidance or review, and without `AULE_EMBEDDINGS_URL` memories are recalled by word matches and date.
 
 The embedding model must return 1024 dimensions (`bge-m3` does). Another size needs a migration.
 

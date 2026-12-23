@@ -10,7 +10,8 @@
 # the env file above:
 #
 #   AULE_DB_PORT, AULE_EMBEDDINGS_PORT   loopback ports, if 5433 or 11435 are taken
-#   AULE_FCM_KEY_FILE                         the Firebase service account key, for pushes
+#   AULE_FCM_KEY_FILE                         the Firebase service account key, for pushes;
+#                                        none with AULE_FCM_PROJECT (.env.example)
 #   AULE_CONTENT_PACKAGE                 absolute path of an installed content package
 #   AULE_UID, AULE_GID                   who the platform runs as, to read that key
 #   AULE_COMMIT                          the commit the images are built from, which they
@@ -63,9 +64,9 @@ x-content-package: &content-package
   bind:
     create_host_path: false
 
-# The platform and its worker read the Firebase key for push notifications
-# from AULE_FCM_KEY_FILE on this machine, and run as AULE_UID so they
-# can read it when it belongs to the account that runs the server.
+# The platform and its worker read the Firebase key for push notifications,
+# where one is kept, from AULE_FCM_KEY_FILE on this machine, and run as AULE_UID
+# so they can read it when it belongs to the account that runs the server.
 x-platform: &platform
   env_file:
     - ${AULE_ENV_FILE:-.env}
