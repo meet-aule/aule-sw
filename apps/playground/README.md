@@ -133,9 +133,10 @@ rm "$takes"
 Before a student's first session, and later from their settings, the family is
 asked three questions: how the student is, what they hope for and what Aule must
 be careful with. They answer aloud or in writing, and can skip any of them. With
-`DEEPGRAM_API_KEY`, the key the agent hears with, a recording of up to two minutes
-goes to the server once, is written down by the provider (asked to keep nothing)
-and is dropped; its words show on the page for the family to correct. Without the
+`ASSEMBLYAI_API_KEY`, the key the agent hears with, the page sends what they say,
+up to two minutes, straight to that provider with a pass this server gives for one
+answer. No recording is made or kept here; the words show on the page for the
+family to correct. Without the
 key there is only the box to type in. The platform keeps the three answers apart
 from the profile: only the family reads them, and the tutor is told them.
 

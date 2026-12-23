@@ -1,103 +1,150 @@
-// A guardian's answer said aloud: recorded between two taps, sent once to be
-// written down, and let go. Nothing records unless they tap, nothing is kept
-// on the device, and leaving the question throws the recording away.
+// A guardian's answer said aloud: heard between two taps by the provider that
+// hears the students, written down while they talk, and let go. The page sends
+// it straight there with a pass its server gives for that one answer. Nothing
+// is heard unless they tap, no recording is ever made, and leaving the
+// question throws away what was heard.
 import { call } from "./api.ts";
+import { SPEECH_URL } from "./contracts/family-words.ts";
 import { language } from "./i18n.ts";
+import { pcm } from "./pcm.ts";
 import { store } from "./store.ts";
 
 /** A longer answer stops by itself; its words can be added to with another. */
 export const MAX_SECONDS = 120;
-const TYPES = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"];
+/** How long the last words are waited for once the answer ends. */
+const LAST_WORDS_MS = 15_000;
+/** The provider takes pieces of 20 ms to 1 s: this is 85 ms at 48 kHz, 256 ms at 16. */
+const PIECE = 4096;
 
 type State = "idle" | "asking" | "recording" | "writing";
-export type RecorderProblem = "mic" | "silent" | "failed";
+export type RecorderProblem = "mic" | "silent" | "failed" | "cut";
 export const recorder = store<{ state: State; seconds: number; problem: RecorderProblem | null }>({
   state: "idle", seconds: 0, problem: null,
 });
 
-let live: { media: MediaRecorder; stream: MediaStream; clock: ReturnType<typeof setInterval> } | null = null;
-// Each recording's own number: one left behind never writes on another question.
-let take = 0;
+type Take = { finish: () => void; drop: () => void };
+let live: Take | null = null;
 
-const typeHere = () =>
-  typeof MediaRecorder === "undefined" ? undefined : TYPES.find((type) => MediaRecorder.isTypeSupported(type));
+/** Whether this browser can listen. */
+export const canRecord = () =>
+  Boolean(navigator.mediaDevices?.getUserMedia) && typeof AudioContext !== "undefined" && typeof WebSocket !== "undefined";
 
-/** Whether this browser can record. */
-export const canRecord = () => Boolean(navigator.mediaDevices?.getUserMedia) && typeHere() !== undefined;
-
-function release() {
-  if (!live) return;
-  clearInterval(live.clock);
-  for (const track of live.stream.getTracks()) track.stop();
-  live = null;
-}
-
-/** Leaves the recording, unheard. */
+/** Leaves the answer, unheard. */
 export function dropRecording() {
-  take++;
-  if (live && live.media.state !== "inactive") live.media.stop();
-  release();
+  live?.drop();
   recorder.set(recorder.initial);
-}
-
-const base64 = (blob: Blob) => new Promise<string>((resolve, reject) => {
-  const reader = new FileReader();
-  reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
-  reader.onerror = () => reject(reader.error ?? new Error("unreadable"));
-  reader.readAsDataURL(blob);
-});
-
-/** Starts listening; `heard` is given the words once the guardian ends the answer. */
-export async function startRecording(studentId: string, heard: (words: string) => void) {
-  const type = typeHere();
-  if (recorder.get().state !== "idle" || !type) return;
-  const mine = ++take;
-  const fail = (problem: RecorderProblem) => {
-    if (mine === take) recorder.set({ state: "idle", seconds: 0, problem });
-  };
-  recorder.set({ state: "asking", seconds: 0, problem: null });
-  let stream: MediaStream;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-  } catch {
-    return fail("mic");
-  }
-  if (mine !== take) return stream.getTracks().forEach((track) => track.stop());
-  try {
-    const media = new MediaRecorder(stream, { mimeType: type, audioBitsPerSecond: 32_000 });
-    const parts: Blob[] = [];
-    media.ondataavailable = ({ data }) => { if (data.size) parts.push(data); };
-    media.onstop = async () => {
-      if (mine !== take) return;
-      release();
-      recorder.set({ state: "writing" });
-      try {
-        const audio = await base64(new Blob(parts, { type }));
-        const { words } = await call("api/student/transcribe", { student_id: studentId, audio, type, language: language() });
-        if (mine !== take) return;
-        if (typeof words !== "string" || !words) return fail("silent");
-        recorder.set(recorder.initial);
-        heard(words);
-      } catch {
-        fail("failed");
-      }
-    };
-    const clock = setInterval(() => {
-      const seconds = recorder.get().seconds + 1;
-      recorder.set({ seconds });
-      if (seconds >= MAX_SECONDS) stopRecording();
-    }, 1000);
-    live = { media, stream, clock };
-    media.start();
-    recorder.set({ state: "recording" });
-  } catch {
-    if (live) release();
-    else stream.getTracks().forEach((track) => track.stop());
-    fail("failed");
-  }
 }
 
 /** The guardian ended the answer. */
 export function stopRecording() {
-  if (live?.media.state === "recording") live.media.stop();
+  live?.finish();
+}
+
+/** Starts listening; `heard` is given the words once the guardian ends the answer. */
+export async function startRecording(studentId: string, heard: (words: string) => void) {
+  if (recorder.get().state !== "idle" || !canRecord()) return;
+  recorder.set({ state: "asking", seconds: 0, problem: null });
+  // Made within the tap: Safari leaves one made later silent.
+  const context = new AudioContext();
+  void context.resume().catch(() => {});
+  let stream: MediaStream | undefined;
+  let node: ScriptProcessorNode | undefined;
+  let socket: WebSocket | undefined;
+  let clock: ReturnType<typeof setInterval> | undefined;
+  let patience: ReturnType<typeof setTimeout> | undefined;
+  let waiting: Int16Array<ArrayBuffer>[] = [];
+  let ended = false;
+  // The words by turn: a pause ends one, and each message replaces its own.
+  const turns = new Map<number, string>();
+
+  const deafen = () => {
+    clearInterval(clock);
+    if (node) node.onaudioprocess = null;
+    node?.disconnect();
+    node = undefined;
+    stream?.getTracks().forEach((track) => track.stop());
+    stream = undefined;
+    if (context.state !== "closed") void context.close().catch(() => {});
+  };
+  const over = () => {
+    if (live === take) live = null;
+    deafen();
+    clearTimeout(patience);
+    waiting = [];
+    socket?.close();
+  };
+  const take: Take = {
+    finish() {
+      if (ended || recorder.get().state !== "recording") return;
+      ended = true;
+      deafen();
+      recorder.set({ state: "writing" });
+      patience = setTimeout(() => settle(false), LAST_WORDS_MS);
+      send();
+    },
+    drop: over,
+  };
+  live = take;
+
+  /** Hands over what was heard. An answer cut short keeps its words, and says it was. */
+  const settle = (whole: boolean) => {
+    if (live !== take) return;
+    over();
+    const words = [...turns].sort(([a], [b]) => a - b).map(([, text]) => text.trim()).filter(Boolean).join(" ");
+    recorder.set({ state: "idle", seconds: 0, problem: whole ? (words ? null : "silent") : words ? "cut" : "failed" });
+    if (words) heard(words);
+  };
+  const send = () => {
+    if (socket?.readyState !== WebSocket.OPEN) return;
+    for (const piece of waiting) socket.send(piece);
+    waiting = [];
+    // The provider answers the last words, then says it is done.
+    if (ended) socket.send(JSON.stringify({ type: "Terminate" }));
+  };
+
+  try {
+    const given = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    if (live !== take) return given.getTracks().forEach((track) => track.stop());
+    stream = given;
+  } catch {
+    if (live !== take) return;
+    over();
+    return recorder.set({ state: "idle", seconds: 0, problem: "mic" });
+  }
+  try {
+    const step = Math.max(1, Math.floor(context.sampleRate / 16_000));
+    // Old, but in every browser and with no script of its own to load.
+    node = context.createScriptProcessor(PIECE, 1, 1);
+    node.onaudioprocess = ({ inputBuffer }) => {
+      waiting.push(pcm(inputBuffer.getChannelData(0), step));
+      send();
+    };
+    context.createMediaStreamSource(stream).connect(node);
+    node.connect(context.destination);
+    clock = setInterval(() => {
+      const seconds = recorder.get().seconds + 1;
+      recorder.set({ seconds });
+      if (seconds >= MAX_SECONDS) take.finish();
+    }, 1000);
+    recorder.set({ state: "recording" });
+    // What is said meanwhile waits for the connection.
+    const { token } = await call("api/student/hear", { student_id: studentId });
+    if (live !== take) return;
+    if (typeof token !== "string") throw new Error("no pass");
+    const query = new URLSearchParams({
+      token, speech_model: "assemblyai-stt-3-7-realtime", encoding: "pcm_s16le",
+      sample_rate: String(Math.round(context.sampleRate / step)), language_codes: JSON.stringify([language()]),
+    });
+    socket = new WebSocket(`${SPEECH_URL}/v3/ws?${query}`);
+    socket.onopen = send;
+    socket.onclose = () => settle(false);
+    socket.onmessage = ({ data }) => {
+      const message = JSON.parse(String(data)) as { type?: string; turn_order?: number; transcript?: string };
+      if (message.type === "Turn" && typeof message.turn_order === "number" && typeof message.transcript === "string") {
+        turns.set(message.turn_order, message.transcript);
+      } else if (message.type === "Termination") settle(ended);
+    };
+  } catch {
+    settle(false);
+  }
 }

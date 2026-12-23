@@ -359,6 +359,7 @@ export default {
     talk_help: "Tómate tu tiempo. Convertimos tu voz en texto y no guardamos el audio.",
     talk_mic: "No pudimos usar el micrófono. Puedes darle permiso en el navegador o escribir tu respuesta.",
     talk_silent: "No escuchamos nada. Inténtalo otra vez o escribe tu respuesta.",
+    talk_cut: "Se cortó antes de terminar. Revisa lo que llegó y agrega lo que falte.",
     talk_failed: "No pudimos pasar tu voz a texto. Inténtalo otra vez o escribe tu respuesta.",
     write: "O escríbelo aquí. Puedes corregir lo que haga falta.",
     write_only: "Tu respuesta",

@@ -9,7 +9,7 @@ const attempts = (page: Page) => page.evaluate((): string[] => Reflect.get(windo
 
 type Options = {
   lang?: "es" | "en"; voice?: boolean; denied?: boolean; told?: boolean;
-  /** What the server answers to each recording: its words, or null when it fails. */
+  /** What the provider hears in each answer: its words, or null when it fails. */
   hears?: (attempt: number) => Promise<string | null>;
   onSave?: (attempt: number) => Promise<boolean>;
 };
@@ -34,20 +34,22 @@ async function openHome(page: Page, { lang = "es", voice = true, denied = false,
     localStorage.setItem("aule.cookies", "read");
     const attempts: string[] = [];
     Object.assign(window, { attempts });
-    class Recorder {
-      static isTypeSupported = (type: string) => type === "audio/mp4";
-      state = "inactive";
-      ondataavailable: ((event: { data: Blob }) => void) | null = null;
-      onstop: (() => void) | null = null;
-      start() { this.state = "recording"; attempts.push("record"); }
-      stop() {
-        this.state = "inactive";
-        attempts.push("end");
-        this.ondataavailable?.({ data: new Blob(["synthetic"]) });
-        this.onstop?.();
-      }
-    }
-    Object.defineProperty(window, "MediaRecorder", { configurable: true, value: Recorder });
+    // The page's own audio stays real; only the microphone's path is a stand-in.
+    Object.assign(AudioContext.prototype, {
+      createMediaStreamSource: () => ({ connect: (node: { hear(): void }) => node.hear() }),
+      createScriptProcessor: () => {
+        const node = {
+          onaudioprocess: null as ((event: unknown) => void) | null,
+          hear() {
+            attempts.push("listen");
+            node.onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(4096).fill(0.5) } });
+          },
+          connect() {},
+          disconnect: () => attempts.push("end"),
+        };
+        return node;
+      },
+    });
     const devices = navigator.mediaDevices ?? {};
     if (!navigator.mediaDevices) Object.defineProperty(navigator, "mediaDevices", { value: devices });
     Object.defineProperty(devices, "getUserMedia", {
@@ -69,10 +71,24 @@ async function openHome(page: Page, { lang = "es", voice = true, denied = false,
     if (onSave && !await onSave(writes.length)) return route.fulfill({ status: 503, json: { error: "busy" } });
     await route.fulfill({ json: { about: body.about, hopes: body.hopes, care: body.care, voice } });
   });
-  await page.route("**/api/student/transcribe", async route => {
-    recordings.push(route.request().postDataJSON());
-    const words = hears ? await hears(recordings.length) : "dicho en voz alta";
-    await route.fulfill(words === null ? { status: 502, json: { error: "speech" } } : { json: { words } });
+  await page.route("**/api/student/hear", route => route.fulfill({ json: { token: "one-answer" } }));
+  await page.routeWebSocket(/streaming\.assemblyai\.com/, socket => {
+    const { searchParams } = new URL(socket.url());
+    let bytes = 0;
+    socket.onMessage(async message => {
+      if (typeof message !== "string") { bytes += message.length; return; }
+      expect(JSON.parse(message)).toEqual({ type: "Terminate" });
+      recordings.push({ token: searchParams.get("token"), languages: searchParams.get("language_codes"), heard: bytes > 0 });
+      const words = hears ? await hears(recordings.length) : "dicho en voz alta";
+      if (words === null) return socket.close();
+      // A pause makes two turns, and a turn's last message replaces the others.
+      const [first = "", ...rest] = words.split(" ");
+      const turn = (turn_order: number, transcript: string) => socket.send(JSON.stringify({ type: "Turn", turn_order, transcript }));
+      turn(0, first.slice(0, 2));
+      turn(0, first);
+      turn(1, rest.join(" "));
+      socket.send(JSON.stringify({ type: "Termination" }));
+    });
   });
   await page.goto(`./?lang=${lang}`);
   return { writes, recordings, clips, unexpected };
@@ -99,8 +115,8 @@ for (const lang of ["es", "en"] as const) {
     await expect(primary(page)).toBeDisabled();
     await mic(page).click();
     await expect(box(page)).toHaveValue("dicho en voz alta");
-    expect(await attempts(page)).toEqual(["ask", "record", "end", "release"]);
-    expect(recordings).toEqual([{ student_id: "synthetic", audio: "c3ludGhldGlj", type: "audio/mp4", language: lang }]);
+    expect(await attempts(page)).toEqual(["ask", "listen", "end", "release"]);
+    expect(recordings).toEqual([{ token: "one-answer", languages: `["${lang}"]`, heard: true }]);
     // What is said next is added; what is written can be changed.
     await mic(page).click();
     await mic(page).click();
@@ -181,6 +197,22 @@ test("a refused microphone, silence and a failure each say so and keep what is w
   await expect(primary(page)).toBeEnabled();
 });
 
+test("an answer cut short keeps the words that arrived and says so", async ({ page }) => {
+  await openQuestions(page);
+  await page.routeWebSocket(/streaming\.assemblyai\.com/, socket => {
+    socket.onMessage(message => {
+      if (typeof message === "string") return;
+      socket.send(JSON.stringify({ type: "Turn", turn_order: 0, transcript: "Es muy" }));
+      socket.close();
+    });
+  });
+  await mic(page).click();
+  await expect(box(page)).toHaveValue("Es muy");
+  await expect(screen(page).locator(".family-talk [role=status]")).toContainText("Se cortó antes de terminar");
+  await expect(mic(page)).toBeEnabled();
+  expect(await attempts(page)).toEqual(["ask", "listen", "end", "release"]);
+});
+
 test("leaving a question drops its recording and late words write on no other", async ({ page }) => {
   const late = Promise.withResolvers<string>();
   const { recordings } = await openQuestions(page, { hears: () => late.promise });
@@ -189,7 +221,7 @@ test("leaving a question drops its recording and late words write on no other", 
   await expect(mic(page)).toHaveAttribute("aria-pressed", "true");
   await page.goBack();
   await expect(page.locator("#family-about-title")).toBeVisible();
-  expect(await attempts(page)).toEqual(["ask", "record", "end", "release"]);
+  expect(await attempts(page)).toEqual(["ask", "listen", "end", "release"]);
   expect(recordings).toEqual([]);
   // Left while it is being written down.
   await mic(page).click();

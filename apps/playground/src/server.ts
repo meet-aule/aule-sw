@@ -78,7 +78,8 @@ import { reportOf } from "./ai-report.ts";
 import { CLIPS } from "../web/src/contracts/voice.ts";
 import { languageNamed } from "../web/src/i18n.ts";
 import { matchesPractice } from "../web/src/practice-intent.ts";
-import { heard, MAX_SPEECH_BYTES, readWords, saveWords, speechFrom, wordsFrom } from "./family-words.ts";
+import { readWords, saveWords, speechPass, wordsFrom } from "./family-words.ts";
+import { SPEECH_URL } from "../web/src/contracts/family-words.ts";
 import { readTeachingContent } from "./teaching-content.ts";
 import { unsubscribe } from "./unsubscribe.ts";
 import { appApi, LIMITS, readBody, type Limits } from "./passthrough.ts";
@@ -263,7 +264,7 @@ function securityHeaders(settings: Settings): Record<string, string> {
       // Google's button sizes itself with styles it writes into the page; without
       // them it draws its logo across the whole screen. Scripts stay strict.
       `style-src 'self' 'unsafe-inline' ${GOOGLE}style`,
-      `connect-src 'self' ${signalling} ${http} ${GOOGLE}`,
+      `connect-src 'self' ${signalling} ${http} ${GOOGLE}${settings.assemblyaiApiKey ? ` ${SPEECH_URL}` : ""}`,
       `frame-src ${GOOGLE}`,
       "manifest-src 'self'",
       "font-src 'self'",
@@ -577,7 +578,6 @@ export function createPlayground(
     let body: Record<string, unknown>;
     try {
       const limit = path === "/api/signin" ? MAX_SIGN_IN_BYTES
-        : path === "/api/student/transcribe" && guardianToken(request) ? MAX_SPEECH_BYTES
         : path === "/api/student/words" ? MAX_WORDS_BYTES
         : path.startsWith("/api/student") ? MAX_PROFILE_BYTES : MAX_BODY_BYTES;
       body = await readJson(request, limit);
@@ -704,16 +704,14 @@ export function createPlayground(
       }
       // What the family tells Aule: read without answers in the body, kept with the three of them.
       if (path === "/api/student/words") {
-        const voice = settings.deepgramApiKey !== "";
+        const voice = settings.assemblyaiApiKey !== "";
         if (body.about === undefined) return json(response, 200, { ...(await readWords(settings, token, id)), voice });
         const words = wordsFrom(body);
         if (!words) return json(response, 400, { error: "bad_request" });
         return json(response, 200, { ...(await saveWords(settings, token, id, words)), voice });
       }
-      if (path === "/api/student/transcribe") {
-        const speech = speechFrom(body);
-        if (!speech) return json(response, 400, { error: "bad_request" });
-        if (!settings.deepgramApiKey) return json(response, 404, { error: "not_found" });
+      if (path === "/api/student/hear") {
+        if (!settings.assemblyaiApiKey) return json(response, 404, { error: "not_found" });
         // Only for a student of the family's own: the platform refuses anyone else here.
         await readWords(settings, token, id);
         const asked = spoken.get(id) ?? new GuessLimiter(SPEECH_AN_HOUR, 3_600_000);
@@ -721,9 +719,8 @@ export function createPlayground(
         if (asked.blocked()) return json(response, 429, { error: "too_many_attempts" });
         asked.recordFailure();
         try {
-          return json(response, 200, { words: await heard(settings.deepgramApiKey, speech, language) });
+          return json(response, 200, { token: await speechPass(settings.assemblyaiApiKey) });
         } catch {
-          // Never the provider's words: they could be the family's.
           return json(response, 502, { error: "speech" });
         }
       }
@@ -1163,7 +1160,7 @@ export function createPlayground(
         path === "/api/student/statistics" ||
         path === "/api/student/save" ||
         path === "/api/student/words" ||
-        path === "/api/student/transcribe" ||
+        path === "/api/student/hear" ||
         path === "/api/student/known" ||
         path === "/api/student/mascot" ||
         path === "/api/student/memories" ||

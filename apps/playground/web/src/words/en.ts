@@ -332,6 +332,7 @@ export default {
     talk_help: "Take your time. We turn your voice into text and don’t keep the audio.",
     talk_mic: "We couldn’t use the microphone. You can allow it in your browser or type your answer.",
     talk_silent: "We didn’t hear anything. Try again or type your answer.",
+    talk_cut: "It cut off before the end. Check what we got and add what’s missing.",
     talk_failed: "We couldn’t turn your voice into text. Try again or type your answer.",
     write: "Or type it here. You can correct anything you need.",
     write_only: "Your answer",

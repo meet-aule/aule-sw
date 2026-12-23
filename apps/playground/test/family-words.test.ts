@@ -6,12 +6,12 @@ import { after, before, beforeEach, test } from "node:test";
 
 import { readSettings } from "../src/config.ts";
 import { createPlayground } from "../src/server.ts";
+import { pcm } from "../web/src/pcm.ts";
 import { COMPLETE } from "./fixtures.ts";
 
 const TOKEN = "cd".repeat(32);
 const OWN = "01a1f5f4-ede7-7028-a524-9d8e2f36b92c";
 const OTHERS = "05a1f5f4-ede7-7028-a524-9d8e2f36b92c";
-const SPEECH = { audio: Buffer.from("synthetic").toString("base64"), type: "audio/webm;codecs=opus" };
 
 let kept: Record<string, string | null>;
 const seen: { method: string; path: string; body: unknown }[] = [];
@@ -36,7 +36,7 @@ let bases: { voiced: string; mute: string };
 
 before(async () => {
   const settings = { ...COMPLETE, AULE_PLATFORM_URL: `http://127.0.0.1:${await listen(platform)}`, AULE_ADMIN_TOKEN: "operator" };
-  const started = await Promise.all([{ ...settings, DEEPGRAM_API_KEY: "synthetic-key" }, settings].map(async (env) => {
+  const started = await Promise.all([{ ...settings, ASSEMBLYAI_API_KEY: "synthetic-key" }, settings].map(async (env) => {
     const server = createPlayground(readSettings(env));
     servers.push(server);
     return `http://127.0.0.1:${await listen(server)}/playground/api/student/`;
@@ -44,7 +44,7 @@ before(async () => {
   bases = { voiced: started[0], mute: started[1] };
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input);
-    if (url.hostname !== "api.deepgram.com") return real(input, init);
+    if (url.hostname !== "token.assemblyai.com") return real(input, init);
     asked.push({ url, init: init! });
     return provider();
   }) as typeof fetch;
@@ -56,7 +56,7 @@ after(() => {
 beforeEach(() => {
   kept = { about: "Es curiosa", hopes: null, care: null };
   seen.length = asked.length = 0;
-  provider = () => Response.json({ results: { channels: [{ alternatives: [{ transcript: " Le cuesta dividir. " }] }] } });
+  provider = () => Response.json({ token: "one-answer", expires_in_seconds: 60 });
 });
 
 const post = (path: string, body: object, base = bases.voiced, cookie = `aule_guardian=${TOKEN}`) =>
@@ -78,35 +78,43 @@ test("an answer left out or too long is refused before the platform", async () =
   assert.deepEqual(seen, []);
 });
 
-test("a recording is written down once by a provider asked to keep nothing", async () => {
-  const response = await post("transcribe", { student_id: OWN, ...SPEECH, language: "es" });
+test("a spoken answer gets a short pass that only hears, and never the key", async () => {
+  const response = await post("hear", { student_id: OWN });
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { words: "Le cuesta dividir." });
+  assert.deepEqual(await response.json(), { token: "one-answer" });
   assert.equal(asked.length, 1);
-  const { url, init } = asked[0];
-  assert.equal(url.searchParams.get("mip_opt_out"), "true");
-  assert.equal(url.searchParams.get("language"), "es");
-  assert.equal(Buffer.from(init.body as Uint8Array).toString(), "synthetic");
-  assert.equal(new Headers(init.headers).get("authorization"), "Token synthetic-key");
+  assert.equal(new Headers(asked[0].init.headers).get("authorization"), "synthetic-key");
+  assert.deepEqual(JSON.parse(String(asked[0].init.body)), {
+    product: "streaming", expires_in_seconds: 60, max_session_duration_seconds: 180, access: { tts: { enabled: false } },
+  });
 });
 
-test("only the family's own student, a real recording and a server with a key reach the provider", async () => {
-  assert.equal((await post("transcribe", { student_id: OWN, ...SPEECH }, bases.voiced, "")).status, 401);
-  assert.equal((await post("transcribe", { student_id: OTHERS, ...SPEECH })).status, 404);
-  for (const bad of [{ type: "text/html" }, { audio: "<no>" }, { audio: "" }]) {
-    assert.equal((await post("transcribe", { student_id: OWN, ...SPEECH, ...bad })).status, 400);
-  }
-  assert.equal((await post("transcribe", { student_id: OWN, ...SPEECH }, bases.mute)).status, 404);
+test("only the family's own student and a server with a key get a pass", async () => {
+  assert.equal((await post("hear", { student_id: OWN }, bases.voiced, "")).status, 401);
+  assert.equal((await post("hear", { student_id: OTHERS })).status, 404);
+  assert.equal((await post("hear", { student_id: OWN }, bases.mute)).status, 404);
   assert.equal(asked.length, 0);
 });
 
-test("a provider that fails says nothing of what it was sent, and an hour has its limit", async () => {
-  provider = () => new Response("SECRET words", { status: 500 });
-  const failed = await post("transcribe", { student_id: OWN, ...SPEECH });
+test("the page may reach the provider only where the family can talk", async () => {
+  const policy = async (base: string) =>
+    (await real(base.replace("api/student/", ""))).headers.get("content-security-policy") ?? "";
+  assert.match(await policy(bases.voiced), /connect-src [^;]*wss:\/\/streaming\.assemblyai\.com/);
+  assert.doesNotMatch(await policy(bases.mute), /assemblyai/);
+});
+
+test("a provider that fails says nothing of its own, and an hour has its limit", async () => {
+  provider = () => new Response("SECRET", { status: 500 });
+  const failed = await post("hear", { student_id: OWN });
   assert.equal(failed.status, 502);
   assert.deepEqual(await failed.json(), { error: "speech" });
   const statuses = [];
-  for (let i = 0; i < 31; i++) statuses.push((await post("transcribe", { student_id: OWN, ...SPEECH })).status);
+  for (let i = 0; i < 31; i++) statuses.push((await post("hear", { student_id: OWN })).status);
   assert.equal(statuses.at(-1), 429);
   assert.ok(asked.length <= 30);
+});
+
+test("speech is sent at a rate a phone's connection carries, without clipping round", () => {
+  assert.deepEqual([...pcm(new Float32Array([1, 1, 1, -1, -1, -1, 0.5]), 3)], [32_767, -32_767]);
+  assert.deepEqual([...pcm(new Float32Array([2, -2, 0]), 1)], [32_767, -32_767, 0]);
 });

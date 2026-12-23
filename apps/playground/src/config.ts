@@ -11,7 +11,7 @@ export type Settings = {
   basePath: string;
   /** Directory of the installed content package. */
   contentDir: string;
-  deepgramApiKey: string;
+  assemblyaiApiKey: string;
   /** LiveKit URL the browser connects to. */
   livekitUrl: string;
   /** Server-side RoomService address, taken from LIVEKIT_URL when set. */
@@ -124,7 +124,7 @@ export function readSettings(env: Record<string, string | undefined>): Settings 
     basePath,
     contentDir: get("AULE_CONTENT_DIR"),
     // The key the agent hears with. Without it the family's questions are answered by typing.
-    deepgramApiKey: get("DEEPGRAM_API_KEY"),
+    assemblyaiApiKey: get("ASSEMBLYAI_API_KEY"),
     livekitUrl,
     livekitServiceUrl,
     livekitApiKey: get("LIVEKIT_API_KEY"),
