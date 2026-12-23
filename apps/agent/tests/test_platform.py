@@ -1118,7 +1118,7 @@ async def test_the_next_guided_turn_knows_that_a_care_line_was_said_before_its_f
     await platform.end()
 
 
-async def test_the_guided_interview_never_queues_a_transcript_but_still_polls():
+async def test_the_guided_interview_reports_what_the_engine_answers_and_still_polls():
     send = Recorder(
         {"first_session": True, "script": {"lines": [{"say": "Synthetic prompt"}]}},
         {"stop": "end"},
@@ -1127,15 +1127,29 @@ async def test_the_guided_interview_never_queues_a_transcript_but_still_polls():
     )
     platform = Platform(SESSION, send)
     await platform.start()
-    platform.heard("user", "Synthetic reply")
-    platform.heard("assistant", "Synthetic prompt")
     await platform.report_once()
     assert send.calls[-1][2]["turns"] == []
     assert platform._stop == "end"
     aside = await platform.said("An aside?")
     assert aside and aside.converse and not aside.closed
+    platform.heard("assistant", "Synthetic prompt")
+    assert [(turn["role"], turn["content"]) for turn in platform._pending] == [
+        ("child", "An aside?"),
+        ("tutor", "Synthetic prompt"),
+    ]
     broken = await platform.said("Something")
     assert broken and broken.closed and broken.converse is None
+
+
+async def test_words_of_the_workers_own_are_no_turn_of_the_student():
+    send = Recorder(
+        {"first_session": True, "script": {"lines": [{"say": "Synthetic prompt"}]}},
+        {"lines": [{"say": "Next"}]},
+    )
+    platform = Platform(SESSION, send)
+    await platform.start()
+    await platform.said("paso", unheard=True)
+    assert platform._pending == []
 
 
 # A deletion can fall between two reports of the same turn queue (#78, #308).

@@ -250,6 +250,8 @@ pub struct Session {
     pub status: String,
     pub audience: String,
     pub use_memory: bool,
+    /// The family keeps what is said, for a fixed time.
+    pub keep_transcript: bool,
     pub memory_revision: i64,
     pub created_at: OffsetDateTime,
     pub ended_at: Option<OffsetDateTime>,
@@ -273,6 +275,7 @@ impl From<crate::entity::session::Model> for Session {
             status: row.status,
             audience: row.audience,
             use_memory: row.use_memory,
+            keep_transcript: row.keep_transcript,
             memory_revision: row.memory_revision.unwrap_or_default(),
             created_at: row.created_at,
             ended_at: row.ended_at,

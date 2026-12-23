@@ -479,7 +479,9 @@ The learner record keeps checked attempts and provisional levels separately
 from memory consent. `GET /v1/children/{id}/skills` includes `screening`
 when available, with grade, form, levels by domain and the baseline when
 both forms have results. The review removes temporary interview state and
-uses a template for the family summary. The meeting has no transcript.
+uses a template for the family summary. What is said in the meeting is stored
+only under the family's consent to transcripts, for their fixed time, and a
+student who asks to keep nothing (`olvidar`) has it deleted at once.
 What the interviews learn is remembered under the family's consent to memory
 alone. With it, the student is told when an interview starts (`recuerdo`,
 required unless the program asks them) and can ask during the meeting to keep

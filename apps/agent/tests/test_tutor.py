@@ -331,6 +331,19 @@ async def test_hazards_in_a_row_get_the_full_offer_and_then_shorter_reminders():
     ]
 
 
+async def test_only_the_words_taken_for_a_hazard_are_handed_on_never_a_child_telling_of_harm():
+    support = Decision(Action.SUPPORT, "child_support")
+    gates, session = ScriptedGates(HAZARD, support, ALLOW), Session()
+    tutor = Tutor(language="es", gates=gates)
+    handed: list[str] = []
+    tutor.on_hazard = handed.append
+
+    for words in ("Synthetic hazard", "Synthetic disclosure", "Synthetic answer"):
+        await hear(tutor, session, words)
+
+    assert handed == ["Synthetic hazard"]
+
+
 async def test_a_reminder_that_was_not_heard_in_full_is_not_counted():
     gates, session = ScriptedGates(HAZARD, HAZARD), Session()
     session.interrupted = True

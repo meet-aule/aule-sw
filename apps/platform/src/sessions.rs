@@ -1310,10 +1310,11 @@ pub async fn agent_turns(
     if body.turns.len() > MAX_TURNS_PER_REQUEST {
         return Err(ApiError::bad_request("too many turns in one request"));
     }
-    // Guided interviews have no transcript, even temporarily. The math
-    // protocol counts turns in /said. Stop and safety reporting still run.
-    let child_spoke =
-        !session.first_session && store_turns(&state.db, session.id, &session.language, &body.turns).await?;
+    // Nothing reads the turns of a guided first meeting to go on or to review
+    // it, so they are stored only where the family keeps transcripts. The
+    // math protocol counts turns in /said. Stop and safety reporting still run.
+    let child_spoke = (!session.first_session || session.keep_transcript)
+        && store_turns(&state.db, session.id, &session.language, &body.turns).await?;
 
     // A session the engine runs is not read while it goes on: the engine
     // decides what the tutor does next, so advice would pull against it, and

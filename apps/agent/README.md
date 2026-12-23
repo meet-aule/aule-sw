@@ -196,8 +196,10 @@ The platform can allow a brief aside during an interview. [Rapport and T1](PROMP
 have their own policies across subjects. Only `end_session` is available to
 the model. Options and visuals come from the script. The assessment
 never asks the conversational model to choose a question or score it.
-There is no transcript queue for these sessions. Stop signals and safety
-reports still travel on the usual channels. The feature is selected by the
+What the student says is reported as it goes to the engine, and so are the
+words of a turn stopped as a physical hazard, never those of one that tells of
+harm. The platform stores them only where the family keeps transcripts. Stop
+signals and safety reports still travel on the usual channels. The feature is selected by the
 [platform](../platform/README.md#guided-first-meeting).
 
 ## A photo of the homework, read and accepted

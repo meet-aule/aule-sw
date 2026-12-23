@@ -870,6 +870,10 @@ async def entrypoint(ctx: JobContext) -> None:
         aside(close_without_a_model())
 
     tutor.on_unavailable = model_unavailable
+    if platform and platform.first_session:
+        # Words taken for a hazard reach no engine and no model. They are kept
+        # as the rest, so that a family told of one by mistake can be answered.
+        tutor.on_hazard = lambda words: platform.heard("user", words)
 
     @session.on("conversation_item_added")
     def back_from_a_break(event) -> None:
@@ -883,6 +887,8 @@ async def entrypoint(ctx: JobContext) -> None:
         @session.on("conversation_item_added")
         def report(event) -> None:
             if getattr(event.item, "type", None) == "message":
+                if platform.first_session and event.item.role == "user":
+                    return  # Reported as it goes to the engine (``Platform.said``).
                 # With a student's turn goes what code verified of it.
                 platform.heard(
                     event.item.role, event.item.text_content, tutor.facts_of(event.item.id)

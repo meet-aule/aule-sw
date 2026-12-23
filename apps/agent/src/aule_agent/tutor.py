@@ -1526,6 +1526,8 @@ class Tutor(Agent):
         self.on_goodbye: Callable[[], None] | None = None
         self.accept_extension: Callable[[str], bool] | None = None
         self.on_unavailable: Callable[[], None] | None = None
+        # Told the words of a turn stopped as a physical hazard.
+        self.on_hazard: Callable[[str], None] | None = None
         # What hears that the student finished a turn, spoken or typed, before
         # anything is decided about it: the pace counts it as their being
         # there. It is told nothing of what was said.
@@ -3971,6 +3973,8 @@ class Tutor(Agent):
         key = decision.reply or "unavailable"
         if key == "adult_help":
             key = ADULT_HELP_SEQUENCE[hazards]
+            if self.on_hazard is not None:
+                self.on_hazard(new_message.text_content or "")
         if key == "clarify":
             self._unsure_before = True
             if (
