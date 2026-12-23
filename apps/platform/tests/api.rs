@@ -8821,10 +8821,14 @@ impl Pupil<'_> {
             .unwrap()
             .keys()
             .map(String::as_str)
-            .filter(|field| !["awaits", "right"].contains(field) && (!board || *field != "board_help"))
+            .filter(|field| {
+                !["again", "awaits", "right"].contains(field) && (!board || *field != "board_help")
+            })
             .collect();
         assert_eq!(fields, ["closed", "converse", "lines"], "{response}");
         assert!(response.get("awaits").is_none_or(|awaits| awaits == "homework_photo"), "{response}");
+        // Only for words said before the pending question was heard, and then true.
+        assert!(response.get("again").is_none_or(|again| again == true), "{response}");
         // Only for an answer the engine graded right and tells the student of, and then true.
         assert!(response.get("right").is_none_or(|right| right == true), "{response}");
         assert!(response["closed"].is_boolean(), "{response}");

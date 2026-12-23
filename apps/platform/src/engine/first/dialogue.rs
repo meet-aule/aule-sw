@@ -67,6 +67,27 @@ pub(super) struct Dialogue {
     /// The line for small talk with the tutor (`Question::una_vez`) was said.
     #[serde(default)]
     pub small_talk: bool,
+    /// The worker left this turn's question for the student, whose words its
+    /// gates could not clear: the pass tells nothing of them. This turn only.
+    #[serde(default)]
+    pub unheard: bool,
+    /// The challenges are over and the student was asked how they felt
+    /// (`Common::cierre`): their next answer gets the goodbye.
+    #[serde(default)]
+    pub parting: bool,
+    /// The student spoke before the pending question began to be heard:
+    /// unless they ask to stop or are uneasy, their words answer nothing and
+    /// the question is asked again. This turn only.
+    #[serde(default)]
+    pub early: bool,
+    /// The choice to stop was offered to a student who keeps asking why:
+    /// after their yes, each why is answered and the choice not offered again.
+    #[serde(default)]
+    pub why_offered: bool,
+    /// The answer before told of a pet whose name is not known: a name the
+    /// next answer begins by giving is its name (`screened_after`).
+    #[serde(default)]
+    pub pet_recent: bool,
     /// The value an answer gave its question (its id) beside a request to
     /// leave: taken as its answer if the meeting goes on (`Runner::resume`).
     #[serde(default)]
@@ -248,9 +269,20 @@ fn clauses(raw: &str) -> impl Iterator<Item = &str> {
 /// most three words before a phrase that gives a name. Of that clause only
 /// what comes before the name is read; the name is for the readers of names.
 pub(super) fn screened(raw: &str, pets: Option<&[String]>, common: &Common) -> (String, Option<String>) {
+    screened_after(raw, pets, false, common)
+}
+
+/// `screened`, for an answer that comes `after_pet`: the answer before it
+/// told of a pet, or the question is about one, so a name it begins by
+/// giving is the pet's ("juego con mi perro" … "se llama Toby y corre").
+pub(super) fn screened_after(
+    raw: &str,
+    pets: Option<&[String]>,
+    mut after_pet: bool,
+    common: &Common,
+) -> (String, Option<String>) {
     let mut kept = Vec::new();
     let mut named = None;
-    let mut after_pet = false;
     for clause in clauses(raw) {
         if named.is_none()
             && let Some(pets) = pets
@@ -280,6 +312,13 @@ pub(super) fn screened(raw: &str, pets: Option<&[String]>, common: &Common) -> (
 /// which gives a name to anyone.
 fn names_pet(words: &[String], pets: &[String], common: &Common) -> bool {
     words.iter().enumerate().any(|(at, word)| pets.contains(word) && !gives_name(&words[..=at], common))
+}
+
+/// Whether an answer tells of a pet ("juego con mi perro"): a name the next
+/// answer begins by giving is its name (`screened_after`).
+pub(super) fn tells_of_pet(raw: &str, pets: &[String], common: &Common) -> bool {
+    let words: Vec<String> = raw.split_whitespace().map(normalizar).collect();
+    names_pet(&words, pets, common)
 }
 
 /// Whether the words end with a phrase that gives a name (`nombre_antes`).
@@ -1834,6 +1873,12 @@ mod tests {
         // Of two pets named in one clause, the first one's name.
         let said = "tengo un gato que se llama Michi y un perro que se llama Bobby";
         assert_eq!(screened(said, Some(&pets), &common).1.as_deref(), Some("Michi"));
+        // A name an answer begins by giving is the pet's when the answer
+        // before told of the pet, never by itself, and never someone else's.
+        let next = "se llama Luna y corre mucho";
+        assert_eq!(screened_after(next, Some(&pets), true, &common), (String::new(), Some("Luna".into())));
+        assert_eq!(screened(next, Some(&pets), &common), (String::new(), None));
+        assert_eq!(screened_after("mi amigo se llama Luis", Some(&pets), true, &common).1, None);
         // A name written as one right after the word for the pet is its name.
         let said = "sí, mi gato Garfieldo está echado en la cama";
         let (told, name) = screened(said, Some(&pets), &common);

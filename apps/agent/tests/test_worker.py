@@ -1186,6 +1186,9 @@ async def test_a_press_during_a_line_that_may_not_be_cut_still_starts_the_hold()
         def hold_started(self):
             happened.append("hold")
 
+        def hold_ended(self, *, heard):
+            assert heard
+
     room = Room()
     await worker.enable_push_to_talk(SimpleNamespace(room=room), Session(), None, Hearing())
     assert await room.local_participant.rpcs["start_turn"](None) == "ok"
@@ -1232,6 +1235,9 @@ class Heard:
     def hold_started(self):
         self.holds += 1
 
+    def hold_ended(self, *, heard):
+        self.heard = heard
+
 
 @pytest.mark.parametrize(
     ("user_state", "awaiting_final", "waits"),
@@ -1271,6 +1277,8 @@ async def test_a_released_button_waits_for_a_final_only_when_one_may_still_come(
 
     assert waited == [waits]
     assert heard.holds == 1
+    # The stand-in session commits no words: no turn answers this hold.
+    assert heard.heard is False
 
 
 @pytest.mark.parametrize(
