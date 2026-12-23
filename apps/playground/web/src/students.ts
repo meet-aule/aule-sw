@@ -5,8 +5,8 @@
 // students a family already has.
 
 import type { Student } from "./account.ts";
-import { INTERESTS, MAX_INTERESTS, TONES, type MethodChoices, type Known } from "./contracts/student.ts";
-import { count, t } from "./i18n.ts";
+import { IMPROVEMENT_POLICY, INTERESTS, MAX_INTERESTS, TONES, type MethodChoices, type Known } from "./contracts/student.ts";
+import { count, locale, t } from "./i18n.ts";
 import { reopenInterview } from "./interview.ts";
 import { getAccount, go } from "./screens.ts";
 import { NAME_MIN, NICKNAME_MAX, clean, watchField } from "./typed.ts";
@@ -14,7 +14,7 @@ import { NAME_MIN, NICKNAME_MAX, clean, watchField } from "./typed.ts";
 // These IDs refer to the controls in the prerendered playground.
 export function $(id: "student-note"): HTMLTextAreaElement;
 export function $(id: "student-grade" | "student-language" | "student-relationship"): HTMLSelectElement;
-export function $(id: "student-name" | "interest-new" | "student-remembers" | "student-transcripts" | "billing-consent" | "billing-way-card" | "billing-way-month"): HTMLInputElement;
+export function $(id: "student-name" | "interest-new" | "student-remembers" | "student-transcripts" | "student-improve" | "billing-consent" | "billing-way-card" | "billing-way-month"): HTMLInputElement;
 export function $(id: "save-student" | "billing-subscribe"): HTMLButtonElement;
 export function $(id: "billing-plans" | "billing-ways"): HTMLFieldSetElement;
 export function $(id: "billing-card"): HTMLTemplateElement;
@@ -304,6 +304,21 @@ export function openEditor(student: Student, subjects: string[] | null, finished
   done = finished;
   fill(student, subjects);
   showKnown(student);
+  void showImprove(student);
+}
+
+// The answer on improving Aule as the platform has it; null while it could not be read, and then it is not offered.
+let improves: boolean | null = null;
+
+async function showImprove(student: Student) {
+  improves = null;
+  $("student-improve-row").hidden = true;
+  $("student-improve").checked = false;
+  const answer = await call("api/student/improvement", { student_id: student.id }).catch(() => null);
+  if (editing !== student || typeof answer?.granted !== "boolean") return;
+  improves = answer.granted;
+  $("student-improve").checked = answer.granted;
+  $("student-improve-row").hidden = false;
 }
 
 /** Forgets the student being edited and empties the editor, as on signing out. */
@@ -327,6 +342,9 @@ export function clearEditor() {
   $("student-language").value = "es";
   $("student-remembers").checked = false;
   $("student-transcripts").checked = false;
+  $("student-improve").checked = false;
+  $("student-improve-row").hidden = true;
+  improves = null;
   for (const id of ["memory-older", "memory-newer", "memory-retry"]) $(id).onclick = null;
   $("memory-status").textContent = "";
   $("known-title").textContent = "";
@@ -398,9 +416,14 @@ export async function saveStudent(event: Event) {
     keeps_transcripts: $("student-transcripts").checked,
     relationship: $("student-relationship").value || null,
   };
+  const improve = $("student-improve").checked;
+  const improvement = improves !== null && improve !== improves
+    ? { granted: improve, policy_version: IMPROVEMENT_POLICY, locale: locale() }
+    : null;
   $("save-student").disabled = true;
   try {
     const saved = await call("api/student/save", { student_id: student.id, ...profile });
+    if (improvement) await call("api/student/improvement", { student_id: student.id, improvement });
     if (editing === student) close(saved.id);
   } catch (error) {
     if (editing === student) say(nameAnswer(error instanceof Error ? error.message : ""));

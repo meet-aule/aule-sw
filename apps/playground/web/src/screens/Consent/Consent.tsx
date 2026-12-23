@@ -13,7 +13,7 @@ export function Consent() {
   const t = useT();
   const { permission } = useStore(consent);
   useOnShow("p04", () => {
-    if (consent.get().permission !== "accepted") consent.set({ permission: "unchecked", keep: null });
+    if (consent.get().permission !== "accepted") consent.set({ permission: "unchecked", keep: null, improve: false });
   });
   return (
     <form className="frame" id="consent-form" noValidate autoComplete="off" onSubmit={(event) => {
@@ -33,7 +33,7 @@ export function Consent() {
         <div className="controls">
           <label className={`${styles.consentCard} check`}>
             <input type="checkbox" id="consent" checked={permission !== "unchecked"} onChange={(event) => {
-              consent.set({ permission: event.currentTarget.checked ? "checked" : "unchecked", keep: null, locale: null, begunSignedOut: false });
+              consent.set({ permission: event.currentTarget.checked ? "checked" : "unchecked", keep: null, improve: false, locale: null, begunSignedOut: false });
             }} />
             <span className="box" aria-hidden="true"></span>
             <span>

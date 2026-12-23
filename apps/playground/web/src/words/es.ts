@@ -301,6 +301,7 @@ export default {
     keep_written: "Guardará cada conversación por escrito, sin audio ni video.",
     keep_memory: "Recordar entre sesiones lo que aprende y lo que le gusta",
     keep_transcripts: "Guardar por escrito la conversación de cada sesión",
+    improve: "Guardar las conversaciones 30 días, sin su nombre, para mejorar Aule",
     keep_settings: "Opcional. Puedes cambiarlo en Configurar.",
     privacy: "Política de privacidad",
     ok: "Autorizo",
