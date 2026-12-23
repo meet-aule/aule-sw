@@ -41,6 +41,9 @@ export const MASCOTS = ["cuy", "rex", "miso", "hop", "bao", "axolotl", "spinosau
 export type Mascot = (typeof MASCOTS)[number];
 export const SUBJECTS = ["matematica", "comunicacion", "ciencia", "personal_social", "ingles"] as const;
 export type Subject = (typeof SUBJECTS)[number];
+/** The scripts only the team can try, as the platform names them (sessions.rs `EXPERIMENTS`). */
+export const EXPERIMENTS = ["teach", "family", "call"] as const;
+export type Experiment = (typeof EXPERIMENTS)[number];
 export const OBJECTIVE_KINDS = ["homework", "exam_prep", "exam_review", "explore"] as const;
 /**
  * What a guardian can be to a student, as the platform codes it (FHIR R4

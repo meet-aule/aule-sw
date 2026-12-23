@@ -793,6 +793,18 @@ test("a page set to the engine asks for it on an ordinary family session", async
   });
 });
 
+test("an experiment is asked for by its own name, never with the engine or an objective", async () => {
+  const objective = { kind: "explore", subject: "matematica", topic: null, due: null };
+  for (const wrong of [{ experiment: "party" }, { experiment: "teach", objective }, { experiment: "teach", language: "en" }]) {
+    assert.equal((await post("session", { student_id: LIAM, language: "es", ...wrong })).status, 400);
+  }
+  assert.equal(seen.length, 0);
+  await post("session", { student_id: LIAM, language: "es", experiment: "teach" });
+  assert.deepEqual(seen.at(-1)?.body, {
+    audience: "child", progressive_board: true, language: "es", child_id: LIAM, experiment: "teach",
+  });
+});
+
 test("the BFF uses the child's selected guided activity only for the authorized, unedited question", async () => {
   const spanish = teachingResource(teachingContent, "add-fractions", "es")!.practiceTopic;
   const english = teachingResource(teachingContent, "add-fractions", "en")!.practiceTopic;

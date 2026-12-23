@@ -5,6 +5,7 @@ import { planLine } from "../../steps.ts";
 import { useStore } from "../../store.ts";
 import { familyHome } from "./state.ts";
 import { StudentRow } from "./StudentRow.tsx";
+import { Experiments } from "./Experiments.tsx";
 import { useLanguage, useT } from "../../hooks.ts";
 
 // The same two-pixel steps as the small card drawings, kept in the greeting's ink.
@@ -73,6 +74,7 @@ export function FamilyHome() {
               </button>
             </li>
           </ul>
+          {home.team && <Experiments students={home.students.filter(student => (student.language ?? "es") === "es")} open={plan.open} />}
         </div>
       </div>
     </div>

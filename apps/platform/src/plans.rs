@@ -1167,18 +1167,23 @@ pub async fn admit(state: &AppState, family_id: Uuid) -> ApiResult<()> {
     }
 }
 
-/// The signed-in family's plan and what is left of it, and whether the person
-/// is on Aule's team (the page then shows the way to the team's console).
-pub async fn mine(guardian: Guardian, State(state): State<AppState>) -> ApiResult<Json<Value>> {
-    let standing = standing(&state, guardian.family_id, crate::when::now()).await?;
-    let email: Option<String> = guardian::Entity::find_by_id(guardian.id)
+/// Whether a guardian is on Aule's team, by the address of their account.
+pub async fn on_team(state: &AppState, guardian_id: Uuid) -> ApiResult<bool> {
+    let email: Option<String> = guardian::Entity::find_by_id(guardian_id)
         .select_only()
         .column(guardian::Column::Email)
         .into_tuple()
         .one(&state.db)
         .await?;
+    Ok(email.is_some_and(|email| state.config.admin_emails.contains(&email)))
+}
+
+/// The signed-in family's plan and what is left of it, and whether the person
+/// is on Aule's team (the page then shows the way to the team's console).
+pub async fn mine(guardian: Guardian, State(state): State<AppState>) -> ApiResult<Json<Value>> {
+    let standing = standing(&state, guardian.family_id, crate::when::now()).await?;
     let mut answer = standing.json();
-    answer["team"] = json!(email.is_some_and(|email| state.config.admin_emails.contains(&email)));
+    answer["team"] = json!(on_team(&state, guardian.id).await?);
     Ok(Json(answer))
 }
 

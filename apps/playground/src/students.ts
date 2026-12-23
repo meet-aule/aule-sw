@@ -10,7 +10,7 @@ import { localeOf } from "../web/src/i18n.ts";
 import {
   STATISTICS_POLICY, type StatisticsChoice,
   INTERESTS, MAX_INTERESTS, GRADES, TONES, MASCOTS, SUBJECTS, OBJECTIVE_KINDS, RELATIONSHIPS, END_REASONS, FIRST_MEETING,
-  type Student, type Profile, type Grade, type Subject, type Objective, type SchoolMethods, type Mascot, type Known, type SessionFacts, type SummaryPage,
+  type Student, type Profile, type Grade, type Subject, type Objective, type Experiment, type SchoolMethods, type Mascot, type Known, type SessionFacts, type SummaryPage,
 } from "../web/src/contracts/student.ts";
 export {
   GRADES, TONES, MASCOTS, SUBJECTS, OBJECTIVE_KINDS, RELATIONSHIPS, END_REASONS,
@@ -567,6 +567,7 @@ export async function startSession(
   speech: SessionSpeech,
   objective?: Objective,
   practicing = false,
+  experiment?: Experiment,
 ): Promise<Session> {
   const body = {
     audience: "child",
@@ -574,8 +575,10 @@ export async function startSession(
     ...speech,
     child_id: id,
     ...(objective ? { objective } : {}),
+    // One of the team's scripts, in place of a lesson. The platform decides who may.
+    ...(experiment ? { experiment } : {}),
     // The engine selects its own exercise; the conversational tutor can use this sheet's question.
-    ...(settings.engine && !practicing ? { engine: true } : {}),
+    ...(settings.engine && !practicing && !experiment ? { engine: true } : {}),
   };
   return (await platform(settings, "/v1/sessions", body, token)) as Session;
 }

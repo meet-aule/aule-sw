@@ -55,6 +55,7 @@ from .config import (
 )
 from .dispatch import open_dispatch
 from .events import contracts_dir
+from .experiments import experiment_of
 from .family import checked as checked_family
 from .family import family_of
 from .homework import HomeworkReader
@@ -578,7 +579,8 @@ async def entrypoint(ctx: JobContext) -> None:
         return
     gates, context = admitted
     first_session = bool(platform and platform.first_session)
-    if first_session:
+    experiment = experiment_of(fields.get("experiment")) if linked else None
+    if first_session or experiment is not None:
         progressive_board = False
     camera = Camera(ctx.room)
     photos = Photos(ctx.room)
@@ -617,8 +619,9 @@ async def entrypoint(ctx: JobContext) -> None:
     # body wins when it set one (it is read from the database). The family note
     # is moderated once here and dropped if it is unsafe or the gate is down, so
     # it never reaches the model unchecked.
-    persona = Persona() if first_session else persona_of(metadata)
-    if not first_session and platform and platform.persona is not None:
+    own_words = first_session or experiment is not None
+    persona = Persona() if own_words else persona_of(metadata)
+    if not own_words and platform and platform.persona is not None:
         persona = platform.persona
     if persona.note and not (gates.checks_spoken and (await gates.spoken(persona.note)).allowed):
         persona = replace(persona, note=None)
@@ -668,7 +671,9 @@ async def entrypoint(ctx: JobContext) -> None:
     practice_help = None
     # A short, optional practice segment in a regular session can release
     # the room mid-turn. Keep its ordinary tools ready for that handoff.
-    teaching = bool(platform and (not platform.scripted or platform.practicing))
+    teaching = bool(
+        platform and experiment is None and (not platform.scripted or platform.practicing)
+    )
     if teaching:
         if platform and settings.jev_intent and settings.typesafe_api_key:
             practice_help = PracticeHelp(settings.typesafe_api_key, platform.student_name)
@@ -697,6 +702,7 @@ async def entrypoint(ctx: JobContext) -> None:
         session_number=platform.session_number if platform else None,
         session_zero=bool(platform and platform.session_zero),
         first_session=first_session,
+        experiment=experiment,
         # With the session engine the answers are its own to check, and the
         # model gets no tools to pose or check an exercise by itself.
         checker=platform if teaching else None,

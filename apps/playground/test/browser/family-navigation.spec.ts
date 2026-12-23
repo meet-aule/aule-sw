@@ -751,3 +751,16 @@ test("student settings open the rapport hand-off and ask before erasing learning
     { student_id: "synthetic", forget: true },
   ]);
 });
+
+test("the team's experiments go straight to the lobby, and no other family sees them", async ({ page }) => {
+  await signedIn(page);
+  await page.goto("./?lang=es");
+  await expect(page.locator("[data-student]")).toBeVisible();
+  await expect(page.locator(".experiments")).toHaveCount(0);
+
+  await signedIn(page, { team: true });
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Experimentos" })).toBeVisible();
+  await page.getByRole("button", { name: /Enséñale a Aule/ }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-screen", "a05");
+});
