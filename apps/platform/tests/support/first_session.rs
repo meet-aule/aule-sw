@@ -493,6 +493,28 @@ async fn a_story_gets_one_question_of_the_model_and_the_next_question_waits(pool
     finish(&pupil).await;
 }
 
+/// `talkative`, with a second question about a value of the first.
+fn deepening(file: &str, doc: &mut Value) {
+    talkative(file, doc);
+    if file == "rapport.json" {
+        doc["nodos"][1]["cuando"] = json!({"todas":[
+            {"casilla":"wood","estado":"desconocida"},
+            {"casilla":"stone","contiene":"quartz"}
+        ]});
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_story_the_program_asks_more_about_gets_its_question_and_not_the_models(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, deepening).await;
+    let (pupil, _) = start(&app, &child).await;
+    let say = |words: &str| json!({"said":words,"rapport_followup":true});
+    let story = pupil.says(say("El cuarzo parece un castillo cuando lo giro")).await;
+    assert!(story["converse"].is_null(), "{story}");
+    assert_eq!(said_in(&story), "neutro | wood?");
+    finish(&pupil).await;
+}
+
 #[sqlx::test(migrations = false)]
 async fn an_answer_to_the_models_question_is_none_to_the_question_not_yet_heard(pool: PgPool) {
     let (app, child) = setup_with(pool, false, talkative).await;
@@ -611,12 +633,35 @@ async fn how_long_is_left_is_answered_and_asked_again_shortens_the_interviews(po
     let (pupil, _) = start(&app, &child).await;
     let says = |words: &'static str| pupil.says(json!({"said":words}));
     // The answer beside the question is heard too.
-    assert_eq!(said_in(&says("cuarzo. ¿cuánto falta?").await), "cuanto_falta | neutro | wood?");
+    assert_eq!(said_in(&says("cuarzo. ¿cuánto falta?").await), "cuanto_falta | wood?");
     let again = says("¿cuántas preguntas son?").await;
     assert_eq!(said_in(&again), "empezar_ya | wood?");
     // After that the meeting just goes on.
     let third = says("¿cuánto falta?").await;
     assert!(!said_in(&third).contains("falta") && said_in(&third).ends_with("tile?"), "{third}");
+    finish(&pupil).await;
+}
+
+/// `patient`, with a request to stop of more than a word.
+fn restless(file: &str, doc: &mut Value) {
+    patient(file, doc);
+    if file == "programa.json" {
+        doc["lectores"]["parar"] = json!(["terminar", "salir", "quiero salir"]);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn asked_how_long_beside_a_request_to_leave_the_choice_comes_with_the_answer(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, restless).await;
+    let (pupil, _) = start(&app, &child).await;
+    let offered = pupil.says(json!({"said":"cuarzo, eso me gusta. ¿cuánto falta? quiero salir ya"})).await;
+    assert_eq!(
+        (offered["closed"].clone(), said_in(&offered)),
+        (json!(false), "cuanto_falta | pausa".to_string())
+    );
+    // Going on, the answer it gave beside is kept.
+    let on = pupil.says(json!({"said":"sí"})).await;
+    assert!(on["closed"] == false && said_in(&on).ends_with("wood?"), "{on}");
     finish(&pupil).await;
 }
 
@@ -739,7 +784,8 @@ async fn what_an_answer_tells_is_its_answer_and_no_question_is_asked_a_third_tim
     let (pupil, _) = start(&app, &child).await;
     // An answer that also asks why is read, and the why is answered.
     let read = pupil.says(json!({"said":"cuarzo y mica!! ¿por qué me preguntas eso?"})).await;
-    assert_eq!(said_in(&read), "por_que | neutro | wood?");
+    // After the answer to the why, no stock acknowledgement.
+    assert_eq!(said_in(&read), "por_que | wood?");
     // A curious question is kept for another day: no model corrects or teaches.
     // One that asks why about the world is curious too.
     let curious = pupil.says(json!({"said":"¿por qué la luna brilla de noche?"})).await;
@@ -961,7 +1007,7 @@ async fn a_curious_question_is_kept_for_another_day_once_and_an_answer_with_one_
     // A question about the tutor gets its own line, never the curious one.
     assert_eq!(said_in(&says("Y tú, ¿tienes mascota?").await), "sobre_aule | stone?");
     // A question about the options is a yes, and the answer.
-    assert_eq!(said_in(&says("¿el cuarzo cuenta?").await), "cuenta | neutro | wood?");
+    assert_eq!(said_in(&says("¿el cuarzo cuenta?").await), "cuenta | wood?");
     assert_eq!(said_in(&says("¿y la luna es una estrella?").await), "curiosidad | wood?");
     // Once in a meeting: then the question is asked no third time.
     let again = said_in(&says("¿y las estrellas son soles?").await);
@@ -972,6 +1018,17 @@ async fn a_curious_question_is_kept_for_another_day_once_and_an_answer_with_one_
     // A loss gets its own line, once.
     assert!(said_in(&says("se fue al cielo").await).starts_with("perdida"));
     assert!(!said_in(&says("se fue al cielo").await).contains("perdida"));
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn after_a_loss_the_question_it_was_told_at_is_not_asked_again(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, curious).await;
+    let (pupil, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("stone?"));
+    // What the other sentences told is its answer; the talk moves on.
+    let told = pupil.says(json!({"said":"El cuarzo. Mi perrito se fue al cielo. Y también la mica"})).await;
+    assert_eq!((told["closed"].clone(), said_in(&told)), (json!(false), "perdida | wood?".to_string()));
     finish(&pupil).await;
 }
 
@@ -1073,12 +1130,13 @@ async fn what_an_answer_tells_beside_a_question_is_heard_though_no_word_reads_it
     let says = |words: &'static str| pupil.says(json!({"said":words}));
     // "I did not understand", with a question, gets the question in other words.
     assert_eq!(said_in(&says("jaja no entiendo, ¿qué quieres saber?").await), "Stone, in other words?");
-    // The curious question gets its line; the question answered is not asked again.
+    // The curious question gets its line, and no stock acknowledgement after it; the question
+    // answered is not asked again.
     let curious = says("Aprendí a patinar en el parque, ¿y la luna es una estrella?").await;
-    assert_eq!(said_in(&curious), "curiosidad | no_importa | wood?");
+    assert_eq!(said_in(&curious), "curiosidad | wood?");
     // So does a question about the tutor.
     let back = said_in(&says("Me gusta pescar en el río, ¿y tú tienes mascota?").await);
-    assert!(back.starts_with("sobre_aule | no_importa") && back.ends_with("tile?"), "{back}");
+    assert_eq!(back, "sobre_aule | rapport_a_t1 | tile?");
     // "No sé" beside a why skips the question, once the why is answered.
     let skipped = said_in(&says("no sé, ¿por qué me preguntas eso?").await);
     assert!(skipped.starts_with("por_que | no_importa") && !skipped.contains("tile?"), "{skipped}");
@@ -1148,7 +1206,10 @@ async fn words_to_hurry_are_read_where_they_ask_for_it_and_keep_the_answer(pool:
     assert_eq!(said_in(&says("prefiero ir al grano").await), "neutro | wood?");
     // A hurry beside an answer keeps the answer.
     let both = said_in(&says("mica, ¿y cuándo vamos a iniciar?").await);
-    assert!(both.starts_with("empezar_ya | neutro") && both.ends_with("tile?"), "{both}");
+    assert!(
+        both.starts_with("empezar_ya | ") && !both.contains("neutro") && both.ends_with("tile?"),
+        "{both}"
+    );
     // Words that the end of a sentence and the start of the next make hurry nothing.
     let chance = said_in(&says("La mica, no sé por dónde empezar. Ya vi algo de eso").await);
     assert!(chance.starts_with("neutro") && !chance.contains("empezar_ya"), "{chance}");
