@@ -68,7 +68,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 SUPERVISOR = ROOT / "apps" / "platform" / "src" / "supervisor.rs"
 CASES = HERE / "cases"
-ENDPOINT = "https://api.typesafe.ai/v1/systemone"
+ENDPOINT = "https://api.us.typesafe.ai/v1/systemone"
 # The model every Jev question here is asked of: the one the agent and the
 # platform pin. An answer from any other is refused.
 JEV_MODEL = "jev-1.14.0"

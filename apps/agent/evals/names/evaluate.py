@@ -41,7 +41,7 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parent
 SOURCE = HERE.parents[3] / "apps" / "platform" / "src" / "names.rs"
-ENDPOINT = "https://api.typesafe.ai/v1/systemone"
+ENDPOINT = "https://api.us.typesafe.ai/v1/systemone"
 # Frequency and Rank of First Names in Peru (Rob Hoare, 2019), CC BY 4.0:
 # https://doi.org/10.5281/zenodo.3371747, firstnames_peru.csv.
 NAMES_SHA = "653c8d3e49860881991f0cb491ccdf17dee66c78390a5dcd4291d628657a1a2a"

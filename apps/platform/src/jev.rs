@@ -12,7 +12,9 @@ use std::time::Duration;
 use serde::Serialize;
 use serde_json::Value;
 
-const ENDPOINT: &str = "https://api.typesafe.ai/v1/systemone";
+/// US-only processing, as the privacy assessment lists TypeSafe (the agent's
+/// `jev.py` says why).
+const ENDPOINT: &str = "https://api.us.typesafe.ai/v1/systemone";
 /// A larger answer is no answer of Jev's to a question of the platform's.
 const MAX_RESPONSE_BYTES: usize = 16_000;
 

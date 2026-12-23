@@ -32,6 +32,7 @@ import math
 import time
 from typing import Any
 
+from .jev import ENDPOINT as JEV_ENDPOINT
 from .observability import Observability
 
 logger = logging.getLogger("aule.agent.opinion")
@@ -45,7 +46,6 @@ logger = logging.getLogger("aule.agent.opinion")
 # ordinary ones came under ORDINARY_MAX. Changing the model, the question or the
 # threshold needs that evaluation again.
 JEV_MODEL = "jev-1.14.0"
-JEV_ENDPOINT = "https://api.typesafe.ai/v1/systemone"
 JEV_SECONDS = 0.6
 ORDINARY_MAX = 0.05
 MAX_JEV_RESPONSE_BYTES = 16_000

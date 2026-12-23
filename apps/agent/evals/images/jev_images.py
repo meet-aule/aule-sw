@@ -25,7 +25,7 @@ import aiohttp
 # Box needs Jev 1.14; the answer must come from the model asked, so a run
 # never mixes two models without saying so.
 MODEL = "jev-1.14.0"
-ENDPOINT = "https://api.typesafe.ai/v1/systemone"
+ENDPOINT = "https://api.us.typesafe.ai/v1/systemone"
 KEY = "TYPESAFE_API_KEY"
 IMAGES_HEADER = {"TypeSafe-Danger-Zone-Images": "true"}
 # The provider neither resizes nor rotates: one image outside these bounds
