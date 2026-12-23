@@ -72,6 +72,9 @@ def test_the_family_problem_brings_every_count_worked_out():
     rules = EXPERIMENTS["family"].rules
     assert "4 guinea pigs, 16 legs; 6 hens, 12 legs; 28 in all\n" in rules
     assert "5 guinea pigs, 20 legs; 5 hens, 10 legs; 30 in all\n" in rules
+    # "If all of them were hens" is a good way to begin.
+    assert "\n0 guinea pigs, 0 legs; 10 hens, 20 legs; 20 in all\n" in rules
+    assert "\n10 guinea pigs, 40 legs; 0 hens, 0 legs; 40 in all\n" in rules
 
 
 def test_a_name_the_agent_does_not_know_opens_no_ordinary_lesson():

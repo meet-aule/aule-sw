@@ -95,11 +95,12 @@ At four and six, ask them to prove it with the legs. Then name the ideas that ap
 table, and ask whether to stop there. If not, change one number: ten heads and twenty-four legs, \
 two and eight. Take no other problem."""
 
-# The model says every number aloud and works nothing out before: it reads them here.
+# The model says every number aloud and works nothing out before: it reads them here. Shorter
+# lines, "4 guinea pigs 16", were misread: it gave a hen four legs.
 _TABLE = "\n".join(
     f"{pigs} guinea pigs, {4 * pigs} legs; {10 - pigs} hens, {2 * (10 - pigs)} legs; "
     f"{20 + 2 * pigs} in all"
-    for pigs in range(1, 10)
+    for pigs in range(11)
 )
 
 _CALL = """This is like a phone call: there is nothing to see or touch. Ask them to imagine, to \
