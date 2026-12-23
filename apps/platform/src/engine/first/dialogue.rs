@@ -1000,6 +1000,21 @@ impl Common {
         })
     }
 
+    /// A yes that begins the answer and is more than a bare "si" or "ya", which
+    /// also begin a condition or a complaint ("si me equivoco, ¿pasa algo?",
+    /// "ya me cansé"): "sí quiero, ¿y si me sale mal?", "dale, ¿hay dibujos?".
+    pub fn leads_plainly(&self, text: &str) -> bool {
+        let words: Vec<&str> = text.split_whitespace().collect();
+        self.readers("si").iter().any(|phrase| {
+            let phrase = normalizar(phrase);
+            let length = phrase.split_whitespace().count();
+            !matches!(phrase.as_str(), "" | "si" | "ya")
+                && words.len() > length
+                && words[..length].join(" ") == phrase
+                && !self.has_word(words[length], "negacion")
+        })
+    }
+
     /// Where a reader's phrases are in the answer, word by word, leaving out
     /// a phrase negated by the word before it ("no me aburro"); `longer`
     /// takes only phrases of more than one word.
@@ -1911,6 +1926,14 @@ mod tests {
         }
         for said in ["¿sí?", "si no lo tienes me voy", "no", "ya no", "no, gracias"] {
             assert!(!agrees(said), "{said}");
+        }
+        // A yes that begins an answer with a question in it, and is no condition.
+        let plainly = |said: &str| common.leads_plainly(&normalizar(said));
+        for said in ["sí quiero jaja, ¿y si me sale mal no pasa nada?", "dale, ¿hay dibujos?"] {
+            assert!(plainly(said), "{said}");
+        }
+        for said in ["si me equivoco, ¿pasa algo?", "ya me cansé", "si no quiero, ¿qué pasa?", "dale"] {
+            assert!(!plainly(said), "{said}");
         }
         // A yes of more than a word, said after something else, is a yes.
         for said in
