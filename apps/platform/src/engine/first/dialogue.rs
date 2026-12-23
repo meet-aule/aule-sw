@@ -1446,6 +1446,16 @@ impl Dialogue {
         })
     }
 
+    /// The question that follows what the answer told in passing, when its
+    /// slot names one (`sigue`).
+    pub fn follows<'a>(&self, tree: &'a Tree, known: &Map<Vec<String>>, asked: &str) -> Option<&'a str> {
+        tree.casillas
+            .iter()
+            .filter(|slot| !known.contains_key(&slot.id) && slot.id != asked)
+            .filter(|slot| self.slots.get(&slot.id).is_some_and(|values| !values.is_empty()))
+            .find_map(|slot| slot.sigue.as_deref())
+    }
+
     /// The slots an answer fills besides the one asked: those the question
     /// names (`tambien`), and those any answer tells in passing (`indirecta`).
     pub fn other_slots(&mut self, tree: &Tree, node: &Node, raw: &str, common: &Common) {

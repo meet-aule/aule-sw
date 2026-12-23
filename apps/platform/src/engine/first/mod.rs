@@ -1596,7 +1596,10 @@ impl<'a> Runner<'a> {
             out.lines.push(self.line(lines));
         }
         let pet_told = self.dialogue.pet_told;
-        self.next(out, branch.and_then(|b| b.sigue.as_deref()));
+        let follows = branch
+            .and_then(|b| b.sigue.as_deref())
+            .or_else(|| self.dialogue.follows(tree, &known, &node.llena));
+        self.next(out, follows);
         if story && self.progress.phase == Phase::Rapport && self.node().is_some() && !self.dialogue.closed {
             // The next question waits for the model's one about the story,
             // and so does the pet's name said back before it.

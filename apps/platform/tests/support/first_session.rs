@@ -943,6 +943,46 @@ async fn a_long_question_with_an_options_word_is_not_about_the_options(pool: PgP
     finish(&pupil).await;
 }
 
+/// A bird any answer may tell in passing, whose slot names the question that
+/// follows it: by its turn, `leaf` would be asked first.
+fn bird_in_passing(file: &str, doc: &mut Value) {
+    if file != "rapport.json" {
+        return;
+    }
+    let option = |id: &str, word: &str| json!({"id":id,"dice":id,"significa":id,"palabras":[word],"palabras_indirectas":[word]});
+    let slots = doc["casillas"].as_array_mut().unwrap();
+    slots.push(json!({"id":"bird","tipo":"opcion","indirecta":true,"sigue":"wing","valores":[option("parrot","loro")]}));
+    slots.push(json!({"id":"leaf","tipo":"opcion","valores":[option("fern","helecho")]}));
+    slots.push(json!({"id":"wing","tipo":"opcion","valores":[option("wide","ancha")]}));
+    let nodes = doc["nodos"].as_array_mut().unwrap();
+    for (id, turn, when) in [
+        ("leaf", 2, json!({"casilla":"leaf","estado":"desconocida"})),
+        ("bird", 3, json!({"casilla":"bird","estado":"desconocida"})),
+        (
+            "wing",
+            9,
+            json!({"todas":[{"casilla":"wing","estado":"desconocida"},{"casilla":"bird","estado":"llena"}]}),
+        ),
+    ] {
+        nodes.push(
+            json!({"id":id,"llena":id,"cuando":when,"prioridad":turn,"pregunta":lines(&format!("{id}?"))}),
+        );
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_an_answer_tells_in_passing_is_asked_about_next(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, bird_in_passing).await;
+    let (pupil, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("stone?"), "{opening}");
+    let said = said_in(&pupil.says(json!({"said":"cuarzo, y tengo un loro"})).await);
+    assert!(said.ends_with("wing?"), "{said}");
+    // The question that waited keeps its turn, and the bird is not asked for.
+    let said = said_in(&pupil.says(json!({"said":"ancha"})).await);
+    assert!(said.ends_with("leaf?"), "{said}");
+    finish(&pupil).await;
+}
+
 /// `curious`, with words for a curious question asked again.
 fn curious_again(file: &str, doc: &mut Value) {
     curious(file, doc);
