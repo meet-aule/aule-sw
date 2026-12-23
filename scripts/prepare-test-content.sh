@@ -17,6 +17,9 @@ git -C "$root" archive "$revision" engine/crates/contenido/data curriculum |
 mkdir -p "$root/.test-content/fractions" "$root/.test-content/catalogs"
 cp "$staging"/engine/crates/contenido/data/*.toml "$root/.test-content/fractions/"
 cp "$staging"/curriculum/math-*.json "$root/.test-content/catalogs/"
+# The invented maps of the contract, for the board's drawings.
+mkdir -p "$root/.test-content/maps"
+cp "$root/contracts/content/examples/maps/maps.json" "$root/.test-content/maps/"
 printf '%s\n' '{"format":1,"version":"public-fixture"}' > "$root/.test-content/manifest.json"
 
 if [[ "${1:-}" == "--guides" ]]; then

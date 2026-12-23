@@ -39,7 +39,8 @@
         "definition",
         "explanation",
         "graded_group",
-        "label_image"
+        "label_image",
+        "map"
       ]
     },
     "title": {
@@ -971,9 +972,37 @@
       "maxItems": 4,
       "items": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "\\S" },
       "description": "exercise with respond: why each option is or is not right, in order, as Khan Academy's Perseus radio choices have; the last for None of the above when it is offered. Taken off the drawing; shown once the student has answered right."
+    },
+    "map": {
+      "enum": ["peru", "south_america", "world"],
+      "description": "map: the map to draw."
+    },
+    "places": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "\\S" },
+      "description": "map: cities or sites to mark, numbered in this order."
+    },
+    "route": {
+      "type": "boolean",
+      "description": "map: true joins the places in order with arrows. Only for a reviewed route."
+    },
+    "hideNames": {
+      "type": "boolean",
+      "description": "map: true leaves only the numbers, to ask which is which."
     }
   },
   "allOf": [
+    {
+      "if": { "properties": { "kind": { "const": "map" } }, "required": ["kind"] },
+      "then": {
+        "required": ["map"],
+        "propertyNames": { "enum": ["kind", "title", "map", "places", "route", "hideNames"] },
+        "dependentRequired": { "route": ["places"], "hideNames": ["places"] }
+      }
+    },
     {
       "if": { "required": ["focusHand"] },
       "then": { "properties": { "kind": { "const": "clock" } } }

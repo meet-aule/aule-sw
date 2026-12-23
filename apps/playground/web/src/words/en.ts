@@ -932,6 +932,8 @@ export default {
     board_kind_garden: "The garden",
     board_kind_graded_group: "Questions checked together",
     board_kind_label_image: "Picture to label",
+    board_kind_map: "Map",
+    board_map_borders: "With today's borders",
     board_kind_long_division: "Long division",
     board_kind_matcher: "Cards to match",
     board_kind_matrix: "Matrix to fill",

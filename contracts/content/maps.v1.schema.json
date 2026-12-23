@@ -1,0 +1,189 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://meetaule.com/contracts/content/maps.v1.schema.json",
+  "title": "The board's maps",
+  "description": "maps/maps.json of a content package: what a visual of kind map is drawn from and checked against. Longitudes and latitudes are in degrees. The maps themselves are content and live in the package; this repository has an invented one, for its tests.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "maps",
+    "places",
+    "routes",
+    "countries",
+    "outlines"
+  ],
+  "properties": {
+    "format": {
+      "const": 1
+    },
+    "maps": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "enum": [
+          "peru",
+          "south_america",
+          "world"
+        ]
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "es",
+          "en",
+          "frame",
+          "outline"
+        ],
+        "properties": {
+          "es": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32,
+            "pattern": "\\S"
+          },
+          "en": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32,
+            "pattern": "\\S"
+          },
+          "frame": {
+            "type": "array",
+            "minItems": 4,
+            "maxItems": 4,
+            "items": {
+              "type": "number"
+            },
+            "description": "West, south, east and north."
+          },
+          "outline": {
+            "type": "string",
+            "description": "The outline it is drawn from, by its name in outlines."
+          }
+        }
+      }
+    },
+    "places": {
+      "type": "array",
+      "minItems": 1,
+      "description": "The places the tutor can name. Their positions are never the model's.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "es",
+          "en",
+          "at"
+        ],
+        "properties": {
+          "es": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32,
+            "pattern": "\\S"
+          },
+          "en": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32,
+            "pattern": "\\S"
+          },
+          "at": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "number"
+            },
+            "description": "Longitude and latitude."
+          }
+        }
+      }
+    },
+    "routes": {
+      "type": "array",
+      "description": "The reviewed routes. The tutor draws no other: all of one's places, or some of them in its order. Never sent to the page.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "places",
+          "sources"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "places": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32,
+              "pattern": "\\S"
+            },
+            "description": "Spanish names in places, in order."
+          },
+          "facts": {
+            "type": "string",
+            "maxLength": 600,
+            "description": "What the tutor is told once it draws the route: dates and who led it."
+          },
+          "sources": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
+    "countries": {
+      "type": "array",
+      "description": "Spanish name, English name, longitude and latitude the name is written at, and how many degrees wide the country is; the largest first.",
+      "items": {
+        "type": "array",
+        "minItems": 5,
+        "maxItems": 5
+      }
+    },
+    "outlines": {
+      "type": "object",
+      "description": "Coasts and borders as SVG paths: x is the longitude and y the latitude, south down, in steps of grid degrees.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "grid",
+          "path"
+        ],
+        "properties": {
+          "grid": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[Mlz0-9 -]+$"
+          },
+          "highlight": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[Mlz0-9 -]+$",
+            "description": "The country drawn with a heavier line."
+          }
+        }
+      }
+    }
+  }
+}

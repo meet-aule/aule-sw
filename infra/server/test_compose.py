@@ -311,7 +311,11 @@ class TutorSlotsTests(unittest.TestCase):
     def test_both_slots_are_one_definition(self) -> None:
         # One definition for both, which only the port of the second's health check changes.
         self.assertIn("\n  agent:\n    <<: *agent\n\n", (ROOT / "compose.yaml").read_text())
-        self.assertIn('    <<: *agent\n    environment:\n      AULE_HEALTH_PORT: "8082"\n', service("agent-b"))
+        self.assertIn(
+            "    <<: *agent\n    environment:\n      <<: *agent-environment\n"
+            '      AULE_HEALTH_PORT: "8082"\n',
+            service("agent-b"),
+        )
 
 
 @unittest.skipUnless(has_compose(), "needs Docker Compose")

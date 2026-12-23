@@ -191,6 +191,11 @@ test('an exercise can offer two to four distinct answers alongside its question'
   assert.equal(validateVisual({ ...question, kind: 'code', options }), false);
 });
 
+test('the invented maps follow the format of a content package\'s maps', () => {
+  const validate = new Ajv2020({ allErrors: true, strict: true }).compile(read('content/maps.v1.schema.json'));
+  assert.ok(validate(read('content/examples/maps/maps.json')), JSON.stringify(validate.errors));
+});
+
 // What the student can tap under the tutor's question: one schema and its examples.
 const choices = schema('choices/choices.v1.schema.json');
 const validateChoices = new Ajv2020({ allErrors: true, strict: true }).compile(choices);

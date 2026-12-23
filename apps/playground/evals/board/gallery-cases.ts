@@ -5,6 +5,10 @@
 // synthetic.
 import type { Visual } from '../../web/src/board-types.ts';
 import { readFileSync } from 'node:fs';
+import { MAPS } from '../../test/support/maps.ts';
+import { setMaps } from '../../web/src/visuals/maps.ts';
+
+setMaps(MAPS);
 
 const C = <K extends Visual['kind']>(kind: K, name: string, visual: Omit<Visual<K>, 'kind'>, language?: string) =>
   ({ kind, name, visual: { kind, ...visual } as Visual<K>, language });
@@ -93,6 +97,11 @@ export const CASES = [
 
   // code
   C('code', 'python', { lines: ['total = 0', 'for n in range(1, 6):', '\ttotal = total + n', 'if total > 0:', '    print(total / 2)'] }),
+
+  // map
+  C('map', 'ruta', { title: 'Un viaje de prueba', map: 'south_america', places: ['Isla Once', 'Villa Cinco', 'Cabo Cuatro', 'Puerto Uno'], route: true }),
+  C('map', 'juntos', { map: 'peru', places: ['Puerto Uno', 'Puerto Dos', 'Bahía Tres', 'Cabo Cuatro', 'Villa Cinco', 'Monte Seis', 'Lago Siete', 'Punta Diez'] }),
+  C('map', 'mundo', { title: 'Tres ciudades', map: 'world', places: ['Ciudad Trece', 'Torre Catorce', 'Molino Quince'] }, 'en'),
 
   // contour
   C('contour', 'voz', example('contour')),

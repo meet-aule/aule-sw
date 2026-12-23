@@ -1,0 +1,7 @@
+{
+  "kind": "map",
+  "title": "¿Cuál es Monte Seis?",
+  "map": "peru",
+  "places": ["Monte Seis", "Valle Nueve", "Río Ocho"],
+  "hideNames": true
+}

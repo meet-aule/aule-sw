@@ -30,8 +30,9 @@ RULE = (
     "asking a teaching question. Follow the exercise's hint rules. Never draw its answer."
 )
 TOOL_HELP = (
-    ' Interactive example: {"kind":"board_step","change":{"action":"start_bars",'
-    '"numerator":1,"denominator":2}} draws the first row. add_bar takes the same numbers. '
+    ' Interactive example: {"kind":"board_step","change":{"action":"start_bars"}} '
+    "with the lesson's own numerator and denominator draws a fraction's first row; add_bar "
+    "takes the same fields. When no kind shows what is asked, draw nothing and explain. "
     "start_rectangle takes width and height in cm. For adjustable equal-perimeter designs use "
     '{"kind":"board_step","change":{"action":"compare_rectangles","width":7,"height":3,'
     '"unit":"cm"}} with the actual starting sides and unit. Read an unlabeled A × B as '
@@ -498,6 +499,7 @@ class View:
     exercise_options: bool = False
     counter_icons: bool = False
     method_visuals: bool = False
+    maps: bool = False
     # The families of answers on the board the screen takes («number_line.point»),
     # and what the student has answered on the drawing up, as the screen sent it:
     # read against that drawing only (``board_answers.Open.read``).
@@ -515,6 +517,7 @@ class View:
             exercise_options=result.get("exerciseOptions") is True,
             counter_icons=result.get("counterIcons") is True,
             method_visuals=result.get("methodVisuals") is True,
+            maps=result.get("maps") is True,
             answers=frozenset(name for name in taken if isinstance(name, str) and len(name) <= 64),
             labels=labels,
         )
@@ -529,6 +532,7 @@ class View:
         exercise_options: bool = False,
         counter_icons: bool = False,
         method_visuals: bool = False,
+        maps: bool = False,
         answers: frozenset[str] = frozenset(),
         labels: tuple[tuple[str, str], ...] = (),
     ) -> View | None:
@@ -570,6 +574,7 @@ class View:
             exercise_options,
             counter_icons,
             method_visuals,
+            maps,
             answers,
             answer,
         )

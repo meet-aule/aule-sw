@@ -1,0 +1,68 @@
+// The board's maps (web/src/visuals/map.ts).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import type { Visual } from "../web/src/board-types.ts";
+import { readBoardMaps } from "../src/board-maps.ts";
+import { renderVisual } from "../web/src/visuals.ts";
+import { setMaps } from "../web/src/visuals/maps.ts";
+import { MAPS } from "./support/maps.ts";
+
+setMaps(MAPS);
+
+type Map = Visual<"map">;
+const rings = (svg: string) => [...svg.matchAll(/<g data-marker="\d+"><circle cx="([^"]+)" cy="([^"]+)" r="([^"]+)"/g)].map((m) => ({ x: +m[1], y: +m[2], r: +m[3] }));
+const dots = (svg: string) => [...svg.matchAll(/<circle cx="([^"]+)" cy="([^"]+)" r="6"/g)].map((m) => ({ x: +m[1], y: +m[2] }));
+const route: Map = { kind: "map", map: "south_america", places: ["Isla Once", "Villa Cinco", "Cabo Cuatro", "Puerto Uno"], route: true };
+
+test("the page gets the maps without the reviewed routes, and none when the package has none", () => {
+  assert.deepEqual(Object.keys(MAPS).sort(), ["countries", "maps", "outlines", "places"]);
+  assert.equal(readBoardMaps(""), null);
+  assert.equal(readBoardMaps("/nowhere"), null);
+  setMaps(null);
+  assert.throws(() => renderVisual(route), /not among the maps/);
+  setMaps(MAPS);
+});
+
+test("a map puts each place where it is, north up and east to the right", () => {
+  const [north, port, south, east] = dots(renderVisual({ kind: "map", map: "peru", places: ["Valle Nueve", "Puerto Uno", "Punta Diez", "Río Ocho"] }));
+  assert.ok(north.y < port.y && port.y < south.y);
+  assert.ok(east.x > port.x && south.x > port.x);
+});
+
+test("a route joins its places in order, and only when asked for", () => {
+  const arrows = (svg: string) => svg.split('stroke-width="2.5"').length - 1;
+  assert.equal(arrows(renderVisual(route)), 3);
+  assert.equal(arrows(renderVisual({ ...route, route: undefined })), 0);
+});
+
+test("places close together keep their numbers apart, and off every dot", () => {
+  const near: Map = { kind: "map", map: "peru", places: ["Puerto Uno", "Puerto Dos", "Bahía Tres", "Cabo Cuatro", "Villa Cinco", "Monte Seis", "Lago Siete", "Punta Diez"], route: true };
+  for (const visual of [route, near, { ...near, title: "Un título largo que ocupa dos líneas de la pizarra porque lo dice todo aquí" }]) {
+    const svg = renderVisual(visual), placed = rings(svg), points = dots(svg);
+    assert.equal(placed.length, visual.places!.length);
+    placed.forEach((a, i) => {
+      placed.slice(i + 1).forEach((b) => assert.ok(Math.hypot(a.x - b.x, a.y - b.y) > a.r + b.r));
+      points.forEach((p) => assert.ok(Math.hypot(a.x - p.x, a.y - p.y) > a.r + 6));
+      assert.ok(a.x > a.r && a.x < 800 - a.r && a.y > a.r && a.y < 480 - a.r);
+    });
+  }
+});
+
+test("a map that asks which place is which names none, on the board or to a screen reader", () => {
+  const svg = renderVisual({ kind: "map", map: "peru", places: ["Monte Seis", "Punta Diez"], hideNames: true });
+  assert.doesNotMatch(svg, /Monte Seis|Punta Diez/);
+  assert.match(svg, />1</);
+  assert.match(renderVisual({ kind: "map", map: "peru", places: ["Monte Seis", "Punta Diez"] }), />1\. Monte Seis</);
+});
+
+test("a map says its borders are today's, and names places in the session's language", () => {
+  const visual: Map = { kind: "map", map: "world", places: ["City Thirteen", "Torre Catorce"] };
+  assert.match(renderVisual(visual, undefined, "es"), />1\. Ciudad Trece<.*>2\. Torre Catorce<.*>Con las fronteras de hoy</s);
+  assert.match(renderVisual(visual, undefined, "en"), />1\. City Thirteen<.*>2\. Tower Fourteen<.*>With today(?:'|&#39;)s borders</s);
+});
+
+test("a place the page does not know, or outside the map, is not drawn anywhere", () => {
+  assert.throws(() => renderVisual({ kind: "map", map: "peru", places: ["Atlántida"] }), /does not know/);
+  assert.throws(() => renderVisual({ kind: "map", map: "peru", places: ["Ciudad Trece"] }), /outside/);
+});

@@ -1570,6 +1570,10 @@ class Tutor(Agent):
                         return "This screen cannot draw that method. Use a written exercise."
                     if turn.board_help != "explain":
                         return "Keep the current drawing. The session engine owns its hints."
+                if kind == "map":
+                    turn = self._turn_answered()
+                    if not turn.view or not turn.view.maps:
+                        return "This screen cannot draw maps. Explain without one."
                 if isinstance(kind, str) and kind in arrange.KINDS:
                     # A board that takes cards arranged on it draws them; any other may not.
                     turn = self._turn_answered()
@@ -1715,6 +1719,8 @@ class Tutor(Agent):
                         return f"Drawn as {depiction.FIGURES[self._showing]}. {told}"
                     if recounted:
                         return f"Drawn as {recounted}. {told}"
+                    if facts := visuals.route_facts(raw_arguments):
+                        return f"{told} What was reviewed about this route: {facts}"
                 if told == SHOWN and "respond" in raw_arguments and self._board:
                     view = self._turn_answered().view
                     # The screen confirmed it at this revision; its answer is read against it.
