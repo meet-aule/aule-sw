@@ -1136,7 +1136,7 @@ async fn what_an_answer_tells_beside_a_question_is_heard_though_no_word_reads_it
     assert_eq!(said_in(&curious), "curiosidad | wood?");
     // So does a question about the tutor.
     let back = said_in(&says("Me gusta pescar en el río, ¿y tú tienes mascota?").await);
-    assert_eq!(back, "sobre_aule | tile?");
+    assert_eq!(back, "sobre_aule | rapport_a_t1 | tile?");
     // "No sé" beside a why skips the question, once the why is answered.
     let skipped = said_in(&says("no sé, ¿por qué me preguntas eso?").await);
     assert!(skipped.starts_with("por_que | no_importa") && !skipped.contains("tile?"), "{skipped}");
