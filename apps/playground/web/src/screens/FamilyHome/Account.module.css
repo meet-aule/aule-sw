@@ -177,6 +177,10 @@ html[data-family] [data-screen="home"] .frame {
   .student-actions .student-settings { min-width: 44px; font-size: 13px; }
   :is(.student-summaries, .student-settings) svg { display: none; }
 }
+/* A phone of 360 px has no pixel to spare for the three in one row. */
+@media (min-width: 351px) and (max-width: 389px) {
+  .student-actions .student-go svg { display: none; }
+}
 @media (max-width: 350px) {
   .student-actions .student-go { width: 100%; }
 }
