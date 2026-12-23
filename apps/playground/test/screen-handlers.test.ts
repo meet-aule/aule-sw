@@ -417,14 +417,14 @@ test("a slow start keeps the choices visible and locked until the next screen", 
   assert.equal(interview.get().current, null);
 });
 
-test("the home click prepares the thank-you and the draft is forgotten on return", async () => {
+test("the home click lets Aule ask each question in turn and the draft is forgotten on return", async () => {
   const page = family();
   await page.startStudy("s1");
   assert.equal(page.screen(), "family-about");
   assert.ok(page.needs.interview());
   assert.equal(interview.get().current?.care, "");
   for (const step of ["family-about", "family-hopes", "family-care", "home"]) page.show(step);
-  assert.deepEqual(page.state.audio, ["prepare", "drop", "stop"]);
+  assert.deepEqual(page.state.audio, ["prepare", "about", "hopes", "care", "drop", "stop"]);
   assert.equal(page.needs.interview(), false);
   assert.equal(interview.get().current, null);
 });
