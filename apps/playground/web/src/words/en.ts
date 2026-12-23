@@ -280,6 +280,7 @@ export default {
     keep_written: "It will save each conversation as text, without audio or video.",
     keep_memory: "Remember between sessions what they learn and what they like",
     keep_transcripts: "Keep a written record of each session's conversation",
+    improve: "Keep the conversations for 30 days, without their name, to improve Aule",
     keep_settings: "Optional. You can change this in Settings.",
     privacy: "Privacy policy",
     ok: "I authorise",

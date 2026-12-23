@@ -49,6 +49,8 @@ import {
   readStudents,
   removeStudent,
   saveStudent,
+  improvement,
+  improvementFrom,
   statistics,
   statisticsFrom,
   startSession,
@@ -665,9 +667,11 @@ export function createPlayground(
       if (!profile || locale === null || body.consent !== true) return json(response, 400, { error: "bad_request" });
       const choice = body.statistics === undefined ? undefined : statisticsFrom(body.statistics);
       if (choice === null || choice?.granted === false) return json(response, 400, { error: "bad_request" });
+      const improve = body.improvement === undefined ? undefined : improvementFrom(body.improvement);
+      if (improve === null || improve?.granted === false) return json(response, 400, { error: "bad_request" });
       const who = await account(settings, token);
       try {
-        return json(response, 201, await createStudent(settings, token, who.familyId, profile, locale, choice));
+        return json(response, 201, await createStudent(settings, token, who.familyId, profile, locale, choice, improve));
       } catch (error) {
         const refused = nameAnswer(error);
         if (refused) return json(response, 422, { error: refused });
@@ -703,6 +707,11 @@ export function createPlayground(
         const choice = body.statistics === undefined ? undefined : statisticsFrom(body.statistics);
         if (choice === null) return json(response, 400, { error: "bad_request" });
         return json(response, 200, await statistics(settings, token, id, choice));
+      }
+      if (path === "/api/student/improvement") {
+        const choice = body.improvement === undefined ? undefined : improvementFrom(body.improvement);
+        if (choice === null) return json(response, 400, { error: "bad_request" });
+        return json(response, 200, await improvement(settings, token, id, choice));
       }
       if (path === "/api/student/save") {
         const profile = body.scope === "preferences" ? preferencesFrom(body) : profileFrom(body);
@@ -1178,6 +1187,7 @@ export function createPlayground(
         path === "/api/student" ||
         path === "/api/student/read" ||
         path === "/api/student/statistics" ||
+        path === "/api/student/improvement" ||
         path === "/api/student/save" ||
         path === "/api/student/words" ||
         path === "/api/student/hear" ||

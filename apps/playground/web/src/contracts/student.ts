@@ -11,6 +11,9 @@ export type StatisticsChoice = { policy_version: string; locale: string } & (
   | { granted: true; sex: ReportedSex }
   | { granted: false }
 );
+// Keeping what is said for 30 days to improve Aule: an answer of its own, never part of a Student.
+export const IMPROVEMENT_POLICY = "playground-improvement-v1";
+export type ImprovementChoice = { granted: boolean; policy_version: string; locale: string };
 // Things many students like, to pick from; a family can add its own. These are
 // what is saved for each, the same in every language: the tutor reads them, and
 // a family that changes the page's language keeps what it chose.

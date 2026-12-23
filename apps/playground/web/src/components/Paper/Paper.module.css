@@ -741,6 +741,10 @@
   border-top: 1px solid var(--line);
 }
 
+.keep-note .check {
+  margin-bottom: var(--space-2);
+}
+
 .keep-note .link {
   margin-block: -4px -8px;
   font-size: inherit;
@@ -767,6 +771,10 @@
 
   .keep-note {
     padding-top: var(--space-2);
+  }
+
+  .keep-note .check {
+    margin-bottom: 0;
   }
 
   .keep-frame :local(.screenFoot) {
@@ -801,6 +809,12 @@
     justify-content: space-between;
     column-gap: var(--space-3);
     padding-top: 0;
+  }
+
+  /* Its 44 px reach into the space around it: the two actions stay above the cookie notice. */
+  .keep-note .check {
+    align-items: center;
+    margin-block: -8px;
   }
 
   .keep-note .link {

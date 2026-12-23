@@ -238,7 +238,7 @@ test("what is kept about a child is the parent's to choose: asked on a screen of
   const box = (id: string) => html.match(new RegExp(`<input[^>]*id="${id}"[^>]*>`))?.[0] ?? "";
   // Remembering between sessions and the written conversation start unticked in the editor: consent
   // is the parent's own act (Ley 29733, DS 016-2024-JUS), never one made for them.
-  for (const id of ["student-remembers", "student-transcripts"]) {
+  for (const id of ["student-remembers", "student-transcripts", "student-improve", "keep-improve"]) {
     assert.match(box(id), /type="checkbox"/, id);
     assert.doesNotMatch(box(id), /\bchecked\b/, `${id} is not ticked by default`);
   }
@@ -251,7 +251,8 @@ test("what is kept about a child is the parent's to choose: asked on a screen of
   // The optional step from #622 has one primary action, without choosing either answer for the parent.
   const keep = html.slice(html.indexOf('data-screen="p04-keep"'), html.indexOf('data-screen="family-about"'));
   assert.ok(html.indexOf('data-screen="p04"') < html.indexOf('data-screen="p04-keep"'));
-  assert.doesNotMatch(keep, /type="checkbox"|aria-pressed|aria-checked/);
+  assert.equal(keep.match(/type="checkbox"/g)?.length, 1, "only the one on improving Aule");
+  assert.doesNotMatch(keep, /aria-pressed|aria-checked/);
   const answers = [...keep.matchAll(/<button type="button" class="([^"]+)" id="(keep-yes|keep-no)"/g)].map(([, kind, id]) => [id, kind]);
   assert.deepEqual(answers, [["keep-yes", "primary"], ["keep-no", "secondary"]]);
   assert.match(keep, /href="https:\/\/meetaule\.com\/legal\/privacy"/);

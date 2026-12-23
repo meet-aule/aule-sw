@@ -1,7 +1,7 @@
 import { consent } from "../../consent.ts";
-import type { StatisticsChoice } from "../../contracts/student.ts";
+import { IMPROVEMENT_POLICY, type StatisticsChoice } from "../../contracts/student.ts";
 import { startFirst } from "../../home.ts";
-import { language, t } from "../../i18n.ts";
+import { language, locale as pageLocale, t } from "../../i18n.ts";
 import { current as currentScreen, go, landing, setAccount } from "../../screens.ts";
 import { prepareQuestions } from "../../question-voice.ts";
 import { GRADES } from "../../steps.ts";
@@ -9,7 +9,7 @@ import { call, nameAnswer, say, sessionClosed } from "../../students.ts";
 
 /** Saves the new profile after consent. A response from a form the family left cannot navigate a new visit. */
 export async function saveChild(name: string, grade: string, start: boolean, stillCurrent: () => boolean, statistics?: StatisticsChoice) {
-  const { permission, keep, locale } = consent.get();
+  const { permission, keep, improve, locale } = consent.get();
   if (permission !== "accepted" || !GRADES.includes(grade)) return;
   if (start) prepareQuestions();
   say("");
@@ -18,6 +18,8 @@ export async function saveChild(name: string, grade: string, start: boolean, sti
     made = await call("api/student", {
       consent: true,
       ...(statistics?.granted ? { statistics } : {}),
+      // Only a yes is sent: a box left alone is no answer, and nothing is kept for it.
+      ...(improve ? { improvement: { granted: true, policy_version: IMPROVEMENT_POLICY, locale: locale ?? pageLocale() } } : {}),
       // The language the guardian read it in, recorded with their answers.
       ...(locale ? { consent_locale: locale } : {}),
       name,

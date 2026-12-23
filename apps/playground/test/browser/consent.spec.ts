@@ -91,6 +91,10 @@ for (const [language, keepOnSave] of [["es", false], ["en", true]] as const) {
     await expect(no).toHaveText(language === "es" ? "Ahora no" : "Not now");
     for (const answer of [yes, no]) await expect(answer).not.toHaveAttribute("aria-pressed");
     await expect(page.locator('section[data-screen="p04-keep"]').getByRole("link")).toBeVisible();
+    const improve = page.locator("#keep-improve");
+    await expect(improve).not.toBeChecked();
+    await improve.press("Space");
+    await expect(improve).toBeChecked();
     // A first answer, then Back and the other one: the last answer is the one saved. Given once the
     // question has settled: a tap where «Autorizo» was is not taken for its first 0.6 s (D61), and a
     // phone's «Sí, guardar» or «Ahora no» sits there.
@@ -120,6 +124,8 @@ for (const [language, keepOnSave] of [["es", false], ["en", true]] as const) {
     await expect(page.locator('section[data-screen="home"]')).toBeVisible();
     expect(saved).toHaveLength(1);
     expect(saved[0]).not.toHaveProperty("statistics");
+    // The box was ticked, and «Ahora no», said first or last, is a no to it too.
+    expect(saved[0]).not.toHaveProperty("improvement");
     // One request makes the child and records the consent, in the locale of the language P04 was read in.
     expect(saved[0]).toMatchObject({
       grade: "P4", consent: true, consent_locale: language === "es" ? "es-PE" : "en-GB", remembers: keepOnSave, keeps_transcripts: keepOnSave,
@@ -131,6 +137,23 @@ for (const [language, keepOnSave] of [["es", false], ["en", true]] as const) {
     await expect(next).toBeDisabled();
   });
 }
+
+test("the box on improving Aule is sent only when the parent ticks it and saves", async ({ page }) => {
+  const saved = await openConsent(page, "es");
+  await page.locator("#consent").check();
+  await page.locator("#consent-ok").press("Enter");
+  await page.locator("#keep-improve").press("Space");
+  await page.locator("#keep-yes").press("Enter");
+  await page.locator("#child-name").fill("Luz");
+  await page.locator("#child-grade").selectOption("P4");
+  await page.locator("#child-later").click();
+  await expect(page.locator("#home-title")).toBeVisible();
+  expect(saved[0]).toMatchObject({ remembers: true, improvement: { granted: true, policy_version: "playground-improvement-v1", locale: "es-PE" } });
+  await page.locator("#add-student").click({ position: { x: 20, y: 20 } });
+  await page.locator("#consent").check();
+  await page.locator("#consent-ok").press("Enter");
+  await expect(page.locator("#keep-improve")).not.toBeChecked();
+});
 
 // #622 gave both actions a solid fill. The hierarchy must not hide the way to decline.
 test("only saving is filled, and either choice is easy to tap on a small phone", async ({ page }) => {
@@ -151,7 +174,7 @@ test("only saving is filled, and either choice is easy to tap on a small phone",
   for (const [width, height] of [[375, 667], [844, 390]] as const) {
     await page.setViewportSize({ width, height });
     await expect(notice).toBeVisible();
-    for (const control of [privacy, yes, no]) {
+    for (const control of [page.locator("label:has(#keep-improve)"), privacy, yes, no]) {
       await expect(control).not.toBeFocused();
       await expect(control).toBeInViewport({ ratio: 1 });
       // Intersection with the viewport alone misses the fixed cookie notice.

@@ -8,7 +8,7 @@ import { PlatformError, platform, type Session, type SessionSpeech } from "./ses
 import { rememberedSketch } from "./student-sketch.ts";
 import { localeOf } from "../web/src/i18n.ts";
 import {
-  STATISTICS_POLICY, type StatisticsChoice,
+  IMPROVEMENT_POLICY, STATISTICS_POLICY, type ImprovementChoice, type StatisticsChoice,
   INTERESTS, MAX_INTERESTS, GRADES, TONES, MASCOTS, SUBJECTS, OBJECTIVE_KINDS, RELATIONSHIPS, END_REASONS, FIRST_MEETING,
   type Student, type Profile, type Grade, type Subject, type Objective, type Experiment, type SchoolMethods, type Mascot, type Known, type SessionFacts, type SummaryPage,
 } from "../web/src/contracts/student.ts";
@@ -168,6 +168,23 @@ export function statisticsFrom(value: unknown): StatisticsChoice | null {
   if (granted === false && sex === undefined) return { granted, locale, policy_version };
   if (granted === true && policy_version === STATISTICS_POLICY && (sex === "female" || sex === "male")) return { granted, sex, locale, policy_version };
   return null;
+}
+
+/** A guardian's answer on keeping what is said to improve Aule. A yes is only to the text the page shows. */
+export function improvementFrom(value: unknown): ImprovementChoice | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const { granted, locale, policy_version } = value as Record<string, unknown>;
+  if (!consentLocaleFrom(locale) || typeof locale !== "string" || typeof policy_version !== "string") return null;
+  if (typeof granted !== "boolean" || !/^playground-improvement-v[0-9]{1,8}$/.test(policy_version)) return null;
+  return granted && policy_version !== IMPROVEMENT_POLICY ? null : { granted, locale, policy_version };
+}
+
+export async function improvement(settings: Settings, token: string, id: string, choice?: ImprovementChoice) {
+  const data = await platform(settings, `${pathOf(id)}/improvement`, choice, token, choice ? "PUT" : undefined) as Record<string, unknown>;
+  if (typeof data?.granted !== "boolean" || (choice && data.granted !== choice.granted)) {
+    throw new PlatformError("the improvement choice was not confirmed");
+  }
+  return { granted: data.granted };
 }
 
 export async function statistics(settings: Settings, token: string, id: string, choice?: StatisticsChoice) {
@@ -341,6 +358,7 @@ export async function createStudent(
   profile: GradedProfile,
   locale?: string,
   statistics?: StatisticsChoice,
+  improvement?: ImprovementChoice,
 ): Promise<{ id: string; name: string }> {
   const created = (await platform(
     settings,
@@ -351,6 +369,7 @@ export async function createStudent(
       consents: {
         voice: true,
         ...(statistics ? { statistics } : {}),
+        ...(improvement ? { improvement } : {}),
         ...(profile.remembers === undefined ? {} : { memory: profile.remembers }),
         ...(profile.keepsTranscripts === undefined ? {} : { transcripts: profile.keepsTranscripts }),
         policy_version: POLICY_VERSION,

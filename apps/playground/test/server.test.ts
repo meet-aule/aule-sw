@@ -508,11 +508,11 @@ test("a new student's consents go with the locale the guardian read them in: one
     readSettings({ ...COMPLETE, AULE_PLATFORM_URL: `http://127.0.0.1:${(platform.address() as AddressInfo).port}`, AULE_ADMIN_TOKEN: "admin-token" }),
   );
   await new Promise<void>((resolve) => linked.listen(0, "127.0.0.1", resolve));
-  const create = (consentLocale: unknown, statistics?: unknown) =>
+  const create = (consentLocale: unknown, statistics?: unknown, improvement?: unknown) =>
     fetch(`http://127.0.0.1:${(linked.address() as AddressInfo).port}/playground/api/student`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: `aule_guardian=${"ef".repeat(32)}` },
-      body: JSON.stringify({ consent: true, name: "Mati", grade: "P3", remembers: false, keeps_transcripts: false, consent_locale: consentLocale, statistics }),
+      body: JSON.stringify({ consent: true, name: "Mati", grade: "P3", remembers: false, keeps_transcripts: false, consent_locale: consentLocale, statistics, improvement }),
     });
   try {
     // As P04 was read: Spanish or English. Sent by no page, the platform records its own (es-PE).
@@ -531,6 +531,15 @@ test("a new student's consents go with the locale the guardian read them in: one
     assert.deepEqual(made, []);
     assert.equal((await create("es-PE", statistics)).status, 201);
     assert.deepEqual(made, [{ voice: true, memory: false, transcripts: false, policy_version: "playground-2026-12-v9", locale: "es-PE", statistics }]);
+    // Keeping what is said to improve Aule: only a yes to the text shown.
+    made.length = 0;
+    const improvement = { granted: true, policy_version: "playground-improvement-v1", locale: "es-PE" };
+    for (const change of [{ granted: false }, { granted: 1 }, { locale: "es" }, { policy_version: "playground-improvement-v0" }]) {
+      assert.equal((await create("es-PE", undefined, { ...improvement, ...change })).status, 400);
+    }
+    assert.deepEqual(made, []);
+    assert.equal((await create("es-PE", undefined, improvement)).status, 201);
+    assert.deepEqual(made, [{ voice: true, memory: false, transcripts: false, policy_version: "playground-2026-12-v9", locale: "es-PE", improvement }]);
   } finally {
     linked.close();
     platform.close();

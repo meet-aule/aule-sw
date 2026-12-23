@@ -36,7 +36,7 @@ onAccount((account) => {
   const was = signedIn;
   signedIn = account.signed_in === true;
   if (was === undefined) keepInTab(consent, window, signedIn);
-  if (signedIn && consent.get().begunSignedOut) consent.set({ begunSignedOut: false, keep: null });
+  if (signedIn && consent.get().begunSignedOut) consent.set({ begunSignedOut: false, keep: null, improve: false });
   if (!signedIn && was) drop();
 });
 // Back at the family's students, adding a child or an interview is over: the

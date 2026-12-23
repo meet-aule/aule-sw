@@ -105,6 +105,12 @@ export function StudentEditor() {
                   <span className="box" aria-hidden="true"></span>
                   <span data-i18n="consent.keep_transcripts">{t("consent.keep_transcripts")}</span>
                 </label>
+                {/* Shown once its answer has been read (students.ts). */}
+                <label className="check" id="student-improve-row" hidden>
+                  <input id="student-improve" type="checkbox" />
+                  <span className="box" aria-hidden="true"></span>
+                  <span data-i18n="consent.improve">{t("consent.improve")}</span>
+                </label>
                 <p className="small-help" data-i18n="editor.kept_note">{t("editor.kept_note")}</p>
               </fieldset>
               {/* What is kept about a student who already has sessions, to read and to prune. */}
