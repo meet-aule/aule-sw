@@ -179,9 +179,12 @@ pub async fn housekeeping(state: &AppState) -> Result<(), DbErr> {
         sessions::end_session(db, session_id, "device_offline").await?;
     }
 
+    crate::improvement::hide_names(db, UNREVIEWED_TRANSCRIPT_HOURS).await?;
+
     // What the student said, the turns and what went into the session engine,
-    // goes after its time.
-    for table in ["session_turns", "session_engine_inputs"] {
+    // goes after its time. Only the turns are kept longer to improve.
+    for (table, longer) in [("session_turns", "sessions.kept_to_improve"), ("session_engine_inputs", "false")]
+    {
         let deleted = db
             .execute_raw(Statement::from_sql_and_values(
                 DbBackend::Postgres,
@@ -189,9 +192,14 @@ pub async fn housekeeping(state: &AppState) -> Result<(), DbErr> {
                     "delete from {table} using sessions
                      where {table}.session_id = sessions.id and sessions.status = 'ended'
                        and sessions.ended_at < now() - make_interval(hours =>
-                           case when sessions.keep_transcript then $1 else $2 end)"
+                           case when sessions.keep_transcript and {longer} then $3
+                                when sessions.keep_transcript then $1 else $2 end)"
                 ),
-                [(state.config.transcript_hours as i32).into(), UNREVIEWED_TRANSCRIPT_HOURS.into()],
+                [
+                    (state.config.transcript_hours as i32).into(),
+                    UNREVIEWED_TRANSCRIPT_HOURS.into(),
+                    (crate::improvement::HOURS as i32).into(),
+                ],
             ))
             .await?
             .rows_affected();

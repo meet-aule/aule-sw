@@ -359,6 +359,25 @@ The app appends proof of grants and withdrawals to `statistics_consents`,
 without the answer. The original consent table has a frozen SQL check for
 the three tutoring purposes. The tutor and roster have no statistics field.
 
+### Kept to improve
+
+What is said in a session is kept for 30 days (`improvement::HOURS`), to find
+errors and teach better, only where a guardian said yes to exactly that. It is
+an answer of its own: `GET` and `PUT /v1/children/{id}/improvement`, or
+`consents.improvement` when creating a child, with
+`{"granted":true,"locale":"es-PE","policy_version":"playground-improvement-v1"}`.
+Each answer is a row of `improvement_consents`, and the last one counts. The
+team's own test families (the ones no quota counts) are kept without asking,
+until a guardian there says no. An experiment is never kept for this: others of
+the family may speak in one.
+
+The student's name is replaced by `***` in the turns once the review has read
+them, or 2 hours after the session. Other names stay, so the text is not
+anonymous. Taking the answer back deletes the turns of ended sessions at once,
+and so do taking back `transcripts`, `olvidar` and an erasure. What went into
+the session engine keeps its usual time. No route returns the text, and no
+model is trained with it.
+
 ### Optional skill practice
 
 `AULE_SKILL_PRACTICE=1` lets the platform offer a short practice sequence

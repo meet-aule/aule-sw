@@ -2623,6 +2623,80 @@ async fn learning_statistics_are_optional_private_and_withdrawable(pool: PgPool)
     assert_eq!(app.count("select count(*) from statistics_consents where not granted").await, 1);
 }
 
+#[sqlx::test(migrations = false)]
+async fn words_are_kept_to_improve_only_with_a_yes_and_without_the_name(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let mut app = app(pool);
+    Arc::make_mut(&mut app.state.config).developer_emails = vec!["tester@example.org".into()];
+    app.router = http::router(app.state.clone());
+    let turns = "select count(*) from session_turns";
+    let choice = |granted: bool| json!({"granted":granted,"policy_version":"playground-improvement-v1","locale":"es-PE"});
+    // A session with the student's name in it, that ended these hours ago.
+    let held = async |child: &str, hours: i32| {
+        let (session, token) = app.session(child).await;
+        let said = json!({"turns":[{"seq":0,"role":"child","content":"Soy ZÓE, no Zoelia"}]});
+        let (status, _) = app.call(Method::POST, "/v1/agent/session/turns", Some(&token), Some(said)).await;
+        assert_eq!(status, StatusCode::OK);
+        sqlx::query(
+            "update sessions set status='ended', ended_at=now()-make_interval(hours => $2) where id::text=$1",
+        )
+        .bind(&session)
+        .bind(hours)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+        aule_platform::jobs::housekeeping(&app.state).await.unwrap();
+    };
+    let named = async |child: &str| {
+        sqlx::query("update children set nickname='Zoe' where id::text=$1")
+            .bind(child)
+            .execute(&app.state.pool)
+            .await
+            .unwrap();
+    };
+
+    let (guardian, child) = family_ready(&app, "family@example.org").await;
+    let (other, _) = family_ready(&app, "other@example.org").await;
+    named(&child).await;
+    let path = format!("/v1/children/{child}/improvement");
+    let set = async |token: &str, body: Value| app.call(Method::PUT, &path, Some(token), Some(body)).await;
+
+    // Never answered, and only transcripts: the usual times.
+    assert_eq!(app.call(Method::GET, &path, Some(&guardian), None).await.1, json!({"granted":false}));
+    app.consent(&child, "transcripts", true).await;
+    held(&child, 25).await;
+    assert_eq!(app.count(turns).await, 0);
+    app.consent(&child, "transcripts", false).await;
+
+    assert_eq!(set(&other, choice(true)).await.0, StatusCode::NOT_FOUND);
+    let mut unknown = choice(true);
+    unknown["policy_version"] = json!(POLICY);
+    assert_eq!(set(&guardian, unknown).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(set(&guardian, choice(true)).await.0, StatusCode::OK);
+    held(&child, 700).await;
+    let kept: String =
+        sqlx::query_scalar("select content from session_turns").fetch_one(&app.state.pool).await.unwrap();
+    assert_eq!(kept, "Soy ***, no Zoelia");
+    held(&child, 721).await;
+    assert_eq!(app.count(turns).await, 1, "only the one past its time goes");
+
+    assert_eq!(set(&guardian, choice(false)).await.0, StatusCode::OK);
+    assert_eq!(app.count(turns).await, 0);
+    held(&child, 3).await;
+    assert_eq!(app.count(turns).await, 0);
+    assert_eq!(app.count("select count(*) from improvement_consents").await, 2);
+
+    // The team's own families are kept without asking, until they say no.
+    let (tester, child) = family_ready(&app, "tester@example.org").await;
+    held(&child, 700).await;
+    assert_eq!(app.count(turns).await, 1);
+    let path = format!("/v1/children/{child}/improvement");
+    assert_eq!(app.call(Method::GET, &path, Some(&tester), None).await.1, json!({"granted":true}));
+    assert_eq!(app.call(Method::PUT, &path, Some(&tester), Some(choice(false))).await.0, StatusCode::OK);
+    held(&child, 3).await;
+    assert_eq!(app.count(turns).await, 0);
+}
+
 /// A consent record as it is kept: purpose, answer, policy, locale, source and guardian.
 type Answered = (String, bool, String, String, String, Option<String>);
 
