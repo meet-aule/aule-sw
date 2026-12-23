@@ -499,11 +499,14 @@ def test_the_numbers_said_in_one_word_are_listed_without_the_articles():
         # The same one said in another way.
         ("¿Cuánto es 7 por 8, o sea, 8 por 7?", "es", "7 × 8"),
         ("What is 3 times 4, that is, 4 plus 4 plus 4?", "en", "3 × 4"),
+        ("¿Cuánto es 7 por 8 si a 49 le sumas 7 más?", "es", "7 × 8"),
         # Two of them, or one of its own on what was said before.
         ("¿Cuál es mayor, 7 por 8 o 6 por 9?", "es", None),
         ("¿Cuánto es la mitad de la mitad de 120?", "es", None),
         ("¿Qué número falta: 25 más 17 es igual a 17 más cuánto?", "es", None),
         ("¿17 más cuánto es igual a 25 más 17?", "es", None),
+        ("25 más 17 es igual a 17 más un número. ¿Cuál es ese número?", "es", None),
+        ("Veinte menos tres equis es menor que ocho más equis. ¿Cuál cumple?", "es", None),
         ("Primero 40 por 7 y luego 3 por 7. ¿Cuánto te da?", "es", None),
         ("Siete por ocho. ¿Cuánto es eso por dos?", "es", None),
         ("Tienes 5 más 3. ¿Cuántos más necesitas para 10?", "es", None),

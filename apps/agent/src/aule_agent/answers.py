@@ -868,6 +868,7 @@ _SENTENCES_BEFORE = re.compile(r"[^.!?¡¿:]+")
 # question itself: before it, "da" gives a result.
 _ASKS = frozenset("cuanto cuanta cuantos cuantas cual what whats how".split())
 _ASKS_AN_AMOUNT = _ASKS | {"da", "makes"}
+_UNKNOWN = _ASKS | frozenset("que un una algo otro otra some a x equis n".split())
 _HOW_MANY = frozenset("cuantos cuantas many".split())
 _MORE = frozenset("+ - more less fewer".split())
 # "Dividido entre", "multiplied by": the second word adds nothing.
@@ -962,7 +963,7 @@ def _named(pieces: list[Fraction | str]) -> tuple[str, list[Fraction]] | None:
     for first, last in reversed(others):
         if value(_written(pieces[first:last])) in (value(expression), *pieces[last:]):
             del rest[first - end : last - end]
-    if _operates(pieces[:start]) or _operates(rest):
+    if _operates(pieces[:start]) or _operates_on(rest):
         return None
     return expression, [one for one in pieces[start:end] if isinstance(one, Fraction)]
 
@@ -974,6 +975,15 @@ def _operates(pieces: list[Fraction | str]) -> bool:
         (one in _SIGNS_READ and isinstance(other, Fraction))
         or (other in _SIGNS_READ and isinstance(one, Fraction))
         for one, other in pairwise(pieces)
+    )
+
+
+def _operates_on(pieces: list[Fraction | str]) -> bool:
+    """Whether what follows a computation holds another operation: "por 2", "17
+    más cuánto". Not "si a 49 le sumas 7 más", a way to work out that one."""
+    return any(
+        sign in _SIGNS_READ and (isinstance(other, Fraction) or other in _UNKNOWN)
+        for sign, other in pairwise(pieces)
     )
 
 

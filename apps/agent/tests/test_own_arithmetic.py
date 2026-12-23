@@ -11,6 +11,7 @@ not add 1440 and 252.
 
 import json
 import logging
+import time
 
 import pytest
 from livekit.agents import AgentSession, llm
@@ -507,15 +508,25 @@ def test_a_result_they_put_right_in_the_same_turn_is_no_mistake(words, language)
     assert facts(words, language=language) == [("8 × 7", "56", True)]
 
 
-def test_of_a_number_they_change_only_the_last_one_is_theirs():
-    # The right one changed for a wrong one, on its own too.
-    assert facts("8 por 7 son 56, no, 54") == [("8 × 7", "54", False)]
-    assert facts("8 por 7 son 56, digo, 8 por 7 son 54") == [("8 × 7", "54", False)]
+def test_a_right_result_they_change_for_another_is_not_told_as_right():
     asked = "¿Cuánto es 8 por 7?"
+    assert facts("8 por 7 son 56, no, 54") == []
     assert facts("56, no, 54", tutors=[asked], last=asked) == []
     assert facts("54, no, 56", tutors=[asked], last=asked) == [("8 × 7", "56", True)]
-    # Changed for the whole part or for a rounding, neither of which is a mistake.
+    assert facts("8 por 7 son 56, digo, 8 por 7 son 54") == [("8 × 7", "54", False)]
+    # What counts something else takes the place of nothing.
+    assert facts("8 por 7 son 56. Espera, 12 cajas") == [("8 × 7", "56", True)]
+    # Changed for the whole part, for a rounding or in words: nothing to tell.
     assert facts("10 entre 3 son 4, no, 3") == facts("10 : 3 = 4, no, 3.33") == []
+    assert facts("8 por 7 son 54, no, cincuenta y seis") == []
+
+
+@pytest.mark.parametrize("again", [", no", " ay no,", " espera no", " 54, no,"])
+def test_a_change_of_mind_that_goes_on_and_on_is_read_at_once(again):
+    # Read with one pattern, twenty of them held the event loop for seconds.
+    started = time.perf_counter()
+    assert facts(f"8 por 7 son 54{again * 500} x 57") == facts(f"8 por 7 son 54{again} x 57")
+    assert time.perf_counter() - started < 1
 
 
 @pytest.mark.parametrize(
@@ -526,6 +537,8 @@ def test_of_a_number_they_change_only_the_last_one_is_theirs():
         "2 por 3 son 5. Son 6 cajas",
         "2 x 3 = 5\n6",
         "2 por 3 son 5, no 6",
+        "2 por 3 son 5, ¿no? Son 6",
+        "2 por 3 son 5\n3 por 2 son 6",
         "2 por 3 son 5 pero mi hermana dice que 2 por 3 son 6",
     ],
 )
@@ -558,7 +571,8 @@ def test_each_line_is_read_on_its_own():
     # The number of the next exercise is no result of the one before.
     assert facts("1) 7 x 36 =\n2) 40 x 36 =") == []
     # But for a result under its operation, which is read as its result.
-    assert facts("7 x 36\n= 250") == facts("7 x 36 =\n250") == [("7 × 36", "250", False)]
+    for written in ("7 x 36\n= 250", "7 x 36 =\n250", "7 por 36 son\n250", "7 x\n36 = 250"):
+        assert facts(written) == [("7 × 36", "250", False)]
     assert facts("252", tutors=["7 x 36\n= 252"], last="7 x 36\n= 252") == []
 
 
