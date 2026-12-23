@@ -288,6 +288,38 @@ impl<'a> Runner<'a> {
         self.next(out, None);
     }
 
+    /// Whether an answer asks what the pending question of an interview, or
+    /// a word of it, is ("¿qué es una pista?", "¿y eso qué es?"): a question
+    /// that begins with words of the reader `que_es`, optional in a program,
+    /// and goes on with words of the question and its options alone. A
+    /// question about anything else is a curious one, like any other.
+    fn asks_what_it_is(&self, raw: &str) -> bool {
+        let Some(node) = self.node().filter(|_| !self.dialogue.paused) else {
+            return false;
+        };
+        let band = &self.progress.band;
+        let options = for_age(&node.opciones, band).into_iter().flatten().map(|option| &option.texto);
+        let heard: Vec<String> = [Some(&node.pregunta), node.repregunta.as_ref()]
+            .into_iter()
+            .flatten()
+            .filter_map(|lines| for_age(lines, band))
+            .flatten()
+            .chain(options)
+            .flat_map(|line| normalizar(line).split_whitespace().map(str::to_string).collect::<Vec<_>>())
+            .collect();
+        dialogue::asked(raw).iter().any(|question| {
+            let question = normalizar(question);
+            let words: Vec<&str> = question.split_whitespace().collect();
+            self.program.common.readers("que_es").iter().any(|phrase| {
+                let phrase = normalizar(phrase);
+                let phrase: Vec<&str> = phrase.split_whitespace().collect();
+                !phrase.is_empty()
+                    && words.starts_with(&phrase)
+                    && words[phrase.len()..].iter().all(|word| heard.iter().any(|said| said == word))
+            })
+        })
+    }
+
     /// The pending question in other words, with what it is about, for a
     /// student who did not understand it (`aclaracion`); a second time it
     /// is left for later.
@@ -756,6 +788,9 @@ impl<'a> Runner<'a> {
             (raw.contains(['?', '¿']) && common.whole(&normalizar(&dialogue::statement(raw)), "aclarar"))
                 .then_some("aclarar")
         });
+        // So does a question about a word of the pending question ("no sé
+        // cuál es una pista, ¿qué es?"): naming an option on the way chooses none.
+        let intent = intent.or_else(|| self.asks_what_it_is(raw).then_some("aclarar"));
         // An answer to the model's question about a story, when it is one.
         let story = std::mem::take(&mut self.dialogue.following_up);
         if self.dialogue.closed {
