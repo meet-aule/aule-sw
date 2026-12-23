@@ -134,6 +134,10 @@ class Settings:
     # names the variable and never shows its value.
     posthog_problem: str | None = None
     krisp_noise_cancellation: bool = False
+    # Whether AssemblyAI is also reached through LiveKit Inference when Aule's
+    # own account with it does not answer (``providers``). Same models, voices
+    # and provider, billed to the LiveKit project.
+    speech_backup: bool = False
     assemblyai_voice_es: str | None = None
 
     @property
@@ -187,6 +191,17 @@ class Settings:
         for name in dict.fromkeys(required):
             if not get(name):
                 problems.append(f"{name} is not set")
+
+        speech_backup = get("AULE_SPEECH_BACKUP").lower()
+        if speech_backup not in ("", "livekit"):
+            problems.append("AULE_SPEECH_BACKUP must be livekit or left out")
+        elif speech_backup:
+            try:
+                host = (urlsplit(get("LIVEKIT_URL")).hostname or "").rstrip(".")
+            except ValueError:
+                host = ""  # ``dispatch_key`` has said what is wrong with it
+            if not host.endswith(".livekit.cloud"):
+                problems.append("AULE_SPEECH_BACKUP=livekit requires a LiveKit Cloud LIVEKIT_URL")
 
         # A gate key is sent in a header; one with a space or a line break in it
         # is a paste error that would only show up as a gate that never answers.
@@ -248,6 +263,7 @@ class Settings:
             push_to_talk=push_to_talk,
             krisp_noise_cancellation=get("AULE_KRISP_NOISE_CANCELLATION").lower()
             in ("1", "true", "yes", "on"),
+            speech_backup=speech_backup == "livekit",
             break_minutes=break_minutes,
             notes_after_history=notes_after_history,
             early_reply=early_reply,
