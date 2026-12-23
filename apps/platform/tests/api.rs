@@ -4711,7 +4711,8 @@ async fn a_device_is_linked_by_its_code_and_its_key_and_then_starts_sessions(poo
 #[sqlx::test(migrations = false)]
 async fn a_device_signs_its_session_with_the_clock_check_in_gave_it(pool: PgPool) {
     aule_platform::migrate(&pool).await.unwrap();
-    let app = app(pool);
+    let recipient = "equipo@test.invalid";
+    let app = team_app(pool, &[recipient]);
     assert_eq!(app.state.config.timezone_offset_minutes, -300);
     let key = [9u8; 32];
     let devices =
@@ -4725,14 +4726,14 @@ async fn a_device_signs_its_session_with_the_clock_check_in_gave_it(pool: PgPool
     let activation =
         json!({ "serial_number": "CAP-0002", "challenge": challenge, "hmac": sign(&key, &challenge) });
     assert_eq!(app.call(Method::POST, "/ota/activate", None, Some(activation)).await.0, StatusCode::ACCEPTED);
-    let ana = app.sign_in("ana@example.org", "Ana").await;
-    let (_, me) = app.call(Method::GET, "/v1/me", Some(&ana), None).await;
+    let guardian = app.sign_in("fixture+device@meetaule.com", "Synthetic fixture").await;
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&guardian), None).await;
     let child = app.child_of(me["family_id"].as_str().unwrap()).await;
-    assert_eq!(claim(&app, &ana, &code, Some(&child)).await.0, StatusCode::OK);
+    assert_eq!(claim(&app, &guardian, &code, Some(&child)).await.0, StatusCode::OK);
     app.call(
         Method::POST,
         &format!("/v1/children/{child}/consents"),
-        Some(&ana),
+        Some(&guardian),
         Some(json!({ "purpose": "voice", "granted": true, "policy_version": POLICY })),
     )
     .await;
@@ -4749,6 +4750,27 @@ async fn a_device_signs_its_session_with_the_clock_check_in_gave_it(pool: PgPool
     });
     let (status, session) = app.call(Method::POST, "/ota/session", None, Some(signed)).await;
     assert_eq!(status, StatusCode::CREATED, "{session}");
+
+    // A linked device opens its own session, even in a family with an Aule account.
+    let id: uuid::Uuid = session["session_id"].as_str().unwrap().parse().unwrap();
+    let origin: Option<bool> = sqlx::query_scalar("select internal_test from sessions where id = $1")
+        .bind(id)
+        .fetch_one(&app.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(origin, None);
+    let dispatch = app.dispatched(&session);
+    let agent = dispatch["platform_token"].as_str().unwrap();
+    assert_eq!(
+        flagged(&app, agent, "physical_safety", "adult_help", &["harm_disclosure"]).await,
+        StatusCode::NO_CONTENT
+    );
+    app.deliver_events().await;
+    let mails = mailed_to(&app, recipient);
+    assert_eq!(mails.len(), 1);
+    let (subject, body) = &mails[0];
+    assert_eq!(subject, "Aule [SAFEGUARDING]: a flag in a child's session needs a person today");
+    assert!(body.contains("Flag: harm_disclosure (") && body.contains(&format!("Session: {id}")));
 }
 
 /// A schema of the device routes, from `contracts/device/`.
@@ -5108,6 +5130,46 @@ async fn the_account_that_opens_a_session_controls_only_the_team_mail_priority(p
     }
     assert_eq!(app.count("select count(*) from team_alerts where mailed_at is not null").await, 3);
     assert_eq!(app.count("select count(*) from notices").await, 3);
+}
+
+#[sqlx::test(migrations = false)]
+async fn harm_disclosed_in_an_internal_session_is_recorded_and_mailed_to_the_other_team_members(
+    pool: PgPool,
+) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let guardian = "fixture+disclosure@meetaule.com";
+    let recipient = "equipo@test.invalid";
+    let mut app = team_app(pool, &[guardian, recipient]);
+    Arc::make_mut(&mut app.state.config).free_access = true;
+    app.router = http::router(app.state.clone());
+    let (account, child) = family_ready(&app, guardian).await;
+    let (status, session) = start_child_session(&app, &account, &child).await;
+    assert_eq!(status, StatusCode::CREATED, "{session}");
+    let id: uuid::Uuid = session["session_id"].as_str().unwrap().parse().unwrap();
+    let dispatch = app.dispatched(&session);
+    let agent = dispatch["platform_token"].as_str().unwrap();
+
+    app.mail.sent.lock().unwrap().clear();
+    assert_eq!(
+        flagged(&app, agent, "physical_safety", "adult_help", &["harm_disclosure"]).await,
+        StatusCode::NO_CONTENT
+    );
+    app.deliver_events().await;
+
+    let recorded: (String, bool) =
+        sqlx::query_as("select topic, mailed_at is not null from team_alerts where session_id = $1")
+            .bind(id)
+            .fetch_one(&app.state.pool)
+            .await
+            .unwrap();
+    assert_eq!(recorded, ("harm_disclosure".into(), true));
+    let mails = mailed_to(&app, recipient);
+    assert_eq!(mails.len(), 1);
+    let (subject, body) = &mails[0];
+    assert_eq!(subject, "Aule [INTERNAL TEST]: tutoring check recorded");
+    assert!(body.contains(&format!("Session: {id}")));
+    assert!(mailed_to(&app, guardian).is_empty());
+    assert_eq!(app.count("select count(*) from notices").await, 0);
 }
 
 #[sqlx::test(migrations = false)]
