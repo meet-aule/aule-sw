@@ -49,3 +49,25 @@ export async function speechPass(key: string): Promise<string> {
   if (typeof token !== "string" || !token) throw new Error("the speech provider gave no pass");
   return token;
 }
+
+const HEARS_MS = 5 * 60_000;
+const DEAF_MS = 60_000;
+
+/**
+ * Whether the provider gives passes now, so that the page offers the microphone
+ * only where an answer would be heard: without balance it refuses every one.
+ * What it said holds for some minutes, or one when it refused.
+ */
+export function hearing(key: string, now: () => number = Date.now) {
+  let known: { until: number; hears: Promise<boolean> } | null = null;
+  const keep = (hears: Promise<boolean>) => {
+    const entry = { until: now() + HEARS_MS, hears };
+    known = entry;
+    void hears.then((yes) => { if (!yes) entry.until = Math.min(entry.until, now() + DEAF_MS); });
+    return hears;
+  };
+  return {
+    hears: () => (!key ? Promise.resolve(false) : known && now() < known.until ? known.hears : keep(speechPass(key).then(() => true, () => false))),
+    refused: () => { void keep(Promise.resolve(false)); },
+  };
+}
