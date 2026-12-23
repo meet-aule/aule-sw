@@ -589,7 +589,7 @@ html[data-screen="billing"] .frame { width: min(100%, 880px); }
 #billing-total strong { font-weight: 600; }
 #billing-terms { text-align: center; }
 #billing-terms a { color: var(--ink); text-underline-offset: 3px; }
-#billing-refresh, #billing-cancel { min-height: 44px; }
+#billing-cancel { min-height: 44px; }
 #billing-devices, #billing-history { margin: 0; list-style: none; }
 #billing-panel :is(#billing-devices, #billing-history) { padding: 0; }
 #billing-panel ul:empty { display: none; }

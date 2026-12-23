@@ -32,7 +32,7 @@ its account (`?page=account`) in a sidebar headed by Aule's logo
 (`web/src/components/FamilySidebar`, `web/src/family-navigation.ts`; FIGMA.md
 D56). The links are addresses: a reload stays on the page, and a link opened
 signed out leads there after the sign-in. `?billing=return`, where a payment
-comes back, opens billing and asks the provider once. «Ayuda» opens the
+comes back, opens billing, which asks the provider each time it opens. «Ayuda» opens the
 guides' index in the page's language. Each card has a handwritten name and actions for starting,
 summaries and settings. On each visit the heading follows the local clock,
 the weekday and a few special dates. An open session takes priority.
@@ -417,7 +417,7 @@ Guidelines, 3.1.1). So a page the family app opens shows no web checkout:
   app opens the system's browser, whose user agent it cannot mark: that is why
   it is a query and not a user-agent token.
 - **What the page leaves out.** «Mi plan y mis pagos» shows the plan and its
-  payments but no plans to buy, no Mercado Pago and no «¿Ya pagaste?»; a payment
+  payments but no plans to buy and no Mercado Pago; a payment
   still pending says so without sending anyone to Mercado Pago. The plan's
   words for an ended trial, and the refusals `trial_used` and `trial_over`, say
   what happened without the web's price or «Pagos» (`steps.ts`

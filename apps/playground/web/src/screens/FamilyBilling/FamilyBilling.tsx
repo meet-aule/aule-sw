@@ -72,7 +72,6 @@ export function FamilyBilling() {
               </p>
             </div>
           </div>
-          <button className="link" type="button" id="billing-refresh" data-i18n="billing.refresh">{t("billing.refresh")}</button>
           <ul id="billing-devices"></ul>
           <h3 id="billing-history-title" hidden data-i18n="billing.history">{t("billing.history")}</h3>
           <ul id="billing-history" aria-labelledby="billing-history-title"></ul>

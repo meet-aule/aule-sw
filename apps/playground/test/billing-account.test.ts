@@ -40,7 +40,7 @@ function page(plan?: Plan, { search = "", cookie = "" } = {}) {
     if (!fields.has(id)) fields.set(id, element());
     return fields.get(id)!;
   };
-  const buttons = ["billing-subscribe", "billing-refresh", "billing-cancel"].map($);
+  const buttons = ["billing-subscribe", "billing-cancel"].map($);
   Object.assign($("billing-card"), { content: { firstElementChild: { cloneNode(): Card {
     const parts = new Map<string, ReturnType<typeof element>>();
     return { querySelector(selector: string) {
@@ -60,9 +60,11 @@ function page(plan?: Plan, { search = "", cookie = "" } = {}) {
   const redirects: string[] = [];
   // The tab's address and cookies, read as in-app.js reads a browser's.
   const location = { search };
-  const document = { createElement: element, cookie };
+  let seen: Listener = () => assert.fail("billing.js does not ask again as its tab shows");
+  const document = { createElement: element, cookie, visibilityState: "visible",
+    addEventListener(name: string, handler: Listener) { if (name === "visibilitychange") seen = handler; } };
   const context = {
-    $, current: () => showing, getAccount: () => account, onAccount: (watch: typeof accountChanged) => { accountChanged = watch; },
+    $, current: () => showing, getAccount: () => account, setAccount: (next: Account) => { account = next; accountChanged(next); }, onAccount: (watch: typeof accountChanged) => { accountChanged = watch; },
     onShow(screen: string, handler: () => void) { if (screen === "billing") shown = handler; },
     onHide(screen: string, handler: () => void) { if (screen === "billing") hidden = handler; },
     onLanguage() {}, language: () => "es", locale: () => "es-PE", t: (key: string, values?: Parameters<typeof wordsIn>[2]) => wordsIn("es", key, values), planLine, tierWords,
@@ -83,7 +85,9 @@ function page(plan?: Plan, { search = "", cookie = "" } = {}) {
   // The family opens «Pagos», and leaves it for another of its screens.
   function openPanel() { showing = "billing"; shown(); }
   function leavePage() { hidden(); showing = "home"; }
-  return { $, calls, redirects, signIn, signOut, openPanel, leavePage };
+  // The family comes back to the tab.
+  const comeBack = () => seen();
+  return { $, calls, redirects, signIn, signOut, openPanel, leavePage, comeBack };
 }
 
 const previous: Billing = {
@@ -96,7 +100,7 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 test("a new family sees no old billing while its read is pending, even after a late refresh", async (context) => {
   context.mock.timers.enable({ apis: ["setTimeout"] });
-  const { $, calls, signIn, signOut, openPanel } = page();
+  const { $, calls, signIn, signOut, openPanel, comeBack } = page();
   openPanel();
   calls[0].resolve(previous);
   await settle();
@@ -106,7 +110,7 @@ test("a new family sees no old billing while its read is pending, even after a l
   assert.equal($("billing-history").children.length, 1);
   assert.equal($("billing-devices").children.length, 1);
   $("billing-consent").checked = true;
-  const refreshing = $("billing-refresh").fire("click");
+  const refreshing = comeBack();
   signOut();
   signIn();
   openPanel();
@@ -119,7 +123,7 @@ test("a new family sees no old billing while its read is pending, even after a l
   assert.equal($("billing-consent").checked, false);
   assert.deepEqual($("billing-history").children, []);
   assert.deepEqual($("billing-devices").children, []);
-  assert.deepEqual(calls.map(({ path }) => path), ["api/billing", "api/billing/refresh", "api/billing"]);
+  assert.deepEqual(calls.map(({ path }) => path), ["api/billing/refresh", "api/billing/refresh", "api/billing/refresh"]);
   calls[2].resolve({ available: false });
   await settle();
   assert.equal($("billing-state").textContent, wordsIn("es", "billing.unavailable"));
@@ -127,8 +131,8 @@ test("a new family sees no old billing while its read is pending, even after a l
 
 test("sign-out cancels an already scheduled reread", async (context) => {
   context.mock.timers.enable({ apis: ["setTimeout"] });
-  const { $, calls, signIn, signOut } = page();
-  const refreshing = $("billing-refresh").fire("click");
+  const { calls, signIn, signOut, comeBack } = page();
+  const refreshing = comeBack();
   calls[0].resolve(previous);
   await refreshing;
   signOut();
@@ -140,8 +144,8 @@ test("sign-out cancels an already scheduled reread", async (context) => {
 
 test("leaving the page forgets what it showed, cancels a scheduled reread and a late checkout, and reads again on return", async (context) => {
   context.mock.timers.enable({ apis: ["setTimeout"] });
-  const { $, calls, redirects, openPanel, leavePage } = page();
-  const refreshing = $("billing-refresh").fire("click");
+  const { $, calls, redirects, openPanel, leavePage, comeBack } = page();
+  const refreshing = comeBack();
   calls[0].resolve(previous);
   await refreshing;
   assert.equal($("billing-history").children.length, 1);
@@ -152,32 +156,85 @@ test("leaving the page forgets what it showed, cancels a scheduled reread and a 
   assert.equal($("billing-state").textContent, "");
   assert.equal($("billing-offer").hidden, true);
   assert.deepEqual($("billing-history").children, []);
-  assert.equal($("billing-refresh").disabled, false, "the next visit finds its buttons free");
+  assert.equal($("billing-cancel").disabled, false, "the next visit finds its buttons free");
   calls[1].resolve({ checkout_url: "https://sandbox.mercadopago.com.pe/old-fixture" });
   await settle();
   context.mock.timers.tick(3000);
   assert.deepEqual(redirects, [], "a checkout answered after the family left takes nobody to pay");
   assert.deepEqual(calls.map(({ path }) => path), ["api/billing/refresh", "api/billing/subscribe"]);
   openPanel();
-  assert.equal(calls.at(-1)!.path, "api/billing");
+  assert.equal(calls.at(-1)!.path, "api/billing/refresh");
 });
 
-// A payment comes back from the provider to ?billing=return, and a plan's notice links there
-// (the platform's mail): the page asks the provider once, as «¿Ya pagaste? Actualizar» does.
-test("opened at a payment's return the page asks the provider; opened by its own address it only reads", async () => {
-  // A request with a body is a POST (api.js): the refresh asks, the read does not.
-  const asked = (calls: Call[]) => calls.map(({ path, body }) => `${body === undefined ? "GET" : "POST"} ${path}`);
-  const back = page(undefined, { search: "?billing=return&lang=es" });
-  back.openPanel();
-  assert.deepEqual(asked(back.calls), ["POST api/billing/refresh"]);
-  back.calls[0].resolve({ available: true, price_cents: 5900 });
-  await settle();
-  assert.equal(back.$("billing-offer").hidden, false);
-  for (const search of ["", "?page=billing", "?billing=other"]) {
-    const plain = page(undefined, { search });
-    plain.openPanel();
-    assert.deepEqual(asked(plain.calls), ["GET api/billing"], search);
+// Nobody has to say that they paid: the page asks the provider each time it opens, and still shows
+// what the platform knows when the provider cannot be asked.
+test("each opening asks the provider, and falls back to what the platform knows", async () => {
+  for (const search of ["?billing=return&lang=es", "", "?page=billing"]) {
+    const { $, calls, openPanel } = page(undefined, { search });
+    openPanel();
+    assert.deepEqual(calls.map(({ path, body }) => [path, body !== undefined]), [["api/billing/refresh", true]], search);
+    calls[0].reject(new Error("fixture failure"));
+    await settle();
+    assert.deepEqual([calls[1].path, calls[1].body], ["api/billing", undefined]);
+    calls[1].resolve({ available: true, price_cents: 5900 });
+    await settle();
+    assert.equal($("billing-offer").hidden, false);
+    assert.notEqual($("billing-state").textContent, wordsIn("es", "billing.error"));
   }
+});
+
+test("back from paying, the page follows the payment by itself until it arrives, and the plan with it", async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const { $, calls, openPanel } = page(undefined, { search: "?billing=return" });
+  const nothing: Billing = { available: true, tiers: [PAID] };
+  openPanel();
+  calls[0].resolve(nothing);
+  await settle();
+  assert.equal($("billing-state").textContent, wordsIn("es", "billing.confirming"));
+  context.mock.timers.tick(2500);
+  calls[1].resolve(nothing);
+  await settle();
+  context.mock.timers.tick(7500);
+  calls[2].resolve(nothing);
+  await settle();
+  context.mock.timers.tick(2500);
+  calls[3].resolve({ ...nothing, paid_until: "2027-01-14T17:00:00Z", payments: [{ amount_cents: 5900, currency: "PEN", status: "approved" }] });
+  await settle();
+  assert.match($("billing-state").textContent, /^Pagado hasta/);
+  assert.deepEqual(calls.map(({ path }) => path), ["api/billing/refresh", "api/billing", "api/billing/refresh", "api/billing", "api/account"]);
+  context.mock.timers.tick(60_000);
+  await settle();
+  assert.equal(calls.length, 5, "a payment that arrived is not looked for again");
+});
+
+test("the page asking by itself keeps the plan being chosen and what it said was missing", async () => {
+  const { $, calls, openPanel, comeBack } = page();
+  openPanel();
+  calls[0].resolve({ available: true, tiers: [PAID, TEST_PLAN] });
+  await settle();
+  const [card] = $("billing-options").children;
+  card.querySelector("input").fire("change");
+  $("billing-subscribe").fire("click");
+  const again = comeBack();
+  calls[1].resolve({ available: true, tiers: [{ ...PAID }, { ...TEST_PLAN }] });
+  await again;
+  assert.equal($("billing-options").children[0], card);
+  assert.equal($("billing-consent-error").textContent, wordsIn("es", "billing.accept"));
+  assert.equal($("billing-total-price").textContent, "S/59 cada mes");
+});
+
+test("a payment that takes longer than two minutes is left to arrive on its own", async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const { $, calls, openPanel } = page(undefined, { search: "?billing=return" });
+  openPanel();
+  for (let n = 0; n < 24; n++) {
+    calls[n].resolve({ available: true, tiers: [PAID] });
+    await settle();
+    context.mock.timers.tick(n % 2 ? 7500 : 2500);
+  }
+  await settle();
+  assert.equal($("billing-state").textContent, wordsIn("es", "billing.not_yet"));
+  assert.equal(calls.length, 24);
 });
 
 test("an old checkout cannot redirect or unlock a new family's pending action", async () => {
@@ -191,9 +248,9 @@ test("an old checkout cannot redirect or unlock a new family's pending action", 
   }
   await offer();
   $("billing-subscribe").fire("click");
-  assert.equal($("billing-refresh").disabled, true);
+  assert.equal($("billing-cancel").disabled, true);
   signOut();
-  assert.equal($("billing-refresh").disabled, false);
+  assert.equal($("billing-cancel").disabled, false);
   signIn();
   await offer();
   $("billing-subscribe").fire("click");
@@ -202,17 +259,17 @@ test("an old checkout cannot redirect or unlock a new family's pending action", 
   checkouts[0].resolve({ checkout_url: "https://sandbox.mercadopago.com.pe/old-fixture" });
   await settle();
   assert.deepEqual(redirects, []);
-  assert.equal($("billing-refresh").disabled, true);
+  assert.equal($("billing-cancel").disabled, true);
   checkouts[1].reject(new Error("fixture failure"));
   await settle();
-  assert.equal($("billing-refresh").disabled, false);
+  assert.equal($("billing-cancel").disabled, false);
   assert.equal($("billing-state").textContent, wordsIn("es", "billing.error"));
 });
 
 test("a scheduled read for the same family preserves its own checkout response", async (context) => {
   context.mock.timers.enable({ apis: ["setTimeout"] });
-  const { $, calls, redirects } = page();
-  const refreshing = $("billing-refresh").fire("click");
+  const { $, calls, redirects, comeBack } = page();
+  const refreshing = comeBack();
   calls[0].resolve({ available: true, price_cents: 5900 });
   await refreshing;
   $("billing-consent").checked = true;
@@ -342,17 +399,13 @@ test("a month paid at once says until when, and still offers the next one", asyn
   assert.equal($("billing-offer").hidden, false);
 });
 
-test("beside an offer the page says there is no payment only to a family that asked", async () => {
+test("beside an offer the page says nothing of a payment to a family that is not back from paying", async () => {
   const { $, calls, openPanel } = page();
   openPanel();
   calls[0].resolve({ available: true, tiers: [PAID] });
   await settle();
   assert.equal($("billing-state").textContent, "");
   assert.equal($("billing-history-title").hidden, true);
-  const refreshing = $("billing-refresh").fire("click");
-  calls[1].resolve({ available: true, tiers: [PAID] });
-  await refreshing;
-  assert.equal($("billing-state").textContent, wordsIn("es", "billing.not_yet"));
 });
 
 test("a family on the waitlist sees its status and no offer", async () => {
@@ -407,7 +460,7 @@ test("included access, unavailable billing and active agreements do not offer an
 // Regression: #539. Opened from the family app (in-app.js), by its address or
 // by the cookie the server keeps for a day, the page shows the plan, its
 // payments and its renewal, and nothing to buy on the web (#527). The same
-// answer on the web still offers the plan, «¿Ya pagaste?» and Mercado Pago.
+// answer on the web still offers the plan and Mercado Pago.
 test("opened from the family app, the panel shows the plan and its payments and offers nothing to buy", async () => {
   const answer = { ...previous, tiers: [PAID] };
   for (const opened of [{ search: "?app=android" }, { search: "", cookie: "other=1; aule_app=ios" }]) {
@@ -419,10 +472,9 @@ test("opened from the family app, the panel shows the plan and its payments and 
     assert.doesNotMatch($("billing-state").textContent, /Mercado Pago/);
     assert.equal($("billing-offer").hidden, true);
     assert.deepEqual($("billing-options").children, []);
-    assert.equal($("billing-refresh").hidden, true);
     assert.equal($("billing-subscribe").disabled, true);
     $("billing-subscribe").fire("click");
-    assert.deepEqual(calls.map(({ path }) => path), ["api/billing"], "no checkout is asked for");
+    assert.deepEqual(calls.map(({ path }) => path), ["api/billing/refresh"], "no checkout is asked for");
     assert.equal($("billing-cancel").hidden, false);
     assert.equal($("billing-history").children.length, 1);
     assert.equal($("billing-devices").children.length, 1);
@@ -433,6 +485,5 @@ test("opened from the family app, the panel shows the plan and its payments and 
   await settle();
   assert.equal(web.$("billing-state").textContent, wordsIn("es", "billing.pending"));
   assert.equal(web.$("billing-offer").hidden, false);
-  assert.equal(web.$("billing-refresh").hidden, false);
   assert.equal(web.$("billing-options").children.length, 1);
 });

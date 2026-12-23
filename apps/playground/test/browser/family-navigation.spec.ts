@@ -109,7 +109,7 @@ test("returning to home keeps the newer student list when an earlier account rea
   await expect(cards).toHaveText(["Beto"]);
 });
 
-test("a payment's return asks the provider once and opens billing, in the page's language", async ({ page }) => {
+test("a payment's return opens billing, which asks the provider each time it opens, in the page's language", async ({ page }) => {
   await signedIn(page, { team: true });
   const asked: string[] = [];
   await page.route("**/api/billing{,/refresh}", async (route) => {
@@ -127,7 +127,7 @@ test("a payment's return asks the provider once and opens billing, in the page's
   await expect(page).toHaveURL(/\?lang=en&page=billing$/);
   await page.reload();
   await expect(page.locator("#billing-state")).not.toBeEmpty();
-  expect(asked).toEqual(["refresh", "billing"]);
+  expect(asked.filter((path) => path === "refresh")).toHaveLength(2);
 });
 
 test("a link to a family page opened signed out shows the sign-in alone, and leads to the page once signed in", async ({ page }) => {
