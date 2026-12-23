@@ -280,6 +280,32 @@ impl<'a> Runner<'a> {
         out.lines.extend(self.question());
     }
 
+    /// After a loss the talk moves on: the question it was told at is not
+    /// asked again. What the other sentences of the answer told it is kept
+    /// ("videojuegos… mi perrito se murió… y la música"), never the
+    /// sentence of the loss. A name and a permission are still asked.
+    fn kept_beside_a_loss(&mut self, raw: &str, text: &str) -> bool {
+        let common = &self.program.common;
+        let (Some(node), Some(tree)) = (self.node(), self.tree()) else { return false };
+        let Some(slot) =
+            tree.slot(&node.llena).filter(|slot| slot.tipo != Kind::Nombre && !slot.permission())
+        else {
+            return false;
+        };
+        // Only a loss: "olvídalo" beside it keeps nothing.
+        if !common.recognizes(text, "perdida")
+            || self.withdrawals(text).iter().any(|key| *key != "sin_mascota")
+        {
+            return false;
+        }
+        let told: Vec<&str> = dialogue::sentences(raw)
+            .filter(|sentence| !common.recognizes(&normalizar(sentence), "perdida"))
+            .collect();
+        let values = slot.read(node, &self.progress.band, &told.join(". "), common);
+        self.dialogue.slots.insert(slot.id.clone(), values);
+        true
+    }
+
     /// Leaves the pending question unanswered and goes on.
     fn leave(&mut self, out: &mut Turn) {
         if let Some(node) = self.node() {
@@ -848,8 +874,9 @@ impl<'a> Runner<'a> {
         if (audio_check || withdrawn || missing || early) && !distress {
             // Silence probes, privacy choices and words said before the
             // question never grant assent, fill another slot or count as
-            // assessment evidence.
-            if missing {
+            // assessment evidence. After a loss the pending question is not
+            // asked again: it keeps what the answer's other sentences told it.
+            if missing || (withdrawn && self.kept_beside_a_loss(raw, &text)) {
                 self.next(&mut out, None);
             } else {
                 out.lines.extend(self.question());
@@ -906,6 +933,11 @@ impl<'a> Runner<'a> {
             self.dialogue.aside = if leaving { self.told_beside(raw) } else { None };
             self.dialogue.paused = true;
             self.dialogue.pause_asks = 0;
+            // "¿Cuánto falta? Quiero salir a jugar": told how long is left,
+            // the student chooses knowing it.
+            if common.recognizes(&text, "cuanto_falta") {
+                out.lines.extend(self.how_long());
+            }
             out.lines.extend(self.question());
             return out;
         }
@@ -1566,6 +1598,9 @@ impl<'a> Runner<'a> {
             return;
         };
         let common = &self.program.common;
+        // Whether the turn already says something: the answer to what the
+        // student asked ("¿y tú juegas?", "¿eso cuenta?", "¿cuánto falta?").
+        let answered = !out.lines.is_empty();
         let mut values = slot.read(node, &self.progress.band, raw, common);
         // Of what an answer that denies something or speaks of someone else
         // names, Jev's reading of what is the student's own.
@@ -1711,7 +1746,14 @@ impl<'a> Runner<'a> {
                 _ => &common.acuses["neutro"],
             };
             let ack = self.line(lines);
+            let said = out.lines.len();
             self.acknowledge(out, ack, raw);
+            // After the answer to what the student asked, a stock "thanks
+            // for telling me" adds nothing: there only the model's sentence
+            // about what they told is said, when it may say one.
+            if answered && !skipped && out.converse.is_none() {
+                out.lines.truncate(said);
+            }
         }
         if out.converse.is_none()
             && let Some(lines) = passing
@@ -1723,6 +1765,17 @@ impl<'a> Runner<'a> {
             .and_then(|b| b.sigue.as_deref())
             .or_else(|| self.dialogue.follows(tree, &known, &node.llena));
         self.next(out, follows);
+        // A question of the program's about what the answer just told is its
+        // follow-up: the model's would ask the same ("¿qué te gusta
+        // dibujar?", twice), and is kept for a story the program asks no more about.
+        let scripted = story
+            && self.node().is_some_and(|next| {
+                self.dialogue.slots.get(&slot.id).is_some_and(|told| next.cuando.rests_on(&slot.id, told))
+            });
+        if scripted {
+            tracing::info!(reason = "scripted", question = %node.id, "rapport follow-up not granted");
+        }
+        let story = story && !scripted;
         if story && self.progress.phase == Phase::Rapport && self.node().is_some() && !self.dialogue.closed {
             // The next question waits for the model's one about the story,
             // and so does the pet's name said back before it.
