@@ -105,6 +105,9 @@ function asked(objective: ReturnType<typeof objectiveFor>): SessionRequest | nul
 // kept to say them again in a language just picked without asking again.
 const sessionsOf = new Map<string, SessionFacts[]>();
 
+/** Whether the student has had a session, as far as the home has read: they chose Aule's face then. */
+export const hasStudied = (id: string) => Boolean(sessionsOf.get(id)?.length);
+
 /**
  * Each student's latest sessions under their row (D35): when, how long, what
  * for, the exercises, the breaks and an unusual ending, never what was said;

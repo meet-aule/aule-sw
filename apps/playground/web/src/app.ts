@@ -9,7 +9,7 @@ import { farewell } from "./screens/Farewell/state.ts";
 import { mountConversation } from "./screens/LiveSession/hydrate.tsx";
 import { mountMascotChoices } from "./screens/DeviceLobby/hydrate.tsx";
 import { LobbyEntry, connectFromLobby } from "./lobby-entry.ts";
-import { firstRun, openedSession, purposeAsked, sessionRequest } from "./home.ts";
+import { firstRun, hasStudied, openedSession, purposeAsked, sessionRequest } from "./home.ts";
 import { addressFor, back, current, getAccount, go, goStep, leaveScreen, need, onAccount, onHide, onShow, onStep, readdress, sessionAddress } from "./screens.ts";
 import { TOPIC as VISUAL_TOPIC, renderVisual, selectVisualPart } from "./visuals.ts";
 import { loadMaps } from "./visuals/maps.ts";
@@ -3236,6 +3236,8 @@ let lobbyHolding = false;
 let lobbyHeldAt = 0;
 // Whether this showing of A05 asked for the microphone yet: once is enough, «Intentar otra vez» asks again.
 let micAsked = false;
+// A student who comes back starts at the microphone, with the face they had (D77); the faces are a press away.
+let returning = false;
 
 /** Shows A05's step and what goes with it: its part of the screen, its title and the buttons of its foot. */
 function showLobbyStep(step: LobbyStep) {
@@ -3248,6 +3250,8 @@ function showLobbyStep(step: LobbyStep) {
   $("lobby-check").hidden = step !== "mic";
   $("lobby-next").hidden = step !== "pet";
   writeWords($("mic-progress"), step === "pet" ? "pet_step" : "mic_step");
+  $("mic-progress").hidden = returning;
+  $("lobby-change").hidden = !returning || step !== "mic";
   if (step === "mic") {
     checkLine = null;
     showCheck();
@@ -3266,7 +3270,9 @@ function showLobbyStep(step: LobbyStep) {
  */
 function goLobbyStep(step: LobbyStep) {
   if (current() !== "a05" || joiningLobby || step === lobbyStep) return;
-  goStep(step === "pet" ? "" : step);
+  // From the faces, someone who came back returns to where they were.
+  if (returning && step === "mic") return back();
+  goStep(step === "pet" && !returning ? "" : step);
   enterLobbyStep(step);
 }
 
@@ -3277,12 +3283,20 @@ function enterLobbyStep(step: LobbyStep) {
   $("a05-title").focus({ preventScroll: true });
   if (step === "pet") return;
   if (step === "ready") askForMicrophone();
+  if (step === "mic") askIfAllowed();
   if (step === "mic" && check && !check.heard) {
     check.since = performance.now();
     check.voiceAt = null;
     check.movedAt = null;
   }
   showCheck();
+}
+
+/** Where the browser already allows the microphone it asks nothing, and the step to turn it on is not needed. */
+async function askIfAllowed() {
+  const visit = lobbyShown;
+  const status = await navigator.permissions?.query({ name: "microphone" }).catch(() => null);
+  if (status?.state === "granted" && visit === lobbyShown && lobbyStep === "mic" && !micAsked) askForMicrophone();
 }
 
 function askForMicrophone() {
@@ -3315,8 +3329,12 @@ function openLobby() {
   writeWords($("lobby-back"), "back");
   writeWords($("lobby-next"), "lobby_next");
   writeWords($("mic-activate-label"), "mic_activate");
+  writeWords($("lobby-change"), "pet_change");
   checkLine = null;
-  showLobbyStep("pet");
+  const student = sessionRequest()?.student_id;
+  returning = Boolean(student && hasStudied(student));
+  showLobbyStep(returning ? "mic" : "pet");
+  if (returning) askIfAllowed();
   showCheck();
   showPreview();
 }
@@ -3903,11 +3921,12 @@ $("mic-retry").addEventListener("click", () => askMicrophone());
 // A05's steps: «Seguir» goes on; «Volver» goes one step back, as the browser's
 // Back does, and on the first step, or while the session opens, leaves A05.
 $("lobby-next").addEventListener("click", () => goLobbyStep("mic"));
+$("lobby-change").addEventListener("click", () => goLobbyStep("pet"));
 $("lobby-back").addEventListener("click", () => (joiningLobby ? leaveScreen() : back()));
 // Back and Forward between A05's steps; while the session opens, Back leaves A05, as «Volver» does.
 onStep("a05", (step) => {
   if (joiningLobby) return leaveScreen();
-  enterLobbyStep((step || "pet") as LobbyStep);
+  enterLobbyStep((step || (returning ? "mic" : "pet")) as LobbyStep);
 });
 // A tap on a face, or on its name, chooses it and goes on, once the browser has
 // checked its radio button. The arrows and the space bar only choose (their

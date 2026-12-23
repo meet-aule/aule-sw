@@ -101,6 +101,21 @@
   box-shadow: 0 0 0 1px #33220a16, 0 2px 5px #4c381306, 0 18px 60px -26px #5f491e37;
   text-align: center;
 }
+.lobby-scene { display: contents; }
+#device-lobby[data-step="mic"] .lobby-scene { display: block; position: relative; }
+#lobby-change {
+  position: absolute;
+  top: 12px;
+  right: calc(12px - var(--pad));
+  z-index: 1;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 22px;
+  background: #fffefa;
+  color: var(--ink);
+  font: 600 14px/1.2 var(--sans);
+}
 #device-lobby[data-step="mic"] #mic-check {
   display: grid;
   place-items: center;

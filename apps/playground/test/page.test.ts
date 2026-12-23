@@ -1236,9 +1236,9 @@ test("A16's second line shows on a first run, now that the home says what each s
 test("consent leads to the name, which starts the first session: P12 is folded in, and the grade is the one thing asked with it (D34)", () => {
   assert.doesNotMatch(html, /data-screen="p12"|id="p12-/);
   const name = html.slice(html.indexOf('data-screen="p10-name"'), html.indexOf('data-screen="p14"'));
-  assert.match(name, /<button type="submit" class="link" id="child-later" data-i18n="child\.later">Empezar más tarde<\/button>\s*<button type="submit" class="primary" id="child-start" data-i18n="child\.start">Empezar su primera sesión<\/button>/);
+  assert.match(name, /<button type="submit" class="link" id="child-later" data-i18n="child\.later">Empezar más tarde<\/button>\s*<button type="submit" class="primary" id="child-start" data-i18n="child\.start">Seguir<\/button>/);
   assert.equal(es.child.done, "Listo. Aule ya conoce a {name}.");
-  assert.deepEqual([es.child.start, es.common.save], ["Empezar su primera sesión", "Guardar"]);
+  assert.deepEqual([es.child.start, es.common.save], ["Seguir", "Guardar"]);
   for (const id of ["child-grade", "student-grade"]) {
     const field = html.slice(html.indexOf(`<label for="${id}"`)).split("</select>")[0]!;
     assert.match(field, /data-i18n="child\.grade_label">¿En qué grado está\?<\/label>/);

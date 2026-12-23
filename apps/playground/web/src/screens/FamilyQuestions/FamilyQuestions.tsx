@@ -69,7 +69,8 @@ function Question({ question }: { question: FamilyAnswer }) {
           {speak && <Speak question={question} />}
           <div className="field family-answer">
             <label htmlFor={`family-${question}-answer`} data-i18n={writes}>{t(writes)}</label>
-            <textarea id={`family-${question}-answer`} rows={5} maxLength={MAX_ANSWER_CHARS} disabled={saving}
+            <textarea id={`family-${question}-answer`} rows={5} maxLength={MAX_ANSWER_CHARS} disabled={saving} placeholder={t(`interview.${question}_example`)}
+              data-i18n-attr={`placeholder:interview.${question}_example`}
               aria-describedby={`family-${question}-help`} value={current?.[question] ?? ""}
               onInput={event => answer(question, event.currentTarget.value)} />
           </div>

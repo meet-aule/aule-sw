@@ -102,7 +102,7 @@ function lobby(options: { permissions?: { query(): never | Promise<never> } } = 
     [
       functionSource(app, "askAgain"),
       statementSource(app, 'document.addEventListener("visibilitychange"'),
-      statementSource(app, "try {", "navigator.permissions"),
+      statementSource(app, "try {", "status.addEventListener"),
       statementSource(app, '$("mic-retry").addEventListener("click"'),
     ].join("\n"),
     state,

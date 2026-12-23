@@ -85,7 +85,7 @@ function page(address: string, recovery: Error | { available: boolean; [key: str
   const studied: string[] = [];
   const browser = runInNewContext(
     `${screens}
-    let sessionId = null, recoverable = null, room = null, resumable = null, joiningLobby = false, lobbyStep = "pet", homeVisit = 1, studyChoice = 0;
+    let sessionId = null, recoverable = null, room = null, resumable = null, joiningLobby = false, lobbyStep = "pet", returning = false, homeVisit = 1, studyChoice = 0;
     ${home.match(/\nlet opened = [^\n]*\n/)?.[0]}
     ${["openedSession", "findResumable"].map((name) => source(home, name)).join("\n")}
     ${statementSource(app, "const STEP_TITLES ")}
