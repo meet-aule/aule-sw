@@ -1041,6 +1041,7 @@ export default {
     back: "Back",
     daily_limit: "You have used today's sessions. Come back tomorrow.",
     session_active: "There is still a session in progress. Choose the same student to continue it or close it.",
+    session_elsewhere: "There is already a session open on another device. If nobody is using it, wait a couple of minutes and try again.",
     session_changed: "The session changed in another tab. Choose the student again.",
     recovery_unavailable: "We could not check the session. Wait a moment and try again.",
     start_failed: "We couldn't start the session. Try again in a moment.",
