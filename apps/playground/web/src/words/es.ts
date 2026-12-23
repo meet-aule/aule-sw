@@ -731,6 +731,7 @@ export default {
     mic_say: "Di «Hola, Aule»",
     hold_key: "Mantén pulsada la barra\u00a0espaciadora o el botón mientras hablas.",
     hold_touch: "Suelta el botón cuando termines de hablar.",
+    hold_call: "El botón es solo para probar: en la llamada, el micrófono queda abierto.",
     ready_title: "Todo está listo",
     lobby_next: "Seguir",
     // A05's mascots (AUL-11): the question over them and each animal's name (mascots.js MASCOTS).
