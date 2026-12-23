@@ -271,6 +271,7 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
             + CHOICE_HELP
             + INPUT_HELP
             + BOARD_HELP
+            + _routes_help()
             + board.TOOL_HELP
         )
     properties["kind"] = {**whole["properties"]["kind"], "enum": kinds}
@@ -572,16 +573,41 @@ def maps() -> dict[str, Any] | None:
     return json.loads(path.read_text(encoding="utf-8")) if path and path.is_file() else None
 
 
+def _inside(place: dict[str, Any], frame: list[float]) -> bool:
+    west, south, east, north = frame
+    longitude, latitude = place["at"]
+    return west <= longitude <= east and south <= latitude <= north
+
+
+def _routes_help() -> str:
+    """The reviewed routes and the maps that hold every stop, so the tutor draws one when asked."""
+    known = maps()
+    if known is None or not known["routes"]:
+        return ""
+    at = {place["es"]: place for place in known["places"]}
+    told = []
+    for route in known["routes"]:
+        whole = [
+            name
+            for name, drawn in known["maps"].items()
+            if all(_inside(at[stop], drawn["frame"]) for stop in route["places"])
+        ]
+        told.append(f"{route['name']} ({', '.join(whole)}): {', '.join(route['places'])}")
+    return (
+        " Asked for one of these journeys, set route: true with its places in this order "
+        f"(on a smaller map, only its stops there): {'; '.join(told)}."
+    )
+
+
 def _map_problems(visual: dict[str, Any]) -> list[str]:
     """A place that is not on this map, or a route nobody reviewed: told with what there is."""
     known = maps()
     if known is None or visual["map"] not in known["maps"]:
         return ["map: there is no such map here. Explain without one."]
-    west, south, east, north = known["maps"][visual["map"]]["frame"]
+    frame = known["maps"][visual["map"]]["frame"]
     inside: dict[str, str] = {}
     for place in known["places"]:
-        longitude, latitude = place["at"]
-        if west <= longitude <= east and south <= latitude <= north:
+        if _inside(place, frame):
             inside.update({plain(place["es"]): place["es"], plain(place["en"]): place["es"]})
     chosen: list[str] = []
     for index, name in enumerate(visual.get("places", [])):

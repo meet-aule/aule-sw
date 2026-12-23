@@ -112,8 +112,19 @@ def test_a_route_is_a_reviewed_one_whole_or_some_of_its_stops_in_order():
     assert "Viaje de prueba: Isla Once, Villa Cinco" in said
 
 
+def test_the_tutor_is_told_the_reviewed_routes_and_the_maps_that_hold_them():
+    told = visuals.tool_schema(progressive=True)["description"]
+    # Isla Once is south of the map of Peru.
+    assert (
+        "Viaje de prueba (south_america, world): Isla Once, Villa Cinco, Cabo Cuatro, Puerto Uno"
+        in told
+    )
+    assert "Viaje de prueba" not in visuals.tool_schema()["description"]
+
+
 def test_without_maps_in_the_content_no_map_is_drawn(monkeypatch):
     monkeypatch.setattr(visuals, "maps", lambda: None)
+    assert "one of these journeys" not in visuals.tool_schema(progressive=True)["description"]
     assert "without one" in visuals.problems({"kind": "map", "map": "peru"})[0]
 
 

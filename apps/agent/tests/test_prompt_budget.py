@@ -51,8 +51,9 @@ TOOLS_BUDGET = 16_550
 # and its graphs, typed answers, measuring and labelling). It is the request's
 # cached prefix, so a turn pays it at the cache's price, but it still slows the
 # first word: offering the families a student's stage needs is the next step.
-# Raised from 39,700 for maps (kind map: its four fields and one line of help, about 950).
-BOARD_TOOL_BUDGET = 40_700
+# Raised from 39,700 for maps (kind map: its four fields and one line of help, about 950),
+# and from 40,700 for the reviewed routes, told from the content (210 here, with one route).
+BOARD_TOOL_BUDGET = 40_950
 # Characters of the school's-way rule (AUL-19), 355 and its line break: every
 # session carries it, with or without a screen. Counted as its own number, on
 # top of the budget above, so that each says what it pays for.
