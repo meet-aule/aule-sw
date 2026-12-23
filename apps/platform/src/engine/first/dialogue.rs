@@ -285,10 +285,16 @@ pub(super) fn screened_after(
 ) -> (String, Option<String>) {
     let mut kept = Vec::new();
     let mut named = None;
+    // The clause before, of this same answer, told of a pet and ran on.
+    let mut apart = false;
     for clause in clauses(raw) {
         if named.is_none()
             && let Some(pets) = pets
-            && let Some((name, before)) = pet_named(clause, pets, after_pet, common)
+            && let Some((name, before)) = apart
+                .then(|| set_apart(clause, common))
+                .flatten()
+                .map(|name| (name, String::new()))
+                .or_else(|| pet_named(clause, pets, after_pet, common))
         {
             // "Tengo una llama que se llama Chaska": the animal is no disclosure.
             let rest: Vec<&str> =
@@ -303,11 +309,26 @@ pub(super) fn screened_after(
             let words: Vec<String> = clause.split_whitespace().map(normalizar).collect();
             names_pet(&words, pets, common) && !clause.ends_with(['?', '.', '!'])
         });
+        apart = after_pet;
         if !sensitive(clause, common) {
             kept.push(clause.trim().to_string());
         }
     }
     (kept.join(" "), named)
+}
+
+/// A name alone in its clause and written as one, after a clause of the same
+/// answer that told of a pet: "tengo una gatita, Michi, y la cuido".
+fn set_apart(clause: &str, common: &Common) -> Option<String> {
+    let mut words = clause.split_whitespace();
+    let (Some(word), None) = (words.next(), words.next()) else { return None };
+    let word = word.trim_matches(|c: char| !c.is_alphabetic());
+    if !word.chars().next().is_some_and(char::is_uppercase)
+        || common.readers("no_es_nombre").iter().any(|n| normalizar(n) == normalizar(word))
+    {
+        return None;
+    }
+    as_name(&[word], common.readers("titulos"), common)
 }
 
 /// Whether some of the words name an animal: not the "llama" of "se llama",
@@ -1742,6 +1763,10 @@ mod tests {
         for said in ["mi gatita michi duerme mucho", "en casa hay un Michi Perro"] {
             assert_eq!(named(said), None, "{said}");
         }
+        // Set apart after the animal, it is the name too: never the word an answer begins with.
+        assert_eq!(named("tengo una gatita, Michi, y la cuido"), Some("Michi".to_string()));
+        assert_eq!(named("Volar, como mi perro cuando salta"), None);
+        assert_eq!(named("tengo un perro, no, dos"), None);
     }
 
     #[test]
