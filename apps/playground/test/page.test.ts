@@ -748,7 +748,7 @@ test("the family's pages share one sidebar of links, written once outside the sc
   assert.match(nav, /<button [^>]*id="sign-out"/);
   assert.equal(html.split('id="sign-out"').length - 1, 1);
   const screen = (id: string) => html.match(new RegExp(`<section [^>]*data-screen="${id}"[^>]*>[\\s\\S]*?</section>`))?.[0] ?? "";
-  for (const [id, items] of [["billing", ['id="billing-panel"', 'id="billing-refresh"']], ["account", ['id="account"', 'id="erase"', "data-language"]]] as const) {
+  for (const [id, items] of [["billing", ['id="billing-panel"', 'id="billing-cancel"']], ["account", ['id="account"', 'id="erase"', "data-language"]]] as const) {
     for (const item of items) {
       assert.ok(screen(id).includes(item), `${id}: ${item}`);
       assert.equal(html.split(item).length - 1, item === "data-language" ? 2 : 1, `${item}: the entry's picker apart, once`);
@@ -1070,7 +1070,7 @@ test("a choice, a box to tick, a link and a field are drawn as the record's comp
   assert.doesNotMatch(body(css, /^\.pick input:focus-visible \+ \.option$/), /background/);
   assert.match(body(css, /^#consent-providers a$/), /color: var\(--ink\);/);
   // Casilla/Base for billing's renewal.
-  assert.match(html, /<label id="billing-renewal" class="check" hidden><input type="checkbox" id="billing-consent" \/><span class="box" aria-hidden="true"><\/span>/);
+  assert.match(html, /<label id="billing-renewal" class="check" hidden><input type="checkbox" id="billing-consent" aria-describedby="billing-consent-error" \/><span class="box" aria-hidden="true"><\/span>/);
 });
 
 test("a screen's or a page's title is set once, from the scale's step (D62)", async () => {

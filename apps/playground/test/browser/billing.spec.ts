@@ -43,7 +43,10 @@ test("the plan a family selects is the one it authorizes and sends to checkout",
   await expect(testPlan).toBeChecked();
   const consent = page.getByRole("checkbox", { name: /renovación automática de S\/5 cada mes/ });
   await expect(consent).not.toBeChecked();
-  await expect(buy).toBeDisabled();
+  await buy.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert").filter({ hasText: "Marca esta casilla" })).toBeVisible();
+  await expect(consent).toBeFocused();
   await tick(consent);
   const checkout = page.waitForRequest("**/api/billing/subscribe");
   await buy.focus();
@@ -51,7 +54,7 @@ test("the plan a family selects is the one it authorizes and sends to checkout",
   expect((await checkout).postDataJSON()).toEqual({ accept_recurring: true, tier_id: "prueba-pago", language: "es" });
 });
 
-test("a month paid at once is chosen, consented to on its own and sent to its checkout", async ({ page }) => {
+test("a month paid at once is chosen, shown as paid once and sent to its checkout", async ({ page }) => {
   await page.route("**/api/account", (route) => route.fulfill({
     json: { signed_in: true, students: [{ id: "synthetic", name: "Prueba", language: "es" }] },
   }));
@@ -65,11 +68,11 @@ test("a month paid at once is chosen, consented to on its own and sent to its ch
   await page.getByRole("link", { name: "Pagos", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Mi plan y mis pagos" })).toBeFocused();
   const ways = page.getByRole("group", { name: "¿Cómo quieres pagar?" });
-  await expect(ways.getByRole("radio", { name: /Suscripción con tarjeta/ })).toBeChecked();
+  await expect(ways.getByRole("radio", { name: /Suscripción mensual/ })).toBeChecked();
   await ways.getByRole("radio", { name: /Pagar un mes/ }).check();
   const buy = page.getByRole("button", { name: "Continuar a Mercado Pago" });
-  await expect(buy).toBeDisabled();
-  await tick(page.getByRole("checkbox", { name: /Pago S\/59 por un mes/ }));
+  await expect(page.locator("#billing-total")).toContainText("S/59, una sola vez");
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
   const checkout = page.waitForRequest("**/api/billing/month");
   await buy.focus();
   await page.keyboard.press("Enter");
