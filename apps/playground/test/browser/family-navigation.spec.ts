@@ -66,6 +66,23 @@ test("the sidebar keeps each page's address, the keyboard's focus and the browse
   await expect(page).toHaveURL(/\?lang=es$/);
 });
 
+test("the home reads every student's sessions, a few at a time", async ({ page }) => {
+  const students = Array.from({ length: 30 }, (_, n) => ({ id: `s${n}`, name: `Demo ${n}`, language: "es" }));
+  await signedIn(page, { students });
+  let reading = 0, most = 0, read = 0;
+  await page.route("**/api/student/sessions", async (route) => {
+    most = Math.max(most, ++reading);
+    await new Promise((done) => setTimeout(done, 20));
+    reading--;
+    read++;
+    // One that cannot be read does not stop the rest.
+    await route.fulfill(read === 3 ? { status: 502, json: { error: "platform" } } : { json: { sessions: [] } });
+  });
+  await page.goto("./?lang=es");
+  await expect.poll(() => read).toBe(students.length);
+  expect(most).toBeLessThanOrEqual(4);
+});
+
 // Regression: #671. A slow refresh from the previous visit replaced the current student cards.
 test("returning to home keeps the newer student list when an earlier account read arrives last", async ({ page }) => {
   await signedIn(page);

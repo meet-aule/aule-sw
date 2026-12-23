@@ -280,20 +280,28 @@ async function withSketch(settings: Settings, token: string, student: Student): 
   return student;
 }
 
+// An account can hold hundreds of students. Reading them all at once opened a thousand connections
+// to the platform and left it without file descriptors for every other family.
+const READS_AT_ONCE = 8;
+
 /** Each student of a family as the page shows them; one that cannot be read keeps only its name. */
-export function readStudents(
+export async function readStudents(
   settings: Settings,
   token: string,
   list: { id: string; name: string }[],
 ): Promise<({ id: string; name: string } | Student)[]> {
-  return Promise.all(
-    list.map((student) =>
-      readStudent(settings, token, student.id).then(profile => withSketch(settings, token, profile)).catch((error: unknown) => {
-        if (error instanceof PlatformError) return student;
-        throw error;
-      }),
-    ),
-  );
+  const students: ({ id: string; name: string } | Student)[] = [...list];
+  const queue = list.entries();
+  await Promise.all(Array.from({ length: READS_AT_ONCE }, async () => {
+    for (const [index, { id }] of queue) {
+      try {
+        students[index] = await withSketch(settings, token, await readStudent(settings, token, id));
+      } catch (error) {
+        if (!(error instanceof PlatformError)) throw error;
+      }
+    }
+  }));
+  return students;
 }
 
 function consent(settings: Settings, token: string, id: string, purpose: string, granted: boolean) {
