@@ -54,7 +54,7 @@ something the student just told about themselves, never a claim of theirs
 about the world or Math. It is given what they told without their questions,
 has 2.5 seconds including the output gate, uses no tools and must repeat a
 word of theirs and none of its examples'; otherwise the program's
-acknowledgement, marked `reword`, is said. The worker logs the same outcomes, never the words. Assessment and stage
+acknowledgement, marked `reword`, is said. So it is for a sentence that says a put-down back; the prompt asks for no gendered word and nothing about another person. The worker logs the same outcomes, never the words. Assessment and stage
 transitions use scripted lines.
 
 When an answer denies something or speaks of someone else, the engine asks
