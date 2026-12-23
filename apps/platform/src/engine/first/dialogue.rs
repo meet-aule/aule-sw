@@ -1156,6 +1156,13 @@ impl Common {
         self.recognizes(text, "seguir") && !self.has_word(text, "negacion")
     }
 
+    /// Whether a part of the answer goes on by itself ("no, quiero seguir").
+    /// Its words run together ask to stop ("no quiero seguir"): only the
+    /// comma tells them apart, so such an answer is asked, never taken.
+    pub fn goes_on_apart(&self, raw: &str) -> bool {
+        readable(raw).split([',', '.']).any(|part| self.goes_on(part.trim()))
+    }
+
     /// Whether an answer may ask to leave the meeting: it has words of
     /// `parar` somewhere ("…, quiero salir ya", but also "salir con mis
     /// amigas"). Jev reads whether it does (`leaves_by_jev`).
@@ -2013,6 +2020,19 @@ mod tests {
         }
         // A program without these words reads none.
         assert!(!readers().goes_on("quiero continuar"));
+    }
+
+    #[test]
+    fn a_part_of_an_answer_that_goes_on_is_heard_by_itself() {
+        let mut common = readers();
+        common.lectores.insert("seguir".into(), vec!["quiero seguir".into(), "sigamos".into()]);
+        for said in ["No, quiero seguir.", "no, quiero seguir. ¿cuánto falta?", "No. Sigamos"] {
+            assert!(common.goes_on_apart(said), "{said}");
+        }
+        // Run together, or denied in its own part, it goes on nowhere.
+        for said in ["no quiero seguir", "No, no quiero seguir", "ya no quiero, gracias"] {
+            assert!(!common.goes_on_apart(said), "{said}");
+        }
     }
 
     #[test]

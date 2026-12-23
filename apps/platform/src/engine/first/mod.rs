@@ -1309,9 +1309,12 @@ impl<'a> Runner<'a> {
 
     /// Whether the student asks to stop: the whole answer says so
     /// (`Common::whole`), and it does not answer the question asked ("salir
-    /// a jugar" is what they like doing).
+    /// a jugar" is what they like doing). Offered the choice, an answer with
+    /// a part that goes on by itself ("no, quiero seguir") is asked once more.
     fn stops(&self, raw: &str) -> bool {
-        self.program.common.intent(&normalizar(raw)) == Some("parar")
+        let common = &self.program.common;
+        common.intent(&normalizar(raw)) == Some("parar")
+            && !(self.dialogue.paused && common.goes_on_apart(raw))
             && !self.reads(&dialogue::statement(raw), None)
     }
 
@@ -1338,7 +1341,9 @@ impl<'a> Runner<'a> {
         let common = &self.program.common;
         let clarifying = matches!(intent, Some("por_que" | "repite" | "aclarar" | "cuanto_falta"));
         let yes = common.agrees(raw, text) || common.goes_on(text);
+        // "No, quiero seguir" is neither: its no may answer "shall we stop?".
         let no = !yes
+            && !(self.dialogue.paused && common.goes_on_apart(raw))
             && (common.exact(text, "no")
                 || common.uneasy(text)
                 || (!clarifying && !matches!(intent, Some("paso" | "no_sabe")) && common.whole(text, "no")));

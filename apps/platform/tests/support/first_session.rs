@@ -344,6 +344,32 @@ fn leaving(file: &str, doc: &mut Value) {
     }
 }
 
+/// `leaving`, with a wish to go on that a "no" before it turns into a request to stop.
+fn torn(file: &str, doc: &mut Value) {
+    leaving(file, doc);
+    if file == "programa.json" {
+        doc["lectores"]["seguir"] = json!(["continuar", "sigamos", "quiero seguir"]);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn offered_the_choice_a_no_beside_a_wish_to_go_on_is_asked_once_more(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, torn).await;
+    let (pupil, _) = start(&app, &child).await;
+    let says = |words: &'static str| pupil.says(json!({"said":words}));
+    assert_eq!(said_in(&says("cuarzo, eso me gusta... ¿falta mucho? quiero salir ya").await), "pausa");
+    // "No, quiero seguir" is no "no quiero seguir": it closes nothing.
+    let unclear = says("No, quiero seguir.").await;
+    assert_eq!((unclear["closed"].clone(), said_in(&unclear)), (json!(false), "pausa_otra".to_string()));
+    let on = says("sí").await;
+    assert!(on["closed"] == false && !said_in(&on).contains("pausa"), "{on}");
+    // Run together, the same words ask to stop.
+    assert_eq!(said_in(&says("quiero terminar ya porque tengo tarea").await), "pausa");
+    let bye = says("no quiero seguir").await;
+    assert_eq!(bye["closed"], true);
+    finish(&pupil).await;
+}
+
 #[sqlx::test(migrations = false)]
 async fn what_an_answer_tells_beside_a_request_to_leave_is_kept_for_when_the_meeting_goes_on(pool: PgPool) {
     let (app, child) = setup_with(pool, false, leaving).await;
