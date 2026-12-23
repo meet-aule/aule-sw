@@ -1348,7 +1348,7 @@ fn fern_or_none(file: &str, doc: &mut Value) {
             let slots = doc["casillas"].as_array_mut().unwrap();
             slots.push(json!({"id":"has","tipo":"opcion","indirecta":true,"otro":"cierra","valores":[
                 value("yes", json!(["tengo", "sí"]), json!(["tengo un helecho"])),
-                value("none", json!(["no tengo", "no"]), json!(["no tengo helecho"]))]}));
+                value("without", json!(["no tengo", "no"]), json!(["no tengo helecho"]))]}));
             slots.push(json!({"id":"moss","tipo":"opcion","indirecta":true,"valores":[moss]}));
             for id in ["which", "wish"] {
                 let big = value("big", json!(["grande"]), json!([]));
@@ -1359,7 +1359,7 @@ fn fern_or_none(file: &str, doc: &mut Value) {
                 "cuando":{"casilla":"has","estado":"desconocida"},"pregunta":lines("has?")}));
             nodes.push(json!({"id":"moss","llena":"moss","prioridad":9,
                 "cuando":{"casilla":"moss","estado":"desconocida"},"pregunta":lines("moss?")}));
-            for (id, held) in [("which", "yes"), ("wish", "none")] {
+            for (id, held) in [("which", "yes"), ("wish", "without")] {
                 nodes.push(json!({"id":id,"llena":id,"prioridad":0,"pregunta":lines(&format!("{id}?")),
                     "cuando":{"todas":[{"casilla":id,"estado":"desconocida"},{"casilla":"has","es":held}]}}));
             }
@@ -1376,7 +1376,8 @@ async fn of_two_options_an_answer_names_the_one_told_in_full_is_the_answer(pool:
     // "Tengo" is said on the way to saying there is none.
     let said = said_in(&pupil.says(json!({"said":"tengo que pensarlo, pero no tengo helecho"})).await);
     assert!(said.ends_with("wish?"), "{said}");
-    let kept = "select count(*) from session_engine_inputs where input->'slots'->'has' = '[\"none\"]'::jsonb";
+    let kept =
+        "select count(*) from session_engine_inputs where input->'slots'->'has' = '[\"without\"]'::jsonb";
     assert_eq!(app.count(kept).await, 1);
     finish(&pupil).await;
 }
@@ -1391,7 +1392,8 @@ async fn an_answer_that_denies_what_a_question_rests_on_corrects_it(pool: PgPool
     // about the fern they do not keep is left, and the one for those without is asked.
     let said = said_in(&pupil.says(json!({"said":"ya te dije que no tengo helecho"})).await);
     assert_eq!(said, "ya_dicho | wish?");
-    let kept = "select count(*) from session_engine_inputs where input->'slots'->'has' = '[\"none\"]'::jsonb";
+    let kept =
+        "select count(*) from session_engine_inputs where input->'slots'->'has' = '[\"without\"]'::jsonb";
     assert_eq!(app.count(kept).await, 1);
     // What answers the question asked corrects nothing, whatever else it tells.
     let answered = said_in(&pupil.says(json!({"said":"grande, tengo un helecho"})).await);
