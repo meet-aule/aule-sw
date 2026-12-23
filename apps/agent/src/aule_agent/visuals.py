@@ -85,7 +85,17 @@ BOARD_FIELDS = {
     "explanation": ("prompt",),
     "graded_group": ("questions", "hint"),
     "label_image": ("shapes", "markers", "choices", "hideChoices"),
-    "map": ("map", "places", "route", "hideNames", "divided", "area", "divisions"),
+    "map": (
+        "map",
+        "places",
+        "route",
+        "hideNames",
+        "divided",
+        "area",
+        "divisions",
+        "relief",
+        "rivers",
+    ),
 }
 MEASURING_FIELDS = ("ruler", "protractor")
 BOARD_HELP = (
@@ -98,7 +108,8 @@ BOARD_HELP = (
     " map: for history and geography; name real places, their position is known. route only "
     "for a reviewed one. map peru also takes divided: true (all its departments), area (one "
     "department, to teach its provinces) and divisions (some to shade and number: a map of one "
-    "theme, or with hideNames to ask which is which). Never make a map with another kind, such as "
+    "theme, or with hideNames to ask which is which), or relief: true (altitudes and rivers; "
+    "places can go on it) and rivers (some to number). Never make a map with another kind, such as "
     "a diagram: its positions would be invented. Say that you have no map of that, such as a "
     "city's districts, and explain in words."
 )
@@ -629,6 +640,16 @@ def _map_problems(visual: dict[str, Any]) -> list[str]:
                 return [f"divisions[{index}]: not on this map. Use only: {names}."]
             if name in picked[:index]:
                 return [f"divisions[{index}]: already marked."]
+    if "relief" in visual or "rivers" in visual:
+        rivers = [one["es"] for one in known.get("physical", {}).get("rivers", [])]
+        if not rivers:
+            return ["relief, rivers: this map has neither here. Leave them out."]
+        flows = [plain(name) for name in visual.get("rivers", [])]
+        for index, name in enumerate(flows):
+            if name not in map(plain, rivers):
+                return [f"rivers[{index}]: not on this map. Use only: {', '.join(rivers)}."]
+            if name in flows[:index]:
+                return [f"rivers[{index}]: already marked."]
     inside: dict[str, str] = {}
     for place in known["places"]:
         if _inside(place, frame):
@@ -678,6 +699,19 @@ def map_facts(visual: dict[str, Any]) -> str:
         if shown:
             numbers = ", ".join(f"{n} {one['es']}" for n, one in enumerate(shown, 1))
             return f"Numbered on it: {numbers}."
+    if visual.get("relief") or "rivers" in visual:
+        physical = (maps() or {})["physical"]
+        said = []
+        if visual.get("relief"):
+            steps = ", ".join(str(one["from"]) for one in physical["relief"])
+            said.append(
+                f"The shades are altitudes, darker the higher, from {steps} metres. They are not "
+                "the limits of costa, sierra and selva: do not say so."
+            )
+        if "rivers" not in visual:
+            names = ", ".join(one["es"] for one in physical["rivers"])
+            said.append(f"Its rivers have no names on it: {names}. To name some, use rivers.")
+        return " ".join(said)
     return ""
 
 

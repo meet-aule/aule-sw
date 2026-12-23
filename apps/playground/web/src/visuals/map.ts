@@ -9,7 +9,8 @@
 // stops too near each other for that are also drawn closer, in a second map.
 // Peru can also be drawn by departments, or one department by provinces; those
 // the tutor names are shaded and numbered as places are, and with none named
-// every one has its number, as in a school atlas.
+// every one has its number, as in a school atlas. It also has its relief, in
+// shades by altitude, and its rivers, those the tutor names numbered.
 import type { Visual } from "../board-types.ts";
 import { wordsIn } from "../i18n.ts";
 import { fitted, GREY, H, INK, rounded, SPACE, STROKE, text, textWidth, TYPE, W } from "./design.ts";
@@ -26,6 +27,9 @@ const DOT = 6;
 const LAND = "#eee";
 // The departments or provinces the tutor names, apart from the rest on the device's greys too.
 const SHADED = "#c4c4c4";
+// What is higher than each altitude of the content, over the land; an arrow or a river still reads on the last.
+const HIGHER = ["#d4d4d4", "#b4b4b4", "#929292"];
+const SWATCH = { width: 26, height: 16 };
 // Air round a department drawn alone, as a share of its size.
 const MARGIN = 0.04;
 // A plain number on each of many departments or provinces, and its ring where it does not fit inside.
@@ -81,6 +85,42 @@ function dividedLand(among: Division[], named: Division[], round = among.map(({ 
   // Half of the wide line is under the land: what is left goes round it, with no line of its own to match.
   return `<path d="${round}" fill="${LAND}" stroke="${INK}" stroke-width="${2 * STROKE.regular}" ${line}/>` +
     among.map((one) => `<path d="${one.path}" fill="${named.includes(one) ? SHADED : LAND}" stroke="${GREY}" stroke-width="${STROKE.hair}" ${line}/>`).join("");
+}
+
+type River = NonNullable<Maps["physical"]>["rivers"][number];
+
+function river(among: River[], name: string): River {
+  const one = among.find(({ es }) => plain(es) === plain(name));
+  if (!one) throw new Error("map: a river the map does not know");
+  return one;
+}
+
+/** The altitudes' shades, then the lakes and the rivers, those the tutor names with a wider line. */
+function physicalLand({ relief, lakes, rivers }: NonNullable<Maps["physical"]>, shades: boolean, named: River[]) {
+  const line = `stroke="${INK}" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"`;
+  return (shades ? relief.map(({ path }, i) => `<path d="${path}" fill="${HIGHER[i]}" fill-rule="evenodd"/>`).join("") : "") +
+    `<path d="${lakes}" fill="#fff" ${line} stroke-width="${STROKE.hair}"/>` +
+    rivers.map((one) => `<path d="${one.path}" fill="none" ${line} stroke-width="${named.includes(one) ? STROKE.regular : STROKE.hair}"/>`).join("");
+}
+
+/** What each shade is, in a row under the map. */
+function altitudes(relief: { from: number }[], language?: string) {
+  const range = (i: number) => i < 0 ? wordsIn(language, "session.board_map_between", { from: 0, to: relief[0].from })
+    : relief[i + 1] ? wordsIn(language, "session.board_map_between", { from: relief[i].from, to: relief[i + 1].from })
+    : wordsIn(language, "session.board_map_above", { from: relief[i].from });
+  const words = [-1, ...relief.keys()].map(range), heading = wordsIn(language, "session.board_map_altitude");
+  const y = H - SPACE.edge + 4;
+  let x: number = SPACE.edge, out = text(x, y, heading, { size: NOTE, anchor: "start" });
+  // Whatever the row leaves free goes between its shades.
+  const taken = textWidth(heading, NOTE) + words.reduce((sum, label) => sum + SWATCH.width + 6 + textWidth(label, NOTE), 0);
+  const gap = Math.min(24, (W - 2 * SPACE.edge - taken) / words.length);
+  x += textWidth(heading, NOTE) + gap;
+  words.forEach((label, i) => {
+    out += `<rect x="${rounded(x)}" y="${rounded(y - SWATCH.height)}" width="${SWATCH.width}" height="${SWATCH.height}" fill="${i ? HIGHER[i - 1] : LAND}" stroke="${INK}" stroke-width="${STROKE.hair}"/>` +
+      text(rounded1(x + SWATCH.width + 6), y, label, { size: NOTE, anchor: "start" });
+    x += SWATCH.width + 6 + textWidth(label, NOTE) + gap;
+  });
+  return { drawn: out, said: `${heading} ${words.join(", ")}` };
 }
 
 function frameOf(map: Visual<"map">["map"], frame: [number, number, number, number], places: Place[], shape: number): Bounds {
@@ -218,8 +258,11 @@ function drawing(v: Visual<"map">, { top, language }: Frame, close: boolean) {
   const area = v.area === undefined ? undefined : division(maps.divisions!.departments, v.area);
   const among: Division[] = !divided ? [] : area ? area.provinces : maps.divisions!.departments;
   const shaded = (v.divisions ?? []).map((name) => division(among, name));
-  const places = v.divisions
-    ? shaded.map(({ es, at: [longitude, latitude] }) => ({ name: es, longitude, latitude }))
+  const physical = v.relief || v.rivers ? maps.physical : undefined;
+  if ((v.relief || v.rivers) && (v.map !== "peru" || !physical)) throw new Error("map: this page has no relief or rivers for it");
+  const rivers = (v.rivers ?? []).map((name) => river(physical!.rivers, name));
+  const places = v.divisions || v.rivers
+    ? [...shaded, ...rivers].map(({ es, at: [longitude, latitude] }) => ({ name: es, longitude, latitude }))
     : (v.places ?? []).map((name) => found(maps.places, name, language));
   // With none named, all of them, each with its number.
   const numbered = v.divisions || places.length ? [] : among;
@@ -244,9 +287,10 @@ function drawing(v: Visual<"map">, { top, language }: Frame, close: boolean) {
   const { grid, path, highlight } = outline;
   let out = "";
   // A department is drawn alone: white round it is not the sea, and there is no box to say it is.
-  const land = `<path d="${path}" fill="${LAND}" stroke="${GREY}" stroke-width="${STROKE.hair}" ${line}/>` +
-    (!highlight || divided ? "" : `<path d="${highlight}" fill="none" stroke="${INK}" stroke-width="${STROKE.regular}" ${line}/>`);
-  if (!area) out += layer(grid, land);
+  const land = (on: typeof layer) => on(grid, `<path d="${path}" fill="${LAND}" stroke="${GREY}" stroke-width="${STROKE.hair}" ${line}/>`) +
+    (physical ? on(physical.grid, physicalLand(physical, Boolean(v.relief), rivers)) : "") +
+    (!highlight || divided ? "" : on(grid, `<path d="${highlight}" fill="none" stroke="${INK}" stroke-width="${STROKE.regular}" ${line}/>`));
+  if (!area) out += land(layer);
   if (divided) out += layer(area ? maps.divisions!.close : maps.divisions!.grid, dividedLand(among, shaded, area?.outline));
   if (!area) out += boxed(box);
 
@@ -271,7 +315,7 @@ function drawing(v: Visual<"map">, { top, language }: Frame, close: boolean) {
       `<line x1="${rounded(shown.right)}" y1="${rounded(from)}" x2="${rounded(zoom.box.left)}" y2="${rounded(to)}" stroke="${GREY}" stroke-width="${STROKE.hair}"/>`).join("");
     const { left: x, top: y } = zoom.box;
     // The stretch that comes from the first map, or goes back to it, is cut by the edge.
-    second = zoom.layer(grid, land) +
+    second = land(zoom.layer) +
       `<svg x="${rounded(x)}" y="${rounded(y)}" width="${rounded(zoom.width)}" height="${rounded(zoom.height)}" viewBox="${[x, y, zoom.width, zoom.height].map(rounded).join(" ")}">${arrows(all)}</svg>` +
       boxed(zoom.box) + stopsOf(spots, rings, stops.map((_, k) => first + k));
   }
@@ -281,7 +325,7 @@ function drawing(v: Visual<"map">, { top, language }: Frame, close: boolean) {
     .forEach((ring, k) => { rings[alone[k]] = ring; });
   // Beside a list of departments, their neighbours' names would be one more kind of name.
   if (!world && !v.hideNames && !area) {
-    out += countries(divided ? maps.countries.filter(([es]) => es !== chosen.es) : maps.countries, at, alone.map((i) => dots[i]), alone.map((i) => rings[i]),
+    out += countries(divided || physical ? maps.countries.filter(([es]) => es !== chosen.es) : maps.countries, at, alone.map((i) => dots[i]), alone.map((i) => rings[i]),
       busy, box, language);
   }
   if (numbered.length) out += numbers(numbered, at, scale, box);
@@ -306,12 +350,14 @@ function drawing(v: Visual<"map">, { top, language }: Frame, close: boolean) {
     });
   }
   // The outlines are today's: a map for history says so. The departments' credit their source, as its licence asks.
-  const note = wordsIn(language, divided ? "session.board_map_divisions" : "session.board_map_borders");
-  out += text(W - SPACE.edge, H - SPACE.edge + 4, note, { size: NOTE, anchor: "end", room: W - 2 * SPACE.edge });
+  const shades = v.relief && physical ? altitudes(physical.relief, language) : null;
+  const note = shades?.said ?? wordsIn(language, divided ? "session.board_map_divisions" : "session.board_map_borders");
+  out += shades?.drawn ?? text(W - SPACE.edge, H - SPACE.edge + 4, note, { size: NOTE, anchor: "end", room: W - 2 * SPACE.edge });
 
   const said = places.map((place, i) => v.hideNames ? String(i + 1) : wordsIn(language, "session.board_marker", { number: i + 1, label: place.name }));
   const title = area?.es ?? (language === "en" ? chosen.en : chosen.es);
-  const description = [title, ...(numbered.length ? [numbered.map(({ es }, i) => `${i + 1}, ${es}`).join("; ")] : []), ...(said.length ? [wordsIn(language, "session.board_markers", { markers: said.join("; ") })] : []), note];
+  const description = [title, ...(numbered.length ? [numbered.map(({ es }, i) => `${i + 1}, ${es}`).join("; ")] : []),
+    ...(physical && !v.rivers ? [wordsIn(language, "session.board_map_rivers", { names: physical.rivers.map(({ es }) => es).join(", ") })] : []), ...(said.length ? [wordsIn(language, "session.board_markers", { markers: said.join("; ") })] : []), note];
   return { body: out, description: named(v, language, description) };
 }
 

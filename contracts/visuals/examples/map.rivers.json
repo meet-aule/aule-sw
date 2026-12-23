@@ -1,0 +1,11 @@
+{
+  "kind": "map",
+  "title": "¿Qué río es?",
+  "map": "peru",
+  "relief": true,
+  "rivers": [
+    "Río Largo",
+    "Río Corto"
+  ],
+  "hideNames": true
+}

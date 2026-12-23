@@ -1008,6 +1008,18 @@
       "uniqueItems": true,
       "items": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "\\S" },
       "description": "map peru: departments, or the area's provinces, to shade and number in this order. Not with places."
+    },
+    "relief": {
+      "type": "boolean",
+      "description": "map peru: true shades it by altitude and draws its rivers. Not with departments."
+    },
+    "rivers": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "\\S" },
+      "description": "map peru: rivers to number in this order. Not with places or departments."
     }
   },
   "allOf": [
@@ -1015,12 +1027,14 @@
       "if": { "properties": { "kind": { "const": "map" } }, "required": ["kind"] },
       "then": {
         "required": ["map"],
-        "propertyNames": { "enum": ["kind", "title", "map", "places", "route", "hideNames", "divided", "area", "divisions"] },
+        "propertyNames": { "enum": ["kind", "title", "map", "places", "route", "hideNames", "divided", "area", "divisions", "relief", "rivers"] },
         "dependentRequired": { "route": ["places"] },
         "allOf": [
-          { "if": { "required": ["hideNames"] }, "then": { "anyOf": [{ "required": ["places"] }, { "required": ["divisions"] }] } },
+          { "if": { "required": ["hideNames"] }, "then": { "anyOf": [{ "required": ["places"] }, { "required": ["divisions"] }, { "required": ["rivers"] }] } },
           { "if": { "required": ["divisions"] }, "then": { "not": { "required": ["places"] } } },
-          { "if": { "anyOf": [{ "required": ["divided"] }, { "required": ["area"] }, { "required": ["divisions"] }] }, "then": { "properties": { "map": { "const": "peru" } } } }
+          { "if": { "anyOf": [{ "required": ["divided"] }, { "required": ["area"] }, { "required": ["divisions"] }, { "required": ["relief"] }, { "required": ["rivers"] }] }, "then": { "properties": { "map": { "const": "peru" } } } },
+          { "if": { "anyOf": [{ "required": ["relief"] }, { "required": ["rivers"] }] }, "then": { "not": { "anyOf": [{ "required": ["divided"] }, { "required": ["area"] }, { "required": ["divisions"] }] } } },
+          { "if": { "required": ["rivers"] }, "then": { "not": { "required": ["places"] } } }
         ]
       }
     },

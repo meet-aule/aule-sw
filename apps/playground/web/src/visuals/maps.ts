@@ -10,6 +10,7 @@ export type Maps = {
   countries: [string, string, number, number, number][];
   outlines: Record<string, { grid: number; path: string; highlight?: string }>;
   divisions?: { grid: number; close: number; departments: (Division & { frame: [number, number, number, number]; outline: string; provinces: Division[] })[] };
+  physical?: { grid: number; relief: { from: number; path: string }[]; lakes: string; rivers: { es: string; at: [number, number]; path: string }[] };
 };
 
 let maps: Maps | null = null;
