@@ -288,6 +288,18 @@ def test_a_followup_that_asks_for_a_place_of_theirs_is_not_asked(asked: str):
         assert interview.followup(kept, "Synthetic fallback?", heard) == kept
 
 
+def test_a_followup_that_asks_again_what_was_asked_before_is_not_asked():
+    fallback = "Synthetic fallback?"
+    heard = "Juego vóley y me gusta sacar"
+    before = ["¿Qué te gusta más del vóley, los saques o los remates?"]
+    again = "¿Y en el vóley qué jugada te sale mejor, el saque o el remate?"
+    assert interview.followup(again, fallback, heard, before) == fallback
+    assert interview.followup(again, fallback, heard) == again
+    # Another question about the same thing is asked.
+    other = "¿Y con quién practicas los saques?"
+    assert interview.followup(other, fallback, heard, before) == other
+
+
 def test_a_followup_with_a_number_the_student_did_not_say_is_not_asked():
     fallback = "Synthetic fallback?"
     sum_asked = "¿Cuántos bloques necesitas para una casa de 4 por 4?"

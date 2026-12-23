@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from collections.abc import Sequence
 from enum import StrEnum
 
 from livekit.agents import llm
@@ -130,11 +131,12 @@ _WHERE = re.compile(r"\b(?:where|ad[oó]nde|d[oó]nde)\b(?P<next>(?:\s+\w+){0,2}
 _YOURS = re.compile(r"\b(?:you|your|tus?|te|vas|est[aá]s|(?!does\b)\w{2,}(?:[aeáé]s|ste))\b", re.I)
 
 
-def followup(text: str, fallback: str, heard: str) -> str:
+def followup(text: str, fallback: str, heard: str, asked: Sequence[str] = ()) -> str:
     """One speakable question, or the program's own line (``fallback``, the reply's line marked
     ``reword``) for an empty or malformed answer, one about something of the examples that the
     student (``heard``) did not say, one with a number they did not say (a sum to work out is no
-    question about them), or one that asks for a place of theirs."""
+    question about them), one that asks for a place of theirs, or one that asks again what the
+    tutor ``asked`` before in this meeting."""
     if (_stems(text) - _stems(heard)) & _EXAMPLES:
         return fallback
     where = _WHERE.search(text)
@@ -153,9 +155,21 @@ def followup(text: str, fallback: str, heard: str) -> str:
         # "¿Y en el parque, qué juegan?" asks nothing up to its comma.
         if _ASKING.search(first):
             question = first
-        if 2 <= len(question.split()) <= 24:
+        if 2 <= len(question.split()) <= 24 and not _again(question, asked):
             return question + "?"
     return fallback
+
+
+def _again(question: str, asked: Sequence[str]) -> bool:
+    """Whether a question asks again one asked before: most of the words of the shorter of the
+    two are in the other ("¿qué te gusta más, el saque o el remate?", then "¿qué jugada te sale
+    mejor, el saque o el remate?")."""
+    new = _stems(question)
+    for before in asked:
+        shared = new & _stems(before)
+        if len(shared) >= 3 and len(shared) >= 0.7 * min(len(new), len(_stems(before))):
+            return True
+    return False
 
 
 def _stems(text: str) -> set[str]:

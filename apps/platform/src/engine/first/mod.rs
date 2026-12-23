@@ -1363,15 +1363,18 @@ impl<'a> Runner<'a> {
 
     /// Whether the model may ask about what the student told: in the
     /// rapport, about a story in their own words with nothing a model must
-    /// not read, a few times in a meeting (`dialogue::MAX_FOLLOWUPS`). Else
-    /// why not, for the logs: a reason, never what was said.
+    /// not read, a few times in a meeting (`dialogue::MAX_FOLLOWUPS`), and a
+    /// couple more while the student is ahead of the clock
+    /// (`dialogue::followups_for`). Else why not, for the logs: a reason,
+    /// never what was said.
     fn may_follow_up(&self, raw: &str) -> Result<(), &'static str> {
         let common = &self.program.common;
+        let reference = common.reloj[&self.progress.band].rapport.referencia;
         if self.progress.phase != Phase::Rapport {
             Err("not_rapport")
         } else if self.dialogue.paused || self.dialogue.closed {
             Err("paused")
-        } else if self.dialogue.followups >= dialogue::MAX_FOLLOWUPS {
+        } else if self.dialogue.followups >= dialogue::followups_for(self.context().minutes, reference) {
             Err("spent")
         } else if !common.situaciones.contains_key("cuentame") {
             Err("no_fallback_line")
