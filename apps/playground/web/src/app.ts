@@ -154,6 +154,7 @@ const ERRORS: Record<string, string> = {
   daily_limit: "session.daily_limit",
   not_signed_in: "common.session_closed",
   session_active: "session.session_active",
+  session_elsewhere: "session.session_elsewhere",
   session_changed: "session.session_changed",
   recovery_unavailable: "session.recovery_unavailable",
 };

@@ -822,6 +822,12 @@ export function createPlayground(
         if (error.message === "free_today_full" && countedToday) daily.undo(token);
         return json(response, 402, { error: "plan_limit", reason: error.message });
       }
+      // The student already has a session, which this browser does not hold (another
+      // device's, or one just left): nothing was opened, so it costs no day's session.
+      if (error instanceof PlatformError && error.status === 409 && error.code === "session_open") {
+        if (countedToday) daily.undo(token);
+        return json(response, 409, { error: "session_elsewhere" });
+      }
       // Every place is taken: nothing was opened, so this attempt is not one of
       // the day's sessions, however many times the family tries, and the page
       // is told how long to wait before the same request can be sent again.
