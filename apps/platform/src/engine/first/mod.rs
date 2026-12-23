@@ -886,8 +886,13 @@ impl<'a> Runner<'a> {
             return out;
         }
         // What may be read: never a clause with a disclosure, and the pet's
-        // name when one is told in passing.
-        let pets = if naming { None } else { self.pets() };
+        // name when one is told in passing. Once the name is known, a clause
+        // that names the pet again ("sí, tengo un perro que se llama Toby") is
+        // read the same way, up to the name, and the name it gives is not kept.
+        let keeps = !naming && self.pets().is_some();
+        let pets = (!naming && self.progress.phase == Phase::Rapport)
+            .then(|| self.program.pet_words())
+            .filter(|words| !words.is_empty());
         // A name the answer begins by giving is the pet's when the answer
         // before told of the pet, or the question is about it.
         let after_pet = std::mem::take(&mut self.dialogue.pet_recent)
@@ -898,14 +903,15 @@ impl<'a> Runner<'a> {
             dialogue::screened_after(raw, pets.as_deref(), after_pet, common)
         };
         // Where no rule found the name, Jev's reading of this answer.
-        let heard = self.dialogue.pet_heard.take().filter(|_| pets.is_some());
-        let pet = pet.or(heard);
+        let heard = self.dialogue.pet_heard.take();
+        let pet = pet.or(heard).filter(|_| keeps);
         // The pet's name is all the answer tells: no disclosure to pass over.
         let only_pet = pet.is_some() && !screened.chars().any(char::is_alphanumeric);
         if let Some(name) = pet {
             self.keep_pet_name(name);
         } else {
-            self.dialogue.pet_recent = self.dialogue.value("mascota_tiene") != Some("no")
+            self.dialogue.pet_recent = keeps
+                && self.dialogue.value("mascota_tiene") != Some("no")
                 && pets.as_deref().is_some_and(|pets| dialogue::tells_of_pet(raw, pets, common));
         }
         if story {

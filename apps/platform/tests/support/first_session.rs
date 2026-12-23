@@ -1255,6 +1255,33 @@ async fn a_pet_named_in_passing_is_said_back_with_the_question_about_it(pool: Pg
     finish(&pupil).await;
 }
 
+/// `pet_play`, where "se llama" marks a disclosure, as it does in a package.
+fn pet_play_guarded(file: &str, doc: &mut Value) {
+    pet_play(file, doc);
+    if file == "programa.json" {
+        doc["lectores"]["sensible"] = json!(["llamo", "llama", "vivo", "calle"]);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_answer_that_names_the_pet_again_is_still_read(pool: PgPool) {
+    let (app, child) = setup_with(pool, true, pet_play_guarded).await;
+    let (pupil, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("stone?"));
+    let told = pupil.says(json!({"said":"cuarzo, y mi gato Garfieldo duerme"})).await;
+    assert!(said_in(&told).ends_with("wood?"), "{told}");
+    wait_for_name(&app, "select count(*) from session_engine_inputs where input->>'name_checked' = 'fine'")
+        .await;
+    // The name is known: said again in the clause that answers, it is no
+    // disclosure to pass the question over.
+    let again = said_in(&pupil.says(json!({"said":"es mica como mi gato que se llama Garfieldo"})).await);
+    assert!(!again.contains("no_importa") && again.ends_with("Play Garfieldo?"), "{again}");
+    let kept =
+        "select count(*) from session_engine_inputs where input->'slots'->'wood' = '[\"mica\"]'::jsonb";
+    assert_eq!(app.count(kept).await, 1);
+    finish(&pupil).await;
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_name_given_right_after_telling_of_a_pet_is_the_pets(pool: PgPool) {
     let (app, child) = setup_with(pool, true, pet_play).await;
