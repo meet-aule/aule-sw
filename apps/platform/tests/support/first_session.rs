@@ -1568,7 +1568,12 @@ async fn the_math_protocol_works_without_an_exercise_bank_and_preserves_separate
     let body = json!({"child_id":child,"audience":"child"});
     let (_, ordinary) = app.admin(Method::POST, "/v1/sessions", Some(body.clone())).await;
     assert_eq!(ordinary["engine"], false);
-    sqlx::query("update sessions set started_at=now()-interval '32 days',created_at=now()-interval '32 days',ended_at=now()-interval '31 days' where engine")
+    // Twenty days after the first measurement is still early; from the twenty-first the second one is due.
+    sqlx::query("update sessions set started_at=now()-interval '21 days',created_at=now()-interval '21 days',ended_at=now()-interval '20 days' where engine")
+        .execute(&app.state.pool).await.unwrap();
+    let (_, ordinary) = app.admin(Method::POST, "/v1/sessions", Some(body.clone())).await;
+    assert_eq!(ordinary["engine"], false);
+    sqlx::query("update sessions set started_at=now()-interval '22 days',created_at=now()-interval '22 days',ended_at=now()-interval '21 days 1 hour' where engine")
         .execute(&app.state.pool).await.unwrap();
     let (followup, opening) = start(&app, &child).await;
     assert!(!said_in(&opening).contains("stone?"));

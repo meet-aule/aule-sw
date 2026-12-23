@@ -449,7 +449,7 @@ challenges' `retoma` instead of introducing them again). It carries which
 questions were answered; their answers and the pet's name only under the
 family's consent to memory and without `olvidar`, in the room that took them
 up last, until the meeting ends or the consent is taken back. Form B comes at
-least 30 days after finishing A, only when there is no requested activity, and
+least 21 days after finishing A, only when there is no requested activity, and
 an unfinished one waits for such a session too. `GET /v1/children/{id}` says
 how the first meeting stands (`first_session.status`: `not_started`,
 `in_progress`, `finished` or `declined`; null where none is offered). The
