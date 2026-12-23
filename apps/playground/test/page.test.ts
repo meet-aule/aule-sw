@@ -1061,7 +1061,6 @@ test("a choice, a box to tick, a link and a field are drawn as the record's comp
   // Enlace/Base: in ink.
   assert.doesNotMatch(css, /--entry-link/);
   assert.match(body(css, /^\.entry-legal a$/), /color: var\(--ink\);/);
-  assert.match(body(css, /^#consent-providers a$/), /color: var\(--ink\);/);
   assert.doesNotMatch(body(docs, /^\.docs-article a$/), /color/);
   assert.doesNotMatch(body(docs, /contents[\w-]* a\[aria-current\]$/), /--copper/);
   // Opción/Grande: the radio over the whole card, an ink edge on no fill, the picked tone and «✓» when chosen.
@@ -1071,6 +1070,7 @@ test("a choice, a box to tick, a link and a field are drawn as the record's comp
   assert.match(body(css, /^\.pet-tile$/), /border: 1\.5px solid var\(--ink\);[\s\S]*background: transparent;/);
   // The focus ring goes round the picked tone, not over it.
   assert.doesNotMatch(body(css, /^\.pick input:focus-visible \+ \.option$/), /background/);
+  assert.match(body(css, /^#consent-providers a$/), /color: var\(--ink\);/);
   // Casilla/Base for billing's renewal.
   assert.match(html, /<label id="billing-renewal" class="check" hidden><input type="checkbox" id="billing-consent" \/><span class="box" aria-hidden="true"><\/span>/);
 });
