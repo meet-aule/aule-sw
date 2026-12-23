@@ -186,7 +186,9 @@ pub(super) const EASY_AFTER: u8 = 2;
 /// The fewest words of an answer the model may ask about: a story, not a choice.
 pub(super) const STORY_WORDS: usize = 5;
 /// The most words of a question about the options ("¿Minecraft cuenta como
-/// videojuego?"): a longer one asks something else, though it has an option's words.
+/// videojuego?") or of an answer said in a question's tone ("creo que vimos
+/// fracciones?"), counted in what is asked and not in what is told beside it:
+/// a longer one asks something else, though it has an option's words.
 pub(super) const OPTION_QUESTION_WORDS: usize = 12;
 /// The fewest words of a question asked to the tutor: "¿sabes?" or "¿en
 /// serio?" said on the way ask nothing.

@@ -943,6 +943,18 @@ async fn a_long_question_with_an_options_word_is_not_about_the_options(pool: PgP
     finish(&pupil).await;
 }
 
+#[sqlx::test(migrations = false)]
+async fn an_answer_said_in_a_questions_tone_among_other_words_is_the_answer(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, curious).await;
+    let (pupil, _) = start(&app, &child).await;
+    // What is asked is short, though the whole answer is long.
+    let unsure =
+        "Jaja, a ver, creo que es el cuarzo? Más o menos eso me acuerdo de la clase de ayer con mi tío";
+    let said = said_in(&pupil.says(json!({"said":unsure})).await);
+    assert!(said.starts_with("cuenta | ") && !said.contains("curiosidad"), "{said}");
+    finish(&pupil).await;
+}
+
 /// A bird any answer may tell in passing, whose slot names the question that
 /// follows it: by its turn, `leaf` would be asked first.
 fn bird_in_passing(file: &str, doc: &mut Value) {
