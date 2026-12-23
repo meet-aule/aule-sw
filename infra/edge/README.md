@@ -40,6 +40,14 @@ creation it looks up Cloudflare's country in the
 [Deepgram locale table](../../contracts/speech/deepgram-regions.json).
 Unlisted countries use the session's selected language.
 
+### The page's files, near the family
+
+The page's scripts, styles and fonts carry their content's hash in their
+address (`app.js?v=<hash>`). The page's Worker keeps those in the Cloudflare
+location that answers the family, and asks the server for one only the first
+time there. The page itself, the API and everything else go to the server every
+time. A deploy needs no purge: a changed file has another address.
+
 ### Checking a deploy
 
 From the repository root, with dependencies installed:
