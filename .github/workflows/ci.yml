@@ -36,7 +36,7 @@ jobs:
     runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 10
     steps:
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -78,7 +78,7 @@ jobs:
       run:
         working-directory: apps/playground
     steps:
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -124,7 +124,7 @@ jobs:
       run:
         working-directory: apps/agent
     steps:
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -148,7 +148,7 @@ jobs:
       LIVEKIT_SHA256: 1e9ee90ca301e1842b2887fc77cb122759756a9c8aeb4334ee91de3325ec43fb
       AULE_BRIDGE_REQUIRE_LIVEKIT: "1"
     steps:
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -189,7 +189,7 @@ jobs:
       # Each test creates and drops its own database on this server.
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
     steps:
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -224,7 +224,7 @@ jobs:
       run:
         working-directory: engine
     steps:
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -247,21 +247,20 @@ jobs:
       matrix:
         app: [admin, agent, device-bridge, playground, platform]
     steps:
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           persist-credentials: false
-      # The GitHub Actions cache needs a BuildKit builder of its own.
+      # Blacksmith's builder keeps the layers between runs.
       - name: Setup Blacksmith Builder
-        uses: useblacksmith/setup-docker-builder@v1
+        uses: useblacksmith/setup-docker-builder@00b770997181b0ea829a64add3dbd306fe9cfa25 # v1
       # The commit's first 12 characters, what the server's checkout gives as AULE_COMMIT and the
       # image then reports in /healthz.
       - name: The commit the image reports
         id: image
         run: echo "commit=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
-      # Main writes the cache; a pull request reads main's and writes none, so it cannot evict it.
-      # The publish job builds the same inputs again from it: keep the two steps' inputs alike.
+      # The publish job builds the same inputs again: keep the two steps' inputs alike.
       - name: Build
-        uses: useblacksmith/build-push-action@v2 # v7.4.0
+        uses: useblacksmith/build-push-action@9b0579bbec7a6cad2f171596c57e7ac1e7658850 # v2
         with:
           context: .
           file: apps/${{ matrix.app }}/Dockerfile
@@ -292,7 +291,7 @@ jobs:
     runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 5
     steps:
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           persist-credentials: false
       - name: Every copy of the version and the changelog agree
@@ -305,7 +304,7 @@ jobs:
     runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 5
     steps:
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           # Every commit: the check reads what this change adds and each of its commit messages.
           fetch-depth: 0
@@ -354,6 +353,9 @@ jobs:
   # given a signed provenance attestation, which the server checks before it runs the image
   # (infra/server/aule-images.sh). This job alone may write packages and sign.
   #
+  # It and the check after it run on GitHub's machines, the tests on Blacksmith's: the server takes
+  # only what GitHub's own runners built (--deny-self-hosted-runners).
+  #
   # When the repository variable GCP_REGISTRY is set, the same image (same digest) is also
   # pushed to that private Artifact Registry and attested under its name there. CI signs in
   # through Workload Identity Federation (variables GCP_WIF_PROVIDER and GCP_CI_SERVICE_ACCOUNT),
@@ -362,7 +364,7 @@ jobs:
     name: Publish (${{ matrix.app }})
     needs: [required]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
       contents: read
@@ -377,11 +379,11 @@ jobs:
       matrix:
         app: [admin, agent, device-bridge, playground, platform]
     steps:
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Setup Blacksmith Builder
-        uses: useblacksmith/setup-docker-builder@v1
+      # The cache below needs a BuildKit builder of its own.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Image names
         id: image
         env:
@@ -429,10 +431,11 @@ jobs:
           registry: ${{ steps.image.outputs.gcp_host }}
           username: oauth2accesstoken
           password: ${{ steps.gcp.outputs.access_token }}
-      # The images job's build, from the cache it wrote for this commit, under the registry's names.
+      # The images job's inputs, built again here: its cache stays on Blacksmith's machines, and this
+      # job keeps one of its own.
       - name: Publish
         id: push
-        uses: useblacksmith/build-push-action@v2 # v7.4.0
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: apps/${{ matrix.app }}/Dockerfile
@@ -442,6 +445,8 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
           tags: ${{ steps.image.outputs.tags }}
           push: true
+          cache-from: type=gha,scope=aule-${{ matrix.app }}
+          cache-to: type=gha,mode=max,scope=aule-${{ matrix.app }}
       # Signed for this workflow, this commit and refs/heads/main: what aule-images.sh asks of it.
       - name: Provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -466,14 +471,14 @@ jobs:
     name: Published images verify as the server verifies them
     needs: [publish]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
       packages: read
       attestations: read
     steps:
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Sign in to GitHub's registry

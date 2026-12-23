@@ -317,10 +317,12 @@ class PublishJobTests(unittest.TestCase):
         self.assertEqual(images["strategy"]["matrix"]["app"], list(APPS))
         self.assertEqual(publish["strategy"]["matrix"]["app"], list(APPS))
         built, pushed = step(images, "Build")["with"], step(publish, "Publish")["with"]
-        # The same inputs, from the cache main's images job wrote: the build already tested.
-        for key in ("context", "file", "build-args", "labels", "cache-from"):
+        # The same inputs as the build already tested.
+        for key in ("context", "file", "build-args", "labels"):
             self.assertEqual(pushed[key], built[key], key)
-        self.assertIn("type=gha,mode=max", built["cache-to"])
+        # On GitHub's own machines: aule-images.sh refuses what any other built.
+        for job in ("publish", "published"):
+            self.assertEqual(self.jobs[job]["runs-on"], "ubuntu-latest", job)
         self.assertIs(pushed["push"], True)
         provenance = step(publish, "Provenance")
         action, _, version = provenance["uses"].partition("@")
