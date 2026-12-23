@@ -1147,7 +1147,7 @@ export default {
 
   cookies: {
     label: "Cookie notice",
-    text: "Only our own, necessary cookies, no advertising: your account, your session and, if you were invited, your link until you sign in.",
+    text: "We only use necessary cookies.",
     policy: "Cookie policy",
     ok: "Got it",
   },
