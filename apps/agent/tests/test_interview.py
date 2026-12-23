@@ -241,6 +241,13 @@ def test_a_followup_about_something_only_the_examples_have_is_not_asked():
     assert interview.followup(asked, "Synthetic fallback?", "Mi perrita ladra") == asked
 
 
+def test_an_acknowledgement_never_says_a_put_down_back():
+    heard = "soy la peor del salón en mate"
+    assert interview.bridge("Ser la peor del salón es duro para cualquiera.", heard) == ""
+    kept = "El salón de mate tiene temas que cuestan a mucha gente."
+    assert interview.bridge(kept, heard) == kept
+
+
 def test_a_followup_with_a_number_the_student_did_not_say_is_not_asked():
     fallback = "Synthetic fallback?"
     sum_asked = "¿Cuántos bloques necesitas para una casa de 4 por 4?"
