@@ -315,11 +315,15 @@ pub(super) fn screened_after(
             }
             continue;
         }
-        after_pet = pets.is_some_and(|pets| {
+        let tells = pets.is_some_and(|pets| {
             let words: Vec<String> = clause.split_whitespace().map(normalizar).collect();
-            names_pet(&words, pets, common) && !clause.ends_with(['?', '.', '!'])
+            names_pet(&words, pets, common)
         });
-        apart = after_pet;
+        // The sentence after one that told of a pet may begin by naming it
+        // ("tengo un perro. Se llama Max"); a name alone in its clause is the
+        // pet's only where the clause before ran on ("una gatita, Michi").
+        after_pet = tells && !clause.ends_with('?');
+        apart = tells && !clause.ends_with(['?', '.', '!']);
         if !sensitive(clause, common) {
             kept.push(clause.trim().to_string());
         }
@@ -2181,6 +2185,13 @@ mod tests {
             ("sí, mi gato está echado en la cama", Some("Garfieldo"))
         );
         for said in ["mi perro negro duerme", "mi gato. Rocky duerme", "mi gato Es gordo"] {
+            assert_eq!(screened(said, Some(&pets), &common).1, None, "{said}");
+        }
+        // The sentence after the one that told of the pet may begin by naming it.
+        let (told, name) = screened("sí, tengo un perro. Se llama Max y corre", Some(&pets), &common);
+        assert_eq!((told.trim(), name.as_deref()), ("sí, tengo un perro.", Some("Max")));
+        // Never after a question, and never someone else's name.
+        for said in ["¿te gusta mi perro? Se llama Max", "tengo un perro. Mi amigo se llama Luis"] {
             assert_eq!(screened(said, Some(&pets), &common).1, None, "{said}");
         }
     }

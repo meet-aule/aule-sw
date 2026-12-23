@@ -1059,6 +1059,29 @@ async fn what_an_answer_tells_beside_a_question_is_heard_though_no_word_reads_it
     finish(&pupil).await;
 }
 
+/// `talkative`, with the words that ask what something is.
+fn asking_what_it_is(file: &str, doc: &mut Value) {
+    talkative(file, doc);
+    if file == "programa.json" {
+        doc["lectores"]["que_es"] = json!(["qué es", "y eso qué es"]);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn asking_what_a_word_of_the_question_is_gets_it_in_other_words(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, asking_what_it_is).await;
+    let (pupil, _) = start(&app, &child).await;
+    let says = |words: &'static str| pupil.says(json!({"said":words,"rapport_followup":true}));
+    // It names an option on the way and chose none: the model asks nothing of it.
+    let asked = says("Ya no sé cuál es el cuarzo. ¿Qué es stone?").await;
+    assert!(asked["converse"].is_null());
+    assert_eq!(said_in(&asked), "Stone, in other words?");
+    // A question about anything else is a curious one: what it tells is the answer.
+    let curious = said_in(&says("El cuarzo, ¿qué es un volcán?").await);
+    assert!(curious.ends_with("wood?") && !curious.contains("Stone"), "{curious}");
+    finish(&pupil).await;
+}
+
 /// `talkative`, with words to hurry that are also an option's.
 fn hurried(file: &str, doc: &mut Value) {
     talkative(file, doc);
