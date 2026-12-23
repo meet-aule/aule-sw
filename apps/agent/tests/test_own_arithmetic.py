@@ -431,6 +431,47 @@ def test_what_cannot_be_judged_exactly_is_left_unjudged_never_called_wrong(words
     assert facts(words) == []
 
 
+@pytest.mark.parametrize(
+    "words",
+    [
+        # All right, and "20 × 5 = 21" or "500 × 2 = 5000" would not be.
+        "4 con 20 por 5 son 21",
+        "4 soles 20 por 5 son 21",
+        "cuatro soles con 20 por 5 son 21",
+        "4 soles y 20 por 5 son 21",
+        "2 metros 50 por 2 son 5",
+        "una hora 30 por 2 son 3",
+        "2 mil 500 por 2 son 5000",
+        "3 coma 5 por 2 es 7",
+        "veinte 5 por 2 son 50",
+        "1 y 1/2 por 2 son 3",
+        "2 enteros 1/2 por 2 son 5",
+        # Wrong, and "12 ÷ 3 = 4" would not be.
+        "12 entre 3 son 4 soles 20",
+        "10 menos 4 con 20 son 6",
+    ],
+)
+def test_an_amount_said_in_two_parts_is_not_read_by_one_of_them(words):
+    assert facts(words) == []
+
+
+def test_part_of_an_amount_confirms_no_answer():
+    assert facts("100", theirs=["tengo que hacer 4 con 20 por 5"]) == []
+    assert facts("6", theirs=["tengo que hacer 10 menos 4 con 20"]) == []
+    assert facts("me sale 4 con 20", theirs=["4 por 5"]) == []
+    assert facts("4 dollars 20 times 5 is 21", language="en") == []
+
+
+def test_two_things_said_in_a_sentence_are_still_two():
+    assert facts("7 por 4 son 28 y 3 por 2 son 7") == [("7 × 4", "28", True), ("3 × 2", "7", False)]
+    assert facts("7 por 4 son 28 patas y 3 por 2 son 6") == [
+        ("7 × 4", "28", True),
+        ("3 × 2", "6", True),
+    ]
+    assert facts("empiezo con 20 por 5 es 100") == [("20 × 5", "100", True)]
+    assert facts("4 soles, 20 por 5 es 100") == [("20 × 5", "100", True)]
+
+
 def test_a_number_on_its_own_is_matched_with_the_operations_at_hand():
     # The tutor's question, left without a result; and their own operation.
     assert facts("39", tutors=["¿Cuánto es 13 por 3?"]) == [("13 × 3", "39", True)]
