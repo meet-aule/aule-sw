@@ -1032,9 +1032,10 @@ impl<'a> Runner<'a> {
         if common.recognizes(&text, "paso") {
             self.dialogue.bridge = false;
         }
-        let asks = marked || common.inquires(&text);
+        // What a "no sé" says is not known asks nothing ("no sé cómo se hace").
+        let asks = marked || common.wonders(&text);
         // A question to the tutor, not a tag said on the way ("¿sabes?").
-        let questioning = dialogue::questions(&screened) || (!marked && common.inquires(&text));
+        let questioning = dialogue::questions(&screened) || (!marked && common.wonders(&text));
         // The model is given the student's words as said: never with a disclosure.
         let followup = followup && !dialogue::sensitive(raw, common);
         if only_pet && intent.is_none() && !story {

@@ -974,6 +974,19 @@ impl Common {
         self.recognizes(text.trim(), "pregunta")
     }
 
+    /// Whether an answer of the interviews asks the tutor something by its
+    /// words alone: as `inquires`, without what a "no sé" says is not known.
+    /// "No sé cómo se hace" asks nothing, though "cómo se hace" asks.
+    pub fn wonders(&self, text: &str) -> bool {
+        let mut text = format!(" {text} ");
+        for admits in self.readers("no_sabe") {
+            for asks in self.readers("pregunta") {
+                text = text.replace(&format!(" {} {} ", normalizar(admits), normalizar(asks)), " | ");
+            }
+        }
+        self.inquires(text.trim())
+    }
+
     /// The answer a student gives after telling something else, by the last of
     /// the phrases that give one (`da_respuesta`): "mi hermana tiene 14 años,
     /// pero creo que es 32" gives "32". None when a number follows it in
@@ -2194,6 +2207,18 @@ mod tests {
         for said in ["¿te gusta mi perro? Se llama Max", "tengo un perro. Mi amigo se llama Luis"] {
             assert_eq!(screened(said, Some(&pets), &common).1, None, "{said}");
         }
+    }
+
+    #[test]
+    fn what_a_no_se_does_not_know_asks_nothing() {
+        let mut common = readers();
+        common.lectores.insert("pregunta".into(), vec!["como se hace".into(), "que es".into()]);
+        common.lectores.insert("no_sabe".into(), vec!["no se".into(), "ni idea".into()]);
+        let admitted = "un juego de pelota pero no se como se hace";
+        assert!(common.inquires(admitted) && !common.wonders(admitted));
+        assert!(!common.wonders("ni idea que es") && !common.wonders("me gusta el futbol"));
+        // The same words ask without the "no sé", or apart from it.
+        assert!(common.wonders("como se hace eso") && common.wonders("no se pero que es un volcan"));
     }
 
     #[test]

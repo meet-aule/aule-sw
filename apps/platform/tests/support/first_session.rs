@@ -1082,6 +1082,27 @@ async fn asking_what_a_word_of_the_question_is_gets_it_in_other_words(pool: PgPo
     finish(&pupil).await;
 }
 
+/// `talkative`, with words that ask how something is done.
+fn admitting(file: &str, doc: &mut Value) {
+    talkative(file, doc);
+    if file == "programa.json" {
+        doc["lectores"]["pregunta"] = json!(["cómo se hace"]);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_a_no_se_does_not_know_is_no_question_to_the_tutor(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, admitting).await;
+    let (pupil, _) = start(&app, &child).await;
+    let says = |words: &'static str| pupil.says(json!({"said":words}));
+    // It asks nothing: no line keeps a question for another day.
+    let admitted = said_in(&says("Un juego de pelota, pero no sé cómo se hace").await);
+    assert!(!admitted.contains("curiosidad"), "{admitted}");
+    // Without the "no sé", the same words ask.
+    let asked = said_in(&says("Un juego de pelota, cómo se hace").await);
+    assert!(asked.starts_with("curiosidad"), "{asked}");
+}
+
 /// `talkative`, with words to hurry that are also an option's.
 fn hurried(file: &str, doc: &mut Value) {
     talkative(file, doc);
