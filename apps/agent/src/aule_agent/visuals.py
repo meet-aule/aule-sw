@@ -763,8 +763,8 @@ def _between(a: tuple[Exact, Exact], b: tuple[Exact, Exact], c: tuple[Exact, Exa
     return min(a[0], b[0]) <= c[0] <= max(a[0], b[0]) and min(a[1], b[1]) <= c[1] <= max(a[1], b[1])
 
 
-def text_of(visual: dict[str, Any]) -> str:
-    """Every word the student would read, for the gate on what the tutor says."""
+def lines_of(visual: dict[str, Any]) -> list[str]:
+    """Every text the student would read, each as it stands on the screen."""
     words: list[str] = []
 
     def collect(value: object) -> None:
@@ -779,4 +779,9 @@ def text_of(visual: dict[str, Any]) -> str:
                     collect(item)
 
     collect(visual)
-    return " ".join(words)
+    return words
+
+
+def text_of(visual: dict[str, Any]) -> str:
+    """Every word the student would read, for the gate on what the tutor says."""
+    return " ".join(lines_of(visual))
