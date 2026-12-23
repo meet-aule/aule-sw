@@ -1013,6 +1013,7 @@ impl<'a> Runner<'a> {
             && intent.is_none()
             && !naming
             && !common.inquires(&text)
+            && text.split_whitespace().count() <= dialogue::OPTION_QUESTION_WORDS
             && self.node().and_then(|n| self.program.slot(&n.llena)).is_some_and(|s| !s.permission())
             && self.reads(&unasked, None)
         {

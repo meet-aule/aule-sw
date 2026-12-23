@@ -185,6 +185,9 @@ pub(super) const BRIDGE_WORDS: usize = 4;
 pub(super) const EASY_AFTER: u8 = 2;
 /// The fewest words of an answer the model may ask about: a story, not a choice.
 pub(super) const STORY_WORDS: usize = 5;
+/// The most words of a question about the options ("¿Minecraft cuenta como
+/// videojuego?"): a longer one asks something else, though it has an option's words.
+pub(super) const OPTION_QUESTION_WORDS: usize = 12;
 /// The fewest words of a question asked to the tutor: "¿sabes?" or "¿en
 /// serio?" said on the way ask nothing.
 pub(super) const QUESTION_WORDS: usize = 3;

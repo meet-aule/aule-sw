@@ -933,6 +933,16 @@ async fn a_curious_question_is_kept_for_another_day_once_and_an_answer_with_one_
     finish(&pupil).await;
 }
 
+#[sqlx::test(migrations = false)]
+async fn a_long_question_with_an_options_word_is_not_about_the_options(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, curious).await;
+    let (pupil, _) = start(&app, &child).await;
+    let long = "¿y si junto dos piedras grandes con el cuarzo del río y las llevo todas a la casa de mi abuela, también sirve?";
+    let said = said_in(&pupil.says(json!({"said":long})).await);
+    assert!(!said.contains("cuenta"), "{said}");
+    finish(&pupil).await;
+}
+
 /// `curious`, with words for a curious question asked again.
 fn curious_again(file: &str, doc: &mut Value) {
     curious(file, doc);
