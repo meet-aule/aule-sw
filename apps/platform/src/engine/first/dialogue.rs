@@ -1099,16 +1099,30 @@ impl Common {
     /// me aburro en clase" is no discomfort. A word of a reader inside a
     /// longer answer is part of what it tells, never a request by itself.
     pub fn whole(&self, text: &str, key: &str) -> bool {
+        self.besides(text, key).is_some_and(|(longest, left)| left <= if longest >= 3 { 2 } else { 1 })
+    }
+
+    /// Whether a question asks why the tutor asks: a phrase of `por_que` and
+    /// no word besides ("¿por qué?", "¿y por qué me preguntas eso, profe?").
+    /// One more word makes a question about the world ("¿por qué será?",
+    /// "¿por qué llueve?"): a curious question like any other.
+    pub fn asks_why(&self, text: &str) -> bool {
+        self.besides(text, "por_que").is_some_and(|(_, left)| left == 0)
+    }
+
+    /// The words of the longest phrase of a reader in an answer, and how many
+    /// of the answer's words neither it nor a neutral reader covers (`whole`).
+    fn besides(&self, text: &str, key: &str) -> Option<(usize, usize)> {
         let words: Vec<&str> = text.split_whitespace().collect();
         let mut covered = vec![false; words.len()];
         let longest = self.marks(&words, key, true, false, &mut covered);
         if longest == 0 {
-            return false;
+            return None;
         }
         for neutral in ["si", "cortesia", "muletillas", "olvidar", "sin_mascota", "sin_apodo"] {
             self.marks(&words, neutral, false, false, &mut covered);
         }
-        covered.iter().filter(|c| !**c).count() <= if longest >= 3 { 2 } else { 1 }
+        Some((longest, covered.iter().filter(|c| !**c).count()))
     }
 
     /// A yes to "shall we go on?": the whole answer, or an answer that begins
@@ -2227,6 +2241,22 @@ mod tests {
         for said in ["¿te gusta mi perro? Se llama Max", "tengo un perro. Mi amigo se llama Luis"] {
             assert_eq!(screened(said, Some(&pets), &common).1, None, "{said}");
         }
+    }
+
+    #[test]
+    fn a_why_with_a_word_besides_asks_about_the_world() {
+        let mut common = readers();
+        common.lectores.insert("por_que".into(), vec!["por que".into(), "por que me preguntas eso".into()]);
+        for asks in ["por que", "pues por que", "por que jaja", "por que me preguntas eso"] {
+            assert!(common.asks_why(asks), "{asks}");
+        }
+        for wonders in
+            ["por que sera", "por que llueve", "por que ronronean los gatos", "por que me preguntas todo eso"]
+        {
+            assert!(!common.asks_why(wonders), "{wonders}");
+        }
+        // Other readers keep their word besides.
+        assert!(common.whole("por que sera", "por_que"));
     }
 
     #[test]

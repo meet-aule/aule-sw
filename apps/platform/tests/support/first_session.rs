@@ -307,7 +307,7 @@ fn talkative(file: &str, doc: &mut Value) {
             }
             let readers = &mut doc["lectores"];
             readers["ya_dicho"] = json!(["ya te dije", "lo mismo"]);
-            readers["por_que"] = json!(["por qué", "por qué me preguntas"]);
+            readers["por_que"] = json!(["por qué", "por qué me preguntas", "por qué me preguntas eso"]);
             readers["aclarar"] = json!(["no entiendo"]);
             readers["parar"] = json!(["terminar", "salir", "me voy"]);
             readers["si"] = json!(["sí", "dale"]);
@@ -775,6 +775,17 @@ async fn asking_twice_for_the_challenges_ends_the_rapport(pool: PgPool) {
     assert_eq!(pupil.step().await["stage"], "rapport");
     assert_eq!(said_in(&says("iniciar").await), "rapport_a_t1 | tile?");
     assert_eq!(pupil.step().await["stage"], "t1");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_why_that_wonders_about_what_was_told_is_a_curious_question(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, talkative).await;
+    let (pupil, _) = start(&app, &child).await;
+    // "¿Por qué será?" wonders about the cat, not about the tutor's question.
+    let wonders =
+        said_in(&pupil.says(json!({"said":"cuarzo, y mi gata se sube a la mesa, ¿por qué será?"})).await);
+    assert!(wonders.starts_with("curiosidad") && !wonders.contains("por_que"), "{wonders}");
     finish(&pupil).await;
 }
 

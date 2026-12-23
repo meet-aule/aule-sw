@@ -798,11 +798,12 @@ impl<'a> Runner<'a> {
             {
                 None
             }
-            // "¿por qué ronronean los gatos?" asks about the world, not why
-            // the tutor asks: a curious question like any other.
+            // "¿por qué ronronean los gatos?" and "se sube a la mesa, ¿por
+            // qué será?" ask about the world, not why the tutor asks: a
+            // curious question like any other.
             Some("por_que")
-                if !common.whole(&text, "por_que")
-                    && !dialogue::asked(raw).iter().any(|q| common.whole(&normalizar(q), "por_que")) =>
+                if !common.asks_why(&text)
+                    && !dialogue::asked(raw).iter().any(|q| common.asks_why(&normalizar(q))) =>
             {
                 None
             }
