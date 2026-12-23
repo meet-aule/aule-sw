@@ -283,6 +283,7 @@ test("skipping with nothing told keeps the chosen student, writes nothing and Ba
 test("leaving what was told before, from the settings, changes nothing", async ({ page }) => {
   const { writes } = await openHome(page, { told: true });
   await page.getByRole("button", { name: /^Configurar/ }).first().click();
+  await page.locator("#editor-classes > summary").press("Enter");
   await page.locator("#open-told").click();
   await box(page).fill("");
   await screen(page).getByRole("button", { name: "Omitir por ahora" }).click();
@@ -296,6 +297,7 @@ test("a family that told Aule is not asked again, and reads, changes or removes 
   await expect(page.locator("#a04-title")).toBeVisible();
   await page.goBack();
   await page.getByRole("button", { name: /^Configurar/ }).first().click();
+  await page.locator("#editor-classes > summary").press("Enter");
   await page.locator("#open-told").click();
   await expect(box(page)).toHaveValue("Le gusta armar cosas");
   await primary(page).click();

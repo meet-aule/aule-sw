@@ -185,7 +185,6 @@ export default {
     github: "Continuar con GitHub",
     apple: "Continuar con Apple",
     meta: "Continuar con Facebook",
-    soon: "Pronto",
     help_label: "Ayuda para entrar",
     or: "o",
     email: "Tu correo",
@@ -507,6 +506,13 @@ export default {
   // A student's settings (students.js).
   editor: {
     title: "Configurar a {name}",
+    // The folded parts, each with the line that says what is inside.
+    classes: "Sus clases",
+    classes_about: "Asignaturas, gustos y cómo le habla Aule",
+    memory: "Memoria",
+    memory_about: "Lo que Aule recuerda y lo que guardamos",
+    restart: "Empezar de nuevo",
+    restart_about: "Repetir la primera conversación, borrar lo aprendido o quitar al alumno",
     name_label: "Su nombre o apodo",
     relationship: "¿Qué eres de {name}?",
     prefer_not: "Prefiero no decirlo",
@@ -543,16 +549,16 @@ export default {
     forgotten: "Recuerdo borrado.",
     related_memories: "Observaciones relacionadas",
     forget: "Olvidar",
-    rapport_title: "Rapport",
-    rapport_help: "Una conversación para volver a conocerse, sin tamizajes. Disponible para perfiles en español con grado.",
-    rapport_start: "Volver a hacer el rapport",
-    rapport_erase: "Borrar lo aprendido y volver a hacer el rapport",
+    rapport_title: "La primera conversación",
+    rapport_help: "Aule vuelve a conversar como el primer día, para conocer mejor sus gustos y su forma de ser. No mide su nivel. Necesita un grado y sesiones en español.",
+    rapport_start: "Repetir la primera conversación",
+    rapport_erase: "Borrar lo aprendido y empezar de cero",
     rapport_confirm: "¿Borrar los recuerdos, preferencias, resultados, resúmenes y conversaciones guardadas de {name}? Se conservan su perfil básico, los permisos y el uso del plan. Esta acción no se puede deshacer.",
-    rapport_active: "Termina la sesión abierta de este alumno antes de volver a hacer el rapport.",
+    rapport_active: "Termina la sesión abierta de este alumno antes de repetir la primera conversación.",
     rapport_review: "Aule todavía está cerrando una sesión de este alumno. Intenta borrar lo aprendido en un momento.",
-    rapport_profile: "Guarda un grado y elige Español para poder hacer el rapport.",
-    rapport_unavailable: "El rapport guiado no está disponible en este momento.",
-    rapport_failed: "No se pudo preparar el rapport. Inténtalo otra vez.",
+    rapport_profile: "Guarda un grado y elige Español para poder repetir la primera conversación.",
+    rapport_unavailable: "La primera conversación no está disponible en este momento.",
+    rapport_failed: "No se pudo preparar la conversación. Inténtalo otra vez.",
     forget_failed: "No se pudo olvidar. Inténtalo otra vez.",
     no_memories: "Aule todavía no recuerda nada de {name}.",
     name_needed: "Escribe cómo quieres que llamemos al alumno.",
@@ -719,6 +725,7 @@ export default {
     // A05 in steps (D61): the second's title and the third's, and «Seguir» from one to the next.
     // The microphone's step teaches the session's way to talk (AUL-59, D66).
     mic_title: "¿Hablamos?",
+    pet_step: "1 de 2",
     mic_step: "2 de 2",
     mic_activate: "Activar micrófono",
     mic_intro: "Cuando el navegador te pida acceso al micrófono, elige «Permitir».",
@@ -912,6 +919,20 @@ export default {
 
   // Each ending under the end screen's «La sesión terminó.», by the platform's
   // end_reason; "unknown" for a session with no reason kept.
+  // A session that ended well, said as a friend does on the way out of an exam.
+  farewell: {
+    title_a: "Uf, lo logramos.",
+    title_b: "Salimos, y ni nos despeinamos.",
+    title_c: "Listo, a estirar las piernas.",
+    tried_a_one: "Fue {n} ejercicio y yo todavía lo sigo pensando.",
+    tried_a_other: "Fueron {n} ejercicios y yo sigo pensando en el último.",
+    tried_b_one: "Hicimos {n} ejercicio, así que toca descanso.",
+    tried_b_other: "Hicimos {n} ejercicios, así que toca descanso.",
+    tried_c_one: "Fue {n} ejercicio y ya me sale humo de la cabeza.",
+    tried_c_other: "Fueron {n} ejercicios y ya me sale humo de la cabeza.",
+    talked: "Se nos pasó volando, ¿no?",
+    practised: "Practicamos: {skills}.",
+  },
   ending: {
     child_ended: "Gracias por la sesión de hoy, nos vemos pronto.",
     parent_ended: "Se cerró desde la cuenta de tu familia.",
