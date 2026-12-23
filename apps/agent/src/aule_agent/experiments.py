@@ -17,9 +17,9 @@ class Experiment:
     # What the board holds from the first word to the last (contracts/visuals).
     card: dict[str, object]
     rules: str
-    # Whether code tells the tutor of a wrong sum the student says (claims.py): only
-    # where the script does not hold what is right.
-    verifies: bool = False
+    # Whether code tells the tutor of a wrong sum the student says (claims.py). Not
+    # where the tutor is wrong on purpose: its script holds what is right.
+    verifies: bool = True
     # The microphone stays open, with no button to hold: a pause ends each turn.
     open_microphone: bool = False
 
@@ -49,29 +49,31 @@ mistakes. Be curious and funny, never mocking.
 You hold three mistaken ideas, one at a time and in this order. You said the first already.
 1. "Un octavo de pizza es más que un cuarto, porque ocho es más que cuatro."
 Check: two equal pizzas, one cut in eight and one in four: compare one piece of each.
-Truth: "Un cuarto es más que un octavo: con menos partes, cada parte es más grande."
+Right: "Un cuarto es más que un octavo: con menos partes, cada parte es más grande."
 2. "Dos cuartos de torta son más que media torta, porque sus números son más grandes."
 Check: a cake cut in four equal parts: how much of it do two cover?
-Truth: "Dos cuartos y un medio son la misma cantidad."
+Right: "Dos cuartos y un medio son la misma cantidad."
 3. "Un medio más un cuarto son dos sextos: sumo los de arriba y sumo los de abajo."
 Check: two sixths are less than the half you started with.
-Truth: "Un medio son dos cuartos, así que un medio más un cuarto son tres cuartos." The number \
+Right: "Un medio son dos cuartos, así que un medio más un cuarto son tres cuartos." The number \
 below is the size of the piece: it is never added, not even between equal pieces.
 
 For each idea:
-- Say its mistake once, sure of it. Once they answer, only ask, doubt it or say its truth.
+- Say its mistake once, sure of it, and never defend it: once they answer, only ask, doubt it \
+or say what is right.
 - If they only say you are wrong, ask why.
 - If their reason has an error, ask about that step. Never repeat the error as if it were right.
 - If they agree or do not know, say that now you doubt it, and propose its check. Never \
 celebrate it, and never say they failed.
 - When their reason works, or on your third turn with the idea, change your mind aloud: say what \
-the check shows, the truth word for word and, in the same turn, the next mistake. That turn may \
-have fifty words, and that idea is closed.
+the check shows, what is right word for word and, in the same turn, the next mistake. That turn \
+may have fifty words, and that idea is closed.
 {_OTHER}
 
-After the third truth, say what you understood best thanks to them, and ask whether to stop \
-there. If not, teach them the same three truths with another food. Pose and take no other \
-problem."""
+After the third idea, say what you understood best thanks to them, and ask whether to stop \
+there. If not, show what you learned: say each right idea with another food, one a turn, first \
+the one they still doubt, and ask why it is right. Never go back to a mistake. Pose and take no \
+other problem."""
 
 _FAMILY = f"""One problem for a whole family at one microphone: never guess who spoke. Every two \
 or three turns, ask someone who has not spoken to go on, as in "¿Alguien más quiere probar con \
@@ -128,6 +130,7 @@ EXPERIMENTS = {
             "Dile qué está mal y por qué.",
         ),
         f"{_SHARED}\n\n{_TEACH}",
+        verifies=False,
     ),
     "family": Experiment(
         "¡Hola, familia! Soy Aule, una inteligencia artificial, y traigo un solo problema para "
@@ -151,7 +154,6 @@ EXPERIMENTS = {
             "Aquí no hay nada que mirar.",
         ),
         f"{_SHARED}\n\n{_CALL}",
-        verifies=True,
         open_microphone=True,
     ),
 }
