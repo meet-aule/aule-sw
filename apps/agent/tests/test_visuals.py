@@ -112,8 +112,57 @@ def test_a_route_is_a_reviewed_one_whole_or_some_of_its_stops_in_order():
     assert "Viaje de prueba: Isla Once, Villa Cinco" in said
 
 
+def test_the_tutor_is_told_the_reviewed_routes_and_the_maps_that_hold_them():
+    told = visuals.tool_schema(progressive=True)["description"]
+    # Isla Once is south of the map of Peru.
+    assert (
+        "Viaje de prueba (south_america, world): Isla Once, Villa Cinco, Cabo Cuatro, Puerto Uno"
+        in told
+    )
+    assert "Viaje de prueba" not in visuals.tool_schema()["description"]
+    # Asked live for a city's districts, it drew them as a diagram, with the sea to the north.
+    assert "Never make a map with another kind" in told
+
+
+def test_a_department_or_province_is_one_of_the_content_s():
+    peru = {"kind": "map", "map": "peru"}
+    assert not visuals.problems({**peru, "divided": True})
+    assert not visuals.problems({**peru, "divisions": ["region sur"], "hideNames": True})
+    assert not visuals.problems({**peru, "area": "Región Norte", "divisions": ["Provincia Alta"]})
+    (said,) = visuals.problems({**peru, "area": "Atlántida"})
+    assert "Región Norte, Región Sur" in said
+    (said,) = visuals.problems({**peru, "area": "Región Sur", "divisions": ["Provincia Alta"]})
+    assert "Provincia Sola" in said
+    assert visuals.problems({**peru, "divisions": ["Región Sur", "REGION SUR"]})
+    # Shading and marking places are two maps, and only Peru has departments.
+    assert visuals.problems({**peru, "divisions": ["Región Sur"], "places": ["Puerto Uno"]})
+    assert visuals.problems({"kind": "map", "map": "world", "divided": True})
+    assert visuals.problems({**peru, "hideNames": True})
+
+
+def test_the_tutor_is_told_which_number_is_which():
+    peru = {"kind": "map", "map": "peru"}
+    assert visuals.map_facts({**peru, "area": "region norte"}) == (
+        "Numbered on it: 1 Provincia Alta, 2 Provincia Baja."
+    )
+    assert visuals.map_facts({**peru, "divided": True}) == (
+        "Numbered on it: 1 Región Norte, 2 Región Sur."
+    )
+    assert visuals.map_facts(peru) == ""
+    # It numbered these itself.
+    assert visuals.map_facts({**peru, "divisions": ["Región Sur"]}) == ""
+
+
+def test_a_package_without_departments_says_so(monkeypatch):
+    without = {**visuals.maps(), "divisions": {}}
+    monkeypatch.setattr(visuals, "maps", lambda: without)
+    (said,) = visuals.problems({"kind": "map", "map": "peru", "divided": True})
+    assert "no departments" in said
+
+
 def test_without_maps_in_the_content_no_map_is_drawn(monkeypatch):
     monkeypatch.setattr(visuals, "maps", lambda: None)
+    assert "one of these journeys" not in visuals.tool_schema(progressive=True)["description"]
     assert "without one" in visuals.problems({"kind": "map", "map": "peru"})[0]
 
 
