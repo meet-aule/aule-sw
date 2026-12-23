@@ -1470,26 +1470,56 @@ impl Dialogue {
     }
 
     /// The question that follows what the answer told in passing, when its
-    /// slot names one (`sigue`).
+    /// slot names one (`sigue`). Where that question's own slot is told
+    /// already, the one its slot names follows in its place.
     pub fn follows<'a>(&self, tree: &'a Tree, known: &Map<Vec<String>>, asked: &str) -> Option<&'a str> {
+        let open = |node: &Node| !self.asked.contains(&node.id) && !self.slots.contains_key(&node.llena);
         tree.casillas
             .iter()
             .filter(|slot| !known.contains_key(&slot.id) && slot.id != asked)
             .filter(|slot| self.slots.get(&slot.id).is_some_and(|values| !values.is_empty()))
-            .find_map(|slot| slot.sigue.as_deref())
+            .find_map(|told| {
+                let mut slot = told;
+                // No more links than slots: a ring of them names no question.
+                for _ in 0..tree.casillas.len() {
+                    let node = tree.node(slot.sigue.as_deref()?)?;
+                    if open(node) {
+                        return Some(node.id.as_str());
+                    }
+                    slot = tree.slot(&node.llena)?;
+                }
+                None
+            })
     }
 
     /// The slots an answer fills besides the one asked: those the question
     /// names (`tambien`), and those any answer tells in passing (`indirecta`).
-    pub fn other_slots(&mut self, tree: &Tree, node: &Node, raw: &str, common: &Common) {
+    /// A question the student has not `heard` names none, and its own slot
+    /// is told in passing like any other.
+    pub fn other_slots(&mut self, tree: &Tree, node: &Node, heard: bool, raw: &str, common: &Common) {
         let text = &readable(raw);
         for slot in &tree.casillas {
-            if self.slots.contains_key(&slot.id) || slot.id == node.llena || slot.tipo == Kind::Nombre {
+            let asked = heard && slot.id == node.llena;
+            if self.slots.contains_key(&slot.id) || asked || slot.tipo == Kind::Nombre {
                 continue;
             }
-            let direct = node.tambien.contains(&slot.id);
+            let direct = heard && node.tambien.contains(&slot.id);
             if direct || slot.indirecta {
                 let values = slot.by_words(text, !direct, common);
+                if !values.is_empty() {
+                    self.slots.insert(slot.id.clone(), values);
+                }
+            }
+        }
+    }
+
+    /// What an answer tells in passing of the talk that comes `later`
+    /// (its `indirecta` slots): kept, so that talk does not ask for it.
+    pub fn told_ahead(&mut self, later: &Tree, raw: &str, common: &Common) {
+        let text = &readable(raw);
+        for slot in later.casillas.iter().filter(|slot| slot.indirecta && slot.tipo != Kind::Nombre) {
+            if !self.slots.contains_key(&slot.id) {
+                let values = slot.by_words(text, true, common);
                 if !values.is_empty() {
                     self.slots.insert(slot.id.clone(), values);
                 }

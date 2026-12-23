@@ -41,7 +41,7 @@ question (`curiosidad`) grants neither; that line is said once in a meeting,
 and what a later question tells is read as an answer. `rapport_followup` asks
 one question grounded in a story the student just told and uses no tools. It sees
 the question that story answers, and a reply about something only the prompt's
-examples name is not said. The
+examples name, or one that asks for a place of the student's, is not said. The
 engine grants at most three in a meeting, never for an answer with a
 disclosure, and holds its next question until the student answers. It logs
 why a requested follow-up was not granted, by reason only. Its reply ends
