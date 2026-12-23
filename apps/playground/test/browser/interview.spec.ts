@@ -35,7 +35,7 @@ async function openHome(page: Page, { lang = "es", voice = true, denied = false,
     const attempts: string[] = [];
     Object.assign(window, { attempts });
     // The page's own audio stays real; only the microphone's path is a stand-in.
-    Object.assign(AudioContext.prototype, {
+    if (window.AudioContext) Object.assign(AudioContext.prototype, {
       createMediaStreamSource: () => ({ connect: (node: { hear(): void }) => node.hear() }),
       createScriptProcessor: () => {
         const node = {
@@ -50,9 +50,8 @@ async function openHome(page: Page, { lang = "es", voice = true, denied = false,
         return node;
       },
     });
-    const devices = navigator.mediaDevices ?? {};
-    if (!navigator.mediaDevices) Object.defineProperty(navigator, "mediaDevices", { value: devices });
-    Object.defineProperty(devices, "getUserMedia", {
+    // On the prototype: WebKit can make the object anew and drop what was set on it.
+    Object.defineProperty(MediaDevices.prototype, "getUserMedia", {
       configurable: true,
       async value() {
         attempts.push("ask");
@@ -189,7 +188,7 @@ test("a refused microphone, silence and a failure each say so and keep what is w
     await expect(box(page)).toHaveValue("Ya escrito");
     await expect(mic(page)).toBeEnabled();
   }
-  await page.evaluate(() => Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+  await page.evaluate(() => Object.defineProperty(MediaDevices.prototype, "getUserMedia", {
     configurable: true, value: async () => { throw new DOMException("no", "NotAllowedError"); },
   }));
   await mic(page).click();
