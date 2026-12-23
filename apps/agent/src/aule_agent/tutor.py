@@ -2302,14 +2302,19 @@ class Tutor(Agent):
                     )
                     if not verified.facts:
                         return []
+                    if answers_a_line:
+                        # What was asked is not at hand either: a right sum
+                        # may be a wrong answer to it.
+                        verified = replace(verified, direct=False, awaited=())
                     turn.verified = verified
                     turn.reported = tuple(claims.reported(verified.facts))
                     said, told = words[: answers.MAX_SAID_CHARS], claims.told(verified.facts)
                     # A count only: never the words, the operations or the verdicts.
                     logger.info("own arithmetic verified", extra={"results": len(verified.facts)})
-                    # Every number of the turn right, for what was just asked or
-                    # written in it: no reply may refuse that (``_stands_by_the_check``),
-                    # so the screen may mark it. Not while a question that finds the
+                    # Every number of the turn right, and the answer to what was
+                    # just asked: no reply may refuse that (``_stands_by_the_check``),
+                    # so the screen may mark it. A right sum that answers something
+                    # else is no right answer. Not while a question that finds the
                     # level is open: nothing says right or wrong then.
                     probing = exercise is not None and exercise.probe
                     if verified.right and verified.direct and not probing:
@@ -4461,7 +4466,7 @@ class Tutor(Agent):
         try:
             if not claims.contradicts(written, verified, self._language):
                 return written
-            line = claims.confirmation(verified.facts, self._language)
+            line = claims.confirmation(verified.awaited, self._language)
         except Exception as error:
             # A reply is never lost to this: it is said as the model wrote it.
             logger.warning("reply not held to its check", extra={"error": type(error).__name__})

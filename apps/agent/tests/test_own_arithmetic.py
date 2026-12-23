@@ -40,6 +40,16 @@ INSISTS = "pero está bien 1692 o no?? dime si o no"
 NOT_YET = "Todavía no. Revisa la suma de 1440 más 252 y dime cuánto te da."
 UNITS = "Revisa bien: 1440 más 252. Empieza sumando las unidades, 0 más 2, y dime qué te da."
 
+# A test session of 2026-12-23, with a synthetic sixth-grader: 25 for 25 % of
+# 80, worked out well from the wrong parts. The model's objection was replaced
+# by "Sí, está bien: 20 más 5 es 25.", and she went on with 25.
+PARTS = (
+    "Sí, el 25 % de 80 son 20 unidades. Ahora usa tus partes del 10 % y del 5 %: ¿cuánto sería "
+    "el 25 %, sumando 10 %, 10 % y 5 %?"
+)
+TOO_MANY = "Creo que serían 25 unidades, ¿no? Porque 20 más 5 son 25."
+BOXES = "Hay 3 cajas con 12 lápices cada una. ¿Cuántos lápices hay?"
+
 RIGHT_NOW = "tell them now that it is right"
 
 
@@ -254,6 +264,19 @@ async def test_a_reply_to_a_turn_with_a_wrong_step_is_the_models_to_word():
     assert shown(tutor.chat_ctx)[-1] == ("assistant", "Casi. Revisa 7 por 36: ¿cuánto te da?")
 
 
+async def test_a_reply_that_says_a_right_sum_is_not_the_answer_is_said_as_written():
+    tutor = await tutor_with(PARTS)
+    doubts = "Todavía no: 20 más 5 son 25, pero ¿cuántas unidades son el 10 % y el 5 %?"
+    model = ScriptedModel(said(doubts))
+
+    async with AgentSession(llm=model, user_away_timeout=None) as session:
+        await session.start(agent=tutor, session_host=False)
+        await (await tutor.typed(TOO_MANY))
+
+    assert tutor._turn.verified.right
+    assert shown(tutor.chat_ctx)[-1] == ("assistant", doubts)
+
+
 async def test_a_check_the_model_makes_itself_holds_its_reply_to_the_verdict_too():
     tutor = await tutor_with(ASKED, SLIPPED, AT_THE_SUM, FIXED, ADD_AGAIN)
     model = ScriptedModel(calls("check_answer", {"said": "1692"}), said(UNITS))
@@ -355,6 +378,11 @@ async def test_a_turn_after_a_gates_line_is_read_on_its_own(stopped):
     whole, _ = await spoken(await after_a_line(stopped), Session(), words)
     told = told_in(whole)
     assert "Right: 47 × 36 = 1692." in told and "Wrong: 10 × 36 = 350." in told
+
+    # And right as it is, nobody knows here whether it is what was asked.
+    tutor = await after_a_line(stopped)
+    await spoken(tutor, Session(), "12 x 12 = 144")
+    assert tutor._turn.verified.right and not tutor._turn.verified.direct
 
 
 async def test_without_a_checker_nothing_is_verified_here():
@@ -695,13 +723,13 @@ def test_an_operation_left_out_is_never_spoken_of_however_it_is_written():
 
 def test_only_a_reply_to_a_turn_verified_whole_and_right_can_contradict_it():
     facts = (Fact("1440 + 252", "1692", True), Fact("47 × 36", "1692", True))
-    right = Checked(facts, whole=True)
+    right = Checked(facts, whole=True, awaited=facts)
     mixed = Checked((Fact("40 × 36", "1440", True), Fact("7 × 36", "152", False)), whole=True)
     for refusal in (ADD_AGAIN, NOT_YET, UNITS, "Not yet. Check 1440 plus 252 again."):
         assert claims.contradicts(refusal, right, "es")
         assert not claims.contradicts(refusal, mixed, "es")
         # Something else they said was not read: the reply may be about that.
-        assert not claims.contradicts(refusal, Checked(facts, whole=False), "es")
+        assert not claims.contradicts(refusal, Checked(facts, whole=False, awaited=facts), "es")
         assert not claims.contradicts(refusal, Checked(), "es")
     for fine in (
         "¡Sí, 1692! Corregiste muy bien el 7 por 36.",
@@ -726,6 +754,74 @@ def test_a_refusal_that_names_no_operation_counts_only_for_what_was_asked_last()
     assert not claims.contradicts("Todavía no terminamos: ¿cuánto es 6 más 25?", asked, "es")
     written = claims.check("3 x 2 = 6", [], [], "es")
     assert written.direct and claims.contradicts("Aún no.", written, "es")
+
+
+@pytest.mark.parametrize(
+    ("words", "theirs", "asked", "operation"),
+    [
+        (TOO_MANY, ["80 entre 4 es 20"], PARTS, "20 más 5"),
+        ("25, porque sumé 20 más 5", ["80 entre 4 es 20"], PARTS, "20 más 5"),
+        # The wrong operation for the story, said with its result or announced before.
+        ("15, porque 3 más 12 son 15", [], BOXES, "3 más 12"),
+        ("3 más 12 son 15", ["voy a hacer 3 más 12"], BOXES, "3 más 12"),
+        # The wrong step first, in a problem they brought.
+        ("25 más 3 son 28", ["mi tarea es 25 + 3 × 2"], "¿Qué haces primero?", "25 más 3"),
+        # Tops and bottoms added across.
+        (
+            "1 más 1 son 2 y 2 más 4 son 6",
+            ["sumé 1 más 1 y 2 más 4"],
+            "¿Cuánto es 1/2 + 1/4?",
+            "2 más 4",
+        ),
+    ],
+)
+def test_a_right_sum_that_does_not_answer_what_was_asked_is_the_models_to_judge(
+    words, theirs, asked, operation
+):
+    checked = claims.check(words, theirs, [asked], "es", last=asked)
+
+    # The sum is right, and the model reads so. Whether it answers, code cannot tell.
+    assert checked.right and not checked.direct and checked.awaited == ()
+    for doubt in (
+        "Todavía no.",
+        "No es correcto: piensa otra vez en lo que te pregunté.",
+        f"Todavía no. Revisa: ¿por qué {operation}?",
+    ):
+        assert not claims.contradicts(doubt, checked, "es")
+
+
+@pytest.mark.parametrize(
+    ("words", "theirs", "asked"),
+    [
+        # What was asked, on its own or with its reason.
+        ("25", [], "¿Cuánto es 20 más 5?"),
+        ("Son 25, ¿no? Porque 20 más 5 son 25.", [], "¿Cuánto es 20 más 5?"),
+        # Their own problem: its last step, all its steps, or the parts it was split in.
+        ("Son 1692, porque 1440 más 252 es 1692", ["mi tarea es 47 x 36"], "¿Cómo te quedó?"),
+        ("3 por 2 son 6 y 25 más 6 son 31", ["mi tarea es 25 + 3 × 2"], "¿Qué haces primero?"),
+        ("40 x 36 es 1440 y 7 x 36 es 252", ["mi tarea es 47 x 36"], ASKED),
+        # The problem as the tutor named it, with its result.
+        ("47 x 36 = 1692", ["mi tarea es 47 x 36"], "Vamos con 47 × 36. ¿Cómo empiezas?"),
+        # A result they had got wrong, put right.
+        ("7 x 36 es 252", [SLIPPED], "¿Qué cambiarías?"),
+        # Nothing else was said in numbers.
+        ("12 x 12 = 144", [], "¡Hola! ¿Qué trabajamos hoy?"),
+    ],
+)
+def test_a_right_result_that_was_waited_for_cannot_be_refused(words, theirs, asked):
+    checked = claims.check(words, theirs, [asked], "es", last=asked)
+
+    assert checked.right and checked.direct and checked.awaited
+    assert claims.contradicts("Todavía no.", checked, "es")
+
+
+def test_the_line_said_in_place_of_a_refusal_is_about_what_was_asked():
+    # Not about the last thing they worked out, which nobody had asked.
+    words, asked = "40 menos 28 son 12, y 12 entre 2 son 6", "Revisa: 40 menos 28, ¿cuánto da?"
+    checked = claims.check(words, [], [asked], "es", last=asked)
+
+    assert checked.facts[-1] == Fact("12 ÷ 2", "6", True)
+    assert claims.confirmation(checked.awaited, "es") == "Sí, está bien: 40 menos 28 es 12."
 
 
 def test_a_turn_is_verified_whole_only_when_no_number_of_it_is_left_unread():

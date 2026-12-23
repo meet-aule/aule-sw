@@ -24,7 +24,7 @@ Pure: no IO, and nothing here logs.
 """
 
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from itertools import islice, pairwise
@@ -56,13 +56,20 @@ class Fact:
 class Checked:
     """What a turn stated that was verified. ``whole`` says the facts are all
     the turn says in numbers: no result left unjudged, no number on its own
-    that matched nothing, none said in words. ``direct`` says none of them
-    rests on an operation from earlier: each is a result they gave for an
-    operation in this turn, or for one the tutor asked last."""
+    that matched nothing, none said in words.
+
+    A sum can be right and be no answer: asked what 25 % of 80 is, "25, porque
+    20 más 5 son 25" is worked out well and wrong. Code knows what a result
+    answers only when an operation was waiting for it before the turn:
+    ``awaited`` are the facts that give one its result, and ``direct`` says
+    the turn answers what was asked last, and offers no other number as the
+    answer. With nothing else in numbers said before, what they wrote is all
+    there is to answer."""
 
     facts: tuple[Fact, ...] = ()
     whole: bool = False
     direct: bool = False
+    awaited: tuple[Fact, ...] = ()
 
     @property
     def right(self) -> bool:
@@ -461,14 +468,22 @@ def _changed_in_words(text: str, end: int, language: str) -> bool:
     return word is not None and answers.mentions_quantity(word.group(), language)
 
 
-def _at_hand(theirs: Sequence[str], tutors: Sequence[str], language: str) -> Iterator[_Item]:
-    """The operations a lone number may be the result of, the learner's own
-    last: what the tutor asked and left without a result, and every operation
-    the learner wrote."""
-    for line in tutors:
-        yield from _read(line, language).asked
-    for line in theirs:
-        yield from (item for item in _read(line, language).items if item.operation)
+def _waiting(asked: Sequence[_Item], theirs: Sequence[_Read], read: _Read) -> set[Fraction]:
+    """The results that operations named before a turn were waiting for: those
+    the tutor ``asked`` and left open, and the learner's own. One they only
+    write again now is no question: it may be the way they chose, and be the
+    wrong one ("3 más 12" for 3 boxes of 12). Unless they had got it wrong:
+    then its right result is what was missing."""
+    again = {item.key for item in read.items if item.operation}
+    slipped = {
+        operation.key
+        for line in theirs
+        for operation, result in line.given
+        if operation.value != result.value
+    }
+    own = [item for line in theirs for item in line.items if item.operation]
+    named = [*asked, *(item for item in own if item.key not in again or item.key in slipped)]
+    return {item.value for item in named if item.value is not None}
 
 
 def check(
@@ -488,15 +503,15 @@ def check(
     written: the exercise the platform has open, whose answer it alone
     judges."""
     words = _lines_apart(words)
-    # What a number on its own most likely answers: the tutor's last question,
-    # or an operation of this very turn.
     asked_last = _read(last, language).asked
-    before = [*asked_last, *_at_hand(theirs, tutors, language)]
+    asked = [*asked_last, *(item for line in tutors for item in _read(line, language).asked)]
+    said_before = [_read(line, language) for line in theirs]
+    # The operations a lone number may be the result of, the learner's own last.
+    before = [*asked, *(item for line in said_before for item in line.items if item.operation)]
     read = _read(words, language, before)
     left_out = answers.value(leave) if leave else None
     found: list[tuple[int, Fact]] = []
-    near = {item.key for item in (*asked_last, *read.items) if item.operation}
-    direct = True
+    worked: list[tuple[Fact, Fraction]] = []
     # An operation written without a result states nothing to verify.
     verified = {item.start for item in read.asked}
     for operation, result in read.given:
@@ -512,9 +527,26 @@ def check(
             and (_ends_there(words, result.end) or _slip(words, operation, result))
             and not _changed_in_words(words, result.end, language)
         ):
-            found.append((result.start, Fact(operation.shown, said, right)))
+            fact = Fact(operation.shown, said, right)
+            found.append((result.start, fact))
             verified.update((operation.start, result.start))
+            if right and operation.value is not None:
+                worked.append((fact, operation.value))
     seen = {(fact.expression, fact.said) for _, fact in found}
+    waiting = _waiting(asked, said_before, read)
+    results = [value for _, value in worked]
+    # A problem worked out in parts, 40 × 36 and 7 × 36 for 47 × 36: together
+    # they are its result. And with no other number said, nothing else was asked.
+    if results and (
+        sum(results) in waiting
+        or not any(answers.mentions_quantity(line, language) for line in (*theirs, *tutors, last))
+    ):
+        waiting.update(results)
+    awaited = [fact for fact, value in worked if value in waiting]
+    # What a number on its own may be the answer to: the tutor's last question,
+    # or an operation of this very turn that was waiting for its result.
+    due = {item.value for item in asked_last} | waiting.intersection(results)
+    lone: list[bool] = []
     at_hand = [*before, *(item for item in read.items if item.operation)]
     for number in read.alone:
         matches: dict[str, _Item] = {}
@@ -525,11 +557,14 @@ def check(
                 matches[operation.key] = operation
         if matches:
             verified.add(number.start)
-            direct = direct and not near.isdisjoint(matches)
+            lone.append(number.value in due)
         for operation in list(matches.values())[-MAX_MATCHES:]:
             if (operation.shown, number.shown) not in seen:
                 seen.add((operation.shown, number.shown))
-                found.append((number.start, Fact(operation.shown, number.shown, True)))
+                fact = Fact(operation.shown, number.shown, True)
+                found.append((number.start, fact))
+                if number.value in waiting:
+                    awaited.append(fact)
     # What they changed is no longer theirs once what took its place is verified.
     for start in sorted(read.instead, reverse=True):
         if read.instead[start] in verified:
@@ -540,7 +575,8 @@ def check(
         and not answers.mentions_quantity(re.sub(r"\d+", " ", words), language)
     )
     facts = [fact for _, fact in sorted(found, key=lambda pair: pair[0])]
-    return Checked(tuple(facts[-MAX_FACTS:]), whole, direct)
+    direct = all(lone) and bool(lone or awaited)
+    return Checked(tuple(facts[-MAX_FACTS:]), whole, direct, tuple(awaited))
 
 
 def told(facts: Sequence[Fact]) -> str:
@@ -571,19 +607,20 @@ def contradicts(reply: str, checked: Checked, language: str) -> bool:
     what code did not read.
 
     It does when it says "not yet" or asks again, and names an operation that
-    comes to a result they just gave ("revisa bien: 1440 más 252", after a
-    right 1692 for 47 × 36). A reply that names another operation moves on,
-    and is no refusal. One that names none and says "not yet" is a refusal
-    when their results were given for what was asked last or written in the
-    turn (``Checked.direct``); a number matched with an earlier operation may
-    have been a wrong answer to something else, which the model may say."""
+    comes to a result they just gave for one that was waiting for it
+    (``Checked.awaited``: "revisa bien: 1440 más 252", after a right 1692 for
+    47 × 36). A reply that names another operation moves on, and is no
+    refusal. One that names none and says "not yet" is a refusal when their
+    results answer what was asked last (``Checked.direct``). A number matched
+    with an earlier operation, or a sum only they thought of, may be a wrong
+    answer to what was asked, and the model may say so."""
     if not checked.right:
         return False
     denies = _DENIES.search(reply) is not None
     asked = _read(reply, language).asked
     if not asked:
         return denies and checked.direct
-    given = {answers.value(fact.said) for fact in checked.facts} - {None}
+    given = {answers.value(fact.said) for fact in checked.awaited} - {None}
     return (denies or _ASKS_AGAIN.search(reply) is not None) and any(
         item.value in given for item in asked
     )
@@ -591,7 +628,7 @@ def contradicts(reply: str, checked: Checked, language: str) -> bool:
 
 def confirmation(facts: Sequence[Fact], language: str) -> str:
     """The fixed line said in place of a reply that ``contradicts``: the last
-    thing the learner got right, said back to them."""
+    of ``facts``, the results that were waited for, said back to them."""
 
     def spoken(written: str) -> str:
         for sign, shown in _SHOWN.items():

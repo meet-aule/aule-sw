@@ -136,6 +136,12 @@ _TAG = re.compile(
     r"[\s,.;:]*¿?\s*(?:esta bien|verdad|cierto|si|no|es asi|is that right|is it right|"
     r"right|correct|is that correct|ok|okay)\s*\?\s*$"
 )
+# What only explains an answer, as the platform's judge leaves it out
+# (``Reason`` in math-check): from "porque" to the end of its sentence. A point
+# inside a number ends none.
+_REASON = re.compile(r"\b(?:porque|because|ya\s+que)\b(?:[^.!?…\n]|(?<=[0-9])\.(?=[0-9]))*+[.!…]*")
+# The word after a number, which may name the bottom of a fraction.
+_WORD_AFTER = re.compile(r"\s+([^\W\d_]+)")
 # The numbers the platform reads in digits: a fraction of whole numbers, a
 # decimal with a point or a comma, a whole number.
 _NUMBER = re.compile(r"[0-9]+\s*/\s*[0-9]+|[0-9]+[.,][0-9]+|[0-9]+")
@@ -261,19 +267,21 @@ def to_check(words: str, expression: str, language: str) -> Reading:
         # are read another way, and the model passes them.
         return Reading(None, "left", restated)
     said = _last_chars(rest)
-    core = _TAG.sub("", _plain(said))
+    # "Son 7 décimos, ¿no? Porque 10 entra en 2 y en 5": the answer is what
+    # stands before its reason, whose numbers are none.
+    core = _TAG.sub("", _REASON.sub(" ", _TAG.sub("", _plain(said))))
     if "?" in core or "¿" in core:
         return Reading(None, "left", restated)
     numbers = list(_NUMBER.finditer(core))
     if len(numbers) != 1:
         return Reading(None, "left", restated)
     number = numbers[0]
-    value = _value(number.group())
+    value = _said_value(number, language)
     if (
         value is None
         or value in _own_numbers(expression)
         or _NEGATIVE.search(core[: number.start()])
-        or _read_first(said) != "digits"
+        or _read_first(core) != "digits"
     ):
         return Reading(None, "left", restated)
     return Reading(said, "answer", restated)
@@ -383,6 +391,17 @@ def _value(written: str) -> Fraction | None:
     if int(whole) > _LARGEST or len(decimals) > _DECIMALS:
         return None
     return Fraction(f"{whole}.{decimals}" if decimals else whole)
+
+
+def _said_value(number: re.Match[str], language: str) -> Fraction | None:
+    """The value of a number found in a text, with the word after it when that
+    names its bottom: "7 décimos", as the recognizer writes a fraction said
+    aloud, is 7/10 and not 7."""
+    value = _value(number.group())
+    after = _WORD_AFTER.match(number.string, number.end())
+    if value is None or after is None or not number.group().isdecimal():
+        return value
+    return value / (_part(after[1], language) or 1)
 
 
 def _own_numbers(expression: str) -> set[Fraction]:
