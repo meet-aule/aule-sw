@@ -30,6 +30,7 @@ import { notYet, rightSound } from "./answer-sounds.ts";
 import { TutorGone } from "./tutor-gone.ts";
 import { setupHandoff, TEACHER } from "./teacher-handoff.ts";
 import { browserFamily, followLink } from "./link-stats.ts";
+import { GOOD_ENDINGS, farewellLines, farewellTitle } from "./farewell-words.ts";
 import { endedMessage, languageOf, recoveryMessage, sessionClock } from "./session-messages.ts";
 import { BAR_MOVES, BAR_STILL_MS, COACH_HOLD_MS, HINTS_MS, VOICE, WINDOW_MS, cameraProblem, heard, isTap, levelOf, micProblem, words } from "./first-steps.ts";
 import { aule, customCharacters } from "./characters/index.ts";
@@ -47,6 +48,8 @@ import { reportAnswers } from "./ai-report.ts";
 import type { LocalVideoTrack, Participant, RemoteTrack, Room as SessionRoom, VideoCaptureOptions } from "livekit-client";
 import type { WobnimoMascotElement } from "wobnimo/element";
 import type { Session } from "./contracts/session.ts";
+import type { SessionFacts } from "./contracts/student.ts";
+import { call } from "./api.ts";
 import type { BoardFrame, RenderOptions, Visual } from "./board-types.ts";
 import type { Choices } from "./choices.ts";
 import type { Note } from "./answer-sounds.ts";
@@ -288,6 +291,7 @@ const tutorGone = new TutorGone<RecoveryResponse>({
     if (!room || answer.session_id !== sessionId) return;
     const language = answer.language ?? sessionRequest()?.language;
     leave(endedMessage(answer.end_reason, language), recoveryText("ended", language), endedOptions(answer.end_reason, language));
+    if (GOOD_ENDINGS.has(answer.end_reason)) void sayGoodbye(languageOf(language));
   },
 });
 // The words for how a session ends or goes on, in that language unless another is given.
@@ -434,6 +438,7 @@ async function explainClose(id: string | null, connectionLost: boolean) {
       if (answer.end_reason) {
         // In the session's language as the platform kept it: the title and the line alike.
         const language = answer.language ?? sessionRequest()?.language;
+        if (GOOD_ENDINGS.has(answer.end_reason)) return void sayGoodbye(languageOf(language));
         return tellEnded(recoveryText("ended", language), endedMessage(answer.end_reason, language), endedOptions(answer.end_reason, language));
       }
     } catch { break; }
@@ -447,11 +452,40 @@ async function explainClose(id: string | null, connectionLost: boolean) {
 // so. A session Aule never came to says that it does not count, and it does
 // not: the platform counts only a session that started (plans.rs).
 function finishSession(line?: string) {
+  // Leaving forgets both.
   const id = sessionId;
-  leave(line ?? (tutorCame ? endedMessage("child_ended", sessionRequest()?.language) : recoveryText("no_tutor")));
-  if (id) sessionAction("end", { session_id: id }).catch(() => {
+  const came = tutorCame;
+  leave(line ?? (came ? endedMessage("child_ended", sessionRequest()?.language) : recoveryText("no_tutor")));
+  const closing = id ? sessionAction("end", { session_id: id }) : Promise.resolve();
+  closing.catch(() => {
     if (!room) tellEnded(recoveryText("ended"), recoveryText("close_failed"));
   });
+  if (came) void sayGoodbye(sessionLanguage(), closing);
+}
+
+/**
+ * A session that ended well (farewell-words.ts): Aule's title at once, and what they did once the platform has
+ * closed it. The end screen may be gone, or say something else, by then.
+ */
+async function sayGoodbye(language: string, closing: Promise<unknown> = Promise.resolve()) {
+  const student = sessionRequest()?.student_id;
+  const pick = Math.floor(Math.random() * 3);
+  const say = (line: string, practised = "") => {
+    ended = { resumable: false, restart: false };
+    farewell.set({ title: farewellTitle(language, pick), line, practised, done: true, language, onward: false, action: "" });
+    return ended;
+  };
+  const mine = say("");
+  let sessions: SessionFacts[] = [];
+  try {
+    await closing;
+    if (student) sessions = (await call("api/student/sessions", { student_id: student })).sessions ?? [];
+  } catch {
+    // Without the facts, the plain line.
+  }
+  if (room || ended !== mine) return;
+  const { line, practised } = farewellLines(sessions, language, pick, Date.now());
+  say(line, practised);
 }
 
 // `language`: given when the words are session-messages.js's, in the session's

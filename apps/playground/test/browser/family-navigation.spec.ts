@@ -753,7 +753,7 @@ test("student settings open the rapport hand-off and ask before erasing learning
   const configure = page.getByRole("button", { name: "Configurar a Alex" });
   await configure.click();
   // What erases is out of sight until its part is opened, and folds again on the next visit (D76).
-  const erase = page.getByRole("button", { name: "Borrar lo aprendido y volver a hacer el rapport" });
+  const erase = page.getByRole("button", { name: "Borrar lo aprendido y empezar de cero" });
   const restart = page.locator("#editor-restart > summary");
   await expect(page.locator("#save-student")).toBeVisible();
   await expect(erase).toBeHidden();
@@ -767,7 +767,7 @@ test("student settings open the rapport hand-off and ask before erasing learning
   page.once("dialog", dialog => dialog.dismiss());
   await erase.click();
   expect(requests).toEqual([]);
-  await page.getByRole("button", { name: "Volver a hacer el rapport", exact: true }).click();
+  await page.getByRole("button", { name: "Repetir la primera conversación", exact: true }).click();
   // The web hands nothing over (D72): the rapport's session comes straight.
   await expect(page.getByRole("heading", { name: "Antes de empezar" })).toBeVisible();
 
