@@ -14,7 +14,7 @@ import type { WobnimoMascotElement } from "wobnimo/element";
 import { testWindow } from "./support/dom.ts";
 import { aule, customCharacters } from "../web/src/characters/index.ts";
 import { cuy } from "../web/src/cuy.ts";
-import { DEFAULT_MASCOT, MASCOTS, STOCK_MASCOTS } from "../web/src/mascots.ts";
+import { DEFAULT_MASCOT, MASCOTS } from "../web/src/mascots.ts";
 import { levelOf } from "../web/src/first-steps.ts";
 import { SPRITE, canDrawFaces, drawWhole, leaveOut, pixelsFor } from "../web/src/pixels.ts";
 import { functionSource, pageScript, statementSource } from "./support/page-code.ts";
@@ -92,8 +92,7 @@ function voicePage({ apple = false } = {}) {
   return { ...run, page, audio, face: () => $("mascot").getAttribute("state") };
 }
 
-// Aule's own characters: the engine's three are checked in its package.
-for (const id of Object.keys(customCharacters).filter((id) => !(STOCK_MASCOTS as readonly string[]).includes(id))) {
+for (const id of Object.keys(customCharacters)) {
   const path = id === "cuy" || id === "axolotl" ? id : "characters/" + id;
   test(`the ${id} passes the engine's own check, with no error and no warning`, async () => {
     const cli = join(dirname(createRequire(import.meta.url).resolve("wobnimo/package.json")), "dist", "cli.js");
@@ -108,17 +107,15 @@ for (const id of Object.keys(customCharacters).filter((id) => !(STOCK_MASCOTS as
   });
 }
 
-test("a face that looks at you talks without the engine's speech marks, which on its cheeks read as tears; one in profile keeps them (D67)", () => {
-  for (const id of ["cuy", "axolotl", "miso", "hop", "bao"] as const) {
+test("a face that looks at you talks without the engine's speech marks, which on its cheeks read as tears; the hummingbird, with a bill, keeps them (D67)", () => {
+  for (const id of ["cuy", "axolotl", "miso", "hop", "bao", "rex", "spinosaurus", "velociraptor", "platypus"] as const) {
     const fx = customCharacters[id]?.fx;
     assert.deepEqual(fx?.syllable, [], id);
     assert.ok(fx?.replace?.includes("syllable"), id);
   }
-  for (const id of ["rex", "spinosaurus", "velociraptor", "hummingbird", "platypus"] as const) {
-    assert.equal(customCharacters[id]?.fx?.replace?.includes("syllable") ?? false, false, id);
-  }
-  // Every mascot is drawn from the page's own copy, the engine's three included; Aule's face is the cuy's.
-  assert.deepEqual(MASCOTS.filter((id) => !customCharacters[id]), []);
+  assert.equal(customCharacters.hummingbird?.fx?.replace?.includes("syllable") ?? false, false);
+  // Every mascot is Aule's own and answers to its id; Aule's face is the cuy's.
+  assert.deepEqual(MASCOTS.map((id) => customCharacters[id]?.id), [...MASCOTS]);
   assert.equal(aule, customCharacters.cuy);
   assert.equal(aule.id, cuy.id);
 });

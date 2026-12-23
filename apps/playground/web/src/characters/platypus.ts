@@ -1,29 +1,38 @@
-// Low copper body with webbed feet, broad slate duck bill and a flat paddle tail.
+// A round chestnut platypus: a wide slate bill, webbed feet and a waffled paddle of a tail that pats the floor.
 import type { CharacterSpec } from "wobnimo";
-import { anchors, beadEyes, body, eye, mouth, oval, sides, taper } from "./model.ts";
+import { anchors, cheeks, coat, eyes, frameOf, mouth, oval, pair, sides } from "./model.ts";
 
 export const platypus = {
-  id: "platypus", name: "Platypus", tagline: "A copper platypus with webbed feet, a slate bill and a flat paddle tail",
-  accent: "#b37847", frame: { target: 0.25, radius: 0.72 }, bound: { y: 0.25, radius: 0.9 },
-  materials: { fur: { color: "#bf8249" }, cream: { color: "#f2cb97" }, bill: { color: "#766976" }, tail: { color: "#85563f" }, eye },
-  bones: [body(0.76), { name: "paddle", parent: "body", pivot: [0, 0.13, -0.24], rest: { ry: 0.35, rz: -0.18 } }],
-  parts: [
-    oval("body", "fur", [0, 0.205, -0.05], [0.205, 0.156, 0.30]),
-    oval("body", "cream", [0, 0.19, 0.14], [0.16, 0.135, 0.15]),
-    oval("body", "fur", [0, 0.33, 0.18], [0.184, 0.158, 0.174]),
-    oval("body", "bill", [0, 0.297, 0.365], [0.164, 0.047, 0.137]),
-    oval("paddle", "tail", [0, 0.012, -0.195], [0.142, 0.054, 0.262], [-0.14, 0, 0]),
-    ...sides.flatMap(s => [
-      oval("body", "eye", [s * 0.07, 0.34, 0.39], [0.012, 0.008, 0.016]),
-      ...[-0.19, 0.12].flatMap(z => [
-        taper("body", "fur", [s * 0.14, 0.16, z], [s * 0.205, 0.059, z + 0.027], 0.055, 0.042),
-        oval("body", "bill", [s * 0.22, 0.046, z + 0.067], [0.062, 0.028, 0.074]),
-        ...[-0.05, 0, 0.05].map(x => taper("body", "bill", [s * 0.215, 0.049, z + 0.068], [s * 0.225 + x, 0.031, z + 0.152], 0.029, 0.007)),
-      ]),
-    ]),
+  id: "platypus", name: "Platypus", tagline: "A chestnut platypus with a wide slate bill, webbed feet and a paddle tail",
+  accent: "#b37847", frame: { target: 0.36, radius: 0.5 }, bound: { y: 0.36, radius: 0.68 },
+  motion: { hop: 0.11, squash: 1.45, talkSquash: 0.65 },
+  materials: { fur: coat("#a9683a", "#e0b48c"), bill: coat("#64789c", "#b4c2da"), tail: coat("#7a4630", "#b58870"), nostril: { color: "#34415c" } },
+  bones: [
+    ...frameOf(0.32, [0, 0.26, 0.04]),
+    { name: "paddle", parent: "body", pivot: [-0.13, 0.11, -0.12], rest: { rz: 0.95 } },
+    ...pair("arm", "body", [0.17, 0.24, 0.06], 0, {}, 0.8),
   ],
-  eyes: beadEyes(0.135, 0.384, 0.278, 0.039), face: mouth(0.293, 0.49, 0.103, "bill"),
-  anchors: anchors([0, 0.48, 0.19], [0, 0.29, 0.49]),
-  acting: { idle: { paddle: { ry: [0, 0.12, 1.0] } }, celebrating: { paddle: { ry: [0, 0.31, 4.8] } } },
+  parts: [
+    oval("body", "fur", [0, 0.18, 0], [0.215, 0.18, 0.19]),
+    ...sides.flatMap(s => [
+      oval("body", "bill", [s * 0.13, 0.03, 0.17], [0.085, 0.03, 0.09]),
+      ...[-0.055, 0, 0.055].map(x => oval("body", "bill", [s * 0.13 + x, 0.026, 0.235], [0.026, 0.024, 0.04], { blend: 0.01 })),
+      oval(s < 0 ? "armL" : "armR", "fur", [s * 0.045, -0.06, 0.035], [0.05, 0.082, 0.05], { rot: [0, 0, s * 0.5], blend: 0.03 }),
+      oval(s < 0 ? "armL" : "armR", "bill", [s * 0.085, -0.125, 0.05], [0.045, 0.03, 0.045]),
+    ]),
+    oval("paddle", "tail", [0, 0.19, -0.03], [0.105, 0.2, 0.036]),
+    oval("head", "fur", [0, 0.18, 0], [0.25, 0.195, 0.21], { blend: 0.05 }),
+    oval("head", "bill", [0, 0.1, 0.2], [0.185, 0.05, 0.145]),
+    oval("head", "bill", [0, 0.145, 0.16], [0.1, 0.07, 0.09], { blend: 0.05 }),
+    ...sides.map(s => oval("head", "nostril", [s * 0.045, 0.15, 0.27], [0.013, 0.01, 0.014])),
+  ],
+  paints: [
+    { bone: "body", on: ["fur"], kind: "ellipse", at: [0, 0.16, 0.04], radii: [0.14, 0.14], color: "#f4d3a4", soft: 0.15 },
+    ...[-0.075, 0, 0.075].flatMap(x => [0.08, 0.17, 0.26, 0.33].map(y => ({
+      bone: "paddle", on: ["tail"], kind: "sphere" as const, at: [x, y, 0] as [number, number, number], radius: 0.026, color: "#b0745a", soft: 0.2 }))),
+    ...cheeks(["fur"], 0.21, 0.14, 0.13, 0.045),
+  ],
+  eyes: eyes(0.135, 0.235, 0.15, "fur"), face: mouth(["bill"], 0.092, 0.345, 0.075), anchors: anchors(0.4, [0, 0.09, 0.37]),
+  acting: { idle: { paddle: { rz: [0, 0.1, 0.9] } }, speaking: { paddle: { rz: [0, 0.1, 2] } }, celebrating: { paddle: { rz: [0, 0.35, 5] } }, sad: { head: { rx: 0.12 } } },
 } satisfies CharacterSpec;
 export default platypus;

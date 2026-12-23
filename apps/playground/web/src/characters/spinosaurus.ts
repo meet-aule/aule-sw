@@ -1,35 +1,39 @@
-// Seven painted sail rays rise above a blue back; the long narrow snout has a rounded tip.
+// A sky-blue swimmer with a long soft snout and, above it all, an amber sail with plum rays.
 import type { CharacterSpec } from "wobnimo";
-import { anchors, beadEyes, body, eye, oval, sides, taper } from "./model.ts";
+import { anchors, cheeks, coat, eyes, frameOf, mouth, oval, sides, spring, taper } from "./model.ts";
 
-const hips = [0.13, 0.10] as const;
 export const spinosaurus = {
   id: "spinosaurus", name: "Spinosaurus", tagline: "A blue long-snouted dinosaur with a tall amber sail",
-  accent: "#4384ba", frame: { target: 0.39, radius: 0.78 }, bound: { y: 0.37, radius: 1.0 },
-  materials: { blue: { color: "#589ac8" }, stripe: { color: "#96526a" }, sail: { color: "#f3a046" }, cream: { color: "#f3d49a" }, eye },
-  bones: [body(0.58), { name: "jaw", parent: "body", pivot: [0, 0.476, 0.324], drive: { rx: [["talk", 0.27]] } }, { name: "tail", parent: "body", pivot: [0, 0.30, -0.24] }],
-  parts: [
-    oval("body", "blue", [0, 0.30, -0.04], [0.17, 0.15, 0.35]),
-    oval("body", "cream", [0, 0.26, 0.105], [0.138, 0.108, 0.22]),
-    oval("body", "sail", [0, 0.44, -0.07], [0.042, 0.295, 0.30], [-0.1, 0, 0]),
-    ...[-0.27, -0.19, -0.10, 0, 0.093, 0.167].flatMap(z => {
-      const y = 0.44 + 0.295 * Math.sqrt(1 - ((z + 0.07) / 0.30) ** 2);
-      return sides.map(s => taper("body", "stripe", [s * 0.041, 0.43, -0.07 + (z + 0.07) * 0.53], [s * 0.012, y, z], 0.014, 0.011));
-    }),
-    taper("body", "blue", [0, 0.36, 0.19], [0, 0.49, 0.31], 0.12, 0.104),
-    oval("body", "blue", [0, 0.51, 0.33], [0.12, 0.11, 0.14]),
-    oval("jaw", "cream", [0, -0.013, 0.136], [0.086, 0.04, 0.175]),
-    oval("body", "blue", [0, 0.513, 0.47], [0.084, 0.045, 0.177]),
-    oval("body", "blue", [0, 0.525, 0.59], [0.074, 0.047, 0.06]),
-    taper("tail", "blue", [0, 0, 0], [-0.06, 0, -0.27], 0.117, 0.057),
-    taper("tail", "blue", [-0.06, 0, -0.27], [-0.13, 0.09, -0.45], 0.057, 0.008),
-    ...sides.flatMap(s => [-0.17, 0.19].flatMap((z, leg) => [
-      taper("body", "blue", [s * hips[leg], 0.25, z], [s * 0.15, 0.071, z + 0.015], leg === 0 ? 0.078 : 0.05, 0.043),
-      oval("body", "blue", [s * 0.15, 0.044, z + 0.059], [0.058, 0.043, 0.09]),
-    ])),
+  accent: "#4384ba", frame: { target: 0.41, radius: 0.52 }, bound: { y: 0.4, radius: 0.72 },
+  motion: { hop: 0.12, squash: 1.3, talkSquash: 0.6 },
+  materials: { blue: coat("#4d9ad2", "#b5dcf5"), sail: coat("#f2993a", "#ffd9a0"), ray: coat("#a34768", "#dd9ab0"), claw: coat("#fff0d5", "#ffffff"), nostril: { color: "#28537a" } },
+  bones: [
+    ...frameOf(0.5, [0, 0.27, 0.1]),
+    { name: "sail", parent: "body", pivot: [0, 0.3, -0.12], rest: { ry: 0.42 }, ...spring([0, 1, 0], 0.3, 0.18) },
+    { name: "tail", parent: "body", pivot: [0, 0.14, -0.14], ...spring([-0.8, 0.2, -0.5], 0.25) },
   ],
-  eyes: beadEyes(0.084, 0.575, 0.392, 0.031),
-  anchors: anchors([0, 0.74, -0.07], [0, 0.48, 0.64]),
-  acting: { listening: { tail: { ry: -0.16 } }, speaking: { tail: { ry: [0, 0.15, 1.4] } } },
+  parts: [
+    oval("body", "blue", [0, 0.18, -0.04], [0.19, 0.175, 0.21]),
+    ...sides.flatMap(s => [
+      ...([[0.13, 0.12], [0.16, -0.12]] as const).map(([x, z]) => oval("body", "blue", [s * x, 0.055, z], [0.072, 0.06, 0.088], { blend: 0.03 })),
+      ...[-0.03, 0.03].map(x => oval("body", "claw", [s * 0.13 + x, 0.028, 0.2], [0.02, 0.019, 0.02])),
+    ]),
+    oval("sail", "sail", [0, 0.13, -0.08], [0.035, 0.36, 0.3]),
+    ...[-0.95, -0.55, -0.15, 0.25, 0.65].flatMap(a => sides.map(s =>
+      taper("sail", "ray", [s * 0.03, 0.05, -0.08], [s * 0.012, 0.13 + Math.cos(a) * 0.335, -0.08 - Math.sin(a) * 0.29], 0.013, 0.016))),
+    taper("tail", "blue", [0, 0, 0], [-0.24, -0.02, -0.12], 0.11, 0.065, 0.06),
+    taper("tail", "blue", [-0.24, -0.02, -0.12], [-0.38, 0.11, -0.14], 0.065, 0.022, 0.03),
+    oval("head", "blue", [0, 0.18, 0.02], [0.225, 0.185, 0.195], { blend: 0.05 }),
+    oval("head", "blue", [0, 0.105, 0.2], [0.125, 0.085, 0.19], { blend: 0.07 }),
+    oval("head", "blue", [0, 0.115, 0.34], [0.108, 0.078, 0.075], { blend: 0.04 }),
+    ...sides.map(s => oval("head", "nostril", [s * 0.042, 0.178, 0.385], [0.014, 0.011, 0.012])),
+  ],
+  paints: [
+    { bone: "body", on: ["blue"], kind: "ellipse", at: [0, 0.14, 0.03], radii: [0.12, 0.13], color: "#ffe9bd", soft: 0.15 },
+    { bone: "head", on: ["blue"], kind: "ellipse", at: [0, 0.045, 0.1], radii: [0.13, 0.05], color: "#ffe9bd", soft: 0.2 },
+    ...cheeks(["blue"], 0.185, 0.125, 0.14, 0.045),
+  ],
+  eyes: eyes(0.13, 0.22, 0.155, "blue", 0.058), face: mouth(["blue"], 0.085, 0.405, 0.06), anchors: anchors(0.4, [0, 0.08, 0.44]),
+  acting: { idle: { tail: { ry: [0, 0.1, 0.9] } }, listening: { sail: { rz: 0.06 } }, speaking: { sail: { rz: [0, 0.04, 2.4] } }, celebrating: { tail: { ry: [0, 0.35, 5] } }, sad: { head: { rx: 0.12 }, sail: { rx: -0.25 } } },
 } satisfies CharacterSpec;
 export default spinosaurus;
