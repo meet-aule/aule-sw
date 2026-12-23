@@ -75,6 +75,9 @@ html[data-screen="session-end"] .screen[data-screen="session-end"]:not([hidden])
   background: url("open-book.svg") center / contain no-repeat;
 }
 :local(.farewellArt) .ended-face { position: absolute; width: 54px; height: 54px; right: 12px; bottom: 6px; }
+/* A session that ended well: whoever kept them company celebrates in the middle, in front of the book. */
+:local(.farewellArt)[data-done] .ended-face { width: 132px; height: 132px; right: calc(50% - 66px); }
+:local(.farewellArt)[data-done]::before { opacity: 0.18; }
 .farewell .ink-foot { grid-area: actions; }
 .farewell #ended-spacer { display: none; }
 .farewell .ink-link { align-self: center; min-height: 44px; font: 500 16px/1.4 var(--sans); }

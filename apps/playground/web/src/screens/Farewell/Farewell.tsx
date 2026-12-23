@@ -10,7 +10,7 @@ export function Farewell() {
   const end = useStore(farewell);
   return (
     <div className="ink-frame farewell">
-      <div className={styles.farewellArt} aria-hidden="true">
+      <div className={styles.farewellArt} data-done={end.done || undefined} aria-hidden="true">
         <div className="ended-face face-box">
           <wobnimo-mascot id="ended-face" character="mochi" state={end.done ? "celebrating" : "idle"} floor="0" aria-hidden="true"></wobnimo-mascot>
         </div>

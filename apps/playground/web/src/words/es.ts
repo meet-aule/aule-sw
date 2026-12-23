@@ -313,7 +313,7 @@ export default {
     grade_choose: "Elige su grado",
     grade_error: "El grado es obligatorio.",
     later: "Empezar más tarde",
-    start: "Empezar su primera sesión",
+    start: "Seguir",
     done: "Listo. Aule ya conoce a {name}.",
   },
 
@@ -365,6 +365,9 @@ export default {
     talk_failed: "No pudimos pasar tu voz a texto. Inténtalo otra vez o escribe tu respuesta.",
     write: "O escríbelo aquí. Puedes corregir lo que haga falta.",
     write_only: "Tu respuesta",
+    about_example: "Ej.: Tiene mucha curiosidad, pero se frustra cuando algo no le sale a la primera.",
+    hopes_example: "Ej.: Que les pierda el miedo a las matemáticas.",
+    care_example: "Ej.: Nos mudamos hace poco y extraña su colegio de antes.",
     next: "Seguir",
     done: "Listo",
   },
@@ -729,6 +732,7 @@ export default {
     // The microphone's step teaches the session's way to talk (AUL-59, D66).
     mic_title: "¿Hablamos?",
     pet_step: "1 de 2",
+    pet_change: "Cambiar personaje",
     mic_step: "2 de 2",
     mic_activate: "Activar micrófono",
     mic_intro: "Cuando el navegador te pida acceso al micrófono, elige «Permitir».",

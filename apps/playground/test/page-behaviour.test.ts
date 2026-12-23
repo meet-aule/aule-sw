@@ -831,7 +831,7 @@ test("words of session-messages.js and first-steps.js are marked with the langua
 test("A05's status line is never hidden, only empty, so a screen reader hears the open session as it is drawn", () => {
   const $ = elements();
   const state = {
-    $, recoverable: null, readdress() {}, lobbyStep: "ready", releaseLobbyTalk() {},
+    $, recoverable: null, readdress() {}, lobbyStep: "ready", returning: false, releaseLobbyTalk() {},
     // As app.ts's: A05 on its last step in place (D61).
     toLobbyReady() {
       state.lobbyStep = "ready";

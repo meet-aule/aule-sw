@@ -253,7 +253,7 @@ test("where faces cannot be drawn, the names alone choose the mascot", async ({ 
   expect(seen.errors).toEqual([]);
 });
 
-// Regression: #490. AUL-11: the picker shows before every session, and every way a session starts keeps the mascot it starts
+// Regression: #490. AUL-11: the picker shows before a first session (D77), and every way a session starts keeps the mascot it starts
 // with, the cuy a child never changed included (the platform sends the cuy for a child who never chose, so
 // a start with it that sent nothing left children.tutor_mascot NULL).
 const WAYS: [string, Way, string][] = [
@@ -269,6 +269,11 @@ for (const [name, way, button] of WAYS) {
     if (way.open) {
       // A session left open goes straight to the last step (D61), with the mascot it had.
       await expect(page.locator("#a05-title")).toHaveText("¿Seguimos donde nos quedamos?");
+      await expect(page.locator("#pets")).toBeHidden();
+      await expect(page.locator('#pets input[value="cuy"]')).toBeChecked();
+    } else if (way.sessions?.length) {
+      // Who had a session comes back at the microphone, wearing the face they had (D77).
+      await expect(page.locator("#a05-title")).toHaveText("¿Hablamos?");
       await expect(page.locator("#pets")).toBeHidden();
       await expect(page.locator('#pets input[value="cuy"]')).toBeChecked();
     } else {
