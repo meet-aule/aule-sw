@@ -1213,13 +1213,13 @@ async def _replayed(frames: list[rtc.AudioFrame]) -> AsyncIterable[rtc.AudioFram
         )
 
 
-def _shown_text(arguments: str) -> str:
-    """The text of a visual the tutor put on the screen, from its show call."""
+def _shown_lines(arguments: str) -> list[str]:
+    """The texts of a visual the tutor put on the screen, from its show call."""
     with contextlib.suppress(ValueError):
         visual = json.loads(arguments)
         if isinstance(visual, dict):
-            return visuals.text_of(visual)
-    return ""
+            return visuals.lines_of(visual)
+    return []
 
 
 def _check_pair(said: str, told: str) -> list[llm.ChatItem]:
@@ -2296,7 +2296,7 @@ class Tutor(Agent):
                         tutors,
                         self._language,
                         leave=posed,
-                        last="" if answers_a_line else self._said_since_the_student(),
+                        last="" if answers_a_line else self._said_since_the_student("\n"),
                     )
                     if not verified.facts:
                         return []
@@ -2531,7 +2531,7 @@ class Tutor(Agent):
             if item.type == "message" and item.role in ("user", "assistant"):
                 said.append((item.role == "user", item.text_content or ""))
             elif item.type == "function_call" and item.name == "show":
-                said.append((False, _shown_text(item.arguments)))
+                said.append((False, "\n".join(_shown_lines(item.arguments))))
             elif item.type == "function_call" and item.name == "pose_exercise":
                 with contextlib.suppress(ValueError, AttributeError):
                     said.append((False, str(json.loads(item.arguments).get("expression", ""))))
@@ -2577,7 +2577,7 @@ class Tutor(Agent):
             )
         )
 
-    def _said_since_the_student(self) -> str:
+    def _said_since_the_student(self, between: str = " ") -> str:
         """What the tutor said since the student's last message, and the text
         of what it put on the screen meanwhile, which it does not read aloud."""
         said: list[str] = []
@@ -2587,8 +2587,8 @@ class Tutor(Agent):
             if item.type == "message" and item.role == "assistant":
                 said.append(item.text_content or "")
             elif item.type == "function_call" and item.name == "show":
-                said.append(_shown_text(item.arguments))
-        return " ".join(reversed(said))
+                said += reversed(_shown_lines(item.arguments))
+        return between.join(reversed(said))
 
     def _work_at_hand(self) -> tuple[list[str], list[str]]:
         """The learner's lines and the tutor's, with what it put on the
@@ -2604,7 +2604,7 @@ class Tutor(Agent):
             elif item.type == "message" and item.role == "assistant":
                 tutors.append(item.text_content or "")
             elif item.type == "function_call" and item.name == "show":
-                tutors.append(_shown_text(item.arguments))
+                tutors.append("\n".join(_shown_lines(item.arguments)))
         return theirs[::-1], tutors[::-1]
 
     async def _checked_by_the_model(self, checker: Checker, said: str) -> str:
@@ -3744,11 +3744,9 @@ class Tutor(Agent):
 
         Its words are a page of exercises, not something said in a lesson, so
         what reads one turn of talk does not read it: it is no goodbye, no
-        answer to the exercise open and no result of the student's
-        (``_check_after_the_gates`` would take the label of the next exercise
-        for the result of the one before). What the student says afterwards
-        is checked as ever, with the page's exercises as their own
-        (``_brought``, ``claims``)."""
+        answer to the exercise open and no result of the student's. What the
+        student says afterwards is checked as ever, with the page's exercises
+        as their own (``_brought``, ``claims``)."""
         new_turn()
         if self.on_heard is not None:
             self.on_heard()

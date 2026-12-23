@@ -248,6 +248,8 @@ function methodsChosen() {
 
 function fill(student: Student, subjects: string[] | null) {
   $("editor-title").textContent = t("editor.title", { name: student.name });
+  // Each student opens with the parts folded, whatever was open for the last one.
+  for (const part of document.querySelectorAll<HTMLDetailsElement>(".editor-part")) part.open = false;
   $("student-name").value = student.name ?? "";
   // The lines under the boxes speak of what is typed in them, from here on.
   for (const id of ["student-name-typed", "student-note-typed", "interest-new-typed"]) Object.assign($(id), { hidden: true, textContent: "" });

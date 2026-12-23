@@ -14,7 +14,7 @@ import logging
 import os
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import aiohttp
@@ -92,6 +92,8 @@ class PlatformSession:
     url: str
     token: str
     first_session: bool = False
+    # What the edge asks of a tutor that is not on the platform's machine.
+    key: str = field(default="", repr=False)
 
 
 def user_agent(commit: str) -> str:
@@ -111,7 +113,10 @@ def platform_session(
     if not url or not isinstance(token, str) or not token:
         return None
     return PlatformSession(
-        url=url, token=token, first_session=metadata.get("first_session") is True
+        url=url,
+        token=token,
+        first_session=metadata.get("first_session") is True,
+        key=env.get("AULE_PLATFORM_KEY", "").strip(),
     )
 
 
@@ -252,6 +257,7 @@ class Platform:
             headers={
                 "Authorization": f"Bearer {self._session.token}",
                 "User-Agent": self._user_agent,
+                **({"X-Aule-Agent-Key": self._session.key} if self._session.key else {}),
             },
             timeout=aiohttp.ClientTimeout(total=timeout),
             allow_redirects=False,

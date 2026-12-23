@@ -71,6 +71,25 @@ async def test_every_call_says_which_build_of_the_agent_makes_it(monkeypatch):
     assert user_agent("unknown") == f"aule-agent/{__version__} (+unknown)"
 
 
+@pytest.mark.parametrize("key", ["", "ab" * 32])
+async def test_a_hosted_tutor_sends_the_edges_key_and_never_shows_it(key):
+    heard = []
+
+    async def answer(request):
+        heard.append(request.headers.get("X-Aule-Agent-Key"))
+        return web.json_response({"instructions": "Plan"})
+
+    app = web.Application()
+    app.router.add_get("/v1/agent/session", answer)
+    async with TestServer(app) as server:
+        env = {"AULE_PLATFORM_URL": str(server.make_url("")), "AULE_PLATFORM_KEY": key}
+        session = platform_session('{"platform_token": "t"}', env)
+        assert await Platform(session).start() == "Plan"
+
+    assert heard == [key or None]
+    assert "ab" * 32 not in repr(session)
+
+
 async def test_start_returns_the_instructions_or_nothing(monkeypatch):
     monkeypatch.setattr("aule_agent.platform.START_RETRY_SECONDS", 0)
     assert await Platform(SESSION, Recorder({"instructions": "Plan"})).start() == "Plan"

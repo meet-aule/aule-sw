@@ -237,8 +237,7 @@ html[data-screen="p03"] main {
 
 /* A way in: Google, GitHub, Apple and Facebook, each a row as wide and as tall as the
    email field and its button. The provider's mark and its words sit in the middle
-   column; the columns either side are equal, so they stay centred, and the last
-   one holds «Pronto» where there is one. */
+   column; the columns either side are equal, so they stay centred. */
 .provider {
   position: relative;
   display: grid;
@@ -273,43 +272,6 @@ html[data-screen="p03"] main {
   flex: none;
   width: 20px;
   height: 20px;
-}
-
-/* Not set up yet (D46): the row keeps its place and its size, greyed, with «Pronto»
-   at its end. It is no link (signin.ts providerLink), so nothing answers the pointer. */
-.provider[aria-disabled="true"] {
-  background: none;
-  box-shadow: inset 0 0 0 1px var(--entry-edge);
-  color: var(--muted);
-  cursor: default;
-}
-
-.provider[aria-disabled="true"] svg {
-  filter: grayscale(1);
-  opacity: 0.5;
-}
-
-.provider-soon {
-  grid-column: 3;
-  justify-self: end;
-  padding: 3px 8px;
-  border-radius: 10px;
-  background: var(--entry-way);
-  color: var(--muted);
-  font: 500 11px/14px var(--sans);
-  letter-spacing: 0.02em;
-}
-
-/* A phone's row has no room at its end beside «Continuar con Facebook»: there «Pronto»
-   sits on the row's top edge, near its end, and the words stay centred as the others'. */
-@media (max-width: 479px) {
-  .provider-soon {
-    position: absolute;
-    top: -9px;
-    right: 12px;
-    background: var(--surface);
-    box-shadow: inset 0 0 0 1px var(--entry-edge);
-  }
 }
 
 /* Figma: Botón/Google 168:991. Google draws its button in a frame of its own, at most

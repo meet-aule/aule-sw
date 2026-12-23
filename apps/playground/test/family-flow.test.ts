@@ -17,7 +17,8 @@ import en from "../web/src/words/en.ts";
 
 import type { Known } from "../web/src/contracts/student.ts";
 import type { Account, Student } from "../web/src/account.ts";
-import { type CodeProvider, type Field, type SignInPage, EMAIL, codeHelp, createSignIn, emailInvalid, providerLink, waysFor } from "../web/src/signin.ts";
+import { AS_WRITTEN, shownWays } from "../web/src/screens/Entry/opened.ts";
+import { type Field, type SignInPage, EMAIL, codeHelp, createSignIn, emailInvalid, providerLink, waysFor } from "../web/src/signin.ts";
 import { cover, fitGoogle } from "../web/src/screens/Entry/fit.ts";
 import { ENTRY_LINES, greeter, lineHolds, pickLine } from "../web/src/screens/Entry/lines.ts";
 
@@ -367,56 +368,23 @@ test("a client told to wait by the edge reads that, in its language, and keeps w
   assert.equal(wordsIn("en", "entry.too_many"), "Too many attempts in a row. Wait a minute and try again.");
 });
 
-/** The card's rows as the entry draws them (Entry.tsx), for what the server says is set up. */
-function ways(account: Account, googleFailed = false) {
-  const on = waysFor(account, googleFailed);
-  const row = (provider: CodeProvider) => ({
-    attributes: new Map(Object.entries(providerLink(provider, on.links[provider]))),
-    // Every row shows; «Pronto» shows where it is no link.
-    hidden: false,
-    tag: { hidden: on.links[provider] },
-  });
-  return { row, google: { hidden: !on.google }, or: { hidden: !on.email }, email: { hidden: !on.email } };
-}
+test("a way in shows once the server has it, and one it does not have yet is not there", () => {
+  // Google and GitHub, and the emailed code.
+  const today = waysFor({ google_client_id: "client-1", providers: ["github", "email"], signed_in: false }, false);
+  assert.deepEqual(today, { google: true, links: { github: true, apple: false, meta: false }, email: true });
+  assert.deepEqual(shownWays(today, AS_WRITTEN, ["github", "apple", "meta"]).rows, ["github"]);
+  assert.equal(providerLink("github"), "api/signin/github/start");
+  // Once the server reports them, Apple and Facebook have theirs, in the entry's order.
+  const later = waysFor({ google_client_id: "client-1", providers: ["meta", "apple", "github", "email"], signed_in: false }, false);
+  assert.deepEqual(shownWays(later, AS_WRITTEN, ["github", "apple", "meta"]).rows, ["github", "apple", "meta"]);
 
-test("a way in the server has is a link, and one it does not have yet stays in its place as «Pronto», no link at all", () => {
-  // What production says today: Google and GitHub, and the emailed code.
-  const today = ways({ google_client_id: "client-1", providers: ["github", "email"], signed_in: false });
-  assert.equal(today.google.hidden, false);
-  assert.equal(today.row("github").attributes.get("href"), "api/signin/github/start");
-  assert.equal(today.row("github").attributes.has("aria-disabled"), false);
-  assert.equal(today.row("github").attributes.has("role"), false, "a link with an address needs no role said");
-  assert.equal(today.row("github").tag.hidden, true);
-  for (const later of ["apple", "meta"] as const) {
-    const row = today.row(later);
-    assert.equal(row.hidden, false, `${later}'s row shows`);
-    assert.equal(row.attributes.has("href"), false, `${later}: nothing to follow, and Tab passes it`);
-    assert.equal(row.attributes.get("aria-disabled"), "true", later);
-    assert.equal(row.attributes.get("role"), "link", later);
-    assert.equal(row.tag.hidden, false, `${later} says «Pronto»`);
-  }
-  assert.equal(today.or.hidden, false);
-  assert.equal(today.email.hidden, false);
-
-  // Once the server reports them, Apple and Facebook work as GitHub does.
-  const later = ways({ google_client_id: "client-1", providers: ["github", "apple", "meta", "email"], signed_in: false });
-  assert.equal(later.row("apple").attributes.get("href"), "api/signin/apple/start");
-  assert.equal(later.row("meta").attributes.get("href"), "api/signin/meta/start");
-  for (const provider of ["apple", "meta"] as const) {
-    assert.equal(later.row(provider).attributes.has("aria-disabled"), false, provider);
-    assert.equal(later.row(provider).tag.hidden, true, provider);
-  }
-
-  // No client id, or Google's script did not load: Google's row is not there. The others keep their places.
-  const none = ways({ google_client_id: null, providers: ["email"], signed_in: false });
-  assert.equal(none.google.hidden, true);
-  assert.equal(ways({ google_client_id: "client-1", providers: ["email"], signed_in: false }, true).google.hidden, true);
-  for (const provider of ["github", "apple", "meta"] as const) {
-    assert.equal(none.row(provider).hidden, false, provider);
-    assert.equal(none.row(provider).attributes.has("href"), false, provider);
-  }
-  // A provider the page does not know is never made a link, whatever the server says.
-  assert.equal(ways({ providers: ["github", "x"], signed_in: false }).row("github").attributes.get("href"), "api/signin/github/start");
+  // No client id, or Google's script did not load: Google's row is not there; with the email alone, «o» is not either.
+  const none = waysFor({ google_client_id: null, providers: ["email"], signed_in: false }, false);
+  assert.equal(none.google, false);
+  assert.equal(shownWays(none, AS_WRITTEN, ["github", "apple", "meta"]).or, false);
+  assert.equal(waysFor({ google_client_id: "client-1", providers: ["email"], signed_in: false }, true).google, false);
+  // A provider the page does not know is never a way in, whatever the server says.
+  assert.deepEqual(waysFor({ providers: ["github", "x"], signed_in: false }, false).links, { github: true, apple: false, meta: false });
 });
 
 test("Google's own button is stretched from its corner until it covers its row exactly", () => {
@@ -534,10 +502,9 @@ test("drawn with the page in English, the entry's four screens have no Spanish l
   for (const element of namedEn) assert.equal(element.text, wordsIn("en", element.key), element.key);
   for (const field of fieldsEn) assert.equal(field.text, wordsIn("en", field.key));
   const drawn = [...namedEn.map((element) => element.text), ...fieldsEn.map((field) => field.text)];
-  // No row says «Continuar con …» or «Pronto»: each reads "Continue with …" and "Soon".
-  for (const label of ["google", "github", "apple", "meta"]) assert.ok(drawn.includes(WORDS.en[label]), label);
-  assert.equal(drawn.filter((text) => text === "Soon").length, 3);
-  assert.ok(!drawn.some((text) => /Continuar con|Pronto/.test(text)));
+  // The rows of the providers wait for the server's word; Google's is there, hidden, and in English.
+  assert.ok(drawn.includes(WORDS.en.google));
+  assert.ok(!drawn.some((text) => /Continuar con/.test(text)));
   // Nothing drawn is a Spanish word of the page.
   const spanish = new Set(Object.values(es).flatMap((group) => Object.values(group)));
   for (const text of drawn) assert.ok(!spanish.has(text), text);

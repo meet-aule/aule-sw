@@ -25,11 +25,11 @@ export const AS_WRITTEN: Opened = { campaign: false, returning: false, social: f
 /** Where the prerender draws the entry as opened, for the tests; the page draws it as written. */
 export const DrawnAs = createContext<Opened>(AS_WRITTEN);
 
-/** The ways in the entry shows, of `ways`, opened as `opened`, with `providers` the rows it has. Pure. */
+/** The ways in the entry shows, of `ways`, opened as `opened`, with `providers` in the order of their rows. Pure. */
 export function shownWays(ways: Ways, opened: Opened, providers: readonly CodeProvider[]) {
   const google = ways.google && !opened.social;
-  // D01 draws Google and the email only; without a campaign each provider keeps its row (D46).
-  const rows: readonly CodeProvider[] = opened.campaign ? [] : providers;
+  // D01 draws Google and the email only; without a campaign, each provider the server has set up (D46).
+  const rows: readonly CodeProvider[] = opened.campaign ? [] : providers.filter((provider) => ways.links[provider]);
   return { google, rows, links: ways.links, email: ways.email, or: ways.email && (google || rows.length > 0) };
 }
 

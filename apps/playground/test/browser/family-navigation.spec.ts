@@ -66,6 +66,23 @@ test("the sidebar keeps each page's address, the keyboard's focus and the browse
   await expect(page).toHaveURL(/\?lang=es$/);
 });
 
+test("the home reads every student's sessions, a few at a time", async ({ page }) => {
+  const students = Array.from({ length: 30 }, (_, n) => ({ id: `s${n}`, name: `Demo ${n}`, language: "es" }));
+  await signedIn(page, { students });
+  let reading = 0, most = 0, read = 0;
+  await page.route("**/api/student/sessions", async (route) => {
+    most = Math.max(most, ++reading);
+    await new Promise((done) => setTimeout(done, 20));
+    reading--;
+    read++;
+    // One that cannot be read does not stop the rest.
+    await route.fulfill(read === 3 ? { status: 502, json: { error: "platform" } } : { json: { sessions: [] } });
+  });
+  await page.goto("./?lang=es");
+  await expect.poll(() => read).toBe(students.length);
+  expect(most).toBeLessThanOrEqual(4);
+});
+
 // Regression: #671. A slow refresh from the previous visit replaced the current student cards.
 test("returning to home keeps the newer student list when an earlier account read arrives last", async ({ page }) => {
   await signedIn(page);
@@ -698,6 +715,24 @@ test("a remembered drawing appears quietly, while the local greeting survives se
   await expect(page.locator("#family-about-title")).toBeHidden();
 });
 
+test("a student's card says its three actions in words, within the card", async ({ page }) => {
+  await signedIn(page);
+  await page.goto("./?lang=es");
+  const card = page.locator("[data-student]");
+  for (const width of [360, 390, 768, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    const { x, width: wide } = (await card.boundingBox())!;
+    const tops = new Set<number>();
+    for (const words of ["Empezar", "Ver resúmenes", "Configurar"]) {
+      const box = (await card.getByText(words, { exact: true }).boundingBox())!;
+      expect(box.width, `${words} at ${width}`).toBeGreaterThan(40);
+      expect(box.x + box.width).toBeLessThanOrEqual(x + wide);
+      tops.add(Math.round((box.y + box.height / 2) / 10));
+    }
+    expect(tops.size, `one row at ${width}`).toBe(1);
+  }
+});
+
 test("an empty home draws Aule on a single translucent invitation and the whole card opens consent", async ({ page }) => {
   await signedIn(page);
   await page.route("**/api/account", route => route.fulfill({ json: { ...family, students: [] } }));
@@ -734,17 +769,30 @@ test("student settings open the rapport hand-off and ask before erasing learning
   await page.goto("./?lang=es");
   const configure = page.getByRole("button", { name: "Configurar a Alex" });
   await configure.click();
+  // What erases is out of sight until its part is opened, and folds again on the next visit (D76).
+  const erase = page.getByRole("button", { name: "Borrar lo aprendido y empezar de cero" });
+  const restart = page.locator("#editor-restart > summary");
+  await expect(page.locator("#save-student")).toBeVisible();
+  await expect(erase).toBeHidden();
+  await expect(page.locator("#remove-student")).toBeHidden();
+  await restart.press("Enter");
+  await expect(page.locator("#remove-student")).toBeVisible();
+  await page.goBack();
+  await configure.click();
+  await expect(erase).toBeHidden();
+  await restart.press("Enter");
   page.once("dialog", dialog => dialog.dismiss());
-  await page.getByRole("button", { name: "Borrar lo aprendido y volver a hacer el rapport" }).click();
+  await erase.click();
   expect(requests).toEqual([]);
-  await page.getByRole("button", { name: "Volver a hacer el rapport", exact: true }).click();
+  await page.getByRole("button", { name: "Repetir la primera conversación", exact: true }).click();
   // The web hands nothing over (D72): the rapport's session comes straight.
   await expect(page.getByRole("heading", { name: "Antes de empezar" })).toBeVisible();
 
   await page.goto("./?lang=es");
   await configure.click();
+  await restart.press("Enter");
   page.once("dialog", dialog => dialog.accept());
-  await page.getByRole("button", { name: "Borrar lo aprendido y volver a hacer el rapport" }).click();
+  await erase.click();
   await expect(page.getByRole("heading", { name: "Antes de empezar" })).toBeVisible();
   expect(requests).toEqual([
     { student_id: "synthetic", forget: false },

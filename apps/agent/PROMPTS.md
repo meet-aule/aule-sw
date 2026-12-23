@@ -140,7 +140,8 @@ With no exercise open, or while the tutor is off the one that is, what the
 student states of their own arithmetic is verified in code the same way
 ([claims.py](src/aule_agent/claims.py)) and joins the conversation as the same
 `check_answer` pair: which of their results are right and which are wrong,
-never a result they did not give. A check that could not be made says so, and
+never a result they did not give, and never one they put right in the same
+turn ("son 54, no, 56"). A check that could not be made says so, and
 that it is no verdict. No sentence of the policy was added for either.
 
 An answer the student gives on the board (`board_answers`), sent with

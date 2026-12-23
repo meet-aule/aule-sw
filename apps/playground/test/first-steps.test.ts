@@ -60,7 +60,7 @@ const SPEC_KEYS = [
   // A05 in steps (D61, D64): the microphone's step and a session left open's last one have titles of their own,
   // and «Seguir».
   "mic_title",
-  "mic_step",
+  "pet_step", "mic_step",
   "mic_activate",
   "mic_intro",
   "mic_intro_safari",

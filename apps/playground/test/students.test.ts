@@ -42,6 +42,10 @@ const METHODS = [
     ],
   },
 ];
+// More students of the same family, and how many of them are being read now and at most. Invented.
+let crowd: { id: string; nickname: string }[] = [];
+let reading = 0;
+let mostRead = 0;
 // The platform's skills answer 500 while this is set.
 let failSkills = false;
 // Names the platform does not keep, and the code it answers each with (families.rs): one the
@@ -75,6 +79,14 @@ const platform = createServer(async (request, response) => {
     response.writeHead(status, { "Content-Type": "application/json" });
     response.end(JSON.stringify(value));
   };
+  const one = crowd.find(({ id }) => path === `/v1/children/${id}`);
+  if (one) {
+    mostRead = Math.max(mostRead, ++reading);
+    await new Promise((done) => setTimeout(done, 5));
+    reading--;
+    if (one.nickname === "Demo 7") return answer(500, { error: { message: "broken" } });
+    return answer(200, { child: { ...liam(), id: one.id, nickname: one.nickname }, consent: {} });
+  }
   if (path === "/v1/auth/google") return answer(200, { client_id: "client-1" });
   if (request.headers.authorization !== `Bearer ${TOKEN}`) return answer(401, { error: { message: "who?" } });
   if (path === "/v1/me") {
@@ -84,6 +96,7 @@ const platform = createServer(async (request, response) => {
       children: [
         { id: LIAM, nickname: "Liam" },
         { id: SOFIA, nickname: "Sofía" },
+        ...crowd,
       ],
       ...(keepsSubjects ? { subjects: SUBJECTS } : {}),
       ...(keepsMethods
@@ -345,6 +358,19 @@ test("a card follows a consented conversation, independently of profile interest
   assert.equal((await account()).students[0].sketch, "música");
   memories = null;
   assert.equal((await account()).students[0].sketch, undefined);
+});
+
+test("an account with many students is read a few at a time, in order, and one that fails keeps its name", async () => {
+  crowd = Array.from({ length: 60 }, (_, n) => ({ id: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, nickname: `Demo ${n}` }));
+  try {
+    const { students } = await (await fetch(`${base}/api/account`, { headers: { Cookie: COOKIE } })).json();
+    assert.deepEqual(students.slice(2).map(({ name }: { name: string }) => name), crowd.map(({ nickname }) => nickname));
+    assert.equal(students[2 + 6].grade, "P4");
+    assert.equal(students[2 + 7].grade, undefined);
+    assert.ok(mostRead > 1 && mostRead <= 8, `${mostRead} at once`);
+  } finally {
+    crowd = [];
+  }
 });
 
 test("only a current, recognizable preference supplies a sketch", () => {

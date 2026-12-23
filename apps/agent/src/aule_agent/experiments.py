@@ -91,7 +91,7 @@ is wrong, even if they insist: ask how many legs one of those animals has.
 - Asked for the answer, offer a hint. Asked again, solve it with them, one step a turn.
 - Nobody wins and nobody is slow.
 {_OTHER}
-At four and six, ask them to prove it with the legs. Then name the ideas that appeared at the \
+Four and six, with its legs counted, solves it: say so, name the ideas that appeared at the \
 table, and ask whether to stop there. If not, change one number: ten heads and twenty-four legs, \
 two and eight. Take no other problem."""
 

@@ -16,7 +16,8 @@ mixed number, "6 octavos", an amount written with a separator for thousands,
 an operation on an amount said in two parts ("4 con 20 por 5"), a number that
 goes on into something else ("47 x 36 son 2 multiplicaciones").
 A fact holds only the numbers the child said, never a result they did not
-give.
+give. A wrong one they change for the right one before the turn is over ("son
+54, no, 56") is no mistake, and a right one they change is not told as right.
 
 Pure: no IO, and nothing here logs.
 """
@@ -25,6 +26,7 @@ import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from fractions import Fraction
+from itertools import pairwise
 
 from . import answers
 
@@ -102,11 +104,21 @@ _NUMBER_ALONE = re.compile(r"-?(?:\d+/\d+|\d+(?:[.,]\d+)?)")
 # else: "=", "es", "son", "me da", "me sale". A sentence between them ("Estoy
 # haciendo 25 + 3 × 2. Me salió 56") is not this: that turn waits for its
 # exercise to be posed (``Tutor._checked_after_a_pose``).
-_GIVES = re.compile(
-    r"\s*(?:=|(?:(?:me|nos|te|le)\s+)?(?:es\s+igual\s+a|igual\s+a|es|son|da|dan|dio|sale|"
-    r"sali[oó]|is|equals|makes|gives))\s*",
-    re.IGNORECASE,
+_GIVING = (
+    r"(?:=|\b(?:(?:me|nos|te|le)\s+)?(?:es\s+igual\s+a|igual\s+a|es|son|da|dan|dio|sale|"
+    r"sali[oó]|is|equals|makes|gives))"
 )
+_GIVES = re.compile(rf"\s*{_GIVING}\s*", re.IGNORECASE)
+# A line that starts with a number, after a mark of a list or not, says something
+# of its own, but for a result under its "=" ("7 x 8 =", "54, creo", and not "2)
+# 40 x 36" nor "2. Suma") and the second half of an operation cut in two.
+_STARTS_WITH_A_NUMBER = re.compile(r"\s*[-−–*·•]?\s*\d")
+_CUT_AT_RESULT = re.compile(rf"{_GIVING}$", re.IGNORECASE)
+_RESULT_BELOW = re.compile(rf"\s*-?{_NUMBER}(?:\s*[.,;!?…]*\s*|,?\s+[^\W\d][^\d]*)")
+_CUT_AT_SIGN = re.compile(rf"\d\s*(?:[+*×·÷x]|\b(?:{_WORD_SIGN}))$", re.IGNORECASE)
+# These also close a title ("Reto 5:", "3 -"): the line below says its result.
+_CUT_AT_MARK = re.compile(r"\d\s*[-−–:]$")
+_HALF_BELOW = re.compile(rf"\s*{_NUMBER}\s*{_GIVING}", re.IGNORECASE)
 # "1.692" and "1,440" are a thousand and something as often as a decimal.
 _THOUSANDS = re.compile(r"(?<!\d)[1-9]\d{0,2}[.,]\d{3}(?!\d)")
 # Words after a number that make it part of another amount: "5 de 8", "2 mil".
@@ -140,6 +152,21 @@ _NEXT = frozenset(
     "y e o entonces pero pues creo verdad cierto no si sí asi así and or so then but "
     "right i".split()
 )
+# What stands between a number and the one a child puts in its place: words of
+# a change of mind ("no", "digo", "me equivoqué"), and others that give a result
+# or mean nothing here. Read word by word (``_change_of_mind``).
+_MIND = frozenset(
+    "perdón perdon digo espera mentira dicho equivoqué equivoque ups oops sorry wait actually "
+    "mean".split()
+)
+_OH = frozenset("ay ah uy eh oh".split())
+_AROUND = _OH | frozenset(
+    "bueno mejor me nos creo que era eran es son da dan sale salen sería la respuesta "
+    "i think it is was s that the answer".split()
+)
+_MARKS = frozenset(",.;:!…?¿¡-'’")
+_BEFORE_ANOTHER = frozenset(",.;:!…")
+_WORD_OR_MARK = re.compile(r"[^\W_]+|[^\w\s]")
 # A reply that says the answer is not right yet, and one that asks for a
 # result again: the two ways a right answer was refused on 2026-11-30.
 _DENIES = re.compile(
@@ -173,12 +200,14 @@ class _Item:
 @dataclass(frozen=True)
 class _Read:
     """What a text states: the results given for operations, the operations
-    left without one, and the numbers that stand on their own."""
+    left without one, and the numbers that stand on their own. ``instead``
+    says where what was changed starts, and where what took its place does."""
 
     items: tuple[_Item, ...]
     given: tuple[tuple[_Item, _Item], ...]
     asked: tuple[_Item, ...]
     alone: tuple[_Item, ...]
+    instead: dict[int, int]
 
 
 def _item(found: re.Match[str]) -> _Item:
@@ -256,19 +285,94 @@ def _known(item: _Item, text: str, language: str) -> _Item:
     return item
 
 
-def _read(text: str, language: str) -> _Read:
+def _lines_apart(text: str) -> str:
+    """``text``, as long as it was, with no line's numbers going on into those
+    of the next: not the "5" of "Reto 5" into the "40 x 36" under it."""
+    apart, above = "", ""
+    for line in text.split("\n"):
+        own = _STARTS_WITH_A_NUMBER.match(line) and not (
+            (_CUT_AT_RESULT.search(above) and _RESULT_BELOW.fullmatch(line))
+            or (_CUT_AT_SIGN.search(above) and line.lstrip()[0].isdigit())
+            or (_CUT_AT_MARK.search(above) and _HALF_BELOW.match(line))
+        )
+        apart += (";" if own else " ") + line
+        above = line.rstrip() or above
+    return apart[1:]
+
+
+def _same(one: _Item, other: _Item) -> bool:
+    """Whether two operations are one, with its numbers in any order."""
+    return one.value == other.value and (
+        sorted(_NUMBERS.findall(one.key)) == sorted(_NUMBERS.findall(other.key))
+    )
+
+
+def _change_of_mind(text: str, start: int) -> int | None:
+    """Where the change of mind that follows a number ends: "no, espera, son "
+    in "54, no, espera, son 56". None when there is none. A "no" is one before
+    a mark or beside another word of it, and not when it goes on into what
+    follows: "son 54, no 56" may well insist on the first."""
+    changed, word = False, ""
+    found = _WORD_OR_MARK.search(text, start)
+    while found is not None:
+        piece = found.group().lower()
+        after = _WORD_OR_MARK.search(text, found.end())
+        if piece in _MIND:
+            changed = True
+        elif piece == "no":
+            then = after.group().lower() if after else ""
+            if not (changed or word in _OH or then == "no" or then in _MIND | _BEFORE_ANOTHER):
+                return None
+            changed = True
+        elif piece not in _AROUND and piece not in _MARKS:
+            return found.start() if changed else None
+        word = word if piece in _MARKS else piece
+        found = after
+    return None
+
+
+def _read(text: str, language: str, at_hand: Sequence[_Item] = ()) -> _Read:
+    text = _lines_apart(text)
     items = tuple(_known(_item(found), text, language) for found in _ITEM.finditer(text))
+    # Two numbers that answer two operations are two answers: "56. Espera, 12".
+    asked_for = {item.value for item in (*at_hand, *items) if item.operation}
+    changes = {
+        one.start: other
+        for one, other in pairwise(items)
+        if not one.operation
+        and not other.operation
+        and (one.value == other.value or not {one.value, other.value} <= asked_for)
+        and _change_of_mind(text, one.end) == other.start
+    }
+    # "Espera, 12 cajas" is about something else.
+    instead = {
+        start: other.start for start, other in changes.items() if _ends_there(text, other.end)
+    }
     given: list[tuple[_Item, _Item]] = []
     stated: set[int] = set()
-    for left, right in zip(items, items[1:], strict=False):
+    for left, right in pairwise(items):
         if not left.operation or not _GIVES.fullmatch(text, left.end, right.start):
             continue
         stated.update((left.start, right.start))
-        if (
-            left.value is not None
-            and right.value is not None
-            and not _goes_on(text, right.end, language)
-        ):
+        if left.value is None:
+            continue
+        said = [right]
+        while said[-1].start in changes:
+            said.append(changes[said[-1].start])
+        last = said[-1]
+        if last.value is not None and (last.value == left.value or _unjudged(left, last)):
+            stated.add(last.start)
+            right = last
+        elif last.start in instead.values() and left.value in [number.value for number in said]:
+            # The right one, changed for another: neither is told.
+            continue
+        if right.value is not None and not _goes_on(text, right.end, language):
+            if given and _same(given[-1][0], left):
+                before, result = given[-1]
+                if _change_of_mind(text, result.end) == left.start:
+                    # The operation said again: "7 por 8 son 54. No, 7 por 8 son 56".
+                    given.pop()
+                    instead |= {before.start: right.start, result.start: right.start}
             given.append((left, right))
     asked = tuple(
         item
@@ -280,11 +384,12 @@ def _read(text: str, language: str) -> _Read:
         for item in items
         if not item.operation
         and item.start not in stated
+        and item.start not in instead
         and item.value is not None
         and not _joined_before(text, item.start, language)
         and not _goes_on(text, item.end, language)
     )
-    return _Read(items, tuple(given), asked, alone)
+    return _Read(items, tuple(given), asked, alone, instead)
 
 
 def _unjudged(operation: _Item, result: _Item) -> bool:
@@ -299,6 +404,14 @@ def _unjudged(operation: _Item, result: _Item) -> bool:
         return ":" in operation.key or "/" in operation.key
     figures = len(re.split(r"[.,]", result.key)[1]) if re.search(r"[.,]", result.key) else 0
     return bool(figures) and abs(exact - said) < Fraction(1, 10**figures)
+
+
+def _changed_in_words(text: str, end: int, language: str) -> bool:
+    """Whether a number is changed for one said in words, which is not read
+    here: "54, no, cincuenta y seis"."""
+    at = _change_of_mind(text, end)
+    word = _WORDS.match(text, at) if at is not None else None
+    return word is not None and answers.mentions_quantity(word.group(), language)
 
 
 def _at_hand(theirs: Sequence[str], tutors: Sequence[str], language: str) -> Iterator[_Item]:
@@ -327,12 +440,14 @@ def check(
     ``leave`` is an operation nothing is said about here, however it is
     written: the exercise the platform has open, whose answer it alone
     judges."""
-    read = _read(words, language)
-    left_out = answers.value(leave) if leave else None
-    found: list[tuple[int, Fact]] = []
+    words = _lines_apart(words)
     # What a number on its own most likely answers: the tutor's last question,
     # or an operation of this very turn.
     asked_last = _read(last, language).asked
+    before = [*asked_last, *_at_hand(theirs, tutors, language)]
+    read = _read(words, language, before)
+    left_out = answers.value(leave) if leave else None
+    found: list[tuple[int, Fact]] = []
     near = {item.key for item in (*asked_last, *read.items) if item.operation}
     direct = True
     # An operation written without a result states nothing to verify.
@@ -344,15 +459,15 @@ def check(
         if not right and result.operation and answers.value(result.first) == operation.value:
             # The result, written on into the next step: "5 x 3 = 15 + 2".
             said, right = result.first, True
-        if right or (not _unjudged(operation, result) and _ends_there(words, result.end)):
+        if right or (
+            not _unjudged(operation, result)
+            and _ends_there(words, result.end)
+            and not _changed_in_words(words, result.end, language)
+        ):
             found.append((result.start, Fact(operation.shown, said, right)))
             verified.update((operation.start, result.start))
     seen = {(fact.expression, fact.said) for _, fact in found}
-    at_hand = [
-        *asked_last,
-        *_at_hand(theirs, tutors, language),
-        *(item for item in read.items if item.operation),
-    ]
+    at_hand = [*before, *(item for item in read.items if item.operation)]
     for number in read.alone:
         matches: dict[str, _Item] = {}
         for operation in at_hand:
@@ -367,6 +482,10 @@ def check(
             if (operation.shown, number.shown) not in seen:
                 seen.add((operation.shown, number.shown))
                 found.append((number.start, Fact(operation.shown, number.shown, True)))
+    # What they changed is no longer theirs once what took its place is verified.
+    for start in sorted(read.instead, reverse=True):
+        if read.instead[start] in verified:
+            verified.add(start)
     whole = (
         len(found) <= MAX_FACTS
         and all(item.start in verified for item in read.items)
