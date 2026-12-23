@@ -1059,6 +1059,7 @@ export default {
     board_kind_label_image: "Dibujo para rotular",
     board_kind_map: "Mapa",
     board_map_borders: "Con las fronteras de hoy",
+    board_map_divisions: "Límites: IGN y OCHA, 2020",
     board_kind_long_division: "División",
     board_kind_matcher: "Tarjetas para unir",
     board_kind_matrix: "Matriz para llenar",

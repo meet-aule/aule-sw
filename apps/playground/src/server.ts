@@ -1260,6 +1260,8 @@ export function createPlayground(
     };
     handle().catch((error: unknown) => {
       if (error instanceof PlatformError && !response.headersSent) {
+        // Where and how it failed; never the message, which could quote what the family sent, nor an id.
+        console.error(`platform failed: ${path.split("/").slice(0, 3).join("/")} ${error.status} ${error.code ?? "-"}`);
         // Session pages use their own translated error codes. Leave provider diagnostics off this wire.
         if (path === "/api/session" || path.startsWith("/api/session/")) return json(response, 502, { error: "platform" });
         return json(response, 502, { error: "platform", message: error.message });

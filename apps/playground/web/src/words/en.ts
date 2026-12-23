@@ -952,6 +952,7 @@ export default {
     board_kind_label_image: "Picture to label",
     board_kind_map: "Map",
     board_map_borders: "With today's borders",
+    board_map_divisions: "Boundaries: IGN Peru and OCHA, 2020",
     board_kind_long_division: "Long division",
     board_kind_matcher: "Cards to match",
     board_kind_matrix: "Matrix to fill",

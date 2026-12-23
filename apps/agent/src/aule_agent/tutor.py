@@ -1737,8 +1737,8 @@ class Tutor(Agent):
                         return f"Drawn as {depiction.FIGURES[self._showing]}. {told}"
                     if recounted:
                         return f"Drawn as {recounted}. {told}"
-                    if facts := visuals.route_facts(raw_arguments):
-                        return f"{told} What was reviewed about this route: {facts}"
+                    if facts := visuals.map_facts(raw_arguments):
+                        return f"{told} {facts}"
                 if told == SHOWN and "respond" in raw_arguments and self._board:
                     view = self._turn_answered().view
                     # The screen confirmed it at this revision; its answer is read against it.
