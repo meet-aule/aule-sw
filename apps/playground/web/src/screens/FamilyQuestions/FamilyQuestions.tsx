@@ -3,10 +3,10 @@ import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { FAMILY_ANSWERS, MAX_ANSWER_CHARS, type FamilyAnswer } from "../../contracts/family-words.ts";
 import { canRecord, recorder, startRecording, stopRecording } from "../../family-recorder.ts";
 import { useT } from "../../hooks.ts";
-import { addWords, answer, finishInterview, interview } from "../../interview.ts";
+import { addWords, answer, interview } from "../../interview.ts";
 import { go } from "../../screens.ts";
 import { useStore } from "../../store.ts";
-import { saveInterview } from "./save.ts";
+import { saveInterview, skipInterview } from "./save.ts";
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
@@ -71,7 +71,7 @@ function Question({ question }: { question: FamilyAnswer }) {
         </div>
       </div>
       <div className={`${styles.screenFoot} question-actions`}>
-        <button type="button" className="link" disabled={saving} onClick={finishInterview} data-i18n="interview.skip">{t("interview.skip")}</button>
+        <button type="button" className="link" disabled={saving} onClick={() => skipInterview(question)} data-i18n="interview.skip">{t("interview.skip")}</button>
         <button type="submit" className="primary" disabled={busy} data-i18n={action}>{t(action)}</button>
       </div>
     </form>

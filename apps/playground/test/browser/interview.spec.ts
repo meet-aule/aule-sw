@@ -226,16 +226,36 @@ test("a failed save keeps the answers and a double submit writes only once", asy
   expect(unexpected).toEqual([]);
 });
 
-test("skipping keeps the chosen student, writes nothing and Back does not replay the questions", async ({ page }) => {
+test("skipping a question keeps what was told in the others and not what is in it", async ({ page }) => {
   const { writes } = await openQuestions(page);
   await box(page).fill("Es curiosa");
   await primary(page).click();
+  await primary(page).click();
+  await box(page).fill("Mejor no");
+  await screen(page).getByRole("button", { name: "Omitir por ahora" }).click();
+  await expect(page.locator("#a04-title")).toBeVisible();
+  expect(writes).toEqual([{ student_id: "synthetic", about: "Es curiosa", hopes: "", care: "" }]);
+});
+
+test("skipping with nothing told keeps the chosen student, writes nothing and Back does not replay the questions", async ({ page }) => {
+  const { writes } = await openQuestions(page);
+  await box(page).fill("Mejor no");
   await screen(page).getByRole("button", { name: "Omitir por ahora" }).click();
   await expect(page.locator("#a04-title")).toBeVisible();
   await page.goBack();
   await expect(page.locator("#home-title")).toBeVisible();
   await page.locator(".student-go").click();
   await expect(page.locator("#a04-title")).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+test("leaving what was told before, from the settings, changes nothing", async ({ page }) => {
+  const { writes } = await openHome(page, { told: true });
+  await page.getByRole("button", { name: /^Configurar/ }).first().click();
+  await page.locator("#open-told").click();
+  await box(page).fill("");
+  await screen(page).getByRole("button", { name: "Omitir por ahora" }).click();
+  await expect(page.locator("#home-title")).toBeVisible();
   expect(writes).toEqual([]);
 });
 
