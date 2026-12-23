@@ -7,65 +7,72 @@
 // cuy, +z points at the camera. Angles are radians.
 
 import type { CharacterSpec } from "wobnimo";
+import { anchors, cheeks, coat, eyes, frameOf, mouth, oval, pair, shiny, sides, spring, taper, type Point } from "./characters/model.ts";
 
+const white = "#fff6e8";
 export const cuy = {
   id: "cuy",
   name: "Cuy",
-  tagline: "A ginger cuy with a white blaze and round glasses",
+  tagline: "A ginger cuy with a tousled tuft, a white blaze and round glasses",
   accent: "#9a5b2e",
-  frame: { target: 0.3, radius: 0.5 },
-  bound: { y: 0.3, radius: 0.55 },
-  // A soft loaf: it squashes when it lands and bounces as it talks.
+  frame: { target: 0.35, radius: 0.47 },
+  bound: { y: 0.37, radius: 0.62 },
+  // Soft: it squashes when it lands and bounces as it talks.
   motion: { hop: 0.14, squash: 1.5, snap: 1, talkSquash: 0.7 },
 
   materials: {
-    fur: { color: "#d9842f", f0: 0.015, spec: 0.06, shininess: 6, rim: 0.35, sheen: 0.3, gloss: 0, sss: 0.15, sssColor: "#f5c79a" },
-    pink: { color: "#e8929a", f0: 0.03, spec: 0.2, shininess: 20, rim: 0.3, sss: 0.3, sssColor: "#ffd3d8" },
-    nose: { color: "#d9737a", f0: 0.06, spec: 1.2, shininess: 120, rim: 0.3, gloss: 0.7 },
-    rims: { color: "#2e1d24", f0: 0.06, spec: 1.6, shininess: 160, rim: 0.4, gloss: 0.8 },
+    fur: coat("#d9802f", "#f5c79a"),
+    light: coat(white, "#ffffff"),
+    pink: coat("#f0959c", "#ffd3d8"),
+    nose: shiny("#d9737a"),
+    // Brown, not black, and thin: the eyes are what is dark on this face.
+    rims: { color: "#4a2a1e", f0: 0.03, spec: 0.1, shininess: 20, rim: 0.1, gloss: 0.1 },
   },
 
-  // A cuy is one loaf, head and body together; its ears spring.
+  // A round head on a small sitting body; the ears and the tuft spring.
   bones: [
-    { name: "body", pivot: [0, 0, 0], drive: { rx: [["pitch", -0.3]], ry: [["yaw", 0.35]], rz: [["roll", 0.4]] } },
-    { name: "earL", parent: "body", pivot: [-0.27, 0.4, 0], rest: { rz: 1.0 }, jiggle: { axis: [0, 1, 0], length: 0.1, freq: 3, damping: 0.2, maxAngle: 0.5 } },
-    { name: "earR", parent: "body", pivot: [0.27, 0.4, 0], rest: { rz: -1.0 }, jiggle: { axis: [0, 1, 0], length: 0.1, freq: 3, damping: 0.2, maxAngle: 0.5 } },
+    ...frameOf(0.1, [0, 0.17, 0.03]),
+    ...pair("ear", "head", [0.25, 0.3, -0.02], 0.95, spring([0, 1, 0], 0.1, 0.5)),
+    { name: "tuft", parent: "head", pivot: [0, 0.425, 0.03], ...spring([0, 1, 0], 0.12, 0.4) },
+    ...pair("arm", "body", [0.12, 0.2, 0.13], 0, {}, 0.8),
   ],
 
   parts: [
-    // The loaf, 0.52 tall and 0.68 wide, and fuller cheeks low at the front.
-    { bone: "body", shape: "ellipsoid", at: [0, 0.26, 0], radii: [0.34, 0.26, 0.28], material: "fur" },
-    { bone: "body", shape: "ellipsoid", at: [0, 0.19, 0.1], radii: [0.3, 0.18, 0.24], blend: 0.1, material: "fur" },
-    // Two small feet under it.
-    { bone: "body", shape: "ellipsoid", at: [-0.14, 0.035, 0.24], radii: [0.07, 0.035, 0.08], blend: 0.02, material: "pink" },
-    { bone: "body", shape: "ellipsoid", at: [0.14, 0.035, 0.24], radii: [0.07, 0.035, 0.08], blend: 0.02, material: "pink" },
-    { bone: "body", shape: "ellipsoid", at: [0, 0.255, 0.335], radii: [0.035, 0.024, 0.02], material: "nose" },
-    // Petal ears that hang out to the sides.
-    { bone: "earL", shape: "ellipsoid", at: [0, 0.06, 0], radii: [0.07, 0.09, 0.03], material: "pink" },
-    { bone: "earR", shape: "ellipsoid", at: [0, 0.06, 0], radii: [0.07, 0.09, 0.03], material: "pink" },
-    // The glasses: a ring before each eye and the bridge between them.
-    { bone: "body", shape: "frame", at: [-0.125, 0.33, 0.29], half: [0.082, 0.082], corner: 0.082, width: 0.013, depth: 0.01, material: "rims" },
-    { bone: "body", shape: "frame", at: [0.125, 0.33, 0.29], half: [0.082, 0.082], corner: 0.082, width: 0.013, depth: 0.01, material: "rims" },
-    { bone: "body", shape: "capsule", from: [-0.045, 0.335, 0.3], to: [0.045, 0.335, 0.3], radius: 0.011, material: "rims" },
+    oval("body", "fur", [0, 0.16, -0.02], [0.285, 0.165, 0.225]),
+    oval("head", "fur", [0, 0.225, 0], [0.3, 0.22, 0.24], { blend: 0.1 }),
+    oval("head", "fur", [0, 0.14, 0.06], [0.285, 0.15, 0.195], { blend: 0.08 }),
+    // The muzzle, two soft pads under the nose.
+    ...sides.map(s => oval("head", "light", [s * 0.045, 0.108, 0.22], [0.072, 0.055, 0.055], { blend: 0.02 })),
+    oval("head", "nose", [0, 0.152, 0.268], [0.03, 0.021, 0.018]),
+    ...sides.flatMap(s => [
+      oval("body", "pink", [s * 0.13, 0.036, 0.17], [0.072, 0.037, 0.085]),
+      oval(s < 0 ? "armL" : "armR", "light", [s * 0.0, -0.07, 0.085], [0.05, 0.045, 0.05]),
+      // Petal ears that hang out to the sides.
+      oval(s < 0 ? "earL" : "earR", "fur", [0, 0.045, 0], [0.078, 0.09, 0.035]),
+      oval(s < 0 ? "earL" : "earR", "pink", [0, 0.045, 0.022], [0.052, 0.062, 0.024]),
+    ]),
+    // The tuft: three locks of the white blaze, each its own way.
+    taper("tuft", "light", [0, -0.02, 0], [-0.075, 0.075, 0.03], 0.042, 0.016),
+    taper("tuft", "light", [0, -0.02, 0], [0.01, 0.115, 0.01], 0.045, 0.016),
+    taper("tuft", "light", [0, -0.02, 0], [0.09, 0.06, 0.03], 0.042, 0.016),
+    // The glasses: a ring before each eye, wider than it, and the bridge between them.
+    ...sides.map(s => ({ bone: "head", shape: "frame" as const, at: [s * 0.132, 0.25, 0.252] as Point, rot: [0, s * 0.18, 0] as Point,
+      half: [0.092, 0.092] as [number, number], corner: 0.092, width: 0.009, depth: 0.01, material: "rims" })),
+    { bone: "head", shape: "capsule", from: [-0.04, 0.26, 0.262], to: [0.04, 0.26, 0.262], radius: 0.01, material: "rims" },
   ],
 
   paints: [
-    // The white blaze: over the muzzle and cheeks, and up between the eyes.
-    { bone: "body", on: ["fur"], kind: "ellipse", at: [0, 0.2, 0.15], radii: [0.2, 0.15], color: "#f6f0e4", soft: 0.2 },
-    { bone: "body", on: ["fur"], kind: "ellipse", at: [0, 0.4, 0.1], radii: [0.07, 0.14], color: "#f6f0e4", soft: 0.25 },
-    { bone: "body", on: ["fur"], kind: "sphere", at: [-0.2, 0.22, 0.28], radius: 0.05, color: "#ff9f9f", soft: 0.6, opacity: 0.7 },
-    { bone: "body", on: ["fur"], kind: "sphere", at: [0.2, 0.22, 0.28], radius: 0.05, color: "#ff9f9f", soft: 0.6, opacity: 0.7 },
+    // The white blaze, up from the muzzle to the tuft, and white round the eyes, where the lenses are.
+    { bone: "head", on: ["fur"], kind: "ellipse", at: [0, 0.1, 0.05], radii: [0.19, 0.1], color: white, soft: 0.12 },
+    { bone: "head", on: ["fur"], kind: "ellipse", at: [0, 0.36, 0], radii: [0.05, 0.18], color: white, soft: 0.12 },
+    { bone: "body", on: ["fur"], kind: "ellipse", at: [0, 0.12, 0.02], radii: [0.13, 0.1], color: white, soft: 0.15 },
+    ...sides.map(s => ({ bone: "head", on: ["fur"], kind: "ellipse" as const, at: [s * 0.132, 0.25, 0.03] as Point, radii: [0.086, 0.086] as [number, number], color: white, soft: 0.08 })),
+    ...cheeks(["fur"], 0.232, 0.125, 0.17, 0.058),
   ],
 
-  eyes: { kind: "ball", bone: "body", at: [[-0.125, 0.33, 0.24], [0.125, 0.33, 0.24]], radius: 0.058, iris: "#2a1a14", irisSize: 0.86, pupilSize: 0.55, lid: "fur" },
-  face: { kind: "mouth", bone: "body", on: ["fur"], at: [0, 0.19, 0.34], width: 0.07, color: "#3a1512", tongue: "#ff8fa3" },
-
-  anchors: {
-    top: { bone: "body", at: [0.15, 0.58, 0.05] },
-    mouth: { bone: "body", at: [0, 0.19, 0.37] },
-    ear: { bone: "earL", at: [0, 0.06, 0] },
-    feet: { bone: "root", at: [0, 0.02, 0.2] },
-  },
+  eyes: eyes(0.13, 0.248, 0.172, "fur", 0.072),
+  face: mouth(["light", "fur"], 0.094, 0.278, 0.07),
+  anchors: { ...anchors(0.46, [0, 0.08, 0.3]), ear: { bone: "earL", at: [0, 0.06, 0] } },
 
   // The ears say most of it: up to listen, down when sad or asleep.
   acting: {
