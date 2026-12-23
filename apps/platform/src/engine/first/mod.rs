@@ -906,6 +906,11 @@ impl<'a> Runner<'a> {
             self.dialogue.aside = if leaving { self.told_beside(raw) } else { None };
             self.dialogue.paused = true;
             self.dialogue.pause_asks = 0;
+            // "¿Cuánto falta? Quiero salir a jugar": told how long is left,
+            // the student chooses knowing it.
+            if common.recognizes(&text, "cuanto_falta") {
+                out.lines.extend(self.how_long());
+            }
             out.lines.extend(self.question());
             return out;
         }

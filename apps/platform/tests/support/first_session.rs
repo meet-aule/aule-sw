@@ -620,6 +620,29 @@ async fn how_long_is_left_is_answered_and_asked_again_shortens_the_interviews(po
     finish(&pupil).await;
 }
 
+/// `patient`, with a request to stop of more than a word.
+fn restless(file: &str, doc: &mut Value) {
+    patient(file, doc);
+    if file == "programa.json" {
+        doc["lectores"]["parar"] = json!(["terminar", "salir", "quiero salir"]);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn asked_how_long_beside_a_request_to_leave_the_choice_comes_with_the_answer(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, restless).await;
+    let (pupil, _) = start(&app, &child).await;
+    let offered = pupil.says(json!({"said":"cuarzo, eso me gusta. ¿cuánto falta? quiero salir ya"})).await;
+    assert_eq!(
+        (offered["closed"].clone(), said_in(&offered)),
+        (json!(false), "cuanto_falta | pausa".to_string())
+    );
+    // Going on, the answer it gave beside is kept.
+    let on = pupil.says(json!({"said":"sí"})).await;
+    assert!(on["closed"] == false && said_in(&on).ends_with("wood?"), "{on}");
+    finish(&pupil).await;
+}
+
 /// `talkative`, with a question about the challenges before the goodbye.
 fn friendly_end(file: &str, doc: &mut Value) {
     talkative(file, doc);
