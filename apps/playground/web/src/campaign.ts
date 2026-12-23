@@ -4,10 +4,12 @@
 // platform writes it on the family it creates (src/signin.ts). Only a
 // campaign's code makes the entry the free session's (FIGMA.md D60).
 
-// A campaign's code: a Facebook group's post (fb01, fb02…) or a WhatsApp
-// group's (wa01…), two digits each. Every one is a code the server keeps. Any
-// other source a link carries (a pilot's, a guide's) leaves the entry as it is.
-const CAMPAIGN = /^(fb|wa)\d{2}$/;
+// A campaign's code: two lowercase letters for where the link was shared (fb a
+// Facebook group's post, wa a WhatsApp group's, and any other channel the team
+// names, the brand site's own button among them) and two digits for which one.
+// Every one is a code the server keeps. Any other source a link carries (a
+// pilot's, a guide's) leaves the entry as it is.
+const CAMPAIGN = /^[a-z]{2}\d{2}$/;
 
 /** Whether an address's query names a campaign's code. Pure. */
 export function campaignFrom(search?: string | null): boolean {

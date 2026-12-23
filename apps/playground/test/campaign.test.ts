@@ -27,14 +27,14 @@ const { entryOpened }: { entryOpened(opened: Opened, language?: string): string 
 
 const opened = (as: Partial<Opened>): Opened => ({ ...AS_WRITTEN, ...as });
 
-test("a campaign is a Facebook or WhatsApp group's code, fb or wa and two digits, and nothing else", () => {
-  for (const code of ["fb01", "fb21", "wa07", "fb99"]) {
+test("a campaign's code is two letters for the channel and two digits, and nothing else", () => {
+  for (const code of ["fb01", "fb21", "wa07", "fb99", "ig01", "st01"]) {
     assert.equal(campaignFrom(`?src=${code}`), true, code);
     // Each is a code the server keeps for the sign-up.
     assert.equal(sourceCode(code), code, code);
   }
   // Other sources a link carries are kept by the server and leave the entry as it is.
-  for (const code of ["piloto-docentes", "cesar", "fb1", "fb001", "FB01", "ig01", "fb-01", "wa", "xfb01", "fb01x", ""]) {
+  for (const code of ["piloto-docentes", "cesar", "fb1", "fb001", "FB01", "f101", "fb-01", "wa", "xfb01", "fb01x", ""]) {
     assert.equal(campaignFrom(`?src=${encodeURIComponent(code)}`), false, code);
   }
   for (const search of [undefined, null, "", "?lang=en", "?source=fb01", "?src"]) assert.equal(campaignFrom(search), false, String(search));
