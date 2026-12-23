@@ -98,7 +98,9 @@ BOARD_HELP = (
     " map: for history and geography; name real places, their position is known. route only "
     "for a reviewed one. map peru also takes divided: true (all its departments), area (one "
     "department, to teach its provinces) and divisions (some to shade and number: a map of one "
-    "theme, or with hideNames to ask which is which)."
+    "theme, or with hideNames to ask which is which). Never make a map with another kind, such as "
+    "a diagram: its positions would be invented. Say that you have no map of that, such as a "
+    "city's districts, and explain in words."
 )
 # Markers nearer than this on the grid would cover each other's number.
 MARKERS_APART = 14

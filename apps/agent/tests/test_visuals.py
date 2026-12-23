@@ -120,6 +120,8 @@ def test_the_tutor_is_told_the_reviewed_routes_and_the_maps_that_hold_them():
         in told
     )
     assert "Viaje de prueba" not in visuals.tool_schema()["description"]
+    # Asked live for a city's districts, it drew them as a diagram, with the sea to the north.
+    assert "Never make a map with another kind" in told
 
 
 def test_a_department_or_province_is_one_of_the_content_s():
