@@ -1032,14 +1032,39 @@ impl Common {
 
     /// A yes to "shall we go on?": the whole answer, or an answer that begins
     /// with one ("sí, pero paso a paso", "ya, ¿y cuándo empezamos?") or says
-    /// one of more than a word ("dale, cuándo empezamos").
+    /// one of more than a word ("dale, cuándo empezamos"), unless it doubts
+    /// ("no sé si sí o no"): a doubt is asked once more, never taken for a yes.
     pub fn agrees(&self, raw: &str, text: &str) -> bool {
         let words: Vec<&str> = text.split_whitespace().collect();
         (self.exact(text, "si") && !raw.contains(['?', '¿']))
             || self.leads(text, "si")
             // "profe, sí": a yes, with a courtesy or a word besides.
             || (self.whole(text, "si") && !self.has_word(text, "negacion") && !raw.contains(['?', '¿']))
-            || self.marks(&words, "si", true, true, &mut vec![false; words.len()]) > 0
+            || (!self.recognizes(text, "no_sabe") && self.yes_within(&words))
+    }
+
+    /// A yes of more than a word somewhere in the answer, not denied by the
+    /// word before it. One that begins with "si" is a yes only where the
+    /// answer begins or after a yes, a courtesy or a filler ("bueno, sí
+    /// quiero"): "y si vamos más lento" and "pero si quiero paro" set a
+    /// condition, and written without accents the two read the same.
+    fn yes_within(&self, words: &[&str]) -> bool {
+        self.readers("si").iter().any(|phrase| {
+            let phrase = normalizar(phrase);
+            let phrase: Vec<&str> = phrase.split_whitespace().collect();
+            if phrase.len() < 2 || phrase.len() > words.len() {
+                return false;
+            }
+            (0..=words.len() - phrase.len()).any(|at| {
+                let before = at.checked_sub(1).map(|at| words[at]);
+                words[at..at + phrase.len()] == phrase[..]
+                    && !before.is_some_and(|word| self.has_word(word, "negacion"))
+                    && !(phrase[0] == "si"
+                        && before.is_some_and(|word| {
+                            !["si", "cortesia", "muletillas"].iter().any(|key| self.has_word(word, key))
+                        }))
+            })
+        })
     }
 
     /// A yes to "shall we go on?" in the question's own words (`seguir`),
@@ -1719,7 +1744,8 @@ mod tests {
                 "parar_exacto":["fin"],"incomodo":["me aburro","me canse"],"malestar":["tengo miedo"],
                 "paso":["paso"],"no_sabe":["no se","no me acuerdo"],"ya_dicho":["ya te dije","lo mismo"],
                 "por_que":["por que"],"repite":["otra vez"],"empezar_ya":["perder tiempo"],"aclarar":["no entiendo"],
-                "si":["si","ya","dale","cuando empezamos"],"no":["no","no quiero"],"negacion":["no","nunca"],
+                "si":["si","ya","dale","cuando empezamos","si quiero","si si","si vamos"],
+                "no":["no","no quiero"],"negacion":["no","nunca"],
                 "cortesia":["gracias","por favor","jaja","bueno"],"muletillas":["eh","pues"],"sin_mascota":["otro tema"],
                 "sensible":["llama","colegio","calle"],"nombre_antes":["se llama"],
                 "no_es_nombre":["no","es","y"],"titulos":["don"]
@@ -1865,6 +1891,21 @@ mod tests {
             assert!(agrees(said), "{said}");
         }
         for said in ["¿sí?", "si no lo tienes me voy", "no", "ya no", "no, gracias"] {
+            assert!(!agrees(said), "{said}");
+        }
+        // A yes of more than a word, said after something else, is a yes.
+        for said in
+            ["eh, sí quiero", "bueno, si quiero empezar los retos contigo", "ahora dale, cuándo empezamos"]
+        {
+            assert!(agrees(said), "{said}");
+        }
+        // A doubt or a condition is none, with the accent or without it.
+        for said in [
+            "Ya no sé si sí o no jaja, lo de los retos me da un poquito de nervios",
+            "no se si quiero, y si me equivoco?",
+            "¿y si vamos más lento?",
+            "pero si quiero paro, ¿no?",
+        ] {
             assert!(!agrees(said), "{said}");
         }
         assert!(common.whole(&normalizar("no, gracias"), "no"));

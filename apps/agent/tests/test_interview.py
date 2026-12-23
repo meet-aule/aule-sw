@@ -241,6 +241,14 @@ def test_a_followup_about_something_only_the_examples_have_is_not_asked():
     assert interview.followup(asked, "Synthetic fallback?", "Mi perrita ladra") == asked
 
 
+def test_a_followup_with_a_number_the_student_did_not_say_is_not_asked():
+    fallback = "Synthetic fallback?"
+    sum_asked = "¿Cuántos bloques necesitas para una casa de 4 por 4?"
+    assert interview.followup(sum_asked, fallback, "Armo casas con bloques") == fallback
+    theirs = "¿Y qué hiciste con las 3 fichas que sobraron?"
+    assert interview.followup(theirs, fallback, "Me sobraron 3 fichas") == theirs
+
+
 @pytest.mark.parametrize("language", ["es", "en"])
 @pytest.mark.parametrize("after_history", [False, True])
 async def test_only_the_current_aside_and_end_tool_reach_the_provider(

@@ -117,9 +117,12 @@ _EXAMPLES = frozenset(("perr", "torr", "drag", "wing", "fich", "sill"))
 
 def followup(text: str, fallback: str, heard: str) -> str:
     """One speakable question, or the program's own line (``fallback``, the reply's line marked
-    ``reword``) for an empty or malformed answer, or one about something of the examples that the
-    student (``heard``) did not say."""
+    ``reword``) for an empty or malformed answer, one about something of the examples that the
+    student (``heard``) did not say, or one with a number they did not say: a sum to work out is
+    no question about them."""
     if (_stems(text) - _stems(heard)) & _EXAMPLES:
+        return fallback
+    if set(re.findall(r"\d+", text)) - set(re.findall(r"\d+", heard)):
         return fallback
     words = " ".join(text.split())
     if "?" in words:
