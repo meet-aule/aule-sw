@@ -1070,7 +1070,7 @@ test("a choice, a box to tick, a link and a field are drawn as the record's comp
   assert.doesNotMatch(body(css, /^\.pick input:focus-visible \+ \.option$/), /background/);
   assert.match(body(css, /^#consent-providers a$/), /color: var\(--ink\);/);
   // Casilla/Base for billing's renewal.
-  assert.match(html, /<label id="billing-renewal" class="check" hidden><input type="checkbox" id="billing-consent" \/><span class="box" aria-hidden="true"><\/span>/);
+  assert.match(html, /<label id="billing-renewal" class="check" hidden><input type="checkbox" id="billing-consent" aria-describedby="billing-consent-error" \/><span class="box" aria-hidden="true"><\/span>/);
 });
 
 test("a screen's or a page's title is set once, from the scale's step (D62)", async () => {

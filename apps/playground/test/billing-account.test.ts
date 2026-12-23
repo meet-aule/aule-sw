@@ -26,8 +26,9 @@ type Call = PromiseWithResolvers<Reply> & { path: string; body?: unknown };
 function element() {
   const handlers = new Map<string, Listener>();
   return {
-    children: [] as Card[], disabled: false, textContent: "", checked: false, hidden: false, open: false,
+    children: [] as Card[], disabled: false, focused: 0, textContent: "", checked: false, hidden: false, open: false,
     addEventListener(name: string, handler: Listener) { handlers.set(name, handler); },
+    focus() { this.focused++; },
     fire(name: string) { return handlers.get(name)!(); },
     replaceChildren(...items: Card[]) { this.children = items; },
   };
@@ -254,12 +255,15 @@ test("two visible plans require a choice, then consent for that price before che
   assert.equal(buy.disabled, false);
   cards[1].querySelector("input").fire("change");
   assert.equal(consent.checked, false);
-  assert.equal(buy.disabled, true);
   assert.equal($("billing-consent-words").textContent, "Autorizo la renovación automática de S/5 cada mes. Puedo cancelarla desde mi cuenta.");
+  // Without the authorization nothing is sent: the page says what is missing and goes to it.
   buy.fire("click");
   assert.equal(calls.length, 1);
+  assert.equal($("billing-consent-error").textContent, wordsIn("es", "billing.accept"));
+  assert.equal(consent.focused, 1);
   consent.checked = true;
   consent.fire("change");
+  assert.equal($("billing-consent-error").textContent, "");
   buy.fire("click");
   const checkout = calls.at(-1)!;
   assert.equal(checkout.path, "api/billing/subscribe");
@@ -282,7 +286,6 @@ test("a single plan is selected and refreshed terms require fresh consent", asyn
   calls[1].resolve({ available: true, tiers: [{ ...HOURS, price_cents: 500 }] });
   await settle();
   assert.equal(consent.checked, false);
-  assert.equal($("billing-subscribe").disabled, true);
   assert.match($("billing-consent-words").textContent, /S\/5 cada mes/);
   consent.checked = true;
   consent.fire("change");
@@ -304,7 +307,7 @@ test("a pre-catalog response uses its quoted price and posts without a tier id",
   assert.deepEqual(JSON.parse(JSON.stringify(calls[1].body)), { accept_recurring: true, language: "es" });
 });
 
-test("a month paid at once asks its own consent, posts to month and goes to its checkout", async () => {
+test("a month paid at once needs no renewal's consent, says it is paid once, posts to month and goes to its checkout", async () => {
   const { $, calls, redirects, openPanel } = page();
   openPanel();
   calls[0].resolve({ available: true, tiers: [PAID] });
@@ -317,10 +320,9 @@ test("a month paid at once asks its own consent, posts to month and goes to its 
   $("billing-way-month").checked = true;
   $("billing-way-month").fire("change");
   assert.equal(consent.checked, false);
-  assert.equal(buy.disabled, true);
-  assert.equal($("billing-consent-words").textContent, "Pago S/59 por un mes. No se renueva solo.");
-  consent.checked = true;
-  consent.fire("change");
+  assert.equal($("billing-renewal").hidden, true);
+  assert.equal($("billing-total-price").textContent, "S/59, una sola vez");
+  assert.equal(buy.disabled, false);
   buy.fire("click");
   const checkout = calls.at(-1)!;
   assert.equal(checkout.path, "api/billing/month");
@@ -338,6 +340,19 @@ test("a month paid at once says until when, and still offers the next one", asyn
   assert.equal($("billing-state").textContent,
     wordsIn("es", "billing.paid_until", { date: new Date("2027-01-14T17:00:00Z").toLocaleDateString("es-PE") }));
   assert.equal($("billing-offer").hidden, false);
+});
+
+test("beside an offer the page says there is no payment only to a family that asked", async () => {
+  const { $, calls, openPanel } = page();
+  openPanel();
+  calls[0].resolve({ available: true, tiers: [PAID] });
+  await settle();
+  assert.equal($("billing-state").textContent, "");
+  assert.equal($("billing-history-title").hidden, true);
+  const refreshing = $("billing-refresh").fire("click");
+  calls[1].resolve({ available: true, tiers: [PAID] });
+  await refreshing;
+  assert.equal($("billing-state").textContent, wordsIn("es", "billing.not_yet"));
 });
 
 test("a family on the waitlist sees its status and no offer", async () => {

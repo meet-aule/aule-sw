@@ -20,6 +20,8 @@ let selectedTier: SaleTier | null = null;
 // How the chosen tier is paid: a card subscription that renews by itself, or
 // one month at once (Checkout Pro: Yape, a card or cash, no account).
 let way = "card";
+// The family asked whether its payment arrived: only then is «nothing yet» worth saying beside an offer.
+let asked = false;
 
 function saleTiers(state: Billing): SaleTier[] {
   if (Array.isArray(state.tiers)) return state.tiers;
@@ -33,13 +35,17 @@ function saleTiers(state: Billing): SaleTier[] {
 
 function drawCheckout() {
   const words = selectedTier ? tierWords(selectedTier, language()) : null;
-  $("billing-consent-words").textContent = !words ? ""
-    : way === "month" ? t("billing.consent_month", { price: words.price }) : words.consent;
-  $("billing-renewal").hidden = !selectedTier;
+  // Only a renewal is authorized apart: a single month is paid once, and the total says so.
+  const renews = way === "card";
+  $("billing-consent-words").textContent = words && renews ? words.consent : "";
+  $("billing-renewal").hidden = !words || !renews;
+  $("billing-consent-error").textContent = "";
+  $("billing-total").hidden = !words;
+  $("billing-total-price").textContent = words ? t(renews ? "billing.total_card" : "billing.total_month", { price: words.price }) : "";
   $("billing-plans").disabled = busy;
   $("billing-ways").disabled = busy;
   consent.disabled = busy || !selectedTier;
-  $("billing-subscribe").disabled = busy || !selectedTier || !consent.checked;
+  $("billing-subscribe").disabled = busy || !selectedTier;
 }
 
 function planCard(tier: SaleTier) {
@@ -75,6 +81,7 @@ function drawTiers(tiers: SaleTier[]) {
 function draw() {
   if (!state) return;
   const { free_access, subscription } = state;
+  const inApp = Boolean(openedFromApp());
   const status = state.subscription?.status ?? "none";
   const plan = getAccount().plan;
   const freeTier = plan?.plan === "granted" && plan.tier?.price_cents === 0 ? plan.tier : null;
@@ -93,19 +100,23 @@ function draw() {
   else if (status === "authorized" && typeof subscription?.amount_cents === "number" && Number.isSafeInteger(subscription.amount_cents)) {
     const price = new Intl.NumberFormat(locale()).format(subscription.amount_cents / 100);
     $("billing-state").textContent = t("billing.active_price", { price });
-  } else if (status === "pending" && openedFromApp()) message("pending_app");
+  } else if (status === "pending" && inApp) message("pending_app");
   else message(status);
 
   // Inside the family app nothing here is bought on the web (in-app.js): no
   // plans, no checkout and no «¿Ya pagaste?», which is about a web payment.
-  const inApp = Boolean(openedFromApp());
   const canOffer = state.available && !state.waitlist && !state.free_access && !included && !freeTier
     && !inApp && !["authorized", "paused", "creating"].includes(status);
   $("billing-refresh").hidden = inApp;
   const tiers = canOffer ? saleTiers(state) : [];
   $("billing-offer").hidden = tiers.length === 0;
+  // The offer already says there is no subscription.
+  if (tiers.length && status === "none" && !state.paid_until) {
+    if (asked) message("not_yet"); else $("billing-state").textContent = "";
+  }
   drawTiers(tiers);
   $("billing-cancel").hidden = !state.available || !state.subscription || Boolean(state.subscription.cancelled_at) || status === "cancelled";
+  $("billing-history-title").hidden = !state.payments?.length;
   $("billing-history").replaceChildren(...(state.payments ?? []).map((payment) => {
     const line = document.createElement("li");
     const status = ["approved", "rejected", "refunded", "charged_back", "pending", "in_process", "cancelled"].includes(payment.status) ? payment.status : "unknown";
@@ -132,6 +143,7 @@ async function read(refresh = false) {
   try {
     const result = await call(refresh ? "api/billing/refresh" : "api/billing", refresh ? {} : undefined);
     if (request !== latestRead || current() !== "billing" || getAccount().signed_in !== true) return;
+    asked ||= refresh;
     state = result; draw();
   } catch { if (request === latestRead) message("error"); }
 }
@@ -174,7 +186,12 @@ $("billing-refresh").addEventListener("click", async () => {
   refreshTimer = setTimeout(() => read(), 2500);
 });
 $("billing-subscribe").addEventListener("click", () => {
-  if (!selectedTier || !consent.checked) return;
+  if (!selectedTier) return;
+  if (way === "card" && !consent.checked) {
+    $("billing-consent-error").textContent = t("billing.accept");
+    consent.focus();
+    return;
+  }
   const body: Record<string, unknown> = way === "month" ? { accept_month: true } : { accept_recurring: true };
   if (selectedTier.id) body.tier_id = selectedTier.id;
   act(way === "month" ? "month" : "subscribe", body);
@@ -196,9 +213,11 @@ function clearBilling() {
   clearTimeout(refreshTimer);
   state = null;
   busy = false;
+  asked = false;
   $("billing-state").textContent = "";
   $("billing-offer").hidden = true;
   $("billing-cancel").hidden = true;
+  $("billing-history-title").hidden = true;
   $("billing-history").replaceChildren();
   $("billing-devices").replaceChildren();
   for (const button of panel.querySelectorAll("button")) button.disabled = false;
