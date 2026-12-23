@@ -1022,6 +1022,17 @@ async fn a_curious_question_is_kept_for_another_day_once_and_an_answer_with_one_
 }
 
 #[sqlx::test(migrations = false)]
+async fn after_a_loss_the_question_it_was_told_at_is_not_asked_again(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, curious).await;
+    let (pupil, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("stone?"));
+    // What the other sentences told is its answer; the talk moves on.
+    let told = pupil.says(json!({"said":"El cuarzo. Mi perrito se fue al cielo. Y también la mica"})).await;
+    assert_eq!((told["closed"].clone(), said_in(&told)), (json!(false), "perdida | wood?".to_string()));
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_long_question_with_an_options_word_is_not_about_the_options(pool: PgPool) {
     let (app, child) = setup_with(pool, false, curious).await;
     let (pupil, _) = start(&app, &child).await;

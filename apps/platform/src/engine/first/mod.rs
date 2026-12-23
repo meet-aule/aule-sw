@@ -280,6 +280,32 @@ impl<'a> Runner<'a> {
         out.lines.extend(self.question());
     }
 
+    /// After a loss the talk moves on: the question it was told at is not
+    /// asked again. What the other sentences of the answer told it is kept
+    /// ("videojuegos… mi perrito se murió… y la música"), never the
+    /// sentence of the loss. A name and a permission are still asked.
+    fn kept_beside_a_loss(&mut self, raw: &str, text: &str) -> bool {
+        let common = &self.program.common;
+        let (Some(node), Some(tree)) = (self.node(), self.tree()) else { return false };
+        let Some(slot) =
+            tree.slot(&node.llena).filter(|slot| slot.tipo != Kind::Nombre && !slot.permission())
+        else {
+            return false;
+        };
+        // Only a loss: "olvídalo" beside it keeps nothing.
+        if !common.recognizes(text, "perdida")
+            || self.withdrawals(text).iter().any(|key| *key != "sin_mascota")
+        {
+            return false;
+        }
+        let told: Vec<&str> = dialogue::sentences(raw)
+            .filter(|sentence| !common.recognizes(&normalizar(sentence), "perdida"))
+            .collect();
+        let values = slot.read(node, &self.progress.band, &told.join(". "), common);
+        self.dialogue.slots.insert(slot.id.clone(), values);
+        true
+    }
+
     /// Leaves the pending question unanswered and goes on.
     fn leave(&mut self, out: &mut Turn) {
         if let Some(node) = self.node() {
@@ -848,8 +874,9 @@ impl<'a> Runner<'a> {
         if (audio_check || withdrawn || missing || early) && !distress {
             // Silence probes, privacy choices and words said before the
             // question never grant assent, fill another slot or count as
-            // assessment evidence.
-            if missing {
+            // assessment evidence. After a loss the pending question is not
+            // asked again: it keeps what the answer's other sentences told it.
+            if missing || (withdrawn && self.kept_beside_a_loss(raw, &text)) {
                 self.next(&mut out, None);
             } else {
                 out.lines.extend(self.question());
