@@ -112,6 +112,17 @@ class PlatformAndWorkerTogetherTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2, args)
             self.assertIn("share one image", result.stderr)
 
+    def test_it_refuses_to_take_the_database_along(self) -> None:
+        # Both depend on postgres, which Compose then recreates with whatever compose.yaml says now.
+        refusal = "would also recreate postgres"
+        for args in (("up", "-d", "platform", "worker"), ("up", "-d", "--build", "playground", "worker", "platform")):
+            result = self.run_wrapper(*args)
+            self.assertEqual(result.returncode, 2, args)
+            self.assertIn(refusal, result.stderr)
+        # Named, it is meant; `up` of every service starts it too, and `create` takes no --no-deps.
+        for args in (("up", "-d", "--no-deps", "platform", "worker"), ("up", "-d", "postgres", "platform", "worker"), ("up", "-d"), ("create", "platform", "worker")):
+            self.assertNotIn(refusal, self.run_wrapper(*args).stderr, args)
+
     def test_it_lets_both_together_every_service_and_other_commands_through(self) -> None:
         # Past the check the wrapper goes to /opt/aule-sw and docker, which a test
         # machine may lack: only the refusal is asserted absent.
@@ -252,7 +263,7 @@ class PublishedImagesWrapperTests(unittest.TestCase):
         )
         allowed = (
             ("pull", "platform", "worker"),
-            ("up", "-d", "--no-build", "platform", "worker"),
+            ("up", "-d", "--no-deps", "--no-build", "platform", "worker"),
             ("up", "-d", "--no-deps", "--no-build", "admin"),
             ("restart", "admin"),
             ("logs", "agent"),
