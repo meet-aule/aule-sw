@@ -649,7 +649,24 @@ async fn quota_exempt(
     config: &crate::config::Config,
     family_id: Uuid,
 ) -> ApiResult<bool> {
-    let emails = config.quota_exempt_emails();
+    guardian_among(db, config.quota_exempt_emails(), family_id).await
+}
+
+/// The tutor the rooms of the family ask for: the one on trial for its testers
+/// (`config::TrialAgent`), and the one of every session for anyone else.
+pub(crate) async fn agent_for<'a>(
+    db: &impl ConnectionTrait,
+    config: &'a crate::config::Config,
+    family_id: Uuid,
+) -> ApiResult<&'a str> {
+    match config.livekit.as_ref().and_then(|livekit| livekit.trial_agent.as_ref()) {
+        Some(trial) if guardian_among(db, trial.emails.join(","), family_id).await? => Ok(&trial.name),
+        _ => Ok(&config.agent_name),
+    }
+}
+
+/// Whether a guardian of the family signs in with one of these addresses.
+async fn guardian_among(db: &impl ConnectionTrait, emails: String, family_id: Uuid) -> ApiResult<bool> {
     if emails.is_empty() {
         return Ok(false);
     }
@@ -658,11 +675,11 @@ async fn quota_exempt(
             DbBackend::Postgres,
             // The addresses were checked at start: none has a comma.
             "select exists(select 1 from guardians
-               where family_id = $1 and email = any(string_to_array($2, ','))) as exempt",
+               where family_id = $1 and email = any(string_to_array($2, ','))) as among",
             [family_id.into(), emails.into()],
         ))
         .await?;
-    Ok(row.map(|row| row.try_get::<bool>("", "exempt")).transpose()?.unwrap_or(false))
+    Ok(row.map(|row| row.try_get::<bool>("", "among")).transpose()?.unwrap_or(false))
 }
 
 /// Whether the team has accepted the family into the beta. One that is not

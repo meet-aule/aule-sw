@@ -44,9 +44,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use async_trait::async_trait;
-use aule_platform::config::{AdminPasskeys, Config, EventsWebhook, LiveKit};
+use aule_platform::config::{AdminPasskeys, Config, EventsWebhook, LiveKit, TrialAgent};
 use aule_platform::google::{Identity, IdentityError, IdentityProvider};
-use aule_platform::livekit::{NewRoom, RoomError, Rooms};
+use aule_platform::livekit::{DispatchKey, NewRoom, RoomError, Rooms};
 use aule_platform::llm::{Llm, LlmError, Request as LlmRequest};
 use aule_platform::mail::{MailError, Mailer};
 use aule_platform::memory::{DIMENSIONS, Embedder, MemoryError, NewMemory};
@@ -326,6 +326,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
             api_key: "key".into(),
             api_secret: "secret".into(),
             dispatch_key: None,
+            trial_agent: None,
         }),
         agent_name: "aule-tutor".into(),
         agent_hearing: Some("deepgram".into()),
@@ -6457,6 +6458,35 @@ async fn family_ready(app: &App, email: &str) -> (String, String) {
     let child = app.child_of(family["family_id"].as_str().unwrap()).await;
     app.consent(&child, "voice", true).await;
     (app.sign_in(email, "Tutor").await, child)
+}
+
+#[sqlx::test(migrations = false)]
+async fn only_a_testers_session_asks_for_the_tutor_on_trial(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let mut app = app(pool);
+    let config = Arc::make_mut(&mut app.state.config);
+    config.developer_emails = vec!["tester@example.org".into(), "developer@example.org".into()];
+    config.livekit.as_mut().unwrap().trial_agent = Some(TrialAgent {
+        name: "aule-tutor-trial".into(),
+        emails: vec!["tester@example.org".into()],
+        dispatch_key: DispatchKey::from_hex(&"cd".repeat(32)).unwrap(),
+    });
+    app.router = http::router(app.state.clone());
+
+    for (guardian, agent) in [
+        ("tester@example.org", "aule-tutor-trial"),
+        ("developer@example.org", "aule-tutor"),
+        ("family@example.org", "aule-tutor"),
+    ] {
+        let (_, child) = family_ready(&app, guardian).await;
+        let body = json!({ "child_id": child, "audience": "child" });
+        let (status, session) = app.admin(Method::POST, "/v1/sessions", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{session}");
+        assert_eq!(session["agentName"], agent, "{guardian}");
+        assert_eq!(app.rooms.opened.lock().unwrap().last().unwrap().1, agent, "{guardian}");
+    }
+    let (_, session) = app.admin(Method::POST, "/v1/sessions", Some(json!({ "audience": "operator" }))).await;
+    assert_eq!(session["agentName"], "aule-tutor", "a session with no child has no family");
 }
 
 /// A guardian asks for a session for their child.
