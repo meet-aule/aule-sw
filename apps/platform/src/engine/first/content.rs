@@ -267,6 +267,21 @@ impl Condition {
             _ => Vec::new(),
         }
     }
+
+    /// Whether the question is about something a slot holds: one of
+    /// `values` of `slot`, required outright or as an alternative, never
+    /// under a denial ("¿qué te gusta dibujar?" rests on drawing).
+    pub fn rests_on(&self, slot: &str, values: &[String]) -> bool {
+        match self {
+            Condition::All { todas: parts } | Condition::Any { alguna: parts } => {
+                parts.iter().any(|part| part.rests_on(slot, values))
+            }
+            Condition::Equals { casilla, es: value } | Condition::Includes { casilla, contiene: value } => {
+                casilla == slot && values.contains(value)
+            }
+            _ => false,
+        }
+    }
 }
 
 pub(super) fn read<T: DeserializeOwned>(path: &Path) -> Result<T, String> {

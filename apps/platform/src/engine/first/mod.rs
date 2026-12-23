@@ -1738,6 +1738,17 @@ impl<'a> Runner<'a> {
             .and_then(|b| b.sigue.as_deref())
             .or_else(|| self.dialogue.follows(tree, &known, &node.llena));
         self.next(out, follows);
+        // A question of the program's about what the answer just told is its
+        // follow-up: the model's would ask the same ("¿qué te gusta
+        // dibujar?", twice), and is kept for a story the program asks no more about.
+        let scripted = story
+            && self.node().is_some_and(|next| {
+                self.dialogue.slots.get(&slot.id).is_some_and(|told| next.cuando.rests_on(&slot.id, told))
+            });
+        if scripted {
+            tracing::info!(reason = "scripted", question = %node.id, "rapport follow-up not granted");
+        }
+        let story = story && !scripted;
         if story && self.progress.phase == Phase::Rapport && self.node().is_some() && !self.dialogue.closed {
             // The next question waits for the model's one about the story,
             // and so does the pet's name said back before it.

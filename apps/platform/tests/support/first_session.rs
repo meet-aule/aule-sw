@@ -493,6 +493,28 @@ async fn a_story_gets_one_question_of_the_model_and_the_next_question_waits(pool
     finish(&pupil).await;
 }
 
+/// `talkative`, with a second question about a value of the first.
+fn deepening(file: &str, doc: &mut Value) {
+    talkative(file, doc);
+    if file == "rapport.json" {
+        doc["nodos"][1]["cuando"] = json!({"todas":[
+            {"casilla":"wood","estado":"desconocida"},
+            {"casilla":"stone","contiene":"quartz"}
+        ]});
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_story_the_program_asks_more_about_gets_its_question_and_not_the_models(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, deepening).await;
+    let (pupil, _) = start(&app, &child).await;
+    let say = |words: &str| json!({"said":words,"rapport_followup":true});
+    let story = pupil.says(say("El cuarzo parece un castillo cuando lo giro")).await;
+    assert!(story["converse"].is_null(), "{story}");
+    assert_eq!(said_in(&story), "neutro | wood?");
+    finish(&pupil).await;
+}
+
 #[sqlx::test(migrations = false)]
 async fn an_answer_to_the_models_question_is_none_to_the_question_not_yet_heard(pool: PgPool) {
     let (app, child) = setup_with(pool, false, talkative).await;
