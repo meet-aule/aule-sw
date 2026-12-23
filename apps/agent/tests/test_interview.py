@@ -224,6 +224,9 @@ def test_a_bridge_is_one_sentence_about_what_was_said():
         ("What made it wobble, and how did you fix it? What color was it?", "What made it wobble?"),
         ("¿Qué había adentro? ¿Era redondo?", "¿Qué había adentro?"),
         ("¿Cómo repartiste las fichas, cuántas recibió cada uno?", "¿Cómo repartiste las fichas?"),
+        # What comes before the comma asks nothing by itself: the question is one.
+        ("¿Y con las fichas, qué armas primero?", "¿Y con las fichas, qué armas primero?"),
+        ("And on the ship, what would you take?", "And on the ship, what would you take?"),
     ],
 )
 def test_the_followup_asks_for_one_thing(spoken: str, expected: str):

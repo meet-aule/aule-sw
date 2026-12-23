@@ -96,6 +96,12 @@ Aule: ¿Qué te sale bien?
 Student: Escribo cuentos pero son malísimos.
 Escribes tus propios cuentos, qué bueno saberlo."""
 
+# The words that ask, of the languages the tutor speaks.
+_ASKING = re.compile(
+    r"\b(?:what|where|how|why|when|who|which|do|does|did|is|are|can|would|could|qué|cómo|cuándo"
+    r"|dónde|quién|cuál|cuáles|cuánt[oa]s?)\b",
+    re.IGNORECASE,
+)
 _COMPOUND = re.compile(
     r"(?:[,;]\s*|\s+(?:and|y)\s+)(?:(?:and|y)\s+)?"
     r"(?:what|where|how|why|when|who|did|would|could|qué|cómo|cuándo|dónde|quién|cuál"
@@ -121,7 +127,11 @@ def followup(text: str, fallback: str, heard: str) -> str:
         if "¿" in question:
             question = question.rsplit("¿", 1)[1].lstrip()
             question = f"¿{question[:1].upper()}{question[1:]}"
-        question = _COMPOUND.split(question, maxsplit=1)[0].rstrip()
+        first = _COMPOUND.split(question, maxsplit=1)[0].rstrip()
+        # Cut where a second thing is asked, never before the first one is:
+        # "¿Y en el parque, qué juegan?" asks nothing up to its comma.
+        if _ASKING.search(first):
+            question = first
         if 2 <= len(question.split()) <= 24:
             return question + "?"
     return fallback
