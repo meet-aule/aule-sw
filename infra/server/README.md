@@ -137,10 +137,13 @@ told not to; and until the commit is verified it refuses `pull`, `up`, `create` 
 Deploying a commit is the checkout brought to it, as before, then:
 
 ```sh
-sudo -H -u aule-admin bash -c 'umask 002; /etc/aule/aule-images.sh && /etc/aule/aule-compose.sh pull <services> && /etc/aule/aule-compose.sh up -d --no-build <services>'
+sudo -H -u aule-admin bash -c 'umask 002; /etc/aule/aule-images.sh && /etc/aule/aule-compose.sh pull <services> && /etc/aule/aule-compose.sh up -d --no-deps --no-build <services>'
 ```
 
-`pull` fetches while the services run; `up` then only swaps them. A deploy's rules stay: only
+`pull` fetches while the services run; `up` then only swaps them. `--no-deps` keeps it to the
+services named: without it Compose also recreates postgres, on which the platform and the worker
+depend, once `compose.yaml` says something else for it, so the wrapper refuses to start those two
+without it ([Changing the database's image](#changing-the-databases-image)). A deploy's rules stay: only
 the services that changed, `platform worker` together, the tutor with `agent-swap`
 ([Deploying the tutor](#deploying-the-tutor)), and `aule-smoke.sh` after. Elsewhere in this page, `up -d --build <service>` becomes this line.
 `"commit"` in `curl -s 127.0.0.1:8091/healthz` names the platform's commit, and
@@ -153,7 +156,7 @@ the checkout back to that commit and run the same line, or give the tag for one 
 commit never verified on this server needs `/etc/aule/aule-images.sh <commit>` first):
 
 ```sh
-sudo -u aule-admin env AULE_IMAGE_TAG=<previous commit> bash -c 'umask 002; /etc/aule/aule-compose.sh pull <services> && /etc/aule/aule-compose.sh up -d --no-build <services>'
+sudo -u aule-admin env AULE_IMAGE_TAG=<previous commit> bash -c 'umask 002; /etc/aule/aule-compose.sh pull <services> && /etc/aule/aule-compose.sh up -d --no-deps --no-build <services>'
 ```
 
 A later command without `AULE_IMAGE_TAG` runs the checkout's commit again, so for a way back
@@ -228,6 +231,29 @@ sudo -H -u aule-admin /etc/aule/aule-images.sh <a commit CI published and signed
 `gh auth logout` takes the token away. While the packages are private, `gh` reads them with
 Docker's sign-in above. Install this `aule-compose.sh` in `/etc/aule/` after these steps,
 the previous copy kept: once `images.env` is there, it starts none of CI's images unverified.
+
+### Changing the database's image
+
+`compose.yaml` pins postgres's image, and Dependabot moves the pin. A deploy leaves the database
+as it runs. To move it, with no session open and `/etc/aule/aule-backup.sh` just run, name it:
+
+```sh
+sudo -u aule-admin bash -c 'umask 002; /etc/aule/aule-compose.sh pull postgres && /etc/aule/aule-compose.sh up -d --no-deps --no-build postgres'
+```
+
+An image on another Debian can sort text in another order, which indexes made before do not
+follow: a search can then miss a row, and a unique index let a second one in. Compare the two
+versions, and if they differ rebuild the indexes before saying the new version is right, which
+by itself only silences the warning:
+
+```sql
+select datcollversion, pg_database_collation_actual_version(oid) from pg_database where datname = 'aule';
+reindex database aule;
+alter database aule refresh collation version;
+```
+
+If the image brings a newer pgvector (`select extversion from pg_extension where extname = 'vector'`
+against `pg_available_extensions`), read its upgrade notes, then `alter extension vector update;`.
 
 ### Before a restart
 
