@@ -16,12 +16,12 @@ export function Experiments({ students, open }: { students: Student[]; open: boo
       <h3 id="experiments-title">{t("experiments.title")}</h3>
       <p id="experiments-note">{t("experiments.note")}</p>
       {students.length > 1 && (
-        <label>
-          <span>{t("experiments.who")}</span>
-          <select value={student.id} onChange={event => pick(event.currentTarget.value)}>
+        <div className="field">
+          <label htmlFor="experiment-student">{t("experiments.who")}</label>
+          <select id="experiment-student" value={student.id} onChange={event => pick(event.currentTarget.value)}>
             {students.map(one => <option key={one.id} value={one.id}>{one.name}</option>)}
           </select>
-        </label>
+        </div>
       )}
       <ul>
         {EXPERIMENTS.map(id => (

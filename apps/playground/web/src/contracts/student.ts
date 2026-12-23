@@ -178,8 +178,8 @@ export type SessionFacts = {
   day: string;
   /** How long it lasted, in whole minutes and at least one; null when it is not known. */
   minutes: number | null;
-  /** What it was for, when the family said it. */
-  kind: ObjectiveKind | null;
+  /** What it was for, when the family said it, or that it was one of the team's experiments. */
+  kind: ObjectiveKind | "experiment" | null;
   subject: Subject | "other" | null;
   /** The catalogue's names of the skills it practised, two at most. */
   skills: string[];

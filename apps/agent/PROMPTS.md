@@ -308,8 +308,9 @@ mathematics. Neither proves learning gains or correctness for every child.
 ### Experiments
 
 [experiments.py](src/aule_agent/experiments.py) holds scripts that only the team's accounts can
-open. Each has fixed first words and its own rules in place of `INSTRUCTIONS`, with the final
-language rule after them. The model gets no lesson tools, plan or profile, and what it says is
+open. Each has fixed first words, one fixed card on the board (the participant attribute
+`aule.card`, a visual of `contracts/visuals`) and its own rules in place of `INSTRUCTIONS`, with the
+final language rule after them. The model gets no lesson tools, plan or profile, and what it says is
 not held to a session (`backing`), since in one of them it is wrong on purpose. The input and
 output gates judge every turn. The platform writes no plan, advice or review for these sessions.
 

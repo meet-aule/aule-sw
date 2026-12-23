@@ -6,6 +6,7 @@ import re
 import pytest
 from test_tutor import ALLOW, ScriptedGates, Session, enter, hear, model_reads, request_for_a_reply
 
+from aule_agent import visuals
 from aule_agent.experiments import EXPERIMENTS, experiment_of
 from aule_agent.tutor import Tutor
 
@@ -36,6 +37,13 @@ def test_an_opening_says_it_is_an_ai_and_asks_one_thing(name):
     assert "inteligencia artificial" in opening
     assert opening.endswith("?") and opening.count("?") == (2 if name == "call" else 1)
     assert not re.search(r"\d", opening)
+
+
+@pytest.mark.parametrize("name", EXPERIMENTS)
+def test_a_card_can_be_drawn_and_asks_for_no_tap(name):
+    card = EXPERIMENTS[name].card
+    assert visuals.problems(card) == []
+    assert not {"options", "respond", "answer"} & set(card)
 
 
 def test_every_mistake_of_the_game_comes_with_its_truth():

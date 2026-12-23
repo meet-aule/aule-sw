@@ -85,9 +85,11 @@ export function purposeAsked() {
  * Whether the session about to start is a first run, when A16's words and the
  * coach of the talk button show: a first session started in this visit
  * (firstSession), or no session of the family's trial has counted yet.
- * Held in this page's memory only; the home and signing out forget it.
+ * Held in this page's memory only; the home and signing out forget it. Never an
+ * experiment: those words promise the family a summary, and it writes none.
  */
 export function firstRun() {
+  if (request?.experiment) return false;
   const plan = getAccount().plan;
   return confirmed || (plan?.plan === "trial" && !plan.used);
 }

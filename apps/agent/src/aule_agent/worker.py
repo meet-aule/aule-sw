@@ -954,7 +954,7 @@ async def entrypoint(ctx: JobContext) -> None:
         for task in [*tasks, *asides]:
             task.cancel()
         await asyncio.gather(*tasks, *asides, return_exceptions=True)
-        if not first_session:
+        if not own_words:
             camera.stop()
             photos.stop()
         if readings is not None:
@@ -1087,7 +1087,10 @@ async def entrypoint(ctx: JobContext) -> None:
         return "ok"
 
     capabilities = {"aule.version": build_commit()}
-    if not first_session:
+    if own_words:
+        # Nobody looks at a picture here: the page offers no camera and no photo.
+        capabilities["aule.photos"] = "none"
+    else:
         camera.start()
         photos.start()
         # Warm the teaching prompt only for sessions that can use it.
@@ -1096,6 +1099,9 @@ async def entrypoint(ctx: JobContext) -> None:
         ctx.room.local_participant.register_rpc_method("show_photo", show_photo)
         ctx.room.local_participant.register_rpc_method("answered", answered)
         capabilities.update({"aule.show_work": "rpc", "aule.photos": "stream"})
+    if experiment is not None:
+        # An attribute and not a drawing sent once: a page that reloads has it back.
+        capabilities["aule.card"] = json.dumps(experiment.card, ensure_ascii=False)
     if readings is not None:
 
         async def homework(data: rtc.RpcInvocationData) -> str:

@@ -285,6 +285,17 @@ test("the tab opens the tools over the board, and each tool reaches the control 
   await expect(page.locator("#stage")).toHaveAttribute("data-shows", "drawing");
 });
 
+test("a session on a script keeps its card on the board, offers no camera, and is left through the tools", async ({ page }) => {
+  const card = { kind: "exercise", title: "El reto del domingo", lines: ["Se cuentan 10 cabezas y 28 patas."] };
+  await session(page, { tutor: { "aule.show_work": "", "aule.board.v1": "", "aule.photos": "none", "aule.card": JSON.stringify(card) } });
+  const drawing = page.locator("#board-drawing");
+  await expect(drawing).toContainText(card.title);
+  await expect(drawing).toContainText("28 patas");
+  await tab(page).click();
+  for (const name of ["camera", "upload"]) await expect(tool(page, name)).toBeDisabled();
+  await expect(tool(page, "exit")).toBeEnabled();
+});
+
 // A temporary patch (app.ts, refreshBoard): sometimes the board does not follow the tutor to a new
 // exercise by itself. "Actualizar pizarra", under the board's left corner, brings it up to date.
 test("Actualizar pizarra brings the board to the newest drawing, by a tap or the keyboard, says so while it works and goes with the board", async ({ page }) => {

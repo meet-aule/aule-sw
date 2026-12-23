@@ -582,6 +582,7 @@ export default {
     exam_review_any: "Going over a test",
     explore: "Something new in {subject}",
     explore_any: "Something new",
+    experiment_any: "Experiment",
     chosen_by_aule: "Aule chose the topic",
     exercises_one: "{n} exercise",
     exercises_other: "{n} exercises",

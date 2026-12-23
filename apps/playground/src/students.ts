@@ -526,7 +526,7 @@ function factsOf(session: Record<string, unknown>): SessionFacts | null {
   return {
     day,
     minutes: typeof seconds === "number" && Number.isFinite(seconds) && seconds >= 0 ? Math.max(1, Math.round(seconds / 60)) : null,
-    kind: oneOf(OBJECTIVE_KINDS, objective.kind),
+    kind: oneOf([...OBJECTIVE_KINDS, "experiment"] as const, objective.kind),
     subject: objective.subject === "other" ? "other" : oneOf(SUBJECTS, objective.subject),
     skills: skills
       .filter((skill): skill is string => typeof skill === "string" && skill.trim().length > 0 && skill.length <= MAX_SKILL_CHARS)

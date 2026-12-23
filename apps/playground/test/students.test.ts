@@ -178,7 +178,7 @@ const LATEST = [
     exercises: { tried: -2, right: 5 },
     skills: "Sumar hasta 20",
   },
-  { started_at: "2026-11-22T20:00:00Z", seconds: 12, end_reason: "idle", breaks: 99, objective: null, exercises: { tried: 2, right: 3 }, skills: [] },
+  { started_at: "2026-11-22T20:00:00Z", seconds: 12, end_reason: "idle", breaks: 99, objective: { kind: "experiment", subject: null }, exercises: { tried: 2, right: 3 }, skills: [] },
   { started_at: "yesterday", seconds: 60, end_reason: "idle" },
   { started_at: "2026-11-20T20:00:00Z", seconds: 60, end_reason: "error", objective: { kind: "explore", subject: "other" } },
 ];
@@ -670,8 +670,8 @@ test("a student's latest sessions are facts the page can show, and nothing else 
       },
       // What is not one of the platform's values is left out, and counts that are not counts are none.
       { day: "2026-11-23T20:00:00Z", minutes: null, kind: null, subject: null, skills: [], tried: 0, breaks: 0, ending: null },
-      // A session shorter than a minute is one minute; more right than tried is no count at all.
-      { day: "2026-11-22T20:00:00Z", minutes: 1, kind: null, subject: null, skills: [], tried: 0, breaks: 0, ending: "idle" },
+      // A session shorter than a minute is one minute; more right than tried is no count at all. One of the team's experiments says so.
+      { day: "2026-11-22T20:00:00Z", minutes: 1, kind: "experiment", subject: null, skills: [], tried: 0, breaks: 0, ending: "idle" },
     ],
   });
   // A start that is not a date is not shown; three at most.
