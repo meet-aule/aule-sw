@@ -257,6 +257,18 @@ pub(super) enum Condition {
     Ran { corrio: String },
 }
 
+impl Condition {
+    /// The slot values a question rests on: each (`casilla`, `es`) it
+    /// requires outright, not those of an alternative or a denial.
+    pub fn premises(&self) -> Vec<(&str, &str)> {
+        match self {
+            Condition::All { todas } => todas.iter().flat_map(Condition::premises).collect(),
+            Condition::Equals { casilla, es } => vec![(casilla.as_str(), es.as_str())],
+            _ => Vec::new(),
+        }
+    }
+}
+
 pub(super) fn read<T: DeserializeOwned>(path: &Path) -> Result<T, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))

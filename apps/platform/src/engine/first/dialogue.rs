@@ -1220,12 +1220,28 @@ impl Common {
     /// "pero yo prefiero las series"). "Me va mejor en geometría" prefers
     /// nothing: its "mejor" tells how it goes.
     pub fn prefers(&self, before: &[&str]) -> bool {
+        self.heads(before, "prefiere")
+    }
+
+    /// Whether a value's words come as what the student likes most
+    /// (`favorito`: "pero lo que más me gusta es ver fútbol"), read as a
+    /// preference is. Of a list of likes it goes first; of an option it
+    /// chooses nothing: "las sumas, pero lo que más me gusta son las
+    /// figuras" still finds the sums easy.
+    pub fn favors(&self, before: &[&str]) -> bool {
+        self.heads(before, "favorito")
+    }
+
+    /// Whether the part of the answer `before` a value's words, from the
+    /// last mark or "pero", begins with a phrase of the reader `key`, or has
+    /// one word before it.
+    fn heads(&self, before: &[&str], key: &str) -> bool {
         let start = before
             .iter()
             .rposition(|word| matches!(*word, "." | ",") || self.has_word(word, "contraste"))
             .map_or(0, |at| at + 1);
         let part = &before[start..];
-        self.begins(part, "prefiere") || (part.len() > 1 && self.begins(&part[1..], "prefiere"))
+        self.begins(part, key) || (part.len() > 1 && self.begins(&part[1..], key))
     }
 
     /// Whether a value's words, with the words of the answer `before` and
@@ -1456,6 +1472,8 @@ impl Dialogue {
 
     /// A value learned since `known`, besides the one `asked`, that the tutor
     /// says back (`eco`): the first of the first slot filled that has one.
+    /// One the tutor says as it says a value given before (`dice`) is no
+    /// news, and is not said back again: "videojuegos", then "Minecraft".
     pub fn learned<'a>(
         &self,
         tree: &'a Tree,
@@ -1463,9 +1481,16 @@ impl Dialogue {
         asked: &str,
     ) -> Option<&'a OptionValue> {
         let new = |slot: &&Slot| !known.contains_key(&slot.id) && slot.id != asked;
+        let given: BTreeSet<&str> = tree
+            .casillas
+            .iter()
+            .filter_map(|slot| Some((slot, known.get(&slot.id)?)))
+            .flat_map(|(slot, ids)| slot.valores.iter().filter(move |v| ids.contains(&v.id)))
+            .map(|v| v.dice.as_str())
+            .collect();
         tree.casillas.iter().filter(new).find_map(|slot| {
             let id = self.slots.get(&slot.id)?.first()?;
-            slot.valores.iter().find(|v| &v.id == id && v.eco.is_some())
+            slot.valores.iter().find(|v| &v.id == id && v.eco.is_some() && !given.contains(v.dice.as_str()))
         })
     }
 
@@ -1645,7 +1670,9 @@ impl Slot {
                         !screen || !common.not_own(&tokens[..first], &tokens[last + 1..])
                     });
                 if let Some(start) = start {
-                    let chosen = common.prefers(&tokens[..at_word[start]]);
+                    let before = &tokens[..at_word[start]];
+                    let chosen =
+                        common.prefers(before) || (self.tipo == Kind::Lista && common.favors(before));
                     matches.push((key.len(), start, &value.id, chosen));
                 }
             }
@@ -1658,7 +1685,8 @@ impl Slot {
             !spans.iter().any(|&(from, to)| to - from > length && from <= start && start + length <= to)
         });
         // What the student says they prefer comes first ("las fracciones me
-        // aburren, mejor problemas" is problems); else what was named first:
+        // aburren, mejor problemas" is problems), and of a list what they
+        // like most; else what was named first:
         // "la playa con mi familia" is the beach.
         matches.sort_by_key(|&(length, start, _, chosen)| (!chosen, start, std::cmp::Reverse(length)));
         let mut found: Vec<String> = Vec::new();
@@ -1722,6 +1750,51 @@ impl Slot {
         if named.is_empty() && self.indirecta { self.found(&text, true, common, false) } else { named }
     }
 
+    /// Of two options an answer names by short words that are one inside
+    /// the other ("tengo", "no tengo"), the one it tells in full
+    /// (`palabras_indirectas`): "tengo que pensar… pero no tengo mascota"
+    /// says "tengo" and has no pet. None where the answer tells none or
+    /// more than one in full.
+    fn told_in_full(&self, text: &str, common: &Common) -> Option<String> {
+        if self.tipo != Kind::Opcion || !self.indirecta {
+            return None;
+        }
+        let named = self.found(text, false, common, true);
+        let full = self.found(text, true, common, true);
+        let [only] = full.as_slice() else {
+            return None;
+        };
+        let value = |id: &String| self.valores.iter().find(|v| &v.id == id);
+        let inside =
+            |short: &str, long: &str| short != long && format!(" {long} ").contains(&format!(" {short} "));
+        let nested = |a: &OptionValue, b: &OptionValue| {
+            a.palabras.iter().map(|phrase| normalizar(phrase)).any(|x| {
+                b.palabras.iter().map(|phrase| normalizar(phrase)).any(|y| inside(&x, &y) || inside(&y, &x))
+            })
+        };
+        let told = value(only)?;
+        named
+            .iter()
+            .filter(|id| *id != only)
+            .filter_map(value)
+            .any(|other| nested(told, other))
+            .then(|| only.clone())
+            .filter(|_| named.contains(only))
+    }
+
+    /// Another of this option's values than `held`, told in full by an
+    /// answer (`palabras_indirectas`): what corrects a value read before.
+    pub fn corrects(&self, held: &str, raw: &str, common: &Common) -> Option<String> {
+        if self.tipo != Kind::Opcion || !self.indirecta {
+            return None;
+        }
+        let full = self.found(&readable(raw), true, common, true);
+        match full.as_slice() {
+            [only] if only != held => Some(only.clone()),
+            _ => None,
+        }
+    }
+
     pub fn read(&self, node: &Node, band: &str, raw: &str, common: &Common) -> Vec<String> {
         let text = normalizar(raw);
         if !raw.contains(['?', '¿'])
@@ -1744,6 +1817,9 @@ impl Slot {
             return Vec::new();
         }
         let words = readable(raw);
+        if let Some(value) = self.told_in_full(&words, common) {
+            return vec![value];
+        }
         let mut values = self.by_words(&words, false, common);
         // What would tell it in passing tells it when asked too: "tengo un
         // gato" answers whether there is a pet.
@@ -2284,6 +2360,23 @@ mod tests {
         assert_eq!(read(&topics, "fracciones y problemas"), ["fractions"]);
         // "Mejor" that tells how it goes prefers nothing.
         assert_eq!(read(&topics, "las fracciones, me va mejor en geometría"), ["fractions"]);
+    }
+
+    #[test]
+    fn of_a_list_what_the_student_likes_most_goes_first() {
+        let mut common = readers();
+        common.lectores.insert("contraste".into(), vec!["pero".into()]);
+        common.lectores.insert("favorito".into(), vec!["lo que mas me gusta".into()]);
+        let read = |slot: &Slot, said: &str| slot.by_words(&readable(said), false, &common);
+        let likes = json!([
+            value("games", &["jugar"]),
+            value("drawing", &["dibujar"]),
+            value("football", &["futbol"])
+        ]);
+        let said = "jugar y dibujar, pero lo que más me gusta es ver fútbol";
+        assert_eq!(read(&slot("lista", likes.clone()), said), ["football", "games"]);
+        // Of an option it chooses nothing: what they like most is not what was asked.
+        assert_eq!(read(&slot("opcion", likes), said), ["games"]);
     }
 
     #[test]

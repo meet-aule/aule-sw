@@ -604,6 +604,51 @@ impl<'a> Runner<'a> {
         withdrawn
     }
 
+    /// An answer that, in place of answering the pending question, tells in
+    /// full another value of what that question rests on ("¿qué animal es?",
+    /// "no tengo mascota"): the value read before is corrected, the question
+    /// is left unasked, and the talk goes on from what is true. The student
+    /// is told they were heard: that they had said it (`ya_dicho`), or that
+    /// it was misread (`entendi_mal`, when the program brings it).
+    fn corrects(&mut self, raw: &str, intent: Option<&str>, out: &mut Turn) -> bool {
+        if self.dialogue.paused {
+            return false;
+        }
+        let (Some(node), Some(tree)) = (self.node(), self.tree()) else {
+            return false;
+        };
+        let common = &self.program.common;
+        let answered = tree
+            .slot(&node.llena)
+            .is_some_and(|slot| !slot.read(node, &self.progress.band, raw, common).is_empty());
+        if answered {
+            return false;
+        }
+        let Some((slot, value)) = node.cuando.premises().into_iter().find_map(|(id, held)| {
+            let slot = tree.slot(id)?;
+            Some((slot, slot.corrects(held, raw, common)?))
+        }) else {
+            return false;
+        };
+        let follows = tree
+            .nodos
+            .iter()
+            .find(|asks| asks.llena == slot.id)
+            .and_then(|asks| asks.ramas.get(&value))
+            .and_then(|branch| branch.sigue.as_deref());
+        self.dialogue.slots.insert(slot.id.clone(), vec![value]);
+        // Never answered: it may be asked if what it rests on turns true.
+        self.dialogue.reopen();
+        // What else the answer tells in passing is kept, as of any answer.
+        self.dialogue.other_slots(tree, node, false, raw, common);
+        let key = if intent == Some("ya_dicho") { "ya_dicho" } else { "entendi_mal" };
+        if let Some(lines) = common.situaciones.get(key).or_else(|| common.situaciones.get("ya_dicho")) {
+            out.lines.push(self.line(lines));
+        }
+        self.next(out, follows);
+        true
+    }
+
     /// `leaving`: the answer asks to leave the meeting now, inside a longer
     /// answer (`store::leaving`). It is offered the choice to stop.
     fn answer(
@@ -760,6 +805,11 @@ impl<'a> Runner<'a> {
         // A disclosure stays one, also at the name's question, unless the
         // answer is a name: "se llama Galleta" says "se llama".
         let named = naming && self.heard_name(raw, interpretation.as_deref()).is_some();
+        if !(audio_check || withdrawn || missing || early || distress || named)
+            && self.corrects(raw, intent, &mut out)
+        {
+            return out;
+        }
         if (audio_check || withdrawn || missing || early) && !distress {
             // Silence probes, privacy choices and words said before the
             // question never grant assent, fill another slot or count as
@@ -1577,6 +1627,13 @@ impl<'a> Runner<'a> {
         if skipped || matches!(key.as_str(), "otro" | "no_claro") {
             values.clear();
         }
+        // An answer that names its value and tells more in passing has the
+        // tutor say that back: a question of the model's about the story
+        // tends to ask for it again ("juego de delantero", "¿qué posición?").
+        if story && !values.is_empty() && passing.is_some() {
+            tracing::info!(reason = "said_back", question = %node.id, "rapport follow-up not granted");
+        }
+        let story = story && (values.is_empty() || passing.is_none());
         // The model's one request of this turn is its question about the story.
         self.dialogue.bridge &= !story && !skipped && intent.is_none() && slot.tipo != Kind::Nombre;
         if skipped && !unheard && self.progress.phase == Phase::Rapport {
