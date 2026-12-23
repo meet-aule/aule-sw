@@ -138,6 +138,9 @@ class Settings:
     # own account with it does not answer (``providers``). Same models, voices
     # and provider, billed to the LiveKit project.
     speech_backup: bool = False
+    # With both ways, whether LiveKit's is asked first and Aule's own account
+    # is the one kept for when it does not answer.
+    speech_livekit_first: bool = False
     assemblyai_voice_es: str | None = None
 
     @property
@@ -193,15 +196,15 @@ class Settings:
                 problems.append(f"{name} is not set")
 
         speech_backup = get("AULE_SPEECH_BACKUP").lower()
-        if speech_backup not in ("", "livekit"):
-            problems.append("AULE_SPEECH_BACKUP must be livekit or left out")
+        if speech_backup not in ("", "livekit", "direct"):
+            problems.append("AULE_SPEECH_BACKUP must be livekit, direct or left out")
         elif speech_backup:
             try:
                 host = (urlsplit(get("LIVEKIT_URL")).hostname or "").rstrip(".")
             except ValueError:
                 host = ""  # ``dispatch_key`` has said what is wrong with it
             if not host.endswith(".livekit.cloud"):
-                problems.append("AULE_SPEECH_BACKUP=livekit requires a LiveKit Cloud LIVEKIT_URL")
+                problems.append("AULE_SPEECH_BACKUP requires a LiveKit Cloud LIVEKIT_URL")
 
         platform_key = get("AULE_PLATFORM_KEY")
         if platform_key and not re.fullmatch(r"[0-9a-fA-F]{64}", platform_key):
@@ -269,7 +272,8 @@ class Settings:
             push_to_talk=push_to_talk,
             krisp_noise_cancellation=get("AULE_KRISP_NOISE_CANCELLATION").lower()
             in ("1", "true", "yes", "on"),
-            speech_backup=speech_backup == "livekit",
+            speech_backup=bool(speech_backup),
+            speech_livekit_first=speech_backup == "direct",
             break_minutes=break_minutes,
             notes_after_history=notes_after_history,
             early_reply=early_reply,

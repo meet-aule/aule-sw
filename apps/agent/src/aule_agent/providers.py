@@ -413,8 +413,8 @@ def session_hearing(
     return asked
 
 
-# How long Aule's own account may take to accept a connection before the
-# backup is asked. Not retried first: the child is waiting, and the adapter
+# How long the first way to AssemblyAI may take to accept a connection before
+# the other is asked. Not retried first: the child is waiting, and the adapter
 # goes back to it by itself once it answers again.
 SPEECH_ATTEMPT_SECONDS = 4.0
 
@@ -430,17 +430,20 @@ def _availability(event: Any) -> None:
     )
 
 
-def _stt_with_backup(direct: stt.STT, language: str, terms: list[str]) -> stt.STT:
-    """``direct``, then the same model through LiveKit Inference, set the same
-    way: manual turns, the language and the key terms."""
-    backup = inference.STT(
+def _stt_both_ways(
+    direct: stt.STT, language: str, terms: list[str], *, livekit_first: bool
+) -> stt.STT:
+    """``direct`` and the same model through LiveKit Inference, set the same
+    way: manual turns, the language and the key terms. One is asked first and
+    the other when it does not answer."""
+    livekit = inference.STT(
         model=f"assemblyai/{ASSEMBLYAI_STT_MODEL}",
         language=language,
         external_endpointing=True,
         extra_kwargs={"mode": "manual", **({"keyterms_prompt": terms} if terms else {})},
     )
     both = stt.FallbackAdapter(
-        [direct, backup],
+        [livekit, direct] if livekit_first else [direct, livekit],
         attempt_timeout=SPEECH_ATTEMPT_SECONDS,
         max_retry_per_stt=0,
     )
@@ -448,12 +451,15 @@ def _stt_with_backup(direct: stt.STT, language: str, terms: list[str]) -> stt.ST
     return both
 
 
-def _tts_with_backup(direct: tts.TTS, language: str, voice: str) -> tts.TTS:
-    """``direct``, then the same model and voice through LiveKit Inference."""
-    backup = inference.TTS(
+def _tts_both_ways(direct: tts.TTS, language: str, voice: str, *, livekit_first: bool) -> tts.TTS:
+    """``direct`` and the same model and voice through LiveKit Inference, in
+    the order asked for."""
+    livekit = inference.TTS(
         model=f"assemblyai/{ASSEMBLYAI_TTS_MODEL}", voice=voice, language=language
     )
-    both = tts.FallbackAdapter([direct, backup], max_retry_per_tts=0)
+    both = tts.FallbackAdapter(
+        [livekit, direct] if livekit_first else [direct, livekit], max_retry_per_tts=0
+    )
     both.on("tts_availability_changed", _availability)
     return both
 
@@ -477,7 +483,9 @@ def build_stt(settings: Settings, language: str) -> stt.STT:
             mode="manual",
             **({"keyterms_prompt": terms} if terms else {}),
         )
-        return _stt_with_backup(direct, language, terms) if settings.speech_backup else direct
+        if not settings.speech_backup:
+            return direct
+        return _stt_both_ways(direct, language, terms, livekit_first=settings.speech_livekit_first)
     if settings.stt == "deepgram":
         from livekit.plugins import deepgram
 
@@ -502,7 +510,12 @@ def build_tts(settings: Settings, language: str) -> tts.TTS:
         if not settings.speech_backup:
             return direct
         # The plugin's own default, so the voice stays the same through either.
-        return _tts_with_backup(direct, language, voice or assemblyai.tts.DEFAULT_VOICE)
+        return _tts_both_ways(
+            direct,
+            language,
+            voice or assemblyai.tts.DEFAULT_VOICE,
+            livekit_first=settings.speech_livekit_first,
+        )
     if settings.tts == "cartesia":
         from livekit.plugins import cartesia
 

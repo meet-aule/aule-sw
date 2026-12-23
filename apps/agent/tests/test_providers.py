@@ -862,6 +862,22 @@ async def test_the_backup_speaks_with_the_same_model_and_voice(backed, language,
         await built.aclose()
 
 
+async def test_livekit_can_be_asked_first_and_aules_account_kept_as_the_backup(backed):
+    first = Settings.from_env({**BACKED, "AULE_SPEECH_BACKUP": "direct"})
+    hears, speaks = build_stt(first, "es"), build_tts(first, "es")
+    try:
+        assert [way.model for way in hears._stt_instances] == [
+            f"assemblyai/{ASSEMBLYAI_STT_MODEL}",
+            ASSEMBLYAI_STT_MODEL,
+        ]
+        assert speaks._tts_instances[0].model == f"assemblyai/{ASSEMBLYAI_TTS_MODEL}"
+        assert speaks._tts_instances[0]._opts.voice == "aai-dalma"
+        assert speaks._tts_instances[1]._opts.voice == "aai-dalma"
+    finally:
+        await hears.aclose()
+        await speaks.aclose()
+
+
 async def test_the_log_names_the_path_that_stopped_and_nothing_else(backed, caplog):
     built = build_stt(backed, "es")
     try:
@@ -894,7 +910,11 @@ def test_without_the_setting_there_is_no_backup(backed):
 @pytest.mark.parametrize(
     ("change", "problem"),
     [
-        ({"AULE_SPEECH_BACKUP": "other"}, "AULE_SPEECH_BACKUP must be livekit"),
+        ({"AULE_SPEECH_BACKUP": "other"}, "AULE_SPEECH_BACKUP must be livekit, direct"),
+        (
+            {"AULE_SPEECH_BACKUP": "direct", "LIVEKIT_URL": "ws://127.0.0.1:7880"},
+            "requires a LiveKit Cloud LIVEKIT_URL",
+        ),
         ({"LIVEKIT_URL": "ws://127.0.0.1:7880"}, "requires a LiveKit Cloud LIVEKIT_URL"),
     ],
 )
