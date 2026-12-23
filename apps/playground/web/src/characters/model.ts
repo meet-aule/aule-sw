@@ -55,9 +55,9 @@ export function mouth(on: string[], y: number, z: number, width = 0.06): Charact
 }
 
 /** `top` and `lip` are in the head's space. */
-export function anchors(top: number, lip: Point): CharacterSpec["anchors"] {
+export function anchors(top: number, lip: Point) {
   return {
     top: { bone: "head", at: [0.14, top, 0.05] }, mouth: { bone: "head", at: lip },
     ear: { bone: "head", at: [-0.26, 0.2, 0] }, feet: { bone: "root", at: [0, 0.02, 0.15] },
-  };
+  } satisfies CharacterSpec["anchors"];
 }
