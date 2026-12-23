@@ -48,7 +48,13 @@ def test_a_card_can_be_drawn_and_asks_for_no_tap(name):
 
 def test_every_mistake_of_the_game_comes_with_its_truth():
     rules = EXPERIMENTS["teach"].rules
-    assert rules.count("Truth:") == 3
+    assert rules.count("Truth:") == rules.count("Check:") == 3
+
+
+def test_the_family_problem_brings_every_count_worked_out():
+    rules = EXPERIMENTS["family"].rules
+    assert "4 guinea pigs, 16 legs; 6 hens, 12 legs; 28 in all\n" in rules
+    assert "5 guinea pigs, 20 legs; 5 hens, 10 legs; 30 in all\n" in rules
 
 
 def test_a_name_the_agent_does_not_know_opens_no_ordinary_lesson():
