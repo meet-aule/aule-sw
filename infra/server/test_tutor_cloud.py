@@ -81,6 +81,12 @@ state = json.loads((root / "state.json").read_text())
 args = sys.argv[1:]
 with (root / "argv.jsonl").open("a") as kept:
     kept.write(json.dumps(["lk", *args]) + "\n")
+try:
+    os.stat("livekit.toml")
+except FileNotFoundError:
+    pass
+except PermissionError as error:
+    sys.exit(f"stat livekit.toml: {error.strerror}")
 rooms = [os.environ.get(name) for name in ("LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "LIVEKIT_LEGACY_AUTH")]
 if rooms != ["wss://rooms.livekit.cloud", "synthetic-id", "synthetic-room-secret", "1"] or args[2:4] != ["--id", "CA_synthetic1"]:
     sys.exit("no user is signed in")
@@ -177,10 +183,14 @@ class TutorCloudTests(unittest.TestCase):
         for service in ("platform", "worker"):
             self.state["containers"][f"aule-sw-{service}-1"] = {"env": ROOMS | asked}
 
-    def run_script(self, *args: str) -> subprocess.CompletedProcess[str]:
+    def run_script(self, *args: str, closed: Path | None = None) -> subprocess.CompletedProcess[str]:
+        """With `closed`, from that folder, which nobody may read by then."""
         (self.root / "state.json").write_text(json.dumps(self.state))
         (self.root / "cloud.json").write_text(json.dumps(self.cloud))
-        done = subprocess.run(["bash", str(self.script), *args], env=self.env, capture_output=True, text=True, timeout=60)
+        command = ["bash", str(self.script), *args]
+        if closed:
+            command = ["bash", "-c", 'cd "$0" && chmod 0 . && exec "$@"', str(closed), *command]
+        done = subprocess.run(command, env=self.env, capture_output=True, text=True, timeout=60)
         self.cloud = json.loads((self.root / "cloud.json").read_text())
         argv = (self.root / "argv.jsonl").read_text() if (self.root / "argv.jsonl").exists() else ""
         for value in SECRETS:
@@ -293,6 +303,13 @@ class TutorCloudTests(unittest.TestCase):
                 done = self.run_script("status")
                 self.assertEqual(done.returncode, 1)
                 self.assertIn(said, done.stdout)
+
+    def test_the_folder_it_is_run_from_does_not_matter(self) -> None:
+        self.cloud["commit"] = self.commit
+        closed = self.root / "closed"
+        closed.mkdir()
+        self.addCleanup(closed.chmod, 0o700)
+        self.assertIn(f"commit {self.commit}", self.run_script("status", closed=closed).stdout)
 
     def test_a_platform_that_started_before_the_file_was_there_is_told(self) -> None:
         self.cloud["commit"] = self.commit
