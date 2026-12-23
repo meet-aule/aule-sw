@@ -611,7 +611,7 @@ async fn how_long_is_left_is_answered_and_asked_again_shortens_the_interviews(po
     let (pupil, _) = start(&app, &child).await;
     let says = |words: &'static str| pupil.says(json!({"said":words}));
     // The answer beside the question is heard too.
-    assert_eq!(said_in(&says("cuarzo. ¿cuánto falta?").await), "cuanto_falta | neutro | wood?");
+    assert_eq!(said_in(&says("cuarzo. ¿cuánto falta?").await), "cuanto_falta | wood?");
     let again = says("¿cuántas preguntas son?").await;
     assert_eq!(said_in(&again), "empezar_ya | wood?");
     // After that the meeting just goes on.
@@ -762,7 +762,8 @@ async fn what_an_answer_tells_is_its_answer_and_no_question_is_asked_a_third_tim
     let (pupil, _) = start(&app, &child).await;
     // An answer that also asks why is read, and the why is answered.
     let read = pupil.says(json!({"said":"cuarzo y mica!! ¿por qué me preguntas eso?"})).await;
-    assert_eq!(said_in(&read), "por_que | neutro | wood?");
+    // After the answer to the why, no stock acknowledgement.
+    assert_eq!(said_in(&read), "por_que | wood?");
     // A curious question is kept for another day: no model corrects or teaches.
     // One that asks why about the world is curious too.
     let curious = pupil.says(json!({"said":"¿por qué la luna brilla de noche?"})).await;
@@ -984,7 +985,7 @@ async fn a_curious_question_is_kept_for_another_day_once_and_an_answer_with_one_
     // A question about the tutor gets its own line, never the curious one.
     assert_eq!(said_in(&says("Y tú, ¿tienes mascota?").await), "sobre_aule | stone?");
     // A question about the options is a yes, and the answer.
-    assert_eq!(said_in(&says("¿el cuarzo cuenta?").await), "cuenta | neutro | wood?");
+    assert_eq!(said_in(&says("¿el cuarzo cuenta?").await), "cuenta | wood?");
     assert_eq!(said_in(&says("¿y la luna es una estrella?").await), "curiosidad | wood?");
     // Once in a meeting: then the question is asked no third time.
     let again = said_in(&says("¿y las estrellas son soles?").await);
@@ -1171,7 +1172,10 @@ async fn words_to_hurry_are_read_where_they_ask_for_it_and_keep_the_answer(pool:
     assert_eq!(said_in(&says("prefiero ir al grano").await), "neutro | wood?");
     // A hurry beside an answer keeps the answer.
     let both = said_in(&says("mica, ¿y cuándo vamos a iniciar?").await);
-    assert!(both.starts_with("empezar_ya | neutro") && both.ends_with("tile?"), "{both}");
+    assert!(
+        both.starts_with("empezar_ya | ") && !both.contains("neutro") && both.ends_with("tile?"),
+        "{both}"
+    );
     // Words that the end of a sentence and the start of the next make hurry nothing.
     let chance = said_in(&says("La mica, no sé por dónde empezar. Ya vi algo de eso").await);
     assert!(chance.starts_with("neutro") && !chance.contains("empezar_ya"), "{chance}");

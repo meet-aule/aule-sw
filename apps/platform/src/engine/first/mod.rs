@@ -1571,6 +1571,9 @@ impl<'a> Runner<'a> {
             return;
         };
         let common = &self.program.common;
+        // Whether the turn already says something: the answer to what the
+        // student asked ("¿y tú juegas?", "¿eso cuenta?", "¿cuánto falta?").
+        let answered = !out.lines.is_empty();
         let mut values = slot.read(node, &self.progress.band, raw, common);
         // Of what an answer that denies something or speaks of someone else
         // names, Jev's reading of what is the student's own.
@@ -1716,7 +1719,14 @@ impl<'a> Runner<'a> {
                 _ => &common.acuses["neutro"],
             };
             let ack = self.line(lines);
+            let said = out.lines.len();
             self.acknowledge(out, ack, raw);
+            // After the answer to what the student asked, a stock "thanks
+            // for telling me" adds nothing: there only the model's sentence
+            // about what they told is said, when it may say one.
+            if answered && !skipped && out.converse.is_none() {
+                out.lines.truncate(said);
+            }
         }
         if out.converse.is_none()
             && let Some(lines) = passing
