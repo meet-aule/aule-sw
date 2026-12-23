@@ -19,7 +19,7 @@ jobs:
   runner-smoke:
     name: Aule runner smoke test
     if: ${{ github.event_name == 'workflow_dispatch' }}
-    runs-on: aule-quality
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 3
     steps:
       - name: Verify the runner environment
@@ -33,10 +33,10 @@ jobs:
 
   contracts:
     name: Contracts, playground and console (Node)
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: useblacksmith/checkout@v1 # v7.0.1
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -53,7 +53,7 @@ jobs:
 
   browsers:
     name: Playground in ${{ matrix.browsers }}
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     # The five profiles of playwright.config.ts, in three parts at once. Together they took a runner
     # 16 to 25 minutes, and under a limit of 25 a slow one cancelled the job with every test passing
     # so far (2026-12-23). Chromium's part is the longest, about 12: what runs only once runs there.
@@ -78,7 +78,7 @@ jobs:
       run:
         working-directory: apps/playground
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: useblacksmith/checkout@v1 # v7.0.1
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -108,14 +108,14 @@ jobs:
 
   agent:
     name: Agent (Python)
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     # Its tests take nine minutes and a half.
     timeout-minutes: 20
     defaults:
       run:
         working-directory: apps/agent
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: useblacksmith/checkout@v1 # v7.0.1
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -128,7 +128,7 @@ jobs:
 
   device-bridge:
     name: Device bridge (Python)
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 10
     defaults:
       run:
@@ -139,7 +139,7 @@ jobs:
       LIVEKIT_SHA256: 1e9ee90ca301e1842b2887fc77cb122759756a9c8aeb4334ee91de3325ec43fb
       AULE_BRIDGE_REQUIRE_LIVEKIT: "1"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: useblacksmith/checkout@v1 # v7.0.1
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -159,7 +159,7 @@ jobs:
 
   platform:
     name: Platform (Rust)
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 30
     defaults:
       run:
@@ -180,7 +180,7 @@ jobs:
       # Each test creates and drops its own database on this server.
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: useblacksmith/checkout@v1 # v7.0.1
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -209,13 +209,13 @@ jobs:
 
   engine:
     name: Engine (Rust)
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 15
     defaults:
       run:
         working-directory: engine
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: useblacksmith/checkout@v1 # v7.0.1
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -232,17 +232,18 @@ jobs:
   # passed (infra/server/README.md, «Deploying from CI's images»).
   images:
     name: Images (${{ matrix.app }})
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 25
     strategy:
       matrix:
         app: [admin, agent, device-bridge, playground, platform]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: useblacksmith/checkout@v1 # v7.0.1
         with:
           persist-credentials: false
       # The GitHub Actions cache needs a BuildKit builder of its own.
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Setup Blacksmith Builder
+        uses: useblacksmith/setup-docker-builder@v1
       # The commit's first 12 characters, what the server's checkout gives as AULE_COMMIT and the
       # image then reports in /healthz.
       - name: The commit the image reports
@@ -251,7 +252,7 @@ jobs:
       # Main writes the cache; a pull request reads main's and writes none, so it cannot evict it.
       # The publish job builds the same inputs again from it: keep the two steps' inputs alike.
       - name: Build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        uses: useblacksmith/build-push-action@v2 # v7.4.0
         with:
           context: .
           file: apps/${{ matrix.app }}/Dockerfile
@@ -261,8 +262,6 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
           tags: aule-${{ matrix.app }}:ci
           load: true
-          cache-from: type=gha,scope=aule-${{ matrix.app }}
-          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('type=gha,mode=max,scope=aule-{0}', matrix.app) || '' }}
       # The tutor's code is found beside its packages. The layers' sizes are what a deploy downloads:
       # only the small ones may change with the code (apps/agent/Dockerfile).
       - if: matrix.app == 'agent'
@@ -281,10 +280,10 @@ jobs:
 
   version:
     name: Version and changelog
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: useblacksmith/checkout@v1 # v7.0.1
         with:
           persist-credentials: false
       - name: Every copy of the version and the changelog agree
@@ -294,10 +293,10 @@ jobs:
 
   public:
     name: Public boundary
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: useblacksmith/checkout@v1 # v7.0.1
         with:
           # Every commit: the check reads what this change adds and each of its commit messages.
           fetch-depth: 0
@@ -314,7 +313,7 @@ jobs:
     name: Software CI
     needs: [contracts, browsers, agent, device-bridge, platform, engine, images, version, public]
     if: ${{ always() }}
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 2
     steps:
       - name: Require every test and image build to pass
@@ -354,7 +353,7 @@ jobs:
     name: Publish (${{ matrix.app }})
     needs: [required]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 25
     permissions:
       contents: read
@@ -369,10 +368,11 @@ jobs:
       matrix:
         app: [admin, agent, device-bridge, playground, platform]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: useblacksmith/checkout@v1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Setup Blacksmith Builder
+        uses: useblacksmith/setup-docker-builder@v1
       - name: Image names
         id: image
         env:
@@ -423,7 +423,7 @@ jobs:
       # The images job's build, from the cache it wrote for this commit, under the registry's names.
       - name: Publish
         id: push
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        uses: useblacksmith/build-push-action@v2 # v7.4.0
         with:
           context: .
           file: apps/${{ matrix.app }}/Dockerfile
@@ -432,7 +432,6 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
           tags: ${{ steps.image.outputs.tags }}
-          cache-from: type=gha,scope=aule-${{ matrix.app }}
           push: true
       # Signed for this workflow, this commit and refs/heads/main: what aule-images.sh asks of it.
       - name: Provenance
@@ -458,14 +457,14 @@ jobs:
     name: Published images verify as the server verifies them
     needs: [publish]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 10
     permissions:
       contents: read
       packages: read
       attestations: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: useblacksmith/checkout@v1 # v7.0.1
         with:
           persist-credentials: false
       - name: Sign in to GitHub's registry
