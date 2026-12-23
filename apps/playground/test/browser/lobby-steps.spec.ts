@@ -153,6 +153,7 @@ test("A05 asks one thing a step, and the microphone only on its own step", async
   await expect(page.locator("#lobby-check")).toBeVisible();
   expect(await asks(page)).toBe(1);
   await back.press("Enter");
+  await expect(title).toHaveText("Antes de empezar");
   // On the first step, «Volver» leaves A05.
   await back.press("Enter");
   await expect(page.locator('section[data-screen="a05"]')).toBeHidden();
