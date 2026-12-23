@@ -289,8 +289,8 @@ when the model's is late or unusable. No other meeting reply has a `reword`
 line, and an aside (`rapport`, `t1`) has no lines. The answer to the question
 fills what it can, and the engine then asks the question it held.
 
-The worker also sends `"rapport_bridge":true`. When an answer in the rapport has
-details of its own, the engine may let the model acknowledge it:
+The worker also sends `"rapport_bridge":true`. When an answer in the rapport or
+the T1 has details of its own, the engine may let the model acknowledge it:
 
 ```json
 {"lines":[{"say":"Swimming!","show":null,"reword":true,"echoes":false},
@@ -300,6 +300,7 @@ details of its own, the engine may let the model acknowledge it:
 
 The worker says one sentence of the model's in place of the line marked `reword`,
 or that line as written when the sentence is late or unusable, then the rest.
+The model is given what the answer tells, never what it asks.
 The engine grants a follow-up or a bridge in a turn, never both. Without
 the flag, nothing is granted and the engine's lines are said as before.
 

@@ -925,11 +925,12 @@ impl<'a> Runner<'a> {
             return out;
         }
         let marked = raw.contains(['?', '¿']);
-        // An answer that asks a question of its own, or declines this one
-        // ("no quiero hablar de eso, quiero estudiar"), is acknowledged by
-        // the program: a sentence of the model's about it tends to invite
-        // more questions or to promise what comes next.
-        if marked || common.recognizes(&text, "paso") {
+        // An answer that declines this question ("no quiero hablar de eso,
+        // quiero estudiar") is acknowledged by the program. Of one that asks
+        // a question of its own, the worker gives the model what it tells
+        // and never what it asks: a sentence about a question tends to
+        // invite more of them or to promise what comes next.
+        if common.recognizes(&text, "paso") {
             self.dialogue.bridge = false;
         }
         let asks = marked || common.inquires(&text);
@@ -1012,6 +1013,7 @@ impl<'a> Runner<'a> {
             && intent.is_none()
             && !naming
             && !common.inquires(&text)
+            && text.split_whitespace().count() <= dialogue::OPTION_QUESTION_WORDS
             && self.node().and_then(|n| self.program.slot(&n.llena)).is_some_and(|s| !s.permission())
             && self.reads(&unasked, None)
         {
@@ -1319,14 +1321,18 @@ impl<'a> Runner<'a> {
         }
     }
 
-    /// An acknowledgement of what the student told in the rapport. When it
+    /// An acknowledgement of what the student told in an interview. When it
     /// has details of its own the worker may say one sentence of the model's
     /// about them in its place (`rapport_bridge`), a few times in a meeting.
     fn acknowledge(&mut self, out: &mut Turn, mut line: Line, raw: &str) {
         let words = normalizar(raw).split_whitespace().count();
+        let most = match self.progress.phase {
+            Phase::Rapport => dialogue::MAX_BRIDGES,
+            Phase::T1 => dialogue::MAX_BRIDGES + dialogue::MAX_T1_BRIDGES,
+            _ => 0,
+        };
         if std::mem::take(&mut self.dialogue.bridge)
-            && self.progress.phase == Phase::Rapport
-            && self.dialogue.bridges < dialogue::MAX_BRIDGES
+            && self.dialogue.bridges < most
             && words >= dialogue::BRIDGE_WORDS
         {
             self.dialogue.bridges += 1;
