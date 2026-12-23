@@ -257,6 +257,12 @@ jobs:
           load: true
           cache-from: type=gha,scope=aule-${{ matrix.app }}
           cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('type=gha,mode=max,scope=aule-{0}', matrix.app) || '' }}
+      # The tutor's code is found beside its packages. The layers' sizes are what a deploy downloads:
+      # only the small ones may change with the code (apps/agent/Dockerfile).
+      - if: matrix.app == 'agent'
+        run: |
+          docker run --rm --network none aule-agent:ci python -c 'import aule_agent.worker'
+          docker history --format '{{.Size}} {{.CreatedBy}}' aule-agent:ci
       # The platform's binary starts in its image: a library it links (OpenSSL,
       # for the team's passkeys) missing at run time fails here, not on the server.
       - if: matrix.app == 'platform'
