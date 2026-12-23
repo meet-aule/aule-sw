@@ -140,6 +140,13 @@ _TAG = re.compile(
 # (``Reason`` in math-check): from "porque" to the end of its sentence. A point
 # inside a number ends none.
 _REASON = re.compile(r"\b(?:porque|because|ya\s+que)\b(?:[^.!?…\n]|(?<=[0-9])\.(?=[0-9]))*+[.!…]*")
+# A number denied is no answer: "No puede ser 56, porque 3 por 2 es 6". The
+# judge would take some of these for one.
+_DENIED = re.compile(
+    r"\b(?:no\s+(?:(?:me|te|le|nos)\s+)?(?:es|son|eran?|sera|seran|serian?|fue|dan?|dio|salen?|salio|"
+    r"quedan?|creo|pueden?|podrian?|deben?|deberian?)|(?:is|are|was|it.?s|that.?s)\s+not|"
+    r"(?:isn|aren|wasn).?t|can(?:no|.?)t\s+be|don.?t\s+think)(?:\s+[^\W\d_]+){0,3}\s+$"
+)
 # The word after a number, which may name the bottom of a fraction.
 _WORD_AFTER = re.compile(r"\s+([^\W\d_]+)")
 # The numbers the platform reads in digits: a fraction of whole numbers, a
@@ -281,6 +288,7 @@ def to_check(words: str, expression: str, language: str) -> Reading:
         value is None
         or value in _own_numbers(expression)
         or _NEGATIVE.search(core[: number.start()])
+        or _DENIED.search(core[: number.start()])
         or _read_first(core) != "digits"
     ):
         return Reading(None, "left", restated)

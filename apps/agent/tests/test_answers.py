@@ -99,6 +99,11 @@ def test_an_answer_in_digits_goes_as_written_without_the_exercise(
         ("Me salió 56 porque 25 más 3 es 28 y 28 por 2 es 56", ORDER, "es"),
         ("Me da 0.7 ya que 0.5 más 0.2 es 0.7. ¿Está bien?", "1/2 + 1/5", "es"),
         ("Porque 3 por 2 es 6. Entonces es 31.", ORDER, "es"),
+        # A no to something else denies no number.
+        ("No, son 31 porque 3 por 2 es 6", ORDER, "es"),
+        ("No sé, creo que 56 porque 25 más 3 es 28", ORDER, "es"),
+        ("no estoy segura pero 31", ORDER, "es"),
+        ("I'm not sure, 56 because 25 plus 3 is 28", ORDER, "en"),
     ],
 )
 def test_an_answer_goes_with_its_reason_and_as_a_fraction_said_aloud(words, expression, language):
@@ -275,6 +280,14 @@ def test_a_value_of_one_of_the_exercises_steps_stays_with_the_model(words, expre
         ("Porque 3 por 2 es 6", ORDER),
         ("56 xq 25 más 3 son 28", ORDER),
         ("31 porque ¿primero va el 3?", ORDER),
+        # A number denied, which the platform may read as given.
+        ("No puede ser 56 porque 3 por 2 es 6", ORDER),
+        ("Ya, entonces no eran 56", ORDER),
+        ("No creo que me salga 56", ORDER),
+        ("No me da 56", ORDER),
+        ("It can't be 56 because 3 times 2 is 6", ORDER),
+        ("It's not 56", ORDER),
+        ("I don't think the answer is 56", ORDER),
         # Two numbers, or a question after the answer.
         ("Me salió 56 o 31", ORDER),
         ("Me salió 31. ¿Está bien? No sé.", ORDER),
