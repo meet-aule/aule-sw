@@ -69,6 +69,9 @@ class Reply:
     right: bool = False
     # Set only by the practice client after checking the reply revision.
     resume: bool = False
+    # Nothing was taken from words said before the pending question was heard:
+    # the lines only ask it again.
+    again: bool = False
     guidance: Guidance | None = None
 
 
@@ -77,7 +80,9 @@ class Engine(Protocol):
 
     def opening(self) -> Reply: ...
 
-    async def said(self, text: str, *, unheard: bool = False) -> Reply | None: ...
+    async def said(
+        self, text: str, *, unheard: bool = False, early: bool = False
+    ) -> Reply | None: ...
 
     async def homework(self, report: Reading) -> Reply | None: ...
 
@@ -135,4 +140,5 @@ def reply_from(value: object) -> Reply | None:
         board_help=help_mode if help_mode in ("identify", "explain") else "off",
         # Anything but a plain "yes" is taken as "no".
         right=value.get("right") is True,
+        again=value.get("again") is True,
     )
