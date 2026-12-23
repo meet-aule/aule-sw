@@ -341,6 +341,9 @@ export default {
   },
 
   voice: {
+    about: "Tell me, what are they like? What excites them, and what do they find hard?",
+    hopes: "What would you like to happen with Aule? There is no right answer.",
+    care: "Is there anything I should be careful with when we talk? I'll steer clear of it, and I won't say you told me.",
     thanks: "Thank you! This helps me plan their lessons.",
   },
 

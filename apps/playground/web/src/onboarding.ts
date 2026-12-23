@@ -16,7 +16,7 @@ import { consent } from "./consent.ts";
 import { interview } from "./interview.ts";
 import { FAMILY_ANSWERS } from "./contracts/family-words.ts";
 import { dropRecording } from "./family-recorder.ts";
-import { stopClip } from "./question-voice.ts";
+import { playClip, stopClip } from "./question-voice.ts";
 
 need("consent", () => consent.get().permission === "accepted");
 need("interview", () => interview.get().proceed !== null);
@@ -44,7 +44,11 @@ onAccount((account) => {
 onShow("home", drop);
 // The final thank-you belongs only to the screen that follows the questions.
 for (const screen of ["a04", "a05"]) onHide(screen, stopClip);
-// An answer being said is left with its question, and with the page.
-for (const question of FAMILY_ANSWERS) onHide(`family-${question}`, dropRecording);
+for (const question of FAMILY_ANSWERS) {
+  // Aule asks aloud the first time; a family changing its answers has heard it.
+  onShow(`family-${question}`, () => { if (!interview.get().again) playClip(question); });
+  // An answer being said is left with its question, and with the page.
+  onHide(`family-${question}`, () => { stopClip(); dropRecording(); });
+}
 document.addEventListener("visibilitychange", () => { if (document.hidden) stopClip(); });
 window.addEventListener("pagehide", () => { stopClip(); dropRecording(); });

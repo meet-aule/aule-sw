@@ -18,7 +18,7 @@ import teachingContent from "./teaching-content.js";
 import { linkedPractice, matchesPractice } from "./practice-intent.ts";
 import { t } from "./i18n.ts";
 import { askVoice, beginInterview } from "./interview.ts";
-import { prepareThanks } from "./question-voice.ts";
+import { prepareQuestions } from "./question-voice.ts";
 
 export { gradeName, edit, openSummaries };
 
@@ -247,7 +247,7 @@ export async function startStudy(id: string) {
   if (!student || current() !== "home") return;
   const choice = ++studyChoice;
   if (needsQuestions(student)) {
-    prepareThanks();
+    prepareQuestions();
     const visit = homeVisit;
     await recovery;
     if (choice !== studyChoice || visit !== homeVisit || current() !== "home") return;

@@ -4,6 +4,7 @@ import { FAMILY_ANSWERS, MAX_ANSWER_CHARS, type FamilyAnswer } from "../../contr
 import { canRecord, recorder, startRecording, stopRecording } from "../../family-recorder.ts";
 import { useT } from "../../hooks.ts";
 import { addWords, answer, interview } from "../../interview.ts";
+import { stopClip } from "../../question-voice.ts";
 import { go } from "../../screens.ts";
 import { useStore } from "../../store.ts";
 import { saveInterview, skipInterview } from "./save.ts";
@@ -22,7 +23,11 @@ function Speak({ question }: { question: FamilyAnswer }) {
       <button type="button" className="family-mic" aria-pressed={recording} disabled={saving || state === "asking" || state === "writing"}
         onClick={() => {
           if (recording) stopRecording();
-          else if (current) void startRecording(current.id, words => addWords(question, words));
+          else if (current) {
+            // The microphone hears the guardian, not Aule's question.
+            stopClip();
+            void startRecording(current.id, words => addWords(question, words));
+          }
         }}>
         <svg viewBox="0 0 24 24" aria-hidden="true">
           {recording ? <rect x="6" y="6" width="12" height="12" rx="2" /> : <path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm6-3a6 6 0 0 1-12 0M12 18v3" />}

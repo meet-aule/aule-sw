@@ -313,7 +313,7 @@ function family() {
     study(id: string): void | Promise<void> { state.studied.push(id); },
     went: [] as [string, unknown][],
     audio: [] as string[],
-    prepareThanks: () => state.audio.push("prepare"),
+    prepareQuestions: () => state.audio.push("prepare"),
     playClip: (key: string) => state.audio.push(key),
     stopClip: () => state.audio.push("stop"),
     onHide() {},
@@ -352,6 +352,17 @@ test("an existing preference or an unreadable profile goes straight to study", a
     assert.deepEqual(page.state.audio, []);
     assert.equal(page.needs.interview(), false);
   }
+});
+
+test("Aule asks each question aloud, but not to a family changing its answers", async () => {
+  const page = family();
+  await page.startStudy("s1");
+  page.show("family-about");
+  page.show("family-care");
+  assert.deepEqual(page.state.audio.filter(one => one !== "stop" && one !== "drop"), ["prepare", "about", "care"]);
+  interview.set({ again: true });
+  page.show("family-hopes");
+  assert.ok(!page.state.audio.includes("hopes"));
 });
 
 test("skipping the questions for one child does not skip them for a sibling with the same name", async () => {

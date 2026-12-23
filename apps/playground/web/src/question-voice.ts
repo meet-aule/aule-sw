@@ -26,12 +26,12 @@ function load(audio: AudioContext, key: Clip) {
 }
 
 /** Called in the start button's click, before navigating or awaiting anything. */
-export function prepareThanks() {
+export function prepareQuestions() {
   try {
     const audio = soundContext();
     const ready = audio.state === "running" ? Promise.resolve(true) : audio.resume().then(() => true, () => false);
     playback = { audio, ready };
-    void load(audio, "thanks");
+    for (const key of Object.keys(CLIPS) as Clip[]) void load(audio, key);
   } catch {
     playback = undefined;
   }

@@ -368,6 +368,9 @@ export default {
   },
 
   voice: {
+    about: "Cuéntame, ¿cómo es? ¿Qué le entusiasma y qué le cuesta?",
+    hopes: "¿Qué te gustaría que pase con Aule? No hay respuesta correcta.",
+    care: "¿Hay algo que deba cuidar cuando conversemos? Evitaré el tema, y no diré que me lo contaste.",
     thanks: "¡Gracias! Con esto preparo sus clases.",
   },
 

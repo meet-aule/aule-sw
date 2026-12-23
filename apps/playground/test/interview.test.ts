@@ -13,7 +13,7 @@ import { LANGUAGES, wordsIn } from "../web/src/i18n.ts";
 import { COMPLETE } from "./fixtures.ts";
 
 test("each spoken line still matches its recording and all its MP3s ship", async () => {
-  assert.deepEqual(Object.keys(CLIPS), ["thanks"]);
+  assert.deepEqual(Object.keys(CLIPS), ["about", "hopes", "care", "thanks"]);
   for (const key of Object.keys(CLIPS) as Clip[]) {
     const clip = CLIPS[key];
     assert.equal(clip.words, `voice.${key}`);

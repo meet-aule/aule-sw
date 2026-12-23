@@ -133,7 +133,7 @@ for (const lang of ["es", "en"] as const) {
     await primary(page).click();
     await expect(page.locator("#a04-title")).toBeVisible();
     expect(writes).toEqual([{ student_id: "synthetic", about: "Es curiosa", hopes: "", care: "Una mudanza" }]);
-    expect(clips).toEqual([`${lang}/thanks.mp3`]);
+    expect(clips.sort()).toEqual(["about", "care", "hopes", "thanks"].map(clip => `${lang}/${clip}.mp3`));
     expect(unexpected).toEqual([]);
   });
 
