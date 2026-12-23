@@ -1434,6 +1434,8 @@ class FakePlatform:
         self._reports = 0
         self._guidance = 0
         self.scripted_turns: dict[str, dict[str, Any]] = {}
+        # Whether each turn given to the engine was the worker's own pass.
+        self.unheard: list[bool] = []
         # Whether a pose opens an exercise, with an id as the platform gives
         # one, so that the agent checks answers to it in code; and which one is
         # open, by expression. Off, a pose only says what to do, as before.
@@ -1514,6 +1516,7 @@ class FakePlatform:
             return answer
         if path == "/v1/agent/session/said":
             assert body is not None
+            self.unheard.append(bool(body.get("unheard")))
             for words, reply in self.scripted_turns.items():
                 if words in body["said"]:
                     return reply

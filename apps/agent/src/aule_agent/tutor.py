@@ -549,6 +549,13 @@ _WHILE_A_TOOL_WORKS = frozenset(
     REPLIES[key][language] for key in MEANWHILE for language in ("es", "en")
 )
 # What the button that shows the work stands for, as the student's own turn.
+# In a first meeting, a question cut sooner than this after it was sent to the voice was
+# not heard: nobody answers a question in its first word. A student who says "three"
+# three times presses the button again just as the next question begins.
+QUESTION_HEARD_SECONDS = 1.5
+# What a first meeting waits between its goodbye and closing the room, so that its last
+# word is heard: the voice is a little behind on the student's side.
+GOODBYE_SECONDS = 1.5
 SHOWN_WORK = {"es": "Mira mi trabajo.", "en": "Look at my work."}
 # How long the button waits for the camera to send what it sees now. It has to
 # end well before the page stops waiting for the answer: of the time a caller
@@ -1468,6 +1475,11 @@ class Tutor(Agent):
         # Which answer of the engine is being said. Lines of an older one stop
         # as soon as a newer answer arrives.
         self._script_turn = 0
+        # A first meeting's lines the student took the floor before: they are
+        # said once the student is answered, or once the hold came to nothing.
+        self._unsaid: tuple[Line, ...] = ()
+        # The talk button is down, or words of a hold are still to be judged.
+        self._floor_taken = False
         # What the engine waits for, as its last answer said; and, while a
         # photo of the homework is read, what is set once the engine has
         # heard what it showed.
@@ -2939,8 +2951,10 @@ class Tutor(Agent):
             # The type only, and no options: counts and kinds are what is logged.
             logger.info("choices not sent", extra={"error": type(error).__name__})
 
-    async def _say(self, lines: tuple[Line, ...]) -> None:
+    async def _say(self, lines: tuple[Line, ...], *, whole: bool = False) -> None:
         """Says lines of the script as they are written, each with its drawing.
+        ``whole``: they are said to the end whoever speaks, as they ask nothing:
+        the session closes after them, or the model asks next.
 
         No model writes them and none judges them: they are the engine's own,
         read by people before a student hears them. They join the conversation
@@ -2950,7 +2964,13 @@ class Tutor(Agent):
         turn = self._script_turn
         lines = await self._judged(lines)
         said = 0
-        for line in lines:
+        for index, line in enumerate(lines):
+            if self._floor_taken and self._first_session and not whole:
+                # LiveKit answers a turn only when the one before is over: said now, the
+                # question would come after words that were not about it, and they would
+                # be taken as its answer.
+                self._unsaid = lines[index:]
+                break
             if turn != self._script_turn:
                 # A newer answer of the engine came in, for an answer written on
                 # the page: what is left of this one belongs to an exercise
@@ -2972,9 +2992,21 @@ class Tutor(Agent):
                 if turn != self._script_turn:
                     break
             # One after the other: a drawing goes up with the line it belongs to.
+            began = time.monotonic()
             played = await self.session.say(
                 line.say, add_to_chat_ctx=True, allow_interruptions=True
             )
+            if (
+                self._floor_taken
+                and self._first_session
+                and not whole
+                and played.interrupted
+                and index == len(lines) - 1
+                and line.say != self._script_line
+                and time.monotonic() - began < QUESTION_HEARD_SECONDS
+            ):
+                self._unsaid = (line,)
+                break
             said += 1
             heard = turn == self._script_turn and not played.interrupted
             if heard and line.say not in self._fixed_lines:
@@ -3083,13 +3115,19 @@ class Tutor(Agent):
             self._awaits = None
             self._script_turn += 1
 
-    async def _scripted(self, text: str) -> bool:
+    async def _scripted(self, text: str, *, unheard: bool = False) -> bool:
         """Lets the engine answer what the student said. True when the turn is
-        over and the model must not be called."""
+        over and the model must not be called. ``unheard``: the words are the
+        worker's own, to leave a question (``Engine.said``)."""
         if self._engine is None:
             return False
         await self._after_the_photo()
-        reply = await self._engine.said(text)
+        unsaid, self._unsaid = self._unsaid, ()
+        reply = await self._engine.said(text, unheard=unheard, early=bool(unsaid))
+        if reply is not None and reply.again and unsaid:
+            # The engine took nothing from these words. What it repeats is the end of
+            # what was still to be said.
+            reply = replace(reply, lines=unsaid)
         if reply and reply.guidance and not self._first_session:
             turn = self._turn_answered()
             turn.guidance = reply.guidance
@@ -3135,10 +3173,12 @@ class Tutor(Agent):
             # so: the screen marks it before the engine's lines are said.
             await self._found_right(self._turn_answered(), "engine")
         if reply.lines:
-            await self._say(reply.lines)
+            await self._say(reply.lines, whole=reply.closed or reply.converse is not None)
         if reply.closed:
             # The engine's last lines were its goodbye; the session closes
             # once they have been heard.
+            if self._first_session:
+                await asyncio.sleep(GOODBYE_SECONDS)
             self.session.shutdown()
             return True
         if reply.resume and not self._first_session:
@@ -3306,6 +3346,7 @@ class Tutor(Agent):
             self._timing.traced(trace)
         if self.on_heard is not None:
             self.on_heard()
+        self._floor_taken = False
         self._meanwhile_due = self._hold_on_due = True
         self._drew = False
         turn = self._starts_a_turn()
@@ -3374,6 +3415,9 @@ class Tutor(Agent):
         self._drew = False
         turn = self._starts_a_turn()
         self._reads_leaving(turn, text)
+        # Someone who types or taps reads the question on the screen, maybe before it is
+        # said: their words are never early.
+        self._unsaid = ()
         await self._interrupt(wait=UNCUT_WAIT_SECONDS)
         message = llm.ChatMessage(role="user", content=[text])
         if not await self._may_answer(self.chat_ctx.copy(), message):
@@ -3873,7 +3917,11 @@ class Tutor(Agent):
             key = ADULT_HELP_SEQUENCE[hazards]
         if key == "clarify":
             self._unsure_before = True
-            if unsure_before and self._first_session and await self._scripted(interview.PASS):
+            if (
+                unsure_before
+                and self._first_session
+                and await self._scripted(interview.PASS, unheard=True)
+            ):
                 # Asked to rephrase once already, a student who is only telling a
                 # story has no other words for it: the meeting leaves its question
                 # and goes on. Their words reach neither the engine nor a model.
@@ -3899,9 +3947,20 @@ class Tutor(Agent):
         """The talk button went down: what was heard before is not this turn's,
         and neither is a reply asked for an earlier one, or its voice."""
         self._awaiting_final = True
+        self._floor_taken = True
         self.board_interrupted()
         self._drop_early_reply()
         self._drop_voice()
+
+    def hold_ended(self, *, heard: bool) -> None:
+        """The hold came to an end. With nothing heard no turn follows it, and
+        the lines it stopped are said."""
+        if heard:
+            return
+        self._floor_taken = False
+        unsaid, self._unsaid = self._unsaid, ()
+        if unsaid:
+            self._in_background(self._say(unsaid))
 
     def _give_voice(self, text: str, whole: bool) -> None:
         """Gives the voice the beginning of what may be said next (``HeldVoice``),

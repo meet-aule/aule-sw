@@ -1524,7 +1524,8 @@ fn time_acts_without_the_student_speaking() {
             board_help: None,
             closed: false,
             awaits: None,
-            right: false
+            right: false,
+            again: false
         }
     );
     assert!(!idle.started() && idle.unsaved().is_empty());

@@ -119,6 +119,8 @@ fn the_loader_rejects_unplayable_content_before_a_session() {
     assert_eq!(program.check_routes().unwrap(), 11 * 3 * 2 * 3);
     // The curious student names the pet, and every line and challenge that names it plays.
     assert_eq!(fixture(named_pet).unwrap().check_routes().unwrap(), 11 * 3 * 2 * 3);
+    // And so does the question about the challenges, before the goodbye.
+    assert_eq!(fixture(friendly_end).unwrap().check_routes().unwrap(), 11 * 3 * 2 * 3);
     for (path, field, bad) in [
         ("rapport.json", "/nodos/0/pregunta", json!({"6_12":["one"],"9_17":["two"]})),
         ("t1.json", "/nodos/0/pregunta", lines("{mascota}?")),
@@ -448,10 +450,13 @@ async fn a_story_gets_one_question_of_the_model_and_the_next_question_waits(pool
     let lines = story["lines"].as_array().unwrap();
     assert_eq!(said_in(&story), "neutro | cuentame");
     assert!(lines[..1].iter().all(|line| line["reword"] == false) && lines[1]["reword"] == true);
+    // The question that waits is not on the screen yet: nor are its answers to tap.
+    assert!(pupil.step().await["choices"].is_null());
     // The answer to the model's question fills what it can, then the question waits no more.
     let back = pupil.says(say("Brilla mucho con la luz de la ventana")).await;
     assert!(back["converse"].is_null());
     assert_eq!(said_in(&back), "neutro | wood?");
+    assert!(!pupil.step().await["choices"].is_null());
     // Without the worker's flag, or with a disclosure, the model asks nothing.
     let plain = pupil.says(json!({"said":"Encontré mica en el río con mi hermana mayor"})).await;
     assert!(plain["converse"].is_null() && said_in(&plain).ends_with("tile?"));
@@ -459,6 +464,28 @@ async fn a_story_gets_one_question_of_the_model_and_the_next_question_waits(pool
     assert!(disclosed["converse"].is_null());
     let response = pupil.says(say("terminar")).await;
     assert_eq!(response["closed"], true);
+    finish(&pupil).await;
+}
+
+/// `talkative`, with a second question the interview can do without.
+fn optional_second(file: &str, doc: &mut Value) {
+    talkative(file, doc);
+    if file == "rapport.json" {
+        doc["casillas"][1]["requerida"] = json!(false);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_task_of_their_own_cuts_the_rapport_to_what_it_needs(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, optional_second).await;
+    let (pupil, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("stone?"));
+    // They came to work: they are told when, and the question is asked once more.
+    let own = pupil.says(json!({"said":"tengo un ejercicio propio"})).await;
+    assert_eq!(said_in(&own), "tarea_propia | stone?");
+    // The question the interview can do without is left out.
+    let on = pupil.says(json!({"said":"cuarzo"})).await;
+    assert!(!said_in(&on).contains("wood?") && said_in(&on).ends_with("tile?"), "{on}");
     finish(&pupil).await;
 }
 
@@ -494,6 +521,38 @@ async fn an_answer_with_details_may_be_acknowledged_by_the_model(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn an_answer_that_asks_or_declines_is_acknowledged_by_the_program(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, talkative).await;
+    let (pupil, _) = start(&app, &child).await;
+    let say = |words: &str| json!({"said":words,"rapport_bridge":true});
+    let asked = pupil.says(say("cuarzo, guardo uno en mi bolsillo, ¿sabes?")).await;
+    assert!(asked["converse"].is_null(), "{asked}");
+    let declined = pupil.says(say("de eso paso, mejor hablemos de la mica")).await;
+    assert!(declined["converse"].is_null(), "{declined}");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_choice_to_stop_for_whys_is_offered_once_in_a_meeting(pool: PgPool) {
+    let (app, child) = setup(pool, true).await;
+    let (pupil, _) = start(&app, &child).await;
+    let mut offered = 0;
+    for _ in 0..4 {
+        if said_in(&pupil.says(json!({"said":"¿por qué?"})).await).ends_with("pausa") {
+            offered += 1;
+        }
+    }
+    assert_eq!(offered, 1);
+    pupil.says(json!({"said":"sí"})).await;
+    // After their yes, a why is answered and the choice is not offered again.
+    for _ in 0..3 {
+        let next = pupil.says(json!({"said":"¿por qué?"})).await;
+        assert!(!said_in(&next).ends_with("pausa"), "{next}");
+    }
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_disclosure_never_reaches_the_model_that_acknowledges(pool: PgPool) {
     let (app, child) = setup_with(pool, false, talkative).await;
     let (pupil, _) = start(&app, &child).await;
@@ -514,6 +573,107 @@ async fn how_long_is_left_is_answered_and_asked_again_shortens_the_interviews(po
     // After that the meeting just goes on.
     let third = says("¿cuánto falta?").await;
     assert!(!said_in(&third).contains("falta") && said_in(&third).ends_with("tile?"), "{third}");
+    finish(&pupil).await;
+}
+
+/// `talkative`, with a question about the challenges before the goodbye.
+fn friendly_end(file: &str, doc: &mut Value) {
+    talkative(file, doc);
+    if file == "programa.json" {
+        doc["cierre"] = json!({"pregunta":lines("How was it?"),"opciones":["Light","Hard"],
+            "respuestas":[{"palabras":["duro"],"decir":lines("hard")}],"otro":lines("other")});
+    }
+}
+
+/// Plays a meeting of `friendly_end` up to the question after its last challenge.
+async fn to_the_last_question(pupil: &Pupil<'_>) -> Value {
+    for said in ["cuarzo", "mica", "mica", "sí"] {
+        pupil.says(json!({"said":said})).await;
+    }
+    assert_eq!(pupil.step().await["stage"], "t2");
+    for _ in 0..16 {
+        let response = pupil.says(json!({"said":"ocho"})).await;
+        if said_in(&response).ends_with("How was it?") {
+            return response;
+        }
+        assert_ne!(response["closed"], true, "{response}");
+    }
+    panic!("the challenges did not end")
+}
+
+#[sqlx::test(migrations = false)]
+async fn after_the_challenges_the_student_is_asked_how_they_felt(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, friendly_end).await;
+    let (pupil, _) = start(&app, &child).await;
+    let asked = to_the_last_question(&pupil).await;
+    // The meeting is finished, and stays open for what they answer.
+    assert_ne!(asked["closed"], true, "{asked}");
+    assert!(said_in(&asked).contains("cierre"), "{asked}");
+    let step = pupil.step().await;
+    assert_eq!((&step["stage"], &step["closed"]), (&json!("finished"), &json!(false)));
+    assert!(step["card"].is_null());
+    assert_eq!(step["choices"]["options"], json!(["Light", "Hard"]));
+    // Said before the question was heard, it is no answer to it.
+    let early = pupil.says(json!({"said":"ocho","early":true})).await;
+    assert!(early["again"] == true && said_in(&early) == "How was it?", "{early}");
+    let goodbye = pupil.says(json!({"said":"estuvo duro"})).await;
+    assert_eq!(goodbye["closed"], true);
+    assert!(said_in(&goodbye).starts_with("hard | ") && said_in(&goodbye).ends_with("Done"), "{goodbye}");
+    assert_eq!(pupil.step().await["stage"], "finished");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_request_to_stop_at_the_last_question_keeps_the_meeting_finished(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, friendly_end).await;
+    let (pupil, _) = start(&app, &child).await;
+    to_the_last_question(&pupil).await;
+    let stop = pupil.says(json!({"said":"terminar"})).await;
+    assert_eq!((said_in(&stop).as_str(), &stop["closed"]), ("parar", &json!(true)));
+    assert_eq!(pupil.step().await["stage"], "finished");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn words_said_before_the_question_was_heard_answer_nothing(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, talkative).await;
+    let (pupil, _) = start(&app, &child).await;
+    // However often: no slot is filled and the question is never left.
+    for _ in 0..4 {
+        let early = pupil.says(json!({"said":"cuarzo","early":true})).await;
+        assert_eq!(early["again"], true, "{early}");
+        assert!(said_in(&early).ends_with("stone?"), "{early}");
+    }
+    let answered = pupil.says(json!({"said":"mica"})).await;
+    assert!(answered["again"].is_null(), "{answered}");
+    assert_eq!(said_in(&answered), "neutro | wood?");
+    // A request to stop is heard as always.
+    let stop = pupil.says(json!({"said":"terminar","early":true})).await;
+    assert!(stop["again"].is_null() && stop["closed"] == true, "{stop}");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_questions_the_student_skips_ease_the_interview(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, patient).await;
+    let (pupil, _) = start(&app, &child).await;
+    let first = pupil.says(json!({"said":"paso"})).await;
+    assert!(!said_in(&first).contains("facil"), "{first}");
+    let second = pupil.says(json!({"said":"paso"})).await;
+    assert!(said_in(&second).contains("facil"), "{second}");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_pass_of_the_workers_is_not_a_skip_of_the_students(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, patient).await;
+    let (pupil, _) = start(&app, &child).await;
+    // The worker left the first question, its gates unsure of the student's
+    // words, and the student skips the next: one skip of theirs eases nothing.
+    for body in [json!({"said":"paso","unheard":true}), json!({"said":"paso"})] {
+        let reply = pupil.says(body).await;
+        assert!(!said_in(&reply).contains("facil"), "{reply}");
+    }
     finish(&pupil).await;
 }
 
@@ -695,6 +855,44 @@ async fn an_answer_to_a_challenge_is_heard_among_other_words(pool: PgPool) {
     pupil.says(json!({"said":"8, ¿está bien?"})).await;
     finish(&pupil).await;
     assert_eq!(app.count("select count(*) from attempts where correct").await, 3);
+}
+
+/// `natural`, with the lines for a question about a challenge.
+fn doubtful(file: &str, doc: &mut Value) {
+    natural(file, doc);
+    if file == "programa.json" {
+        doc["lectores"]["duda_reto"] = json!(["cuánto era"]);
+    }
+    if file == "t2/pruebas.json" {
+        doc["lineas"]["pregunta"] = lines("pregunta");
+        doc["lineas"]["pregunta_otra"] = lines("pregunta_otra");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_question_about_a_challenge_keeps_it_open_and_is_no_answer(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, doubtful).await;
+    let (pupil, _) = start(&app, &child).await;
+    for _ in 0..8 {
+        if pupil.step().await["stage"] == "ready" {
+            break;
+        }
+        pupil.says(json!({"said":"mica"})).await;
+    }
+    pupil.says(json!({"said":"sí"})).await;
+    let card = pupil.step().await["card"].clone();
+    // Asked with its marks, or by voice without them: the challenge is said
+    // again, the second time with the words for it.
+    let first = said_in(&pupil.says(json!({"said":"¿y eso cómo se cuenta?"})).await);
+    assert!(first.starts_with("pregunta | "), "{first}");
+    let second = said_in(&pupil.says(json!({"said":"cuánto era, 8"})).await);
+    assert!(second.starts_with("pregunta_otra | "), "{second}");
+    assert_eq!(card, pupil.step().await["card"]);
+    // Their answer is then graded like any other.
+    pupil.says(json!({"said":"ocho"})).await;
+    assert_ne!(card, pupil.step().await["card"]);
+    finish(&pupil).await;
+    assert_eq!(app.count("select count(*) from attempts where correct").await, 1);
 }
 
 /// `talkative`, with a line for a question about the options and one for a
@@ -990,6 +1188,26 @@ async fn a_pet_named_in_passing_is_said_back_with_the_question_about_it(pool: Pg
     // The name's own question is never asked.
     let next = pupil.says(json!({"said":"mica"})).await;
     assert!(!said_in(&next).contains("Name?") && !said_in(&next).contains("Hi"), "{next}");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_name_given_right_after_telling_of_a_pet_is_the_pets(pool: PgPool) {
+    let (app, child) = setup_with(pool, true, pet_play).await;
+    let (pupil, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("stone?"));
+    // The pet is told of in one answer and named in the next: no disclosure
+    // to pass over, and the question it answered nothing of is asked again.
+    pupil.says(json!({"said":"cuarzo, y juego con mi gato"})).await;
+    let named = pupil.says(json!({"said":"se llama Garfieldo"})).await;
+    assert!(said_in(&named).starts_with("neutro | ") && !said_in(&named).contains("no_importa"), "{named}");
+    wait_for_name(&app, "select count(*) from session_engine_inputs where input->>'name_checked' = 'fine'")
+        .await;
+    // The name's own question is never asked.
+    for _ in 0..2 {
+        let next = pupil.says(json!({"said":"mica"})).await;
+        assert!(!said_in(&next).contains("Name?"), "{next}");
+    }
     finish(&pupil).await;
 }
 

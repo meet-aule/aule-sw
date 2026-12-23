@@ -89,6 +89,15 @@ impl Runner<'_> {
         for _ in 0..128 {
             self.dialogue.revision += 1;
             let answer = match self.progress.phase {
+                // How the challenges felt, asked before the goodbye.
+                Phase::Finished if self.dialogue.parting => match profile {
+                    Profile::Quiet => readers["no_sabe"][0].as_str(),
+                    Profile::Curious => {
+                        let offered = self.program.common.cierre.as_ref().and_then(|c| c.opciones.first());
+                        offered.map_or("", String::as_str)
+                    }
+                    Profile::Restless => "zzz zzz zzz",
+                },
                 Phase::Finished => {
                     if !self.dialogue.closed || seen.len() < 12 || seen.len() > 16 {
                         return Err("wrong number of items or no goodbye");
