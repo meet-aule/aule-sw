@@ -102,6 +102,8 @@ export default {
     "way_month": "Pay for one month",
     "way_month_help": "With Yape, a card or cash, without a Mercado Pago account. It does not renew: we email you before it ends.",
     "consent_month": "I pay S/{price} for one month. It does not renew by itself.",
+    "terms_lead": "By continuing, you accept the",
+    "terms_link": "Terms and Conditions",
     "paid_until": "Paid until {date}. It does not renew by itself: we will email you before it ends.",
     "includes_sessions": "{sessions} sessions in any 7 days",
     "includes_minutes": "{minutes} minutes in any 30 days",

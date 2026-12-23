@@ -35,6 +35,7 @@ test("the plan a family selects is the one it authorizes and sends to checkout",
   await expect(monthly).not.toBeChecked();
   await expect(buy).toBeDisabled();
   await monthly.check();
+  await expect(page.getByRole("link", { name: "Términos y Condiciones" })).toHaveAttribute("href", "https://meetaule.com/legal/terms");
   await tick(page.getByRole("checkbox", { name: /renovación automática de S\/59/ }));
   await expect(buy).toBeEnabled();
   await monthly.focus();

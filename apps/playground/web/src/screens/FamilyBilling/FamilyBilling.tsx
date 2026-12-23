@@ -53,6 +53,10 @@ export function FamilyBilling() {
               </label>
             </fieldset>
             <label id="billing-renewal" className="check" hidden><input type="checkbox" id="billing-consent" /><span className="box" aria-hidden="true"></span><span id="billing-consent-words"></span></label>
+            <p className="small-help" id="billing-terms">
+              <span data-i18n="billing.terms_lead">{t("billing.terms_lead")}</span>{" "}
+              <a href="https://meetaule.com/legal/terms" target="_blank" rel="noopener" data-i18n="billing.terms_link">{t("billing.terms_link")}</a>.
+            </p>
             <button className="primary" type="button" id="billing-subscribe" disabled data-i18n="billing.subscribe">{t("billing.subscribe")}</button>
           </div>
           <button className="link" type="button" id="billing-cancel" hidden data-i18n="billing.cancel">{t("billing.cancel")}</button>

@@ -109,6 +109,8 @@ export default {
     "way_month": "Pagar un mes",
     "way_month_help": "Con Yape, tarjeta o efectivo, sin cuenta de Mercado Pago. No se renueva: te avisamos por correo antes de que termine.",
     "consent_month": "Pago S/{price} por un mes. No se renueva solo.",
+    "terms_lead": "Al continuar, aceptas los",
+    "terms_link": "Términos y Condiciones",
     "paid_until": "Pagado hasta el {date}. No se renueva solo: te avisaremos por correo antes de que termine.",
     "includes_sessions": "{sessions} sesiones cada 7 días",
     "includes_minutes": "{minutes} minutos cada 30 días",
