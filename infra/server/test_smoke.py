@@ -81,8 +81,9 @@ sys.exit(64)
 
 
 class SmokeTests(unittest.TestCase):
-    def smoke(self, settings: dict | None = None, *names: str, wait: int = 0, livekit_url: str = ROOMS):
-        """The exit code, the lines printed and what the platform's container was asked."""
+    def smoke(self, settings: dict | None = None, *names: str, wait: int = 0, livekit_url: str = ROOMS, hosted: str = ""):
+        """The exit code, the lines printed and what the platform's container was asked. `hosted` is
+        what aule-tutor-cloud.sh does, on a server whose sessions go to the tutor on LiveKit."""
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             read = {"names": {"lines": FINE[: 2 + len(names)], "code": 0}}
@@ -93,11 +94,18 @@ class SmokeTests(unittest.TestCase):
                 fake = fakes / command
                 fake.write_text(f"#!{sys.executable}\n{FAKE_COMMAND}")
                 fake.chmod(0o755)
+            etc = root / "etc"
+            etc.mkdir()
+            if hosted:
+                (etc / "tutor-cloud.env").write_text("")
+                (etc / "aule-tutor-cloud.sh").write_text(f"#!/bin/sh\n{hosted}\n")
+                (etc / "aule-tutor-cloud.sh").chmod(0o755)
             done = subprocess.run(
                 ["bash", str(SMOKE), *names],
                 env={
                     "PATH": f"{fakes}:{os.environ['PATH']}",
                     "SMOKE_TEST_ROOT": folder,
+                    "AULE_SMOKE_ETC": str(etc),
                     "AULE_SMOKE_WAIT": str(wait),
                     "AULE_LIVEKIT_PROBE_URL": livekit_url,
                 },
@@ -118,6 +126,14 @@ class SmokeTests(unittest.TestCase):
         self.assertEqual(lines[0], "ok    platform (API, its model, LiveKit, embeddings): commit d214578bfd4a")
         self.assertEqual(lines[-1], "ok    a child's name, read by the platform: " + "; ".join(FINE))
         self.assertEqual(asked, [["exec", "aule-sw-platform-1", "aule-platform", "check-names", "Mati", "Nombremalo"]])
+
+    def test_the_tutor_on_livekit_is_asked_about_once_the_sessions_go_to_it(self) -> None:
+        code, lines, _ = self.smoke(hosted='echo "$*: commit d214578bfd4a"')
+        self.assertEqual(code, 0, lines)
+        self.assertIn("ok    tutor on LiveKit: status --same: commit d214578bfd4a", lines)
+        code, lines, _ = self.smoke(hosted='echo "LiveKit says: CrashLoop"; exit 1')
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL  tutor on LiveKit: LiveKit says: CrashLoop", lines)
 
     def test_it_probes_the_selected_room_server(self) -> None:
         cloud = "https://example.livekit.cloud/"

@@ -141,7 +141,9 @@ key every address answers 401. Only the bearer, the body, its type and the
 user agent go on.
 
 Set the same 32 random bytes in hex as the Worker's `AGENT_KEY` (`wrangler
-secret put`) and as the hosted tutor's `AULE_PLATFORM_KEY`. Smoke test: GET
+secret put`) and as the hosted tutor's `AULE_PLATFORM_KEY`,
+which it gets from the server ([The tutor on
+LiveKit](../server/README.md#the-tutor-on-livekit)). Smoke test: GET
 `/v1/agent/session` answers the Worker's 401 `unauthorized` without the key,
 and the platform's own 401 with the key and no bearer. Deleting the secret
 closes the way.

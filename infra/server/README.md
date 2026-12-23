@@ -7,6 +7,8 @@ What runs on aule-prod outside the containers, kept here so a new server can be 
 | `aule-compose.sh` | `/etc/aule/aule-compose.sh` | `docker compose` for this repository with the server's settings: `sudo -u aule-admin /etc/aule/aule-compose.sh up -d --build <service>`, or CI's images once `/etc/aule/images.env` is there ([Deploying from CI's images](#deploying-from-cis-images)). The tutor is deployed with `agent-swap`, which ends no session ([Deploying the tutor](#deploying-the-tutor)). It passes the console and the device bridge their own env files once they are there |
 | `aule-images.sh` | `/etc/aule/aule-images.sh` | Before a deploy from CI's images: checks each image's signed provenance (this repository's CI, on `main`, from that commit) and pins its digest, without which `aule-compose.sh` pulls and starts none of CI's images ([Verifying CI's images](#verifying-cis-images)) |
 | `aule-smoke.sh` | (run from the checkout, `/opt/aule-sw/infra/server/aule-smoke.sh`) | What to run right after a deploy: every service up and answering, the worker on the platform's image, and a name read as a child's name is ([After a deploy](#after-a-deploy)) |
+| `aule-tutor-cloud.sh` | `/etc/aule/aule-tutor-cloud.sh` | Deploys the tutor to LiveKit's agent hosting with the commit and the settings of the slot that runs here, and says how it is ([The tutor on LiveKit](#the-tutor-on-livekit)) |
+| `install-lk.sh`, `lk.version` | `/usr/local/bin/lk` | Installs LiveKit's CLI for it, pinned by version and sha256 |
 | `aule-origin-guard.sh`, `aule-origin-guard.service` | `/etc/aule/aule-origin-guard.sh`, `/etc/systemd/system/aule-origin-guard.service` | Keeps this repository's ports behind the Cloudflare Tunnel (8090, 8092) closed to everyone but this machine, from boot; `--cloudflare` is the way back. The store's port (8080) is ufw's |
 | `aule-backup.sh` | `/etc/aule/aule-backup.sh` | Backup of the database every hour, compressed and encrypted with age, and copied to a bucket when one is set; plain `.sql.gz` while no recipients file is set ([Encrypted hourly backups](#encrypted-hourly-backups)) |
 | `install-age.sh`, `age.version` | `/usr/local/bin/age`, `age-keygen`, `age-inspect` | Installs the age release the backups use, pinned by version and sha256 ([The pinned age](#the-pinned-age)) |
@@ -56,9 +58,11 @@ It takes no argument after `agent-swap`; Compose's own options go before it. In 
 5. starts it and waits up to three minutes for it to be healthy, that is, registered with
    LiveKit. If it is not, it stops it, and the slot that ran goes on serving;
 6. stops the slot that ran, in the background: it takes no new session and stops once its
-   last one has ended. Its lines go to the system log, `journalctl -t aule-agent-swap`.
+   last one has ended. Its lines go to the system log, `journalctl -t aule-agent-swap`;
+7. while the sessions go to [the tutor on LiveKit](#the-tutor-on-livekit), gives that one the
+   commit and the settings of the slot it started.
 
-The command ends there, a minute or two after it started. `aule-compose.sh` refuses `up`,
+The command ends there, a minute or two after it started, or about five with the last step. `aule-compose.sh` refuses `up`,
 `create` and `restart` that name `agent` or `agent-b`: done in place, they would leave no
 worker for a new session until the last one in progress ends. `stop agent` drains the slot
 as the swap does, but waits for it. Of the two slots, a stopped one stays stopped through a
@@ -939,8 +943,70 @@ AULE_LIVEKIT_PROBE_URL=https://<project>/
 
 ### Using LiveKit Cloud for rooms
 
-The tutor, its speech providers, and the platform can stay on the Aule server. Set `LIVEKIT_URL` and `AULE_LIVEKIT_PUBLIC_URL` to the selected project's secure WebSocket URL and use its matching API credentials. Give the device bridge the same `LIVEKIT_URL` in its own env file. The bridge joins with the device token. Its settings reject LiveKit API credentials.
+The rooms are LiveKit Cloud's; the platform stays on the Aule server, and the tutor runs there or [on LiveKit too](#the-tutor-on-livekit). Set `LIVEKIT_URL` and `AULE_LIVEKIT_PUBLIC_URL` to the selected project's secure WebSocket URL and use its matching API credentials. Give the device bridge the same `LIVEKIT_URL` in its own env file. The bridge joins with the device token. Its settings reject LiveKit API credentials.
 
 Put `AULE_DISPATCH_KEY` (32 random bytes encoded as 64 hex characters) in `/etc/aule/dispatch.env`, readable only by the deployment account. Compose passes this separate file to the platform, its worker and the tutor agent. Keep this key independent of the LiveKit credentials. Enable background noise suppression with `AULE_KRISP_NOISE_CANCELLATION=1` on the agent. Disable Agent observability in the Cloud project before creating rooms. Aule also passes `record=False` for each agent session.
 
 Set `AULE_LIVEKIT_PROBE_URL` in the smoke command and both monitoring jobs to the HTTPS origin of the selected project. It has no default, since no LiveKit runs on the server: without it each of them reports the LiveKit check as failed. A healthy probe confirms reachability. Verify room creation, the tutor joining, two-way audio, a device connection and room closure in a synthetic session. Check the project's session insights for the absence of recordings and transcripts. Switch production between sessions. Keep the previous image digests and endpoint/credential set together for rollback.
+
+### The tutor on LiveKit
+
+The tutor can run on LiveKit Cloud's agent hosting, beside the rooms, where sessions do not
+share this server's processor and LiveKit adds machines as they come. One file says who takes
+the sessions, by its name:
+
+| In `/etc/aule/` | Who takes the sessions |
+|---|---|
+| `tutor-cloud.env` | The tutor on LiveKit. The platform and its worker read this file after the others: they ask for the agent it names and seal the sessions with its key |
+| `tutor-cloud.env.off` | The slot that runs here. The tutor on LiveKit can still be deployed and asked for its state |
+
+The slots never read it, and the one that runs goes on running: it is the way back. The two are
+one tutor, so `aule-tutor-cloud.sh deploy` gives LiveKit the commit of that slot, built there with
+the same Dockerfile and lock file, and that slot's settings. While the file is in use, `agent-swap`
+([Deploying the tutor](#deploying-the-tutor)) ends by doing it, `aule-smoke.sh` fails when the two
+run different commits, and the [watch](../watch/README.md) asks for it every five minutes.
+
+```sh
+sudo -H -u aule-admin /etc/aule/aule-tutor-cloud.sh deploy   # about three minutes
+sudo -H -u aule-admin /etc/aule/aule-tutor-cloud.sh status   # its commit, or what is wrong
+```
+
+LiveKit starts a new version beside the one before, which takes no new session and has an hour to
+end its own: a session longer than that would be cut by a deploy (none is today).
+
+**What leaves the server.** The settings the script names in `SHARED`, which LiveKit keeps
+encrypted: among them the keys of the tutor's model and of the safety gate, and no other
+provider's. `test_tutor_cloud.py` fails when the agent reads a setting that is neither given nor
+said there to stay. AssemblyAI's key stays: the voice goes through LiveKit Inference. The tutor
+there reaches the platform through `agent.meetaule.com` ([the edge](../edge/README.md#a-tutor-hosted-elsewhere)).
+
+**Setting it up**, once:
+
+1. `sudo bash infra/server/install-lk.sh`, which installs LiveKit's CLI at the version and sha256 of
+   `lk.version`, and `aule-tutor-cloud.sh` into `/etc/aule/`, as the other scripts.
+2. An agent in the project that has the rooms, made with `lk agent create`, which gives its id.
+3. `/etc/aule/tutor-cloud.env.off`, owned by root, group `aule-admin`, mode 640:
+
+   ```
+   AULE_TUTOR_CLOUD_ID=CA_…
+   AULE_AGENT_NAME=aule-tutor-cloud
+   AULE_DISPATCH_KEY=<openssl rand -hex 32: its own, not the slots'>
+   AULE_PLATFORM_KEY=<openssl rand -hex 32: the AGENT_KEY of its Worker>
+   AULE_MAX_OPEN_SESSIONS=<how many agent sessions the project's plan runs at once>
+   ```
+
+   The name is not the slots' (`aule-tutor`): under one name both would take sessions sealed for
+   the other. Past the plan's sessions, one would open and no tutor would come.
+4. `aule-tutor-cloud.sh deploy`, then a session of a team's account sent to it alone
+   (`AULE_TRIAL_AGENT_NAME` in `.env.example`).
+
+**Moving the sessions to it**, with none open, since the platform restarts:
+
+```sh
+sudo -H -u aule-admin bash -c 'umask 002; mv /etc/aule/tutor-cloud.env.off /etc/aule/tutor-cloud.env && cd /opt/aule-sw && /etc/aule/aule-compose.sh <the -f files of every command here> up -d --no-deps --no-build platform worker'
+```
+
+then `aule-smoke.sh`. **The way back** is the same line with the two names the other way round. If
+LiveKit is failing do not wait for the open sessions: they have no tutor. Compose reads after this
+file any other `env_file` that a file given with `-f` adds to the platform or its worker: if one
+sets `AULE_AGENT_NAME` or `AULE_DISPATCH_KEY`, `status` says that they ask for another tutor.

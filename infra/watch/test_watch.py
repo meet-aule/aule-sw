@@ -238,6 +238,10 @@ class WatchHarness:
                 "ENV=/etc/aule/aule.env": "ENV=" + shlex.quote(str(root / "mail.env")),
                 "BACKUP_SETTINGS=/etc/aule/backup.env": "BACKUP_SETTINGS="
                 + shlex.quote(str(root / "backup.env")),
+                "TUTOR_CLOUD=/etc/aule/tutor-cloud.env": "TUTOR_CLOUD="
+                + shlex.quote(str(root / "tutor-cloud.env")),
+                "TUTOR_CLOUD_SCRIPT=/etc/aule/aule-tutor-cloud.sh": "TUTOR_CLOUD_SCRIPT="
+                + shlex.quote(str(root / "aule-tutor-cloud.sh")),
             }
         for original, replacement in replacements.items():
             if text.count(original) != 1:
@@ -493,6 +497,44 @@ class WatchTests(unittest.TestCase):
             self.assertEqual(harness.run().returncode, 0)
             self.assertEqual(harness.state.read_text().strip(), "")
             self.assertIn("[RECUPERADO]", harness.deliveries()[-1]["subject"])
+
+    def test_the_tutor_on_livekit_is_watched_while_the_sessions_go_to_it(self) -> None:
+        name = "tutor en LiveKit (atiende las clases)"
+        with tempfile.TemporaryDirectory() as directory:
+            harness = WatchHarness(Path(directory), "aule-watch.sh")
+            script = harness.root / "aule-tutor-cloud.sh"
+            asked = harness.root / "hosted-asked"
+            answers = harness.root / "hosted-says"
+            # One line for each time it is asked: the exit code, then what it says.
+            script.write_text(
+                f'#!/bin/sh\necho "$*" >> {shlex.quote(str(asked))}\n'
+                f'line=$(sed -n "$(wc -l < {shlex.quote(str(asked))} | tr -d " ")p" {shlex.quote(str(answers))})\n'
+                'echo "${line#* }"\nexit "${line%% *}"\n'
+            )
+            script.chmod(0o755)
+            answers.write_text("1 LiveKit says: CrashLoop\n" * 2)
+            # Out of use, nothing is asked of it.
+            (harness.root / "tutor-cloud.env.off").write_text("")
+            self.assertEqual(harness.run().returncode, 0)
+            self.assertFalse(asked.exists())
+            self.assertFalse(harness.state.exists())
+            # In use and failing twice, it alerts, with the way back to the server's tutor.
+            (harness.root / "tutor-cloud.env.off").rename(harness.root / "tutor-cloud.env")
+            self.assertEqual(harness.run().returncode, 0)
+            self.assertEqual(asked.read_text(), "status\nstatus\n")
+            self.assertEqual(harness.state.read_text().strip(), name)
+            [alert] = harness.deliveries()
+            self.assertEqual(alert["subject"], f"Aule [ALERTA] [watch-test]: {name}")
+            self.assertIn(f"- {name}: aule-tutor-cloud.sh status: LiveKit says: CrashLoop", alert["body"])
+            self.assertIn("tutor-cloud.env.off", alert["body"])
+            self.assertIn("up -d --no-deps --no-build platform worker", alert["body"])
+            # One failure and then an answer is no failure, and here the end of this one.
+            asked.unlink()
+            answers.write_text("1 LiveKit does not say how it is\n0 commit d214578bfd4a\n")
+            harness.settings["now"] = 1_800_000_300
+            self.assertEqual(harness.run().returncode, 0)
+            self.assertEqual(harness.state.read_text().strip(), "")
+            self.assertEqual(harness.deliveries()[1]["subject"], "Aule [RECUPERADO] [watch-test]")
 
     def test_restore_failure_staleness_and_recovery(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

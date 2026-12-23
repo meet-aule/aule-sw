@@ -4,6 +4,7 @@ code each one deploys takes the analytics cookies out the same way, and the
 team's console is reached only at its own address."""
 
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -345,6 +346,20 @@ class AgentEdgeTests(unittest.TestCase):
         self.assertEqual(source.count("127.0.0.1"), 1)
         self.assertEqual(source.count(".fetch(forwarded("), 1)
         self.assertNotIn("globalThis.fetch", source)
+
+    def test_it_lets_through_every_address_of_the_agent_api_and_no_other(self) -> None:
+        # One the platform gains and the Worker lacks works for the server's tutor alone.
+        root = HERE.parents[1]
+        router = (root / "apps/platform/src/http.rs").read_text()
+        served = {
+            path: method.upper()
+            for path, method in re.findall(r'\.route\(\s*"(/v1/agent/[^"]+)",\s*(get|post)\(', router)
+        }
+        self.assertEqual(len(served), router.count('"/v1/agent/'))
+        source = (HERE / "src/agent.ts").read_text()
+        [listed] = re.findall(r"\n  \.\.\.\[([^\]]+)\]\.map\(", source)
+        passed = {f"/v1/agent/session/{path}": "POST" for path in re.findall(r'"([^"]+)"', listed)}
+        self.assertEqual({"/v1/agent/session": "GET", **passed}, served)
 
 
 if __name__ == "__main__":

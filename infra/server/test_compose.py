@@ -356,6 +356,34 @@ class TutorSlotsComposeTests(unittest.TestCase):
                 slot.pop("environment", None)
         self.assertEqual(agent, agent_b)
 
+    def test_the_file_of_the_tutor_on_livekit_changes_who_is_asked_for_and_no_slot(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            files = {}
+            for name, text in (
+                ("AULE_ENV_FILE", "AULE_AGENT_NAME=aule-tutor\nAULE_MAX_OPEN_SESSIONS=100\n"),
+                ("AULE_DISPATCH_ENV_FILE", "AULE_DISPATCH_KEY=the-slots\n"),
+                ("AULE_TUTOR_CLOUD_ENV_FILE", "AULE_AGENT_NAME=aule-tutor-cloud\nAULE_DISPATCH_KEY=its-own\nAULE_MAX_OPEN_SESSIONS=50\n"),
+            ):
+                files[name] = str(Path(folder) / name)
+                Path(files[name]).write_text(text)
+            for hosted in (True, False):
+                given = files if hosted else {name: path for name, path in files.items() if "CLOUD" not in name}
+                result = subprocess.run(
+                    ["docker", "compose", "--project-name", "aule-sw", "--env-file", os.devnull]
+                    + ["--file", str(ROOT / "compose.yaml"), "config", "--format", "json"],
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                    env=clean_env(AULE_IMAGE_TAG="0123456789ab", **given),
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                services = json.loads(result.stdout)["services"]
+                own, slots = ("aule-tutor-cloud", "its-own", "50"), ("aule-tutor", "the-slots", "100")
+                for name in ("platform", "worker", "agent", "agent-b"):
+                    env = services[name]["environment"]
+                    seen = tuple(env[key] for key in ("AULE_AGENT_NAME", "AULE_DISPATCH_KEY", "AULE_MAX_OPEN_SESSIONS"))
+                    self.assertEqual(seen, own if hosted and "agent" not in name else slots, (name, hosted))
+
 
 # What `docker` answers the wrapper's swap, from state.json; every call is kept in calls.jsonl.
 # With SWAP_REAL_DOCKER set, `compose config` is Compose's own.
@@ -405,7 +433,8 @@ class SwapHarness(unittest.TestCase):
     checkout: Path | None = None
 
     def setUp(self) -> None:
-        folder = tempfile.TemporaryDirectory()
+        # A drain can still be writing its line here when the test ends.
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
         self.etc, bin_dir = self.root / "etc", self.root / "bin"
@@ -546,6 +575,32 @@ class AgentSwapTests(SwapHarness):
         self.assertIn("agent was not stopped", result.stderr)
         time.sleep(0.5)
         self.assertFalse([call for call in self.calls() if "stop" in call])
+
+    def test_the_tutor_on_livekit_follows_the_slot_while_the_sessions_go_to_it(self) -> None:
+        script = self.etc / "aule-tutor-cloud.sh"
+        script.write_text('#!/bin/sh\necho "$* with $AULE_TUTOR_CLOUD_ENV_FILE" >> "$SWAP_TEST_ROOT/hosted"\nexit "${HOSTED_CODE:-0}"\n')
+        script.chmod(0o755)
+        asked = self.root / "hosted"
+        self.state = {"running": ["agent"]}
+        # Out of use, it is deployed by hand when someone wants it.
+        (self.etc / "tutor-cloud.env.off").write_text("")
+        self.assertEqual(self.swap().returncode, 0)
+        self.assertFalse(asked.exists())
+        (self.etc / "tutor-cloud.env.off").rename(self.etc / "tutor-cloud.env")
+        for code in (0, 1):
+            (self.root / "running.json").unlink()
+            asked.unlink(missing_ok=True)
+            result = self.swap(HOSTED_CODE=str(code))
+            # A version LiveKit does not take fails the swap, and the slot before it still stops.
+            self.assertEqual(result.returncode, code, result.stderr)
+            self.assertIn("agent takes no new session", result.stdout)
+            self.assertEqual(asked.read_text(), f"deploy with {self.etc}/tutor-cloud.env\n")
+        # A slot that does not start leaves the one on LiveKit as it is.
+        asked.unlink()
+        (self.root / "running.json").unlink()
+        self.state["up"] = 1
+        self.assertEqual(self.swap().returncode, 1)
+        self.assertFalse(asked.exists())
 
     def test_it_takes_no_argument_after_it(self) -> None:
         (self.root / "state.json").write_text("{}")
