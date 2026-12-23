@@ -423,6 +423,9 @@ html[data-screen="session"] body {
   transform: translateX(-50%);
 }
 
+/* The hint waits while the tools are open: it would cover their drawings. */
+.whiteboard[data-tools] .session-notice .talk-coach { visibility: hidden; }
+
 /* Leave the polite status mounted without reserving space when it has nothing to say. */
 .talk-coach:empty {
   position: absolute;

@@ -464,6 +464,12 @@ export default {
 
   editor: {
     title: "Settings for {name}",
+    classes: "Their lessons",
+    classes_about: "Subjects, likes and how Aule speaks",
+    memory: "Memory",
+    memory_about: "What Aule remembers and what we keep",
+    restart: "Start over",
+    restart_about: "Get to know each other again, erase what was learned or remove the student",
     name_label: "Their name or nickname",
     relationship: "What are you to {name}?",
     prefer_not: "I would rather not say",
@@ -655,6 +661,7 @@ export default {
     details_next: "Continue",
     a05_title: "Before we start",
     mic_title: "Shall we talk?",
+    pet_step: "1 of 2",
     mic_step: "2 of 2",
     mic_activate: "Enable microphone",
     mic_intro: "When your browser asks to use your microphone, choose “Allow”.",

@@ -507,6 +507,13 @@ export default {
   // A student's settings (students.js).
   editor: {
     title: "Configurar a {name}",
+    // The folded parts, each with the line that says what is inside.
+    classes: "Sus clases",
+    classes_about: "Asignaturas, gustos y cómo le habla Aule",
+    memory: "Memoria",
+    memory_about: "Lo que Aule recuerda y lo que guardamos",
+    restart: "Empezar de nuevo",
+    restart_about: "Volver a conocerse, borrar lo aprendido o quitar al alumno",
     name_label: "Su nombre o apodo",
     relationship: "¿Qué eres de {name}?",
     prefer_not: "Prefiero no decirlo",
@@ -719,6 +726,7 @@ export default {
     // A05 in steps (D61): the second's title and the third's, and «Seguir» from one to the next.
     // The microphone's step teaches the session's way to talk (AUL-59, D66).
     mic_title: "¿Hablamos?",
+    pet_step: "1 de 2",
     mic_step: "2 de 2",
     mic_activate: "Activar micrófono",
     mic_intro: "Cuando el navegador te pida acceso al micrófono, elige «Permitir».",

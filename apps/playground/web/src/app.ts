@@ -3213,6 +3213,7 @@ function showLobbyStep(step: LobbyStep) {
   $("pets").hidden = step !== "pet";
   $("lobby-check").hidden = step !== "mic";
   $("lobby-next").hidden = step !== "pet";
+  writeWords($("mic-progress"), step === "pet" ? "pet_step" : "mic_step");
   if (step === "mic") {
     checkLine = null;
     showCheck();
@@ -3279,7 +3280,6 @@ function openLobby() {
   writeWords($("lobby-teach"), sessionRequest()?.experiment === "call" ? "hold_call" : finger ? "hold_touch" : "hold_key");
   writeWords($("lobby-back"), "back");
   writeWords($("lobby-next"), "lobby_next");
-  writeWords($("mic-progress"), "mic_step");
   writeWords($("mic-activate-label"), "mic_activate");
   checkLine = null;
   showLobbyStep("pet");
