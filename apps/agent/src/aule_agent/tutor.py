@@ -3246,14 +3246,35 @@ class Tutor(Agent):
         if self._first_session or self._experiment is not None or turn.guidance is not None:
             # Only an authorized aside reaches here. No lesson checks can
             # evaluate the answer or add a tool result to the conversation. An
-            # experiment has none: its script says what is right.
+            # experiment has no exercise to check either, at most sums.
             turn.passed = True
+            if self._experiment is not None and self._experiment.verifies:
+                self._verify_aloud(turn, words)
             return []
         checked = await self._check_after_the_gates(turn, words)
         checked += await self._answered_on_the_board(turn)
         if not checked and not scripted:
             await self._read_practice_help(turn)
         return checked
+
+    def _verify_aloud(self, turn: _Turn, words: str) -> None:
+        """The sums the student says, verified in code (``claims``): a wrong one
+        is told for this reply alone. A right one is not, since it may be one
+        step of their homework: told that 4 × 5 = 20 is right, the model took
+        20 soles as the price of five things at 4.20. Nothing goes to the
+        platform."""
+        with contextlib.suppress(Exception):
+            facts = claims.check(
+                words,
+                *self._work_at_hand(),
+                self._language,
+                last=self._said_since_the_student(),
+            ).facts
+            wrong = [fact for fact in facts if not fact.right]
+            if wrong:
+                turn.practice_note = claims.told(wrong)
+                # That it happened only: never the words, the operation or its result.
+                logger.info("a wrong sum was told to the tutor")
 
     async def _read_practice_help(self, turn: _Turn) -> None:
         """Offer a cue to this reply only, outside the checker's lock."""

@@ -582,6 +582,7 @@ async def entrypoint(ctx: JobContext) -> None:
     experiment = experiment_of(fields.get("experiment")) if linked else None
     if first_session or experiment is not None:
         progressive_board = False
+    push_to_talk = settings.push_to_talk and not (experiment and experiment.open_microphone)
     camera = Camera(ctx.room)
     photos = Photos(ctx.room)
 
@@ -747,7 +748,7 @@ async def entrypoint(ctx: JobContext) -> None:
         vad=ctx.proc.userdata["vad"],
         # Push-to-talk: the talk button commits each turn (see ``push_to_talk``
         # below), so the VAD must not end a turn on its own.
-        turn_handling=PUSH_TO_TALK_TURNS if settings.push_to_talk else TURNS,
+        turn_handling=PUSH_TO_TALK_TURNS if push_to_talk else TURNS,
         stt_context_options=HEARING_CONTEXT,
     )
     session.on(
@@ -1138,7 +1139,7 @@ async def entrypoint(ctx: JobContext) -> None:
 
         ctx.room.local_participant.register_rpc_method(board_answers.RPC, board_answer)
         await ctx.room.local_participant.set_attributes({board.RPC: "1"})
-    if settings.push_to_talk:
+    if push_to_talk:
         await enable_push_to_talk(
             ctx,
             session,
