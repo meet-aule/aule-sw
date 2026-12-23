@@ -170,6 +170,17 @@ struct Signal {
     discomfort: bool,
     #[serde(default)]
     skipped: bool,
+    /// A fingerprint of an answer that was not understood, never its words: zero otherwise.
+    #[serde(default)]
+    said: u64,
+}
+
+/// Tells two answers apart without keeping what was said (FNV-1a, never zero).
+fn fingerprint(text: &str) -> u64 {
+    let hash = text
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    hash.max(1)
 }
 
 /// The most questions the model asks about a student's stories in a meeting.
@@ -1425,9 +1436,14 @@ impl Dialogue {
     }
 
     pub fn remember_signal(&mut self, text: &str, kind: &str) {
+        // The same words again are one answer that was not understood, said
+        // twice by a student who means it: no sign of one who is not followed.
+        let said = if kind == "no_claro" { fingerprint(text) } else { 0 };
+        let again = said != 0 && self.recent.last().is_some_and(|s| s.said == said);
         self.recent.push(Signal {
             words: if matches!(kind, "paso" | "no_sabe") { 0 } else { text.split_whitespace().count() },
-            unclear: kind == "no_claro",
+            unclear: kind == "no_claro" && !again,
+            said,
             why: kind == "por_que",
             discomfort: kind == "incomodo",
             skipped: matches!(kind, "paso" | "no_sabe"),
@@ -2241,6 +2257,23 @@ mod tests {
         for said in ["¿te gusta mi perro? Se llama Max", "tengo un perro. Mi amigo se llama Luis"] {
             assert_eq!(screened(said, Some(&pets), &common).1, None, "{said}");
         }
+    }
+
+    #[test]
+    fn the_same_answer_not_understood_twice_is_one_answer() {
+        // An invented misspelling, said again when the question is asked again.
+        let mut insists = Dialogue::default();
+        insists.remember_signal("jirrafas", "no_claro");
+        insists.remember_signal("jirrafas", "no_claro");
+        assert!(!insists.signal("inquieto") && !insists.short);
+        // A third answer in other words that is not understood either is a second one.
+        insists.remember_signal("un elefante azul", "no_claro");
+        assert!(insists.signal("inquieto") && insists.short);
+        // Two different answers that are not understood shorten the interview, as before.
+        let mut lost = Dialogue::default();
+        lost.remember_signal("blablabla", "no_claro");
+        lost.remember_signal("jijiji", "no_claro");
+        assert!(lost.signal("inquieto") && lost.short);
     }
 
     #[test]
