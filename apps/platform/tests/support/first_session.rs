@@ -1271,6 +1271,34 @@ async fn a_pet_named_in_passing_is_said_back_with_the_question_about_it(pool: Pg
     finish(&pupil).await;
 }
 
+/// The talk about classes asks first what is hard, and any answer may tell it.
+fn hard_in_passing(file: &str, doc: &mut Value) {
+    if file != "t1.json" {
+        return;
+    }
+    let fern = json!({"id":"fern","dice":"fern","significa":"fern","palabras":["helecho"],
+        "palabras_indirectas":["me cuesta el helecho"]});
+    doc["casillas"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"hard","tipo":"opcion","indirecta":true,"valores":[fern]}));
+    doc["nodos"].as_array_mut().unwrap().push(json!({"id":"hard","llena":"hard","prioridad":0,
+        "cuando":{"casilla":"hard","estado":"desconocida"},"pregunta":lines("hard?")}));
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_is_told_of_the_classes_while_getting_to_know_each_other_is_not_asked_again(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, hard_in_passing).await;
+    let (pupil, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("stone?"), "{opening}");
+    let said = said_in(&pupil.says(json!({"said":"cuarzo, y me cuesta el helecho"})).await);
+    assert!(said.ends_with("tile?") && !said.contains("hard?"), "{said}");
+    let kept =
+        "select count(*) from session_engine_inputs where input->'slots'->'hard' = '[\"fern\"]'::jsonb";
+    assert_eq!(app.count(kept).await, 1);
+    finish(&pupil).await;
+}
+
 /// `pet_play`, where the pet told of in passing is asked about at once: its
 /// kind names the question of its name, and its name the question that names it.
 fn pet_thread(file: &str, doc: &mut Value) {

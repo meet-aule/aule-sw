@@ -1513,6 +1513,20 @@ impl Dialogue {
         }
     }
 
+    /// What an answer tells in passing of the talk that comes `later`
+    /// (its `indirecta` slots): kept, so that talk does not ask for it.
+    pub fn told_ahead(&mut self, later: &Tree, raw: &str, common: &Common) {
+        let text = &readable(raw);
+        for slot in later.casillas.iter().filter(|slot| slot.indirecta && slot.tipo != Kind::Nombre) {
+            if !self.slots.contains_key(&slot.id) {
+                let values = slot.by_words(text, true, common);
+                if !values.is_empty() {
+                    self.slots.insert(slot.id.clone(), values);
+                }
+            }
+        }
+    }
+
     pub fn spoken(&self, slot: &Slot) -> Vec<String> {
         if slot.tipo == Kind::Nombre {
             return self.pet().map(str::to_string).into_iter().collect();

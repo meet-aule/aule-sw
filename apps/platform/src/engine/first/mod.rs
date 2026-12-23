@@ -1394,6 +1394,9 @@ impl<'a> Runner<'a> {
         }
         let known = self.dialogue.slots.clone();
         self.dialogue.other_slots(tree, node, asked, raw, common);
+        if self.progress.phase == Phase::Rapport {
+            self.dialogue.told_ahead(&self.program.t1, raw, common);
+        }
         let besides = if asked { node.llena.as_str() } else { "" };
         let ack = match self.dialogue.learned(tree, &known, besides).and_then(|v| v.eco.as_ref()) {
             Some(lines) => lines,
@@ -1540,6 +1543,11 @@ impl<'a> Runner<'a> {
         let known = self.dialogue.slots.clone();
         if !matches!(key.as_str(), "paso" | "no_sabe") {
             self.dialogue.other_slots(tree, node, true, raw, common);
+            // While getting to know each other, also what the talk about
+            // their classes will ask.
+            if self.progress.phase == Phase::Rapport {
+                self.dialogue.told_ahead(&self.program.t1, raw, common);
+            }
         }
         let passing = self.dialogue.learned(tree, &known, &node.llena).and_then(|v| v.eco.as_ref());
         if key == "no_claro" && story {
