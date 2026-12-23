@@ -184,6 +184,20 @@ async def test_a_meeting_goes_on_when_the_gate_is_unsure_twice(
     assert world.platform.unheard == [True]
 
 
+def test_the_model_that_acknowledges_is_given_what_was_told_and_never_what_was_asked():
+    for said, told in (
+        ("Dibujo gatos. ¿Tú sabes dibujar?", "Dibujo gatos"),
+        ("me gusta nadar, sabes? los sábados", "me gusta nadar. los sábados"),
+        ("¿y tú? yo juego vóley en el recreo", "yo juego vóley en el recreo"),
+        (
+            "armo pistas con cajas!\ny les pongo un puente",
+            "armo pistas con cajas. y les pongo un puente",
+        ),
+        ("¿cuándo empezamos?", ""),
+    ):
+        assert interview.told(said) == told, said
+
+
 def test_a_bridge_is_one_sentence_about_what_was_said():
     heard = "mi hámster corre en su rueda toda la noche"
     said = "¡Toda la noche en su rueda, qué energía!"
@@ -195,8 +209,12 @@ def test_a_bridge_is_one_sentence_about_what_was_said():
         "¡Una rueda! ¿De qué color es?",
         "Corre mucho. Es de noche. Tiene una rueda.",
         "rueda " * 30,
+        "Tu hámster corre, y las restas con ceros confunden a mucha gente.",
     ):
         assert interview.bridge(bad, heard) == "", bad
+    assert (
+        interview.bridge("¡Toda la noche en su rueda! 🐹", heard) == "¡Toda la noche en su rueda!"
+    )
 
 
 @pytest.mark.parametrize(
@@ -206,6 +224,9 @@ def test_a_bridge_is_one_sentence_about_what_was_said():
         ("What made it wobble, and how did you fix it? What color was it?", "What made it wobble?"),
         ("¿Qué había adentro? ¿Era redondo?", "¿Qué había adentro?"),
         ("¿Cómo repartiste las fichas, cuántas recibió cada uno?", "¿Cómo repartiste las fichas?"),
+        # What comes before the comma asks nothing by itself: the question is one.
+        ("¿Y con las fichas, qué armas primero?", "¿Y con las fichas, qué armas primero?"),
+        ("And on the ship, what would you take?", "And on the ship, what would you take?"),
     ],
 )
 def test_the_followup_asks_for_one_thing(spoken: str, expected: str):
@@ -218,6 +239,14 @@ def test_a_followup_about_something_only_the_examples_have_is_not_asked():
     asked = "¿Qué le preguntarías a tu perrita?"
     assert interview.followup(asked, "Synthetic fallback?", "Quiero volar") == "Synthetic fallback?"
     assert interview.followup(asked, "Synthetic fallback?", "Mi perrita ladra") == asked
+
+
+def test_a_followup_with_a_number_the_student_did_not_say_is_not_asked():
+    fallback = "Synthetic fallback?"
+    sum_asked = "¿Cuántos bloques necesitas para una casa de 4 por 4?"
+    assert interview.followup(sum_asked, fallback, "Armo casas con bloques") == fallback
+    theirs = "¿Y qué hiciste con las 3 fichas que sobraron?"
+    assert interview.followup(theirs, fallback, "Me sobraron 3 fichas") == theirs
 
 
 @pytest.mark.parametrize("language", ["es", "en"])
