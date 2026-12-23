@@ -79,7 +79,7 @@ import { reportOf } from "./ai-report.ts";
 import { CLIPS } from "../web/src/contracts/voice.ts";
 import { languageNamed } from "../web/src/i18n.ts";
 import { matchesPractice } from "../web/src/practice-intent.ts";
-import { readWords, saveWords, speechPass, wordsFrom } from "./family-words.ts";
+import { hearing, readWords, saveWords, speechPass, wordsFrom } from "./family-words.ts";
 import { SPEECH_URL } from "../web/src/contracts/family-words.ts";
 import { readBoardMaps } from "./board-maps.ts";
 import { readTeachingContent } from "./teaching-content.ts";
@@ -389,6 +389,7 @@ export function createPlayground(
   const limiter = new GuessLimiter();
   // By student, and only of a family that was signed in: one entry each, gone with a restart.
   const spoken = new Map<string, GuessLimiter>();
+  const family = hearing(settings.assemblyaiApiKey);
   // Wrong capture codes, counted apart from wrong access codes: neither locks the other out.
   const captureGuesses = new GuessLimiter();
   const clientName = clientNamer(settings);
@@ -710,11 +711,13 @@ export function createPlayground(
       }
       // What the family tells Aule: read without answers in the body, kept with the three of them.
       if (path === "/api/student/words") {
-        const voice = settings.assemblyaiApiKey !== "";
-        if (body.about === undefined) return json(response, 200, { ...(await readWords(settings, token, id)), voice });
+        if (body.about === undefined) {
+          const [words, voice] = await Promise.all([readWords(settings, token, id), family.hears()]);
+          return json(response, 200, { ...words, voice });
+        }
         const words = wordsFrom(body);
         if (!words) return json(response, 400, { error: "bad_request" });
-        return json(response, 200, { ...(await saveWords(settings, token, id, words)), voice });
+        return json(response, 200, { ...(await saveWords(settings, token, id, words)), voice: await family.hears() });
       }
       if (path === "/api/student/hear") {
         if (!settings.assemblyaiApiKey) return json(response, 404, { error: "not_found" });
@@ -727,6 +730,7 @@ export function createPlayground(
         try {
           return json(response, 200, { token: await speechPass(settings.assemblyaiApiKey) });
         } catch {
+          family.refused();
           return json(response, 502, { error: "speech" });
         }
       }

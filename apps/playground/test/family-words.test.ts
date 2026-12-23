@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import { after, before, beforeEach, test } from "node:test";
 
 import { readSettings } from "../src/config.ts";
+import { hearing } from "../src/family-words.ts";
 import { createPlayground } from "../src/server.ts";
 import { pcm } from "../web/src/pcm.ts";
 import { COMPLETE } from "./fixtures.ts";
@@ -112,6 +113,28 @@ test("a provider that fails says nothing of its own, and an hour has its limit",
   for (let i = 0; i < 31; i++) statuses.push((await post("hear", { student_id: OWN })).status);
   assert.equal(statuses.at(-1), 429);
   assert.ok(asked.length <= 30);
+});
+
+test("the microphone is offered only while the provider gives passes, asked again after a while", async () => {
+  let clock = 0;
+  const family = hearing("synthetic-key", () => clock);
+  assert.deepEqual(await Promise.all([family.hears(), family.hears()]), [true, true]);
+  assert.equal(asked.length, 1, "asked once for both");
+  // Without balance it refuses: known at the next question, and asked again within a minute or so.
+  provider = () => new Response("SECRET", { status: 401 });
+  clock += 5 * 60_000;
+  assert.equal(await family.hears(), false);
+  clock += 59_000;
+  assert.equal(await family.hears(), false);
+  assert.equal(asked.length, 2);
+  provider = () => Response.json({ token: "one-answer" });
+  clock += 2_000;
+  assert.equal(await family.hears(), true);
+  // An answer that got no pass says so for the next family.
+  family.refused();
+  assert.equal(await family.hears(), false);
+  assert.equal(await hearing("").hears(), false);
+  assert.equal(asked.length, 3);
 });
 
 test("speech is sent at a rate a phone's connection carries, without clipping round", () => {
