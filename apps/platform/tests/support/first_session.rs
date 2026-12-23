@@ -40,7 +40,7 @@ fn fixture(mut change: impl FnMut(&str, &mut Value)) -> Result<Program, String> 
     let clock = json!({"rapport":{"referencia":8,"tope":9},"t1":{"referencia":4,"tope":5},
         "t2":{"tope":21},"sesion":{"tope":40},"items_por_competencia":4});
     let summary = json!({"inicio":"First", "seguimiento":"Later", "nivel":"{competencia} at {nivel}",
-        "pendiente":"Incomplete", "siguiente":"Next"});
+        "pendiente":"Incomplete", "siguiente":"Next", "sin_retos":"None yet"});
     write(
         "programa.json",
         json!({
@@ -776,6 +776,20 @@ async fn asking_twice_for_the_challenges_ends_the_rapport(pool: PgPool) {
     assert_eq!(said_in(&says("iniciar").await), "rapport_a_t1 | tile?");
     assert_eq!(pupil.step().await["stage"], "t1");
     finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_meeting_closed_before_any_challenge_tells_the_family_of_no_results(pool: PgPool) {
+    let (app, child) = setup(pool, false).await;
+    let (pupil, _) = start(&app, &child).await;
+    assert_eq!(pupil.says(json!({"said":"terminar"})).await["closed"], true);
+    finish(&pupil).await;
+    // No "these results give a starting point" where there are none.
+    let told: String = sqlx::query_scalar("select guardian_summary from session_reviews")
+        .fetch_one(&app.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(told, "First None yet");
 }
 
 #[sqlx::test(migrations = false)]
