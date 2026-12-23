@@ -768,4 +768,10 @@ test("the team's experiments go straight to the lobby, and no other family sees 
   await expect(page.locator(".experiments + #student-list")).toBeVisible();
   await page.getByRole("button", { name: /Enséñale a Aule/ }).click();
   await expect(page.locator("html")).toHaveAttribute("data-screen", "a05");
+  // How to talk, told before it starts: the call is the one without a button to hold.
+  await expect(page.locator("#lobby-teach")).toHaveText(/Mantén pulsada|Suelta el botón/);
+  await page.goto("./?lang=es");
+  await page.getByRole("button", { name: /Como por teléfono/ }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-screen", "a05");
+  await expect(page.locator("#lobby-teach")).toHaveText("El botón es solo para probar: en la llamada, el micrófono queda abierto.");
 });

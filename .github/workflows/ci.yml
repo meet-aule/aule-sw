@@ -52,11 +52,25 @@ jobs:
       - run: pnpm test
 
   browsers:
-    name: Playground in Chromium, Firefox and WebKit
+    name: Playground in ${{ matrix.browsers }}
     runs-on: ubuntu-latest
-    # The five profiles take 13 to 15 minutes of a runner now: under a limit of 15 a slow runner
-    # cancelled the job with every test passing so far.
+    # The five profiles of playwright.config.ts, in three parts at once. Together they took a runner
+    # 16 to 25 minutes, and under a limit of 25 a slow one cancelled the job with every test passing
+    # so far (2026-12-23). Chromium's part is the longest, about 12: what runs only once runs there.
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - browsers: Chromium
+            projects: --project=chromium
+            part: chromium
+          - browsers: Firefox and WebKit
+            projects: --project=firefox --project=webkit
+            part: desktop
+          - browsers: WebKit on a phone and a tablet
+            projects: --project=iphone --project=ipad
+            part: touch
     defaults:
       run:
         working-directory: apps/playground
@@ -78,18 +92,19 @@ jobs:
       # The system libraries are installed every time; the browsers only when not cached.
       - run: bash ../../scripts/prepare-test-content.sh --guides
       - run: npx playwright install --with-deps chromium firefox webkit
-      - run: pnpm test:browser
+      - run: pnpm test:browser ${{ matrix.projects }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ failure() }}
         with:
-          name: playwright-traces
+          name: playwright-traces-${{ matrix.part }}
           path: apps/playground/test-results/
           retention-days: 7
 
   agent:
     name: Agent (Python)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Its tests take nine minutes and a half.
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: apps/agent

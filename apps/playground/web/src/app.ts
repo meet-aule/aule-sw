@@ -3273,8 +3273,10 @@ function openLobby() {
   // A05's words, in the student's language; nothing of the last showing's.
   showPets();
   writeWords($("lobby-talk-label"), "talk_hold");
-  // The space bar where there is a keyboard, the button where a finger is all there is.
-  writeWords($("lobby-teach"), matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches ? "hold_touch" : "hold_key");
+  // The space bar where there is a keyboard, the button where a finger is all there is. The team's call has
+  // neither: its microphone stays open.
+  const finger = matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches;
+  writeWords($("lobby-teach"), sessionRequest()?.experiment === "call" ? "hold_call" : finger ? "hold_touch" : "hold_key");
   writeWords($("lobby-back"), "back");
   writeWords($("lobby-next"), "lobby_next");
   writeWords($("mic-progress"), "mic_step");
