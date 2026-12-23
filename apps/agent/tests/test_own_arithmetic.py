@@ -491,6 +491,29 @@ def test_a_number_that_counts_something_else_is_left_unjudged(words):
 
 
 @pytest.mark.parametrize(
+    "words",
+    [
+        # All right, and "8 + 5 = 17", "5 + 1 = 11" or "40 ÷ 2 = 30" would not be.
+        "tenía 20 soles menos 8 más 5 son 17",
+        "tenía 20 soles, menos 8 más 5 son 17 soles",
+        "corrí 2 vueltas por 5 más 1 me sale 11 vueltas",
+        "100 soles menos 40 entre 2 me da 30",
+    ],
+)
+def test_the_end_of_a_longer_operation_is_not_called_wrong(words):
+    assert facts(words) == []
+    # What comes before a colon or a mark is no part of it.
+    assert facts("Cuyes: 5 por 4 son 21 patas. Es más, 3 por 2 son 7") == [
+        ("5 × 4", "21", False),
+        ("3 × 2", "7", False),
+    ]
+    assert facts("4 por 4 son 16 patas más 6 por 2 son 12") == [
+        ("4 × 4", "16", True),
+        ("6 × 2", "12", True),
+    ]
+
+
+@pytest.mark.parametrize(
     "changed",
     [
         "14 patas, no, 12 patas",

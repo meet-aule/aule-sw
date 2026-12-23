@@ -99,6 +99,9 @@ _ITEM = re.compile(
     re.IGNORECASE,
 )
 _PIECE = re.compile(rf"{_NUMBER}|{_WORD_SIGN}|\S", re.IGNORECASE)
+# An operation right after a sign is the end of a longer one: "20 soles menos 8
+# más 5 son 17". Not after ":", which also opens what is said next.
+_SIGN_BEFORE = re.compile(rf"(?:[+*×·÷]|\b(?:{_WORD_SIGN}))\s*$", re.IGNORECASE)
 _NUMBERS = re.compile(_NUMBER)
 _NUMBER_ALONE = re.compile(r"-?(?:\d+/\d+|\d+(?:[.,]\d+)?)")
 # What stands between an operation and the result given for it, and nothing
@@ -493,6 +496,7 @@ def check(
             said, right = result.first, True
         if right or (
             not _unjudged(operation, result)
+            and not _SIGN_BEFORE.search(words, 0, operation.start)
             and (_ends_there(words, result.end) or _slip(words, operation, result))
             and not _changed_in_words(words, result.end, language)
         ):
