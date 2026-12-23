@@ -109,7 +109,7 @@ const sessionsOf = new Map<string, SessionFacts[]>();
  * Each student's latest sessions under their row (D35): when, how long, what
  * for, the exercises, the breaks and an unusual ending, never what was said;
  * and «Ver resúmenes» to a separate screen with an empty state while the
- * review has written none yet (D43). The facts are asked for together, and
+ * review has written none yet (D43). The facts are asked for a few at a time, and
  * drawn while the home still shows that row; a read that fails leaves the row
  * as it is.
  */
@@ -118,13 +118,18 @@ let homeVisit = 0;
 let studyChoice = 0;
 function drawSessions() {
   const visit = homeVisit;
-  for (const student of getAccount().students ?? []) {
-    call("api/student/sessions", { student_id: student.id }).then(answer => {
+  // A few at a time, in the order of the rows: an account can hold hundreds of students.
+  const queue = (getAccount().students ?? []).values();
+  const read = async () => {
+    for (const student of queue) {
+      const answer = await call("api/student/sessions", { student_id: student.id }).catch(() => null);
       if (visit !== homeVisit || current() !== "home") return;
+      if (!answer) continue;
       sessionsOf.set(student.id, answer.sessions ?? []);
       familyHome.set({ sessions: new Map(sessionsOf) });
-    }).catch(() => {});
-  }
+    }
+  };
+  for (let reader = 0; reader < 4; reader++) void read();
 }
 
 onHide("home", () => {

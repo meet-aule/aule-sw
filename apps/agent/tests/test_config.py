@@ -51,6 +51,22 @@ def test_only_primary_sessions_inherit_the_platform_limit_when_the_worker_has_no
     )
 
 
+@pytest.mark.parametrize(
+    ("key", "url", "problem"),
+    [
+        ("short", "https://agent.example", "AULE_PLATFORM_KEY must contain 32 bytes in hex"),
+        ("ab" * 32, "http://127.0.0.1:8091", "AULE_PLATFORM_KEY requires an https"),
+        ("ab" * 32, "", "AULE_PLATFORM_KEY requires an https"),
+    ],
+)
+def test_the_edges_key_goes_only_over_https(key, url, problem):
+    with pytest.raises(ConfigError, match=problem):
+        Settings.from_env({**COMPLETE, "AULE_PLATFORM_KEY": key, "AULE_PLATFORM_URL": url})
+    Settings.from_env(
+        {**COMPLETE, "AULE_PLATFORM_KEY": "ab" * 32, "AULE_PLATFORM_URL": "https://agent.example"}
+    )
+
+
 def test_reports_every_problem_at_once():
     with pytest.raises(ConfigError) as error:
         Settings.from_env(

@@ -57,6 +57,7 @@ class EdgeLogsTests(unittest.TestCase):
             names,
             [
                 "wrangler.admin.jsonc",
+                "wrangler.agent.jsonc",
                 "wrangler.device.jsonc",
                 "wrangler.ota.jsonc",
                 "wrangler.playground.jsonc",
@@ -78,7 +79,12 @@ class EdgeCookiesTests(unittest.TestCase):
         definition = "\nfunction stripAnalyticsCookies("
         functions = set()
         for path in sorted(HERE.glob("wrangler.*.jsonc")):
-            if path.name in ("wrangler.ota.jsonc", "wrangler.device.jsonc"):
+            if path.name in (
+                "wrangler.ota.jsonc",
+                "wrangler.device.jsonc",
+                "wrangler.agent.jsonc",
+            ):
+                # The agent's Worker names the headers it forwards, and no cookie.
                 # OTA never forwards incoming headers at all; a device has no
                 # cookies, so the devices' Worker drops them all (DeviceEdgeTests).
                 continue
@@ -321,6 +327,24 @@ class DeviceEdgeTests(unittest.TestCase):
         self.assertIn('secured.headers.set("Cache-Control", "no-store");', function)
         self.assertIn("if (response.status === 101) return response;", function)
         self.assertIn('if (url.protocol !== "https:") return uncached(answer(426', self.source)
+
+
+class AgentEdgeTests(unittest.TestCase):
+    """The hosted tutor's Worker; apps/playground/test/agent-edge.test.ts runs it."""
+
+    def test_it_reaches_only_the_platform_and_only_through_the_tunnel(self) -> None:
+        settings = config("wrangler.agent.jsonc")
+        self.assertIs(settings["workers_dev"], False)
+        self.assertIs(settings["preview_urls"], False)
+        self.assertEqual(
+            settings["routes"], [{"pattern": "agent.meetaule.com", "custom_domain": True}]
+        )
+        platform = config("wrangler.device.jsonc")["vpc_services"][0]
+        self.assertEqual(settings["vpc_services"], [platform])
+        source = (HERE / settings["main"]).read_text()
+        self.assertEqual(source.count("127.0.0.1"), 1)
+        self.assertEqual(source.count(".fetch(forwarded("), 1)
+        self.assertNotIn("globalThis.fetch", source)
 
 
 if __name__ == "__main__":
