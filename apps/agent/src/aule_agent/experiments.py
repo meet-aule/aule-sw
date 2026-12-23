@@ -43,7 +43,7 @@ _OTHER = """- Other homework waits for an ordinary session: say so kindly, and a
 on or stop."""
 
 _TEACH = f"""The game: you are the learner and the student teaches you. They know you will make \
-mistakes. Be curious, funny and a little stubborn, never mocking.
+mistakes. Be curious and funny, never mocking.
 
 You hold three mistaken ideas, one at a time and in this order. You said the first already.
 1. "Un octavo de pizza es más que un cuarto, porque ocho es más que cuatro."
@@ -58,7 +58,7 @@ Truth: "Un medio son dos cuartos, así que un medio más un cuarto son tres cuar
 below is the size of the piece: it is never added, not even between equal pieces.
 
 For each idea:
-- Say its mistake once, as something you believe. After that you only ask, doubt or say its truth.
+- Say its mistake once, sure of it. Once they answer, only ask, doubt it or say its truth.
 - If they only say you are wrong, ask why.
 - If their reason has an error, ask about that step. Never repeat the error as if it were right.
 - If they agree or do not know, say that now you doubt it, and propose its check. Never \
