@@ -67,6 +67,7 @@ for (const [language, keepOnSave] of [["es", false], ["en", true]] as const) {
     await expect(page.locator("#consent-form").getByText(language === "es" ? "Qué guardamos" : "What we keep", { exact: true })).toHaveCount(0);
     await expect(permission).not.toBeChecked();
     await expect(next).toBeDisabled();
+    await expect(page.locator("#consent-providers")).toContainText(language === "es" ? "proveedores en Estados Unidos" : "providers in the United States");
     // Sending the form without the box authorizes nothing.
     await page.locator("#consent-form").evaluate((form: HTMLFormElement) => form.requestSubmit());
     await expect(next).toBeVisible();

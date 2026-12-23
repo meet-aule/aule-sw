@@ -423,7 +423,7 @@ test("a new student and the consents the guardian chose are one request, in the 
     tutor_persona_note: "",
     relationship: "FTH",
     subjects: ["matematica", "ingles"],
-    consents: { voice: true, memory: false, transcripts: true, policy_version: "playground-2026-11-v8", locale: "en-GB" },
+    consents: { voice: true, memory: false, transcripts: true, policy_version: "playground-2026-12-v9", locale: "en-GB" },
   });
   assert.ok(seen.every((call) => call.auth === `Bearer ${TOKEN}`), "every call is the guardian's own");
 });
@@ -458,7 +458,7 @@ test("a student made in the onboarding carries its answers and its consents in t
         tutor_persona: "calido",
         tutor_persona_note: "",
         relationship: "",
-        consents: { voice: true, memory: true, transcripts: false, policy_version: "playground-2026-11-v8", locale: "es-PE" },
+        consents: { voice: true, memory: true, transcripts: false, policy_version: "playground-2026-12-v9", locale: "es-PE" },
       },
     ]],
   );
@@ -469,7 +469,7 @@ test("a student made in the onboarding carries its answers and its consents in t
   assert.equal((await post("student", { consent: true, name: "Mati", grade: "P4" })).status, 201);
   assert.deepEqual((seen.find((call) => call.path.endsWith("/children"))?.body as Record<string, unknown>).consents, {
     voice: true,
-    policy_version: "playground-2026-11-v8",
+    policy_version: "playground-2026-12-v9",
   });
 });
 
@@ -549,7 +549,7 @@ test("saving keeps what the page does not show and records only the consent that
   });
   assert.deepEqual(
     seen.filter((call) => call.path.endsWith("/consents")).map((call) => call.body),
-    [{ purpose: "memory", granted: false, policy_version: "playground-2026-11-v8" }],
+    [{ purpose: "memory", granted: false, policy_version: "playground-2026-12-v9" }],
   );
   assert.ok(seen.every((call) => call.auth === `Bearer ${TOKEN}`), "every call is the guardian's own");
 

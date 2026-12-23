@@ -68,7 +68,7 @@ use tower::ServiceExt;
 const ADMIN: &str = "0123456789abcdef0123456789abcdef";
 /// The page's consent text, as a guardian's answer names it: one the platform
 /// knows (`families::POLICY_VERSIONS`).
-const POLICY: &str = "playground-2026-11-v8";
+const POLICY: &str = "playground-2026-12-v9";
 
 /// Answers each kind of question with a fixed object.
 struct ScriptedLlm {

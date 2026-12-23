@@ -25,7 +25,8 @@ const MAX_TOPIC_CHARS = 200;
 // The terms a guardian agrees to on this page; recorded with each consent.
 // "-v8": the text of the Figma's P04 (voice, and the notebook's pictures when
 // the camera is used), so each record says which text the guardian saw.
-const POLICY_VERSION = "playground-2026-11-v8";
+// "-v9" adds under it that Aule uses providers in the United States.
+const POLICY_VERSION = "playground-2026-12-v9";
 // The language the guardian read those terms in, by the locale its words are
 // written in (words/*.ts): one of the page's own, never a tag of the browser's.
 const CONSENT_LOCALES = LANGUAGES.map((language) => localeOf(language));
