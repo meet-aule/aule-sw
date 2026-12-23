@@ -832,7 +832,22 @@ _ASKED_SIGNS = {
 _ASKED_SYMBOLS = {"+": "+", "-": "-", "*": "×", "x": "×", ":": "÷"}
 # "La mitad de 12", "three quarters of 8": a part of a number multiplies it.
 _OF = frozenset({"de", "of"})
-_ASKED_PIECE = re.compile(r"[0-9]+\s*/\s*[0-9]+|[0-9]+|[+\-*:]|[^\W\d_]+")
+# A colon before two figures is a time ("3:30 más 45"), not a division.
+_ASKED_PIECE = re.compile(r"[0-9]+\s*/\s*[0-9]+|[0-9]+|[+\-*()%]|:(?![0-9]{2}(?![0-9]))|[^\W\d_]+")
+_POINT_WITHIN = re.compile(r"(?<=[0-9])\.(?=[0-9])")
+# What makes a number another one, or groups them: the computation read in that
+# sentence is not the one asked ("el doble de 7 más 3", "(3 + 5) × 2", "3 + 2²").
+_CHANGES_A_NUMBER = frozenset(
+    "( ) % ² ³ cuadrado cubo elevado doble triple raiz squared cubed double root percent".split()
+)
+# What stands between the two parts of one amount: "4 con 20", "2 y medio",
+# "3 coma 5", "2 metros 50".
+_WITHIN_AN_AMOUNT = frozenset(
+    "con y coma punto with and point sol soles dolar dolares euro euros peso pesos metro metros "
+    "centimetro centimetros kilometro kilometros kilo kilos gramo gramos litro litros hora horas "
+    "minuto minutos entero enteros dollar dollars meter meters foot feet pound pounds hour "
+    "hours".split()
+)
 # Possessive (``*+``): neither run ever gives a character back, which finds
 # the same questions, since the second run takes all the first one could give
 # up. Backtracking, a sentence of 600 characters that is no question took
@@ -854,7 +869,10 @@ def asked_computation(reply: str, language: str) -> str | None:
     groups?"). The question asks for an amount ("cuánto", "what", "how") or
     is the computation alone ("¿Y 7 por 6?"): "¿Empezamos con 23 por 14?"
     proposes one and asks nothing yet. None for anything else, a story's
-    "how many" among them, and when the reply goes on to give its result."""
+    "how many" among them, when the reply goes on to give its result, and when
+    what was read is only part of what it asks ("4,20 por 5", "-3 + 5")."""
+    # "4.20" ends no sentence.
+    reply = _POINT_WITHIN.sub(",", reply)
     found = list(_ASKED_QUESTION.finditer(reply))
     if not found:
         return None
@@ -896,8 +914,31 @@ def _named(pieces: list[Fraction | str]) -> tuple[str, list[Fraction]] | None:
             at += 2
         if len(written) >= 3:
             expression = " ".join(written)
-            return (expression, operands) if value(expression) is not None else None
+            if value(expression) is None or _part_of_more(pieces, start, at):
+                return None
+            return expression, operands
     return None
+
+
+def _part_of_more(pieces: list[Fraction | str], start: int, end: int) -> bool:
+    """Whether the computation in ``pieces[start:end]`` is only part of the
+    one named: a number of its own goes on beyond it ("4 con 20 por 5", "10
+    menos 2,5"), or the operation does ("-3 + 5", "3 más 5, todo por 2")."""
+
+    def up_to_a_number(side: list[Fraction | str]) -> set[str] | None:
+        for i, piece in enumerate(side):
+            if isinstance(piece, Fraction):
+                return set(side[:i])
+        return None
+
+    signs = {"+", "-", "×", "÷"}
+    before, after = up_to_a_number(pieces[:start][::-1]), up_to_a_number(pieces[end:])
+    return (
+        any(piece in _CHANGES_A_NUMBER for piece in pieces if isinstance(piece, str))
+        or (start > 0 and pieces[start - 1] in signs)
+        or any(gap is not None and gap <= _WITHIN_AN_AMOUNT for gap in (before, after))
+        or bool(after and after & signs)
+    )
 
 
 def _board(number: Fraction) -> str:
@@ -913,7 +954,11 @@ def _asked_pieces(question: str, language: str) -> list[Fraction | str]:
     while at < len(words):
         word = words[at]
         after = words[at + 1] if at + 1 < len(words) else ""
-        if word[0].isdigit():
+        if word == "por" and after == "ciento":
+            pieces.append("%")
+            at += 2
+            continue
+        if word[0] in "0123456789":
             pieces.append(_value(word.replace(" ", "")) or Fraction(0))
             at += 1
             continue

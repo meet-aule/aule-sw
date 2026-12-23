@@ -13,7 +13,8 @@ out here, with exact rational arithmetic (``answers.value``):
 Everything else is left unjudged, never called wrong: a number that matches
 no operation, a quotient given without its remainder, a rounded decimal, a
 mixed number, "6 octavos", an amount written with a separator for thousands,
-a number that goes on into something else ("47 x 36 son 2 multiplicaciones").
+an operation on an amount said in two parts ("4 con 20 por 5"), a number that
+goes on into something else ("47 x 36 son 2 multiplicaciones").
 A fact holds only the numbers the child said, never a result they did not
 give.
 
@@ -22,7 +23,7 @@ Pure: no IO, and nothing here logs.
 
 import re
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from . import answers
@@ -113,6 +114,23 @@ _GOES_ON = frozenset(
     "de sobre coma punto con mil millon millón millones por of out point thousand million "
     "percent".split()
 )
+# An amount said in two parts, "4 con 20", "4 soles 20", "2 mil 500", "1 y 1/2":
+# the words up to its second part, and those after its first. Either part read
+# alone is another number, and would call a right result wrong.
+_UNIT = (
+    r"(?:sol(?:es)?|d[oó]lar(?:es)?|euros?|pesos?|(?:kil[oó]|cent[ií])?metros?|"
+    r"kilo(?:gramo)?s?|gramos?|litros?|horas?|minutos?|enteros?|mil|mill[oó]n(?:es)?|"
+    r"dollars?|meters?|f(?:oo|ee)t|pounds?|hours?|thousand|millions?)"
+)
+_FIRST_PART = re.compile(
+    rf"(?<!\w)(?P<number>\w+)(?P<unit>\s+{_UNIT})?"
+    r"(?:\s+(?:(?P<joint>con|coma|punto|point)|(?P<also>y|and)))?\s*$",
+    re.IGNORECASE,
+)
+_SECOND_PART = re.compile(
+    rf"\s+(?:{_UNIT}(?:\s+(?:con|y|and))?|con|coma|punto|point)\s+\d", re.IGNORECASE
+)
+_FRACTION = re.compile(r"\d+\s*/")
 _WORDS = re.compile(r"[^\W\d_]+")
 _BREAK = re.compile(r"[\d.,;:!?¿¡()\n]")
 # What may follow a result that is called wrong: the end of what they said, a
@@ -188,16 +206,30 @@ def _item(found: re.Match[str]) -> _Item:
     )
 
 
-def _joined_before(text: str, start: int) -> bool:
+def _joined_before(text: str, start: int, language: str) -> bool:
     """Whether what stands before is part of the amount: a whole number
-    before a fraction, a group of thousands, a minus sign."""
+    before a fraction, a group of thousands, a minus sign, the first part of
+    an amount said in two ("4 con 20", "4 soles 20", "veinte 5")."""
     before = text[:start].rstrip()
-    return before[-1:].isdigit() or before[-1:] in ("-", "−", "–")
+    if before[-1:].isdigit() or before[-1:] in ("-", "−", "–"):
+        return True
+    part = _FIRST_PART.search(before)
+    if part is None:
+        return False
+    number, joined = part["number"], part["unit"] or part["joint"]
+    if not joined and not part["also"]:
+        return answers.mentions_quantity(number, language)
+    if not number.isdigit() and answers.spoken_integer(number, language) is None:
+        return False
+    # "28 y 3 por 2" says two things, and "1 y 1/2" one number.
+    return joined is not None or _FRACTION.match(text, start) is not None
 
 
 def _goes_on(text: str, end: int, language: str) -> bool:
     """Whether a number is only the start of an amount: "3 1/2", "6 octavos",
-    "6 y medio", "5 de 8", "20 %", "2 mil"."""
+    "6 y medio", "5 de 8", "20 %", "2 mil", "4 soles 20"."""
+    if _SECOND_PART.match(text, end):
+        return True
     rest = text[end:]
     if rest.lstrip()[:1].isdigit() or rest.lstrip()[:1] == "%":
         return True
@@ -214,8 +246,18 @@ def _ends_there(text: str, end: int) -> bool:
     return not rest or (word.group().lower() in _NEXT if word else not rest[0].isalnum())
 
 
+def _known(item: _Item, text: str, language: str) -> _Item:
+    """``item`` as it stands, or with no value when it is an operation on part
+    of an amount: "4 con 20 por 5" is no 20 × 5, nor "10 menos 4 con 20" 10 − 4."""
+    if item.operation and (
+        _joined_before(text, item.start, language) or _SECOND_PART.match(text, item.end)
+    ):
+        return replace(item, value=None)
+    return item
+
+
 def _read(text: str, language: str) -> _Read:
-    items = tuple(_item(found) for found in _ITEM.finditer(text))
+    items = tuple(_known(_item(found), text, language) for found in _ITEM.finditer(text))
     given: list[tuple[_Item, _Item]] = []
     stated: set[int] = set()
     for left, right in zip(items, items[1:], strict=False):
@@ -225,7 +267,6 @@ def _read(text: str, language: str) -> _Read:
         if (
             left.value is not None
             and right.value is not None
-            and not _joined_before(text, left.start)
             and not _goes_on(text, right.end, language)
         ):
             given.append((left, right))
@@ -240,7 +281,7 @@ def _read(text: str, language: str) -> _Read:
         if not item.operation
         and item.start not in stated
         and item.value is not None
-        and not _joined_before(text, item.start)
+        and not _joined_before(text, item.start, language)
         and not _goes_on(text, item.end, language)
     )
     return _Read(items, tuple(given), asked, alone)
