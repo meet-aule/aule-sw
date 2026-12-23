@@ -720,8 +720,9 @@ mod tests {
         assert_eq!(public_key["timeout"], 240_000);
         let algorithms: Vec<&Value> =
             public_key["pubKeyCredParams"].as_array().unwrap().iter().map(|p| &p["alg"]).collect();
-        // ES256, ES384 and RS256 in the library's preference order.
-        assert_eq!(algorithms, [&json!(-7), &json!(-35), &json!(-257)]);
+        // ES384, RS256 and ES256 in the library's preference order: since 0.6.3 ES256 is asked for
+        // last, and kept because some older authenticators have no other.
+        assert_eq!(algorithms, [&json!(-35), &json!(-257), &json!(-7)]);
         // The browser's parseCreationOptionsFromJSON refuses a null.
         assert!(!options.to_string().contains("null"), "{options}");
     }
