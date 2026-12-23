@@ -94,7 +94,7 @@ function page({ apple = false, old = false } = {}) {
   };
   const handlers: Record<string, Handler> = {};
   for (const name of [
-    "sessionWords", "paintBoard", "sessionLanguage", "displayVisual", "rememberBoard", "registerBoard",
+    "sessionWords", "paintBoard", "sessionLanguage", "displayVisual", "rememberBoard", "registerBoard", "loadMaps",
     "heardTutor", "watchTutor", "showTutorBuild", "shortCommit", "tutorDeparted", "followVoice", "reportVoice", "forgetVoice", "showCamera",
     "showConnection", "leave", "explainClose", "onVisual", "onChoices", "setTutorState", "tutorMissing",
     "showIntro", "startClock", "followSteps", "go", "showFromTheTop", "play", "hello", "nameRound", "setRound",

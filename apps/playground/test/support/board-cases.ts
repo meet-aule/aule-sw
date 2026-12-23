@@ -7,6 +7,7 @@ import type { Visual } from "../../web/src/board-types.ts";
 import { plotCase, readablePlot } from "./plot-cases.ts";
 
 import { arrangeDrawings } from "./arrange-cases.ts";
+import { MAPS } from "./maps.ts";
 
 export type Random = {
   next(): number;
@@ -440,6 +441,15 @@ export const drawings = {
     ...(r.chance(0.5) ? { hint: words(r, 120) } : {}),
   }),
   label_image: (r) => labelImage(r),
+  map: (r) => {
+    const map = r.pick(["peru", "south_america", "world"] as const);
+    const [west, south, east, north] = MAPS.maps[map]!.frame;
+    const inside = MAPS.places.filter(({ at: [x, y] }) => x >= west && x <= east && y >= south && y <= north);
+    const places = distinct(r, 1, 8, () => r.pick(inside)[r.pick(["es", "en"] as const)]);
+    // A place by both its names is refused by the agent.
+    const once = places.filter((name, i) => places.findIndex((other) => MAPS.places.some((p) => [p.es, p.en].includes(name) && [p.es, p.en].includes(other))) === i);
+    return { kind: "map", ...title(r), map, ...(r.chance(0.8) ? { places: once, ...(r.chance(0.5) ? { route: true } : {}), ...(r.chance(0.3) ? { hideNames: true } : {}) } : {}) };
+  },
 } satisfies Record<string, (r: Random) => Visual>;
 
 /** A picture to label: shapes, markers apart (as the agent asks) and its choices. */

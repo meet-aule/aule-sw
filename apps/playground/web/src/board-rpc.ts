@@ -1,5 +1,6 @@
 import type { Room } from "livekit-client";
 import { TAKES } from "./board-answer.ts";
+import { boardMaps } from "./visuals/maps.ts";
 
 import type { Board } from "./board.ts";
 
@@ -16,6 +17,6 @@ export function registerBoard(room: BoardRoom, board: Board, isTutor: (id: strin
     if (!isTutor(callerIdentity) || payload.length > 8192) return "{}";
     // Read at each call: practice the engine runs can hand the room back to the tutor.
     const { exerciseOptions, answers = exerciseOptions ? TAKES : [] } = options;
-    return JSON.stringify({ ...board.handle(JSON.parse(payload)), diagrams: true, perimeter: true, counterIcons: true, methodVisuals: true, exerciseOptions, answers });
+    return JSON.stringify({ ...board.handle(JSON.parse(payload)), diagrams: true, perimeter: true, counterIcons: true, methodVisuals: true, maps: boardMaps() !== null, exerciseOptions, answers });
   });
 }

@@ -7,6 +7,7 @@ envelope.schema.json   the envelope every event uses (CloudEvents 1.0, structure
 events/                one schema per event type and version, for the envelope's `data`
 examples/              one valid example per event type, used by the tests of both sides
 visuals/               what the tutor shows on a screen: one schema, an example per kind and per variant (<kind>.<variant>.json)
+content/               what a content package brings for the screens (the board's maps), with an invented example
 choices/               answers the student can tap under the tutor's question, with examples
 right-answer/          the tutor telling a screen that an answer was checked and found right
 not-yet/               the tutor telling a screen that an answer was checked and is not right yet
@@ -110,6 +111,8 @@ dimensions when the student asks a follow-up.
 ### Other visuals
 
 `visuals/visual.v1.schema.json` describes what the tutor can put on the student's screen: the statement of an exercise, fraction bars, a number line, an array of dots, a table, a bar chart or a rectangle with its sides. It is a description, not a picture. The agent's `show` tool takes exactly this shape, checks it and sends it to the room on the text-stream topic `aule.visual`; each screen draws it itself, in black on white, so it costs nothing to render and works on e-ink. A bar or a circle has its fraction written next to it unless the fraction says `labelled: false`, for when the fraction is what the student has to find. A new kind needs its example here, a drawing in every screen that shows visuals, and a line in the tool's description.
+
+A `map` marks places by name on a map of Peru, South America or the world. The maps, the places' positions and the reviewed routes are content: `content/maps.v1.schema.json` describes the package's `maps/maps.json`, and `content/examples/` has an invented one for the tests. The agent refuses a place that is not there and a route nobody reviewed.
 
 A `coordinate_plane` is a grid with axes (`plane`, named as Khan Academy's Perseus graph names them; the first quadrant from 0 to 10 when left out) and fixed `figures`. A function's `equation` is read by a grammar of its own on each side, never run as code; `visuals/equation-cases.json` holds the equations both the page and the agent must read alike, and the ones both refuse. With `respond`, the student draws one of Perseus's graphs on it (contracts/board/answers/coordinate_plane.*.json).
 
@@ -289,8 +292,8 @@ when the model's is late or unusable. No other meeting reply has a `reword`
 line, and an aside (`rapport`, `t1`) has no lines. The answer to the question
 fills what it can, and the engine then asks the question it held.
 
-The worker also sends `"rapport_bridge":true`. When an answer in the rapport has
-details of its own, the engine may let the model acknowledge it:
+The worker also sends `"rapport_bridge":true`. When an answer in the rapport or
+the T1 has details of its own, the engine may let the model acknowledge it:
 
 ```json
 {"lines":[{"say":"Swimming!","show":null,"reword":true,"echoes":false},
@@ -300,6 +303,7 @@ details of its own, the engine may let the model acknowledge it:
 
 The worker says one sentence of the model's in place of the line marked `reword`,
 or that line as written when the sentence is late or unusable, then the rest.
+The model is given what the answer tells, never what it asks.
 The engine grants a follow-up or a bridge in a turn, never both. Without
 the flag, nothing is granted and the engine's lines are said as before.
 

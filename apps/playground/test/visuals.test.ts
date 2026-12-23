@@ -6,6 +6,10 @@ import { runInNewContext } from "node:vm";
 import { textWidth } from "../web/src/board-svg.ts";
 import type { Visual } from "../web/src/board-types.ts";
 import { renderVisual } from "../web/src/visuals.ts";
+import { setMaps } from "../web/src/visuals/maps.ts";
+import { MAPS } from "./support/maps.ts";
+
+setMaps(MAPS);
 
 const examples = new URL("../../../contracts/visuals/examples/", import.meta.url);
 const example = <T extends Visual = Visual>(name: string): T => JSON.parse(readFileSync(new URL(`${name}.json`, examples), "utf8"));

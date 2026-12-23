@@ -105,8 +105,8 @@ pub(super) struct Dialogue {
     /// place of the program's acknowledgement (`rapport_bridge`): this turn only.
     #[serde(skip)]
     pub bridge: bool,
-    /// Sentences the model said in place of an acknowledgement, at most
-    /// `MAX_BRIDGES` in a meeting.
+    /// Sentences the model said in place of an acknowledgement: at most
+    /// `MAX_BRIDGES` in the rapport, and `MAX_T1_BRIDGES` more in the T1.
     #[serde(default)]
     pub bridges: u8,
     /// Rapport questions the student passed or did not know (`EASY_AFTER`).
@@ -174,8 +174,10 @@ struct Signal {
 
 /// The most questions the model asks about a student's stories in a meeting.
 pub(super) const MAX_FOLLOWUPS: u8 = 3;
-/// The most sentences of the model in place of an acknowledgement in a meeting.
+/// The most sentences of the model in place of an acknowledgement in the rapport.
 pub(super) const MAX_BRIDGES: u8 = 10;
+/// The most of them the T1 adds: one for each of its questions.
+pub(super) const MAX_T1_BRIDGES: u8 = 8;
 /// The fewest words an answer tells for the model to acknowledge it: fewer
 /// name the value alone, and the program's `eco` says it back.
 pub(super) const BRIDGE_WORDS: usize = 4;
@@ -183,6 +185,9 @@ pub(super) const BRIDGE_WORDS: usize = 4;
 pub(super) const EASY_AFTER: u8 = 2;
 /// The fewest words of an answer the model may ask about: a story, not a choice.
 pub(super) const STORY_WORDS: usize = 5;
+/// The most words of a question about the options ("¿Minecraft cuenta como
+/// videojuego?"): a longer one asks something else, though it has an option's words.
+pub(super) const OPTION_QUESTION_WORDS: usize = 12;
 /// The fewest words of a question asked to the tutor: "¿sabes?" or "¿en
 /// serio?" said on the way ask nothing.
 pub(super) const QUESTION_WORDS: usize = 3;
@@ -283,10 +288,16 @@ pub(super) fn screened_after(
 ) -> (String, Option<String>) {
     let mut kept = Vec::new();
     let mut named = None;
+    // The clause before, of this same answer, told of a pet and ran on.
+    let mut apart = false;
     for clause in clauses(raw) {
         if named.is_none()
             && let Some(pets) = pets
-            && let Some((name, before)) = pet_named(clause, pets, after_pet, common)
+            && let Some((name, before)) = apart
+                .then(|| set_apart(clause, common))
+                .flatten()
+                .map(|name| (name, String::new()))
+                .or_else(|| pet_named(clause, pets, after_pet, common))
         {
             // "Tengo una llama que se llama Chaska": the animal is no disclosure.
             let rest: Vec<&str> =
@@ -301,11 +312,26 @@ pub(super) fn screened_after(
             let words: Vec<String> = clause.split_whitespace().map(normalizar).collect();
             names_pet(&words, pets, common) && !clause.ends_with(['?', '.', '!'])
         });
+        apart = after_pet;
         if !sensitive(clause, common) {
             kept.push(clause.trim().to_string());
         }
     }
     (kept.join(" "), named)
+}
+
+/// A name alone in its clause and written as one, after a clause of the same
+/// answer that told of a pet: "tengo una gatita, Michi, y la cuido".
+fn set_apart(clause: &str, common: &Common) -> Option<String> {
+    let mut words = clause.split_whitespace();
+    let (Some(word), None) = (words.next(), words.next()) else { return None };
+    let word = word.trim_matches(|c: char| !c.is_alphabetic());
+    if !word.chars().next().is_some_and(char::is_uppercase)
+        || common.readers("no_es_nombre").iter().any(|n| normalizar(n) == normalizar(word))
+    {
+        return None;
+    }
+    as_name(&[word], common.readers("titulos"), common)
 }
 
 /// Whether some of the words name an animal: not the "llama" of "se llama",
@@ -390,9 +416,12 @@ fn pet_named(clause: &str, pets: &[String], after_pet: bool, common: &Common) ->
         let span = if titled && words.get(at + 1).is_some_and(|&w| capital(w)) { 2 } else { 1 };
         let found: Vec<&str> =
             words[at..at + span].iter().map(|w| w.trim_matches(|c: char| !c.is_alphabetic())).collect();
+        // A word for an animal written as a name after one that is not is
+        // the name ("mi gatita Michi"); two animals in a row name none.
+        let nicknamed = span == 1 && !capital(words[at - 1]) && folded[at] != folded[at - 1];
         if found.iter().any(|w| {
             let w = normalizar(w);
-            pets.contains(&w) || not_names.iter().any(|n| normalizar(n) == w)
+            (pets.contains(&w) && !nicknamed) || not_names.iter().any(|n| normalizar(n) == w)
         }) {
             continue;
         }
@@ -1006,14 +1035,39 @@ impl Common {
 
     /// A yes to "shall we go on?": the whole answer, or an answer that begins
     /// with one ("sí, pero paso a paso", "ya, ¿y cuándo empezamos?") or says
-    /// one of more than a word ("dale, cuándo empezamos").
+    /// one of more than a word ("dale, cuándo empezamos"), unless it doubts
+    /// ("no sé si sí o no"): a doubt is asked once more, never taken for a yes.
     pub fn agrees(&self, raw: &str, text: &str) -> bool {
         let words: Vec<&str> = text.split_whitespace().collect();
         (self.exact(text, "si") && !raw.contains(['?', '¿']))
             || self.leads(text, "si")
             // "profe, sí": a yes, with a courtesy or a word besides.
             || (self.whole(text, "si") && !self.has_word(text, "negacion") && !raw.contains(['?', '¿']))
-            || self.marks(&words, "si", true, true, &mut vec![false; words.len()]) > 0
+            || (!self.recognizes(text, "no_sabe") && self.yes_within(&words))
+    }
+
+    /// A yes of more than a word somewhere in the answer, not denied by the
+    /// word before it. One that begins with "si" is a yes only where the
+    /// answer begins or after a yes, a courtesy or a filler ("bueno, sí
+    /// quiero"): "y si vamos más lento" and "pero si quiero paro" set a
+    /// condition, and written without accents the two read the same.
+    fn yes_within(&self, words: &[&str]) -> bool {
+        self.readers("si").iter().any(|phrase| {
+            let phrase = normalizar(phrase);
+            let phrase: Vec<&str> = phrase.split_whitespace().collect();
+            if phrase.len() < 2 || phrase.len() > words.len() {
+                return false;
+            }
+            (0..=words.len() - phrase.len()).any(|at| {
+                let before = at.checked_sub(1).map(|at| words[at]);
+                words[at..at + phrase.len()] == phrase[..]
+                    && !before.is_some_and(|word| self.has_word(word, "negacion"))
+                    && !(phrase[0] == "si"
+                        && before.is_some_and(|word| {
+                            !["si", "cortesia", "muletillas"].iter().any(|key| self.has_word(word, key))
+                        }))
+            })
+        })
     }
 
     /// A yes to "shall we go on?" in the question's own words (`seguir`),
@@ -1693,7 +1747,8 @@ mod tests {
                 "parar_exacto":["fin"],"incomodo":["me aburro","me canse"],"malestar":["tengo miedo"],
                 "paso":["paso"],"no_sabe":["no se","no me acuerdo"],"ya_dicho":["ya te dije","lo mismo"],
                 "por_que":["por que"],"repite":["otra vez"],"empezar_ya":["perder tiempo"],"aclarar":["no entiendo"],
-                "si":["si","ya","dale","cuando empezamos"],"no":["no","no quiero"],"negacion":["no","nunca"],
+                "si":["si","ya","dale","cuando empezamos","si quiero","si si","si vamos"],
+                "no":["no","no quiero"],"negacion":["no","nunca"],
                 "cortesia":["gracias","por favor","jaja","bueno"],"muletillas":["eh","pues"],"sin_mascota":["otro tema"],
                 "sensible":["llama","colegio","calle"],"nombre_antes":["se llama"],
                 "no_es_nombre":["no","es","y"],"titulos":["don"]
@@ -1725,6 +1780,22 @@ mod tests {
         ] {
             assert_eq!(pet_on_the_way(said, &pets, &common), None, "{said}");
         }
+    }
+
+    #[test]
+    fn an_animals_word_written_as_a_name_after_the_animal_is_the_pets_name() {
+        let common = readers();
+        let pets: Vec<String> = ["gatita", "michi", "perro"].map(String::from).into();
+        let named = |said: &str| screened(said, Some(pets.as_slice()), &common).1;
+        assert_eq!(named("le hago dibujos a mi gatita Michi"), Some("Michi".to_string()));
+        // Not written as a name, or after an animal written as one, it names none.
+        for said in ["mi gatita michi duerme mucho", "en casa hay un Michi Perro"] {
+            assert_eq!(named(said), None, "{said}");
+        }
+        // Set apart after the animal, it is the name too: never the word an answer begins with.
+        assert_eq!(named("tengo una gatita, Michi, y la cuido"), Some("Michi".to_string()));
+        assert_eq!(named("Volar, como mi perro cuando salta"), None);
+        assert_eq!(named("tengo un perro, no, dos"), None);
     }
 
     #[test]
@@ -1823,6 +1894,21 @@ mod tests {
             assert!(agrees(said), "{said}");
         }
         for said in ["¿sí?", "si no lo tienes me voy", "no", "ya no", "no, gracias"] {
+            assert!(!agrees(said), "{said}");
+        }
+        // A yes of more than a word, said after something else, is a yes.
+        for said in
+            ["eh, sí quiero", "bueno, si quiero empezar los retos contigo", "ahora dale, cuándo empezamos"]
+        {
+            assert!(agrees(said), "{said}");
+        }
+        // A doubt or a condition is none, with the accent or without it.
+        for said in [
+            "Ya no sé si sí o no jaja, lo de los retos me da un poquito de nervios",
+            "no se si quiero, y si me equivoco?",
+            "¿y si vamos más lento?",
+            "pero si quiero paro, ¿no?",
+        ] {
             assert!(!agrees(said), "{said}");
         }
         assert!(common.whole(&normalizar("no, gracias"), "no"));

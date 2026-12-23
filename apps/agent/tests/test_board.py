@@ -1199,6 +1199,34 @@ async def test_method_visuals_need_a_capable_board_and_use_the_output_gate(kind,
         assert exchange.await_count == 1
 
 
+@pytest.mark.parametrize("capable", [False, True])
+async def test_a_map_needs_a_screen_that_draws_maps_and_its_places_pass_the_gate(capable):
+    visual = json.loads((contracts_dir() / "visuals" / "examples" / "map.json").read_text())
+    before, after = (str(uuid4()) for _ in range(2))
+
+    def acknowledge(revision, applied):
+        view = {"revision": revision, "scene": None, "point": None}
+        return json.dumps({"view": view, "maps": capable, "applied": applied})
+
+    exchange = AsyncMock(side_effect=[acknowledge(before, False), acknowledge(after, True)])
+    gates = ScriptedGates(*[ALLOW] * 4)
+    tutor = Tutor(language="es", gates=gates, show=AsyncMock(), board_exchange=exchange)
+    assert await hear(tutor, Session(), "Muéstrame el viaje en un mapa.")
+    told = await tool(tutor, "show")(visual)
+    if capable:
+        assert told.startswith(SHOWN) and "An invented voyage." in told
+        assert exchange.await_args.args[0] == {"expect": before, "replace": visual}
+        assert visuals.text_of(visual) in gates.spoken_texts
+    else:
+        assert "without one" in told
+        assert exchange.await_count == 1
+
+
+def test_the_boards_help_has_no_fraction_to_copy():
+    # Regression: asked about the independence of Peru, the model drew the help's own 1/2.
+    assert '"numerator":' not in board.TOOL_HELP
+
+
 class Page:
     """A screen that takes whole drawings and clears. ``moves`` are the student's
     taps before the next changes arrive: each moves the revision under them."""

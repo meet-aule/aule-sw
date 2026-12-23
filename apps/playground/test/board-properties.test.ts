@@ -14,6 +14,10 @@ import type { Fraction, RenderOptions, Visual } from "../web/src/board-types.ts"
 import { renderVisual } from "../web/src/visuals.ts";
 import * as kinds from "../web/src/visuals/kinds.ts";
 import { columnOperands, drawings, fraction, hundredths, mustPart, numberLine, polygon, random, readable, type NumberLineCase, type Random } from "./support/board-cases.ts";
+import { setMaps } from "../web/src/visuals/maps.ts";
+import { MAPS } from "./support/maps.ts";
+
+setMaps(MAPS);
 
 const near = (a: number, b: number, tolerance = 1e-6) => Math.abs(a - b) <= tolerance;
 const LANGUAGES = ["es", "en"] as const;
@@ -871,7 +875,7 @@ test("every kind has a name in Spanish and in English, which a drawing with no t
         // one to write in says its box and what goes around it after that name, and one of the
         // measure-and-label kinds says the name first, then what it shows.
         const more = ["number_line", "bar_model", "column_operation", "long_division", "clock", "coordinate_plane", "categorizer", "matcher", "orderer", "sorter", "plot"];
-        const first = ["definition", "explanation", "graded_group", "label_image"];
+        const first = ["definition", "explanation", "graded_group", "label_image", "map"];
         const writes = ["expression", "matrix", "numeric_input"].includes(kind);
         if (writes && !named.startsWith(`${names[l]}: `)) fail(`named "${named}", not after "${names[l]}"`, visual);
         if (!writes && (first.includes(kind) ? !named.startsWith(`${names[l]}. `) : named !== names[l] && !more.includes(kind))) {

@@ -80,6 +80,7 @@ import { languageNamed } from "../web/src/i18n.ts";
 import { matchesPractice } from "../web/src/practice-intent.ts";
 import { readWords, saveWords, speechPass, wordsFrom } from "./family-words.ts";
 import { SPEECH_URL } from "../web/src/contracts/family-words.ts";
+import { readBoardMaps } from "./board-maps.ts";
 import { readTeachingContent } from "./teaching-content.ts";
 import { unsubscribe } from "./unsubscribe.ts";
 import { appApi, LIMITS, readBody, type Limits } from "./passthrough.ts";
@@ -376,6 +377,10 @@ export function createPlayground(
     "/teaching-content.js": {
       body: Buffer.from("export default " + JSON.stringify(teachingContent) + ";\n"),
       type: "text/javascript; charset=utf-8",
+    },
+    "/board-maps.json": {
+      body: Buffer.from(JSON.stringify(readBoardMaps(settings.contentDir))),
+      type: "application/json; charset=utf-8",
     },
   };
   const assets = keptUntilEdited(publicDir, () => loadAssets(sources, OWN_SCRIPTS, renderPage));

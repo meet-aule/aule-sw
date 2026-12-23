@@ -513,20 +513,22 @@ async fn an_answer_with_details_may_be_acknowledged_by_the_model(pool: PgPool) {
     // The value alone, or a disclosure, is acknowledged by the program.
     let short = pupil.says(say("mica")).await;
     assert!(short["converse"].is_null() && short["lines"][0]["reword"] == false, "{short}");
-    // The T1 has no such sentence.
+    // In the T1 too, and never in the challenges.
     assert_eq!(pupil.step().await["stage"], "t1");
     let class = pupil.says(say("cuarzo, el que vimos en la clase")).await;
-    assert!(class["converse"].is_null(), "{class}");
+    assert_eq!(class["converse"], "rapport_bridge", "{class}");
+    assert_eq!(class["lines"][0]["reword"], true, "{class}");
     finish(&pupil).await;
 }
 
 #[sqlx::test(migrations = false)]
-async fn an_answer_that_asks_or_declines_is_acknowledged_by_the_program(pool: PgPool) {
+async fn an_answer_that_declines_is_acknowledged_by_the_program(pool: PgPool) {
     let (app, child) = setup_with(pool, false, talkative).await;
     let (pupil, _) = start(&app, &child).await;
     let say = |words: &str| json!({"said":words,"rapport_bridge":true});
+    // What an answer tells beside a question of its own may be the model's to acknowledge.
     let asked = pupil.says(say("cuarzo, guardo uno en mi bolsillo, ¿sabes?")).await;
-    assert!(asked["converse"].is_null(), "{asked}");
+    assert_eq!(asked["converse"], "rapport_bridge", "{asked}");
     let declined = pupil.says(say("de eso paso, mejor hablemos de la mica")).await;
     assert!(declined["converse"].is_null(), "{declined}");
     finish(&pupil).await;
@@ -928,6 +930,16 @@ async fn a_curious_question_is_kept_for_another_day_once_and_an_answer_with_one_
     // A loss gets its own line, once.
     assert!(said_in(&says("se fue al cielo").await).starts_with("perdida"));
     assert!(!said_in(&says("se fue al cielo").await).contains("perdida"));
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_long_question_with_an_options_word_is_not_about_the_options(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, curious).await;
+    let (pupil, _) = start(&app, &child).await;
+    let long = "¿y si junto dos piedras grandes con el cuarzo del río y las llevo todas a la casa de mi abuela, también sirve?";
+    let said = said_in(&pupil.says(json!({"said":long})).await);
+    assert!(!said.contains("cuenta"), "{said}");
     finish(&pupil).await;
 }
 
