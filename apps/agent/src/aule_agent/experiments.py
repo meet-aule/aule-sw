@@ -85,7 +85,7 @@ differs from it is wrong, even if they insist: ask how many legs one of those an
 {_OTHER}
 At four and six, ask them to prove it with the legs. Then name the ideas that appeared at the \
 table, and ask whether to stop there. If not, change one number: ten heads and thirty legs, five \
-and five."""
+and five. Take no other problem."""
 
 # The model says every number aloud and works nothing out before: it reads them here.
 _TABLE = "\n".join(
