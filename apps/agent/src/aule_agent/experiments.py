@@ -5,7 +5,7 @@ names it in the agent's dispatch. A script is its first words and the card on
 the board, written and read by people, and the rules the model holds to after
 them. It has no tools but ``end_session``, draws and sees nothing, and knows
 nothing of the student: no plan is read and nothing is learned from it. The
-gates judge every turn, as in any session.
+gates judge every turn, as in any session, and code the student's sums.
 """
 
 from dataclasses import dataclass
@@ -17,6 +17,9 @@ class Experiment:
     # What the board holds from the first word to the last (contracts/visuals).
     card: dict[str, object]
     rules: str
+    # Whether code verifies what the student works out aloud (claims.py). Not where
+    # the tutor is wrong on purpose: its script holds what is right.
+    verifies: bool = True
 
 
 # Short on purpose: a longer prompt is followed worse. A new rule takes the place of another.
@@ -121,6 +124,7 @@ EXPERIMENTS = {
             "Dile qué está mal y por qué.",
         ),
         f"{_SHARED}\n\n{_TEACH}",
+        verifies=False,
     ),
     "family": Experiment(
         "¡Hola, familia! Soy Aule, una inteligencia artificial, y traigo un solo problema para "

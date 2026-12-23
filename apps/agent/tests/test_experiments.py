@@ -32,6 +32,22 @@ async def test_an_experiment_opens_with_its_words_and_holds_the_model_to_its_rul
 
 
 @pytest.mark.parametrize("name", EXPERIMENTS)
+async def test_what_a_student_works_out_aloud_is_verified_except_by_the_tutor_who_errs(name):
+    tutor = Tutor(language="es", gates=ScriptedGates(*[ALLOW] * 4), experiment=EXPERIMENTS[name])
+    session = Session()
+    await enter(tutor, session)
+
+    assert await hear(tutor, session, "7 por 4 son 28 y 3 por 2 son 7")
+    told = model_reads(await request_for_a_reply(tutor, session))
+    verified = "Right: 7 × 4 = 28. Wrong: 3 × 2 = 7." in told
+    assert verified is (name != "teach")
+    # Told for that reply alone, and nothing of it is kept.
+    assert await hear(tutor, session, "ya, sigamos")
+    assert "Verified in code" not in model_reads(await request_for_a_reply(tutor, session))
+    assert [item.type for item in tutor.chat_ctx.items if item.type != "message"] == []
+
+
+@pytest.mark.parametrize("name", EXPERIMENTS)
 def test_an_opening_says_it_is_an_ai_and_asks_one_thing(name):
     opening = EXPERIMENTS[name].opening
     assert "inteligencia artificial" in opening
