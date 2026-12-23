@@ -14,7 +14,8 @@ Everything else is left unjudged, never called wrong: a number that matches
 no operation, a quotient given without its remainder, a rounded decimal, a
 mixed number, "6 octavos", an amount written with a separator for thousands,
 an operation on an amount said in two parts ("4 con 20 por 5"), a number that
-goes on into something else ("47 x 36 son 2 multiplicaciones").
+goes on into something else ("47 x 36 son 2 multiplicaciones"), but for one so
+near the result that it can only be a slip ("40 menos 28 son 14 patas").
 A fact holds only the numbers the child said, never a result they did not
 give. A wrong one they change for the right one before the turn is over ("son
 54, no, 56") is no mistake, and a right one they change is not told as right.
@@ -26,7 +27,7 @@ import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from fractions import Fraction
-from itertools import pairwise
+from itertools import islice, pairwise
 
 from . import answers
 
@@ -98,6 +99,11 @@ _ITEM = re.compile(
     re.IGNORECASE,
 )
 _PIECE = re.compile(rf"{_NUMBER}|{_WORD_SIGN}|\S", re.IGNORECASE)
+# A sign right before an operation (``_cut``). Not ":", which also opens what is
+# said next, nor one that starts a sentence.
+_SIGN_BEFORE = re.compile(
+    rf"(?<=[^\s,.;:!?…])[\s,]*(?:[+*×·÷]|\b(?:{_WORD_SIGN}))\s*$", re.IGNORECASE
+)
 _NUMBERS = re.compile(_NUMBER)
 _NUMBER_ALONE = re.compile(r"-?(?:\d+/\d+|\d+(?:[.,]\d+)?)")
 # What stands between an operation and the result given for it, and nothing
@@ -147,7 +153,7 @@ _WORDS = re.compile(r"[^\W\d_]+")
 _BREAK = re.compile(r"[\d.,;:!?¿¡()\n]")
 # What may follow a result that is called wrong: the end of what they said, a
 # mark, or a word that starts the next thing they say. A noun after it may be
-# what the number counts, which is not always the operation's result.
+# what the number counts, which is not always the operation's result (``_slip``).
 _NEXT = frozenset(
     "y e o entonces pero pues creo verdad cierto no si sí asi así and or so then but "
     "right i".split()
@@ -167,6 +173,9 @@ _AROUND = _OH | frozenset(
 _MARKS = frozenset(",.;:!…?¿¡-'’")
 _BEFORE_ANOTHER = frozenset(",.;:!…")
 _WORD_OR_MARK = re.compile(r"[^\W_]+|[^\w\s]")
+# How far a noun and what goes with it may go before a change of mind: "14 patas
+# de más, no, 12".
+_NOUN_WORDS = 4
 # A reply that says the answer is not right yet, and one that asks for a
 # result again: the two ways a right answer was refused on 2026-11-30.
 _DENIES = re.compile(
@@ -406,6 +415,44 @@ def _unjudged(operation: _Item, result: _Item) -> bool:
     return bool(figures) and abs(exact - said) < Fraction(1, 10**figures)
 
 
+def _cut(text: str, operation: _Item, read: _Read) -> bool:
+    """Whether an operation is only the end of a longer one, whose first number
+    has its noun: "20 soles menos 8 más 5 son 17". A sign after the result of
+    another joins two that are whole: "7 por 4 son 28, más 3 por 2 son 6"."""
+    if _SIGN_BEFORE.search(text, 0, operation.start) is None:
+        return False
+    before = [item.start for item in read.items if item.start < operation.start]
+    return not before or before[-1] not in {result.start for _, result in read.given}
+
+
+def _slip(text: str, operation: _Item, result: _Item) -> bool:
+    """Whether a wrong result with a word after it is the operation's all the
+    same: "40 menos 28 son 14 patas". The word may name what the number counts,
+    and that be something else: another unit ("50 más 50 son 1 sol"), the
+    groups ("12 entre 4 son 4 grupos de 3"), as many as it takes ("25 entre 4
+    son 7 autos"), a part of the result ("8 más 7 son 10 más otros 5"), or what
+    a story comes to in the order it is told ("5 más 3 por 2 son 16 patas").
+    So only a number near the exact one, more than half of it and less than
+    double, that is none of these and that they do not change."""
+    exact, said = operation.value, result.value
+    assert exact is not None and said is not None
+    signs = set(operation.key)
+    after = _WORDS.match(text[result.end :].lstrip())
+    noun = islice(_WORD_OR_MARK.finditer(text, result.end), _NOUN_WORDS)
+    return not (
+        result.operation
+        or not exact / 2 < said < exact * 2
+        or said in _numbers(operation.key)
+        or (said.denominator == 1 and 0 < abs(exact - said) < 1)
+        or (signs & set("+-") and signs & set("*:"))
+        or (after is not None and after.group().lower().replace("á", "a") in _SIGNS)
+        or any(
+            _change_of_mind(text, at) is not None
+            for at in (result.end, *(piece.end() for piece in noun))
+        )
+    )
+
+
 def _changed_in_words(text: str, end: int, language: str) -> bool:
     """Whether a number is changed for one said in words, which is not read
     here: "54, no, cincuenta y seis"."""
@@ -461,7 +508,8 @@ def check(
             said, right = result.first, True
         if right or (
             not _unjudged(operation, result)
-            and _ends_there(words, result.end)
+            and not _cut(words, operation, read)
+            and (_ends_there(words, result.end) or _slip(words, operation, result))
             and not _changed_in_words(words, result.end, language)
         ):
             found.append((result.start, Fact(operation.shown, said, right)))
