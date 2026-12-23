@@ -1220,7 +1220,7 @@ impl Common {
     /// "pero yo prefiero las series"). "Me va mejor en geometría" prefers
     /// nothing: its "mejor" tells how it goes.
     pub fn prefers(&self, before: &[&str]) -> bool {
-        self.leads(before, "prefiere")
+        self.heads(before, "prefiere")
     }
 
     /// Whether a value's words come as what the student likes most
@@ -1229,13 +1229,13 @@ impl Common {
     /// chooses nothing: "las sumas, pero lo que más me gusta son las
     /// figuras" still finds the sums easy.
     pub fn favors(&self, before: &[&str]) -> bool {
-        self.leads(before, "favorito")
+        self.heads(before, "favorito")
     }
 
     /// Whether the part of the answer `before` a value's words, from the
     /// last mark or "pero", begins with a phrase of the reader `key`, or has
     /// one word before it.
-    fn leads(&self, before: &[&str], key: &str) -> bool {
+    fn heads(&self, before: &[&str], key: &str) -> bool {
         let start = before
             .iter()
             .rposition(|word| matches!(*word, "." | ",") || self.has_word(word, "contraste"))
