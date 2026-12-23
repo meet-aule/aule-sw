@@ -470,9 +470,14 @@ pub(super) fn matches_phrase(text: &str, phrases: &[String]) -> bool {
 // personal disclosure out of interview classification and model asides.
 pub(super) fn sensitive(raw: &str, common: &Common) -> bool {
     // A colon before a space introduces ("la última: el mar"); one inside a
-    // word is an address.
+    // word, after a letter or a digit, is an address. A face typed with one
+    // (":(", ":D") is none.
+    let addresses = |word: &str| {
+        let word = word.trim_end_matches(':');
+        word.char_indices().any(|(at, c)| c == ':' && word[..at].chars().any(char::is_alphanumeric))
+    };
     raw.contains('@')
-        || raw.split_whitespace().any(|word| word.trim_end_matches(':').contains(':'))
+        || raw.split_whitespace().any(addresses)
         || raw.chars().any(char::is_numeric)
         || common.has_word(&normalizar(raw), "sensible")
 }
@@ -1994,6 +1999,11 @@ mod tests {
         assert_eq!((told.as_str(), name), ("juego Minecraft,", None));
         assert!(!sensitive("la última: el mar", &common));
         assert!(sensitive("mira https://ejemplo.pe", &common) && sensitive("correo:ana", &common));
+        // A typed face is no address; an address after one still is.
+        for said in ["no tengo mascota :( pero quiero un conejito", "me gusta dibujar :D", "bien :)"] {
+            assert!(!sensitive(said, &common), "{said}");
+        }
+        assert!(sensitive("jaja :correo:ana", &common) && sensitive("a las 12:30", &common));
         // What follows a name is dropped with what it discloses.
         let (told, name) = screened("mi perro se llama Bobby y vivo en la calle Lima", Some(&pets), &common);
         assert_eq!((told.as_str(), name.as_deref()), ("mi perro", Some("Bobby")));
