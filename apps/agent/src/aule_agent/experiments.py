@@ -20,6 +20,8 @@ class Experiment:
     # Whether code verifies what the student works out aloud (claims.py). Not where
     # the tutor is wrong on purpose: its script holds what is right.
     verifies: bool = True
+    # The microphone stays open, with no button to hold: a pause ends each turn.
+    open_microphone: bool = False
 
 
 # Short on purpose: a longer prompt is followed worse. A new rule takes the place of another.
@@ -143,10 +145,12 @@ EXPERIMENTS = {
         "solo tu voz y la mía. ¿En qué tarea estás?",
         _card(
             "Como por teléfono",
+            "El micrófono queda abierto.",
+            "Habla cuando quieras.",
             "Aquí no hay nada que mirar.",
-            "Solo tu voz y la de Aule.",
         ),
         f"{_SHARED}\n\n{_CALL}",
+        open_microphone=True,
     ),
 }
 

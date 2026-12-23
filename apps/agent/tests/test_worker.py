@@ -933,10 +933,14 @@ async def test_an_engine_session_reads_homework_photos_when_the_platform_sends_i
     assert all(reader.closed for reader in readers)
 
 
-async def test_an_experiment_keeps_its_card_on_the_board_and_looks_at_no_picture(monkeypatch):
+@pytest.mark.parametrize(("name", "held"), [("family", True), ("call", False)])
+async def test_an_experiment_keeps_its_card_on_the_board_and_looks_at_no_picture(
+    monkeypatch, name, held
+):
     events, sessions, shutdown = [], [], []
-    for name, value in {**ENV, "AULE_PLATFORM_URL": "http://platform"}.items():
-        monkeypatch.setenv(name, value)
+    env = {**ENV, "AULE_PLATFORM_URL": "http://platform", "AULE_PUSH_TO_TALK": "1"}
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
 
     def linked_platform(linked, **options):
         return Platform(linked, Answers(events, {"instructions": ""}), **options)
@@ -952,7 +956,7 @@ async def test_an_experiment_keeps_its_card_on_the_board_and_looks_at_no_picture
     monkeypatch.setattr(worker, "build_llm", lambda settings: provider)
     monkeypatch.setattr(worker, "build_tts", lambda settings, language: provider)
     room = Room()
-    dispatch = {"platform_token": "t", "language": "es", "experiment": "family"}
+    dispatch = {"platform_token": "t", "language": "es", "experiment": name}
     ctx = SimpleNamespace(
         job=SimpleNamespace(metadata=json.dumps(dispatch), room=SimpleNamespace(name=room.name)),
         room=room,
@@ -963,13 +967,18 @@ async def test_an_experiment_keeps_its_card_on_the_board_and_looks_at_no_picture
     await worker.entrypoint(ctx)
     try:
         (session,) = sessions
-        assert session.start_options["agent"]._experiment is EXPERIMENTS["family"]
-        assert set(room.local_participant.rpcs) == {"client_link"}
+        assert session.start_options["agent"]._experiment is EXPERIMENTS[name]
+        # A call has no button to hold: the page is not told of one, and a pause ends the turn.
+        button = {"start_turn", "end_turn", "cancel_turn"} if held else set()
+        assert set(room.local_participant.rpcs) == {"client_link"} | button
         assert room.local_participant.attributes == {
             "aule.photos": "none",
-            "aule.card": json.dumps(EXPERIMENTS["family"].card, ensure_ascii=False),
+            "aule.card": json.dumps(EXPERIMENTS[name].card, ensure_ascii=False),
             "aule.version": build_commit(),
+            **({"aule.turns": "manual"} if held else {}),
         }
+        turns = worker.PUSH_TO_TALK_TURNS if held else worker.TURNS
+        assert session.options["turn_handling"] is turns
     finally:
         for cleanup in shutdown:
             await cleanup()

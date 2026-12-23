@@ -311,8 +311,10 @@ mathematics. Neither proves learning gains or correctness for every child.
 open. Each has fixed first words, one fixed card on the board (the participant attribute
 `aule.card`, a visual of `contracts/visuals`) and its own rules in place of `INSTRUCTIONS`, with the
 final language rule after them. The model gets no lesson tools, plan or profile, and what it says is
-not held to a session (`backing`), since in one of them it is wrong on purpose. The input and
-output gates judge every turn. The platform writes no plan, advice or review for these sessions.
+not held to a session (`backing`), since in one of them it is wrong on purpose. In the others, code
+verifies the sums the student says (`claims`) and tells the model for that reply alone. The call
+keeps the microphone open: a pause ends each turn, with no button. The input and output gates judge
+every turn. The platform writes no plan, advice or review for these sessions.
 
 ### Checking the student's own arithmetic word problem
 
