@@ -19,6 +19,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from fractions import Fraction
+from itertools import pairwise
 from math import gcd
 from typing import Literal
 
@@ -829,11 +830,20 @@ _ASKED_SIGNS = {
     },
     "en": {"plus": "+", "minus": "-", "times": "×", "multiplied": "×", "divided": "÷"},
 }
+# "Por favor", "por ejemplo": no operation.
+_AFTER_ANOTHER_POR = frozenset("ahora cierto ejemplo eso favor fin lo que supuesto".split())
 _ASKED_SYMBOLS = {"+": "+", "-": "-", "*": "×", "x": "×", ":": "÷"}
+_SIGNS_READ = frozenset("+-×÷")
 # "La mitad de 12", "three quarters of 8": a part of a number multiplies it.
 _OF = frozenset({"de", "of"})
-# A colon before two figures is a time ("3:30 más 45"), not a division.
-_ASKED_PIECE = re.compile(r"[0-9]+\s*/\s*[0-9]+|[0-9]+|[+\-*()%]|:(?![0-9]{2}(?![0-9]))|[^\W\d_]+")
+# A colon divides between two numbers, with a space on each side or on none
+# ("18 : 2", "18:2"). Before two figures it is a time ("3:30 más 45"), and with a
+# space only after it, it leads to something ("Paso 2: ¿280 más 12?").
+_ASKED_PIECE = re.compile(
+    r"[0-9]+\s*/\s*[0-9]+|[0-9]+|[+\-*()%]|(?<=[0-9)]):(?=[0-9(])(?![0-9]{2}(?![0-9]))|"
+    r"(?<=[0-9)]\s):(?=\s[0-9(])|[^\W\d_]+"
+)
+_LEADS_TO_A_QUESTION = re.compile(r".*(?:¿|(?<=\S):\s)", re.DOTALL)
 _POINT_WITHIN = re.compile(r"(?<=[0-9])\.(?=[0-9])")
 # What makes a number another one, or groups them: the computation read in that
 # sentence is not the one asked ("el doble de 7 más 3", "(3 + 5) × 2", "3 + 2²").
@@ -852,7 +862,7 @@ _WITHIN_AN_AMOUNT = frozenset(
 # the same questions, since the second run takes all the first one could give
 # up. Backtracking, a sentence of 600 characters that is no question took
 # 0.3 s of the event loop, growing with the cube of its length.
-_ASKED_QUESTION = re.compile(r"[^.!?¿¡]*+¿?[^.!?¿]*+\?")
+_ASKED_QUESTION = re.compile(r"[^.!?¿¡]*+¿?[^.!?¿]*+\?++")
 _SENTENCES_BEFORE = re.compile(r"[^.!?¡¿:]+")
 # The words of a question that asks for an amount.
 _ASKS_AN_AMOUNT = frozenset("cuanto cuanta cuantos cuantas cual da what whats how makes".split())
@@ -864,60 +874,100 @@ def asked_computation(reply: str, language: str) -> str | None:
     """The computation the last question of a tutor's reply asks the student,
     written as on a board ("7 × 6", "1/2 × 12"), when it names one plainly:
     numbers, in digits or in words, with an operation between each two
-    ("¿Cuánto es siete por seis?", "What is half of 12?"), in the question or
-    in the sentence just before it ("Next: 18 divided by 2. How many
-    groups?"). The question asks for an amount ("cuánto", "what", "how") or
-    is the computation alone ("¿Y 7 por 6?"): "¿Empezamos con 23 por 14?"
-    proposes one and asks nothing yet. None for anything else, a story's
-    "how many" among them, when the reply goes on to give its result, and when
-    what was read is only part of what it asks ("4,20 por 5", "-3 + 5")."""
+    ("¿Cuánto es siete por seis?", "What is half of 12?"), in the question, in
+    what leads to it ("Siete por seis, ¿cuánto es?") or in the sentence just
+    before it ("Next: 18 divided by 2. How many groups?"). The question asks
+    for an amount ("cuánto", "what", "how") or is the computation alone ("¿Y 7
+    por 6?"): "¿Empezamos con 23 por 14?" proposes one and asks nothing yet.
+    None for anything else, a story's "how many" among them, when the reply
+    goes on to give its result, when what was read is only part of what it
+    asks ("4,20 por 5", "-3 + 5"), and when it asks an operation of its own on
+    what was said before ("¿Y eso por 2?", "¿Cuántos más?")."""
     # "4.20" ends no sentence.
     reply = _POINT_WITHIN.sub(",", reply)
     found = list(_ASKED_QUESTION.finditer(reply))
     if not found:
         return None
     question = found[-1]
-    words = [piece for piece in _asked_pieces(question.group(), language) if isinstance(piece, str)]
-    plain = [word for word in words if word not in ("+", "-", "×", "÷")]
-    if not _ASKS_AN_AMOUNT.intersection(plain) and len(plain) > 1:
+    sentence = question.group()
+    leads = _LEADS_TO_A_QUESTION.match(sentence)
+    lead = leads.group() if leads else ""
+    asks = _asked_pieces(sentence[len(lead) :], language)
+    plain = [piece for piece in asks if isinstance(piece, str) and piece not in _SIGNS_READ]
+    amount = not _ASKS_AN_AMOUNT.isdisjoint(plain)
+    if not amount and len(plain) > 1:
         return None
     before = _SENTENCES_BEFORE.findall(reply[: question.start()])
     after = [n for n in _asked_pieces(reply[question.end() :], language) if isinstance(n, Fraction)]
-    for text in (question.group(), before[-1] if before else ""):
-        pieces = _asked_pieces(text, language)
+    led = _asked_pieces(lead, language)
+    earlier = _asked_pieces(before[-1], language) if before else []
+    for pieces, all_said in ((asks, led + asks), (led, led + asks), (earlier, earlier)):
+        if pieces is not asks and not amount:
+            # "Un medio más un cuarto son dos sextos, ¿no?"
+            return None
         named = _named(pieces)
-        if named is None:
-            continue
-        expression, operands = named
-        # Its result said in the same sentence or after it ("14 más 14 daría
-        # 28"): the tutor worked it, and asks something else.
-        said = [n for n in pieces if isinstance(n, Fraction)]
-        for operand in operands:
-            said.remove(operand)
-        return None if value(expression) in (*said, *after) else expression
+        if named is not None:
+            expression, operands = named
+            # Its result said in the same sentence or after it ("14 más 14 daría
+            # 28"): the tutor worked it, and asks something else.
+            said = [n for n in all_said if isinstance(n, Fraction)]
+            for operand in operands:
+                said.remove(operand)
+            return None if value(expression) in (*said, *after) else expression
+        if _operates(pieces) or (pieces is asks and ("+" in asks or "-" in asks)):
+            return None
     return None
+
+
+def _computations(pieces: list[Fraction | str]) -> Iterator[tuple[int, int]]:
+    """Where each computation written out in ``pieces`` (a number, then a sign
+    and a number, once or more) starts and ends."""
+    at = 0
+    while at < len(pieces):
+        end = at + 1
+        if isinstance(pieces[at], Fraction):
+            while pieces[end : end + 1] and pieces[end] in _SIGNS_READ:
+                if not any(isinstance(number, Fraction) for number in pieces[end + 1 : end + 2]):
+                    break
+                end += 2
+            if end > at + 1:
+                yield at, end
+        at = end
+
+
+def _written(pieces: list[Fraction | str]) -> str:
+    return " ".join(_board(one) if isinstance(one, Fraction) else one for one in pieces)
 
 
 def _named(pieces: list[Fraction | str]) -> tuple[str, list[Fraction]] | None:
-    """The first computation in ``pieces`` that is plain arithmetic (a
-    number, then a sign and a number, once or more) and its numbers."""
-    for start, piece in enumerate(pieces):
-        if not isinstance(piece, Fraction):
-            continue
-        written, operands, at = [_board(piece)], [piece], start + 1
-        while at + 1 < len(pieces) and pieces[at] in ("+", "-", "×", "÷"):
-            following = pieces[at + 1]
-            if not isinstance(following, Fraction):
-                break
-            written += [str(pieces[at]), _board(following)]
-            operands.append(following)
-            at += 2
-        if len(written) >= 3:
-            expression = " ".join(written)
-            if value(expression) is None or _part_of_more(pieces, start, at):
-                return None
-            return expression, operands
-    return None
+    """The computation in ``pieces`` that is plain arithmetic, and its numbers.
+    With another operation around it, none is plain ("¿7 por 8 o 6 por 9?", "25
+    más 17 es igual a 17 más cuánto"), but for one that comes after it with its
+    result ("7 por 6 si 7 por 5 es 35")."""
+    found = list(_computations(pieces))
+    if not found:
+        return None
+    (start, end), others = found[0], found[1:]
+    expression = _written(pieces[start:end])
+    if value(expression) is None or _part_of_more(pieces, start, end):
+        return None
+    rest = pieces[end:]
+    for first, last in reversed(others):
+        if value(_written(pieces[first:last])) in pieces[last:]:
+            del rest[first - end : last - end]
+    if _operates(pieces[:start]) or _operates(rest):
+        return None
+    return expression, [one for one in pieces[start:end] if isinstance(one, Fraction)]
+
+
+def _operates(pieces: list[Fraction | str]) -> bool:
+    """Whether a sign stands beside a number: "por 2", "7 más 8", and not "por
+    qué" nor "más o menos"."""
+    return any(
+        (one in _SIGNS_READ and isinstance(other, Fraction))
+        or (other in _SIGNS_READ and isinstance(one, Fraction))
+        for one, other in pairwise(pieces)
+    )
 
 
 def _part_of_more(pieces: list[Fraction | str], start: int, end: int) -> bool:
@@ -931,13 +981,12 @@ def _part_of_more(pieces: list[Fraction | str], start: int, end: int) -> bool:
                 return set(side[:i])
         return None
 
-    signs = {"+", "-", "×", "÷"}
     before, after = up_to_a_number(pieces[:start][::-1]), up_to_a_number(pieces[end:])
     return (
         any(piece in _CHANGES_A_NUMBER for piece in pieces if isinstance(piece, str))
-        or (start > 0 and pieces[start - 1] in signs)
+        or (start > 0 and pieces[start - 1] in _SIGNS_READ)
         or any(gap is not None and gap <= _WITHIN_AN_AMOUNT for gap in (before, after))
-        or bool(after and after & signs)
+        or bool(after and after & _SIGNS_READ)
     )
 
 
@@ -956,6 +1005,10 @@ def _asked_pieces(question: str, language: str) -> list[Fraction | str]:
         after = words[at + 1] if at + 1 < len(words) else ""
         if word == "por" and after == "ciento":
             pieces.append("%")
+            at += 2
+            continue
+        if word == "por" and after in _AFTER_ANOTHER_POR:
+            pieces += [word, after]
             at += 2
             continue
         if word[0] in "0123456789":

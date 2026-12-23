@@ -13,7 +13,7 @@ import json
 import logging
 
 import pytest
-from livekit.agents import AgentSession
+from livekit.agents import AgentSession, llm
 from test_checks import ScriptedModel, calls, calls_in, said, shown, spoken, typed
 from test_tutor import ALLOW, HAZARD, ScriptedChecker, ScriptedGates, Session, tool
 
@@ -156,6 +156,23 @@ async def test_a_check_that_could_not_run_is_told_as_no_verdict(judged):
     assert told == UNCHECKED
     assert told.startswith("Not verifiable") and "no verdict" in told
     assert 'wrong or "not yet"' in told
+
+
+async def test_an_answer_to_one_of_the_lines_on_the_board_is_verified():
+    tutor = await tutor_with("Mira la pizarra. ¿Cuánto da la segunda?")
+    chat = tutor.chat_ctx.copy()
+    board = {"kind": "steps", "title": "Reto 5", "lines": ["7 x 36", "40 x 36"]}
+    chat.insert(
+        [
+            llm.FunctionCall(call_id="toolu_1", name="show", arguments=json.dumps(board)),
+            llm.FunctionCallOutput(call_id="toolu_1", name="show", output="ok", is_error=False),
+        ]
+    )
+    await tutor.update_chat_ctx(chat, exclude_invalid_function_calls=False)
+
+    turn_ctx, _ = await spoken(tutor, Session(), "1440")
+
+    assert "Right: 40 × 36 = 1440." in calls_in(turn_ctx)[-1].output
 
 
 # 2. The wrong step is the one pointed at, never a step that is right.
@@ -472,6 +489,25 @@ def test_two_things_said_in_a_sentence_are_still_two():
     assert facts("4 soles, 20 por 5 es 100") == [("20 × 5", "100", True)]
 
 
+@pytest.mark.parametrize(
+    ("words", "language"),
+    [
+        ("8 por 7 son 54, no, 56", "es"),
+        ("8 por 7 son 54. No, espera, son 56", "es"),
+        ("8 por 7 son 52, no, 54... perdón, 56", "es"),
+        ("8 por 7 son 54, digo, 8 por 7 son 56", "es"),
+        ("8 times 7 is 54, sorry, 56", "en"),
+    ],
+)
+def test_a_result_they_put_right_in_the_same_turn_is_no_mistake(words, language):
+    assert facts(words, language=language) == [("8 × 7", "56", True)]
+
+
+def test_a_number_that_counts_something_else_puts_nothing_right():
+    assert ("2 × 3", "5", False) in facts("2 por 3 son 5 y tengo 6 cajas")
+    assert ("8 × 7", "54", False) in facts("8 por 7 son 56, digo, 8 por 7 son 54")
+
+
 def test_a_number_on_its_own_is_matched_with_the_operations_at_hand():
     # The tutor's question, left without a result; and their own operation.
     assert facts("39", tutors=["¿Cuánto es 13 por 3?"]) == [("13 × 3", "39", True)]
@@ -484,6 +520,14 @@ def test_a_number_on_its_own_is_matched_with_the_operations_at_hand():
     # Never called wrong: a number may answer something else.
     assert facts("40", tutors=["¿Cuánto es 13 por 3?"]) == []
     assert facts("tengo 12 años", theirs=["47 x 36"]) == []
+
+
+def test_each_line_is_read_on_its_own():
+    for board in ("Reto 5\n40 x 36", "7 x 36\n40 x 36", "Cuesta 4 soles\n40 x 36 = ?"):
+        assert facts("1440", tutors=[board]) == [("40 × 36", "1440", True)]
+    assert facts("7 x 36 = 252\n- 40 x 36 = 1440") == [("7 × 36", "252", True)]
+    # The number of the next exercise is no result of the one before.
+    assert facts("1) 7 x 36 =\n2) 40 x 36 =") == []
 
 
 def test_a_result_the_tutor_stated_itself_is_not_an_operation_left_open():

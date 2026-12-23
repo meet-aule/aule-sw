@@ -16,7 +16,8 @@ mixed number, "6 octavos", an amount written with a separator for thousands,
 an operation on an amount said in two parts ("4 con 20 por 5"), a number that
 goes on into something else ("47 x 36 son 2 multiplicaciones").
 A fact holds only the numbers the child said, never a result they did not
-give.
+give. A result they put right themselves before the turn is over ("son 54, no,
+56") is no mistake: only the right one is told.
 
 Pure: no IO, and nothing here logs.
 """
@@ -140,6 +141,14 @@ _NEXT = frozenset(
     "y e o entonces pero pues creo verdad cierto no si sí asi así and or so then but "
     "right i".split()
 )
+# What stands between a result and the one a child puts in its place, and
+# nothing else: "son 54, no, 56", "it is 54, sorry, 56".
+_PUTS_RIGHT = re.compile(
+    r"(?:[\s\d,.;:!?¿¡…-]|\b(?:ay|ah|uy|eh|no|perd[oó]n|digo|espera|mentira|bueno|"
+    r"mejor\s+dicho|o\s+sea|me\s+equivoqu[eé]|era|eran|es|son|da|dan|sale|salen|"
+    r"oh|sorry|wait|actually|i\s+mean|it|is)\b)+",
+    re.IGNORECASE,
+)
 # A reply that says the answer is not right yet, and one that asks for a
 # result again: the two ways a right answer was refused on 2026-11-30.
 _DENIES = re.compile(
@@ -257,6 +266,9 @@ def _known(item: _Item, text: str, language: str) -> _Item:
 
 
 def _read(text: str, language: str) -> _Read:
+    # Nothing goes on from one line into the next: not the "5" of "Reto 5" into
+    # the "40 x 36" under it, nor an equals sign into the number of a list.
+    text = text.replace("\n", ";")
     items = tuple(_known(_item(found), text, language) for found in _ITEM.finditer(text))
     given: list[tuple[_Item, _Item]] = []
     stated: set[int] = set()
@@ -299,6 +311,22 @@ def _unjudged(operation: _Item, result: _Item) -> bool:
         return ":" in operation.key or "/" in operation.key
     figures = len(re.split(r"[.,]", result.key)[1]) if re.search(r"[.,]", result.key) else 0
     return bool(figures) and abs(exact - said) < Fraction(1, 10**figures)
+
+
+def _put_right(operation: _Item, result: _Item, read: _Read, words: str) -> bool:
+    """Whether the learner gives the right result further on in the turn, in
+    place of ``result``: for the same operation said again, or on its own with
+    only a change of mind before it. "2 por 3 son 5 y tengo 6 cajas" is not
+    that."""
+    return any(
+        again.start > operation.start and again.key == operation.key and later.value == again.value
+        for again, later in read.given
+    ) or any(
+        number.start > result.start
+        and number.value == operation.value
+        and _PUTS_RIGHT.fullmatch(words, result.end, number.start) is not None
+        for number in read.alone
+    )
 
 
 def _at_hand(theirs: Sequence[str], tutors: Sequence[str], language: str) -> Iterator[_Item]:
@@ -344,6 +372,9 @@ def check(
         if not right and result.operation and answers.value(result.first) == operation.value:
             # The result, written on into the next step: "5 x 3 = 15 + 2".
             said, right = result.first, True
+        if not right and _put_right(operation, result, read, words):
+            verified.update((operation.start, result.start))
+            continue
         if right or (not _unjudged(operation, result) and _ends_there(words, result.end)):
             found.append((result.start, Fact(operation.shown, said, right)))
             verified.update((operation.start, result.start))
