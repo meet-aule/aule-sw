@@ -636,9 +636,9 @@ async fn how_long_is_left_is_answered_and_asked_again_shortens_the_interviews(po
     assert_eq!(said_in(&says("cuarzo. ¿cuánto falta?").await), "cuanto_falta | wood?");
     let again = says("¿cuántas preguntas son?").await;
     assert_eq!(said_in(&again), "empezar_ya | wood?");
-    // After that the meeting just goes on.
+    // Asked a third time it is answered again, and the meeting goes on.
     let third = says("¿cuánto falta?").await;
-    assert!(!said_in(&third).contains("falta") && said_in(&third).ends_with("tile?"), "{third}");
+    assert!(said_in(&third).starts_with("empezar_ya") && said_in(&third).ends_with("tile?"), "{third}");
     finish(&pupil).await;
 }
 
