@@ -517,6 +517,7 @@ html[data-family] .add-row input:placeholder-shown { text-overflow: ellipsis; }
 #billing-panel ul:empty { display: none; }
 #billing-panel > .small-help { font: 400 var(--text-body)/1.55 var(--sans); }
 #billing-offer { display: grid; gap: 16px; }
+#billing-terms a { color: var(--ink); text-underline-offset: 3px; }
 #billing-plans, #billing-ways { min-width: 0; margin: 0; padding: 0; border: 0; }
 #billing-plans legend, #billing-ways legend { padding: 0 0 8px; font-weight: 600; }
 #billing-options, #billing-ways { display: grid; gap: 8px; }

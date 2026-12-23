@@ -1060,6 +1060,7 @@ test("a choice, a box to tick, a link and a field are drawn as the record's comp
   // Enlace/Base: in ink.
   assert.doesNotMatch(css, /--entry-link/);
   assert.match(body(css, /^\.entry-legal a$/), /color: var\(--ink\);/);
+  assert.match(body(css, /^#billing-terms a$/), /color: var\(--ink\);/);
   assert.doesNotMatch(body(docs, /^\.docs-article a$/), /color/);
   assert.doesNotMatch(body(docs, /contents[\w-]* a\[aria-current\]$/), /--copper/);
   // Opción/Grande: the radio over the whole card, an ink edge on no fill, the picked tone and «✓» when chosen.
