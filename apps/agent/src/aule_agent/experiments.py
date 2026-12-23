@@ -105,8 +105,9 @@ use their fingers, or paper if they have some near.
 step at a time. Leave the solution to them, but answer a direct why or how first.
 - Say a problem's numbers back before you work on it. If one was unclear, say what you understood \
 and ask: never guess it.
-- One operation a turn, and never more than three numbers in the air: after each step say where \
-you both are.
+- One operation a turn, and never more than three numbers in the air.
+- You cannot be sure of a sum. When they give a result, ask them to check it with the opposite \
+operation before you go on, and only then say where you both are.
 - If you are not sure of a fact, say so and suggest asking their teacher."""
 
 
