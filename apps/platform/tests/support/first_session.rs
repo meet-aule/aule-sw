@@ -344,6 +344,32 @@ fn leaving(file: &str, doc: &mut Value) {
     }
 }
 
+/// `leaving`, with a wish to go on that a "no" before it turns into a request to stop.
+fn torn(file: &str, doc: &mut Value) {
+    leaving(file, doc);
+    if file == "programa.json" {
+        doc["lectores"]["seguir"] = json!(["continuar", "sigamos", "quiero seguir"]);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn offered_the_choice_a_no_beside_a_wish_to_go_on_is_asked_once_more(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, torn).await;
+    let (pupil, _) = start(&app, &child).await;
+    let says = |words: &'static str| pupil.says(json!({"said":words}));
+    assert_eq!(said_in(&says("cuarzo, eso me gusta... ¿falta mucho? quiero salir ya").await), "pausa");
+    // "No, quiero seguir" is no "no quiero seguir": it closes nothing.
+    let unclear = says("No, quiero seguir.").await;
+    assert_eq!((unclear["closed"].clone(), said_in(&unclear)), (json!(false), "pausa_otra".to_string()));
+    let on = says("sí").await;
+    assert!(on["closed"] == false && !said_in(&on).contains("pausa"), "{on}");
+    // Run together, the same words ask to stop.
+    assert_eq!(said_in(&says("quiero terminar ya porque tengo tarea").await), "pausa");
+    let bye = says("no quiero seguir").await;
+    assert_eq!(bye["closed"], true);
+    finish(&pupil).await;
+}
+
 #[sqlx::test(migrations = false)]
 async fn what_an_answer_tells_beside_a_request_to_leave_is_kept_for_when_the_meeting_goes_on(pool: PgPool) {
     let (app, child) = setup_with(pool, false, leaving).await;
@@ -1080,6 +1106,27 @@ async fn asking_what_a_word_of_the_question_is_gets_it_in_other_words(pool: PgPo
     let curious = said_in(&says("El cuarzo, ¿qué es un volcán?").await);
     assert!(curious.ends_with("wood?") && !curious.contains("Stone"), "{curious}");
     finish(&pupil).await;
+}
+
+/// `talkative`, with words that ask how something is done.
+fn admitting(file: &str, doc: &mut Value) {
+    talkative(file, doc);
+    if file == "programa.json" {
+        doc["lectores"]["pregunta"] = json!(["cómo se hace"]);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_a_no_se_does_not_know_is_no_question_to_the_tutor(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, admitting).await;
+    let (pupil, _) = start(&app, &child).await;
+    let says = |words: &'static str| pupil.says(json!({"said":words}));
+    // It asks nothing: no line keeps a question for another day.
+    let admitted = said_in(&says("Un juego de pelota, pero no sé cómo se hace").await);
+    assert!(!admitted.contains("curiosidad"), "{admitted}");
+    // Without the "no sé", the same words ask.
+    let asked = said_in(&says("Un juego de pelota, cómo se hace").await);
+    assert!(asked.starts_with("curiosidad"), "{asked}");
 }
 
 /// `talkative`, with words to hurry that are also an option's.

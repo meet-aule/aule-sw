@@ -1032,9 +1032,10 @@ impl<'a> Runner<'a> {
         if common.recognizes(&text, "paso") {
             self.dialogue.bridge = false;
         }
-        let asks = marked || common.inquires(&text);
+        // What a "no sé" says is not known asks nothing ("no sé cómo se hace").
+        let asks = marked || common.wonders(&text);
         // A question to the tutor, not a tag said on the way ("¿sabes?").
-        let questioning = dialogue::questions(&screened) || (!marked && common.inquires(&text));
+        let questioning = dialogue::questions(&screened) || (!marked && common.wonders(&text));
         // The model is given the student's words as said: never with a disclosure.
         let followup = followup && !dialogue::sensitive(raw, common);
         if only_pet && intent.is_none() && !story {
@@ -1308,9 +1309,12 @@ impl<'a> Runner<'a> {
 
     /// Whether the student asks to stop: the whole answer says so
     /// (`Common::whole`), and it does not answer the question asked ("salir
-    /// a jugar" is what they like doing).
+    /// a jugar" is what they like doing). Offered the choice, an answer with
+    /// a part that goes on by itself ("no, quiero seguir") is asked once more.
     fn stops(&self, raw: &str) -> bool {
-        self.program.common.intent(&normalizar(raw)) == Some("parar")
+        let common = &self.program.common;
+        common.intent(&normalizar(raw)) == Some("parar")
+            && !(self.dialogue.paused && common.goes_on_apart(raw))
             && !self.reads(&dialogue::statement(raw), None)
     }
 
@@ -1337,7 +1341,9 @@ impl<'a> Runner<'a> {
         let common = &self.program.common;
         let clarifying = matches!(intent, Some("por_que" | "repite" | "aclarar" | "cuanto_falta"));
         let yes = common.agrees(raw, text) || common.goes_on(text);
+        // "No, quiero seguir" is neither: its no may answer "shall we stop?".
         let no = !yes
+            && !(self.dialogue.paused && common.goes_on_apart(raw))
             && (common.exact(text, "no")
                 || common.uneasy(text)
                 || (!clarifying && !matches!(intent, Some("paso" | "no_sabe")) && common.whole(text, "no")));
