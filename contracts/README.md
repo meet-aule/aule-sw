@@ -7,6 +7,7 @@ envelope.schema.json   the envelope every event uses (CloudEvents 1.0, structure
 events/                one schema per event type and version, for the envelope's `data`
 examples/              one valid example per event type, used by the tests of both sides
 visuals/               what the tutor shows on a screen: one schema, an example per kind and per variant (<kind>.<variant>.json)
+content/               what a content package brings for the screens (the board's maps), with an invented example
 choices/               answers the student can tap under the tutor's question, with examples
 right-answer/          the tutor telling a screen that an answer was checked and found right
 not-yet/               the tutor telling a screen that an answer was checked and is not right yet
@@ -67,13 +68,15 @@ learner's selected part. Every change must match that revision. A tap, a new
 press to speak, a new drawing, hiding the screen or a reconnect invalidates
 outstanding changes. The tutor sends a whole drawing (`replace`) again, five times
 at most, when only the revision moved, since it does not build on what was up. It does
-the same with a step (`scene`) while the drawing it builds on has not changed and the
-student only pointed at a part. `clear` takes the live drawing off the board and keeps
-it among the steps. While the student goes back over a
-step, changes are refused until they take a turn on it: the tutor's answer then returns
-the board to the live drawing. An interrupted turn keeps the drawing on the screen.
-Each new learner turn reads the screen again. All board state lives in the
-room and tab for the session's lifetime.
+the same with bars asked for whole, which go up as a step (`scene`), while the drawing
+under them has not changed. A step the tutor wrote itself is not sent again: it gives
+way to the part the student pointed at. A bar added by a step has its fraction written
+only with `labelled: true`, which the tutor sends unless the fraction is what it asks.
+`clear` takes the live drawing off the board and keeps it among the steps. While the
+student goes back over a step, changes are refused until they take a turn on it: the
+tutor's answer then returns the board to the live drawing. An interrupted turn keeps the
+drawing on the screen. Each new learner turn reads the screen again. All board state
+lives in the room and tab for the session's lifetime.
 
 [Steps](board/step.v1.schema.json) and [acknowledged views](board/view.v1.schema.json)
 bound the data on this path. A bar can have up to twelve cells and a board
@@ -108,6 +111,8 @@ dimensions when the student asks a follow-up.
 ### Other visuals
 
 `visuals/visual.v1.schema.json` describes what the tutor can put on the student's screen: the statement of an exercise, fraction bars, a number line, an array of dots, a table, a bar chart or a rectangle with its sides. It is a description, not a picture. The agent's `show` tool takes exactly this shape, checks it and sends it to the room on the text-stream topic `aule.visual`; each screen draws it itself, in black on white, so it costs nothing to render and works on e-ink. A bar or a circle has its fraction written next to it unless the fraction says `labelled: false`, for when the fraction is what the student has to find. A new kind needs its example here, a drawing in every screen that shows visuals, and a line in the tool's description.
+
+A `map` marks places by name on a map of Peru, South America or the world. The maps, the places' positions and the reviewed routes are content: `content/maps.v1.schema.json` describes the package's `maps/maps.json`, and `content/examples/` has an invented one for the tests. The agent refuses a place that is not there and a route nobody reviewed. When the package has `divisions`, the map of Peru also takes `divided` (its departments), `area` (one department with its provinces) and `divisions` (those to shade and number). When it has `physical`, it takes `relief` (altitudes in shades, with the rivers) and `rivers` (those to number).
 
 A `coordinate_plane` is a grid with axes (`plane`, named as Khan Academy's Perseus graph names them; the first quadrant from 0 to 10 when left out) and fixed `figures`. A function's `equation` is read by a grammar of its own on each side, never run as code; `visuals/equation-cases.json` holds the equations both the page and the agent must read alike, and the ones both refuse. With `respond`, the student draws one of Perseus's graphs on it (contracts/board/answers/coordinate_plane.*.json).
 
@@ -174,7 +179,7 @@ Nothing is sent for "I don't know", a hint, a skip, the right amount in another 
 
 ## Photos
 
-`photo/photo.v1.schema.json` is how a student shows the tutor a photo they already have, when the session runs in a browser: a picture of the homework on the phone, a screenshot. The screen decodes the picture itself, makes it no larger than 1024 pixels a side, and sends its RGBA pixels to the tutor as a LiveKit byte stream on the topic `aule.photo`, with `width` and `height` as the stream's attributes. It then calls the tutor's RPC `show_photo` with the stream's id. The tutor looks at the photo exactly as at a frame of the camera after «Mostrar mi tarea», answers `ok`, or `no_photo` when it has no such stream, and keeps nothing: one photo at a time, in memory. A tutor that takes photos says so with the participant attribute `aule.photos` set to `stream`; a screen offers the button only then.
+`photo/photo.v1.schema.json` is how a student shows the tutor a photo they already have, when the session runs in a browser: a picture of the homework on the phone, a screenshot. The screen decodes the picture itself, makes it no larger than 1024 pixels a side, and sends its RGBA pixels to the tutor as a LiveKit byte stream on the topic `aule.photo`, with `width` and `height` as the stream's attributes. It then calls the tutor's RPC `show_photo` with the stream's id. The tutor looks at the photo exactly as at a frame of the camera after «Mostrar mi tarea», answers `ok`, or `no_photo` when it has no such stream, and keeps nothing: one photo at a time, in memory. A tutor that takes photos says so with the participant attribute `aule.photos` set to `stream`; a screen offers the button only then. One that looks at no picture, of the camera either, sets it to `none` (a first meeting, an experiment), and a screen offers neither.
 
 ## Homework
 
@@ -287,8 +292,8 @@ when the model's is late or unusable. No other meeting reply has a `reword`
 line, and an aside (`rapport`, `t1`) has no lines. The answer to the question
 fills what it can, and the engine then asks the question it held.
 
-The worker also sends `"rapport_bridge":true`. When an answer in the rapport has
-details of its own, the engine may let the model acknowledge it:
+The worker also sends `"rapport_bridge":true`. When an answer in the rapport or
+the T1 has details of its own, the engine may let the model acknowledge it:
 
 ```json
 {"lines":[{"say":"Swimming!","show":null,"reword":true,"echoes":false},
@@ -298,5 +303,17 @@ details of its own, the engine may let the model acknowledge it:
 
 The worker says one sentence of the model's in place of the line marked `reword`,
 or that line as written when the sentence is late or unusable, then the rest.
+The model is given what the answer tells, never what it asks.
 The engine grants a follow-up or a bridge in a turn, never both. Without
 the flag, nothing is granted and the engine's lines are said as before.
+
+When its gates cannot clear what the student said a second time in a row, the
+worker leaves the question for them: `{"said":"paso","unheard":true}`. The
+engine goes on to its next question and counts no skip of the student's.
+
+When the student spoke before the pending question began to be heard (they
+pressed to talk over the acknowledgement), the worker adds `"early":true`.
+Unless they ask to stop, are uneasy or need care, the engine reads no answer
+in their words and counts nothing: it answers with the pending question and
+`"again":true`, and the worker says again what it had left unsaid in place of
+those lines.

@@ -89,6 +89,9 @@ test("A05 asks one thing a step, and the microphone only on its own step", async
   await expect(page.locator("#lobby-check")).toBeHidden();
   await expect(page.locator("#join")).toBeHidden();
   await expect(next).toHaveText("Seguir");
+  const progress = page.locator("#mic-progress");
+  await expect(progress).toBeVisible();
+  await expect(progress).toHaveText("1 de 2");
   const primary = await next.evaluate(button => {
     const { backgroundColor, color } = getComputedStyle(button);
     return { backgroundColor, color };
@@ -99,6 +102,7 @@ test("A05 asks one thing a step, and the microphone only on its own step", async
   // Choosing a mascot must not consume or dismiss the permission prompt.
   await next.press("Enter");
   await expect(title).toHaveText("¿Hablamos?");
+  await expect(progress).toHaveText("2 de 2");
   await expect(title).toBeFocused();
   expect(await asks(page)).toBe(0);
   const landscape = page.locator("#mic-check");
@@ -153,6 +157,7 @@ test("A05 asks one thing a step, and the microphone only on its own step", async
   await expect(page.locator("#lobby-check")).toBeVisible();
   expect(await asks(page)).toBe(1);
   await back.press("Enter");
+  await expect(title).toHaveText("Antes de empezar");
   // On the first step, «Volver» leaves A05.
   await back.press("Enter");
   await expect(page.locator('section[data-screen="a05"]')).toBeHidden();

@@ -21,6 +21,7 @@ export { fractionBars as fraction_bars, fractionCircle as fraction_circle } from
 export { garden, rectangle } from "./rectangle.ts";
 export { gradedGroup as graded_group } from "./graded-group.ts";
 export { labelImage as label_image } from "./label-image.ts";
+export { map } from "./map.ts";
 export { numberLine as number_line } from "./number-line.ts";
 export { perimeter } from "./perimeter.ts";
 export { plot } from "./plot.ts";

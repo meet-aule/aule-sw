@@ -10,7 +10,7 @@ import { localeOf } from "../web/src/i18n.ts";
 import {
   STATISTICS_POLICY, type StatisticsChoice,
   INTERESTS, MAX_INTERESTS, GRADES, TONES, MASCOTS, SUBJECTS, OBJECTIVE_KINDS, RELATIONSHIPS, END_REASONS, FIRST_MEETING,
-  type Student, type Profile, type Grade, type Subject, type Objective, type SchoolMethods, type Mascot, type Known, type SessionFacts, type SummaryPage,
+  type Student, type Profile, type Grade, type Subject, type Objective, type Experiment, type SchoolMethods, type Mascot, type Known, type SessionFacts, type SummaryPage,
 } from "../web/src/contracts/student.ts";
 export {
   GRADES, TONES, MASCOTS, SUBJECTS, OBJECTIVE_KINDS, RELATIONSHIPS, END_REASONS,
@@ -202,7 +202,7 @@ type Child = {
 };
 type Consent = { voice?: unknown; memory?: unknown; transcripts?: unknown };
 
-function studentOf(child: Child, consent: Consent, relationship: unknown, firstMeeting?: unknown): Student {
+function studentOf(child: Child, consent: Consent, relationship: unknown, firstMeeting?: unknown, told?: unknown): Student {
   if (typeof child.id !== "string" || typeof child.nickname !== "string") {
     throw new PlatformError("the platform sent no student");
   }
@@ -227,6 +227,7 @@ function studentOf(child: Child, consent: Consent, relationship: unknown, firstM
     // From a platform that keeps it: what the family chose, or null for «No lo sé».
     ...("school_methods" in child ? { schoolMethods: schoolMethods(child.school_methods) ?? null } : {}),
     ...meetingOf(firstMeeting),
+    ...(told === true ? { told } : {}),
   };
 }
 
@@ -243,24 +244,26 @@ async function fetchChild(
   settings: Settings,
   token: string,
   id: string,
-): Promise<{ child: Child; consent: Consent; relationship: unknown; firstMeeting: unknown }> {
+): Promise<{ child: Child; consent: Consent; relationship: unknown; firstMeeting: unknown; told: unknown }> {
   const answer = (await platform(settings, pathOf(id), undefined, token)) as {
     child?: Child;
     consent?: Consent;
     relationship?: unknown;
     first_session?: unknown;
+    family_told?: unknown;
   };
   return {
     child: answer.child ?? {},
     consent: answer.consent ?? {},
     relationship: answer.relationship,
     firstMeeting: answer.first_session,
+    told: answer.family_told,
   };
 }
 
 export async function readStudent(settings: Settings, token: string, id: string): Promise<Student> {
   const kept = await fetchChild(settings, token, id);
-  return studentOf(kept.child, kept.consent, kept.relationship, kept.firstMeeting);
+  return studentOf(kept.child, kept.consent, kept.relationship, kept.firstMeeting, kept.told);
 }
 
 // Only enrich the family list. Profile reads, edits and session startup never need the drawing.
@@ -277,20 +280,28 @@ async function withSketch(settings: Settings, token: string, student: Student): 
   return student;
 }
 
+// An account can hold hundreds of students. Reading them all at once opened a thousand connections
+// to the platform and left it without file descriptors for every other family.
+const READS_AT_ONCE = 8;
+
 /** Each student of a family as the page shows them; one that cannot be read keeps only its name. */
-export function readStudents(
+export async function readStudents(
   settings: Settings,
   token: string,
   list: { id: string; name: string }[],
 ): Promise<({ id: string; name: string } | Student)[]> {
-  return Promise.all(
-    list.map((student) =>
-      readStudent(settings, token, student.id).then(profile => withSketch(settings, token, profile)).catch((error: unknown) => {
-        if (error instanceof PlatformError) return student;
-        throw error;
-      }),
-    ),
-  );
+  const students: ({ id: string; name: string } | Student)[] = [...list];
+  const queue = list.entries();
+  await Promise.all(Array.from({ length: READS_AT_ONCE }, async () => {
+    for (const [index, { id }] of queue) {
+      try {
+        students[index] = await withSketch(settings, token, await readStudent(settings, token, id));
+      } catch (error) {
+        if (!(error instanceof PlatformError)) throw error;
+      }
+    }
+  }));
+  return students;
 }
 
 function consent(settings: Settings, token: string, id: string, purpose: string, granted: boolean) {
@@ -523,7 +534,7 @@ function factsOf(session: Record<string, unknown>): SessionFacts | null {
   return {
     day,
     minutes: typeof seconds === "number" && Number.isFinite(seconds) && seconds >= 0 ? Math.max(1, Math.round(seconds / 60)) : null,
-    kind: oneOf(OBJECTIVE_KINDS, objective.kind),
+    kind: oneOf([...OBJECTIVE_KINDS, "experiment"] as const, objective.kind),
     subject: objective.subject === "other" ? "other" : oneOf(SUBJECTS, objective.subject),
     skills: skills
       .filter((skill): skill is string => typeof skill === "string" && skill.trim().length > 0 && skill.length <= MAX_SKILL_CHARS)
@@ -564,6 +575,7 @@ export async function startSession(
   speech: SessionSpeech,
   objective?: Objective,
   practicing = false,
+  experiment?: Experiment,
 ): Promise<Session> {
   const body = {
     audience: "child",
@@ -571,8 +583,10 @@ export async function startSession(
     ...speech,
     child_id: id,
     ...(objective ? { objective } : {}),
+    // One of the team's scripts, in place of a lesson. The platform decides who may.
+    ...(experiment ? { experiment } : {}),
     // The engine selects its own exercise; the conversational tutor can use this sheet's question.
-    ...(settings.engine && !practicing ? { engine: true } : {}),
+    ...(settings.engine && !practicing && !experiment ? { engine: true } : {}),
   };
   return (await platform(settings, "/v1/sessions", body, token)) as Session;
 }

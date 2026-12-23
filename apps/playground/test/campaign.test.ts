@@ -61,12 +61,14 @@ test("Facebook's and Instagram's browsers are told apart by their user agent, an
 test("the ways in: D01's Google and email from a campaign, never Google in a social browser, every row elsewhere", () => {
   const ways = { google: true, links: { github: true, meta: false, apple: true }, email: true };
   const all = CODE_PROVIDERS;
+  // One the server has not set up has no row.
+  const set = all.filter((provider) => provider !== "meta");
   // As written: every way, and «o» before the email.
-  assert.deepEqual(shownWays(ways, AS_WRITTEN, all), { google: true, rows: all, links: ways.links, email: true, or: true });
+  assert.deepEqual(shownWays(ways, AS_WRITTEN, all), { google: true, rows: set, links: ways.links, email: true, or: true });
   // From a campaign: Google and the email only.
   assert.deepEqual(shownWays(ways, opened({ campaign: true }), all), { google: true, rows: [], links: ways.links, email: true, or: true });
   // In Facebook's or Instagram's browser: no Google, the rest as it was.
-  assert.deepEqual(shownWays(ways, opened({ social: true }), all), { google: false, rows: all, links: ways.links, email: true, or: true });
+  assert.deepEqual(shownWays(ways, opened({ social: true }), all), { google: false, rows: set, links: ways.links, email: true, or: true });
   // Both: the email alone, with no «o» over it.
   assert.deepEqual(shownWays(ways, opened({ campaign: true, social: true }), all), { google: false, rows: [], links: ways.links, email: true, or: false });
 });
@@ -143,7 +145,7 @@ test("opened anywhere else the entry is the one it always was", () => {
   const entry = html.slice(html.indexOf('data-screen="p01"'), html.indexOf('data-screen="p03"'));
   assert.match(entry, /<p class="question-step" id="entry-greeting" data-i18n="lines\.welcome">Te damos la bienvenida<\/p>/);
   assert.match(entry, /<h2 class="question-title" id="p01-title" tabindex="-1" data-i18n="entry\.title">Entra a Aule<\/h2>/);
-  assert.equal(entry.split("data-provider=").length - 1, 3, "GitHub, Facebook and Apple keep their rows");
+  assert.ok(!entry.includes("data-provider="), "a provider's row waits for the server");
   for (const absent of ["campaign", "entry-browser"]) assert.ok(!entry.includes(absent), absent);
   for (const text of Object.values(es.campaign)) assert.ok(!html.includes(text), text);
   // The prerender's entry as written is the page's.

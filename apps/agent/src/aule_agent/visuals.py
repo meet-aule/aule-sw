@@ -9,14 +9,17 @@ tutor's ``show`` tool: the model can only ask for what a screen can draw.
 
 import json
 import math
+import os
 from decimal import Decimal
 from fractions import Fraction
 from functools import cache
+from pathlib import Path
 from typing import Any
 
 from jsonschema import Draft202012Validator, ValidationError
 
 from . import arrange, board_answers, board_choices, plane, plot
+from .closing import plain
 from .events import contracts_dir
 
 # The room's text-stream topic visuals travel on.
@@ -82,6 +85,17 @@ BOARD_FIELDS = {
     "explanation": ("prompt",),
     "graded_group": ("questions", "hint"),
     "label_image": ("shapes", "markers", "choices", "hideChoices"),
+    "map": (
+        "map",
+        "places",
+        "route",
+        "hideNames",
+        "divided",
+        "area",
+        "divisions",
+        "relief",
+        "rivers",
+    ),
 }
 MEASURING_FIELDS = ("ruler", "protractor")
 BOARD_HELP = (
@@ -91,6 +105,13 @@ BOARD_HELP = (
     "0–100 grid, numbered markers {x, y, label} named from choices; respond {mode: label}, or "
     "labels for several each, answer {labels}. A ruler {length, unit} goes on a polygon or "
     "label_image, a protractor also on a clock; on a polygon both take its units and corners."
+    " map: for history and geography; name real places, their position is known. route only "
+    "for a reviewed one. map peru also takes divided: true (all its departments), area (one "
+    "department, to teach its provinces) and divisions (some to shade and number: a map of one "
+    "theme, or with hideNames to ask which is which), or relief: true (altitudes and rivers; "
+    "places can go on it) and rivers (some to number). Never make a map with another kind, such as "
+    "a diagram: its positions would be invented. Say that you have no map of that, such as a "
+    "city's districts, and explain in words."
 )
 # Markers nearer than this on the grid would cover each other's number.
 MARKERS_APART = 14
@@ -265,6 +286,7 @@ def tool_schema(*, progressive: bool = False) -> dict[str, Any]:
             + CHOICE_HELP
             + INPUT_HELP
             + BOARD_HELP
+            + _routes_help()
             + board.TOOL_HELP
         )
     properties["kind"] = {**whole["properties"]["kind"], "enum": kinds}
@@ -337,6 +359,8 @@ def _drawing_problems(visual: dict[str, Any]) -> list[str]:
         return plane.problems(visual)
     if kind == "label_image":
         return _label_image_problems(visual)
+    if kind == "map":
+        return _map_problems(visual)
     if kind == "contour":
         for index, segment in enumerate(visual["segments"]):
             if segment["from"] + len(segment["values"]) > visual["count"]:
@@ -556,6 +580,141 @@ def _label_image_problems(visual: dict[str, Any]) -> list[str]:
 Exact = int | Fraction
 
 
+@cache
+def maps() -> dict[str, Any] | None:
+    """The content package's maps (contracts/content/maps.v1.schema.json), if it has any."""
+    directory = os.environ.get("AULE_CONTENT_DIR")
+    path = Path(directory) / "maps" / "maps.json" if directory else None
+    return json.loads(path.read_text(encoding="utf-8")) if path and path.is_file() else None
+
+
+def _inside(place: dict[str, Any], frame: list[float]) -> bool:
+    west, south, east, north = frame
+    longitude, latitude = place["at"]
+    return west <= longitude <= east and south <= latitude <= north
+
+
+def _routes_help() -> str:
+    """The reviewed routes and the maps that hold every stop, so the tutor draws one when asked."""
+    known = maps()
+    if known is None or not known["routes"]:
+        return ""
+    at = {place["es"]: place for place in known["places"]}
+    told = []
+    for route in known["routes"]:
+        whole = [
+            name
+            for name, drawn in known["maps"].items()
+            if all(_inside(at[stop], drawn["frame"]) for stop in route["places"])
+        ]
+        told.append(f"{route['name']} ({', '.join(whole)}): {', '.join(route['places'])}")
+    return (
+        " Asked for one of these journeys, set route: true with its places in this order "
+        f"(on a smaller map, only its stops there): {'; '.join(told)}."
+    )
+
+
+def _map_problems(visual: dict[str, Any]) -> list[str]:
+    """A place that is not on this map, or a route nobody reviewed: told with what there is."""
+    known = maps()
+    if known is None or visual["map"] not in known["maps"]:
+        return ["map: there is no such map here. Explain without one."]
+    frame = known["maps"][visual["map"]]["frame"]
+    if any(field in visual for field in ("divided", "area", "divisions")):
+        listed = known.get("divisions", {}).get("departments", [])
+        departments = {plain(one["es"]): one for one in listed}
+        if not departments:
+            return ["divided, area, divisions: this map has no departments here. Leave them out."]
+        among = departments
+        if "area" in visual:
+            area = departments.get(plain(visual["area"]))
+            if area is None:
+                names = ", ".join(one["es"] for one in departments.values())
+                return [f"area: not a department. Use one of: {names}."]
+            frame = area["frame"]
+            among = {plain(one["es"]): one for one in area["provinces"]}
+        picked = [plain(name) for name in visual.get("divisions", [])]
+        for index, name in enumerate(picked):
+            if name not in among:
+                names = ", ".join(one["es"] for one in among.values())
+                return [f"divisions[{index}]: not on this map. Use only: {names}."]
+            if name in picked[:index]:
+                return [f"divisions[{index}]: already marked."]
+    if "relief" in visual or "rivers" in visual:
+        rivers = [one["es"] for one in known.get("physical", {}).get("rivers", [])]
+        if not rivers:
+            return ["relief, rivers: this map has neither here. Leave them out."]
+        flows = [plain(name) for name in visual.get("rivers", [])]
+        for index, name in enumerate(flows):
+            if name not in map(plain, rivers):
+                return [f"rivers[{index}]: not on this map. Use only: {', '.join(rivers)}."]
+            if name in flows[:index]:
+                return [f"rivers[{index}]: already marked."]
+    inside: dict[str, str] = {}
+    for place in known["places"]:
+        if _inside(place, frame):
+            inside.update({plain(place["es"]): place["es"], plain(place["en"]): place["es"]})
+    chosen: list[str] = []
+    for index, name in enumerate(visual.get("places", [])):
+        place = inside.get(plain(name))
+        if place is None:
+            names = ", ".join(dict.fromkeys(inside.values()))
+            return [f"places[{index}]: not on this map. Use only: {names}."]
+        if place in chosen:
+            return [f"places[{index}]: already marked."]
+        chosen.append(place)
+    if visual.get("route") and route_of(chosen) is None:
+        routes = "; ".join(f"{r['name']}: {', '.join(r['places'])}" for r in known["routes"])
+        return [f"route: not a reviewed route. Leave route out, or use one of these: {routes}."]
+    return []
+
+
+def route_of(places: list[str]) -> dict[str, Any] | None:
+    """The reviewed route these places follow, all of it or some of its stops in order."""
+    known = maps() or {"places": [], "routes": []}
+    spanish = {plain(place["en"]): plain(place["es"]) for place in known["places"]}
+    named = [spanish.get(plain(place), plain(place)) for place in places]
+    for route in known["routes"]:
+        stops = iter([plain(stop) for stop in route["places"]])
+        if len(named) > 1 and all(place in stops for place in named):
+            return route
+    return None
+
+
+def map_facts(visual: dict[str, Any]) -> str:
+    """What the content says of what a map draws, for the tutor to teach from."""
+    if visual.get("kind") != "map":
+        return ""
+    if visual.get("route"):
+        facts = (route_of(list(visual["places"])) or {}).get("facts", "")
+        return f"What was reviewed about this route: {facts}" if facts else ""
+    if "divisions" not in visual and "places" not in visual:
+        departments = (maps() or {}).get("divisions", {}).get("departments", [])
+        shown = departments if visual.get("divided") else []
+        if "area" in visual:
+            shown = next(
+                one["provinces"] for one in departments if plain(one["es"]) == plain(visual["area"])
+            )
+        # The student sees the numbers, and may answer with one.
+        if shown:
+            numbers = ", ".join(f"{n} {one['es']}" for n, one in enumerate(shown, 1))
+            return f"Numbered on it: {numbers}."
+    if visual.get("relief") or "rivers" in visual:
+        physical = (maps() or {})["physical"]
+        said = []
+        if visual.get("relief"):
+            steps = ", ".join(str(one["from"]) for one in physical["relief"])
+            said.append(
+                f"The shades are altitudes, darker the higher, from {steps} metres. They are not "
+                "the limits of costa, sierra and selva: do not say so."
+            )
+        if "rivers" not in visual:
+            names = ", ".join(one["es"] for one in physical["rivers"])
+            said.append(f"Its rivers have no names on it: {names}. To name some, use rivers.")
+        return " ".join(said)
+    return ""
+
+
 def _exact(coordinate: float) -> Exact:
     # A float is a binary fraction, so this is its exact value: a corner that
     # lies on another side is found however the coordinates are written.
@@ -604,8 +763,8 @@ def _between(a: tuple[Exact, Exact], b: tuple[Exact, Exact], c: tuple[Exact, Exa
     return min(a[0], b[0]) <= c[0] <= max(a[0], b[0]) and min(a[1], b[1]) <= c[1] <= max(a[1], b[1])
 
 
-def text_of(visual: dict[str, Any]) -> str:
-    """Every word the student would read, for the gate on what the tutor says."""
+def lines_of(visual: dict[str, Any]) -> list[str]:
+    """Every text the student would read, each as it stands on the screen."""
     words: list[str] = []
 
     def collect(value: object) -> None:
@@ -620,4 +779,9 @@ def text_of(visual: dict[str, Any]) -> str:
                     collect(item)
 
     collect(visual)
-    return " ".join(words)
+    return words
+
+
+def text_of(visual: dict[str, Any]) -> str:
+    """Every word the student would read, for the gate on what the tutor says."""
+    return " ".join(lines_of(visual))

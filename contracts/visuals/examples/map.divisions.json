@@ -1,0 +1,10 @@
+{
+  "kind": "map",
+  "title": "¿Cuál es cuál?",
+  "map": "peru",
+  "divisions": [
+    "Región Norte",
+    "Región Sur"
+  ],
+  "hideNames": true
+}

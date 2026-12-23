@@ -7,7 +7,8 @@
 import type { Student } from "./account.ts";
 import { INTERESTS, MAX_INTERESTS, TONES, type MethodChoices, type Known } from "./contracts/student.ts";
 import { count, t } from "./i18n.ts";
-import { getAccount } from "./screens.ts";
+import { reopenInterview } from "./interview.ts";
+import { getAccount, go } from "./screens.ts";
 import { NAME_MIN, NICKNAME_MAX, clean, watchField } from "./typed.ts";
 
 // These IDs refer to the controls in the prerendered playground.
@@ -247,6 +248,8 @@ function methodsChosen() {
 
 function fill(student: Student, subjects: string[] | null) {
   $("editor-title").textContent = t("editor.title", { name: student.name });
+  // Each student opens with the parts folded, whatever was open for the last one.
+  for (const part of document.querySelectorAll<HTMLDetailsElement>(".editor-part")) part.open = false;
   $("student-name").value = student.name ?? "";
   // The lines under the boxes speak of what is typed in them, from here on.
   for (const id of ["student-name-typed", "student-note-typed", "interest-new-typed"]) Object.assign($(id), { hidden: true, textContent: "" });
@@ -403,6 +406,19 @@ export async function saveStudent(event: Event) {
     if (editing === student) say(nameAnswer(error instanceof Error ? error.message : ""));
   } finally {
     $("save-student").disabled = false;
+  }
+}
+
+/** What the family told Aule, on the questions' own screens; saving it comes back to the family's students. */
+export async function openTold() {
+  const student = editing;
+  if (!student) return;
+  say("");
+  try {
+    await reopenInterview(student, () => go("home"));
+    if (editing === student) go("family-about");
+  } catch {
+    if (editing === student) say(t("common.save_failed"));
   }
 }
 

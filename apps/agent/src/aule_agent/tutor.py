@@ -73,6 +73,9 @@ from . import (
     right_answer,
     visuals,
 )
+from .experiments import Experiment
+from .family import Family, care_notes
+from .family import notes as family_notes
 from .greetings import greeting as written_greeting
 from .homework import Reading
 from .moderation import Decision
@@ -409,6 +412,12 @@ EARLY_REPLY_SECONDS = 5.0
 # over by then failed, as a request the model refused did.
 STEP_SECONDS = NO_REPLY_SECONDS
 RAPPORT_RESPONSE_SECONDS = 4.0
+# How long a question about a story that nobody heard waits for the room to be
+# quiet before it is said: the student may be about to take the turn.
+FOLLOWUP_OWED_SECONDS = 4.0
+# How long the reply that question is said with may go on without being said:
+# a voice held for a noise that does not end, or one that never came.
+FOLLOWUP_STUCK_SECONDS = 8.0
 # The acknowledgement comes before the next question, with nothing said meanwhile.
 RAPPORT_BRIDGE_SECONDS = 2.5
 # Failed steps in a row that end the session: the first is tried once more,
@@ -541,6 +550,13 @@ _WHILE_A_TOOL_WORKS = frozenset(
     REPLIES[key][language] for key in MEANWHILE for language in ("es", "en")
 )
 # What the button that shows the work stands for, as the student's own turn.
+# In a first meeting, a question cut sooner than this after it was sent to the voice was
+# not heard: nobody answers a question in its first word. A student who says "three"
+# three times presses the button again just as the next question begins.
+QUESTION_HEARD_SECONDS = 1.5
+# What a first meeting waits between its goodbye and closing the room, so that its last
+# word is heard: the voice is a little behind on the student's side.
+GOODBYE_SECONDS = 1.5
 SHOWN_WORK = {"es": "Mira mi trabajo.", "en": "Look at my work."}
 # How long the button waits for the camera to send what it sees now. It has to
 # end well before the page stops waiting for the answer: of the time a caller
@@ -1197,13 +1213,13 @@ async def _replayed(frames: list[rtc.AudioFrame]) -> AsyncIterable[rtc.AudioFram
         )
 
 
-def _shown_text(arguments: str) -> str:
-    """The text of a visual the tutor put on the screen, from its show call."""
+def _shown_lines(arguments: str) -> list[str]:
+    """The texts of a visual the tutor put on the screen, from its show call."""
     with contextlib.suppress(ValueError):
         visual = json.loads(arguments)
         if isinstance(visual, dict):
-            return visuals.text_of(visual)
-    return ""
+            return visuals.lines_of(visual)
+    return []
 
 
 def _check_pair(said: str, told: str) -> list[llm.ChatItem]:
@@ -1296,6 +1312,7 @@ class Tutor(Agent):
         context_without_plan: str = "",
         show: Show | None = None,
         persona: Persona | None = None,
+        family: Family | None = None,
         checker: Checker | None = None,
         practice_help: Callable[[str, str], Awaitable[str]] | None = None,
         student_name: str | None = None,
@@ -1315,6 +1332,7 @@ class Tutor(Agent):
         board_exchange: board.Exchange | None = None,
         right: Right | None = None,
         not_yet: NotYet | None = None,
+        experiment: Experiment | None = None,
     ) -> None:
         # `context` is what the platform knows about this student and the
         # supervisor's plan for the session; empty when there is no platform.
@@ -1344,6 +1362,15 @@ class Tutor(Agent):
             camera = board_exchange = reader = homework_model = checker = None
             right = not_yet = None
             context, persona = "", None
+        # `experiment` is a script of the team's (experiments.py): its own rules
+        # and first words, in place of the lesson's, its tools and its context.
+        if experiment is not None:
+            if engine is not None or first_session:
+                raise ValueError("an experiment runs without the engine")
+            camera = board_exchange = reader = homework_model = checker = None
+            show = offer = right = not_yet = None
+            context, persona = "", None
+        self._experiment = experiment
         self._first_session = first_session
         persona = persona or Persona()
         # The checker hears one thing at a time. LiveKit runs the calls of one
@@ -1377,10 +1404,10 @@ class Tutor(Agent):
 
         # Only the script can use screen callbacks in an interview. Do not
         # construct lesson tools, a drill or a teaching prompt for it.
-        self._rules = ""
+        self._rules = experiment.rules if experiment is not None else ""
         self._drill: drill.Drill | None = None
         tools: list[llm.Tool] = []
-        if not first_session:
+        if not first_session and experiment is None:
             self._rules, tools, self._drill = self._teaching_tools(
                 gates, language, show, offer, checker, breaks
             )
@@ -1388,7 +1415,11 @@ class Tutor(Agent):
         # Tone is subordinate by explicit policy, not by its position in the prompt.
         self._context = context
         self._context_without_plan = context_without_plan
-        self._tone = persona_notes(persona)
+        # What the family told (family.py). A first meeting is told only what to
+        # keep away from: the rest it asks the student.
+        family = family or Family()
+        self._care = care_notes(family)
+        self._tone = _joined(persona_notes(persona), family_notes(family))
         self._guidance = ""
         # Whether the student heard a caring line in this session: the model
         # is then told so (``safety.AFTER_A_CARING_LINE``), until the end.
@@ -1455,6 +1486,11 @@ class Tutor(Agent):
         # Which answer of the engine is being said. Lines of an older one stop
         # as soon as a newer answer arrives.
         self._script_turn = 0
+        # A first meeting's lines the student took the floor before: they are
+        # said once the student is answered, or once the hold came to nothing.
+        self._unsaid: tuple[Line, ...] = ()
+        # The talk button is down, or words of a hold are still to be judged.
+        self._floor_taken = False
         # What the engine waits for, as its last answer said; and, while a
         # photo of the homework is read, what is set once the engine has
         # heard what it showed.
@@ -1477,6 +1513,8 @@ class Tutor(Agent):
         self._right = right
         self._not_yet = not_yet
         self._model_done_at = 0.0
+        # The model's questions about stories said in this meeting: none is asked twice.
+        self._followups: list[str] = []
         self._watches: set[asyncio.Task[None]] = set()
         self._tutor_name = persona.name
         self._student_name = student_name
@@ -1552,6 +1590,10 @@ class Tutor(Agent):
                         return "This screen cannot draw that method. Use a written exercise."
                     if turn.board_help != "explain":
                         return "Keep the current drawing. The session engine owns its hints."
+                if kind == "map":
+                    turn = self._turn_answered()
+                    if not turn.view or not turn.view.maps:
+                        return "This screen cannot draw maps. Explain without one."
                 if isinstance(kind, str) and kind in arrange.KINDS:
                     # A board that takes cards arranged on it draws them; any other may not.
                     turn = self._turn_answered()
@@ -1634,7 +1676,10 @@ class Tutor(Agent):
                             )
                         if change:
                             return await self._board_step(
-                                turn, {"kind": "board_step", "change": change}
+                                turn,
+                                {"kind": "board_step", "change": change},
+                                asked_whole=True,
+                                labelled=board.writes_its_fraction(raw_arguments),
                             )
 
                     async def guarded(visual: dict) -> bool | None:
@@ -1694,6 +1739,8 @@ class Tutor(Agent):
                         return f"Drawn as {depiction.FIGURES[self._showing]}. {told}"
                     if recounted:
                         return f"Drawn as {recounted}. {told}"
+                    if facts := visuals.map_facts(raw_arguments):
+                        return f"{told} {facts}"
                 if told == SHOWN and "respond" in raw_arguments and self._board:
                     view = self._turn_answered().view
                     # The screen confirmed it at this revision; its answer is read against it.
@@ -1968,7 +2015,14 @@ class Tutor(Agent):
                 self._open_answer = None
             logger.info("exercise before cleared from the board")
 
-    async def _board_step(self, turn: _Turn, arguments: dict[str, object]) -> str:
+    async def _board_step(
+        self,
+        turn: _Turn,
+        arguments: dict[str, object],
+        *,
+        asked_whole: bool = False,
+        labelled: bool = False,
+    ) -> str:
         wait = "Keep the visible drawing. Ask one question and wait for the learner."
         if turn is not self._turn or turn.board_interrupted or turn.board_used or not turn.passed:
             return wait
@@ -2015,7 +2069,11 @@ class Tutor(Agent):
             return wait
         assert isinstance(step, dict)
         change = {"scene": scene, "keepPoint": step["action"] in ("mark", "add_bar")}
-        for _ in range(board.TRIES):
+        if labelled:
+            change["labelled"] = True
+        # The tutor's own next step gives way to a part the student points at: the tutor
+        # hears which one. A drawing asked for whole does not depend on it, and goes again.
+        for _ in range(board.TRIES if asked_whole else 1):
             result = await board.exchange(self._board, {"expect": view.revision, **change})
             turn.view = board.View.acknowledged(result, labels=self._diagram_labels)
             if (
@@ -2027,8 +2085,6 @@ class Tutor(Agent):
                 or turn.board_interrupted
             ):
                 break
-            # The student only pointed at a part of the same drawing: the step still
-            # follows from it, and goes again as a whole drawing does.
             view = turn.view
         if turn is not self._turn or turn.board_interrupted:
             return wait
@@ -2242,7 +2298,7 @@ class Tutor(Agent):
                         tutors,
                         self._language,
                         leave=posed,
-                        last="" if answers_a_line else self._said_since_the_student(),
+                        last="" if answers_a_line else self._said_since_the_student("\n"),
                     )
                     if not verified.facts:
                         return []
@@ -2477,7 +2533,7 @@ class Tutor(Agent):
             if item.type == "message" and item.role in ("user", "assistant"):
                 said.append((item.role == "user", item.text_content or ""))
             elif item.type == "function_call" and item.name == "show":
-                said.append((False, _shown_text(item.arguments)))
+                said.append((False, "\n".join(_shown_lines(item.arguments))))
             elif item.type == "function_call" and item.name == "pose_exercise":
                 with contextlib.suppress(ValueError, AttributeError):
                     said.append((False, str(json.loads(item.arguments).get("expression", ""))))
@@ -2523,7 +2579,7 @@ class Tutor(Agent):
             )
         )
 
-    def _said_since_the_student(self) -> str:
+    def _said_since_the_student(self, between: str = " ") -> str:
         """What the tutor said since the student's last message, and the text
         of what it put on the screen meanwhile, which it does not read aloud."""
         said: list[str] = []
@@ -2533,8 +2589,8 @@ class Tutor(Agent):
             if item.type == "message" and item.role == "assistant":
                 said.append(item.text_content or "")
             elif item.type == "function_call" and item.name == "show":
-                said.append(_shown_text(item.arguments))
-        return " ".join(reversed(said))
+                said += reversed(_shown_lines(item.arguments))
+        return between.join(reversed(said))
 
     def _work_at_hand(self) -> tuple[list[str], list[str]]:
         """The learner's lines and the tutor's, with what it put on the
@@ -2550,7 +2606,7 @@ class Tutor(Agent):
             elif item.type == "message" and item.role == "assistant":
                 tutors.append(item.text_content or "")
             elif item.type == "function_call" and item.name == "show":
-                tutors.append(_shown_text(item.arguments))
+                tutors.append("\n".join(_shown_lines(item.arguments)))
         return theirs[::-1], tutors[::-1]
 
     async def _checked_by_the_model(self, checker: Checker, said: str) -> str:
@@ -2749,7 +2805,10 @@ class Tutor(Agent):
             return interview.prompt(
                 answered.aside,
                 self._language,
-                MAY_BE_LEAVING if answered.leaving and not answered.end_asked else "",
+                _joined(
+                    self._care,
+                    MAY_BE_LEAVING if answered.leaving and not answered.end_asked else "",
+                ),
             )
         if answered.guidance is not None:
             return answered.guidance.prompt(self._language)
@@ -2804,6 +2863,11 @@ class Tutor(Agent):
                 self.session.shutdown()
                 return
             self._voice_the_lines_ahead()
+            return
+        if self._experiment is not None:
+            await self.session.say(
+                self._experiment.opening, add_to_chat_ctx=True, allow_interruptions=True
+            )
             return
         # A written greeting, said at once. It is judged like anything else
         # that is spoken, with a stand-in where the name is (``Gates.for_student``):
@@ -2911,8 +2975,10 @@ class Tutor(Agent):
             # The type only, and no options: counts and kinds are what is logged.
             logger.info("choices not sent", extra={"error": type(error).__name__})
 
-    async def _say(self, lines: tuple[Line, ...]) -> None:
+    async def _say(self, lines: tuple[Line, ...], *, whole: bool = False) -> None:
         """Says lines of the script as they are written, each with its drawing.
+        ``whole``: they are said to the end whoever speaks, as they ask nothing:
+        the session closes after them, or the model asks next.
 
         No model writes them and none judges them: they are the engine's own,
         read by people before a student hears them. They join the conversation
@@ -2922,7 +2988,13 @@ class Tutor(Agent):
         turn = self._script_turn
         lines = await self._judged(lines)
         said = 0
-        for line in lines:
+        for index, line in enumerate(lines):
+            if self._floor_taken and self._first_session and not whole:
+                # LiveKit answers a turn only when the one before is over: said now, the
+                # question would come after words that were not about it, and they would
+                # be taken as its answer.
+                self._unsaid = lines[index:]
+                break
             if turn != self._script_turn:
                 # A newer answer of the engine came in, for an answer written on
                 # the page: what is left of this one belongs to an exercise
@@ -2944,9 +3016,21 @@ class Tutor(Agent):
                 if turn != self._script_turn:
                     break
             # One after the other: a drawing goes up with the line it belongs to.
+            began = time.monotonic()
             played = await self.session.say(
                 line.say, add_to_chat_ctx=True, allow_interruptions=True
             )
+            if (
+                self._floor_taken
+                and self._first_session
+                and not whole
+                and played.interrupted
+                and index == len(lines) - 1
+                and line.say != self._script_line
+                and time.monotonic() - began < QUESTION_HEARD_SECONDS
+            ):
+                self._unsaid = (line,)
+                break
             said += 1
             heard = turn == self._script_turn and not played.interrupted
             if heard and line.say not in self._fixed_lines:
@@ -2976,7 +3060,10 @@ class Tutor(Agent):
         started = time.monotonic()
         words, outcome = "", "model"
         asked = self._last_said()
-        prompt = interview.prompt(interview.Stage.BRIDGE, self._language, "")
+        # A question of theirs is the program's to answer: the model is given
+        # what they told, and the gates have judged all they said.
+        heard = interview.told(heard)
+        prompt = interview.prompt(interview.Stage.BRIDGE, self._language, self._care)
         request = REQUEST.set(prompt)
         try:
             async with asyncio.timeout(RAPPORT_BRIDGE_SECONDS):
@@ -3055,13 +3142,19 @@ class Tutor(Agent):
             self._awaits = None
             self._script_turn += 1
 
-    async def _scripted(self, text: str) -> bool:
+    async def _scripted(self, text: str, *, unheard: bool = False) -> bool:
         """Lets the engine answer what the student said. True when the turn is
-        over and the model must not be called."""
+        over and the model must not be called. ``unheard``: the words are the
+        worker's own, to leave a question (``Engine.said``)."""
         if self._engine is None:
             return False
         await self._after_the_photo()
-        reply = await self._engine.said(text)
+        unsaid, self._unsaid = self._unsaid, ()
+        reply = await self._engine.said(text, unheard=unheard, early=bool(unsaid))
+        if reply is not None and reply.again and unsaid:
+            # The engine took nothing from these words. What it repeats is the end of
+            # what was still to be said.
+            reply = replace(reply, lines=unsaid)
         if reply and reply.guidance and not self._first_session:
             turn = self._turn_answered()
             turn.guidance = reply.guidance
@@ -3107,10 +3200,12 @@ class Tutor(Agent):
             # so: the screen marks it before the engine's lines are said.
             await self._found_right(self._turn_answered(), "engine")
         if reply.lines:
-            await self._say(reply.lines)
+            await self._say(reply.lines, whole=reply.closed or reply.converse is not None)
         if reply.closed:
             # The engine's last lines were its goodbye; the session closes
             # once they have been heard.
+            if self._first_session:
+                await asyncio.sleep(GOODBYE_SECONDS)
             self.session.shutdown()
             return True
         if reply.resume and not self._first_session:
@@ -3150,16 +3245,38 @@ class Tutor(Agent):
         if await self._scripted(words):
             await self._keep(message)
             return None
-        if self._first_session or turn.guidance is not None:
+        if self._first_session or self._experiment is not None or turn.guidance is not None:
             # Only an authorized aside reaches here. No lesson checks can
-            # evaluate the answer or add a tool result to the conversation.
+            # evaluate the answer or add a tool result to the conversation. An
+            # experiment has no exercise to check either, at most sums.
             turn.passed = True
+            if self._experiment is not None and self._experiment.verifies:
+                self._verify_aloud(turn, words)
             return []
         checked = await self._check_after_the_gates(turn, words)
         checked += await self._answered_on_the_board(turn)
         if not checked and not scripted:
             await self._read_practice_help(turn)
         return checked
+
+    def _verify_aloud(self, turn: _Turn, words: str) -> None:
+        """The sums the student says, verified in code (``claims``): a wrong one
+        is told for this reply alone. A right one is not, since it may be one
+        step of their homework: told that 4 × 5 = 20 is right, the model took
+        20 soles as the price of five things at 4.20. Nothing goes to the
+        platform."""
+        with contextlib.suppress(Exception):
+            facts = claims.check(
+                words,
+                *self._work_at_hand(),
+                self._language,
+                last=self._said_since_the_student(),
+            ).facts
+            wrong = [fact for fact in facts if not fact.right]
+            if wrong:
+                turn.practice_note = claims.told(wrong)
+                # That it happened only: never the words, the operation or its result.
+                logger.info("a wrong sum was told to the tutor")
 
     async def _read_practice_help(self, turn: _Turn) -> None:
         """Offer a cue to this reply only, outside the checker's lock."""
@@ -3200,6 +3317,73 @@ class Tutor(Agent):
         if turn is self._turn and self._checker.exercise is exercise:
             turn.practice_note = note
 
+    def _owes(self, turn: _Turn, question: str) -> None:
+        """Watches the reply a question about a story is said with: a meeting
+        never waits in silence for a question the student did not hear."""
+        speech = self.session.current_speech
+        if speech is None:
+            return
+
+        def over(done: SpeechHandle) -> None:
+            self._after_the_followup(turn, question, done)
+
+        speech.add_done_callback(over)
+        self._in_background(self._unstick(turn, question, speech, over))
+
+    async def _unstick(
+        self,
+        turn: _Turn,
+        question: str,
+        speech: SpeechHandle,
+        over: Callable[[SpeechHandle], None],
+    ) -> None:
+        """Ends a reply with the question that, after a while, is neither over
+        nor being said: the student waits for a question that is not coming.
+        It is then owed whole, whatever of it was said (``_ask_owed``)."""
+        await asyncio.sleep(FOLLOWUP_STUCK_SECONDS)
+        if speech.done() or turn is not self._turn:
+            return
+        try:
+            tutor, student = self.session.agent_state, self.session.user_state
+        except RuntimeError:
+            return
+        if tutor == "speaking":
+            return
+        # Where it stopped, for the logs: never its words.
+        logger.warning("rapport follow-up stuck", extra={"state": tutor, "student": student})
+        speech.remove_done_callback(over)
+        with contextlib.suppress(RuntimeError):
+            speech.interrupt()
+        await self._ask_owed(turn, question)
+
+    def _after_the_followup(self, turn: _Turn, question: str, speech: SpeechHandle) -> None:
+        """The reply with the question about a story is over. With some of it
+        said, the student has it, or cut it to speak. With nothing said, the
+        question is owed: it is said once the room is quiet (``_ask_owed``)."""
+        said = any(
+            item.type == "message"
+            and item.role == "assistant"
+            and (item.text_content or "").strip()
+            for item in speech.chat_items
+        )
+        if said:
+            return
+        # How it went, for the logs: never its words.
+        logger.warning("rapport follow-up not heard", extra={"interrupted": speech.interrupted})
+        self._in_background(self._ask_owed(turn, question))
+
+    async def _ask_owed(self, turn: _Turn, question: str) -> None:
+        """Says the question nobody heard, unless the student took the turn or
+        someone is speaking."""
+        await asyncio.sleep(FOLLOWUP_OWED_SECONDS)
+        try:
+            quiet = "speaking" not in (self.session.user_state, self.session.agent_state)
+        except RuntimeError:
+            # The session ended while waiting: there is nobody left to ask.
+            return
+        if quiet and turn is self._turn and not turn.end_asked:
+            await self.session.say(question, add_to_chat_ctx=True, allow_interruptions=True)
+
     async def on_user_turn_completed(
         self, turn_ctx: llm.ChatContext, new_message: llm.ChatMessage
     ) -> None:
@@ -3211,6 +3395,7 @@ class Tutor(Agent):
             self._timing.traced(trace)
         if self.on_heard is not None:
             self.on_heard()
+        self._floor_taken = False
         self._meanwhile_due = self._hold_on_due = True
         self._drew = False
         turn = self._starts_a_turn()
@@ -3279,6 +3464,9 @@ class Tutor(Agent):
         self._drew = False
         turn = self._starts_a_turn()
         self._reads_leaving(turn, text)
+        # Someone who types or taps reads the question on the screen, maybe before it is
+        # said: their words are never early.
+        self._unsaid = ()
         await self._interrupt(wait=UNCUT_WAIT_SECONDS)
         message = llm.ChatMessage(role="user", content=[text])
         if not await self._may_answer(self.chat_ctx.copy(), message):
@@ -3452,7 +3640,11 @@ class Tutor(Agent):
         the reader and never to the tutor's model, and the button is answered
         as soon as the reading has begun (``_look_at_the_homework``). A press
         while one is read is answered and changes nothing."""
-        if self._first_session or (self._camera is None and photo is None):
+        if (
+            self._first_session
+            or self._experiment is not None
+            or (self._camera is None and photo is None)
+        ):
             return False
         if self._reading is not None and not self._reading.is_set():
             return True
@@ -3554,11 +3746,9 @@ class Tutor(Agent):
 
         Its words are a page of exercises, not something said in a lesson, so
         what reads one turn of talk does not read it: it is no goodbye, no
-        answer to the exercise open and no result of the student's
-        (``_check_after_the_gates`` would take the label of the next exercise
-        for the result of the one before). What the student says afterwards
-        is checked as ever, with the page's exercises as their own
-        (``_brought``, ``claims``)."""
+        answer to the exercise open and no result of the student's. What the
+        student says afterwards is checked as ever, with the page's exercises
+        as their own (``_brought``, ``claims``)."""
         new_turn()
         if self.on_heard is not None:
             self.on_heard()
@@ -3778,7 +3968,11 @@ class Tutor(Agent):
             key = ADULT_HELP_SEQUENCE[hazards]
         if key == "clarify":
             self._unsure_before = True
-            if unsure_before and self._first_session and await self._scripted(interview.PASS):
+            if (
+                unsure_before
+                and self._first_session
+                and await self._scripted(interview.PASS, unheard=True)
+            ):
                 # Asked to rephrase once already, a student who is only telling a
                 # story has no other words for it: the meeting leaves its question
                 # and goes on. Their words reach neither the engine nor a model.
@@ -3804,9 +3998,20 @@ class Tutor(Agent):
         """The talk button went down: what was heard before is not this turn's,
         and neither is a reply asked for an earlier one, or its voice."""
         self._awaiting_final = True
+        self._floor_taken = True
         self.board_interrupted()
         self._drop_early_reply()
         self._drop_voice()
+
+    def hold_ended(self, *, heard: bool) -> None:
+        """The hold came to an end. With nothing heard no turn follows it, and
+        the lines it stopped are said."""
+        if heard:
+            return
+        self._floor_taken = False
+        unsaid, self._unsaid = self._unsaid, ()
+        if unsaid:
+            self._in_background(self._say(unsaid))
 
     def _give_voice(self, text: str, whole: bool) -> None:
         """Gives the voice the beginning of what may be said next (``HeldVoice``),
@@ -3994,10 +4199,15 @@ class Tutor(Agent):
                     # A missed deadline or gate outage leaves a reviewed question.
                     words = ""
                     outcome = "failed"
-                question = interview.followup(words, turn.fallback, turn.words)
+                question = interview.followup(
+                    words, turn.fallback, turn.words, [*self._followups, turn.asked]
+                )
                 if outcome == "model" and question == turn.fallback:
                     outcome = "unusable"
                 if turn is self._turn and not turn.end_asked:
+                    if question != turn.fallback:
+                        self._followups.append(question)
+                    self._owes(turn, question)
                     yield question
                 self._model_done_at = time.monotonic()
                 logger.info(
@@ -4070,8 +4280,9 @@ class Tutor(Agent):
         if frame is not None and not shown and not (await self._gates.seen(frame)).allowed:
             frame = None
         # In free talk what a reply says is held to the session (``backing``).
+        # An experiment's script may close, and has no board to point to.
         state = None
-        if self._engine is None and turn is self._turn:
+        if self._engine is None and self._experiment is None and turn is self._turn:
             draws = (
                 any(tool.id == "show" for tool in tools)
                 and (model_settings is None or model_settings.tool_choice in (NOT_GIVEN, "auto"))

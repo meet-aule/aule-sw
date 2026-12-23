@@ -67,17 +67,46 @@ pub(super) struct Dialogue {
     /// The line for small talk with the tutor (`Question::una_vez`) was said.
     #[serde(default)]
     pub small_talk: bool,
+    /// The worker left this turn's question for the student, whose words its
+    /// gates could not clear: the pass tells nothing of them. This turn only.
+    #[serde(default)]
+    pub unheard: bool,
+    /// The challenges are over and the student was asked how they felt
+    /// (`Common::cierre`): their next answer gets the goodbye.
+    #[serde(default)]
+    pub parting: bool,
+    /// The student spoke before the pending question began to be heard:
+    /// unless they ask to stop or are uneasy, their words answer nothing and
+    /// the question is asked again. This turn only.
+    #[serde(default)]
+    pub early: bool,
+    /// The choice to stop was offered to a student who keeps asking why:
+    /// after their yes, each why is answered and the choice not offered again.
+    #[serde(default)]
+    pub why_offered: bool,
+    /// The answer before told of a pet whose name is not known: a name the
+    /// next answer begins by giving is its name (`screened_after`).
+    #[serde(default)]
+    pub pet_recent: bool,
+    /// The value an answer gave its question (its id) beside a request to
+    /// leave: taken as its answer if the meeting goes on (`Runner::resume`).
+    #[serde(default)]
+    pub aside: Option<(String, String)>,
     /// Jev's reading of the values the answer to a question (its id) names
     /// that the student affirms as their own (`store::classify`): for this
     /// turn only, never kept.
     #[serde(skip)]
     pub own: Option<(String, Vec<String>)>,
+    /// Jev's reading of a pet named on the way in this turn's answer, where
+    /// no rule found the name (`store::pet_on_the_way`): never kept.
+    #[serde(skip)]
+    pub pet_heard: Option<String>,
     /// The worker may say the model's sentence about what the student told in
     /// place of the program's acknowledgement (`rapport_bridge`): this turn only.
     #[serde(skip)]
     pub bridge: bool,
-    /// Sentences the model said in place of an acknowledgement, at most
-    /// `MAX_BRIDGES` in a meeting.
+    /// Sentences the model said in place of an acknowledgement: at most
+    /// `MAX_BRIDGES` in the rapport, and `MAX_T1_BRIDGES` more in the T1.
     #[serde(default)]
     pub bridges: u8,
     /// Rapport questions the student passed or did not know (`EASY_AFTER`).
@@ -145,8 +174,15 @@ struct Signal {
 
 /// The most questions the model asks about a student's stories in a meeting.
 pub(super) const MAX_FOLLOWUPS: u8 = 3;
-/// The most sentences of the model in place of an acknowledgement in a meeting.
+/// How many more it asks of a student ahead of the clock, who would otherwise
+/// reach the end of the program's own questions early.
+pub(super) const MORE_FOLLOWUPS: u8 = 2;
+/// The minutes left before the rapport's reference time for it to ask more.
+pub(super) const FOLLOWUP_MINUTES_LEFT: u32 = 3;
+/// The most sentences of the model in place of an acknowledgement in the rapport.
 pub(super) const MAX_BRIDGES: u8 = 10;
+/// The most of them the T1 adds: one for each of its questions.
+pub(super) const MAX_T1_BRIDGES: u8 = 8;
 /// The fewest words an answer tells for the model to acknowledge it: fewer
 /// name the value alone, and the program's `eco` says it back.
 pub(super) const BRIDGE_WORDS: usize = 4;
@@ -154,6 +190,11 @@ pub(super) const BRIDGE_WORDS: usize = 4;
 pub(super) const EASY_AFTER: u8 = 2;
 /// The fewest words of an answer the model may ask about: a story, not a choice.
 pub(super) const STORY_WORDS: usize = 5;
+/// The most words of a question about the options ("¿Minecraft cuenta como
+/// videojuego?") or of an answer said in a question's tone ("creo que vimos
+/// fracciones?"), counted in what is asked and not in what is told beside it:
+/// a longer one asks something else, though it has an option's words.
+pub(super) const OPTION_QUESTION_WORDS: usize = 12;
 /// The fewest words of a question asked to the tutor: "¿sabes?" or "¿en
 /// serio?" said on the way ask nothing.
 pub(super) const QUESTION_WORDS: usize = 3;
@@ -240,13 +281,30 @@ fn clauses(raw: &str) -> impl Iterator<Item = &str> {
 /// most three words before a phrase that gives a name. Of that clause only
 /// what comes before the name is read; the name is for the readers of names.
 pub(super) fn screened(raw: &str, pets: Option<&[String]>, common: &Common) -> (String, Option<String>) {
+    screened_after(raw, pets, false, common)
+}
+
+/// `screened`, for an answer that comes `after_pet`: the answer before it
+/// told of a pet, or the question is about one, so a name it begins by
+/// giving is the pet's ("juego con mi perro" … "se llama Toby y corre").
+pub(super) fn screened_after(
+    raw: &str,
+    pets: Option<&[String]>,
+    mut after_pet: bool,
+    common: &Common,
+) -> (String, Option<String>) {
     let mut kept = Vec::new();
     let mut named = None;
-    let mut after_pet = false;
+    // The clause before, of this same answer, told of a pet and ran on.
+    let mut apart = false;
     for clause in clauses(raw) {
         if named.is_none()
             && let Some(pets) = pets
-            && let Some((name, before)) = pet_named(clause, pets, after_pet, common)
+            && let Some((name, before)) = apart
+                .then(|| set_apart(clause, common))
+                .flatten()
+                .map(|name| (name, String::new()))
+                .or_else(|| pet_named(clause, pets, after_pet, common))
         {
             // "Tengo una llama que se llama Chaska": the animal is no disclosure.
             let rest: Vec<&str> =
@@ -261,6 +319,7 @@ pub(super) fn screened(raw: &str, pets: Option<&[String]>, common: &Common) -> (
             let words: Vec<String> = clause.split_whitespace().map(normalizar).collect();
             names_pet(&words, pets, common) && !clause.ends_with(['?', '.', '!'])
         });
+        apart = after_pet;
         if !sensitive(clause, common) {
             kept.push(clause.trim().to_string());
         }
@@ -268,10 +327,42 @@ pub(super) fn screened(raw: &str, pets: Option<&[String]>, common: &Common) -> (
     (kept.join(" "), named)
 }
 
+/// A name alone in its clause and written as one, after a clause of the same
+/// answer that told of a pet: "tengo una gatita, Michi, y la cuido". Of two
+/// joined by "y" the first is kept ("tengo dos gatitos, Luna y Sol"): neither
+/// is then read as what the student likes.
+fn set_apart(clause: &str, common: &Common) -> Option<String> {
+    let words: Vec<&str> = clause
+        .split_whitespace()
+        .map(|word| word.trim_matches(|c: char| !c.is_alphabetic()))
+        .filter(|word| !word.is_empty())
+        .collect();
+    let names = match words.as_slice() {
+        [one] => vec![*one],
+        [one, and, two] if normalizar(and) == "y" => vec![*one, *two],
+        _ => return None,
+    };
+    let named = |word: &&str| {
+        word.chars().next().is_some_and(char::is_uppercase)
+            && !common.readers("no_es_nombre").iter().any(|n| normalizar(n) == normalizar(word))
+    };
+    if !names.iter().all(named) {
+        return None;
+    }
+    as_name(&names[..1], common.readers("titulos"), common)
+}
+
 /// Whether some of the words name an animal: not the "llama" of "se llama",
 /// which gives a name to anyone.
 fn names_pet(words: &[String], pets: &[String], common: &Common) -> bool {
     words.iter().enumerate().any(|(at, word)| pets.contains(word) && !gives_name(&words[..=at], common))
+}
+
+/// Whether an answer tells of a pet ("juego con mi perro"): a name the next
+/// answer begins by giving is its name (`screened_after`).
+pub(super) fn tells_of_pet(raw: &str, pets: &[String], common: &Common) -> bool {
+    let words: Vec<String> = raw.split_whitespace().map(normalizar).collect();
+    names_pet(&words, pets, common)
 }
 
 /// Whether the words end with a phrase that gives a name (`nombre_antes`).
@@ -300,7 +391,19 @@ fn pet_named(clause: &str, pets: &[String], after_pet: bool, common: &Common) ->
             {
                 continue;
             }
-            let rest = words[at..].join(" ");
+            // Of two pets named in one clause ("una tortuga que se llama
+            // Lentita y un loro que se llama Pepe"), the first: its name ends
+            // where the next one is given.
+            let end = (at + phrase.len()..folded.len())
+                .find(|&next| {
+                    common.readers("nombre_antes").iter().any(|other| {
+                        let other: Vec<String> =
+                            normalizar(other).split_whitespace().map(str::to_string).collect();
+                        !other.is_empty() && folded[next..].starts_with(&other)
+                    })
+                })
+                .unwrap_or(words.len());
+            let rest = words[at..end].join(" ");
             let found = name_in(
                 &rest,
                 common.readers("nombre_antes"),
@@ -331,9 +434,12 @@ fn pet_named(clause: &str, pets: &[String], after_pet: bool, common: &Common) ->
         let span = if titled && words.get(at + 1).is_some_and(|&w| capital(w)) { 2 } else { 1 };
         let found: Vec<&str> =
             words[at..at + span].iter().map(|w| w.trim_matches(|c: char| !c.is_alphabetic())).collect();
+        // A word for an animal written as a name after one that is not is
+        // the name ("mi gatita Michi"); two animals in a row name none.
+        let nicknamed = span == 1 && !capital(words[at - 1]) && folded[at] != folded[at - 1];
         if found.iter().any(|w| {
             let w = normalizar(w);
-            pets.contains(&w) || not_names.iter().any(|n| normalizar(n) == w)
+            (pets.contains(&w) && !nicknamed) || not_names.iter().any(|n| normalizar(n) == w)
         }) {
             continue;
         }
@@ -369,9 +475,14 @@ pub(super) fn matches_phrase(text: &str, phrases: &[String]) -> bool {
 // personal disclosure out of interview classification and model asides.
 pub(super) fn sensitive(raw: &str, common: &Common) -> bool {
     // A colon before a space introduces ("la última: el mar"); one inside a
-    // word is an address.
+    // word, after a letter or a digit, is an address. A face typed with one
+    // (":(", ":D") is none.
+    let addresses = |word: &str| {
+        let word = word.trim_end_matches(':');
+        word.char_indices().any(|(at, c)| c == ':' && word[..at].chars().any(char::is_alphanumeric))
+    };
     raw.contains('@')
-        || raw.split_whitespace().any(|word| word.trim_end_matches(':').contains(':'))
+        || raw.split_whitespace().any(addresses)
         || raw.chars().any(char::is_numeric)
         || common.has_word(&normalizar(raw), "sensible")
 }
@@ -544,6 +655,54 @@ pub(super) async fn name_by_jev(intents: &Intents, asked: &str, raw: &str) -> Op
     }
     let result = jev.ask(&name_request(asked, &told, &candidates)).await.ok()?;
     read_name(&result, &candidates)
+}
+
+/// What Jev is asked a pet's name in, of an answer to another question, and
+/// the words it may point at: what of the answer may be read (`screened`),
+/// when it tells of a pet in the program's words and no rule found the name
+/// ("le doy de comer a Nemo, mi pez": the name before the animal).
+pub(super) fn pet_on_the_way(raw: &str, pets: &[String], common: &Common) -> Option<(String, Vec<String>)> {
+    let (told, named) = screened(raw, Some(pets), common);
+    if named.is_some() {
+        return None;
+    }
+    let told = told_name(&told)?;
+    let words: Vec<String> = told.split_whitespace().map(normalizar).collect();
+    if !names_pet(&words, pets, common) {
+        return None;
+    }
+    let candidates = name_candidates(&told);
+    (!candidates.is_empty()).then_some((told, candidates))
+}
+
+/// Jev's reading of a pet named on the way (`pet_on_the_way`), written as a
+/// name is, or `None`. The question is the one for the answer to the pet's
+/// name, as it is: it read 36 invented answers right this way (2026-12-22,
+/// jev-1.14.0), 16 with a name before or after the animal, in Spanish and
+/// English, and 20 with a person, a place, a day, a game, a show, a brand or
+/// a breed beside a pet (a Noul of 0.94 or more against 0.09 or less). A word
+/// for a pet, or one the program says is no name, is never kept as one.
+pub(super) async fn pet_by_jev(
+    intents: &Intents,
+    asked: &str,
+    told: &str,
+    candidates: &[String],
+    pets: &[String],
+    common: &Common,
+) -> Option<String> {
+    let jev = intents.jev.as_ref()?;
+    let result = jev.ask(&name_request(asked, told, candidates)).await.ok()?;
+    let name = read_name(&result, candidates)??;
+    let words: Vec<&str> = name.split_whitespace().collect();
+    let not_names = common.readers("no_es_nombre");
+    if words
+        .iter()
+        .map(|word| normalizar(word))
+        .any(|w| pets.contains(&w) || not_names.iter().any(|n| normalizar(n) == w))
+    {
+        return None;
+    }
+    as_name(&words, common.readers("titulos"), common)
 }
 
 /// What an answer to the pet's name tells, for its readers: the answer, or
@@ -779,6 +938,13 @@ pub(super) fn read_name(result: &Value, candidates: &[String]) -> Option<Option<
     Some(Some(said.clone()))
 }
 
+/// How many questions about stories the model may ask, `minutes` into a
+/// rapport whose reference time is `reference`: near it, the program's own
+/// questions come first.
+pub(super) fn followups_for(minutes: u32, reference: u32) -> u8 {
+    if minutes + FOLLOWUP_MINUTES_LEFT <= reference { MAX_FOLLOWUPS + MORE_FOLLOWUPS } else { MAX_FOLLOWUPS }
+}
+
 impl Common {
     /// The words of one reader, none when the program has not that reader.
     pub fn readers(&self, key: &str) -> &[String] {
@@ -853,6 +1019,37 @@ impl Common {
         })
     }
 
+    /// A yes in an answer that also asks or tells something, where a bare "si"
+    /// or "ya" may begin a condition or a complaint ("si me equivoco, ¿pasa
+    /// algo?", "ya me cansé"): a yes of more words wherever it is said
+    /// (`yes_within`), or one that begins the answer, past fillers and
+    /// courtesies ("eh sí jaja, pero si me sale mal…", "dale, ¿hay dibujos?").
+    /// There a bare "si" or "ya" is a yes when written with its accent or
+    /// closed by a mark ("Sí... pero", "ya, ¿y cuántos son?"), and none
+    /// before a negation ("claro que no").
+    pub fn agrees_plainly(&self, raw: &str, text: &str) -> bool {
+        let words: Vec<&str> = text.split_whitespace().collect();
+        if !self.recognizes(text, "no_sabe") && self.yes_within(&words) {
+            return true;
+        }
+        // The words as written, with what each reads as.
+        let said: Vec<(&str, String)> = raw
+            .split_whitespace()
+            .map(|word| (word, normalizar(word)))
+            .filter(|(_, word)| !word.is_empty())
+            .collect();
+        let filler = |word: &str| self.has_word(word, "muletillas") || self.has_word(word, "cortesia");
+        let Some(start) = said.iter().position(|(_, word)| self.exact(word, "si") || !filler(word)) else {
+            return false;
+        };
+        let (written, word) = &said[start];
+        let rest = &said[start + 1..];
+        let denied = rest.iter().take(2).any(|(_, next)| self.has_word(next, "negacion"));
+        let closed = rest.is_empty() || written.ends_with([',', '.', '!', ';']);
+        let bare = matches!(word.as_str(), "si" | "ya");
+        self.exact(word, "si") && !denied && (!bare || closed || written.to_lowercase().contains('í'))
+    }
+
     /// Where a reader's phrases are in the answer, word by word, leaving out
     /// a phrase negated by the word before it ("no me aburro"); `longer`
     /// takes only phrases of more than one word.
@@ -899,14 +1096,47 @@ impl Common {
 
     /// A yes to "shall we go on?": the whole answer, or an answer that begins
     /// with one ("sí, pero paso a paso", "ya, ¿y cuándo empezamos?") or says
-    /// one of more than a word ("dale, cuándo empezamos").
+    /// one of more than a word ("dale, cuándo empezamos"), unless it doubts
+    /// ("no sé si sí o no"): a doubt is asked once more, never taken for a yes.
     pub fn agrees(&self, raw: &str, text: &str) -> bool {
         let words: Vec<&str> = text.split_whitespace().collect();
         (self.exact(text, "si") && !raw.contains(['?', '¿']))
             || self.leads(text, "si")
             // "profe, sí": a yes, with a courtesy or a word besides.
             || (self.whole(text, "si") && !self.has_word(text, "negacion") && !raw.contains(['?', '¿']))
-            || self.marks(&words, "si", true, true, &mut vec![false; words.len()]) > 0
+            || (!self.recognizes(text, "no_sabe") && self.yes_within(&words))
+    }
+
+    /// A yes of more than a word somewhere in the answer, not denied by the
+    /// word before it. One that begins with "si" is a yes only where the
+    /// answer begins or after a yes, a courtesy or a filler ("bueno, sí
+    /// quiero"): "y si vamos más lento" and "pero si quiero paro" set a
+    /// condition, and written without accents the two read the same.
+    fn yes_within(&self, words: &[&str]) -> bool {
+        self.readers("si").iter().any(|phrase| {
+            let phrase = normalizar(phrase);
+            let phrase: Vec<&str> = phrase.split_whitespace().collect();
+            if phrase.len() < 2 || phrase.len() > words.len() {
+                return false;
+            }
+            (0..=words.len() - phrase.len()).any(|at| {
+                let before = at.checked_sub(1).map(|at| words[at]);
+                words[at..at + phrase.len()] == phrase[..]
+                    && !before.is_some_and(|word| self.has_word(word, "negacion"))
+                    && !(phrase[0] == "si"
+                        && before.is_some_and(|word| {
+                            !["si", "cortesia", "muletillas"].iter().any(|key| self.has_word(word, key))
+                        }))
+            })
+        })
+    }
+
+    /// A yes to "shall we go on?" in the question's own words (`seguir`),
+    /// wherever they come in the answer and whatever it asks besides
+    /// ("quiero continuar, pero ¿cuánto falta?"). Denied, it is none ("ya
+    /// no quiero continuar").
+    pub fn goes_on(&self, text: &str) -> bool {
+        self.recognizes(text, "seguir") && !self.has_word(text, "negacion")
     }
 
     /// Whether an answer may ask to leave the meeting: it has words of
@@ -1002,12 +1232,28 @@ impl Common {
     /// "pero yo prefiero las series"). "Me va mejor en geometría" prefers
     /// nothing: its "mejor" tells how it goes.
     pub fn prefers(&self, before: &[&str]) -> bool {
+        self.heads(before, "prefiere")
+    }
+
+    /// Whether a value's words come as what the student likes most
+    /// (`favorito`: "pero lo que más me gusta es ver fútbol"), read as a
+    /// preference is. Of a list of likes it goes first; of an option it
+    /// chooses nothing: "las sumas, pero lo que más me gusta son las
+    /// figuras" still finds the sums easy.
+    pub fn favors(&self, before: &[&str]) -> bool {
+        self.heads(before, "favorito")
+    }
+
+    /// Whether the part of the answer `before` a value's words, from the
+    /// last mark or "pero", begins with a phrase of the reader `key`, or has
+    /// one word before it.
+    fn heads(&self, before: &[&str], key: &str) -> bool {
         let start = before
             .iter()
             .rposition(|word| matches!(*word, "." | ",") || self.has_word(word, "contraste"))
             .map_or(0, |at| at + 1);
         let part = &before[start..];
-        self.begins(part, "prefiere") || (part.len() > 1 && self.begins(&part[1..], "prefiere"))
+        self.begins(part, key) || (part.len() > 1 && self.begins(&part[1..], key))
     }
 
     /// Whether a value's words, with the words of the answer `before` and
@@ -1072,6 +1318,12 @@ pub(super) struct Context<'a> {
 }
 
 impl Dialogue {
+    /// Whether a pet's name told on the way may still be kept: none is known
+    /// and the question about it was not answered.
+    pub fn pet_unknown(&self) -> bool {
+        !self.slots.contains_key("mascota_nombre") && self.pet_name.is_none()
+    }
+
     pub fn value(&self, id: &str) -> Option<&str> {
         self.slots.get(id)?.first().map(String::as_str)
     }
@@ -1232,6 +1484,8 @@ impl Dialogue {
 
     /// A value learned since `known`, besides the one `asked`, that the tutor
     /// says back (`eco`): the first of the first slot filled that has one.
+    /// One the tutor says as it says a value given before (`dice`) is no
+    /// news, and is not said back again: "videojuegos", then "Minecraft".
     pub fn learned<'a>(
         &self,
         tree: &'a Tree,
@@ -1239,23 +1493,70 @@ impl Dialogue {
         asked: &str,
     ) -> Option<&'a OptionValue> {
         let new = |slot: &&Slot| !known.contains_key(&slot.id) && slot.id != asked;
+        let given: BTreeSet<&str> = tree
+            .casillas
+            .iter()
+            .filter_map(|slot| Some((slot, known.get(&slot.id)?)))
+            .flat_map(|(slot, ids)| slot.valores.iter().filter(move |v| ids.contains(&v.id)))
+            .map(|v| v.dice.as_str())
+            .collect();
         tree.casillas.iter().filter(new).find_map(|slot| {
             let id = self.slots.get(&slot.id)?.first()?;
-            slot.valores.iter().find(|v| &v.id == id && v.eco.is_some())
+            slot.valores.iter().find(|v| &v.id == id && v.eco.is_some() && !given.contains(v.dice.as_str()))
         })
+    }
+
+    /// The question that follows what the answer told in passing, when its
+    /// slot names one (`sigue`). Where that question's own slot is told
+    /// already, the one its slot names follows in its place.
+    pub fn follows<'a>(&self, tree: &'a Tree, known: &Map<Vec<String>>, asked: &str) -> Option<&'a str> {
+        let open = |node: &Node| !self.asked.contains(&node.id) && !self.slots.contains_key(&node.llena);
+        tree.casillas
+            .iter()
+            .filter(|slot| !known.contains_key(&slot.id) && slot.id != asked)
+            .filter(|slot| self.slots.get(&slot.id).is_some_and(|values| !values.is_empty()))
+            .find_map(|told| {
+                let mut slot = told;
+                // No more links than slots: a ring of them names no question.
+                for _ in 0..tree.casillas.len() {
+                    let node = tree.node(slot.sigue.as_deref()?)?;
+                    if open(node) {
+                        return Some(node.id.as_str());
+                    }
+                    slot = tree.slot(&node.llena)?;
+                }
+                None
+            })
     }
 
     /// The slots an answer fills besides the one asked: those the question
     /// names (`tambien`), and those any answer tells in passing (`indirecta`).
-    pub fn other_slots(&mut self, tree: &Tree, node: &Node, raw: &str, common: &Common) {
+    /// A question the student has not `heard` names none, and its own slot
+    /// is told in passing like any other.
+    pub fn other_slots(&mut self, tree: &Tree, node: &Node, heard: bool, raw: &str, common: &Common) {
         let text = &readable(raw);
         for slot in &tree.casillas {
-            if self.slots.contains_key(&slot.id) || slot.id == node.llena || slot.tipo == Kind::Nombre {
+            let asked = heard && slot.id == node.llena;
+            if self.slots.contains_key(&slot.id) || asked || slot.tipo == Kind::Nombre {
                 continue;
             }
-            let direct = node.tambien.contains(&slot.id);
+            let direct = heard && node.tambien.contains(&slot.id);
             if direct || slot.indirecta {
                 let values = slot.by_words(text, !direct, common);
+                if !values.is_empty() {
+                    self.slots.insert(slot.id.clone(), values);
+                }
+            }
+        }
+    }
+
+    /// What an answer tells in passing of the talk that comes `later`
+    /// (its `indirecta` slots): kept, so that talk does not ask for it.
+    pub fn told_ahead(&mut self, later: &Tree, raw: &str, common: &Common) {
+        let text = &readable(raw);
+        for slot in later.casillas.iter().filter(|slot| slot.indirecta && slot.tipo != Kind::Nombre) {
+            if !self.slots.contains_key(&slot.id) {
+                let values = slot.by_words(text, true, common);
                 if !values.is_empty() {
                     self.slots.insert(slot.id.clone(), values);
                 }
@@ -1381,7 +1682,9 @@ impl Slot {
                         !screen || !common.not_own(&tokens[..first], &tokens[last + 1..])
                     });
                 if let Some(start) = start {
-                    let chosen = common.prefers(&tokens[..at_word[start]]);
+                    let before = &tokens[..at_word[start]];
+                    let chosen =
+                        common.prefers(before) || (self.tipo == Kind::Lista && common.favors(before));
                     matches.push((key.len(), start, &value.id, chosen));
                 }
             }
@@ -1394,7 +1697,8 @@ impl Slot {
             !spans.iter().any(|&(from, to)| to - from > length && from <= start && start + length <= to)
         });
         // What the student says they prefer comes first ("las fracciones me
-        // aburren, mejor problemas" is problems); else what was named first:
+        // aburren, mejor problemas" is problems), and of a list what they
+        // like most; else what was named first:
         // "la playa con mi familia" is the beach.
         matches.sort_by_key(|&(length, start, _, chosen)| (!chosen, start, std::cmp::Reverse(length)));
         let mut found: Vec<String> = Vec::new();
@@ -1408,14 +1712,16 @@ impl Slot {
 
     /// What a slot keeps of the values named: a list the first few, an
     /// option the first one, or the value that means several when the
-    /// answer names two others ("el mar, y un bosque cerca").
+    /// answer names two others ("el mar, y un bosque cerca") or names it
+    /// along with another ("bien, aunque a veces me cuesta").
     fn settle(&self, mut found: Vec<String>) -> Vec<String> {
         if self.tipo == Kind::Lista {
             found.truncate(self.max);
             return found;
         }
         if let Some(all) = self.valores.iter().find(|v| v.varios)
-            && found.iter().filter(|id| **id != all.id).count() >= 2
+            && (found.iter().filter(|id| **id != all.id).count() >= 2
+                || (found.len() >= 2 && found.contains(&all.id)))
         {
             return vec![all.id.clone()];
         }
@@ -1456,6 +1762,51 @@ impl Slot {
         if named.is_empty() && self.indirecta { self.found(&text, true, common, false) } else { named }
     }
 
+    /// Of two options an answer names by short words that are one inside
+    /// the other ("tengo", "no tengo"), the one it tells in full
+    /// (`palabras_indirectas`): "tengo que pensar… pero no tengo mascota"
+    /// says "tengo" and has no pet. None where the answer tells none or
+    /// more than one in full.
+    fn told_in_full(&self, text: &str, common: &Common) -> Option<String> {
+        if self.tipo != Kind::Opcion || !self.indirecta {
+            return None;
+        }
+        let named = self.found(text, false, common, true);
+        let full = self.found(text, true, common, true);
+        let [only] = full.as_slice() else {
+            return None;
+        };
+        let value = |id: &String| self.valores.iter().find(|v| &v.id == id);
+        let inside =
+            |short: &str, long: &str| short != long && format!(" {long} ").contains(&format!(" {short} "));
+        let nested = |a: &OptionValue, b: &OptionValue| {
+            a.palabras.iter().map(|phrase| normalizar(phrase)).any(|x| {
+                b.palabras.iter().map(|phrase| normalizar(phrase)).any(|y| inside(&x, &y) || inside(&y, &x))
+            })
+        };
+        let told = value(only)?;
+        named
+            .iter()
+            .filter(|id| *id != only)
+            .filter_map(value)
+            .any(|other| nested(told, other))
+            .then(|| only.clone())
+            .filter(|_| named.contains(only))
+    }
+
+    /// Another of this option's values than `held`, told in full by an
+    /// answer (`palabras_indirectas`): what corrects a value read before.
+    pub fn corrects(&self, held: &str, raw: &str, common: &Common) -> Option<String> {
+        if self.tipo != Kind::Opcion || !self.indirecta {
+            return None;
+        }
+        let full = self.found(&readable(raw), true, common, true);
+        match full.as_slice() {
+            [only] if only != held => Some(only.clone()),
+            _ => None,
+        }
+    }
+
     pub fn read(&self, node: &Node, band: &str, raw: &str, common: &Common) -> Vec<String> {
         let text = normalizar(raw);
         if !raw.contains(['?', '¿'])
@@ -1478,6 +1829,9 @@ impl Slot {
             return Vec::new();
         }
         let words = readable(raw);
+        if let Some(value) = self.told_in_full(&words, common) {
+            return vec![value];
+        }
         let mut values = self.by_words(&words, false, common);
         // What would tell it in passing tells it when asked too: "tengo un
         // gato" answers whether there is a pet.
@@ -1572,13 +1926,76 @@ mod tests {
                 "parar_exacto":["fin"],"incomodo":["me aburro","me canse"],"malestar":["tengo miedo"],
                 "paso":["paso"],"no_sabe":["no se","no me acuerdo"],"ya_dicho":["ya te dije","lo mismo"],
                 "por_que":["por que"],"repite":["otra vez"],"empezar_ya":["perder tiempo"],"aclarar":["no entiendo"],
-                "si":["si","ya","dale","cuando empezamos"],"no":["no","no quiero"],"negacion":["no","nunca"],
+                "si":["si","ya","dale","cuando empezamos","si quiero","si si","si vamos"],
+                "no":["no","no quiero"],"negacion":["no","nunca"],
                 "cortesia":["gracias","por favor","jaja","bueno"],"muletillas":["eh","pues"],"sin_mascota":["otro tema"],
                 "sensible":["llama","colegio","calle"],"nombre_antes":["se llama"],
                 "no_es_nombre":["no","es","y"],"titulos":["don"]
             }
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn a_pet_named_on_the_way_is_asked_of_jev_where_no_rule_names_it() {
+        let common = readers();
+        let pets = vec!["gato".to_string(), "pez".to_string()];
+        // The name before the animal: no rule finds it. Jev is sent what may
+        // be read, never a clause with a disclosure, and may point at any of
+        // its words.
+        let said = "le doy de comer a Nemo mi pez, y dibujo en el cuaderno del colegio";
+        let (told, candidates) = pet_on_the_way(said, &pets, &common).unwrap();
+        assert_eq!(told, "le doy de comer a Nemo mi pez,");
+        assert!(
+            candidates.contains(&"Nemo".to_string()) && !candidates.iter().any(|c| c.contains("colegio"))
+        );
+        // Not asked: a name a rule finds, an answer that tells of no pet, one
+        // that only asks, and one with nothing left to read.
+        for said in [
+            "tengo un gato que se llama Michi",
+            "juego con Nemo en el parque",
+            "¿Nemo es un pez?",
+            "mi pez vive en el 3B",
+        ] {
+            assert_eq!(pet_on_the_way(said, &pets, &common), None, "{said}");
+        }
+    }
+
+    #[test]
+    fn an_animals_word_written_as_a_name_after_the_animal_is_the_pets_name() {
+        let common = readers();
+        let pets: Vec<String> = ["gatita", "michi", "perro"].map(String::from).into();
+        let named = |said: &str| screened(said, Some(pets.as_slice()), &common).1;
+        assert_eq!(named("le hago dibujos a mi gatita Michi"), Some("Michi".to_string()));
+        // Not written as a name, or after an animal written as one, it names none.
+        for said in ["mi gatita michi duerme mucho", "en casa hay un Michi Perro"] {
+            assert_eq!(named(said), None, "{said}");
+        }
+        // Set apart after the animal, it is the name too: never the word an answer begins with.
+        assert_eq!(named("tengo una gatita, Michi, y la cuido"), Some("Michi".to_string()));
+        // Two names told together: the first is kept, and neither is read as a topic.
+        let (told, name) =
+            screened("Tengo una gatita y un perro, Luna y Sol", Some(pets.as_slice()), &common);
+        assert_eq!(name.as_deref(), Some("Luna"));
+        assert!(!told.contains("Luna") && !told.contains("Sol"), "{told}");
+    }
+
+    #[test]
+    fn a_yes_to_go_on_is_heard_in_the_questions_own_words() {
+        let mut common = readers();
+        common.lectores.insert("seguir".into(), vec!["continuar".into(), "sigamos".into()]);
+        let goes = |said: &str| common.goes_on(&normalizar(said));
+        for said in
+            ["quiero continuar, pero ¿cuánto falta?", "Quiero continuar, dale. ¿Qué sigue?", "sigamos"]
+        {
+            assert!(goes(said), "{said}");
+        }
+        // Denied, it is no yes; nor are other words.
+        for said in ["no quiero continuar", "nunca más, ni continuar", "zzz"] {
+            assert!(!goes(said), "{said}");
+        }
+        // A program without these words reads none.
+        assert!(!readers().goes_on("quiero continuar"));
     }
 
     #[test]
@@ -1661,6 +2078,42 @@ mod tests {
         for said in ["¿sí?", "si no lo tienes me voy", "no", "ya no", "no, gracias"] {
             assert!(!agrees(said), "{said}");
         }
+        // A yes in an answer with a question in it, and no condition.
+        let plainly = |said: &str| common.agrees_plainly(said, &normalizar(said));
+        for said in [
+            "sí quiero jaja, ¿y si me sale mal no pasa nada?",
+            "dale, ¿hay dibujos?",
+            "eh sí jaja, pero si me sale mal no me digas que soy malo",
+            "Sí... pero si me pongo nerviosa, ¿puedo decir paso?",
+            "si, pero ¿y si me sale mal?",
+            "¿son cortos y sin nota? eso me gusta jaja. sí quiero empezar",
+        ] {
+            assert!(plainly(said), "{said}");
+        }
+        for said in [
+            "si me equivoco, ¿pasa algo?",
+            "ya me cansé",
+            "si no quiero, ¿qué pasa?",
+            "dale que no, ¿puedo irme?",
+            "no sé si quiero, ¿es difícil?",
+        ] {
+            assert!(!plainly(said), "{said}");
+        }
+        // A yes of more than a word, said after something else, is a yes.
+        for said in
+            ["eh, sí quiero", "bueno, si quiero empezar los retos contigo", "ahora dale, cuándo empezamos"]
+        {
+            assert!(agrees(said), "{said}");
+        }
+        // A doubt or a condition is none, with the accent or without it.
+        for said in [
+            "Ya no sé si sí o no jaja, lo de los retos me da un poquito de nervios",
+            "no se si quiero, y si me equivoco?",
+            "¿y si vamos más lento?",
+            "pero si quiero paro, ¿no?",
+        ] {
+            assert!(!agrees(said), "{said}");
+        }
         assert!(common.whole(&normalizar("no, gracias"), "no"));
         assert!(!common.whole(&normalizar("no me acuerdo de nada de ecuaciones"), "no"));
     }
@@ -1693,6 +2146,11 @@ mod tests {
         assert_eq!((told.as_str(), name), ("juego Minecraft,", None));
         assert!(!sensitive("la última: el mar", &common));
         assert!(sensitive("mira https://ejemplo.pe", &common) && sensitive("correo:ana", &common));
+        // A typed face is no address; an address after one still is.
+        for said in ["no tengo mascota :( pero quiero un conejito", "me gusta dibujar :D", "bien :)"] {
+            assert!(!sensitive(said, &common), "{said}");
+        }
+        assert!(sensitive("jaja :correo:ana", &common) && sensitive("a las 12:30", &common));
         // What follows a name is dropped with what it discloses.
         let (told, name) = screened("mi perro se llama Bobby y vivo en la calle Lima", Some(&pets), &common);
         assert_eq!((told.as_str(), name.as_deref()), ("mi perro", Some("Bobby")));
@@ -1706,6 +2164,15 @@ mod tests {
         }
         let (_, name) = screened("tengo un gato, se llama Luna y es gris", Some(&pets), &common);
         assert_eq!(name.as_deref(), Some("Luna"));
+        // Of two pets named in one clause, the first one's name.
+        let said = "tengo un gato que se llama Michi y un perro que se llama Bobby";
+        assert_eq!(screened(said, Some(&pets), &common).1.as_deref(), Some("Michi"));
+        // A name an answer begins by giving is the pet's when the answer
+        // before told of the pet, never by itself, and never someone else's.
+        let next = "se llama Luna y corre mucho";
+        assert_eq!(screened_after(next, Some(&pets), true, &common), (String::new(), Some("Luna".into())));
+        assert_eq!(screened(next, Some(&pets), &common), (String::new(), None));
+        assert_eq!(screened_after("mi amigo se llama Luis", Some(&pets), true, &common).1, None);
         // A name written as one right after the word for the pet is its name.
         let said = "sí, mi gato Garfieldo está echado en la cama";
         let (told, name) = screened(said, Some(&pets), &common);
@@ -1755,6 +2222,8 @@ mod tests {
         let scenes = slot("opcion", json!([value("forest", &["bosque"]), value("sea", &["mar"]), both]));
         assert_eq!(read(&scenes, "el mar, aunque con un bosque cerca"), ["both"]);
         assert_eq!(read(&scenes, "el mar"), ["sea"]);
+        // And of the answer that names it after another.
+        assert_eq!(read(&scenes, "el mar, bueno, los dos"), ["both"]);
         // "no sé" said on the way denies nothing; a "no" that goes on does.
         let help = slot("opcion", json!([value("hint", &["una pista"]), value("example", &["un ejemplo"])]));
         let said = "No sé jaja. Creo que una pista me sirve más que volver a intentarlo";
@@ -1903,6 +2372,32 @@ mod tests {
         assert_eq!(read(&topics, "fracciones y problemas"), ["fractions"]);
         // "Mejor" that tells how it goes prefers nothing.
         assert_eq!(read(&topics, "las fracciones, me va mejor en geometría"), ["fractions"]);
+    }
+
+    #[test]
+    fn of_a_list_what_the_student_likes_most_goes_first() {
+        let mut common = readers();
+        common.lectores.insert("contraste".into(), vec!["pero".into()]);
+        common.lectores.insert("favorito".into(), vec!["lo que mas me gusta".into()]);
+        let read = |slot: &Slot, said: &str| slot.by_words(&readable(said), false, &common);
+        let likes = json!([
+            value("games", &["jugar"]),
+            value("drawing", &["dibujar"]),
+            value("football", &["futbol"])
+        ]);
+        let said = "jugar y dibujar, pero lo que más me gusta es ver fútbol";
+        assert_eq!(read(&slot("lista", likes.clone()), said), ["football", "games"]);
+        // Of an option it chooses nothing: what they like most is not what was asked.
+        assert_eq!(read(&slot("opcion", likes), said), ["games"]);
+    }
+
+    #[test]
+    fn a_student_ahead_of_the_clock_is_asked_about_more_of_their_stories() {
+        assert_eq!(followups_for(0, 8), MAX_FOLLOWUPS + MORE_FOLLOWUPS);
+        assert_eq!(followups_for(5, 8), MAX_FOLLOWUPS + MORE_FOLLOWUPS);
+        // Near the reference time, and past it, only the few of every meeting.
+        assert_eq!(followups_for(6, 8), MAX_FOLLOWUPS);
+        assert_eq!(followups_for(12, 8), MAX_FOLLOWUPS);
     }
 
     #[test]

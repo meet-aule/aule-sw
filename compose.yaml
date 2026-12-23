@@ -88,6 +88,10 @@ x-agent: &agent
   env_file:
     - ${AULE_ENV_FILE:-.env}
     - ${AULE_DISPATCH_ENV_FILE:-/dev/null}
+  environment: &agent-environment
+    AULE_CONTENT_DIR: ${AULE_CONTENT_PACKAGE:+/run/aule-content}
+  volumes:
+    - *content-package
   build:
     context: .
     dockerfile: apps/agent/Dockerfile
@@ -126,6 +130,7 @@ services:
   agent-b:
     <<: *agent
     environment:
+      <<: *agent-environment
       AULE_HEALTH_PORT: "8082"
 
   postgres:
@@ -169,6 +174,10 @@ services:
       postgres:
         condition: service_healthy
     mem_limit: 512m
+    # Every connection holds a descriptor, and the default leaves 1024: a
+    # burst of requests from the session page had the API refuse them all.
+    ulimits:
+      nofile: 65536
 
   worker:
     <<: [*platform, *service]

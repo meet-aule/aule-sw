@@ -9,6 +9,8 @@ mod ai_reports;
 mod authenticator;
 #[path = "support/billing_cases.rs"]
 mod billing_cases;
+#[path = "support/family_words.rs"]
+mod family_words;
 #[path = "support/first_hour.rs"]
 mod first_hour;
 #[path = "support/first_session.rs"]
@@ -42,9 +44,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use async_trait::async_trait;
-use aule_platform::config::{AdminPasskeys, Config, EventsWebhook, LiveKit};
+use aule_platform::config::{AdminPasskeys, Config, EventsWebhook, LiveKit, TrialAgent};
 use aule_platform::google::{Identity, IdentityError, IdentityProvider};
-use aule_platform::livekit::{NewRoom, RoomError, Rooms};
+use aule_platform::livekit::{DispatchKey, NewRoom, RoomError, Rooms};
 use aule_platform::llm::{Llm, LlmError, Request as LlmRequest};
 use aule_platform::mail::{MailError, Mailer};
 use aule_platform::memory::{DIMENSIONS, Embedder, MemoryError, NewMemory};
@@ -324,6 +326,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
             api_key: "key".into(),
             api_secret: "secret".into(),
             dispatch_key: None,
+            trial_agent: None,
         }),
         agent_name: "aule-tutor".into(),
         agent_hearing: Some("deepgram".into()),
@@ -6457,6 +6460,35 @@ async fn family_ready(app: &App, email: &str) -> (String, String) {
     (app.sign_in(email, "Tutor").await, child)
 }
 
+#[sqlx::test(migrations = false)]
+async fn only_a_testers_session_asks_for_the_tutor_on_trial(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let mut app = app(pool);
+    let config = Arc::make_mut(&mut app.state.config);
+    config.developer_emails = vec!["tester@example.org".into(), "developer@example.org".into()];
+    config.livekit.as_mut().unwrap().trial_agent = Some(TrialAgent {
+        name: "aule-tutor-trial".into(),
+        emails: vec!["tester@example.org".into()],
+        dispatch_key: DispatchKey::from_hex(&"cd".repeat(32)).unwrap(),
+    });
+    app.router = http::router(app.state.clone());
+
+    for (guardian, agent) in [
+        ("tester@example.org", "aule-tutor-trial"),
+        ("developer@example.org", "aule-tutor"),
+        ("family@example.org", "aule-tutor"),
+    ] {
+        let (_, child) = family_ready(&app, guardian).await;
+        let body = json!({ "child_id": child, "audience": "child" });
+        let (status, session) = app.admin(Method::POST, "/v1/sessions", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{session}");
+        assert_eq!(session["agentName"], agent, "{guardian}");
+        assert_eq!(app.rooms.opened.lock().unwrap().last().unwrap().1, agent, "{guardian}");
+    }
+    let (_, session) = app.admin(Method::POST, "/v1/sessions", Some(json!({ "audience": "operator" }))).await;
+    assert_eq!(session["agentName"], "aule-tutor", "a session with no child has no family");
+}
+
 /// A guardian asks for a session for their child.
 async fn start_child_session(app: &App, guardian: &str, child: &str) -> (StatusCode, Value) {
     app.call(
@@ -6766,6 +6798,68 @@ async fn free_access_gives_a_family_only_so_many_sessions_a_day(pool: PgPool) {
     config.free_access = false;
     app.router = http::router(app.state.clone());
     assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_experiment_is_the_teams_alone_and_teaches_the_platform_nothing(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let mut app = app(pool);
+    let (ana, child) = family_ready(&app, "ana@example.org").await;
+    let ask = |more: Value| {
+        let mut body =
+            json!({ "child_id": child, "audience": "child", "language": "es", "progressive_board": true });
+        body.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        body
+    };
+    let teach = || Some(ask(json!({ "experiment": "teach" })));
+
+    let (status, refused) = app.call(Method::POST, "/v1/sessions", Some(&ana), teach()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+    // Nor by asking for its objective, which only the platform writes.
+    let sly = Some(ask(json!({ "objective": { "kind": "experiment" } })));
+    assert_eq!(app.call(Method::POST, "/v1/sessions", Some(&ana), sly).await.0, StatusCode::BAD_REQUEST);
+
+    Arc::make_mut(&mut app.state.config).admin_emails = vec!["ana@example.org".into()];
+    app.router = http::router(app.state.clone());
+    for wrong in [
+        json!({ "experiment": "party" }),
+        json!({ "experiment": "teach", "language": "en" }),
+        json!({ "experiment": "teach", "engine": true }),
+        json!({ "experiment": "teach", "objective": { "kind": "explore" } }),
+    ] {
+        let (status, _) = app.call(Method::POST, "/v1/sessions", Some(&ana), Some(ask(wrong.clone()))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{wrong}");
+    }
+
+    let (status, session) = app.call(Method::POST, "/v1/sessions", Some(&ana), teach()).await;
+    assert_eq!(status, StatusCode::CREATED, "{session}");
+    let dispatch = app.dispatched(&session);
+    assert_eq!(dispatch["experiment"], "teach");
+    assert_eq!(dispatch["progressive_board"], false);
+    let token = dispatch["platform_token"].as_str().unwrap();
+    let (_, start) = app.call(Method::GET, "/v1/agent/session", Some(token), None).await;
+    assert_eq!(start["instructions"], "");
+    assert!(start.get("brief").is_none() && start.get("teacher_handoff").is_none(), "{start}");
+
+    // What was said is read by no review and does not outlive the session.
+    let turns = json!({ "turns": [
+        { "seq": 0, "role": "tutor", "content": "Un octavo es más que un cuarto." },
+        { "seq": 1, "role": "child", "content": "No, es menos." },
+    ] });
+    let (status, answer) = app.call(Method::POST, "/v1/agent/session/turns", Some(token), Some(turns)).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let (status, _) = app.call(Method::POST, "/v1/agent/session/end", Some(token), Some(json!({}))).await;
+    assert!(status.is_success());
+    let id = session["session_id"].as_str().unwrap().parse().unwrap();
+    aule_platform::sessions::review_session(&app.state, id).await.unwrap();
+    assert_eq!(app.count("select count(*) from sessions where reviewed_at is not null").await, 1);
+    for sql in [
+        "select count(*) from session_turns",
+        "select count(*) from session_reviews",
+        "select count(*) from session_briefs",
+    ] {
+        assert_eq!(app.count(sql).await, 0, "{sql}");
+    }
 }
 
 /// The child's open session ends as `reason`, having run `minutes`.
@@ -8821,10 +8915,14 @@ impl Pupil<'_> {
             .unwrap()
             .keys()
             .map(String::as_str)
-            .filter(|field| !["awaits", "right"].contains(field) && (!board || *field != "board_help"))
+            .filter(|field| {
+                !["again", "awaits", "right"].contains(field) && (!board || *field != "board_help")
+            })
             .collect();
         assert_eq!(fields, ["closed", "converse", "lines"], "{response}");
         assert!(response.get("awaits").is_none_or(|awaits| awaits == "homework_photo"), "{response}");
+        // Only for words said before the pending question was heard, and then true.
+        assert!(response.get("again").is_none_or(|again| again == true), "{response}");
         // Only for an answer the engine graded right and tells the student of, and then true.
         assert!(response.get("right").is_none_or(|right| right == true), "{response}");
         assert!(response["closed"].is_boolean(), "{response}");

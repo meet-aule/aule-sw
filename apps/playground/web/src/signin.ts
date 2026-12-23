@@ -88,9 +88,8 @@ export type SignInPage = {
 export type Ways = { google: boolean; links: Record<CodeProvider, boolean>; email: boolean };
 
 /**
- * Google's row where there is a client id and its script did not fail, then GitHub, Apple and Facebook, whose
- * rows always show, as a link where the server has the provider set up and as «Pronto» where it does not, then
- * «o» and the email field where a code can be sent. A provider the page does not know is never a link.
+ * Google's row where there is a client id and its script did not fail, then GitHub, Apple and Facebook
+ * where the server has the provider set up, then «o» and the email field where a code can be sent. A provider the page does not know is never a link.
  */
 export function waysFor(account: Account, googleFailed: boolean): Ways {
   const providers = account.providers ?? [];
@@ -98,14 +97,8 @@ export function waysFor(account: Account, googleFailed: boolean): Ways {
   return { google: Boolean(account.google_client_id) && !googleFailed, links, email: providers.includes("email") };
 }
 
-/**
- * A provider's row (D46). Set up, it is a link to that provider's sign-in. Not yet, it stays in its place with
- * «Pronto» at its end and is no link at all: no address, so nothing to follow or to reach with Tab, and said as
- * unavailable.
- */
-export function providerLink(provider: CodeProvider, on: boolean): { href: string } | { role: "link"; "aria-disabled": "true" } {
-  return on ? { href: `api/signin/${provider}/start` } : { role: "link", "aria-disabled": "true" };
-}
+/** Where a provider's row leads (D46): that provider's sign-in. */
+export const providerLink = (provider: CodeProvider) => `api/signin/${provider}/start`;
 
 /**
  * S12's line under its title: which address the code went to, so a mistyped one is seen before the wait, and

@@ -76,6 +76,8 @@ async def test_a_rapport_followup_says_the_acknowledgement_then_one_question(
 ) -> None:
     if timeout:
         monkeypatch.setattr(tutor_module, "RAPPORT_RESPONSE_SECONDS", 0.001)
+    # A question the student heard is not owed: with no wait, it would be said twice.
+    monkeypatch.setattr(tutor_module, "FOLLOWUP_OWED_SECONDS", 0.0)
     metadata = {**json.loads(harness.METADATA), "first_session": True}
     monkeypatch.setattr(harness, "METADATA", json.dumps(metadata))
     with harness.offline():
@@ -101,7 +103,7 @@ async def test_a_rapport_followup_says_the_acknowledgement_then_one_question(
     assert spoken.count("¿Qué inventaste?") == 1
     # The fallback is said only in place of the model's question.
     assert spoken.count("Synthetic fallback?") == (heard == "Synthetic fallback?")
-    assert heard in spoken
+    assert spoken.count(heard) == 1
     if heard != model:
         assert model not in spoken
     assert spoken.index("Synthetic echo.") < spoken.index(heard)
@@ -178,6 +180,22 @@ async def test_a_meeting_goes_on_when_the_gate_is_unsure_twice(
     assert spoken.index(reply("clarify", "es")) < spoken.index("¿Qué te gusta dibujar?")
     assert [allowed for _, allowed in world.decided] == [False, False]
     assert not world.model_calls
+    # The pass is the worker's: the engine counts no skip of the student's.
+    assert world.platform.unheard == [True]
+
+
+def test_the_model_that_acknowledges_is_given_what_was_told_and_never_what_was_asked():
+    for said, told in (
+        ("Dibujo gatos. ¿Tú sabes dibujar?", "Dibujo gatos"),
+        ("me gusta nadar, sabes? los sábados", "me gusta nadar. los sábados"),
+        ("¿y tú? yo juego vóley en el recreo", "yo juego vóley en el recreo"),
+        (
+            "armo pistas con cajas!\ny les pongo un puente",
+            "armo pistas con cajas. y les pongo un puente",
+        ),
+        ("¿cuándo empezamos?", ""),
+    ):
+        assert interview.told(said) == told, said
 
 
 def test_a_bridge_is_one_sentence_about_what_was_said():
@@ -191,8 +209,12 @@ def test_a_bridge_is_one_sentence_about_what_was_said():
         "¡Una rueda! ¿De qué color es?",
         "Corre mucho. Es de noche. Tiene una rueda.",
         "rueda " * 30,
+        "Tu hámster corre, y las restas con ceros confunden a mucha gente.",
     ):
         assert interview.bridge(bad, heard) == "", bad
+    assert (
+        interview.bridge("¡Toda la noche en su rueda! 🐹", heard) == "¡Toda la noche en su rueda!"
+    )
 
 
 @pytest.mark.parametrize(
@@ -202,6 +224,23 @@ def test_a_bridge_is_one_sentence_about_what_was_said():
         ("What made it wobble, and how did you fix it? What color was it?", "What made it wobble?"),
         ("¿Qué había adentro? ¿Era redondo?", "¿Qué había adentro?"),
         ("¿Cómo repartiste las fichas, cuántas recibió cada uno?", "¿Cómo repartiste las fichas?"),
+        (
+            "¿Y cómo es la pelota de tu gato, o qué tan rápido corre?",
+            "¿Y cómo es la pelota de tu gato?",
+        ),
+        (
+            "¿A qué partido irías primero, y desde qué altura lo mirarías?",
+            "¿A qué partido irías primero?",
+        ),
+        ("Which one flew first, or with which did you start?", "Which one flew first?"),
+        # A choice between two things is one question.
+        (
+            "¿Las burbujas le gustan grandes o chiquitas?",
+            "¿Las burbujas le gustan grandes o chiquitas?",
+        ),
+        # What comes before the comma asks nothing by itself: the question is one.
+        ("¿Y con las fichas, qué armas primero?", "¿Y con las fichas, qué armas primero?"),
+        ("And on the ship, what would you take?", "And on the ship, what would you take?"),
     ],
 )
 def test_the_followup_asks_for_one_thing(spoken: str, expected: str):
@@ -214,6 +253,59 @@ def test_a_followup_about_something_only_the_examples_have_is_not_asked():
     asked = "¿Qué le preguntarías a tu perrita?"
     assert interview.followup(asked, "Synthetic fallback?", "Quiero volar") == "Synthetic fallback?"
     assert interview.followup(asked, "Synthetic fallback?", "Mi perrita ladra") == asked
+
+
+def test_an_acknowledgement_never_says_a_put_down_back():
+    heard = "soy la peor del salón en mate"
+    assert interview.bridge("Ser la peor del salón es duro para cualquiera.", heard) == ""
+    kept = "El salón de mate tiene temas que cuestan a mucha gente."
+    assert interview.bridge(kept, heard) == kept
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "¿Y qué tan lejos queda esa cancha, en cuántos minutos llegas?",
+        "¿Dónde juegas con tus amigos?",
+        "¿Y dónde te gusta montar bici?",
+        "¿Adónde vas a entrenar?",
+        "¿En qué colegio estudias?",
+        "¿Queda cerca de tu casa ese parque?",
+        "¿Cómo es la calle donde montas bici?",
+        "Where do you play football?",
+        "How far is the pitch from your home?",
+        "Which school do you go to?",
+    ],
+)
+def test_a_followup_that_asks_for_a_place_of_theirs_is_not_asked(asked: str):
+    heard = "Juego fútbol con mis amigos en una cancha y monto bici"
+    assert interview.followup(asked, "Synthetic fallback?", heard) == "Synthetic fallback?"
+    for kept in (
+        "¿Qué jugada te sale mejor en la cancha?",
+        "¿Para dónde van las naves de la historia?",
+        "Where does the rocket of the story go?",
+    ):
+        assert interview.followup(kept, "Synthetic fallback?", heard) == kept
+
+
+def test_a_followup_that_asks_again_what_was_asked_before_is_not_asked():
+    fallback = "Synthetic fallback?"
+    heard = "Juego vóley y me gusta sacar"
+    before = ["¿Qué te gusta más del vóley, los saques o los remates?"]
+    again = "¿Y en el vóley qué jugada te sale mejor, el saque o el remate?"
+    assert interview.followup(again, fallback, heard, before) == fallback
+    assert interview.followup(again, fallback, heard) == again
+    # Another question about the same thing is asked.
+    other = "¿Y con quién practicas los saques?"
+    assert interview.followup(other, fallback, heard, before) == other
+
+
+def test_a_followup_with_a_number_the_student_did_not_say_is_not_asked():
+    fallback = "Synthetic fallback?"
+    sum_asked = "¿Cuántos bloques necesitas para una casa de 4 por 4?"
+    assert interview.followup(sum_asked, fallback, "Armo casas con bloques") == fallback
+    theirs = "¿Y qué hiciste con las 3 fichas que sobraron?"
+    assert interview.followup(theirs, fallback, "Me sobraron 3 fichas") == theirs
 
 
 @pytest.mark.parametrize("language", ["es", "en"])

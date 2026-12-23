@@ -586,6 +586,24 @@ def shape(rng: random.Random) -> dict[str, Any]:
             return {"shape": kind, "points": points}
 
 
+def map_with_places(rng: random.Random) -> Visual:
+    known = visuals.maps()
+    assert known
+    name = rng.choice(sorted(known["maps"]))
+    west, south, east, north = known["maps"][name]["frame"]
+    inside = [
+        place[rng.choice(("es", "en"))]
+        for place in known["places"]
+        if west <= place["at"][0] <= east and south <= place["at"][1] <= north
+    ]
+    visual: Visual = {"kind": "map", "map": name}
+    if rng.random() < 0.8:
+        visual["places"] = rng.sample(inside, size(rng, 1, 8))
+        if rng.random() < 0.4:
+            visual["hideNames"] = True
+    return visual
+
+
 def label_image(rng: random.Random) -> Visual:
     markers: list[dict[str, Any]] = []
     for _ in range(size(rng, 1, 8)):
@@ -652,6 +670,7 @@ GENERATORS: dict[str, Callable[[random.Random], Visual]] = {
     "explanation": explanation,
     "graded_group": graded_group,
     "label_image": label_image,
+    "map": map_with_places,
 }
 
 

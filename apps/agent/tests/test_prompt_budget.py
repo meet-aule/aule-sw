@@ -51,7 +51,12 @@ TOOLS_BUDGET = 16_550
 # and its graphs, typed answers, measuring and labelling). It is the request's
 # cached prefix, so a turn pays it at the cache's price, but it still slows the
 # first word: offering the families a student's stage needs is the next step.
-BOARD_TOOL_BUDGET = 39_700
+# Raised from 39,700 for maps (kind map: its four fields and one line of help, about 950),
+# and from 40,700 for the reviewed routes, told from the content (210 here, with one route);
+# and from 40,950 for Peru's departments and provinces: three fields and a line of help (about 790),
+# and that no other kind makes a map (about 190),
+# and from 42,000 for its relief and rivers: two fields and a line of help (about 560).
+BOARD_TOOL_BUDGET = 42_600
 # Characters of the school's-way rule (AUL-19), 355 and its line break: every
 # session carries it, with or without a screen. Counted as its own number, on
 # top of the budget above, so that each says what it pays for.

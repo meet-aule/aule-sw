@@ -11,9 +11,10 @@ not add 1440 and 252.
 
 import json
 import logging
+import time
 
 import pytest
-from livekit.agents import AgentSession
+from livekit.agents import AgentSession, llm
 from test_checks import ScriptedModel, calls, calls_in, said, shown, spoken, typed
 from test_tutor import ALLOW, HAZARD, ScriptedChecker, ScriptedGates, Session, tool
 
@@ -156,6 +157,23 @@ async def test_a_check_that_could_not_run_is_told_as_no_verdict(judged):
     assert told == UNCHECKED
     assert told.startswith("Not verifiable") and "no verdict" in told
     assert 'wrong or "not yet"' in told
+
+
+async def test_an_answer_to_one_of_the_lines_on_the_board_is_verified():
+    tutor = await tutor_with("Mira la pizarra. ¿Cuánto da la segunda?")
+    chat = tutor.chat_ctx.copy()
+    board = {"kind": "steps", "title": "Reto 5", "lines": ["7 x 36", "40 x 36"]}
+    chat.insert(
+        [
+            llm.FunctionCall(call_id="toolu_1", name="show", arguments=json.dumps(board)),
+            llm.FunctionCallOutput(call_id="toolu_1", name="show", output="ok", is_error=False),
+        ]
+    )
+    await tutor.update_chat_ctx(chat, exclude_invalid_function_calls=False)
+
+    turn_ctx, _ = await spoken(tutor, Session(), "1440")
+
+    assert "Right: 40 × 36 = 1440." in calls_in(turn_ctx)[-1].output
 
 
 # 2. The wrong step is the one pointed at, never a step that is right.
@@ -431,6 +449,110 @@ def test_what_cannot_be_judged_exactly_is_left_unjudged_never_called_wrong(words
     assert facts(words) == []
 
 
+@pytest.mark.parametrize(
+    "words",
+    [
+        # All right, and "20 × 5 = 21" or "500 × 2 = 5000" would not be.
+        "4 con 20 por 5 son 21",
+        "4 soles 20 por 5 son 21",
+        "cuatro soles con 20 por 5 son 21",
+        "4 soles y 20 por 5 son 21",
+        "2 metros 50 por 2 son 5",
+        "una hora 30 por 2 son 3",
+        "2 mil 500 por 2 son 5000",
+        "3 coma 5 por 2 es 7",
+        "veinte 5 por 2 son 50",
+        "1 y 1/2 por 2 son 3",
+        "2 enteros 1/2 por 2 son 5",
+        # Wrong, and "12 ÷ 3 = 4" would not be.
+        "12 entre 3 son 4 soles 20",
+        "10 menos 4 con 20 son 6",
+    ],
+)
+def test_an_amount_said_in_two_parts_is_not_read_by_one_of_them(words):
+    assert facts(words) == []
+
+
+def test_part_of_an_amount_confirms_no_answer():
+    assert facts("100", theirs=["tengo que hacer 4 con 20 por 5"]) == []
+    assert facts("6", theirs=["tengo que hacer 10 menos 4 con 20"]) == []
+    assert facts("me sale 4 con 20", theirs=["4 por 5"]) == []
+    assert facts("4 dollars 20 times 5 is 21", language="en") == []
+
+
+def test_two_things_said_in_a_sentence_are_still_two():
+    assert facts("7 por 4 son 28 y 3 por 2 son 7") == [("7 × 4", "28", True), ("3 × 2", "7", False)]
+    assert facts("7 por 4 son 28 patas y 3 por 2 son 6") == [
+        ("7 × 4", "28", True),
+        ("3 × 2", "6", True),
+    ]
+    assert facts("empiezo con 20 por 5 es 100") == [("20 × 5", "100", True)]
+    assert facts("4 soles, 20 por 5 es 100") == [("20 × 5", "100", True)]
+
+
+@pytest.mark.parametrize(
+    ("words", "language"),
+    [
+        ("8 por 7 son 54, no, 56", "es"),
+        ("8 por 7 son 54. No, espera, son 56", "es"),
+        ("8 por 7 son 52, no, 54... perdón, 56", "es"),
+        ("8 por 7 son 54 digo 56", "es"),
+        ("8 por 7 son 54... ay no, me equivoqué, me da 56", "es"),
+        ("8 por 7 son 54, digo, 8 por 7 son 56", "es"),
+        ("7 por 8 son 54. No, 8 por 7 son 56", "es"),
+        ("8 times 7 is 54, sorry, 56", "en"),
+        ("8 times 7 is 54, no wait, it's 56", "en"),
+    ],
+)
+def test_a_result_they_put_right_in_the_same_turn_is_no_mistake(words, language):
+    assert facts(words, language=language) == [("8 × 7", "56", True)]
+
+
+def test_a_right_result_they_change_for_another_is_not_told_as_right():
+    asked = "¿Cuánto es 8 por 7?"
+    assert facts("8 por 7 son 56, no, 54") == []
+    assert facts("56, no, 54", tutors=[asked], last=asked) == []
+    assert facts("54, no, 56", tutors=[asked], last=asked) == [("8 × 7", "56", True)]
+    assert facts("8 por 7 son 56, digo, 8 por 7 son 54") == [("8 × 7", "54", False)]
+    # What counts something else takes the place of nothing, nor does what
+    # answers another question.
+    assert facts("8 por 7 son 56. Espera, 12 cajas") == [("8 × 7", "56", True)]
+    asked = "¿Cuánto es 8 por 7? ¿Y 3 por 4?"
+    for both in ("8 por 7 son 56. Espera, 12", "56, espera, 12"):
+        assert facts(both, tutors=[asked], last=asked) == [
+            ("8 × 7", "56", True),
+            ("3 × 4", "12", True),
+        ]
+    # Changed for the whole part, for a rounding or in words: nothing to tell.
+    assert facts("10 entre 3 son 4, no, 3") == facts("10 : 3 = 4, no, 3.33") == []
+    assert facts("8 por 7 son 54, no, cincuenta y seis") == []
+
+
+@pytest.mark.parametrize("again", [", no", " ay no,", " espera no", " 54, no,"])
+def test_a_change_of_mind_that_goes_on_and_on_is_read_at_once(again):
+    # Read with one pattern, twenty of them held the event loop for seconds.
+    started = time.perf_counter()
+    assert facts(f"8 por 7 son 54{again * 500} x 57") == facts(f"8 por 7 son 54{again} x 57")
+    assert time.perf_counter() - started < 1
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "2 por 3 son 5 y tengo 6 cajas",
+        "2 por 3 son 5, 6 cajas",
+        "2 por 3 son 5. Son 6 cajas",
+        "2 x 3 = 5\n6",
+        "2 por 3 son 5, no 6",
+        "2 por 3 son 5, ¿no? Son 6",
+        "2 por 3 son 5\n3 por 2 son 6",
+        "2 por 3 son 5 pero mi hermana dice que 2 por 3 son 6",
+    ],
+)
+def test_a_right_number_after_a_wrong_one_does_not_hide_it(words):
+    assert ("2 × 3", "5", False) in facts(words)
+
+
 def test_a_number_on_its_own_is_matched_with_the_operations_at_hand():
     # The tutor's question, left without a result; and their own operation.
     assert facts("39", tutors=["¿Cuánto es 13 por 3?"]) == [("13 × 3", "39", True)]
@@ -443,6 +565,33 @@ def test_a_number_on_its_own_is_matched_with_the_operations_at_hand():
     # Never called wrong: a number may answer something else.
     assert facts("40", tutors=["¿Cuánto es 13 por 3?"]) == []
     assert facts("tengo 12 años", theirs=["47 x 36"]) == []
+
+
+def test_each_line_is_read_on_its_own():
+    for board in ("Reto 5\n40 x 36", "7 x 36\n40 x 36", "Cuesta 4 soles\n40 x 36 = ?"):
+        assert facts("1440", tutors=[board]) == [("40 × 36", "1440", True)]
+    assert facts("7 x 36 = 252\n- 40 x 36 = 1440") == [("7 × 36", "252", True)]
+    assert facts("7 x 36 = 250\n40 x 36 = 1440") == [
+        ("7 × 36", "250", False),
+        ("40 × 36", "1440", True),
+    ]
+    # The number of the next exercise is no result of the one before.
+    assert facts("1) 7 x 36 =\n2) 40 x 36 =") == []
+    # But for a result under its operation, which is read as its result.
+    for written in (
+        "7 x 36\n= 250",
+        "7 x 36 =\n250",
+        "7 x 36 =\n250, creo.",
+        "7 x 36\n\n=\n250",
+        "7 por 36 son\n250",
+        "7 x\n36 = 250",
+        "7\nx 36\n= 250",
+    ):
+        assert facts(written) == [("7 × 36", "250", False)]
+    assert facts("12 -\n5 = 7") == [("12 − 5", "7", True)]
+    assert facts("Reto 5:\n40 x 36 = 1440") == [("40 × 36", "1440", True)]
+    for solved in ("7 x 36\n= 252", "7 x 36 =\n\n252"):
+        assert facts("252", tutors=[solved], last=solved) == []
 
 
 def test_a_result_the_tutor_stated_itself_is_not_an_operation_left_open():

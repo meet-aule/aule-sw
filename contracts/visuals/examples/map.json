@@ -1,0 +1,7 @@
+{
+  "kind": "map",
+  "title": "Un viaje de prueba",
+  "map": "south_america",
+  "places": ["Isla Once", "Villa Cinco", "Cabo Cuatro", "Puerto Uno"],
+  "route": true
+}

@@ -16,6 +16,7 @@ from livekit.agents import AgentSession, llm
 
 from aule_agent import homework_states, worker
 from aule_agent.config import Settings, build_commit
+from aule_agent.experiments import EXPERIMENTS
 from aule_agent.greetings import greeting
 from aule_agent.homework import Course
 from aule_agent.homework_sheet import Reading, turn_of
@@ -932,6 +933,57 @@ async def test_an_engine_session_reads_homework_photos_when_the_platform_sends_i
     assert all(reader.closed for reader in readers)
 
 
+@pytest.mark.parametrize(("name", "held"), [("family", True), ("call", False)])
+async def test_an_experiment_keeps_its_card_on_the_board_and_looks_at_no_picture(
+    monkeypatch, name, held
+):
+    events, sessions, shutdown = [], [], []
+    env = {**ENV, "AULE_PLATFORM_URL": "http://platform", "AULE_PUSH_TO_TALK": "1"}
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+
+    def linked_platform(linked, **options):
+        return Platform(linked, Answers(events, {"instructions": ""}), **options)
+
+    async def admit(ctx, settings, who, language, platform, observer=None):
+        await platform.start()
+        return Gates(), ""
+
+    provider = SimpleNamespace(on=lambda event, callback: None)
+    monkeypatch.setattr(worker, "admit", admit)
+    monkeypatch.setattr(worker, "Platform", linked_platform)
+    monkeypatch.setattr(worker, "AgentSession", started(sessions))
+    monkeypatch.setattr(worker, "build_llm", lambda settings: provider)
+    monkeypatch.setattr(worker, "build_tts", lambda settings, language: provider)
+    room = Room()
+    dispatch = {"platform_token": "t", "language": "es", "experiment": name}
+    ctx = SimpleNamespace(
+        job=SimpleNamespace(metadata=json.dumps(dispatch), room=SimpleNamespace(name=room.name)),
+        room=room,
+        proc=SimpleNamespace(userdata={"vad": "vad"}),
+        add_shutdown_callback=shutdown.append,
+    )
+
+    await worker.entrypoint(ctx)
+    try:
+        (session,) = sessions
+        assert session.start_options["agent"]._experiment is EXPERIMENTS[name]
+        # A call has no button to hold: the page is not told of one, and a pause ends the turn.
+        button = {"start_turn", "end_turn", "cancel_turn"} if held else set()
+        assert set(room.local_participant.rpcs) == {"client_link"} | button
+        assert room.local_participant.attributes == {
+            "aule.photos": "none",
+            "aule.card": json.dumps(EXPERIMENTS[name].card, ensure_ascii=False),
+            "aule.version": build_commit(),
+            **({"aule.turns": "manual"} if held else {}),
+        }
+        turns = worker.PUSH_TO_TALK_TURNS if held else worker.TURNS
+        assert session.options["turn_handling"] is turns
+    finally:
+        for cleanup in shutdown:
+            await cleanup()
+
+
 async def test_a_screen_asks_about_a_photo_of_the_homework_and_is_told_alone(monkeypatch):
     # The worker's side of contracts/homework, with the session's own tutor:
     # the RPC a screen asks with, the topic it is told on, and who is told.
@@ -1186,6 +1238,9 @@ async def test_a_press_during_a_line_that_may_not_be_cut_still_starts_the_hold()
         def hold_started(self):
             happened.append("hold")
 
+        def hold_ended(self, *, heard):
+            assert heard
+
     room = Room()
     await worker.enable_push_to_talk(SimpleNamespace(room=room), Session(), None, Hearing())
     assert await room.local_participant.rpcs["start_turn"](None) == "ok"
@@ -1232,6 +1287,9 @@ class Heard:
     def hold_started(self):
         self.holds += 1
 
+    def hold_ended(self, *, heard):
+        self.heard = heard
+
 
 @pytest.mark.parametrize(
     ("user_state", "awaiting_final", "waits"),
@@ -1271,6 +1329,8 @@ async def test_a_released_button_waits_for_a_final_only_when_one_may_still_come(
 
     assert waited == [waits]
     assert heard.holds == 1
+    # The stand-in session commits no words: no turn answers this hold.
+    assert heard.heard is False
 
 
 @pytest.mark.parametrize(

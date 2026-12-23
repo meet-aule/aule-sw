@@ -41,6 +41,9 @@ export const MASCOTS = ["cuy", "rex", "miso", "hop", "bao", "axolotl", "spinosau
 export type Mascot = (typeof MASCOTS)[number];
 export const SUBJECTS = ["matematica", "comunicacion", "ciencia", "personal_social", "ingles"] as const;
 export type Subject = (typeof SUBJECTS)[number];
+/** The scripts only the team can try, as the platform names them (sessions.rs `EXPERIMENTS`). */
+export const EXPERIMENTS = ["teach", "family", "call"] as const;
+export type Experiment = (typeof EXPERIMENTS)[number];
 export const OBJECTIVE_KINDS = ["homework", "exam_prep", "exam_review", "explore"] as const;
 /**
  * What a guardian can be to a student, as the platform codes it (FHIR R4
@@ -112,6 +115,8 @@ export type Student = Profile & {
   sketch?: (typeof INTERESTS)[number];
   /** Read-only, absent where the platform offers no guided first meeting. Never part of a profile write. */
   firstMeeting?: FirstMeeting;
+  /** Read-only: the family told Aule something about them. What it told is asked for on its own (family-words.ts). */
+  told?: boolean;
 };
 
 /** What the family says a session is for, before it starts. */
@@ -173,8 +178,8 @@ export type SessionFacts = {
   day: string;
   /** How long it lasted, in whole minutes and at least one; null when it is not known. */
   minutes: number | null;
-  /** What it was for, when the family said it. */
-  kind: ObjectiveKind | null;
+  /** What it was for, when the family said it, or that it was one of the team's experiments. */
+  kind: ObjectiveKind | "experiment" | null;
   subject: Subject | "other" | null;
   /** The catalogue's names of the skills it practised, two at most. */
   skills: string[];

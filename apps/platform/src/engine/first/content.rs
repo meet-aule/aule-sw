@@ -43,6 +43,9 @@ pub(super) struct Common {
     pub lectores: Map<Vec<String>>,
     pub situaciones: Map<Lines>,
     pub pregunta_al_tutor: Vec<Question>,
+    /// Asked once the challenges are over, before the goodbye.
+    #[serde(default)]
+    pub cierre: Option<Parting>,
     #[serde(default)]
     comprobaciones: Vec<IntentExample>,
     pub resumen: Map<Summary>,
@@ -97,6 +100,21 @@ pub(super) struct Question {
     pub una_vez: bool,
 }
 
+/// How the challenges felt, asked as a friend would after an exam, and what
+/// is said back before the goodbye. It is no question of the interview:
+/// nothing is kept of the answer.
+#[derive(Deserialize)]
+pub(super) struct Parting {
+    pub pregunta: Lines,
+    /// What the screen offers to tap.
+    #[serde(default)]
+    pub opciones: Vec<String>,
+    /// Said back to the first of these that the answer names.
+    pub respuestas: Vec<Question>,
+    /// Said back to any other answer.
+    pub otro: Lines,
+}
+
 #[derive(Deserialize)]
 pub(super) struct Tree {
     pub casillas: Vec<Slot>,
@@ -127,6 +145,9 @@ pub(super) struct Slot {
     pub max: usize,
     #[serde(default)]
     pub otro: String,
+    /// The question asked next when an answer to another one told this slot
+    /// in passing: "juego con mi perro" is asked the dog's name.
+    pub sigue: Option<String>,
 }
 
 #[derive(Deserialize, PartialEq)]
@@ -236,6 +257,18 @@ pub(super) enum Condition {
     Ran { corrio: String },
 }
 
+impl Condition {
+    /// The slot values a question rests on: each (`casilla`, `es`) it
+    /// requires outright, not those of an alternative or a denial.
+    pub fn premises(&self) -> Vec<(&str, &str)> {
+        match self {
+            Condition::All { todas } => todas.iter().flat_map(Condition::premises).collect(),
+            Condition::Equals { casilla, es } => vec![(casilla.as_str(), es.as_str())],
+            _ => Vec::new(),
+        }
+    }
+}
+
 pub(super) fn read<T: DeserializeOwned>(path: &Path) -> Result<T, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))
@@ -327,6 +360,15 @@ impl Program {
         for question in &common.pregunta_al_tutor {
             self.check_lines(&question.decir)?;
         }
+        if let Some(parting) = &common.cierre {
+            let said = parting.respuestas.iter().map(|reply| &reply.decir);
+            for lines in [&parting.pregunta, &parting.otro].into_iter().chain(said) {
+                self.check_lines(lines)?;
+            }
+            if !parting.opciones.is_empty() && crate::engine::choices(&parting.opciones).is_none() {
+                return Err("the choices of the closing question do not fit a screen".into());
+            }
+        }
         for key in [
             "parar",
             "paso",
@@ -416,6 +458,7 @@ impl Program {
                     || slot.valores.iter().filter(|v| v.varios).count()
                         > usize::from(slot.tipo == Kind::Opcion)
                     || (slot.tipo != Kind::Nombre && slot.valores.is_empty())
+                    || slot.sigue.as_ref().is_some_and(|n| tree.node(n).is_none())
                     || slot.valores.iter().any(|v| {
                         !is_slug(&v.id)
                             || matches!(
@@ -506,6 +549,23 @@ impl Program {
 
     pub(super) fn slot(&self, id: &str) -> Option<&Slot> {
         self.rapport.slot(id).or_else(|| self.t1.slot(id))
+    }
+
+    /// The words for a pet, each one word: the kinds of pet the rapport asks
+    /// about and the program's own (`mascotas`). None when the rapport asks
+    /// no pet's name, so none is kept.
+    pub(super) fn pet_words(&self) -> Vec<String> {
+        let tree = &self.rapport;
+        if tree.slot("mascota_nombre").is_none() {
+            return Vec::new();
+        }
+        let species =
+            tree.slot("mascota_especie").into_iter().flat_map(|s| &s.valores).flat_map(|v| &v.palabras);
+        species
+            .chain(self.common.readers("mascotas"))
+            .map(|word| aule_core::texto::normalizar(word))
+            .filter(|word| !word.is_empty() && !word.contains(' '))
+            .collect()
     }
 }
 

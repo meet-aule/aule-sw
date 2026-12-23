@@ -680,6 +680,96 @@ pub async fn set_tutor_mascot(
     Ok(Json(updated.into()))
 }
 
+/// The most characters of each of the family's answers: two minutes of speech.
+const FAMILY_WORDS_MAX: usize = 2000;
+
+/// What the family told Aule about the child, in their own words. It can be a
+/// loss, an illness or someone who is not there, so it is kept out of `Child`,
+/// which the team's console and the supervisor read: only a guardian of the
+/// family reads or changes it here, and the tutor is told it as a session
+/// opens (`sessions::open_session`).
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct FamilyWords {
+    /// How the child is.
+    #[serde(default)]
+    pub about: Option<String>,
+    /// What the family hopes for.
+    #[serde(default)]
+    pub hopes: Option<String>,
+    /// What the tutor must be careful with, and never bring up.
+    #[serde(default)]
+    pub care: Option<String>,
+}
+
+impl FamilyWords {
+    pub fn told(&self) -> bool {
+        self.about.is_some() || self.hopes.is_some() || self.care.is_some()
+    }
+
+    /// Cleaned as any text a family types; nothing left is no answer.
+    fn checked(self) -> ApiResult<Self> {
+        let kept = |value: Option<String>, field: &str| {
+            value
+                .map(|value| crate::typed::clean(&value))
+                .filter(|value| !value.is_empty())
+                .map(|value| text(&value, field, FAMILY_WORDS_MAX))
+                .transpose()
+        };
+        Ok(Self {
+            about: kept(self.about, "about")?,
+            hopes: kept(self.hopes, "hopes")?,
+            care: kept(self.care, "care")?,
+        })
+    }
+}
+
+pub async fn family_words(db: &DatabaseConnection, child_id: Uuid) -> ApiResult<FamilyWords> {
+    let row = child::Entity::find_by_id(child_id).one(db).await?.ok_or(ApiError::NotFound("child"))?;
+    Ok(FamilyWords { about: row.family_about, hopes: row.family_hopes, care: row.family_care })
+}
+
+/// The child, only for a guardian of their family: never for the team.
+async fn guardians_child(state: &AppState, caller: &Caller, child_id: Uuid) -> ApiResult<Child> {
+    if caller.guardian_id().is_none() {
+        return Err(ApiError::Forbidden("only the family reads what it told"));
+    }
+    child_for(&state.db, caller, child_id).await
+}
+
+pub async fn get_family_words(
+    caller: Caller,
+    State(state): State<AppState>,
+    Path(child_id): Path<Uuid>,
+) -> ApiResult<Json<FamilyWords>> {
+    guardians_child(&state, &caller, child_id).await?;
+    Ok(Json(family_words(&state.db, child_id).await?))
+}
+
+/// Keeps the three answers as sent: one left out or empty is removed.
+pub async fn set_family_words(
+    caller: Caller,
+    State(state): State<AppState>,
+    Path(child_id): Path<Uuid>,
+    Input(body): Input<FamilyWords>,
+) -> ApiResult<Json<FamilyWords>> {
+    guardians_child(&state, &caller, child_id).await?;
+    let words = body.checked()?;
+    child::ActiveModel {
+        id: Unchanged(child_id),
+        family_about: Set(words.about.clone()),
+        family_hopes: Set(words.hopes.clone()),
+        family_care: Set(words.care.clone()),
+        ..Default::default()
+    }
+    .update(&state.db)
+    .await
+    .map_err(|error| match error {
+        DbErr::RecordNotUpdated => ApiError::NotFound("child"),
+        other => other.into(),
+    })?;
+    Ok(Json(words))
+}
+
 pub async fn get_child(
     caller: Caller,
     State(state): State<AppState>,
@@ -692,8 +782,11 @@ pub async fn get_child(
     // and taken up; null where the child is not offered one.
     let first_session =
         crate::engine::first::status(&state, &child).await?.map(|status| json!({ "status": status }));
+    // Whether the family told Aule anything, never what.
+    let family_told = family_words(&state.db, child_id).await?.told();
     Ok(Json(json!({
         "child": child, "consent": consent, "relationship": relationship, "first_session": first_session,
+        "family_told": family_told,
     })))
 }
 
@@ -793,7 +886,8 @@ async fn erase_learning(db: &impl ConnectionTrait, child_id: Uuid) -> ApiResult<
         DbBackend::Postgres,
         "update children set interests = '{}', subjects = '{}', notes = null,
             tutor_name = 'Aule', tutor_persona = 'calido', tutor_persona_note = null, tutor_mascot = null,
-            school_methods = null, engine_profile = null, engine_profile_at = null
+            school_methods = null, engine_profile = null, engine_profile_at = null,
+            family_about = null, family_hopes = null, family_care = null
          where id = $1",
         [child_id.into()],
     ))

@@ -509,10 +509,12 @@ test("when Aule does not arrive the title says so, «Intentar otra vez» shows, 
 
 test("a session Aule never came to ends saying so, and «Intentar otra vez» closes the attempt quietly and goes back to A05", () => {
   const said: string[] = [];
+  const goodbyes: string[] = [];
   const asked: string[] = [];
   const state = {
     $: elements(), sessionId: null, tutorCame: false, room: null,
-    leave: (line: string) => said.push(line),
+    // As teardown() does: leaving forgets that Aule came.
+    leave: (line: string) => { said.push(line); state.tutorCame = false; },
     endedMessage, sessionRequest: () => ({ language: "es" }),
     recoveryText: (key: string) => recoveryMessage(key, "es"),
     sessionAction: async (action: string, body: Recovery) => asked.push(`${action} ${body.session_id}`),
@@ -522,7 +524,8 @@ test("a session Aule never came to ends saying so, and «Intentar otra vez» clo
       return true;
     },
     back: () => asked.push("back"),
-    ending: null,
+    ending: null, sessionLanguage: () => "es",
+    sayGoodbye: (language: string) => { goodbyes.push(language); },
   };
   const { finishSession } = runInNewContext(
     `${functionSource(app, "finishSession")}\n${statementSource(app, '$("retry-session").addEventListener("click"')}\n({ finishSession })`,
@@ -532,6 +535,7 @@ test("a session Aule never came to ends saying so, and «Intentar otra vez» clo
   state.tutorCame = true;
   finishSession();
   assert.deepEqual(said, [recoveryMessage("no_tutor", "es"), endedMessage("child_ended", "es")]);
+  assert.deepEqual(goodbyes, ["es"], "only the session Aule came to has its farewell");
   // The retry: no goodbye for an attempt Aule never came to, and the platform is asked to close it.
   Object.assign(state, { tutorCame: false, sessionId: "attempt" });
   state.$("retry-session").listeners.click();
@@ -1034,7 +1038,7 @@ test("a tile on A04 («No lo sé» among them) is an answer, and a platform that
 });
 
 test("a first run is a session started straight after making a child, or a trial with no session yet", () => {
-  const state = { confirmed: false, getAccount: (): { plan: Plan | null } => ({ plan: null }) };
+  const state = { confirmed: false, request: null as { experiment?: string } | null, getAccount: (): { plan: Plan | null } => ({ plan: null }) };
   const { firstRun } = runInNewContext(`${functionSource(home, "firstRun")}\n({ firstRun })`, state);
   assert.equal(firstRun(), false);
   state.getAccount = () => ({ plan: { plan: "trial" } });
@@ -1046,6 +1050,9 @@ test("a first run is a session started straight after making a child, or a trial
   assert.equal(firstRun(), false);
   state.confirmed = true;
   assert.equal(firstRun(), true);
+  // A first run's words promise the family a summary, and an experiment writes none.
+  state.request = { experiment: "teach" };
+  assert.equal(firstRun(), false);
 });
 
 // --- The entry ------------------------------------------------------------------------------

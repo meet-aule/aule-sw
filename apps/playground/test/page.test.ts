@@ -10,6 +10,7 @@ import { runInNewContext } from "node:vm";
 
 import { testWindow } from "./support/dom.ts";
 
+import { SPEECH_URL } from "../web/src/contracts/family-words.ts";
 import es from "../web/src/words/es.ts";
 import en from "../web/src/words/en.ts";
 import { createSignIn } from "../web/src/signin.ts";
@@ -247,7 +248,7 @@ test("what is kept about a child is the parent's to choose: asked on a screen of
   assert.match(box("consent"), /type="checkbox"/, "P04's box");
   assert.doesNotMatch(box("consent"), /\bchecked\b/, "P04's box is not ticked by default");
   // The optional step from #622 has one primary action, without choosing either answer for the parent.
-  const keep = html.slice(html.indexOf('data-screen="p04-keep"'), html.indexOf('data-screen="family-likes"'));
+  const keep = html.slice(html.indexOf('data-screen="p04-keep"'), html.indexOf('data-screen="family-about"'));
   assert.ok(html.indexOf('data-screen="p04"') < html.indexOf('data-screen="p04-keep"'));
   assert.doesNotMatch(keep, /type="checkbox"|aria-pressed|aria-checked/);
   const answers = [...keep.matchAll(/<button type="button" class="([^"]+)" id="(keep-yes|keep-no)"/g)].map(([, kind, id]) => [id, kind]);
@@ -597,14 +598,19 @@ test("A05 asks for the microphone alone and has no camera; a session never turns
   assert.match(app, /if \(photos\) return homeworkReady && !aiming \? homework\.open\(\) : aimCamera\(\);/);
 });
 
-test("the page has no recording, transcription or browser speech synthesis for family answers", () => {
+test("a family's voice is never recorded and goes only to the speech provider, and what a family answers is never kept on the device", () => {
   // Source check kept: a capture or speech API on a hidden path could leak private answers.
   for (const [name, source] of Object.entries(scripts)) {
-    assert.doesNotMatch(source, /SpeechRecognition|speechSynthesis|SpeechSynthesisUtterance|MediaRecorder|api\/student\/interview/, name);
-    if (/^(interview|question-voice)\.|^screens\/FamilyQuestions\//.test(name)) {
-      assert.doesNotMatch(source, /getUserMedia|localStorage|sessionStorage|indexedDB|sendBeacon|WebSocket|publishData/, name);
+    assert.doesNotMatch(source, /SpeechRecognition|speechSynthesis|SpeechSynthesisUtterance|api\/student\/interview/, name);
+    assert.doesNotMatch(source, /MediaRecorder/, name);
+    if (/^(interview|question-voice|family-recorder)\.|^screens\/FamilyQuestions\//.test(name)) {
+      assert.doesNotMatch(source, /localStorage|sessionStorage|indexedDB|sendBeacon|publishData/, name);
+      if (name !== "family-recorder.ts") assert.doesNotMatch(source, /WebSocket/, name);
     }
   }
+  // The one connection of the family's voice goes to the students' speech provider, and nowhere else.
+  assert.deepEqual(scripts["family-recorder.ts"].match(/new WebSocket\([^)]*\)/g), ["new WebSocket(`${SPEECH_URL}/v3/ws?${query}`)"]);
+  assert.equal(SPEECH_URL, "wss://streaming.assemblyai.com");
 });
 
 test("the child's microphone check stays on the device, without recording, recognition or playback", () => {
@@ -913,7 +919,7 @@ test("the entry is one card of ways in beside Aule's face, and its code step is 
   for (const id of ["p01", "p03"]) assert.match(html, new RegExp(`<section class="screen entry" data-screen="${id}" data-surface="paper"`), id);
   // The ways in, top to bottom (D46): Google, GitHub, Apple, Facebook, «o», the email field and its action, the
   // message line and the small print.
-  const order = ['id="google-p01"', 'data-provider="github"', 'data-provider="apple"', 'data-provider="meta"', 'id="ways-or"', 'id="email-start"', "data-message", "entry-legal"];
+  const order = ['id="google-p01"', 'id="ways-or"', 'id="email-start"', "data-message", "entry-legal"];
   const at = order.map((mark) => entry.indexOf(mark));
   assert.ok(at.every((place) => place > entry.indexOf('class="controls ways entry-card"')), "all inside the card");
   assert.deepEqual(at, [...at].sort((a, b) => a - b), "in the owner's order");
@@ -948,7 +954,7 @@ test("every way in is a row of one size, and Google's is ours with Google's own 
   assert.match(rule(".provider"), /border-radius: 12px;/);
   assert.match(rule(".entry-card .field input"), /height: 54px;[^}]*border-radius: 12px;/);
   assert.match(rule(".entry-card .primary"), /min-height: 54px;\s*border-radius: 12px;/);
-  assert.equal(entry.match(/class="provider(?: google-row)?"/g)?.length, 4);
+  assert.equal(entry.match(/class="provider(?: google-row)?"/g)?.length, 1, "the others wait for the server");
   // Google's row: the mark in Google's four colours and the words, hidden from a screen reader, which is left
   // with the one button Google's script draws in the slot.
   const row = entry.match(/<div class="provider google-row" data-google hidden>([\s\S]*?)<\/div>\s*<\/div>/)?.[1] ?? "";
@@ -965,21 +971,11 @@ test("every way in is a row of one size, and Google's is ours with Google's own 
   // With no client id, or when Google's script does not load, the row is not there: family-flow.test.ts runs showWays.
 });
 
-test("GitHub, Apple and Facebook always have their row: a link where the server has them, «Pronto» where it does not (D46)", () => {
+test("no way in is a link before the server says so (D46)", () => {
   const entry = html.slice(html.indexOf('data-screen="p01"'), html.indexOf('data-screen="p03"'));
-  // In the page each starts as no link at all, with the tag: the script alone makes it one.
-  for (const [provider, words] of [["github", "Continuar con GitHub"], ["apple", "Continuar con Apple"], ["meta", "Continuar con Facebook"]]) {
-    const tag = entry.match(new RegExp(`<a class="provider" data-provider="${provider}"[^>]*>`))?.[0] ?? "";
-    assert.equal(tag, `<a class="provider" data-provider="${provider}" role="link" aria-disabled="true">`, provider);
-    const row = entry.slice(entry.indexOf(tag), entry.indexOf("</a>", entry.indexOf(tag)));
-    assert.match(row, new RegExp(`<span data-i18n="entry.${provider}">${words}</span>`), provider);
-    assert.match(row, /<span class="provider-soon" data-i18n="entry\.soon">Pronto<\/span>\s*$/, provider);
-  }
-  assert.doesNotMatch(entry, /href="api\/signin\//, "no way in is a link before the server says so");
-  const rule = (selector: string) => rules(css).find(([found]) => found.split("\n").at(-1)?.trim() === selector)?.[1] ?? "";
-  assert.match(rule('.provider[aria-disabled="true"]'), /color: var\(--muted\);\s*cursor: default;/);
-  assert.match(rule(".provider-soon"), /grid-column: 3;\s*justify-self: end;/);
-  // Which rows become links, and «o» before the email field, is run in family-flow.test.ts (showWays).
+  assert.doesNotMatch(entry, /data-provider=|href="api\/signin\//);
+  assert.doesNotMatch(html, /Pronto</);
+  // Which rows show, and «o» before the email field, is run in family-flow.test.ts.
 });
 
 test("the small print says that continuing is with Aule's privacy policy known, and links it (D46)", () => {
@@ -1267,23 +1263,24 @@ test("the name is inline on the code screen and never stored on the device (D42)
   assert.match(scripts["screens/Code/Code.tsx"], /id="email-name"[\s\S]*?value=\{state\.name\}/);
 });
 
-test("three optional select-only questions precede study without a separate link in each row", () => {
+test("three optional questions in the family's own words precede study without a separate link in each row", () => {
   assert.doesNotMatch(scripts["screens/FamilyHome/StudentRow.tsx"], /data-interview|student-interview/);
   assert.equal(es.common.save_failed, "No se pudo guardar. Inténtalo otra vez.");
   const { DOMParser } = testWindow();
   const document = new DOMParser().parseFromString(html, "text/html");
   const steps = [...document.querySelectorAll('section[data-screen^="family-"]')];
-  assert.deepEqual(steps.map(step => step.getAttribute("data-screen")), ["family-likes", "family-expect", "family-tone"]);
+  assert.deepEqual(steps.map(step => step.getAttribute("data-screen")), ["family-about", "family-hopes", "family-care"]);
   for (const step of steps) {
     assert.ok(step.querySelector(".screen-head [data-back]"));
     assert.ok(step.querySelector(".progress:not(.plain)"));
     assert.equal(step.querySelector('[data-i18n="interview.skip"]')?.textContent, "Omitir por ahora");
     assert.ok(step.querySelector("button.primary"));
     assert.equal(step.querySelectorAll("h2").length, 1);
-    assert.ok(step.querySelectorAll(".question-help").length <= 1);
-    assert.equal(step.querySelector("textarea, input:not([type=radio]):not([type=checkbox]), audio"), null);
+    assert.equal(step.querySelectorAll(".question-help").length, 1);
+    assert.equal(step.querySelectorAll("textarea").length, 1);
+    // Nothing to choose from; and the talk button waits for the browser to say it can record.
+    assert.equal(step.querySelector("input, select, .family-mic"), null);
   }
-  assert.deepEqual(steps.map(step => step.querySelectorAll("label").length), [12, 5, 4]);
 });
 
 test("each new state of the first steps names where it comes from in the Figma, or says it is web-only", () => {

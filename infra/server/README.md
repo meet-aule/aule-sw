@@ -147,7 +147,8 @@ the services that changed, `platform worker` together, the tutor with `agent-swa
 `docker inspect -f '{{.Config.Image}}' aule-sw-<service>-1` the image a service runs.
 
 **The way back** is the tag that ran before: note the commit `/healthz` names before deploying.
-Its images stay in the registry, and their verified digests in `/var/lib/aule/images/`. Bring
+Its images stay in the registry, and their verified digests in `/var/lib/aule/images/`; the
+server's disk does not keep old ones for long, so going back may download them again. Bring
 the checkout back to that commit and run the same line, or give the tag for one command (a
 commit never verified on this server needs `/etc/aule/aule-images.sh <commit>` first):
 
@@ -276,7 +277,8 @@ Install the approved `packages/pe-mathematics` directory from a specific
 against the package. Point `/opt/aule-content/current` to the approved directory
 and start `platform worker playground` once the open session count is zero.
 The installed wrapper resolves the link and Compose mounts that revision
-read-only. The platform logs the content version on startup.
+read-only. The tutor checks the board's maps against the same package: when `maps/maps.json`
+changed, run `aule-compose.sh agent-swap` too. The platform logs the content version on startup.
 To revert the bank, point the link back to the previous revision and start the
 same services again. Skill imports upsert existing IDs and keep their history.
 

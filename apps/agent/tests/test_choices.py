@@ -420,7 +420,7 @@ class Engine:
     def opening(self) -> tuple[Line, ...]:
         return ()
 
-    async def said(self, text: str) -> Reply | None:
+    async def said(self, text: str, *, unheard: bool = False, early: bool = False) -> Reply | None:
         self.heard.append(text)
         return Reply(lines=(Line("¡Saltos de estrella! 1. Ponte de pie."),))
 

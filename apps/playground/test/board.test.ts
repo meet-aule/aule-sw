@@ -14,6 +14,7 @@ type Reply = {
   diagrams?: boolean;
   counterIcons?: boolean;
   methodVisuals?: boolean;
+  maps?: boolean;
   exerciseOptions?: boolean;
 };
 const examples: Record<string, Step[]> = JSON.parse(
@@ -73,6 +74,7 @@ test("the board advertises pictograms on its first read", async () => {
   const capabilities = await tab().rpc({ read: true });
   assert.equal(capabilities.counterIcons, true);
   assert.equal(capabilities.methodVisuals, true);
+  assert.equal(capabilities.maps, false, "a page the server gave no maps says so");
 });
 
 test("the tutor sees whether this session can submit an exercise from the board", async () => {
@@ -170,6 +172,19 @@ test("an interruption or new point invalidates an in-flight step while retaining
   page.board.reset();
   assert.equal((await page.read()).scene, null);
   assert.equal((await page.rpc({ expect: before.revision, scene: examples.fraction[1].scene })).applied, false);
+});
+
+test("a bar added by a step has its fraction written only when the tutor says so", async () => {
+  const page = tab();
+  const add = async (rows: [number, number][], labelled?: boolean) =>
+    await page.rpc({ expect: (await page.read()).revision, scene: { kind: "bars", rows }, keepPoint: rows.length > 1, labelled });
+  await add([[5, 6]], true);
+  assert.match(page.markup(), />5\/6</);
+  await add([[5, 6], [2, 3]]);
+  assert.match(page.markup(), />5\/6</, "the bar that was up keeps its fraction");
+  assert.doesNotMatch(page.markup(), />2\/3</, "the new one may be the question");
+  await add([[1, 4]]);
+  assert.doesNotMatch(page.markup(), /<text /);
 });
 
 test("scripted visuals keep their authored labels and replace the previous selection", async () => {

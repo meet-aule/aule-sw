@@ -1,5 +1,6 @@
 // Three branching coral gills on each side, a broad head and a finned swimming tail.
 import type { CharacterSpec, PartSpec } from "wobnimo";
+import { anchors, cheeks, coat, eyes, frameOf, mouth, oval, sides, spring, taper, type Point } from "./characters/model.ts";
 
 function gills(side: number): PartSpec[] {
   const bone = side < 0 ? "gillsL" : "gillsR";
@@ -10,12 +11,12 @@ function gills(side: number): PartSpec[] {
       0,
     ];
     const branches: PartSpec[] = [
-      { bone, shape: "roundCone", from: point(0), to: point(0.24), r1: 0.035, r2: 0.014, material: "gill" },
+      { bone, shape: "roundCone", from: point(0), to: point(0.23), r1: 0.045, r2: 0.022, material: "gill" },
     ];
     for (const distance of [0.095, 0.16]) {
       for (const fringe of [-0.05, 0.05]) {
         branches.push({ bone, shape: "roundCone", from: point(distance), to: point(distance + 0.05, fringe),
-          r1: 0.022, r2: 0.012, material: "fringe" });
+          r1: 0.028, r2: 0.018, material: "fringe" });
       }
     }
     return branches;
@@ -27,40 +28,41 @@ export const axolotl = {
   name: "Axolotl",
   tagline: "A pink axolotl with six coral gills and a curved swimming tail",
   accent: "#d95479",
-  frame: { target: 0.26, radius: 0.64 },
+  frame: { target: 0.31, radius: 0.53 },
   bound: { y: 0.27, radius: 0.75 },
   motion: { hop: 0.12, squash: 1.25, talkSquash: 0.55 },
   materials: {
-    eye: { color: "#352635", gloss: 0.8, spec: 1.25 },
-    skin: { color: "#ffc4c7", gloss: 0.3, spec: 0.45, sss: 0.14 },
-    gill: { color: "#c64266", gloss: 0.28 },
-    fringe: { color: "#ed7498", gloss: 0.2 },
+    skin: coat("#f7a8b0", "#ffe0e2"),
+    gill: coat("#c93f68", "#f08aa5"),
+    fringe: coat("#ee6f96", "#ffc0d2"),
   },
   bones: [
-    { name: "body", pivot: [0, 0, 0], drive: { rx: [["pitch", -0.5]], ry: [["yaw", 0.6]], rz: [["roll", 0.4]] } },
-    { name: "gillsL", parent: "body", pivot: [-0.24, 0.34, 0.12] },
-    { name: "gillsR", parent: "body", pivot: [0.24, 0.34, 0.12] },
-    { name: "tail", parent: "body", pivot: [0, 0.13, -0.22] },
+    ...frameOf(0.12, [0, 0.17, 0.06]),
+    { name: "gillsL", parent: "head", pivot: [-0.25, 0.19, -0.02], ...spring([-1, 0, 0], 0.2, 0.3) },
+    { name: "gillsR", parent: "head", pivot: [0.25, 0.19, -0.02], ...spring([1, 0, 0], 0.2, 0.3) },
+    { name: "tail", parent: "body", pivot: [0.08, 0.11, -0.14], ...spring([0.8, 0.4, -0.3], 0.25) },
   ],
   parts: [
-    { bone: "body", shape: "ellipsoid", at: [0, 0.15, -0.06], radii: [0.185, 0.135, 0.31], material: "skin" },
-    { bone: "body", shape: "ellipsoid", at: [0, 0.30, 0.17], radii: [0.28, 0.17, 0.20], blend: 0.04, material: "skin" },
-    ...[-1, 1].flatMap<PartSpec>(side => [
-      { bone: "body", shape: "ellipsoid", at: [side * 0.17, 0.052, 0.16], radii: [0.065, 0.052, 0.11], material: "skin" },
-      { bone: "body", shape: "ellipsoid", at: [side * 0.14, 0.045, -0.21], radii: [0.065, 0.045, 0.1], material: "skin" },
+    oval("body", "skin", [0, 0.13, -0.02], [0.17, 0.13, 0.18]),
+    ...sides.flatMap(side => [
+      oval("body", "skin", [side * 0.14, 0.045, 0.15], [0.062, 0.045, 0.085], { blend: 0.02 }),
       ...gills(side),
     ]),
-    { bone: "tail", shape: "roundCone", from: [0, 0, 0], to: [0.20, 0.065, -0.22], r1: 0.10, r2: 0.045, material: "skin" },
-    { bone: "tail", shape: "ellipsoid", at: [0.19, 0.09, -0.20], rot: [0, -0.73, 0], radii: [0.036, 0.078, 0.18], material: "fringe" },
+    taper("tail", "skin", [0, 0, 0], [0.2, 0.0, -0.04], 0.1, 0.06, 0.05),
+    taper("tail", "skin", [0.2, 0.0, -0.04], [0.33, 0.1, -0.04], 0.06, 0.02, 0.03),
+    oval("tail", "fringe", [0.22, 0.05, -0.05], [0.16, 0.075, 0.024], { rot: [0, 0, 0.55] }),
+    oval("head", "skin", [0, 0.18, 0], [0.295, 0.2, 0.215], { blend: 0.04 }),
+    oval("head", "skin", [0, 0.115, 0.07], [0.245, 0.13, 0.17], { blend: 0.08 }),
   ],
-  eyes: { kind: "bead", bone: "body", at: [[-0.135, 0.335, 0.337], [0.135, 0.335, 0.337]], radii: [0.033, 0.039, 0.029], material: "eye" },
-  face: { kind: "mouth", bone: "body", on: ["skin"], at: [0, 0.279, 0.368], width: 0.083, color: "#733e4e", tongue: "#f68a9b" },
-  anchors: {
-    top: { bone: "body", at: [0, 0.47, 0.18] },
-    mouth: { bone: "body", at: [0, 0.279, 0.37] },
-    ear: { bone: "gillsL", at: [-0.1, 0.05, 0] },
-    feet: { bone: "root", at: [0, 0.01, 0.16] },
-  },
+  paints: [
+    { bone: "body", on: ["skin"], kind: "ellipse", at: [0, 0.1, 0.02], radii: [0.11, 0.1], color: "#fff0ea", soft: 0.2 },
+    ...cheeks(["skin"], 0.21, 0.115, 0.155, 0.055),
+    ...([[-0.1, 0.345], [0.02, 0.37], [0.11, 0.33]] as const).map(([x, y]) => (
+      { bone: "head", on: ["skin"], kind: "ellipse" as const, at: [x, y, 0] as Point, radii: [0.017, 0.013] as [number, number], color: "#d96a86", soft: 0.1 })),
+  ],
+  eyes: eyes(0.15, 0.19, 0.165, "skin", 0.064, "#35202c"),
+  face: mouth(["skin"], 0.105, 0.24, 0.085),
+  anchors: { ...anchors(0.42, [0, 0.1, 0.27]), ear: { bone: "gillsL", at: [-0.1, 0.05, 0] } },
   acting: {
     idle: { tail: { ry: [0, 0.12, 1.4, 0] } },
     listening: { gillsL: { rz: -0.13 }, gillsR: { rz: 0.13 } },

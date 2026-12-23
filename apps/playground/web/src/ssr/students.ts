@@ -3,3 +3,4 @@ export const editingStudent = () => null;
 export const restartRapport = () => {};
 export const removeStudent = () => {};
 export const saveStudent = () => {};
+export const openTold = () => {};

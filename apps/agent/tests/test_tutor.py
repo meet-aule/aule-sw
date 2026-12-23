@@ -470,6 +470,89 @@ async def test_a_support_decision_precedes_a_goodbye_on_voice_and_text():
     assert not hasattr(session, "replies_to")
 
 
+async def test_a_question_about_a_story_that_nobody_heard_is_said_once_the_room_is_quiet(
+    monkeypatch,
+):
+    monkeypatch.setattr("aule_agent.tutor.FOLLOWUP_OWED_SECONDS", 0.0)
+    session = Session()
+    session.user_state = session.agent_state = "listening"
+    tutor = Tutor(language="es", gates=ScriptedGates())
+    turn, question = tutor._turn, "¿Qué armaste con las fichas?"
+    heard = SimpleNamespace(
+        chat_items=[llm.ChatMessage(role="assistant", content=[question])], interrupted=False
+    )
+    silent = SimpleNamespace(chat_items=[], interrupted=False)
+
+    async def after(speech):
+        tutor._after_the_followup(turn, question, speech)
+        await asyncio.gather(*list(tutor._watches))
+
+    with patch.object(Tutor, "session", new_callable=PropertyMock, return_value=session):
+        # Said to the student, it is not said again.
+        await after(heard)
+        assert session.said == []
+        # While someone speaks it waits for nobody: the turn is theirs.
+        session.user_state = "speaking"
+        await after(silent)
+        assert session.said == []
+        # Over with nothing said and the room quiet, the question is said.
+        session.user_state = "listening"
+        await after(silent)
+        assert session.said == [(question, True, True)]
+        # A student who took the turn is not asked over.
+        tutor._starts_a_turn()
+        await after(silent)
+        assert len(session.said) == 1
+
+
+async def test_a_reply_stuck_with_the_question_about_a_story_unsaid_is_ended_and_asked(monkeypatch):
+    monkeypatch.setattr("aule_agent.tutor.FOLLOWUP_OWED_SECONDS", 0.0)
+    monkeypatch.setattr("aule_agent.tutor.FOLLOWUP_STUCK_SECONDS", 0.0)
+    question = "¿Qué armaste con las fichas?"
+
+    class Reply:
+        """The reply the question is said with, as the tutor watches it."""
+
+        def __init__(self, over=False):
+            self.over, self.cut, self.watched = over, 0, []
+
+        def done(self):
+            return self.over
+
+        def add_done_callback(self, callback):
+            self.watched.append(callback)
+
+        def remove_done_callback(self, callback):
+            self.watched.remove(callback)
+
+        def interrupt(self):
+            self.cut += 1
+
+    async def owed(state, *, over=False, taken=False):
+        session = Session()
+        session.user_state, session.agent_state = "listening", state
+        session.current_speech = reply = Reply(over)
+        tutor = Tutor(language="es", gates=ScriptedGates())
+        with patch.object(Tutor, "session", new_callable=PropertyMock, return_value=session):
+            tutor._owes(tutor._turn, question)
+            if taken:
+                tutor._starts_a_turn()
+            await asyncio.gather(*list(tutor._watches))
+        return reply, session.said
+
+    # Neither over nor being said: it is ended, no longer watched, and asked.
+    reply, said = await owed("listening")
+    assert (reply.cut, reply.watched, said) == (1, [], [(question, True, True)])
+    # Being said, over, or with the turn taken by the student: left as it is.
+    for state, how in [
+        ("speaking", {}),
+        ("listening", {"over": True}),
+        ("listening", {"taken": True}),
+    ]:
+        reply, said = await owed(state, **how)
+        assert (reply.cut, len(reply.watched), said) == (0, 1, []), (state, how)
+
+
 async def test_a_typed_message_is_judged_like_a_spoken_one_before_the_model_sees_it():
     gates, session = ScriptedGates(ALLOW), Session()
 
@@ -1091,7 +1174,7 @@ class ScriptedEngine:
     def opening(self):
         return self._opening
 
-    async def said(self, text):
+    async def said(self, text, *, unheard=False, early=False):
         self.heard.append(text)
         return self.replies.pop(0) if self.replies else None
 

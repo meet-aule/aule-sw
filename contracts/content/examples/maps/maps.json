@@ -1,0 +1,60 @@
+{
+  "format": 1,
+  "maps": {
+    "peru": {"es": "País de prueba", "en": "Test country", "frame": [-82.5, -19, -67.5, 0.8], "outline": "near"},
+    "south_america": {"es": "Región de prueba", "en": "Test region", "frame": [-84, -56, -33, 14], "outline": "near"},
+    "world": {"es": "Mundo de prueba", "en": "Test world", "frame": [-170, -57, 180, 79], "outline": "far"}
+  },
+  "places": [
+    {"es": "Puerto Uno", "en": "Port One", "at": [-77, -12]},
+    {"es": "Puerto Dos", "en": "Port Two", "at": [-77.1, -12.1]},
+    {"es": "Bahía Tres", "en": "Bay Three", "at": [-77.2, -11.8]},
+    {"es": "Cabo Cuatro", "en": "Cape Four", "at": [-77.6, -11.1]},
+    {"es": "Villa Cinco", "en": "Five Town", "at": [-76.2, -13.7]},
+    {"es": "Monte Seis", "en": "Mount Six", "at": [-72, -13.5]},
+    {"es": "Lago Siete", "en": "Lake Seven", "at": [-70, -15.8]},
+    {"es": "Río Ocho", "en": "River Eight", "at": [-73.2, -3.7]},
+    {"es": "Valle Nueve", "en": "Valley Nine", "at": [-80.4, -3.6]},
+    {"es": "Punta Diez", "en": "Point Ten", "at": [-70.2, -18]},
+    {"es": "Isla Once", "en": "Island Eleven", "at": [-71.6, -33]},
+    {"es": "Faro Doce", "en": "Lighthouse Twelve", "at": [-58.4, -34.6]},
+    {"es": "Ciudad Trece", "en": "City Thirteen", "at": [-3.7, 40.4]},
+    {"es": "Torre Catorce", "en": "Tower Fourteen", "at": [139.7, 35.7]},
+    {"es": "Molino Quince", "en": "Mill Fifteen", "at": [18.4, -33.9]}
+  ],
+  "routes": [
+    {"name": "Viaje de prueba", "places": ["Isla Once", "Villa Cinco", "Cabo Cuatro", "Puerto Uno"], "facts": "An invented voyage.", "sources": ["Invented for the tests."]}
+  ],
+  "countries": [
+    ["Norteña", "Northland", -60, -5, 30],
+    ["Sureña", "Southland", -65, -35, 20]
+  ],
+  "outlines": {
+    "near": { "grid": 1, "path": "M-81 -10l46 0 0 30 -46 0zM-76 20l20 0 0 34 -20 0z", "highlight": "M-81 0l12 0 0 18 -12 0z" },
+    "far": { "grid": 1, "path": "M-160 -70l100 0 0 120 -100 0zM-15 -70l180 0 0 110 -180 0z" }
+  },
+  "divisions": {
+    "grid": 0.05, "close": 0.02,
+    "departments": [
+      {"es": "Región Norte", "at": [-76, -5], "room": 1.5, "frame": [-79.5, -8, -72.5, -2], "path": "M-1590 40l140 0 0 120 -140 0z", "outline": "M-3975 100l350 0 0 300 -350 0z", "provinces": [
+        {"es": "Provincia Alta", "at": [-76, -3.5], "room": 1.5, "path": "M-3975 100l350 0 0 150 -350 0z"},
+        {"es": "Provincia Baja", "at": [-76, -6.5], "room": 1.5, "path": "M-3975 250l350 0 0 150 -350 0z"}
+      ]},
+      {"es": "Región Sur", "at": [-74, -12], "room": 1.5, "frame": [-76, -14, -72, -10], "path": "M-1520 200l80 0 0 80 -80 0z", "outline": "M-3800 500l200 0 0 200 -200 0z", "provinces": [
+        {"es": "Provincia Sola", "at": [-74, -12], "room": 0.01, "path": "M-3800 500l200 0 0 200 -200 0z"}
+      ]}
+    ]
+  },
+  "physical": {
+    "grid": 0.05,
+    "relief": [
+      {"from": 500, "path": "M-1560 80l120 0 0 200 -120 0z"},
+      {"from": 2000, "path": "M-1540 120l60 0 0 100 -60 0z"}
+    ],
+    "lakes": "M-1430 290l20 0 0 20 -20 0z",
+    "rivers": [
+      {"es": "Río Largo", "at": [-74, -5], "path": "M-1500 240l20 -140 60 -40"},
+      {"es": "Río Corto", "at": [-79, -10], "path": "M-1560 200l-40 0"}
+    ]
+  }
+}

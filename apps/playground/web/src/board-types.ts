@@ -86,6 +86,7 @@ type VisualData = {
   definition: { prompt: string; lines: string[] };
   explanation: { prompt?: string; lines: string[] };
   graded_group: { questions: { text: string; options: string[] }[]; hint?: string };
+  map: { map: "peru" | "south_america" | "world"; places?: string[]; route?: boolean; hideNames?: boolean; divided?: boolean; area?: string; divisions?: string[]; relief?: boolean; rivers?: string[] };
   label_image: { shapes: Shape[]; markers: { x: number; y: number; label: string }[]; choices: string[]; hideChoices?: boolean } & Measured;
 };
 

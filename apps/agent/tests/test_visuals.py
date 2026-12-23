@@ -96,6 +96,99 @@ def test_what_a_screen_cannot_draw_is_refused(visual):
     assert visuals.problems(visual)
 
 
+def test_a_place_the_map_does_not_have_is_answered_with_the_ones_it_has():
+    (said,) = visuals.problems({"kind": "map", "map": "peru", "places": ["Isla Once"]})
+    assert "Puerto Uno" in said and "Monte Seis" in said and "Ciudad Trece" not in said
+    # Without accents or capitals, and by either name.
+    for name in ("bahia tres", "BAHÍA TRES", "Bay Three"):
+        assert not visuals.problems({"kind": "map", "map": "peru", "places": [name]})
+
+
+def test_a_route_is_a_reviewed_one_whole_or_some_of_its_stops_in_order():
+    whole = json.loads((contracts_dir() / "visuals" / "examples" / "map.json").read_text())
+    assert not visuals.problems(whole)
+    assert not visuals.problems({**whole, "places": ["Isla Once", "Puerto Uno"]})
+    (said,) = visuals.problems({**whole, "places": ["Puerto Uno", "Isla Once"]})
+    assert "Viaje de prueba: Isla Once, Villa Cinco" in said
+
+
+def test_the_tutor_is_told_the_reviewed_routes_and_the_maps_that_hold_them():
+    told = visuals.tool_schema(progressive=True)["description"]
+    # Isla Once is south of the map of Peru.
+    assert (
+        "Viaje de prueba (south_america, world): Isla Once, Villa Cinco, Cabo Cuatro, Puerto Uno"
+        in told
+    )
+    assert "Viaje de prueba" not in visuals.tool_schema()["description"]
+    # Asked live for a city's districts, it drew them as a diagram, with the sea to the north.
+    assert "Never make a map with another kind" in told
+
+
+def test_a_department_or_province_is_one_of_the_content_s():
+    peru = {"kind": "map", "map": "peru"}
+    assert not visuals.problems({**peru, "divided": True})
+    assert not visuals.problems({**peru, "divisions": ["region sur"], "hideNames": True})
+    assert not visuals.problems({**peru, "area": "Región Norte", "divisions": ["Provincia Alta"]})
+    (said,) = visuals.problems({**peru, "area": "Atlántida"})
+    assert "Región Norte, Región Sur" in said
+    (said,) = visuals.problems({**peru, "area": "Región Sur", "divisions": ["Provincia Alta"]})
+    assert "Provincia Sola" in said
+    assert visuals.problems({**peru, "divisions": ["Región Sur", "REGION SUR"]})
+    # Shading and marking places are two maps, and only Peru has departments.
+    assert visuals.problems({**peru, "divisions": ["Región Sur"], "places": ["Puerto Uno"]})
+    assert visuals.problems({"kind": "map", "map": "world", "divided": True})
+    assert visuals.problems({**peru, "hideNames": True})
+
+
+def test_the_tutor_is_told_which_number_is_which():
+    peru = {"kind": "map", "map": "peru"}
+    assert visuals.map_facts({**peru, "area": "region norte"}) == (
+        "Numbered on it: 1 Provincia Alta, 2 Provincia Baja."
+    )
+    assert visuals.map_facts({**peru, "divided": True}) == (
+        "Numbered on it: 1 Región Norte, 2 Región Sur."
+    )
+    assert visuals.map_facts(peru) == ""
+    # It numbered these itself.
+    assert visuals.map_facts({**peru, "divisions": ["Región Sur"]}) == ""
+
+
+def test_a_river_is_one_of_the_content_s_and_the_shades_are_altitudes():
+    peru = {"kind": "map", "map": "peru"}
+    assert visuals._map_problems({**peru, "relief": True, "rivers": ["rio largo"]}) == []
+    assert visuals._map_problems({**peru, "rivers": ["Río Largo", "Nilo"]}) == [
+        "rivers[1]: not on this map. Use only: Río Largo, Río Corto."
+    ]
+    assert visuals._map_problems({**peru, "rivers": ["Río Largo", "rio largo"]}) == [
+        "rivers[1]: already marked."
+    ]
+    told = visuals.map_facts({**peru, "relief": True})
+    assert "from 500, 2000 metres" in told and "Río Largo, Río Corto" in told
+    assert "not the limits of costa, sierra and selva" in told
+    assert visuals.map_facts({**peru, "rivers": ["Río Largo"]}) == ""
+
+
+def test_a_package_without_relief_says_so(monkeypatch):
+    known = {key: value for key, value in visuals.maps().items() if key != "physical"}
+    monkeypatch.setattr(visuals, "maps", lambda: known)
+    assert visuals._map_problems({"kind": "map", "map": "peru", "relief": True}) == [
+        "relief, rivers: this map has neither here. Leave them out."
+    ]
+
+
+def test_a_package_without_departments_says_so(monkeypatch):
+    without = {**visuals.maps(), "divisions": {}}
+    monkeypatch.setattr(visuals, "maps", lambda: without)
+    (said,) = visuals.problems({"kind": "map", "map": "peru", "divided": True})
+    assert "no departments" in said
+
+
+def test_without_maps_in_the_content_no_map_is_drawn(monkeypatch):
+    monkeypatch.setattr(visuals, "maps", lambda: None)
+    assert "one of these journeys" not in visuals.tool_schema(progressive=True)["description"]
+    assert "without one" in visuals.problems({"kind": "map", "map": "peru"})[0]
+
+
 def test_the_tool_is_the_contract():
     tool = visuals.tool_schema()
 
@@ -301,6 +394,15 @@ OFF_SCREEN = [
     ({"kind": "clock", "hour": 3, "ruler": {"length": 6}}, "kind"),
     ({"kind": "rectangle", "width": 3, "height": 2, "protractor": {}}, "kind"),
     ({"kind": "clock", "hour": 3, "protractor": {"corner": 1}}, "protractor"),
+    # A map's places: known, on that map, and once each.
+    ({"kind": "map", "map": "peru", "places": ["Puerto Uno", "Atlántida"]}, "places[1]"),
+    ({"kind": "map", "map": "peru", "places": ["Isla Once"]}, "places[0]"),
+    ({"kind": "map", "map": "south_america", "places": ["Puerto Uno", "port one"]}, "places[1]"),
+    # An order of stops nobody reviewed.
+    (
+        {"kind": "map", "map": "peru", "places": ["Puerto Uno", "Cabo Cuatro"], "route": True},
+        "route",
+    ),
     # A label_image's drawing and its markers.
     ({**LABELLED, "shapes": [{"shape": "line", "points": [[0, 0]]}]}, "shapes[0]"),
     ({**LABELLED, "shapes": [{"shape": "text", "points": [[5, 5]]}]}, "shapes[0]"),

@@ -89,7 +89,7 @@ test("name feedback, the required grade and Enter start the same single profile"
   }
   // The guardian gets the optional questions, and then the student's first session comes straight: the web hands
   // nothing over, with no screen and no wait between (D72).
-  await expect(page.locator("#family-likes-title")).toHaveText("What does Mati Luz like?");
+  await expect(page.locator("#family-about-title")).toHaveText("Tell us about Mati Luz");
   await page.getByRole("button", { name: "Skip for now" }).click();
   await expect(page.locator("#a05-title")).toBeVisible();
   await expect(page.locator('section[data-screen="a02"]')).toHaveCount(0);
@@ -110,19 +110,18 @@ test("«Done» on a new student's questions goes straight to their first session
     return route.fulfill({ json: { signed_in: true, students: [], plan: { plan: "free" } } });
   });
   const saves: unknown[] = [];
-  await page.route("**/api/student/save", (route) => {
+  await page.route("**/api/student/words", (route) => {
     const body = route.request().postDataJSON();
-    saves.push(body);
-    return route.fulfill({ json: { id: body.student_id, name: "Renata", grade: "P3", interests: body.interests, tone: body.tone, note: body.note } });
+    if (body.about !== undefined) saves.push(body);
+    return route.fulfill({ json: { about: "", hopes: "", care: "", voice: false } });
   });
   await page.locator("#child-name").fill("Renata");
   await page.locator("#child-grade").selectOption("P3");
   await page.locator("#child-start").click();
   const step = page.locator('section[data-screen^="family-"]:visible');
-  await expect(page.locator("#family-likes-title")).toHaveText("What does Renata like?");
-  await step.locator("label.chip").first().click();
+  await expect(page.locator("#family-about-title")).toHaveText("Tell us about Renata");
+  await step.locator("textarea").fill("She asks why about everything");
   await step.locator("button.primary").click();
-  await step.locator("label.pick").first().click();
   await step.locator("button.primary").click();
   await expect(step.locator("button.primary")).toHaveText("Done");
   await step.locator("button.primary").click();

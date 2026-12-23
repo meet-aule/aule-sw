@@ -150,6 +150,12 @@ the platform's free-family daily cap and the shared daily free-minute budget.
 The `team` permission in `/v1/me/plan` still depends on `AULE_ADMIN_EMAILS`.
 Service-wide concurrency and individual session duration still apply.
 
+`AULE_TRIAL_AGENT_NAME`, `AULE_TRIAL_AGENT_EMAILS` and
+`AULE_TRIAL_AGENT_DISPATCH_KEY` send the sessions of some of those testers to
+another tutor, such as one hosted elsewhere, to compare it with the one every
+family has. The platform does not start if an address is not also in
+`AULE_DEVELOPER_EMAILS`, or if the key is the families' own.
+
 `AULE_FREE_ACCESS=1` temporarily lets signed-in families start sessions without
 plan quotas or trial expiry. Set it on the platform and playground together.
 The playground shows the temporary free offer and bypasses its own daily cap.
