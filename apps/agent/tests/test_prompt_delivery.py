@@ -64,7 +64,7 @@ class Engine:
     def opening(self) -> Reply:
         return Reply()
 
-    async def said(self, text: str, *, unheard: bool = False) -> Reply:
+    async def said(self, text: str, *, unheard: bool = False, early: bool = False) -> Reply:
         return Reply(converse=text or None)
 
 
