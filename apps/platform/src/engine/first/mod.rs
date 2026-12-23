@@ -1255,15 +1255,15 @@ impl<'a> Runner<'a> {
     }
 
     /// How much is left, for a student who asks. The second time what is left
-    /// of the interviews is cut to the questions they need, and said so; after
-    /// that the meeting just goes on.
+    /// of the interviews is cut to the questions they need, and said so; asked
+    /// again, they are told again that the challenges are near.
     fn how_long(&mut self) -> Option<Line> {
         self.dialogue.how_long = self.dialogue.how_long.saturating_add(1);
         let key = match (self.progress.phase, self.dialogue.how_long) {
             (Phase::T2 | Phase::Ready, _) => "cuanto_falta_t2",
             (Phase::Rapport, 1) => "cuanto_falta",
             (Phase::T1, 1) => "cuanto_falta_t1",
-            (_, 2) if self.progress.rapport_request.is_none() => {
+            (Phase::Rapport | Phase::T1, _) if self.progress.rapport_request.is_none() => {
                 self.dialogue.short = true;
                 "empezar_ya"
             }
