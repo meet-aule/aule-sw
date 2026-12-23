@@ -1513,6 +1513,8 @@ class Tutor(Agent):
         self._right = right
         self._not_yet = not_yet
         self._model_done_at = 0.0
+        # The model's questions about stories said in this meeting: none is asked twice.
+        self._followups: list[str] = []
         self._watches: set[asyncio.Task[None]] = set()
         self._tutor_name = persona.name
         self._student_name = student_name
@@ -4197,10 +4199,14 @@ class Tutor(Agent):
                     # A missed deadline or gate outage leaves a reviewed question.
                     words = ""
                     outcome = "failed"
-                question = interview.followup(words, turn.fallback, turn.words)
+                question = interview.followup(
+                    words, turn.fallback, turn.words, [*self._followups, turn.asked]
+                )
                 if outcome == "model" and question == turn.fallback:
                     outcome = "unusable"
                 if turn is self._turn and not turn.end_asked:
+                    if question != turn.fallback:
+                        self._followups.append(question)
                     self._owes(turn, question)
                     yield question
                 self._model_done_at = time.monotonic()

@@ -174,6 +174,11 @@ struct Signal {
 
 /// The most questions the model asks about a student's stories in a meeting.
 pub(super) const MAX_FOLLOWUPS: u8 = 3;
+/// How many more it asks of a student ahead of the clock, who would otherwise
+/// reach the end of the program's own questions early.
+pub(super) const MORE_FOLLOWUPS: u8 = 2;
+/// The minutes left before the rapport's reference time for it to ask more.
+pub(super) const FOLLOWUP_MINUTES_LEFT: u32 = 3;
 /// The most sentences of the model in place of an acknowledgement in the rapport.
 pub(super) const MAX_BRIDGES: u8 = 10;
 /// The most of them the T1 adds: one for each of its questions.
@@ -931,6 +936,13 @@ pub(super) fn read_name(result: &Value, candidates: &[String]) -> Option<Option<
         return Some(None);
     }
     Some(Some(said.clone()))
+}
+
+/// How many questions about stories the model may ask, `minutes` into a
+/// rapport whose reference time is `reference`: near it, the program's own
+/// questions come first.
+pub(super) fn followups_for(minutes: u32, reference: u32) -> u8 {
+    if minutes + FOLLOWUP_MINUTES_LEFT <= reference { MAX_FOLLOWUPS + MORE_FOLLOWUPS } else { MAX_FOLLOWUPS }
 }
 
 impl Common {
@@ -2377,6 +2389,15 @@ mod tests {
         assert_eq!(read(&slot("lista", likes.clone()), said), ["football", "games"]);
         // Of an option it chooses nothing: what they like most is not what was asked.
         assert_eq!(read(&slot("opcion", likes), said), ["games"]);
+    }
+
+    #[test]
+    fn a_student_ahead_of_the_clock_is_asked_about_more_of_their_stories() {
+        assert_eq!(followups_for(0, 8), MAX_FOLLOWUPS + MORE_FOLLOWUPS);
+        assert_eq!(followups_for(5, 8), MAX_FOLLOWUPS + MORE_FOLLOWUPS);
+        // Near the reference time, and past it, only the few of every meeting.
+        assert_eq!(followups_for(6, 8), MAX_FOLLOWUPS);
+        assert_eq!(followups_for(12, 8), MAX_FOLLOWUPS);
     }
 
     #[test]
