@@ -513,20 +513,22 @@ async fn an_answer_with_details_may_be_acknowledged_by_the_model(pool: PgPool) {
     // The value alone, or a disclosure, is acknowledged by the program.
     let short = pupil.says(say("mica")).await;
     assert!(short["converse"].is_null() && short["lines"][0]["reword"] == false, "{short}");
-    // The T1 has no such sentence.
+    // In the T1 too, and never in the challenges.
     assert_eq!(pupil.step().await["stage"], "t1");
     let class = pupil.says(say("cuarzo, el que vimos en la clase")).await;
-    assert!(class["converse"].is_null(), "{class}");
+    assert_eq!(class["converse"], "rapport_bridge", "{class}");
+    assert_eq!(class["lines"][0]["reword"], true, "{class}");
     finish(&pupil).await;
 }
 
 #[sqlx::test(migrations = false)]
-async fn an_answer_that_asks_or_declines_is_acknowledged_by_the_program(pool: PgPool) {
+async fn an_answer_that_declines_is_acknowledged_by_the_program(pool: PgPool) {
     let (app, child) = setup_with(pool, false, talkative).await;
     let (pupil, _) = start(&app, &child).await;
     let say = |words: &str| json!({"said":words,"rapport_bridge":true});
+    // What an answer tells beside a question of its own may be the model's to acknowledge.
     let asked = pupil.says(say("cuarzo, guardo uno en mi bolsillo, ¿sabes?")).await;
-    assert!(asked["converse"].is_null(), "{asked}");
+    assert_eq!(asked["converse"], "rapport_bridge", "{asked}");
     let declined = pupil.says(say("de eso paso, mejor hablemos de la mica")).await;
     assert!(declined["converse"].is_null(), "{declined}");
     finish(&pupil).await;

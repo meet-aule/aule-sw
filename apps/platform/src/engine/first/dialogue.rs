@@ -105,8 +105,8 @@ pub(super) struct Dialogue {
     /// place of the program's acknowledgement (`rapport_bridge`): this turn only.
     #[serde(skip)]
     pub bridge: bool,
-    /// Sentences the model said in place of an acknowledgement, at most
-    /// `MAX_BRIDGES` in a meeting.
+    /// Sentences the model said in place of an acknowledgement: at most
+    /// `MAX_BRIDGES` in the rapport, and `MAX_T1_BRIDGES` more in the T1.
     #[serde(default)]
     pub bridges: u8,
     /// Rapport questions the student passed or did not know (`EASY_AFTER`).
@@ -174,8 +174,10 @@ struct Signal {
 
 /// The most questions the model asks about a student's stories in a meeting.
 pub(super) const MAX_FOLLOWUPS: u8 = 3;
-/// The most sentences of the model in place of an acknowledgement in a meeting.
+/// The most sentences of the model in place of an acknowledgement in the rapport.
 pub(super) const MAX_BRIDGES: u8 = 10;
+/// The most of them the T1 adds: one for each of its questions.
+pub(super) const MAX_T1_BRIDGES: u8 = 8;
 /// The fewest words an answer tells for the model to acknowledge it: fewer
 /// name the value alone, and the program's `eco` says it back.
 pub(super) const BRIDGE_WORDS: usize = 4;
@@ -390,9 +392,12 @@ fn pet_named(clause: &str, pets: &[String], after_pet: bool, common: &Common) ->
         let span = if titled && words.get(at + 1).is_some_and(|&w| capital(w)) { 2 } else { 1 };
         let found: Vec<&str> =
             words[at..at + span].iter().map(|w| w.trim_matches(|c: char| !c.is_alphabetic())).collect();
+        // A word for an animal written as a name after one that is not is
+        // the name ("mi gatita Michi"); two animals in a row name none.
+        let nicknamed = span == 1 && !capital(words[at - 1]) && folded[at] != folded[at - 1];
         if found.iter().any(|w| {
             let w = normalizar(w);
-            pets.contains(&w) || not_names.iter().any(|n| normalizar(n) == w)
+            (pets.contains(&w) && !nicknamed) || not_names.iter().any(|n| normalizar(n) == w)
         }) {
             continue;
         }
@@ -1724,6 +1729,18 @@ mod tests {
             "mi pez vive en el 3B",
         ] {
             assert_eq!(pet_on_the_way(said, &pets, &common), None, "{said}");
+        }
+    }
+
+    #[test]
+    fn an_animals_word_written_as_a_name_after_the_animal_is_the_pets_name() {
+        let common = readers();
+        let pets: Vec<String> = ["gatita", "michi", "perro"].map(String::from).into();
+        let named = |said: &str| screened(said, Some(&pets), &common).1;
+        assert_eq!(named("le hago dibujos a mi gatita Michi"), Some("Michi".to_string()));
+        // Not written as a name, or after an animal written as one, it names none.
+        for said in ["mi gatita michi duerme mucho", "en casa hay un Michi Perro"] {
+            assert_eq!(named(said), None, "{said}");
         }
     }
 

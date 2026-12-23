@@ -2994,6 +2994,9 @@ class Tutor(Agent):
         started = time.monotonic()
         words, outcome = "", "model"
         asked = self._last_said()
+        # A question of theirs is the program's to answer: the model is given
+        # what they told, and the gates have judged all they said.
+        heard = interview.told(heard)
         prompt = interview.prompt(interview.Stage.BRIDGE, self._language, "")
         request = REQUEST.set(prompt)
         try:
