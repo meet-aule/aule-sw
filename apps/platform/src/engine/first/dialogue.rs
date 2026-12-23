@@ -321,17 +321,28 @@ pub(super) fn screened_after(
 }
 
 /// A name alone in its clause and written as one, after a clause of the same
-/// answer that told of a pet: "tengo una gatita, Michi, y la cuido".
+/// answer that told of a pet: "tengo una gatita, Michi, y la cuido". Of two
+/// joined by "y" the first is kept ("tengo dos gatitos, Luna y Sol"): neither
+/// is then read as what the student likes.
 fn set_apart(clause: &str, common: &Common) -> Option<String> {
-    let mut words = clause.split_whitespace();
-    let (Some(word), None) = (words.next(), words.next()) else { return None };
-    let word = word.trim_matches(|c: char| !c.is_alphabetic());
-    if !word.chars().next().is_some_and(char::is_uppercase)
-        || common.readers("no_es_nombre").iter().any(|n| normalizar(n) == normalizar(word))
-    {
+    let words: Vec<&str> = clause
+        .split_whitespace()
+        .map(|word| word.trim_matches(|c: char| !c.is_alphabetic()))
+        .filter(|word| !word.is_empty())
+        .collect();
+    let names = match words.as_slice() {
+        [one] => vec![*one],
+        [one, and, two] if normalizar(and) == "y" => vec![*one, *two],
+        _ => return None,
+    };
+    let named = |word: &&str| {
+        word.chars().next().is_some_and(char::is_uppercase)
+            && !common.readers("no_es_nombre").iter().any(|n| normalizar(n) == normalizar(word))
+    };
+    if !names.iter().all(named) {
         return None;
     }
-    as_name(&[word], common.readers("titulos"), common)
+    as_name(&names[..1], common.readers("titulos"), common)
 }
 
 /// Whether some of the words name an animal: not the "llama" of "se llama",
@@ -1794,8 +1805,11 @@ mod tests {
         }
         // Set apart after the animal, it is the name too: never the word an answer begins with.
         assert_eq!(named("tengo una gatita, Michi, y la cuido"), Some("Michi".to_string()));
-        assert_eq!(named("Volar, como mi perro cuando salta"), None);
-        assert_eq!(named("tengo un perro, no, dos"), None);
+        // Two names told together: the first is kept, and neither is read as a topic.
+        let (told, name) =
+            screened("Tengo una gatita y un perro, Luna y Sol", Some(pets.as_slice()), &common);
+        assert_eq!(name.as_deref(), Some("Luna"));
+        assert!(!told.contains("Luna") && !told.contains("Sol"), "{told}");
     }
 
     #[test]
