@@ -32,15 +32,16 @@ async def test_an_experiment_opens_with_its_words_and_holds_the_model_to_its_rul
 
 
 @pytest.mark.parametrize("name", EXPERIMENTS)
-async def test_what_a_student_works_out_aloud_is_verified_except_by_the_tutor_who_errs(name):
+async def test_a_wrong_sum_is_told_where_the_script_does_not_hold_what_is_right(name):
     tutor = Tutor(language="es", gates=ScriptedGates(*[ALLOW] * 4), experiment=EXPERIMENTS[name])
     session = Session()
     await enter(tutor, session)
 
     assert await hear(tutor, session, "7 por 4 son 28 y 3 por 2 son 7")
     told = model_reads(await request_for_a_reply(tutor, session))
-    verified = "Right: 7 × 4 = 28. Wrong: 3 × 2 = 7." in told
-    assert verified is (name != "teach")
+    assert ("Verified in code, exactly. Wrong: 3 × 2 = 7." in told) is (name == "call")
+    # A right sum may be one step of the homework: it is not told, and no reply is replaced for it.
+    assert "Right:" not in told and tutor._turn_answered().verified.facts == ()
     # Told for that reply alone, and nothing of it is kept.
     assert await hear(tutor, session, "ya, sigamos")
     assert "Verified in code" not in model_reads(await request_for_a_reply(tutor, session))

@@ -3246,7 +3246,7 @@ class Tutor(Agent):
         if self._first_session or self._experiment is not None or turn.guidance is not None:
             # Only an authorized aside reaches here. No lesson checks can
             # evaluate the answer or add a tool result to the conversation. An
-            # experiment has no exercise to check either, only sums.
+            # experiment has no exercise to check either, at most sums.
             turn.passed = True
             if self._experiment is not None and self._experiment.verifies:
                 self._verify_aloud(turn, words)
@@ -3258,21 +3258,23 @@ class Tutor(Agent):
         return checked
 
     def _verify_aloud(self, turn: _Turn, words: str) -> None:
-        """What the student works out aloud, verified in code (``claims``) and
-        told for this reply alone: an experiment has no checker whose answer
-        it could be, and nothing of it goes to the platform."""
+        """The sums the student says, verified in code (``claims``): a wrong one
+        is told for this reply alone. A right one is not, since it may be one
+        step of their homework: told that 4 × 5 = 20 is right, the model took
+        20 soles as the price of five things at 4.20. Nothing goes to the
+        platform."""
         with contextlib.suppress(Exception):
-            verified = claims.check(
+            facts = claims.check(
                 words,
                 *self._work_at_hand(),
                 self._language,
                 last=self._said_since_the_student(),
-            )
-            if verified.facts:
-                turn.verified = verified
-                turn.practice_note = claims.told(verified.facts)
-                # A count only: never the words, the operations or the verdicts.
-                logger.info("own arithmetic verified", extra={"results": len(verified.facts)})
+            ).facts
+            wrong = [fact for fact in facts if not fact.right]
+            if wrong:
+                turn.practice_note = claims.told(wrong)
+                # That it happened only: never the words, the operation or its result.
+                logger.info("a wrong sum was told to the tutor")
 
     async def _read_practice_help(self, turn: _Turn) -> None:
         """Offer a cue to this reply only, outside the checker's lock."""
