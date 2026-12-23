@@ -188,6 +188,12 @@ class Settings:
             if not get(name):
                 problems.append(f"{name} is not set")
 
+        platform_key = get("AULE_PLATFORM_KEY")
+        if platform_key and not re.fullmatch(r"[0-9a-fA-F]{64}", platform_key):
+            problems.append("AULE_PLATFORM_KEY must contain 32 bytes in hex")
+        if platform_key and not get("AULE_PLATFORM_URL").startswith("https://"):
+            problems.append("AULE_PLATFORM_KEY requires an https AULE_PLATFORM_URL")
+
         # A gate key is sent in a header; one with a space or a line break in it
         # is a paste error that would only show up as a gate that never answers.
         for name in (MODERATION_KEY, PHYSICAL_SAFETY_KEY):
