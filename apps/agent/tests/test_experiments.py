@@ -4,7 +4,7 @@ tutor leaves out of a session that runs one."""
 import re
 
 import pytest
-from test_tutor import ALLOW, ScriptedGates, Session, enter, hear, request_for_a_reply
+from test_tutor import ALLOW, ScriptedGates, Session, enter, hear, model_reads, request_for_a_reply
 
 from aule_agent.experiments import EXPERIMENTS, experiment_of
 from aule_agent.tutor import Tutor
@@ -22,9 +22,10 @@ async def test_an_experiment_opens_with_its_words_and_holds_the_model_to_its_rul
     assert [said[0] for said in session.said] == [experiment.opening]
     assert await hear(tutor, session, "no, es al revés")
 
-    system = str((await request_for_a_reply(tutor, session))["system"])
-    assert "PLAN" not in system
-    assert "Peruvian Spanish" in system
+    told = model_reads(await request_for_a_reply(tutor, session))
+    assert experiment.rules in told
+    assert "PLAN" not in told
+    assert "Peruvian Spanish" in told
     assert [tool.id for tool in tutor.tools] == ["end_session"]
     assert not await tutor.show_work()
 
