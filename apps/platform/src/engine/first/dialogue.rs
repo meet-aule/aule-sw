@@ -186,7 +186,9 @@ pub(super) const EASY_AFTER: u8 = 2;
 /// The fewest words of an answer the model may ask about: a story, not a choice.
 pub(super) const STORY_WORDS: usize = 5;
 /// The most words of a question about the options ("¿Minecraft cuenta como
-/// videojuego?"): a longer one asks something else, though it has an option's words.
+/// videojuego?") or of an answer said in a question's tone ("creo que vimos
+/// fracciones?"), counted in what is asked and not in what is told beside it:
+/// a longer one asks something else, though it has an option's words.
 pub(super) const OPTION_QUESTION_WORDS: usize = 12;
 /// The fewest words of a question asked to the tutor: "¿sabes?" or "¿en
 /// serio?" said on the way ask nothing.
@@ -468,9 +470,14 @@ pub(super) fn matches_phrase(text: &str, phrases: &[String]) -> bool {
 // personal disclosure out of interview classification and model asides.
 pub(super) fn sensitive(raw: &str, common: &Common) -> bool {
     // A colon before a space introduces ("la última: el mar"); one inside a
-    // word is an address.
+    // word, after a letter or a digit, is an address. A face typed with one
+    // (":(", ":D") is none.
+    let addresses = |word: &str| {
+        let word = word.trim_end_matches(':');
+        word.char_indices().any(|(at, c)| c == ':' && word[..at].chars().any(char::is_alphanumeric))
+    };
     raw.contains('@')
-        || raw.split_whitespace().any(|word| word.trim_end_matches(':').contains(':'))
+        || raw.split_whitespace().any(addresses)
         || raw.chars().any(char::is_numeric)
         || common.has_word(&normalizar(raw), "sensible")
 }
@@ -1000,6 +1007,37 @@ impl Common {
         })
     }
 
+    /// A yes in an answer that also asks or tells something, where a bare "si"
+    /// or "ya" may begin a condition or a complaint ("si me equivoco, ¿pasa
+    /// algo?", "ya me cansé"): a yes of more words wherever it is said
+    /// (`yes_within`), or one that begins the answer, past fillers and
+    /// courtesies ("eh sí jaja, pero si me sale mal…", "dale, ¿hay dibujos?").
+    /// There a bare "si" or "ya" is a yes when written with its accent or
+    /// closed by a mark ("Sí... pero", "ya, ¿y cuántos son?"), and none
+    /// before a negation ("claro que no").
+    pub fn agrees_plainly(&self, raw: &str, text: &str) -> bool {
+        let words: Vec<&str> = text.split_whitespace().collect();
+        if !self.recognizes(text, "no_sabe") && self.yes_within(&words) {
+            return true;
+        }
+        // The words as written, with what each reads as.
+        let said: Vec<(&str, String)> = raw
+            .split_whitespace()
+            .map(|word| (word, normalizar(word)))
+            .filter(|(_, word)| !word.is_empty())
+            .collect();
+        let filler = |word: &str| self.has_word(word, "muletillas") || self.has_word(word, "cortesia");
+        let Some(start) = said.iter().position(|(_, word)| self.exact(word, "si") || !filler(word)) else {
+            return false;
+        };
+        let (written, word) = &said[start];
+        let rest = &said[start + 1..];
+        let denied = rest.iter().take(2).any(|(_, next)| self.has_word(next, "negacion"));
+        let closed = rest.is_empty() || written.ends_with([',', '.', '!', ';']);
+        let bare = matches!(word.as_str(), "si" | "ya");
+        self.exact(word, "si") && !denied && (!bare || closed || written.to_lowercase().contains('í'))
+    }
+
     /// Where a reader's phrases are in the answer, word by word, leaving out
     /// a phrase negated by the word before it ("no me aburro"); `longer`
     /// takes only phrases of more than one word.
@@ -1429,6 +1467,16 @@ impl Dialogue {
             let id = self.slots.get(&slot.id)?.first()?;
             slot.valores.iter().find(|v| &v.id == id && v.eco.is_some())
         })
+    }
+
+    /// The question that follows what the answer told in passing, when its
+    /// slot names one (`sigue`).
+    pub fn follows<'a>(&self, tree: &'a Tree, known: &Map<Vec<String>>, asked: &str) -> Option<&'a str> {
+        tree.casillas
+            .iter()
+            .filter(|slot| !known.contains_key(&slot.id) && slot.id != asked)
+            .filter(|slot| self.slots.get(&slot.id).is_some_and(|values| !values.is_empty()))
+            .find_map(|slot| slot.sigue.as_deref())
     }
 
     /// The slots an answer fills besides the one asked: those the question
@@ -1912,6 +1960,27 @@ mod tests {
         for said in ["¿sí?", "si no lo tienes me voy", "no", "ya no", "no, gracias"] {
             assert!(!agrees(said), "{said}");
         }
+        // A yes in an answer with a question in it, and no condition.
+        let plainly = |said: &str| common.agrees_plainly(said, &normalizar(said));
+        for said in [
+            "sí quiero jaja, ¿y si me sale mal no pasa nada?",
+            "dale, ¿hay dibujos?",
+            "eh sí jaja, pero si me sale mal no me digas que soy malo",
+            "Sí... pero si me pongo nerviosa, ¿puedo decir paso?",
+            "si, pero ¿y si me sale mal?",
+            "¿son cortos y sin nota? eso me gusta jaja. sí quiero empezar",
+        ] {
+            assert!(plainly(said), "{said}");
+        }
+        for said in [
+            "si me equivoco, ¿pasa algo?",
+            "ya me cansé",
+            "si no quiero, ¿qué pasa?",
+            "dale que no, ¿puedo irme?",
+            "no sé si quiero, ¿es difícil?",
+        ] {
+            assert!(!plainly(said), "{said}");
+        }
         // A yes of more than a word, said after something else, is a yes.
         for said in
             ["eh, sí quiero", "bueno, si quiero empezar los retos contigo", "ahora dale, cuándo empezamos"]
@@ -1959,6 +2028,11 @@ mod tests {
         assert_eq!((told.as_str(), name), ("juego Minecraft,", None));
         assert!(!sensitive("la última: el mar", &common));
         assert!(sensitive("mira https://ejemplo.pe", &common) && sensitive("correo:ana", &common));
+        // A typed face is no address; an address after one still is.
+        for said in ["no tengo mascota :( pero quiero un conejito", "me gusta dibujar :D", "bien :)"] {
+            assert!(!sensitive(said, &common), "{said}");
+        }
+        assert!(sensitive("jaja :correo:ana", &common) && sensitive("a las 12:30", &common));
         // What follows a name is dropped with what it discloses.
         let (told, name) = screened("mi perro se llama Bobby y vivo en la calle Lima", Some(&pets), &common);
         assert_eq!((told.as_str(), name.as_deref()), ("mi perro", Some("Bobby")));

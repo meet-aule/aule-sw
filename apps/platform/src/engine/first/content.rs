@@ -145,6 +145,9 @@ pub(super) struct Slot {
     pub max: usize,
     #[serde(default)]
     pub otro: String,
+    /// The question asked next when an answer to another one told this slot
+    /// in passing: "juego con mi perro" is asked the dog's name.
+    pub sigue: Option<String>,
 }
 
 #[derive(Deserialize, PartialEq)]
@@ -443,6 +446,7 @@ impl Program {
                     || slot.valores.iter().filter(|v| v.varios).count()
                         > usize::from(slot.tipo == Kind::Opcion)
                     || (slot.tipo != Kind::Nombre && slot.valores.is_empty())
+                    || slot.sigue.as_ref().is_some_and(|n| tree.node(n).is_none())
                     || slot.valores.iter().any(|v| {
                         !is_slug(&v.id)
                             || matches!(

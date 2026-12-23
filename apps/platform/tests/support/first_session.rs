@@ -943,6 +943,58 @@ async fn a_long_question_with_an_options_word_is_not_about_the_options(pool: PgP
     finish(&pupil).await;
 }
 
+#[sqlx::test(migrations = false)]
+async fn an_answer_said_in_a_questions_tone_among_other_words_is_the_answer(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, curious).await;
+    let (pupil, _) = start(&app, &child).await;
+    // What is asked is short, though the whole answer is long.
+    let unsure =
+        "Jaja, a ver, creo que es el cuarzo? Más o menos eso me acuerdo de la clase de ayer con mi tío";
+    let said = said_in(&pupil.says(json!({"said":unsure})).await);
+    assert!(said.starts_with("cuenta | ") && !said.contains("curiosidad"), "{said}");
+    finish(&pupil).await;
+}
+
+/// A bird any answer may tell in passing, whose slot names the question that
+/// follows it: by its turn, `leaf` would be asked first.
+fn bird_in_passing(file: &str, doc: &mut Value) {
+    if file != "rapport.json" {
+        return;
+    }
+    let option = |id: &str, word: &str| json!({"id":id,"dice":id,"significa":id,"palabras":[word],"palabras_indirectas":[word]});
+    let slots = doc["casillas"].as_array_mut().unwrap();
+    slots.push(json!({"id":"bird","tipo":"opcion","indirecta":true,"sigue":"wing","valores":[option("parrot","loro")]}));
+    slots.push(json!({"id":"leaf","tipo":"opcion","valores":[option("fern","helecho")]}));
+    slots.push(json!({"id":"wing","tipo":"opcion","valores":[option("wide","ancha")]}));
+    let nodes = doc["nodos"].as_array_mut().unwrap();
+    for (id, turn, when) in [
+        ("leaf", 2, json!({"casilla":"leaf","estado":"desconocida"})),
+        ("bird", 3, json!({"casilla":"bird","estado":"desconocida"})),
+        (
+            "wing",
+            9,
+            json!({"todas":[{"casilla":"wing","estado":"desconocida"},{"casilla":"bird","estado":"llena"}]}),
+        ),
+    ] {
+        nodes.push(
+            json!({"id":id,"llena":id,"cuando":when,"prioridad":turn,"pregunta":lines(&format!("{id}?"))}),
+        );
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_an_answer_tells_in_passing_is_asked_about_next(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, bird_in_passing).await;
+    let (pupil, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("stone?"), "{opening}");
+    let said = said_in(&pupil.says(json!({"said":"cuarzo, y tengo un loro"})).await);
+    assert!(said.ends_with("wing?"), "{said}");
+    // The question that waited keeps its turn, and the bird is not asked for.
+    let said = said_in(&pupil.says(json!({"said":"ancha"})).await);
+    assert!(said.ends_with("leaf?"), "{said}");
+    finish(&pupil).await;
+}
+
 /// `curious`, with words for a curious question asked again.
 fn curious_again(file: &str, doc: &mut Value) {
     curious(file, doc);
@@ -1200,6 +1252,33 @@ async fn a_pet_named_in_passing_is_said_back_with_the_question_about_it(pool: Pg
     // The name's own question is never asked.
     let next = pupil.says(json!({"said":"mica"})).await;
     assert!(!said_in(&next).contains("Name?") && !said_in(&next).contains("Hi"), "{next}");
+    finish(&pupil).await;
+}
+
+/// `pet_play`, where "se llama" marks a disclosure, as it does in a package.
+fn pet_play_guarded(file: &str, doc: &mut Value) {
+    pet_play(file, doc);
+    if file == "programa.json" {
+        doc["lectores"]["sensible"] = json!(["llamo", "llama", "vivo", "calle"]);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_answer_that_names_the_pet_again_is_still_read(pool: PgPool) {
+    let (app, child) = setup_with(pool, true, pet_play_guarded).await;
+    let (pupil, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("stone?"));
+    let told = pupil.says(json!({"said":"cuarzo, y mi gato Garfieldo duerme"})).await;
+    assert!(said_in(&told).ends_with("wood?"), "{told}");
+    wait_for_name(&app, "select count(*) from session_engine_inputs where input->>'name_checked' = 'fine'")
+        .await;
+    // The name is known: said again in the clause that answers, it is no
+    // disclosure to pass the question over.
+    let again = said_in(&pupil.says(json!({"said":"es mica como mi gato que se llama Garfieldo"})).await);
+    assert!(!again.contains("no_importa") && again.ends_with("Play Garfieldo?"), "{again}");
+    let kept =
+        "select count(*) from session_engine_inputs where input->'slots'->'wood' = '[\"mica\"]'::jsonb";
+    assert_eq!(app.count(kept).await, 1);
     finish(&pupil).await;
 }
 
