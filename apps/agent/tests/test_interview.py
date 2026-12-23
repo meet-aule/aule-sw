@@ -224,6 +224,20 @@ def test_a_bridge_is_one_sentence_about_what_was_said():
         ("What made it wobble, and how did you fix it? What color was it?", "What made it wobble?"),
         ("¿Qué había adentro? ¿Era redondo?", "¿Qué había adentro?"),
         ("¿Cómo repartiste las fichas, cuántas recibió cada uno?", "¿Cómo repartiste las fichas?"),
+        (
+            "¿Y cómo es la pelota de tu gato, o qué tan rápido corre?",
+            "¿Y cómo es la pelota de tu gato?",
+        ),
+        (
+            "¿A qué partido irías primero, y desde qué altura lo mirarías?",
+            "¿A qué partido irías primero?",
+        ),
+        ("Which one flew first, or with which did you start?", "Which one flew first?"),
+        # A choice between two things is one question.
+        (
+            "¿Las burbujas le gustan grandes o chiquitas?",
+            "¿Las burbujas le gustan grandes o chiquitas?",
+        ),
         # What comes before the comma asks nothing by itself: the question is one.
         ("¿Y con las fichas, qué armas primero?", "¿Y con las fichas, qué armas primero?"),
         ("And on the ship, what would you take?", "And on the ship, what would you take?"),
@@ -246,6 +260,32 @@ def test_an_acknowledgement_never_says_a_put_down_back():
     assert interview.bridge("Ser la peor del salón es duro para cualquiera.", heard) == ""
     kept = "El salón de mate tiene temas que cuestan a mucha gente."
     assert interview.bridge(kept, heard) == kept
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "¿Y qué tan lejos queda esa cancha, en cuántos minutos llegas?",
+        "¿Dónde juegas con tus amigos?",
+        "¿Y dónde te gusta montar bici?",
+        "¿Adónde vas a entrenar?",
+        "¿En qué colegio estudias?",
+        "¿Queda cerca de tu casa ese parque?",
+        "¿Cómo es la calle donde montas bici?",
+        "Where do you play football?",
+        "How far is the pitch from your home?",
+        "Which school do you go to?",
+    ],
+)
+def test_a_followup_that_asks_for_a_place_of_theirs_is_not_asked(asked: str):
+    heard = "Juego fútbol con mis amigos en una cancha y monto bici"
+    assert interview.followup(asked, "Synthetic fallback?", heard) == "Synthetic fallback?"
+    for kept in (
+        "¿Qué jugada te sale mejor en la cancha?",
+        "¿Para dónde van las naves de la historia?",
+        "Where does the rocket of the story go?",
+    ):
+        assert interview.followup(kept, "Synthetic fallback?", heard) == kept
 
 
 def test_a_followup_with_a_number_the_student_did_not_say_is_not_asked():

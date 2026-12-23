@@ -467,6 +467,22 @@ async fn a_story_gets_one_question_of_the_model_and_the_next_question_waits(pool
     finish(&pupil).await;
 }
 
+#[sqlx::test(migrations = false)]
+async fn an_answer_to_the_models_question_is_none_to_the_question_not_yet_heard(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, talkative).await;
+    let (pupil, _) = start(&app, &child).await;
+    let say = |words: &str| json!({"said":words,"rapport_followup":true});
+    let story = pupil.says(say("El cuarzo parece un castillo cuando lo giro")).await;
+    assert_eq!(story["converse"], "rapport_followup");
+    // "mica" is an answer to the question that waits: the student has not
+    // heard it, so it is asked, and nothing is kept for it.
+    let back = pupil.says(say("Brilla igual que la mica cuando le da el sol")).await;
+    assert_eq!(said_in(&back), "neutro | wood?");
+    let kept = "select count(*) from session_engine_inputs where input->'slots'->'wood' is not null";
+    assert_eq!(app.count(kept).await, 0);
+    finish(&pupil).await;
+}
+
 /// `talkative`, with a second question the interview can do without.
 fn optional_second(file: &str, doc: &mut Value) {
     talkative(file, doc);
@@ -1252,6 +1268,69 @@ async fn a_pet_named_in_passing_is_said_back_with_the_question_about_it(pool: Pg
     // The name's own question is never asked.
     let next = pupil.says(json!({"said":"mica"})).await;
     assert!(!said_in(&next).contains("Name?") && !said_in(&next).contains("Hi"), "{next}");
+    finish(&pupil).await;
+}
+
+/// The talk about classes asks first what is hard, and any answer may tell it.
+fn hard_in_passing(file: &str, doc: &mut Value) {
+    if file != "t1.json" {
+        return;
+    }
+    let fern = json!({"id":"fern","dice":"fern","significa":"fern","palabras":["helecho"],
+        "palabras_indirectas":["me cuesta el helecho"]});
+    doc["casillas"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"hard","tipo":"opcion","indirecta":true,"valores":[fern]}));
+    doc["nodos"].as_array_mut().unwrap().push(json!({"id":"hard","llena":"hard","prioridad":0,
+        "cuando":{"casilla":"hard","estado":"desconocida"},"pregunta":lines("hard?")}));
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_is_told_of_the_classes_while_getting_to_know_each_other_is_not_asked_again(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, hard_in_passing).await;
+    let (pupil, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("stone?"), "{opening}");
+    let said = said_in(&pupil.says(json!({"said":"cuarzo, y me cuesta el helecho"})).await);
+    assert!(said.ends_with("tile?") && !said.contains("hard?"), "{said}");
+    let kept =
+        "select count(*) from session_engine_inputs where input->'slots'->'hard' = '[\"fern\"]'::jsonb";
+    assert_eq!(app.count(kept).await, 1);
+    finish(&pupil).await;
+}
+
+/// `pet_play`, where the pet told of in passing is asked about at once: its
+/// kind names the question of its name, and its name the question that names it.
+fn pet_thread(file: &str, doc: &mut Value) {
+    pet_play(file, doc);
+    if file != "rapport.json" {
+        return;
+    }
+    let cat =
+        json!({"id":"cat","dice":"cat","significa":"cat","palabras":["gato"],"palabras_indirectas":["gato"]});
+    let slots = doc["casillas"].as_array_mut().unwrap();
+    slots.iter_mut().find(|slot| slot["id"] == "mascota_nombre").unwrap()["sigue"] = json!("play");
+    slots.push(json!({"id":"kind","tipo":"opcion","indirecta":true,"sigue":"pet","valores":[cat]}));
+    doc["nodos"].as_array_mut().unwrap().push(json!({"id":"kind","llena":"kind","prioridad":8,
+        "cuando":{"casilla":"kind","estado":"desconocida"},"pregunta":lines("kind?")}));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_pet_named_in_passing_is_asked_about_at_once_when_its_question_follows(pool: PgPool) {
+    let (app, child) = setup_with(pool, true, pet_thread).await;
+    let (pupil, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("stone?"));
+    // The name is still being read: it is acknowledged and asked about in the
+    // words without it, before the question whose turn it was.
+    let told = said_in(&pupil.says(json!({"said":"cuarzo, y mi gato Garfieldo duerme"})).await);
+    assert!(told.ends_with("Hi! | Play?"), "{told}");
+    wait_for_name(&app, "select count(*) from session_engine_inputs where input->>'name_checked' = 'fine'")
+        .await;
+    // Said back once, and neither its kind nor its name is asked for.
+    for _ in 0..2 {
+        let next = said_in(&pupil.says(json!({"said":"mica"})).await);
+        assert!(!next.contains("Hi") && !next.contains("Name?") && !next.contains("kind?"), "{next}");
+    }
     finish(&pupil).await;
 }
 
