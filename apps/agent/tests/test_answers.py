@@ -85,6 +85,32 @@ def test_an_answer_in_digits_goes_as_written_without_the_exercise(
 
 
 @pytest.mark.parametrize(
+    ("words", "expression", "language"),
+    [
+        # As the recognizer writes a fraction said aloud: its top in digits, its
+        # bottom in words. The right 7/10 was once called wrong by the model,
+        # which nothing had checked.
+        ("5 sextos", FRACTIONS, "es"),
+        ("Ya serían 7 décimos porque 10 entra en 2 y en 5.", "1/2 + 1/5", "es"),
+        ("It's 5 sixths because 3 and 2 make 5", FRACTIONS, "en"),
+        # A wrong one goes too: the platform knows which mistake it is.
+        ("Son 2 quintos, ¿no? Porque sumé 1 más 1 y 2 más 3.", FRACTIONS, "es"),
+        # The numbers of its reason are not the answer.
+        ("Me salió 56 porque 25 más 3 es 28 y 28 por 2 es 56", ORDER, "es"),
+        ("Me da 0.7 ya que 0.5 más 0.2 es 0.7. ¿Está bien?", "1/2 + 1/5", "es"),
+        ("Porque 3 por 2 es 6. Entonces es 31.", ORDER, "es"),
+        # A no to something else denies no number.
+        ("No, son 31 porque 3 por 2 es 6", ORDER, "es"),
+        ("No sé, creo que 56 porque 25 más 3 es 28", ORDER, "es"),
+        ("no estoy segura pero 31", ORDER, "es"),
+        ("I'm not sure, 56 because 25 plus 3 is 28", ORDER, "en"),
+    ],
+)
+def test_an_answer_goes_with_its_reason_and_as_a_fraction_said_aloud(words, expression, language):
+    assert to_check(words, expression, language) == Reading(words, "answer", False)
+
+
+@pytest.mark.parametrize(
     ("words", "language"),
     [
         ("No entiendo. Explícamelo de otra manera, con algo más fácil.", "es"),
@@ -205,6 +231,8 @@ def test_a_help_phrase_said_of_something_else_stays_with_the_model(words, langua
         ("6", FRACTIONS),
         ("3/6", FRACTIONS),
         ("me sale 5", FRACTIONS),
+        ("3 sextos", FRACTIONS),
+        ("Son 3 sextos porque 2 entra 3 veces en 6", FRACTIONS),
         ("3/2", DIVISION),
         ("69", DIVISION),
         ("48", DIVISION),
@@ -247,6 +275,19 @@ def test_a_value_of_one_of_the_exercises_steps_stays_with_the_model(words, expre
         ("A mí me salió 31", ORDER),
         ("La respuesta es un 31", ORDER),
         ("I got a 31", ORDER),
+        # A reason and no answer, one the platform does not read as a reason, and
+        # a question about it.
+        ("Porque 3 por 2 es 6", ORDER),
+        ("56 xq 25 más 3 son 28", ORDER),
+        ("31 porque ¿primero va el 3?", ORDER),
+        # A number denied, which the platform may read as given.
+        ("No puede ser 56 porque 3 por 2 es 6", ORDER),
+        ("Ya, entonces no eran 56", ORDER),
+        ("No creo que me salga 56", ORDER),
+        ("No me da 56", ORDER),
+        ("It can't be 56 because 3 times 2 is 6", ORDER),
+        ("It's not 56", ORDER),
+        ("I don't think the answer is 56", ORDER),
         # Two numbers, or a question after the answer.
         ("Me salió 56 o 31", ORDER),
         ("Me salió 31. ¿Está bien? No sé.", ORDER),

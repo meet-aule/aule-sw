@@ -154,11 +154,8 @@ _AFFIRMS = re.compile(
     r"perfecto|bien hecho|acertaste|lo lograste|tienes raz[oó]n)(?!\w)",
     re.I,
 )
-VERIFIED = claims.Checked(
-    (claims.Fact("1440 + 252", "1692", True), claims.Fact("47 × 36", "1692", True)),
-    whole=True,
-    direct=True,
-)
+_RIGHT = (claims.Fact("1440 + 252", "1692", True), claims.Fact("47 × 36", "1692", True))
+VERIFIED = claims.Checked(_RIGHT, whole=True, direct=True, awaited=_RIGHT)
 
 
 class Unregistered:

@@ -11,7 +11,7 @@ Design notes, measurements and history that are not needed to build, run, test o
 | `worker` | The LiveKit worker: one tutor session per room it is dispatched to, with a time limit |
 | `comparison` | Exact comparison of bounded integer, fraction and decimal literals for hints; no exercise state or network |
 | `answers` | What of a child's turn goes to the platform's exercise checker, and in what form; pure, no IO |
-| `claims` | A learner's own arithmetic, verified exactly while nothing is registered with the checker: the results they give for operations they wrote, and a number that is the result of an operation at hand; pure, no IO |
+| `claims` | A learner's own arithmetic, verified exactly while nothing is registered with the checker: the results they give for operations they wrote, and a number that is the result of an operation at hand; and which of them answer what was asked, since a right sum may not; pure, no IO |
 | `tutor` | The tutor's instructions, and where the gates and the camera plug into a turn |
 | `mascot_voice` | Picks a fixed AssemblyAI voice per character and language at room start, then shifts pitch without changing word timing. Missing or unknown characters keep the original audio. Portuguese is available for synthesis tests only. |
 | `prompts` | Canonical English tutor policy, optional capability rules and the final output-language rule; see the [prompt inventory](PROMPTS.md) |

@@ -1263,6 +1263,13 @@ mod tests {
             ("pero está bien 1692 o no?? dime si o no", "1692"),
             ("3 - 5 = -2", "-2"),
             ("7×36=253.", "253"),
+            // What the agent sends with its reason (`to_check` in answers.py).
+            ("Ya serían 7 décimos porque 10 entra en 2 y en 5.", "7/10"),
+            ("It's 5 sixths because 3 and 2 make 5", "5/6"),
+            ("Son 2 quintos, ¿no? Porque sumé 1 más 1 y 2 más 3.", "2/5"),
+            ("Me salió 56 porque 25 más 3 es 28 y 28 por 2 es 56", "56"),
+            ("Me da 0.7 ya que 0.5 más 0.2 es 0.7. ¿Está bien?", "0.7"),
+            ("Porque 3 por 2 es 6. Entonces es 31.", "31"),
         ] {
             assert_eq!(heard(said).as_deref(), Some(text), "{said}");
         }
