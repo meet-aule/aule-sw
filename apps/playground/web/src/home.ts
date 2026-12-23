@@ -17,7 +17,7 @@ import { openSummaries } from "./reviews.ts";
 import teachingContent from "./teaching-content.js";
 import { linkedPractice, matchesPractice } from "./practice-intent.ts";
 import { t } from "./i18n.ts";
-import { beginInterview } from "./interview.ts";
+import { askVoice, beginInterview } from "./interview.ts";
 import { prepareQuestions } from "./question-voice.ts";
 
 export { gradeName, edit, openSummaries };
@@ -232,12 +232,13 @@ function askFamily(student: Student, proceed: () => void | Promise<void>, fresh 
     askedAbout.add(student.id);
     return proceed();
   });
-  go("family-likes", { replace: fresh, fresh });
+  void askVoice();
+  go("family-about", { replace: fresh, fresh });
 }
 
 /** A failed profile read returns just an id and name. Only ask for known empty preferences. */
 function needsQuestions(student: Student) {
-  return student.interests?.length === 0 && !student.note && !student.sketch &&
+  return student.interests?.length === 0 && !student.note && !student.sketch && !student.told &&
     !askedAbout.has(student.id) && student.id !== resumable;
 }
 

@@ -3,7 +3,7 @@ import { GradeField } from "../../components/GradeField/GradeField.tsx";
 import { EditStatistics } from "../../components/LearningStatistics.tsx";
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { useT } from "../../hooks.ts";
-import { removeStudent, restartRapport, saveStudent } from "../../students.ts";
+import { openTold, removeStudent, restartRapport, saveStudent } from "../../students.ts";
 
 const RELATIONSHIPS = ["MTH", "FTH", "STPMTH", "STPFTH", "GRMTH", "GRFTH", "AUNT", "UNCLE", "SIB", "GUARD", "FAMMEMB"];
 
@@ -56,6 +56,13 @@ export function StudentEditor() {
             <p className={`small-help ${styles.typedNote}`} id="interest-new-typed" hidden></p>
             <p className="small-help" data-i18n="editor.interests_help">{t("editor.interests_help")}</p>
           </fieldset>
+          <section className="group" aria-labelledby="told-title">
+            <h3 id="told-title" data-i18n="editor.told_title">{t("editor.told_title")}</h3>
+            <p className="small-help" data-i18n="editor.told_help">{t("editor.told_help")}</p>
+            <div className="add-row">
+              <button type="button" className="small" id="open-told" onClick={openTold} data-i18n="editor.told_open">{t("editor.told_open")}</button>
+            </div>
+          </section>
           <fieldset className="group">
             <legend data-i18n="editor.tone_legend">{t("editor.tone_legend")}</legend>
             <div id="student-tone" className="tones" role="radiogroup" aria-label={t("editor.tone_label")} data-i18n-attr="aria-label:editor.tone_label"></div>

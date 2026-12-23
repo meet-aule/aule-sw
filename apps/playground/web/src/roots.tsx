@@ -17,7 +17,7 @@ import { FamilyBilling } from "./screens/FamilyBilling/FamilyBilling.tsx";
 import { FamilyHome } from "./screens/FamilyHome/FamilyHome.tsx";
 import { FamilySummaries } from "./screens/FamilySummaries/FamilySummaries.tsx";
 import { Farewell } from "./screens/Farewell/Farewell.tsx";
-import { FamilyExpectations, FamilyInterests, FamilyTone } from "./screens/FamilyQuestions/FamilyQuestions.tsx";
+import { FamilyAbout, FamilyCare, FamilyHopes } from "./screens/FamilyQuestions/FamilyQuestions.tsx";
 import { StudentEditor } from "./screens/StudentEditor/StudentEditor.tsx";
 import { WriteUs } from "./screens/WriteUs/WriteUs.tsx";
 
@@ -29,9 +29,9 @@ export const ROOTS: Readonly<Record<string, ComponentType>> = {
   "p10-name": ChildName,
   p14: CheckMail,
   p15: WriteUs,
-  "family-likes": FamilyInterests,
-  "family-expect": FamilyExpectations,
-  "family-tone": FamilyTone,
+  "family-about": FamilyAbout,
+  "family-hopes": FamilyHopes,
+  "family-care": FamilyCare,
   "home": FamilyHome,
   "billing": FamilyBilling,
   "account": FamilyAccount,

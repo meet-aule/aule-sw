@@ -54,9 +54,9 @@ export const SCREENS: Readonly<Record<string, Screen>> = {
   // S13's optional box on a screen of its own, after the consent (D61): what is kept, asked with two buttons.
   "p04-keep": { code: "", name: "Qué guardamos", nodes: ["1184:160", "161:2101", "160:1392"], surface: "paper", auth: "in", progress: [1, 2], back: "p04", needs: "consent" },
   // Optional questions before handing over or starting to study (D6, D34).
-  "family-likes": { code: "O02", name: "Queremos conocer un poco más a tu hijo", nodes: ["974:1259", "974:1531"], surface: "paper", auth: "in", progress: [2, 1], back: "home", needs: "interview" },
-  "family-expect": { code: "", name: "Qué esperas de Aule", nodes: ["161:2101", "160:1374", "160:1392"], surface: "paper", auth: "in", progress: [2, 2], back: "family-likes", needs: "interview" },
-  "family-tone": { code: "", name: "Cómo le habla Aule", nodes: ["161:2101", "160:1374", "160:1392"], surface: "paper", auth: "in", progress: [2, 3], back: "family-expect", needs: "interview" },
+  "family-about": { code: "O02", name: "Queremos conocer un poco más a tu hijo", nodes: ["974:1259", "974:1531"], surface: "paper", auth: "in", progress: [2, 1], back: "home", needs: "interview" },
+  "family-hopes": { code: "", name: "Qué te gustaría que pase", nodes: ["161:2101", "160:1392"], surface: "paper", auth: "in", progress: [2, 2], back: "family-about", needs: "interview" },
+  "family-care": { code: "", name: "Qué debemos cuidar", nodes: ["161:2101", "160:1392"], surface: "paper", auth: "in", progress: [2, 3], back: "family-hopes", needs: "interview" },
   // The name, school grade and first session, in the place of the device's S18 and after S16 (D34).
   "p10-name": { code: "", name: "¿Cómo lo llamamos?", nodes: ["617:988", "160:1469", "160:1909", "161:2101", "160:1355", "160:1392"], surface: "paper", auth: "any", progress: [1, 3], back: "p04-keep", needs: "consent" },
   p14: { code: "L04", name: "Revisa tu correo", nodes: ["160:1688", "160:1948"], surface: "paper", auth: "out", progress: null, back: "p03", needs: "email" },

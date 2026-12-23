@@ -55,6 +55,8 @@ from .config import (
 )
 from .dispatch import open_dispatch
 from .events import contracts_dir
+from .family import checked as checked_family
+from .family import family_of
 from .homework import HomeworkReader
 from .homework_sheet import HomeworkTranscriber
 from .link import ClientLink, Link
@@ -621,6 +623,11 @@ async def entrypoint(ctx: JobContext) -> None:
     if persona.note and not (gates.checks_spoken and (await gates.spoken(persona.note)).allowed):
         persona = replace(persona, note=None)
 
+    async def may_be_told(words: str) -> bool:
+        return gates.checks_spoken and (await gates.spoken(words)).allowed
+
+    family = await checked_family(family_of(metadata), may_be_told)
+
     # How long the tutor takes to answer, and how sure the hearing is.
     timing = Timing()
     if observer is not None:
@@ -685,6 +692,7 @@ async def entrypoint(ctx: JobContext) -> None:
         right=right,
         not_yet=not_right_yet,
         persona=persona,
+        family=family,
         student_name=platform.student_name if platform else None,
         session_number=platform.session_number if platform else None,
         session_zero=bool(platform and platform.session_zero),

@@ -12,7 +12,7 @@ import { runInNewContext } from "node:vm";
 import { consent } from "../web/src/consent.ts";
 import { store } from "../web/src/store.ts";
 import { noTeacher, functionSource, functionsSource, pageScript, statementSource, withoutImports } from "./support/page-code.ts";
-import { QUESTIONS } from "../web/src/question-voice.ts";
+import { FAMILY_ANSWERS } from "../web/src/contracts/family-words.ts";
 import { beginInterview, finishInterview, interview } from "../web/src/interview.ts";
 import { planLine } from "../web/src/steps.ts";
 
@@ -222,7 +222,7 @@ function firstSessions({ students = [] as Kid[], reread = [] as Kid[] | Error, p
   const state = {
     confirmed: false, studyChoice: 0, studied: [] as [string, boolean][], went: [] as [string, unknown][], reads: 0,
     account: { plan, students } as Family,
-    screen: "family-tone",
+    screen: "family-care",
     getAccount: (): Family => state.account,
     setAccount: (account: Family) => { state.account = account; },
     call: async (path: string): Promise<Family> => {
@@ -308,7 +308,7 @@ function family() {
     // What the tab keeps of a child being added runs in child-draft.test.ts; here the tab keeps nothing.
     keepInTab() {},
     window: element("window"),
-    document, beginInterview, interview, QUESTIONS, planLine,
+    document, beginInterview, askVoice: async () => {}, dropRecording: () => state.audio.push("drop"), FAMILY_ANSWERS, interview, planLine,
     studied: [] as string[],
     study(id: string): void | Promise<void> { state.studied.push(id); },
     went: [] as [string, unknown][],
@@ -344,7 +344,7 @@ test("starting with a student the family does not have opens no interview", asyn
 });
 
 test("an existing preference or an unreadable profile goes straight to study", async () => {
-  for (const fields of [{ note: "Demo." }, { interests: ["música"] }, { interests: undefined }]) {
+  for (const fields of [{ note: "Demo." }, { told: true }, { interests: ["música"] }, { interests: undefined }]) {
     const page = family();
     Object.assign(page.state.getAccount().students[0], fields);
     await page.startStudy("s1");
@@ -352,6 +352,17 @@ test("an existing preference or an unreadable profile goes straight to study", a
     assert.deepEqual(page.state.audio, []);
     assert.equal(page.needs.interview(), false);
   }
+});
+
+test("Aule asks each question aloud, but not to a family changing its answers", async () => {
+  const page = family();
+  await page.startStudy("s1");
+  page.show("family-about");
+  page.show("family-care");
+  assert.deepEqual(page.state.audio.filter(one => one !== "stop" && one !== "drop"), ["prepare", "about", "care"]);
+  interview.set({ again: true });
+  page.show("family-hopes");
+  assert.ok(!page.state.audio.includes("hopes"));
 });
 
 test("skipping the questions for one child does not skip them for a sibling with the same name", async () => {
@@ -406,14 +417,14 @@ test("a slow start keeps the choices visible and locked until the next screen", 
   assert.equal(interview.get().current, null);
 });
 
-test("the home click prepares the questions, keeps the current tone and forgets the draft on return", async () => {
+test("the home click lets Aule ask each question in turn and the draft is forgotten on return", async () => {
   const page = family();
   await page.startStudy("s1");
-  assert.equal(page.screen(), "family-likes");
+  assert.equal(page.screen(), "family-about");
   assert.ok(page.needs.interview());
-  assert.equal(interview.get().current?.tone, "tranquilo");
-  for (const step of ["family-likes", "family-expect", "family-tone", "home"]) page.show(step);
-  assert.deepEqual(page.state.audio, ["prepare", "likes", "expect", "tone", "stop"]);
+  assert.equal(interview.get().current?.care, "");
+  for (const step of ["family-about", "family-hopes", "family-care", "home"]) page.show(step);
+  assert.deepEqual(page.state.audio, ["prepare", "about", "hopes", "care", "drop", "stop"]);
   assert.equal(page.needs.interview(), false);
   assert.equal(interview.get().current, null);
 });

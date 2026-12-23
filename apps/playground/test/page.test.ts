@@ -10,6 +10,7 @@ import { runInNewContext } from "node:vm";
 
 import { testWindow } from "./support/dom.ts";
 
+import { SPEECH_URL } from "../web/src/contracts/family-words.ts";
 import es from "../web/src/words/es.ts";
 import en from "../web/src/words/en.ts";
 import { createSignIn } from "../web/src/signin.ts";
@@ -247,7 +248,7 @@ test("what is kept about a child is the parent's to choose: asked on a screen of
   assert.match(box("consent"), /type="checkbox"/, "P04's box");
   assert.doesNotMatch(box("consent"), /\bchecked\b/, "P04's box is not ticked by default");
   // The optional step from #622 has one primary action, without choosing either answer for the parent.
-  const keep = html.slice(html.indexOf('data-screen="p04-keep"'), html.indexOf('data-screen="family-likes"'));
+  const keep = html.slice(html.indexOf('data-screen="p04-keep"'), html.indexOf('data-screen="family-about"'));
   assert.ok(html.indexOf('data-screen="p04"') < html.indexOf('data-screen="p04-keep"'));
   assert.doesNotMatch(keep, /type="checkbox"|aria-pressed|aria-checked/);
   const answers = [...keep.matchAll(/<button type="button" class="([^"]+)" id="(keep-yes|keep-no)"/g)].map(([, kind, id]) => [id, kind]);
@@ -597,14 +598,19 @@ test("A05 asks for the microphone alone and has no camera; a session never turns
   assert.match(app, /if \(photos\) return homeworkReady && !aiming \? homework\.open\(\) : aimCamera\(\);/);
 });
 
-test("the page has no recording, transcription or browser speech synthesis for family answers", () => {
+test("a family's voice is never recorded and goes only to the speech provider, and what a family answers is never kept on the device", () => {
   // Source check kept: a capture or speech API on a hidden path could leak private answers.
   for (const [name, source] of Object.entries(scripts)) {
-    assert.doesNotMatch(source, /SpeechRecognition|speechSynthesis|SpeechSynthesisUtterance|MediaRecorder|api\/student\/interview/, name);
-    if (/^(interview|question-voice)\.|^screens\/FamilyQuestions\//.test(name)) {
-      assert.doesNotMatch(source, /getUserMedia|localStorage|sessionStorage|indexedDB|sendBeacon|WebSocket|publishData/, name);
+    assert.doesNotMatch(source, /SpeechRecognition|speechSynthesis|SpeechSynthesisUtterance|api\/student\/interview/, name);
+    assert.doesNotMatch(source, /MediaRecorder/, name);
+    if (/^(interview|question-voice|family-recorder)\.|^screens\/FamilyQuestions\//.test(name)) {
+      assert.doesNotMatch(source, /localStorage|sessionStorage|indexedDB|sendBeacon|publishData/, name);
+      if (name !== "family-recorder.ts") assert.doesNotMatch(source, /WebSocket/, name);
     }
   }
+  // The one connection of the family's voice goes to the students' speech provider, and nowhere else.
+  assert.deepEqual(scripts["family-recorder.ts"].match(/new WebSocket\([^)]*\)/g), ["new WebSocket(`${SPEECH_URL}/v3/ws?${query}`)"]);
+  assert.equal(SPEECH_URL, "wss://streaming.assemblyai.com");
 });
 
 test("the child's microphone check stays on the device, without recording, recognition or playback", () => {
@@ -1267,23 +1273,24 @@ test("the name is inline on the code screen and never stored on the device (D42)
   assert.match(scripts["screens/Code/Code.tsx"], /id="email-name"[\s\S]*?value=\{state\.name\}/);
 });
 
-test("three optional select-only questions precede study without a separate link in each row", () => {
+test("three optional questions in the family's own words precede study without a separate link in each row", () => {
   assert.doesNotMatch(scripts["screens/FamilyHome/StudentRow.tsx"], /data-interview|student-interview/);
   assert.equal(es.common.save_failed, "No se pudo guardar. Inténtalo otra vez.");
   const { DOMParser } = testWindow();
   const document = new DOMParser().parseFromString(html, "text/html");
   const steps = [...document.querySelectorAll('section[data-screen^="family-"]')];
-  assert.deepEqual(steps.map(step => step.getAttribute("data-screen")), ["family-likes", "family-expect", "family-tone"]);
+  assert.deepEqual(steps.map(step => step.getAttribute("data-screen")), ["family-about", "family-hopes", "family-care"]);
   for (const step of steps) {
     assert.ok(step.querySelector(".screen-head [data-back]"));
     assert.ok(step.querySelector(".progress:not(.plain)"));
     assert.equal(step.querySelector('[data-i18n="interview.skip"]')?.textContent, "Omitir por ahora");
     assert.ok(step.querySelector("button.primary"));
     assert.equal(step.querySelectorAll("h2").length, 1);
-    assert.ok(step.querySelectorAll(".question-help").length <= 1);
-    assert.equal(step.querySelector("textarea, input:not([type=radio]):not([type=checkbox]), audio"), null);
+    assert.equal(step.querySelectorAll(".question-help").length, 1);
+    assert.equal(step.querySelectorAll("textarea").length, 1);
+    // Nothing to choose from; and the talk button waits for the browser to say it can record.
+    assert.equal(step.querySelector("input, select, .family-mic"), null);
   }
-  assert.deepEqual(steps.map(step => step.querySelectorAll("label").length), [12, 5, 4]);
 });
 
 test("each new state of the first steps names where it comes from in the Figma, or says it is web-only", () => {
