@@ -101,6 +101,9 @@ export const CASES = [
   // map
   C('map', 'ruta', { title: 'Un viaje de prueba', map: 'south_america', places: ['Isla Once', 'Villa Cinco', 'Cabo Cuatro', 'Puerto Uno'], route: true }),
   C('map', 'juntos', { map: 'peru', places: ['Puerto Uno', 'Puerto Dos', 'Bahía Tres', 'Cabo Cuatro', 'Villa Cinco', 'Monte Seis', 'Lago Siete', 'Punta Diez'] }),
+  C('map', 'departamentos', { title: 'Las regiones', map: 'peru', divided: true }),
+  C('map', 'cual-es-cual', { title: '¿Cuál es cuál?', map: 'peru', divisions: ['Región Sur', 'Región Norte'], hideNames: true }),
+  C('map', 'provincias', { map: 'peru', area: 'Región Norte' }),
   C('map', 'mundo', { title: 'Tres ciudades', map: 'world', places: ['Ciudad Trece', 'Torre Catorce', 'Molino Quince'] }, 'en'),
 
   // contour

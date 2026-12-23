@@ -6,6 +6,9 @@
 // Each place has a dot and, beside it, a number in a ring; its name is in a list
 // next to the map, so that names never cover each other and a child can answer
 // by voice («el 2»). With `route`, an arrow goes from each place to the next.
+// Peru can also be drawn by departments, or one department by provinces; those
+// the tutor names are shaded and numbered as places are, and with none named
+// every one has its number, as in a school atlas.
 import type { Visual } from "../board-types.ts";
 import { wordsIn } from "../i18n.ts";
 import { fitted, GREY, H, INK, rounded, SPACE, STROKE, text, textWidth, TYPE, W } from "./design.ts";
@@ -20,6 +23,16 @@ const NOTE = TYPE.floor;
 const DOT = 6;
 // Land, apart from the white of the sea.
 const LAND = "#eee";
+// The departments or provinces the tutor names, apart from the rest on the device's greys too.
+const SHADED = "#c4c4c4";
+// Air round a department drawn alone, as a share of its size.
+const MARGIN = 0.04;
+// A plain number on each of many departments or provinces, and its ring where it does not fit inside.
+const NUMBER = TYPE.floor;
+const SMALL_RING = 15;
+// The list of more names than this takes two columns.
+const COLUMN = 13;
+const TWO_COLUMNS = 440;
 // A route, over the borders and under an arrow's head of 20 (the head grows with the line).
 const ROUTE = 2.5;
 // Around several places, South America is drawn closer: this many degrees of
@@ -38,6 +51,23 @@ function found(places: Maps["places"], name: string, language?: string): Place {
   if (!place) throw new Error("map: a place the map does not know");
   const { es, en, at: [longitude, latitude] } = place;
   return { name: language === "en" ? en : es, longitude, latitude };
+}
+
+type Divisions = NonNullable<Maps["divisions"]>;
+type Division = Pick<Divisions["departments"][number], "es" | "at" | "room" | "path">;
+
+function division<T extends Division>(among: T[], name: string): T {
+  const one = among.find(({ es }) => plain(es) === plain(name));
+  if (!one) throw new Error("map: a department or province the map does not know");
+  return one;
+}
+
+/** The departments, or the area's provinces, over a line round them all; those named are shaded. */
+function dividedLand(among: Division[], named: Division[], round = among.map(({ path }) => path).join("")) {
+  const line = `stroke-linejoin="round" vector-effect="non-scaling-stroke"`;
+  // Half of the wide line is under the land: what is left goes round it, with no line of its own to match.
+  return `<path d="${round}" fill="${LAND}" stroke="${INK}" stroke-width="${2 * STROKE.regular}" ${line}/>` +
+    among.map((one) => `<path d="${one.path}" fill="${named.includes(one) ? SHADED : LAND}" stroke="${GREY}" stroke-width="${STROKE.hair}" ${line}/>`).join("");
 }
 
 function frameOf(map: Visual<"map">["map"], frame: [number, number, number, number], places: Place[], shape: number): Bounds {
@@ -71,20 +101,20 @@ function fromStretch(p: Point, a: Point, b: Point) {
 }
 
 /** Where each place's ring goes: near its dot, clear of the other rings and dots, and of the route when it can be. */
-function ringsOf(dots: Point[], route: boolean, box: { left: number; top: number; right: number; bottom: number }) {
+function ringsOf(dots: Point[], route: boolean, box: { left: number; top: number; right: number; bottom: number }, radius = MARKER_RADIUS, taken: Point[] = []) {
   const rings: Point[] = [];
   for (const dot of dots) {
     let best: Point | null = null, cost = Infinity;
-    for (let distance = MARKER_RADIUS + DOT + 6; distance <= 260; distance += 14) {
+    for (let distance = radius + DOT + 6; distance <= 260; distance += 14) {
       for (let k = 0; k < 24; k += 1) {
         // From the left, where Peru has the sea.
         const turn = Math.PI + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 12);
         const ring = { x: dot.x + distance * Math.cos(turn), y: dot.y + distance * Math.sin(turn) };
-        const edge = MARKER_RADIUS + 3;
+        const edge = radius + 3;
         if (ring.x < box.left + edge || ring.x > box.right - edge || ring.y < box.top + edge || ring.y > box.bottom - edge) continue;
-        if (rings.some((other) => apart(ring, other) < 2 * MARKER_RADIUS + 6) || dots.some((other) => apart(ring, other) < MARKER_RADIUS + DOT + 3)) continue;
-        const crossed = route ? dots.slice(1).filter((to, i) => fromStretch(ring, dots[i], to) < MARKER_RADIUS + 4).length : 0;
-        const tangled = rings.filter((other, i) => fromStretch(other, dot, ring) < MARKER_RADIUS + 2 || fromStretch(ring, dots[i], other) < MARKER_RADIUS + 2).length;
+        if (rings.some((other) => apart(ring, other) < 2 * radius + 6) || dots.some((other) => apart(ring, other) < radius + DOT + 3) || taken.some((other) => apart(ring, other) < 2 * radius)) continue;
+        const crossed = route ? dots.slice(1).filter((to, i) => fromStretch(ring, dots[i], to) < radius + 4).length : 0;
+        const tangled = rings.filter((other, i) => fromStretch(other, dot, ring) < radius + 2 || fromStretch(ring, dots[i], other) < radius + 2).length;
         const price = distance + 60 * crossed + 200 * tangled + k * 0.5;
         if (price < cost) [best, cost] = [ring, price];
       }
@@ -99,14 +129,25 @@ export function map(v: Visual<"map">, { top, language }: Frame) {
   const maps = boardMaps();
   const chosen = maps?.maps[v.map], outline = chosen && maps?.outlines[chosen.outline];
   if (!maps || !outline) throw new Error("map: not among the maps this page has");
-  const places = (v.places ?? []).map((name) => found(maps.places, name, language));
-  const listed = v.hideNames ? [] : places;
+  const divided = Boolean(v.divided || v.divisions || v.area !== undefined);
+  if (divided && (v.map !== "peru" || !maps.divisions)) throw new Error("map: this page has no departments for it");
+  const area = v.area === undefined ? undefined : division(maps.divisions!.departments, v.area);
+  const among: Division[] = !divided ? [] : area ? area.provinces : maps.divisions!.departments;
+  const shaded = (v.divisions ?? []).map((name) => division(among, name));
+  const places = v.divisions
+    ? shaded.map(({ es, at: [longitude, latitude] }) => ({ name: es, longitude, latitude }))
+    : (v.places ?? []).map((name) => found(maps.places, name, language));
+  // With none named, all of them, each with its number.
+  const numbered = v.divisions || places.length ? [] : among;
+  const listed = v.hideNames ? [] : numbered.length ? numbered.map(({ es }) => ({ name: es })) : places;
+  const columns = listed.length > COLUMN ? 2 : 1, legend = columns > 1 ? TWO_COLUMNS : LEGEND;
   const world = v.map === "world";
   // The names go beside a tall map, and under the world's.
   const rows = Math.ceil(listed.length / 2);
   const under = NOTE * 1.5 + (world ? rows * TYPE.floor * 1.6 : 0);
-  const room = { width: W - 2 * SPACE.edge - (listed.length && !world ? LEGEND + GAP : 0), height: H - top - SPACE.edge - under };
-  const bounds = frameOf(v.map, chosen.frame, places, room.width / room.height);
+  const room = { width: W - 2 * SPACE.edge - (listed.length && !world ? legend + GAP : 0), height: H - top - SPACE.edge - under };
+  const [w, s, e, n] = area?.frame ?? chosen.frame, air = area ? MARGIN * Math.max(e - w, n - s) : 0;
+  const bounds = frameOf(v.map, [w - air, s - air, e + air, n + air], places, room.width / room.height);
   // A degree of longitude is shorter the farther it is from the equator.
   const narrow = world ? 1 : Math.cos((((bounds.south + bounds.north) / 2) * Math.PI) / 180);
   const scale = Math.min(room.width / ((bounds.east - bounds.west) * narrow), room.height / (bounds.north - bounds.south));
@@ -115,17 +156,26 @@ export function map(v: Visual<"map">, { top, language }: Frame) {
   const at = ({ longitude, latitude }: Omit<Place, "name">): Point => ({
     x: left + (longitude - bounds.west) * narrow * scale, y: top + (bounds.north - latitude) * scale,
   });
+  const line = `stroke-linejoin="round" vector-effect="non-scaling-stroke"`;
+  const layer = (grid: number, drawn: string) =>
+    `<svg x="${rounded(left)}" y="${rounded(top)}" width="${rounded(width)}" height="${rounded(height)}" ` +
+    `viewBox="${[bounds.west, -bounds.north, bounds.east - bounds.west, bounds.north - bounds.south].map((n) => rounded(n / grid)).join(" ")}" preserveAspectRatio="none">${drawn}</svg>`;
   const { grid, path, highlight } = outline;
-  let out = `<svg x="${rounded(left)}" y="${rounded(top)}" width="${rounded(width)}" height="${rounded(height)}" ` +
-    `viewBox="${[bounds.west, -bounds.north, bounds.east - bounds.west, bounds.north - bounds.south].map((n) => rounded(n / grid)).join(" ")}" preserveAspectRatio="none">` +
-    `<path d="${path}" fill="${LAND}" stroke="${GREY}" stroke-width="${STROKE.hair}" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>` +
-    (!highlight ? "" : `<path d="${highlight}" fill="none" stroke="${INK}" stroke-width="${STROKE.regular}" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`) + "</svg>" +
-    `<rect x="${rounded(left)}" y="${rounded(top)}" width="${rounded(width)}" height="${rounded(height)}" fill="none" stroke="${INK}" stroke-width="${STROKE.thin}"/>`;
+  let out = "";
+  // A department is drawn alone: white round it is not the sea, and there is no box to say it is.
+  if (!area) {
+    out += layer(grid, `<path d="${path}" fill="${LAND}" stroke="${GREY}" stroke-width="${STROKE.hair}" ${line}/>` +
+      (!highlight || divided ? "" : `<path d="${highlight}" fill="none" stroke="${INK}" stroke-width="${STROKE.regular}" ${line}/>`));
+  }
+  if (divided) out += layer(area ? maps.divisions!.close : maps.divisions!.grid, dividedLand(among, shaded, area?.outline));
+  if (!area) out += `<rect x="${rounded(left)}" y="${rounded(top)}" width="${rounded(width)}" height="${rounded(height)}" fill="none" stroke="${INK}" stroke-width="${STROKE.thin}"/>`;
 
   const dots = places.map(at);
   const box = { left, top, right: left + width, bottom: top + height };
   const rings = ringsOf(dots, Boolean(v.route), box);
-  if (!world && !v.hideNames) out += countries(maps.countries, at, dots, rings, Boolean(v.route), box, language);
+  // Beside a list of departments, their neighbours' names would be one more kind of name.
+  if (!world && !v.hideNames && !area) out += countries(divided ? maps.countries.filter(([es]) => es !== chosen.es) : maps.countries, at, dots, rings, Boolean(v.route), box, language);
+  if (numbered.length) out += numbers(numbered, at, scale, box);
   if (v.route) {
     dots.slice(1).forEach((to, i) => {
       const from = dots[i], length = apart(from, to);
@@ -152,21 +202,36 @@ export function map(v: Visual<"map">, { top, language }: Frame) {
       out += text(SPACE.edge + Math.floor(i / rows) * column, rounded1(top + height + ((i % rows) + 1) * TYPE.floor * 1.55), words, { size, anchor: "start", weight: 600, room: column - 12 });
     });
   } else if (lines.length) {
-    const start = left + width + GAP, space = W - SPACE.edge - start;
-    const step = Math.min(TYPE.label * 1.5, height / lines.length);
+    const start = left + width + GAP, rows = Math.ceil(lines.length / columns), column = (W - SPACE.edge - start) / columns;
+    const space = column - (columns > 1 ? 12 : 0);
+    const step = Math.min(TYPE.label * 1.5, height / rows);
     const size = Math.min(TYPE.label, step / 1.25, ...lines.map((words) => fitted(words, TYPE.label, space, TYPE.floor)));
-    const first = top + (height - step * lines.length) / 2;
+    const first = top + (height - step * rows) / 2;
     lines.forEach((words, i) => {
-      out += text(start, rounded1(first + (i + 0.5) * step + 0.35 * size), words, { size, anchor: "start", weight: 600, room: space });
+      out += text(rounded1(start + Math.floor(i / rows) * column), rounded1(first + ((i % rows) + 0.5) * step + 0.35 * size), words, { size, anchor: "start", weight: 600, room: space });
     });
   }
-  // The outlines are today's: a map for history says so.
-  const note = wordsIn(language, "session.board_map_borders");
+  // The outlines are today's: a map for history says so. The departments' credit their source, as its licence asks.
+  const note = wordsIn(language, divided ? "session.board_map_divisions" : "session.board_map_borders");
   out += text(W - SPACE.edge, H - SPACE.edge + 4, note, { size: NOTE, anchor: "end", room: W - 2 * SPACE.edge });
 
   const said = places.map((place, i) => v.hideNames ? String(i + 1) : wordsIn(language, "session.board_marker", { number: i + 1, label: place.name }));
-  const description = [language === "en" ? chosen.en : chosen.es, ...(said.length ? [wordsIn(language, "session.board_markers", { markers: said.join("; ") })] : []), note];
+  const title = area?.es ?? (language === "en" ? chosen.en : chosen.es);
+  const description = [title, ...(numbered.length ? [numbered.map(({ es }, i) => `${i + 1}, ${es}`).join("; ")] : []), ...(said.length ? [wordsIn(language, "session.board_markers", { markers: said.join("; ") })] : []), note];
   return { body: out, description: named(v, language, description) };
+}
+
+/** Each one's number on it, or beside it, in a ring and with a line to it, where it is too small. */
+function numbers(among: Division[], at: (p: Omit<Place, "name">) => Point, scale: number, box: { left: number; top: number; right: number; bottom: number }) {
+  const spots = among.map(({ at: [longitude, latitude], room }, i) => ({ number: String(i + 1), ...at({ longitude, latitude }), room: room * scale }));
+  const fits = ({ number, room }: typeof spots[number]) => room > 0.8 * Math.hypot(textWidth(number, NUMBER) / 2, 0.35 * NUMBER);
+  const inside = spots.filter(fits), small = spots.filter((spot) => !fits(spot));
+  const rings = ringsOf(small, false, box, SMALL_RING, inside);
+  return inside.map(({ x, y, number }) => text(rounded1(x), rounded1(y + 0.35 * NUMBER), number, { size: NUMBER, weight: 600 })).join("") +
+    small.map((dot, i) => `<line x1="${rounded(dot.x)}" y1="${rounded(dot.y)}" x2="${rounded(rings[i].x)}" y2="${rounded(rings[i].y)}" stroke="${INK}" stroke-width="${STROKE.hair}"/>` +
+      `<circle cx="${rounded(dot.x)}" cy="${rounded(dot.y)}" r="3" fill="${INK}"/>`).join("") +
+    small.map(({ number }, i) => `<circle cx="${rounded(rings[i].x)}" cy="${rounded(rings[i].y)}" r="${SMALL_RING}" fill="#fff" stroke="${INK}" stroke-width="${STROKE.hair}"/>` +
+      text(rounded1(rings[i].x), rounded1(rings[i].y + 0.35 * NUMBER), number, { size: NUMBER, weight: 600 })).join("");
 }
 
 const rounded1 = (n: number) => Math.round(n * 10) / 10;

@@ -16,7 +16,7 @@ const dots = (svg: string) => [...svg.matchAll(/<circle cx="([^"]+)" cy="([^"]+)
 const route: Map = { kind: "map", map: "south_america", places: ["Isla Once", "Villa Cinco", "Cabo Cuatro", "Puerto Uno"], route: true };
 
 test("the page gets the maps without the reviewed routes, and none when the package has none", () => {
-  assert.deepEqual(Object.keys(MAPS).sort(), ["countries", "maps", "outlines", "places"]);
+  assert.deepEqual(Object.keys(MAPS).sort(), ["countries", "divisions", "maps", "outlines", "places"]);
   assert.equal(readBoardMaps(""), null);
   assert.equal(readBoardMaps("/nowhere"), null);
   setMaps(null);
@@ -65,4 +65,41 @@ test("a map says its borders are today's, and names places in the session's lang
 test("a place the page does not know, or outside the map, is not drawn anywhere", () => {
   assert.throws(() => renderVisual({ kind: "map", map: "peru", places: ["Atlántida"] }), /does not know/);
   assert.throws(() => renderVisual({ kind: "map", map: "peru", places: ["Ciudad Trece"] }), /outside/);
+});
+
+test("Peru by departments numbers and lists them all, and credits the boundaries", () => {
+  const svg = renderVisual({ kind: "map", map: "peru", divided: true });
+  assert.match(svg, />1<.*>2<.*>1\. Región Norte<.*>2\. Región Sur</s);
+  assert.match(svg, />Límites: IGN y OCHA, 2020</);
+  assert.doesNotMatch(renderVisual({ kind: "map", map: "peru" }), /Región|IGN/);
+});
+
+test("the departments the tutor names are shaded, numbered and listed in its order", () => {
+  const shaded = (svg: string) => svg.split('fill="#c4c4c4"').length - 1;
+  const two: Map = { kind: "map", map: "peru", divisions: ["region sur", "Región Norte"] };
+  const svg = renderVisual(two);
+  assert.equal(shaded(svg), 2);
+  assert.match(svg, />1\. Región Sur<.*>2\. Región Norte</s);
+  const [south, north] = dots(svg);
+  assert.ok(north.y < south.y);
+  const asked = renderVisual({ ...two, hideNames: true });
+  assert.equal(shaded(asked), 2);
+  assert.doesNotMatch(asked, /Región/);
+});
+
+test("a department is drawn close, with its provinces", () => {
+  const svg = renderVisual({ kind: "map", map: "peru", area: "Región Norte" });
+  assert.match(svg, />1\. Provincia Alta<.*>2\. Provincia Baja</s);
+  // One too small for its number has it beside, in a ring.
+  assert.match(renderVisual({ kind: "map", map: "peru", area: "Región Sur" }), /r="15"[^>]*\/><text[^>]*>1</);
+  assert.doesNotMatch(svg, /Provincia Sola|>Región/);
+  assert.match(renderVisual({ kind: "map", map: "peru", area: "Región Norte", divisions: ["Provincia Baja"] }), />1\. Provincia Baja</);
+});
+
+test("a department or province the page does not know, or without the package's divisions, is not drawn", () => {
+  assert.throws(() => renderVisual({ kind: "map", map: "peru", area: "Atlántida" }), /does not know/);
+  assert.throws(() => renderVisual({ kind: "map", map: "peru", area: "Región Sur", divisions: ["Provincia Alta"] }), /does not know/);
+  setMaps({ ...MAPS, divisions: undefined });
+  assert.throws(() => renderVisual({ kind: "map", map: "peru", divided: true }), /no departments/);
+  setMaps(MAPS);
 });

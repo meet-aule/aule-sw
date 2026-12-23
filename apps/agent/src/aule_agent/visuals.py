@@ -85,7 +85,7 @@ BOARD_FIELDS = {
     "explanation": ("prompt",),
     "graded_group": ("questions", "hint"),
     "label_image": ("shapes", "markers", "choices", "hideChoices"),
-    "map": ("map", "places", "route", "hideNames"),
+    "map": ("map", "places", "route", "hideNames", "divided", "area", "divisions"),
 }
 MEASURING_FIELDS = ("ruler", "protractor")
 BOARD_HELP = (
@@ -96,7 +96,9 @@ BOARD_HELP = (
     "labels for several each, answer {labels}. A ruler {length, unit} goes on a polygon or "
     "label_image, a protractor also on a clock; on a polygon both take its units and corners."
     " map: for history and geography; name real places, their position is known. route only "
-    "for a reviewed one."
+    "for a reviewed one. map peru also takes divided: true (all its departments), area (one "
+    "department, to teach its provinces) and divisions (some to shade and number: a map of one "
+    "theme, or with hideNames to ask which is which)."
 )
 # Markers nearer than this on the grid would cover each other's number.
 MARKERS_APART = 14
@@ -605,6 +607,26 @@ def _map_problems(visual: dict[str, Any]) -> list[str]:
     if known is None or visual["map"] not in known["maps"]:
         return ["map: there is no such map here. Explain without one."]
     frame = known["maps"][visual["map"]]["frame"]
+    if any(field in visual for field in ("divided", "area", "divisions")):
+        listed = known.get("divisions", {}).get("departments", [])
+        departments = {plain(one["es"]): one for one in listed}
+        if not departments:
+            return ["divided, area, divisions: this map has no departments here. Leave them out."]
+        among = departments
+        if "area" in visual:
+            area = departments.get(plain(visual["area"]))
+            if area is None:
+                names = ", ".join(one["es"] for one in departments.values())
+                return [f"area: not a department. Use one of: {names}."]
+            frame = area["frame"]
+            among = {plain(one["es"]): one for one in area["provinces"]}
+        picked = [plain(name) for name in visual.get("divisions", [])]
+        for index, name in enumerate(picked):
+            if name not in among:
+                names = ", ".join(one["es"] for one in among.values())
+                return [f"divisions[{index}]: not on this map. Use only: {names}."]
+            if name in picked[:index]:
+                return [f"divisions[{index}]: already marked."]
     inside: dict[str, str] = {}
     for place in known["places"]:
         if _inside(place, frame):
@@ -636,11 +658,25 @@ def route_of(places: list[str]) -> dict[str, Any] | None:
     return None
 
 
-def route_facts(visual: dict[str, Any]) -> str:
-    """What the content says of the reviewed route a map draws, for the tutor to teach from."""
-    if visual.get("kind") != "map" or not visual.get("route"):
+def map_facts(visual: dict[str, Any]) -> str:
+    """What the content says of what a map draws, for the tutor to teach from."""
+    if visual.get("kind") != "map":
         return ""
-    return (route_of(list(visual["places"])) or {}).get("facts", "")
+    if visual.get("route"):
+        facts = (route_of(list(visual["places"])) or {}).get("facts", "")
+        return f"What was reviewed about this route: {facts}" if facts else ""
+    if "divisions" not in visual and "places" not in visual:
+        departments = (maps() or {}).get("divisions", {}).get("departments", [])
+        shown = departments if visual.get("divided") else []
+        if "area" in visual:
+            shown = next(
+                one["provinces"] for one in departments if plain(one["es"]) == plain(visual["area"])
+            )
+        # The student sees the numbers, and may answer with one.
+        if shown:
+            numbers = ", ".join(f"{n} {one['es']}" for n, one in enumerate(shown, 1))
+            return f"Numbered on it: {numbers}."
+    return ""
 
 
 def _exact(coordinate: float) -> Exact:

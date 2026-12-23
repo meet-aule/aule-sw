@@ -184,6 +184,126 @@
           }
         }
       }
+    },
+    "divisions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "grid",
+        "close",
+        "departments"
+      ],
+      "description": "Peru's departments and their provinces, for the map peru. Optional. Paths as in outlines: a department's in steps of grid degrees, a province's in steps of close degrees.",
+      "properties": {
+        "grid": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "close": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "departments": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "es",
+              "at",
+              "room",
+              "frame",
+              "path",
+              "outline",
+              "provinces"
+            ],
+            "properties": {
+              "es": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32,
+                "pattern": "\\S"
+              },
+              "at": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {
+                  "type": "number"
+                },
+                "description": "Longitude and latitude."
+              },
+              "room": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "How many degrees there are from there to its nearest border."
+              },
+              "frame": {
+                "type": "array",
+                "minItems": 4,
+                "maxItems": 4,
+                "items": {
+                  "type": "number"
+                },
+                "description": "West, south, east and north."
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[Mlz0-9 -]+$"
+              },
+              "outline": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[Mlz0-9 -]+$",
+                "description": "The line round it, in steps of close degrees, for when it is drawn alone."
+              },
+              "provinces": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "es",
+                    "at",
+                    "room",
+                    "path"
+                  ],
+                  "properties": {
+                    "es": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 32,
+                      "pattern": "\\S"
+                    },
+                    "at": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": {
+                        "type": "number"
+                      },
+                      "description": "Longitude and latitude."
+                    },
+                    "room": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "description": "How many degrees there are from there to its nearest border."
+                    },
+                    "path": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^[Mlz0-9 -]+$"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }
