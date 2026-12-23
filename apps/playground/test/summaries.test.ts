@@ -103,6 +103,7 @@ test("what a session was: its skills, else what it was for, else that Aule chose
   assert.equal(line({ kind: "explore", subject: "ciencia" }).what, "Algo nuevo de Ciencia y Tecnología");
   assert.equal(line({ kind: "homework", subject: "matematica" }, "en").what, "Homework in Maths");
   assert.equal(line({ kind: "explore", subject: null }, "en").what, "Something new");
+  assert.equal(line({ kind: "experiment" }).what, "Experimento");
   assert.equal(line({}).what, "Aule eligió el tema");
   assert.equal(line({}, "en").what, "Aule chose the topic");
   // Skills say more than what the family asked for, so they come first.

@@ -818,3 +818,19 @@ html[data-screen="account"] .frame { max-width: 600px; }
   font: 400 16px/1.5 var(--sans);
   white-space: pre-line;
 }
+
+/* The team's experiments (FIGMA.md D75), under the students. */
+.experiments { margin-top: 40px; padding-top: 24px; border-top: 1px solid var(--line); }
+.experiments:has(+ ul) { margin: 0 0 40px; padding: 0 0 40px; border-top: 0; border-bottom: 1px solid var(--line); }
+.experiments h3 { margin: 0; font: 600 20px/1.3 var(--sans); }
+.experiments p { margin: 4px 0 16px; color: var(--muted); font: 400 14px/1.5 var(--sans); }
+.experiments .field { max-width: 320px; margin-bottom: 24px; }
+.experiments ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.experiments li { display: grid; }
+.experiments button { display: grid; align-content: start; gap: 4px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); text-align: start; font: 400 14px/1.5 var(--sans); }
+.experiments button b { font-size: 16px; }
+.experiments button span { color: var(--muted); }
+.experiments button:disabled { background: var(--picked); cursor: not-allowed; }
+@media (hover: hover) {
+  .experiments button:not(:disabled):hover { border-color: var(--copper); }
+}

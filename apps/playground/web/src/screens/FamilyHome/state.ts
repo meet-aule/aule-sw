@@ -9,6 +9,8 @@ type Home = {
   heading?: Heading;
   plan?: Plan | null;
   students: Student[];
+  /** Whether the person is on Aule's team, who can try the experiments. */
+  team?: boolean;
   sessions: ReadonlyMap<string, SessionFacts[]>;
 };
 export const familyHome = store<Home>({ signedIn: false, name: "", heading: undefined, students: [], sessions: new Map() });

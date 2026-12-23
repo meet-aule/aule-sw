@@ -430,6 +430,19 @@ export default {
     account_failed: "No se pudo leer tu cuenta. Carga la página otra vez.",
   },
 
+  // The team's experiments, under the students on the home (FIGMA.md D75).
+  experiments: {
+    title: "Experimentos",
+    note: "Solo los ve el equipo. No cambian lo que Aule sabe del alumno ni generan un resumen.",
+    who: "¿Con quién?",
+    teach: "Enséñale a Aule",
+    teach_what: "Aule se equivoca con las fracciones y el alumno lo corrige. Desde 4.º de primaria.",
+    family: "El reto del domingo",
+    family_what: "Un solo problema para toda la familia, con un micrófono en la mesa.",
+    call: "Como por teléfono",
+    call_what: "Ayuda con una tarea solo con la voz. Es una prueba en la página, no una llamada real.",
+  },
+
   // The family's account page and the sidebar's account actions.
   account: {
     summary: "Mi cuenta",
@@ -619,6 +632,7 @@ export default {
     exam_review_any: "Revisión de una evaluación",
     explore: "Algo nuevo de {subject}",
     explore_any: "Algo nuevo",
+    experiment_any: "Experimento",
     chosen_by_aule: "Aule eligió el tema",
     exercises_one: "{n} ejercicio",
     exercises_other: "{n} ejercicios",

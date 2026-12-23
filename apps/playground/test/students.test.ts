@@ -178,7 +178,7 @@ const LATEST = [
     exercises: { tried: -2, right: 5 },
     skills: "Sumar hasta 20",
   },
-  { started_at: "2026-11-22T20:00:00Z", seconds: 12, end_reason: "idle", breaks: 99, objective: null, exercises: { tried: 2, right: 3 }, skills: [] },
+  { started_at: "2026-11-22T20:00:00Z", seconds: 12, end_reason: "idle", breaks: 99, objective: { kind: "experiment", subject: null }, exercises: { tried: 2, right: 3 }, skills: [] },
   { started_at: "yesterday", seconds: 60, end_reason: "idle" },
   { started_at: "2026-11-20T20:00:00Z", seconds: 60, end_reason: "error", objective: { kind: "explore", subject: "other" } },
 ];
@@ -670,8 +670,8 @@ test("a student's latest sessions are facts the page can show, and nothing else 
       },
       // What is not one of the platform's values is left out, and counts that are not counts are none.
       { day: "2026-11-23T20:00:00Z", minutes: null, kind: null, subject: null, skills: [], tried: 0, breaks: 0, ending: null },
-      // A session shorter than a minute is one minute; more right than tried is no count at all.
-      { day: "2026-11-22T20:00:00Z", minutes: 1, kind: null, subject: null, skills: [], tried: 0, breaks: 0, ending: "idle" },
+      // A session shorter than a minute is one minute; more right than tried is no count at all. One of the team's experiments says so.
+      { day: "2026-11-22T20:00:00Z", minutes: 1, kind: "experiment", subject: null, skills: [], tried: 0, breaks: 0, ending: "idle" },
     ],
   });
   // A start that is not a date is not shown; three at most.
@@ -790,6 +790,18 @@ test("a page set to the engine asks for it on an ordinary family session", async
     child_id: LIAM,
     objective: { kind: "homework", subject: "matematica", topic: "fracciones", due: null },
     engine: true,
+  });
+});
+
+test("an experiment is asked for by its own name, never with the engine or an objective", async () => {
+  const objective = { kind: "explore", subject: "matematica", topic: null, due: null };
+  for (const wrong of [{ experiment: "party" }, { experiment: "teach", objective }, { experiment: "teach", language: "en" }]) {
+    assert.equal((await post("session", { student_id: LIAM, language: "es", ...wrong })).status, 400);
+  }
+  assert.equal(seen.length, 0);
+  await post("session", { student_id: LIAM, language: "es", experiment: "teach" });
+  assert.deepEqual(seen.at(-1)?.body, {
+    audience: "child", progressive_board: true, language: "es", child_id: LIAM, experiment: "teach",
   });
 });
 

@@ -1,0 +1,59 @@
+"""The scripts the team tries (``experiments.py``): their words, and what the
+tutor leaves out of a session that runs one."""
+
+import re
+
+import pytest
+from test_tutor import ALLOW, ScriptedGates, Session, enter, hear, model_reads, request_for_a_reply
+
+from aule_agent import visuals
+from aule_agent.experiments import EXPERIMENTS, experiment_of
+from aule_agent.tutor import Tutor
+
+
+@pytest.mark.parametrize("name", EXPERIMENTS)
+async def test_an_experiment_opens_with_its_words_and_holds_the_model_to_its_rules(name):
+    experiment = EXPERIMENTS[name]
+    tutor = Tutor(
+        language="es", gates=ScriptedGates(ALLOW, ALLOW), context="PLAN", experiment=experiment
+    )
+    session = Session()
+
+    await enter(tutor, session)
+    assert [said[0] for said in session.said] == [experiment.opening]
+    assert await hear(tutor, session, "no, es al revés")
+
+    told = model_reads(await request_for_a_reply(tutor, session))
+    assert experiment.rules in told
+    assert "PLAN" not in told
+    assert "Peruvian Spanish" in told
+    assert [tool.id for tool in tutor.tools] == ["end_session"]
+    assert not await tutor.show_work()
+
+
+@pytest.mark.parametrize("name", EXPERIMENTS)
+def test_an_opening_says_it_is_an_ai_and_asks_one_thing(name):
+    opening = EXPERIMENTS[name].opening
+    assert "inteligencia artificial" in opening
+    assert opening.endswith("?") and opening.count("?") == (2 if name == "call" else 1)
+    assert not re.search(r"\d", opening)
+
+
+@pytest.mark.parametrize("name", EXPERIMENTS)
+def test_a_card_can_be_drawn_and_asks_for_no_tap(name):
+    card = EXPERIMENTS[name].card
+    assert visuals.problems(card) == []
+    assert not {"options", "respond", "answer"} & set(card)
+
+
+def test_every_mistake_of_the_game_comes_with_its_truth():
+    rules = EXPERIMENTS["teach"].rules
+    assert rules.count("Truth:") == 3
+
+
+def test_a_name_the_agent_does_not_know_opens_no_ordinary_lesson():
+    assert experiment_of(None) is None
+    with pytest.raises(ValueError):
+        experiment_of("party")
+    with pytest.raises(ValueError):
+        experiment_of(["teach"])

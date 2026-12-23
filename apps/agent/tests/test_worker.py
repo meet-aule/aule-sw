@@ -16,6 +16,7 @@ from livekit.agents import AgentSession, llm
 
 from aule_agent import homework_states, worker
 from aule_agent.config import Settings, build_commit
+from aule_agent.experiments import EXPERIMENTS
 from aule_agent.greetings import greeting
 from aule_agent.homework import Course
 from aule_agent.homework_sheet import Reading, turn_of
@@ -930,6 +931,48 @@ async def test_an_engine_session_reads_homework_photos_when_the_platform_sends_i
         for cleanup in shutdown:
             await cleanup()
     assert all(reader.closed for reader in readers)
+
+
+async def test_an_experiment_keeps_its_card_on_the_board_and_looks_at_no_picture(monkeypatch):
+    events, sessions, shutdown = [], [], []
+    for name, value in {**ENV, "AULE_PLATFORM_URL": "http://platform"}.items():
+        monkeypatch.setenv(name, value)
+
+    def linked_platform(linked, **options):
+        return Platform(linked, Answers(events, {"instructions": ""}), **options)
+
+    async def admit(ctx, settings, who, language, platform, observer=None):
+        await platform.start()
+        return Gates(), ""
+
+    provider = SimpleNamespace(on=lambda event, callback: None)
+    monkeypatch.setattr(worker, "admit", admit)
+    monkeypatch.setattr(worker, "Platform", linked_platform)
+    monkeypatch.setattr(worker, "AgentSession", started(sessions))
+    monkeypatch.setattr(worker, "build_llm", lambda settings: provider)
+    monkeypatch.setattr(worker, "build_tts", lambda settings, language: provider)
+    room = Room()
+    dispatch = {"platform_token": "t", "language": "es", "experiment": "family"}
+    ctx = SimpleNamespace(
+        job=SimpleNamespace(metadata=json.dumps(dispatch), room=SimpleNamespace(name=room.name)),
+        room=room,
+        proc=SimpleNamespace(userdata={"vad": "vad"}),
+        add_shutdown_callback=shutdown.append,
+    )
+
+    await worker.entrypoint(ctx)
+    try:
+        (session,) = sessions
+        assert session.start_options["agent"]._experiment is EXPERIMENTS["family"]
+        assert set(room.local_participant.rpcs) == {"client_link"}
+        assert room.local_participant.attributes == {
+            "aule.photos": "none",
+            "aule.card": json.dumps(EXPERIMENTS["family"].card, ensure_ascii=False),
+            "aule.version": build_commit(),
+        }
+    finally:
+        for cleanup in shutdown:
+            await cleanup()
 
 
 async def test_a_screen_asks_about_a_photo_of_the_homework_and_is_told_alone(monkeypatch):

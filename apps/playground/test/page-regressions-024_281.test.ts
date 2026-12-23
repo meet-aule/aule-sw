@@ -36,7 +36,7 @@ test("the microphone stays closed until the tutor is in the session and ready, t
     tutorReady: false, manualTurns: false, talking: false, connectionLost: false, wanted: { mic: true },
     microphoneOpening: null,
     room: { localParticipant: { setMicrophoneEnabled: (on: boolean) => mic.push(on) } },
-    setTutorState() {}, usePhotos() {}, showTutorBuild() {}, showTalk() {}, showCamera() {}, tutorArrived() {},
+    setTutorState() {}, usePhotos() {}, keepCard() {}, showTutorBuild() {}, showTalk() {}, showCamera() {}, tutorArrived() {},
   };
   const { watchTutor, syncMicrophone }: {
     watchTutor(tutor: { kind: number; identity: string; attributes: Record<string, string> }): void;

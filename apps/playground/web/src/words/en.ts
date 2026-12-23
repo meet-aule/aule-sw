@@ -400,6 +400,19 @@ export default {
     account_failed: "Your account could not be read. Reload the page.",
   },
 
+  // The team's experiments, under the students on the home (FIGMA.md D75).
+  experiments: {
+    title: "Experiments",
+    note: "Only the team sees these. They change nothing Aule knows of the student and write no summary.",
+    who: "Who with?",
+    teach: "Teach Aule",
+    teach_what: "Aule gets fractions wrong and the student corrects it. In Spanish, from 4th grade.",
+    family: "The Sunday problem",
+    family_what: "One problem for the whole family, around one microphone. In Spanish.",
+    call: "Like a phone call",
+    call_what: "Help with schoolwork by voice alone. A trial on the page, not a real call. In Spanish.",
+  },
+
   account: {
     summary: "My account",
     data: "My data",
@@ -569,6 +582,7 @@ export default {
     exam_review_any: "Going over a test",
     explore: "Something new in {subject}",
     explore_any: "Something new",
+    experiment_any: "Experiment",
     chosen_by_aule: "Aule chose the topic",
     exercises_one: "{n} exercise",
     exercises_other: "{n} exercises",

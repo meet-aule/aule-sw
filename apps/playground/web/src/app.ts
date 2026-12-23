@@ -217,6 +217,10 @@ let connectionLost = false;
 let tutorVoiceCame = false;
 // Whether the tutor looks at a photo the child chose («Subir una foto»).
 let uploads = false;
+// The tutor said it looks at no picture (a first meeting, an experiment): no camera is offered.
+let noPictures = false;
+// The card of a session on a script, as its tutor sent it (keepCard).
+let cardKept = "";
 // Whether the tutor reads a photo of the homework into a sheet the student approves (D59,
 // homework-photo.ts): then «Cámara» offers this device's camera or the family's phone.
 let homeworkReady = false;
@@ -2027,6 +2031,21 @@ function displayVisual(visual: Visual) {
   draw(visual);
 }
 
+/**
+ * What the board holds all through a session on a script (an experiment), whose
+ * tutor draws nothing. It is said in the tutor's attributes, not sent once as a
+ * drawing is, so a page that reloads has it back.
+ */
+function keepCard(card = "") {
+  if (!card || card === cardKept) return;
+  cardKept = card;
+  try {
+    displayVisual(JSON.parse(card));
+  } catch {
+    // As in onVisual: what this page cannot draw is skipped; the voice carries on.
+  }
+}
+
 function watchTutor(participant: Participant) {
   if (participant.kind !== ParticipantKind.AGENT) return;
   clearTimeout(tutorTimer);
@@ -2037,7 +2056,9 @@ function watchTutor(participant: Participant) {
   const state = participant.attributes[AGENT_STATE] ?? "initializing";
   setTutorState(state);
   // A tutor that looks at a photo the child chose says so (contracts/photo).
-  usePhotos(participant.attributes[SHOW_WORK] === "rpc", participant.attributes["aule.photos"] === "stream");
+  const pictures = participant.attributes["aule.photos"];
+  usePhotos(participant.attributes[SHOW_WORK] === "rpc", pictures === "stream", pictures === "none");
+  keepCard(participant.attributes["aule.card"]);
   const readsHomework = participant.attributes[HOMEWORK_ATTRIBUTE] === "1";
   if (homeworkReady !== readsHomework) {
     homeworkReady = readsHomework;
@@ -2389,7 +2410,7 @@ function showCamera() {
   $("camera-view").hidden = !shown;
   showStage();
   const busy = handoff.active || handoff.changing;
-  $("cam").hidden = !tutorReady || aiming || busy;
+  $("cam").hidden = noPictures || !tutorReady || aiming || busy;
   $("upload").hidden = !uploads || !tutorReady || aiming || busy;
   writeWords($("upload-words"), "upload_photo");
   $("upload").disabled = showing;
@@ -2415,9 +2436,10 @@ function showCamera() {
 // of its start-up, and until then every tutor looks like one that takes none.
 // It goes on when the child asks: «Mostrar mi tarea», or, with a tutor that
 // takes no pictures, the session's «Cámara» once the tutor is in.
-function usePhotos(on: boolean, uploading = false) {
+function usePhotos(on: boolean, uploading = false, none = false) {
   uploads = uploading;
-  if (!room || on === photos) return;
+  if (!room || (on === photos && none === noPictures)) return;
+  noPictures = none;
   photos = on;
   if (on && !showing) room.localParticipant.setCameraEnabled(false).then(showCamera, showCamera);
   else showCamera();
@@ -3609,6 +3631,8 @@ function teardown({ quiet = false } = {}) {
   tutorLate = false;
   photos = false;
   uploads = false;
+  noPictures = false;
+  cardKept = "";
   showing = false;
   // A camera the child was pointing goes off with the session, and one «Listo»
   // published goes with the room.

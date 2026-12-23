@@ -15,10 +15,10 @@ async function openLinks(page: Page) {
   if (page.viewportSize()!.width < 720) await page.locator("#family-toggle").click();
 }
 
-async function signedIn(page: Page, { team = false, notice = false } = {}) {
+async function signedIn(page: Page, { team = false, notice = false, students = family.students } = {}) {
   let out = false;
   await page.route("**/api/account", (route) => route.fulfill({
-    json: out ? { signed_in: false, google_client_id: null, providers: ["email"] } : { ...family, team },
+    json: out ? { signed_in: false, google_client_id: null, providers: ["email"] } : { ...family, team, students },
   }));
   await page.route("**/api/signout", (route) => {
     out = true;
@@ -750,4 +750,22 @@ test("student settings open the rapport hand-off and ask before erasing learning
     { student_id: "synthetic", forget: false },
     { student_id: "synthetic", forget: true },
   ]);
+});
+
+test("the team's experiments go straight to the lobby, and no other family sees them", async ({ page }) => {
+  await signedIn(page);
+  await page.goto("./?lang=es");
+  await expect(page.locator("[data-student]")).toBeVisible();
+  await expect(page.locator(".experiments")).toHaveCount(0);
+
+  await signedIn(page, { team: true });
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Experimentos" })).toBeVisible();
+  // Under the students, and above them where they are too many to scroll past.
+  await expect(page.locator("#student-list + .experiments")).toBeVisible();
+  await signedIn(page, { team: true, students: Array.from({ length: 13 }, (_, n) => ({ ...family.students[0]!, id: `synthetic-${n}` })) });
+  await page.reload();
+  await expect(page.locator(".experiments + #student-list")).toBeVisible();
+  await page.getByRole("button", { name: /Enséñale a Aule/ }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-screen", "a05");
 });

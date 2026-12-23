@@ -1,6 +1,7 @@
 // The playground's HTTP server: a static page and one endpoint that trades the
 // access code for a room token. Reload tickets keep only encrypted room routing.
 
+import { EXPERIMENTS } from "../web/src/contracts/student.ts";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { createRequire } from "node:module";
 import { setTimeout as delay } from "node:timers/promises";
@@ -779,6 +780,10 @@ export function createPlayground(
     if (practicing && (body.language !== language || !matchesPractice(teachingContent, body.practice, language, objective))) {
       return json(response, 400, { error: "bad_request" });
     }
+    const experiment = EXPERIMENTS.find((id) => id === body.experiment);
+    if (body.experiment !== undefined && (!experiment || objective || practicing || language !== "es")) {
+      return json(response, 400, { error: "bad_request" });
+    }
     let countedToday = false;
     try {
       const previous = recoveryTicket(request);
@@ -801,7 +806,7 @@ export function createPlayground(
         }
       }
       const speech = sessionSpeech(language, request.headers["x-aule-speech-locale"], body.tutor_mascot);
-      const started = await startSession(settings, token, id, speech, objective, practicing);
+      const started = await startSession(settings, token, id, speech, objective, practicing, experiment);
       const ticket = recoveries.remember(token, id, started, countedToday);
       response.setHeader("Set-Cookie", recoveryCookie(ticket, settings.basePath, started.expiresInSeconds + STATUS_GRACE_SECONDS));
       return json(response, 200, started);

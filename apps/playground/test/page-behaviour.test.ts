@@ -1034,7 +1034,7 @@ test("a tile on A04 («No lo sé» among them) is an answer, and a platform that
 });
 
 test("a first run is a session started straight after making a child, or a trial with no session yet", () => {
-  const state = { confirmed: false, getAccount: (): { plan: Plan | null } => ({ plan: null }) };
+  const state = { confirmed: false, request: null as { experiment?: string } | null, getAccount: (): { plan: Plan | null } => ({ plan: null }) };
   const { firstRun } = runInNewContext(`${functionSource(home, "firstRun")}\n({ firstRun })`, state);
   assert.equal(firstRun(), false);
   state.getAccount = () => ({ plan: { plan: "trial" } });
@@ -1046,6 +1046,9 @@ test("a first run is a session started straight after making a child, or a trial
   assert.equal(firstRun(), false);
   state.confirmed = true;
   assert.equal(firstRun(), true);
+  // A first run's words promise the family a summary, and an experiment writes none.
+  state.request = { experiment: "teach" };
+  assert.equal(firstRun(), false);
 });
 
 // --- The entry ------------------------------------------------------------------------------

@@ -147,7 +147,7 @@ function sessionPage(answers: Recovery[]) {
     ParticipantKind: { AGENT: 4 }, clearTimeout, tutorTimer: null, tutorIdentity: "agent-1", tutorCame: true,
     progressiveBoard: null, BOARD_RPC: "board", AGENT_STATE: "state", SHOW_WORK: "photos", HOMEWORK_ATTRIBUTE: "aule.homework", homeworkReady: false, TURNS: "turns",
     manualTurns: false, tutorReady: true, talking: false,
-    usePhotos() {}, showTutorBuild() {}, showTalk() {}, showCamera() {}, syncMicrophone() {}, tutorArrived() {},
+    usePhotos() {}, keepCard() {}, showTutorBuild() {}, showTalk() {}, showCamera() {}, syncMicrophone() {}, tutorArrived() {},
   };
   const actions: {
     tutorGone: TutorGone<Recovery>;

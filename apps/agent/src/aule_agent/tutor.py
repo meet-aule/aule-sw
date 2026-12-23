@@ -73,6 +73,7 @@ from . import (
     right_answer,
     visuals,
 )
+from .experiments import Experiment
 from .family import Family, care_notes
 from .family import notes as family_notes
 from .greetings import greeting as written_greeting
@@ -1331,6 +1332,7 @@ class Tutor(Agent):
         board_exchange: board.Exchange | None = None,
         right: Right | None = None,
         not_yet: NotYet | None = None,
+        experiment: Experiment | None = None,
     ) -> None:
         # `context` is what the platform knows about this student and the
         # supervisor's plan for the session; empty when there is no platform.
@@ -1360,6 +1362,15 @@ class Tutor(Agent):
             camera = board_exchange = reader = homework_model = checker = None
             right = not_yet = None
             context, persona = "", None
+        # `experiment` is a script of the team's (experiments.py): its own rules
+        # and first words, in place of the lesson's, its tools and its context.
+        if experiment is not None:
+            if engine is not None or first_session:
+                raise ValueError("an experiment runs without the engine")
+            camera = board_exchange = reader = homework_model = checker = None
+            show = offer = right = not_yet = None
+            context, persona = "", None
+        self._experiment = experiment
         self._first_session = first_session
         persona = persona or Persona()
         # The checker hears one thing at a time. LiveKit runs the calls of one
@@ -1393,10 +1404,10 @@ class Tutor(Agent):
 
         # Only the script can use screen callbacks in an interview. Do not
         # construct lesson tools, a drill or a teaching prompt for it.
-        self._rules = ""
+        self._rules = experiment.rules if experiment is not None else ""
         self._drill: drill.Drill | None = None
         tools: list[llm.Tool] = []
-        if not first_session:
+        if not first_session and experiment is None:
             self._rules, tools, self._drill = self._teaching_tools(
                 gates, language, show, offer, checker, breaks
             )
@@ -2851,6 +2862,11 @@ class Tutor(Agent):
                 return
             self._voice_the_lines_ahead()
             return
+        if self._experiment is not None:
+            await self.session.say(
+                self._experiment.opening, add_to_chat_ctx=True, allow_interruptions=True
+            )
+            return
         # A written greeting, said at once. It is judged like anything else
         # that is spoken, with a stand-in where the name is (``Gates.for_student``):
         # the platform read the name before it was kept. The one without the
@@ -3227,9 +3243,10 @@ class Tutor(Agent):
         if await self._scripted(words):
             await self._keep(message)
             return None
-        if self._first_session or turn.guidance is not None:
+        if self._first_session or self._experiment is not None or turn.guidance is not None:
             # Only an authorized aside reaches here. No lesson checks can
-            # evaluate the answer or add a tool result to the conversation.
+            # evaluate the answer or add a tool result to the conversation. An
+            # experiment has none: its script says what is right.
             turn.passed = True
             return []
         checked = await self._check_after_the_gates(turn, words)
@@ -3600,7 +3617,11 @@ class Tutor(Agent):
         the reader and never to the tutor's model, and the button is answered
         as soon as the reading has begun (``_look_at_the_homework``). A press
         while one is read is answered and changes nothing."""
-        if self._first_session or (self._camera is None and photo is None):
+        if (
+            self._first_session
+            or self._experiment is not None
+            or (self._camera is None and photo is None)
+        ):
             return False
         if self._reading is not None and not self._reading.is_set():
             return True
@@ -4234,8 +4255,9 @@ class Tutor(Agent):
         if frame is not None and not shown and not (await self._gates.seen(frame)).allowed:
             frame = None
         # In free talk what a reply says is held to the session (``backing``).
+        # An experiment's script may close, and has no board to point to.
         state = None
-        if self._engine is None and turn is self._turn:
+        if self._engine is None and self._experiment is None and turn is self._turn:
             draws = (
                 any(tool.id == "show" for tool in tools)
                 and (model_settings is None or model_settings.tool_choice in (NOT_GIVEN, "auto"))
