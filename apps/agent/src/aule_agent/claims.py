@@ -109,11 +109,16 @@ _GIVING = (
     r"sali[oó]|is|equals|makes|gives))"
 )
 _GIVES = re.compile(rf"\s*{_GIVING}\s*", re.IGNORECASE)
-# What goes on into the next line: a result written under its operation, and an
-# operation cut in two.
-_GIVEN_BELOW = re.compile(rf"\s*{_GIVING}\s*\d", re.IGNORECASE)
+# A line that starts with a number, after a mark of a list or not, says something
+# of its own, but for a result under its "=" ("7 x 8 =", "54, creo", and not "2)
+# 40 x 36" nor "2. Suma") and the second half of an operation cut in two.
+_STARTS_WITH_A_NUMBER = re.compile(r"\s*[-−–*·•]?\s*\d")
 _CUT_AT_RESULT = re.compile(rf"{_GIVING}$", re.IGNORECASE)
+_RESULT_BELOW = re.compile(rf"\s*-?{_NUMBER}(?:\s*[.,;!?…]*\s*|,?\s+[^\W\d][^\d]*)")
 _CUT_AT_SIGN = re.compile(rf"\d\s*(?:[+*×·÷x]|\b(?:{_WORD_SIGN}))$", re.IGNORECASE)
+# These also close a title ("Reto 5:", "3 -"): the line below says its result.
+_CUT_AT_MARK = re.compile(r"\d\s*[-−–:]$")
+_HALF_BELOW = re.compile(rf"\s*{_NUMBER}\s*{_GIVING}", re.IGNORECASE)
 # "1.692" and "1,440" are a thousand and something as often as a decimal.
 _THOUSANDS = re.compile(r"(?<!\d)[1-9]\d{0,2}[.,]\d{3}(?!\d)")
 # Words after a number that make it part of another amount: "5 de 8", "2 mil".
@@ -281,20 +286,18 @@ def _known(item: _Item, text: str, language: str) -> _Item:
 
 
 def _lines_apart(text: str) -> str:
-    """``text``, as long as it was, with nothing going on from one line into
-    the next: not the "5" of "Reto 5" into the "40 x 36" under it. Only a
-    result does, written under its operation, or an operation cut in two."""
-    lines = text.split("\n")
-    apart = lines[0]
-    for above, line in pairwise(lines):
-        end, start = above.rstrip(), line.strip()
-        goes_on = (
-            _GIVEN_BELOW.match(line)
-            or (_CUT_AT_RESULT.search(end) and _NUMBER_ALONE.fullmatch(start))
-            or (_CUT_AT_SIGN.search(end) and start[:1].isdigit())
+    """``text``, as long as it was, with no line's numbers going on into those
+    of the next: not the "5" of "Reto 5" into the "40 x 36" under it."""
+    apart, above = "", ""
+    for line in text.split("\n"):
+        own = _STARTS_WITH_A_NUMBER.match(line) and not (
+            (_CUT_AT_RESULT.search(above) and _RESULT_BELOW.fullmatch(line))
+            or (_CUT_AT_SIGN.search(above) and line.lstrip()[0].isdigit())
+            or (_CUT_AT_MARK.search(above) and _HALF_BELOW.match(line))
         )
-        apart += (" " if goes_on else ";") + line
-    return apart
+        apart += (";" if own else " ") + line
+        above = line.rstrip() or above
+    return apart[1:]
 
 
 def _same(one: _Item, other: _Item) -> bool:
@@ -328,14 +331,17 @@ def _change_of_mind(text: str, start: int) -> int | None:
     return None
 
 
-def _read(text: str, language: str) -> _Read:
+def _read(text: str, language: str, at_hand: Sequence[_Item] = ()) -> _Read:
     text = _lines_apart(text)
     items = tuple(_known(_item(found), text, language) for found in _ITEM.finditer(text))
+    # Two numbers that answer two operations are two answers: "56. Espera, 12".
+    asked_for = {item.value for item in (*at_hand, *items) if item.operation}
     changes = {
         one.start: other
         for one, other in pairwise(items)
         if not one.operation
         and not other.operation
+        and (one.value == other.value or not {one.value, other.value} <= asked_for)
         and _change_of_mind(text, one.end) == other.start
     }
     # "Espera, 12 cajas" is about something else.
@@ -435,12 +441,13 @@ def check(
     written: the exercise the platform has open, whose answer it alone
     judges."""
     words = _lines_apart(words)
-    read = _read(words, language)
-    left_out = answers.value(leave) if leave else None
-    found: list[tuple[int, Fact]] = []
     # What a number on its own most likely answers: the tutor's last question,
     # or an operation of this very turn.
     asked_last = _read(last, language).asked
+    before = [*asked_last, *_at_hand(theirs, tutors, language)]
+    read = _read(words, language, before)
+    left_out = answers.value(leave) if leave else None
+    found: list[tuple[int, Fact]] = []
     near = {item.key for item in (*asked_last, *read.items) if item.operation}
     direct = True
     # An operation written without a result states nothing to verify.
@@ -460,11 +467,7 @@ def check(
             found.append((result.start, Fact(operation.shown, said, right)))
             verified.update((operation.start, result.start))
     seen = {(fact.expression, fact.said) for _, fact in found}
-    at_hand = [
-        *asked_last,
-        *_at_hand(theirs, tutors, language),
-        *(item for item in read.items if item.operation),
-    ]
+    at_hand = [*before, *(item for item in read.items if item.operation)]
     for number in read.alone:
         matches: dict[str, _Item] = {}
         for operation in at_hand:

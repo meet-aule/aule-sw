@@ -514,8 +514,15 @@ def test_a_right_result_they_change_for_another_is_not_told_as_right():
     assert facts("56, no, 54", tutors=[asked], last=asked) == []
     assert facts("54, no, 56", tutors=[asked], last=asked) == [("8 × 7", "56", True)]
     assert facts("8 por 7 son 56, digo, 8 por 7 son 54") == [("8 × 7", "54", False)]
-    # What counts something else takes the place of nothing.
+    # What counts something else takes the place of nothing, nor does what
+    # answers another question.
     assert facts("8 por 7 son 56. Espera, 12 cajas") == [("8 × 7", "56", True)]
+    asked = "¿Cuánto es 8 por 7? ¿Y 3 por 4?"
+    for both in ("8 por 7 son 56. Espera, 12", "56, espera, 12"):
+        assert facts(both, tutors=[asked], last=asked) == [
+            ("8 × 7", "56", True),
+            ("3 × 4", "12", True),
+        ]
     # Changed for the whole part, for a rounding or in words: nothing to tell.
     assert facts("10 entre 3 son 4, no, 3") == facts("10 : 3 = 4, no, 3.33") == []
     assert facts("8 por 7 son 54, no, cincuenta y seis") == []
@@ -571,9 +578,20 @@ def test_each_line_is_read_on_its_own():
     # The number of the next exercise is no result of the one before.
     assert facts("1) 7 x 36 =\n2) 40 x 36 =") == []
     # But for a result under its operation, which is read as its result.
-    for written in ("7 x 36\n= 250", "7 x 36 =\n250", "7 por 36 son\n250", "7 x\n36 = 250"):
+    for written in (
+        "7 x 36\n= 250",
+        "7 x 36 =\n250",
+        "7 x 36 =\n250, creo.",
+        "7 x 36\n\n=\n250",
+        "7 por 36 son\n250",
+        "7 x\n36 = 250",
+        "7\nx 36\n= 250",
+    ):
         assert facts(written) == [("7 × 36", "250", False)]
-    assert facts("252", tutors=["7 x 36\n= 252"], last="7 x 36\n= 252") == []
+    assert facts("12 -\n5 = 7") == [("12 − 5", "7", True)]
+    assert facts("Reto 5:\n40 x 36 = 1440") == [("40 × 36", "1440", True)]
+    for solved in ("7 x 36\n= 252", "7 x 36 =\n\n252"):
+        assert facts("252", tutors=[solved], last=solved) == []
 
 
 def test_a_result_the_tutor_stated_itself_is_not_an_operation_left_open():

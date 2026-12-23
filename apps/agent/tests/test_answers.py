@@ -494,12 +494,25 @@ def test_the_numbers_said_in_one_word_are_listed_without_the_articles():
         ("What is 7 times 8: can you work it out?", "en", "7 × 8"),
         ("¿Cuánto es 7 por 8 si vas de siete en siete, siete, catorce...?", "es", "7 × 8"),
         ("Dime: ¿probamos con 7 por 8?", "es", None),
+        ("¿Probamos con esta: 7 por 8?", "es", None),
+        ("Shall we try this one: 7 times 8?", "en", None),
         ("Si un cuarto más un cuarto da dos octavos, ¿eso es menos que un medio?", "es", None),
         ("Ahora creo que un medio más un cuarto son dos sextos, ¿no?", "es", None),
         # The same one said in another way.
         ("¿Cuánto es 7 por 8, o sea, 8 por 7?", "es", "7 × 8"),
         ("What is 3 times 4, that is, 4 plus 4 plus 4?", "en", "3 × 4"),
+        # How to work it out, and what it leads to.
         ("¿Cuánto es 7 por 8 si a 49 le sumas 7 más?", "es", "7 × 8"),
+        ("¿Cuánto es 25 + 17 si primero haces 25 + 10?", "es", "25 + 17"),
+        ("What is 25 plus 17 if you first do 25 plus 10?", "en", "25 + 17"),
+        ("¿Cuánto es 7 por 8, y por cuál empiezas?", "es", "7 × 8"),
+        ("¿Cuánto es 7 por 8 si eso lo multiplicas por 2?", "es", None),
+        # A remark before it, and a question of one word after it.
+        ("Ya llevas 12 aciertos... ¿cuánto es 7 más 5?", "es", "7 + 5"),
+        ("Resuelve 7 por 8. ¿Resultado?", "es", "7 × 8"),
+        ("Resuelve 7 por 8. ¿Listo?", "es", None),
+        ("Calculó 712 − 295 y le salió 517. ¿Su resultado es razonable?", "es", None),
+        ("¿Qué le quitas a ese resultado para tener 9 veces 7?", "es", None),
         # Two of them, or one of its own on what was said before.
         ("¿Cuál es mayor, 7 por 8 o 6 por 9?", "es", None),
         ("¿Cuánto es la mitad de la mitad de 120?", "es", None),

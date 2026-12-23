@@ -830,8 +830,10 @@ _ASKED_SIGNS = {
     },
     "en": {"plus": "+", "minus": "-", "times": "×", "multiplied": "×", "divided": "÷"},
 }
-# "Por favor", "por ejemplo": no operation.
-_AFTER_ANOTHER_POR = frozenset("ahora cierto ejemplo eso favor fin lo que supuesto".split())
+# "Por favor", "por ejemplo", "por cuál empiezas": no operation.
+_AFTER_ANOTHER_POR = frozenset(
+    "ahora cierto cual donde ejemplo eso favor fin lo que quien supuesto".split()
+)
 _ASKED_SYMBOLS = {"+": "+", "-": "-", "*": "×", "x": "×", ":": "÷"}
 _SIGNS_READ = frozenset("+-×÷")
 # "La mitad de 12", "three quarters of 8": a part of a number multiplies it.
@@ -845,6 +847,7 @@ _ASKED_PIECE = re.compile(
 )
 _LEADS_TO_A_QUESTION = re.compile(r".*(?:¿|(?<=\S):\s)", re.DOTALL)
 _POINT_WITHIN = re.compile(r"(?<=[0-9])\.(?=[0-9])")
+_DOTS_BEFORE_THE_MARK = re.compile(r"\.{2,}(?=\s*\?)")
 # What makes a number another one, or groups them: the computation read in that
 # sentence is not the one asked ("el doble de 7 más 3", "(3 + 5) × 2", "3 + 2²").
 _CHANGES_A_NUMBER = frozenset(
@@ -868,8 +871,11 @@ _SENTENCES_BEFORE = re.compile(r"[^.!?¡¿:]+")
 # question itself: before it, "da" gives a result.
 _ASKS = frozenset("cuanto cuanta cuantos cuantas cual what whats how".split())
 _ASKS_AN_AMOUNT = _ASKS | {"da", "makes"}
+_RESULT = frozenset("resultado respuesta result answer".split())
 _UNKNOWN = _ASKS | frozenset("que un una algo otro otra some a x equis n".split())
 _HOW_MANY = frozenset("cuantos cuantas many".split())
+_ASIDE = frozenset("si if cuando when usando using contando counting sabiendo knowing".split())
+_ON_ITS_RESULT = frozenset("eso esto lo le resultado it that this result".split())
 _MORE = frozenset("+ - more less fewer".split())
 # "Dividido entre", "multiplied by": the second word adds nothing.
 _SECOND_WORD = frozenset({"entre", "por", "by"})
@@ -889,7 +895,7 @@ def asked_computation(reply: str, language: str) -> str | None:
     asks ("4,20 por 5", "-3 + 5"), and when it asks an operation of its own on
     what was said before ("¿Y eso por 2?", "¿Cuántos más?")."""
     # Neither "4.20" nor "siete, catorce...?" ends a sentence at its point.
-    reply = _POINT_WITHIN.sub(",", reply).replace("...", "…")
+    reply = _DOTS_BEFORE_THE_MARK.sub("…", _POINT_WITHIN.sub(",", reply))
     found = list(_ASKED_QUESTION.finditer(reply))
     if not found:
         return None
@@ -899,8 +905,15 @@ def asked_computation(reply: str, language: str) -> str | None:
     lead = leads.group() if leads else ""
     led = _asked_pieces(lead, language)
     asks = _asked_pieces(sentence[len(lead) :], language)
-    plain = [piece for piece in asks if isinstance(piece, str) and piece not in _SIGNS_READ]
-    amount = not _ASKS_AN_AMOUNT.isdisjoint(plain)
+    # Every word of the question counts, before a colon too: "¿Probamos con
+    # esta: 7 por 8?" proposes it.
+    plain = [
+        piece
+        for piece in _asked_pieces(sentence[sentence.rfind("¿") + 1 :], language)
+        if isinstance(piece, str) and piece not in _SIGNS_READ
+    ]
+    # "¿Resultado?" asks for it, and "¿Su resultado es razonable?" does not.
+    amount = not _ASKS_AN_AMOUNT.isdisjoint(plain) or (len(plain) == 1 and plain[0] in _RESULT)
     # "What is 7 times 8: do you know?", and not "Un medio más un cuarto da dos
     # sextos, ¿no?".
     led_to = amount or not _ASKS.isdisjoint(led)
@@ -963,6 +976,11 @@ def _named(pieces: list[Fraction | str]) -> tuple[str, list[Fraction]] | None:
     for first, last in reversed(others):
         if value(_written(pieces[first:last])) in (value(expression), *pieces[last:]):
             del rest[first - end : last - end]
+    # "Si primero haces 25 más 10" is a way to work it out, and "si eso lo
+    # multiplicas por 2" is one more step.
+    aside = next((at for at, piece in enumerate(rest) if piece in _ASIDE), len(rest))
+    if _ON_ITS_RESULT.isdisjoint(rest[aside:]):
+        del rest[aside:]
     if _operates(pieces[:start]) or _operates_on(rest):
         return None
     return expression, [one for one in pieces[start:end] if isinstance(one, Fraction)]
