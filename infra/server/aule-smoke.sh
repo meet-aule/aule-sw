@@ -17,6 +17,7 @@ set -u
 
 KEPT=${AULE_SMOKE_NAME:-Mati}
 REFUSED=${1:-}
+ETC=${AULE_SMOKE_ETC:-/etc/aule}
 failed=0
 deadline=$((SECONDS + ${AULE_SMOKE_WAIT:-60}))
 
@@ -141,6 +142,11 @@ check "worker on the platform's image" same_image
 check "session page" answers http://127.0.0.1:8090/session/healthz
 check "team console" answers http://127.0.0.1:8092/healthz
 check "tutor (voice agent)" tutor
+# The one the platform asks for once its file is there (README.md: The tutor on LiveKit): up, with
+# its way to the platform open, and at the commit of the slot that runs here.
+if [ -e "$ETC/tutor-cloud.env" ]; then
+  check "tutor on LiveKit" "$ETC/aule-tutor-cloud.sh" status --same
+fi
 # No default: an address the platform does not use would pass or fail for nothing.
 if [ -n "${AULE_LIVEKIT_PROBE_URL:-}" ]; then
   check "LiveKit" answers "$AULE_LIVEKIT_PROBE_URL"

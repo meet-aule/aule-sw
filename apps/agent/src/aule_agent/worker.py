@@ -55,6 +55,7 @@ from .config import (
 )
 from .dispatch import open_dispatch
 from .events import contracts_dir
+from .experiments import experiment_of
 from .family import checked as checked_family
 from .family import family_of
 from .homework import HomeworkReader
@@ -578,8 +579,10 @@ async def entrypoint(ctx: JobContext) -> None:
         return
     gates, context = admitted
     first_session = bool(platform and platform.first_session)
-    if first_session:
+    experiment = experiment_of(fields.get("experiment")) if linked else None
+    if first_session or experiment is not None:
         progressive_board = False
+    push_to_talk = settings.push_to_talk and not (experiment and experiment.open_microphone)
     camera = Camera(ctx.room)
     photos = Photos(ctx.room)
 
@@ -617,8 +620,9 @@ async def entrypoint(ctx: JobContext) -> None:
     # body wins when it set one (it is read from the database). The family note
     # is moderated once here and dropped if it is unsafe or the gate is down, so
     # it never reaches the model unchecked.
-    persona = Persona() if first_session else persona_of(metadata)
-    if not first_session and platform and platform.persona is not None:
+    own_words = first_session or experiment is not None
+    persona = Persona() if own_words else persona_of(metadata)
+    if not own_words and platform and platform.persona is not None:
         persona = platform.persona
     if persona.note and not (gates.checks_spoken and (await gates.spoken(persona.note)).allowed):
         persona = replace(persona, note=None)
@@ -668,7 +672,9 @@ async def entrypoint(ctx: JobContext) -> None:
     practice_help = None
     # A short, optional practice segment in a regular session can release
     # the room mid-turn. Keep its ordinary tools ready for that handoff.
-    teaching = bool(platform and (not platform.scripted or platform.practicing))
+    teaching = bool(
+        platform and experiment is None and (not platform.scripted or platform.practicing)
+    )
     if teaching:
         if platform and settings.jev_intent and settings.typesafe_api_key:
             practice_help = PracticeHelp(settings.typesafe_api_key, platform.student_name)
@@ -697,6 +703,7 @@ async def entrypoint(ctx: JobContext) -> None:
         session_number=platform.session_number if platform else None,
         session_zero=bool(platform and platform.session_zero),
         first_session=first_session,
+        experiment=experiment,
         # With the session engine the answers are its own to check, and the
         # model gets no tools to pose or check an exercise by itself.
         checker=platform if teaching else None,
@@ -741,7 +748,7 @@ async def entrypoint(ctx: JobContext) -> None:
         vad=ctx.proc.userdata["vad"],
         # Push-to-talk: the talk button commits each turn (see ``push_to_talk``
         # below), so the VAD must not end a turn on its own.
-        turn_handling=PUSH_TO_TALK_TURNS if settings.push_to_talk else TURNS,
+        turn_handling=PUSH_TO_TALK_TURNS if push_to_talk else TURNS,
         stt_context_options=HEARING_CONTEXT,
     )
     session.on(
@@ -948,7 +955,7 @@ async def entrypoint(ctx: JobContext) -> None:
         for task in [*tasks, *asides]:
             task.cancel()
         await asyncio.gather(*tasks, *asides, return_exceptions=True)
-        if not first_session:
+        if not own_words:
             camera.stop()
             photos.stop()
         if readings is not None:
@@ -1016,11 +1023,15 @@ async def entrypoint(ctx: JobContext) -> None:
     ctx.add_shutdown_callback(cleanup_then_last_events)
 
     audio_input = room_io.AudioInputOptions()
-    if settings.krisp_noise_cancellation:
-        # Importing the plugin loads its native library into this process.
+    # Importing a plugin loads its native library into this process.
+    if settings.krisp == "noise":
         from livekit.plugins import noise_cancellation
 
         audio_input.noise_cancellation = noise_cancellation.NC()
+    elif settings.krisp == "voices":
+        from livekit.plugins import krisp
+
+        audio_input.noise_cancellation = krisp.voice_isolation()
 
     await session.start(
         agent=tutor,
@@ -1081,7 +1092,10 @@ async def entrypoint(ctx: JobContext) -> None:
         return "ok"
 
     capabilities = {"aule.version": build_commit()}
-    if not first_session:
+    if own_words:
+        # Nobody looks at a picture here: the page offers no camera and no photo.
+        capabilities["aule.photos"] = "none"
+    else:
         camera.start()
         photos.start()
         # Warm the teaching prompt only for sessions that can use it.
@@ -1090,6 +1104,9 @@ async def entrypoint(ctx: JobContext) -> None:
         ctx.room.local_participant.register_rpc_method("show_photo", show_photo)
         ctx.room.local_participant.register_rpc_method("answered", answered)
         capabilities.update({"aule.show_work": "rpc", "aule.photos": "stream"})
+    if experiment is not None:
+        # An attribute and not a drawing sent once: a page that reloads has it back.
+        capabilities["aule.card"] = json.dumps(experiment.card, ensure_ascii=False)
     if readings is not None:
 
         async def homework(data: rtc.RpcInvocationData) -> str:
@@ -1126,7 +1143,7 @@ async def entrypoint(ctx: JobContext) -> None:
 
         ctx.room.local_participant.register_rpc_method(board_answers.RPC, board_answer)
         await ctx.room.local_participant.set_attributes({board.RPC: "1"})
-    if settings.push_to_talk:
+    if push_to_talk:
         await enable_push_to_talk(
             ctx,
             session,

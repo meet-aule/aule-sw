@@ -4,7 +4,7 @@
 // Cloudflare Tunnel that runs on it (the ORIGIN binding), and no other way.
 import deepgramRegions from "../../../contracts/speech/deepgram-regions.json" with { type: "json" };
 
-import type { FetchBinding, RateLimitBinding } from "./bindings.ts";
+import type { AfterAnswer, FetchBinding, RateLimitBinding } from "./bindings.ts";
 
 interface Env {
   ORIGIN?: FetchBinding;
@@ -26,7 +26,7 @@ for (const [locale, countries] of Object.entries(deepgramRegions)) {
 const INSIDE = "http://127.0.0.1:8090";
 
 export default {
-  async fetch(request: RegionalRequest, env: Env) {
+  async fetch(request: RegionalRequest, env: Env, after?: AfterAnswer) {
     const url = new URL(request.url);
     // The playground folds repeated slashes before matching the mobile API.
     const path = url.pathname.replace(/\/{2,}/g, "/");
@@ -41,16 +41,18 @@ export default {
     }
     // A client that asks for sign-in codes, or tries them, too fast is told so here.
     const refused = await signInRefusal(request, path, mobile, env);
-    return withTransportSecurity(refused ?? (await (mobile ? mobileApi(request, url, path, env) : page(request, url, path, env))));
+    return withTransportSecurity(refused ?? (await (mobile ? mobileApi(request, url, path, env) : page(request, url, path, env, after))));
   },
 };
 
-async function page(request: RegionalRequest, url: URL, path: string, env: Env) {
+async function page(request: RegionalRequest, url: URL, path: string, env: Env, after?: AfterAnswer) {
   if (url.pathname === "/" || url.pathname === "") {
     return new Response(null, { status: 302, headers: { Location: new URL(`/session/${url.search}`, url).toString() } });
   }
   // A Worker with no way to the server (deployed without its binding) says so itself.
   if (!env.ORIGIN) return Response.json({ error: "unavailable" }, { status: 503, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+  const kept = after && keptAsset(request, url);
+  if (kept) return nearby(kept, url, env.ORIGIN, after);
   // The incoming request's headers cannot be changed; a copy can.
   const headers = new Headers(request.headers);
   headers.delete("X-Aule-Mobile-Origin");
@@ -68,6 +70,32 @@ async function page(request: RegionalRequest, url: URL, path: string, env: Env) 
   else headers.delete("X-Aule-Client-IP");
   stripAnalyticsCookies(headers);
   return toServer(request, url, headers, env.ORIGIN, INSIDE);
+}
+
+// Cloudflare keeps nothing a Worker answers unless the Worker says so. The
+// page's own files (scripts, styles, fonts) carry their content's hash in their
+// address, so one is kept in the Cloudflare location nearest the family instead
+// of crossing to the server each time. Only the exact address the page writes
+// is looked up: any other query goes on to the server and is never kept.
+function keptAsset(request: Request, url: URL) {
+  if (request.method !== "GET" || request.headers.has("range")) return null;
+  if (!url.pathname.startsWith("/session/") || url.pathname.startsWith("/session/api/")) return null;
+  return /^\?v=[0-9a-f]{12}$/.test(url.search) ? url.origin + url.pathname + url.search : null;
+}
+
+// The file as this location keeps it, or from the server, which is asked with
+// nothing of who asks: what is kept is served to everybody. Only what the
+// server calls immutable is kept, so an old hash, a page or an error is not.
+// A cache that fails holds nobody up.
+async function nearby(address: string, url: URL, origin: FetchBinding, after: AfterAnswer) {
+  // Workers' own cache, which the web's types do not know.
+  const cache = (globalThis.caches as unknown as { default: Cache }).default;
+  const hit = await cache.match(address).catch(() => undefined);
+  if (hit) return hit;
+  const answer = await toServer(new Request(address), url, new Headers(), origin, INSIDE);
+  const keep = answer.status === 200 && !answer.headers.has("set-cookie") && answer.headers.get("cache-control")?.includes("immutable");
+  if (keep) after.waitUntil(cache.put(address, answer.clone()).catch(() => {}));
+  return answer;
 }
 
 // How a request goes on to the server, and its answer comes back, never

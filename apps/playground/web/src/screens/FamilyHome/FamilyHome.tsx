@@ -5,6 +5,7 @@ import { planLine } from "../../steps.ts";
 import { useStore } from "../../store.ts";
 import { familyHome } from "./state.ts";
 import { StudentRow } from "./StudentRow.tsx";
+import { Experiments } from "./Experiments.tsx";
 import { useLanguage, useT } from "../../hooks.ts";
 
 // The same two-pixel steps as the small card drawings, kept in the greeting's ink.
@@ -43,6 +44,9 @@ export function FamilyHome() {
   const title = home.signedIn && empty ? "home.first"
     : !plan.open && home.heading?.key !== "recovery.resume_title" ? "home.students"
     : home.heading?.key ?? "home.title";
+  // An account the team tests with has students by the hundred, and nobody would find them below.
+  const many = home.students.length > 12;
+  const experiments = home.team && <Experiments students={home.students.filter(student => (student.language ?? "es") === "es")} open={plan.open} />;
   return (
     <div className="frame">
       <div className="screen-body">
@@ -59,6 +63,7 @@ export function FamilyHome() {
         </div>
         <div className="controls">
           {showNotice && <p className="student-start-notice" id="student-start-notice">{plan.text}</p>}
+          {many && experiments}
           {/* Figma: Fila/Alumno 161:2110, one per student. Under each, web-only and built from it, ul.student-sessions
                lists recent facts. «Ver resúmenes» opens the full summaries on their own screen (D43). */}
           <ul className={styles.studentList} id="student-list" aria-label={t("home.students")} data-i18n-attr="aria-label:home.students">
@@ -73,6 +78,7 @@ export function FamilyHome() {
               </button>
             </li>
           </ul>
+          {!many && experiments}
         </div>
       </div>
     </div>

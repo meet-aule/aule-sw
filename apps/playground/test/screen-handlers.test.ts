@@ -102,7 +102,7 @@ function lobby(options: { permissions?: { query(): never | Promise<never> } } = 
     [
       functionSource(app, "askAgain"),
       statementSource(app, 'document.addEventListener("visibilitychange"'),
-      statementSource(app, "try {", "navigator.permissions"),
+      statementSource(app, "try {", "status.addEventListener"),
       statementSource(app, '$("mic-retry").addEventListener("click"'),
     ].join("\n"),
     state,
@@ -223,6 +223,7 @@ function firstSessions({ students = [] as Kid[], reread = [] as Kid[] | Error, p
     confirmed: false, studyChoice: 0, studied: [] as [string, boolean][], went: [] as [string, unknown][], reads: 0,
     account: { plan, students } as Family,
     screen: "family-care",
+    request: null,
     getAccount: (): Family => state.account,
     setAccount: (account: Family) => { state.account = account; },
     call: async (path: string): Promise<Family> => {

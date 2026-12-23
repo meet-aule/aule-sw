@@ -8,11 +8,11 @@ import type { Maps } from "../web/src/visuals/maps.ts";
 export function readBoardMaps(directory: string): Maps | null {
   const file = join(directory, "maps", "maps.json");
   if (!directory || !existsSync(file)) return null;
-  const { format, maps, places, countries, outlines } = JSON.parse(readFileSync(file, "utf8"));
+  const { format, maps, places, countries, outlines, divisions, physical } = JSON.parse(readFileSync(file, "utf8"));
   // The package's own check reads it whole; this is so that a page never gets half of one.
   if (format !== 1 || !Array.isArray(places) || !Array.isArray(countries) || !maps || !outlines ||
       !Object.values(maps as Maps["maps"]).every((map) => map && map.frame.length === 4 && outlines[map.outline]?.path)) {
     throw new Error("Invalid maps in " + file);
   }
-  return { maps, places, countries, outlines };
+  return { maps, places, countries, outlines, ...(divisions ? { divisions } : {}), ...(physical ? { physical } : {}) };
 }

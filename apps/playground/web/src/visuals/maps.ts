@@ -1,12 +1,16 @@
 // The maps this page has, apart from how they are drawn (map.ts).
 import type { Visual } from "../board-types.ts";
 
+type Division = { es: string; at: [number, number]; room: number; path: string };
+
 /** What the page needs of the content's maps: all but the reviewed routes, which are the tutor's. */
 export type Maps = {
   maps: Partial<Record<Visual<"map">["map"], { es: string; en: string; frame: [number, number, number, number]; outline: string }>>;
   places: { es: string; en: string; at: [number, number] }[];
   countries: [string, string, number, number, number][];
   outlines: Record<string, { grid: number; path: string; highlight?: string }>;
+  divisions?: { grid: number; close: number; departments: (Division & { frame: [number, number, number, number]; outline: string; provinces: Division[] })[] };
+  physical?: { grid: number; relief: { from: number; path: string }[]; lakes: string; rivers: { es: string; at: [number, number]; path: string }[] };
 };
 
 let maps: Maps | null = null;

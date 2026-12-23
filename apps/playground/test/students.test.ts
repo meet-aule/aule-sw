@@ -42,6 +42,10 @@ const METHODS = [
     ],
   },
 ];
+// More students of the same family, and how many of them are being read now and at most. Invented.
+let crowd: { id: string; nickname: string }[] = [];
+let reading = 0;
+let mostRead = 0;
 // The platform's skills answer 500 while this is set.
 let failSkills = false;
 // Names the platform does not keep, and the code it answers each with (families.rs): one the
@@ -75,6 +79,14 @@ const platform = createServer(async (request, response) => {
     response.writeHead(status, { "Content-Type": "application/json" });
     response.end(JSON.stringify(value));
   };
+  const one = crowd.find(({ id }) => path === `/v1/children/${id}`);
+  if (one) {
+    mostRead = Math.max(mostRead, ++reading);
+    await new Promise((done) => setTimeout(done, 5));
+    reading--;
+    if (one.nickname === "Demo 7") return answer(500, { error: { message: "broken" } });
+    return answer(200, { child: { ...liam(), id: one.id, nickname: one.nickname }, consent: {} });
+  }
   if (path === "/v1/auth/google") return answer(200, { client_id: "client-1" });
   if (request.headers.authorization !== `Bearer ${TOKEN}`) return answer(401, { error: { message: "who?" } });
   if (path === "/v1/me") {
@@ -84,6 +96,7 @@ const platform = createServer(async (request, response) => {
       children: [
         { id: LIAM, nickname: "Liam" },
         { id: SOFIA, nickname: "Sofía" },
+        ...crowd,
       ],
       ...(keepsSubjects ? { subjects: SUBJECTS } : {}),
       ...(keepsMethods
@@ -178,7 +191,7 @@ const LATEST = [
     exercises: { tried: -2, right: 5 },
     skills: "Sumar hasta 20",
   },
-  { started_at: "2026-11-22T20:00:00Z", seconds: 12, end_reason: "idle", breaks: 99, objective: null, exercises: { tried: 2, right: 3 }, skills: [] },
+  { started_at: "2026-11-22T20:00:00Z", seconds: 12, end_reason: "idle", breaks: 99, objective: { kind: "experiment", subject: null }, exercises: { tried: 2, right: 3 }, skills: [] },
   { started_at: "yesterday", seconds: 60, end_reason: "idle" },
   { started_at: "2026-11-20T20:00:00Z", seconds: 60, end_reason: "error", objective: { kind: "explore", subject: "other" } },
 ];
@@ -347,6 +360,19 @@ test("a card follows a consented conversation, independently of profile interest
   assert.equal((await account()).students[0].sketch, undefined);
 });
 
+test("an account with many students is read a few at a time, in order, and one that fails keeps its name", async () => {
+  crowd = Array.from({ length: 60 }, (_, n) => ({ id: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, nickname: `Demo ${n}` }));
+  try {
+    const { students } = await (await fetch(`${base}/api/account`, { headers: { Cookie: COOKIE } })).json();
+    assert.deepEqual(students.slice(2).map(({ name }: { name: string }) => name), crowd.map(({ nickname }) => nickname));
+    assert.equal(students[2 + 6].grade, "P4");
+    assert.equal(students[2 + 7].grade, undefined);
+    assert.ok(mostRead > 1 && mostRead <= 8, `${mostRead} at once`);
+  } finally {
+    crowd = [];
+  }
+});
+
 test("only a current, recognizable preference supplies a sketch", () => {
   const old = { kind: "preference", content: "Le gusta el FÚTBOL." };
   assert.equal(rememberedSketch([{ kind: "struggle", content: "leer" }, { ...old, related_to: MEMORY, content: "Piano" }, old]), "fútbol");
@@ -397,7 +423,7 @@ test("a new student and the consents the guardian chose are one request, in the 
     tutor_persona_note: "",
     relationship: "FTH",
     subjects: ["matematica", "ingles"],
-    consents: { voice: true, memory: false, transcripts: true, policy_version: "playground-2026-11-v8", locale: "en-GB" },
+    consents: { voice: true, memory: false, transcripts: true, policy_version: "playground-2026-12-v9", locale: "en-GB" },
   });
   assert.ok(seen.every((call) => call.auth === `Bearer ${TOKEN}`), "every call is the guardian's own");
 });
@@ -432,7 +458,7 @@ test("a student made in the onboarding carries its answers and its consents in t
         tutor_persona: "calido",
         tutor_persona_note: "",
         relationship: "",
-        consents: { voice: true, memory: true, transcripts: false, policy_version: "playground-2026-11-v8", locale: "es-PE" },
+        consents: { voice: true, memory: true, transcripts: false, policy_version: "playground-2026-12-v9", locale: "es-PE" },
       },
     ]],
   );
@@ -443,7 +469,7 @@ test("a student made in the onboarding carries its answers and its consents in t
   assert.equal((await post("student", { consent: true, name: "Mati", grade: "P4" })).status, 201);
   assert.deepEqual((seen.find((call) => call.path.endsWith("/children"))?.body as Record<string, unknown>).consents, {
     voice: true,
-    policy_version: "playground-2026-11-v8",
+    policy_version: "playground-2026-12-v9",
   });
 });
 
@@ -523,7 +549,7 @@ test("saving keeps what the page does not show and records only the consent that
   });
   assert.deepEqual(
     seen.filter((call) => call.path.endsWith("/consents")).map((call) => call.body),
-    [{ purpose: "memory", granted: false, policy_version: "playground-2026-11-v8" }],
+    [{ purpose: "memory", granted: false, policy_version: "playground-2026-12-v9" }],
   );
   assert.ok(seen.every((call) => call.auth === `Bearer ${TOKEN}`), "every call is the guardian's own");
 
@@ -670,8 +696,8 @@ test("a student's latest sessions are facts the page can show, and nothing else 
       },
       // What is not one of the platform's values is left out, and counts that are not counts are none.
       { day: "2026-11-23T20:00:00Z", minutes: null, kind: null, subject: null, skills: [], tried: 0, breaks: 0, ending: null },
-      // A session shorter than a minute is one minute; more right than tried is no count at all.
-      { day: "2026-11-22T20:00:00Z", minutes: 1, kind: null, subject: null, skills: [], tried: 0, breaks: 0, ending: "idle" },
+      // A session shorter than a minute is one minute; more right than tried is no count at all. One of the team's experiments says so.
+      { day: "2026-11-22T20:00:00Z", minutes: 1, kind: "experiment", subject: null, skills: [], tried: 0, breaks: 0, ending: "idle" },
     ],
   });
   // A start that is not a date is not shown; three at most.
@@ -790,6 +816,18 @@ test("a page set to the engine asks for it on an ordinary family session", async
     child_id: LIAM,
     objective: { kind: "homework", subject: "matematica", topic: "fracciones", due: null },
     engine: true,
+  });
+});
+
+test("an experiment is asked for by its own name, never with the engine or an objective", async () => {
+  const objective = { kind: "explore", subject: "matematica", topic: null, due: null };
+  for (const wrong of [{ experiment: "party" }, { experiment: "teach", objective }, { experiment: "teach", language: "en" }]) {
+    assert.equal((await post("session", { student_id: LIAM, language: "es", ...wrong })).status, 400);
+  }
+  assert.equal(seen.length, 0);
+  await post("session", { student_id: LIAM, language: "es", experiment: "teach" });
+  assert.deepEqual(seen.at(-1)?.body, {
+    audience: "child", progressive_board: true, language: "es", child_id: LIAM, experiment: "teach",
   });
 });
 

@@ -197,16 +197,10 @@ async def test_a_sheet_the_gates_stop_leaves_a_turn_that_did_not_pass():
 # What reads one turn of talk does not read a page of exercises.
 
 
-def test_read_as_one_turn_of_talk_a_page_would_be_marked_wrong_where_nothing_was_answered():
-    # Why an accepted sheet is not checked as a typed message is: the label
-    # of each next exercise stands where a result would, after the equals
-    # sign of the one before.
-    checked = claims.check(turn_of(FRACTIONS, "es"), [], [], "es")
-
-    assert [(fact.expression, fact.said, fact.right) for fact in checked.facts] == [
-        ("1/2 + 1/4", "2", False),
-        ("3/4 − 1/8", "3", False),
-    ]
+def test_even_read_as_one_turn_of_talk_a_page_marks_nothing_where_nothing_was_answered():
+    # The label of each next exercise stands where a result would, after the
+    # equals sign of the one before, and is none: each line is read on its own.
+    assert claims.check(turn_of(FRACTIONS, "es"), [], [], "es").facts == ()
 
 
 async def test_an_accepted_sheet_is_no_answer_to_the_exercise_open_and_no_result_of_theirs():

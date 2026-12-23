@@ -10,14 +10,15 @@ export function Farewell() {
   const end = useStore(farewell);
   return (
     <div className="ink-frame farewell">
-      <div className={styles.farewellArt} aria-hidden="true">
+      <div className={styles.farewellArt} data-done={end.done || undefined} aria-hidden="true">
         <div className="ended-face face-box">
-          <wobnimo-mascot id="ended-face" character="mochi" state="idle" floor="0" aria-hidden="true"></wobnimo-mascot>
+          <wobnimo-mascot id="ended-face" character="mochi" state={end.done ? "celebrating" : "idle"} floor="0" aria-hidden="true"></wobnimo-mascot>
         </div>
       </div>
       <div className="ink-body">
         <h2 className="ink-title" id="ended-title" tabIndex={-1} lang={end.language}>{end.title || recoveryMessage("ended", "es")}</h2>
         <p className="ink-text" id="ended-text" role="status" lang={end.language}>{end.line}</p>
+        {end.practised && <p className="ink-text" id="ended-practised" lang={end.language}>{end.practised}</p>}
       </div>
       <div className="ink-foot">
         {/* Ended: «Volver» is the one button, as on C00 · Padre (deleted with the Archivo pages on 1 Dec 2026). Cut but still open:

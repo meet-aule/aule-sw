@@ -145,6 +145,9 @@ pub(super) struct Slot {
     pub max: usize,
     #[serde(default)]
     pub otro: String,
+    /// The question asked next when an answer to another one told this slot
+    /// in passing: "juego con mi perro" is asked the dog's name.
+    pub sigue: Option<String>,
 }
 
 #[derive(Deserialize, PartialEq)]
@@ -252,6 +255,18 @@ pub(super) enum Condition {
     Mode { modo: String },
     Signal { senal: String },
     Ran { corrio: String },
+}
+
+impl Condition {
+    /// The slot values a question rests on: each (`casilla`, `es`) it
+    /// requires outright, not those of an alternative or a denial.
+    pub fn premises(&self) -> Vec<(&str, &str)> {
+        match self {
+            Condition::All { todas } => todas.iter().flat_map(Condition::premises).collect(),
+            Condition::Equals { casilla, es } => vec![(casilla.as_str(), es.as_str())],
+            _ => Vec::new(),
+        }
+    }
 }
 
 pub(super) fn read<T: DeserializeOwned>(path: &Path) -> Result<T, String> {
@@ -443,6 +458,7 @@ impl Program {
                     || slot.valores.iter().filter(|v| v.varios).count()
                         > usize::from(slot.tipo == Kind::Opcion)
                     || (slot.tipo != Kind::Nombre && slot.valores.is_empty())
+                    || slot.sigue.as_ref().is_some_and(|n| tree.node(n).is_none())
                     || slot.valores.iter().any(|v| {
                         !is_slug(&v.id)
                             || matches!(

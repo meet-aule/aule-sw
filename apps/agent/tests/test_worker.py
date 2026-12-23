@@ -16,6 +16,7 @@ from livekit.agents import AgentSession, llm
 
 from aule_agent import homework_states, worker
 from aule_agent.config import Settings, build_commit
+from aule_agent.experiments import EXPERIMENTS
 from aule_agent.greetings import greeting
 from aule_agent.homework import Course
 from aule_agent.homework_sheet import Reading, turn_of
@@ -482,7 +483,7 @@ async def test_a_refused_session_says_the_fixed_line_and_tells_the_platform(
 
     await worker.refuse(
         Context(events),
-        replace(SETTINGS, krisp_noise_cancellation=True),
+        replace(SETTINGS, krisp="voices"),
         language,
         platform(events),
     )
@@ -635,11 +636,11 @@ def started(sessions):
 
 
 @pytest.mark.parametrize("audience", ["child", "operator"])
-@pytest.mark.parametrize("krisp", [False, True])
+@pytest.mark.parametrize("krisp", ["0", "1", "voices"])
 async def test_an_admitted_session_starts_with_no_way_around_the_gates(
     monkeypatch, audience, krisp
 ):
-    monkeypatch.setenv("AULE_KRISP_NOISE_CANCELLATION", "1" if krisp else "0")
+    monkeypatch.setenv("AULE_KRISP_NOISE_CANCELLATION", krisp)
     sessions, shutdown = [], []
     for name, value in ENV.items():
         monkeypatch.setenv(name, value)
@@ -684,10 +685,14 @@ async def test_an_admitted_session_starts_with_no_way_around_the_gates(
         # What is typed goes to the tutor, which judges it, and not to the model.
         assert options["room_options"].text_input.text_input_cb is not None
         filter_options = options["room_options"].get_audio_input_options().noise_cancellation
-        if krisp:
+        if krisp == "1":
             from livekit.plugins import noise_cancellation
 
             assert filter_options == noise_cancellation.NC()
+        elif krisp == "voices":
+            from livekit.plugins.krisp import KrispVivaFilterFrameProcessor
+
+            assert isinstance(filter_options, KrispVivaFilterFrameProcessor)
         else:
             assert filter_options is None
         assert options["room_options"].video_input is False
@@ -930,6 +935,57 @@ async def test_an_engine_session_reads_homework_photos_when_the_platform_sends_i
         for cleanup in shutdown:
             await cleanup()
     assert all(reader.closed for reader in readers)
+
+
+@pytest.mark.parametrize(("name", "held"), [("family", True), ("call", False)])
+async def test_an_experiment_keeps_its_card_on_the_board_and_looks_at_no_picture(
+    monkeypatch, name, held
+):
+    events, sessions, shutdown = [], [], []
+    env = {**ENV, "AULE_PLATFORM_URL": "http://platform", "AULE_PUSH_TO_TALK": "1"}
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+
+    def linked_platform(linked, **options):
+        return Platform(linked, Answers(events, {"instructions": ""}), **options)
+
+    async def admit(ctx, settings, who, language, platform, observer=None):
+        await platform.start()
+        return Gates(), ""
+
+    provider = SimpleNamespace(on=lambda event, callback: None)
+    monkeypatch.setattr(worker, "admit", admit)
+    monkeypatch.setattr(worker, "Platform", linked_platform)
+    monkeypatch.setattr(worker, "AgentSession", started(sessions))
+    monkeypatch.setattr(worker, "build_llm", lambda settings: provider)
+    monkeypatch.setattr(worker, "build_tts", lambda settings, language: provider)
+    room = Room()
+    dispatch = {"platform_token": "t", "language": "es", "experiment": name}
+    ctx = SimpleNamespace(
+        job=SimpleNamespace(metadata=json.dumps(dispatch), room=SimpleNamespace(name=room.name)),
+        room=room,
+        proc=SimpleNamespace(userdata={"vad": "vad"}),
+        add_shutdown_callback=shutdown.append,
+    )
+
+    await worker.entrypoint(ctx)
+    try:
+        (session,) = sessions
+        assert session.start_options["agent"]._experiment is EXPERIMENTS[name]
+        # A call has no button to hold: the page is not told of one, and a pause ends the turn.
+        button = {"start_turn", "end_turn", "cancel_turn"} if held else set()
+        assert set(room.local_participant.rpcs) == {"client_link"} | button
+        assert room.local_participant.attributes == {
+            "aule.photos": "none",
+            "aule.card": json.dumps(EXPERIMENTS[name].card, ensure_ascii=False),
+            "aule.version": build_commit(),
+            **({"aule.turns": "manual"} if held else {}),
+        }
+        turns = worker.PUSH_TO_TALK_TURNS if held else worker.TURNS
+        assert session.options["turn_handling"] is turns
+    finally:
+        for cleanup in shutdown:
+            await cleanup()
 
 
 async def test_a_screen_asks_about_a_photo_of_the_homework_and_is_told_alone(monkeypatch):

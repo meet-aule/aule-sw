@@ -73,6 +73,7 @@ from . import (
     right_answer,
     visuals,
 )
+from .experiments import Experiment
 from .family import Family, care_notes
 from .family import notes as family_notes
 from .greetings import greeting as written_greeting
@@ -1212,13 +1213,13 @@ async def _replayed(frames: list[rtc.AudioFrame]) -> AsyncIterable[rtc.AudioFram
         )
 
 
-def _shown_text(arguments: str) -> str:
-    """The text of a visual the tutor put on the screen, from its show call."""
+def _shown_lines(arguments: str) -> list[str]:
+    """The texts of a visual the tutor put on the screen, from its show call."""
     with contextlib.suppress(ValueError):
         visual = json.loads(arguments)
         if isinstance(visual, dict):
-            return visuals.text_of(visual)
-    return ""
+            return visuals.lines_of(visual)
+    return []
 
 
 def _check_pair(said: str, told: str) -> list[llm.ChatItem]:
@@ -1331,6 +1332,7 @@ class Tutor(Agent):
         board_exchange: board.Exchange | None = None,
         right: Right | None = None,
         not_yet: NotYet | None = None,
+        experiment: Experiment | None = None,
     ) -> None:
         # `context` is what the platform knows about this student and the
         # supervisor's plan for the session; empty when there is no platform.
@@ -1360,6 +1362,15 @@ class Tutor(Agent):
             camera = board_exchange = reader = homework_model = checker = None
             right = not_yet = None
             context, persona = "", None
+        # `experiment` is a script of the team's (experiments.py): its own rules
+        # and first words, in place of the lesson's, its tools and its context.
+        if experiment is not None:
+            if engine is not None or first_session:
+                raise ValueError("an experiment runs without the engine")
+            camera = board_exchange = reader = homework_model = checker = None
+            show = offer = right = not_yet = None
+            context, persona = "", None
+        self._experiment = experiment
         self._first_session = first_session
         persona = persona or Persona()
         # The checker hears one thing at a time. LiveKit runs the calls of one
@@ -1393,10 +1404,10 @@ class Tutor(Agent):
 
         # Only the script can use screen callbacks in an interview. Do not
         # construct lesson tools, a drill or a teaching prompt for it.
-        self._rules = ""
+        self._rules = experiment.rules if experiment is not None else ""
         self._drill: drill.Drill | None = None
         tools: list[llm.Tool] = []
-        if not first_session:
+        if not first_session and experiment is None:
             self._rules, tools, self._drill = self._teaching_tools(
                 gates, language, show, offer, checker, breaks
             )
@@ -1502,6 +1513,8 @@ class Tutor(Agent):
         self._right = right
         self._not_yet = not_yet
         self._model_done_at = 0.0
+        # The model's questions about stories said in this meeting: none is asked twice.
+        self._followups: list[str] = []
         self._watches: set[asyncio.Task[None]] = set()
         self._tutor_name = persona.name
         self._student_name = student_name
@@ -1726,8 +1739,8 @@ class Tutor(Agent):
                         return f"Drawn as {depiction.FIGURES[self._showing]}. {told}"
                     if recounted:
                         return f"Drawn as {recounted}. {told}"
-                    if facts := visuals.route_facts(raw_arguments):
-                        return f"{told} What was reviewed about this route: {facts}"
+                    if facts := visuals.map_facts(raw_arguments):
+                        return f"{told} {facts}"
                 if told == SHOWN and "respond" in raw_arguments and self._board:
                     view = self._turn_answered().view
                     # The screen confirmed it at this revision; its answer is read against it.
@@ -2285,18 +2298,23 @@ class Tutor(Agent):
                         tutors,
                         self._language,
                         leave=posed,
-                        last="" if answers_a_line else self._said_since_the_student(),
+                        last="" if answers_a_line else self._said_since_the_student("\n"),
                     )
                     if not verified.facts:
                         return []
+                    if answers_a_line:
+                        # What was asked is not at hand either: a right sum
+                        # may be a wrong answer to it.
+                        verified = replace(verified, direct=False, awaited=())
                     turn.verified = verified
                     turn.reported = tuple(claims.reported(verified.facts))
                     said, told = words[: answers.MAX_SAID_CHARS], claims.told(verified.facts)
                     # A count only: never the words, the operations or the verdicts.
                     logger.info("own arithmetic verified", extra={"results": len(verified.facts)})
-                    # Every number of the turn right, for what was just asked or
-                    # written in it: no reply may refuse that (``_stands_by_the_check``),
-                    # so the screen may mark it. Not while a question that finds the
+                    # Every number of the turn right, and the answer to what was
+                    # just asked: no reply may refuse that (``_stands_by_the_check``),
+                    # so the screen may mark it. A right sum that answers something
+                    # else is no right answer. Not while a question that finds the
                     # level is open: nothing says right or wrong then.
                     probing = exercise is not None and exercise.probe
                     if verified.right and verified.direct and not probing:
@@ -2520,7 +2538,7 @@ class Tutor(Agent):
             if item.type == "message" and item.role in ("user", "assistant"):
                 said.append((item.role == "user", item.text_content or ""))
             elif item.type == "function_call" and item.name == "show":
-                said.append((False, _shown_text(item.arguments)))
+                said.append((False, "\n".join(_shown_lines(item.arguments))))
             elif item.type == "function_call" and item.name == "pose_exercise":
                 with contextlib.suppress(ValueError, AttributeError):
                     said.append((False, str(json.loads(item.arguments).get("expression", ""))))
@@ -2566,7 +2584,7 @@ class Tutor(Agent):
             )
         )
 
-    def _said_since_the_student(self) -> str:
+    def _said_since_the_student(self, between: str = " ") -> str:
         """What the tutor said since the student's last message, and the text
         of what it put on the screen meanwhile, which it does not read aloud."""
         said: list[str] = []
@@ -2576,8 +2594,8 @@ class Tutor(Agent):
             if item.type == "message" and item.role == "assistant":
                 said.append(item.text_content or "")
             elif item.type == "function_call" and item.name == "show":
-                said.append(_shown_text(item.arguments))
-        return " ".join(reversed(said))
+                said += reversed(_shown_lines(item.arguments))
+        return between.join(reversed(said))
 
     def _work_at_hand(self) -> tuple[list[str], list[str]]:
         """The learner's lines and the tutor's, with what it put on the
@@ -2593,7 +2611,7 @@ class Tutor(Agent):
             elif item.type == "message" and item.role == "assistant":
                 tutors.append(item.text_content or "")
             elif item.type == "function_call" and item.name == "show":
-                tutors.append(_shown_text(item.arguments))
+                tutors.append("\n".join(_shown_lines(item.arguments)))
         return theirs[::-1], tutors[::-1]
 
     async def _checked_by_the_model(self, checker: Checker, said: str) -> str:
@@ -2850,6 +2868,11 @@ class Tutor(Agent):
                 self.session.shutdown()
                 return
             self._voice_the_lines_ahead()
+            return
+        if self._experiment is not None:
+            await self.session.say(
+                self._experiment.opening, add_to_chat_ctx=True, allow_interruptions=True
+            )
             return
         # A written greeting, said at once. It is judged like anything else
         # that is spoken, with a stand-in where the name is (``Gates.for_student``):
@@ -3227,16 +3250,38 @@ class Tutor(Agent):
         if await self._scripted(words):
             await self._keep(message)
             return None
-        if self._first_session or turn.guidance is not None:
+        if self._first_session or self._experiment is not None or turn.guidance is not None:
             # Only an authorized aside reaches here. No lesson checks can
-            # evaluate the answer or add a tool result to the conversation.
+            # evaluate the answer or add a tool result to the conversation. An
+            # experiment has no exercise to check either, at most sums.
             turn.passed = True
+            if self._experiment is not None and self._experiment.verifies:
+                self._verify_aloud(turn, words)
             return []
         checked = await self._check_after_the_gates(turn, words)
         checked += await self._answered_on_the_board(turn)
         if not checked and not scripted:
             await self._read_practice_help(turn)
         return checked
+
+    def _verify_aloud(self, turn: _Turn, words: str) -> None:
+        """The sums the student says, verified in code (``claims``): a wrong one
+        is told for this reply alone. A right one is not, since it may be one
+        step of their homework: told that 4 × 5 = 20 is right, the model took
+        20 soles as the price of five things at 4.20. Nothing goes to the
+        platform."""
+        with contextlib.suppress(Exception):
+            facts = claims.check(
+                words,
+                *self._work_at_hand(),
+                self._language,
+                last=self._said_since_the_student(),
+            ).facts
+            wrong = [fact for fact in facts if not fact.right]
+            if wrong:
+                turn.practice_note = claims.told(wrong)
+                # That it happened only: never the words, the operation or its result.
+                logger.info("a wrong sum was told to the tutor")
 
     async def _read_practice_help(self, turn: _Turn) -> None:
         """Offer a cue to this reply only, outside the checker's lock."""
@@ -3600,7 +3645,11 @@ class Tutor(Agent):
         the reader and never to the tutor's model, and the button is answered
         as soon as the reading has begun (``_look_at_the_homework``). A press
         while one is read is answered and changes nothing."""
-        if self._first_session or (self._camera is None and photo is None):
+        if (
+            self._first_session
+            or self._experiment is not None
+            or (self._camera is None and photo is None)
+        ):
             return False
         if self._reading is not None and not self._reading.is_set():
             return True
@@ -3702,11 +3751,9 @@ class Tutor(Agent):
 
         Its words are a page of exercises, not something said in a lesson, so
         what reads one turn of talk does not read it: it is no goodbye, no
-        answer to the exercise open and no result of the student's
-        (``_check_after_the_gates`` would take the label of the next exercise
-        for the result of the one before). What the student says afterwards
-        is checked as ever, with the page's exercises as their own
-        (``_brought``, ``claims``)."""
+        answer to the exercise open and no result of the student's. What the
+        student says afterwards is checked as ever, with the page's exercises
+        as their own (``_brought``, ``claims``)."""
         new_turn()
         if self.on_heard is not None:
             self.on_heard()
@@ -4157,10 +4204,14 @@ class Tutor(Agent):
                     # A missed deadline or gate outage leaves a reviewed question.
                     words = ""
                     outcome = "failed"
-                question = interview.followup(words, turn.fallback, turn.words)
+                question = interview.followup(
+                    words, turn.fallback, turn.words, [*self._followups, turn.asked]
+                )
                 if outcome == "model" and question == turn.fallback:
                     outcome = "unusable"
                 if turn is self._turn and not turn.end_asked:
+                    if question != turn.fallback:
+                        self._followups.append(question)
                     self._owes(turn, question)
                     yield question
                 self._model_done_at = time.monotonic()
@@ -4234,8 +4285,9 @@ class Tutor(Agent):
         if frame is not None and not shown and not (await self._gates.seen(frame)).allowed:
             frame = None
         # In free talk what a reply says is held to the session (``backing``).
+        # An experiment's script may close, and has no board to point to.
         state = None
-        if self._engine is None and turn is self._turn:
+        if self._engine is None and self._experiment is None and turn is self._turn:
             draws = (
                 any(tool.id == "show" for tool in tools)
                 and (model_settings is None or model_settings.tool_choice in (NOT_GIVEN, "auto"))
@@ -4414,7 +4466,7 @@ class Tutor(Agent):
         try:
             if not claims.contradicts(written, verified, self._language):
                 return written
-            line = claims.confirmation(verified.facts, self._language)
+            line = claims.confirmation(verified.awaited, self._language)
         except Exception as error:
             # A reply is never lost to this: it is said as the model wrote it.
             logger.warning("reply not held to its check", extra={"error": type(error).__name__})

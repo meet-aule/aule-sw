@@ -38,6 +38,12 @@ VOICE_BY_CHARACTER = "mascot"
 DEFAULT_SPANISH_TUTOR_VOICE = "aai-dalma"
 SPANISH_TUTOR_VOICES = (DEFAULT_SPANISH_TUTOR_VOICE, "aai-ainhoa")
 MAX_SESSION_MINUTES = 120
+# AULE_KRISP_NOISE_CANCELLATION, and what Krisp then takes out (``Settings.krisp``).
+KRISP = {
+    **dict.fromkeys(("", "0", "false", "no", "off")),
+    **dict.fromkeys(("1", "true", "yes", "on"), "noise"),
+    "voices": "voices",
+}
 
 # AI observability (``observability``) sends to PostHog's EU ingestion, where
 # Aule's project is, with the project's token, which can only send events.
@@ -133,7 +139,16 @@ class Settings:
     # Why AI observability is off although a POSTHOG_ variable is set. It
     # names the variable and never shows its value.
     posthog_problem: str | None = None
-    krisp_noise_cancellation: bool = False
+    # What Krisp takes out of the microphone, in LiveKit Cloud rooms only: "noise",
+    # or "voices", which also takes out whoever speaks behind the student.
+    krisp: str | None = None
+    # Whether AssemblyAI is also reached through LiveKit Inference when Aule's
+    # own account with it does not answer (``providers``). Same models, voices
+    # and provider, billed to the LiveKit project.
+    speech_backup: bool = False
+    # With both ways, whether LiveKit's is asked first and Aule's own account
+    # is the one kept for when it does not answer.
+    speech_livekit_first: bool = False
     assemblyai_voice_es: str | None = None
 
     @property
@@ -188,6 +203,23 @@ class Settings:
             if not get(name):
                 problems.append(f"{name} is not set")
 
+        speech_backup = get("AULE_SPEECH_BACKUP").lower()
+        if speech_backup not in ("", "livekit", "direct"):
+            problems.append("AULE_SPEECH_BACKUP must be livekit, direct or left out")
+        elif speech_backup:
+            try:
+                host = (urlsplit(get("LIVEKIT_URL")).hostname or "").rstrip(".")
+            except ValueError:
+                host = ""  # ``dispatch_key`` has said what is wrong with it
+            if not host.endswith(".livekit.cloud"):
+                problems.append("AULE_SPEECH_BACKUP requires a LiveKit Cloud LIVEKIT_URL")
+
+        platform_key = get("AULE_PLATFORM_KEY")
+        if platform_key and not re.fullmatch(r"[0-9a-fA-F]{64}", platform_key):
+            problems.append("AULE_PLATFORM_KEY must contain 32 bytes in hex")
+        if platform_key and not get("AULE_PLATFORM_URL").startswith("https://"):
+            problems.append("AULE_PLATFORM_KEY requires an https AULE_PLATFORM_URL")
+
         # A gate key is sent in a header; one with a space or a line break in it
         # is a paste error that would only show up as a gate that never answers.
         for name in (MODERATION_KEY, PHYSICAL_SAFETY_KEY):
@@ -229,6 +261,10 @@ class Settings:
         voice_ahead = get("AULE_VOICE_AHEAD").lower() in ("1", "true", "yes", "on")
         jev_first_reading = get("AULE_JEV_FIRST_READING").lower() in ("1", "true", "yes", "on")
 
+        krisp = get("AULE_KRISP_NOISE_CANCELLATION").lower()
+        if krisp not in KRISP:
+            problems.append("AULE_KRISP_NOISE_CANCELLATION must be 1, voices, 0 or left out")
+
         posthog_key, posthog_host, posthog_problem = _posthog(
             get("POSTHOG_API_KEY"), get("POSTHOG_HOST")
         )
@@ -246,8 +282,9 @@ class Settings:
             language=language,
             session_max_minutes=minutes,
             push_to_talk=push_to_talk,
-            krisp_noise_cancellation=get("AULE_KRISP_NOISE_CANCELLATION").lower()
-            in ("1", "true", "yes", "on"),
+            krisp=KRISP[krisp],
+            speech_backup=bool(speech_backup),
+            speech_livekit_first=speech_backup == "direct",
             break_minutes=break_minutes,
             notes_after_history=notes_after_history,
             early_reply=early_reply,

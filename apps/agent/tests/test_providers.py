@@ -7,6 +7,7 @@ calls."""
 
 import asyncio
 import json
+from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -20,10 +21,11 @@ from livekit.agents import Agent, llm
 from livekit.agents.utils import is_given
 
 from aule_agent import answers, mascot_voice
-from aule_agent.config import STT_KEYS, Settings
+from aule_agent.config import STT_KEYS, ConfigError, Settings
 from aule_agent.prompts import response_language
 from aule_agent.providers import (
     ASSEMBLYAI_STT_MODEL,
+    ASSEMBLYAI_TTS_MODEL,
     DECLINED,
     EARLY,
     REQUEST,
@@ -803,6 +805,123 @@ def test_deepgram_is_built_as_it_was(monkeypatch, language):
     assert built._opts.keyterm == [] and built._opts.keywords == []
     # Its finals come by themselves: nothing is asked for at the commit.
     assert built.capabilities.manual_flush is False
+
+
+# --- AssemblyAI through LiveKit when Aule's account does not answer ----------
+
+BACKED = {
+    **ENV,
+    "LIVEKIT_URL": "wss://synthetic.livekit.cloud",
+    "AULE_STT": "assemblyai",
+    "AULE_TTS": "assemblyai",
+    "ASSEMBLYAI_API_KEY": "synthetic",
+    "AULE_SPEECH_BACKUP": "livekit",
+    "AULE_DISPATCH_KEY": "ab" * 32,
+}
+
+
+@pytest.fixture
+def backed(monkeypatch):
+    for name in ("LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "ASSEMBLYAI_API_KEY"):
+        monkeypatch.setenv(name, BACKED[name])
+    return Settings.from_env(BACKED)
+
+
+async def test_the_backup_hears_with_the_same_model_turns_language_and_key_terms(backed):
+    built = build_stt(backed, "es")
+    try:
+        direct, backup = built._stt_instances
+        assert direct.model == ASSEMBLYAI_STT_MODEL and direct._opts.mode == "manual"
+        assert backup.model == f"assemblyai/{ASSEMBLYAI_STT_MODEL}"
+        assert backup._opts.language == "es"
+        assert backup._opts.extra_kwargs == {
+            "mode": "manual",
+            "keyterms_prompt": MEASURED_KEY_TERMS,
+        }
+        # The talk button's commit asks for the final through either.
+        assert backup.capabilities.manual_flush is True
+        assert built.capabilities.manual_flush is True
+    finally:
+        await built.aclose()
+
+
+@pytest.mark.parametrize(
+    ("language", "voice"), [("es", "aai-dalma"), ("en", None)], ids=["spanish", "default"]
+)
+async def test_the_backup_speaks_with_the_same_model_and_voice(backed, language, voice):
+    from livekit.plugins.assemblyai.tts import DEFAULT_VOICE
+
+    built = build_tts(backed, language)
+    try:
+        _, backup = built._tts_instances
+        assert backup.model == f"assemblyai/{ASSEMBLYAI_TTS_MODEL}"
+        assert backup._opts.voice == (voice or DEFAULT_VOICE)
+        assert backup._opts.language == language
+        assert built.capabilities.streaming is True
+    finally:
+        await built.aclose()
+
+
+async def test_livekit_can_be_asked_first_and_aules_account_kept_as_the_backup(backed):
+    first = Settings.from_env({**BACKED, "AULE_SPEECH_BACKUP": "direct"})
+    hears, speaks = build_stt(first, "es"), build_tts(first, "es")
+    try:
+        assert [way.model for way in hears._stt_instances] == [
+            f"assemblyai/{ASSEMBLYAI_STT_MODEL}",
+            ASSEMBLYAI_STT_MODEL,
+        ]
+        assert speaks._tts_instances[0].model == f"assemblyai/{ASSEMBLYAI_TTS_MODEL}"
+        assert speaks._tts_instances[0]._opts.voice == "aai-dalma"
+        assert speaks._tts_instances[1]._opts.voice == "aai-dalma"
+    finally:
+        await hears.aclose()
+        await speaks.aclose()
+
+
+async def test_the_log_names_the_path_that_stopped_and_nothing_else(backed, caplog):
+    built = build_stt(backed, "es")
+    try:
+        with caplog.at_level("INFO", logger="aule.agent.providers"):
+            for available in (False, True):
+                built.emit(
+                    "stt_availability_changed",
+                    SimpleNamespace(stt=built._stt_instances[0], available=available),
+                )
+        assert [(r.levelname, r.message) for r in caplog.records] == [
+            ("WARNING", "speech provider unavailable"),
+            ("INFO", "speech provider available again"),
+        ]
+        assert "assemblyai" in caplog.records[0].speech_source
+    finally:
+        await built.aclose()
+
+
+def test_a_family_heard_by_another_provider_gets_no_backup(backed, monkeypatch):
+    monkeypatch.setenv("DEEPGRAM_API_KEY", "synthetic")
+    built = build_stt(replace(backed, stt="deepgram"), "es")
+    assert built.model == "nova-3"
+
+
+def test_without_the_setting_there_is_no_backup(backed):
+    built = build_stt(replace(backed, speech_backup=False), "es")
+    assert built.model == ASSEMBLYAI_STT_MODEL and not hasattr(built, "_stt_instances")
+
+
+@pytest.mark.parametrize(
+    ("change", "problem"),
+    [
+        ({"AULE_SPEECH_BACKUP": "other"}, "AULE_SPEECH_BACKUP must be livekit, direct"),
+        (
+            {"AULE_SPEECH_BACKUP": "direct", "LIVEKIT_URL": "ws://127.0.0.1:7880"},
+            "requires a LiveKit Cloud LIVEKIT_URL",
+        ),
+        ({"LIVEKIT_URL": "ws://127.0.0.1:7880"}, "requires a LiveKit Cloud LIVEKIT_URL"),
+    ],
+)
+def test_a_backup_that_cannot_work_is_refused_at_the_start(change, problem):
+    env = {**BACKED, **change}
+    with pytest.raises(ConfigError, match=problem):
+        Settings.from_env(env)
 
 
 # --- Which provider hears a session -----------------------------------------

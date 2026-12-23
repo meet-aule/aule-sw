@@ -192,11 +192,15 @@ test("a start refused because Aule's free minutes of the day are used is said as
       const refused = await start();
       assert.deepEqual([refused.status, await refused.json()], [402, { error: "plan_limit", reason: "free_today_full" }], `attempt ${attempt + 1}`);
     }
+    // Nor does one refused because the student has a session open elsewhere, and it says so.
+    sessions = { status: 409, body: { error: { code: "session_open", message: "a session is open" } } };
+    const elsewhere = await start();
+    assert.deepEqual([elsewhere.status, await elsewhere.json()], [409, { error: "session_elsewhere" }]);
     // Once there are minutes again, the same request starts the day's one session, and that one counts.
     sessions = { status: 201, body: { session_id: "01a1f5f4-ede7-7028-a524-9d8e2f36b9aa", serverUrl: "wss://x", token: "jwt", room: "r", agentName: "aule-tutor", expiresInSeconds: 600 } };
     const started = await start();
     assert.equal(started.status, 200, await started.clone().text());
-    assert.equal(asked, 4);
+    assert.equal(asked, 5);
     const again = await start();
     assert.deepEqual([again.status, await again.json()], [429, { error: "daily_limit" }]);
   } finally {

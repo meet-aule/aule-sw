@@ -16,7 +16,7 @@ concurrency:
 jobs:
   title:
     name: PR title
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 2
     permissions:
       contents: read
@@ -64,7 +64,7 @@ jobs:
       # Squashed, the title and the description are a commit message on main, in public and
       # for good (AGENTS.md, «What stays out of this repository»). The script reads them from
       # the event's file, never through the shell, and an edit of either runs it again.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         if: ${{ !cancelled() }}
         with:
           sparse-checkout: scripts

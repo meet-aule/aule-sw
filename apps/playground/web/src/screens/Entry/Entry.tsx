@@ -149,26 +149,15 @@ export function Entry() {
             </span>
             <div className="google-slot" id="google-p01"></div>
           </div>
-          {/* GitHub, Apple and Facebook always have their row (D46). Set up on the server, a row is a link to that
-              provider's sign-in. Not yet, it stays in its place with «Pronto» at its end and is no link at all: no
-              address, so nothing to follow or to reach with Tab, and said as unavailable. */}
-          {ROWS.filter(({ provider }) => ways.rows.includes(provider)).map(({ provider, mark }) => {
-            const on = ways.links[provider];
-            return (
-              <a
-                key={provider}
-                className="provider"
-                data-provider={provider}
-                {...providerLink(provider, on)}
-              >
-                <span className="provider-face">
-                  {mark}
-                  <span data-i18n={`entry.${provider}`}>{t(`entry.${provider}`)}</span>
-                </span>
-                <span className="provider-soon" data-i18n="entry.soon" hidden={on}>{t("entry.soon")}</span>
-              </a>
-            );
-          })}
+          {/* GitHub, Apple and Facebook, each once the server has it set up (D46). */}
+          {ROWS.filter(({ provider }) => ways.rows.includes(provider)).map(({ provider, mark }) => (
+            <a key={provider} className="provider" data-provider={provider} href={providerLink(provider)}>
+              <span className="provider-face">
+                {mark}
+                <span data-i18n={`entry.${provider}`}>{t(`entry.${provider}`)}</span>
+              </span>
+            </a>
+          ))}
           <p className="ways-or" id="ways-or" data-i18n="entry.or" hidden={!ways.or}>{t("entry.or")}</p>
           {/* S11's email field and action, on the same screen as the other ways in (D42). */}
           <form id="email-start" className={styles.emailEntry} noValidate autoComplete="on" hidden={!ways.email} onSubmit={send}>

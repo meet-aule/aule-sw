@@ -8,7 +8,8 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
 import { GONE_POLL_MS, TutorGone } from "../web/src/tutor-gone.ts";
-import { endedMessage, recoveryMessage } from "../web/src/session-messages.ts";
+import { GOOD_ENDINGS, farewellLines, farewellTitle } from "../web/src/farewell-words.ts";
+import { endedMessage, languageOf, recoveryMessage } from "../web/src/session-messages.ts";
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -104,7 +105,7 @@ const app = await pageScript("app.ts");
 const pieces = [
   statementSource(app, "const tutorGone ="),
   app.match(/\nconst RESTARTS = [^\n]*;/)?.[0],
-  ...["tutorLeft", "tutorDeparted", "watchTutor", "leave", "tellEnded", "endedOptions"]
+  ...["tutorLeft", "tutorDeparted", "watchTutor", "leave", "tellEnded", "endedOptions", "sayGoodbye"]
     .map((name) => app.match(new RegExp(`\\n(?:async )?function ${name}\\([^]*?\\n\\}`))?.[0]),
 ];
 for (const piece of pieces) assert.ok(piece);
@@ -118,9 +119,10 @@ function sessionPage(answers: Recovery[]) {
   const state = {
     end: undefined as Farewell | undefined,
     farewell: { set: (next: Farewell) => { state.end = next; } },
-    TutorGone, endedMessage,
+    TutorGone, endedMessage, GOOD_ENDINGS, farewellLines, farewellTitle, languageOf, Math, Date,
+    call: async () => ({ sessions: [{ day: new Date().toISOString(), minutes: 9, kind: null, subject: null, skills: ["Sumar"], tried: 4, breaks: 0, ending: "budget_reached" }] }),
     recoveryText: (key: string, language = "es") => recoveryMessage(key, language),
-    sessionRequest: () => ({ language: "es" }), sessionLanguage: () => "es",
+    sessionRequest: () => ({ student_id: "child-1", language: "es" }), sessionLanguage: () => "es",
     $: (id: string) => {
       if (!elements.has(id)) elements.set(id, { id, hidden: false, textContent: "" });
       return elements.get(id)!;
@@ -147,7 +149,7 @@ function sessionPage(answers: Recovery[]) {
     ParticipantKind: { AGENT: 4 }, clearTimeout, tutorTimer: null, tutorIdentity: "agent-1", tutorCame: true,
     progressiveBoard: null, BOARD_RPC: "board", AGENT_STATE: "state", SHOW_WORK: "photos", HOMEWORK_ATTRIBUTE: "aule.homework", homeworkReady: false, TURNS: "turns",
     manualTurns: false, tutorReady: true, talking: false,
-    usePhotos() {}, showTutorBuild() {}, showTalk() {}, showCamera() {}, syncMicrophone() {}, tutorArrived() {},
+    usePhotos() {}, keepCard() {}, showTutorBuild() {}, showTalk() {}, showCamera() {}, syncMicrophone() {}, tutorArrived() {},
   };
   const actions: {
     tutorGone: TutorGone<Recovery>;
@@ -229,13 +231,15 @@ test("an old tutor's departure seen after its replacement joined does not start 
   assert.equal(page.state.asked, 0);
 });
 
-test("a session another reason ended is said with its own words and the usual «Volver»", async () => {
+test("a session another reason ended says goodbye with what they did and the usual «Volver»", async () => {
   const page = sessionPage([{ ...AWAY, end_reason: "budget_reached" }]);
   page.leaves("agent-1");
   await flush();
   assert.equal(page.room.disconnected, 1);
   assert.ok(page.state.end);
-  assert.equal(page.state.end.line, endedMessage("budget_reached", "es"));
+  assert.match(page.state.end.line ?? "", /4 ejercicios/);
+  assert.equal(page.state.end.practised, "Practicamos: Sumar.");
+  assert.equal(page.state.end.done, true);
   assert.equal(!page.state.end.onward, true);
   assert.equal(page.state.end.onward, false);
 });

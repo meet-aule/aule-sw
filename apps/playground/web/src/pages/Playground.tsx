@@ -80,7 +80,7 @@ export function Playground({ language = SOURCE }: { language?: Language }) {
 
         <div id="cookies" className="cookie-notice" role="region" aria-label="Aviso de cookies" data-i18n-attr="aria-label:cookies.label" hidden>
           <p>
-            <span data-i18n="cookies.text">Solo cookies propias y necesarias, nada de publicidad: tu cuenta, tu sesión y, si te invitaron, tu enlace hasta que entres.</span>{" "}
+            <span data-i18n="cookies.text">Solo usamos cookies necesarias.</span>{" "}
             <a href="https://meetaule.com/legal/privacy#cookies" data-i18n="cookies.policy">Política de cookies</a>
           </p>
 

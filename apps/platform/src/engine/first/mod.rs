@@ -288,6 +288,38 @@ impl<'a> Runner<'a> {
         self.next(out, None);
     }
 
+    /// Whether an answer asks what the pending question of an interview, or
+    /// a word of it, is ("¿qué es una pista?", "¿y eso qué es?"): a question
+    /// that begins with words of the reader `que_es`, optional in a program,
+    /// and goes on with words of the question and its options alone. A
+    /// question about anything else is a curious one, like any other.
+    fn asks_what_it_is(&self, raw: &str) -> bool {
+        let Some(node) = self.node().filter(|_| !self.dialogue.paused) else {
+            return false;
+        };
+        let band = &self.progress.band;
+        let options = for_age(&node.opciones, band).into_iter().flatten().map(|option| &option.texto);
+        let heard: Vec<String> = [Some(&node.pregunta), node.repregunta.as_ref()]
+            .into_iter()
+            .flatten()
+            .filter_map(|lines| for_age(lines, band))
+            .flatten()
+            .chain(options)
+            .flat_map(|line| normalizar(line).split_whitespace().map(str::to_string).collect::<Vec<_>>())
+            .collect();
+        dialogue::asked(raw).iter().any(|question| {
+            let question = normalizar(question);
+            let words: Vec<&str> = question.split_whitespace().collect();
+            self.program.common.readers("que_es").iter().any(|phrase| {
+                let phrase = normalizar(phrase);
+                let phrase: Vec<&str> = phrase.split_whitespace().collect();
+                !phrase.is_empty()
+                    && words.starts_with(&phrase)
+                    && words[phrase.len()..].iter().all(|word| heard.iter().any(|said| said == word))
+            })
+        })
+    }
+
     /// The pending question in other words, with what it is about, for a
     /// student who did not understand it (`aclaracion`); a second time it
     /// is left for later.
@@ -444,12 +476,14 @@ impl<'a> Runner<'a> {
         self.farewell(out);
     }
 
-    /// A pet's name told in passing, said back once it may be said
-    /// (`nombre_mascota`), before the first question that names the pet.
+    /// A pet's name told in passing, said back (`nombre_mascota`) before the
+    /// first question that names the pet: with the name once it may be said,
+    /// in the words without it while its readers still read it.
     fn name_said_back(&mut self) -> Option<Line> {
         let node = self.node()?;
         let lines = self.program.common.situaciones.get("nombre_mascota")?;
-        if !self.dialogue.pet_told || self.dialogue.pet().is_none() || !node.names_pet() {
+        let reading = self.dialogue.pet_name.is_some() && self.dialogue.name_checked.is_none();
+        if !self.dialogue.pet_told || !(reading || self.dialogue.pet().is_some()) || !node.names_pet() {
             return None;
         }
         self.dialogue.pet_told = false;
@@ -602,6 +636,51 @@ impl<'a> Runner<'a> {
         withdrawn
     }
 
+    /// An answer that, in place of answering the pending question, tells in
+    /// full another value of what that question rests on ("¿qué animal es?",
+    /// "no tengo mascota"): the value read before is corrected, the question
+    /// is left unasked, and the talk goes on from what is true. The student
+    /// is told they were heard: that they had said it (`ya_dicho`), or that
+    /// it was misread (`entendi_mal`, when the program brings it).
+    fn corrects(&mut self, raw: &str, intent: Option<&str>, out: &mut Turn) -> bool {
+        if self.dialogue.paused {
+            return false;
+        }
+        let (Some(node), Some(tree)) = (self.node(), self.tree()) else {
+            return false;
+        };
+        let common = &self.program.common;
+        let answered = tree
+            .slot(&node.llena)
+            .is_some_and(|slot| !slot.read(node, &self.progress.band, raw, common).is_empty());
+        if answered {
+            return false;
+        }
+        let Some((slot, value)) = node.cuando.premises().into_iter().find_map(|(id, held)| {
+            let slot = tree.slot(id)?;
+            Some((slot, slot.corrects(held, raw, common)?))
+        }) else {
+            return false;
+        };
+        let follows = tree
+            .nodos
+            .iter()
+            .find(|asks| asks.llena == slot.id)
+            .and_then(|asks| asks.ramas.get(&value))
+            .and_then(|branch| branch.sigue.as_deref());
+        self.dialogue.slots.insert(slot.id.clone(), vec![value]);
+        // Never answered: it may be asked if what it rests on turns true.
+        self.dialogue.reopen();
+        // What else the answer tells in passing is kept, as of any answer.
+        self.dialogue.other_slots(tree, node, false, raw, common);
+        let key = if intent == Some("ya_dicho") { "ya_dicho" } else { "entendi_mal" };
+        if let Some(lines) = common.situaciones.get(key).or_else(|| common.situaciones.get("ya_dicho")) {
+            out.lines.push(self.line(lines));
+        }
+        self.next(out, follows);
+        true
+    }
+
     /// `leaving`: the answer asks to leave the meeting now, inside a longer
     /// answer (`store::leaving`). It is offered the choice to stop.
     fn answer(
@@ -709,6 +788,9 @@ impl<'a> Runner<'a> {
             (raw.contains(['?', '¿']) && common.whole(&normalizar(&dialogue::statement(raw)), "aclarar"))
                 .then_some("aclarar")
         });
+        // So does a question about a word of the pending question ("no sé
+        // cuál es una pista, ¿qué es?"): naming an option on the way chooses none.
+        let intent = intent.or_else(|| self.asks_what_it_is(raw).then_some("aclarar"));
         // An answer to the model's question about a story, when it is one.
         let story = std::mem::take(&mut self.dialogue.following_up);
         if self.dialogue.closed {
@@ -758,6 +840,11 @@ impl<'a> Runner<'a> {
         // A disclosure stays one, also at the name's question, unless the
         // answer is a name: "se llama Galleta" says "se llama".
         let named = naming && self.heard_name(raw, interpretation.as_deref()).is_some();
+        if !(audio_check || withdrawn || missing || early || distress || named)
+            && self.corrects(raw, intent, &mut out)
+        {
+            return out;
+        }
         if (audio_check || withdrawn || missing || early) && !distress {
             // Silence probes, privacy choices and words said before the
             // question never grant assent, fill another slot or count as
@@ -790,7 +877,13 @@ impl<'a> Runner<'a> {
                 out.lines.extend(self.question());
             } else if let Some(reply) = to_tutor {
                 out.lines.push(self.line(&reply.decir));
-                out.lines.extend(self.question());
+                if common.agrees_plainly(raw, &text) || common.goes_on(&text) {
+                    // "Sí quiero, ¿y si me sale mal no pasa nada?": answered,
+                    // and its yes goes on.
+                    self.resume(&mut out, false);
+                } else {
+                    out.lines.extend(self.question());
+                }
             } else {
                 self.go_on(&mut out, raw, &text, intent);
             }
@@ -880,8 +973,13 @@ impl<'a> Runner<'a> {
             return out;
         }
         // What may be read: never a clause with a disclosure, and the pet's
-        // name when one is told in passing.
-        let pets = if naming { None } else { self.pets() };
+        // name when one is told in passing. Once the name is known, a clause
+        // that names the pet again ("sí, tengo un perro que se llama Toby") is
+        // read the same way, up to the name, and the name it gives is not kept.
+        let keeps = !naming && self.pets().is_some();
+        let pets = (!naming && self.progress.phase == Phase::Rapport)
+            .then(|| self.program.pet_words())
+            .filter(|words| !words.is_empty());
         // A name the answer begins by giving is the pet's when the answer
         // before told of the pet, or the question is about it.
         let after_pet = std::mem::take(&mut self.dialogue.pet_recent)
@@ -892,14 +990,15 @@ impl<'a> Runner<'a> {
             dialogue::screened_after(raw, pets.as_deref(), after_pet, common)
         };
         // Where no rule found the name, Jev's reading of this answer.
-        let heard = self.dialogue.pet_heard.take().filter(|_| pets.is_some());
-        let pet = pet.or(heard);
+        let heard = self.dialogue.pet_heard.take();
+        let pet = pet.or(heard).filter(|_| keeps);
         // The pet's name is all the answer tells: no disclosure to pass over.
         let only_pet = pet.is_some() && !screened.chars().any(char::is_alphanumeric);
         if let Some(name) = pet {
             self.keep_pet_name(name);
         } else {
-            self.dialogue.pet_recent = self.dialogue.value("mascota_tiene") != Some("no")
+            self.dialogue.pet_recent = keeps
+                && self.dialogue.value("mascota_tiene") != Some("no")
                 && pets.as_deref().is_some_and(|pets| dialogue::tells_of_pet(raw, pets, common));
         }
         if story {
@@ -933,9 +1032,10 @@ impl<'a> Runner<'a> {
         if common.recognizes(&text, "paso") {
             self.dialogue.bridge = false;
         }
-        let asks = marked || common.inquires(&text);
+        // What a "no sé" says is not known asks nothing ("no sé cómo se hace").
+        let asks = marked || common.wonders(&text);
         // A question to the tutor, not a tag said on the way ("¿sabes?").
-        let questioning = dialogue::questions(&screened) || (!marked && common.inquires(&text));
+        let questioning = dialogue::questions(&screened) || (!marked && common.wonders(&text));
         // The model is given the student's words as said: never with a disclosure.
         let followup = followup && !dialogue::sensitive(raw, common);
         if only_pet && intent.is_none() && !story {
@@ -1013,7 +1113,8 @@ impl<'a> Runner<'a> {
             && intent.is_none()
             && !naming
             && !common.inquires(&text)
-            && text.split_whitespace().count() <= dialogue::OPTION_QUESTION_WORDS
+            && dialogue::asked(&screened).iter().map(|q| q.split_whitespace().count()).sum::<usize>()
+                <= dialogue::OPTION_QUESTION_WORDS
             && self.node().and_then(|n| self.program.slot(&n.llena)).is_some_and(|s| !s.permission())
             && self.reads(&unasked, None)
         {
@@ -1189,7 +1290,7 @@ impl<'a> Runner<'a> {
     fn told_in_passing(&mut self, out: &mut Turn, told: &str) {
         let (Some(tree), Some(node)) = (self.tree(), self.node()) else { return };
         let known = self.dialogue.slots.clone();
-        self.dialogue.other_slots(tree, node, told, &self.program.common);
+        self.dialogue.other_slots(tree, node, true, told, &self.program.common);
         if let Some(lines) = self.dialogue.learned(tree, &known, &node.llena).and_then(|v| v.eco.as_ref()) {
             out.lines.push(self.line(lines));
         }
@@ -1208,9 +1309,12 @@ impl<'a> Runner<'a> {
 
     /// Whether the student asks to stop: the whole answer says so
     /// (`Common::whole`), and it does not answer the question asked ("salir
-    /// a jugar" is what they like doing).
+    /// a jugar" is what they like doing). Offered the choice, an answer with
+    /// a part that goes on by itself ("no, quiero seguir") is asked once more.
     fn stops(&self, raw: &str) -> bool {
-        self.program.common.intent(&normalizar(raw)) == Some("parar")
+        let common = &self.program.common;
+        common.intent(&normalizar(raw)) == Some("parar")
+            && !(self.dialogue.paused && common.goes_on_apart(raw))
             && !self.reads(&dialogue::statement(raw), None)
     }
 
@@ -1237,7 +1341,9 @@ impl<'a> Runner<'a> {
         let common = &self.program.common;
         let clarifying = matches!(intent, Some("por_que" | "repite" | "aclarar" | "cuanto_falta"));
         let yes = common.agrees(raw, text) || common.goes_on(text);
+        // "No, quiero seguir" is neither: its no may answer "shall we stop?".
         let no = !yes
+            && !(self.dialogue.paused && common.goes_on_apart(raw))
             && (common.exact(text, "no")
                 || common.uneasy(text)
                 || (!clarifying && !matches!(intent, Some("paso" | "no_sabe")) && common.whole(text, "no")));
@@ -1298,15 +1404,18 @@ impl<'a> Runner<'a> {
 
     /// Whether the model may ask about what the student told: in the
     /// rapport, about a story in their own words with nothing a model must
-    /// not read, a few times in a meeting (`dialogue::MAX_FOLLOWUPS`). Else
-    /// why not, for the logs: a reason, never what was said.
+    /// not read, a few times in a meeting (`dialogue::MAX_FOLLOWUPS`), and a
+    /// couple more while the student is ahead of the clock
+    /// (`dialogue::followups_for`). Else why not, for the logs: a reason,
+    /// never what was said.
     fn may_follow_up(&self, raw: &str) -> Result<(), &'static str> {
         let common = &self.program.common;
+        let reference = common.reloj[&self.progress.band].rapport.referencia;
         if self.progress.phase != Phase::Rapport {
             Err("not_rapport")
         } else if self.dialogue.paused || self.dialogue.closed {
             Err("paused")
-        } else if self.dialogue.followups >= dialogue::MAX_FOLLOWUPS {
+        } else if self.dialogue.followups >= dialogue::followups_for(self.context().minutes, reference) {
             Err("spent")
         } else if !common.situaciones.contains_key("cuentame") {
             Err("no_fallback_line")
@@ -1355,8 +1464,10 @@ impl<'a> Runner<'a> {
     }
 
     /// The answer to the model's question about a story. What it tells fills
-    /// what it can; the question that waited is asked next, unless the story
-    /// already answered it.
+    /// what it can; the question that waited is asked next, unless it was
+    /// asked before the story and the story answered it. A question not yet
+    /// heard is answered only by what is told in passing: "my dog runs fast"
+    /// names no power of the student's.
     fn after_story(&mut self, out: &mut Turn, raw: &str) {
         let (Some(tree), Some(node)) = (self.tree(), self.node()) else {
             self.next(out, None);
@@ -1364,7 +1475,10 @@ impl<'a> Runner<'a> {
         };
         let common = &self.program.common;
         let text = normalizar(raw);
-        if let Some(slot) = tree.slot(&node.llena)
+        // Whether the question that waits was asked before the story.
+        let asked = self.dialogue.retry;
+        if asked
+            && let Some(slot) = tree.slot(&node.llena)
             && slot.tipo != Kind::Nombre
             && !slot.permission()
             && !slot.read(node, &self.progress.band, raw, common).is_empty()
@@ -1373,15 +1487,18 @@ impl<'a> Runner<'a> {
             return;
         }
         let known = self.dialogue.slots.clone();
-        self.dialogue.other_slots(tree, node, raw, common);
-        let ack = match self.dialogue.learned(tree, &known, &node.llena).and_then(|v| v.eco.as_ref()) {
+        self.dialogue.other_slots(tree, node, asked, raw, common);
+        if self.progress.phase == Phase::Rapport {
+            self.dialogue.told_ahead(&self.program.t1, raw, common);
+        }
+        let besides = if asked { node.llena.as_str() } else { "" };
+        let ack = match self.dialogue.learned(tree, &known, besides).and_then(|v| v.eco.as_ref()) {
             Some(lines) => lines,
             None => common.acuses.get("seguimiento").unwrap_or(&common.acuses["neutro"]),
         };
         let ack = self.line(ack);
         self.acknowledge(out, ack, raw);
         // A question the student could not answer before is not asked a third time.
-        let asked = self.dialogue.retry;
         let pending = self.dialogue.reopen();
         self.next(out, pending.as_deref());
         if asked && self.dialogue.active == pending {
@@ -1519,7 +1636,12 @@ impl<'a> Runner<'a> {
         // answers nothing asked, said back once.
         let known = self.dialogue.slots.clone();
         if !matches!(key.as_str(), "paso" | "no_sabe") {
-            self.dialogue.other_slots(tree, node, raw, common);
+            self.dialogue.other_slots(tree, node, true, raw, common);
+            // While getting to know each other, also what the talk about
+            // their classes will ask.
+            if self.progress.phase == Phase::Rapport {
+                self.dialogue.told_ahead(&self.program.t1, raw, common);
+            }
         }
         let passing = self.dialogue.learned(tree, &known, &node.llena).and_then(|v| v.eco.as_ref());
         if key == "no_claro" && story {
@@ -1549,6 +1671,13 @@ impl<'a> Runner<'a> {
         if skipped || matches!(key.as_str(), "otro" | "no_claro") {
             values.clear();
         }
+        // An answer that names its value and tells more in passing has the
+        // tutor say that back: a question of the model's about the story
+        // tends to ask for it again ("juego de delantero", "¿qué posición?").
+        if story && !values.is_empty() && passing.is_some() {
+            tracing::info!(reason = "said_back", question = %node.id, "rapport follow-up not granted");
+        }
+        let story = story && (values.is_empty() || passing.is_none());
         // The model's one request of this turn is its question about the story.
         self.dialogue.bridge &= !story && !skipped && intent.is_none() && slot.tipo != Kind::Nombre;
         if skipped && !unheard && self.progress.phase == Phase::Rapport {
@@ -1590,7 +1719,10 @@ impl<'a> Runner<'a> {
             out.lines.push(self.line(lines));
         }
         let pet_told = self.dialogue.pet_told;
-        self.next(out, branch.and_then(|b| b.sigue.as_deref()));
+        let follows = branch
+            .and_then(|b| b.sigue.as_deref())
+            .or_else(|| self.dialogue.follows(tree, &known, &node.llena));
+        self.next(out, follows);
         if story && self.progress.phase == Phase::Rapport && self.node().is_some() && !self.dialogue.closed {
             // The next question waits for the model's one about the story,
             // and so does the pet's name said back before it.

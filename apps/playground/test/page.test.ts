@@ -245,6 +245,7 @@ test("what is kept about a child is the parent's to choose: asked on a screen of
   // P04 holds the parent's own consent alone, never ticked for them.
   const p04 = html.slice(html.indexOf('id="consent-form"'), html.indexOf('id="consent-ok"'));
   assert.equal(p04.match(/type="checkbox"/g)?.length, 1);
+  assert.match(p04, /id="consent-providers"[\s\S]*Estados Unidos[\s\S]*href="https:\/\/meetaule\.com\/legal\/privacy"/);
   assert.match(box("consent"), /type="checkbox"/, "P04's box");
   assert.doesNotMatch(box("consent"), /\bchecked\b/, "P04's box is not ticked by default");
   // The optional step from #622 has one primary action, without choosing either answer for the parent.
@@ -500,14 +501,11 @@ test("the page's words for an ended trial and a used week are the plan's, and th
   const notice = html.match(/<div id="cookies"[\s\S]*?<\/div>/)?.[0] ?? "";
   const said = notice.replace(/<!--[\s\S]*?-->/g, "").replace(/\s+/g, " ");
   // Only the necessary ones, which is why «Entendido» is the one answer (the policy rests storage
-  // without consent on «estrictamente necesario»); the link's cookie only for whoever came by an
-  // invitation, and how long it lasts; none for advertising; the policy's own section.
-  assert.match(said, /Solo cookies propias y necesarias/);
-  assert.match(said, /si te invitaron, tu enlace hasta que entres/);
-  assert.match(said, /nada de publicidad/);
+  // without consent on «estrictamente necesario»). What each one is for is in the policy's own section.
+  assert.match(said, /Solo usamos cookies necesarias\./);
   assert.match(notice, /<a href="https:\/\/meetaule\.com\/legal\/privacy#cookies" data-i18n="cookies\.policy">Política de cookies<\/a>/);
   // In English it promises the same, no more and no less.
-  assert.equal(en.cookies.text, "Only our own, necessary cookies, no advertising: your account, your session and, if you were invited, your link until you sign in.");
+  assert.equal(en.cookies.text, "We only use necessary cookies.");
   // The notice never named the sign-in providers, and since D46 the entry does not either.
   assert.doesNotMatch(said, /Google|GitHub|Facebook|Apple/);
   assert.doesNotMatch(html, /usan sus propias cookies|ways-note/);
@@ -750,7 +748,7 @@ test("the family's pages share one sidebar of links, written once outside the sc
   assert.match(nav, /<button [^>]*id="sign-out"/);
   assert.equal(html.split('id="sign-out"').length - 1, 1);
   const screen = (id: string) => html.match(new RegExp(`<section [^>]*data-screen="${id}"[^>]*>[\\s\\S]*?</section>`))?.[0] ?? "";
-  for (const [id, items] of [["billing", ['id="billing-panel"', 'id="billing-refresh"']], ["account", ['id="account"', 'id="erase"', "data-language"]]] as const) {
+  for (const [id, items] of [["billing", ['id="billing-panel"', 'id="billing-cancel"']], ["account", ['id="account"', 'id="erase"', "data-language"]]] as const) {
     for (const item of items) {
       assert.ok(screen(id).includes(item), `${id}: ${item}`);
       assert.equal(html.split(item).length - 1, item === "data-language" ? 2 : 1, `${item}: the entry's picker apart, once`);
@@ -919,7 +917,7 @@ test("the entry is one card of ways in beside Aule's face, and its code step is 
   for (const id of ["p01", "p03"]) assert.match(html, new RegExp(`<section class="screen entry" data-screen="${id}" data-surface="paper"`), id);
   // The ways in, top to bottom (D46): Google, GitHub, Apple, Facebook, «o», the email field and its action, the
   // message line and the small print.
-  const order = ['id="google-p01"', 'data-provider="github"', 'data-provider="apple"', 'data-provider="meta"', 'id="ways-or"', 'id="email-start"', "data-message", "entry-legal"];
+  const order = ['id="google-p01"', 'id="ways-or"', 'id="email-start"', "data-message", "entry-legal"];
   const at = order.map((mark) => entry.indexOf(mark));
   assert.ok(at.every((place) => place > entry.indexOf('class="controls ways entry-card"')), "all inside the card");
   assert.deepEqual(at, [...at].sort((a, b) => a - b), "in the owner's order");
@@ -954,7 +952,7 @@ test("every way in is a row of one size, and Google's is ours with Google's own 
   assert.match(rule(".provider"), /border-radius: 12px;/);
   assert.match(rule(".entry-card .field input"), /height: 54px;[^}]*border-radius: 12px;/);
   assert.match(rule(".entry-card .primary"), /min-height: 54px;\s*border-radius: 12px;/);
-  assert.equal(entry.match(/class="provider(?: google-row)?"/g)?.length, 4);
+  assert.equal(entry.match(/class="provider(?: google-row)?"/g)?.length, 1, "the others wait for the server");
   // Google's row: the mark in Google's four colours and the words, hidden from a screen reader, which is left
   // with the one button Google's script draws in the slot.
   const row = entry.match(/<div class="provider google-row" data-google hidden>([\s\S]*?)<\/div>\s*<\/div>/)?.[1] ?? "";
@@ -971,21 +969,11 @@ test("every way in is a row of one size, and Google's is ours with Google's own 
   // With no client id, or when Google's script does not load, the row is not there: family-flow.test.ts runs showWays.
 });
 
-test("GitHub, Apple and Facebook always have their row: a link where the server has them, «Pronto» where it does not (D46)", () => {
+test("no way in is a link before the server says so (D46)", () => {
   const entry = html.slice(html.indexOf('data-screen="p01"'), html.indexOf('data-screen="p03"'));
-  // In the page each starts as no link at all, with the tag: the script alone makes it one.
-  for (const [provider, words] of [["github", "Continuar con GitHub"], ["apple", "Continuar con Apple"], ["meta", "Continuar con Facebook"]]) {
-    const tag = entry.match(new RegExp(`<a class="provider" data-provider="${provider}"[^>]*>`))?.[0] ?? "";
-    assert.equal(tag, `<a class="provider" data-provider="${provider}" role="link" aria-disabled="true">`, provider);
-    const row = entry.slice(entry.indexOf(tag), entry.indexOf("</a>", entry.indexOf(tag)));
-    assert.match(row, new RegExp(`<span data-i18n="entry.${provider}">${words}</span>`), provider);
-    assert.match(row, /<span class="provider-soon" data-i18n="entry\.soon">Pronto<\/span>\s*$/, provider);
-  }
-  assert.doesNotMatch(entry, /href="api\/signin\//, "no way in is a link before the server says so");
-  const rule = (selector: string) => rules(css).find(([found]) => found.split("\n").at(-1)?.trim() === selector)?.[1] ?? "";
-  assert.match(rule('.provider[aria-disabled="true"]'), /color: var\(--muted\);\s*cursor: default;/);
-  assert.match(rule(".provider-soon"), /grid-column: 3;\s*justify-self: end;/);
-  // Which rows become links, and «o» before the email field, is run in family-flow.test.ts (showWays).
+  assert.doesNotMatch(entry, /data-provider=|href="api\/signin\//);
+  assert.doesNotMatch(html, /Pronto</);
+  // Which rows show, and «o» before the email field, is run in family-flow.test.ts.
 });
 
 test("the small print says that continuing is with Aule's privacy policy known, and links it (D46)", () => {
@@ -1070,6 +1058,7 @@ test("a choice, a box to tick, a link and a field are drawn as the record's comp
   // Enlace/Base: in ink.
   assert.doesNotMatch(css, /--entry-link/);
   assert.match(body(css, /^\.entry-legal a$/), /color: var\(--ink\);/);
+  assert.match(body(css, /^#billing-terms a$/), /color: var\(--ink\);/);
   assert.doesNotMatch(body(docs, /^\.docs-article a$/), /color/);
   assert.doesNotMatch(body(docs, /contents[\w-]* a\[aria-current\]$/), /--copper/);
   // Opción/Grande: the radio over the whole card, an ink edge on no fill, the picked tone and «✓» when chosen.
@@ -1079,8 +1068,9 @@ test("a choice, a box to tick, a link and a field are drawn as the record's comp
   assert.match(body(css, /^\.pet-tile$/), /border: 1\.5px solid var\(--ink\);[\s\S]*background: transparent;/);
   // The focus ring goes round the picked tone, not over it.
   assert.doesNotMatch(body(css, /^\.pick input:focus-visible \+ \.option$/), /background/);
+  assert.match(body(css, /^#consent-providers a$/), /color: var\(--ink\);/);
   // Casilla/Base for billing's renewal.
-  assert.match(html, /<label id="billing-renewal" class="check" hidden><input type="checkbox" id="billing-consent" \/><span class="box" aria-hidden="true"><\/span>/);
+  assert.match(html, /<label id="billing-renewal" class="check" hidden><input type="checkbox" id="billing-consent" aria-describedby="billing-consent-error" \/><span class="box" aria-hidden="true"><\/span>/);
 });
 
 test("a screen's or a page's title is set once, from the scale's step (D62)", async () => {
@@ -1246,9 +1236,9 @@ test("A16's second line shows on a first run, now that the home says what each s
 test("consent leads to the name, which starts the first session: P12 is folded in, and the grade is the one thing asked with it (D34)", () => {
   assert.doesNotMatch(html, /data-screen="p12"|id="p12-/);
   const name = html.slice(html.indexOf('data-screen="p10-name"'), html.indexOf('data-screen="p14"'));
-  assert.match(name, /<button type="submit" class="link" id="child-later" data-i18n="child\.later">Empezar más tarde<\/button>\s*<button type="submit" class="primary" id="child-start" data-i18n="child\.start">Empezar su primera sesión<\/button>/);
+  assert.match(name, /<button type="submit" class="link" id="child-later" data-i18n="child\.later">Empezar más tarde<\/button>\s*<button type="submit" class="primary" id="child-start" data-i18n="child\.start">Seguir<\/button>/);
   assert.equal(es.child.done, "Listo. Aule ya conoce a {name}.");
-  assert.deepEqual([es.child.start, es.common.save], ["Empezar su primera sesión", "Guardar"]);
+  assert.deepEqual([es.child.start, es.common.save], ["Seguir", "Guardar"]);
   for (const id of ["child-grade", "student-grade"]) {
     const field = html.slice(html.indexOf(`<label for="${id}"`)).split("</select>")[0]!;
     assert.match(field, /data-i18n="child\.grade_label">¿En qué grado está\?<\/label>/);

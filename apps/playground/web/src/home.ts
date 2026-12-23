@@ -5,7 +5,7 @@
 // asked with, and says whether it is the student's first run.
 
 import type { Account, Student } from "./account.ts";
-import type { SessionFacts } from "./contracts/student.ts";
+import type { Experiment, SessionFacts } from "./contracts/student.ts";
 import type { TeachingResource } from "./teaching-resources.ts";
 import { SUBJECTS, call, clearEditor, gradeName, editingStudent, openEditor, sessionClosed } from "./students.ts";
 import { OWN_SUBJECT, objectiveFor, planLine, sessionZero } from "./steps.ts";
@@ -27,6 +27,7 @@ export { gradeName, edit, openSummaries };
 let chosen: Student | null = null;
 let kind: string | undefined;
 type SessionRequest = {
+  experiment?: Experiment;
   student_id: string; language: string; objective?: NonNullable<ReturnType<typeof objectiveFor>>; practice?: string;
 };
 // What the next session is asked with; null until it is known.
@@ -84,9 +85,11 @@ export function purposeAsked() {
  * Whether the session about to start is a first run, when A16's words and the
  * coach of the talk button show: a first session started in this visit
  * (firstSession), or no session of the family's trial has counted yet.
- * Held in this page's memory only; the home and signing out forget it.
+ * Held in this page's memory only; the home and signing out forget it. Never an
+ * experiment: those words promise the family a summary, and it writes none.
  */
 export function firstRun() {
+  if (request?.experiment) return false;
   const plan = getAccount().plan;
   return confirmed || (plan?.plan === "trial" && !plan.used);
 }
@@ -102,11 +105,14 @@ function asked(objective: ReturnType<typeof objectiveFor>): SessionRequest | nul
 // kept to say them again in a language just picked without asking again.
 const sessionsOf = new Map<string, SessionFacts[]>();
 
+/** Whether the student has had a session, as far as the home has read: they chose Aule's face then. */
+export const hasStudied = (id: string) => Boolean(sessionsOf.get(id)?.length);
+
 /**
  * Each student's latest sessions under their row (D35): when, how long, what
  * for, the exercises, the breaks and an unusual ending, never what was said;
  * and «Ver resúmenes» to a separate screen with an empty state while the
- * review has written none yet (D43). The facts are asked for together, and
+ * review has written none yet (D43). The facts are asked for a few at a time, and
  * drawn while the home still shows that row; a read that fails leaves the row
  * as it is.
  */
@@ -115,13 +121,18 @@ let homeVisit = 0;
 let studyChoice = 0;
 function drawSessions() {
   const visit = homeVisit;
-  for (const student of getAccount().students ?? []) {
-    call("api/student/sessions", { student_id: student.id }).then(answer => {
+  // A few at a time, in the order of the rows: an account can hold hundreds of students.
+  const queue = (getAccount().students ?? []).values();
+  const read = async () => {
+    for (const student of queue) {
+      const answer = await call("api/student/sessions", { student_id: student.id }).catch(() => null);
       if (visit !== homeVisit || current() !== "home") return;
+      if (!answer) continue;
       sessionsOf.set(student.id, answer.sessions ?? []);
       familyHome.set({ sessions: new Map(sessionsOf) });
-    }).catch(() => {});
-  }
+    }
+  };
+  for (let reader = 0; reader < 4; reader++) void read();
 }
 
 onHide("home", () => {
@@ -133,7 +144,7 @@ onHide("home", () => {
 function drawHome() {
   const account = getAccount();
   if (account.signed_in !== true) return;
-  familyHome.set({ signedIn: true, name: account.name ?? "", plan: account.plan, students: account.students ?? [], sessions: new Map(sessionsOf) });
+  familyHome.set({ signedIn: true, name: account.name ?? "", plan: account.plan, students: account.students ?? [], team: account.team === true, sessions: new Map(sessionsOf) });
 }
 
 onShow("home", () => {
@@ -300,6 +311,22 @@ async function study(id: string, choice = ++studyChoice, rapport = false) {
     return go("a05");
   }
   go("a04");
+}
+
+/**
+ * One of the team's experiments with a student of theirs: straight to A05, with
+ * nothing asked of what it is for. An open session is offered there first, as ever.
+ */
+export function startExperiment(id: string, experiment: Experiment) {
+  const student = getAccount().students?.find(one => one.id === id);
+  if (!student || current() !== "home") return;
+  ++studyChoice;
+  chosen = student;
+  offeredSheet = null;
+  usingSheet = false;
+  kind = "";
+  request = { student_id: student.id, language: "es", experiment };
+  go("a05");
 }
 
 // --- A first session, straight from the steps that made the student -----------------------

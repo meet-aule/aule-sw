@@ -7,11 +7,14 @@ What runs on aule-prod outside the containers, kept here so a new server can be 
 | `aule-compose.sh` | `/etc/aule/aule-compose.sh` | `docker compose` for this repository with the server's settings: `sudo -u aule-admin /etc/aule/aule-compose.sh up -d --build <service>`, or CI's images once `/etc/aule/images.env` is there ([Deploying from CI's images](#deploying-from-cis-images)). The tutor is deployed with `agent-swap`, which ends no session ([Deploying the tutor](#deploying-the-tutor)). It passes the console and the device bridge their own env files once they are there |
 | `aule-images.sh` | `/etc/aule/aule-images.sh` | Before a deploy from CI's images: checks each image's signed provenance (this repository's CI, on `main`, from that commit) and pins its digest, without which `aule-compose.sh` pulls and starts none of CI's images ([Verifying CI's images](#verifying-cis-images)) |
 | `aule-smoke.sh` | (run from the checkout, `/opt/aule-sw/infra/server/aule-smoke.sh`) | What to run right after a deploy: every service up and answering, the worker on the platform's image, and a name read as a child's name is ([After a deploy](#after-a-deploy)) |
+| `aule-tutor-cloud.sh` | `/etc/aule/aule-tutor-cloud.sh` | Deploys the tutor to LiveKit's agent hosting with the commit and the settings of the slot that runs here, and says how it is ([The tutor on LiveKit](#the-tutor-on-livekit)) |
+| `install-lk.sh`, `lk.version` | `/usr/local/bin/lk` | Installs LiveKit's CLI for it, pinned by version and sha256 |
 | `aule-origin-guard.sh`, `aule-origin-guard.service` | `/etc/aule/aule-origin-guard.sh`, `/etc/systemd/system/aule-origin-guard.service` | Keeps this repository's ports behind the Cloudflare Tunnel (8090, 8092) closed to everyone but this machine, from boot; `--cloudflare` is the way back. The store's port (8080) is ufw's |
 | `aule-backup.sh` | `/etc/aule/aule-backup.sh` | Backup of the database every hour, compressed and encrypted with age, and copied to a bucket when one is set; plain `.sql.gz` while no recipients file is set ([Encrypted hourly backups](#encrypted-hourly-backups)) |
 | `install-age.sh`, `age.version` | `/usr/local/bin/age`, `age-keygen`, `age-inspect` | Installs the age release the backups use, pinned by version and sha256 ([The pinned age](#the-pinned-age)) |
 | `aule-backup-prune.sh` | `/etc/aule/aule-backup-prune.sh` | Keeps the 168 newest backups, seven days, and deletes the rest ([Retention](#retention)) |
 | `aule-backup-fetch.sh` | `/etc/aule/aule-backup-fetch.sh` | The one command the home server's backup key runs: its nightly fetch, read-only, and a note of when it finished |
+| `pull-backups.py` | (the home server, `~/.local/lib/aule/pull-backups.py`) | Its nightly download of the encrypted dumps from the bucket, with a permission that only reads it ([The home server's copy](#the-home-servers-copy)) |
 | `RESTORE.md` | `/etc/aule/RESTORE.md` | How to restore one |
 | `aule-restore-check.sh` | `/etc/aule/aule-restore-check.sh` | Weekly restore of a new backup into a temporary database, decrypted with the restore-test key |
 | `backup-tests.sh` | (run by hand from a machine with both SSH aliases) | Backup and restore tests across both servers |
@@ -55,9 +58,11 @@ It takes no argument after `agent-swap`; Compose's own options go before it. In 
 5. starts it and waits up to three minutes for it to be healthy, that is, registered with
    LiveKit. If it is not, it stops it, and the slot that ran goes on serving;
 6. stops the slot that ran, in the background: it takes no new session and stops once its
-   last one has ended. Its lines go to the system log, `journalctl -t aule-agent-swap`.
+   last one has ended. Its lines go to the system log, `journalctl -t aule-agent-swap`;
+7. while the sessions go to [the tutor on LiveKit](#the-tutor-on-livekit), gives that one the
+   commit and the settings of the slot it started.
 
-The command ends there, a minute or two after it started. `aule-compose.sh` refuses `up`,
+The command ends there, a minute or two after it started, or about five with the last step. `aule-compose.sh` refuses `up`,
 `create` and `restart` that name `agent` or `agent-b`: done in place, they would leave no
 worker for a new session until the last one in progress ends. `stop agent` drains the slot
 as the swap does, but waits for it. Of the two slots, a stopped one stays stopped through a
@@ -137,22 +142,26 @@ told not to; and until the commit is verified it refuses `pull`, `up`, `create` 
 Deploying a commit is the checkout brought to it, as before, then:
 
 ```sh
-sudo -H -u aule-admin bash -c 'umask 002; /etc/aule/aule-images.sh && /etc/aule/aule-compose.sh pull <services> && /etc/aule/aule-compose.sh up -d --no-build <services>'
+sudo -H -u aule-admin bash -c 'umask 002; /etc/aule/aule-images.sh && /etc/aule/aule-compose.sh pull <services> && /etc/aule/aule-compose.sh up -d --no-deps --no-build <services>'
 ```
 
-`pull` fetches while the services run; `up` then only swaps them. A deploy's rules stay: only
+`pull` fetches while the services run; `up` then only swaps them. `--no-deps` keeps it to the
+services named: without it Compose also recreates postgres, on which the platform and the worker
+depend, once `compose.yaml` says something else for it, so the wrapper refuses to start those two
+without it ([Changing the database's image](#changing-the-databases-image)). A deploy's rules stay: only
 the services that changed, `platform worker` together, the tutor with `agent-swap`
 ([Deploying the tutor](#deploying-the-tutor)), and `aule-smoke.sh` after. Elsewhere in this page, `up -d --build <service>` becomes this line.
 `"commit"` in `curl -s 127.0.0.1:8091/healthz` names the platform's commit, and
 `docker inspect -f '{{.Config.Image}}' aule-sw-<service>-1` the image a service runs.
 
 **The way back** is the tag that ran before: note the commit `/healthz` names before deploying.
-Its images stay in the registry, and their verified digests in `/var/lib/aule/images/`. Bring
+Its images stay in the registry, and their verified digests in `/var/lib/aule/images/`; the
+server's disk does not keep old ones for long, so going back may download them again. Bring
 the checkout back to that commit and run the same line, or give the tag for one command (a
 commit never verified on this server needs `/etc/aule/aule-images.sh <commit>` first):
 
 ```sh
-sudo -u aule-admin env AULE_IMAGE_TAG=<previous commit> bash -c 'umask 002; /etc/aule/aule-compose.sh pull <services> && /etc/aule/aule-compose.sh up -d --no-build <services>'
+sudo -u aule-admin env AULE_IMAGE_TAG=<previous commit> bash -c 'umask 002; /etc/aule/aule-compose.sh pull <services> && /etc/aule/aule-compose.sh up -d --no-deps --no-build <services>'
 ```
 
 A later command without `AULE_IMAGE_TAG` runs the checkout's commit again, so for a way back
@@ -227,6 +236,29 @@ sudo -H -u aule-admin /etc/aule/aule-images.sh <a commit CI published and signed
 `gh auth logout` takes the token away. While the packages are private, `gh` reads them with
 Docker's sign-in above. Install this `aule-compose.sh` in `/etc/aule/` after these steps,
 the previous copy kept: once `images.env` is there, it starts none of CI's images unverified.
+
+### Changing the database's image
+
+`compose.yaml` pins postgres's image, and Dependabot moves the pin. A deploy leaves the database
+as it runs. To move it, with no session open and `/etc/aule/aule-backup.sh` just run, name it:
+
+```sh
+sudo -u aule-admin bash -c 'umask 002; /etc/aule/aule-compose.sh pull postgres && /etc/aule/aule-compose.sh up -d --no-deps --no-build postgres'
+```
+
+An image on another Debian can sort text in another order, which indexes made before do not
+follow: a search can then miss a row, and a unique index let a second one in. Compare the two
+versions, and if they differ rebuild the indexes before saying the new version is right, which
+by itself only silences the warning:
+
+```sql
+select datcollversion, pg_database_collation_actual_version(oid) from pg_database where datname = 'aule';
+reindex database aule;
+alter database aule refresh collation version;
+```
+
+If the image brings a newer pgvector (`select extversion from pg_extension where extname = 'vector'`
+against `pg_available_extensions`), read its upgrade notes, then `alter extension vector update;`.
 
 ### Before a restart
 
@@ -666,10 +698,62 @@ Dumps encrypted to classic keys, made before the keys were post-quantum, are
 pruned within seven days, here, on the home server and in the bucket: keep the
 classic founders' key until then to open them, then destroy it.
 
+## The home server's copy
+
+With a bucket, the home server takes the dumps from it every night and has no
+way into this server. `pull-backups.py` signs a token of ten minutes with a key
+made there, which never leaves it, and trades it for a Google token of an hour
+that can only list and read the bucket (Workload Identity Federation, so no
+service account key; the private infrastructure repository holds the provider,
+the key's public half and the permission). It downloads the encrypted dumps it
+does not have yet. One gets its name only if its size and MD5 are the bucket's
+and it starts as an age file, and its SHA-256 goes beside it for the
+[health check](#offsite-copy-health). It writes nothing to the bucket.
+
+Install it as the pull user, on the home server:
+
+```sh
+umask 077; mkdir -p ~/.config/aule ~/.local/lib/aule
+install -m 750 pull-backups.py ~/.local/lib/aule/
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out ~/.config/aule/backup-pull.key
+# The public half, for the provider
+~/.local/lib/aule/pull-backups.py public-key ~/.config/aule/backup-pull.key
+```
+
+`~/.config/aule/backup-pull.json`, mode 600, says where and as whom:
+
+```json
+{
+  "bucket": "<bucket, without gs://>",
+  "audience": "//iam.googleapis.com/projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>",
+  "issuer": "<the provider's issuer>",
+  "subject": "<the subject its condition names>",
+  "key": "/home/<pull user>/.config/aule/backup-pull.key",
+  "key_id": "<kid of the public half>"
+}
+```
+
+and `~/bin/pull-aule-backups.sh`, which the nightly wrapper calls, runs it:
+
+```sh
+exec python3 "$HOME/.local/lib/aule/pull-backups.py" \
+  "$HOME/.config/aule/backup-pull.json" "$HOME/respaldos/aule-sw"
+```
+
+A line `refused: 400` in the log is the token (the key, its id, the issuer, the
+subject or the clock), and `refused: 403` the permission on the bucket. To cut
+the home server off, delete the provider or the permission.
+
+Test without an account or a network:
+
+```sh
+python3 -m unittest discover -s infra/server -p 'test_pull_backups.py' -v
+```
+
 ## The home server's fetch
 
-The home server copies the backups to itself every night
-([Offsite copy health](#offsite-copy-health)): rsync over SSH, as `aule-admin`,
+For a server without a bucket. The home server copies the backups to itself
+every night ([Offsite copy health](#offsite-copy-health)): rsync over SSH, as `aule-admin`,
 with a key of its own that can do one thing. Its line in
 `/home/aule-admin/.ssh/authorized_keys` ties it to one command and takes
 everything else away (`restrict`: no terminal, no forwarding):
@@ -749,8 +833,9 @@ status directories. It holds only
 and SSH credentials' permissions unchanged. Install `aule-backup-prune.sh` in the
 pull user's `~/.local/lib/aule/` too (mode 750): after a pull that worked, the
 wrapper keeps the same 168 newest dumps there as on the server ([Retention](#retention)).
-If `~/bin/pull-aule-backups.sh` copies only some names, it must copy
-`*.sql.gz.age` and its `.sha256` as well as `*.sql.gz`.
+`~/bin/pull-aule-backups.sh` is the copy itself, [from the
+bucket](#the-home-servers-copy) or, without one, [from the
+server](#the-home-servers-fetch).
 
 Replace the existing nightly cron command with `~/bin/aule-offsite-backup.sh`,
 keeping its schedule and log. The wrapper locks concurrent runs, calls the
@@ -858,8 +943,70 @@ AULE_LIVEKIT_PROBE_URL=https://<project>/
 
 ### Using LiveKit Cloud for rooms
 
-The tutor, its speech providers, and the platform can stay on the Aule server. Set `LIVEKIT_URL` and `AULE_LIVEKIT_PUBLIC_URL` to the selected project's secure WebSocket URL and use its matching API credentials. Give the device bridge the same `LIVEKIT_URL` in its own env file. The bridge joins with the device token. Its settings reject LiveKit API credentials.
+The rooms are LiveKit Cloud's; the platform stays on the Aule server, and the tutor runs there or [on LiveKit too](#the-tutor-on-livekit). Set `LIVEKIT_URL` and `AULE_LIVEKIT_PUBLIC_URL` to the selected project's secure WebSocket URL and use its matching API credentials. Give the device bridge the same `LIVEKIT_URL` in its own env file. The bridge joins with the device token. Its settings reject LiveKit API credentials.
 
 Put `AULE_DISPATCH_KEY` (32 random bytes encoded as 64 hex characters) in `/etc/aule/dispatch.env`, readable only by the deployment account. Compose passes this separate file to the platform, its worker and the tutor agent. Keep this key independent of the LiveKit credentials. Enable background noise suppression with `AULE_KRISP_NOISE_CANCELLATION=1` on the agent. Disable Agent observability in the Cloud project before creating rooms. Aule also passes `record=False` for each agent session.
 
 Set `AULE_LIVEKIT_PROBE_URL` in the smoke command and both monitoring jobs to the HTTPS origin of the selected project. It has no default, since no LiveKit runs on the server: without it each of them reports the LiveKit check as failed. A healthy probe confirms reachability. Verify room creation, the tutor joining, two-way audio, a device connection and room closure in a synthetic session. Check the project's session insights for the absence of recordings and transcripts. Switch production between sessions. Keep the previous image digests and endpoint/credential set together for rollback.
+
+### The tutor on LiveKit
+
+The tutor can run on LiveKit Cloud's agent hosting, beside the rooms, where sessions do not
+share this server's processor and LiveKit adds machines as they come. One file says who takes
+the sessions, by its name:
+
+| In `/etc/aule/` | Who takes the sessions |
+|---|---|
+| `tutor-cloud.env` | The tutor on LiveKit. The platform and its worker read this file after the others: they ask for the agent it names and seal the sessions with its key |
+| `tutor-cloud.env.off` | The slot that runs here. The tutor on LiveKit can still be deployed and asked for its state |
+
+The slots never read it, and the one that runs goes on running: it is the way back. The two are
+one tutor, so `aule-tutor-cloud.sh deploy` gives LiveKit the commit of that slot, built there with
+the same Dockerfile and lock file, and that slot's settings. While the file is in use, `agent-swap`
+([Deploying the tutor](#deploying-the-tutor)) ends by doing it, `aule-smoke.sh` fails when the two
+run different commits, and the [watch](../watch/README.md) asks for it every five minutes.
+
+```sh
+sudo -H -u aule-admin /etc/aule/aule-tutor-cloud.sh deploy   # about three minutes
+sudo -H -u aule-admin /etc/aule/aule-tutor-cloud.sh status   # its commit, or what is wrong
+```
+
+LiveKit starts a new version beside the one before, which takes no new session and has an hour to
+end its own: a session longer than that would be cut by a deploy (none is today).
+
+**What leaves the server.** The settings the script names in `SHARED`, which LiveKit keeps
+encrypted: among them the keys of the tutor's model and of the safety gate, and no other
+provider's. `test_tutor_cloud.py` fails when the agent reads a setting that is neither given nor
+said there to stay. AssemblyAI's key stays: the voice goes through LiveKit Inference. The tutor
+there reaches the platform through `agent.meetaule.com` ([the edge](../edge/README.md#a-tutor-hosted-elsewhere)).
+
+**Setting it up**, once:
+
+1. `sudo bash infra/server/install-lk.sh`, which installs LiveKit's CLI at the version and sha256 of
+   `lk.version`, and `aule-tutor-cloud.sh` into `/etc/aule/`, as the other scripts.
+2. An agent in the project that has the rooms, made with `lk agent create`, which gives its id.
+3. `/etc/aule/tutor-cloud.env.off`, owned by root, group `aule-admin`, mode 640:
+
+   ```
+   AULE_TUTOR_CLOUD_ID=CA_…
+   AULE_AGENT_NAME=aule-tutor-cloud
+   AULE_DISPATCH_KEY=<openssl rand -hex 32: its own, not the slots'>
+   AULE_PLATFORM_KEY=<openssl rand -hex 32: the AGENT_KEY of its Worker>
+   AULE_MAX_OPEN_SESSIONS=<how many agent sessions the project's plan runs at once>
+   ```
+
+   The name is not the slots' (`aule-tutor`): under one name both would take sessions sealed for
+   the other. Past the plan's sessions, one would open and no tutor would come.
+4. `aule-tutor-cloud.sh deploy`, then a session of a team's account sent to it alone
+   (`AULE_TRIAL_AGENT_NAME` in `.env.example`).
+
+**Moving the sessions to it**, with none open, since the platform restarts:
+
+```sh
+sudo -H -u aule-admin bash -c 'umask 002; mv /etc/aule/tutor-cloud.env.off /etc/aule/tutor-cloud.env && cd /opt/aule-sw && /etc/aule/aule-compose.sh <the -f files of every command here> up -d --no-deps --no-build platform worker'
+```
+
+then `aule-smoke.sh`. **The way back** is the same line with the two names the other way round. If
+LiveKit is failing do not wait for the open sessions: they have no tutor. Compose reads after this
+file any other `env_file` that a file given with `-f` adds to the platform or its worker: if one
+sets `AULE_AGENT_NAME` or `AULE_DISPATCH_KEY`, `status` says that they ask for another tutor.

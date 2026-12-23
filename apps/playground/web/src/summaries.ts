@@ -13,7 +13,7 @@ import { SOURCE, countIn, keysOf, languageOf, localeOf, wordsIn } from "./i18n.t
 // The words are with the page's others (words/es.js `summary` and `subject`,
 // and the same groups of each language). A day is written in the language's
 // own locale: «21 nov.», “21 Nov”.
-const KINDS = ["homework", "exam_prep", "exam_review", "explore"];
+const KINDS = ["homework", "exam_prep", "exam_review", "explore", "experiment"];
 // The ways a session ends that say nothing more: the child's own end, the family's.
 const ENDINGS = ["budget_reached", "idle", "not_working", "device_offline", "provider_error", "error", "agent_lost"];
 

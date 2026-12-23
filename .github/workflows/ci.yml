@@ -19,7 +19,7 @@ jobs:
   runner-smoke:
     name: Aule runner smoke test
     if: ${{ github.event_name == 'workflow_dispatch' }}
-    runs-on: aule-quality
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 3
     steps:
       - name: Verify the runner environment
@@ -33,10 +33,10 @@ jobs:
 
   contracts:
     name: Contracts, playground and console (Node)
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -52,16 +52,33 @@ jobs:
       - run: pnpm test
 
   browsers:
-    name: Playground in Chromium, Firefox and WebKit
-    runs-on: ubuntu-latest
-    # The five profiles take 13 to 15 minutes of a runner now: under a limit of 15 a slow runner
-    # cancelled the job with every test passing so far.
+    name: Playground in ${{ matrix.browsers }}
+    runs-on: blacksmith-4vcpu-ubuntu-2604
+    # The five profiles of playwright.config.ts, in three parts at once. Together they took a runner
+    # 16 to 25 minutes, and under a limit of 25 a slow one cancelled the job with every test passing
+    # so far (2026-12-23). Chromium's part is the longest, about 12: what runs only once runs there.
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - browsers: Chromium
+            projects: --project=chromium
+            installs: chromium
+            part: chromium
+          - browsers: Firefox and WebKit
+            projects: --project=firefox --project=webkit
+            installs: firefox webkit
+            part: desktop
+          - browsers: WebKit on a phone and a tablet
+            projects: --project=iphone --project=ipad
+            installs: webkit
+            part: touch
     defaults:
       run:
         working-directory: apps/playground
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -73,28 +90,41 @@ jobs:
       # The browsers follow the Playwright version pinned in package.json.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/ms-playwright
-          key: ms-playwright-${{ runner.os }}-${{ hashFiles('apps/playground/package.json') }}
-      # The system libraries are installed every time; the browsers only when not cached.
+          path: |
+            ~/.cache/ms-playwright
+            ~/.cache/apt-archives
+          key: ms-playwright-${{ matrix.part }}-${{ runner.os }}-${{ hashFiles('apps/playground/package.json') }}
+      # The browsers and the system libraries' packages are downloaded only when not cached; the
+      # libraries are installed every time, and apt fetches again only a package that changed.
       - run: bash ../../scripts/prepare-test-content.sh --guides
-      - run: npx playwright install --with-deps chromium firefox webkit
-      - run: pnpm test:browser
+      # Only this part's own: WebKit brings some 150 system packages, and from a slow mirror they took
+      # the 25 minutes of Chromium's part, which has no use for them (2026-12-23). It takes under one.
+      # Even so, WebKit's 140 MB ran past these 10 minutes twice that day: hence the cached packages.
+      - run: |
+          mkdir -p ~/.cache/apt-archives/partial
+          echo "Dir::Cache::archives \"$HOME/.cache/apt-archives\";" | sudo tee /etc/apt/apt.conf.d/99-kept-packages
+      - run: npx playwright install --with-deps ${{ matrix.installs }}
+        timeout-minutes: 10
+      # apt writes as root, in a folder the cache could not read whole.
+      - run: sudo chown -R "$USER" ~/.cache/apt-archives && du -sh ~/.cache/apt-archives
+      - run: pnpm test:browser ${{ matrix.projects }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ failure() }}
         with:
-          name: playwright-traces
+          name: playwright-traces-${{ matrix.part }}
           path: apps/playground/test-results/
           retention-days: 7
 
   agent:
     name: Agent (Python)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    runs-on: blacksmith-4vcpu-ubuntu-2604
+    # Its tests take nine minutes and a half.
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: apps/agent
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -107,7 +137,7 @@ jobs:
 
   device-bridge:
     name: Device bridge (Python)
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 10
     defaults:
       run:
@@ -118,7 +148,7 @@ jobs:
       LIVEKIT_SHA256: 1e9ee90ca301e1842b2887fc77cb122759756a9c8aeb4334ee91de3325ec43fb
       AULE_BRIDGE_REQUIRE_LIVEKIT: "1"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -138,7 +168,7 @@ jobs:
 
   platform:
     name: Platform (Rust)
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 30
     defaults:
       run:
@@ -159,7 +189,7 @@ jobs:
       # Each test creates and drops its own database on this server.
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -188,13 +218,13 @@ jobs:
 
   engine:
     name: Engine (Rust)
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 15
     defaults:
       run:
         working-directory: engine
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -211,26 +241,26 @@ jobs:
   # passed (infra/server/README.md, «Deploying from CI's images»).
   images:
     name: Images (${{ matrix.app }})
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 25
     strategy:
       matrix:
         app: [admin, agent, device-bridge, playground, platform]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           persist-credentials: false
-      # The GitHub Actions cache needs a BuildKit builder of its own.
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Blacksmith's builder keeps the layers between runs.
+      - name: Setup Blacksmith Builder
+        uses: useblacksmith/setup-docker-builder@00b770997181b0ea829a64add3dbd306fe9cfa25 # v1
       # The commit's first 12 characters, what the server's checkout gives as AULE_COMMIT and the
       # image then reports in /healthz.
       - name: The commit the image reports
         id: image
         run: echo "commit=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
-      # Main writes the cache; a pull request reads main's and writes none, so it cannot evict it.
-      # The publish job builds the same inputs again from it: keep the two steps' inputs alike.
+      # The publish job builds the same inputs again: keep the two steps' inputs alike.
       - name: Build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        uses: useblacksmith/build-push-action@9b0579bbec7a6cad2f171596c57e7ac1e7658850 # v2
         with:
           context: .
           file: apps/${{ matrix.app }}/Dockerfile
@@ -240,8 +270,12 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
           tags: aule-${{ matrix.app }}:ci
           load: true
-          cache-from: type=gha,scope=aule-${{ matrix.app }}
-          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('type=gha,mode=max,scope=aule-{0}', matrix.app) || '' }}
+      # The tutor's code is found beside its packages. The layers' sizes are what a deploy downloads:
+      # only the small ones may change with the code (apps/agent/Dockerfile).
+      - if: matrix.app == 'agent'
+        run: |
+          docker run --rm --network none aule-agent:ci python -c 'import aule_agent.worker'
+          docker history --format '{{.Size}} {{.CreatedBy}}' aule-agent:ci
       # The platform's binary starts in its image: a library it links (OpenSSL,
       # for the team's passkeys) missing at run time fails here, not on the server.
       - if: matrix.app == 'platform'
@@ -254,10 +288,10 @@ jobs:
 
   version:
     name: Version and changelog
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           persist-credentials: false
       - name: Every copy of the version and the changelog agree
@@ -267,10 +301,10 @@ jobs:
 
   public:
     name: Public boundary
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
         with:
           # Every commit: the check reads what this change adds and each of its commit messages.
           fetch-depth: 0
@@ -287,7 +321,7 @@ jobs:
     name: Software CI
     needs: [contracts, browsers, agent, device-bridge, platform, engine, images, version, public]
     if: ${{ always() }}
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 2
     steps:
       - name: Require every test and image build to pass
@@ -319,6 +353,9 @@ jobs:
   # given a signed provenance attestation, which the server checks before it runs the image
   # (infra/server/aule-images.sh). This job alone may write packages and sign.
   #
+  # It and the check after it run on GitHub's machines, the tests on Blacksmith's: the server takes
+  # only what GitHub's own runners built (--deny-self-hosted-runners).
+  #
   # When the repository variable GCP_REGISTRY is set, the same image (same digest) is also
   # pushed to that private Artifact Registry and attested under its name there. CI signs in
   # through Workload Identity Federation (variables GCP_WIF_PROVIDER and GCP_CI_SERVICE_ACCOUNT),
@@ -345,6 +382,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The cache below needs a BuildKit builder of its own.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Image names
         id: image
@@ -393,7 +431,8 @@ jobs:
           registry: ${{ steps.image.outputs.gcp_host }}
           username: oauth2accesstoken
           password: ${{ steps.gcp.outputs.access_token }}
-      # The images job's build, from the cache it wrote for this commit, under the registry's names.
+      # The images job's inputs, built again here: its cache stays on Blacksmith's machines, and this
+      # job keeps one of its own.
       - name: Publish
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -405,8 +444,9 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
           tags: ${{ steps.image.outputs.tags }}
-          cache-from: type=gha,scope=aule-${{ matrix.app }}
           push: true
+          cache-from: type=gha,scope=aule-${{ matrix.app }}
+          cache-to: type=gha,mode=max,scope=aule-${{ matrix.app }}
       # Signed for this workflow, this commit and refs/heads/main: what aule-images.sh asks of it.
       - name: Provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2

@@ -1,6 +1,7 @@
 // The playground's HTTP server: a static page and one endpoint that trades the
 // access code for a room token. Reload tickets keep only encrypted room routing.
 
+import { EXPERIMENTS } from "../web/src/contracts/student.ts";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { createRequire } from "node:module";
 import { setTimeout as delay } from "node:timers/promises";
@@ -78,7 +79,7 @@ import { reportOf } from "./ai-report.ts";
 import { CLIPS } from "../web/src/contracts/voice.ts";
 import { languageNamed } from "../web/src/i18n.ts";
 import { matchesPractice } from "../web/src/practice-intent.ts";
-import { readWords, saveWords, speechPass, wordsFrom } from "./family-words.ts";
+import { hearing, readWords, saveWords, speechPass, wordsFrom } from "./family-words.ts";
 import { SPEECH_URL } from "../web/src/contracts/family-words.ts";
 import { readBoardMaps } from "./board-maps.ts";
 import { readTeachingContent } from "./teaching-content.ts";
@@ -388,6 +389,7 @@ export function createPlayground(
   const limiter = new GuessLimiter();
   // By student, and only of a family that was signed in: one entry each, gone with a restart.
   const spoken = new Map<string, GuessLimiter>();
+  const family = hearing(settings.assemblyaiApiKey);
   // Wrong capture codes, counted apart from wrong access codes: neither locks the other out.
   const captureGuesses = new GuessLimiter();
   const clientName = clientNamer(settings);
@@ -709,11 +711,13 @@ export function createPlayground(
       }
       // What the family tells Aule: read without answers in the body, kept with the three of them.
       if (path === "/api/student/words") {
-        const voice = settings.assemblyaiApiKey !== "";
-        if (body.about === undefined) return json(response, 200, { ...(await readWords(settings, token, id)), voice });
+        if (body.about === undefined) {
+          const [words, voice] = await Promise.all([readWords(settings, token, id), family.hears()]);
+          return json(response, 200, { ...words, voice });
+        }
         const words = wordsFrom(body);
         if (!words) return json(response, 400, { error: "bad_request" });
-        return json(response, 200, { ...(await saveWords(settings, token, id, words)), voice });
+        return json(response, 200, { ...(await saveWords(settings, token, id, words)), voice: await family.hears() });
       }
       if (path === "/api/student/hear") {
         if (!settings.assemblyaiApiKey) return json(response, 404, { error: "not_found" });
@@ -726,6 +730,7 @@ export function createPlayground(
         try {
           return json(response, 200, { token: await speechPass(settings.assemblyaiApiKey) });
         } catch {
+          family.refused();
           return json(response, 502, { error: "speech" });
         }
       }
@@ -779,6 +784,10 @@ export function createPlayground(
     if (practicing && (body.language !== language || !matchesPractice(teachingContent, body.practice, language, objective))) {
       return json(response, 400, { error: "bad_request" });
     }
+    const experiment = EXPERIMENTS.find((id) => id === body.experiment);
+    if (body.experiment !== undefined && (!experiment || objective || practicing || language !== "es")) {
+      return json(response, 400, { error: "bad_request" });
+    }
     let countedToday = false;
     try {
       const previous = recoveryTicket(request);
@@ -801,7 +810,7 @@ export function createPlayground(
         }
       }
       const speech = sessionSpeech(language, request.headers["x-aule-speech-locale"], body.tutor_mascot);
-      const started = await startSession(settings, token, id, speech, objective, practicing);
+      const started = await startSession(settings, token, id, speech, objective, practicing, experiment);
       const ticket = recoveries.remember(token, id, started, countedToday);
       response.setHeader("Set-Cookie", recoveryCookie(ticket, settings.basePath, started.expiresInSeconds + STATUS_GRACE_SECONDS));
       return json(response, 200, started);
@@ -812,6 +821,12 @@ export function createPlayground(
         // nothing was opened, so this attempt is not one of the day's sessions.
         if (error.message === "free_today_full" && countedToday) daily.undo(token);
         return json(response, 402, { error: "plan_limit", reason: error.message });
+      }
+      // The student already has a session, which this browser does not hold (another
+      // device's, or one just left): nothing was opened, so it costs no day's session.
+      if (error instanceof PlatformError && error.status === 409 && error.code === "session_open") {
+        if (countedToday) daily.undo(token);
+        return json(response, 409, { error: "session_elsewhere" });
       }
       // Every place is taken: nothing was opened, so this attempt is not one of
       // the day's sessions, however many times the family tries, and the page
@@ -1255,6 +1270,8 @@ export function createPlayground(
     };
     handle().catch((error: unknown) => {
       if (error instanceof PlatformError && !response.headersSent) {
+        // Where and how it failed; never the message, which could quote what the family sent, nor an id.
+        console.error(`platform failed: ${path.split("/").slice(0, 3).join("/")} ${error.status} ${error.code ?? "-"}`);
         // Session pages use their own translated error codes. Leave provider diagnostics off this wire.
         if (path === "/api/session" || path.startsWith("/api/session/")) return json(response, 502, { error: "platform" });
         return json(response, 502, { error: "platform", message: error.message });

@@ -6,7 +6,7 @@
 // here it hangs on how long the test browsers take to draw the check's face.
 import { expect, test, type Page } from "@playwright/test";
 
-async function openLobby(page: Page, microphone: "granted" | "refused" | "voice", open = false) {
+async function openLobby(page: Page, microphone: "granted" | "refused" | "voice", open = false, sessions: object[] = []) {
   await page.addInitScript((microphone) => {
     const counted = window as unknown as { asks: number };
     counted.asks = 0;
@@ -35,7 +35,7 @@ async function openLobby(page: Page, microphone: "granted" | "refused" | "voice"
   await page.route("**/api/account", (route) =>
     route.fulfill({ json: { signed_in: true, students: [{ id: "synthetic", name: "Prueba", language: "es", mascot: "cuy" }] } }),
   );
-  await page.route("**/api/student/sessions", (route) => route.fulfill({ json: { sessions: [] } }));
+  await page.route("**/api/student/sessions", (route) => route.fulfill({ json: { sessions } }));
   await page.route("**/api/session/recovery", (route) =>
     route.fulfill({ json: open ? { available: true, student_id: "synthetic", session_id: "synthetic-session" } : { available: false } }),
   );
@@ -43,6 +43,7 @@ async function openLobby(page: Page, microphone: "granted" | "refused" | "voice"
   // No session starts here: the day's sessions are used up, as the server says.
   await page.route("**/api/session", (route) => route.fulfill({ status: 429, json: { error: "daily_limit" } }));
   await page.goto("./");
+  if (sessions.length) await expect(page.locator("[data-student]")).toContainText("6 ejercicios");
   await page.locator(".student-go").first().click();
   await expect(page.locator('section[data-screen="a05"]')).toBeVisible();
   // A05 takes no tap where the last screen's was for its first 1.2 s (screens.ts): the test waits as a child would.
@@ -89,6 +90,9 @@ test("A05 asks one thing a step, and the microphone only on its own step", async
   await expect(page.locator("#lobby-check")).toBeHidden();
   await expect(page.locator("#join")).toBeHidden();
   await expect(next).toHaveText("Seguir");
+  const progress = page.locator("#mic-progress");
+  await expect(progress).toBeVisible();
+  await expect(progress).toHaveText("1 de 2");
   const primary = await next.evaluate(button => {
     const { backgroundColor, color } = getComputedStyle(button);
     return { backgroundColor, color };
@@ -99,6 +103,7 @@ test("A05 asks one thing a step, and the microphone only on its own step", async
   // Choosing a mascot must not consume or dismiss the permission prompt.
   await next.press("Enter");
   await expect(title).toHaveText("¿Hablamos?");
+  await expect(progress).toHaveText("2 de 2");
   await expect(title).toBeFocused();
   expect(await asks(page)).toBe(0);
   const landscape = page.locator("#mic-check");
@@ -153,6 +158,7 @@ test("A05 asks one thing a step, and the microphone only on its own step", async
   await expect(page.locator("#lobby-check")).toBeVisible();
   expect(await asks(page)).toBe(1);
   await back.press("Enter");
+  await expect(title).toHaveText("Antes de empezar");
   // On the first step, «Volver» leaves A05.
   await back.press("Enter");
   await expect(page.locator('section[data-screen="a05"]')).toBeHidden();
@@ -255,4 +261,32 @@ test("once the check hears the child, letting go starts the session, with the ba
   expect(starts).toBe(0);
   await page.keyboard.up("Space");
   await expect.poll(() => starts).toBe(1);
+});
+
+test.describe("coming back", () => {
+test.use({ locale: "es-PE" });
+test("a student who comes back starts at the microphone with their face, and changes it from there (D77)", async ({ page }) => {
+  const last = { day: new Date().toISOString(), minutes: 18, kind: null, subject: null, skills: [], tried: 6, breaks: 0, ending: "child_ended" };
+  await openLobby(page, "granted", false, [last]);
+  const title = page.locator("#a05-title");
+  const change = page.getByRole("button", { name: "Cambiar personaje" });
+  await expect(title).toHaveText("¿Hablamos?");
+  await expect(page.locator("#pets")).toBeHidden();
+  await expect(page.locator("#mic-progress")).toBeHidden();
+  // The browser has not allowed the microphone yet: still nothing is asked without a press.
+  expect(await asks(page)).toBe(0);
+  const back = (await page.locator("#lobby-back").boundingBox())!;
+  const scene = (await page.locator("#mic-check").boundingBox())!;
+  expect(back.y + back.height, "«Volver» stays above the card").toBeLessThanOrEqual(scene.y);
+
+  await change.press("Enter");
+  await expect(page.locator("#pets")).toBeVisible();
+  await expect(change).toBeHidden();
+  await page.locator("#lobby-next").press("Enter");
+  await expect(title).toHaveText("¿Hablamos?");
+  await expect(change).toBeVisible();
+  // One «Volver» leaves: the faces are not a step behind.
+  await page.locator("#lobby-back").press("Enter");
+  await expect(page.locator('section[data-screen="a05"]')).toBeHidden();
+});
 });

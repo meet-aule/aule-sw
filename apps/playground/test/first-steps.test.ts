@@ -60,7 +60,7 @@ const SPEC_KEYS = [
   // A05 in steps (D61, D64): the microphone's step and a session left open's last one have titles of their own,
   // and «Seguir».
   "mic_title",
-  "mic_step",
+  "pet_step", "pet_change", "mic_step",
   "mic_activate",
   "mic_intro",
   "mic_intro_safari",
@@ -73,6 +73,7 @@ const SPEC_KEYS = [
   // The microphone's step teaches the session's way to talk (AUL-59): the space bar, or the button under a finger.
   "hold_key",
   "hold_touch",
+  "hold_call",
   "ready_title",
   "lobby_next",
   "pets_title", "pet_cuy", "pet_rex", "pet_miso", "pet_hop", "pet_bao", "pet_axolotl", "pet_spinosaurus", "pet_velociraptor", "pet_hummingbird", "pet_platypus",

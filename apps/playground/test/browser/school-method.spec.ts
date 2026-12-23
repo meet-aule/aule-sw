@@ -68,6 +68,8 @@ async function openEditor(
   await page.goto(`./?lang=${language}`);
   await page.getByRole("button", { name: WORDS[language].configure, exact: true }).click();
   await expect(page.locator('section[data-screen="editor"]')).toBeVisible();
+  // The lessons' settings are folded (D76).
+  await page.locator("#editor-classes > summary").press("Enter");
   return { saved, errors };
 }
 

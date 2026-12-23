@@ -18,7 +18,7 @@ from jsonschema import Draft202012Validator
 from livekit.agents import ModelSettings
 from test_checks import ORDER, spoken, typed
 from test_latency_invariants import FAST, ORDINARY, POSE, Spec, scripted
-from test_own_arithmetic import ASKED, SLIPPED
+from test_own_arithmetic import ASKED, PARTS, SLIPPED, TOO_MANY
 from test_platform import SESSION, Recorder
 from test_tutor import (
     ALLOW,
@@ -241,7 +241,7 @@ async def test_a_screen_that_fails_or_does_not_answer_costs_the_mark_and_never_t
 
 
 # (b) Their own arithmetic, verified exactly: every number of the turn right,
-# for what was just asked or written in it.
+# and the answer to what was asked, or all there is when nothing was.
 
 
 async def own_work(words, *lines, exercise=None):
@@ -262,8 +262,9 @@ async def own_work(words, *lines, exercise=None):
     [
         # The answer to what the tutor has just asked aloud.
         ("360", ("¡Hola!", "mi tarea es 47 x 36", ASKED)),
-        # A result given for an operation written in the same turn.
+        # A sum of their own, when nothing was asked in numbers.
         ("12 x 12 = 144", ("¡Hola! ¿Qué trabajamos hoy?",)),
+        # The parts their problem was split in, which come to its result.
         ("40 x 36 es 1440 y 7 x 36 es 252", ("¡Hola!", "mi tarea es 47 x 36", ASKED)),
     ],
 )
@@ -302,6 +303,14 @@ async def test_a_number_that_only_matches_an_earlier_operation_tells_nothing():
 
     assert told_to._turn.verified.right and not told_to._turn.verified.direct
     assert screen.told == []
+
+
+async def test_a_right_sum_that_does_not_answer_what_was_asked_tells_nothing():
+    # 25 % of 80 is 20: the sum is right and the answer is not, so the screen
+    # celebrates nothing.
+    told_to, screen = await own_work(TOO_MANY, PARTS)
+
+    assert told_to._turn.verified.right and screen.told == []
 
 
 async def test_own_arithmetic_tells_nothing_while_a_question_that_finds_the_level_is_open():

@@ -1,7 +1,7 @@
 // The guardian's billing controls. Provider redirects never stand in for a receipt.
 import type { Billing, SaleTier } from "./api.ts";
 import { $, call } from "./students.ts";
-import { current, getAccount, onAccount, onHide, onShow } from "./screens.ts";
+import { current, getAccount, onAccount, onHide, onShow, setAccount } from "./screens.ts";
 import { language, locale, onLanguage, t } from "./i18n.ts";
 import { planLine, tierWords } from "./steps.ts";
 import { openedFromApp } from "./in-app.ts";
@@ -14,12 +14,20 @@ let busy = false;
 let latestRead = 0;
 let accountVersion = 0;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
-function message(key: string) { $("billing-state").textContent = t(`billing.${key}`); }
+function message(key: string) {
+  const words = t(`billing.${key}`);
+  // The page asks by itself: what has not changed is not read aloud again.
+  if ($("billing-state").textContent !== words) $("billing-state").textContent = words;
+}
 const consent = $("billing-consent");
 let selectedTier: SaleTier | null = null;
+let drawnTiers = "";
 // How the chosen tier is paid: a card subscription that renews by itself, or
 // one month at once (Checkout Pro: Yape, a card or cash, no account).
 let way = "card";
+// Back from the provider: how many more times the page looks for the payment, and that it said so.
+let following = 0;
+let returned = false;
 
 function saleTiers(state: Billing): SaleTier[] {
   if (Array.isArray(state.tiers)) return state.tiers;
@@ -33,13 +41,17 @@ function saleTiers(state: Billing): SaleTier[] {
 
 function drawCheckout() {
   const words = selectedTier ? tierWords(selectedTier, language()) : null;
-  $("billing-consent-words").textContent = !words ? ""
-    : way === "month" ? t("billing.consent_month", { price: words.price }) : words.consent;
-  $("billing-renewal").hidden = !selectedTier;
+  // Only a renewal is authorized apart: a single month is paid once, and the total says so.
+  const renews = way === "card";
+  $("billing-consent-words").textContent = words && renews ? words.consent : "";
+  $("billing-renewal").hidden = !words || !renews;
+  if (!words || !renews || consent.checked) $("billing-consent-error").textContent = "";
+  $("billing-total").hidden = !words;
+  $("billing-total-price").textContent = words ? t(renews ? "billing.total_card" : "billing.total_month", { price: words.price }) : "";
   $("billing-plans").disabled = busy;
   $("billing-ways").disabled = busy;
   consent.disabled = busy || !selectedTier;
-  $("billing-subscribe").disabled = busy || !selectedTier || !consent.checked;
+  $("billing-subscribe").disabled = busy || !selectedTier;
 }
 
 function planCard(tier: SaleTier) {
@@ -68,13 +80,17 @@ function drawTiers(tiers: SaleTier[]) {
   const consentFields = ["id", "price_cents", "sessions_per_week", "minutes_per_month", "currency"] as const;
   if (!next || !previous || consentFields.some((key) => next[key] !== previous[key])) consent.checked = false;
   selectedTier = next;
-  $("billing-options").replaceChildren(...tiers.map(planCard));
+  // The page asks by itself, so the cards stay while they say the same: a new one would drop the focus.
+  const offered = JSON.stringify([language(), tiers]);
+  if (offered !== drawnTiers) $("billing-options").replaceChildren(...tiers.map(planCard));
+  drawnTiers = offered;
   drawCheckout();
 }
 
 function draw() {
   if (!state) return;
   const { free_access, subscription } = state;
+  const inApp = Boolean(openedFromApp());
   const status = state.subscription?.status ?? "none";
   const plan = getAccount().plan;
   const freeTier = plan?.plan === "granted" && plan.tier?.price_cents === 0 ? plan.tier : null;
@@ -93,19 +109,22 @@ function draw() {
   else if (status === "authorized" && typeof subscription?.amount_cents === "number" && Number.isSafeInteger(subscription.amount_cents)) {
     const price = new Intl.NumberFormat(locale()).format(subscription.amount_cents / 100);
     $("billing-state").textContent = t("billing.active_price", { price });
-  } else if (status === "pending" && openedFromApp()) message("pending_app");
+  } else if (status === "pending" && inApp) message("pending_app");
   else message(status);
 
   // Inside the family app nothing here is bought on the web (in-app.js): no
-  // plans, no checkout and no «¿Ya pagaste?», which is about a web payment.
-  const inApp = Boolean(openedFromApp());
+  // plans and no checkout.
   const canOffer = state.available && !state.waitlist && !state.free_access && !included && !freeTier
     && !inApp && !["authorized", "paused", "creating"].includes(status);
-  $("billing-refresh").hidden = inApp;
   const tiers = canOffer ? saleTiers(state) : [];
   $("billing-offer").hidden = tiers.length === 0;
+  // The offer already says there is no subscription.
+  if (tiers.length && status === "none" && !state.paid_until) {
+    if (returned) message(following ? "confirming" : "not_yet"); else $("billing-state").textContent = "";
+  }
   drawTiers(tiers);
   $("billing-cancel").hidden = !state.available || !state.subscription || Boolean(state.subscription.cancelled_at) || status === "cancelled";
+  $("billing-history-title").hidden = !state.payments?.length;
   $("billing-history").replaceChildren(...(state.payments ?? []).map((payment) => {
     const line = document.createElement("li");
     const status = ["approved", "rejected", "refunded", "charged_back", "pending", "in_process", "cancelled"].includes(payment.status) ? payment.status : "unknown";
@@ -129,11 +148,45 @@ function draw() {
 async function read(refresh = false) {
   if (current() !== "billing" || getAccount().signed_in !== true) return;
   const request = ++latestRead;
+  const mine = () => request === latestRead && current() === "billing" && getAccount().signed_in === true;
   try {
-    const result = await call(refresh ? "api/billing/refresh" : "api/billing", refresh ? {} : undefined);
-    if (request !== latestRead || current() !== "billing" || getAccount().signed_in !== true) return;
+    // What the platform knows is shown even when the payment provider cannot be asked.
+    const result = refresh
+      ? await call("api/billing/refresh", {}).catch(() => mine() ? call("api/billing") : null)
+      : await call("api/billing");
+    if (!result || !mine()) return;
+    const arrived = state !== null && approved(result) > approved(state);
     state = result; draw();
+    if (arrived) updatePlan();
   } catch { if (request === latestRead) message("error"); }
+}
+const approved = (billing: Billing) => (billing.payments ?? []).filter((payment) => payment.status === "approved").length;
+// A payment that arrives while the page shows changes what the family can use.
+async function updatePlan() {
+  const version = accountVersion;
+  const account = await call("api/account").catch(() => null);
+  if (version === accountVersion && current() === "billing" && account?.signed_in) setAccount(account);
+}
+// Nobody has to say that they paid. The platform asks the provider in the background, so its answer
+// is read a moment later; a family back from paying is followed for two minutes.
+const ANSWER_MS = 2500;
+const AGAIN_MS = 10_000;
+const TRIES = 12;
+const settled = () => Boolean(state && (!state.available || state.waitlist || state.free_access || state.included_until
+  || state.paid_until || state.subscription?.status === "authorized"));
+async function check() {
+  clearTimeout(refreshTimer);
+  const version = accountVersion;
+  await read(true);
+  if (version !== accountVersion || current() !== "billing") return;
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(async () => {
+    await read();
+    if (version !== accountVersion || !following) return;
+    following = settled() ? 0 : following - 1;
+    draw();
+    if (following) refreshTimer = setTimeout(check, AGAIN_MS - ANSWER_MS);
+  }, ANSWER_MS);
 }
 async function act(action: "redeem" | "cancel" | "subscribe" | "month", body: Record<string, unknown> = {}) {
   if (busy || getAccount().signed_in !== true) return;
@@ -161,20 +214,23 @@ async function act(action: "redeem" | "cancel" | "subscribe" | "month", body: Re
     }
   }
 }
-// The page reads the plan as it shows. Back from the provider, or from the link of a plan's
-// notice (?billing=return), it asks the provider first; the address then names the page alone,
-// so a reload reads without asking again.
-onShow("billing", () => read(new URLSearchParams(location.search).get("billing") === "return"));
-$("billing-refresh").addEventListener("click", async () => {
-  const version = accountVersion;
-  clearTimeout(refreshTimer);
-  await read(true);
-  if (version !== accountVersion) return;
-  clearTimeout(refreshTimer);
-  refreshTimer = setTimeout(() => read(), 2500);
+// The page asks as it shows and as the family comes back to its tab, from Yape or its bank. From the
+// provider, or from the link of a plan's notice, the address says ?billing=return.
+onShow("billing", () => {
+  returned = new URLSearchParams(location.search).get("billing") === "return";
+  following = returned ? TRIES : 0;
+  return check();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && current() === "billing" && !busy) return check();
 });
 $("billing-subscribe").addEventListener("click", () => {
-  if (!selectedTier || !consent.checked) return;
+  if (!selectedTier) return;
+  if (way === "card" && !consent.checked) {
+    $("billing-consent-error").textContent = t("billing.accept");
+    consent.focus();
+    return;
+  }
   const body: Record<string, unknown> = way === "month" ? { accept_month: true } : { accept_recurring: true };
   if (selectedTier.id) body.tier_id = selectedTier.id;
   act(way === "month" ? "month" : "subscribe", body);
@@ -196,9 +252,12 @@ function clearBilling() {
   clearTimeout(refreshTimer);
   state = null;
   busy = false;
+  following = 0;
+  returned = false;
   $("billing-state").textContent = "";
   $("billing-offer").hidden = true;
   $("billing-cancel").hidden = true;
+  $("billing-history-title").hidden = true;
   $("billing-history").replaceChildren();
   $("billing-devices").replaceChildren();
   for (const button of panel.querySelectorAll("button")) button.disabled = false;

@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from collections.abc import Sequence
 from enum import StrEnum
 
 from livekit.agents import llm
@@ -103,9 +104,12 @@ _ASKING = re.compile(
     r"|dónde|quién|cuál|cuáles|cuánt[oa]s?)\b",
     re.IGNORECASE,
 )
+# Where a second thing is asked: after a comma or a conjunction, a word that asks, with the
+# preposition that may lead it ("y desde qué", "or with which").
 _COMPOUND = re.compile(
-    r"(?:[,;]\s*|\s+(?:and|y)\s+)(?:(?:and|y)\s+)?"
-    r"(?:what|where|how|why|when|who|did|would|could|qué|cómo|cuándo|dónde|quién|cuál"
+    r"(?:[,;]\s*|\s+(?:and|or|y|o)\s+)(?:(?:and|or|y|o)\s+)?"
+    r"(?:(?:a|de|desde|en|con|para|from|at|in|with|for)\s+)?"
+    r"(?:what|which|where|how|why|when|who|did|would|could|qué|cómo|cuándo|dónde|quién|cuál"
     r"|cuánt[oa]s?|por qué)\b",
     re.IGNORECASE,
 )
@@ -114,14 +118,29 @@ _COMPOUND = re.compile(
 # What the examples of ``_FOLLOWUP`` talk about, as ``_stems`` folds it: a question about one of
 # these that the student did not name was copied from there.
 _EXAMPLES = frozenset(("perr", "torr", "drag", "wing", "fich", "sill"))
+# What asks for a place of the student's, of the languages the tutor speaks: where they are,
+# live, study or go is a personal detail, whatever they were talking about. Where a rocket of
+# their story goes is not: ``_WHERE`` asks for a place of theirs only with ``_YOURS``.
+_PLACE = re.compile(
+    r"\b(?:how far|near|nearby|close to|address|street|neighbou?rhood|live[sd]?"
+    r"|(?:which|what) school|lejos|cerca|direcci[oó]n|calle|barrio|distrito|viv[eí]s?|viven"
+    r"|(?:qu[eé]|cu[aá]l) (?:colegio|escuela))\b",
+    re.IGNORECASE,
+)
+_WHERE = re.compile(r"\b(?:where|ad[oó]nde|d[oó]nde)\b(?P<next>(?:\s+\w+){0,2})", re.IGNORECASE)
+_YOURS = re.compile(r"\b(?:you|your|tus?|te|vas|est[aá]s|(?!does\b)\w{2,}(?:[aeáé]s|ste))\b", re.I)
 
 
-def followup(text: str, fallback: str, heard: str) -> str:
+def followup(text: str, fallback: str, heard: str, asked: Sequence[str] = ()) -> str:
     """One speakable question, or the program's own line (``fallback``, the reply's line marked
     ``reword``) for an empty or malformed answer, one about something of the examples that the
-    student (``heard``) did not say, or one with a number they did not say: a sum to work out is
-    no question about them."""
+    student (``heard``) did not say, one with a number they did not say (a sum to work out is no
+    question about them), one that asks for a place of theirs, or one that asks again what the
+    tutor ``asked`` before in this meeting."""
     if (_stems(text) - _stems(heard)) & _EXAMPLES:
+        return fallback
+    where = _WHERE.search(text)
+    if _PLACE.search(text) or (where and _YOURS.search(where["next"])):
         return fallback
     if set(re.findall(r"\d+", text)) - set(re.findall(r"\d+", heard)):
         return fallback
@@ -136,9 +155,21 @@ def followup(text: str, fallback: str, heard: str) -> str:
         # "¿Y en el parque, qué juegan?" asks nothing up to its comma.
         if _ASKING.search(first):
             question = first
-        if 2 <= len(question.split()) <= 24:
+        if 2 <= len(question.split()) <= 24 and not _again(question, asked):
             return question + "?"
     return fallback
+
+
+def _again(question: str, asked: Sequence[str]) -> bool:
+    """Whether a question asks again one asked before: most of the words of the shorter of the
+    two are in the other ("¿qué te gusta más, el saque o el remate?", then "¿qué jugada te sale
+    mejor, el saque o el remate?")."""
+    new = _stems(question)
+    for before in asked:
+        shared = new & _stems(before)
+        if len(shared) >= 3 and len(shared) >= 0.7 * min(len(new), len(_stems(before))):
+            return True
+    return False
 
 
 def _stems(text: str) -> set[str]:

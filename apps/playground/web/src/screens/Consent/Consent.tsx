@@ -44,6 +44,10 @@ export function Consent() {
               <span data-i18n="consent.agree_purpose">{t("consent.agree_purpose")}</span>
             </span>
           </label>
+          <p className="small-help" id="consent-providers">
+            <span data-i18n="consent.providers">{t("consent.providers")}</span>{" "}
+            <a href="https://meetaule.com/legal/privacy" target="_blank" rel="noopener" data-i18n="consent.privacy">{t("consent.privacy")}</a>
+          </p>
         </div>
       </div>
       <div className={styles.screenFoot}>

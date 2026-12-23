@@ -71,6 +71,9 @@ x-platform: &platform
     - ${AULE_ENV_FILE:-.env}
     - ${AULE_BILLING_ENV_FILE:-/dev/null}
     - ${AULE_DISPATCH_ENV_FILE:-/dev/null}
+    # A tutor hosted elsewhere, when it takes the sessions: its name and its key, over those of
+    # the slots below, which do not read this file (infra/server/README.md: The tutor on LiveKit).
+    - ${AULE_TUTOR_CLOUD_ENV_FILE:-/dev/null}
   user: "${AULE_UID:-10001}:${AULE_GID:-10001}"
   environment:
     AULE_CONTENT_DIR: ${AULE_CONTENT_PACKAGE:+/run/aule-content}
@@ -174,6 +177,10 @@ services:
       postgres:
         condition: service_healthy
     mem_limit: 512m
+    # Every connection holds a descriptor, and the default leaves 1024: a
+    # burst of requests from the session page had the API refuse them all.
+    ulimits:
+      nofile: 65536
 
   worker:
     <<: [*platform, *service]

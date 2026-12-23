@@ -9,7 +9,7 @@ import { farewell } from "./screens/Farewell/state.ts";
 import { mountConversation } from "./screens/LiveSession/hydrate.tsx";
 import { mountMascotChoices } from "./screens/DeviceLobby/hydrate.tsx";
 import { LobbyEntry, connectFromLobby } from "./lobby-entry.ts";
-import { firstRun, openedSession, purposeAsked, sessionRequest } from "./home.ts";
+import { firstRun, hasStudied, openedSession, purposeAsked, sessionRequest } from "./home.ts";
 import { addressFor, back, current, getAccount, go, goStep, leaveScreen, need, onAccount, onHide, onShow, onStep, readdress, sessionAddress } from "./screens.ts";
 import { TOPIC as VISUAL_TOPIC, renderVisual, selectVisualPart } from "./visuals.ts";
 import { loadMaps } from "./visuals/maps.ts";
@@ -30,6 +30,7 @@ import { notYet, rightSound } from "./answer-sounds.ts";
 import { TutorGone } from "./tutor-gone.ts";
 import { setupHandoff, TEACHER } from "./teacher-handoff.ts";
 import { browserFamily, followLink } from "./link-stats.ts";
+import { GOOD_ENDINGS, farewellLines, farewellTitle } from "./farewell-words.ts";
 import { endedMessage, languageOf, recoveryMessage, sessionClock } from "./session-messages.ts";
 import { BAR_MOVES, BAR_STILL_MS, COACH_HOLD_MS, HINTS_MS, VOICE, WINDOW_MS, cameraProblem, heard, isTap, levelOf, micProblem, words } from "./first-steps.ts";
 import { aule, customCharacters } from "./characters/index.ts";
@@ -47,6 +48,8 @@ import { reportAnswers } from "./ai-report.ts";
 import type { LocalVideoTrack, Participant, RemoteTrack, Room as SessionRoom, VideoCaptureOptions } from "livekit-client";
 import type { WobnimoMascotElement } from "wobnimo/element";
 import type { Session } from "./contracts/session.ts";
+import type { SessionFacts } from "./contracts/student.ts";
+import { call } from "./api.ts";
 import type { BoardFrame, RenderOptions, Visual } from "./board-types.ts";
 import type { Choices } from "./choices.ts";
 import type { Note } from "./answer-sounds.ts";
@@ -151,6 +154,7 @@ const ERRORS: Record<string, string> = {
   daily_limit: "session.daily_limit",
   not_signed_in: "common.session_closed",
   session_active: "session.session_active",
+  session_elsewhere: "session.session_elsewhere",
   session_changed: "session.session_changed",
   recovery_unavailable: "session.recovery_unavailable",
 };
@@ -217,6 +221,10 @@ let connectionLost = false;
 let tutorVoiceCame = false;
 // Whether the tutor looks at a photo the child chose («Subir una foto»).
 let uploads = false;
+// The tutor said it looks at no picture (a first meeting, an experiment): no camera is offered.
+let noPictures = false;
+// The card of a session on a script, as its tutor sent it (keepCard).
+let cardKept = "";
 // Whether the tutor reads a photo of the homework into a sheet the student approves (D59,
 // homework-photo.ts): then «Cámara» offers this device's camera or the family's phone.
 let homeworkReady = false;
@@ -284,6 +292,7 @@ const tutorGone = new TutorGone<RecoveryResponse>({
     if (!room || answer.session_id !== sessionId) return;
     const language = answer.language ?? sessionRequest()?.language;
     leave(endedMessage(answer.end_reason, language), recoveryText("ended", language), endedOptions(answer.end_reason, language));
+    if (GOOD_ENDINGS.has(answer.end_reason)) void sayGoodbye(languageOf(language));
   },
 });
 // The words for how a session ends or goes on, in that language unless another is given.
@@ -430,6 +439,7 @@ async function explainClose(id: string | null, connectionLost: boolean) {
       if (answer.end_reason) {
         // In the session's language as the platform kept it: the title and the line alike.
         const language = answer.language ?? sessionRequest()?.language;
+        if (GOOD_ENDINGS.has(answer.end_reason)) return void sayGoodbye(languageOf(language));
         return tellEnded(recoveryText("ended", language), endedMessage(answer.end_reason, language), endedOptions(answer.end_reason, language));
       }
     } catch { break; }
@@ -443,11 +453,40 @@ async function explainClose(id: string | null, connectionLost: boolean) {
 // so. A session Aule never came to says that it does not count, and it does
 // not: the platform counts only a session that started (plans.rs).
 function finishSession(line?: string) {
+  // Leaving forgets both.
   const id = sessionId;
-  leave(line ?? (tutorCame ? endedMessage("child_ended", sessionRequest()?.language) : recoveryText("no_tutor")));
-  if (id) sessionAction("end", { session_id: id }).catch(() => {
+  const came = tutorCame;
+  leave(line ?? (came ? endedMessage("child_ended", sessionRequest()?.language) : recoveryText("no_tutor")));
+  const closing = id ? sessionAction("end", { session_id: id }) : Promise.resolve();
+  closing.catch(() => {
     if (!room) tellEnded(recoveryText("ended"), recoveryText("close_failed"));
   });
+  if (came) void sayGoodbye(sessionLanguage(), closing);
+}
+
+/**
+ * A session that ended well (farewell-words.ts): Aule's title at once, and what they did once the platform has
+ * closed it. The end screen may be gone, or say something else, by then.
+ */
+async function sayGoodbye(language: string, closing: Promise<unknown> = Promise.resolve()) {
+  const student = sessionRequest()?.student_id;
+  const pick = Math.floor(Math.random() * 3);
+  const say = (line: string, practised = "") => {
+    ended = { resumable: false, restart: false };
+    farewell.set({ title: farewellTitle(language, pick), line, practised, done: true, language, onward: false, action: "" });
+    return ended;
+  };
+  const mine = say("");
+  let sessions: SessionFacts[] = [];
+  try {
+    await closing;
+    if (student) sessions = (await call("api/student/sessions", { student_id: student })).sessions ?? [];
+  } catch {
+    // Without the facts, the plain line.
+  }
+  if (room || ended !== mine) return;
+  const { line, practised } = farewellLines(sessions, language, pick, Date.now());
+  say(line, practised);
 }
 
 // `language`: given when the words are session-messages.js's, in the session's
@@ -2027,6 +2066,21 @@ function displayVisual(visual: Visual) {
   draw(visual);
 }
 
+/**
+ * What the board holds all through a session on a script (an experiment), whose
+ * tutor draws nothing. It is said in the tutor's attributes, not sent once as a
+ * drawing is, so a page that reloads has it back.
+ */
+function keepCard(card = "") {
+  if (!card || card === cardKept) return;
+  cardKept = card;
+  try {
+    displayVisual(JSON.parse(card));
+  } catch {
+    // As in onVisual: what this page cannot draw is skipped; the voice carries on.
+  }
+}
+
 function watchTutor(participant: Participant) {
   if (participant.kind !== ParticipantKind.AGENT) return;
   clearTimeout(tutorTimer);
@@ -2037,7 +2091,9 @@ function watchTutor(participant: Participant) {
   const state = participant.attributes[AGENT_STATE] ?? "initializing";
   setTutorState(state);
   // A tutor that looks at a photo the child chose says so (contracts/photo).
-  usePhotos(participant.attributes[SHOW_WORK] === "rpc", participant.attributes["aule.photos"] === "stream");
+  const pictures = participant.attributes["aule.photos"];
+  usePhotos(participant.attributes[SHOW_WORK] === "rpc", pictures === "stream", pictures === "none");
+  keepCard(participant.attributes["aule.card"]);
   const readsHomework = participant.attributes[HOMEWORK_ATTRIBUTE] === "1";
   if (homeworkReady !== readsHomework) {
     homeworkReady = readsHomework;
@@ -2389,7 +2445,7 @@ function showCamera() {
   $("camera-view").hidden = !shown;
   showStage();
   const busy = handoff.active || handoff.changing;
-  $("cam").hidden = !tutorReady || aiming || busy;
+  $("cam").hidden = noPictures || !tutorReady || aiming || busy;
   $("upload").hidden = !uploads || !tutorReady || aiming || busy;
   writeWords($("upload-words"), "upload_photo");
   $("upload").disabled = showing;
@@ -2415,9 +2471,10 @@ function showCamera() {
 // of its start-up, and until then every tutor looks like one that takes none.
 // It goes on when the child asks: «Mostrar mi tarea», or, with a tutor that
 // takes no pictures, the session's «Cámara» once the tutor is in.
-function usePhotos(on: boolean, uploading = false) {
+function usePhotos(on: boolean, uploading = false, none = false) {
   uploads = uploading;
-  if (!room || on === photos) return;
+  if (!room || (on === photos && none === noPictures)) return;
+  noPictures = none;
   photos = on;
   if (on && !showing) room.localParticipant.setCameraEnabled(false).then(showCamera, showCamera);
   else showCamera();
@@ -3180,6 +3237,8 @@ let lobbyHolding = false;
 let lobbyHeldAt = 0;
 // Whether this showing of A05 asked for the microphone yet: once is enough, «Intentar otra vez» asks again.
 let micAsked = false;
+// A student who comes back starts at the microphone, with the face they had (D77); the faces are a press away.
+let returning = false;
 
 /** Shows A05's step and what goes with it: its part of the screen, its title and the buttons of its foot. */
 function showLobbyStep(step: LobbyStep) {
@@ -3191,6 +3250,9 @@ function showLobbyStep(step: LobbyStep) {
   $("pets").hidden = step !== "pet";
   $("lobby-check").hidden = step !== "mic";
   $("lobby-next").hidden = step !== "pet";
+  writeWords($("mic-progress"), step === "pet" ? "pet_step" : "mic_step");
+  $("mic-progress").hidden = returning;
+  $("lobby-change").hidden = !returning || step !== "mic";
   if (step === "mic") {
     checkLine = null;
     showCheck();
@@ -3209,7 +3271,9 @@ function showLobbyStep(step: LobbyStep) {
  */
 function goLobbyStep(step: LobbyStep) {
   if (current() !== "a05" || joiningLobby || step === lobbyStep) return;
-  goStep(step === "pet" ? "" : step);
+  // From the faces, someone who came back returns to where they were.
+  if (returning && step === "mic") return back();
+  goStep(step === "pet" && !returning ? "" : step);
   enterLobbyStep(step);
 }
 
@@ -3220,12 +3284,20 @@ function enterLobbyStep(step: LobbyStep) {
   $("a05-title").focus({ preventScroll: true });
   if (step === "pet") return;
   if (step === "ready") askForMicrophone();
+  if (step === "mic") askIfAllowed();
   if (step === "mic" && check && !check.heard) {
     check.since = performance.now();
     check.voiceAt = null;
     check.movedAt = null;
   }
   showCheck();
+}
+
+/** Where the browser already allows the microphone it asks nothing, and the step to turn it on is not needed. */
+async function askIfAllowed() {
+  const visit = lobbyShown;
+  const status = await navigator.permissions?.query({ name: "microphone" }).catch(() => null);
+  if (status?.state === "granted" && visit === lobbyShown && lobbyStep === "mic" && !micAsked) askForMicrophone();
 }
 
 function askForMicrophone() {
@@ -3251,14 +3323,19 @@ function openLobby() {
   // A05's words, in the student's language; nothing of the last showing's.
   showPets();
   writeWords($("lobby-talk-label"), "talk_hold");
-  // The space bar where there is a keyboard, the button where a finger is all there is.
-  writeWords($("lobby-teach"), matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches ? "hold_touch" : "hold_key");
+  // The space bar where there is a keyboard, the button where a finger is all there is. The team's call has
+  // neither: its microphone stays open.
+  const finger = matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches;
+  writeWords($("lobby-teach"), sessionRequest()?.experiment === "call" ? "hold_call" : finger ? "hold_touch" : "hold_key");
   writeWords($("lobby-back"), "back");
   writeWords($("lobby-next"), "lobby_next");
-  writeWords($("mic-progress"), "mic_step");
   writeWords($("mic-activate-label"), "mic_activate");
+  writeWords($("lobby-change"), "pet_change");
   checkLine = null;
-  showLobbyStep("pet");
+  const student = sessionRequest()?.student_id;
+  returning = Boolean(student && hasStudied(student));
+  showLobbyStep(returning ? "mic" : "pet");
+  if (returning) askIfAllowed();
   showCheck();
   showPreview();
 }
@@ -3609,6 +3686,8 @@ function teardown({ quiet = false } = {}) {
   tutorLate = false;
   photos = false;
   uploads = false;
+  noPictures = false;
+  cardKept = "";
   showing = false;
   // A camera the child was pointing goes off with the session, and one «Listo»
   // published goes with the room.
@@ -3843,11 +3922,12 @@ $("mic-retry").addEventListener("click", () => askMicrophone());
 // A05's steps: «Seguir» goes on; «Volver» goes one step back, as the browser's
 // Back does, and on the first step, or while the session opens, leaves A05.
 $("lobby-next").addEventListener("click", () => goLobbyStep("mic"));
+$("lobby-change").addEventListener("click", () => goLobbyStep("pet"));
 $("lobby-back").addEventListener("click", () => (joiningLobby ? leaveScreen() : back()));
 // Back and Forward between A05's steps; while the session opens, Back leaves A05, as «Volver» does.
 onStep("a05", (step) => {
   if (joiningLobby) return leaveScreen();
-  enterLobbyStep((step || "pet") as LobbyStep);
+  enterLobbyStep((step || (returning ? "mic" : "pet")) as LobbyStep);
 });
 // A tap on a face, or on its name, chooses it and goes on, once the browser has
 // checked its radio button. The arrows and the space bar only choose (their

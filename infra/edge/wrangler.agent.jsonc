@@ -1,0 +1,19 @@
+{
+  // Where a tutor hosted away from the server reaches the platform's agent API.
+  // Deploy: wrangler deploy -c wrangler.agent.jsonc
+  // What the hosted tutor sends as X-Aule-Agent-Key (its AULE_PLATFORM_KEY):
+  //   wrangler secret put AGENT_KEY -c wrangler.agent.jsonc
+  "name": "aule-agent",
+  "main": "src/agent.ts",
+  "compatibility_date": "2025-11-01",
+  // Only at its own address: no workers.dev name and no preview addresses.
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "agent.meetaule.com", "custom_domain": true }],
+  // The platform's port through the tunnel, the same service the devices' Worker uses.
+  "vpc_services": [
+    { "binding": "PLATFORM", "service_id": "01a23136-542b-77c3-94a8-86f6ffc7f86c", "remote": true }
+  ],
+  // No line per request in Cloudflare's logs. Errors are still logged.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } }
+}

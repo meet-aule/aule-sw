@@ -129,6 +129,20 @@ pub struct NewSession {
     /// every time.
     #[serde(default)]
     engine_start: Option<engine::StartAt>,
+    /// One of `EXPERIMENTS`, in place of a lesson. The team's own accounts only.
+    #[serde(default)]
+    experiment: Option<String>,
+}
+
+/// The scripts the team tries before families have them; the agent holds each
+/// one (`experiments.py`). Their sessions are kept with an objective of this
+/// kind, which a request cannot ask for by itself.
+pub const EXPERIMENTS: [&str; 3] = ["teach", "family", "call"];
+const EXPERIMENT_KIND: &str = "experiment";
+
+/// Whether a session's stored objective says it runs one of `EXPERIMENTS`.
+pub fn is_experiment(objective: Option<&Value>) -> bool {
+    objective.is_some_and(|objective| objective["kind"] == EXPERIMENT_KIND)
 }
 
 const TOKEN_GRACE_SECONDS: i64 = 5 * 60;
@@ -239,7 +253,28 @@ pub async fn create_session(
         }
         None => None,
     };
-    let objective = body.objective.map(ObjectiveInput::checked).transpose()?;
+    let mut objective = body.objective.map(ObjectiveInput::checked).transpose()?;
+    if let Some(experiment) = &body.experiment {
+        if !EXPERIMENTS.contains(&experiment.as_str()) {
+            return Err(ApiError::bad_request(format!(
+                "experiment must be one of: {}",
+                EXPERIMENTS.join(", ")
+            )));
+        }
+        if let Some(guardian) = caller.guardian_id()
+            && !crate::plans::on_team(&state, guardian).await?
+        {
+            return Err(ApiError::Forbidden("experiments are for the team"));
+        }
+        if objective.is_some() || body.engine || body.engine_start.is_some() {
+            return Err(ApiError::bad_request("an experiment has no objective and no engine"));
+        }
+        let language = body.language.as_deref().or(child.as_ref().map(|child| child.language.as_str()));
+        if language.is_some_and(|language| language != "es") {
+            return Err(ApiError::bad_request("experiments are in Spanish"));
+        }
+        objective = Some(json!({ "kind": EXPERIMENT_KIND, "experiment": experiment }));
+    }
     // A child's own sessions start where the last one left them.
     if body.engine_start.is_some() && body.audience != "operator" {
         return Err(ApiError::bad_request("engine_start is for an operator's session"));
@@ -335,8 +370,11 @@ pub async fn open_session(
         }
         None => (false, false),
     };
+    let experiment = is_experiment(objective.as_ref());
     let student = child.as_ref().filter(|_| audience == "child");
-    let meeting = match student {
+    // An experiment takes the place of the lesson, the first meeting included.
+    let scripted = student.filter(|_| !experiment);
+    let meeting = match scripted {
         Some(child) if state.config.first_session && language == "es" => {
             engine::first::pick(state, &txn, child, objective.is_some()).await?
         }
@@ -347,7 +385,7 @@ pub async fn open_session(
         && !guided
         && child.is_some()
         && engine::goal(state.bank.as_deref(), objective.as_ref(), &language).is_some();
-    let practice = match student {
+    let practice = match scripted {
         Some(child) if !guided && state.config.skill_practice && language == "es" => {
             engine::lesson::pick(state, &txn, child, objective.as_ref(), full_course).await?
         }
@@ -369,6 +407,10 @@ pub async fn open_session(
     let hearing = match &child {
         Some(child) => crate::hearing::chosen(&txn, child.family_id).await?,
         None => None,
+    };
+    let agent_name = match &child {
+        Some(child) => crate::plans::agent_for(&txn, &state.config, child.family_id).await?,
+        None => state.config.agent_name.as_str(),
     };
     let SessionPace { planned_minutes, limit_minutes, first_hour, .. } = pace;
     let engine_plan = primary_pace.map(|pace| pace.planned_minutes);
@@ -429,13 +471,15 @@ pub async fn open_session(
         "surface": crate::surface::Surface::opened_by(device_id).as_str(),
         "session_id": session_id,
         "platform_token": agent_token,
-        "progressive_board": progressive_board && !guided,
+        "progressive_board": progressive_board && !guided && !experiment,
         "primary_pace": primary_pace,
         // Every session's own length, primary or not: the agent ends it then.
         "limit_minutes": limit_minutes,
     });
     if guided {
         dispatch_metadata["first_session"] = json!(true);
+    } else if let Some(objective) = objective.as_ref().filter(|_| experiment) {
+        dispatch_metadata["experiment"] = objective["experiment"].clone();
     } else {
         let tutor = crate::families::tutor(child.as_ref());
         dispatch_metadata["tutor_name"] = tutor["name"].clone();
@@ -469,13 +513,8 @@ pub async fn open_session(
     if let Some(hearing) = hearing {
         dispatch_metadata["hearing"] = json!(hearing);
     }
-    let opened = rooms
-        .open(&NewRoom {
-            name: &room,
-            agent_name: &state.config.agent_name,
-            dispatch_metadata: &dispatch_metadata,
-        })
-        .await;
+    let opened =
+        rooms.open(&NewRoom { name: &room, agent_name, dispatch_metadata: &dispatch_metadata }).await;
     if let Err(error) = opened {
         tracing::warn!(%session_id, %error, "the session's room could not be opened");
         // Nobody can join it. Closed now, it never started and counts for nothing.
@@ -484,7 +523,7 @@ pub async fn open_session(
     }
 
     // The plan is written while the person connects, so nobody waits for it.
-    if let Some(child) = child.filter(|_| !guided) {
+    if let Some(child) = child.filter(|_| !guided && !experiment) {
         let state = state.clone();
         tokio::spawn(async move {
             if let Err(error) = prepare_brief(&state, session_id, &child, use_memory, planned_minutes).await {
@@ -511,7 +550,7 @@ pub async fn open_session(
         "serverUrl": livekit.public_url,
         "token": token,
         "room": room,
-        "agentName": state.config.agent_name,
+        "agentName": agent_name,
         // What a clock on the page counts down: the session, not the token.
         "expiresInSeconds": session_seconds,
         "optionalSeconds": primary_pace.map_or(0, |pace| (pace.limit_minutes - pace.planned_minutes) * 60),
@@ -1031,6 +1070,10 @@ pub async fn agent_start(
         start["script"] = engine::open(&state, &session, 0).await?;
         return Ok(Json(start));
     }
+    // Nor does an experiment read any: its script is the agent's.
+    if session.experiment {
+        return Ok(Json(start));
+    }
     if session.audience == "child"
         && session.surface.teacher_handoff()
         && !state.config.teacher_emails.is_empty()
@@ -1304,7 +1347,8 @@ pub async fn agent_turns(
     // A session the engine runs is not read while it goes on: the engine
     // decides what the tutor does next, so advice would pull against it, and
     // it has its own breaks. The review afterwards still reads all of it.
-    let watched = child_spoke && state.llm.is_some() && !engine::runs(&session);
+    // Nor is an experiment: advice on a lesson would pull against its script.
+    let watched = child_spoke && state.llm.is_some() && !engine::runs(&session) && !session.experiment;
     if watched && state.watching.lock().expect("lock").insert(session.id) {
         let (state, session) = (state.clone(), session.clone());
         tokio::spawn(async move {
@@ -1357,8 +1401,11 @@ pub async fn agent_turns(
     // "offer" while a break is due; the agent says it once and reports it taken.
     // The engine gives its own breaks, as lines of its script: a second offer
     // from here would be a second system of breaks.
-    let pause =
-        if engine::runs(&session) { None } else { pause(&state, &session, body.breaks_taken).await? };
+    let pause = if engine::runs(&session) || session.experiment {
+        None
+    } else {
+        pause(&state, &session, body.breaks_taken).await?
+    };
     let mut answer = json!({ "pause": pause });
     // What the engine answered to something typed on the page, for the tutor to say.
     if engine::runs(&session)
@@ -1733,7 +1780,12 @@ pub async fn review_session(state: &AppState, session_id: Uuid) -> ApiResult<()>
 
     // The first meeting already has structured evidence and consent-checked
     // memories. A transcript review must neither replace nor supplement them.
-    let turns = if session.first_session { vec![] } else { load_turns(&state.db, session.id).await? };
+    // Nor is anything learned from an experiment, where the tutor may be wrong on purpose.
+    let turns = if session.first_session || session.experiment {
+        vec![]
+    } else {
+        load_turns(&state.db, session.id).await?
+    };
     let child_spoke = turns.iter().any(|turn| turn.role == "child");
     if let (Some(child_id), Some(llm), true) = (session.child_id, &state.llm, child_spoke) {
         let child = find_child(&state.db, child_id).await?;

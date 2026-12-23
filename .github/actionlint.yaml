@@ -1,3 +1,4 @@
 self-hosted-runner:
   labels:
     - aule-quality
+    - blacksmith-4vcpu-ubuntu-2604

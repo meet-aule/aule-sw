@@ -4,6 +4,7 @@ code each one deploys takes the analytics cookies out the same way, and the
 team's console is reached only at its own address."""
 
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -57,6 +58,7 @@ class EdgeLogsTests(unittest.TestCase):
             names,
             [
                 "wrangler.admin.jsonc",
+                "wrangler.agent.jsonc",
                 "wrangler.device.jsonc",
                 "wrangler.ota.jsonc",
                 "wrangler.playground.jsonc",
@@ -78,7 +80,12 @@ class EdgeCookiesTests(unittest.TestCase):
         definition = "\nfunction stripAnalyticsCookies("
         functions = set()
         for path in sorted(HERE.glob("wrangler.*.jsonc")):
-            if path.name in ("wrangler.ota.jsonc", "wrangler.device.jsonc"):
+            if path.name in (
+                "wrangler.ota.jsonc",
+                "wrangler.device.jsonc",
+                "wrangler.agent.jsonc",
+            ):
+                # The agent's Worker names the headers it forwards, and no cookie.
                 # OTA never forwards incoming headers at all; a device has no
                 # cookies, so the devices' Worker drops them all (DeviceEdgeTests).
                 continue
@@ -321,6 +328,38 @@ class DeviceEdgeTests(unittest.TestCase):
         self.assertIn('secured.headers.set("Cache-Control", "no-store");', function)
         self.assertIn("if (response.status === 101) return response;", function)
         self.assertIn('if (url.protocol !== "https:") return uncached(answer(426', self.source)
+
+
+class AgentEdgeTests(unittest.TestCase):
+    """The hosted tutor's Worker; apps/playground/test/agent-edge.test.ts runs it."""
+
+    def test_it_reaches_only_the_platform_and_only_through_the_tunnel(self) -> None:
+        settings = config("wrangler.agent.jsonc")
+        self.assertIs(settings["workers_dev"], False)
+        self.assertIs(settings["preview_urls"], False)
+        self.assertEqual(
+            settings["routes"], [{"pattern": "agent.meetaule.com", "custom_domain": True}]
+        )
+        platform = config("wrangler.device.jsonc")["vpc_services"][0]
+        self.assertEqual(settings["vpc_services"], [platform])
+        source = (HERE / settings["main"]).read_text()
+        self.assertEqual(source.count("127.0.0.1"), 1)
+        self.assertEqual(source.count(".fetch(forwarded("), 1)
+        self.assertNotIn("globalThis.fetch", source)
+
+    def test_it_lets_through_every_address_of_the_agent_api_and_no_other(self) -> None:
+        # One the platform gains and the Worker lacks works for the server's tutor alone.
+        root = HERE.parents[1]
+        router = (root / "apps/platform/src/http.rs").read_text()
+        served = {
+            path: method.upper()
+            for path, method in re.findall(r'\.route\(\s*"(/v1/agent/[^"]+)",\s*(get|post)\(', router)
+        }
+        self.assertEqual(len(served), router.count('"/v1/agent/'))
+        source = (HERE / "src/agent.ts").read_text()
+        [listed] = re.findall(r"\n  \.\.\.\[([^\]]+)\]\.map\(", source)
+        passed = {f"/v1/agent/session/{path}": "POST" for path in re.findall(r'"([^"]+)"', listed)}
+        self.assertEqual({"/v1/agent/session": "GET", **passed}, served)
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from livekit.agents import llm, stt, tts
+from livekit.agents import inference, llm, stt, tts
 
 from . import answers
 from .config import DEFAULT_SPANISH_TUTOR_VOICE, STT_KEYS, Settings, dispatched
@@ -337,6 +337,7 @@ class _Messages:
 # The AssemblyAI model the hearing was measured with, and the only one that
 # has manual turns.
 ASSEMBLYAI_STT_MODEL = "assemblyai-stt-3-7-realtime-agent"
+ASSEMBLYAI_TTS_MODEL = "assemblyai-tts-1-1"
 # The parts of a fraction as a Spanish answer names them. With the numbers to
 # twenty (``answers.number_words``) they are what AssemblyAI is told to expect
 # (``key_terms``). These are the names the hearing benchmark says and no
@@ -412,6 +413,57 @@ def session_hearing(
     return asked
 
 
+# How long the first way to AssemblyAI may take to accept a connection before
+# the other is asked. Not retried first: the child is waiting, and the adapter
+# goes back to it by itself once it answers again.
+SPEECH_ATTEMPT_SECONDS = 4.0
+
+
+def _availability(event: Any) -> None:
+    """Says in the log that a way to the speech provider stopped answering or
+    answers again: its label only, never what was said."""
+    source = getattr(event, "stt", None) or getattr(event, "tts", None)
+    logger.log(
+        logging.INFO if event.available else logging.WARNING,
+        "speech provider available again" if event.available else "speech provider unavailable",
+        extra={"speech_source": getattr(source, "label", "unknown")},
+    )
+
+
+def _stt_both_ways(
+    direct: stt.STT, language: str, terms: list[str], *, livekit_first: bool
+) -> stt.STT:
+    """``direct`` and the same model through LiveKit Inference, set the same
+    way: manual turns, the language and the key terms. One is asked first and
+    the other when it does not answer."""
+    livekit = inference.STT(
+        model=f"assemblyai/{ASSEMBLYAI_STT_MODEL}",
+        language=language,
+        external_endpointing=True,
+        extra_kwargs={"mode": "manual", **({"keyterms_prompt": terms} if terms else {})},
+    )
+    both = stt.FallbackAdapter(
+        [livekit, direct] if livekit_first else [direct, livekit],
+        attempt_timeout=SPEECH_ATTEMPT_SECONDS,
+        max_retry_per_stt=0,
+    )
+    both.on("stt_availability_changed", _availability)
+    return both
+
+
+def _tts_both_ways(direct: tts.TTS, language: str, voice: str, *, livekit_first: bool) -> tts.TTS:
+    """``direct`` and the same model and voice through LiveKit Inference, in
+    the order asked for."""
+    livekit = inference.TTS(
+        model=f"assemblyai/{ASSEMBLYAI_TTS_MODEL}", voice=voice, language=language
+    )
+    both = tts.FallbackAdapter(
+        [livekit, direct] if livekit_first else [direct, livekit], max_retry_per_tts=0
+    )
+    both.on("tts_availability_changed", _availability)
+    return both
+
+
 def build_stt(settings: Settings, language: str) -> stt.STT:
     """The hearing ``settings.stt`` names: the worker's own, or for one
     session the family's (``session_hearing``)."""
@@ -425,12 +477,15 @@ def build_stt(settings: Settings, language: str) -> stt.STT:
         # short answer's final ran into the next answer, and it heard 265 of
         # the benchmark's 330 (``key_terms``).
         terms = key_terms(language)
-        return assemblyai.STT(
+        direct = assemblyai.STT(
             model=ASSEMBLYAI_STT_MODEL,
             language_codes=language,
             mode="manual",
             **({"keyterms_prompt": terms} if terms else {}),
         )
+        if not settings.speech_backup:
+            return direct
+        return _stt_both_ways(direct, language, terms, livekit_first=settings.speech_livekit_first)
     if settings.stt == "deepgram":
         from livekit.plugins import deepgram
 
@@ -449,8 +504,17 @@ def build_tts(settings: Settings, language: str) -> tts.TTS:
 
         if language == "es":
             voice = settings.assemblyai_voice_es or voice or DEFAULT_SPANISH_TUTOR_VOICE
-        return assemblyai.TTS(
-            model="assemblyai-tts-1-1", language=language, **({"voice": voice} if voice else {})
+        direct = assemblyai.TTS(
+            model=ASSEMBLYAI_TTS_MODEL, language=language, **({"voice": voice} if voice else {})
+        )
+        if not settings.speech_backup:
+            return direct
+        # The plugin's own default, so the voice stays the same through either.
+        return _tts_both_ways(
+            direct,
+            language,
+            voice or assemblyai.tts.DEFAULT_VOICE,
+            livekit_first=settings.speech_livekit_first,
         )
     if settings.tts == "cartesia":
         from livekit.plugins import cartesia

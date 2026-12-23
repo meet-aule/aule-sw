@@ -85,6 +85,32 @@ def test_an_answer_in_digits_goes_as_written_without_the_exercise(
 
 
 @pytest.mark.parametrize(
+    ("words", "expression", "language"),
+    [
+        # As the recognizer writes a fraction said aloud: its top in digits, its
+        # bottom in words. The right 7/10 was once called wrong by the model,
+        # which nothing had checked.
+        ("5 sextos", FRACTIONS, "es"),
+        ("Ya serían 7 décimos porque 10 entra en 2 y en 5.", "1/2 + 1/5", "es"),
+        ("It's 5 sixths because 3 and 2 make 5", FRACTIONS, "en"),
+        # A wrong one goes too: the platform knows which mistake it is.
+        ("Son 2 quintos, ¿no? Porque sumé 1 más 1 y 2 más 3.", FRACTIONS, "es"),
+        # The numbers of its reason are not the answer.
+        ("Me salió 56 porque 25 más 3 es 28 y 28 por 2 es 56", ORDER, "es"),
+        ("Me da 0.7 ya que 0.5 más 0.2 es 0.7. ¿Está bien?", "1/2 + 1/5", "es"),
+        ("Porque 3 por 2 es 6. Entonces es 31.", ORDER, "es"),
+        # A no to something else denies no number.
+        ("No, son 31 porque 3 por 2 es 6", ORDER, "es"),
+        ("No sé, creo que 56 porque 25 más 3 es 28", ORDER, "es"),
+        ("no estoy segura pero 31", ORDER, "es"),
+        ("I'm not sure, 56 because 25 plus 3 is 28", ORDER, "en"),
+    ],
+)
+def test_an_answer_goes_with_its_reason_and_as_a_fraction_said_aloud(words, expression, language):
+    assert to_check(words, expression, language) == Reading(words, "answer", False)
+
+
+@pytest.mark.parametrize(
     ("words", "language"),
     [
         ("No entiendo. Explícamelo de otra manera, con algo más fácil.", "es"),
@@ -205,6 +231,8 @@ def test_a_help_phrase_said_of_something_else_stays_with_the_model(words, langua
         ("6", FRACTIONS),
         ("3/6", FRACTIONS),
         ("me sale 5", FRACTIONS),
+        ("3 sextos", FRACTIONS),
+        ("Son 3 sextos porque 2 entra 3 veces en 6", FRACTIONS),
         ("3/2", DIVISION),
         ("69", DIVISION),
         ("48", DIVISION),
@@ -247,6 +275,19 @@ def test_a_value_of_one_of_the_exercises_steps_stays_with_the_model(words, expre
         ("A mí me salió 31", ORDER),
         ("La respuesta es un 31", ORDER),
         ("I got a 31", ORDER),
+        # A reason and no answer, one the platform does not read as a reason, and
+        # a question about it.
+        ("Porque 3 por 2 es 6", ORDER),
+        ("56 xq 25 más 3 son 28", ORDER),
+        ("31 porque ¿primero va el 3?", ORDER),
+        # A number denied, which the platform may read as given.
+        ("No puede ser 56 porque 3 por 2 es 6", ORDER),
+        ("Ya, entonces no eran 56", ORDER),
+        ("No creo que me salga 56", ORDER),
+        ("No me da 56", ORDER),
+        ("It can't be 56 because 3 times 2 is 6", ORDER),
+        ("It's not 56", ORDER),
+        ("I don't think the answer is 56", ORDER),
         # Two numbers, or a question after the answer.
         ("Me salió 56 o 31", ORDER),
         ("Me salió 31. ¿Está bien? No sé.", ORDER),
@@ -448,6 +489,88 @@ def test_the_numbers_said_in_one_word_are_listed_without_the_articles():
         ("Soy un tutor de inteligencia artificial. ¿Empezamos con 23 por 14?", "es", None),
         ("¿Y siete por ocho?", "es", "7 × 8"),
         ("¿Cuánto vale x si 2x + 3 = 11?", "es", None),
+        # Part of what is asked: a number said in two parts, a decimal, a time.
+        ("¿Cuánto es 4 con 20 por 5?", "es", None),
+        ("¿Cuánto da cuatro soles con veinte por cinco?", "es", None),
+        ("¿Cuánto es cinco por dos soles con cincuenta?", "es", None),
+        ("¿Cuánto es diez menos cuatro veinte?", "es", None),
+        ("¿Cuánto es dos metros cincuenta por tres?", "es", None),
+        ("¿Cuánto es dos y medio por tres?", "es", None),
+        ("¿Cuánto es 1 1/2 + 3?", "es", None),
+        ("¿Cuánto es tres coma cinco más dos?", "es", None),
+        ("¿Cuánto es 4,20 por 5?", "es", None),
+        ("¿Cuánto es 12.60 entre 3?", "es", None),
+        ("What is 2.5 times 4?", "en", None),
+        ("¿Cuánto es 1,440 más 252?", "es", None),
+        ("¿Cuánto es 3:30 más 45 minutos?", "es", None),
+        # The operation goes on, or a number is another one.
+        ("¿Cuánto es -3 + 5?", "es", None),
+        ("¿Cuánto es (3 + 5) × 2?", "es", None),
+        ("¿Cuánto es 2 por (3 + 5)?", "es", None),
+        ("¿Cuánto es 3 más 5, todo por 2?", "es", None),
+        ("¿Cuánto es 3 + 2²?", "es", None),
+        ("¿Cuánto es 3² + 4²?", "es", None),
+        ("¿Cuánto es 3 más 5 al cuadrado?", "es", None),
+        ("¿Cuánto es el doble de 7 más 3?", "es", None),
+        ("¿Cuánto es el 20 por ciento de 50?", "es", None),
+        ("¿Cuánto es 50 menos 20%?", "es", None),
+        # What stands near it and is no part of it.
+        ("¿Cuánto es 7 por 6, por favor?", "es", "7 × 6"),
+        ("¿Cuánto es, por ejemplo, 7 por 6?", "es", "7 × 6"),
+        ("¿Cuánto es 7 por 8, sumando siete, por ejemplo?", "es", "7 × 8"),
+        ("¿Cuánto es 7 por 6 si 7 por 5 es 35?", "es", "7 × 6"),
+        ("¿Cuánto es 5 por 4 soles?", "es", "5 × 4"),
+        ("Son 3 bolsas con 4 canicas: ¿cuánto es 3 por 4?", "es", "3 × 4"),
+        ("¿Cuánto es 36 : 12?", "es", "36 ÷ 12"),
+        ("¿Cuánto es dos mil quinientos más 300?", "es", "2500 + 300"),
+        # What leads to the question is no part of it, with a colon or without.
+        ("Paso 2: ¿280 más 12?", "es", "280 + 12"),
+        ("Número cinco: ¿cuarenta por treinta y seis?", "es", "40 × 36"),
+        ("Ahora tú: ¿siete por ocho?", "es", "7 × 8"),
+        ("Ya tienes treinta: ¿y cinco por dos?", "es", "5 × 2"),
+        ("Si 7 por 7 es 49, ¿cuánto es 7 por 8?", "es", "7 × 8"),
+        ("Number 5: 40 times 36?", "en", "40 × 36"),
+        ("Siete por ocho, ¿cuánto es?", "es", "7 × 8"),
+        ("Ya son 56: ¿7 por 8?", "es", None),
+        ("What is 7 times 8: can you work it out?", "en", "7 × 8"),
+        ("¿Cuánto es 7 por 8 si vas de siete en siete, siete, catorce...?", "es", "7 × 8"),
+        ("Dime: ¿probamos con 7 por 8?", "es", None),
+        ("¿Probamos con esta: 7 por 8?", "es", None),
+        ("Shall we try this one: 7 times 8?", "en", None),
+        ("Si un cuarto más un cuarto da dos octavos, ¿eso es menos que un medio?", "es", None),
+        ("Ahora creo que un medio más un cuarto son dos sextos, ¿no?", "es", None),
+        # The same one said in another way.
+        ("¿Cuánto es 7 por 8, o sea, 8 por 7?", "es", "7 × 8"),
+        ("What is 3 times 4, that is, 4 plus 4 plus 4?", "en", "3 × 4"),
+        # How to work it out, and what it leads to.
+        ("¿Cuánto es 7 por 8 si a 49 le sumas 7 más?", "es", "7 × 8"),
+        ("¿Cuánto es 25 + 17 si primero haces 25 + 10?", "es", "25 + 17"),
+        ("What is 25 plus 17 if you first do 25 plus 10?", "en", "25 + 17"),
+        ("¿Cuánto es 7 por 8, y por cuál empiezas?", "es", "7 × 8"),
+        ("¿Cuánto es 7 por 8 si eso lo multiplicas por 2?", "es", None),
+        # A remark before it, and a question of one word after it.
+        ("Ya llevas 12 aciertos... ¿cuánto es 7 más 5?", "es", "7 + 5"),
+        ("Resuelve 7 por 8. ¿Resultado?", "es", "7 × 8"),
+        ("Resuelve 7 por 8. ¿Listo?", "es", None),
+        ("Calculó 712 − 295 y le salió 517. ¿Su resultado es razonable?", "es", None),
+        ("¿Qué le quitas a ese resultado para tener 9 veces 7?", "es", None),
+        # Two of them, or one of its own on what was said before.
+        ("¿Cuál es mayor, 7 por 8 o 6 por 9?", "es", None),
+        ("¿Cuánto es la mitad de la mitad de 120?", "es", None),
+        ("¿Qué número falta: 25 más 17 es igual a 17 más cuánto?", "es", None),
+        ("¿17 más cuánto es igual a 25 más 17?", "es", None),
+        ("25 más 17 es igual a 17 más un número. ¿Cuál es ese número?", "es", None),
+        ("Veinte menos tres equis es menor que ocho más equis. ¿Cuál cumple?", "es", None),
+        ("Primero 40 por 7 y luego 3 por 7. ¿Cuánto te da?", "es", None),
+        ("Siete por ocho. ¿Cuánto es eso por dos?", "es", None),
+        ("Tienes 5 más 3. ¿Cuántos más necesitas para 10?", "es", None),
+        ("Uno mide 3 por 6 y otro 2 por 9. ¿Cuántos metros más mide el borde?", "es", None),
+        ("Dividir 3 entre un medio, ¿te da más o menos que 3?", "es", None),
+        ("Siete por ocho. ¿Cuánto es, más o menos?", "es", "7 × 8"),
+        ("Seven times eight. What is it, step-by-step?", "en", "7 × 8"),
+        ("¿7 por 6, por favor?", "es", "7 × 6"),
+        ("Ya hiciste 7 por 8. ¿Cuánto es 4 con 20 por 5?", "es", None),
+        ("Siete por ocho. ¿Cuánto es y por qué?", "es", "7 × 8"),
         ("Sigamos con las tablas.", "es", None),
         ("¿Y por qué?", "es", None),
     ],

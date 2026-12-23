@@ -150,6 +150,12 @@ the platform's free-family daily cap and the shared daily free-minute budget.
 The `team` permission in `/v1/me/plan` still depends on `AULE_ADMIN_EMAILS`.
 Service-wide concurrency and individual session duration still apply.
 
+`AULE_TRIAL_AGENT_NAME`, `AULE_TRIAL_AGENT_EMAILS` and
+`AULE_TRIAL_AGENT_DISPATCH_KEY` send the sessions of some of those testers to
+another tutor, such as one hosted elsewhere, to compare it with the one every
+family has. The platform does not start if an address is not also in
+`AULE_DEVELOPER_EMAILS`, or if the key is the families' own.
+
 `AULE_FREE_ACCESS=1` temporarily lets signed-in families start sessions without
 plan quotas or trial expiry. Set it on the platform and playground together.
 The playground shows the temporary free offer and bypasses its own daily cap.
@@ -443,7 +449,7 @@ challenges' `retoma` instead of introducing them again). It carries which
 questions were answered; their answers and the pet's name only under the
 family's consent to memory and without `olvidar`, in the room that took them
 up last, until the meeting ends or the consent is taken back. Form B comes at
-least 30 days after finishing A, only when there is no requested activity, and
+least 21 days after finishing A, only when there is no requested activity, and
 an unfinished one waits for such a session too. `GET /v1/children/{id}` says
 how the first meeting stands (`first_session.status`: `not_started`,
 `in_progress`, `finished` or `declined`; null where none is offered). The

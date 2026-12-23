@@ -4,6 +4,11 @@ export AULE_ENV_FILE=/etc/aule/aule.env
 if [ -r /etc/aule/dispatch.env ]; then
   export AULE_DISPATCH_ENV_FILE=/etc/aule/dispatch.env
 fi
+# While it is there, the platform and its worker ask for the tutor on LiveKit in place of the slot
+# that runs here (README.md, «The tutor on LiveKit»).
+if [ -r /etc/aule/tutor-cloud.env ]; then
+  export AULE_TUTOR_CLOUD_ENV_FILE=/etc/aule/tutor-cloud.env
+fi
 export AULE_DB_PORT=5434
 export AULE_AGENT_MEMORY=6g
 export AULE_UID=1001 AULE_GID=1001
@@ -67,15 +72,18 @@ fi
 # other on old code. On 2 December 2026 the platform alone was deployed, and
 # the worker sent alerts and mails from the day before's build for a day. So
 # `up` and `create` name both, or neither (every service).
-platform=0 worker=0 starting=0 restarting=0 building=0 no_build=0 slot=0 swapping=0
+platform=0 worker=0 postgres=0 starting=0 upping=0 restarting=0 building=0 no_build=0 no_deps=0 slot=0 swapping=0
 for arg in "$@"; do
   case "$arg" in
-    up | create) starting=1 ;;
+    up) starting=1 upping=1 ;;
+    create) starting=1 ;;
     restart) restarting=1 ;;
     build | --build) building=1 ;;
     --no-build) no_build=1 ;;
+    --no-deps) no_deps=1 ;;
     platform) platform=1 ;;
     worker) worker=1 ;;
+    postgres) postgres=1 ;;
     agent | agent-b) slot=1 ;;
     agent-swap) swapping=1 ;;
   esac
@@ -88,6 +96,14 @@ fi
 # name, and Compose builds an image it cannot pull unless it is told not to build.
 if [ -n "$AULE_IMAGE_TAG" ] && { [ "$building" = 1 ] || { [ "$starting" = 1 ] && [ "$no_build" = 0 ]; }; }; then
   echo "aule-compose: running CI's images ($AULE_IMAGE_TAG): pull, then up -d --no-build; to build here, without AULE_IMAGE_TAG or /etc/aule/images.env" >&2
+  exit 2
+fi
+# The platform and the worker depend on postgres, and `up` recreates what they depend on too when
+# compose.yaml says something else for it. On 23 December 2026 deploying the two moved the
+# database to another Debian that way, with sessions minutes away: its indexes on text kept the
+# old system's order until they were rebuilt. The database changes only when it is named.
+if [ "$upping" = 1 ] && [ "$platform" = 1 ] && [ "$postgres" = 0 ] && [ "$no_deps" = 0 ]; then
+  echo "aule-compose: this would also recreate postgres if compose.yaml changed it: add --no-deps, or name postgres to change it on purpose (infra/server/README.md: Changing the database's image)" >&2
   exit 2
 fi
 # Nor is anything pulled or started by a tag alone: only at the digests verified for it.
@@ -193,4 +209,11 @@ if ! compose up -d --no-deps --no-build --wait --wait-timeout 180 "$new"; then
   exit 1
 fi
 echo "aule-compose: $new takes new sessions"
-[ -z "$old" ] || drain "$old"
+code=0
+[ -z "$old" ] || drain "$old" || code=1
+# While the platform asks for the tutor on LiveKit, that one gets the commit and the settings of
+# the slot just started, which is its way back.
+if [ -n "${AULE_TUTOR_CLOUD_ENV_FILE:-}" ]; then
+  /etc/aule/aule-tutor-cloud.sh deploy || code=1
+fi
+exit "$code"

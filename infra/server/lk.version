@@ -1,0 +1,6 @@
+# The one release of LiveKit's CLI the server uses to deploy the tutor to LiveKit Cloud, read by
+# install-lk.sh (README.md, «The tutor on LiveKit»).
+LK_VERSION=3.0.2
+# sha256 of lk_3.0.2_linux_amd64.tar.gz, from livekit/livekit-cli's release. On 2026-12-23 it is
+# the digest GitHub records for that asset.
+LK_SHA256=dd942cea1be7a9bd7731cb571da8b0b803100885428b1828c172181d4183f76f

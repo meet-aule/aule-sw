@@ -9,6 +9,7 @@ A backup can be older than the code, and restoring it over newer tables fails (t
 1. Check the file: `sha256sum -c aule-STAMP.sql.gz.age.sha256` (`aule-STAMP.sql.gz.sha256` for a plain one).
 2. Stop what writes to the database:
    `ssh aule-prod 'sudo -u aule-admin /etc/aule/aule-compose.sh stop platform worker agent'`
+   (`agent-b` when that is the tutor's slot that runs: `docker ps --filter name=aule-sw-agent`)
 3. Empty the schema:
    `ssh aule-prod "sudo -u aule-admin /etc/aule/aule-compose.sh exec -T postgres psql -U aule -d aule -c 'drop schema public cascade; create schema public;'"`
 4. Restore it on the server, decrypted with the restore-test key in the pipe:
@@ -26,7 +27,8 @@ A backup can be older than the code, and restoring it over newer tables fails (t
 
 5. Start them again; the platform applies the migrations newer than the backup,
    and the entities add the tables and columns the backup does not have:
-   `ssh aule-prod 'sudo -u aule-admin /etc/aule/aule-compose.sh up -d platform worker agent'`
+   `ssh aule-prod 'sudo -u aule-admin /etc/aule/aule-compose.sh start platform worker agent'`,
+   with the slot stopped in step 2
 
    A schema change made by hand after the backup was taken (the platform's
    README, "Changing the schema") is not in it: make it again, before step 5

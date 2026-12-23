@@ -54,10 +54,10 @@ jsonwebtoken = { version = "12", features = ["aws_lc_rs"] }
 # (`aule_platform::sync_entities`). Those are done by hand (README).
 sea-orm = { version = "2.0.4", default-features = false, features = ["sqlx-postgres", "runtime-tokio-rustls", "macros", "with-uuid", "with-time", "with-json", "postgres-array", "postgres-vector", "schema-sync"] }
 # The team console uses discoverable passkeys and requests no attestation.
-webauthn-rs = { version = "=0.6.2", default-features = false, features = ["conditional-ui"] }
+webauthn-rs = { version = "=0.6.3", default-features = false, features = ["conditional-ui"] }
 
 [dev-dependencies]
-jsonschema = "0.65.0"
+jsonschema = "0.66.1"
 tower = { version = "0.5", features = ["util"] }
 # The passkey tests' software authenticator: its P-256 keys and its CBOR, from
 # crates the platform already builds (rustls and webauthn-rs bring them).

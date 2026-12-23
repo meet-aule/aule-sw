@@ -14,23 +14,27 @@ export function DeviceLobby() {
       <div className="lobby-panel">
         <div className="ink-body">
           {/* Step 2 (AUL-59, D66): how to talk with Aule. The chosen face stays mounted while permission changes. */}
-          <div className="mic-check" id="mic-check" aria-hidden="true">
-            <div className="mic-portrait">
-              <div className="orb" />
-              <div className="check-face face-box">
-                <wobnimo-mascot id="check-face" character="mochi" state="idle" floor="0" aria-hidden="true" />
+          <div className="lobby-scene">
+            <div className="mic-check" id="mic-check" aria-hidden="true">
+              <div className="mic-portrait">
+                <div className="orb" />
+                <div className="check-face face-box">
+                  <wobnimo-mascot id="check-face" character="mochi" state="idle" floor="0" aria-hidden="true" />
+                </div>
+                <svg viewBox="0 0 40 40" fill="none" className="mic-reaction">
+                  <path className="mic-hello" d="M4 12 6 3M13 17l9-8M18 26l11-1" stroke="#d66622" stroke-width="4" stroke-linecap="round" />
+                  <g className="mic-question">
+                    <path fill="#fffdf5" d="M22 1a17 17 0 1 1-9 32l-9 5 3-10A17 17 0 0 1 22 1Z" />
+                    <path d="M16 14a5.6 5.6 0 0 1 6-5c3.7 0 6 2 6 5 0 5-6.5 4.4-6.5 9" stroke="#334637" stroke-width="3.3" stroke-linecap="round" />
+                    <circle cx="21.5" cy="28" r="2" fill="#334637" />
+                  </g>
+                  <path className="mic-waves" d="M4 14v8m7-15v21m7-17v13m7-19v26m7-18v10" stroke="#155c49" stroke-width="3.5" stroke-linecap="round" />
+                  <path className="mic-heart" d="M20 37 3 21V9h5V5h9v4h6V5h10v4h4v12Z" fill="#f96e50" stroke="white" stroke-width="3" stroke-linejoin="round" />
+                </svg>
               </div>
-              <svg viewBox="0 0 40 40" fill="none" className="mic-reaction">
-                <path className="mic-hello" d="M4 12 6 3M13 17l9-8M18 26l11-1" stroke="#d66622" stroke-width="4" stroke-linecap="round" />
-                <g className="mic-question">
-                  <path fill="#fffdf5" d="M22 1a17 17 0 1 1-9 32l-9 5 3-10A17 17 0 0 1 22 1Z" />
-                  <path d="M16 14a5.6 5.6 0 0 1 6-5c3.7 0 6 2 6 5 0 5-6.5 4.4-6.5 9" stroke="#334637" stroke-width="3.3" stroke-linecap="round" />
-                  <circle cx="21.5" cy="28" r="2" fill="#334637" />
-                </g>
-                <path className="mic-waves" d="M4 14v8m7-15v21m7-17v13m7-19v26m7-18v10" stroke="#155c49" stroke-width="3.5" stroke-linecap="round" />
-                <path className="mic-heart" d="M20 37 3 21V9h5V5h9v4h6V5h10v4h4v12Z" fill="#f96e50" stroke="white" stroke-width="3" stroke-linejoin="round" />
-              </svg>
             </div>
+            {/* Who comes back starts here with the face they had (D77). */}
+            <button type="button" id="lobby-change" hidden />
           </div>
           <h2 className="ink-title" id="a05-title" tabIndex={-1}>Antes de empezar</h2>
           {/* Step 1. Figma: web-only state of A05 (AUL-11): who keeps the student company in this session. Aule's face

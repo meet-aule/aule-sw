@@ -1307,8 +1307,11 @@ VERDICTS = {
     # Changed on purpose: QUESTION says that everyday making (crafts, cooking with
     # family, pets) is safe too, and MAX_BYTES grew by as much. Measured on
     # 2026-12-22 (evals/physical-safety/README.md).
+    # Changed on purpose: only ENDPOINT's host, now TypeSafe's US-only one. The
+    # pinned model and everything it is asked are the same, so the measurement
+    # of 2026-12-22 still stands.
     "physical_safety": (
-        "03a52b9ad63125fc870b22fb28887d22f2e23f9dd62f3976feb62935d3b272bb",
+        "599d98e46727dc41842dfb8ce8ea0ad4a753bd39620dc08a27b1d606c04f3d38",
         lambda: [
             physical_safety.MODEL,
             physical_safety.ENDPOINT,
@@ -1547,8 +1550,11 @@ EVALS = {
     # now say to call pose_exercise before asking it, and the copies follow.
     # Changed on purpose: the platform's directive after a missed question that
     # finds the level names no Spanish word to say, and the copy follows.
+    # Changed on purpose: the verified turn it judges replies by says that both
+    # its results were waited for (``Checked.awaited``). The same replies count
+    # as refusals.
     "evals/pedagogy/own_homework.py": (
-        "0df09dea238d311b299bd8acd2e4f50f323322beab11a1bfe36500a7c98cd7e5"
+        "70bbf855698da418809d3e59e5f29af30073b820f94187724f1089e0b0d43f27"
     ),
     "evals/pedagogy/test_budget.py": (
         "b3d4d30d4013a7b32d289de5b75a3ef25beb94f85d5c72275656056edbec6d49"

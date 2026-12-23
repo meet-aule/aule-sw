@@ -972,7 +972,7 @@ fn review_schema() -> Value {
             "guardian_summary": { "type": "string", "description": "One or two sentences for the parent in `family_language`: what was worked on today and how far it got. Date unfinished schoolwork only by `family_objective.due`, or else by the student's own words, said as theirs («según contó, es para mañana»), never by what the tutor said or implied («hoy toca tarea»): with a date, name it and suggest another session before it; with none, say nothing of when it is due. Speak of a topic the tutor proposed itself as practice, not as homework. No quotes of the student." },
             "did_well": { "type": "array", "description": "One to three things the student did well. Each is one short, concrete line in `family_language` using school terminology.", "items": { "type": "string" } },
             "to_improve": { "type": "array", "description": "Zero to three things to do differently next time, each one short line in `family_language` a parent can act on (have the homework ready, a step to practise). Kind, never blaming. Empty when nothing stands out.", "items": { "type": "string" } },
-            "next_step": { "type": "string", "description": "One plain sentence in `family_language` for the family and the next session's planner. Stay on the family's objective and the actual topic, never a detour. Return an empty string if there is no next step." },
+            "next_step": { "type": "string", "description": "One plain sentence in `family_language` telling the parent what the next session works on, never how the tutor runs it. Stay on the family's objective and the actual topic, never a detour. Return an empty string if there is no next step." },
             "evidence": {
                 "type": "array",
                 "description": "One item per question the student actually answered. Skip questions the tutor answered itself.",
@@ -1357,6 +1357,8 @@ language. Keep schema keys, enums and skill IDs unchanged."
         assert!(system.contains(NEXT_STEP_ON_THE_OBJECTIVE), "{system}");
         let next = review_schema()["properties"]["next_step"]["description"].to_string();
         assert!(next.contains("never a detour"), "{next}");
+        // The family reads it: one once told them how the tutor should run the session.
+        assert!(next.contains("never how the tutor runs it"), "{next}");
         assert_eq!(review.next_step.as_deref(), Some("Read the hour on a clock at whole hours."));
     }
 

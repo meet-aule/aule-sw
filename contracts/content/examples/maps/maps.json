@@ -32,5 +32,29 @@
   "outlines": {
     "near": { "grid": 1, "path": "M-81 -10l46 0 0 30 -46 0zM-76 20l20 0 0 34 -20 0z", "highlight": "M-81 0l12 0 0 18 -12 0z" },
     "far": { "grid": 1, "path": "M-160 -70l100 0 0 120 -100 0zM-15 -70l180 0 0 110 -180 0z" }
+  },
+  "divisions": {
+    "grid": 0.05, "close": 0.02,
+    "departments": [
+      {"es": "Región Norte", "at": [-76, -5], "room": 1.5, "frame": [-79.5, -8, -72.5, -2], "path": "M-1590 40l140 0 0 120 -140 0z", "outline": "M-3975 100l350 0 0 300 -350 0z", "provinces": [
+        {"es": "Provincia Alta", "at": [-76, -3.5], "room": 1.5, "path": "M-3975 100l350 0 0 150 -350 0z"},
+        {"es": "Provincia Baja", "at": [-76, -6.5], "room": 1.5, "path": "M-3975 250l350 0 0 150 -350 0z"}
+      ]},
+      {"es": "Región Sur", "at": [-74, -12], "room": 1.5, "frame": [-76, -14, -72, -10], "path": "M-1520 200l80 0 0 80 -80 0z", "outline": "M-3800 500l200 0 0 200 -200 0z", "provinces": [
+        {"es": "Provincia Sola", "at": [-74, -12], "room": 0.01, "path": "M-3800 500l200 0 0 200 -200 0z"}
+      ]}
+    ]
+  },
+  "physical": {
+    "grid": 0.05,
+    "relief": [
+      {"from": 500, "path": "M-1560 80l120 0 0 200 -120 0z"},
+      {"from": 2000, "path": "M-1540 120l60 0 0 100 -60 0z"}
+    ],
+    "lakes": "M-1430 290l20 0 0 20 -20 0z",
+    "rivers": [
+      {"es": "Río Largo", "at": [-74, -5], "path": "M-1500 240l20 -140 60 -40"},
+      {"es": "Río Corto", "at": [-79, -10], "path": "M-1560 200l-40 0"}
+    ]
   }
 }
