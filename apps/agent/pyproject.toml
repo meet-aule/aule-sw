@@ -10,6 +10,7 @@ dependencies = [
     "cryptography>=46",
     "jsonschema[format]>=4.23",
     "livekit-agents[anthropic,assemblyai,cartesia,deepgram,elevenlabs,inworld,openai,silero]~=1.9.2",
+    "livekit-plugins-krisp~=0.5.2",
     "livekit-plugins-noise-cancellation~=0.3.0",
     "opencv-python-headless>=4.12",
     "posthog==8.17.3",

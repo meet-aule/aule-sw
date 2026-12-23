@@ -483,7 +483,7 @@ async def test_a_refused_session_says_the_fixed_line_and_tells_the_platform(
 
     await worker.refuse(
         Context(events),
-        replace(SETTINGS, krisp_noise_cancellation=True),
+        replace(SETTINGS, krisp="voices"),
         language,
         platform(events),
     )
@@ -636,11 +636,11 @@ def started(sessions):
 
 
 @pytest.mark.parametrize("audience", ["child", "operator"])
-@pytest.mark.parametrize("krisp", [False, True])
+@pytest.mark.parametrize("krisp", ["0", "1", "voices"])
 async def test_an_admitted_session_starts_with_no_way_around_the_gates(
     monkeypatch, audience, krisp
 ):
-    monkeypatch.setenv("AULE_KRISP_NOISE_CANCELLATION", "1" if krisp else "0")
+    monkeypatch.setenv("AULE_KRISP_NOISE_CANCELLATION", krisp)
     sessions, shutdown = [], []
     for name, value in ENV.items():
         monkeypatch.setenv(name, value)
@@ -685,10 +685,14 @@ async def test_an_admitted_session_starts_with_no_way_around_the_gates(
         # What is typed goes to the tutor, which judges it, and not to the model.
         assert options["room_options"].text_input.text_input_cb is not None
         filter_options = options["room_options"].get_audio_input_options().noise_cancellation
-        if krisp:
+        if krisp == "1":
             from livekit.plugins import noise_cancellation
 
             assert filter_options == noise_cancellation.NC()
+        elif krisp == "voices":
+            from livekit.plugins.krisp import KrispVivaFilterFrameProcessor
+
+            assert isinstance(filter_options, KrispVivaFilterFrameProcessor)
         else:
             assert filter_options is None
         assert options["room_options"].video_input is False

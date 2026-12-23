@@ -200,6 +200,7 @@ dependencies = [
     { name = "cryptography" },
     { name = "jsonschema", extra = ["format"] },
     { name = "livekit-agents", extra = ["anthropic", "assemblyai", "cartesia", "deepgram", "elevenlabs", "inworld", "openai", "silero"] },
+    { name = "livekit-plugins-krisp" },
     { name = "livekit-plugins-noise-cancellation" },
     { name = "opencv-python-headless" },
     { name = "posthog" },
@@ -219,6 +220,7 @@ requires-dist = [
     { name = "cryptography", specifier = ">=46" },
     { name = "jsonschema", extras = ["format"], specifier = ">=4.23" },
     { name = "livekit-agents", extras = ["anthropic", "assemblyai", "cartesia", "deepgram", "elevenlabs", "inworld", "openai", "silero"], specifier = "~=1.9.2" },
+    { name = "livekit-plugins-krisp", specifier = "~=0.5.2" },
     { name = "livekit-plugins-noise-cancellation", specifier = "~=0.3.0" },
     { name = "opencv-python-headless", specifier = ">=4.12" },
     { name = "posthog", specifier = "==8.17.3" },
@@ -1049,6 +1051,38 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/fb/7b/f37b36134f6e946e7a9549e641a6f9fb1cc3ea148dea8e72c02543934e0b/livekit_plugins_inworld-1.9.2.tar.gz", hash = "sha256:8d765740b803ea275f8fcf7514ea0cfe16ada91c532d2c13bfd628bac5707113", size = 20331, upload-time = "2026-12-10T19:19:48.5Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/7d/e9/f0996c589b42e4aeb8886090c11fe3711df5ebf4fa55748394d2141f63fa/livekit_plugins_inworld-1.9.2-py3-none-any.whl", hash = "sha256:74c7e6b8d0bf42b392d5ebf13a3aa05cd46d45051e90c1d46bef22dfb88759fc", size = 22285, upload-time = "2026-12-10T19:19:47.373Z" },
+]
+
+[[package]]
+name = "livekit-plugins-krisp"
+version = "0.5.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "livekit" },
+    { name = "livekit-agents" },
+    { name = "livekit-plugins-krisp-internal" },
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/93/f9/fa0d5402b220b90625f1ba6db6f551e5ca6d932ea9995f694fe2f81b6f78/livekit_plugins_krisp-0.5.2.tar.gz", hash = "sha256:f1899ed41b3dc2107e615012568f75379251a49e9afffc0055bcc6aa48d7cd7c", size = 13324, upload-time = "2026-12-10T19:19:52.304Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/8f/9b/ada1415825f44e4b8c398506bc91dd84be0e12566cc5a12cae5a9db2fd03/livekit_plugins_krisp-0.5.2-py3-none-any.whl", hash = "sha256:246ca6d2d15dddf4f455c739794d88101191a0ef321a6590630a398beb8e76b6", size = 16595, upload-time = "2026-12-10T19:19:51.31Z" },
+]
+
+[[package]]
+name = "livekit-plugins-krisp-internal"
+version = "0.2.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "livekit" },
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/ef/9a/0581e06d60f22f5960503c370fcaf39e8db60cee1ce89fb4efe1fb5c1707/livekit_plugins_krisp_internal-0.2.3.tar.gz", hash = "sha256:aeb59768486b2a31cb572d23559fdd6b672bf56661187d4e347dba5e97eb2a69", size = 71016101, upload-time = "2026-10-29T12:09:07.582Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b1/b4/b4305161b08d1c838cec1d80c5883f6cf3eaa34e283b33faf72c208eea8c/livekit_plugins_krisp_internal-0.2.3-cp310-abi3-macosx_10_9_x86_64.whl", hash = "sha256:5c170d4cc0a177c0e1aaec0310f90c48b6b5383b0d3cceff2228129d670b5734", size = 58866943, upload-time = "2026-10-29T12:08:48.445Z" },
+    { url = "https://files.pythonhosted.org/packages/79/fa/05318aed8416e7f2778288cda673b4b7d181171120b424d6ac049029c167/livekit_plugins_krisp_internal-0.2.3-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:b9c22dcb4b1b270b565ebd5a8703987956e6c26705637d31c60edf43a8a3560a", size = 57979751, upload-time = "2026-10-29T12:08:52.286Z" },
+    { url = "https://files.pythonhosted.org/packages/02/9f/84189d04833936f574b285d2eb22e919eed39ae858cfadbe9685bc626cb1/livekit_plugins_krisp_internal-0.2.3-cp310-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:7094f1de7750275ef89080a7cb87b45d6fe9ce484047f5926ae3d5c38fb46b1b", size = 64788076, upload-time = "2026-10-29T12:08:56.139Z" },
+    { url = "https://files.pythonhosted.org/packages/b3/2c/ad5415194f654ada392c93e1ae29d4c2aa1ac8c86eef8fd80bea7134ae7d/livekit_plugins_krisp_internal-0.2.3-cp310-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:22240e40403a348a794e88e76c74e4fdab3c497703aa3bd9bf78c9543890503a", size = 71138387, upload-time = "2026-10-29T12:09:00.096Z" },
+    { url = "https://files.pythonhosted.org/packages/98/47/37b8595164ed4c1475166fd5ea47f71eb301846651d4a88ea068d8914fd8/livekit_plugins_krisp_internal-0.2.3-cp310-abi3-win_amd64.whl", hash = "sha256:da558b85f35b5b0896f071a2c94360cce16ffdc0dc9595efdb873200c5983105", size = 58510708, upload-time = "2026-10-29T12:09:03.436Z" },
 ]
 
 [[package]]

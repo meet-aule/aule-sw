@@ -33,7 +33,7 @@ def test_reads_a_complete_environment_with_defaults():
     assert settings.session_max_minutes == 15
     assert settings.break_minutes == 5
     assert settings.tts_voice is None
-    assert settings.krisp_noise_cancellation is False
+    assert settings.krisp is None
 
 
 @pytest.mark.parametrize(
@@ -67,10 +67,24 @@ def test_the_edges_key_goes_only_over_https(key, url, problem):
     )
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [("", None), ("0", None), ("1", "noise"), ("True", "noise"), ("voices", "voices")],
+)
+def test_krisp_takes_out_noise_or_the_voices_behind_too(value, expected):
+    settings = Settings.from_env({**COMPLETE, "AULE_KRISP_NOISE_CANCELLATION": value})
+    assert settings.krisp == expected
+
+
 def test_reports_every_problem_at_once():
     with pytest.raises(ConfigError) as error:
         Settings.from_env(
-            {"AULE_STT": "deepgram", "AULE_SESSION_MAX_MINUTES": "0", "AULE_BREAK_MINUTES": "60"}
+            {
+                "AULE_STT": "deepgram",
+                "AULE_SESSION_MAX_MINUTES": "0",
+                "AULE_BREAK_MINUTES": "60",
+                "AULE_KRISP_NOISE_CANCELLATION": "voice",
+            }
         )
 
     message = str(error.value)
@@ -81,6 +95,7 @@ def test_reports_every_problem_at_once():
         "DEEPGRAM_API_KEY is not set",
         "AULE_SESSION_MAX_MINUTES",
         "AULE_BREAK_MINUTES",
+        "AULE_KRISP_NOISE_CANCELLATION",
     ):
         assert expected in message
 
