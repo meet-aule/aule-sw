@@ -82,6 +82,10 @@ pub(super) struct Summary {
     pub nivel: String,
     pub pendiente: String,
     pub siguiente: String,
+    /// What the family reads of a meeting that closed before any challenge
+    /// was answered, in place of the lines about its results.
+    #[serde(default)]
+    pub sin_retos: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -327,6 +331,7 @@ impl Program {
             if [&report.inicio, &report.seguimiento, &report.pendiente, &report.siguiente, &report.nivel]
                 .iter()
                 .any(|s| s.trim().is_empty())
+                || report.sin_retos.as_deref().is_some_and(|s| s.trim().is_empty())
                 || holes(&report.nivel)
                     .any(|s| !matches!(s, "competencia" | "nivel" | "aciertos" | "intentos"))
                 || !(report.nivel.contains("{nivel}")

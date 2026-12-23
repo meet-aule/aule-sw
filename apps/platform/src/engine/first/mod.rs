@@ -89,11 +89,16 @@ impl Progress {
     fn report(&self, program: &Program, language: &str) -> String {
         let common = &program.common;
         let labels = common.resumen.get(language).unwrap_or(&common.resumen["es"]);
-        let mut report = vec![if self.assessment.form == Form::A {
-            labels.inicio.clone()
-        } else {
-            labels.seguimiento.clone()
-        }];
+        let start = if self.assessment.form == Form::A { &labels.inicio } else { &labels.seguimiento };
+        // A meeting that closed before any challenge was answered has no
+        // result to speak of: the family is told so, where the program has the words.
+        if self.assessment.evidence.is_empty()
+            && self.assessment.levels.is_empty()
+            && let Some(none) = &labels.sin_retos
+        {
+            return format!("{start} {none}");
+        }
+        let mut report = vec![start.clone()];
         for d in &program.test.competencias {
             if let Some(level) = self.assessment.levels.get(&d.id) {
                 let domain = if language == "en" { &d.en } else { &d.nombre };
