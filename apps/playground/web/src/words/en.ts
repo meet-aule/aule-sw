@@ -667,6 +667,7 @@ export default {
     mic_say: "Say “Hello, Aule”",
     hold_key: "Hold down the space\u00a0bar or the button while you speak.",
     hold_touch: "Let go of the button when you finish speaking.",
+    hold_call: "The button is only for this check: in the call, the microphone stays open.",
     ready_title: "Everything is ready",
     lobby_next: "Continue",
     pets_title: "Choose how Aule, your tutor, looks",
