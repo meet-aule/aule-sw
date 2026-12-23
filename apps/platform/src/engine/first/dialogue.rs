@@ -1736,7 +1736,7 @@ mod tests {
     fn an_animals_word_written_as_a_name_after_the_animal_is_the_pets_name() {
         let common = readers();
         let pets: Vec<String> = ["gatita", "michi", "perro"].map(String::from).into();
-        let named = |said: &str| screened(said, Some(&pets), &common).1;
+        let named = |said: &str| screened(said, Some(pets.as_slice()), &common).1;
         assert_eq!(named("le hago dibujos a mi gatita Michi"), Some("Michi".to_string()));
         // Not written as a name, or after an animal written as one, it names none.
         for said in ["mi gatita michi duerme mucho", "en casa hay un Michi Perro"] {
