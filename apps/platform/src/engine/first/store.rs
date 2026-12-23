@@ -101,6 +101,10 @@ pub(crate) async fn status(state: &AppState, child: &Child) -> ApiResult<Option<
     }))
 }
 
+/// How long after the first measurement the second one may be offered: soon
+/// enough to fall inside a month of lessons.
+const SECOND_READING_DAYS: i64 = 21;
+
 /// Called under the child lock, before the session is inserted. Only the
 /// first meeting takes precedence over an objective. A later measurement
 /// waits until a session with nothing else requested.
@@ -146,7 +150,7 @@ pub(crate) async fn pick(
         if progress.phase == Phase::Finished {
             if progress.assessment.form != Form::A
                 || has_objective
-                || row.ended_at.is_none_or(|at| now - at < Duration::days(30))
+                || row.ended_at.is_none_or(|at| now - at < Duration::days(SECOND_READING_DAYS))
             {
                 return Ok(None);
             }
