@@ -9938,6 +9938,9 @@ async fn the_engine_reads_the_homeworks_level_from_a_photo_only_when_allowed(poo
         json!({ "level": 1, "about": "Leer, escribir y representar fracciones" })
     );
     let pupil = Pupil { app: &app, session: id.clone(), token: token.clone(), contract: visual_contract() };
+    // A photo is the engine's from the greeting on, though it waits for none yet.
+    assert_eq!(start["script"]["awaits"], "homework_photo", "{start}");
+    assert!(pupil.step().await.get("awaits").is_none());
 
     // On a device, which has no camera to show the homework to, nothing is
     // granted, whatever the setting and the agent say. A session's surface is

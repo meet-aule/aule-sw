@@ -95,6 +95,13 @@ impl Student {
         self.keep(turn)
     }
 
+    /// Shows a photo of the homework, which the tutor reads as `outcome`.
+    fn shows(&mut self, outcome: Reading, level: Option<u8>, confidence: Option<u8>) -> Turn {
+        self.now += 5_000;
+        let turn = self.engine.homework(self.now, outcome, level, confidence).unwrap();
+        self.keep(turn)
+    }
+
     /// Answers what is awaited. `right` chooses the answer and the explanation.
     fn answers(&mut self, right: bool) -> Turn {
         match self.engine.motor.esperando() {
@@ -1862,6 +1869,49 @@ fn a_photo_of_the_homework_sets_its_level_when_the_tutor_can_read_one() {
         "{report}"
     );
     assert!(!report.contains("sumar y restar fracciones con distinto denominador"), "{report}");
+}
+
+#[test]
+fn a_photo_shown_before_it_is_asked_for_waits_and_what_was_pending_is_asked_again() {
+    let mut student = Student::opened(setup(Goal::Homework), HOMEWORK_LEVEL);
+    // From the greeting on, a photo of the homework is the engine's to use,
+    // though it waits for none yet.
+    assert_eq!(student.turns[0].awaits, Some("homework_photo"));
+    assert!(student.engine.step(0).get("awaits").is_none());
+    let greeted = student.shows(Reading::Unreadable, None, None);
+    let again = "Uy, no pude ver tu tarea en esa foto. Me la muestras otra vez en un ratito.";
+    assert_eq!(said_by_tutor(&greeted), format!("{again} | ¿Empezamos?"));
+
+    // In the screening: thanked for, and the open question asked again.
+    let question = student.says("sí").lines.last().unwrap().clone();
+    let shown = student.shows(Reading::Read, Some(3), Some(82));
+    let thanks = "¡Gracias! Ya la vi. La usamos en un ratito. | Seguimos con el Tamizaje. | Pregunta 1 de 5.";
+    assert_eq!(said_by_tutor(&shown), format!("{thanks} | {}", question.say));
+    assert_eq!(shown.lines.last(), Some(&question));
+    assert_eq!((student.at().as_str(), shown.converse.clone()), ("tamizaje:1", None));
+
+    // With an answer given, what is pending is how they worked it out.
+    let Esperando::Respuesta { respuesta, claves, .. } = student.engine.motor.esperando() else { panic!() };
+    assert_eq!(said_by_tutor(&student.says(&respuesta)), ASK_HOW);
+    let shown = student.shows(Reading::Read, Some(2), Some(90));
+    assert_eq!(said_by_tutor(&shown), format!("{thanks} | {ASK_HOW_AGAIN}"));
+    student.says(&explanation(&claves, true));
+    assert_eq!(student.at(), "tamizaje:2");
+
+    // Its moment comes: it is not asked for, and the plan reaches its level.
+    for _ in 0..4 {
+        student.answers(false);
+    }
+    let closing = student.turns.last().unwrap().clone();
+    let said = said_by_tutor(&closing);
+    let expected = "¡Terminamos el calentamiento! Gracias por pensar conmigo. | Vi que tu tarea es de las sumas y \
+                    restas con el mismo denominador. | He analizado cómo te fue en los ejercicios, y antes de que \
+                    hagamos la tarea, te voy a ayudar a reforzar las fracciones equivalentes y las sumas y restas \
+                    con el mismo denominador.";
+    assert!(said.contains(expected) && !said.contains("a la cámara"), "{said}");
+    assert_eq!((student.at().as_str(), closing.awaits), ("etapa1:2:teoria", None));
+    let rebuilt = Engine::replay(setup(Goal::Homework), bank().unwrap(), &student.records);
+    assert_eq!(rebuilt.step(student.now), student.engine.step(student.now));
 }
 
 #[test]

@@ -30,8 +30,10 @@ at the first try; hints, then a step-by-step of a similar exercise)
 With the setting `foto_tarea` on, a homework objective whose level nobody
 loaded asks to see the homework at the camera once the student's level is
 known, and the level read in the photo, outside the engine, becomes the
-target. Without a photo the bank's homework is used, as before (TAR-05 to
-TAR-07).
+target. A photo shown before that, at the greeting or during the Tamizaje,
+answers nothing that was pending: what was read waits for its moment, and the
+homework is not asked for then. Without a photo the bank's homework is used, as
+before (TAR-05 to TAR-07).
 
 Where the engine asks something whose answers it knows, the message that asks
 carries them (`Mensaje::opciones`, from `Motor::opciones`) for a screen to show
