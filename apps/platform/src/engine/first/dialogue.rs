@@ -281,9 +281,24 @@ pub(super) fn sentences(raw: &str) -> impl Iterator<Item = &str> {
     raw.split(['.', '!', '?', ';', '\n', '¿', '¡', '…']).filter(|s| s.chars().any(char::is_alphanumeric))
 }
 
-/// The clauses of an answer, each with the mark that ends it.
+/// The clauses of an answer, each with the mark that ends it. A question or
+/// an exclamation opened with no mark before it begins its own: "se llama
+/// Firulais ¿y tú tienes mascota?" is a name told and a question asked.
 fn clauses(raw: &str) -> impl Iterator<Item = &str> {
-    raw.split_inclusive(['.', '!', '?', ';', ',', '\n']).filter(|c| c.chars().any(char::is_alphanumeric))
+    raw.split_inclusive(['.', '!', '?', ';', ',', '\n'])
+        .flat_map(|clause| {
+            let mut parts = Vec::new();
+            let mut start = 0;
+            for (at, _) in clause.match_indices(['¿', '¡']) {
+                if clause[start..at].chars().any(char::is_alphanumeric) {
+                    parts.push(&clause[start..at]);
+                    start = at;
+                }
+            }
+            parts.push(&clause[start..]);
+            parts
+        })
+        .filter(|c| c.chars().any(char::is_alphanumeric))
 }
 
 /// What of an answer may be read: its clauses without a disclosure
@@ -311,7 +326,7 @@ pub(super) fn screened_after(
     for clause in clauses(raw) {
         if named.is_none()
             && let Some(pets) = pets
-            && let Some((name, before)) = apart
+            && let Some((name, before)) = (apart && !clause.trim_end().ends_with('?'))
                 .then(|| set_apart(clause, common))
                 .flatten()
                 .map(|name| (name, String::new()))
@@ -334,7 +349,9 @@ pub(super) fn screened_after(
         // ("tengo un perro. Se llama Max"); a name alone in its clause is the
         // pet's only where the clause before ran on ("una gatita, Michi").
         after_pet = tells && !clause.ends_with('?');
-        apart = tells && !clause.ends_with(['?', '.', '!']);
+        // Not inside a question: the name that ends one is whom it asks
+        // ("¿y tú tienes mascota, Aule?").
+        apart = tells && !clause.ends_with(['?', '.', '!']) && !clause.contains('¿');
         if !sensitive(clause, common) {
             kept.push(clause.trim().to_string());
         }
@@ -2178,6 +2195,13 @@ mod tests {
             screened("Tengo una gatita y un perro, Luna y Sol", Some(pets.as_slice()), &common);
         assert_eq!(name.as_deref(), Some("Luna"));
         assert!(!told.contains("Luna") && !told.contains("Sol"), "{told}");
+        // A question opened right after the name told does not hide it.
+        assert_eq!(named("tengo un perro que se llama Toby ¿y tú qué tienes?"), Some("Toby".to_string()));
+        // The name that ends a question is whom it asks, never the pet's.
+        let pets: Vec<String> = ["gatita", "mascota"].map(String::from).into();
+        let (_, name) =
+            screened("tengo una gatita ¿y tú tienes mascota, Lumi?", Some(pets.as_slice()), &common);
+        assert_eq!(name, None);
     }
 
     #[test]

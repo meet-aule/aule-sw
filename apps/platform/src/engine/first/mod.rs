@@ -1091,10 +1091,16 @@ impl<'a> Runner<'a> {
         if common.recognizes(&text, "paso") {
             self.dialogue.bridge = false;
         }
-        // What a "no sé" says is not known asks nothing ("no sé cómo se hace").
-        let asks = marked || common.wonders(&text);
+        // What a "no sé" says is not known asks nothing ("no sé cómo se hace"),
+        // nor do the words of an option of the question asked: "ver cómo se
+        // hace" answers what helps most.
+        let wonders = match self.node().and_then(|node| self.program.slot(&node.llena)) {
+            Some(slot) => common.wonders(&slot.without_values(&text)),
+            None => common.wonders(&text),
+        };
+        let asks = marked || wonders;
         // A question to the tutor, not a tag said on the way ("¿sabes?").
-        let questioning = dialogue::questions(&screened) || (!marked && common.wonders(&text));
+        let questioning = dialogue::questions(&screened) || (!marked && wonders);
         // The model is given the student's words as said: never with a
         // disclosure. Nor does it ask about what the family asked to be
         // careful with: the student is heard, and the meeting goes on.
@@ -1302,6 +1308,15 @@ impl<'a> Runner<'a> {
     fn intent(&self, raw: &str, text: &str) -> Option<&'static str> {
         let common = &self.program.common;
         let intent = common.intent(text);
+        // "Nada, solo estudio. Paso": a skip said as the last sentence of an
+        // answer to an interview's question is the request, whatever the
+        // sentences before it told.
+        if intent.is_none()
+            && self.node().is_some()
+            && dialogue::sentences(raw).last().is_some_and(|last| common.exact(&normalizar(last), "paso"))
+        {
+            return Some("paso");
+        }
         if intent != Some("empezar_ya") {
             return intent;
         }
@@ -1403,15 +1418,19 @@ impl<'a> Runner<'a> {
     fn go_on(&mut self, out: &mut Turn, raw: &str, text: &str, intent: Option<&str>) {
         let common = &self.program.common;
         let clarifying = matches!(intent, Some("por_que" | "repite" | "aclarar" | "cuanto_falta"));
-        let yes = common.agrees(raw, text) || common.goes_on(text);
+        // "Sí quiero continuar, mañana nomás" goes on another day: said and
+        // not asked, it is a no for now.
+        let later = !raw.contains(['?', '¿']) && common.recognizes(text, "otro_dia");
+        let yes = !later && (common.agrees(raw, text) || common.goes_on(text));
         // "No, quiero seguir" is neither: its no may answer "shall we stop?".
-        let no = !yes
-            && !(self.dialogue.paused && common.goes_on_apart(raw))
-            && (common.exact(text, "no")
-                || common.uneasy(text)
-                || (!clarifying
-                    && !matches!(intent, Some("paso" | "no_sabe"))
-                    && (common.whole(text, "no") || common.declines(raw, text))));
+        let no = later
+            || (!yes
+                && !(self.dialogue.paused && common.goes_on_apart(raw))
+                && (common.exact(text, "no")
+                    || common.uneasy(text)
+                    || (!clarifying
+                        && !matches!(intent, Some("paso" | "no_sabe"))
+                        && (common.whole(text, "no") || common.declines(raw, text)))));
         if no {
             self.stop(out, "parar");
         } else if yes || (self.dialogue.pause_asks > 0 && !clarifying) {
@@ -1832,10 +1851,19 @@ impl<'a> Runner<'a> {
         let mut stock = None;
         // Where this turn acknowledges the answer.
         let mut acknowledged = None;
-        let own = branch.and_then(|b| b.decir.as_ref()).or(echo).filter(|_| !cheerless);
+        // Where it says that an easier question comes (`facil`).
+        let mut promised = None;
+        // Where it does so with the line of the value read ("¡Jugar! Para eso
+        // están las vacaciones."): one word of all a story tells.
+        let mut echoed = None;
+        let said = branch.and_then(|b| b.decir.as_ref());
+        let own = said.or(echo).filter(|_| !cheerless);
         if let Some(lines) = own {
             let ack = self.line(lines);
             acknowledged = Some(out.lines.len());
+            if said.is_none() {
+                echoed = acknowledged;
+            }
             self.acknowledge(out, ack, raw);
         } else if self.dialogue.signal("inquieto") && matches!(key.as_str(), "otro" | "no_claro") {
             out.lines.push(self.line(&common.situaciones["broma"]));
@@ -1850,6 +1878,9 @@ impl<'a> Runner<'a> {
             };
             let ack = self.line(thanks.filter(|_| !skipped).unwrap_or(lines));
             let said = out.lines.len();
+            if eases && skipped {
+                promised = Some(said);
+            }
             self.acknowledge(out, ack, raw);
             // After the answer to what the student asked, a stock "thanks
             // for telling me" adds nothing: there only the model's sentence
@@ -1871,7 +1902,15 @@ impl<'a> Runner<'a> {
         let follows = branch
             .and_then(|b| b.sigue.as_deref())
             .or_else(|| self.dialogue.follows(tree, &known, &node.llena));
+        let phase = self.progress.phase;
         self.next(out, follows);
+        // "Va una más fácil" is said where a question of this conversation
+        // follows: where it is over, the line would promise one never asked.
+        if let Some(at) = promised.filter(|&at| at < out.lines.len())
+            && (self.progress.phase != phase || self.node().is_none())
+        {
+            out.lines[at] = self.line(&common.acuses["no_importa"]);
+        }
         // A question of the program's about what the answer just told is its
         // follow-up: the model's would ask the same ("¿qué te gusta
         // dibujar?", twice), and is kept for a story the program asks no more about.
@@ -1892,8 +1931,9 @@ impl<'a> Runner<'a> {
                 self.dialogue.pet_told = true;
             }
             // The model's question about the story shows it was heard: a
-            // stock "thanks for telling me" before it only sounds scripted.
-            if let Some(at) = stock.filter(|&at| at < out.lines.len()) {
+            // stock "thanks for telling me" before it only sounds scripted,
+            // and the line of one value says back one word of the story.
+            if let Some(at) = stock.or(echoed).filter(|&at| at < out.lines.len()) {
                 out.lines.remove(at);
             }
             self.follow_up(out);
