@@ -1750,6 +1750,9 @@ impl<'a> Runner<'a> {
             }
         }
         let echo = slot.valores.iter().find(|v| v.id == key).and_then(|v| v.eco.as_ref());
+        // Where this turn says a stock acknowledgement, one that names
+        // nothing of what the student told.
+        let mut stock = None;
         if let Some(lines) = branch.and_then(|b| b.decir.as_ref()).or(echo) {
             let ack = self.line(lines);
             self.acknowledge(out, ack, raw);
@@ -1772,6 +1775,9 @@ impl<'a> Runner<'a> {
             // about what they told is said, when it may say one.
             if answered && !skipped && out.converse.is_none() {
                 out.lines.truncate(said);
+            }
+            if !skipped && out.converse.is_none() && out.lines.len() > said {
+                stock = Some(said);
             }
         }
         if out.converse.is_none()
@@ -1802,6 +1808,11 @@ impl<'a> Runner<'a> {
             if pet_told && !self.dialogue.pet_told {
                 out.lines.pop();
                 self.dialogue.pet_told = true;
+            }
+            // The model's question about the story shows it was heard: a
+            // stock "thanks for telling me" before it only sounds scripted.
+            if let Some(at) = stock.filter(|&at| at < out.lines.len()) {
+                out.lines.remove(at);
             }
             self.follow_up(out);
         } else if story {
