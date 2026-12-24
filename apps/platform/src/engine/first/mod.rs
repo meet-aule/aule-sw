@@ -1040,8 +1040,17 @@ impl<'a> Runner<'a> {
                 && pets.as_deref().is_some_and(|pets| dialogue::tells_of_pet(raw, pets, common));
         }
         if story {
+            // A question to the tutor asked with the answer ("…¿eso está
+            // mal?") gets its line here too, in place of the plain
+            // acknowledgement: small talk already answered is not again.
+            let reply = to_tutor.filter(|reply| !(reply.una_vez && self.dialogue.small_talk));
+            let replied = reply.is_some();
+            if let Some(reply) = reply {
+                self.dialogue.small_talk |= reply.una_vez;
+                out.lines.push(self.line(&reply.decir));
+            }
             match intent {
-                None => self.after_story(&mut out, &screened),
+                None => self.after_story(&mut out, &screened, replied),
                 Some(key) => {
                     let lines = match key {
                         "por_que" | "tarea_propia" => common.situaciones.get(key),
@@ -1505,8 +1514,9 @@ impl<'a> Runner<'a> {
     /// what it can; the question that waited is asked next, unless it was
     /// asked before the story and the story answered it. A question not yet
     /// heard is answered only by what is told in passing: "my dog runs fast"
-    /// names no power of the student's.
-    fn after_story(&mut self, out: &mut Turn, raw: &str) {
+    /// names no power of the student's. `replied` says that a question to the
+    /// tutor in the answer already got its line.
+    fn after_story(&mut self, out: &mut Turn, raw: &str, replied: bool) {
         let (Some(tree), Some(node)) = (self.tree(), self.node()) else {
             self.next(out, None);
             return;
@@ -1530,12 +1540,15 @@ impl<'a> Runner<'a> {
             self.dialogue.told_ahead(&self.program.t1, raw, common);
         }
         let besides = if asked { node.llena.as_str() } else { "" };
-        let ack = match self.dialogue.learned(tree, &known, besides).and_then(|v| v.eco.as_ref()) {
-            Some(lines) => lines,
-            None => common.acuses.get("seguimiento").unwrap_or(&common.acuses["neutro"]),
-        };
-        let ack = self.line(ack);
-        self.acknowledge(out, ack, raw);
+        // The line a question to the tutor got (`replied`) stands for the
+        // plain acknowledgement; what the answer taught is still said back.
+        let learned = self.dialogue.learned(tree, &known, besides).and_then(|v| v.eco.as_ref());
+        if learned.is_some() || !replied {
+            let ack = learned
+                .unwrap_or_else(|| common.acuses.get("seguimiento").unwrap_or(&common.acuses["neutro"]));
+            let ack = self.line(ack);
+            self.acknowledge(out, ack, raw);
+        }
         // A question the student could not answer before is not asked a third time.
         let pending = self.dialogue.reopen();
         self.next(out, pending.as_deref());

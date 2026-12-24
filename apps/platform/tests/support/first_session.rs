@@ -493,6 +493,28 @@ async fn a_story_gets_one_question_of_the_model_and_the_next_question_waits(pool
     finish(&pupil).await;
 }
 
+#[sqlx::test(migrations = false)]
+async fn a_question_to_the_tutor_in_the_answer_about_a_story_gets_its_line(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, |file, doc| {
+        talkative(file, doc);
+        if file == "programa.json" {
+            doc["pregunta_al_tutor"] = json!([{"palabras":["eso esta mal"],"decir":lines("sobre_aule")}]);
+        }
+    })
+    .await;
+    let (pupil, _) = start(&app, &child).await;
+    let say = |words: &str| json!({"said":words,"rapport_followup":true});
+    let story = pupil.says(say("El cuarzo parece un castillo cuando lo giro")).await;
+    assert_eq!(story["converse"], "rapport_followup");
+    // Its line stands for the plain acknowledgement, and the question that waited is asked.
+    let back = pupil.says(say("Brilla mucho con la luz de la ventana, ¿eso está mal?")).await;
+    assert!(back["converse"].is_null());
+    assert_eq!(said_in(&back), "sobre_aule | wood?");
+    let response = pupil.says(say("terminar")).await;
+    assert_eq!(response["closed"], true);
+    finish(&pupil).await;
+}
+
 /// `talkative`, with a second question about a value of the first.
 fn deepening(file: &str, doc: &mut Value) {
     talkative(file, doc);
