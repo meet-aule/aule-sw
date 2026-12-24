@@ -519,9 +519,12 @@ async fn the_models_question_about_a_story_takes_the_place_of_the_line_of_one_va
 }
 
 /// `patient`, where both questions invite a story and the first value of
-/// each has a line of its own.
+/// each has a line of its own, with a line that asks about a value named alone.
 fn few_words(file: &str, doc: &mut Value) {
     patient(file, doc);
+    if file == "programa.json" {
+        doc["situaciones"]["cuentame_breve"] = lines("cuentame_breve");
+    }
     if file == "rapport.json" {
         for at in 0..2 {
             doc["casillas"][at]["valores"][0]["eco"] = lines("quartz!");
@@ -536,11 +539,12 @@ async fn a_value_named_in_a_word_gets_the_models_question_after_its_line(pool: P
     let (pupil, _) = start(&app, &child).await;
     let say = |words: &str| json!({"said":words,"rapport_followup":true});
     // The value alone: its line says what was heard, as written, and the
-    // model asks about it before the next question.
+    // model asks about it before the next question. In its place, the
+    // program's line for a value named alone.
     let named = pupil.says(say("Cuarzo")).await;
     assert_eq!(
         (said_in(&named), &named["converse"]),
-        ("quartz! | cuentame".to_string(), &json!("rapport_followup"))
+        ("quartz! | cuentame_breve".to_string(), &json!("rapport_followup"))
     );
     assert_eq!((&named["lines"][0]["reword"], &named["lines"][1]["reword"]), (&json!(false), &json!(true)));
     let back = pupil.says(say("Brilla mucho con la luz de la ventana")).await;
@@ -548,6 +552,16 @@ async fn a_value_named_in_a_word_gets_the_models_question_after_its_line(pool: P
     // A word that names no value tells nothing to ask about.
     let unread = pupil.says(say("piedritas")).await;
     assert!(unread["converse"].is_null(), "{unread}");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_story_is_asked_to_go_on_where_a_value_named_alone_has_its_own_line(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, few_words).await;
+    let (pupil, _) = start(&app, &child).await;
+    let told = json!({"said":"El cuarzo parece un castillo cuando lo giro","rapport_followup":true});
+    let story = pupil.says(told).await;
+    assert_eq!((said_in(&story), &story["converse"]), ("cuentame".to_string(), &json!("rapport_followup")));
     finish(&pupil).await;
 }
 

@@ -1577,12 +1577,16 @@ impl<'a> Runner<'a> {
     }
 
     /// The model asks one question about the story, and the next question
-    /// waits. The program's own line (`cuentame`) is its fallback: the agent
-    /// says it when the model's question is late or not one to say.
-    fn follow_up(&mut self, out: &mut Turn) {
+    /// waits. The program's own line is its fallback: the agent says it when
+    /// the model's question is late or not one to say. A story is asked to
+    /// go on (`cuentame`). Of a value `named` alone there is no more to
+    /// tell: a program may have a line that asks about it (`cuentame_breve`).
+    fn follow_up(&mut self, out: &mut Turn, named: bool) {
         self.dialogue.followups += 1;
         self.dialogue.following_up = true;
-        let mut fallback = self.line(&self.program.common.situaciones["cuentame"]);
+        let lines = &self.program.common.situaciones;
+        let own = lines.get("cuentame_breve").filter(|_| named).unwrap_or(&lines["cuentame"]);
+        let mut fallback = self.line(own);
         fallback.reword = true;
         out.lines.push(fallback);
         out.converse = Some("rapport_followup".into());
@@ -1799,7 +1803,7 @@ impl<'a> Runner<'a> {
                 out.lines.push(self.line(lines));
             }
             self.dialogue.retry = true;
-            self.follow_up(out);
+            self.follow_up(out, false);
             return;
         }
         // A "no sé" to a question the meeting needs is asked once more in
@@ -1949,13 +1953,13 @@ impl<'a> Runner<'a> {
             // and the line of one value says back one word of the story.
             // Of an answer that is the value alone, its line is what was
             // heard: it stays, said as written.
-            let heard = echoed.filter(|_| dialogue::brief(raw));
-            if let Some(line) = heard.and_then(|at| out.lines.get_mut(at)) {
+            let named = dialogue::brief(raw);
+            if let Some(line) = echoed.filter(|_| named).and_then(|at| out.lines.get_mut(at)) {
                 line.reword = false;
             } else if let Some(at) = stock.or(echoed).filter(|&at| at < out.lines.len()) {
                 out.lines.remove(at);
             }
-            self.follow_up(out);
+            self.follow_up(out, named);
             return;
         }
         if story {
