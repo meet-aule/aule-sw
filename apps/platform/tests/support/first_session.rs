@@ -556,6 +556,73 @@ async fn a_question_to_the_tutor_in_the_answer_about_a_story_gets_its_line(pool:
     finish(&pupil).await;
 }
 
+/// `talkative`, asking first about a pet, which the rapport can do without,
+/// with the words that tell what comes near a delicate subject.
+fn caring(file: &str, doc: &mut Value) {
+    talkative(file, doc);
+    match file {
+        "programa.json" => {
+            doc["lectores"]["familia"] = json!(["abuela", "hermana"]);
+            doc["lectores"]["mascotas"] = json!(["mascota", "gato"]);
+            doc["lectores"]["comunes"] = json!(["cuando", "hace", "poco", "que", "vive"]);
+            doc["acuses"]["otro"] = lines("otro");
+        }
+        "rapport.json" => {
+            let pet = interview("pet");
+            let (mut slot, mut node) = (pet["casillas"][0].clone(), pet["nodos"][0].clone());
+            slot["requerida"] = json!(false);
+            node["prioridad"] = json!(0);
+            node["pregunta"] = lines("¿Tienes mascota?");
+            doc["casillas"].as_array_mut().unwrap().push(slot);
+            doc["nodos"].as_array_mut().unwrap().push(node);
+        }
+        _ => {}
+    }
+}
+
+/// The family of `child` tells what to be careful with.
+async fn asks_for_care(app: &App, child: &str, care: &str) {
+    let ana = app.sign_in("ana@example.org", "Ana").await;
+    let words = format!("/v1/children/{child}/family_words");
+    let (status, kept) = app.call(Method::PUT, &words, Some(&ana), Some(json!({ "care": care }))).await;
+    assert_eq!(status, StatusCode::OK, "{kept}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_the_family_asked_to_be_careful_with_is_heard_and_never_asked_about(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, caring).await;
+    asks_for_care(&app, &child, "Extraña a su abuela, que vive en Iquitos").await;
+    let (pupil, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("¿Tienes mascota?"));
+    pupil.says(json!({"said":"cuarzo"})).await;
+    let say = |words: &str| json!({"said":words,"rapport_followup":true,"rapport_bridge":true});
+    // It answers nothing asked: thanked for, in the model's words when it
+    // has them, and the question is asked again. The model asks nothing.
+    let near = pupil.says(say("Junto piedras bonitas para mi abuela cuando salimos")).await;
+    assert_eq!((said_in(&near), &near["converse"]), ("otro | Retry?".into(), &json!("rapport_bridge")));
+    // So it is beside an answer, also of someone else in the family.
+    let beside = pupil.says(say("El cuarzo que me regaló mi hermana parece un castillo")).await;
+    assert_eq!((said_in(&beside), &beside["converse"]), ("otro | wood?".into(), &json!("rapport_bridge")));
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_story_far_from_what_the_family_asked_to_be_careful_with_is_asked_about(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, caring).await;
+    asks_for_care(&app, &child, "Su gato murió hace poco").await;
+    let (pupil, opening) = start(&app, &child).await;
+    // Nor does the program ask about it: the question about pets is left out.
+    assert!(said_in(&opening).ends_with("stone?"), "{opening}");
+    let say = |words: &str| json!({"said":words,"rapport_followup":true});
+    let story = pupil.says(say("El cuarzo parece un castillo cuando lo giro")).await;
+    assert_eq!(story["converse"], "rapport_followup");
+    // The answer to the model's question may come near it, and is thanked for.
+    let near = pupil.says(say("Se lo quería enseñar a mi gatito blanco")).await;
+    assert!(near["converse"].is_null());
+    assert_eq!(said_in(&near), "otro | wood?");
+    finish(&pupil).await;
+}
+
 /// `talkative`, with a second question about a value of the first.
 fn deepening(file: &str, doc: &mut Value) {
     talkative(file, doc);

@@ -502,6 +502,39 @@ pub(super) fn sensitive(raw: &str, common: &Common) -> bool {
         || common.has_word(&normalizar(raw), "sensible")
 }
 
+/// Whether what someone says, the student or the program, comes near what the
+/// family asked to be careful with (`care`, in the family's own words): both
+/// speak of the student's people (`familia`) or of animals (`mascotas`), or
+/// they share a word that names a subject. The program tells which words name
+/// none (`comunes`); without them no word shared says anything. Broad on
+/// purpose: "mi papá me enseñó a pescar" is near "extraña a su abuela", and
+/// what is taken for near only goes without a question.
+pub(super) fn near(said: &str, care: &str, common: &Common) -> bool {
+    let (said, care) = (normalizar(said), normalizar(care));
+    if ["familia", "mascotas"].iter().any(|key| common.has_word(&said, key) && common.has_word(&care, key)) {
+        return true;
+    }
+    let plain: BTreeSet<String> = common.readers("comunes").iter().map(|word| normalizar(word)).collect();
+    let subjects: BTreeSet<&str> = care
+        .split_whitespace()
+        .filter(|&word| !plain.is_empty() && word.chars().count() > 2 && !plain.contains(word))
+        .map(root)
+        .collect();
+    said.split_whitespace().any(|word| subjects.contains(root(word)))
+}
+
+/// What a normalized word shares with the others of its family: at most its
+/// first five letters, without the plural, the diminutive or the last vowel
+/// ("gato" and "gatitas", "separados" and "separación").
+fn root(word: &str) -> &str {
+    let mut root = word;
+    for endings in [&["s"][..], &["ito", "ita"], &["a", "e", "i", "o", "u"]] {
+        let cut = endings.iter().find_map(|ending| root.strip_suffix(ending));
+        root = cut.filter(|rest| rest.chars().count() > 2).unwrap_or(root);
+    }
+    root.char_indices().nth(5).map_or(root, |(at, _)| &root[..at])
+}
+
 /// The pet's name in an answer to the question that asks it, by rules alone
 /// and in the program's language: the words after the last of `before` ("se
 /// llama", "le decimos"), or from the start, past the `fillers` they begin
@@ -2065,6 +2098,42 @@ mod tests {
             }
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn what_is_near_what_the_family_asked_to_be_careful_with() {
+        let mut common = common();
+        let mut reader = |key: &str, words: &[&str]| {
+            common.lectores.insert(key.into(), words.iter().map(|word| word.to_string()).collect());
+        };
+        reader("familia", &["abuela", "mamá", "papá", "primos", "separando"]);
+        reader("mascotas", &["mascota", "gato", "gatito", "perro"]);
+        // Without the words that name no subject, one shared says nothing.
+        assert!(!near("no me gusta hablar de eso", "No le gusta hablar de su peso", &common));
+        let plain =
+            ["cuando", "de", "eso", "gusta", "hablar", "hace", "los", "muy", "que", "sus", "tiene", "vive"];
+        common.lectores.insert("comunes".into(), plain.map(String::from).into());
+        for (care, said) in [
+            ("Extraña a su abuela, que vive en Iquitos", "elegiría volar para ver a mi abuela"),
+            ("Extraña a su abuela, que vive en Iquitos", "nado en la piscina con mis primos"),
+            ("Extraña a su abuela, que vive en Iquitos", "en Iquitos hace mucho calor"),
+            ("Nos estamos separando", "los sábados voy con mi papá"),
+            ("Su gato murió", "¿Tienes mascota?"),
+            ("Le tiene miedo a los perros", "me asustan los perritos"),
+            ("No le gusta hablar de su peso", "dicen que tengo mucho peso"),
+            ("Sus compañeros lo molestan", "un compañerito me empujó"),
+        ] {
+            assert!(near(said, care, &common), "{care}: {said}");
+        }
+        for (care, said) in [
+            ("Extraña a su abuela, que vive en Iquitos", "me gusta dibujar dragones cuando llueve"),
+            ("Extraña a su abuela, que vive en Iquitos", "tengo un perro que vive en el patio"),
+            ("Su gato murió", "mi mamá hace galletas de avena"),
+            ("Sus compañeros lo molestan", "juego en la computadora"),
+            ("No le gusta hablar de su peso", "me gusta pescar"),
+        ] {
+            assert!(!near(said, care, &common), "{care}: {said}");
+        }
     }
 
     #[test]

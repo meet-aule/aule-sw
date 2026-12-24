@@ -395,10 +395,10 @@ async fn update(
         return Err(ApiError::Conflict("the session is not active"));
     }
     let child_id = row.child_id.ok_or(ApiError::NotFound("child"))?;
-    let name = child::Entity::find_by_id(child_id)
+    let (name, family_care) = child::Entity::find_by_id(child_id)
         .select_only()
-        .column(child::Column::Nickname)
-        .into_tuple::<String>()
+        .columns([child::Column::Nickname, child::Column::FamilyCare])
+        .into_tuple::<(String, Option<String>)>()
         .one(&db)
         .await?
         .ok_or(ApiError::NotFound("child"))?;
@@ -415,7 +415,8 @@ async fn update(
     }
     let ended_before = matches!(progress.phase, Phase::Finished | Phase::Declined);
     let heard = dialogue.pet_name.clone();
-    let mut runner = Runner { program, progress, dialogue, name: &name, now, elapsed };
+    let family_care = family_care.as_deref();
+    let mut runner = Runner { program, progress, dialogue, name: &name, family_care, now, elapsed };
     // A revocation clears use_memory for every existing room, including
     // one that is currently asking the student for assent.
     if !row.use_memory || runner.progress.forget {
@@ -615,6 +616,7 @@ pub(crate) async fn step(state: &AppState, session: &Session) -> ApiResult<Value
         progress: restore(row.engine_start)?,
         dialogue: snapshot(&db, session.id).await?,
         name: "",
+        family_care: None,
         now,
         elapsed: (now - row.started_at.unwrap_or(now)).whole_seconds().max(0) as u32,
     };

@@ -292,6 +292,11 @@ when the model's is late or unusable. No other meeting reply has a `reword`
 line, and an aside (`rapport`, `t1`) has no lines. The answer to the question
 fills what it can, and the engine then asks the question it held.
 
+No question is granted about what the family asked to be careful with
+(`family_care`, as the family told it): the answer is thanked for, and the
+meeting goes on. The program's own questions about it are left out of the
+rapport.
+
 The worker also sends `"rapport_bridge":true`. When an answer in the rapport or
 the T1 has details of its own, the engine may let the model acknowledge it:
 
