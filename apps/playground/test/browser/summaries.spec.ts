@@ -28,7 +28,7 @@ test.describe("in Lima", () => {
     await page.route("**/api/student/known", route => route.fulfill({ json: {
       practice: {}, sessions: [{ day: "2026-01-11T03:05:00Z", summary: "Comparó fracciones.", next: "" }],
     } }));
-    await page.goto("./");
+    await page.goto("./?lang=es");
     await page.locator(".student-summaries").click();
     await expect(page.locator("#summary-list h3")).toHaveText("10 de enero de 2026");
   });
