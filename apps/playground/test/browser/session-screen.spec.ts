@@ -285,6 +285,35 @@ test("the tab opens the tools over the board, and each tool reaches the control 
   await expect(page.locator("#stage")).toHaveAttribute("data-shows", "drawing");
 });
 
+// Regression: with a tutor that does not read homework into a sheet, «Listo» published the camera,
+// and its first frame could come after the tutor had stopped waiting for it.
+test("«Listo» sends the tutor the picture the camera shows, as a photo", async ({ page }) => {
+  await session(page);
+  await shows(page, CIRCLE);
+  await page.evaluate(() => window.standIn.answers("show_photo", () => "ok"));
+  await tab(page).click();
+  await tool(page, "camera").click();
+  await expect(page.locator("#camera-view")).toBeVisible();
+  // A synthetic camera frame, without access to a camera.
+  await page.locator("#camera").evaluate(async (video: HTMLVideoElement) => {
+    const source = document.createElement("canvas");
+    source.width = 640;
+    source.height = 480;
+    video.srcObject = source.captureStream();
+    source.getContext("2d")!.fillRect(0, 0, 640, 480);
+    await video.play();
+  });
+  await expect.poll(() => page.locator("#camera").evaluate((video: HTMLVideoElement) => video.videoWidth)).toBe(640);
+  await page.locator("#cam-send").click();
+  await expect(page.locator('#transcript li[data-who="you"]')).toContainText("Mira mi trabajo.");
+  const { asked, sent } = await page.evaluate(() => ({ asked: window.standIn.asked, sent: window.standIn.sent }));
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ topic: "aule.photo", attributes: { width: "640", height: "480" }, bytes: 640 * 480 * 4 });
+  expect(asked.filter((call) => call.method.startsWith("show_"))).toMatchObject([{ method: "show_photo", payload: sent[0].id }]);
+  // The camera goes off, and the drawing comes back.
+  await expect(page.locator("#stage")).toHaveAttribute("data-shows", "drawing");
+});
+
 test("a session on a script keeps its card on the board, offers no camera, and is left through the tools", async ({ page }) => {
   const card = { kind: "exercise", title: "El reto del domingo", lines: ["Se cuentan 10 cabezas y 28 patas."] };
   await session(page, { tutor: { "aule.show_work": "", "aule.board.v1": "", "aule.photos": "none", "aule.card": JSON.stringify(card) } });
