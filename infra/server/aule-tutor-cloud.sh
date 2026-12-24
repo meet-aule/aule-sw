@@ -188,7 +188,11 @@ deploy() {
   docker exec "$slot" sh -c 'cat "$AULE_CONTENT_DIR/maps/maps.json"' </dev/null >"$WORK/maps.json"
   {
     cat "$WORK/apps/agent/Dockerfile"
-    echo 'COPY --chmod=644 maps.json /app/content/maps/maps.json'
+    # The folders COPY makes take the file's mode: with 644 nobody but root could open them, and
+    # the tutor told the students it had no map. The build reads them as the tutor's own user, so
+    # LiveKit takes no version without them.
+    echo 'COPY --chmod=755 maps.json /app/content/maps/maps.json'
+    echo "RUN AULE_CONTENT_DIR=/app/content python -c 'from aule_agent import visuals; assert visuals.maps()'"
     echo "ENV AULE_COMMIT=$commit AULE_AGENT_NAME=$name AULE_CONTENT_DIR=/app/content AULE_HEALTH_HOST=0.0.0.0"
   } >"$WORK/Dockerfile"
   if ! printf '%s\n' "$given" | lk deploy --secrets-file /dev/stdin --no-default-attributes \
