@@ -184,10 +184,10 @@ fn fingerprint(text: &str) -> u64 {
 }
 
 /// The most questions the model asks about a student's stories in a meeting.
-pub(super) const MAX_FOLLOWUPS: u8 = 3;
+pub(super) const MAX_FOLLOWUPS: u8 = 4;
 /// How many more it asks of a student ahead of the clock, who would otherwise
 /// reach the end of the program's own questions early.
-pub(super) const MORE_FOLLOWUPS: u8 = 2;
+pub(super) const MORE_FOLLOWUPS: u8 = 3;
 /// The minutes left before the rapport's reference time for it to ask more.
 pub(super) const FOLLOWUP_MINUTES_LEFT: u32 = 3;
 /// The most sentences of the model in place of an acknowledgement in the rapport.
@@ -1188,6 +1188,57 @@ impl Common {
         readable(raw).split([',', '.']).any(|part| self.goes_on(part.trim()))
     }
 
+    /// A no to "shall we go on?" that begins an answer which then tells
+    /// something else ("no quiero, quiero jugar con mi gatita", "No. Mejor
+    /// mañana"): a phrase of `no`, past fillers and courtesies, closed by a
+    /// mark as it was written. Run together with what follows it may deny
+    /// only that ("no quiero que sea difícil"), so it is asked once more;
+    /// and so is an answer that asks, doubts, does not understand, or says a
+    /// yes or a wish to go on after its no ("no, sí quiero").
+    pub fn declines(&self, raw: &str, text: &str) -> bool {
+        if raw.contains(['?', '¿']) || self.recognizes(text, "no_sabe") || self.recognizes(text, "aclarar") {
+            return false;
+        }
+        // The words as written, with what each reads as and whether a mark
+        // closes it: a sign that reads as nothing closes the word before it.
+        let mut said: Vec<(&str, String, bool)> = Vec::new();
+        for written in raw.split_whitespace() {
+            let word = normalizar(written);
+            if word.is_empty() {
+                if let Some(last) = said.last_mut() {
+                    last.2 = true;
+                }
+            } else {
+                said.push((written, word, written.ends_with([',', '.', '!', ';', ':'])));
+            }
+        }
+        let filler = |word: &str| self.has_word(word, "muletillas") || self.has_word(word, "cortesia");
+        let Some(start) = said.iter().position(|(_, word, _)| !filler(word)) else {
+            return false;
+        };
+        let said = &said[start..];
+        let words: Vec<&str> = said.iter().map(|(_, word, _)| word.as_str()).collect();
+        let Some(length) = self
+            .readers("no")
+            .iter()
+            .map(|phrase| normalizar(phrase))
+            .filter(|phrase| !phrase.is_empty())
+            .map(|phrase| (phrase.split_whitespace().count(), phrase))
+            .filter(|(length, phrase)| words.len() > *length && words[..*length].join(" ") == *phrase)
+            .map(|(length, _)| length)
+            .filter(|&length| said[length - 1].2)
+            .max()
+        else {
+            return false;
+        };
+        // A bare "si" or "ya" is a yes only as written with its accent.
+        let yes = said[length..].iter().any(|(written, word, _)| {
+            self.exact(word, "si")
+                && (!matches!(word.as_str(), "si" | "ya") || written.to_lowercase().contains('í'))
+        });
+        !yes && !self.yes_within(&words[length..]) && !self.goes_on_apart(raw)
+    }
+
     /// Whether an answer may ask to leave the meeting: it has words of
     /// `parar` somewhere ("…, quiero salir ya", but also "salir con mis
     /// amigas"). Jev reads whether it does (`leaves_by_jev`).
@@ -1854,11 +1905,37 @@ impl Slot {
         if self.tipo != Kind::Opcion || !self.indirecta {
             return None;
         }
-        let full = self.found(&readable(raw), true, common, true);
+        let text = readable(raw);
+        let full = self.found(&text, true, common, true);
         match full.as_slice() {
             [only] if only != held => Some(only.clone()),
+            [] => self.denied_first(&text, common).filter(|value| value != held),
             _ => None,
         }
+    }
+
+    /// The option an answer begins by naming in its own words of more than
+    /// one, with a negation ("no tengo, solo quiero un conejito" to a
+    /// question about a pet that was read by mistake): at a question that
+    /// rests on another option, that denies it. Not a "no sé" that begins
+    /// alike ("no tengo idea").
+    fn denied_first(&self, text: &str, common: &Common) -> Option<String> {
+        let words: Vec<&str> = text.split_whitespace().filter(|word| !matches!(*word, "," | ".")).collect();
+        if common.recognizes(&words.join(" "), "no_sabe") {
+            return None;
+        }
+        self.valores
+            .iter()
+            .find(|value| {
+                value.palabras.iter().map(|phrase| normalizar(phrase)).any(|phrase| {
+                    let phrase: Vec<&str> = phrase.split_whitespace().collect();
+                    phrase.len() >= 2
+                        && words.len() >= phrase.len()
+                        && words[..phrase.len()] == phrase[..]
+                        && phrase.iter().any(|word| common.has_word(word, "negacion"))
+                })
+            })
+            .map(|value| value.id.clone())
     }
 
     pub fn read(&self, node: &Node, band: &str, raw: &str, common: &Common) -> Vec<String> {
@@ -2062,6 +2139,36 @@ mod tests {
         // Run together, or denied in its own part, it goes on nowhere.
         for said in ["no quiero seguir", "No, no quiero seguir", "ya no quiero, gracias"] {
             assert!(!common.goes_on_apart(said), "{said}");
+        }
+    }
+
+    #[test]
+    fn a_no_that_begins_an_answer_which_tells_something_else_declines() {
+        let mut common = readers();
+        common.lectores.insert("seguir".into(), vec!["quiero seguir".into(), "sigamos".into()]);
+        let declines = |said: &str| common.declines(said, &normalizar(said));
+        for said in [
+            "no quiero, quiero jugar con mi gatita",
+            "No quiero. Quiero jugar con mi gatita",
+            "no 😺 quiero ir con mi gatita",
+            "pues no, mejor mañana",
+        ] {
+            assert!(declines(said), "{said}");
+        }
+        // Run together it may deny only what follows; a doubt, a question,
+        // a yes or a wish to go on after the no are asked once more.
+        for said in [
+            "no quiero que sea difícil",
+            "no me acuerdo bien",
+            "no, no sé si me va a salir",
+            "no, no entiendo qué son",
+            "no, ¿y cuántos son?",
+            "no, sí quiero",
+            "No, dale nomás",
+            "No, quiero seguir.",
+            "quiero jugar con mi gatita",
+        ] {
+            assert!(!declines(said), "{said}");
         }
     }
 

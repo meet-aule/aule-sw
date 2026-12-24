@@ -371,6 +371,46 @@ async fn offered_the_choice_a_no_beside_a_wish_to_go_on_is_asked_once_more(pool:
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_no_se_to_a_question_the_meeting_needs_is_asked_once_more_in_easier_words(pool: PgPool) {
+    let (app, child) = setup(pool, false).await;
+    let (pupil, _) = start(&app, &child).await;
+    // Options to choose from, after a line that takes the weight off.
+    assert_eq!(said_in(&pupil.says(json!({"said":"no sé"})).await), "no_importa | Retry?");
+    // A second one skips it.
+    let skipped = said_in(&pupil.says(json!({"said":"no sé"})).await);
+    assert!(!skipped.contains("Retry?"), "{skipped}");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn offered_the_choice_a_no_that_begins_an_answer_about_something_else_closes(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, leaving).await;
+    let (pupil, _) = start(&app, &child).await;
+    let says = |words: &'static str| pupil.says(json!({"said":words}));
+    assert_eq!(said_in(&says("cuarzo, eso me gusta... ¿falta mucho? quiero salir ya").await), "pausa");
+    // Run together with what follows, a no may deny only that: asked once more.
+    let unclear = says("no quiero que sea largo").await;
+    assert_eq!((unclear["closed"].clone(), said_in(&unclear)), (json!(false), "pausa_otra".to_string()));
+    // Closed by a mark, it answers the question, whatever the answer tells next.
+    let bye = says("No, quiero ir con mi gato.").await;
+    assert_eq!(bye["closed"], true, "{bye}");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_no_that_begins_an_answer_about_something_else_declines_the_challenges(pool: PgPool) {
+    let (app, child) = setup(pool, false).await;
+    let (pupil, _) = start(&app, &child).await;
+    for said in ["mica", "mica"] {
+        pupil.says(json!({"said":said})).await;
+    }
+    assert_eq!(pupil.step().await["stage"], "ready");
+    let bye = pupil.says(json!({"said":"No 🙂 quiero ir con mi gato"})).await;
+    assert_eq!(bye["closed"], true, "{bye}");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn what_an_answer_tells_beside_a_request_to_leave_is_kept_for_when_the_meeting_goes_on(pool: PgPool) {
     let (app, child) = setup_with(pool, false, leaving).await;
     let (pupil, opening) = start(&app, &child).await;
@@ -1204,7 +1244,8 @@ async fn what_an_answer_tells_beside_a_question_is_heard_though_no_word_reads_it
     // So does a question about the tutor.
     let back = said_in(&says("Me gusta pescar en el río, ¿y tú tienes mascota?").await);
     assert_eq!(back, "sobre_aule | rapport_a_t1 | tile?");
-    // "No sé" beside a why skips the question, once the why is answered.
+    // "No sé" beside a why: once the why is answered, the question is not asked
+    // again as it was.
     let skipped = said_in(&says("no sé, ¿por qué me preguntas eso?").await);
     assert!(skipped.starts_with("por_que | no_importa") && !skipped.contains("tile?"), "{skipped}");
     finish(&pupil).await;
@@ -1597,6 +1638,18 @@ async fn an_answer_that_denies_what_a_question_rests_on_corrects_it(pool: PgPool
     let answered = said_in(&pupil.says(json!({"said":"grande, tengo un helecho"})).await);
     assert_eq!(answered, "neutro | stone?");
     assert_eq!(app.count(kept).await, 1);
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_answer_that_begins_by_denying_what_was_read_corrects_it(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, fern_or_none).await;
+    let (pupil, _) = start(&app, &child).await;
+    let say = |words: &str| json!({"said":words});
+    assert!(said_in(&pupil.says(say("tengo")).await).ends_with("which?"));
+    // "No tengo" alone tells it nowhere else: at the question that rests on
+    // having one, an answer that begins with it denies it.
+    assert_eq!(said_in(&pupil.says(say("no tengo, solo quiero uno")).await), "entendi_mal | wish?");
     finish(&pupil).await;
 }
 
