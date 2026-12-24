@@ -433,6 +433,31 @@ async fn offered_the_choice_a_yes_for_another_day_closes(pool: PgPool) {
     finish(&pupil).await;
 }
 
+/// `leaving`, where "ya" is a yes and being tired a discomfort.
+fn weary(file: &str, doc: &mut Value) {
+    leaving(file, doc);
+    if file == "programa.json" {
+        doc["lectores"]["si"] = json!(["sí", "dale", "ya"]);
+        doc["lectores"]["incomodo"] = json!(["aburrido", "me cansé", "estoy cansada"]);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn offered_the_choice_the_same_discomfort_said_again_closes(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, weary).await;
+    let (pupil, _) = start(&app, &child).await;
+    let says = |words: &'static str| pupil.says(json!({"said":words}));
+    assert!(said_in(&says("ya me cansé").await).ends_with("pausa"));
+    // A yes written as one goes on, whatever it says besides.
+    let on = says("Sí, pero estoy cansada").await;
+    assert!(on["closed"] == false && !said_in(&on).ends_with("pausa"), "{on}");
+    assert!(said_in(&says("ya me cansé").await).ends_with("pausa"));
+    // The "ya" of "ya me cansé" is no yes: the meeting ends.
+    let bye = says("Ya me cansé").await;
+    assert_eq!(bye["closed"], true, "{bye}");
+    finish(&pupil).await;
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_skip_said_as_the_last_sentence_of_an_answer_skips_the_question(pool: PgPool) {
     let (app, child) = setup_with(pool, false, talkative).await;

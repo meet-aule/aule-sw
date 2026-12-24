@@ -1423,9 +1423,14 @@ impl<'a> Runner<'a> {
         // "Sí quiero continuar, mañana nomás" goes on another day: said and
         // not asked, it is a no for now.
         let later = !raw.contains(['?', '¿']) && common.recognizes(text, "otro_dia");
-        let yes = !later && (common.agrees(raw, text) || common.goes_on(text));
+        // "Ya me cansé", said again to the choice it was offered: its "ya" is
+        // no yes, and what it says is the answer. "Sí, pero estoy cansada"
+        // goes on.
+        let weary = common.uneasy(text) && !raw.contains(['?', '¿']) && !common.agrees_plainly(raw, text);
+        let yes = !later && !weary && (common.agrees(raw, text) || common.goes_on(text));
         // "No, quiero seguir" is neither: its no may answer "shall we stop?".
         let no = later
+            || weary
             || (!yes
                 && !(self.dialogue.paused && common.goes_on_apart(raw))
                 && (common.exact(text, "no")
