@@ -388,7 +388,7 @@ async fn the_trial_clock_uses_the_first_counted_session_and_does_not_backfill_ol
         "insert into plan_tiers (id, name, price_cents, currency, sessions_per_week, active, position)
          values ('inactive', 'Off', 400, 'PEN', 1, false, 0),
                 ('gift', 'Gift', 0, 'PEN', 1, true, 1),
-                ('first', 'Ejemplo', 1805, 'PEN', 1, true, 2)",
+                ('first', 'Monthly plan', 1805, 'PEN', 1, true, 2)",
     )
     .execute(&app.state.pool)
     .await
@@ -398,7 +398,8 @@ async fn the_trial_clock_uses_the_first_counted_session_and_does_not_backfill_ol
     let mail = app.mail.sent.lock().unwrap();
     assert_eq!(mail.len(), 1);
     assert_eq!(mail[0].0, "family@example.org");
-    assert!(mail[0].2.contains("Ejemplo cuesta S/ 18.05 al mes."));
+    // While a plan has the name it came with, a mail in Spanish says it so.
+    assert!(mail[0].2.contains("Plan mensual cuesta S/ 18.05 al mes."), "{}", mail[0].2);
 }
 
 #[sqlx::test(migrations = false)]

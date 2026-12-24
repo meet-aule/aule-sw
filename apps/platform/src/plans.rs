@@ -193,6 +193,17 @@ pub fn tier_json(tier: &Tier) -> Value {
     })
 }
 
+/// The name the first plan comes with (`Terms::before_tiers`), until the team
+/// gives it another.
+const FIRST_PLAN: &str = "Monthly plan";
+
+/// What the plan named `name` is called in `language`: as the team named it,
+/// or in that language while it has the name it came with, as the app and the
+/// store show it.
+pub fn name_in<'a>(name: &'a str, language: &str) -> &'a str {
+    if name == FIRST_PLAN && language != "en" { "Plan mensual" } else { name }
+}
+
 /// What a plan gives, kept with it when it is bought or granted: the tier it
 /// is of, that tier's name and price then, and its caps (none is no cap).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -223,7 +234,7 @@ impl Terms {
     pub fn before_tiers() -> Self {
         Self {
             tier_id: DEFAULT_TIER.into(),
-            name: "Monthly plan".into(),
+            name: FIRST_PLAN.into(),
             price_cents: 5900,
             currency: CURRENCY.into(),
             minutes_per_month: None,
@@ -1633,6 +1644,14 @@ pub async fn end_grant(state: &AppState, staff: &Staff, family_id: Uuid) -> ApiR
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_plan_with_the_name_it_came_with_is_called_so_in_the_readers_language() {
+        let first = Terms::before_tiers().name;
+        assert_eq!(name_in(&first, "es"), "Plan mensual");
+        assert_eq!(name_in(&first, "en"), first);
+        assert_eq!(name_in("Taller", "es"), "Taller");
+    }
 
     #[test]
     fn the_log_names_a_team_member_by_a_short_hash_of_their_address() {
