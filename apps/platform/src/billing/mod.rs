@@ -441,8 +441,10 @@ pub async fn month(
     }
     .insert(&state.db)
     .await?;
+    // The payment's title is in Spanish, as all the provider is told.
+    let name = plans::name_in(&tier.name, "es");
     let hosted =
-        gateway.create_month(row.id, &adult.email, &tier.name, row.amount_cents).await.map_err(provider)?;
+        gateway.create_month(row.id, &adult.email, name, row.amount_cents).await.map_err(provider)?;
     let mut update = row.into_active_model();
     update.provider_id = Set(Some(hosted.id));
     update.checkout_url = Set(Some(hosted.url));

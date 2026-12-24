@@ -181,10 +181,11 @@ pub(super) async fn summary_extras(
 
 fn trial_end(language: &str, tier: &plans::Terms) -> (&'static str, String, &'static str) {
     let price = format!("S/ {}.{:02}", tier.price_cents / 100, tier.price_cents % 100);
+    let name = plans::name_in(&tier.name, language);
     if language == "en" {
-        ("Your free Aule trial has ended", format!("{} costs {price} per month.", tier.name), "View plan")
+        ("Your free Aule trial has ended", format!("{name} costs {price} per month."), "View plan")
     } else {
-        ("Terminó tu prueba gratis de Aule", format!("{} cuesta {price} al mes.", tier.name), "Ver el plan")
+        ("Terminó tu prueba gratis de Aule", format!("{name} cuesta {price} al mes."), "Ver el plan")
     }
 }
 

@@ -94,7 +94,8 @@ impl Gateway for Provider {
         }
         Ok(row)
     }
-    async fn create_month(&self, id: Uuid, _: &str, _: &str, _: i64) -> Result<Hosted> {
+    async fn create_month(&self, id: Uuid, _: &str, tier: &str, _: i64) -> Result<Hosted> {
+        assert_ne!(tier, "Monthly plan", "the payment's title is in Spanish");
         self.creates.fetch_add(1, Ordering::SeqCst);
         let row = Hosted {
             id: id.simple().to_string(),
