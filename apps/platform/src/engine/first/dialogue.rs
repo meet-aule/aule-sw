@@ -105,6 +105,11 @@ pub(super) struct Dialogue {
     /// place of the program's acknowledgement (`rapport_bridge`): this turn only.
     #[serde(skip)]
     pub bridge: bool,
+    /// This turn's words ask something ("El cuarzo, ¿qué es un volcán?"):
+    /// what they tell beside it is read without the question, and is no
+    /// value named alone for the model to ask about. This turn only.
+    #[serde(skip)]
+    pub asks: bool,
     /// Sentences the model said in place of an acknowledgement: at most
     /// `MAX_BRIDGES` in the rapport, and `MAX_T1_BRIDGES` more in the T1.
     #[serde(default)]
@@ -199,8 +204,13 @@ pub(super) const MAX_T1_BRIDGES: u8 = 8;
 pub(super) const BRIDGE_WORDS: usize = 4;
 /// Rapport questions passed or not known before the easy ones go first.
 pub(super) const EASY_AFTER: u8 = 2;
-/// The fewest words of an answer the model may ask about: a story, not a choice.
+/// The fewest words of an answer that tells a story: fewer name a choice.
 pub(super) const STORY_WORDS: usize = 5;
+
+/// Whether an answer is too short to tell a story (`STORY_WORDS`).
+pub(super) fn brief(raw: &str) -> bool {
+    normalizar(raw).split_whitespace().count() < STORY_WORDS
+}
 /// The most words of a question about the options ("¿Minecraft cuenta como
 /// videojuego?") or of an answer said in a question's tone ("creo que vimos
 /// fracciones?"), counted in what is asked and not in what is told beside it:
