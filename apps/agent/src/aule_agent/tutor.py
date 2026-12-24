@@ -3643,7 +3643,7 @@ class Tutor(Agent):
         their screen, and answers at once. False when there is nothing to look
         at, and then nothing is said.
 
-        While the engine waits for a photo of the homework, the photo goes to
+        While the engine takes a photo of the homework, the photo goes to
         the reader and never to the tutor's model, and the button is answered
         as soon as the reading has begun (``_look_at_the_homework``). A press
         while one is read is answered and changes nothing."""
@@ -3795,8 +3795,8 @@ class Tutor(Agent):
             logger.warning("homework line not said", extra={"error": type(error).__name__})
 
     def _homework_wanted(self) -> tuple[Reader, Engine] | None:
-        """The reader and the engine, when the engine waits for a photo of
-        the homework and there is a reader for it."""
+        """The reader and the engine, when the engine takes a photo of the
+        homework and there is a reader for it."""
         if self._awaits != "homework_photo" or self._reader is None or self._engine is None:
             return None
         return self._reader, self._engine
@@ -3804,7 +3804,7 @@ class Tutor(Agent):
     async def _look_at_the_homework(
         self, frame: rtc.VideoFrame, reader: Reader, engine: Engine, told: asyncio.Event
     ) -> None:
-        """Reads a photo of the homework for the engine, which waits for one.
+        """Reads a photo of the homework for the engine, which takes one.
 
         «Veamos.» is said at once, while the reader looks; nothing keeps the
         photo once it was read. The engine is then told what it showed, and

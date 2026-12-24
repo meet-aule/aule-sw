@@ -1493,6 +1493,11 @@ const PIDE_FOTO: &str = "Ahora quiero ver tu tarea, para saber qué practicar. M
 const PIDE_FOTO_ANTES: &str = "Antes de empezar, quiero ver tu tarea para saber qué practicar. Muéstramela a la cámara, y si no la tienes, dime «no tengo».";
 const RECUERDA_FOTO: &str = "Te escucho. Cuando la tengas, muéstrame tu tarea a la cámara; si no la tienes, dime «no tengo».";
 const SIGUE_SIN_FOTO: &str = "No te preocupes, seguimos sin la foto.";
+const YA_LA_VI: &str = "¡Gracias! Ya la vi. La usamos en un ratito.";
+const NO_LA_VI: &str =
+    "Uy, no pude ver tu tarea en esa foto. Me la muestras otra vez en un ratito.";
+/// La Tarea de nivel 3 que se vio antes de pedirla.
+const VI_TU_TAREA: &str = "Vi que tu tarea es de las sumas y restas con el mismo denominador.";
 const SIN_FOTO: &str =
     "Vamos a practicar con ejercicios míos, como los de una tarea de fracciones.";
 /// El plan de quien está en el nivel 2 hasta el nivel 4 de la Tarea del banco.
@@ -1723,11 +1728,17 @@ fn tar05_tras_una_pausa_se_pide_otra_vez_y_una_foto_sin_pedir_no_cambia_nada() {
     assert_eq!(p.act(), "pedir_tarea");
     p.e(Entrada::Cansado);
     assert_eq!(p.act(), "pausa");
-    assert!(p.e(leida(3, 90)).is_empty());
-    assert_eq!(p.act(), "pausa");
     let r = p.e(Entrada::SaltarPausa);
     assert_eq!(textos(&r), ["¡Listo, seguimos!", PIDE_FOTO]);
     assert_eq!(p.act(), "pedir_tarea");
+
+    // Mostrada en la pausa, espera a que termine y no se pide otra vez.
+    p.e(Entrada::Cansado);
+    assert_eq!(textos(&p.e(leida(3, 90))), [YA_LA_VI]);
+    assert_eq!(p.act(), "pausa");
+    let r = p.e(Entrada::SaltarPausa);
+    assert_eq!(textos(&r)[..2], ["¡Listo, seguimos!", VI_TU_TAREA]);
+    assert_eq!(p.act(), "etapa1:3:teoria");
 
     let mut p = Prueba::new(Some(3), vec![obj(1, TipoObjetivo::Tarea, 5, None)]);
     p.iniciar();
@@ -1735,6 +1746,67 @@ fn tar05_tras_una_pausa_se_pide_otra_vez_y_una_foto_sin_pedir_no_cambia_nada() {
     assert!(p.e(leida(1, 99)).is_empty());
     assert_eq!(p.act(), antes);
     assert_eq!(p.m.recordatorio(), None);
+}
+
+/// [PROPUESTA] TAR-05: una foto que llega antes de pedirla no contesta lo que
+/// estaba pendiente. Lo que se leyó se usa cuando toca, sin pedirla.
+#[test]
+fn tar05_una_foto_que_llega_antes_de_pedirla_espera_su_momento() {
+    let mut p = con_foto(None);
+    assert!(!p.m.recibe_foto());
+    p.e(Entrada::Comenzar);
+    assert!(p.m.recibe_foto());
+    // En el saludo, una que no se pudo leer: se pedirá a su tiempo.
+    let r = p.e(Entrada::FotoTarea(LecturaTarea::Borrosa));
+    assert_eq!(textos(&r), [NO_LA_VI, "¿Empezamos?"]);
+    assert_eq!(r[1].opciones, ["Sí"]);
+    p.e(Entrada::Texto("sí".into()));
+    // En el Tamizaje, dos páginas de la misma Tarea: cuenta el nivel más alto.
+    for lectura in [leida(3, 82), leida(2, 95)] {
+        let r = p.e(lectura);
+        assert_eq!(
+            textos(&r),
+            [YA_LA_VI, "Seguimos con el Tamizaje.", "Pregunta 1 de 5."]
+        );
+        assert_eq!(p.act(), "tamizaje:1");
+        assert_eq!(p.m.objetivos[0].nivel_objetivo, None);
+    }
+    let r = hacer_tamizaje(&mut p, [true, false, false, false, false]);
+    assert_eq!(
+        textos(&r)[1..3],
+        [
+            "¡Terminamos el calentamiento! Gracias por pensar conmigo.",
+            VI_TU_TAREA,
+        ]
+    );
+    assert_eq!(p.act(), "etapa1:2:teoria");
+    assert_eq!(p.m.objetivos[0].nivel_objetivo, Some(3));
+    assert!(!texto(&p.log).contains("a la cámara"));
+    // Ya se usó: otra no le sirve.
+    assert!(!p.m.recibe_foto() && p.e(leida(4, 90)).is_empty());
+
+    // De otro tema: se le dice enseguida y después se sigue con la del banco.
+    // Si luego muestra la que es, esa vale.
+    let otro_tema = "Esa tarea no es de fracciones, y por ahora yo solo sé enseñar fracciones. Se lo cuento a tu familia.";
+    for (muestra_otra, dice) in [(false, SIN_FOTO), (true, VI_TU_TAREA)] {
+        let mut p = con_foto(None);
+        p.iniciar();
+        let r = p.e(Entrada::FotoTarea(LecturaTarea::OtroTema));
+        assert_eq!(textos(&r)[0], otro_tema);
+        assert_eq!(p.act(), "tamizaje:1");
+        if muestra_otra {
+            p.e(leida(3, 90));
+        }
+        let r = hacer_tamizaje(&mut p, [true, false, false, false, false]);
+        assert_eq!(textos(&r)[2], dice);
+        assert!(!texto(&p.log).contains("a la cámara"));
+    }
+
+    // Con otro objetivo nadie la va a pedir, y no cambia nada.
+    let mut p = Prueba::new(None, vec![obj(1, TipoObjetivo::Preparacion, 5, None)]);
+    p.m.cfg.foto_tarea = true;
+    p.iniciar();
+    assert!(!p.m.recibe_foto() && p.e(leida(3, 90)).is_empty());
 }
 
 /// [PROPUESTA] TAM-08: el Tamizaje llega al Informe aunque la sesión se corte

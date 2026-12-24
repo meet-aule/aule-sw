@@ -266,7 +266,8 @@ pub enum Entrada {
         texto: String,
         intencion: crate::conversacion::Intencion,
     },
-    /// [PROPUESTA] TAR-05: lo que se leyó en la foto de la Tarea que el motor pidió.
+    /// [PROPUESTA] TAR-05: lo que se leyó en una foto de la Tarea, que el motor
+    /// pidió o que llegó antes (`Motor::recibe_foto`).
     FotoTarea(LecturaTarea),
 }
 
@@ -547,6 +548,9 @@ pub struct Motor {
     plan_pendiente: Option<(String, u8)>,
     /// [PROPUESTA] TAR-05: la foto de la Tarea del objetivo en curso.
     foto: EstadoFoto,
+    /// [PROPUESTA] TAR-05: lo que se leyó en una foto que llegó antes de
+    /// pedirla, hasta que toca usarlo.
+    foto_antes: Option<LecturaTarea>,
 }
 
 impl Motor {
@@ -599,6 +603,7 @@ impl Motor {
             plan_dicho: vec![],
             plan_pendiente: None,
             foto: EstadoFoto::Pendiente,
+            foto_antes: None,
         }
     }
 
@@ -1842,8 +1847,29 @@ impl Motor {
             && self.foto == EstadoFoto::Pendiente
     }
 
-    /// [PROPUESTA] TAR-05: pide ver la Tarea a la cámara; `nivel` es el del Alumno.
+    /// [PROPUESTA] TAR-05: ¿le sirve al motor una foto de la Tarea? Mientras la
+    /// espera, y también antes si la va a pedir: el Alumno puede mostrarla en el
+    /// saludo, en medio del Tamizaje o en una pausa.
+    pub fn recibe_foto(&self) -> bool {
+        if matches!(self.act, Actividad::NoIniciada | Actividad::Terminada) {
+            return false;
+        }
+        let primero = |estado| self.objetivos.iter().position(|o| o.estado == estado);
+        primero(EstadoObjetivo::EnCurso)
+            .or_else(|| primero(EstadoObjetivo::Pendiente))
+            .is_some_and(|oi| self.foto_por_pedir(oi))
+    }
+
+    /// [PROPUESTA] TAR-05: pide ver la Tarea a la cámara, o usa lo que se leyó
+    /// si el Alumno ya la mostró; `nivel` es el del Alumno.
     fn pedir_foto_tarea(&mut self, nivel: u8, out: &mut Vec<Mensaje>) {
+        match self.foto_antes.take() {
+            Some(LecturaTarea::Leida { nivel: n, .. }) => {
+                return self.foto_leida(n, nivel, "Vi que tu tarea es de", out);
+            }
+            Some(_) => return self.seguir_sin_foto(nivel, out),
+            None => {}
+        }
         // El Tamizaje de hoy terminó con el plan en espera, o se dejó a medias.
         let tras_tamizaje = self.plan_pendiente.is_some() || !self.tamizaje_salido_hoy.is_empty();
         self.aplicar(
@@ -1888,13 +1914,6 @@ impl Motor {
 
     /// [PROPUESTA] TAR-05 y TAR-06: lo que se leyó en la foto de la Tarea.
     fn foto_tarea(&mut self, lectura: LecturaTarea, out: &mut Vec<Mensaje>) {
-        let Actividad::PedirTarea {
-            nivel, intentos, ..
-        } = self.act
-        else {
-            // Nadie pidió una foto.
-            return;
-        };
         // Un nivel que el tema no tiene es una lectura que falló; una lectura
         // poco segura es una foto que no se vio bien.
         let lectura = match lectura {
@@ -1908,21 +1927,18 @@ impl Motor {
             }
             otra => otra,
         };
+        let Actividad::PedirTarea {
+            nivel, intentos, ..
+        } = self.act
+        else {
+            return self.foto_sin_pedir(lectura, out);
+        };
         let (otra_vez, por_que) = match lectura {
-            LecturaTarea::Leida { nivel: n, .. } => return self.foto_leida(n, nivel, out),
+            LecturaTarea::Leida { nivel: n, .. } => {
+                return self.foto_leida(n, nivel, "¡Gracias! Ya vi tu tarea: es de", out);
+            }
             LecturaTarea::OtroTema => {
-                // TAR-07 / OBJ-08: lo que no cubrimos se dice con honestidad y se registra.
-                let tema = self.banco.tema.to_lowercase();
-                self.aplicar(
-                    "TAR-07",
-                    "La Tarea no es del tema: se le cuenta a la familia y se sigue sin la foto",
-                );
-                self.hechos.push(Hecho::TareaOtroTema {
-                    tema: self.banco.tema.clone(),
-                });
-                out.push(msg(format!(
-                    "Esa tarea no es de {tema}, y por ahora yo solo sé enseñar {tema}. Se lo cuento a tu familia."
-                )));
+                self.tarea_de_otro_tema(out);
                 return self.seguir_sin_foto(nivel, out);
             }
             LecturaTarea::Borrosa => (
@@ -1954,10 +1970,60 @@ impl Motor {
         out.push(msg(otra_vez));
     }
 
+    /// [PROPUESTA] TAR-05: una foto que llega antes de pedirla. Lo que se leyó
+    /// espera su momento (`pedir_foto_tarea`), y la que no se pudo leer se pide
+    /// entonces. No contesta lo que estaba pendiente, que se retoma.
+    fn foto_sin_pedir(&mut self, lectura: LecturaTarea, out: &mut Vec<Mensaje>) {
+        if !self.recibe_foto() {
+            // Nadie la va a pedir.
+            return;
+        }
+        self.aplicar("TAR-05", "La foto de la Tarea llegó antes de pedirla");
+        match lectura {
+            LecturaTarea::Leida { nivel, confianza } => {
+                // De dos fotos cuenta, como dentro de una, el nivel más alto.
+                let nivel = match self.foto_antes {
+                    Some(LecturaTarea::Leida { nivel: otro, .. }) => nivel.max(otro),
+                    _ => nivel,
+                };
+                self.foto_antes = Some(LecturaTarea::Leida { nivel, confianza });
+                out.push(msg("¡Gracias! Ya la vi. La usamos en un ratito."));
+            }
+            LecturaTarea::OtroTema => {
+                self.tarea_de_otro_tema(out);
+                self.foto_antes = self.foto_antes.or(Some(lectura));
+            }
+            LecturaTarea::Borrosa | LecturaTarea::SinTarea | LecturaTarea::NoDisponible => {
+                out.push(msg(
+                    "Uy, no pude ver tu tarea en esa foto. Me la muestras otra vez en un ratito.",
+                ));
+            }
+        }
+        if matches!(self.act, Actividad::Bienvenida) {
+            out.push(msg("¿Empezamos?"));
+        }
+        self.presentar(out, false);
+    }
+
+    /// TAR-07 / OBJ-08: lo que no cubrimos se dice con honestidad y se registra.
+    fn tarea_de_otro_tema(&mut self, out: &mut Vec<Mensaje>) {
+        let tema = self.banco.tema.to_lowercase();
+        self.aplicar(
+            "TAR-07",
+            "La Tarea no es del tema: se le cuenta a la familia y se sigue sin la foto",
+        );
+        self.hechos.push(Hecho::TareaOtroTema {
+            tema: self.banco.tema.clone(),
+        });
+        out.push(msg(format!(
+            "Esa tarea no es de {tema}, y por ahora yo solo sé enseñar {tema}. Se lo cuento a tu familia."
+        )));
+    }
+
     /// [PROPUESTA] TAR-05: la Tarea es del nivel `n`, que pasa a ser el Nivel
     /// objetivo. Recién ahora el plan va al Informe y se le cuenta al Alumno,
-    /// que está en `nivel`.
-    fn foto_leida(&mut self, n: u8, nivel: u8, out: &mut Vec<Mensaje>) {
+    /// que está en `nivel`; `vi` empieza a decirle de qué es su Tarea.
+    fn foto_leida(&mut self, n: u8, nivel: u8, vi: &str, out: &mut Vec<Mensaje>) {
         let Some(oi) = self.obj_actual else {
             return;
         };
@@ -1971,10 +2037,7 @@ impl Motor {
             curso: self.banco.curso.clone(),
             subtema: self.banco.subtema(n).to_string(),
         });
-        out.push(msg(format!(
-            "¡Gracias! Ya vi tu tarea: es de {}.",
-            self.banco.nivel(n).nombre_corto
-        )));
+        out.push(msg(format!("{vi} {}.", self.banco.nivel(n).nombre_corto)));
         self.registrar_plan();
         // Sin nada que reforzar, a la Tarea; si la del banco no tiene ejercicios
         // hasta ese nivel, no hay a dónde ir directo (TAR-08).
@@ -3384,6 +3447,10 @@ impl Motor {
         out.push(msg("¡Listo, seguimos!"));
         match *p.previa {
             Actividad::Siguiente => self.avanzar(out),
+            // La foto que se esperaba llegó en la pausa.
+            Actividad::PedirTarea { nivel, .. } if self.foto_antes.is_some() => {
+                self.pedir_foto_tarea(nivel, out);
+            }
             otra => {
                 self.act = otra;
                 self.reiniciar_tiempo_ejercicio();

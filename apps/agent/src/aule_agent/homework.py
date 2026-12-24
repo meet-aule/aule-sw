@@ -1,6 +1,6 @@
 """What a photo of the child's homework shows, read by a model that looks at it.
 
-While the session engine waits for the homework (``script.Reply.awaits``),
+While a photo of the homework is of use to the engine (``script.Reply.awaits``),
 the button that shows work sends the photo here instead of to the tutor's
 model. The model answers in a fixed JSON shape only: what the photo shows,
 the level of the course's exercises in it and how sure it is. Nothing it

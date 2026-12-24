@@ -20,8 +20,9 @@ MAX_LINE_CHARS = 1200
 # after it; the cap is there for an answer gone wrong, not for a long one.
 MAX_LINES = 24
 
-# What the engine may be waiting for: a photo of the homework, or the homework
-# itself, worked through with the student one exercise at a time.
+# What the engine may have the tutor do: read a photo of the homework, from the
+# greeting on if it will ask for one, or the homework itself, worked through with
+# the student one exercise at a time.
 Awaits = Literal["homework_photo", "homework"]
 AWAITS: tuple[Awaits, ...] = ("homework_photo", "homework")
 
@@ -57,7 +58,7 @@ class Reply:
     converse: str | None = None
     # The engine ended the session: after these lines nothing follows.
     closed: bool = False
-    # What the engine waits for now; None for nothing in particular.
+    # What the engine takes now besides words; None for nothing in particular.
     awaits: Awaits | None = None
     # The engine's own activity is over while the room stays open: its rules
     # then ask the model for a goodbye, which is said (``closing``).

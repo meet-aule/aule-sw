@@ -78,6 +78,8 @@ const MAX_ANSWER_WORDS: usize = 6;
 /// Said once when an answer came without how it was worked out, in the stages
 /// that ask for both. It says nothing about whether the answer is right.
 const ASK_HOW: &str = "¡Gracias! Ahora cuéntame cómo lo pensaste.";
+/// Asks it again after something that answered nothing of it.
+const ASK_HOW_AGAIN: &str = "Cuéntame cómo lo pensaste.";
 /// Said when what the student said by voice could not be taken as their
 /// answer: it sounds like one and cannot be read as one here, or it is a
 /// number the hearing writes for the right one. It says nothing about whether
@@ -416,9 +418,9 @@ pub enum Input {
     Hold {
         said: String,
     },
-    /// What the agent read in a photo of the homework the engine asked for:
-    /// for a homework that was read, its level and how sure the reading is,
-    /// in percent. Never the photo.
+    /// What the agent read in a photo of the homework, which the engine asked
+    /// for or the student showed before that: for a homework that was read,
+    /// its level and how sure the reading is, in percent. Never the photo.
     Homework {
         outcome: Reading,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -439,7 +441,7 @@ fn is_zero(value: &u8) -> bool {
 pub const HOMEWORK_MAX: u8 = 2;
 /// From here on, the engine asks for a photo of the homework.
 pub const HOMEWORK_LEVEL: u8 = 1;
-/// `awaits` while the engine waits for a photo of the homework.
+/// `awaits` while a photo of the homework is of use to the engine.
 const AWAITS_PHOTO: &str = "homework_photo";
 
 /// What the agent read in a photo of the homework.
@@ -539,8 +541,10 @@ pub struct Turn {
     /// What the voice tutor may explain about a tap during this free turn.
     board_help: Option<&'static str>,
     pub closed: bool,
-    /// What the engine waits for that the agent has to act on: a photo of the
-    /// homework (`"homework_photo"`). Nothing otherwise.
+    /// What the agent has to do itself for the engine: read a photo of the
+    /// homework (`"homework_photo"`), while the engine waits for one and also
+    /// before it asks, for the student may show it at any moment. Nothing
+    /// otherwise.
     pub awaits: Option<&'static str>,
     /// The engine's own check found an answer of this turn right, in a stage
     /// that tells the student so (`tells`): a screen may mark the moment
@@ -1072,7 +1076,7 @@ impl Engine {
             converse,
             board_help,
             closed: self.closed(),
-            awaits: self.awaits(),
+            awaits: self.motor.recibe_foto().then_some(AWAITS_PHOTO),
             right,
             again: false,
         }
@@ -1083,15 +1087,19 @@ impl Engine {
     /// said, not tapped.
     fn card_choices(&self) -> Option<Choices> {
         let card = self.card()?;
-        let held = self.held.as_ref().is_some_and(|held| held.card == card_key(&card));
-        if !card.pide_respuesta || held {
+        if !card.pide_respuesta || self.holds(&card) {
             return None;
         }
         choices(&card.opciones)
     }
 
-    /// What the engine waits for that the agent has to do something about,
-    /// besides passing on what is said: a photo of the homework.
+    /// Whether an answer to this exercise is held until the student says how
+    /// they worked it out.
+    fn holds(&self, card: &Tarjeta) -> bool {
+        self.held.as_ref().is_some_and(|held| held.card == card_key(card))
+    }
+
+    /// What the engine waits for now that is not said: a photo of the homework.
     fn awaits(&self) -> Option<&'static str> {
         matches!(self.motor.esperando(), Esperando::FotoTarea).then_some(AWAITS_PHOTO)
     }
@@ -1275,9 +1283,10 @@ impl Engine {
             )
     }
 
-    /// What the tutor read in a photo of the homework, which the engine asked
-    /// for, and what the tutor says next. A reading nobody is waiting for is
-    /// refused, and stores nothing.
+    /// What the tutor read in a photo of the homework, and what the tutor says
+    /// next. A photo shown before the engine asks for it answers nothing that
+    /// was pending, which is asked again. A reading that is of no use to the
+    /// engine is refused, and stores nothing.
     pub fn homework(
         &mut self,
         at_ms: u64,
@@ -1288,13 +1297,16 @@ impl Engine {
         if outcome == Reading::Shown {
             return Err(ApiError::Conflict("the session is not working through its homework"));
         }
-        if self.awaits() != Some(AWAITS_PHOTO) {
-            return Err(ApiError::Conflict("the session is not waiting for a photo of the homework"));
+        if !self.motor.recibe_foto() {
+            return Err(ApiError::Conflict("the session has no use for a photo of the homework"));
         }
-        let before = self.card().as_ref().map(card_key);
         let mut lines = Vec::new();
         self.push(at_ms, Input::Homework { outcome, level, confidence }, &mut lines);
-        self.present(before, &mut lines);
+        if self.card().is_some_and(|card| self.holds(&card)) {
+            lines.push(Line::fixed(ASK_HOW_AGAIN, None));
+        } else {
+            self.present(None, &mut lines);
+        }
         Ok(self.turn(lines, Reply::Scripted))
     }
 
@@ -2346,8 +2358,8 @@ pub struct HomeworkInput {
     confidence: Option<f64>,
 }
 
-/// The agent reports what it read in a photo of the homework, while the
-/// engine waits for one, and gets what the tutor says next.
+/// The agent reports what it read in a photo of the homework, while one is of
+/// use to the engine, and gets what the tutor says next.
 pub async fn homework(
     Agent(session): Agent,
     State(state): State<AppState>,
