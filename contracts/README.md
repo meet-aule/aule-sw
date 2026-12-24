@@ -293,9 +293,10 @@ line, and an aside (`rapport`, `t1`) has no lines. The answer to the question
 fills what it can, and the engine then asks the question it held.
 
 No question is granted about what the family asked to be careful with
-(`family_care`, as the family told it): the answer is thanked for, with
-nothing said back of it in the rapport and no pet's name kept, and the meeting
-goes on. The program's own questions about it are left out of the rapport.
+(`family_care`, as the family told it), nor a sentence of the model's about it
+(`rapport_bridge`, below): the answer is thanked for, with nothing said back of
+it in the rapport and no pet's name kept, and the meeting goes on. The
+program's own questions about it are left out of the rapport.
 
 The worker also sends `"rapport_bridge":true`. When an answer in the rapport or
 the T1 has details of its own, the engine may let the model acknowledge it:

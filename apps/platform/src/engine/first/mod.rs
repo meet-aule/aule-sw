@@ -800,8 +800,10 @@ impl<'a> Runner<'a> {
         let mut out = turn();
         let common = &self.program.common;
         let text = normalizar(raw);
-        // The model is given the student's words as said: never with a disclosure.
-        self.dialogue.bridge &= !dialogue::sensitive(raw, common);
+        // The model is given the student's words as said: never with a
+        // disclosure, nor near what the family asked to be careful with. Told
+        // to name a detail of them, it names that one ("¡y tu abuela…!").
+        self.dialogue.bridge &= !dialogue::sensitive(raw, common) && !self.near_family_care(raw);
         // A request to repeat or a why inside a longer answer is part of what
         // it tells ("…me ayuda más que intentarlo otra vez", "para que…"),
         // unless the answer asks it ("¿por qué me preguntas eso?").
@@ -1492,9 +1494,10 @@ impl<'a> Runner<'a> {
     }
 
     /// The program's thanks for an answer that comes near what the family
-    /// asked to be careful with: never the cheer another answer gets
-    /// ("¡Chévere!", or in the rapport "¡Un gato! Qué buena compañía"). None
-    /// for any other answer.
+    /// asked to be careful with, said as written: never the cheer another
+    /// answer gets ("¡Chévere!", or in the rapport "¡Un gato! Qué buena
+    /// compañía"), nor a sentence of the model's (`reply`). None for any
+    /// other answer.
     fn thanks(&self, raw: &str) -> Option<&'a Lines> {
         let acuses = &self.program.common.acuses;
         self.near_family_care(raw).then(|| acuses.get("otro").unwrap_or(&acuses["neutro"]))
