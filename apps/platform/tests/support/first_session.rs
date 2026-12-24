@@ -474,8 +474,9 @@ async fn a_story_gets_one_question_of_the_model_and_the_next_question_waits(pool
     let story = pupil.says(say("El cuarzo parece un castillo cuando lo giro")).await;
     assert_eq!(story["converse"], "rapport_followup");
     let lines = story["lines"].as_array().unwrap();
-    assert_eq!(said_in(&story), "neutro | cuentame");
-    assert!(lines[..1].iter().all(|line| line["reword"] == false) && lines[1]["reword"] == true);
+    // No stock acknowledgement comes before the model's question.
+    assert_eq!(said_in(&story), "cuentame");
+    assert!(lines.len() == 1 && lines[0]["reword"] == true);
     // The question that waits is not on the screen yet: nor are its answers to tap.
     assert!(pupil.step().await["choices"].is_null());
     // The answer to the model's question fills what it can, then the question waits no more.
@@ -1338,7 +1339,7 @@ async fn a_no_se_or_otra_vez_on_the_way_is_part_of_the_answer(pool: PgPool) {
         json!({"said":"La mica brilla como un espejo cuando la giro, ¿sabes?","rapport_followup":true});
     let story = pupil.says(story).await;
     assert_eq!(story["converse"], "rapport_followup");
-    assert_eq!(said_in(&story), "neutro | cuentame");
+    assert_eq!(said_in(&story), "cuentame");
     let back = pupil.says(json!({"said":"Brilla mucho con la luz de la ventana"})).await;
     assert_eq!(said_in(&back), "neutro | wood?");
     // A request to repeat is still one.
