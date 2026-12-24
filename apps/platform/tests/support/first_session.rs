@@ -557,7 +557,8 @@ async fn a_question_to_the_tutor_in_the_answer_about_a_story_gets_its_line(pool:
 }
 
 /// `talkative`, asking first about a pet, which the rapport can do without,
-/// with the words that tell what comes near a delicate subject.
+/// with the words that tell what comes near a delicate subject. The tutor says
+/// back a quartz, and a kitten any answer may tell of.
 fn caring(file: &str, doc: &mut Value) {
     talkative(file, doc);
     match file {
@@ -573,7 +574,12 @@ fn caring(file: &str, doc: &mut Value) {
             slot["requerida"] = json!(false);
             node["prioridad"] = json!(0);
             node["pregunta"] = lines("¿Tienes mascota?");
-            doc["casillas"].as_array_mut().unwrap().push(slot);
+            doc["casillas"][0]["valores"][0]["eco"] = lines("quartz!");
+            let slots = doc["casillas"].as_array_mut().unwrap();
+            slots.push(slot);
+            slots.push(json!({"id":"kitten","tipo":"opcion","indirecta":true,
+                "valores":[{"id":"white","dice":"white","significa":"white","palabras":[],
+                    "palabras_indirectas":["gatito"],"eco":lines("kitten!")}]}));
             doc["nodos"].as_array_mut().unwrap().push(node);
         }
         _ => {}
@@ -1619,6 +1625,44 @@ fn pet_thread(file: &str, doc: &mut Value) {
     slots.push(json!({"id":"kind","tipo":"opcion","indirecta":true,"sigue":"pet","valores":[cat]}));
     doc["nodos"].as_array_mut().unwrap().push(json!({"id":"kind","llena":"kind","prioridad":8,
         "cuando":{"casilla":"kind","estado":"desconocida"},"pregunta":lines("kind?")}));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_pet_the_family_asked_to_be_careful_with_is_not_asked_about_nor_its_name_kept(pool: PgPool) {
+    let (app, child) = setup_with(pool, true, |file, doc| {
+        pet_thread(file, doc);
+        match file {
+            "programa.json" => doc["acuses"]["otro"] = lines("otro"),
+            "rapport.json" => {
+                for slot in doc["casillas"].as_array_mut().unwrap() {
+                    if slot["id"] == "play" {
+                        slot["requerida"] = json!(false);
+                    } else if slot["id"] == "kind" {
+                        slot["valores"][0]["eco"] = lines("cat!");
+                    }
+                }
+                for node in doc["nodos"].as_array_mut().unwrap() {
+                    if node["id"] != "stone" && node["id"] != "wood" {
+                        node["pregunta"] = lines(&format!("gato {}?", node["id"].as_str().unwrap()));
+                    }
+                }
+            }
+            _ => {}
+        }
+    })
+    .await;
+    asks_for_care(&app, &child, "Su gato murió hace poco").await;
+    let (pupil, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("stone?"), "{opening}");
+    // Told of in passing, it is thanked for: nothing is said back of it, and
+    // none of its questions follows.
+    let told = said_in(&pupil.says(json!({"said":"cuarzo, y mi gato Garfieldo duerme"})).await);
+    assert_eq!(told, "otro | wood?");
+    let named = "select count(*) from session_engine_inputs where input::text ilike '%garfieldo%'";
+    assert_eq!(app.count(named).await, 0);
+    let next = said_in(&pupil.says(json!({"said":"mica"})).await);
+    assert!(next.starts_with("neutro | ") && next.ends_with("tile?"), "{next}");
+    finish(&pupil).await;
 }
 
 #[sqlx::test(migrations = false)]

@@ -1023,7 +1023,10 @@ impl<'a> Runner<'a> {
         // name when one is told in passing. Once the name is known, a clause
         // that names the pet again ("sí, tengo un perro que se llama Toby") is
         // read the same way, up to the name, and the name it gives is not kept.
-        let keeps = !naming && self.pets().is_some();
+        // Nor is one told near what the family asked to be careful with: the
+        // challenges would name the pet.
+        let near = self.near_family_care(raw);
+        let keeps = !naming && !near && self.pets().is_some();
         let pets = (!naming && self.progress.phase == Phase::Rapport)
             .then(|| self.program.pet_words())
             .filter(|words| !words.is_empty());
@@ -1095,7 +1098,7 @@ impl<'a> Runner<'a> {
         // The model is given the student's words as said: never with a
         // disclosure. Nor does it ask about what the family asked to be
         // careful with: the student is heard, and the meeting goes on.
-        let followup = followup && !dialogue::sensitive(raw, common) && !self.near_family_care(raw);
+        let followup = followup && !dialogue::sensitive(raw, common) && !near;
         if only_pet && intent.is_none() && !story {
             // Heard, and the question it answered nothing of is asked once more.
             out.lines.push(self.line(&common.acuses["neutro"]));
@@ -1471,7 +1474,8 @@ impl<'a> Runner<'a> {
 
     /// The program's thanks for an answer that comes near what the family
     /// asked to be careful with: never the cheer another answer gets
-    /// ("¡Chévere!"). None for any other answer.
+    /// ("¡Chévere!", or in the rapport "¡Un gato! Qué buena compañía"). None
+    /// for any other answer.
     fn thanks(&self, raw: &str) -> Option<&'a Lines> {
         let acuses = &self.program.common.acuses;
         self.near_family_care(raw).then(|| acuses.get("otro").unwrap_or(&acuses["neutro"]))
@@ -1585,10 +1589,15 @@ impl<'a> Runner<'a> {
         let besides = if asked { node.llena.as_str() } else { "" };
         // The line a question to the tutor got (`replied`) stands for the
         // plain acknowledgement; what the answer taught is still said back.
-        let learned = self.dialogue.learned(tree, &known, besides).and_then(|v| v.eco.as_ref());
+        let thanks = self.thanks(raw);
+        let learned = self
+            .dialogue
+            .learned(tree, &known, besides)
+            .and_then(|v| v.eco.as_ref())
+            .filter(|_| thanks.is_none());
         if learned.is_some() || !replied {
             let ack = learned
-                .or_else(|| self.thanks(raw))
+                .or(thanks)
                 .unwrap_or_else(|| common.acuses.get("seguimiento").unwrap_or(&common.acuses["neutro"]));
             let ack = self.line(ack);
             self.acknowledge(out, ack, raw);
@@ -1730,10 +1739,15 @@ impl<'a> Runner<'a> {
         if !unheard {
             self.dialogue.remember_signal(text, if story && key == "no_claro" { "historia" } else { &key });
         }
+        let skipped = matches!(key.as_str(), "paso" | "no_sabe");
+        let thanks = self.thanks(raw);
+        // What the tutor says back of an answer in the rapport is a cheer; in
+        // the T1 it speaks of their classes.
+        let cheerless = thanks.is_some() && !skipped && self.progress.phase == Phase::Rapport;
         // What the answer told in passing ("juego con mi gato"), also when it
         // answers nothing asked, said back once.
         let known = self.dialogue.slots.clone();
-        if !matches!(key.as_str(), "paso" | "no_sabe") {
+        if !skipped {
             self.dialogue.other_slots(tree, node, true, raw, common);
             // While getting to know each other, also what the talk about
             // their classes will ask.
@@ -1741,8 +1755,11 @@ impl<'a> Runner<'a> {
                 self.dialogue.told_ahead(&self.program.t1, raw, common);
             }
         }
-        let passing = self.dialogue.learned(tree, &known, &node.llena).and_then(|v| v.eco.as_ref());
-        let thanks = self.thanks(raw);
+        let passing = self
+            .dialogue
+            .learned(tree, &known, &node.llena)
+            .and_then(|v| v.eco.as_ref())
+            .filter(|_| !cheerless);
         if key == "no_claro" && story {
             // It answers nothing asked: the question waits for the story.
             if let Some(lines) = passing {
@@ -1778,7 +1795,6 @@ impl<'a> Runner<'a> {
             out.lines.extend(self.question());
             return;
         }
-        let skipped = matches!(key.as_str(), "paso" | "no_sabe");
         if skipped || matches!(key.as_str(), "otro" | "no_claro") {
             values.clear();
         }
@@ -1816,13 +1832,14 @@ impl<'a> Runner<'a> {
         let mut stock = None;
         // Where this turn acknowledges the answer.
         let mut acknowledged = None;
-        if let Some(lines) = branch.and_then(|b| b.decir.as_ref()).or(echo) {
+        let own = branch.and_then(|b| b.decir.as_ref()).or(echo).filter(|_| !cheerless);
+        if let Some(lines) = own {
             let ack = self.line(lines);
             acknowledged = Some(out.lines.len());
             self.acknowledge(out, ack, raw);
         } else if self.dialogue.signal("inquieto") && matches!(key.as_str(), "otro" | "no_claro") {
             out.lines.push(self.line(&common.situaciones["broma"]));
-        } else if eases || node.acuse.as_deref() != Some("ninguno") {
+        } else if eases || cheerless || node.acuse.as_deref() != Some("ninguno") {
             let lines = match key.as_str() {
                 "otro" => common.acuses.get("otro").unwrap_or(&common.acuses["no_importa"]),
                 "paso" | "no_sabe" if eases => {
