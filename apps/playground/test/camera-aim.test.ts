@@ -1,8 +1,9 @@
 // «Mostrar mi tarea» in two steps (FIGMA.md D31): the page's own handlers, run
 // with a stand-in for the room and the camera, so what reaches the room can be
 // counted. Nothing of the camera may be published before «Listo», nor ever
-// after «Cancelar» or the wait, and «Listo» publishes the camera the child
-// pointed, never a second one. The stand-in publishes as livekit-client does:
+// after «Cancelar» or the wait, and «Listo» sends the picture the child sees
+// or, to a tutor that takes no photos, publishes the camera the child pointed,
+// never a second one. The stand-in publishes as livekit-client does:
 // the room has the publication only once the publish is done, and
 // unpublishTrack waits for a publish still on its way. The keyboard's place is
 // never left on «Listo» or «Cancelar», where Space, the talk key, would press them.
@@ -32,7 +33,7 @@ type Room = { localParticipant: {
   getTrackPublication(source: string): Publication | undefined;
   publishTrack(track: Track, options: { source: string }): Promise<Publication>;
   unpublishTrack(track: Track): Promise<void>;
-  performRpc(request: { method: string }): Promise<string>;
+  performRpc(request: { method: string; payload: string }): Promise<string>;
 } };
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -43,6 +44,7 @@ function page() {
   const published: { track: Track; options: { source: string } }[] = [];
   const tracks: Track[] = [];
   const messages: string[] = [];
+  const asked: { method: string; payload: string }[] = [];
   const elements = new Map<string, Control>();
   const body = { id: "body" };
   const document = { body, activeElement: body as { id: string; focused?: boolean } };
@@ -121,8 +123,9 @@ function page() {
       events.push("unpublish");
       this.publications = this.publications.filter((one) => one !== publication);
     },
-    async performRpc({ method }) {
+    async performRpc({ method, payload }) {
       events.push(`rpc:${method}`);
+      asked.push({ method, payload });
       return "ok";
     },
   };
@@ -137,6 +140,14 @@ function page() {
     document,
     room: { localParticipant: participant } as Room | null,
     tutorIdentity: "synthetic-tutor",
+    // A tutor that takes photos says so (`uploads`); here none does unless the test says.
+    uploads: false,
+    cameraHasFrame: () => true,
+    photoCanvas: (_: unknown, source: Control) => ({ picture: source.id }),
+    async streamPhoto(_: Room, still: { picture: string }) {
+      events.push(`photo:${still.picture}`);
+      return "synthetic-photo";
+    },
     Track: { Source: { Camera: "camera" } },
     CAMERA: { facingMode: "environment" },
     AIM_MS,
@@ -196,7 +207,7 @@ function page() {
     publishing = Promise.withResolvers<void>();
     return publishing;
   };
-  return { state, events, published, tracks, messages, element, timers, waitRunsOut, holdPublish, document };
+  return { state, events, published, tracks, messages, asked, element, timers, waitRunsOut, holdPublish, document };
 }
 
 const publishes = (events: string[]) => events.filter((event) => event === "publish").length;
@@ -285,7 +296,7 @@ test("after 30 seconds with nothing the camera turns off, never published, and t
   assert.equal(typing.document.activeElement, typing.element("typed"));
 });
 
-test("«Listo» publishes the same camera, asks the tutor at once, and turns it off after the moment it stays", async () => {
+test("«Listo» publishes the same camera for a tutor that takes no photos, asks it at once, and turns it off after the moment it stays", async () => {
   const { state, events, published, tracks, element, timers } = page();
   await state.showWork();
   assert.deepEqual(events, [], "nothing to send before «Mostrar mi tarea»");
@@ -304,6 +315,58 @@ test("«Listo» publishes the same camera, asks the tutor at once, and turns it 
   assert.equal(element("cam-cancel").disabled, false);
   assert.equal(timers.size, 0);
   assert.equal(SHOWN_MS, 1500);
+});
+
+// Regression: the first frame of a camera just published came to the tutor after it had stopped
+// waiting, and the child was asked to try again with the work in plain sight.
+test("«Listo» sends a tutor that takes photos the picture the child sees, and never publishes the camera", async () => {
+  const { state, events, published, tracks, messages, asked, element } = page();
+  state.uploads = true;
+  await state.aimCamera();
+  await state.showWork();
+  assert.deepEqual(camera(events), ["camera", "photo:camera", "rpc:show_photo", "transcript", "stop"]);
+  assert.deepEqual(asked, [{ method: "show_photo", payload: "synthetic-photo" }], "the tutor is told which photo");
+  assert.deepEqual(published, []);
+  assert.equal(tracks.length, 1);
+  assert.equal(state.aimTrack, null);
+  assert.equal(state.showing, false);
+  assert.equal(element("cam-send").disabled, false);
+  assert.deepEqual(messages, []);
+});
+
+test("before the camera has a picture here, «Listo» publishes it also for a tutor that takes photos", async () => {
+  const { state, events } = page();
+  state.uploads = true;
+  state.cameraHasFrame = () => false;
+  await state.aimCamera();
+  await state.showWork();
+  assert.deepEqual(camera(events), ["camera", "publish", "rpc:show_work", "transcript", "unpublish", "stop"]);
+});
+
+test("a picture that does not reach the tutor is said as not seen, and one sent as the camera goes off is not asked about", async () => {
+  const lost = page();
+  lost.state.uploads = true;
+  lost.state.streamPhoto = async () => {
+    throw new Error("synthetic failure");
+  };
+  await lost.state.aimCamera();
+  await lost.state.showWork();
+  assert.deepEqual(lost.messages, ["camera_unseen"]);
+  assert.deepEqual(lost.asked, []);
+  assert.equal(lost.tracks[0].stopped, true);
+  // The session ended while the picture was on its way.
+  const ended = page();
+  ended.state.uploads = true;
+  const onItsWay = Promise.withResolvers<string>();
+  ended.state.streamPhoto = () => onItsWay.promise;
+  await ended.state.aimCamera();
+  const sending = ended.state.showWork();
+  await tick();
+  await ended.state.stopAiming();
+  onItsWay.resolve("synthetic-photo");
+  await sending;
+  assert.deepEqual(ended.asked, []);
+  assert.deepEqual(ended.messages, []);
 });
 
 test("while «Listo» sends the picture, neither «Listo» nor «Cancelar» can be pressed, and the wait cannot turn the camera off", async () => {

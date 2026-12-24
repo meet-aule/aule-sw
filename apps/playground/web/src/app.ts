@@ -2667,14 +2667,19 @@ async function stopAiming({ waited = false } = {}) {
   if (room) showCamera();
 }
 
-// «Listo»: the camera the child pointed is published, and the tutor is asked at
-// once to look, as one tap did before: it takes the first frame that arrives
-// after the request (apps/agent camera.py). The camera stays on a moment so the
-// child sees what was shown, then goes off.
+// «Listo»: the tutor is asked at once to look, as one tap did before, and the camera
+// stays on a moment so the child sees what was shown, then goes off. A tutor that
+// takes photos (contracts/photo) gets the picture the child sees as they press, and
+// the camera is not published: its first frame could take longer to reach the tutor
+// than the tutor waits for it, and the child was asked to try again with the work in
+// plain sight. For any other tutor, or while the camera has no picture here yet, the
+// camera is published and the tutor takes the first frame that arrives after the
+// request (apps/agent camera.py).
 async function showWork() {
   if (!aiming || showing || !aimTrack || !room || !tutorIdentity) return;
   const sending = room;
   const track = aimTrack;
+  const video = $("camera");
   showing = true;
   // The wait is over once the picture is on its way, and the picture is not taken
   // back: neither «Listo» nor «Cancelar» can be pressed while it goes.
@@ -2684,22 +2689,24 @@ async function showWork() {
   writeWords($("camera-aim"), "showing_work");
   showMessage("");
   try {
-    sent = { track, room: sending };
-    // A publish that fails left nothing in the room to take back.
-    await sending.localParticipant.publishTrack(track, { source: Track.Source.Camera }).catch((error) => {
-      if (sent?.track === track) sent = null;
-      throw error;
-    });
-    // The camera went off while it was being published (the session ended): the
+    let request = { method: "show_work", payload: "" };
+    if (uploads && cameraHasFrame()) {
+      const still = photoCanvas(document, video, video.videoWidth, video.videoHeight);
+      request = { method: "show_photo", payload: await streamPhoto(sending, still) };
+    } else {
+      sent = { track, room: sending };
+      // A publish that fails left nothing in the room to take back.
+      await sending.localParticipant.publishTrack(track, { source: Track.Source.Camera }).catch((error) => {
+        if (sent?.track === track) sent = null;
+        throw error;
+      });
+    }
+    // The camera went off while its picture was on its way (the session ended): the
     // tutor is not asked to look at it.
     if (!aiming || aimTrack !== track || room !== sending) return;
     // The default timeout on purpose: the tutor waits up to two seconds for a
     // frame, and a shorter limit here would cut that wait.
-    const seen = await sending.localParticipant.performRpc({
-      destinationIdentity: tutorIdentity,
-      method: "show_work",
-      payload: "",
-    });
+    const seen = await sending.localParticipant.performRpc({ destinationIdentity: tutorIdentity, ...request });
     if (seen !== "ok") throw new Error("no frame");
     // The session ended while the tutor looked: its conversation went with it.
     if (room !== sending) return;
