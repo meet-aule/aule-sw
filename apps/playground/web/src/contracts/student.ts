@@ -144,7 +144,10 @@ export type Known = {
   next: string[];
   memories: { id: string; text: string; relatedTo?: string }[];
   memoryNext?: string;
-  /** Each review's summary; `session_id` says which session it is of, for a report of it. */
+  /**
+   * Each review's summary. `day` is when it was written, as the platform's ISO date and time;
+   * `session_id` says which session it is of, for a report of it.
+   */
   sessions: { day: string; summary: string; next: string; session_id?: string }[];
 };
 

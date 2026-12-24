@@ -8,7 +8,7 @@ import type { Account, Plan } from "../web/src/account.ts";
 import type { Billing } from "../web/src/api.ts";
 import { wordsIn } from "../web/src/i18n.ts";
 import { appFrom } from "../web/src/in-app.ts";
-import { planLine, tierWords } from "../web/src/steps.ts";
+import { planLine, planName, tierWords } from "../web/src/steps.ts";
 
 const script = await pageScript("billing.ts");
 const source = script.replace(/^import .*;\n/gm, "").replace(/^export /gm, "");
@@ -67,7 +67,7 @@ function page(plan?: Plan, { search = "", cookie = "" } = {}) {
     $, current: () => showing, getAccount: () => account, setAccount: (next: Account) => { account = next; accountChanged(next); }, onAccount: (watch: typeof accountChanged) => { accountChanged = watch; },
     onShow(screen: string, handler: () => void) { if (screen === "billing") shown = handler; },
     onHide(screen: string, handler: () => void) { if (screen === "billing") hidden = handler; },
-    onLanguage() {}, language: () => "es", locale: () => "es-PE", t: (key: string, values?: Parameters<typeof wordsIn>[2]) => wordsIn("es", key, values), planLine, tierWords,
+    onLanguage() {}, language: () => "es", locale: () => "es-PE", t: (key: string, values?: Parameters<typeof wordsIn>[2]) => wordsIn("es", key, values), planLine, planName, tierWords,
     openedFromApp: () => appFrom(location.search, document.cookie),
     call(path: string, body?: unknown) {
       const response = Promise.withResolvers<Reply>();
@@ -284,7 +284,8 @@ test("a scheduled read for the same family preserves its own checkout response",
   assert.deepEqual(redirects, [checkout]);
 });
 
-const PAID = { id: "paid", name: "Plan mensual", price_cents: 5900, currency: "PEN", sessions_per_week: 3, minutes_per_month: null };
+// Under the name the platform sends: the page says it in the family's language.
+const PAID = { id: "paid", name: "Monthly plan", price_cents: 5900, currency: "PEN", sessions_per_week: 3, minutes_per_month: null };
 const HOURS = { id: "hours", name: "Diez horas", price_cents: 2900, currency: "PEN", sessions_per_week: null, minutes_per_month: 600 };
 
 const TEST_PLAN = { ...PAID, id: "prueba-pago", name: "Prueba de pago", price_cents: 500 };

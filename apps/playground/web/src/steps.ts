@@ -247,6 +247,12 @@ export function limitKey(reason: string, app = openedFromApp()) {
   return app && BOUGHT_ON_THE_WEB.includes(reason) ? `plan.limit_${reason}_app` : `plan.limit_${reason}`;
 }
 
+/** The name the platform's first plan comes with (its plans::Terms::before_tiers), until the team gives it another. */
+export const FIRST_PLAN = "Monthly plan";
+
+/** What a plan is called in `lang`: as the team named it, or this page's own words while it has the name it came with. */
+export const planName = (name: string, lang: string = SOURCE) => (name === FIRST_PLAN ? wordsIn(lang, "billing.monthly_plan") : name);
+
 /** The price, allowance and renewal consent for the same monthly tier. */
 export function tierWords(tier: Tier, lang: string = SOURCE) {
   const price = new Intl.NumberFormat(localeOf(lang)).format(tier.price_cents / 100);

@@ -423,7 +423,9 @@ function summariesOf(reviews: Reviews): Known["sessions"] {
       typeof review.summary === "string" && typeof review.created_at === "string"
         ? [
             {
-              day: review.created_at.slice(0, 10),
+              // The instant, as the latest sessions give theirs: its date in UTC is the next day's for a family
+              // that studies at night, and only the page knows where the family is.
+              day: review.created_at,
               summary: review.summary,
               next: typeof review.next_step === "string" ? review.next_step : "",
               // Which session it is of, so the family can report the summary (ai-report.ts).

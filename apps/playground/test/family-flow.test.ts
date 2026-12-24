@@ -734,7 +734,7 @@ function reader() {
   };
 }
 const tick = () => new Promise((done) => setImmediate(done));
-const summary = (text: string) => ({ sessions: [{ day: "2026-11-25", summary: text, next: "Practise again." }] });
+const summary = (text: string) => ({ sessions: [{ day: "2026-11-25T15:00:00Z", summary: text, next: "Practise again." }] });
 
 test("late summaries cannot replace another child's, return after leaving, or survive signing out", async () => {
   const page = reader();
