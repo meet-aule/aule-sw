@@ -188,7 +188,7 @@ pub fn generar(nombre_padre: &str, nombre_alumno: &str, hechos: &[Hecho]) -> Vec
                     f(fecha)
                 ));
                 m.push(format!(
-                    "Ahora {nombre_alumno} domina {} y ya está listo para la evaluación. ¡Felicidades!",
+                    "Ahora {nombre_alumno} domina {} y ya puede dar la evaluación con confianza. ¡Felicidades!",
                     lista(subtemas)
                 ));
             }

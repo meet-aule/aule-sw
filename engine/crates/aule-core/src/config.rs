@@ -187,7 +187,7 @@ pub fn actividades_propuestas() -> Vec<ActividadPausa> {
         a(
             "Espejo de movimientos",
             TipoPausa::Energizante,
-            "Si estás aburrido",
+            "Si te aburres",
             &["aburr", "espejo"],
             &[
                 "Ponte de pie frente a la pantalla.",
@@ -199,10 +199,10 @@ pub fn actividades_propuestas() -> Vec<ActividadPausa> {
         a(
             "Respiración del globo",
             TipoPausa::Relajante,
-            "Si estás nervioso",
+            "Si sientes nervios",
             &["nervios", "ansios", "respir", "globo"],
             &[
-                "Siéntate cómodo y pon las manos en tu barriga.",
+                "Siéntate y pon las manos en tu barriga.",
                 "Toma aire por la nariz contando 1, 2, 3, 4: tu barriga se infla como un globo.",
                 "Suelta el aire por la boca contando hasta 6, despacito.",
                 "Repítelo 5 veces.",
@@ -211,7 +211,7 @@ pub fn actividades_propuestas() -> Vec<ActividadPausa> {
         a(
             "Estiramiento del gato",
             TipoPausa::Relajante,
-            "Si estás frustrado",
+            "Si sientes frustración",
             &["frustr", "molest", "estir", "gato"],
             &[
                 "Junta tus manos y estira los brazos hacia adelante, redondeando la espalda.",

@@ -473,7 +473,7 @@ enum Unidad {
 }
 
 const CALMA: [&str; 5] = [
-    "Tranquilo, con calma.",
+    "Vamos con calma.",
     "¡Tú puedes!",
     "Respira y sigue a tu ritmo.",
     "Lo importante es que me cuentes cómo lo pensaste.",
@@ -1551,7 +1551,7 @@ impl Motor {
                     ),
                 );
                 out.push(msg(format!(
-                    "La vez pasada empezamos el Tamizaje y nos quedamos en la pregunta {}. Hoy la retomamos con una pregunta nueva. Tranquilo, con calma.",
+                    "La vez pasada empezamos el Tamizaje y nos quedamos en la pregunta {}. Hoy la retomamos con una pregunta nueva. Vamos con calma.",
                     p.retomar_en
                 )).clase(Clase::Calma));
                 (r, p.retomar_en, p.usadas)
@@ -2783,7 +2783,7 @@ impl Motor {
                     "Hace la Tarea él solo; Aule ayuda solo si se traba",
                 );
                 format!(
-                    "¡Ya tienes el nivel! Ahora hagamos tu Tarea: son {} ejercicios. Hazlos tú solo; yo reviso cada respuesta y te ayudo si te trabas.",
+                    "¡Ya tienes el nivel! Ahora hagamos tu Tarea: son {} ejercicios. Hazlos por tu cuenta; yo reviso cada respuesta y te ayudo si te trabas.",
                     items.len()
                 )
             }
@@ -2797,7 +2797,7 @@ impl Motor {
                 );
                 if self.sim_ronda == 0 {
                     format!(
-                        "Ahora hagamos una Simulación de tu Evaluación: son {} preguntas, como en el examen. Aquí no hay pistas. Tranquilo, con calma: es para practicar.",
+                        "Ahora hagamos una Simulación de tu Evaluación: son {} preguntas, como en el examen. Aquí no hay pistas. Ve con calma: es para practicar.",
                         items.len()
                     )
                 } else {
@@ -2999,7 +2999,7 @@ impl Motor {
                     .collect();
                 if fallados.is_empty() {
                     self.aplicar("PRE-10", "Simulación sin errores");
-                    out.push(msg("¡Terminamos la Simulación y te fue muy bien! Estás listo para tu Evaluación.").clase(Clase::Exito));
+                    out.push(msg("¡Terminamos la Simulación y te fue muy bien! Ya puedes dar tu Evaluación con confianza.").clase(Clase::Exito));
                     self.final_hecho = true;
                     let subtemas = self.subtemas_objetivo(oi);
                     self.hechos.push(Hecho::Preparacion {
@@ -3286,7 +3286,7 @@ impl Motor {
                 _ => self
                     .rota(&[
                         "Todavía no. Equivocarse es parte de aprender, vamos a pensarlo juntos.",
-                        "Esa no es. Tranquilo, lo vemos juntos.",
+                        "Esa no es. No pasa nada, lo vemos juntos.",
                         "Casi. Vamos a revisarlo con calma.",
                         "Todavía no sale, y está bien. Lo pensamos de nuevo.",
                     ])
