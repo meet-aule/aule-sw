@@ -281,7 +281,10 @@ test("the platform's first plan is named in the family's language, and any other
   assert.equal(planName(FIRST_PLAN, "en"), "Monthly plan");
   assert.equal(planName("Diez horas", "en"), "Diez horas");
   const plans = await readFile(new URL("../../platform/src/plans.rs", import.meta.url), "utf8");
-  assert.equal(plans.match(/pub fn before_tiers\(\) -> Self \{.*?name: "([^"]+)"/s)?.[1], FIRST_PLAN);
+  assert.equal(plans.match(/const FIRST_PLAN: &str = "([^"]+)"/)?.[1], FIRST_PLAN);
+  assert.match(plans, /pub fn before_tiers\(\) -> Self \{.*?name: FIRST_PLAN/s);
+  // The platform's emails call it as the app does.
+  assert.equal(plans.match(/name == FIRST_PLAN && language != "en" \{ "([^"]+)"/)?.[1], planName(FIRST_PLAN, "es"));
 });
 
 test("tier labels and renewal consent use the quoted terms in both languages", () => {
