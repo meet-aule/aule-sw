@@ -1481,21 +1481,27 @@ impl<'a> Runner<'a> {
     /// has details of its own the worker may say one sentence of the model's
     /// about them in its place (`rapport_bridge`), a few times in a meeting.
     fn acknowledge(&mut self, out: &mut Turn, mut line: Line, raw: &str) {
+        if std::mem::take(&mut self.dialogue.bridge) && self.bridges(raw) {
+            line.reword = true;
+            out.converse = Some("rapport_bridge".into());
+        }
+        out.lines.push(line);
+    }
+
+    /// Whether the meeting has a sentence of the model's left for an answer
+    /// that tells this much: counted when it has.
+    fn bridges(&mut self, raw: &str) -> bool {
         let words = normalizar(raw).split_whitespace().count();
         let most = match self.progress.phase {
             Phase::Rapport => dialogue::MAX_BRIDGES,
             Phase::T1 => dialogue::MAX_BRIDGES + dialogue::MAX_T1_BRIDGES,
             _ => 0,
         };
-        if std::mem::take(&mut self.dialogue.bridge)
-            && self.dialogue.bridges < most
-            && words >= dialogue::BRIDGE_WORDS
-        {
+        let left = self.dialogue.bridges < most && words >= dialogue::BRIDGE_WORDS;
+        if left {
             self.dialogue.bridges += 1;
-            line.reword = true;
-            out.converse = Some("rapport_bridge".into());
         }
-        out.lines.push(line);
+        left
     }
 
     /// The model asks one question about the story, and the next question
@@ -1732,8 +1738,12 @@ impl<'a> Runner<'a> {
             tracing::info!(reason = "said_back", question = %node.id, "rapport follow-up not granted");
         }
         let story = story && (values.is_empty() || passing.is_none());
-        // The model's one request of this turn is its question about the story.
-        self.dialogue.bridge &= !story && !skipped && intent.is_none() && slot.tipo != Kind::Nombre;
+        // The model's one request of this turn is its question about the
+        // story. Where that question is not asked after all, the request is
+        // free for the acknowledgement (`deferred`).
+        let bridge = self.dialogue.bridge && !skipped && intent.is_none() && slot.tipo != Kind::Nombre;
+        self.dialogue.bridge = bridge && !story;
+        let deferred = bridge && story && passing.is_none();
         if skipped && !unheard && self.progress.phase == Phase::Rapport {
             self.dialogue.skips = self.dialogue.skips.saturating_add(1);
         }
@@ -1753,8 +1763,11 @@ impl<'a> Runner<'a> {
         // Where this turn says a stock acknowledgement, one that names
         // nothing of what the student told.
         let mut stock = None;
+        // Where this turn acknowledges the answer.
+        let mut acknowledged = None;
         if let Some(lines) = branch.and_then(|b| b.decir.as_ref()).or(echo) {
             let ack = self.line(lines);
+            acknowledged = Some(out.lines.len());
             self.acknowledge(out, ack, raw);
         } else if self.dialogue.signal("inquieto") && matches!(key.as_str(), "otro" | "no_claro") {
             out.lines.push(self.line(&common.situaciones["broma"]));
@@ -1778,6 +1791,7 @@ impl<'a> Runner<'a> {
             }
             if !skipped && out.converse.is_none() && out.lines.len() > said {
                 stock = Some(said);
+                acknowledged = stock;
             }
         }
         if out.converse.is_none()
@@ -1815,8 +1829,21 @@ impl<'a> Runner<'a> {
                 out.lines.remove(at);
             }
             self.follow_up(out);
-        } else if story {
+            return;
+        }
+        if story {
             tracing::info!(reason = "rapport_over", question = %node.id, "rapport follow-up not granted");
+        }
+        // The model asked nothing about the story, the program's own
+        // question did: its sentence may word the acknowledgement, as after
+        // any other answer with details.
+        if deferred
+            && out.converse.is_none()
+            && let Some(at) = acknowledged.filter(|&at| at < out.lines.len())
+            && self.bridges(raw)
+        {
+            out.lines[at].reword = true;
+            out.converse = Some("rapport_bridge".into());
         }
     }
 

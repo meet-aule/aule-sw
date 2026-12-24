@@ -539,6 +539,21 @@ async fn a_story_the_program_asks_more_about_gets_its_question_and_not_the_model
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_story_the_program_asks_more_about_may_be_acknowledged_by_the_model(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, deepening).await;
+    let (pupil, _) = start(&app, &child).await;
+    // The worker asks for both. The question is the program's, so the
+    // model's one sentence of the turn is the acknowledgement.
+    let both = json!({"said":"El cuarzo parece un castillo cuando lo giro","rapport_followup":true,
+        "rapport_bridge":true});
+    let story = pupil.says(both).await;
+    assert_eq!(story["converse"], "rapport_bridge", "{story}");
+    assert_eq!(said_in(&story), "neutro | wood?");
+    assert_eq!((&story["lines"][0]["reword"], &story["lines"][1]["reword"]), (&json!(true), &json!(false)));
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn an_answer_to_the_models_question_is_none_to_the_question_not_yet_heard(pool: PgPool) {
     let (app, child) = setup_with(pool, false, talkative).await;
     let (pupil, _) = start(&app, &child).await;
