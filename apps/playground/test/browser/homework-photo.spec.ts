@@ -62,7 +62,8 @@ async function session(page: Page, capture: Capture, resumed = false) {
   await page.goto("./", { waitUntil: "load" });
   await page.locator(".student-go").first().click();
   if (resumed) {
-    await page.locator("#resume").press("Enter");
+    // The button shows with the recovery's answer, and `press` alone does not wait for that.
+    await page.locator("#resume:visible").press("Enter");
   } else {
     await toTheStart(page);
     await page.locator("#join:enabled").waitFor();
