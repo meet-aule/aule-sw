@@ -410,6 +410,89 @@ async fn a_no_that_begins_an_answer_about_something_else_declines_the_challenges
     finish(&pupil).await;
 }
 
+/// `torn`, with the words that leave going on for another day.
+fn another_day(file: &str, doc: &mut Value) {
+    torn(file, doc);
+    if file == "programa.json" {
+        doc["lectores"]["otro_dia"] = json!(["seguir mañana", "otro día"]);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn offered_the_choice_a_yes_for_another_day_closes(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, another_day).await;
+    let (pupil, _) = start(&app, &child).await;
+    let says = |words: &'static str| pupil.says(json!({"said":words}));
+    assert_eq!(said_in(&says("cuarzo, eso me gusta... ¿falta mucho? quiero salir ya").await), "pausa");
+    // Asked, another day is no answer yet: the choice is offered once more.
+    let asked = says("¿puedo seguir mañana?").await;
+    assert_eq!((asked["closed"].clone(), said_in(&asked)), (json!(false), "pausa_otra".to_string()));
+    // Said, its yes is for then: the meeting ends now.
+    let bye = says("sí, quiero seguir mañana nomás").await;
+    assert_eq!(bye["closed"], true, "{bye}");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_skip_said_as_the_last_sentence_of_an_answer_skips_the_question(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, talkative).await;
+    let (pupil, _) = start(&app, &child).await;
+    // Whatever the sentences before it told: the model asks nothing about
+    // them, and the question is not asked again.
+    let skipped =
+        pupil.says(json!({"said":"Nada, solo junto piedras del río. Paso","rapport_followup":true})).await;
+    assert!(skipped["converse"].is_null(), "{skipped}");
+    assert!(said_in(&skipped).starts_with("no_importa") && said_in(&skipped).ends_with("wood?"), "{skipped}");
+    finish(&pupil).await;
+}
+
+/// `talkative`, where an option of the first question is said in words that
+/// elsewhere ask something, and the tutor says back a quartz of either question.
+fn worded(file: &str, doc: &mut Value) {
+    talkative(file, doc);
+    match file {
+        "programa.json" => doc["lectores"]["pregunta"] = json!(["cómo se hace"]),
+        "rapport.json" => {
+            doc["casillas"][0]["valores"][0]["palabras"] = json!(["cuarzo", "ver cómo se hace"]);
+            for slot in 0..2 {
+                doc["casillas"][slot]["valores"][0]["eco"] = lines("quartz!");
+            }
+        }
+        _ => {}
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_words_of_an_option_ask_the_tutor_nothing(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, worded).await;
+    let (pupil, _) = start(&app, &child).await;
+    // "Ver cómo se hace" is the option: read as the answer it is.
+    let option = pupil.says(json!({"said":"ver cómo se hace"})).await;
+    assert_eq!(said_in(&option), "quartz! | wood?");
+    // The same words that are no option of the question ask, as always.
+    let asked = pupil.says(json!({"said":"cómo se hace"})).await;
+    assert!(said_in(&asked).starts_with("curiosidad"), "{asked}");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_models_question_about_a_story_takes_the_place_of_the_line_of_one_value(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, worded).await;
+    let (pupil, _) = start(&app, &child).await;
+    // Its question about the story shows what was heard: one word of it is
+    // not said back first.
+    let story = pupil
+        .says(json!({"said":"El cuarzo parece un castillo cuando lo giro","rapport_followup":true}))
+        .await;
+    assert_eq!((said_in(&story), &story["converse"]), ("cuentame".to_string(), &json!("rapport_followup")));
+    let back = pupil.says(json!({"said":"Brilla mucho con la luz de la ventana"})).await;
+    assert!(said_in(&back).ends_with("wood?"), "{back}");
+    // Where the model asks nothing, the line of the value read is said.
+    let plain = pupil.says(json!({"said":"El cuarzo brilla como un espejo cuando lo giro"})).await;
+    assert!(plain["converse"].is_null() && said_in(&plain).starts_with("quartz!"), "{plain}");
+    finish(&pupil).await;
+}
+
 #[sqlx::test(migrations = false)]
 async fn what_an_answer_tells_beside_a_request_to_leave_is_kept_for_when_the_meeting_goes_on(pool: PgPool) {
     let (app, child) = setup_with(pool, false, leaving).await;
@@ -893,14 +976,39 @@ async fn words_said_before_the_question_was_heard_answer_nothing(pool: PgPool) {
     finish(&pupil).await;
 }
 
+/// `patient`, with a third question in the rapport.
+fn unhurried(file: &str, doc: &mut Value) {
+    patient(file, doc);
+    if file == "rapport.json" {
+        let third = interview("sand");
+        let mut node = third["nodos"][0].clone();
+        node["prioridad"] = json!(3);
+        doc["casillas"].as_array_mut().unwrap().push(third["casillas"][0].clone());
+        doc["nodos"].as_array_mut().unwrap().push(node);
+    }
+}
+
 #[sqlx::test(migrations = false)]
 async fn two_questions_the_student_skips_ease_the_interview(pool: PgPool) {
-    let (app, child) = setup_with(pool, false, patient).await;
+    let (app, child) = setup_with(pool, false, unhurried).await;
     let (pupil, _) = start(&app, &child).await;
     let first = pupil.says(json!({"said":"paso"})).await;
     assert!(!said_in(&first).contains("facil"), "{first}");
     let second = pupil.says(json!({"said":"paso"})).await;
-    assert!(said_in(&second).contains("facil"), "{second}");
+    assert!(said_in(&second).contains("facil") && said_in(&second).ends_with("sand?"), "{second}");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_easier_question_is_promised_only_where_one_follows(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, patient).await;
+    let (pupil, _) = start(&app, &child).await;
+    pupil.says(json!({"said":"paso"})).await;
+    // The second skip is of the rapport's last question: the talk about
+    // their classes comes next, and no easier question was promised.
+    let last = pupil.says(json!({"said":"paso"})).await;
+    assert!(!said_in(&last).contains("facil") && said_in(&last).starts_with("no_importa"), "{last}");
+    assert_eq!(pupil.step().await["stage"], "t1");
     finish(&pupil).await;
 }
 
