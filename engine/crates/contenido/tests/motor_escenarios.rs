@@ -1914,7 +1914,7 @@ fn tar08_la_tarea_del_banco_llega_hasta_el_nivel_de_la_foto() {
         [
             "¡Gracias! Ya vi tu tarea: es de las sumas y restas con el mismo denominador.",
             "¡Eso ya lo sabes hacer! Vamos directo a tu tarea.",
-            "¡Ya tienes el nivel! Ahora hagamos tu Tarea: son 2 ejercicios. Hazlos tú solo; yo reviso cada respuesta y te ayudo si te trabas.",
+            "¡Ya tienes el nivel! Ahora hagamos tu Tarea: son 2 ejercicios. Hazlos por tu cuenta; yo reviso cada respuesta y te ayudo si te trabas.",
         ]
     );
 }
