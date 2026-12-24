@@ -39,7 +39,8 @@ a student's aside with `end_session` as their only tool; they never correct
 the student or explain a fact. A program that has its own line for a curious
 question (`curiosidad`) grants neither; that line is said once in a meeting,
 and what a later question tells is read as an answer. `rapport_followup` asks
-one question grounded in a story the student just told and uses no tools. It sees
+one question grounded in a story the student just told, or in the one thing
+they named in a word or two, and uses no tools. It sees
 the question that story answers, and a reply about something only the prompt's
 examples name, one that asks for a place of the student's, or one that asks
 again what the tutor asked before in the meeting, is not said. The engine

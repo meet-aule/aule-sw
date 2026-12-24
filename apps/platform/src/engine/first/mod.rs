@@ -1521,9 +1521,11 @@ impl<'a> Runner<'a> {
     /// rapport, about a story in their own words with nothing a model must
     /// not read, a few times in a meeting (`dialogue::MAX_FOLLOWUPS`), and a
     /// couple more while the student is ahead of the clock
-    /// (`dialogue::followups_for`). Else why not, for the logs: a reason,
-    /// never what was said.
-    fn may_follow_up(&self, raw: &str) -> Result<(), &'static str> {
+    /// (`dialogue::followups_for`). What the question's own slot read
+    /// (`named`) is worth asking about in a word or two as well ("Playa"):
+    /// a student of few words is not left with the script alone, unless in
+    /// a hurry. Else why not, for the logs: a reason, never what was said.
+    fn may_follow_up(&self, raw: &str, named: bool) -> Result<(), &'static str> {
         let common = &self.program.common;
         let reference = common.reloj[&self.progress.band].rapport.referencia;
         if self.progress.phase != Phase::Rapport {
@@ -1534,7 +1536,7 @@ impl<'a> Runner<'a> {
             Err("spent")
         } else if !common.situaciones.contains_key("cuentame") {
             Err("no_fallback_line")
-        } else if normalizar(raw).split_whitespace().count() < dialogue::STORY_WORDS {
+        } else if (!named || self.dialogue.short) && dialogue::brief(raw) {
             Err("short")
         } else if raw.contains(['?', '¿']) {
             Err("asks")
@@ -1751,7 +1753,9 @@ impl<'a> Runner<'a> {
         } else if !(node.conversa || matches!(key.as_str(), "otro" | "no_claro")) {
             Err("no_story_question")
         } else {
-            self.may_follow_up(raw)
+            // Not in a turn that already answers what they asked ("¿cuánto
+            // falta?"): there the next question follows.
+            self.may_follow_up(raw, !values.is_empty() && !answered)
         };
         // Only a question that invites a story is logged when it is denied.
         if followup
@@ -1941,7 +1945,12 @@ impl<'a> Runner<'a> {
             // The model's question about the story shows it was heard: a
             // stock "thanks for telling me" before it only sounds scripted,
             // and the line of one value says back one word of the story.
-            if let Some(at) = stock.or(echoed).filter(|&at| at < out.lines.len()) {
+            // Of an answer that is the value alone, its line is what was
+            // heard: it stays, said as written.
+            let heard = echoed.filter(|_| dialogue::brief(raw));
+            if let Some(line) = heard.and_then(|at| out.lines.get_mut(at)) {
+                line.reword = false;
+            } else if let Some(at) = stock.or(echoed).filter(|&at| at < out.lines.len()) {
                 out.lines.remove(at);
             }
             self.follow_up(out);

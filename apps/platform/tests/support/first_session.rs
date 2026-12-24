@@ -518,6 +518,54 @@ async fn the_models_question_about_a_story_takes_the_place_of_the_line_of_one_va
     finish(&pupil).await;
 }
 
+/// `patient`, where both questions invite a story and the first value of
+/// each has a line of its own.
+fn few_words(file: &str, doc: &mut Value) {
+    patient(file, doc);
+    if file == "rapport.json" {
+        for at in 0..2 {
+            doc["casillas"][at]["valores"][0]["eco"] = lines("quartz!");
+            doc["nodos"][at]["conversa"] = json!(true);
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_value_named_in_a_word_gets_the_models_question_after_its_line(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, few_words).await;
+    let (pupil, _) = start(&app, &child).await;
+    let say = |words: &str| json!({"said":words,"rapport_followup":true});
+    // The value alone: its line says what was heard, as written, and the
+    // model asks about it before the next question.
+    let named = pupil.says(say("Cuarzo")).await;
+    assert_eq!(
+        (said_in(&named), &named["converse"]),
+        ("quartz! | cuentame".to_string(), &json!("rapport_followup"))
+    );
+    assert_eq!((&named["lines"][0]["reword"], &named["lines"][1]["reword"]), (&json!(false), &json!(true)));
+    let back = pupil.says(say("Brilla mucho con la luz de la ventana")).await;
+    assert!(back["converse"].is_null() && said_in(&back).ends_with("wood?"), "{back}");
+    // A word that names no value tells nothing to ask about.
+    let unread = pupil.says(say("piedritas")).await;
+    assert!(unread["converse"].is_null(), "{unread}");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn beside_a_question_or_in_a_hurry_a_value_named_in_a_word_gets_the_next_question(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, few_words).await;
+    let (pupil, _) = start(&app, &child).await;
+    let say = |words: &str| json!({"said":words,"rapport_followup":true});
+    // The turn answers what they asked: the next question follows.
+    let asked = pupil.says(say("Cuarzo. ¿Cuánto falta?")).await;
+    assert!(asked["converse"].is_null() && said_in(&asked).ends_with("wood?"), "{asked}");
+    // Asked again, the interviews are cut short: no question is added to them.
+    assert!(said_in(&pupil.says(say("¿Cuántas preguntas son?")).await).starts_with("empezar_ya"));
+    let named = pupil.says(say("Cuarzo")).await;
+    assert!(named["converse"].is_null() && said_in(&named).starts_with("quartz!"), "{named}");
+    finish(&pupil).await;
+}
+
 #[sqlx::test(migrations = false)]
 async fn what_an_answer_tells_beside_a_request_to_leave_is_kept_for_when_the_meeting_goes_on(pool: PgPool) {
     let (app, child) = setup_with(pool, false, leaving).await;
