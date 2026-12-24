@@ -371,6 +371,18 @@ async fn offered_the_choice_a_no_beside_a_wish_to_go_on_is_asked_once_more(pool:
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_no_se_to_a_question_the_meeting_needs_is_asked_once_more_in_easier_words(pool: PgPool) {
+    let (app, child) = setup(pool, false).await;
+    let (pupil, _) = start(&app, &child).await;
+    // Options to choose from, after a line that takes the weight off.
+    assert_eq!(said_in(&pupil.says(json!({"said":"no sé"})).await), "no_importa | Retry?");
+    // A second one skips it.
+    let skipped = said_in(&pupil.says(json!({"said":"no sé"})).await);
+    assert!(!skipped.contains("Retry?"), "{skipped}");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn offered_the_choice_a_no_that_begins_an_answer_about_something_else_closes(pool: PgPool) {
     let (app, child) = setup_with(pool, false, leaving).await;
     let (pupil, _) = start(&app, &child).await;
@@ -1232,7 +1244,8 @@ async fn what_an_answer_tells_beside_a_question_is_heard_though_no_word_reads_it
     // So does a question about the tutor.
     let back = said_in(&says("Me gusta pescar en el río, ¿y tú tienes mascota?").await);
     assert_eq!(back, "sobre_aule | rapport_a_t1 | tile?");
-    // "No sé" beside a why skips the question, once the why is answered.
+    // "No sé" beside a why: once the why is answered, the question is not asked
+    // again as it was.
     let skipped = said_in(&says("no sé, ¿por qué me preguntas eso?").await);
     assert!(skipped.starts_with("por_que | no_importa") && !skipped.contains("tile?"), "{skipped}");
     finish(&pupil).await;

@@ -1717,7 +1717,12 @@ impl<'a> Runner<'a> {
             self.follow_up(out);
             return;
         }
-        if key == "no_claro"
+        // A "no sé" to a question the meeting needs is asked once more in
+        // its easier words, as an answer that was not understood is, after a
+        // line that takes the weight off: with options to choose from, a
+        // quiet student often answers. A "paso" skips it, as anywhere.
+        let unsure = key == "no_sabe" && slot.requerida && !unheard;
+        if (key == "no_claro" || unsure)
             && !self.dialogue.retry
             && self.dialogue.repeats == 0
             && node.repregunta.is_some()
@@ -1725,6 +1730,9 @@ impl<'a> Runner<'a> {
         {
             if let Some(lines) = passing {
                 out.lines.push(self.line(lines));
+            }
+            if unsure {
+                out.lines.push(self.line(&common.acuses["no_importa"]));
             }
             self.dialogue.retry = true;
             self.dialogue.repeats += 1;
