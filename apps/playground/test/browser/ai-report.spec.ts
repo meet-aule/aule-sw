@@ -36,9 +36,9 @@ async function summaries(page: Page, language = "es") {
       json: {
         practice: { revisit: [] },
         sessions: [
-          { day: "2026-01-10", summary: "Practicó fracciones con dibujos y resolvió tres ejercicios.", next: "Comparar fracciones con distinto denominador.", session_id: SESSION },
+          { day: "2026-01-10T15:00:00Z", summary: "Practicó fracciones con dibujos y resolvió tres ejercicios.", next: "Comparar fracciones con distinto denominador.", session_id: SESSION },
           // As a server from before the summaries named their session sends it.
-          { day: "2026-01-08", summary: "Repasó sumas hasta 20.", next: "" },
+          { day: "2026-01-08T15:00:00Z", summary: "Repasó sumas hasta 20.", next: "" },
         ],
       },
     }),

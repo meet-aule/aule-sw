@@ -6,7 +6,7 @@ test("summaries show the family's review as plain text and forget it when the fa
   await page.route("**/api/student/sessions", route => route.fulfill({ json: { sessions: [] } }));
   await page.route("**/api/session/recovery", route => route.fulfill({ json: { available: false } }));
   await page.route("**/api/student/known", route => route.fulfill({ json: {
-    practice: { revisit: [sample] }, sessions: [{ day: "2026-01-10", summary: sample, next: "Example" }],
+    practice: { revisit: [sample] }, sessions: [{ day: "2026-01-10T15:00:00Z", summary: sample, next: "Example" }],
   } }));
   await page.goto("./");
   await page.locator(".student-summaries").click();
@@ -18,13 +18,29 @@ test("summaries show the family's review as plain text and forget it when the fa
   await expect(page.locator("#summary-list li")).toHaveCount(0);
 });
 
+// What a family in Lima studies at night is written the next day in UTC.
+test.describe("in Lima", () => {
+  test.use({ timezoneId: "America/Lima" });
+  test("a summary has the date of the family's own day", async ({ page }) => {
+    await page.route("**/api/account", route => route.fulfill({ json: { signed_in: true, students: [{ id: "synthetic", name: "Demo" }] } }));
+    await page.route("**/api/student/sessions", route => route.fulfill({ json: { sessions: [] } }));
+    await page.route("**/api/session/recovery", route => route.fulfill({ json: { available: false } }));
+    await page.route("**/api/student/known", route => route.fulfill({ json: {
+      practice: {}, sessions: [{ day: "2026-01-11T03:05:00Z", summary: "Comparó fracciones.", next: "" }],
+    } }));
+    await page.goto("./");
+    await page.locator(".student-summaries").click();
+    await expect(page.locator("#summary-list h3")).toHaveText("10 de enero de 2026");
+  });
+});
+
 // #597: inserting a new summary must not move an open report to another session.
 test("a new summary appears automatically and leaves an earlier report open", async ({ page }) => {
   await page.route("**/api/account", route => route.fulfill({ json: { signed_in: true, students: [{ id: "synthetic", name: "Demo" }] } }));
   await page.route("**/api/student/sessions", route => route.fulfill({ json: { sessions: [] } }));
   await page.route("**/api/session/recovery", route => route.fulfill({ json: { available: false } }));
-  const previous = { day: "2026-01-10", summary: "Comparó fracciones.", session_id: "earlier" };
-  const newest = { day: "2026-01-11", summary: "Sumó medios y cuartos.", session_id: "latest" };
+  const previous = { day: "2026-01-10T15:00:00Z", summary: "Comparó fracciones.", session_id: "earlier" };
+  const newest = { day: "2026-01-11T15:00:00Z", summary: "Sumó medios y cuartos.", session_id: "latest" };
   const release = Promise.withResolvers<void>();
   let reads = 0;
   await page.route("**/api/student/known", async route => {

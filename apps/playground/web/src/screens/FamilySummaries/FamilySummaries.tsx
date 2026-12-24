@@ -54,7 +54,7 @@ export function FamilySummaries() {
           ))}
           <ul className={styles.reviewList} id="summary-list" aria-label={t("summary.summary_list")} data-i18n-attr="aria-label:summary.summary_list">
             {state.sessions.map((session, i) => {
-              const date = new Date(`${session.day}T12:00:00`);
+              const date = new Date(session.day);
               const when = Number.isNaN(date.getTime()) ? t("summary.summary")
                 : date.toLocaleDateString(localeOf(language), { day: "numeric", month: "long", year: "numeric" });
               return (

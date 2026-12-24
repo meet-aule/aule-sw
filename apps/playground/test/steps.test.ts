@@ -1,9 +1,11 @@
 // The rules the page follows between the Figma's screens (web/src/steps.ts).
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
 import {
   DATED,
+  FIRST_PLAN,
   KINDS,
   REVIEW,
   SCREENS,
@@ -16,6 +18,7 @@ import {
   maskEmail,
   objectiveFor,
   planLine,
+  planName,
   progressAt,
   sessionZero,
   tierWords,
@@ -271,6 +274,14 @@ test("the plan line of a tier without a weekly cap counts minutes, never closes 
     text: "El plan Aule hasta el 20 de diciembre.",
     open: true,
   });
+});
+
+test("the platform's first plan is named in the family's language, and any other as the team wrote it", async () => {
+  assert.equal(planName(FIRST_PLAN, "es"), "Plan mensual");
+  assert.equal(planName(FIRST_PLAN, "en"), "Monthly plan");
+  assert.equal(planName("Diez horas", "en"), "Diez horas");
+  const plans = await readFile(new URL("../../platform/src/plans.rs", import.meta.url), "utf8");
+  assert.equal(plans.match(/pub fn before_tiers\(\) -> Self \{.*?name: "([^"]+)"/s)?.[1], FIRST_PLAN);
 });
 
 test("tier labels and renewal consent use the quoted terms in both languages", () => {

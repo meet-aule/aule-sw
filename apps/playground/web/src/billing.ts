@@ -3,7 +3,7 @@ import type { Billing, SaleTier } from "./api.ts";
 import { $, call } from "./students.ts";
 import { current, getAccount, onAccount, onHide, onShow, setAccount } from "./screens.ts";
 import { language, locale, onLanguage, t } from "./i18n.ts";
-import { planLine, tierWords } from "./steps.ts";
+import { planLine, planName, tierWords } from "./steps.ts";
 import { openedFromApp } from "./in-app.ts";
 
 const panel = $("billing-panel");
@@ -60,7 +60,7 @@ function planCard(tier: SaleTier) {
   radio.value = tier.id ?? "";
   radio.checked = tier === selectedTier;
   const { price, includes } = tierWords(tier, language());
-  card.querySelector(".billing-name")!.textContent = tier.name;
+  card.querySelector(".billing-name")!.textContent = planName(tier.name, language());
   card.querySelector("b")!.textContent = `S/${price}`;
   card.querySelector("small")!.textContent = t("billing.per_month");
   card.querySelector(".billing-includes")!.textContent = includes;
