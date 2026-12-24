@@ -804,6 +804,7 @@ impl<'a> Runner<'a> {
         // disclosure, nor near what the family asked to be careful with. Told
         // to name a detail of them, it names that one ("¡y tu abuela…!").
         self.dialogue.bridge &= !dialogue::sensitive(raw, common) && !self.near_family_care(raw);
+        self.dialogue.asks = raw.contains(['?', '¿']);
         // A request to repeat or a why inside a longer answer is part of what
         // it tells ("…me ayuda más que intentarlo otra vez", "para que…"),
         // unless the answer asks it ("¿por qué me preguntas eso?").
@@ -1524,7 +1525,8 @@ impl<'a> Runner<'a> {
     /// (`dialogue::followups_for`). What the question's own slot read
     /// (`named`) is worth asking about in a word or two as well ("Playa"):
     /// a student of few words is not left with the script alone, unless in
-    /// a hurry. Else why not, for the logs: a reason, never what was said.
+    /// a hurry or asking something in the same turn. Else why not, for the
+    /// logs: a reason, never what was said.
     fn may_follow_up(&self, raw: &str, named: bool) -> Result<(), &'static str> {
         let common = &self.program.common;
         let reference = common.reloj[&self.progress.band].rapport.referencia;
@@ -1536,7 +1538,7 @@ impl<'a> Runner<'a> {
             Err("spent")
         } else if !common.situaciones.contains_key("cuentame") {
             Err("no_fallback_line")
-        } else if (!named || self.dialogue.short) && dialogue::brief(raw) {
+        } else if (!named || self.dialogue.short || self.dialogue.asks) && dialogue::brief(raw) {
             Err("short")
         } else if raw.contains(['?', '¿']) {
             Err("asks")
@@ -1753,8 +1755,8 @@ impl<'a> Runner<'a> {
         } else if !(node.conversa || matches!(key.as_str(), "otro" | "no_claro")) {
             Err("no_story_question")
         } else {
-            // Not in a turn that already answers what they asked ("¿cuánto
-            // falta?"): there the next question follows.
+            // Not in a turn that already answers what they asked ("cuánto
+            // falta"): there the next question follows.
             self.may_follow_up(raw, !values.is_empty() && !answered)
         };
         // Only a question that invites a story is logged when it is denied.

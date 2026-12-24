@@ -105,6 +105,11 @@ pub(super) struct Dialogue {
     /// place of the program's acknowledgement (`rapport_bridge`): this turn only.
     #[serde(skip)]
     pub bridge: bool,
+    /// This turn's words ask something ("El cuarzo, ¿qué es un volcán?"):
+    /// what they tell beside it is read without the question, and is no
+    /// value named alone for the model to ask about. This turn only.
+    #[serde(skip)]
+    pub asks: bool,
     /// Sentences the model said in place of an acknowledgement: at most
     /// `MAX_BRIDGES` in the rapport, and `MAX_T1_BRIDGES` more in the T1.
     #[serde(default)]
