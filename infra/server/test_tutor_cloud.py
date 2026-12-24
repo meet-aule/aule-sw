@@ -226,7 +226,13 @@ class TutorCloudTests(unittest.TestCase):
         self.assertIn("apps/agent/src/aule_agent/worker.py", files)
         self.assertNotIn("apps/agent/tests/test_worker.py", files)
         self.assertTrue(files["Dockerfile"].startswith((AGENT / "Dockerfile").read_text()))
-        last = files["Dockerfile"].splitlines()[-1]
+        copied, read, last = files["Dockerfile"].splitlines()[-3:]
+        # COPY gives the folders it makes the file's mode, and the tutor is not root: it has to be
+        # let into them, and the build has to fail when it cannot read the maps.
+        mode = re.fullmatch(r"COPY --chmod=(\d+) maps\.json /app/content/maps/maps\.json", copied)
+        self.assertIsNotNone(mode, copied)
+        self.assertEqual(int(mode[1], 8) & 0o055, 0o055)
+        self.assertEqual(read, "RUN AULE_CONTENT_DIR=/app/content python -c 'from aule_agent import visuals; assert visuals.maps()'")
         for given in (f"AULE_COMMIT={self.commit}", "AULE_AGENT_NAME=aule-tutor-cloud", "AULE_CONTENT_DIR=/app/content"):
             self.assertIn(given, last)
 
