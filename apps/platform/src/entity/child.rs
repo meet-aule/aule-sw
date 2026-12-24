@@ -47,6 +47,7 @@ pub struct Model {
     /// What the family told Aule, in their own words: how the child is, what
     /// they hope for and what to be careful with. Read by the family and told
     /// to the tutor; no part of the child's profile (`families::FamilyWords`).
+    /// A first meeting asks nothing near the last (`engine::first`).
     #[sea_orm(column_type = "Text")]
     pub family_about: Option<String>,
     #[sea_orm(column_type = "Text")]

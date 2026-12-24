@@ -27,6 +27,7 @@ impl Program {
                             progress: Progress::new(self, grade, Some(age), 401, form),
                             dialogue: Dialogue::default(),
                             name: "",
+                            family_care: None,
                             now: crate::when::now(),
                             elapsed: 0,
                         };
@@ -52,6 +53,7 @@ impl Program {
                         progress,
                         dialogue: Dialogue::default(),
                         name: "",
+                        family_care: None,
                         now: crate::when::now(),
                         elapsed: 0,
                     };
