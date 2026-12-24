@@ -685,13 +685,14 @@ async fn what_the_family_asked_to_be_careful_with_is_heard_and_never_asked_about
     assert!(said_in(&opening).ends_with("¿Tienes mascota?"));
     pupil.says(json!({"said":"cuarzo"})).await;
     let say = |words: &str| json!({"said":words,"rapport_followup":true,"rapport_bridge":true});
-    // It answers nothing asked: thanked for, in the model's words when it
-    // has them, and the question is asked again. The model asks nothing.
+    // It answers nothing asked: thanked for in the program's words, and the
+    // question is asked again. The model asks nothing and says nothing of it.
     let near = pupil.says(say("Junto piedras bonitas para mi abuela cuando salimos")).await;
-    assert_eq!((said_in(&near), &near["converse"]), ("otro | Retry?".into(), &json!("rapport_bridge")));
+    assert_eq!((said_in(&near), &near["converse"]), ("otro | Retry?".into(), &Value::Null));
+    assert!(near["lines"].as_array().unwrap().iter().all(|line| line["reword"] == false), "{near}");
     // So it is beside an answer, also of someone else in the family.
     let beside = pupil.says(say("El cuarzo que me regaló mi hermana parece un castillo")).await;
-    assert_eq!((said_in(&beside), &beside["converse"]), ("otro | wood?".into(), &json!("rapport_bridge")));
+    assert_eq!((said_in(&beside), &beside["converse"]), ("otro | wood?".into(), &Value::Null));
     finish(&pupil).await;
 }
 
