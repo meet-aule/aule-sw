@@ -1046,8 +1046,12 @@ impl Common {
     }
 
     /// Whether an answer of the interviews asks the tutor something by its
-    /// words alone: as `inquires`, without what a "no sé" says is not known.
-    /// "No sé cómo se hace" asks nothing, though "cómo se hace" asks.
+    /// words alone: as `inquires`, without what a "no sé" says is not known,
+    /// and only where a clause opens: the answer, a sentence, or what
+    /// follows a "pero", past a courtesy. "No sé cómo se hace" asks nothing,
+    /// nor do "prefiero que me enseñen cómo se hace" and "Canela, que es la
+    /// más juguetona", though "cómo se hace" asks. `text` is `readable`: its
+    /// marks tell where a sentence ends.
     pub fn wonders(&self, text: &str) -> bool {
         let mut text = format!(" {text} ");
         for admits in self.readers("no_sabe") {
@@ -1055,7 +1059,16 @@ impl Common {
                 text = text.replace(&format!(" {} {} ", normalizar(admits), normalizar(asks)), " | ");
             }
         }
-        self.inquires(text.trim())
+        for gives in self.readers("da_respuesta") {
+            text = text.replace(&format!(" {} ", normalizar(gives)), " | ");
+        }
+        let words: Vec<&str> = text.split_whitespace().collect();
+        (0..words.len()).any(|at| {
+            let before =
+                words[..at].iter().rev().find(|word| **word != "," && !self.has_word(word, "cortesia"));
+            before.is_none_or(|word| *word == "." || self.has_word(word, "contraste"))
+                && self.begins(&words[at..], "pregunta")
+        })
     }
 
     /// The answer a student gives after telling something else, by the last of
@@ -2561,7 +2574,17 @@ mod tests {
         assert!(common.inquires(admitted) && !common.wonders(admitted));
         assert!(!common.wonders("ni idea que es") && !common.wonders("me gusta el futbol"));
         // The same words ask without the "no sé", or apart from it.
+        common.lectores.insert("contraste".into(), vec!["pero".into()]);
         assert!(common.wonders("como se hace eso") && common.wonders("no se pero que es un volcan"));
+        // They ask where a clause opens, past a courtesy, and nowhere else.
+        assert!(common.wonders("me gusta . bueno , que es un volcan"));
+        for tells in [
+            "prefiero que me ensenen como se hace",
+            "con canela , que es la mas juguetona",
+            "supongo que es eso",
+        ] {
+            assert!(!common.wonders(tells), "{tells}");
+        }
     }
 
     #[test]

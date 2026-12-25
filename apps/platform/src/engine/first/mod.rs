@@ -1114,9 +1114,10 @@ impl<'a> Runner<'a> {
         // What a "no sé" says is not known asks nothing ("no sé cómo se hace"),
         // nor do the words of an option of the question asked: "ver cómo se
         // hace" answers what helps most.
+        let spoken = dialogue::readable(raw);
         let wonders = match self.node().and_then(|node| self.program.slot(&node.llena)) {
-            Some(slot) => common.wonders(&slot.without_values(&text)),
-            None => common.wonders(&text),
+            Some(slot) => common.wonders(&slot.without_values(&spoken)),
+            None => common.wonders(&spoken),
         };
         let asks = marked || wonders;
         // A question to the tutor, not a tag said on the way ("¿sabes?").
@@ -1146,11 +1147,12 @@ impl<'a> Runner<'a> {
         }
         // Small talk already answered is not answered again when the answer
         // tells something too.
-        let to_tutor = to_tutor.filter(|reply| {
-            !(reply.una_vez
+        let answered = to_tutor.is_some_and(|reply| {
+            reply.una_vez
                 && self.dialogue.small_talk
-                && dialogue::statement(&screened).chars().any(char::is_alphanumeric))
+                && dialogue::statement(&screened).chars().any(char::is_alphanumeric)
         });
+        let to_tutor = to_tutor.filter(|_| !answered);
         if to_tutor.is_some_and(|reply| reply.una_vez) {
             self.dialogue.small_talk = true;
         }
@@ -1266,6 +1268,9 @@ impl<'a> Runner<'a> {
                 }
                 self.leave(&mut out);
             }
+            // Small talk asked once more beside what the answer tells is no
+            // curious question: what it tells is heard.
+            None if answered && !naming => self.hear(&mut out, &told, followup),
             None if questioning && !naming => {
                 if let Some(lines) = common.situaciones.get("curiosidad") {
                     let told = told.chars().any(char::is_alphanumeric).then_some(told);
