@@ -1926,6 +1926,57 @@ async fn what_is_told_of_the_classes_while_getting_to_know_each_other_is_not_ask
     finish(&pupil).await;
 }
 
+/// `hard_in_passing`, where a word may grade what is hard and the program has
+/// a courtesy.
+fn hard_past_fillers(file: &str, doc: &mut Value) {
+    hard_in_passing(file, doc);
+    match file {
+        "programa.json" => doc["lectores"]["cortesia"] = json!(["profe"]),
+        "t1.json" => {
+            doc["casillas"].as_array_mut().unwrap().last_mut().unwrap()["relleno"] = json!(["un poquito"])
+        }
+        _ => {}
+    }
+}
+
+const HARD_KEPT: &str =
+    "select count(*) from session_engine_inputs where input->'slots'->'hard' = '[\"fern\"]'::jsonb";
+
+#[sqlx::test(migrations = false)]
+async fn what_is_told_in_passing_is_read_past_a_word_that_only_grades_it(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, hard_past_fillers).await;
+    let (pupil, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("stone?"), "{opening}");
+    let said =
+        said_in(&pupil.says(json!({"said":"cuarzo, y me cuesta un poquito, profe, el helecho"})).await);
+    assert!(said.ends_with("tile?") && !said.contains("hard?"), "{said}");
+    assert_eq!(app.count(HARD_KEPT).await, 1);
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_is_told_in_passing_is_not_read_past_the_end_of_a_sentence(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, hard_past_fillers).await;
+    let (pupil, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("stone?"), "{opening}");
+    let said =
+        said_in(&pupil.says(json!({"said":"cuarzo. Me cuesta un poquito. El helecho me gusta"})).await);
+    assert!(said.ends_with("tile?"), "{said}");
+    assert_eq!(app.count(HARD_KEPT).await, 0);
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_slot_with_no_such_words_is_told_in_passing_only_in_full(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, hard_in_passing).await;
+    let (pupil, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("stone?"), "{opening}");
+    let said = said_in(&pupil.says(json!({"said":"cuarzo, y me cuesta un poquito el helecho"})).await);
+    assert!(said.ends_with("tile?"), "{said}");
+    assert_eq!(app.count(HARD_KEPT).await, 0);
+    finish(&pupil).await;
+}
+
 /// `pet_play`, where the pet told of in passing is asked about at once: its
 /// kind names the question of its name, and its name the question that names it.
 fn pet_thread(file: &str, doc: &mut Value) {
