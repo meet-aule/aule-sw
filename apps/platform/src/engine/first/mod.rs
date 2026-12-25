@@ -1587,12 +1587,14 @@ impl<'a> Runner<'a> {
     /// the model's question is late or not one to say. A story is asked to
     /// go on (`cuentame`). Of a value `named` alone there is no more to
     /// tell: a program may have a line that asks about it (`cuentame_breve`).
-    fn follow_up(&mut self, out: &mut Turn, named: bool) {
+    /// The question just answered may have `its` own line, which asks about
+    /// its subject (`Node::cuentame`): it goes before both.
+    fn follow_up(&mut self, out: &mut Turn, named: bool, its: Option<&Lines>) {
         self.dialogue.followups += 1;
         self.dialogue.following_up = true;
         let lines = &self.program.common.situaciones;
-        let own = lines.get("cuentame_breve").filter(|_| named).unwrap_or(&lines["cuentame"]);
-        let mut fallback = self.line(own);
+        let common = lines.get("cuentame_breve").filter(|_| named).unwrap_or(&lines["cuentame"]);
+        let mut fallback = self.line(its.unwrap_or(common));
         fallback.reword = true;
         out.lines.push(fallback);
         out.converse = Some("rapport_followup".into());
@@ -1817,7 +1819,7 @@ impl<'a> Runner<'a> {
                 out.lines.push(self.line(lines));
             }
             self.dialogue.retry = true;
-            self.follow_up(out, false);
+            self.follow_up(out, false, None);
             return;
         }
         // A "no sé" to a question the meeting needs is asked once more in
@@ -1975,7 +1977,7 @@ impl<'a> Runner<'a> {
             } else if let Some(at) = stock.or(echoed).filter(|&at| at < out.lines.len()) {
                 out.lines.remove(at);
             }
-            self.follow_up(out, named);
+            self.follow_up(out, named, node.cuentame.as_ref());
             return;
         }
         if story {

@@ -602,6 +602,28 @@ async fn the_line_after_each_answer_to_the_models_question_is_not_the_same_words
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_question_with_its_own_follow_up_says_it_in_place_of_the_common_one(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, |file, doc| {
+        few_words(file, doc);
+        if file == "rapport.json" {
+            doc["nodos"][0]["cuentame"] = lines("its own?");
+        }
+    })
+    .await;
+    let (pupil, _) = start(&app, &child).await;
+    let say = |words: &str| json!({"said":words,"rapport_followup":true});
+    // The fallback of the model's question is the line that asks about this
+    // question's subject, not the program's common one.
+    let named = pupil.says(say("Cuarzo")).await;
+    assert_eq!(
+        (said_in(&named), &named["converse"]),
+        ("quartz! | its own?".to_string(), &json!("rapport_followup"))
+    );
+    assert_eq!(named["lines"][1]["reword"], true);
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_story_is_asked_to_go_on_where_a_value_named_alone_has_its_own_line(pool: PgPool) {
     let (app, child) = setup_with(pool, false, few_words).await;
     let (pupil, _) = start(&app, &child).await;
