@@ -1752,7 +1752,9 @@ impl<'a> Runner<'a> {
         };
         // A story the student tells in their own words: the model may ask
         // about it before the next question (`follow_up`).
-        let denied = if intent.is_some() {
+        // Nor is a skip: "Paso" typed where it is an option on the screen is
+        // read as that option, with no intent beside it.
+        let denied = if intent.is_some() || matches!(key.as_str(), "paso" | "no_sabe") {
             Err("intent")
         } else if slot.tipo == Kind::Nombre || slot.permission() {
             Err("slot")

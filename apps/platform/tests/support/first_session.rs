@@ -556,6 +556,23 @@ async fn a_value_named_in_a_word_gets_the_models_question_after_its_line(pool: P
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_skip_typed_as_the_option_on_the_screen_gets_the_next_question(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, |file, doc| {
+        few_words(file, doc);
+        if file == "rapport.json" {
+            let skip = json!({"texto":"Paso","valor":"paso"});
+            doc["nodos"][0]["opciones"]["6_17"].as_array_mut().unwrap().push(skip);
+        }
+    })
+    .await;
+    let (pupil, _) = start(&app, &child).await;
+    // Read as the option it is, it names nothing to ask about.
+    let skipped = pupil.says(json!({"said":"Paso","rapport_followup":true})).await;
+    assert_eq!((said_in(&skipped), &skipped["converse"]), ("no_importa | wood?".to_string(), &json!(null)));
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_story_is_asked_to_go_on_where_a_value_named_alone_has_its_own_line(pool: PgPool) {
     let (app, child) = setup_with(pool, false, few_words).await;
     let (pupil, _) = start(&app, &child).await;
