@@ -176,6 +176,12 @@ impl<'a> Runner<'a> {
     }
 
     fn line(&self, lines: &Lines) -> Line {
+        self.variant(lines, self.dialogue.revision as usize)
+    }
+
+    /// The variant of a line that a count picks: of turns (`line`), or of
+    /// times its like was said.
+    fn variant(&self, lines: &Lines, at: usize) -> Line {
         let interest =
             self.program.slot("intereses").and_then(|s| self.dialogue.spoken(s).into_iter().next());
         let mut variants = Vec::new();
@@ -215,7 +221,7 @@ impl<'a> Runner<'a> {
         let most = variants.iter().map(|(told, _)| *told).max().unwrap_or_default();
         let mut variants: Vec<Line> =
             variants.into_iter().filter(|(told, _)| *told == most).map(|(_, line)| line).collect();
-        variants.swap_remove(self.dialogue.revision as usize % variants.len())
+        variants.swap_remove(at % variants.len())
     }
 
     fn question(&self) -> Option<Line> {
@@ -1631,10 +1637,16 @@ impl<'a> Runner<'a> {
             .and_then(|v| v.eco.as_ref())
             .filter(|_| thanks.is_none());
         if learned.is_some() || !replied {
-            let ack = learned
-                .or(thanks)
-                .unwrap_or_else(|| common.acuses.get("seguimiento").unwrap_or(&common.acuses["neutro"]));
-            let ack = self.line(ack);
+            let ack = match learned.or(thanks) {
+                Some(lines) => self.line(lines),
+                // Each answer to a question of the model's comes as many
+                // turns after the last: picked by the turn, this line would
+                // be the same words every time. Its variants are said in turn.
+                None => self.variant(
+                    common.acuses.get("seguimiento").unwrap_or(&common.acuses["neutro"]),
+                    usize::from(self.dialogue.followups),
+                ),
+            };
             self.acknowledge(out, ack, raw);
         }
         // A question the student could not answer before is not asked a third time.
