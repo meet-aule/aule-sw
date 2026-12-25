@@ -1606,6 +1606,25 @@ async fn what_an_answer_tells_beside_a_question_is_heard_though_no_word_reads_it
     finish(&pupil).await;
 }
 
+#[sqlx::test(migrations = false)]
+async fn a_question_not_understood_is_asked_in_other_words_whatever_else_the_answer_asks(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, talkative).await;
+    let (pupil, _) = start(&app, &child).await;
+    let says = |words: &'static str| pupil.says(json!({"said":words}));
+    // Asked to repeat by a student who did not understand: the same words
+    // again would not be understood either.
+    assert_eq!(said_in(&says("No entiendo. ¿Otra vez?").await), "Stone, in other words?");
+    says("Cuarzo").await;
+    // Nor is another question beside it a curious one. This question has no
+    // other words: it is asked again.
+    let asked = said_in(&says("Mmm, no entiendo eso. ¿Y la luna es una estrella?").await);
+    assert!(!asked.contains("curiosidad") && asked.ends_with("wood?"), "{asked}");
+    // An answer told beside a question is still the answer.
+    let told = said_in(&says("La mica, ¿y la luna es una estrella?").await);
+    assert!(!told.contains("wood?"), "{told}");
+    finish(&pupil).await;
+}
+
 /// `talkative`, with the words that ask what something is.
 fn asking_what_it_is(file: &str, doc: &mut Value) {
     talkative(file, doc);

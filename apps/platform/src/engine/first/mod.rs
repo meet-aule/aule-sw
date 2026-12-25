@@ -1230,6 +1230,18 @@ impl<'a> Runner<'a> {
                 out.lines.push(self.line(&common.situaciones["tarea_propia"]));
                 self.again(&mut out);
             }
+            // "No entendí la pregunta, ¿me repites?", "no entiendo… ¿ya
+            // empezamos?": an answer that says the question was not
+            // understood, and tells no answer to it, gets the question in
+            // other words, whatever else it asks: the same words again would
+            // not be understood either, and it is no curious question.
+            Some("repite") | None
+                if !naming
+                    && (intent.is_some() || questioning)
+                    && common.recognizes(&normalizar(&told), "aclarar") =>
+            {
+                self.clarify(&mut out)
+            }
             Some("repite") => {
                 self.dialogue.remember_signal(&text, "repite");
                 out.lines.push(self.line(&common.situaciones["repite"]));
