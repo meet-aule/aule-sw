@@ -602,6 +602,24 @@ async fn the_line_after_each_answer_to_the_models_question_is_not_the_same_words
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_count_in_an_answer_is_read_and_a_number_that_could_identify_is_not(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, talkative).await;
+    let (pupil, _) = start(&app, &child).await;
+    let say = |words: &str| json!({"said":words,"rapport_bridge":true});
+    // A count: the answer is read whole, and the model may say a sentence
+    // about it.
+    let counted = pupil.says(say("tengo 200 de cuarzo en una caja")).await;
+    assert_eq!(
+        (said_in(&counted), &counted["converse"]),
+        ("neutro | wood?".to_string(), &json!("rapport_bridge"))
+    );
+    // A telephone: its clause is passed over, and the model is given nothing.
+    let numbered = pupil.says(say("mica, mi número es 987 654 321")).await;
+    assert!(numbered["converse"].is_null() && said_in(&numbered).starts_with("neutro"), "{numbered}");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_story_is_asked_to_go_on_where_a_value_named_alone_has_its_own_line(pool: PgPool) {
     let (app, child) = setup_with(pool, false, few_words).await;
     let (pupil, _) = start(&app, &child).await;

@@ -525,8 +525,31 @@ pub(super) fn sensitive(raw: &str, common: &Common) -> bool {
     };
     raw.contains('@')
         || raw.split_whitespace().any(addresses)
-        || raw.chars().any(char::is_numeric)
+        || identifying_number(raw)
         || common.has_word(&normalizar(raw), "sensible")
+}
+
+/// The fewest digits of a number that could identify someone: a telephone,
+/// a document, a date written in figures.
+const IDENTIFYING_DIGITS: usize = 5;
+
+/// Whether `raw` has a number of `IDENTIFYING_DIGITS` or more. Digits a
+/// space, a dash, a dot or a slash apart are one number ("987 654 321",
+/// "12/05/2015"): told in groups, it is as long. A count ("200 piezas", "3
+/// vueltas") is none.
+fn identifying_number(raw: &str) -> bool {
+    let mut digits = 0;
+    for c in raw.chars() {
+        if c.is_numeric() {
+            digits += 1;
+            if digits >= IDENTIFYING_DIGITS {
+                return true;
+            }
+        } else if !matches!(c, ' ' | '-' | '.' | '/') {
+            digits = 0;
+        }
+    }
+    false
 }
 
 /// Whether what someone says, the student or the program, comes near what the
@@ -2428,6 +2451,14 @@ mod tests {
             assert!(!sensitive(said, &common), "{said}");
         }
         assert!(sensitive("jaja :correo:ana", &common) && sensitive("a las 12:30", &common));
+        // A count is no disclosure; a number long enough to be a telephone,
+        // a document or a date is, also told in groups.
+        for said in ["mi lego tiene 200 piezas", "le doy 3 vueltas, o 4", "vi el capítulo 9 en 2024"] {
+            assert!(!sensitive(said, &common), "{said}");
+        }
+        for said in ["es el 987 654 321", "nací el 12/05/2015", "mi código es 15001", "1 2 3 4 5"] {
+            assert!(sensitive(said, &common), "{said}");
+        }
         // What follows a name is dropped with what it discloses.
         let (told, name) = screened("mi perro se llama Bobby y vivo en la calle Lima", Some(&pets), &common);
         assert_eq!((told.as_str(), name.as_deref()), ("mi perro", Some("Bobby")));
