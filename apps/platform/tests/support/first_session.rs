@@ -1940,43 +1940,51 @@ fn hard_past_fillers(file: &str, doc: &mut Value) {
     }
 }
 
-/// How many answers kept the fern as what is hard, once `said` answered the
-/// first question.
-async fn hard_kept(pool: PgPool, change: impl FnMut(&str, &mut Value), said: &str) -> i64 {
+/// What the tutor says once `said` answered the first question, and how many
+/// answers kept the fern as what is hard. The talk about classes asks what is
+/// hard first, unless it was told.
+async fn hard_after(pool: PgPool, change: impl FnMut(&str, &mut Value), said: &str) -> (String, i64) {
     let (app, child) = setup_with(pool, false, change).await;
     let (pupil, opening) = start(&app, &child).await;
     assert!(said_in(&opening).ends_with("stone?"), "{opening}");
     let told = said_in(&pupil.says(json!({ "said": said })).await);
-    assert!(told.ends_with("tile?"), "{told}");
     let kept =
         "select count(*) from session_engine_inputs where input->'slots'->'hard' = '[\"fern\"]'::jsonb";
     let kept = app.count(kept).await;
     finish(&pupil).await;
-    kept
+    (told, kept)
 }
 
 #[sqlx::test(migrations = false)]
 async fn what_is_told_in_passing_is_read_past_a_word_that_only_grades_it(pool: PgPool) {
     let said = "cuarzo, y me cuesta profe un poquito, sobre todo el helecho";
-    assert_eq!(hard_kept(pool, hard_past_fillers, said).await, 1);
+    let (told, kept) = hard_after(pool, hard_past_fillers, said).await;
+    assert!(told.ends_with("tile?") && !told.contains("hard?"), "{told}");
+    assert_eq!(kept, 1);
 }
 
 #[sqlx::test(migrations = false)]
 async fn what_is_told_in_passing_is_not_read_past_the_end_of_a_sentence(pool: PgPool) {
     let said = "cuarzo. Me cuesta un poquito. El helecho me gusta";
-    assert_eq!(hard_kept(pool, hard_past_fillers, said).await, 0);
+    let (told, kept) = hard_after(pool, hard_past_fillers, said).await;
+    assert!(told.ends_with("hard?"), "{told}");
+    assert_eq!(kept, 0);
 }
 
 #[sqlx::test(migrations = false)]
 async fn what_is_told_in_passing_is_not_read_into_another_clause(pool: PgPool) {
     let said = "cuarzo, me cuesta un poquito, el helecho me gusta";
-    assert_eq!(hard_kept(pool, hard_past_fillers, said).await, 0);
+    let (told, kept) = hard_after(pool, hard_past_fillers, said).await;
+    assert!(told.ends_with("hard?"), "{told}");
+    assert_eq!(kept, 0);
 }
 
 #[sqlx::test(migrations = false)]
 async fn a_slot_with_no_such_words_is_told_in_passing_only_in_full(pool: PgPool) {
     let said = "cuarzo, y me cuesta un poquito el helecho";
-    assert_eq!(hard_kept(pool, hard_in_passing, said).await, 0);
+    let (told, kept) = hard_after(pool, hard_in_passing, said).await;
+    assert!(told.ends_with("hard?"), "{told}");
+    assert_eq!(kept, 0);
 }
 
 /// `pet_play`, where the pet told of in passing is asked about at once: its
