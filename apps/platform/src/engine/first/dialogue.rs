@@ -1841,12 +1841,14 @@ impl Slot {
         let mut found = self.found(text, indirect, common, true);
         if found.is_empty() && indirect && !self.relleno.is_empty() {
             // Told with a word that only grades it, or a courtesy, inside:
-            // read past those, never past the end of a sentence.
+            // read past those and past a comma before one, never into
+            // another clause or sentence.
             let tokens: Vec<&str> = text.split_whitespace().collect();
             let passed = places(&tokens, self.relleno.iter().chain(common.readers("cortesia")));
             if !passed.is_empty() {
-                let at_word: Vec<usize> =
-                    (0..tokens.len()).filter(|at| tokens[*at] != "," && !passed.contains(at)).collect();
+                let skipped =
+                    |at: &usize| passed.contains(at) || (tokens[*at] == "," && passed.contains(&(at + 1)));
+                let at_word: Vec<usize> = (0..tokens.len()).filter(|at| !skipped(at)).collect();
                 found = self.found_at(&tokens, &at_word, true, common, true);
             }
         }

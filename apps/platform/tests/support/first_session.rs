@@ -1926,55 +1926,57 @@ async fn what_is_told_of_the_classes_while_getting_to_know_each_other_is_not_ask
     finish(&pupil).await;
 }
 
-/// `hard_in_passing`, where a word may grade what is hard and the program has
+/// `hard_in_passing`, where words may grade what is hard and the program has
 /// a courtesy.
 fn hard_past_fillers(file: &str, doc: &mut Value) {
     hard_in_passing(file, doc);
     match file {
         "programa.json" => doc["lectores"]["cortesia"] = json!(["profe"]),
         "t1.json" => {
-            doc["casillas"].as_array_mut().unwrap().last_mut().unwrap()["relleno"] = json!(["un poquito"])
+            let slots = doc["casillas"].as_array_mut().unwrap();
+            slots.last_mut().unwrap()["relleno"] = json!(["un poquito", "sobre todo"]);
         }
         _ => {}
     }
 }
 
-const HARD_KEPT: &str =
-    "select count(*) from session_engine_inputs where input->'slots'->'hard' = '[\"fern\"]'::jsonb";
+/// How many answers kept the fern as what is hard, once `said` answered the
+/// first question.
+async fn hard_kept(pool: PgPool, change: impl FnMut(&str, &mut Value), said: &str) -> i64 {
+    let (app, child) = setup_with(pool, false, change).await;
+    let (pupil, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("stone?"), "{opening}");
+    let told = said_in(&pupil.says(json!({ "said": said })).await);
+    assert!(told.ends_with("tile?"), "{told}");
+    let kept =
+        "select count(*) from session_engine_inputs where input->'slots'->'hard' = '[\"fern\"]'::jsonb";
+    let kept = app.count(kept).await;
+    finish(&pupil).await;
+    kept
+}
 
 #[sqlx::test(migrations = false)]
 async fn what_is_told_in_passing_is_read_past_a_word_that_only_grades_it(pool: PgPool) {
-    let (app, child) = setup_with(pool, false, hard_past_fillers).await;
-    let (pupil, opening) = start(&app, &child).await;
-    assert!(said_in(&opening).ends_with("stone?"), "{opening}");
-    let said =
-        said_in(&pupil.says(json!({"said":"cuarzo, y me cuesta un poquito, profe, el helecho"})).await);
-    assert!(said.ends_with("tile?") && !said.contains("hard?"), "{said}");
-    assert_eq!(app.count(HARD_KEPT).await, 1);
-    finish(&pupil).await;
+    let said = "cuarzo, y me cuesta profe un poquito, sobre todo el helecho";
+    assert_eq!(hard_kept(pool, hard_past_fillers, said).await, 1);
 }
 
 #[sqlx::test(migrations = false)]
 async fn what_is_told_in_passing_is_not_read_past_the_end_of_a_sentence(pool: PgPool) {
-    let (app, child) = setup_with(pool, false, hard_past_fillers).await;
-    let (pupil, opening) = start(&app, &child).await;
-    assert!(said_in(&opening).ends_with("stone?"), "{opening}");
-    let said =
-        said_in(&pupil.says(json!({"said":"cuarzo. Me cuesta un poquito. El helecho me gusta"})).await);
-    assert!(said.ends_with("tile?"), "{said}");
-    assert_eq!(app.count(HARD_KEPT).await, 0);
-    finish(&pupil).await;
+    let said = "cuarzo. Me cuesta un poquito. El helecho me gusta";
+    assert_eq!(hard_kept(pool, hard_past_fillers, said).await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_is_told_in_passing_is_not_read_into_another_clause(pool: PgPool) {
+    let said = "cuarzo, me cuesta un poquito, el helecho me gusta";
+    assert_eq!(hard_kept(pool, hard_past_fillers, said).await, 0);
 }
 
 #[sqlx::test(migrations = false)]
 async fn a_slot_with_no_such_words_is_told_in_passing_only_in_full(pool: PgPool) {
-    let (app, child) = setup_with(pool, false, hard_in_passing).await;
-    let (pupil, opening) = start(&app, &child).await;
-    assert!(said_in(&opening).ends_with("stone?"), "{opening}");
-    let said = said_in(&pupil.says(json!({"said":"cuarzo, y me cuesta un poquito el helecho"})).await);
-    assert!(said.ends_with("tile?"), "{said}");
-    assert_eq!(app.count(HARD_KEPT).await, 0);
-    finish(&pupil).await;
+    let said = "cuarzo, y me cuesta un poquito el helecho";
+    assert_eq!(hard_kept(pool, hard_in_passing, said).await, 0);
 }
 
 /// `pet_play`, where the pet told of in passing is asked about at once: its
