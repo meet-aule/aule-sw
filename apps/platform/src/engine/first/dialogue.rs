@@ -1178,7 +1178,12 @@ impl Common {
     /// One more word makes a question about the world ("¿por qué será?",
     /// "¿por qué llueve?"): a curious question like any other.
     pub fn asks_why(&self, text: &str) -> bool {
-        self.besides(text, "por_que").is_some_and(|(_, left)| left == 0)
+        self.alone(text, "por_que")
+    }
+
+    /// Whether some words are a phrase of a reader and no word besides.
+    pub fn alone(&self, text: &str, key: &str) -> bool {
+        self.besides(text, key).is_some_and(|(_, left)| left == 0)
     }
 
     /// The words of the longest phrase of a reader in an answer, and how many

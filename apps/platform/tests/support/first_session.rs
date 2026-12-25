@@ -579,6 +579,20 @@ async fn a_skip_typed_as_the_option_on_the_screen_gets_the_next_question(pool: P
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_skip_said_first_is_the_skip_whatever_reason_follows(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, few_words).await;
+    let (pupil, _) = start(&app, &child).await;
+    let says = |words: &'static str| pupil.says(json!({"said":words,"rapport_followup":true}));
+    // The reason it gives is no story to ask about, and the question is not asked again.
+    let skipped = says("Paso, prefiero no elegir de esa lista").await;
+    assert_eq!((said_in(&skipped), &skipped["converse"]), ("no_importa | wood?".to_string(), &json!(null)));
+    // An answer after the skip is the answer.
+    let answered = said_in(&says("Paso... bueno, la mica").await);
+    assert!(!answered.contains("no_importa") && !answered.contains("wood?"), "{answered}");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_line_after_each_answer_to_the_models_question_is_not_the_same_words(pool: PgPool) {
     let (app, child) = setup_with(pool, false, |file, doc| {
         unhurried(file, doc);

@@ -841,6 +841,14 @@ impl<'a> Runner<'a> {
         // So does a question about a word of the pending question ("no sé
         // cuál es una pista, ¿qué es?"): naming an option on the way chooses none.
         let intent = intent.or_else(|| self.asks_what_it_is(raw).then_some("aclarar"));
+        // "Paso, prefiero no elegir de esa lista": a skip said first, in a
+        // clause of its own, is the skip, and what follows says why: there is
+        // no story in it to ask about. What follows may be the answer after
+        // all ("paso… bueno, el cuarzo"): then it is the answer.
+        let intent = intent.or_else(|| {
+            let (first, rest) = raw.split_once([',', '.', ';', '!']).unwrap_or((raw, ""));
+            (common.alone(&normalizar(first), "paso") && !self.reads(rest, None)).then_some("paso")
+        });
         // An answer to the model's question about a story, when it is one.
         let story = std::mem::take(&mut self.dialogue.following_up);
         if self.dialogue.closed {
