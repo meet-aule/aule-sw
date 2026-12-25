@@ -1476,6 +1476,17 @@ fn curious(file: &str, doc: &mut Value) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn small_talk_asked_again_beside_a_story_is_no_curious_question(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, curious).await;
+    let (pupil, _) = start(&app, &child).await;
+    let says = |words: &'static str| pupil.says(json!({"said":words}));
+    assert_eq!(said_in(&says("Y tú, ¿tienes mascota?").await), "sobre_aule | stone?");
+    let heard = said_in(&says("Me gusta trepar cerros los domingos, ¿y tú trepas cerros alguna vez?").await);
+    assert!(!heard.contains("curiosidad") && !heard.contains("sobre_aule"), "{heard}");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_curious_question_is_kept_for_another_day_once_and_an_answer_with_one_is_heard(pool: PgPool) {
     let (app, child) = setup_with(pool, false, curious).await;
     let (pupil, _) = start(&app, &child).await;
