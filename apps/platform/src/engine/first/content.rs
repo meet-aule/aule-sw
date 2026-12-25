@@ -152,6 +152,11 @@ pub(super) struct Slot {
     /// The question asked next when an answer to another one told this slot
     /// in passing: "juego con mi perro" is asked the dog's name.
     pub sigue: Option<String>,
+    /// Words that only grade what tells this slot in passing: "me cuesta un
+    /// poquito las divisiones" tells the divisions as "me cuestan las
+    /// divisiones" does.
+    #[serde(default)]
+    pub relleno: Vec<String>,
 }
 
 #[derive(Deserialize, PartialEq)]

@@ -1818,9 +1818,41 @@ pub(super) fn contract(text: &str) -> String {
     said.join(" ")
 }
 
+/// The places in `words` that any of the `phrases` takes.
+fn places<'a>(words: &[&str], phrases: impl Iterator<Item = &'a String>) -> Vec<usize> {
+    let mut places = Vec::new();
+    for phrase in phrases {
+        let phrase = normalizar(phrase);
+        let phrase: Vec<&str> = phrase.split_whitespace().collect();
+        if phrase.is_empty() {
+            continue;
+        }
+        for (at, window) in words.windows(phrase.len()).enumerate() {
+            if window == phrase.as_slice() {
+                places.extend(at..at + phrase.len());
+            }
+        }
+    }
+    places
+}
+
 impl Slot {
     fn by_words(&self, text: &str, indirect: bool, common: &Common) -> Vec<String> {
-        self.settle(self.found(text, indirect, common, true))
+        let mut found = self.found(text, indirect, common, true);
+        if found.is_empty() && indirect && !self.relleno.is_empty() {
+            // Told with a word that only grades it, or a courtesy, inside:
+            // read past those and past a comma before one, never into
+            // another clause or sentence.
+            let tokens: Vec<&str> = text.split_whitespace().collect();
+            let passed = places(&tokens, self.relleno.iter().chain(common.readers("cortesia")));
+            if !passed.is_empty() {
+                let skipped =
+                    |at: &usize| passed.contains(at) || (tokens[*at] == "," && passed.contains(&(at + 1)));
+                let at_word: Vec<usize> = (0..tokens.len()).filter(|at| !skipped(at)).collect();
+                found = self.found_at(&tokens, &at_word, true, common, true);
+            }
+        }
+        self.settle(found)
     }
 
     /// The values whose words are in `text` (`readable`), in the order
@@ -1831,6 +1863,19 @@ impl Slot {
     fn found(&self, text: &str, indirect: bool, common: &Common, screen: bool) -> Vec<String> {
         let tokens: Vec<&str> = text.split_whitespace().collect();
         let at_word: Vec<usize> = (0..tokens.len()).filter(|&at| !matches!(tokens[at], "," | ".")).collect();
+        self.found_at(&tokens, &at_word, indirect, common, screen)
+    }
+
+    /// `found` among the `tokens` that are read as words (`at_word`): a
+    /// phrase is found only in words that follow one another there.
+    fn found_at(
+        &self,
+        tokens: &[&str],
+        at_word: &[usize],
+        indirect: bool,
+        common: &Common,
+        screen: bool,
+    ) -> Vec<String> {
         let words: Vec<&str> = at_word.iter().map(|&at| tokens[at]).collect();
         let mut matches = Vec::new();
         for value in &self.valores {
