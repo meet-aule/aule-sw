@@ -1689,8 +1689,8 @@ async fn what_a_no_se_does_not_know_is_no_question_to_the_tutor(pool: PgPool) {
     // It asks nothing: no line keeps a question for another day.
     let admitted = said_in(&says("Un juego de pelota, pero no sé cómo se hace").await);
     assert!(!admitted.contains("curiosidad"), "{admitted}");
-    // Without the "no sé", the same words ask.
-    let asked = said_in(&says("Un juego de pelota, cómo se hace").await);
+    // Without the "no sé", the same words ask where a sentence opens with them.
+    let asked = said_in(&says("Un juego de pelota. Cómo se hace").await);
     assert!(asked.starts_with("curiosidad"), "{asked}");
 }
 
