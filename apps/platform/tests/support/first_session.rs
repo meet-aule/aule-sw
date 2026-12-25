@@ -522,6 +522,12 @@ async fn the_models_question_about_a_story_takes_the_place_of_the_line_of_one_va
 /// each has a line of its own, with a line that asks about a value named alone.
 fn few_words(file: &str, doc: &mut Value) {
     patient(file, doc);
+    named_alone(file, doc);
+}
+
+/// A program whose first two questions invite a story, with a line for a
+/// value named alone, over an interview of two questions or more.
+fn named_alone(file: &str, doc: &mut Value) {
     if file == "programa.json" {
         doc["situaciones"]["cuentame_breve"] = lines("cuentame_breve");
     }
@@ -569,6 +575,29 @@ async fn a_skip_typed_as_the_option_on_the_screen_gets_the_next_question(pool: P
     // Read as the option it is, it names nothing to ask about.
     let skipped = pupil.says(json!({"said":"Paso","rapport_followup":true})).await;
     assert_eq!((said_in(&skipped), &skipped["converse"]), ("no_importa | wood?".to_string(), &json!(null)));
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_line_after_each_answer_to_the_models_question_is_not_the_same_words(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, |file, doc| {
+        unhurried(file, doc);
+        named_alone(file, doc);
+        if file == "programa.json" {
+            doc["acuses"]["seguimiento"] = json!({"6_17":["heard","noted"]});
+        }
+    })
+    .await;
+    let (pupil, _) = start(&app, &child).await;
+    let say = |words: &str| json!({"said":words,"rapport_followup":true});
+    // Each answer to the model's question comes two turns after the last:
+    // the line that takes it is the next of its variants, not the turn's.
+    assert_eq!(pupil.says(say("Cuarzo")).await["converse"], "rapport_followup");
+    let first = pupil.says(say("Brilla mucho con la luz de la ventana")).await;
+    assert_eq!(said_in(&first), "noted | wood?");
+    assert_eq!(pupil.says(say("Cuarzo")).await["converse"], "rapport_followup");
+    let second = pupil.says(say("Lo guardo en una caja de madera")).await;
+    assert_eq!(said_in(&second), "heard | sand?");
     finish(&pupil).await;
 }
 
