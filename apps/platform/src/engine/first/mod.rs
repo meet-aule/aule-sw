@@ -702,9 +702,12 @@ impl<'a> Runner<'a> {
         if answered {
             return false;
         }
+        // A correction is told, not asked: a question that names a dog ("¿le
+        // pongo el nombre del perro de mi vecino?") says nothing of having one.
+        let told = dialogue::statement(raw);
         let Some((slot, value)) = node.cuando.premises().into_iter().find_map(|(id, held)| {
             let slot = tree.slot(id)?;
-            Some((slot, slot.corrects(held, raw, common)?))
+            Some((slot, slot.corrects(held, &told, common)?))
         }) else {
             return false;
         };
