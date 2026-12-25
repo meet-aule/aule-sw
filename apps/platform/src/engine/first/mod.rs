@@ -1922,10 +1922,12 @@ impl<'a> Runner<'a> {
             .or_else(|| self.dialogue.follows(tree, &known, &node.llena));
         let phase = self.progress.phase;
         self.next(out, follows);
-        // "Va una más fácil" is said where a question of this conversation
-        // follows: where it is over, the line would promise one never asked.
+        // "Va una más fácil" is said where one of the easy questions of this
+        // conversation follows (`Node::facil`): where it is over, or the next
+        // is as open as the one skipped, the line would promise what does
+        // not come.
         if let Some(at) = promised.filter(|&at| at < out.lines.len())
-            && (self.progress.phase != phase || self.node().is_none())
+            && (self.progress.phase != phase || !self.node().is_some_and(|next| next.facil))
         {
             out.lines[at] = self.line(&common.acuses["no_importa"]);
         }
