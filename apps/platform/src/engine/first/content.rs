@@ -213,6 +213,11 @@ pub(super) struct Node {
     /// one question in the model's words about what was told.
     #[serde(default)]
     pub conversa: bool,
+    /// The program's own question about what the answer to this one told:
+    /// said where the model's is late or not one to say, in place of the
+    /// common one (`situaciones.cuentame`), which knows nothing of the subject.
+    #[serde(default)]
+    pub cuentame: Option<Lines>,
     /// A light rapport question, asked first of a student who passes them.
     #[serde(default)]
     pub facil: bool,
@@ -511,9 +516,14 @@ impl Program {
                 {
                     return Err(format!("invalid interview node {}", node.id));
                 }
-                for lines in [Some(&node.pregunta), node.repregunta.as_ref(), node.aclaracion.as_ref()]
-                    .into_iter()
-                    .flatten()
+                for lines in [
+                    Some(&node.pregunta),
+                    node.repregunta.as_ref(),
+                    node.aclaracion.as_ref(),
+                    node.cuentame.as_ref(),
+                ]
+                .into_iter()
+                .flatten()
                 {
                     self.check_lines(lines)?;
                 }
