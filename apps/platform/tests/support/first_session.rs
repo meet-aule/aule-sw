@@ -1064,13 +1064,14 @@ async fn words_said_before_the_question_was_heard_answer_nothing(pool: PgPool) {
     finish(&pupil).await;
 }
 
-/// `patient`, with a third question in the rapport.
+/// `patient`, with a third question in the rapport, one of the easy ones.
 fn unhurried(file: &str, doc: &mut Value) {
     patient(file, doc);
     if file == "rapport.json" {
         let third = interview("sand");
         let mut node = third["nodos"][0].clone();
         node["prioridad"] = json!(3);
+        node["facil"] = json!(true);
         doc["casillas"].as_array_mut().unwrap().push(third["casillas"][0].clone());
         doc["nodos"].as_array_mut().unwrap().push(node);
     }
@@ -1084,6 +1085,23 @@ async fn two_questions_the_student_skips_ease_the_interview(pool: PgPool) {
     assert!(!said_in(&first).contains("facil"), "{first}");
     let second = pupil.says(json!({"said":"paso"})).await;
     assert!(said_in(&second).contains("facil") && said_in(&second).ends_with("sand?"), "{second}");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_easier_question_is_promised_only_where_the_next_is_an_easy_one(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, |file, doc| {
+        unhurried(file, doc);
+        if file == "rapport.json" {
+            doc["nodos"][2]["facil"] = json!(false);
+        }
+    })
+    .await;
+    let (pupil, _) = start(&app, &child).await;
+    pupil.says(json!({"said":"paso"})).await;
+    // The question that follows is as open as the two skipped.
+    let second = pupil.says(json!({"said":"paso"})).await;
+    assert!(!said_in(&second).contains("facil") && said_in(&second).ends_with("sand?"), "{second}");
     finish(&pupil).await;
 }
 
