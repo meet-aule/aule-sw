@@ -2080,6 +2080,18 @@ async fn an_answer_that_begins_by_denying_what_was_read_corrects_it(pool: PgPool
 }
 
 #[sqlx::test(migrations = false)]
+async fn what_an_answer_asks_corrects_nothing(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, fern_or_none).await;
+    let (pupil, _) = start(&app, &child).await;
+    let say = |words: &str| json!({"said":words});
+    assert!(said_in(&pupil.says(say("no tengo")).await).ends_with("wish?"));
+    // A question names what it asks about and tells nothing: nothing was misread.
+    let asked = said_in(&pupil.says(say("No sé. ¿Y si mañana tengo un helecho?")).await);
+    assert!(!asked.contains("entendi_mal") && !asked.contains("which?"), "{asked}");
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn what_a_story_tells_in_passing_is_said_back_and_the_model_asks_nothing_of_it(pool: PgPool) {
     let (app, child) = setup_with(pool, false, fern_or_none).await;
     let (pupil, _) = start(&app, &child).await;
