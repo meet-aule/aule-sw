@@ -1750,9 +1750,12 @@ impl<'a> Runner<'a> {
         } else {
             "no_claro".into()
         };
+        // "Paso" typed where it is an option under the question is read as
+        // that option, with no intent beside it: the same skip.
+        let skipped = matches!(key.as_str(), "paso" | "no_sabe");
         // A story the student tells in their own words: the model may ask
-        // about it before the next question (`follow_up`).
-        let denied = if intent.is_some() {
+        // about it before the next question (`follow_up`). A skip tells none.
+        let denied = if intent.is_some() || skipped {
             Err("intent")
         } else if slot.tipo == Kind::Nombre || slot.permission() {
             Err("slot")
@@ -1776,7 +1779,6 @@ impl<'a> Runner<'a> {
         if !unheard {
             self.dialogue.remember_signal(text, if story && key == "no_claro" { "historia" } else { &key });
         }
-        let skipped = matches!(key.as_str(), "paso" | "no_sabe");
         let thanks = self.thanks(raw);
         // What the tutor says back of an answer in the rapport is a cheer; in
         // the T1 it speaks of their classes.
