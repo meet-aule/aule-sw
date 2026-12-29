@@ -1,5 +1,5 @@
 # Build from the repository root: docker build -f apps/playground/Dockerfile .
-FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS pnpm
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS pnpm
 RUN npm install --global pnpm@12.21.0
 WORKDIR /repo
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -16,7 +16,7 @@ COPY apps/playground/vite.config.ts apps/playground/
 COPY apps/playground/web apps/playground/web
 RUN pnpm --filter @aule/playground build
 
-FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
 ENV NODE_ENV=production
 COPY --from=deps /repo /repo
 COPY LICENSE /repo/LICENSE
