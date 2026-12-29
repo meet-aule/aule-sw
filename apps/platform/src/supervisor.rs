@@ -1021,6 +1021,12 @@ fn review_schema_asked() -> Value {
     schema
 }
 
+/// The most a review may write, its thinking included. At high effort Haiku
+/// 5.5 filled 8,000 tokens on a longer session five times running, so its
+/// review never came (2026-12-29); most reviews take under 3,000. The call
+/// waits longer for it (`llm::patience`).
+pub const REVIEW_MAX_TOKENS: u32 = 24_000;
+
 /// The family supplies the objective and reads the shared review.
 pub struct ReviewFamily<'a> {
     pub language: &'a str,
@@ -1072,7 +1078,7 @@ Write memories in the language the student spoke. Keep schema keys, enums and sk
             effort: Effort::High,
             answer: "session_review",
             schema: &review_schema_asked(),
-            max_tokens: 8000,
+            max_tokens: REVIEW_MAX_TOKENS,
         })
         .await?;
     let review: Review = serde_json::from_value(answer).map_err(|_| LlmError::NoAnswer)?;
@@ -1324,6 +1330,36 @@ language. Keep schema keys, enums and skill IDs unchanged."
 
     // Regression: #505, the review of that pilot session made next session's
     // plan of its detour.
+    // Regression: #845, a review whose reply filled 8,000 tokens was cut short
+    // on every attempt, so its job ran out of attempts and the session had no
+    // review. A review may write three times as much, and the wait for it
+    // still ends inside the five minutes its job is hidden from other workers
+    // (`jobs::claim`), with time left to store what it wrote.
+    #[tokio::test]
+    async fn a_review_may_write_24000_tokens_and_its_call_ends_while_its_job_is_held() {
+        /// Keeps how much each call may write, and answers none.
+        struct Asked(Mutex<Vec<(Tier, u32)>>);
+
+        #[async_trait]
+        impl Llm for Asked {
+            async fn answer(&self, request: Request<'_>) -> Result<Value, LlmError> {
+                self.0.lock().unwrap().push((request.tier, request.max_tokens));
+                Err(LlmError::NoAnswer)
+            }
+        }
+
+        let llm = Asked(Mutex::new(Vec::new()));
+        let child = ChildContext { language: "es".into(), ..Default::default() };
+        let family = ReviewFamily { language: "es", objective: None };
+        let outcome = review(&llm, &child, &Brief::default(), &turns(4), &[], &[], family).await;
+
+        assert!(matches!(outcome, Err(LlmError::NoAnswer)));
+        let (tier, max_tokens) = llm.0.lock().unwrap()[0];
+        assert_eq!(tier, Tier::Deep);
+        assert!(max_tokens >= 24_000, "a review may write {max_tokens} tokens");
+        assert!(crate::llm::patience(tier, max_tokens) <= std::time::Duration::from_secs(4 * 60));
+    }
+
     #[tokio::test]
     async fn the_review_keeps_the_next_step_on_the_familys_objective() {
         let llm = FakeLlm::replying(json!({
