@@ -466,7 +466,7 @@ export default {
     right: "{right} of {total} questions right.",
     before: "Last time, {right} of {total}.",
     reinforce: "To work on",
-    review: "Go over a question with Aule",
+    review: "Go over it with Aule",
     again: "Take another check-in",
     note: "We use the levels of ENLA, the test of Peru’s Ministry of Education. This is Aule’s estimate, not an official result.",
   },

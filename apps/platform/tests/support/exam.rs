@@ -352,13 +352,72 @@ async fn a_question_of_the_exam_is_gone_over_with_the_tutor(pool: PgPool) {
     let (status, opening) = app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
     assert_eq!(status, StatusCode::OK, "{opening}");
     let told = opening["instructions"].as_str().unwrap();
-    // It ends after its second exercise, and does not go on until the clock.
-    assert!(told.contains("when the second is solved") && told.contains("call end_session"), "{told}");
+    // It ends after them, and does not go on until the clock.
+    assert!(told.contains("after the last") && told.contains("call end_session"), "{told}");
+    // The tutor's first words are about it, with it on the board.
+    assert_eq!(
+        opening["exam_review"],
+        json!({
+            "show": { "kind": "exercise", "lines": ["A P4 blue nucleo 0?"] },
+            "reads": null,
+            "answered": true,
+        })
+    );
     for part in
         ["A P4 blue nucleo 0?", "7; 8; 9", "They answered \"7\"", "\"8\": never say it", "Counts one less."]
     {
         assert!(told.contains(part), "{part}: {told}");
     }
+}
+
+/// Three questions a session, the ones not known among them, and the next
+/// session goes on with what is left.
+#[sqlx::test(migrations = false)]
+async fn what_was_not_known_is_gone_over_too_and_the_next_session_goes_on(pool: PgPool) {
+    let (app, child, ana) = exam_app(pool, ExamFor::Everyone).await;
+    let (_, exam) = begin(&app, &ana, &child).await;
+    // 6 and 17 are wrong, 2 and 10 not known; the weakest area is that of 2, 6 and 10.
+    fill(&app, &ana, &exam, &[6, 17], &[2, 10]).await;
+    let (_, result) = hand_in(&app, &ana, &exam).await;
+    assert_eq!(result["review"], 6);
+    let asked = |n: usize| json!({ "exam_question": { "exam": exam["id"], "question": n } });
+    let told = async |session: &Value| {
+        let token = agent_token(&app, session);
+        let (_, opening) = app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+        let told = opening["instructions"].as_str().unwrap().to_owned();
+        let numbers = told
+            .lines()
+            .filter_map(|line| line.strip_prefix("Question ")?.split_once(':')?.0.parse::<usize>().ok());
+        (numbers.collect::<Vec<_>>(), told.clone())
+    };
+    // Every session ends with the student having spoken so many times.
+    let after = async |turns: i32| {
+        sqlx::query(
+            "update sessions set status = 'ended', started_at = now() - interval '5 minutes',
+                    ended_at = now(), child_turns = $1",
+        )
+        .bind(turns)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+        let path = format!("/v1/children/{child}/exam");
+        app.call(Method::GET, &path, Some(&ana), None).await.1["finished"]["review"].clone()
+    };
+
+    let (status, session) = open(&app, &ana, &child, asked(6)).await;
+    assert_eq!(status, StatusCode::CREATED, "{session}");
+    let (questions, notes) = told(&session).await;
+    assert_eq!(questions, [6, 2, 17], "{notes}");
+    assert!(notes.contains("They said they did not know it."), "{notes}");
+    // Left as it began, all of it is still to do; two questions in, the third.
+    assert_eq!(after(1).await, 6);
+    assert_eq!(after(16).await, 17);
+
+    let (status, session) = open(&app, &ana, &child, asked(17)).await;
+    assert_eq!(status, StatusCode::CREATED, "{session}");
+    assert_eq!(told(&session).await.0, [17, 10]);
+    // With nothing left, it starts over.
+    assert_eq!(after(16).await, 6);
 }
 
 /// While only the diagnosis is free, that is the exam and the session that

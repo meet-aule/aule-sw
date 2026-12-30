@@ -1145,6 +1145,9 @@ pub async fn agent_start(
     start["tutor"] = crate::families::tutor(Some(&child));
     start["session_number"] = json!(session_number);
     start["session_zero"] = json!(zero);
+    if let Some(opening) = engine::first::review_opening(objective.as_ref()) {
+        start["exam_review"] = opening;
+    }
     // The engine opens its sessions itself: these are the tutor's first lines.
     if engine::runs(&session) {
         start["script"] = engine::open(&state, &session, homework).await?;

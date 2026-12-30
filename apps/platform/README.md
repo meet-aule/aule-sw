@@ -81,7 +81,7 @@ with no card, and nothing else.
   still to be had. One the student declined was had, and erasing what was
   learned gives no other. Where the diagnosis is
   [an exam on the screen](#the-diagnosis-as-an-exam-on-the-screen), it is the
-  exam and one session that goes over a question of it.
+  exam and one session that goes over what was not right in it.
 - A free diagnosis is only that. An objective or another language sent with it
   is ignored, a conversation asked for again waits for a plan, and a session
   that turns out not to be the meeting is refused. Anything more returns
