@@ -48,11 +48,11 @@ impl Diagnosis {
     fn line(self, language: &str) -> String {
         match (language, self) {
             ("en", Self::Finished(days)) => format!(
-                "The diagnosis is done. Whenever you like, start {} to keep learning with Aule. We will ask for a card: cancel in time and you pay nothing.",
+                "The first check-in is done. Whenever you like, start {} to keep learning with Aule. We will ask for a card: cancel in time and you pay nothing.",
                 free_days(language, days)
             ),
             ("en", Self::Unfinished) => {
-                "The diagnosis is not finished yet. Continuing it costs nothing.".into()
+                "The first check-in is not finished yet. Continuing it costs nothing.".into()
             }
             (_, Self::Finished(days)) => format!(
                 "El diagnóstico ya terminó. Cuando quieras, empieza {} para seguir aprendiendo con Aule. Te pediremos una tarjeta: si cancelas a tiempo, no pagas nada.",
@@ -66,20 +66,16 @@ impl Diagnosis {
     fn action(self, language: &str) -> (&'static str, String) {
         match (language, self) {
             ("en", Self::Finished(days)) => ("?page=billing", format!("Start {}", free_days(language, days))),
-            ("en", Self::Unfinished) => ("", "Continue the diagnosis".into()),
+            ("en", Self::Unfinished) => ("", "Continue the first check-in".into()),
             (_, Self::Finished(days)) => ("?page=billing", format!("Empezar {}", free_days(language, days))),
             (_, Self::Unfinished) => ("", "Continuar el diagnóstico".into()),
         }
     }
 }
 
+/// The team sets three at least (`family_limits`).
 fn free_days(language: &str, days: i32) -> String {
-    match (language, days) {
-        ("en", 1) => "1 free day".into(),
-        ("en", _) => format!("{days} free days"),
-        (_, 1) => "1 día gratis".into(),
-        _ => format!("{days} días gratis"),
-    }
+    if language == "en" { format!("{days} free days") } else { format!("{days} días gratis") }
 }
 
 /// What a summary email adds to the summary in the app.

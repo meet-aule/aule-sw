@@ -97,8 +97,9 @@ with no card, and nothing else.
   to its end, and no free days follow it. One that had its card's days has no
   other, also after the setting is turned off.
 
-A linked device's session is not checked against the plan, with the setting or
-without it.
+A session opened on a linked device follows the same rule for a family on this
+trial, while the setting is on (`plans::admit_on_device`). For every other
+family, and with the setting off, it is not checked against the plan.
 
 A family that signed up from a campaign's link (`signin::is_campaign`: `fb` or
 `wa` and two digits, such as `fb01`) has a first hour when
@@ -817,8 +818,8 @@ their address. It is tried again while no mail at all could be sent.
 | `GET /v1/admin/families/{id}/notices` | The notices it was sent, newest first: `kind`, when, about which child, and when they were read, mailed and pushed; never their words. Paged like its sessions |
 | `GET /v1/admin/settings/primary-pace` | Team timing for new primary sessions. Returns `planned_minutes`, `extra_minutes` and the installed `ceiling_minutes`. The initial preference is 20 minutes plus 10 optional minutes, capped to that ceiling. The ceiling is the lowest of the platform limit, the explicitly configured agent limit and the exercise engine's 90-minute maximum. |
 | `PUT /v1/admin/settings/primary-pace` | Save both whole-minute values together. Planned time must be positive and their sum must fit the ceiling. An extension of zero disables the offer. Returns the settings that took effect. |
-| `GET /v1/admin/settings/family-limits` | What a family may use besides its plan: `trial_sessions` (null is no cap), `trial_days`, `sessions_per_day` (null is no cap) and `card_trial_days`, the free days a card has before its first charge (1 to 30; null, the default, asks for no card). |
-| `PUT /v1/admin/settings/family-limits` | Save the four together; one left out is an error, not a cap taken away. They apply at once, to the trials going on too, except that a trial without a card that began before `card_trial_days` was set goes on to its end. Setting it needs [a statement run by hand](#changing-the-schema) first. |
+| `GET /v1/admin/settings/family-limits` | What a family may use besides its plan: `trial_sessions` (null is no cap), `trial_days`, `sessions_per_day` (null is no cap) and `card_trial_days`, the free days a card has before its first charge (3 to 30, as the family is mailed two days before it; null, the default, asks for no card). |
+| `PUT /v1/admin/settings/family-limits` | Save the four together; one left out is an error, not a cap taken away. They apply at once, to the trials going on too, except that a trial without a card that began before `card_trial_days` was set goes on to its end. Setting it needs [a statement run by hand](#changing-the-schema) first: until then it is a `409` and nothing is saved, while null is saved as always. |
 | `GET /v1/admin/settings/spanish-tutor-voice` | Returns `voice`, `default` and `voices` (each with `id` and `name`). The default is `mascot`. Saved choices take precedence. |
 | `PUT /v1/admin/settings/spanish-tutor-voice` | Accepts `voice` set to `mascot`, `aai-dalma` or `aai-ainhoa`. New Spanish rooms carry this setting in `spanish_tutor_voice`. English rooms omit it. |
 | `GET /v1/admin/sessions/open` | Who is in a session now, newest first: the family and its id, the child's nickname (null for the operator's own tests), `status` (`created` while starting, `active`), when it was made and started, `engine`, `via` and `overdue`: open longer than the session's length and 50 minutes more (`overdue_after_minutes`), so more likely stuck than running; the housekeeping closes it after 3 hours. `open`, `starting` and `overdue` count every open session, the team's tests too; the list stops at 100 (`more`). Before a deploy that restarts the playground or the agent, `open` should be 0 |
@@ -1170,8 +1171,10 @@ alter table subscriptions
     add constraint subscriptions_plan_check check (plan in ('paid', 'granted', 'card_trial'));
 ```
 
-Without it the row is refused, and a family whose card was just authorized gets
-no days. Earlier images run on the wider check unchanged.
+Without it the row would be refused and a family that left its card would get no
+days, so the platform refuses the setting until the check takes `card_trial`
+(`family_limits::card_trials_admitted`). Earlier images run on the wider check
+unchanged.
 
 An image from before an entity change still starts on a database that has it:
 sync never removes a column or a table. The exception is a unique key: an older

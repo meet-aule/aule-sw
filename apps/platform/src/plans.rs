@@ -1443,6 +1443,18 @@ pub async fn admit(state: &AppState, child: &Child) -> ApiResult<Admission> {
     Err(ApiError::PlanLimit(reason))
 }
 
+/// What a linked device may start. A device's session was never checked
+/// against the plan, and is not, except while the team asks for a card and for
+/// a family whose trial is that one (`cardless_trial`): the device would give
+/// it every lesson without leaving the card.
+pub async fn admit_on_device(state: &AppState, child: &Child) -> ApiResult<Admission> {
+    let asks = family_limits::read(&state.db).await?.card_trial().is_some();
+    if asks && cardless_trial(state, child.family_id).await?.is_none() {
+        return admit(state, child).await;
+    }
+    Ok(Admission::Any)
+}
+
 /// Whether a guardian is on Aule's team, by the address of their account.
 pub async fn on_team(state: &AppState, guardian_id: Uuid) -> ApiResult<bool> {
     let email: Option<String> = guardian::Entity::find_by_id(guardian_id)

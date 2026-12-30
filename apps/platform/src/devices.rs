@@ -612,6 +612,7 @@ pub async fn start_session(
         return Err(ApiError::Conflict("the device is not linked to a child yet"));
     };
     let child = find_child(&state.db, child_id).await?;
+    let admission = crate::plans::admit_on_device(&state, &child).await?;
     let session = sessions::open_session(
         &state,
         Some(child),
@@ -626,7 +627,7 @@ pub async fn start_session(
         None,
         false,
         true,
-        None,
+        admission,
     )
     .await?;
     Ok((StatusCode::CREATED, Json(session)))

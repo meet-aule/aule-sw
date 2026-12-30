@@ -684,8 +684,8 @@ async fn the_summary_of_the_finished_diagnosis_offers_a_cards_free_days(pool: Pg
     );
     assert!(!spanish[0].contains("sesiones gratis"), "{}", spanish[0]);
     assert!(
-        english[0].contains("\n\nThe diagnosis is not finished yet. Continuing it costs nothing.")
-            && english[0].contains("\n\nContinue the diagnosis: https://example.org/session/\n"),
+        english[0].contains("\n\nThe first check-in is not finished yet. Continuing it costs nothing.")
+            && english[0].contains("\n\nContinue the first check-in: https://example.org/session/\n"),
         "{}",
         english[0]
     );
@@ -712,7 +712,7 @@ async fn the_summary_of_the_finished_diagnosis_offers_a_cards_free_days(pool: Pg
         spanish[1]
     );
     assert!(
-        english[1].contains("\n\nThe diagnosis is done. Whenever you like, start 7 free days ")
+        english[1].contains("\n\nThe first check-in is done. Whenever you like, start 7 free days ")
             && english[1].contains("cancel in time and you pay nothing.")
             && english[1].contains("\n\nStart 7 free days: https://example.org/session/?page=billing\n"),
         "{}",
@@ -751,7 +751,7 @@ async fn the_summary_of_the_finished_diagnosis_offers_a_cards_free_days(pool: Pg
 async fn each_child_s_first_session_offers_the_days_where_no_meeting_is_guided(pool: PgPool) {
     let (mut app, child) = setup(pool).await;
     another_guardian(&app).await;
-    asked_for_a_card(&app, 1, "10 days").await;
+    asked_for_a_card(&app, 3, "10 days").await;
     let family: String =
         sqlx::query_scalar("select id::text from families").fetch_one(&app.state.pool).await.unwrap();
     let told = async |app: &App, child: &str, ago: &str| {
@@ -762,12 +762,12 @@ async fn each_child_s_first_session_offers_the_days_where_no_meeting_is_guided(p
     };
     let offered = |(spanish, english): (String, String)| {
         assert!(
-            spanish.contains("empieza 1 día gratis ")
-                && spanish.contains("\n\nEmpezar 1 día gratis: https://example.org/session/?page=billing\n"),
+            spanish.contains("empieza 3 días gratis ")
+                && spanish.contains("\n\nEmpezar 3 días gratis: https://example.org/session/?page=billing\n"),
             "{spanish}"
         );
         assert!(
-            english.contains("start 1 free day ") && english.contains("\n\nStart 1 free day: "),
+            english.contains("start 3 free days ") && english.contains("\n\nStart 3 free days: "),
             "{english}"
         );
     };
@@ -783,7 +783,6 @@ async fn each_child_s_first_session_offers_the_days_where_no_meeting_is_guided(p
     let third = app.child_of(&family).await;
     silent(told(&app, &third, "3 hours").await);
     app.state.payments = gateway;
-    sqlx::raw_sql(card_trial::ADMIT_CARD_TRIALS).execute(&app.state.pool).await.unwrap();
     planned(&app, "family@example.org", "card_trial", "-3 days", "-2 days").await;
     let fourth = app.child_of(&family).await;
     silent(told(&app, &fourth, "2 hours").await);
