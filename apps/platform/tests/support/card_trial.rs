@@ -411,6 +411,11 @@ async fn a_cards_free_days_open_everything_until_they_end_and_come_once(pool: Pg
     let (ana, child) = family_ready(&app, email).await;
     app.past_session(&child, "3 days", 12).await;
     assert_eq!(refusal(open(&app, &ana, &child, lesson()).await), "card_needed");
+    let found = async |status: &str| {
+        let (_, found) = app.admin(Method::GET, &format!("/v1/admin/families?status={status}"), None).await;
+        found["families"].as_array().unwrap().len()
+    };
+    assert_eq!((found("diagnosis").await, found("card_trial").await), (1, 0));
 
     planned(&app, email, "card_trial", "-2 days", "5 days").await;
     renewing(&app, email).await;
@@ -420,8 +425,11 @@ async fn a_cards_free_days_open_everything_until_they_end_and_come_once(pool: Pg
     assert_eq!(open(&app, &ana, &child, lesson()).await.0, StatusCode::CREATED);
     assert_eq!(app.count("select count(*) from sessions where objective is not null").await, 1);
     children_leave(&app).await;
-    let (_, found) = app.admin(Method::GET, "/v1/admin/families?status=card_trial", None).await;
-    assert_eq!(found["families"].as_array().unwrap().len(), 1, "{found}");
+    assert_eq!((found("diagnosis").await, found("card_trial").await), (0, 1));
+    let team = app.sign_in("team@example.org", "Team").await;
+    let asked = json!({ "status": "card_trial", "limit": 10 });
+    let listed = super::team_mcp::tool(&app, &team, "families_list", asked).await;
+    assert_eq!(listed["families"].as_array().unwrap().len(), 1, "{listed}");
 
     // Its charge may arrive a little late, and no later than a day.
     run(&app, "update subscriptions set ends_at = now() - interval '23 hours', starts_at = now() - interval '8 days'").await;

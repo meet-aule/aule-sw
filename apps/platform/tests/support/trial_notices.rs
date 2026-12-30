@@ -726,6 +726,21 @@ async fn the_summary_of_the_finished_diagnosis_offers_a_cards_free_days(pool: Pg
     let spanish = to(&app, "family@example.org");
     assert_eq!(spanish.len(), 3);
     assert!(!spanish[2].contains("gratis") && !spanish[2].contains("page=billing"), "{}", spanish[2]);
+    // A sibling who asks to stop declined it: nothing to go on with, and no days offered.
+    let family: String =
+        sqlx::query_scalar("select id::text from families").fetch_one(&app.state.pool).await.unwrap();
+    let sibling = app.child_of(&family).await;
+    app.consent(&sibling, "voice", true).await;
+    let (stopped, _) = first_session::start(&app, &sibling).await;
+    assert_eq!(stopped.says(json!({ "said": "sí, quiero terminar" })).await["closed"], true);
+    first_session::finish(&stopped).await;
+    assert_eq!(first_session::first_status(&app, &sibling).await, "declined");
+    app.deliver_events().await;
+    let spanish = to(&app, "family@example.org");
+    assert_eq!(spanish.len(), 4);
+    for never in ["gratis", "El diagnóstico", "Continuarlo", "page=billing"] {
+        assert!(!spanish[3].contains(never), "{}", spanish[3]);
+    }
     assert_eq!(
         app.count("select count(*) from notices where body like '%gratis%' or body like '%tarjeta%'").await,
         0
