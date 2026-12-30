@@ -661,10 +661,19 @@ test("while only diagnoses are free, each student's button is their own", async 
   // The days had: the plans are what is left to see, and the diagnosis is still free.
   Object.assign(plan, { plan: "none", card_trial_days: null });
   await page.goto("./?lang=en");
-  await expect(notice).toHaveText("Your free trial has ended. Each child's diagnosis is still free. For other sessions, see the plans in Billing.");
-  await expect(page.getByRole("button", { name: "Start free: Alex's diagnosis" })).toBeEnabled();
+  await expect(notice).toHaveText("Your free trial has ended. Each child's first check-in is still free. For other sessions, see the plans in Billing.");
+  await expect(page.getByRole("button", { name: "Start free: Alex's first check-in" })).toBeEnabled();
   await page.getByRole("button", { name: "See plans" }).click();
   await expect(page.locator("#billing-title")).toBeFocused();
+
+  // A card left and not charged yet: the sessions wait, with nothing to buy, and the diagnosis is still free.
+  Object.assign(plan, { renews: true });
+  await page.goto("./?lang=es");
+  await expect(notice).toHaveText("Todavía no pudimos cobrar tu tarjeta. Las sesiones esperan hasta que se haga el cobro. Míralo en Pagos.");
+  await expect(start).toBeEnabled();
+  await expect(page.locator('[data-student="done"] .student-go')).toBeDisabled();
+  await expect(page.locator('[data-student="done"] .student-go')).toHaveAccessibleDescription(/no pudimos cobrar/);
+  Object.assign(plan, { renews: false });
 
   // Inside the family app the diagnosis is there and nothing is sold.
   await page.goto("./?lang=es&app=android");

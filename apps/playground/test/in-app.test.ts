@@ -52,6 +52,7 @@ test("inside the app an ended trial says what happened, without the web's price 
   for (const plan of [
     { plan: "diagnosis", free_diagnosis: true, card_trial_days: 7, allowed: 0, left: 0, tier },
     { plan: "none", free_diagnosis: true, card_trial_days: null, allowed: 0, left: 0, tier },
+    { plan: "none", free_diagnosis: true, card_trial_days: null, allowed: 0, left: 0, tier, renews: true },
     { plan: "card_trial", renews: true, ...days }, { plan: "card_trial", renews: false, ...days },
   ]) {
     for (const lang of ["es", "en"]) {
@@ -61,6 +62,7 @@ test("inside the app an ended trial says what happened, without the web's price 
     }
   }
   assert.equal(planLine({ plan: "card_trial", renews: true, ...days }, "es", now, "ios").text, "Tus días gratis duran hasta el 6 de enero. Ese día empieza tu plan mensual.");
+  assert.equal(planLine({ plan: "none", renews: true, tier }, "es", now, "ios").text, "Tu plan mensual todavía no está al día. Las sesiones esperan hasta que lo esté.");
   // What is not about buying reads the same in both.
   const free = { plan: "free", left: null, allowed: null, ends_at: null };
   assert.deepEqual(planLine(free, "es", Date.now(), "ios"), planLine(free, "es", Date.now(), null));

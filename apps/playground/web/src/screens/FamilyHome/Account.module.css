@@ -583,13 +583,15 @@ html[data-screen="billing"] .frame { width: min(100%, 880px); }
 :local(.billingWay) span { display: grid; gap: 4px; min-width: 0; }
 :local(.billingWay) strong { font: 600 16px/1.35 var(--sans); }
 :local(.billingWay) small { color: var(--muted); font: 400 14px/1.45 var(--sans); }
+/* What a card's free days cost, before what authorizes it and the button. */
+#billing-trial { font: 400 16px/1.5 var(--sans); }
 #billing-consent-error { color: var(--danger); font: 500 14px/1.4 var(--sans); }
 #billing-consent-error:empty { display: none; }
 #billing-total:not([hidden]) { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding-top: 16px; border-top: 1px solid var(--line); font: 400 16px/1.4 var(--sans); }
 #billing-total strong { font-weight: 600; }
 #billing-terms { text-align: center; }
 #billing-terms a { color: var(--ink); text-underline-offset: 3px; }
-#billing-cancel { min-height: 44px; }
+#billing-cancel, #billing-refund { min-height: 44px; }
 #billing-devices, #billing-history { margin: 0; list-style: none; }
 #billing-panel :is(#billing-devices, #billing-history) { padding: 0; }
 #billing-panel ul:empty { display: none; }

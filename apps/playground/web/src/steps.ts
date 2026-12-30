@@ -248,6 +248,8 @@ export function planLine(plan: Plan | null | undefined, lang: string = SOURCE, n
     if (minutes) return { text: countIn(lang, "plan.minutes_left", minutes.left, minutes.values), open: true };
     return { text: wordsIn(lang, "plan.no_cap", { date }), open: true };
   }
+  // A card is left and its charge has not gone through: the plan waits for it, and no trial ended.
+  if (plan.plan === "none" && plan.renews) return { text: wordsIn(lang, app ? "plan.charge_waiting_app" : "plan.charge_waiting"), open: false };
   // The tier it would buy, when one is on sale. Inside the family app the
   // web's price and its «Pagos» are not offered (in-app.js).
   const over = plan.free_diagnosis ? "plan.over_diagnosis" : "plan.over";
@@ -261,16 +263,17 @@ export function planLine(plan: Plan | null | undefined, lang: string = SOURCE, n
  * `diagnosis` they have not finished, when the family's plan allows nothing
  * else. With neither, «Pagos»: for the free days a card gives (`trial`), or for
  * the plans once the family has had them (`plans`). It is `closed` while the
- * team asks for no card, as on a platform that does not say, and inside the
- * family app, where nothing is sold (in-app.js). A student whose profile could
- * not be read may have it to finish: the platform decides when they start.
+ * team asks for no card, as on a platform that does not say; while a card left
+ * is still to be charged, since there is nothing to buy; and inside the family
+ * app, where nothing is sold (in-app.js). A student whose profile could not be
+ * read may have it to finish: the platform decides when they start.
  */
 export function startOf(plan: Plan | null | undefined, student: Pick<Student, "freeDiagnosis">, app = openedFromApp()): "session" | "diagnosis" | "trial" | "plans" | "closed" {
   if (planLine(plan).open) return "session";
   if (!plan?.free_diagnosis) return "closed";
   if (student.freeDiagnosis === undefined) return "session";
   if (student.freeDiagnosis) return "diagnosis";
-  if (app) return "closed";
+  if (app || plan.renews) return "closed";
   return plan.card_trial_days ? "trial" : "plans";
 }
 

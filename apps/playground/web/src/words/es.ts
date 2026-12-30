@@ -120,7 +120,23 @@ export default {
     "includes_sessions": "{sessions} sesiones cada 7 días",
     "includes_minutes": "{minutes} minutos cada 30 días",
     "includes_both": "{sessions} sesiones cada 7 días y {minutes} minutos cada 30 días",
-    "includes_open": "sesiones sin tope semanal ni mensual"
+    "includes_open": "sesiones sin tope semanal ni mensual",
+    // The card's free days (the platform's trial_days). What is said before leaving the card keeps its order:
+    // nothing today, how much and when, that it repeats, and that cancelling before costs nothing.
+    "trial_card": "Hoy pagas S/ {today}. El {date} se cobran S/ {price}, y luego S/ {price} cada mes. Si cancelas antes, no pagas nada.",
+    "trial_month_one": "Hoy pagas S/ {price}, una sola vez. Si cancelas antes de {n} día, te devolvemos todo tu dinero.",
+    "trial_month_other": "Hoy pagas S/ {price}, una sola vez. Si cancelas antes de {n} días, te devolvemos todo tu dinero.",
+    "consent_trial": "Autorizo que se cobren S/ {price} el {date}, y luego S/ {price} cada mes. Si cancelo antes, no pago nada.",
+    "offer_changed": "La oferta cambió mientras veías esta página. Mira cómo queda ahora antes de continuar.",
+    "pending_trial": "Tus días gratis empiezan cuando Mercado Pago confirme tu tarjeta.",
+    "confirm_cancel_trial": "¿Cancelar la renovación? No se te cobrará nada y puedes usar Aule hasta el {date}.",
+    "charge_waiting": "Todavía no pudimos cobrar tu tarjeta. Las sesiones esperan hasta que se haga el cobro.",
+    // A month paid at once can be given back for as many days.
+    "refund": "Cancelar y devolver mi dinero",
+    "refund_until": "Si cancelas hasta el {date}, te devolvemos todo tu dinero.",
+    "confirm_refund": "¿Cancelar el mes que pagaste? Te devolvemos todo tu dinero y el mes termina.",
+    "refund_pending": "Ya recibimos tu pedido. Tu dinero está en camino.",
+    "refund_done": "Te devolvimos tu dinero."
 },
   // The language itself: its own name, as the picker lists it, and the locale
   // its dates and numbers are written in.
@@ -515,6 +531,9 @@ export default {
     over_app: "Tu prueba gratis terminó.",
     over_diagnosis: "Tu prueba gratis terminó. El diagnóstico de cada hijo sigue siendo gratis. Para las demás sesiones, mira los planes en Pagos.",
     over_diagnosis_app: "Tu prueba gratis terminó. El diagnóstico de cada hijo sigue siendo gratis.",
+    // The card's days or month are over and its charge has not gone through yet: nothing ended, and nothing is on offer.
+    charge_waiting: "Todavía no pudimos cobrar tu tarjeta. Las sesiones esperan hasta que se haga el cobro. Míralo en Pagos.",
+    charge_waiting_app: "Tu plan mensual todavía no está al día. Las sesiones esperan hasta que lo esté.",
     limit_trial_used: "Usaste tus sesiones gratis. Mira «Pagos».",
     limit_trial_used_app: "Usaste tus sesiones gratis.",
     // The family's day, whatever its plan: what happened and when to come back.

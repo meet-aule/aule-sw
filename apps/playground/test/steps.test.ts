@@ -210,7 +210,7 @@ test("before the card's free days the plan line says the diagnosis is free and h
     text: "El diagnóstico de cada hijo es gratis, sin tarjeta. Después, con tu tarjeta, tienes 7 días gratis para toda la familia.", open: false,
   });
   assert.deepEqual(planLine(plan, "en"), {
-    text: "Each child's diagnosis is free, no card needed. Then, with your card, you have 7 free days for the whole family.", open: false,
+    text: "Each child's first check-in is free, no card needed. Then, with your card, you have 7 free days for the whole family.", open: false,
   });
   // The days are the platform's: another number, and one, are said as they come.
   assert.match(planLine({ ...plan, card_trial_days: 14 }, "es").text, /tienes 14 días gratis/);
@@ -248,8 +248,22 @@ test("a family with no free days left is told the diagnosis is still free, and w
     text: "Tu prueba gratis terminó. El diagnóstico de cada hijo sigue siendo gratis. Para las demás sesiones, mira los planes en Pagos.", open: false,
   });
   assert.deepEqual(planLine(plan, "en"), {
-    text: "Your free trial has ended. Each child's diagnosis is still free. For other sessions, see the plans in Billing.", open: false,
+    text: "Your free trial has ended. Each child's first check-in is still free. For other sessions, see the plans in Billing.", open: false,
   });
+});
+
+test("a card whose charge has not gone through yet is not a trial that ended, and leaves nothing to buy", () => {
+  const plan = { plan: "none", left: 0, allowed: 0, tier: TIER, free_diagnosis: true, card_trial_days: null, renews: true };
+  assert.deepEqual(planLine(plan, "es"), {
+    text: "Todavía no pudimos cobrar tu tarjeta. Las sesiones esperan hasta que se haga el cobro. Míralo en Pagos.", open: false,
+  });
+  assert.deepEqual(planLine(plan, "en"), {
+    text: "We could not charge your card yet. Sessions wait until the charge goes through. See it in Billing.", open: false,
+  });
+  assert.equal(startOf(plan, { freeDiagnosis: false }, null), "closed");
+  assert.equal(startOf(plan, { freeDiagnosis: true }, null), "diagnosis", "a sibling's free diagnosis does not wait for it");
+  // Cancelled, the trial is what ended.
+  assert.match(planLine({ ...plan, renews: false }, "es").text, /^Tu prueba gratis terminó\./);
 });
 
 test("what a student's row leads to is the student's own while only diagnoses are free", () => {

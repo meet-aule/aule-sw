@@ -70,7 +70,11 @@ plan), each student's button is their own (`steps.ts` `startOf`): the free
 diagnosis they have not finished, or the way to «Pagos» for the card's free
 days or the plans. Billing shows the plan allowance, recovery rule and
 plan end date. The end date says how long the plan lasts. The platform
-does not report when the next session becomes available.
+does not report when the next session becomes available. When the platform
+offers free days (`trial_days`), billing says the first charge's day and
+amount before the card is left, sends the days it showed, and draws the offer
+again if they changed meanwhile. A month paid at once can be given back until
+`refund_until`. Without those fields billing is as it is without the trial.
 
 The site and legal links stay in the page footer. Among the family pages,
 only the account shows the build details there.
@@ -422,16 +426,17 @@ Guidelines, 3.1.1). So a page the family app opens shows no web checkout:
 - **What the page leaves out.** «Mi plan y mis pagos» shows the plan and its
   payments but no plans to buy and no Mercado Pago; a payment
   still pending says so without sending anyone to Mercado Pago. The plan's
-  words for an ended trial, and the refusals `trial_used` and `trial_over`, say
-  what happened without the web's price or «Pagos» (`steps.ts`
-  `planLine` and `limitKey`). What the markup marks `data-web-only` is hidden:
+  words for an ended trial and for the card's free days, and the refusals
+  `trial_used`, `trial_over` and `card_needed`, say what happened without the
+  web's price or «Pagos» (`steps.ts` `planLine` and `limitKey`). What the
+  markup marks `data-web-only` is hidden:
   the footer's link to the landing. The family guides leave out what is
   between `<!-- web-payments -->` and `<!-- /web-payments -->`: the plan's price
   and how to pay on the web.
 - **What the server refuses.** `api/billing/subscribe` and `api/billing/month`
   answer `403` with `in_app` to a request with the cookie, whatever the page
-  shows. Reading the plan, cancelling a renewal and activating a device's
-  months work as on the web.
+  shows. Reading the plan, cancelling a renewal, asking for a month's money
+  back and activating a device's months work as on the web.
 
 A plan bought on the web still works in the app: the stores allow using in an
 app what was bought elsewhere.

@@ -2,7 +2,7 @@
 import type { Billing, SaleTier } from "./api.ts";
 import { $, call } from "./students.ts";
 import { current, getAccount, onAccount, onHide, onShow, setAccount } from "./screens.ts";
-import { language, locale, onLanguage, t } from "./i18n.ts";
+import { count, language, locale, onLanguage, t } from "./i18n.ts";
 import { planLine, planName, tierWords } from "./steps.ts";
 import { openedFromApp } from "./in-app.ts";
 
@@ -14,17 +14,20 @@ let busy = false;
 let latestRead = 0;
 let accountVersion = 0;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
-function message(key: string) {
-  const words = t(`billing.${key}`);
+function tell(words: string) {
   // The page asks by itself: what has not changed is not read aloud again.
   if ($("billing-state").textContent !== words) $("billing-state").textContent = words;
 }
+const message = (key: string) => tell(t(`billing.${key}`));
+const dayOf = (at: string | number) => new Date(at).toLocaleDateString(locale(), { day: "numeric", month: "long" });
 const consent = $("billing-consent");
 let selectedTier: SaleTier | null = null;
 let drawnTiers = "";
 // How the chosen tier is paid: a card subscription that renews by itself, or
 // one month at once (Checkout Pro: Yape, a card or cash, no account).
 let way = "card";
+// The free days the offer carries, as the platform says them: they are part of what is authorized.
+let trialDays: number | null = null;
 // Back from the provider: how many more times the page looks for the payment, and that it said so.
 let following = 0;
 let returned = false;
@@ -43,15 +46,25 @@ function drawCheckout() {
   const words = selectedTier ? tierWords(selectedTier, language()) : null;
   // Only a renewal is authorized apart: a single month is paid once, and the total says so.
   const renews = way === "card";
-  $("billing-consent-words").textContent = words && renews ? words.consent : "";
+  const days = words ? trialDays : null;
+  // The first charge is that many days from now, as the platform counts them.
+  const charge = days && renews ? { price: words!.price, date: dayOf(Date.now() + days * 86_400_000) } : null;
+  $("billing-consent-words").textContent = words && renews ? (charge ? t("billing.consent_trial", charge) : words.consent) : "";
   $("billing-renewal").hidden = !words || !renews;
   if (!words || !renews || consent.checked) $("billing-consent-error").textContent = "";
-  $("billing-total").hidden = !words;
+  $("billing-trial").hidden = !days;
+  $("billing-trial").textContent = !days ? "" : charge
+    ? t("billing.trial_card", { ...charge, today: new Intl.NumberFormat(locale()).format(0) })
+    : count("billing.trial_month", days, { price: words!.price });
+  // With free days the total of today is nothing, and those words have said what comes after.
+  $("billing-total").hidden = !words || charge !== null;
   $("billing-total-price").textContent = words ? t(renews ? "billing.total_card" : "billing.total_month", { price: words.price }) : "";
   $("billing-plans").disabled = busy;
   $("billing-ways").disabled = busy;
   consent.disabled = busy || !selectedTier;
   $("billing-subscribe").disabled = busy || !selectedTier;
+  const go = charge ? count("home.start_trial", days!) : t("billing.subscribe");
+  if ($("billing-subscribe").textContent !== go) $("billing-subscribe").textContent = go;
 }
 
 function planCard(tier: SaleTier) {
@@ -72,14 +85,15 @@ function planCard(tier: SaleTier) {
   return card;
 }
 
-function drawTiers(tiers: SaleTier[]) {
+function drawTiers(tiers: SaleTier[], days: number | null = null) {
   const next = tiers.find((tier) => selectedTier && tier.id === selectedTier.id)
     ?? (tiers.length === 1 ? tiers[0] : null);
   // A refresh can keep the tier id while changing the price or the allowance.
   const previous = selectedTier;
   const consentFields = ["id", "price_cents", "sessions_per_week", "minutes_per_month", "currency"] as const;
-  if (!next || !previous || consentFields.some((key) => next[key] !== previous[key])) consent.checked = false;
+  if (!next || !previous || days !== trialDays || consentFields.some((key) => next[key] !== previous[key])) consent.checked = false;
   selectedTier = next;
+  trialDays = days;
   // The page asks by itself, so the cards stay while they say the same: a new one would drop the focus.
   const offered = JSON.stringify([language(), tiers]);
   if (offered !== drawnTiers) $("billing-options").replaceChildren(...tiers.map(planCard));
@@ -87,15 +101,26 @@ function drawTiers(tiers: SaleTier[]) {
   drawCheckout();
 }
 
+/** Whether the month paid at once can still be given back, the money not asked for yet. */
+const refundable = (billing: Billing) => Boolean(billing.available && !billing.refund_pending && billing.refund_until && Date.parse(billing.refund_until) > Date.now());
+// It ends at an hour of its last day, so the hour is said.
+const momentOf = (at: string) => new Date(at).toLocaleString(locale(), { day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
+
 function draw() {
   if (!state) return;
   const { free_access, subscription } = state;
-  const inApp = Boolean(openedFromApp());
+  const app = openedFromApp();
+  const inApp = Boolean(app);
   const status = state.subscription?.status ?? "none";
   const plan = getAccount().plan;
+  // The last thing that happened is that the family got its money back. A platform without refunds here does not say it.
+  const refunded = state.refund_pending === false && !returned && !state.paid_until && ["none", "cancelled"].includes(status)
+    && state.payments?.[0]?.status === "refunded";
   const freeTier = plan?.plan === "granted" && plan.tier?.price_cents === 0 ? plan.tier : null;
   const included = Boolean(state.included_until);
-  if (state.waitlist) message("waitlist");
+  // The month goes on until its money is given back, and what the family wants to know is that it was asked for.
+  if (state.refund_pending) message("refund_pending");
+  else if (state.waitlist) message("waitlist");
   else if (state.free_access) message("free");
   else if (included) message("included");
   else if (freeTier) {
@@ -104,12 +129,22 @@ function draw() {
       : t("billing.free_plan", { name: freeTier.name });
   } else if (state.paid_until && !["authorized", "paused"].includes(status)) {
     const date = new Date(state.paid_until).toLocaleDateString(locale());
-    $("billing-state").textContent = t("billing.paid_until", { date });
-  } else if (!state.available) message("unavailable");
-  else if (status === "authorized" && typeof subscription?.amount_cents === "number" && Number.isSafeInteger(subscription.amount_cents)) {
+    $("billing-state").textContent = t("billing.paid_until", { date })
+      + (refundable(state) ? ` ${t("billing.refund_until", { date: momentOf(state.refund_until!) })}` : "");
+  } else if (plan?.plan === "card_trial") {
+    // Said here and not in the balance, so that cancelling is heard too. A cancelled renewal is known here before
+    // the plan is read again, and used up sessions are the balance's to say.
+    const renews = plan.renews && status !== "cancelled";
+    tell(planLine({ ...plan, renews, allowed: null, minutes_allowed: null }, language(), Date.now(), app).text);
+  } else if (refunded) message("refund_done");
+  else if (!state.available) message("unavailable");
+  else if (status === "authorized" && plan?.plan === "none" && plan.renews) {
+    if (inApp) tell(planLine(plan, language(), Date.now(), app).text); else message("charge_waiting");
+  } else if (status === "authorized" && typeof subscription?.amount_cents === "number" && Number.isSafeInteger(subscription.amount_cents)) {
     const price = new Intl.NumberFormat(locale()).format(subscription.amount_cents / 100);
     $("billing-state").textContent = t("billing.active_price", { price });
-  } else if (status === "pending" && inApp) message("pending_app");
+  } else if (status === "pending" && subscription?.trial_days) message(inApp ? "none" : "pending_trial");
+  else if (status === "pending" && inApp) message("pending_app");
   else message(status);
 
   // Inside the family app nothing here is bought on the web (in-app.js): no
@@ -119,10 +154,11 @@ function draw() {
   const tiers = canOffer ? saleTiers(state) : [];
   $("billing-offer").hidden = tiers.length === 0;
   // The offer already says there is no subscription.
-  if (tiers.length && status === "none" && !state.paid_until) {
+  if (tiers.length && status === "none" && !state.paid_until && !state.refund_pending && !refunded) {
     if (returned) message(following ? "confirming" : "not_yet"); else $("billing-state").textContent = "";
   }
-  drawTiers(tiers);
+  drawTiers(tiers, state.trial_days ?? null);
+  $("billing-refund").hidden = !refundable(state);
   $("billing-cancel").hidden = !state.available || !state.subscription || Boolean(state.subscription.cancelled_at) || status === "cancelled";
   $("billing-history-title").hidden = !state.payments?.length;
   $("billing-history").replaceChildren(...(state.payments ?? []).map((payment) => {
@@ -155,17 +191,24 @@ async function read(refresh = false) {
       ? await call("api/billing/refresh", {}).catch(() => mine() ? call("api/billing") : null)
       : await call("api/billing");
     if (!result || !mine()) return;
-    const arrived = state !== null && approved(result) > approved(state);
+    const arrived = state !== null && approved(result) !== approved(state);
+    if (behind(result)) await updatePlan();
+    if (!mine()) return;
     state = result; draw();
     if (arrived) updatePlan();
   } catch { if (request === latestRead) message("error"); }
 }
 const approved = (billing: Billing) => (billing.payments ?? []).filter((payment) => payment.status === "approved").length;
-// A payment that arrives while the page shows changes what the family can use.
+// A card's free days begin, and stop renewing, without any payment: whether the account's plan has yet to say so.
+const behind = (billing: Billing) => typeof billing.subscription?.trial_days === "number"
+  && (billing.subscription.status === "authorized") !== Boolean(getAccount().plan?.renews);
+// A payment that arrives, or is given back, while the page shows changes what the family can use.
 async function updatePlan() {
   const version = accountVersion;
   const account = await call("api/account").catch(() => null);
-  if (version === accountVersion && current() === "billing" && account?.signed_in) setAccount(account);
+  if (version !== accountVersion || current() !== "billing" || !account?.signed_in) return;
+  setAccount(account);
+  draw();
 }
 // Nobody has to say that they paid. The platform asks the provider in the background, so its answer
 // is read a moment later; a family back from paying is followed for two minutes.
@@ -188,11 +231,12 @@ async function check() {
     if (following) refreshTimer = setTimeout(check, AGAIN_MS - ANSWER_MS);
   }, ANSWER_MS);
 }
-async function act(action: "redeem" | "cancel" | "subscribe" | "month", body: Record<string, unknown> = {}) {
+async function act(action: "redeem" | "cancel" | "refund" | "subscribe" | "month", body: Record<string, unknown> = {}) {
   if (busy || getAccount().signed_in !== true) return;
   busy = true;
   drawCheckout();
   const version = accountVersion;
+  const offered = action === "subscribe" || action === "month" ? state?.trial_days : undefined;
   const buttons = [...panel.querySelectorAll("button")];
   buttons.forEach((b) => { b.disabled = true; });
   message("checking");
@@ -204,9 +248,18 @@ async function act(action: "redeem" | "cancel" | "subscribe" | "month", body: Re
       if (url.protocol !== "https:" || !["www.mercadopago.com.pe", "sandbox.mercadopago.com.pe"].includes(url.hostname) || url.username || url.password) throw new Error("invalid checkout");
       window.location.assign(url.href); return;
     }
+    // The page no longer waits for the payment it came back from.
+    if (action === "refund") returned = false;
     await read();
-  } catch { if (version === accountVersion) message("error"); }
-  finally {
+  } catch {
+    // Nothing is bought with other free days than the ones shown: what is offered now is read, to say which it was.
+    // It is the newest read, and a scheduled one would wipe what it says.
+    if (offered !== undefined && version === accountVersion) {
+      clearTimeout(refreshTimer);
+      await read();
+    }
+    if (version === accountVersion) message(offered !== undefined && state?.trial_days !== offered ? "offer_changed" : "error");
+  } finally {
     if (version === accountVersion) {
       busy = false;
       buttons.forEach((button) => { button.disabled = false; });
@@ -233,6 +286,7 @@ $("billing-subscribe").addEventListener("click", () => {
   }
   const body: Record<string, unknown> = way === "month" ? { accept_month: true } : { accept_recurring: true };
   if (selectedTier.id) body.tier_id = selectedTier.id;
+  if (trialDays !== null) body.trial_days = trialDays;
   act(way === "month" ? "month" : "subscribe", body);
 });
 for (const id of ["billing-way-card", "billing-way-month"]) {
@@ -244,7 +298,13 @@ for (const id of ["billing-way-card", "billing-way-month"]) {
   });
 }
 consent.addEventListener("change", drawCheckout);
-$("billing-cancel").addEventListener("click", () => { if (window.confirm(t("billing.confirm_cancel"))) act("cancel"); });
+$("billing-cancel").addEventListener("click", () => {
+  const plan = getAccount().plan;
+  // Once the free days are over their charge is on its way, and cancelling no longer costs nothing.
+  const free = plan?.plan === "card_trial" && plan.ends_at && Date.parse(plan.ends_at) > Date.now();
+  if (window.confirm(free ? t("billing.confirm_cancel_trial", { date: dayOf(plan.ends_at!) }) : t("billing.confirm_cancel"))) act("cancel");
+});
+$("billing-refund").addEventListener("click", () => { if (window.confirm(t("billing.confirm_refund"))) act("refund"); });
 // Leaving the page, or the account, forgets what was read and what was still being asked.
 function clearBilling() {
   accountVersion++;
@@ -257,6 +317,7 @@ function clearBilling() {
   $("billing-state").textContent = "";
   $("billing-offer").hidden = true;
   $("billing-cancel").hidden = true;
+  $("billing-refund").hidden = true;
   $("billing-history-title").hidden = true;
   $("billing-history").replaceChildren();
   $("billing-devices").replaceChildren();
