@@ -1051,17 +1051,23 @@ impl std::io::Write for Log {
 }
 
 impl Log {
-    /// What this thread logs from here on, while what comes with it lives.
+    /// What this thread logs from here on, while what comes with it lives. The
+    /// log is set up as a running platform sets it up (`main.rs`), so the `log`
+    /// crate reaches it too: through it sqlx asks, as each statement ends,
+    /// whether a quieter line would be written. Without that the lines of a
+    /// turn, which follow its statements, were read here and lost there (#859).
     fn listen() -> (Self, tracing::subscriber::DefaultGuard, tracing::Dispatch) {
+        use tracing_subscriber::util::SubscriberInitExt;
         let log = Self::default();
         let writer = log.clone();
         let subscriber = aule_platform::log_subscriber(None, move || writer.clone());
-        let guard = tracing::subscriber::set_default(subscriber);
+        let guard = SubscriberInitExt::set_default(subscriber);
         // While one subscriber exists, tracing asks only the thread that first
         // reaches a log line whether the line is wanted, and remembers the
         // answer: the thread of another test, which listens to nothing, would
         // turn it off for this one. With a second one alive it asks them all.
-        let second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+        // This one wants the same lines, as the only one of a platform does.
+        let second = tracing::Dispatch::new(aule_platform::log_subscriber(None, std::io::sink));
         (log, guard, second)
     }
 
