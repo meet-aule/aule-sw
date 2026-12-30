@@ -29,8 +29,10 @@ export function setupCardInfo($: (id: string) => HTMLElement, language: () => st
   let lines: readonly string[] = [];
   // A mouse is on the button or on the panel.
   let over = false;
-  // A press that began on the button or on the panel is still down.
-  let pressing = false;
+  // The last press was on the button or on the panel, and no key has been pressed since. A finger's
+  // press is over before the focus moves (the browser moves it on the mouse's events it makes up
+  // afterwards), so this is not whether a press is still down.
+  let pressed = false;
 
   const within = (target: EventTarget | null) =>
     target instanceof view.Node && (button.contains(target) || panel.contains(target));
@@ -84,21 +86,18 @@ export function setupCardInfo($: (id: string) => HTMLElement, language: () => st
     open(true);
   });
   button.addEventListener("blur", () => {
-    // A press on the words takes the focus from the button: they stay while they are read.
-    if (!pressing) open(false);
+    // A press on the words takes the focus from the button: they stay while they are read. The
+    // keyboard moving on puts them away.
+    if (!pressed) open(false);
   });
   page.addEventListener("pointerdown", (event) => {
-    pressing = within(event.target);
-    if (!pressing) open(false);
+    pressed = within(event.target);
+    if (!pressed) open(false);
   }, true);
-  for (const lifted of ["pointerup", "pointercancel"]) {
-    page.addEventListener(lifted, () => {
-      pressing = false;
-    }, true);
-  }
   page.addEventListener("keydown", (event) => {
+    pressed = false;
     if (event.key === "Escape") open(false);
-  });
+  }, true);
   // The panel is placed on the screen, not in the page: it follows the (i) when the window changes
   // or anything scrolls under it.
   for (const moved of ["resize", "scroll"]) {

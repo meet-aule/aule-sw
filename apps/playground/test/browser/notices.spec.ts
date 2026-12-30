@@ -174,6 +174,8 @@ test("on a laptop the card writes no paragraph of its introduction: the (i) afte
   await page.keyboard.press("Tab");
   await expect(info(page)).not.toBeFocused();
   await expect(panel(page)).toBeHidden();
+  // The pictures are of a page no one is on with the keyboard: what the Tab reached shows no outline in them.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await info(page).hover();
   await expect(panel(page)).toHaveCSS("opacity", "1");
   await capture(page, testInfo, "card-info-1280x720-introduction-open");

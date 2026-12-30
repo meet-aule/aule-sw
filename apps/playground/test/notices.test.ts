@@ -351,15 +351,26 @@ test("a tap shows the words and the next one puts them away; so does a press any
   button.click();
   assert.equal(open(), false);
   button.click();
-  // A press on the words keeps them, even as it takes the focus from the button.
-  pointer("pointerdown", box.firstElementChild!, "touch");
+  // A press on the words keeps them, even as it takes the focus from the button: a mouse's while it
+  // is down, and a finger's once it is over, which is when a browser moves the focus for a tap.
+  pointer("pointerdown", box.firstElementChild!);
   button.dispatchEvent(new window.Event("blur"));
   assert.equal(open(), true);
+  pointer("pointerup", box.firstElementChild!);
+  pointer("pointerdown", box.firstElementChild!, "touch");
   pointer("pointerup", box.firstElementChild!, "touch");
+  button.dispatchEvent(new window.Event("blur"));
+  assert.equal(open(), true);
   // A press on the (i) itself is its click's to answer.
   pointer("pointerdown", button, "touch");
   assert.equal(open(), true);
   pointer("pointerup", button, "touch");
+  // After a press, the keyboard moving on still puts them away.
+  key("Tab");
+  button.dispatchEvent(new window.Event("blur"));
+  assert.equal(open(), false);
+  button.click();
+  assert.equal(open(), true);
   // Anywhere else, the words go.
   pointer("pointerdown", $("whiteboard"), "touch");
   assert.equal(open(), false);
