@@ -798,8 +798,14 @@ async fn the_family_reads_what_to_reinforce_from_the_wrong_answers(pool: PgPool)
         .await
         .unwrap();
     assert_eq!(reinforce().await, json!(["Thirds", "Halves"]));
-    // It leaves the list once it is mastered.
-    record(&[("half", true); 12]).await;
+    // A few right answers are not mastery yet; once it is mastered, here by a
+    // correction, it leaves the list.
+    record(&[("half", true); 3]).await;
+    assert_eq!(reinforce().await, json!(["Thirds", "Halves"]));
+    let correction = json!({ "skill_id": "half", "level": 0.95 });
+    let (status, _) =
+        app.admin(Method::POST, &format!("/v1/children/{child}/corrections"), Some(correction)).await;
+    assert_eq!(status, StatusCode::CREATED);
     assert_eq!(reinforce().await, json!(["Thirds"]));
 }
 
