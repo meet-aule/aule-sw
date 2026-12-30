@@ -105,6 +105,11 @@ pub(super) struct Dialogue {
     /// place of the program's acknowledgement (`rapport_bridge`): this turn only.
     #[serde(skip)]
     pub bridge: bool,
+    /// Why the worker's offer of that sentence was not taken up, where the
+    /// turn finds it out (`Runner::unbridged`): a reason for the logs, never
+    /// what was said. This turn only.
+    #[serde(skip)]
+    pub unbridged: Option<&'static str>,
     /// This turn's words ask something ("El cuarzo, ¿qué es un volcán?"):
     /// what they tell beside it is read without the question, and is no
     /// value named alone for the model to ask about. This turn only.
