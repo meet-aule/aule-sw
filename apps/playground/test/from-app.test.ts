@@ -51,8 +51,8 @@ test("a page opened by the app is kept as the app's for a day, and an asset or a
 
 test("the family guides say nothing of paying on the web inside the app, and all of it on the web", async () => {
   for (const [path, webOnly, kept] of [
-    ["/guia", ["El precio y lo que incluye el plan", "Continuar a Mercado Pago", "abre «Pagos»"], ["Una sesión cuenta cuando el tutor la empieza", "escríbenos"]],
-    ["/guide", ["The price and what the plan includes", "Continue to Mercado Pago", "open “Billing”"], ["A session counts once the tutor has started it", "contact us"]],
+    ["/guia", ["El precio y lo que incluye el plan", "Continuar a Mercado Pago", "abre «Pagos»"], ["Una sesión que termina antes de los dos minutos no cuenta", "escríbenos"]],
+    ["/guide", ["The price and what the plan includes", "Continue to Mercado Pago", "open “Billing”"], ["A session that ends in under two minutes doesn't count", "contact us"]],
   ] as const) {
     const web = words(await (await fetch(base + path)).text());
     for (const text of [...webOnly, ...kept]) assert.ok(web.includes(text), `${path} on the web shows ${text}`);
