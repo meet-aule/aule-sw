@@ -110,6 +110,7 @@ test("a sheet is marked, typed and handed in, and says its result to the family"
   await picture(page, info, "exam-typed");
   // Its drawing is written in the page's typeface, as the board's are (D81).
   expect(await page.locator('section[data-screen="exam"] svg text').first().evaluate((text) => getComputedStyle(text).fontFamily)).toContain("Source Serif 4");
+  expect(await page.locator('section[data-screen="exam"] svg [fill="#111"]').first().evaluate((shape) => getComputedStyle(shape).fill)).toBe("rgb(164, 82, 55)");
   await page.getByRole("button", { name: "Terminar" }).click();
 
   await expect(page.getByRole("heading", { name: "Prueba está en proceso" })).toBeFocused();
