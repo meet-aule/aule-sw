@@ -239,6 +239,9 @@ test("on a 375 × 667 phone the strip shows Aule's line whole, up to three lines
   const shortBadge = await box(page, "#tutor-state");
   expect(right(shortBadge)).toBeGreaterThan(right(shortFace));
   expect(bottom(shortBadge)).toBeLessThanOrEqual(bottom(shortCard));
+  // The line starts where it does on a taller phone, so the hint of every turn ends before it here too.
+  await showState(page, "listening", "your_turn", words("state_your_turn", "en"));
+  expect(right(await box(page, "#tutor-state"))).toBeLessThanOrEqual((await box(page, "#tutor-line")).x + 0.5);
   expect(bottom(await box(page, "#talk"))).toBeLessThanOrEqual(553);
 });
 
@@ -290,7 +293,6 @@ test("every other state keeps its words in sight, and the strip is no taller for
   await openSession(page);
   // The tutor's state, the cue under its face, its words and Aule's line meanwhile. Those that last,
   // and those of a moment: two of these fade by themselves, so each comes after one that does not.
-  // «Aule se está preparando…» takes two rows beside the face of a 375 px phone, over a line of one.
   const ONE = "Mira la pizarra.";
   const CUES = [
     ["waiting", "waiting", words("state_waiting", "es"), TWO],
@@ -341,8 +343,12 @@ test("every other state keeps its words in sight, and the strip is no taller for
         expect(bottom(chip) - bottom(face), name).toBeGreaterThan(1);
         expect(rows, name).toBe(line === THREE ? 3 : 2);
         await expect(page.locator("#tutor-state"), name).toHaveCSS("background-color", "rgb(255, 255, 255)");
-        // «Tu turno», the one of every turn, ends where the line starts.
-        if (cue === "your_turn") expect(right(chip), name).toBeLessThanOrEqual(beside.x + 0.5);
+        // «Tu turno», the one of every turn, ends where the line starts, and so does "Your turn".
+        if (cue === "your_turn") {
+          expect(right(chip), name).toBeLessThanOrEqual(beside.x + 0.5);
+          await showState(page, state, cue, words("state_your_turn", "en"));
+          expect(right(await box(page, "#tutor-state")), name).toBeLessThanOrEqual(beside.x + 0.5);
+        }
       }
     }
     // With no title and no line yet, a later room's card says its state in plain words beside the face.
@@ -358,6 +364,27 @@ test("every other state keeps its words in sight, and the strip is no taller for
       expect(Math.abs(card.height - alone.height), `alone: ${cue}`).toBeLessThan(0.5);
     }
     await page.evaluate(() => document.getElementById("avatar-card")!.removeAttribute("data-brief"));
+    // On the strip a state is its words or its icon, not both: the longest words keep to one row
+    // beside the face of a 360 px phone, over a title of two, and the strip is no taller meanwhile.
+    await page.setViewportSize({ width: 360, height: 640 });
+    const titled = await page.evaluate((title) => {
+      const own = document.getElementById("session-title")!, was = own.textContent;
+      own.textContent = title;
+      return was;
+    }, words("intro_title", "es"));
+    await showState(page, "speaking", "speaking", words("state_speaking", "es"));
+    const narrow = await box(page, "#avatar-card");
+    for (const [state, said] of [["initializing", words("state_initializing", "es")], ["waiting", words("state_waiting", "es")]]) {
+      await showState(page, state, state, said);
+      const [card, chip, face] = await Promise.all(["#avatar-card", "#tutor-state", ".tutor-landscape"].map((id) => box(page, id)));
+      expect(chip.height, `360: ${state}`).toBeLessThan(24);
+      expect(chip.x, `360: ${state}`).toBeGreaterThanOrEqual(right(face));
+      expect(Math.abs(card.height - narrow.height), `360: ${state}`).toBeLessThan(0.5);
+      expect(await page.locator("#tutor-state").evaluate((one) => getComputedStyle(one, "::before").display), `360: ${state}`).toBe("none");
+    }
+    await page.evaluate((title) => {
+      document.getElementById("session-title")!.textContent = title;
+    }, titled);
   }
 });
 

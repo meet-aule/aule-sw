@@ -1796,7 +1796,7 @@ html[data-screen="session"] body {
    From 901 px wide it is for a screen up to 500 px tall: a laptop's short window keeps the
    sketch's card, and the conversation under it still has 250 px. */
 @media (max-width: 900px), (max-height: 500px) {
-  /* --face is the tile's side, and --bleed how far it reaches into the strip's padding on each side. */
+  /* --face is the tile's side, and --bleed how far it reaches into the strip's padding above and below. */
   .avatar-card {
     --face: 64px;
     --bleed: 0px;
@@ -1824,7 +1824,7 @@ html[data-screen="session"] body {
     position: static;
     width: var(--face);
     height: var(--face);
-    margin: calc(-1 * var(--bleed));
+    margin-block: calc(-1 * var(--bleed));
     border-radius: 12px;
   }
 
@@ -1842,7 +1842,7 @@ html[data-screen="session"] body {
   .tutor .orb {
     width: 44px;
     height: 44px;
-    margin: calc((var(--face) - 44px) / 2 - var(--bleed));
+    margin: calc((var(--face) - 44px) / 2 - var(--bleed)) calc((var(--face) - 44px) / 2);
   }
 
   /* A state written in words that lasts (Aule is on its way, is getting ready, lost the
@@ -1851,7 +1851,6 @@ html[data-screen="session"] body {
   .tile-state {
     grid-row: 1;
     grid-column: 2;
-    gap: 5px;
     margin-bottom: 2px;
     padding: 0;
     border-radius: 0;
@@ -1861,6 +1860,13 @@ html[data-screen="session"] body {
   }
 
   .tile-state::after {
+    display: none;
+  }
+
+  /* On the strip a state is its words or its icon, not both: the words alone keep to one row
+     beside the face of a 360 px phone, the longest of them too («Aule se está preparando…»), so
+     the strip is no taller while they show. */
+  .tile-state:not(:is([data-cue="listening"], [data-cue="thinking"], [data-cue="speaking"]))::before {
     display: none;
   }
 
@@ -1898,17 +1904,13 @@ html[data-screen="session"] body {
     box-sizing: border-box;
     height: 26px;
     margin: 0 0 -5px -7px;
-    padding: 0 6px;
+    padding: 0 5px;
     border: 2px solid var(--surface);
     border-radius: 13px;
     background: #fff;
     color: #163a42;
     font-weight: 650;
     white-space: nowrap;
-  }
-
-  .avatar-card:is(:not([data-brief]), [data-said]) .tile-state:is([data-cue="your_turn"], [data-cue="ready_to_read"], [data-cue="started"], [data-cue="teacher_back"])::before {
-    display: none;
   }
 
   /* With no title and no line of Aule's yet (a session that is no first run, until Aule says
@@ -2036,9 +2038,9 @@ html[data-screen="session"] body {
 }
 
 /* Where the screen is short (a phone up to 620 px tall held upright, any screen up to 500 px
-   tall) the tile reaches 4 px into the strip's padding, as it did, and Aule's line has a row
-   less: two lines, one under a state written in words. The strip is as tall as it was before it
-   showed the whole line, and the board loses nothing. */
+   tall) the tile reaches 4 px into the strip's padding above and below, and Aule's line has a
+   row less: two lines, one under a state written in words. The strip is as tall as it was
+   before it showed the whole line, and the board loses nothing. */
 @media (max-width: 559px) and (max-height: 620px), (max-height: 500px) {
   .avatar-card {
     --bleed: 4px;

@@ -1305,6 +1305,8 @@ test("the conversation's three states are a badge whose words are still there, a
   // A state written in words that lasts is plain words over the line, on no ground of its own; one
   // of a moment is a bubble from the tile's corner, while the card has a title or a line beside it.
   assert.match(look(strip, ".tile-state"), /grid-row: 1;\s*grid-column: 2;[\s\S]*background: none;\s*color: #147461;/);
+  // There a state is its words or its icon, not both, so the longest words keep to a row on a narrow phone.
+  assert.match(look(strip, '.tile-state:not(:is([data-cue="listening"], [data-cue="thinking"], [data-cue="speaking"]))::before'), /display: none;/);
   const HINT = '.avatar-card:is(:not([data-brief]), [data-said]) .tile-state:is([data-cue="your_turn"], [data-cue="ready_to_read"], [data-cue="started"], [data-cue="teacher_back"])';
   assert.match(look(strip, HINT), /place-self: end start;[\s\S]*border: 2px solid var\(--surface\);[\s\S]*white-space: nowrap;/);
   // Aule's line is the strip's main thing: the body's size, and whole up to three lines while the
