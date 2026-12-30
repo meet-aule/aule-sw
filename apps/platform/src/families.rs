@@ -789,13 +789,16 @@ pub async fn get_child(
     let relationship = relationship_of(&state.db, &caller, child_id).await?;
     // How the guided first meeting stands, so an unfinished one can be shown
     // and taken up; null where the child is not offered one.
-    let first_session =
-        crate::engine::first::status(&state, &child).await?.map(|status| json!({ "status": status }));
+    let meeting = crate::engine::first::status(&state, &child).await?;
+    // Whether its diagnosis is still to be finished, whatever the family's
+    // plan is: the plan says whether that one is free (`plans::Standing`).
+    let free_diagnosis = crate::plans::diagnosis_left(&state.db, child_id, meeting).await?;
+    let first_session = meeting.map(|status| json!({ "status": status }));
     // Whether the family told Aule anything, never what.
     let family_told = family_words(&state.db, child_id).await?.told();
     Ok(Json(json!({
         "child": child, "consent": consent, "relationship": relationship, "first_session": first_session,
-        "family_told": family_told,
+        "free_diagnosis": free_diagnosis, "family_told": family_told,
     })))
 }
 
