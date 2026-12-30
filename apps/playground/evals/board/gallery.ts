@@ -2,7 +2,7 @@
 // renderer (web/src/visuals.ts) three ways, as a child sees it on a phone, on a
 // laptop, and as the device's e-ink panel shows it (its four greys). The look
 // is the page's: its built stylesheet (public/style.css, so run `vite build`
-// first) and its four-greys filter from public/index.html, with the Inter the
+// first) and its four-greys filter from public/index.html, with the Source Serif 4 the
 // page ships. Nothing leaves the machine and no model is called.
 //
 //   node gallery.ts [--out <file.html>] [--public <folder>] [--kind <kind>]
@@ -24,7 +24,7 @@ const out = option('--out') ?? join(tmpdir(), 'aule-board-gallery.html');
 const pub = option('--public') ?? join(playground, 'public');
 const only = option('--kind');
 
-const inter = join(dirname(createRequire(join(playground, 'package.json')).resolve('@fontsource-variable/inter/package.json')), 'files', 'inter-latin-wght-normal.woff2');
+const serif = join(dirname(createRequire(join(playground, 'package.json')).resolve('@fontsource-variable/source-serif-4/package.json')), 'files', 'source-serif-4-latin-wght-normal.woff2');
 
 let style;
 let page;
@@ -68,8 +68,8 @@ writeFileSync(out, `<!doctype html>
 <html lang="es" data-screen="session"><head><meta charset="utf-8"><title>Board gallery</title>
 <style>${style}</style>
 <style>
-@font-face { font-family: Inter; font-weight: 100 900; src: url("${pathToFileURL(inter).href}") format("woff2"); }
-body { margin: 0; padding: 16px; display: block; height: auto; overflow: visible; font: 14px var(--sans); }
+@font-face { font-family: "Source Serif 4"; font-weight: 200 900; src: url("${pathToFileURL(serif).href}") format("woff2"); }
+body { margin: 0; padding: 16px; display: block; height: auto; overflow: visible; font: 14px var(--serif); }
 .gallery-kind { padding: 8px 0 24px; }
 .gallery-kind h2 { font-size: 20px; margin: 0 0 8px; }
 .gallery-row { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
