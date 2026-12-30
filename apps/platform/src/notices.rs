@@ -1,7 +1,8 @@
 //! What a family is told, in the app, by email and with a push to their phone: a summary after each
 //! session, and a short note when a safety gate saw something a guardian
 //! should know about. Notices are made from events, so they survive a crash
-//! and are never sent twice for the same session and the same thing.
+//! and are never sent twice for the same session and the same thing. What an
+//! exam on the screen says is told by email alone, once for each one (`exam`).
 //!
 //! An attention note uses fixed text. It says that something came up, never
 //! what the child said. A session leaves at most one for each thing a gate
@@ -21,10 +22,11 @@ use uuid::Uuid;
 use crate::auth::Guardian;
 use crate::entity::{child, guardian, notice, session_review};
 use crate::error::{ApiError, ApiResult};
-use crate::events::{SAFETY_FLAGGED, SESSION_REVIEWED, SESSION_STOPPED};
+use crate::events::{EXAM_FINISHED, SAFETY_FLAGGED, SESSION_REVIEWED, SESSION_STOPPED};
 use crate::signin::given_name;
 use crate::state::AppState;
 
+mod exam;
 mod trial;
 pub use trial::tell_trials_over;
 
@@ -168,6 +170,10 @@ fn links(
 /// The platform's own consumer of events. Safe to run twice for one event.
 pub async fn on_event(state: &AppState, event: &Value) -> Result<(), DbErr> {
     let data = &event["data"];
+    // An exam is no session's: its result is a mail of its own.
+    if event["type"].as_str() == Some(EXAM_FINISHED) {
+        return exam::tell(state, data).await;
+    }
     let ids = |field: &str| data[field].as_str().and_then(|id| id.parse::<Uuid>().ok());
     let (Some(session_id), Some(child_id)) = (ids("session_id"), ids("child_id")) else { return Ok(()) };
 

@@ -23,6 +23,9 @@ pub struct Model {
     pub finished_at: Option<TimeDateTimeWithTimeZone>,
     #[sea_orm(column_type = "JsonBinary")]
     pub result: Option<Json>,
+    /// When the family's mail of what it says was taken to be sent
+    /// (`notices::exam`): whoever sets it sends it, so it goes once.
+    pub told_at: Option<TimeDateTimeWithTimeZone>,
     #[sea_orm(belongs_to, from = "child_id", to = "id", on_delete = "Cascade")]
     pub child: BelongsTo<super::child::Entity>,
 }
