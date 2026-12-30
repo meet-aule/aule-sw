@@ -1403,6 +1403,10 @@ class Tutor(Agent):
         self._reported: dict[str, list[dict[str, object]]] = {}
         # The student's turn now. Before the first nothing was stopped.
         self._turn = _Turn(passed=True)
+        # Set in every session over the student's exam; where it is among its
+        # questions, when the platform sent them.
+        self._reviewed = reviewed
+        self._review = Review(reviewed.questions) if reviewed and reviewed.questions else None
         self._board = board_exchange
         self._diagram_labels: tuple[tuple[str, str], ...] = ()
         # The open exercise the tutor stepped off with a pose the checker did not
@@ -1534,10 +1538,6 @@ class Tutor(Agent):
         self._student_name = student_name
         self._session_number = session_number
         self._session_zero = session_zero
-        # Set in every session over the student's exam; where it is among its
-        # questions, when the platform sent them.
-        self._reviewed = reviewed
-        self._review = Review(reviewed.questions) if reviewed and reviewed.questions else None
         # An exercise that may be a step of the exam's question and not one more
         # like it: code registered it from the tutor's own words
         # (``_pose_what_was_asked``), or it was open when the answer was reached.
