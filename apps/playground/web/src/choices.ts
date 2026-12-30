@@ -7,12 +7,17 @@
 // commas, in the order they were offered. Once answered, or once the
 // conversation has moved on, the buttons cannot be pressed: the page takes them
 // out of the conversation, and on the board they stay to be read (app.js).
+// In the conversation each is a tile with a colour and a shape by its place
+// (D81); the style sheet draws them, from what `layoutOf` reckons of their words.
+// The option that skips the question (`skip`) is not an answer: it comes after
+// them, as quiet words.
 // Nothing here reaches the network by itself, and nothing is kept.
 
 import type { Visual } from "./board-types.ts";
 import { wordsIn } from "./i18n.ts";
 
-export type Choices = { options: string[]; multiple: boolean };
+/** `skip` is the place in `options` of the one that skips the question, where one does. */
+export type Choices = { options: string[]; multiple: boolean; skip?: number };
 
 export const TOPIC = "aule.choices";
 
@@ -23,16 +28,23 @@ const LONGEST = 40;
 /** The choices in what the tutor sent, or null when they are not choices a screen can offer. */
 export function choicesOf(value: unknown): Choices | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  if (Object.keys(value).some((key) => key !== "options" && key !== "multiple")) return null;
+  if (Object.keys(value).some((key) => key !== "options" && key !== "multiple" && key !== "skip")) return null;
   const options: unknown = "options" in value ? value.options : undefined;
   const multiple = "multiple" in value && value.multiple !== undefined ? value.multiple : false;
+  const skip: unknown = "skip" in value ? value.skip : undefined;
   if (!Array.isArray(options) || options.length < 1 || options.length > MOST || typeof multiple !== "boolean") return null;
   const fits = (option: unknown): option is string => typeof option === "string" && option.trim() !== "" && [...option].length <= LONGEST;
   if (!options.every(fits) || new Set(options).size !== options.length) return null;
-  return { options: [...options], multiple };
+  if (skip === undefined) return { options: [...options], multiple };
+  // The one that skips is one of the options, by its place: anything else is not an offer.
+  if (typeof skip !== "number" || !Number.isInteger(skip) || skip < 0 || skip >= options.length) return null;
+  return { options: [...options], multiple, skip };
 }
 
-/** What tells one set of choices from another: the same options offered the same way. */
+/**
+ * What tells one set of choices from another: the same options offered the same way. Which of
+ * them skips the question does not make it another question.
+ */
 export const keyOf = (choices: Choices | null | undefined) => (choices ? JSON.stringify([choices.options, choices.multiple]) : "");
 
 /** Older tutors can prefix a complete, ordered list with "Option A:", "Opción 1:" or "A)". */
@@ -92,6 +104,36 @@ export function turnOf(options: string[], marked: ReadonlySet<string>) {
   return options.filter((option) => marked.has(option)).join(", ");
 }
 
+// What the conversation's tiles need to know of their words (LiveSession.module.css, FIGMA.md
+// D81), which a style sheet cannot read: an answer is long past this many letters, and a narrow
+// column then lists the answers one under another.
+const LONG = 14;
+
+// How wide the page's font draws a character in a tile, in hundredths of an em, by kind: no
+// character of a kind is wider than its number (Inter Semi Bold, measured from the font the page
+// serves). What is of no kind here, another alphabet's letter or a drawing, is taken as the widest.
+const WIDEST = 102;
+const KINDS: readonly (readonly [RegExp, number])[] = [
+  [/[IijlÌ-Ïì-ï]/u, 28],
+  [/[!'(),./1:;\[\]frt|¡’]/u, 43],
+  [/[%@MWmwÆæŒœ]/u, WIDEST],
+  [/[a-zà-öø-ÿ"*?¿-]/u, 63],
+  [/[A-ZÀ-ÖØ-Þß0-9#$&+<=>×÷−€]/u, 78],
+];
+const widthOf = (word: string) => [...word].reduce((sum, character) => sum + (KINDS.find(([kind]) => kind.test(character))?.[1] ?? WIDEST), 0);
+
+/**
+ * How `labels` are laid out as tiles: `word`, how wide their widest word is drawn, in ems, which
+ * a tile never breaks where half the column can hold it, and `long`, whether one of them is more
+ * than a few words. Reckoned from the letters, never measured on the page: nothing is laid out to
+ * find it, and the style sheet, which knows the column's width, decides.
+ */
+export function layoutOf(labels: readonly string[]) {
+  // A line can end after a hyphen, which stays on it.
+  const words = labels.flatMap((label) => label.replace(/-/g, "- ").split(/\s+/u));
+  return { word: Math.max(0, ...words.map(widthOf)) / 100, long: labels.some((label) => [...label.trim()].length > LONG) };
+}
+
 // Each list of several says how it works in a line of its own, which its group names.
 let notes = 0;
 
@@ -118,16 +160,32 @@ export function choicesItem(document: Document, choices: Choices, { language, sa
   let done: HTMLButtonElement | null = null;
 
   let labels = choices.options;
+  // The option that skips the question is not an answer: never one of several to mark, and one
+  // tap sends its words alone.
+  const skips = (i: number) => i === choices.skip;
+  const marks = (i: number) => choices.multiple && !skips(i);
   const buttons = labels.map((option, i) => {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "choice-option";
+    button.className = skips(i) ? "choice-option choice-skip" : "choice-option";
     button.textContent = option;
-    if (choices.multiple) button.setAttribute("aria-pressed", "false");
-    button.addEventListener("click", () => (choices.multiple ? toggle(option, button) : answer(new Set([labels[i]]))));
+    if (marks(i)) button.setAttribute("aria-pressed", "false");
+    button.addEventListener("click", () => (marks(i) ? toggle(option, button) : answer(new Set([labels[i]]))));
     return button;
   });
-  group.append(...buttons);
+  // The answers in the order offered, and after them the one that skips: in the place an odd
+  // number of answers leaves free beside the last, or under an even number, in a row of its own
+  // (D81). The style sheet lays the answers out from their own words alone.
+  const answers = buttons.filter((_, i) => !skips(i));
+  const skip = choices.skip === undefined ? null : buttons[choices.skip];
+  const beside = answers.length % 2 === 1;
+  group.append(...answers, ...(skip && beside ? [skip] : []));
+  const fit = () => {
+    const { word, long } = layoutOf(labels.filter((_, i) => !skips(i)));
+    group.style.setProperty("--tile-word", String(word));
+    group.toggleAttribute("data-long", long);
+  };
+  fit();
 
   if (choices.multiple) {
     const note = document.createElement("p");
@@ -146,6 +204,7 @@ export function choicesItem(document: Document, choices: Choices, { language, sa
   } else {
     item.append(group);
   }
+  if (skip && !beside) group.after(skip);
 
   function toggle(option: string, button: HTMLButtonElement) {
     if (state !== "open") return;
@@ -175,7 +234,7 @@ export function choicesItem(document: Document, choices: Choices, { language, sa
     state = "open";
     buttons.forEach((button, i) => {
       button.disabled = false;
-      if (choices.multiple) button.setAttribute("aria-pressed", String(marked.has(choices.options[i])));
+      if (marks(i)) button.setAttribute("aria-pressed", String(marked.has(choices.options[i])));
       else button.removeAttribute("aria-pressed");
     });
     if (done) done.disabled = marked.size === 0;
@@ -189,6 +248,7 @@ export function choicesItem(document: Document, choices: Choices, { language, sa
     useBoardLabels(options: string[]) {
       labels = options;
       buttons.forEach((button, i) => { button.textContent = options[i]; });
+      fit();
     },
     /** Whether a tap can still answer. */
     get open() {

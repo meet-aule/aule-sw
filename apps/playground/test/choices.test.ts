@@ -11,7 +11,7 @@ import { runInNewContext } from "node:vm";
 
 import { testWindow } from "./support/dom.ts";
 import type { Visual } from "../web/src/board-types.ts";
-import { type Choices, TOPIC, boardOfferKey, choicesItem, choicesOf, exerciseChoices, keyOf, restores, turnOf } from "../web/src/choices.ts";
+import { type Choices, TOPIC, boardOfferKey, choicesItem, choicesOf, exerciseChoices, keyOf, layoutOf, restores, turnOf } from "../web/src/choices.ts";
 import { renderVisual } from "../web/src/visuals.ts";
 import { words } from "../web/src/first-steps.ts";
 
@@ -51,8 +51,13 @@ test("what the tutor sends is drawn only when it follows the contract", () => {
   assert.ok(files.length > 0);
   for (const file of files) {
     const example = JSON.parse(readFileSync(new URL(file, examples), "utf8"));
-    assert.deepEqual(choicesOf(example), { options: example.options, multiple: example.multiple ?? false }, file);
+    const read = { options: example.options, multiple: example.multiple ?? false };
+    assert.deepEqual(choicesOf(example), example.skip === undefined ? read : { ...read, skip: example.skip }, file);
   }
+  // The option that skips the question is named by its place among them.
+  assert.ok(files.some((file) => JSON.parse(readFileSync(new URL(file, examples), "utf8")).skip !== undefined));
+  assert.deepEqual(choicesOf({ options: ["Sí", "No", "Otra"], skip: 2 }), { options: ["Sí", "No", "Otra"], multiple: false, skip: 2 });
+  assert.deepEqual(choicesOf({ options: ["Otra", "Sí"], multiple: true, skip: 0 }), { options: ["Otra", "Sí"], multiple: true, skip: 0 });
   for (const wrong of [
     null,
     "Sí o no",
@@ -66,6 +71,14 @@ test("what the tutor sends is drawn only when it follows the contract", () => {
     { options: [1, 2] },
     { options: ["Sí", "No"], multiple: "yes" },
     { options: ["Sí", "No"], html: "<b>Sí</b>" },
+    // A skip that is not a place among the options: the whole offer is left out, as for any other fault.
+    { options: ["Sí", "No"], skip: 2 },
+    { options: ["Sí", "No"], skip: -1 },
+    { options: ["Sí", "No"], skip: 0.5 },
+    { options: ["Sí", "No"], skip: "1" },
+    { options: ["Sí", "No"], skip: true },
+    { options: ["Sí", "No"], skip: null },
+    { options: ["Sí", "No"], skip: "No" },
   ]) {
     assert.equal(choicesOf(wrong), null, JSON.stringify(wrong));
   }
@@ -626,4 +639,261 @@ test("each answer is a big target in the device's ink, and what was not chosen i
   assert.match(rule('.choice-option:disabled:not([aria-pressed="true"])'), /border-style: dashed;/);
   assert.match(rule("#transcript li.choices::before"), /content: none;/);
   assert.match(rule(".choices-options"), /flex-wrap: wrap;/);
+});
+
+// --- the conversation's tiles (FIGMA.md D81) ---------------------------------------------------
+
+// The sheet without its comments, and what its rules say: every body written for exactly
+// `selector`, anywhere in `within`.
+const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
+const rulesIn = (text: string) => [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selectors, body]) => ({ selectors: selectors.split(",").map((one) => one.trim()), body }));
+const bodies = (selector: string, within = plain) =>
+  rulesIn(within).filter(({ selectors }) => selectors.includes(selector)).map(({ body }) => body).join("\n");
+/** What the block that `header` opens holds, of those blocks the one whose first rule is for `first`. */
+function block(header: string, first: string) {
+  const found = plain.split(`${header} {`).slice(1).find((part) => part.trimStart().startsWith(first));
+  assert.ok(found, `${header} with ${first}`);
+  // The sheet is as written (vite.config.ts): a block ends at the first brace on a line's start.
+  return found.slice(0, found.indexOf("\n}"));
+}
+
+test("the tiles' layout is reckoned from the answers' words, and again from the board's own (D81)", () => {
+  // How wide the widest word is drawn, in ems, by its letters' kinds: thin, slim, plain, capital and wide.
+  assert.deepEqual(layoutOf(["Sí", "No"]), { word: 1.41, long: false });
+  assert.deepEqual(layoutOf(["Un cuadrilátero", "Ñandú"]), { word: 6.26, long: true });
+  assert.deepEqual(layoutOf(["illi", "Mmw"]), { word: 3.06, long: false });
+  assert.deepEqual(layoutOf([]), { word: 0, long: false });
+  // A hyphen ends a word as a space does, and stays with the word before it.
+  assert.deepEqual(layoutOf(["medio-litro", "1/2"]), { word: 3.82, long: false });
+  // A letter the page's font does not have is taken as the widest.
+  assert.equal(layoutOf(["日本語"]).word, 3.06);
+  // The reckoning is never under what the font draws (Inter Semi Bold's own widths, in ems).
+  for (const [word, drawn] of [["Multiplicar", 5.136], ["Hamburguesa", 6.785], ["Anaranjado", 5.557], ["Paralelogramo", 6.993], ["Equivalentes", 6.206], ["1/2", 1.425]] as const) {
+    const { word: reckoned } = layoutOf([word]);
+    assert.ok(reckoned >= drawn && reckoned <= drawn * 1.16, `${word}: ${reckoned} for ${drawn}`);
+  }
+  // Long is more than fourteen letters, spaces and all; the spaces around an answer are not its own.
+  assert.equal(layoutOf(["Catorce letras"]).long, false);
+  assert.equal(layoutOf(["  Catorce letras  "]).long, false);
+  assert.equal(layoutOf(["Quince letras y"]).long, true);
+
+  const { view } = draw({ options: ["Rojo", "Azul marino"], multiple: false });
+  const group = view.item.querySelector<HTMLElement>(".choices-options");
+  assert.ok(group);
+  assert.equal(group.style.getPropertyValue("--tile-word"), "3.62");
+  assert.equal(group.hasAttribute("data-long"), false);
+  // The board's own wording, when the same answers move there, is reckoned too.
+  view.useBoardLabels(["Rojo", "Azul marino muy oscuro"]);
+  assert.equal(group.style.getPropertyValue("--tile-word"), "3.62");
+  assert.equal(group.hasAttribute("data-long"), true);
+  view.useBoardLabels(["Rojo", "Anaranjado"]);
+  assert.equal(group.style.getPropertyValue("--tile-word"), "5.9");
+  assert.equal(group.hasAttribute("data-long"), false);
+  // Nothing else of the buttons changes: the board draws the same ones its own way.
+  assert.deepEqual(buttonsOf(view.item).map((button) => [button.className, button.childElementCount]), [["choice-option", 0], ["choice-option", 0]]);
+});
+
+test("the option that skips the question is not an answer: it comes after them, and one tap sends its words (D81)", async () => {
+  // After an odd number of answers it is in their group, in the place the last one leaves free.
+  const odd = draw({ options: ["Sumar", "Restar", "Multiplicar", "Otra pregunta"], multiple: false, skip: 3 });
+  assert.deepEqual(odd.options.map((button) => [button.textContent, button.className]), [
+    ["Sumar", "choice-option"], ["Restar", "choice-option"], ["Multiplicar", "choice-option"], ["Otra pregunta", "choice-option choice-skip"],
+  ]);
+  assert.equal(odd.view.item.querySelectorAll(".choice-skip").length, 1);
+  // Its words do not count for the tiles' layout: it is not one.
+  assert.deepEqual([(odd.group as HTMLElement).style.getPropertyValue("--tile-word"), odd.group.hasAttribute("data-long")], [String(layoutOf(["Sumar", "Restar", "Multiplicar"]).word), false]);
+  // A tap answers with its words, as any other; it is marked as what was chosen, and nothing can be pressed.
+  odd.options[3].click();
+  await settle();
+  assert.deepEqual(odd.sent, ["Otra pregunta"]);
+  assert.deepEqual(pressed(odd.options), ["false", "false", "false", "true"]);
+  assert.ok(odd.options.every((button) => button.disabled));
+
+  // After an even number it is under their group, in a row of its own; wherever it was offered,
+  // the answers keep their order and it comes last.
+  const even = draw({ options: ["Otra pregunta", "Sí", "No"], multiple: false, skip: 0 });
+  assert.deepEqual(even.options.map((button) => [button.textContent, button.className]), [["Sí", "choice-option"], ["No", "choice-option"]]);
+  const under = even.group.nextElementSibling as HTMLButtonElement;
+  assert.deepEqual([under.tagName, under.className, under.textContent, under.type], ["BUTTON", "choice-option choice-skip", "Otra pregunta", "button"]);
+  assert.equal(even.view.item.lastElementChild, under);
+  even.options[1].click();
+  await settle();
+  assert.deepEqual(even.sent, ["No"]);
+  assert.deepEqual([under.disabled, under.getAttribute("aria-pressed")], [true, "false"]);
+
+  // With no skip nothing is marked as one, whatever the options say.
+  const none = draw({ options: ["Sí", "No", "Otra pregunta"], multiple: false });
+  assert.equal(none.view.item.querySelector(".choice-skip"), null);
+  assert.deepEqual(none.options.map((button) => button.className), ["choice-option", "choice-option", "choice-option"]);
+});
+
+test("among several to mark, the one that skips is never marked: its tap sends its words alone, and a send that fails leaves it as it was (D81)", async () => {
+  let goes = false;
+  const { view, group, options, done, sent } = draw({ options: ["Rojo", "Mesa", "Verde", "Otra pregunta"], multiple: true, skip: 3 }, { goes: () => goes });
+  const skip = options[3];
+  assert.equal(skip.className, "choice-option choice-skip");
+  // The answers are toggles; the skip is a plain button, after them in their group and before «Listo».
+  assert.deepEqual(pressed(options), ["false", "false", "false", null]);
+  assert.equal(group.nextElementSibling, done);
+  options[0].click();
+  options[2].click();
+  assert.deepEqual(pressed(options), ["true", "false", "true", null]);
+  // It did not go: the marks are as they were, and the skip is still no toggle.
+  skip.click();
+  await settle();
+  assert.deepEqual(sent, ["Otra pregunta"]);
+  assert.deepEqual(pressed(options), ["true", "false", "true", null]);
+  assert.ok(options.every((button) => !button.disabled));
+  assert.equal(view.open, true);
+  // It goes: its words alone, whatever was marked.
+  goes = true;
+  skip.click();
+  await settle();
+  assert.deepEqual(sent, ["Otra pregunta", "Otra pregunta"]);
+  assert.deepEqual(pressed(options), ["false", "false", "false", "true"]);
+  assert.equal(view.closed, true);
+});
+
+test("in the conversation the answers are a grid of two equal columns of tiles with body (D81)", () => {
+  // As wide as the conversation's column, and asked how wide that is.
+  const item = bodies("#transcript li.choices");
+  assert.match(item, /justify-self: stretch;/);
+  assert.match(item, /container: answers \/ inline-size;/);
+  const grid = bodies("#transcript .choices-options");
+  for (const said of [
+    "display: grid;", "gap: 12px 8px;", "grid-auto-rows: 1fr;", "padding-bottom: 4px;", "font: 600 17px/1.2 var(--sans);",
+    "--tile-pad: 14px;", "--tile-shape-size: 20px;", "--tile-shape-gap: 9px;",
+    // Two columns, each no less than a pixel under its half; one where the longest word needs more.
+    "grid-template-columns: repeat(auto-fill, minmax(min(100%, max(50% - 5px, var(--tile-word) * 1em + 2 * var(--tile-pad) + var(--tile-shape-size) + var(--tile-shape-gap))), 1fr));",
+  ]) assert.ok(grid.includes(said), said);
+
+  const tile = bodies("#transcript .choice-option");
+  for (const said of [
+    "min-height: 54px;", "min-width: 0;", "padding: 10px var(--tile-pad);", "border: 0;", "border-radius: 14px;",
+    "background: var(--tile-fill);", "color: var(--device-ink);", "font: inherit;", "text-align: start;",
+    // Its body: the edge under it and the light line inside its top.
+    "box-shadow: 0 4px 0 var(--tile-rim), inset 0 1px 0 rgb(255 255 255 / 0.45);", "--tile-rim: var(--tile-edge);",
+  ]) assert.ok(tile.includes(said), said);
+  // The edge and the 4 px a tile travels are its own to press.
+  assert.match(bodies("#transcript .choice-option::after"), /position: absolute;\s*inset: -4px 0;/);
+});
+
+test("by its place a tile takes one of the page's four colours and a shape of its own, then again from the first (D81)", () => {
+  const places = [
+    ["#transcript .choice-option", "orange", "circle"],
+    ["#transcript .choice-option:nth-child(4n + 2)", "blue", "path"],
+    ["#transcript .choice-option:nth-child(4n + 3)", "green", "rect"],
+    ["#transcript .choice-option:nth-child(4n + 4)", "pink", "path"],
+  ];
+  const shapes = places.map(([selector, tone, drawn]) => {
+    const body = bodies(selector);
+    for (const [name, token] of [["fill", `--tone-${tone}`], ["tint", `--tone-${tone}-tint`], ["edge", `--tone-${tone}-edge`]]) {
+      assert.ok(body.includes(`--tile-${name}: var(${token});`), `${selector}: ${name}`);
+    }
+    const shape = body.match(/--tile-shape: (url\("data:image\/svg\+xml,[^"]+"\));/)?.[1];
+    assert.ok(shape?.includes(`%3C${drawn} `), `${selector} draws a ${drawn}`);
+    return shape;
+  });
+  assert.equal(new Set(shapes).size, 4);
+  // The colours are the page's own, the ones a family's notebooks have: no second palette.
+  const root = bodies(":root");
+  for (const [token, value] of [
+    ["--tone-orange", "#e9ad6d"], ["--tone-blue", "#94bde1"], ["--tone-green", "#99be8e"], ["--tone-pink", "#e4a1b0"],
+    ["--tone-orange-tint", "#fff0da"], ["--tone-blue-tint", "#e8f2fc"], ["--tone-green-tint", "#eaf3e3"], ["--tone-pink-tint", "#fcebec"],
+    ["--tone-orange-edge", "#c4873f"], ["--tone-blue-edge", "#6394c2"], ["--tone-green-edge", "#6f9a63"], ["--tone-pink-edge", "#c67a8c"],
+  ]) assert.ok(root.includes(`${token}: ${value};`), token);
+  for (const tone of ["orange", "blue", "green", "pink"]) {
+    assert.match(plain, new RegExp(`--cover: var\\(--tone-${tone}-tint\\);\\s*--binding: var\\(--tone-${tone}\\);`), `a notebook in ${tone}`);
+  }
+  assert.doesNotMatch(plain, /--(?:binding|cover): #/);
+  // The shape is drawn before the words, in their colour, and is kept where colours are forced.
+  const shape = bodies("#transcript .choice-option::before");
+  assert.match(shape, /width: var\(--tile-shape-size\);\s*height: var\(--tile-shape-size\);\s*background: currentColor;/);
+  assert.match(shape, /-webkit-mask: var\(--tile-shape\) center \/ contain no-repeat;\s*mask: var\(--tile-shape\) center \/ contain no-repeat;\s*forced-color-adjust: none;/);
+});
+
+test("a tile's states hold without colour alone: pressed goes down, chosen stays down with a check, the rest is flat and quiet (D81)", () => {
+  assert.match(bodies("#transcript .choice-option:active:not(:disabled)"), /transform: translateY\(3px\);\s*box-shadow: 0 1px 0 var\(--tile-rim\)/);
+  const chosen = bodies('#transcript .choice-option[aria-pressed="true"]');
+  assert.match(chosen, /--tile-shape: var\(--check\);\s*transform: translateY\(4px\);\s*box-shadow: inset 0 3px 0 var\(--tile-rim\);/);
+  // No dashes on what cannot be pressed (D14): a tile is no device button.
+  const rest = bodies('#transcript .choice-option:disabled:not([aria-pressed="true"])', plain.slice(0, plain.indexOf("@container answers")));
+  assert.match(rest, /^\s*background: var\(--tile-tint\);\s*box-shadow: none;\s*color: var\(--muted\);\s*$/);
+
+  // Where colours are forced, a line around each tile, and the shape in a colour the system gives.
+  const forced = block("@media (forced-colors: active)", "#transcript .choice-option");
+  assert.match(bodies("#transcript .choice-option", forced), /border: 2px solid ButtonText;/);
+  assert.match(bodies("#transcript .choice-option::before", forced), /background: ButtonText;/);
+  assert.match(bodies('#transcript .choice-option[aria-pressed="true"]', forced), /background: Highlight;\s*color: HighlightText;/);
+  assert.match(bodies('#transcript .choice-option[aria-pressed="true"]::before', forced), /background: HighlightText;/);
+  assert.match(bodies('#transcript .choice-option:disabled:not([aria-pressed="true"])', forced), /border-style: dashed;\s*border-color: GrayText;\s*color: GrayText;/);
+  // More contrast asked for: the tint, an ink line and an ink edge; chosen is ink, as Seleccionada.
+  const contrast = block("@media (prefers-contrast: more)", "#transcript .choice-option");
+  assert.match(bodies("#transcript .choice-option", contrast), /--tile-rim: var\(--device-ink\);[\s\S]*border: 2px solid var\(--device-ink\);\s*background: var\(--tile-tint\);/);
+  assert.match(bodies('#transcript .choice-option[aria-pressed="true"]', contrast), /background: var\(--device-ink\);\s*color: var\(--device-paper\);/);
+  assert.match(bodies('#transcript .choice-option:disabled:not([aria-pressed="true"])', contrast), /border-style: dashed;/);
+  // Less motion asked for: no state moves a tile.
+  const still = block("@media (prefers-reduced-motion: reduce)", "#transcript .choice-option");
+  for (const selector of ["#transcript .choice-option", '#transcript .choice-option[aria-pressed="true"]', "#transcript .choice-option:active:not(:disabled)"]) {
+    assert.match(bodies(selector, still), /transform: none;\s*transition: none;/, selector);
+  }
+});
+
+test("the one that skips is quiet words under a line, with no tile, no shape and no colour of its own (D81)", () => {
+  const skip = bodies("#transcript .choice-skip", plain.slice(0, plain.indexOf("@container answers")));
+  for (const said of [
+    "justify-content: center;", "min-height: 44px;", "background: none;", "box-shadow: none;", "color: var(--muted);",
+    "font: 600 16px/1.2 var(--sans);", "text-align: center;", "text-decoration: underline;",
+  ]) assert.ok(skip.includes(said), said);
+  // Its rules come after the tiles' own, which they undo: one of the same weight wins by coming later.
+  const after = (later: string, earlier: string) => assert.ok(plain.indexOf(`${later} {`) > plain.indexOf(`${earlier} {`), later);
+  after("#transcript .choice-skip", "#transcript .choice-option");
+  after("#transcript .choice-skip::before", "#transcript .choice-option::before");
+  after('#transcript .choice-skip[aria-pressed="true"]', '#transcript .choice-option[aria-pressed="true"]');
+  after("#transcript .choice-skip:active:not(:disabled)", "#transcript .choice-option:active:not(:disabled)");
+  after('#transcript .choice-skip:disabled:not([aria-pressed="true"])', '#transcript .choice-option:disabled:not([aria-pressed="true"])');
+  after('#transcript .choice-skip:hover:not(:active):not(:disabled):not([aria-pressed="true"])', '#transcript .choice-option:hover:not(:active):not(:disabled):not([aria-pressed="true"])');
+  assert.match(bodies("#transcript .choice-skip::before", plain.slice(0, plain.indexOf("@container answers"))), /content: none;/);
+  // Pressed or chosen it does not move, and has no edge; pressed, a heavier line under ink words;
+  // chosen, its words are ink with a check before them.
+  assert.match(bodies("#transcript .choice-skip:active:not(:disabled)", plain.slice(0, plain.indexOf("@container answers"))), /text-decoration-thickness: 2px;/);
+  for (const state of ['#transcript .choice-skip[aria-pressed="true"]', "#transcript .choice-skip:active:not(:disabled)"]) {
+    assert.match(bodies(state, plain.slice(0, plain.indexOf("@container answers"))), /transform: none;\s*box-shadow: none;\s*color: var\(--device-ink\);/, state);
+  }
+  assert.match(bodies('#transcript .choice-skip[aria-pressed="true"]::before', plain.slice(0, plain.indexOf("@container answers"))), /content: "";\s*width: 18px;\s*height: 18px;/);
+  // Passed over for an answer: no line under words that cannot be pressed.
+  assert.match(bodies('#transcript .choice-skip:disabled:not([aria-pressed="true"])', plain.slice(0, plain.indexOf("@container answers"))), /background: none;\s*text-decoration: none;/);
+  // With more contrast or forced colours it is still words alone: no line around it and no fill.
+  for (const header of ["@media (prefers-contrast: more)", "@media (forced-colors: active)"]) {
+    const within = block(header, "#transcript .choice-option");
+    const body = bodies("#transcript .choice-skip", within);
+    assert.match(body, /border: 0;\s*background: none;/, header);
+    assert.ok(within.indexOf("#transcript .choice-skip,") > within.lastIndexOf("#transcript .choice-option"), `${header}: after the tiles' rules`);
+  }
+});
+
+test("a narrow column tightens the tiles and lists long answers one under another; nothing a child reads there is under 14 px (D81)", () => {
+  const narrow = block("@container answers (max-width: 319.98px)", "#transcript .choices-options");
+  assert.match(bodies("#transcript .choices-options", narrow), /--tile-pad: 12px;\s*--tile-shape-size: 18px;\s*--tile-shape-gap: 8px;\s*font-size: 16px;/);
+  assert.match(bodies("#transcript .choices-options[data-long]", narrow), /grid-template-columns: minmax\(0, 1fr\);/);
+  // Every size the answers' rules set: 17 px, 16 for the one that skips, and 16 where the column is narrow.
+  const sizes = rulesIn(plain)
+    .filter(({ selectors }) => selectors.some((selector) => selector.startsWith("#transcript .choice")))
+    .flatMap(({ body }) => [...body.matchAll(/font(?:-size)?:\s*(?:\d+ )?(\d+(?:\.\d+)?)px/g)].map(([, size]) => Number(size)));
+  assert.deepEqual(sizes, [17, 16, 16]);
+});
+
+test("the tiles are the conversation's alone: the board's answers and the widgets' buttons keep their look (D81)", () => {
+  // Every rule that draws with a tile's values, or with the page's four colours, starts at the
+  // conversation's list; the colours' other use is a family's notebooks.
+  const elsewhere = rulesIn(plain)
+    .filter(({ body }) => /var\(--(?:tile|tone)-[a-z-]+\)/.test(body))
+    .flatMap(({ selectors }) => selectors)
+    .filter((selector) => !selector.startsWith("#transcript ") && !selector.includes("studentRow"));
+  assert.deepEqual(elsewhere, []);
+  // What the board's own rules say is as it was (D44), and nothing of the tiles reaches them.
+  for (const selector of [".board-question .choices-options", ".board-question .choice-option"]) {
+    assert.doesNotMatch(bodies(selector), /--tile-|--tone-|box-shadow|grid/, selector);
+  }
+  assert.match(bodies(".board-question .choice-option"), /max-width: 100%;\s*font-size: 1rem;/);
 });

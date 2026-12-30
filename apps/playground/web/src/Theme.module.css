@@ -26,6 +26,22 @@
   /* Figma «Aparato — e-ink» (VariableCollectionId:90:691), mode Papel: the student's screens. */
   --device-ink: #000000; /* nivel/negro VariableID:162:427 */
   --device-paper: #ffffff; /* nivel/blanco VariableID:162:430 */
+  /* The page's four colours, by place: first orange, then blue, green and pink, and again from the
+     first. A family's notebooks take them (Fila/Alumno 161:2110: the binding, and the cover's tint),
+     and so do the answers to tap in a session's conversation (FIGMA.md D81), whose edge is a darker
+     tone of each. */
+  --tone-orange: #e9ad6d;
+  --tone-orange-tint: #fff0da;
+  --tone-orange-edge: #c4873f;
+  --tone-blue: #94bde1;
+  --tone-blue-tint: #e8f2fc;
+  --tone-blue-edge: #6394c2;
+  --tone-green: #99be8e;
+  --tone-green-tint: #eaf3e3;
+  --tone-green-edge: #6f9a63;
+  --tone-pink: #e4a1b0;
+  --tone-pink-tint: #fcebec;
+  --tone-pink-edge: #c67a8c;
   --radius: 10px; /* the parent's options, buttons, boxes and digits */
   --radius-card: 16px; /* a card: the session's two, and the student's screens' (D63) */
   --device-radius: 12px; /* radio/tecla VariableID:90:699 */

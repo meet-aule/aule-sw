@@ -235,10 +235,10 @@
 }
 .screen:not([data-board-mini]) #transcript li[data-on-board] + li.report-line { display: none; }
 
-/* Answers to tap under Aule's question (D44): Cuadro/Opción 190:806 made compact for the
-   conversation, its Seleccionada 190:825 for what was chosen, and Botón/Negro 190:834 «Listo»
-   when several may be marked. Each answer is at least 56 px tall and 88 px wide, for a
-   six-year-old's finger. */
+/* Answers to tap under Aule's question (D44): Cuadro/Opción 190:806 made compact, its
+   Seleccionada 190:825 for what was chosen, and Botón/Negro 190:834 «Listo» when several may be
+   marked. Each answer is at least 56 px tall and 88 px wide, for a six-year-old's finger. So they
+   are drawn on the board; in the conversation they are tiles of their own (D81, below). */
 #transcript li.choices {
   display: grid;
   gap: 10px;
@@ -288,6 +288,309 @@
 
 .choices .choices-done {
   justify-self: start;
+}
+
+/* ---- The conversation's answers to tap (FIGMA.md D81) ---------------------------------- */
+
+/* In the conversation an answer is a tile with body: one of the page's four colours and a shape,
+   by its place, over an edge in a darker tone of that colour, which a press pushes down. The shape
+   is there so that colour is never all that tells two answers apart. It is the one thing in relief
+   on the session's screen (D58), and only here: every rule below starts at the conversation's
+   list, so the board's answers stay as they are above. */
+#transcript li.choices {
+  /* As wide as the conversation's column, whatever its answers say; the rules below ask how wide
+     that is. */
+  justify-self: stretch;
+  container: answers / inline-size;
+}
+
+#transcript .choices-options {
+  /* How wide the widest word of its answers is drawn, in ems (choices.ts): a style sheet cannot
+     read a word. Beside its words a tile holds its padding, its shape and the gap after it. */
+  --tile-word: 0;
+  --tile-pad: 14px;
+  --tile-shape-size: 20px;
+  --tile-shape-gap: 9px;
+  display: grid;
+  /* Two equal columns, or one where half the column could not hold the longest word whole: a tile
+     wraps its words and never breaks one that a line of its own would hold. A column's least is
+     1 px under its half, so that a width that does not halve evenly still has two. */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(50% - 5px, var(--tile-word) * 1em + 2 * var(--tile-pad) + var(--tile-shape-size) + var(--tile-shape-gap))), 1fr));
+  /* Every answer is the same size: all the rows are as tall as the tallest. */
+  grid-auto-rows: 1fr;
+  gap: 12px 8px;
+  /* Room for the last row's edge, a shadow that takes none of its own. */
+  padding-bottom: 4px;
+  font: 600 17px/1.2 var(--sans);
+}
+
+#transcript .choice-option {
+  --tile-fill: var(--tone-orange);
+  --tile-tint: var(--tone-orange-tint);
+  --tile-edge: var(--tone-orange-edge);
+  --tile-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3C/svg%3E");
+  /* The edge's colour, which a higher contrast changes for every place at once. */
+  --tile-rim: var(--tile-edge);
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--tile-shape-gap);
+  min-width: 0;
+  min-height: 54px;
+  padding: 10px var(--tile-pad);
+  border: 0;
+  border-radius: 14px;
+  background: var(--tile-fill);
+  /* Its body: an edge 4 px deep under it, and a light line inside its top. */
+  box-shadow: 0 4px 0 var(--tile-rim), inset 0 1px 0 rgb(255 255 255 / 0.45);
+  color: var(--device-ink);
+  font: inherit;
+  text-align: start;
+  transition: transform 80ms ease-out, box-shadow 80ms ease-out;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* By its place: orange and a circle, blue and a triangle, green and a square, pink and a star,
+   then again from the first. The shapes are the page's own drawings. */
+#transcript .choice-option:nth-child(4n + 2) {
+  --tile-fill: var(--tone-blue);
+  --tile-tint: var(--tone-blue-tint);
+  --tile-edge: var(--tone-blue-edge);
+  --tile-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 4.5 20.5 19.5h-17z' stroke='black' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+#transcript .choice-option:nth-child(4n + 3) {
+  --tile-fill: var(--tone-green);
+  --tile-tint: var(--tone-green-tint);
+  --tile-edge: var(--tone-green-edge);
+  --tile-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='2.5' y='2.5' width='19' height='19' rx='3.5'/%3E%3C/svg%3E");
+}
+
+#transcript .choice-option:nth-child(4n + 4) {
+  --tile-fill: var(--tone-pink);
+  --tile-tint: var(--tone-pink-tint);
+  --tile-edge: var(--tone-pink-edge);
+  --tile-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 3 14.59 8.94 21.04 9.56 16.18 13.86 17.58 20.19 12 16.9 6.42 20.19 7.82 13.86 2.96 9.56 9.41 8.94z' stroke='black' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+/* The shape, before the words and in their colour: a mask, kept where colours are forced. */
+#transcript .choice-option::before {
+  content: "";
+  flex: none;
+  width: var(--tile-shape-size);
+  height: var(--tile-shape-size);
+  background: currentColor;
+  -webkit-mask: var(--tile-shape) center / contain no-repeat;
+  mask: var(--tile-shape) center / contain no-repeat;
+  forced-color-adjust: none;
+}
+
+/* A tile goes down under the finger that presses it. Its edge and the 4 px it travels are its own
+   to press, so a tap at its top or on its edge still lands on it. */
+#transcript .choice-option::after {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
+}
+
+/* Under a pointer the fill is a little lighter: a white veil over it, under its words. Not
+   while it is pressed: the rule for that, further down, would lose to this one's longer name. */
+@media (hover: hover) {
+  #transcript .choice-option:hover:not(:active):not(:disabled):not([aria-pressed="true"]) {
+    box-shadow: 0 4px 0 var(--tile-rim), inset 0 1px 0 rgb(255 255 255 / 0.45), inset 0 0 0 99px rgb(255 255 255 / 0.16);
+  }
+}
+
+/* Marked, or chosen: it stays down, with no edge under it, the edge's tone inside its top as a
+   key pushed in shows it, and a check where its shape was (Ícono/check 410:1459). */
+#transcript .choice-option[aria-pressed="true"] {
+  --tile-shape: var(--check);
+  transform: translateY(4px);
+  box-shadow: inset 0 3px 0 var(--tile-rim);
+}
+
+/* While pressed: 3 px down, on 1 px of edge. */
+#transcript .choice-option:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 var(--tile-rim), inset 0 1px 0 rgb(255 255 255 / 0.3);
+}
+
+/* Answered, or the conversation moved on: what was not chosen is its colour's tint with quiet
+   words, flat, and cannot be pressed. It has no dashes (D14): it is no device button. */
+#transcript .choice-option:disabled:not([aria-pressed="true"]) {
+  background: var(--tile-tint);
+  box-shadow: none;
+  color: var(--muted);
+}
+
+/* The option that skips the question (contracts/choices `skip`) is not an answer: no tile, no
+   shape and no colour, only quiet words underlined, a finger tall. choices.ts puts it after the
+   answers: in the place an odd number of them leaves free beside the last, or under an even
+   number, in a row of its own as wide as they are. Each rule here undoes a tile's rule of the
+   same weight above it, so the order matters. */
+#transcript .choice-skip {
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px 8px;
+  background: none;
+  box-shadow: none;
+  color: var(--muted);
+  font: 600 16px/1.2 var(--sans);
+  text-align: center;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  transition: none;
+}
+
+#transcript .choice-skip::before {
+  content: none;
+}
+
+@media (hover: hover) {
+  #transcript .choice-skip:hover:not(:active):not(:disabled):not([aria-pressed="true"]) {
+    box-shadow: none;
+    color: var(--device-ink);
+  }
+}
+
+/* Chosen: its words in ink, with the check before them, and no line under words that cannot be
+   pressed now. It does not move: it has no body. */
+#transcript .choice-skip[aria-pressed="true"] {
+  transform: none;
+  box-shadow: none;
+  color: var(--device-ink);
+  text-decoration: none;
+}
+
+#transcript .choice-skip[aria-pressed="true"]::before {
+  content: "";
+  width: 18px;
+  height: 18px;
+}
+
+/* Pressed: ink, as under a pointer, and a heavier line, so a press shows over a pointer too. */
+#transcript .choice-skip:active:not(:disabled) {
+  transform: none;
+  box-shadow: none;
+  color: var(--device-ink);
+  text-decoration-thickness: 2px;
+}
+
+/* An answer was chosen instead: quiet words with no line under them. */
+#transcript .choice-skip:disabled:not([aria-pressed="true"]) {
+  background: none;
+  text-decoration: none;
+}
+
+/* Where the column is narrow (a laptop's side column is some 303 px) a tile is a point tighter,
+   so that a word of ten letters fits in half of it; and answers of more than a few words
+   (`data-long`, choices.ts) go one under another, each on a line of its own. Safari 15 has no
+   container queries: there a tile keeps its size, and two columns wherever its longest word fits. */
+@container answers (max-width: 319.98px) {
+  #transcript .choices-options {
+    --tile-pad: 12px;
+    --tile-shape-size: 18px;
+    --tile-shape-gap: 8px;
+    font-size: 16px;
+  }
+
+  #transcript .choices-options[data-long] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* More contrast asked for: the colour's tint with the words in ink on it, an ink line around the
+   tile and its edge in ink; what was chosen is ink with paper words, as Cuadro/Opción ·
+   Seleccionada, and what cannot be pressed is dashed. */
+@media (prefers-contrast: more) {
+  #transcript .choice-option {
+    --tile-rim: var(--device-ink);
+    padding: 8px calc(var(--tile-pad) - 2px);
+    border: 2px solid var(--device-ink);
+    background: var(--tile-tint);
+  }
+
+  #transcript .choice-option[aria-pressed="true"] {
+    background: var(--device-ink);
+    color: var(--device-paper);
+  }
+
+  #transcript .choice-option:disabled:not([aria-pressed="true"]) {
+    border-style: dashed;
+    color: var(--device-ink);
+  }
+
+  /* The one that skips stays words alone, in ink. */
+  #transcript .choice-skip,
+  #transcript .choice-skip[aria-pressed="true"] {
+    padding: 4px 8px;
+    border: 0;
+    background: none;
+    color: var(--device-ink);
+  }
+}
+
+/* Where colours are forced there is no fill and no shadow: a tile has a line around it, its shape
+   and its check are drawn in the words' own system colour, what was chosen takes the selection's
+   colours and what cannot be pressed is dashed and grey. */
+@media (forced-colors: active) {
+  #transcript .choice-option {
+    padding: 8px calc(var(--tile-pad) - 2px);
+    border: 2px solid ButtonText;
+  }
+
+  #transcript .choice-option::before {
+    background: ButtonText;
+  }
+
+  #transcript .choice-option[aria-pressed="true"] {
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  #transcript .choice-option[aria-pressed="true"]::before {
+    background: HighlightText;
+  }
+
+  #transcript .choice-option:disabled:not([aria-pressed="true"]) {
+    border-style: dashed;
+    border-color: GrayText;
+    color: GrayText;
+  }
+
+  #transcript .choice-option:disabled:not([aria-pressed="true"])::before {
+    background: GrayText;
+  }
+
+  /* The one that skips stays words alone, in the colours of a button's words. */
+  #transcript .choice-skip,
+  #transcript .choice-skip[aria-pressed="true"] {
+    padding: 4px 8px;
+    border: 0;
+    background: none;
+    color: ButtonText;
+  }
+
+  #transcript .choice-skip[aria-pressed="true"]::before {
+    background: ButtonText;
+  }
+
+  #transcript .choice-skip:disabled:not([aria-pressed="true"]) {
+    color: GrayText;
+  }
+}
+
+/* No movement asked for: a tile stays where it is. Pressed, it is on 1 px of edge; chosen, it has
+   its check and the tone inside its top. */
+@media (prefers-reduced-motion: reduce) {
+  #transcript .choice-option,
+  #transcript .choice-option[aria-pressed="true"],
+  #transcript .choice-option:active:not(:disabled) {
+    transform: none;
+    transition: none;
+  }
 }
 
 /* The gaps of a statement filled on the board (visuals/blanks.ts, widgets/exercise-blanks.ts):

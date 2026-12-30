@@ -19,7 +19,7 @@ declare global {
       localParticipant: { getTrackPublication(source: string): Publication | undefined };
       tutorJoins(attributes?: Attributes): void;
       says(text: string): void;
-      offers(choices: { options: string[] }): void;
+      offers(choices: { options: string[]; multiple?: boolean; skip?: number }): void;
       shows(visual: Visual): void;
       board(request: object): Promise<{ view?: { revision: string }; applied?: boolean }>;
       answers(method: string, answer: (payload: string) => string | Promise<string>): void;
@@ -149,7 +149,7 @@ declare global {
     }
 
     /** Answers to tap under the tutor's last line (contracts/choices). */
-    offers(choices: { options: string[] }) {
+    offers(choices: { options: string[]; multiple?: boolean; skip?: number }) {
       this.#send("aule.choices", JSON.stringify(choices));
     }
 
