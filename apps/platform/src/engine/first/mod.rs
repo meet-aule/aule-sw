@@ -11,7 +11,7 @@ pub(crate) mod sheets;
 mod store;
 
 pub use content::Program;
-pub(crate) use sheets::{diagnosis, is_review, review_notes, review_objective};
+pub(crate) use sheets::{diagnosis, is_review, review_notes, review_objective, review_opening};
 pub(crate) use store::{
     Worker, care, conclude, finished_in, forget_kept, levels, open, pick, said, status, step,
 };

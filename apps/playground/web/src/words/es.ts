@@ -502,7 +502,7 @@ export default {
     right: "Respondió bien {right} de {total} preguntas.",
     before: "La vez anterior, {right} de {total}.",
     reinforce: "Para reforzar",
-    review: "Repasar una pregunta con Aule",
+    review: "Repasar con Aule",
     again: "Hacer otro diagnóstico",
     note: "Usamos los niveles de la ENLA, la prueba del Minedu. Es una estimación de Aule, no un resultado oficial.",
   },

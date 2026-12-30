@@ -196,6 +196,38 @@ pub(super) struct Score {
     pub review: Option<usize>,
 }
 
+/// What was not right, to work on: the weakest area first, its core before the rest.
+fn missed<'a>(
+    areas: &[AreaScore],
+    questions: &'a [Question],
+    answers: &Answers,
+) -> Vec<(usize, &'a Question)> {
+    let mut missed: Vec<_> = (1..)
+        .zip(questions)
+        .filter(|(n, _)| answers.get(n).and_then(|answer| answer.right) != Some(true))
+        .collect();
+    missed.sort_by_key(|(n, question)| {
+        let area = areas.iter().find(|area| area.id == question.area).map_or(0, |area| area.right);
+        (area, question.band, *n)
+    });
+    missed
+}
+
+/// The questions to go over with the tutor, in order: one missed, one the
+/// student did not know, and so on in turns. An answer shows how they thought,
+/// so it goes first, but one left unknown is not left out.
+pub(super) fn to_go_over(areas: &[AreaScore], questions: &[Question], answers: &Answers) -> Vec<usize> {
+    let (answered, unknown): (Vec<usize>, Vec<usize>) = missed(areas, questions, answers)
+        .into_iter()
+        .map(|(n, _)| n)
+        .partition(|n| answers.get(n).is_some_and(|answer| answer.right.is_some()));
+    (0..answered.len().max(unknown.len()))
+        .flat_map(|turn| [answered.get(turn), unknown.get(turn)])
+        .flatten()
+        .copied()
+        .collect()
+}
+
 impl Question {
     fn of(item: &Item, sheet: &OnSheet) -> Self {
         let choice =
@@ -384,21 +416,14 @@ impl Program {
         let right: usize = areas.iter().map(|area| area.right).sum();
         let level =
             exam.niveles.iter().rfind(|level| right >= level.desde).map_or(LEVELS[0], |l| l.id.as_str());
-        // What to work on: the weakest area first, its core before the rest.
-        let mut missed: Vec<_> = numbered().filter(|(n, _)| right_at(*n) != Some(true)).collect();
-        missed.sort_by_key(|(n, question)| {
-            let area = areas.iter().find(|area| area.id == question.area).map_or(0, |area| area.right);
-            (area, question.band, *n)
-        });
+        let missed = missed(&areas, questions, answers);
         let mut reinforce: Vec<String> = Vec::new();
         for (_, question) in missed.iter().filter(|(_, question)| question.taught) {
             if reinforce.len() < TO_REINFORCE && !reinforce.contains(&question.skill) {
                 reinforce.push(question.skill.clone());
             }
         }
-        // An answer shows how they thought; one left unknown shows less.
-        let review =
-            missed.iter().find(|(n, _)| right_at(*n).is_some()).or_else(|| missed.first()).map(|(n, _)| *n);
+        let review = to_go_over(&areas, questions, answers).first().copied();
         Score { right, total: questions.len(), level: level.to_string(), areas, bands, reinforce, review }
     }
 }

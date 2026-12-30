@@ -1,6 +1,6 @@
 //! A child's exams (`exam`): handing out a sheet, keeping each answer as it is
 //! given, and what a finished one says to the family, the learner model, the
-//! plans and the session that goes over one of its questions.
+//! plans and the session that goes over what was not right.
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -14,20 +14,29 @@ use sea_orm::{
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use time::Duration;
 use uuid::Uuid;
 
 use super::assessment::Form;
 use super::exam::{Answered, Answers, Exam, Question, Reply, Score, Words, attempts};
 use super::store::{self, SECOND_READING_DAYS};
-use super::{Phase, Program};
+use super::{Phase, Program, visuals};
 use crate::auth::{Caller, Input};
 use crate::config::ExamFor;
-use crate::entity::{child, exam, guardian};
+use crate::entity::{child, exam, guardian, session};
 use crate::error::{ApiError, ApiResult};
 use crate::families::{Child, child_for};
 use crate::state::AppState;
 use crate::{events, learning, when};
+
+/// How many questions a session goes over: with one more like each, they fit
+/// in the time of a primary student's session.
+const REVIEWED_AT_ONCE: usize = 3;
+/// A session the student said less in than this did not get to a question.
+const REVIEW_BEGUN_TURNS: i32 = 3;
+/// How many times a student speaks, about, over each question gone over.
+const TURNS_A_QUESTION: usize = 8;
 
 /// The program and its exam, when the platform has one to offer.
 fn offered(state: &AppState) -> Option<(&Program, &Exam)> {
@@ -195,6 +204,11 @@ async fn view(state: &AppState, row: &exam::Model, rows: &[exam::Model]) -> ApiR
             json!({ "id": area.id, "name": exam.areas.get(&area.id), "right": area.right, "total": area.total })
         })
         .collect();
+    // Where the next session with the tutor starts: what is left to go over,
+    // or the first again when nothing is.
+    let to_go = super::exam::to_go_over(&score.areas, &questions, &answers);
+    let gone = if to_go.is_empty() { BTreeSet::new() } else { gone_over(&state.db, row).await? };
+    let review = to_go.iter().find(|n| !gone.contains(n)).or(to_go.first());
     let catalog = learning::catalog(&state.db).await?;
     let reinforce: Vec<&str> = score
         .reinforce
@@ -229,7 +243,7 @@ async fn view(state: &AppState, row: &exam::Model, rows: &[exam::Model]) -> ApiR
             "levels": exam.niveles.iter().map(|level| &level.nombre).collect::<Vec<_>>(),
             "areas": areas,
             "reinforce": reinforce,
-            "review": score.review,
+            "review": review,
             "before": before,
         }),
     ))
@@ -451,8 +465,8 @@ pub(crate) async fn recording(
     Ok(([(CONTENT_TYPE, "audio/mpeg"), (CACHE_CONTROL, "private, max-age=86400")], sound).into_response())
 }
 
-/// The objective of a session that goes over one question of the child's
-/// finished sheet: a test already taken, with the question, what the student
+/// The objective of a session that goes over the child's finished sheet, from
+/// question `n` on: a test already taken, with each question, what the student
 /// answered and the key, for the tutor alone.
 pub(crate) async fn review_objective(
     state: &AppState,
@@ -465,14 +479,14 @@ pub(crate) async fn review_objective(
         .one(&state.db)
         .await?
         .ok_or(ApiError::NotFound("exam"))?;
-    if row.finished_at.is_none() {
+    let Some(score) = score_of(&row)?.filter(|_| row.finished_at.is_some()) else {
         return Err(ApiError::Conflict("the exam is not finished"));
-    }
+    };
     let questions: Vec<Question> = kept(&row.questions)?;
     let answers: Answers = kept(&row.answers)?;
     let question = n.checked_sub(1).and_then(|index| questions.get(index));
     let question = question.ok_or(ApiError::NotFound("question"))?;
-    let answer = answers.get(&n).ok_or(ApiError::NotFound("answer"))?;
+    answers.get(&n).ok_or(ApiError::NotFound("answer"))?;
     let catalog = learning::catalog(&state.db).await?;
     let (_, exam) = program(state)?;
     let topic = question
@@ -480,60 +494,126 @@ pub(crate) async fn review_objective(
         .and_then(|id| catalog.iter().find(|skill| skill.id == id))
         .map(|skill| skill.name.clone())
         .or_else(|| exam.areas.get(&question.area).map(|area| area.es.clone()));
-    let options: Vec<&str> = question.options.iter().map(|option| option.text.as_str()).collect();
+    let gone = gone_over(&state.db, &row).await?;
+    let rest = super::exam::to_go_over(&score.areas, &questions, &answers)
+        .into_iter()
+        .filter(|other| *other != n && !gone.contains(other));
+    let asked: Vec<Value> = std::iter::once(n)
+        .chain(rest)
+        .take(REVIEWED_AT_ONCE)
+        .filter_map(|n| {
+            let (question, answer) = (questions.get(n - 1)?, answers.get(&n)?);
+            let options: Vec<&str> = question.options.iter().map(|option| option.text.as_str()).collect();
+            Some(json!({
+                "question": n,
+                "text": question.text,
+                "figure": question.figure,
+                "options": options,
+                "answered": question.said(&answer.reply),
+                "right": question.right_answer(),
+                "mistake": question.mistake(&answer.reply),
+            }))
+        })
+        .collect();
     Ok(json!({
         "kind": "exam_review",
         "subject": super::super::BANK_SUBJECT,
         "topic": topic,
         "due": null,
-        "exam": {
-            "question": n,
-            "text": question.text,
-            "figure": question.figure,
-            "options": options,
-            "answered": question.said(&answer.reply),
-            "right": question.right_answer(),
-            "mistake": question.mistake(&answer.reply),
-        },
+        "exam": { "id": exam_id, "questions": asked },
     }))
 }
 
-/// Whether a session's objective is to go over a question of the exam.
+/// The questions of a finished sheet the child's sessions already went over.
+/// The tutor does not say how far it got, so it is told from how much the
+/// student spoke: the first one, and another for every so many turns.
+async fn gone_over(db: &impl ConnectionTrait, row: &exam::Model) -> ApiResult<BTreeSet<usize>> {
+    let sessions: Vec<(Option<Value>, Option<i32>)> = session::Entity::find()
+        .select_only()
+        .columns([session::Column::Objective, session::Column::ChildTurns])
+        .filter(session::Column::ChildId.eq(row.child_id))
+        .filter(session::Column::ChildTurns.gte(REVIEW_BEGUN_TURNS))
+        .filter(session::Column::Objective.is_not_null())
+        .into_tuple()
+        .all(db)
+        .await?;
+    let id = json!(row.id);
+    Ok(sessions
+        .iter()
+        .filter_map(|(objective, turns)| {
+            let objective = objective.as_ref()?;
+            let reached = (usize::try_from((*turns)?).ok()? / TURNS_A_QUESTION).max(1);
+            (objective["exam"]["id"] == id).then(|| reviewed(Some(objective)).iter().take(reached))
+        })
+        .flatten()
+        .filter_map(|asked| asked["question"].as_u64()?.try_into().ok())
+        .collect())
+}
+
+/// The questions a session goes over, as its objective keeps them; none for
+/// a session that is for something else.
+fn reviewed(objective: Option<&Value>) -> &[Value] {
+    objective.and_then(|objective| objective["exam"]["questions"].as_array()).map_or(&[], Vec::as_slice)
+}
+
+/// Whether a session's objective is to go over questions of the exam.
 pub(crate) fn is_review(objective: Option<&Value>) -> bool {
     objective.is_some_and(|objective| objective["exam"].is_object())
 }
 
-/// What the tutor is told of the question the session starts with.
+/// The question the session opens on, for the tutor's first words: its drawing,
+/// the words to read when the drawing does not have them, and whether the
+/// student answered it.
+pub(crate) fn review_opening(objective: Option<&Value>) -> Option<Value> {
+    let first = reviewed(objective).first()?;
+    let text = first["text"].as_str()?;
+    let drawn = first["figure"].is_object();
+    Some(json!({
+        "show": if drawn { Some(first["figure"].clone()) } else { visuals::statement(None, text) },
+        "reads": drawn.then_some(text),
+        "answered": first["answered"].is_string(),
+    }))
+}
+
+/// What the tutor is told of the questions the session goes over.
 pub(crate) fn review_notes(objective: Option<&Value>) -> Option<String> {
-    let exam = &objective.filter(|objective| objective["exam"].is_object())?["exam"];
-    let said = |key: &str| exam[key].as_str().map(str::trim).filter(|text| !text.is_empty());
-    let mut notes = vec![format!(
-        "This session starts with one question of the diagnosis the student took on the screen, question {}: \
-         \"{}\"",
-        exam["question"],
-        said("text")?
-    )];
-    if let Some(options) = exam["options"].as_array().filter(|options| !options.is_empty()) {
-        let options: Vec<&str> = options.iter().filter_map(Value::as_str).collect();
-        notes.push(format!("Its options: {}.", options.join("; ")));
+    let asked = reviewed(objective);
+    if asked.is_empty() {
+        return None;
     }
-    if exam["figure"].is_object() {
-        notes.push(format!("It came with this drawing: {}.", exam["figure"]));
-    }
-    notes.push(match said("answered") {
-        Some(answer) => format!("They answered \"{answer}\"."),
-        None => "They said they did not know it.".into(),
-    });
-    notes.push(format!("The right answer is \"{}\": never say it before they reach it.", said("right")?));
-    if let Some(mistake) = said("mistake") {
-        notes.push(format!("That answer usually comes from this: {mistake}"));
+    let mut notes = vec![
+        "This session goes over the diagnosis the student took on the screen, with these questions, one at a \
+         time and in this order."
+            .to_string(),
+    ];
+    for exam in asked {
+        let said = |key: &str| exam[key].as_str().map(str::trim).filter(|text| !text.is_empty());
+        let mut about = vec![format!("Question {}: \"{}\"", exam["question"], said("text")?)];
+        if let Some(options) = exam["options"].as_array().filter(|options| !options.is_empty()) {
+            let options: Vec<&str> = options.iter().filter_map(Value::as_str).collect();
+            about.push(format!("Its options: {}.", options.join("; ")));
+        }
+        if exam["figure"].is_object() {
+            about.push(format!("It came with this drawing: {}.", exam["figure"]));
+        }
+        about.push(match said("answered") {
+            Some(answer) => format!("They answered \"{answer}\"."),
+            None => "They said they did not know it.".into(),
+        });
+        about.push(format!("The right answer is \"{}\": never say it before they reach it.", said("right")?));
+        if let Some(mistake) = said("mistake") {
+            about.push(format!("That answer usually comes from this: {mistake}"));
+        }
+        notes.push(about.join(" "));
     }
     notes.push(
-        "Open by saying which question you will look at together, put it on the board and ask how they thought \
-         about it. Once they have it, give them one more like it. Those two are the whole session, so here you do \
-         end it: when the second is solved, say in one short line what they can do now and call end_session, \
-         which asks them whether to stop. Go on with the plan only if they want more."
+        "Put each one on the board when its turn comes, the first at once unless it is up already, and ask how \
+         they thought about it, or where they would start if they did not know it. Stay on it until they say \
+         its right answer; only then give them one more like it, and once that is solved go to the next \
+         question. These are the whole session, so here you do end it: after the last, say in one short line \
+         what they can do now and call end_session, which asks them whether to stop. Go on with the plan only \
+         if they want more."
             .into(),
     );
-    Some(notes.join(" "))
+    Some(notes.join("\n"))
 }
