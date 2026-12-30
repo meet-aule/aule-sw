@@ -17,9 +17,14 @@ export function StudentRow({ student, index, plan, planDescription, sessions }: 
   const named = { name: student.name };
   const start = startOf(plan, student);
   // Where the diagnosis is an exam, it comes first; the first meeting is then a session like any other.
-  const due = student.exam?.due === true && (start === "session" || start === "diagnosis");
-  const meeting = student.exam ? "" : firstMeetingLine(student.firstMeeting, { language });
+  // One who has had sessions leads with a session, and has the exam where its result will be.
   const result = student.exam?.result === true;
+  const pending = student.exam !== undefined && !result;
+  // What is free without a plan is the exam itself.
+  const due = pending && (start === "diagnosis" || (start === "session" && student.exam?.due === true));
+  const offered = pending && !due && start === "session";
+  const examine = student.exam?.status === "in_progress" ? "exam.continue" : "exam.start";
+  const meeting = student.exam ? "" : firstMeetingLine(student.firstMeeting, { language });
   const free = student.firstMeeting === "in_progress" ? "home.continue_free" : "home.start_free";
   // The card's days are the whole family's, so what leads to «Pagos» is named alike in every row.
   const pays = start === "trial" ? countIn(language, "home.start_trial", plan?.card_trial_days ?? 0) : start === "plans" ? t("home.see_plans") : null;
@@ -28,7 +33,8 @@ export function StudentRow({ student, index, plan, planDescription, sessions }: 
       <StudentSketch index={index} interest={student.remembers ? student.sketch : undefined} />
       <h3>{student.name}</h3>
       {student.grade && <small>{gradeName(student.grade)}</small>}
-      <ul className="student-sessions" aria-label={t("summary.list", named)} hidden={!sessions.length && !meeting && !result}>
+      <ul className="student-sessions" aria-label={t("summary.list", named)} hidden={!sessions.length && !meeting && !result && !offered}>
+        {offered && <li><button type="button" className="student-exam" aria-label={t(`${examine}_of`, named)} onClick={() => void startExam(student)}>{t(examine)}</button></li>}
         {result && <li><button type="button" className="student-exam" aria-label={t("exam.see_of", named)} onClick={() => void openResult(student)}>{t("exam.see")}</button></li>}
         {meeting && <li><b>{meeting}</b></li>}
         {sessions.map((facts, index) => {
@@ -38,9 +44,9 @@ export function StudentRow({ student, index, plan, planDescription, sessions }: 
       </ul>
       <footer className="student-actions">
         {due ? <>
-          <button type="button" className="student-go" data-exam="" aria-label={t(`exam.${student.exam?.status === "in_progress" ? "continue" : "start"}_of`, named)}
+          <button type="button" className="student-go" data-exam="" aria-label={t(`${examine}_of`, named)}
             onClick={() => void startExam(student)}>
-            <span>{t(`exam.${student.exam?.status === "in_progress" ? "continue" : "start"}`)}</span>
+            <span>{t(examine)}</span>
             <Icon><path d="M4 12h16m-6-6 6 6-6 6" /></Icon>
           </button>
           {start === "session" && <button type="button" className="student-class" aria-label={t("exam.class_of", named)} onClick={() => void startStudy(student.id)}>{t("exam.class")}</button>}

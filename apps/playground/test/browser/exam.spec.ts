@@ -152,6 +152,16 @@ test("the result leads to a session about the question it chose, also with no pl
   await expect(page.locator("html")).toHaveAttribute("data-screen", "a05");
 });
 
+test("a student who has had sessions leads with one, and is offered the exam too", async ({ page }, info) => {
+  await family(page, { status: "not_started", due: false, result: false });
+  await expect(page.locator(".student-go")).toHaveText("Empezar");
+  await page.getByRole("button", { name: "Entendido" }).click();
+  await picture(page, info, "exam-offered");
+  expect(await fits(page)).toBe(true);
+  await page.getByRole("button", { name: "Empezar el diagnóstico de Prueba" }).click();
+  await expect(page.locator("#exam-place")).toHaveText("1 de 3");
+});
+
 test("a student whose diagnosis is not an exam has the home as it was", async ({ page }) => {
   await page.route("**/api/**", (route) => route.fulfill({ json: { available: false } }));
   await page.route("**/api/account", (route) => route.fulfill({ json: { signed_in: true, students: [{ id: "synthetic", name: "Prueba", language: "es" }] } }));
