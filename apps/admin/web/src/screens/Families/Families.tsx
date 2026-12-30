@@ -227,13 +227,11 @@ export function Families() {
             ref={statusBox}
           >
             <option value="">{ui.allPlans}</option>
-            <option value="trial">{ui.trial}</option>
-            <option value="paid">{ui.paid}</option>
-            <option value="granted">{ui.granted}</option>
-            <option value="none">{ui.noPlan}</option>
-            <option value="team">{ui.team}</option>
-            <option value="free">{ui.freeUnlimited}</option>
-            <option value="waitlist">{ui.waitingBeta}</option>
+            {Object.entries(PLANS).map(([value, words]) => (
+              <option key={value} value={value}>
+                {words}
+              </option>
+            ))}
           </select>
           <button type="submit" id="search">
             {ui.search}

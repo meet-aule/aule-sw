@@ -13,7 +13,7 @@ import es from "../web/src/words/es.ts";
 const {
   ENDINGS, NOTICES, PLANS, STATUSES, age, ago,
   betaText, clock, clockSeconds, consentText, documentType, day,
-  dayTime, dayYear, ending, grantedBy, hours, hoursText,
+  dayTime, dayYear, ending, familyTrialText, grantedBy, hours, hoursText,
   mode, noticesBy, planText, price, readTier, serverHearing,
   since, trialText, verdict, way,
 } = labelsFor(es);
@@ -100,7 +100,10 @@ test("a plan in one line, as the panel has always said it", () => {
   assert.equal(planText({ plan: "free", ends_at: null, left: null, allowed: null }), "Gratis ilimitado");
   assert.equal(planText(undefined), "");
   assert.equal(planText({ plan: "waitlist", ends_at: null, left: 0, allowed: 0 }), "En espera de la beta");
-  assert.deepEqual(Object.keys(PLANS), ["trial", "paid", "granted", "none", "team", "free", "waitlist"]);
+  assert.equal(planText({ plan: "diagnosis", ends_at: null, left: 0, allowed: 0, tier: { name: "Mensual" } }), "Solo diagnóstico");
+  assert.equal(planText({ plan: "card_trial", ends_at: "2027-01-06T15:00:00Z", left: null, allowed: null, tier: { name: "Mensual" } }), "Prueba con tarjeta · Mensual hasta 6 ene.");
+  assert.equal(planText({ plan: "card_trial", ends_at: "2027-01-06T15:00:00Z", left: 2, allowed: 3 }), "Prueba con tarjeta hasta 6 ene. · quedan 2 de 3");
+  assert.deepEqual(Object.keys(PLANS), ["trial", "diagnosis", "card_trial", "paid", "granted", "none", "team", "free", "waitlist"]);
 });
 
 test("the trial's dates, and every plan's days and who gave it", () => {
@@ -120,6 +123,32 @@ test("the trial's dates, and every plan's days and who gave it", () => {
   assert.equal(grantedBy({ plan: "granted", granted_by: "team@example.org" }), "team@example.org");
   assert.equal(grantedBy({ plan: "granted", granted_by: null }), "operador");
   assert.equal(grantedBy({ plan: "paid", granted_by: null }), NONE);
+});
+
+test("a trial with a card says when its free days end and whether the card is charged, in place of the trial without one", () => {
+  const trial = { started_at: "2026-12-29T15:00:00Z", ends_at: "2027-01-28T15:00:00Z", used: 1, sessions: 4 };
+  const running = { plan: "card_trial", ends_at: "2027-01-06T15:00:00Z" };
+  assert.equal(familyTrialText({ trial, standing: { ...running, renews: true } }), "Prueba con tarjeta: gratis hasta el 6 ene. 2027. Ese día se cobra la tarjeta.");
+  assert.equal(familyTrialText({ trial, standing: { ...running, renews: false } }), "Prueba con tarjeta: gratis hasta el 6 ene. 2027. No se cobrará la tarjeta.");
+  // Whether it is charged is never guessed.
+  for (const renews of [undefined, null, "true"]) {
+    assert.equal(familyTrialText({ trial, standing: { ...running, renews } }), "Prueba con tarjeta: gratis hasta el 6 ene. 2027.", String(renews));
+  }
+  const waiting = "Prueba con tarjeta: sin empezar. Por ahora solo es gratis el diagnóstico de cada alumno.";
+  assert.equal(familyTrialText({ trial, standing: { plan: "diagnosis", card_trial_days: 7 } }), `${waiting} Al dejar su tarjeta tendrá 7 días gratis.`);
+  assert.equal(familyTrialText({ trial, standing: { plan: "diagnosis", card_trial_days: 1 } }), `${waiting} Al dejar su tarjeta tendrá 1 día gratis.`);
+  assert.equal(familyTrialText({ trial, standing: { plan: "diagnosis" } }), waiting);
+  // Its free days are over: they are among its plans, and it had no trial without a card.
+  const had = [{ plan: "paid" }, { plan: "card_trial" }];
+  for (const plan of ["paid", "granted", "none"]) assert.equal(familyTrialText({ trial, plans: had, standing: { plan } }), "", plan);
+  // Any other family's trial is told as ever, also once the team stops asking for a card.
+  for (const family of [{ trial, standing: { plan: "trial" }, plans: had }, { trial, standing: { plan: "paid" }, plans: [{ plan: "paid" }] }, { trial }]) {
+    assert.equal(familyTrialText(family), trialText(trial));
+  }
+  const english = labelsFor(en);
+  assert.equal(english.familyTrialText({ standing: { ...running, renews: true } }), "Card trial · free until 6 Jan 2027. The card is charged that day.");
+  assert.equal(english.familyTrialText({ standing: { ...running, renews: false } }), "Card trial · free until 6 Jan 2027. The card will not be charged.");
+  assert.equal(grantedBy({ plan: "card_trial", granted_by: null }), NONE);
 });
 
 test("what a consent says now, and how a guardian gets notices", () => {
@@ -208,7 +237,7 @@ test("the hours of the last 30 days, used of allowed, from minutes", () => {
 test("only a waitlisted family is shown as waiting, even without an acceptance date", () => {
   assert.equal(betaText({ beta_accepted_at: "2026-12-03T15:00:00Z" }), "Aceptada el 3 dic. 2026");
   assert.equal(betaText({ beta_accepted_at: null, standing: { plan: "waitlist" } }), "En espera");
-  for (const plan of ["trial", "paid", "granted", "team", "none", "free"]) {
+  for (const plan of ["trial", "diagnosis", "card_trial", "paid", "granted", "team", "none", "free"]) {
     assert.equal(betaText({ beta_accepted_at: null, standing: { plan } }), "Sin fecha de aceptación", plan);
   }
   assert.equal(betaText({ beta_accepted_at: null }), "Sin fecha de aceptación");

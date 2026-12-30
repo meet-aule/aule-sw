@@ -139,6 +139,23 @@ test("the page shows the family's adults, children and consents, plan and trial,
   assert.equal($("more-notices").hidden, true);
 });
 
+test("a family with a card sees its free days' end and whether the card is charged; once they are over, only among its plans", async () => {
+  const days = { plan: "card_trial", starts_at: "2026-12-30T15:00:00Z", ends_at: "2027-01-06T15:00:00Z", note: null, granted_by: null };
+  const standing = { plan: "card_trial", ends_at: days.ends_at, used: 1, allowed: null, left: null, period: "week", tier: { id: "paid", name: "Mensual" }, renews: true };
+  const page = async (changes: object) => (await open("/family", { search: `?id=${ID}`, answer: platform({ [`/api/families/${ID}`]: { status: 200, body: { ...FAMILY, plans: [days], ...changes } } }) })).$;
+  const running = await page({ standing });
+  assert.equal(running("plan").textContent, "Prueba con tarjeta · Mensual hasta 6 ene.");
+  assert.equal(running("trial").textContent, "Prueba con tarjeta: gratis hasta el 6 ene. 2027. Ese día se cobra la tarjeta.");
+  assert.equal(running("trial").hidden, false);
+  assert.equal(running("ungrant").hidden, true);
+  assert.deepEqual(rows(running("plans")), [["Prueba con tarjeta", "30 dic.", "6 ene.", "7", "—", "—"]]);
+  const cancelled = await page({ standing: { ...standing, renews: false } });
+  assert.equal(cancelled("trial").textContent, "Prueba con tarjeta: gratis hasta el 6 ene. 2027. No se cobrará la tarjeta.");
+  const over = await page({ standing: { plan: "none", ends_at: null, used: 0, allowed: 0, left: 0 } });
+  assert.equal(over("plan").textContent, "Sin plan");
+  assert.equal(over("trial").hidden, true);
+});
+
 test("what the platform answers is drawn as text, never as HTML", async () => {
   const hostile = '<img src=x onerror="alert(1)">';
   const family = {

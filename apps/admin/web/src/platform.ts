@@ -13,6 +13,10 @@ export type Standing = {
   tier?: string | { id?: unknown; name?: unknown } | null;
   minutes_used?: unknown;
   minutes_allowed?: unknown;
+  /** The free days the family would have by leaving its card now; null when none. */
+  card_trial_days?: unknown;
+  /** Whether the plan's card is charged when it ends. */
+  renews?: unknown;
 };
 
 /** A family as «Familias» lists it. */

@@ -99,7 +99,7 @@ export const MAX_FAMILIES_PAGE = 100;
 export const MAX_FAMILY_PAGE = 50;
 // The platform's own rules (plans.rs, team.rs, signin::source_code). «waitlist»
 // is the families waiting to be let into the closed beta.
-const PLANS = new Set(["trial", "paid", "granted", "none", "team", "free", "waitlist"]);
+const PLANS = new Set(["trial", "diagnosis", "card_trial", "paid", "granted", "none", "team", "free", "waitlist"]);
 const SOURCE = /^[a-z][a-z0-9-]{0,23}$/;
 const CURSOR = /^\d{1,18}_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_SEARCH_CHARS = 100;
@@ -242,14 +242,17 @@ export function apiRoutes({ platform, sessions, commit, reply }: ApiParts) {
   async function saveLimits(
     request: IncomingMessage, response: ServerResponse, token: string, body: Record<string, unknown>,
   ): Promise<void> {
-    const { trial_sessions, trial_days, sessions_per_day } = body;
+    const { trial_sessions, trial_days, sessions_per_day, card_trial_days } = body;
     const count = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+    const orNone = (value: unknown) => value === null || count(value);
     // No cap is null and is said: a limit left out is a mistake, not a cap taken away.
-    if (!count(trial_days) || ![trial_sessions, sessions_per_day].every((cap) => cap === null || count(cap))) {
+    // Only the card's days may be left out, by a page that was not told them: it goes
+    // on without them, and a platform that has them refuses it.
+    if (!count(trial_days) || ![trial_sessions, sessions_per_day].every(orNone) || (card_trial_days !== undefined && !orNone(card_trial_days))) {
       return reply(response, 400, { error: "bad_request" });
     }
-    return asTeam(request, response, 200, () =>
-      platform.teamCall(token, "PUT", LIMITS_TARGET, { trial_sessions, trial_days, sessions_per_day }));
+    const limits = { trial_sessions, trial_days, sessions_per_day, ...(card_trial_days === undefined ? {} : { card_trial_days }) };
+    return asTeam(request, response, 200, () => platform.teamCall(token, "PUT", LIMITS_TARGET, limits));
   }
 
   async function savePace(

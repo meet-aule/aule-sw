@@ -17,7 +17,7 @@ const TIERS = [
 ];
 
 const LIMITS = "/api/settings/family-limits";
-const limits = { trial_sessions: 4, trial_days: 30, sessions_per_day: null };
+const limits = { trial_sessions: 4, trial_days: 30, sessions_per_day: null, card_trial_days: null };
 
 /** The platform as the console passes it on: the plans, the family limits, and each save answered with what was sent. */
 function platform(tiers = TIERS, saved: (path: string, init: RequestInit) => number = () => 200): ApiAnswer {
@@ -170,7 +170,7 @@ test("the trial and the daily use are read and changed here, with an empty box a
   });
   await settle();
   const { $ } = opened;
-  assert.deepEqual(["trial-sessions", "trial-days", "sessions-per-day"].map((id) => $(id).value), ["4", "30", ""]);
+  assert.deepEqual(["trial-sessions", "trial-days", "sessions-per-day", "card-trial-days"].map((id) => $(id).value), ["4", "30", "", ""]);
   // The days always have a number, and no cap is 0: said by its box, and nothing is sent.
   for (const [id, value] of [["trial-days", ""], ["sessions-per-day", "0"], ["trial-sessions", "1.5"]] as const) {
     const before = $(id).value;
@@ -191,9 +191,10 @@ test("the trial and the daily use are read and changed here, with an empty box a
   assert.equal($("sessions-per-day").value, "3", "what was typed stays");
   status = 200;
   await $("limits-form").fire("submit");
-  assert.equal($("limits-status").textContent, "Límites guardados. Ya valen para todas las familias.");
-  const sent = [`${LIMITS}/save`, { trial_sessions: null, trial_days: 30, sessions_per_day: 3 }];
+  assert.equal($("limits-status").textContent, "Límites guardados. Ya están en vigor.");
+  const sent = [`${LIMITS}/save`, { trial_sessions: null, trial_days: 30, sessions_per_day: 3, card_trial_days: null }];
   assert.deepEqual(posts(opened), [sent, sent]);
+  assert.deepEqual(opened.dialogs, [], "the card trial stays as it was: nothing is asked");
 });
 
 test("limits that do not load, or that are not limits, are never shown to be saved over", async () => {
@@ -201,7 +202,75 @@ test("limits that do not load, or that are not limits, are never shown to be sav
   const opened = await open("/plans", { answer: (path, init) => path === LIMITS ? { status: 200, body } : platform()(path, init) });
   await settle();
   assert.equal(opened.$("limits-status").textContent, "No se pudieron cargar los límites.");
+  for (const odd of [0, 31, 7.5, "7", false]) {
+    body = { ...limits, card_trial_days: odd };
+    await opened.$("reload-limits").fire("click");
+    assert.equal(opened.$("limits-status").textContent, "No se pudieron cargar los límites.", JSON.stringify(odd));
+    assert.equal(opened.window.document.getElementById("limits-form"), null, JSON.stringify(odd));
+  }
   body = limits;
   await opened.$("reload-limits").fire("click");
   assert.equal(opened.$("trial-days").value, "30");
+});
+
+test("turning the card trial on or off asks first and says what changes; its days or another limit alone do not", async () => {
+  const opened = await open("/plans", { answer: platform(), confirms: [false, true, true] });
+  const { $ } = opened;
+  const save = async (id: string, value: string) => {
+    $(id).value = value;
+    await $("limits-form").fire("input");
+    await $("limits-form").fire("submit");
+  };
+  const last = () => posts(opened).at(-1)?.[1];
+  assert.equal(opened.window.document.querySelector('label[for="card-trial-days"]')?.textContent, "Días gratis al dejar una tarjeta");
+  for (const said of [/gratis solo el diagnóstico de cada alumno/, /al dejar su tarjeta, estos días/, /pruebas en curso terminan como se prometió/, /dejan de valer para las familias nuevas/]) {
+    assert.match($("card-trial-days-hint").textContent, said);
+  }
+  for (const wrong of ["0", "31", "7.5"]) {
+    await save("card-trial-days", wrong);
+    assert.equal($("limits-status").textContent, "Escribe un número entero de 1 a 30, o deja la casilla vacía.", wrong);
+    assert.equal($("card-trial-days").getAttribute("aria-invalid"), "true", wrong);
+  }
+  assert.deepEqual([posts(opened), opened.dialogs], [[], []]);
+
+  await save("card-trial-days", "");
+  await save("sessions-per-day", "3");
+  assert.deepEqual(last(), { ...limits, sessions_per_day: 3 });
+  assert.deepEqual(opened.dialogs, []);
+
+  // On: a no sends nothing and what was typed stays; a yes sends it.
+  const before = posts(opened).length;
+  await save("card-trial-days", "7");
+  assert.equal(opened.dialogs.length, 1);
+  assert.match(opened.dialogs[0], /^¿Activar la prueba con tarjeta\?/);
+  for (const said of [/cada familia nueva: gratis solo el diagnóstico/, /7 días antes del primer cobro/, /dejan de valer/, /pruebas en curso terminan como se prometió/]) {
+    assert.match(opened.dialogs[0], said);
+  }
+  assert.equal(posts(opened).length, before);
+  assert.equal($("card-trial-days").value, "7");
+  await $("limits-form").fire("submit");
+  assert.equal(opened.dialogs.length, 2);
+  assert.deepEqual(last(), { ...limits, sessions_per_day: 3, card_trial_days: 7 });
+
+  // While it is on, other days or another limit are only saved.
+  await save("card-trial-days", "14");
+  await save("trial-days", "20");
+  assert.deepEqual(last(), { ...limits, trial_days: 20, sessions_per_day: 3, card_trial_days: 14 });
+  assert.equal(opened.dialogs.length, 2);
+
+  await save("card-trial-days", "");
+  assert.equal(opened.dialogs.length, 3);
+  assert.match(opened.dialogs[2], /^¿Desactivar la prueba con tarjeta\?[\s\S]*vuelve la prueba sin tarjeta[\s\S]*conservan sus días gratis\.$/);
+  assert.deepEqual(last(), { ...limits, trial_days: 20, sessions_per_day: 3, card_trial_days: null });
+});
+
+test("a platform from before the card trial keeps the other limits, with no box for the card's days and nothing sent of them", async () => {
+  const { card_trial_days: _, ...older } = limits;
+  const opened = await open("/plans", { answer: (path, init) => path === LIMITS ? { status: 200, body: older } : platform()(path, init) });
+  assert.equal(opened.window.document.getElementById("card-trial-days"), null);
+  opened.$("sessions-per-day").value = "3";
+  await opened.$("limits-form").fire("submit");
+  assert.deepEqual(posts(opened), [[`${LIMITS}/save`, { ...older, sessions_per_day: 3 }]]);
+  assert.equal(opened.$("limits-status").textContent, "Límites guardados. Ya están en vigor.");
+  assert.deepEqual(opened.dialogs, []);
 });
