@@ -19,13 +19,13 @@
 /* The card stands off the screen's edges, as the questions' card before it does; and its links are
    the farewell's, beside a button of 16 px, not the device's 22. */
 .screen[data-screen="a05"]:not([hidden]) { padding: clamp(14px, 3vw, 38px); }
-.screen[data-screen="a05"] .ink-link { min-height: 44px; font: 500 16px/1.4 var(--sans); }
+.screen[data-screen="a05"] .ink-link { min-height: 44px; font: 500 16px/1.4 var(--serif); }
 /* In the foot's row the links' words are level with the button's. */
 @media (min-width: 800px) and (min-height: 480px) {
   .screen[data-screen="a05"] .ink-foot { align-items: center; }
 }
 .screen[data-screen="a05"] .ink-body { gap: 12px; }
-.screen[data-screen="a05"] .ink-text { font: 400 1.125rem/1.5 var(--sans); }
+.screen[data-screen="a05"] .ink-text { font: 400 1.125rem/1.5 var(--serif); }
 /* The faces say which step they are, in the corner of their card. Only the microphone step has a whole header and a landscape. Keep the same mascot
    element when a permission changes, so its canvas and the talk bar stay put. */
 .lobby-panel { display: contents; }
@@ -66,7 +66,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  font: 500 13px/1.4 var(--sans);
+  font: 500 13px/1.4 var(--serif);
   color: var(--muted);
 }
 #mic-progress::after {
@@ -114,7 +114,7 @@
   border-radius: 22px;
   background: #fffefa;
   color: var(--ink);
-  font: 600 14px/1.2 var(--sans);
+  font: 600 14px/1.2 var(--serif);
 }
 #device-lobby[data-step="mic"] #mic-check {
   display: grid;
@@ -163,7 +163,7 @@
 }
 #lobby-check :is(.lobby-teach, .check-status, .check-help) {
   margin: 0;
-  font: 420 1.03rem/1.5 var(--sans);
+  font: 420 1.03rem/1.5 var(--serif);
   letter-spacing: -.014em;
 }
 .lobby-say { display: grid; place-items: center; width: 100%; max-width: 380px; }
@@ -208,7 +208,7 @@
   width: 25px;
   height: 25px;
   border-radius: 50%;
-  font: 650 13px var(--sans);
+  font: 650 13px var(--serif);
   background: #f1ede2;
   color: #64563e;
 }
@@ -227,7 +227,7 @@
   padding: 12px;
   gap: 10px;
   border-radius: 16px;
-  font: 600 1.0625rem/1.25 var(--sans);
+  font: 600 1.0625rem/1.25 var(--serif);
   letter-spacing: -.018em;
 }
 #mic-activate .icon { width: 23px; height: 23px; }
@@ -323,7 +323,7 @@
 :local(.petsTitle) {
   padding: 0;
   margin-bottom: 8px;
-  font: 600 1.125rem/1.4 var(--sans);
+  font: 600 1.125rem/1.4 var(--serif);
   /* On a narrow phone the line takes two, alike, and «tutor» is not left alone. */
   text-wrap: balance;
 }
@@ -361,7 +361,7 @@
   background: transparent;
   color: var(--ink);
   text-align: center;
-  font: 400 0.875rem/1.2 var(--sans);
+  font: 400 0.875rem/1.2 var(--serif);
   overflow-wrap: anywhere;
 }
 @media (hover: hover) {

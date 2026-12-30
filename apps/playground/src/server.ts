@@ -97,13 +97,12 @@ const livekitClient = join(
   "livekit-client.umd.js",
 );
 
-// The page's two typefaces, each from its own package: no font is fetched
-// from anywhere else. Source Serif 4 for titles, Inter for everything else.
+// The page's typeface, from its own package: no font is fetched from anywhere
+// else. Source Serif 4, for titles, text and the board (FIGMA.md D81).
 const serif = join(
   dirname(createRequire(import.meta.url).resolve("@fontsource-variable/source-serif-4/package.json")),
   "files",
 );
-const sans = join(dirname(createRequire(import.meta.url).resolve("@fontsource-variable/inter/package.json")), "files");
 
 // The page's scripts, as Vite builds them into public/ (vite.config.ts names
 // each), served and fingerprinted with their imports. Third-party bundles have
@@ -151,8 +150,6 @@ const STATIC: Record<string, AssetSource> = {
   "/foto.css": { file: new URL("foto.css", publicDir), type: "text/css; charset=utf-8" },
   "/fonts/serif.woff2": { file: join(serif, "source-serif-4-latin-wght-normal.woff2"), type: "font/woff2" },
   "/fonts/serif-italic.woff2": { file: join(serif, "source-serif-4-latin-wght-italic.woff2"), type: "font/woff2" },
-  "/fonts/sans.woff2": { file: join(sans, "inter-latin-wght-normal.woff2"), type: "font/woff2" },
-  "/fonts/sans-italic.woff2": { file: join(sans, "inter-latin-wght-italic.woff2"), type: "font/woff2" },
   // The handwriting of the sign-in's eyebrow, as on the brand site: Caveat Semi Bold's Latin subset, with its licence.
   "/fonts/caveat-semibold-latin.woff2": { file: new URL("fonts/caveat-semibold-latin.woff2", publicDir), type: "font/woff2" },
   "/fonts/OFL-caveat.txt": { file: new URL("fonts/OFL-caveat.txt", publicDir), type: "text/plain; charset=utf-8" },

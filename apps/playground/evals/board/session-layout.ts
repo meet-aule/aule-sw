@@ -37,8 +37,6 @@ const BASE = `${ORIGIN}/session/`;
 // What the server serves from a package (src/server.ts); every other file is public/'s own.
 const FROM_PACKAGES: Record<string, string> = {
   'wobnimo.js': join(packageDir('wobnimo'), 'dist', 'wobnimo.js'),
-  'fonts/sans.woff2': join(packageDir('@fontsource-variable/inter'), 'files', 'inter-latin-wght-normal.woff2'),
-  'fonts/sans-italic.woff2': join(packageDir('@fontsource-variable/inter'), 'files', 'inter-latin-wght-italic.woff2'),
   'fonts/serif.woff2': join(packageDir('@fontsource-variable/source-serif-4'), 'files', 'source-serif-4-latin-wght-normal.woff2'),
   'fonts/serif-italic.woff2': join(packageDir('@fontsource-variable/source-serif-4'), 'files', 'source-serif-4-latin-wght-italic.woff2'),
 };
