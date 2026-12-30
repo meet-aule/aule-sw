@@ -793,7 +793,9 @@ async fn record_payment(state: &AppState, row: &checkout::Model, value: Payment)
         status: Set(status.clone()),
         amount_cents: Set(row.amount_cents),
         currency: Set(row.currency.clone()),
-        approved_at: Set(value.date_approved),
+        // Kept if the provider no longer says it: of a payment given back it is
+        // what tells that the family had its free days (`plans::card_trial_left`).
+        approved_at: Set(value.date_approved.or(old.as_ref().and_then(|p| p.approved_at))),
         updated_at: Set(now),
         notified_status: Set(old.as_ref().and_then(|p| p.notified_status.clone())),
         merchant_notified_status: Set(old.as_ref().and_then(|p| p.merchant_notified_status.clone())),

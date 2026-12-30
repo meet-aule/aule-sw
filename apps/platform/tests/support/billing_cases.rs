@@ -1297,7 +1297,7 @@ async fn a_family_waiting_for_the_beta_cannot_pay_a_month_either(pool: PgPool) {
 }
 
 /// The trial that asks for a card, as the team turns it on, or off with none,
-/// on a database that takes its access (the statement in BILLING.md).
+/// on a database that takes its access.
 async fn set_card_trial(app: &App, days: Option<i32>) {
     takes_card_trials(app).await;
     let limits =
@@ -1306,14 +1306,7 @@ async fn set_card_trial(app: &App, days: Option<i32>) {
     assert_eq!((status, &saved["card_trial_days"]), (StatusCode::OK, &json!(days)), "{saved}");
 }
 async fn takes_card_trials(app: &App) {
-    sqlx::query(
-        "alter table subscriptions
-             drop constraint subscriptions_plan_check,
-             add constraint subscriptions_plan_check check (plan in ('paid', 'granted', 'card_trial'))",
-    )
-    .execute(&app.state.pool)
-    .await
-    .unwrap();
+    sqlx::raw_sql(super::card_trial::ADMIT_CARD_TRIALS).execute(&app.state.pool).await.unwrap();
 }
 /// A renewal asked for by a page that showed these free days.
 async fn subscribe_with(app: &App, token: &str, trial_days: Option<i32>) -> (StatusCode, Value) {
@@ -1331,13 +1324,24 @@ async fn authorize(
     row: &checkout::Model,
     next: Option<time::OffsetDateTime>,
 ) {
-    {
-        let mut agreements = provider.agreements.lock().unwrap();
-        let agreement = agreements.get_mut(&row.id).unwrap();
-        agreement.status = "authorized".into();
-        agreement.next_payment_date = next;
-    }
+    leaves_card(provider, row, next);
     billing::reconcile_checkout(&app.state, row.id).await.unwrap();
+}
+/// The same at the provider, before the platform learns of it.
+fn leaves_card(provider: &Provider, row: &checkout::Model, next: Option<time::OffsetDateTime>) {
+    let mut agreements = provider.agreements.lock().unwrap();
+    let agreement = agreements.get_mut(&row.id).unwrap();
+    agreement.status = "authorized".into();
+    agreement.next_payment_date = next;
+}
+/// The platform's own next pass over the checkouts, once they are due again.
+async fn next_pass(app: &App) {
+    sqlx::query("update billing_checkouts set checked_at = now() - interval '16 minutes'")
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    billing::schedule(&app.state).await.unwrap();
+    while jobs::work_once(&app.state).await.unwrap() {}
 }
 
 #[sqlx::test(migrations = false)]
@@ -1707,8 +1711,7 @@ async fn a_refund_asked_for_in_time_is_honoured_although_the_provider_fails(pool
     provider.refund_down.store(false, Ordering::SeqCst);
     provider.refund_waits.store(true, Ordering::SeqCst);
     let tries = provider.refunds.load(Ordering::SeqCst);
-    sqlx::query("update billing_checkouts set checked_at = null").execute(&app.state.pool).await.unwrap();
-    billing::schedule(&app.state).await.unwrap();
+    next_pass(&app).await;
     assert!(mailed(&app, "buyer@example.org", "Pago reembolsado").await.is_empty());
     assert_eq!(provider.refunds.load(Ordering::SeqCst), tries + 1);
     assert_eq!(billing_of(&app, &token).await["refund_pending"], true);
@@ -1921,4 +1924,96 @@ async fn the_store_is_told_the_days_a_card_has_before_it_is_charged(pool: PgPool
     set_card_trial(&app, Some(7)).await;
     let (_, catalog) = app.call(Method::GET, "/v1/store/catalog", Some(STORE), None).await;
     assert_eq!(catalog["trial"], json!({ "sessions": 4, "days": 30, "card_days": 7 }));
+}
+#[sqlx::test(migrations = false)]
+async fn free_days_the_database_refused_are_written_on_the_next_pass_and_once(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let (app, provider) = configured(pool);
+    set_card_trial(&app, Some(7)).await;
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    let row = checkout_of(&app, &subscribe_with(&app, &token, Some(7)).await.1).await;
+    let kept = async || checkout::Entity::find_by_id(row.id).one(&app.state.db).await.unwrap().unwrap();
+
+    // The check as migration 0019 left it: the card is left, and the row refused.
+    sqlx::raw_sql(
+        "alter table subscriptions drop constraint subscriptions_plan_check,
+             add constraint subscriptions_plan_check check (plan in ('paid', 'granted'))",
+    )
+    .execute(&app.state.pool)
+    .await
+    .unwrap();
+    leaves_card(&provider, &row, None);
+    assert!(billing::reconcile_checkout(&app.state, row.id).await.is_err());
+    next_pass(&app).await;
+    assert_eq!((kept().await.status.as_str(), kept().await.activated_at), ("pending", None), "not done");
+    assert!(accesses(&app, &row).await.is_empty());
+
+    takes_card_trials(&app).await;
+    for _ in 0..2 {
+        next_pass(&app).await;
+        assert_eq!(accesses(&app, &row).await, ["card_trial"]);
+    }
+    assert_eq!(kept().await.status, "authorized");
+    assert!(kept().await.activated_at.is_some());
+}
+#[sqlx::test(migrations = false)]
+async fn a_card_learned_of_late_is_charged_the_day_the_provider_says(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let (app, provider) = configured(pool);
+    set_card_trial(&app, Some(7)).await;
+    let now = aule_platform::when::now();
+    let ends = async |email: &str, bought: time::Duration, next: time::OffsetDateTime| {
+        let token = app.sign_in(email, "Buyer").await;
+        let row = checkout_of(&app, &subscribe_with(&app, &token, Some(7)).await.1).await;
+        let mut update = row.into_active_model();
+        update.created_at = Set(now - bought);
+        let row = update.update(&app.state.db).await.unwrap();
+        authorize(&app, &provider, &row, Some(next)).await;
+        let mut all = subscription::Entity::find().all(&app.state.db).await.unwrap();
+        all.retain(|access| Some(access.family_id) == row.family_id);
+        assert_eq!(all.len(), 1);
+        all.remove(0).ends_at
+    };
+
+    // It left its card six days ago, and nobody told the platform until now.
+    let charged = now + time::Duration::hours(26);
+    let late = ends("late@example.org", time::Duration::days(6), charged).await;
+    assert_eq!(aule_platform::when::micros(late), aule_platform::when::micros(charged));
+    billing::schedule(&app.state).await.unwrap();
+    let local = time::UtcOffset::from_whole_seconds(app.state.config.timezone_offset_minutes * 60).unwrap();
+    let day = format!("Tu primer cobro es el {} de", charged.to_offset(local).day());
+    assert_eq!(mailed(&app, "late@example.org", &day).await.len(), 1);
+
+    // Sooner than its days allow, or a month on, it is not the day it was told.
+    for (email, bought, next) in [
+        ("sooner@example.org", 3, now + time::Duration::days(2)),
+        ("month@example.org", 6, now + time::Duration::days(31)),
+    ] {
+        let kept = ends(email, time::Duration::days(bought), next).await;
+        assert!(
+            (kept - (now + time::Duration::days(7))).abs() < time::Duration::minutes(5),
+            "{email}: {kept}"
+        );
+    }
+}
+#[sqlx::test(migrations = false)]
+async fn a_payment_given_back_without_its_date_gives_no_second_trial(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let (app, provider) = configured(pool);
+    set_card_trial(&app, Some(7)).await;
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    let row = checkout_of(&app, &month_with(&app, &token, Some(7)).await.1).await;
+    provider.pay(approved(&row, 760));
+    billing::reconcile_checkout(&app.state, row.id).await.unwrap();
+    let kept = async || payment::Entity::find_by_id("760").one(&app.state.db).await.unwrap().unwrap();
+    let paid_at = kept().await.approved_at;
+    assert!(paid_at.is_some());
+
+    provider.gave_back(760);
+    provider.payments.lock().unwrap().get_mut(&760).unwrap().date_approved = None;
+    billing::reconcile_checkout(&app.state, row.id).await.unwrap();
+    assert_eq!((kept().await.status.as_str(), kept().await.approved_at), ("refunded", paid_at));
+    assert!(accesses(&app, &row).await.is_empty());
+    assert_eq!(billing_of(&app, &token).await["trial_days"], Value::Null);
+    assert_eq!(subscribe_with(&app, &token, Some(7)).await.0, StatusCode::CONFLICT);
 }

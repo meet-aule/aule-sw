@@ -113,9 +113,12 @@ in the buyer's consent (`buyer.trial_days`). The code is `src/billing/trial.rs`.
   made twice, as always.
 - The first time it is seen `authorized`, in that transaction, the days begin:
   one `subscriptions` row, plan `card_trial`, until the provider's
-  `next_payment_date` when that is within a day of the days promised, and for
-  the days promised when it is not. The checkout's `activated_at` is when they
-  began, and what makes it happen once.
+  `next_payment_date`. The platform may learn of it days late, so that date is
+  taken when it is still to come and is no sooner than a day before the days
+  counted from the purchase, and no later than a day after them counted from
+  now; if not, the row lasts the days promised from now. The checkout's
+  `activated_at` is when they began, and what makes it happen once: if the row
+  cannot be written, the checkout stays as it was and the next pass tries again.
 - The first paid month begins where they end. Cancelling leaves them.
 - Two days before they end the buyer is told the day, the amount, that it
   repeats every month and where to cancel (`card_trial_reminder`), once
@@ -147,11 +150,20 @@ had left open pays both, and the renewal's month waits behind the other.
 
 **Giving money back.** `Gateway::refund` posts to `/v1/payments/{id}/refunds`
 without an amount, which is all of it, with an `X-Idempotency-Key` made from the
-payment's id, so a try after a lost answer is the same refund. Nothing is called
-refunded until the payment, read again, says so. Refunds come out of the
-account's balance and are allowed for 90 days after the payment, by the
-provider's documentation; a month is reconciled for 90 days after it was opened
-and a cancelled renewal for 90 days after it was cancelled. One still owed then
+payment's id, so a try after a lost answer is the same refund. The key never
+changes because the provider's
+[reference](https://www.mercadopago.com.pe/developers/en/reference/online-payments/checkout-api-payments/create-refund/post)
+(read on 2026-12-29) does not say that a payment cannot be given back beyond its
+amount. It only names errors that suggest it, `4296 Charge-already-refunded` and
+`4293 Invalid-payment-status-to-refund-charges`, and does not say what a repeated
+key answers. Nothing is called refunded until the payment, read again, says so.
+A refund comes out of the account's balance and is refused without enough of it.
+The provider allows it for 90 days after the approval on
+[one page](https://www.mercadopago.com.pe/developers/es/docs/checkout-api-payments/payment-management/cancellations-and-refunds/introduction)
+and for 180 on
+[another](https://www.mercadopago.com.pe/developers/en/docs/checkout-pro-preferences/additional-settings/refunds-and-cancellations);
+the platform goes by the shorter: a month is reconciled for 90 days after it was
+opened and a cancelled renewal for 90 days after it was cancelled. One still owed then
 needs a person: it is a checkout with `trial_days` and `cancelled_at` whose
 payment is `approved` (for a renewal, approved after `cancelled_at`).
 
@@ -327,20 +339,12 @@ where version = 32` in one transaction.
 
 ### Turning the free days with a card on
 
-1. With platform and worker on an image that has them, run this once. Migration
-   0019 lets a plan be `paid` or `granted` only, and a check is not something
-   the entities can change:
-
-   ```sql
-   alter table subscriptions
-       drop constraint subscriptions_plan_check,
-       add constraint subscriptions_plan_check check (plan in ('paid', 'granted', 'card_trial'));
-   ```
-
-   Without it a card left with the provider is charged when its days end and the
-   family gets neither the days nor the month: the reconciliation fails, says so
-   in the log, and recovers by itself once the statement is run. The team's own
-   tries need it too.
+1. With platform and worker on an image that has them, run once the statement in
+   [Changing the schema](README.md#changing-the-schema) that lets a subscription
+   be a `card_trial`. The team's own tries need it too. Without it a card left
+   with the provider is still charged when its days end, and the family gets
+   neither the days nor the month: the reconciliation fails, says so in the log,
+   and recovers by itself once the statement is run.
 2. Try a real card and a real month from a team account, with a tier that is not
    on sale, and go through the list below.
 3. Set `card_trial_days` in the console. Null turns it off again: the days going
@@ -374,7 +378,9 @@ the documentation says. Nobody has seen these on the live account:
   month paid with Yape or cash can be given back, and what the family gets back.
 - What the provider answers without enough balance, and whether asking again
   under the same idempotency key is then a new try or the same refusal. If it is
-  the same refusal, a refund that failed once has to be made by hand.
+  the same refusal, a refund that failed once has to be made by hand, in the
+  provider's page, unless the key is made to change with the day. For that, see
+  also what a second refund of a payment already given back answers.
 - That a refund made by hand in the provider's page is seen as any other.
 
 ## Processing and recovery

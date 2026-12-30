@@ -140,12 +140,15 @@ pub(super) async fn begin(
         return Ok(None);
     };
     let now = crate::when::now();
-    let promised = now + Duration::days(days.into());
-    // The day the provider will charge, if it is the one the family was told.
-    let ends = value
-        .next_payment_date
-        .filter(|charge| *charge > now && (*charge - promised).abs() <= Duration::DAY)
-        .unwrap_or(promised);
+    let days = Duration::days(days.into());
+    let promised = now + days;
+    // The day the provider will charge, if it can be the one the family was
+    // told, give or take a day. Its days count from when it left the card, which
+    // may be learned late (a notice lost, the server down) but is never before
+    // it bought.
+    let told = row.created_at + days - Duration::DAY..=promised + Duration::DAY;
+    let ends =
+        value.next_payment_date.filter(|charge| *charge > now && told.contains(charge)).unwrap_or(promised);
     subscription::Entity::insert(subscription::ActiveModel {
         id: Set(Uuid::new_v4()),
         family_id: Set(family_id),

@@ -9,7 +9,7 @@ const LIMITS: &str = "/v1/admin/settings/family-limits";
 /// What is run by hand on a server before its team asks for a card (README,
 /// "Changing the schema"): the check on a subscription's plan is a frozen
 /// migration's, and the entities cannot widen it.
-const ADMIT_CARD_TRIALS: &str = "alter table subscriptions
+pub(super) const ADMIT_CARD_TRIALS: &str = "alter table subscriptions
     drop constraint subscriptions_plan_check,
     add constraint subscriptions_plan_check check (plan in ('paid', 'granted', 'card_trial'))";
 
