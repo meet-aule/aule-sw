@@ -135,12 +135,28 @@ def test_every_example_of_the_contract_can_be_offered(path):
         {"options": ["x" * 41]},
         {"options": ["Sí", "No"], "multiple": "yes"},
         {"options": ["Sí", "No"], "html": "<b>Sí</b>"},
+        # The one that skips the question is a place among the options, nothing else.
+        {"options": ["Sí", "No"], "skip": 2},
+        {"options": ["Sí", "No"], "skip": -1},
+        {"options": ["Sí", "No"], "skip": 0.5},
+        {"options": ["Sí", "No"], "skip": "No"},
+        {"options": ["Sí", "No"], "skip": True},
+        {"options": ["Sí", "No"], "skip": None},
         "Sí o no",
         None,
     ],
 )
 def test_what_a_screen_cannot_offer_is_refused(offered):
     assert choices.problems(offered)
+
+
+def test_the_option_that_skips_the_question_is_any_place_among_the_options():
+    four = ["a", "b", "c", "d"]
+    for count in range(1, 5):
+        for place in range(count):
+            assert choices.problems({"options": four[:count], "skip": place}) == [], (place, count)
+        assert choices.problems({"options": four[:count], "skip": count}), count
+    assert choices.problems({"options": four, "multiple": True, "skip": 0}) == []
 
 
 def test_the_tool_is_written_by_hand_and_never_wider_than_the_contract():
@@ -168,6 +184,10 @@ def test_the_models_options_are_trimmed_and_must_follow_the_contract():
     several = {"options": ["2/4", "3/6", "2/3", "4/8"], "multiple": True}
     assert choices.from_tool(several) == several
     assert choices.problems(choices.from_tool({**several, "extra": 1})) == []
+    # Which option skips a question is the engine's to say: the model's tool has no such
+    # field, and one it writes anyway does not reach the screen.
+    assert "skip" not in choices.TOOL["parameters"]["properties"]
+    assert choices.from_tool({**several, "skip": 0}) == several
     for wrong in [
         # One option is not a choice the model offers.
         {"options": ["Sí"], "multiple": False},
@@ -363,6 +383,30 @@ def test_the_engines_choices_come_with_their_line_and_a_broken_one_is_left_out()
         "Pregunta 1 de 5.",
     ]
     assert [line.choices for line in lines] == [{"options": ["Sí"]}, None, None, None]
+
+
+def test_the_engines_option_that_skips_comes_with_its_choices_as_the_engine_wrote_them():
+    skipping = {"options": ["Sumar", "Restar", "Otra pregunta"], "multiple": False, "skip": 2}
+    lines = lines_from(
+        [
+            {"say": "¿Qué haces con estos dos números?", "echoes": False, "choices": skipping},
+            # A skip that is no place among its options: nothing to tap goes with that line.
+            {"say": "¿Y con estos?", "echoes": False, "choices": {**skipping, "skip": 3}},
+            {"say": "¿Y con estos otros?", "echoes": False, "choices": {**skipping, "skip": "2"}},
+        ]
+    )
+
+    assert [line.choices for line in lines] == [skipping, None, None]
+
+
+async def test_the_engines_option_that_skips_reaches_the_screen_with_its_choices():
+    order: list[tuple[str, object]] = []
+    tutor = Tutor(language="es", gates=Gates(), offer=Screen(order))
+    skipping = {"options": ["Sumar", "Restar", "Otra pregunta"], "multiple": False, "skip": 2}
+
+    await say(tutor, Session(order), (Line("¿Qué haces con estos dos números?", choices=skipping),))
+
+    assert order == [("said", "¿Qué haces con estos dos números?"), ("offered", skipping)]
 
 
 async def say(tutor: Tutor, session: Session, lines: tuple[Line, ...]) -> None:
