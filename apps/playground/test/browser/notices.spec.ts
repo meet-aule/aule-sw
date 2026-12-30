@@ -5,8 +5,9 @@
 // keyboard and to a tap. Once, in Chromium: the card's layout in every browser is
 // session-layout.spec.ts. Every notice here is invented.
 //
-// The tests also take pictures of the card, closed and open, at a laptop's size and a phone's,
-// for whoever reviews the change: CI keeps them a week as the artifact `playwright-captures`.
+// The tests also take pictures of the card, closed and open, at a laptop's size and a phone's, and
+// open at three more widths, for whoever reviews the change: CI keeps them a week as the artifact
+// `playwright-captures`.
 import { fileURLToPath } from "node:url";
 
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
@@ -222,6 +223,24 @@ test("on a laptop the card writes no paragraph of its introduction: the (i) afte
   await expect(panel(page)).toBeVisible();
   await expect(panel(page)).toHaveCSS("transition-duration", "0s");
   await expect(info(page)).toHaveCSS("transition-duration", "0s");
+
+  // The same session at the other widths a change to a screen is looked at (CONTRIBUTING.md): a tablet
+  // upright, where the card is a strip, and two more laptops. The words show whole, inside the card's sides.
+  for (const [wide, tall] of [[768, 1024], [1024, 768], [1440, 900]]) {
+    await page.mouse.move(10, 10, { steps: 4 });
+    await expect(panel(page)).toBeHidden();
+    await page.setViewportSize({ width: wide, height: tall });
+    await info(page).hover();
+    await expect(lines(page).filter({ visible: true })).toHaveText([WHO, MAY_WRITTEN]);
+    const [around, at, shown] = await Promise.all(["#avatar-card", "#card-info", "#card-info-words"].map((id) => box(page, id)));
+    const side = wide <= 900 ? 8 : 12;
+    expect(Math.round(shown.x - around.x)).toBe(side);
+    expect(Math.round(right(around) - right(shown))).toBe(side);
+    expect(Math.round(shown.y - bottom(at))).toBe(9);
+    expect(bottom(shown)).toBeLessThanOrEqual(tall);
+    expect(await fits(page)).toBe(true);
+    await capture(page, testInfo, `card-info-${wide}x${tall}-open`);
+  }
 });
 
 test.describe("under a finger", () => {
