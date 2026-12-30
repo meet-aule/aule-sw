@@ -12,6 +12,8 @@ import { Code } from "./screens/Code/Code.tsx";
 import { Consent } from "./screens/Consent/Consent.tsx";
 import { ConsentKeep } from "./screens/Consent/ConsentKeep.tsx";
 import { Entry } from "./screens/Entry/Entry.tsx";
+import { Exam } from "./screens/Exam/Exam.tsx";
+import { ExamResult } from "./screens/Exam/ExamResult.tsx";
 import { FamilyAccount } from "./screens/FamilyAccount/FamilyAccount.tsx";
 import { FamilyBilling } from "./screens/FamilyBilling/FamilyBilling.tsx";
 import { FamilyHome } from "./screens/FamilyHome/FamilyHome.tsx";
@@ -36,6 +38,8 @@ export const ROOTS: Readonly<Record<string, ComponentType>> = {
   "billing": FamilyBilling,
   "account": FamilyAccount,
   "summaries": FamilySummaries,
+  "exam": Exam,
+  "exam-result": ExamResult,
   "editor": StudentEditor,
   "a04": ActivityChoices,
   "a04-details": ActivityDetails,

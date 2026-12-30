@@ -1,0 +1,198 @@
+/* ---- The diagnosis as an exam on the screen (FIGMA.md D83) ---------------------------------
+   Web-only, on the parent's paper: a question at a time, and what the sheet says. Its answers are
+   the coloured tiles of a session's conversation (D82), by place: orange and a circle, blue and
+   a triangle, green and a square, pink and a star. Its main button has body, in copper, over an
+   edge a press pushes down. */
+
+html[data-screen="exam"] .site-footer { display: none; }
+
+.exam-frame { gap: 20px; padding: 16px 20px 24px; }
+
+.exam-head { display: grid; gap: 10px; }
+.exam-bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; min-height: 44px; }
+.exam-back {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-inline-start: -10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+}
+.exam-back:disabled { opacity: 0.3; }
+.exam-place { font: 600 18px/1.3 var(--serif); font-variant-numeric: tabular-nums; }
+.exam-bar .link { justify-self: end; font-size: 16px; }
+
+/* One mark for each question: kept, the one showing, and those to come. */
+.exam-steps { display: flex; gap: 3px; min-height: 6px; }
+.exam-steps i { flex: 1; height: 6px; border-radius: 3px; background: #d9d3c4; }
+.exam-steps [data-step="done"] { background: var(--copper); }
+.exam-steps [data-step="now"] { background: var(--ink); }
+
+.exam-title {
+  margin: 0;
+  font: 600 24px/1.3 var(--serif);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.exam-title[data-long] { font-size: 20px; line-height: 1.38; }
+
+:local(.examFigure) { overflow: hidden; border-radius: var(--radius-card); background: #fff; }
+:local(.examFigure) svg { display: block; width: 100%; height: auto; }
+
+.exam-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 16px 12px; }
+.exam-options[data-long] { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+
+.exam-option {
+  --tile-fill: var(--tone-orange);
+  --tile-tint: var(--tone-orange-tint);
+  --tile-edge: var(--tone-orange-edge);
+  --tile-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3C/svg%3E");
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 64px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--tile-fill);
+  box-shadow: 0 4px 0 var(--tile-edge), inset 0 1px 0 rgb(255 255 255 / 0.45);
+  color: var(--device-ink);
+  font: 600 20px/1.25 var(--serif);
+  text-align: start;
+  transition: transform 80ms ease-out, box-shadow 80ms ease-out;
+  -webkit-tap-highlight-color: transparent;
+}
+.exam-option span { min-width: 0; overflow-wrap: anywhere; }
+.exam-option:nth-child(4n + 2) {
+  --tile-fill: var(--tone-blue);
+  --tile-tint: var(--tone-blue-tint);
+  --tile-edge: var(--tone-blue-edge);
+  --tile-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 4.5 20.5 19.5h-17z' stroke='black' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.exam-option:nth-child(4n + 3) {
+  --tile-fill: var(--tone-green);
+  --tile-tint: var(--tone-green-tint);
+  --tile-edge: var(--tone-green-edge);
+  --tile-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='2.5' y='2.5' width='19' height='19' rx='3.5'/%3E%3C/svg%3E");
+}
+.exam-option:nth-child(4n + 4) {
+  --tile-fill: var(--tone-pink);
+  --tile-tint: var(--tone-pink-tint);
+  --tile-edge: var(--tone-pink-edge);
+  --tile-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 3 14.59 8.94 21.04 9.56 16.18 13.86 17.58 20.19 12 16.9 6.42 20.19 7.82 13.86 2.96 9.56 9.41 8.94z' stroke='black' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.exam-option::before {
+  content: "";
+  flex: none;
+  width: 22px;
+  height: 22px;
+  background: currentColor;
+  -webkit-mask: var(--tile-shape) center / contain no-repeat;
+  mask: var(--tile-shape) center / contain no-repeat;
+  forced-color-adjust: none;
+}
+/* Once one is marked the others fade, and can still be marked instead. */
+.exam-options[data-marked] .exam-option:not([aria-pressed="true"]) { background: var(--tile-tint); }
+/* Marked: it stays down, with a check where its shape was (Ícono/check 410:1459). */
+.exam-option[aria-pressed="true"] {
+  --tile-shape: var(--check);
+  transform: translateY(4px);
+  box-shadow: inset 0 3px 0 var(--tile-edge);
+}
+.exam-option:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--tile-edge); }
+
+.exam-typed { display: flex; align-items: center; gap: 12px; font: 600 24px/1.25 var(--serif); }
+.exam-typed input {
+  width: 168px;
+  height: 64px;
+  padding: 0 16px;
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--ink);
+  font: 600 26px/1 var(--serif);
+}
+
+.exam-status { font: 500 16px/1.4 var(--serif); }
+.exam-status[data-error] { color: var(--danger); }
+/* It stays on the page empty, for a screen reader to hear what comes into it. */
+.exam-status:empty { margin-top: -20px; }
+
+.exam-foot { display: grid; gap: 12px; margin-top: auto; }
+.exam-go {
+  min-height: 56px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--copper);
+  box-shadow: 0 4px 0 #6c3d1c, inset 0 1px 0 rgb(255 255 255 / 0.26);
+  color: var(--surface);
+  font: 600 18px/1.25 var(--serif);
+  transition: transform 80ms ease-out, box-shadow 80ms ease-out;
+}
+.exam-go:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 #6c3d1c; }
+.exam-go:disabled { background: #ddd8cb; box-shadow: 0 4px 0 #c3bcab; color: #5c584e; }
+.exam-quiet {
+  min-height: 48px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 500 17px/1.3 var(--serif);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+/* What the sheet says to the family. */
+[data-screen="exam-result"] .exam-frame { gap: 24px; padding-block: 20px 28px; }
+.exam-says { display: grid; gap: 8px; font: 400 18px/1.45 var(--serif); }
+.exam-says .question-title { font-size: 34px; }
+.exam-course, .exam-note { color: #5f5b52; }
+.exam-course { font-size: 16px; }
+.exam-note { font: 400 14px/1.45 var(--serif); text-wrap: pretty; }
+.exam-levels { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; margin: 0; padding: 0; list-style: none; color: #5f5b52; font: 400 14px/1.25 var(--serif); }
+.exam-levels li::before { content: ""; display: block; height: 12px; margin-bottom: 8px; background: #ddd8cb; }
+.exam-levels li:first-child::before { border-radius: 6px 0 0 6px; }
+.exam-levels li:last-child::before { border-radius: 0 6px 6px 0; }
+.exam-levels [data-level="past"]::before { background: #d8b799; }
+.exam-levels [aria-current] { color: var(--ink); font-weight: 700; }
+.exam-levels [aria-current]::before { background: var(--copper); }
+.exam-areas { margin: 0; padding: 4px 18px; list-style: none; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); }
+.exam-areas li { display: grid; grid-template-columns: 1fr auto 46px; align-items: center; gap: 12px; padding: 15px 0; font: 400 17px/1.3 var(--serif); }
+.exam-areas li + li { border-top: 1px solid #ddd8cb; }
+.exam-areas b { font-size: 16px; font-weight: 600; text-align: end; white-space: nowrap; }
+.exam-dots { display: flex; gap: 4px; }
+.exam-dots i { width: 12px; height: 12px; border: 1.5px solid var(--copper); border-radius: 50%; }
+.exam-dots [data-right] { background: var(--copper); }
+.exam-reinforce h3 { margin: 0 0 10px; font: 600 22px/1.2 var(--serif); }
+.exam-reinforce ol { display: grid; gap: 8px; margin: 0; padding-inline-start: 1.25em; font: 400 17px/1.4 var(--serif); }
+
+/* The home's row of a student whose diagnosis is an exam: it comes first, on a line of its own. */
+.student-actions .student-go[data-exam] { flex: 1 0 100%; }
+.student-sessions button { min-height: 32px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+
+@media (min-width: 600px) {
+  .exam-frame { padding: 24px 0 40px; }
+}
+
+/* More contrast, or colours the system forces: a line around each tile, and what is marked in full. */
+@media (prefers-contrast: more) {
+  .exam-option { border: 2px solid var(--device-ink); background: var(--tile-tint); }
+  .exam-option[aria-pressed="true"] { background: var(--device-ink); color: var(--device-paper); }
+}
+@media (forced-colors: active) {
+  .exam-option, .exam-go { border: 2px solid ButtonText; }
+  .exam-option::before { background: ButtonText; }
+  .exam-option[aria-pressed="true"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+  .exam-option[aria-pressed="true"]::before { background: HighlightText; }
+  .exam-steps [data-step], .exam-dots [data-right], .exam-levels [aria-current]::before { forced-color-adjust: none; background: CanvasText; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .exam-option, .exam-option[aria-pressed="true"], .exam-option:active, .exam-go, .exam-go:active:not(:disabled) { transform: none; transition: none; }
+}

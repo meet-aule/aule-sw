@@ -1,0 +1,150 @@
+// The diagnosis as an exam on the screen (FIGMA.md D83), with an invented student and invented questions.
+import { expect, test, type Page } from "@playwright/test";
+
+import { capture } from "./captures.ts";
+import type { ExamReply, ExamResult, ExamSheet } from "../../web/src/contracts/exam.ts";
+
+test.use({ locale: "es-PE" });
+
+const EXAM = "00000000-0000-4000-8000-0000000000e1";
+const same = (name: string) => ({ es: name, en: name });
+const question = (n: number, text: string, options: string[], more: object = {}) =>
+  ({ n, text, options, figure: null, unit: "", keys: "decimal" as const, ...more });
+const QUESTIONS: ExamSheet["questions"] = [
+  question(1, "¿Cuánto es 3 + 4?", ["7", "8", "9", "10"]),
+  question(2, "Rosa ordena sus cuentas de colores. ¿Qué hizo primero?", [
+    "Las separó por color antes de contarlas", "Las contó todas juntas", "Las guardó en una caja", "Las repartió con su hermano",
+  ]),
+  question(3, "¿Cuánto mide la cinta?", [], { unit: "cm" }),
+];
+const RESULT: ExamResult = {
+  id: EXAM, grade: "P4", right: 12, total: 20, level: 2,
+  levels: ["Previo al inicio", "En inicio", "En proceso", "Satisfactorio"].map(same),
+  areas: [["Cantidad", 3], ["Regularidad", 4], ["Forma", 2], ["Datos", 3]].map(([name, right]) => ({ name: same(name as string), right: right as number, total: 5 })),
+  reinforce: ["Comparar fracciones", "Medir con regla"], review: 2, againAt: null, before: null,
+};
+
+type Standing = { status: string; due: boolean; result: boolean };
+/** A family with one student whose diagnosis is an exam, and the platform's side of it kept in memory. */
+async function family(page: Page, exam: Standing, { plan, answers = {} }: { plan?: object; answers?: Record<string, ExamReply> } = {}) {
+  const kept = { exam, answers: { ...answers }, sent: [] as { question: number; reply: ExamReply }[], fail: "" };
+  await page.route("**/api/**", (route) => route.fulfill({ json: { available: false } }));
+  await page.route("**/api/account", (route) => route.fulfill({ json: {
+    signed_in: true, plan, students: [{ id: "synthetic", name: "Prueba", grade: "P4", language: "es", interests: [], note: "", freeDiagnosis: true, exam: kept.exam }],
+  } }));
+  await page.route("**/api/student/sessions", (route) => route.fulfill({ json: { sessions: [] } }));
+  await page.route("**/api/student/exam/start", (route) => route.fulfill({ json: { id: EXAM, questions: QUESTIONS, answers: kept.answers } }));
+  await page.route("**/api/student/exam/answer", (route) => {
+    if (kept.fail) return route.fulfill({ status: 422, json: { error: kept.fail } });
+    const { question: n, reply } = route.request().postDataJSON();
+    kept.sent.push({ question: n, reply });
+    kept.answers[n] = reply;
+    return route.fulfill({ json: { kept: n } });
+  });
+  await page.route("**/api/student/exam/finish", (route) => {
+    kept.exam = { status: "finished", due: false, result: true };
+    return route.fulfill({ json: RESULT });
+  });
+  await page.route("**/api/student/exam", (route) => route.fulfill({ json: { open: null, finished: RESULT } }));
+  await page.goto("./?lang=es");
+  return kept;
+}
+const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+
+test("a sheet is marked, typed and handed in, and says its result to the family", async ({ page }, info) => {
+  const kept = await family(page, { status: "not_started", due: true, result: false });
+  await capture(page, info, "exam-home");
+  await page.getByRole("button", { name: "Empezar el diagnóstico de Prueba" }).click();
+  await expect(page.getByRole("heading", { name: "¿Cuánto es 3 + 4?" })).toBeFocused();
+  await expect(page.locator("#exam-place")).toHaveText("1 de 3");
+  await expect(page.locator("#exam-back")).toBeDisabled();
+  await expect(page.locator("#exam-next")).toBeDisabled();
+  await expect(page.locator(".site-footer")).toBeHidden();
+  await capture(page, info, "exam-question");
+
+  // What is marked can be changed until it is sent.
+  const options = page.locator(".exam-option");
+  await options.nth(1).click();
+  await options.nth(0).click();
+  await expect(options.nth(0)).toHaveAttribute("aria-pressed", "true");
+  await expect(options.nth(1)).toHaveAttribute("aria-pressed", "false");
+  await capture(page, info, "exam-marked");
+  expect(kept.sent).toEqual([]);
+  await page.locator("#exam-next").click();
+
+  // Long answers go one under another, each a target of its own.
+  await expect(page.locator("#exam-title")).toHaveText(QUESTIONS[1].text);
+  await expect(page.locator("#exam-title")).toBeFocused();
+  const boxes = await options.evaluateAll((all) => all.map((one) => one.getBoundingClientRect()).map(({ left, height }) => ({ left, height })));
+  expect(new Set(boxes.map(({ left }) => left)).size).toBe(1);
+  for (const { height } of boxes) expect(height).toBeGreaterThanOrEqual(64);
+  expect(await fits(page)).toBe(true);
+  await capture(page, info, "exam-long");
+  await page.locator("#exam-unknown").click();
+
+  // The answer before is kept and shown again.
+  await expect(page.locator("#exam-answer")).toBeVisible();
+  await page.locator("#exam-back").click();
+  await page.locator("#exam-back").click();
+  await expect(options.nth(0)).toHaveAttribute("aria-pressed", "true");
+  await page.locator("#exam-next").click();
+  await page.locator("#exam-next").click();
+
+  const answer = page.getByRole("textbox", { name: "Tu respuesta" });
+  await expect(answer).toHaveAttribute("inputmode", "decimal");
+  await answer.fill("doce");
+  kept.fail = "unreadable";
+  await page.locator("#exam-next").click();
+  await expect(page.locator("#exam-status")).toHaveText("Escribe solo el número.");
+  kept.fail = "";
+  await answer.fill("12");
+  await expect(page.locator("#exam-status")).toBeEmpty();
+  await capture(page, info, "exam-typed");
+  await page.getByRole("button", { name: "Terminar" }).click();
+
+  await expect(page.getByRole("heading", { name: "Prueba está en proceso" })).toBeFocused();
+  expect(kept.sent).toEqual([{ question: 1, reply: { choice: 0 } }, { question: 2, reply: {} }, { question: 3, reply: { typed: "12" } }]);
+  const says = page.locator('[data-screen="exam-result"]');
+  await expect(says).toContainText("Respondió bien 12 de 20 preguntas.");
+  await expect(page.locator(".exam-levels [aria-current]")).toHaveText("En proceso");
+  await expect(page.locator(".exam-areas li").first()).toContainText("3 de 5");
+  await expect(page.locator(".exam-reinforce li")).toHaveText(RESULT.reinforce);
+  await expect(says).toContainText("no un resultado oficial");
+  expect(await fits(page)).toBe(true);
+  await capture(page, info, "exam-result");
+
+  // Back does not go into a sheet that was handed in, and the home has its result.
+  await page.locator("#exam-home").click();
+  await expect(page.locator("#home-title")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Empezar el diagnóstico de Prueba" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Ver el diagnóstico de Prueba" }).click();
+  await expect(page.getByRole("heading", { name: "Prueba está en proceso" })).toBeVisible();
+});
+
+test("a sheet left halfway is taken up where it was, with what was marked on leaving", async ({ page }) => {
+  const kept = await family(page, { status: "in_progress", due: true, result: false }, { answers: { 1: { choice: 0 } } });
+  await page.getByRole("button", { name: "Seguir el diagnóstico de Prueba" }).click();
+  await expect(page.locator("#exam-place")).toHaveText("2 de 3");
+  await page.locator(".exam-option").nth(2).click();
+  await page.locator("#exam-pause").click();
+  await expect(page.locator("#home-title")).toBeVisible();
+  await expect.poll(() => kept.sent).toEqual([{ question: 2, reply: { choice: 2 } }]);
+  await page.getByRole("button", { name: "Seguir el diagnóstico de Prueba" }).click();
+  await expect(page.locator("#exam-place")).toHaveText("3 de 3");
+});
+
+test("the result leads to a session about the question it chose, also with no plan", async ({ page }) => {
+  const plan = { plan: "none", left: 0, allowed: 0, free_diagnosis: true };
+  await family(page, { status: "finished", due: false, result: true }, { plan });
+  await page.getByRole("button", { name: /^Repasar con Aule/ }).click();
+  await page.locator("#exam-review").click();
+  await expect(page.locator("html")).toHaveAttribute("data-screen", "a05");
+});
+
+test("a student whose diagnosis is not an exam has the home as it was", async ({ page }) => {
+  await page.route("**/api/**", (route) => route.fulfill({ json: { available: false } }));
+  await page.route("**/api/account", (route) => route.fulfill({ json: { signed_in: true, students: [{ id: "synthetic", name: "Prueba", language: "es" }] } }));
+  await page.goto("./?lang=es");
+  await expect(page.locator(".student-go")).toHaveText("Empezar");
+  await expect(page.locator("[data-exam], .student-exam, .student-class")).toHaveCount(0);
+});

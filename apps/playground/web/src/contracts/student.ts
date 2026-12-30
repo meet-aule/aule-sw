@@ -1,5 +1,6 @@
 // Student profiles and session facts exchanged between the playground and its server.
 import type { Language } from "../i18n.ts";
+import type { ExamStanding } from "./exam.ts";
 
 export const GRADES = ["P1", "P2", "P3", "P4", "P5", "P6", "S1", "S2", "S3", "S4", "S5"] as const;
 export type Grade = (typeof GRADES)[number];
@@ -122,6 +123,8 @@ export type Student = Profile & {
    * them only while the family's plan says so too (`free_diagnosis`, steps.ts startOf).
    */
   freeDiagnosis?: boolean;
+  /** Read-only, from a platform where their diagnosis is an exam on the screen: how it stands. */
+  exam?: ExamStanding;
 };
 
 /** What the family says a session is for, before it starts. */

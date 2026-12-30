@@ -371,7 +371,7 @@ name_refused`, and one they could not read waits, `503`.
 | `GET`, `POST /v1/children/{id}/exam` | [The diagnosis as an exam](#the-diagnosis-as-an-exam-on-the-screen). `GET` returns `{open, finished}`: the sheet the child has open and the latest one handed in, each `null` when there is none. `POST` hands them a sheet (201) or returns the open one (200); 409 when the other form is not to be taken yet |
 | `PUT /v1/exams/{id}/answers/{n}` | Keeps the answer to question `n`, from 1, in place of the one before: `{choice}`, an option from 0, `{typed}`, or `{}` for «No lo sé». One that cannot be read is 400 and is not kept |
 | `POST /v1/exams/{id}/finish` | Hands the sheet in and returns what it says; 409 while a question has no answer |
-| `GET /v1/exams/{id}/questions/{n}/audio` | The question read aloud, where the package has it recorded (404 otherwise; the sheet's `audio` says which) |
+| `GET /v1/exams/{id}/questions/{n}/audio` | The question read aloud, where the package has it recorded (404 otherwise; the sheet's `audio` says which, as its `keys` says what a phone shows for a typed answer) |
 | `POST /v1/children/{id}/attempts` | Answers reported by a guardian (the operator can also import past records) |
 | `POST /v1/children/{id}/corrections` | "They already know this": override a skill |
 | `GET /v1/children/{id}/memories?query=` | What is remembered, closest to the query first. With `groups=true` and no query, returns whole groups, newest first. Pass the returned `next` cursor as `before` to read older groups |

@@ -164,6 +164,7 @@ async fn a_sheet_is_answered_left_taken_up_and_handed_in_once(pool: PgPool) {
     assert_eq!(questions[1]["text"], "A P4 blue nucleo 0?");
     assert_eq!(questions[12]["text"], "A P4 red completo 4?");
     assert_eq!((&questions[16]["options"], &questions[16]["unit"]), (&json!([]), &json!("cm")));
+    assert_eq!((&questions[16]["keys"], &questions[0]["keys"]), (&json!("decimal"), &json!(null)));
     assert_eq!((&questions[0]["options"], &questions[0]["audio"]), (&json!(["7", "8", "9"]), &json!(false)));
     // Nothing on the sheet says which one is right, or why the others are not.
     for told in ["\"right\"", "\"answer\"", "mistake", "Counts one", "skill", "mock.item", "\"band\""] {

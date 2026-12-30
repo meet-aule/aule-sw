@@ -238,6 +238,13 @@ impl Question {
         }
     }
 
+    /// The keys a phone shows for a typed answer: a number's, or all of them
+    /// for one with more in it, as a fraction. None for a question with options.
+    pub fn keys(&self) -> Option<&'static str> {
+        let number = self.answer.chars().all(|c| c.is_ascii_digit() || matches!(c, ',' | '.' | ' '));
+        self.options.is_empty().then_some(if number { "decimal" } else { "text" })
+    }
+
     /// What the student answered, in words; None when they did not know it.
     pub fn said(&self, reply: &Reply) -> Option<String> {
         match (reply.choice, reply.typed.as_ref()) {

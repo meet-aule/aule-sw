@@ -53,6 +53,7 @@ import {
   statisticsFrom,
   startSession,
 } from "./students.ts";
+import { answerExam, finishExam, questionFrom, readExam, replyFrom, startExam } from "./exam.ts";
 import {
   appleName,
   authorizeUrl,
@@ -742,6 +743,17 @@ export function createPlayground(
       }
       // The student's latest sessions as facts, for the home (never what was said).
       if (path === "/api/student/sessions") return json(response, 200, await latestSessions(settings, token, id));
+      if (path === "/api/student/exam") return json(response, 200, await readExam(settings, token, id));
+      if (path === "/api/student/exam/start") return json(response, 200, await startExam(settings, token, id));
+      if (path === "/api/student/exam/answer" || path === "/api/student/exam/finish") {
+        const exam = body.exam_id;
+        if (typeof exam !== "string" || !ID.test(exam)) return json(response, 400, { error: "bad_request" });
+        if (path === "/api/student/exam/finish") return json(response, 200, await finishExam(settings, token, exam));
+        const question = questionFrom(body.question);
+        const reply = replyFrom(body.reply);
+        if (question === null || !reply) return json(response, 400, { error: "bad_request" });
+        return json(response, 200, await answerExam(settings, token, exam, question, reply));
+      }
       if (path === "/api/student/forget") {
         if (typeof body.memory_id !== "string" || !ID.test(body.memory_id)) {
           return json(response, 400, { error: "bad_request" });
@@ -760,6 +772,12 @@ export function createPlayground(
       }
     } catch (error) {
       if (unknownHere(error)) return json(response, 404, { error: "not_found" });
+      if (path.startsWith("/api/student/exam") && error instanceof PlatformError) {
+        // An answer the platform cannot read, or a sheet that is not where the page has it.
+        if (error.status === 400) return json(response, 422, { error: "unreadable" });
+        if (error.status === 409) return json(response, 409, { error: "exam_moved" });
+        if (error.status === 503) return json(response, 503, { error: "exam_unavailable" });
+      }
       if (path === "/api/student/rapport" && error instanceof PlatformError) {
         if (error.code === "session_open") return json(response, 409, { error: "session_active" });
         if (error.status === 409) return json(response, 409, { error: "review_pending" });
@@ -781,6 +799,14 @@ export function createPlayground(
     if (body.experiment !== undefined && (!experiment || objective || practicing || language !== "es")) {
       return json(response, 400, { error: "bad_request" });
     }
+    // A question of the student's diagnosis to go over, in place of anything else.
+    const asked = body.exam_question as { exam?: unknown; question?: unknown } | null | undefined;
+    const number = questionFrom(asked?.question);
+    const examQuestion = typeof asked?.exam === "string" && ID.test(asked.exam) && number !== null
+      ? { exam: asked.exam, question: number } : undefined;
+    if (asked !== undefined && (!examQuestion || objective || practicing || experiment)) {
+      return json(response, 400, { error: "bad_request" });
+    }
     try {
       const previous = recoveryTicket(request);
       const saved = recoveries.get(previous, token);
@@ -794,7 +820,7 @@ export function createPlayground(
         return json(response, 400, { error: "bad_request" });
       }
       const speech = sessionSpeech(language, request.headers["x-aule-speech-locale"], body.tutor_mascot);
-      const started = await startSession(settings, token, id, speech, objective, practicing, experiment);
+      const started = await startSession(settings, token, id, speech, objective, practicing, experiment, examQuestion);
       const ticket = recoveries.remember(token, id, started);
       response.setHeader("Set-Cookie", recoveryCookie(ticket, settings.basePath, started.expiresInSeconds + STATUS_GRACE_SECONDS));
       return json(response, 200, started);
@@ -1163,6 +1189,10 @@ export function createPlayground(
         path === "/api/student/mascot" ||
         path === "/api/student/memories" ||
         path === "/api/student/sessions" ||
+        path === "/api/student/exam" ||
+        path === "/api/student/exam/start" ||
+        path === "/api/student/exam/answer" ||
+        path === "/api/student/exam/finish" ||
         path === "/api/student/forget" ||
         path === "/api/student/remove" ||
         path === "/api/student/rapport" ||

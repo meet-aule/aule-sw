@@ -21,6 +21,7 @@ const MEMORY = "04a1f5f4-ede7-7028-a524-9d8e2f36b92c";
 // A student of another family, and an id that is nobody's.
 const OTHERS = "05a1f5f4-ede7-7028-a524-9d8e2f36b92c";
 const NOBODY = "06a1f5f4-ede7-7028-a524-9d8e2f36b92c";
+const EXAM = "07a1f5f4-ede7-7028-a524-9d8e2f36b92c";
 const SUBJECTS = ["matematica", "comunicacion", "ciencia", "personal_social", "ingles"];
 
 // Stands in for the platform: one family with two students. Sofía cannot be
@@ -32,6 +33,9 @@ let memoryConsent = true;
 let memories: unknown[] | null = [];
 // Whether the platform says that Liam's diagnosis is still to be finished, and what.
 let freeDiagnosis: boolean | undefined;
+// How the platform says Liam's exam stands, what its routes for it answer, and what they were sent.
+let examStanding: unknown;
+let examAnswer: { status: number; value: unknown } = { status: 200, value: {} };
 // Whether the platform has methods a student's school may teach with (AUL-19), and what it sends of them.
 let keepsMethods = false;
 const METHODS = [
@@ -120,8 +124,10 @@ const platform = createServer(async (request, response) => {
       child: liam(), consent: { voice: true, memory: memoryConsent, transcripts: false }, relationship: "GRMTH",
       first_session: { status: "in_progress" },
       ...(freeDiagnosis === undefined ? {} : { free_diagnosis: freeDiagnosis }),
+      ...(examStanding === undefined ? {} : { exam: examStanding }),
     });
   }
+  if (path === `/v1/children/${LIAM}/exam` || path.startsWith(`/v1/exams/${EXAM}/`)) return answer(examAnswer.status, examAnswer.value);
   if (path === `/v1/children/${LIAM}` && method === "PUT") return answer(200, liam());
   if (path === `/v1/children/${LIAM}/tutor_mascot` && method === "PUT") return answer(200, { ...liam(), tutor_mascot: body.mascot });
   if (path === "/v1/families/fam-1/children") return answer(201, { id: NEW, nickname: body.nickname });
@@ -357,6 +363,87 @@ test("the account says whether each student's diagnosis is still to be finished,
     freeDiagnosis = undefined;
   }
   assert.ok(!("freeDiagnosis" in (await students())[0]), "a platform that does not say it adds nothing");
+});
+
+test("how a student's exam stands reaches the page as the platform says it, and nothing that is not one", async () => {
+  const exam = async () => (await (await fetch(`${base}/api/account`, { headers: { Cookie: COOKIE } })).json()).students[0].exam;
+  try {
+    examStanding = { status: "in_progress", due: true, again: false, result: false, exam: EXAM };
+    assert.deepEqual(await exam(), { status: "in_progress", due: true, result: false });
+    for (const unknown of [null, "finished", { status: "lost", due: true }]) {
+      examStanding = unknown;
+      assert.equal(await exam(), undefined);
+    }
+  } finally {
+    examStanding = undefined;
+  }
+});
+
+test("an exam's sheet reaches the page with its questions and what was answered, and nothing else the platform sent", async () => {
+  const question = { n: 1, text: "¿Cuánto es 3 + 4?", figure: null, options: ["7", "8", "9"], unit: null, keys: null, audio: false, answer: MARK };
+  const typed = { n: 2, text: "¿Cuánto mide?", figure: { kind: "number_line", min: 0, max: 5 }, options: [], unit: "cm", keys: "decimal" };
+  const sheet = { id: EXAM, grade: "P4", form: 1, total: 2, status: "in_progress", questions: [question, typed], answers: { 1: { choice: 0 }, 2: {} } };
+  const shown = {
+    id: EXAM,
+    questions: [
+      { n: 1, text: "¿Cuánto es 3 + 4?", figure: null, options: ["7", "8", "9"], unit: "", keys: "text" },
+      { n: 2, text: "¿Cuánto mide?", figure: typed.figure, options: [], unit: "cm", keys: "decimal" },
+    ],
+    answers: { 1: { choice: 0 }, 2: {} },
+  };
+  examAnswer = { status: 200, value: sheet };
+  const started = await post("student/exam/start", { student_id: LIAM });
+  assert.equal(started.status, 200);
+  assert.deepEqual(await started.json(), shown);
+  assert.deepEqual(seen.at(-1), { method: "POST", path: `/v1/children/${LIAM}/exam`, auth: `Bearer ${TOKEN}`, body: {} });
+
+  examAnswer = { status: 200, value: { open: sheet, finished: null } };
+  assert.deepEqual(await (await post("student/exam", { student_id: LIAM })).json(), { open: shown, finished: null });
+  assert.equal(seen.at(-1)?.method, "GET");
+
+  // A sheet with a question that cannot be shown is no sheet.
+  examAnswer = { status: 200, value: { ...sheet, questions: [question, { n: 2 }] } };
+  assert.equal((await post("student/exam/start", { student_id: LIAM })).status, 502);
+});
+
+test("an answer is an option, a short text or neither, and each refusal has its own word for the page", async () => {
+  examAnswer = { status: 200, value: {} };
+  const reply = (value: unknown, more: Record<string, unknown> = {}) =>
+    post("student/exam/answer", { student_id: LIAM, exam_id: EXAM, question: 3, reply: value, ...more });
+  for (const [sent, kept] of [[{ choice: 2 }, { choice: 2 }], [{ typed: " 12,5 " }, { typed: "12,5" }], [{}, {}]]) {
+    assert.deepEqual(await (await reply(sent)).json(), { kept: 3 });
+    assert.deepEqual(seen.at(-1), { method: "PUT", path: `/v1/exams/${EXAM}/answers/3`, auth: `Bearer ${TOKEN}`, body: kept });
+  }
+  seen.length = 0;
+  for (const wrong of [undefined, null, "7", { choice: -1 }, { choice: 1.5 }, { choice: 1, typed: "7" }, { typed: "" }, { typed: "1".repeat(21) }]) {
+    assert.equal((await reply(wrong)).status, 400, JSON.stringify(wrong));
+  }
+  for (const wrong of [{ question: 0 }, { question: "3" }, { exam_id: "../me" }]) assert.equal((await reply({}, wrong)).status, 400);
+  assert.equal(seen.length, 0, "nothing that is not an answer is sent");
+  for (const [status, shown, word] of [[400, 422, "unreadable"], [409, 409, "exam_moved"], [503, 503, "exam_unavailable"], [404, 404, "not_found"], [500, 502, "platform"]] as const) {
+    examAnswer = { status, value: { error: { message: "the platform's own words" } } };
+    const refused = await reply({ typed: "siete" });
+    assert.deepEqual([refused.status, (await refused.json()).error], [shown, word]);
+  }
+});
+
+test("what an exam says is read with its level's place, its areas and the question to go over", async () => {
+  const names = (es: string) => ({ es, en: `${es} (en)` });
+  const levels = ["Uno", "Dos", "Tres", "Cuatro"].map(names);
+  const result = {
+    id: EXAM, grade: "P4", form: 1, total: 20, status: "finished", finished_at: "2026-12-30T15:00:00Z", again_at: "2027-01-29T15:00:00Z", right: 12,
+    level: { id: "tres", position: 2, says: names("Algo") }, levels, areas: [{ id: "a", name: names("Números"), right: 3, total: 5 }],
+    reinforce: ["Comparar fracciones"], review: 7, before: null, answers: MARK,
+  };
+  examAnswer = { status: 200, value: result };
+  const finished = await post("student/exam/finish", { student_id: LIAM, exam_id: EXAM });
+  assert.deepEqual(await finished.json(), {
+    id: EXAM, grade: "P4", right: 12, total: 20, level: 2, levels, areas: [{ name: names("Números"), right: 3, total: 5 }],
+    reinforce: ["Comparar fracciones"], review: 7, againAt: "2027-01-29T15:00:00Z", before: null,
+  });
+  assert.deepEqual(seen.at(-1), { method: "POST", path: `/v1/exams/${EXAM}/finish`, auth: `Bearer ${TOKEN}`, body: {} });
+  examAnswer = { status: 200, value: { ...result, level: { position: 4 } } };
+  assert.equal((await post("student/exam/finish", { student_id: LIAM, exam_id: EXAM })).status, 502, "a level that is not on the scale");
 });
 
 test("a card follows a consented conversation, independently of profile interests, without sending memory text", async () => {
@@ -754,6 +841,8 @@ test("a student who is not the family's, or is nobody's, is a plain 404 on every
     ["student/known", {}],
     ["student/memories", {}],
     ["student/sessions", {}],
+    ["student/exam", {}],
+    ["student/exam/start", {}],
     ["student/save", PROFILE],
     ["student/mascot", { mascot: "rex" }],
     ["student/forget", { memory_id: MEMORY }],
@@ -860,6 +949,17 @@ test("an experiment is asked for by its own name, never with the engine or an ob
   assert.deepEqual(seen.at(-1)?.body, {
     audience: "child", progressive_board: true, language: "es", child_id: LIAM, experiment: "teach",
   });
+});
+
+test("a question of the diagnosis is gone over in a session of its own, never with an objective", async () => {
+  const exam_question = { exam: EXAM, question: 7 };
+  const objective = { kind: "explore", subject: "matematica", topic: null, due: null };
+  for (const wrong of [{ exam_question: null }, { exam_question: { exam: EXAM } }, { exam_question: { exam: "me", question: 7 } }, { exam_question, objective }]) {
+    assert.equal((await post("session", { student_id: LIAM, language: "es", ...wrong })).status, 400, JSON.stringify(wrong));
+  }
+  assert.equal(seen.length, 0);
+  await post("session", { student_id: LIAM, language: "es", exam_question });
+  assert.deepEqual(seen.at(-1)?.body, { audience: "child", progressive_board: true, language: "es", child_id: LIAM, exam_question });
 });
 
 test("the BFF uses the child's selected guided activity only for the authorized, unedited question", async () => {

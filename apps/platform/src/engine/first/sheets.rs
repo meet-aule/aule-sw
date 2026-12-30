@@ -178,6 +178,7 @@ async fn view(state: &AppState, row: &exam::Model, rows: &[exam::Model]) -> ApiR
                     "figure": question.figure,
                     "options": options,
                     "unit": question.unit,
+                    "keys": question.keys(),
                     "audio": recording_of(program, question).is_file(),
                 })
             })
