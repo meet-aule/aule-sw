@@ -432,7 +432,7 @@ export default {
     account_failed: "Your account could not be read. Reload the page.",
   },
 
-  // The diagnosis as an exam on the screen, and what it says (screens/Exam, FIGMA.md D83).
+  // The diagnosis as an exam on the screen, and what it says (screens/Exam, FIGMA.md D86).
   exam: {
     // The home's row of a student; each name starts with the words it shows.
     start: "Start the check-in",
@@ -799,6 +799,8 @@ export default {
     intro_title: "Hi, my name is Aule",
     intro_line: "I'm your tutor. I'm an artificial intelligence.",
     intro_parent: "Your mum or dad gets a summary of what we do.",
+    intro_about: "About Aule",
+    intro_ai: "artificial intelligence",
     teacher_question: "Want to talk to an Aule teacher?",
     teacher_permission: "They only hear you while you hold the button.",
     teacher_delay: "There’s a short delay.",

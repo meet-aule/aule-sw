@@ -42,6 +42,10 @@ class Line:
     # A model may word this one instead; it is said as written when it cannot
     # (a first meeting's question about a story, ``interview.followup``).
     reword: bool = False
+    # A standing notice of a first meeting (who Aule is and what is kept, what
+    # the student may say at any time): said like any other, and a screen is
+    # told so it can show it apart from the conversation (``notice``).
+    notice: bool = False
 
 
 @dataclass(frozen=True)
@@ -112,6 +116,7 @@ def lines_from(value: object) -> tuple[Line, ...]:
                 echoes=item.get("echoes") is not False,
                 choices=offered if tappable else None,
                 reword=item.get("reword") is True,
+                notice=item.get("notice") is True,
             )
         )
     return tuple(lines)

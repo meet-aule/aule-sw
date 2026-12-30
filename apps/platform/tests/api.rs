@@ -9036,6 +9036,8 @@ fn assert_choices(holder: &Value) {
 /// Lines as the agent expects them: exactly these four fields, with the
 /// answers to tap where a line asks something whose answers are known, a
 /// screen that follows the visual contract and choices that follow theirs.
+/// A standing notice of a first meeting carries its mark, `true`, which is
+/// left out of every other line.
 fn assert_lines(contract: &jsonschema::Validator, lines: &Value) {
     for line in lines.as_array().expect("lines is a list") {
         let fields: Vec<&str> = line
@@ -9043,9 +9045,10 @@ fn assert_lines(contract: &jsonschema::Validator, lines: &Value) {
             .unwrap()
             .keys()
             .map(String::as_str)
-            .filter(|field| *field != "choices")
+            .filter(|field| !["choices", "notice"].contains(field))
             .collect();
         assert_eq!(fields, ["echoes", "reword", "say", "show"], "{line}");
+        assert!(line.get("notice").is_none_or(|notice| notice.as_bool() == Some(true)), "{line}");
         assert_choices(line);
         assert!(!line["say"].as_str().unwrap().trim().is_empty(), "{line}");
         assert!(line["reword"].is_boolean() && line["echoes"].is_boolean(), "{line}");

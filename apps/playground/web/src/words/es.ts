@@ -467,7 +467,7 @@ export default {
     account_failed: "No se pudo leer tu cuenta. Carga la página otra vez.",
   },
 
-  // The diagnosis as an exam on the screen, and what it says (screens/Exam, FIGMA.md D83).
+  // The diagnosis as an exam on the screen, and what it says (screens/Exam, FIGMA.md D86).
   exam: {
     // The home's row of a student; each name starts with the words it shows.
     start: "Empezar el diagnóstico",
@@ -879,6 +879,11 @@ export default {
     intro_line: "Soy tu tutor. Soy una inteligencia artificial.",
     // A16's second line, true now that the home shows each session's summary (D35).
     intro_parent: "Tu papá o mamá recibe un resumen de lo que hacemos.",
+    // The (i) of Aule's card (D84), which has those two lines behind it, and the standing notices
+    // Aule says in their place: its name, and the phrase that says what Aule is, in bold wherever
+    // a line has it.
+    intro_about: "Sobre Aule",
+    intro_ai: "inteligencia artificial",
     // The talk button, as the coach speaks of it.
     teacher_question: "¿Quieres hablar con un docente de Aule?",
     teacher_permission: "Solo te oye mientras pulsas el botón.",

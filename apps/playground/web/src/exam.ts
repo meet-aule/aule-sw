@@ -1,4 +1,4 @@
-// The diagnosis as an exam on the screen (FIGMA.md D83): a sheet of questions to mark or type, one
+// The diagnosis as an exam on the screen (FIGMA.md D86): a sheet of questions to mark or type, one
 // at a time, and what it says once handed in. The platform keeps each answer as it is given, so a
 // sheet left halfway is taken up where it was, on any screen. Going over a question of it with
 // Aule is a session, and home.ts asks for it.

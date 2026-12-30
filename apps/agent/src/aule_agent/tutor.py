@@ -70,6 +70,7 @@ from . import (
     interview,
     mascot_voice,
     not_yet,
+    notice,
     right_answer,
     visuals,
 )
@@ -108,6 +109,8 @@ Offer = Callable[[dict[str, Any]], Coroutine[Any, Any, None]]
 Right = Callable[[dict[str, Any]], Coroutine[Any, Any, None]]
 # Tells the screen that the answer just given was checked and is not right yet (``not_yet``).
 NotYet = Callable[[dict[str, Any]], Coroutine[Any, Any, None]]
+# Tells the screen that the line said next is a standing notice (``notice``).
+Notify = Callable[[dict[str, Any]], Coroutine[Any, Any, None]]
 
 
 @dataclass(frozen=True)
@@ -1333,6 +1336,7 @@ class Tutor(Agent):
         right: Right | None = None,
         not_yet: NotYet | None = None,
         experiment: Experiment | None = None,
+        notify: Notify | None = None,
     ) -> None:
         # `context` is what the platform knows about this student and the
         # supervisor's plan for the session; empty when there is no platform.
@@ -1340,7 +1344,8 @@ class Tutor(Agent):
         # `offer` when it can put answers to tap under a question (``choices``).
         # `right` tells that screen an answer was checked and found right,
         # before the tutor says so (``right_answer``), and `not_yet` that one
-        # was checked and is not right yet (``not_yet``).
+        # was checked and is not right yet (``not_yet``). `notify` tells it that
+        # the line said next is a standing notice of a first meeting (``notice``).
         # `voice` is the session's voice: the short lines said while a tool
         # works are voiced with it once, and with `voice_ahead` the first
         # sentence of a reply while the output gate judges it (``HeldVoice``).
@@ -1512,6 +1517,7 @@ class Tutor(Agent):
         self._asked: choices.Asked | None = None
         self._right = right
         self._not_yet = not_yet
+        self._notify = notify
         self._model_done_at = 0.0
         # The model's questions about stories said in this meeting: none is asked twice.
         self._followups: list[str] = []
@@ -2982,6 +2988,18 @@ class Tutor(Agent):
             # The type only, and no options: counts and kinds are what is logged.
             logger.info("choices not sent", extra={"error": type(error).__name__})
 
+    async def _put_notice(self, text: str) -> None:
+        """Tells the screen that the line said next is a standing notice. A
+        failure costs only where it is written: the line is said, and is in the
+        conversation as any other."""
+        if self._notify is None:
+            return
+        try:
+            await self._notify(notice.message(text))
+        except Exception as error:
+            # The type only: what is said is never logged.
+            logger.info("notice not sent", extra={"error": type(error).__name__})
+
     async def _say(self, lines: tuple[Line, ...], *, whole: bool = False) -> None:
         """Says lines of the script as they are written, each with its drawing.
         ``whole``: they are said to the end whoever speaks, as they ask nothing:
@@ -3020,6 +3038,12 @@ class Tutor(Agent):
                     # A screen that cannot confirm it now (hidden, or on an earlier step)
                     # keeps it as its newest drawing. The line is said all the same.
                     await self._show(line.show)
+                if turn != self._script_turn:
+                    break
+            if line.notice:
+                # A standing notice is said like any other line. The screen is told
+                # first, so it writes it apart from the conversation.
+                await self._put_notice(line.say)
                 if turn != self._script_turn:
                     break
             # One after the other: a drawing goes up with the line it belongs to.

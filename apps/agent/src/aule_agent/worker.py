@@ -37,6 +37,7 @@ from . import (
     homework_states,
     mascot_voice,
     not_yet,
+    notice,
     observability,
     right_answer,
     visuals,
@@ -599,6 +600,12 @@ async def entrypoint(ctx: JobContext) -> None:
             json.dumps(options, ensure_ascii=False), topic=choices.TOPIC
         )
 
+    async def notify(message: dict[str, Any]) -> None:
+        # A screen with a conversation writes a standing notice apart from it.
+        await ctx.room.local_participant.send_text(
+            json.dumps(message, ensure_ascii=False), topic=notice.TOPIC
+        )
+
     async def right(message: dict[str, Any]) -> None:
         # A screen marks the moment an answer was checked and found right: the
         # playground plays a short sound before the tutor says so.
@@ -697,6 +704,7 @@ async def entrypoint(ctx: JobContext) -> None:
         offer=offer,
         right=right,
         not_yet=not_right_yet,
+        notify=notify,
         persona=persona,
         family=family,
         student_name=platform.student_name if platform else None,

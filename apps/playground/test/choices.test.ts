@@ -580,7 +580,7 @@ test("the step is asked for its answers to tap on every look, and a session's en
     choicesNow: { item: {} }, choicesDrawn: "Sí|No", stepChoices: { key: "Sí|No", looks: 3 },
     boardQuestion: null, answeredChatOffer: {}, lines: new Map([["a", {}]]), heldLines: [{}],
     boardFocus: { close() {} }, boardHistory: { reset() {} }, updateBoardPlayback() {}, clearBoardPrint() {},
-    boardAnswers: { drawn() {} },
+    boardAnswers: { drawn() {} }, cardInfo: { show() {} },
     $: (id: string) => {
       if (!elements.has(id)) elements.set(id, { id, value: "x", min: "1", textContent: "x", hidden: false, replaceChildren() {}, removeAttribute() {} });
       return elements.get(id);
@@ -909,7 +909,7 @@ test("a narrow column tightens the tiles and lists long answers one under anothe
   assert.deepEqual(sizes, [17, 16, 16]);
 });
 
-test("the tiles are the conversation's and the exam's: the board's answers and the widgets' buttons keep their look (D82, D83)", () => {
+test("the tiles are the conversation's and the exam's: the board's answers and the widgets' buttons keep their look (D82, D86)", () => {
   // Every rule that draws with a tile's values, or with the page's four colours, starts at the
   // conversation's list or is an exam's answer; the colours' other use is a family's notebooks.
   const elsewhere = rulesIn(plain)

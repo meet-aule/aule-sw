@@ -498,11 +498,22 @@ pub struct Line {
     /// the line asks nothing whose answers are known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub choices: Option<Choices>,
+    /// The line is a standing notice of a first meeting (who Aule is and what
+    /// is kept, what the student may say at any time), not conversation: it
+    /// is said like any other, and a screen may show it apart from the
+    /// conversation (`contracts/notice`). Left out otherwise.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub notice: bool,
 }
 
 impl Line {
     fn fixed(say: &str, show: Option<Value>) -> Self {
-        Self { say: say.to_string(), show, reword: false, echoes: false, choices: None }
+        Self { say: say.to_string(), show, reword: false, echoes: false, choices: None, notice: false }
+    }
+
+    /// The same line, as a standing notice.
+    fn into_notice(self) -> Self {
+        Self { notice: true, ..self }
     }
 }
 
@@ -803,6 +814,7 @@ fn lines_of(messages: Vec<Mensaje>, echoes: bool, out: &mut Vec<Line>) {
             choices: choices(&message.opciones),
             say: message.texto,
             echoes,
+            notice: false,
         });
         // A worked example lives in the attachment, which a page shows whole.
         // A voice has to say it: the statement, then each step.

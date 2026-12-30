@@ -598,16 +598,21 @@ impl<'a> Runner<'a> {
             }
         } else {
             if self.progress.rapport_request.is_some() {
-                out.lines.push(Line::fixed(
-                    "Soy Aule, una inteligencia artificial. Hoy vamos a conversar para conocernos. Puedes pasar una pregunta, pedirme que repita o decir «terminar».",
-                    None,
-                ));
+                // One line says who Aule is and what the student may say: a notice, as those two are.
+                out.lines.push(
+                    Line::fixed(
+                        "Soy Aule, una inteligencia artificial. Hoy vamos a conversar para conocernos. Puedes pasar una pregunta, pedirme que repita o decir «terminar».",
+                        None,
+                    )
+                    .into_notice(),
+                );
             } else {
                 out.lines.push(self.line(self.told("apertura", &common.apertura)));
-                out.lines.push(self.line(self.told("encuadre", &common.encuadre)));
-                // What the student may say, apart from who Aule is.
+                // Who Aule is and what is kept: a standing notice, not conversation (`Line::notice`).
+                out.lines.push(self.line(self.told("encuadre", &common.encuadre)).into_notice());
+                // What the student may say, apart from who Aule is: a notice too.
                 if let Some(lines) = self.situation("opciones") {
-                    out.lines.push(self.line(lines));
+                    out.lines.push(self.line(lines).into_notice());
                 }
             }
             // With the family's consent to memory the student is told what is

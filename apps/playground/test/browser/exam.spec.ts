@@ -1,4 +1,4 @@
-// The diagnosis as an exam on the screen (FIGMA.md D83), with an invented student and invented questions.
+// The diagnosis as an exam on the screen (FIGMA.md D86), with an invented student and invented questions.
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 
 import { capture } from "./captures.ts";
