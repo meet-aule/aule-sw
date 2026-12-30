@@ -2304,6 +2304,9 @@ class Tutor(Agent):
                     brought = exercise is not None and exercise.brought
                     posed = exercise.expression if exercise is not None and not brought else None
                     theirs, tutors = ([], []) if answers_a_line else self._work_at_hand()
+                    # With nothing open, a number alone may answer a question
+                    # that named none: only the reply can prove it right.
+                    alone = exercise is None and not answers_a_line
                     verified = claims.check(
                         words,
                         theirs,
@@ -2311,14 +2314,15 @@ class Tutor(Agent):
                         self._language,
                         leave=posed,
                         last="" if answers_a_line else self._said_since_the_student("\n"),
+                        asked=self._said_since_the_student(shown=False) if alone else None,
                     )
-                    if not verified.facts:
-                        return []
                     if answers_a_line:
                         # What was asked is not at hand either: a right sum
                         # may be a wrong answer to it.
                         verified = replace(verified, direct=False, awaited=())
                     turn.verified = verified
+                    if not verified.facts:
+                        return []
                     turn.reported = tuple(claims.reported(verified.facts))
                     said, told = words[: answers.MAX_SAID_CHARS], claims.told(verified.facts)
                     # A count only: never the words, the operations or the verdicts.
@@ -2596,16 +2600,17 @@ class Tutor(Agent):
             )
         )
 
-    def _said_since_the_student(self, between: str = " ") -> str:
+    def _said_since_the_student(self, between: str = " ", *, shown: bool = True) -> str:
         """What the tutor said since the student's last message, and the text
-        of what it put on the screen meanwhile, which it does not read aloud."""
+        of what it put on the screen meanwhile, which it does not read aloud
+        (left out without ``shown``)."""
         said: list[str] = []
         for item in reversed(self.chat_ctx.items):
             if item.type == "message" and item.role == "user":
                 break
             if item.type == "message" and item.role == "assistant":
                 said.append(item.text_content or "")
-            elif item.type == "function_call" and item.name == "show":
+            elif shown and item.type == "function_call" and item.name == "show":
                 said += reversed(_shown_lines(item.arguments))
         return between.join(reversed(said))
 
@@ -2666,7 +2671,11 @@ class Tutor(Agent):
         it against after the gates: it is checked now, against the exercise
         just opened. Only when their words say it again as posed, or an answer
         to the exercise before, or "tengo 10 años", would be taken for an
-        answer to it. Called with the checker's lock held."""
+        answer to it. Or when code verified the turn as the right result of
+        this very operation, which the tutor had just asked aloud and poses
+        only now (``claims.answer_to``): asked it again, a child who was right
+        reads that they were not, and what they say next counts as a try.
+        Called with the checker's lock held."""
         posed, turn = checker.exercise, self._turn_answered()
         if (
             posed is None
@@ -2675,12 +2684,15 @@ class Tutor(Agent):
         ):
             return told
         reading = answers.to_check(turn.words, posed.expression, self._language)
-        if not reading.restated or reading.said is None:
+        kind, said = reading.kind, reading.said if reading.restated else None
+        if said is None:
+            kind, said = "answer", claims.answer_to(posed.expression, turn.verified)
+        if said is None:
             return told
-        answer = await self._told(checker, reading.said, turn)
-        turn.check = TurnCheck(kind=reading.kind, exercise=posed.id, told=answer, by=("pose",))
+        answer = await self._told(checker, said, turn)
+        turn.check = TurnCheck(kind=kind, exercise=posed.id, told=answer, by=("pose",))
         # The kind only: never the words, nor what the checker said.
-        logger.info("answer checked after a pose", extra={"kind": reading.kind})
+        logger.info("answer checked after a pose", extra={"kind": kind})
         return f"{told} Their answer in this turn, checked: {answer}"
 
     async def _told(self, checker: Checker, said: str, turn: _Turn) -> str:
@@ -4524,24 +4536,40 @@ class Tutor(Agent):
             logger.info("a long reply said short", extra={"chars": len(said) - len(short)})
         return short
 
-    def _stands_by_the_check(self, written: str) -> str:
+    def _stands_by_the_check(self, written: str, *, whole: bool = True) -> str:
         """What is said of a reply to a turn whose results code verified as
         right: the reply, unless it refuses them ("todavía no", "vuelve a
         sumar 1440 más 252"), and then a fixed line that says the result back
         (``claims.contradicts`` says what counts as a refusal). Such a
         refusal reaches neither the child nor the conversation the platform's
-        review reads."""
-        verified = self._turn_answered().verified
+        review reads.
+
+        So it is with a number that only the refusal itself proves right, by
+        asking for the operation it is the result of. From then on it is
+        verified like any other, and the screen marks it. Never while an
+        exercise is open: the platform alone judges its answer. Nor from a
+        reply that is not ``whole``, with sentences left out of it."""
+        turn = self._turn_answered()
+        verified = turn.verified
+        if not whole or self._checker is None or self._checker.exercise is not None:
+            verified = replace(verified, offered="")
         try:
-            if not claims.contradicts(written, verified, self._language):
+            refused = claims.contradicts(written, verified, self._language)
+            if not refused:
                 return written
-            line = claims.confirmation(verified.awaited, self._language)
+            line = claims.confirmation(refused, self._language)
         except Exception as error:
             # A reply is never lost to this: it is said as the model wrote it.
             logger.warning("reply not held to its check", extra={"error": type(error).__name__})
             return written
+        proved = refused != verified.awaited
+        if proved:
+            turn.verified = claims.Checked(refused, whole=True, direct=True, awaited=refused)
+            self._in_background(self._found_right(turn, "own_work"))
         # That it happened only: never what the model wrote.
-        logger.warning("a reply refused a verified answer and was replaced")
+        logger.warning(
+            "a reply refused a verified answer and was replaced", extra={"proved": proved}
+        )
         return line
 
     def _closing(self, chat_ctx: llm.ChatContext) -> bool:
@@ -4566,7 +4594,14 @@ class Tutor(Agent):
         What code verified of the turn still stands (``_stands_by_the_check``),
         and is read in all the session backs, before any of it is left out:
         the refusal may be in a sentence that would not be said. The fixed
-        line said in its place is said whole."""
+        line said in its place is said whole. A number that only the reply can
+        prove is read before that, in all the model wrote: what the session
+        does not back may be the very numbers that prove it, or the words that
+        take it."""
+        if turn.verified.offered:
+            stood = self._stands_by_the_check(written)
+            if stood is not written:
+                return stood
         said = backing.resolve(written, state, asked_again=turn.asked_again)
         if isinstance(said, backing.Again):
             turn.asked_again = True
@@ -4582,7 +4617,7 @@ class Tutor(Agent):
         if not said:
             # After a drawing, the line that points to it, as for an empty step.
             return reply("look_at_screen" if self._drew else "declined", self._language)
-        stood = self._stands_by_the_check(said)
+        stood = self._stands_by_the_check(said, whole=False)
         return self._short(said) if stood is said else stood
 
     def _unanswered(self, tool_start: ToolStart | None, written: str, called: bool) -> str:
@@ -4628,13 +4663,13 @@ class Tutor(Agent):
         # activity is over and its rules ask the model for one.
         engine_goes_on = self._engine is not None and not self._script_over
         unclosed = partial(self._unclosed, short=short) if engine_goes_on else None
-        right = self._turn_answered().verified.right
+        verified = self._turn_answered().verified
         if unclosed is None and state is not None:
             # In free talk, what the session backs, with what code verified of
             # the turn still standing, said short: a state is only given with
             # the model's own reply.
             unclosed = partial(self._backed, self._turn_answered(), state)
-        elif unclosed is None and right:
+        elif unclosed is None and (verified.right or verified.offered):
             # What code verified of this turn is not for the model to refuse.
             unclosed = self._stands_by_the_check
         if tools or self._gates.checks_spoken or unclosed is not None:

@@ -139,9 +139,9 @@ async def test_the_models_own_check_of_a_verified_turn_gets_the_verdict_not_a_re
 
 
 async def test_the_models_own_check_is_verified_in_code_when_the_platform_has_nothing_open():
-    # A number said in words is left to the model, which passes it in digits.
+    # A number cut by a pause may be two: it is left to the model, which passes it in digits.
     tutor = await tutor_with(ASKED, SLIPPED, AT_THE_SUM, FIXED, ADD_AGAIN)
-    turn_ctx, _ = await spoken(tutor, Session(), "mil seiscientos noventa y dos")
+    turn_ctx, _ = await spoken(tutor, Session(), "mil seiscientos... noventa y dos")
     assert calls_in(turn_ctx) == []
 
     told = await tool(tutor, "check_answer")({"said": "1692"})
@@ -283,7 +283,7 @@ async def test_a_check_the_model_makes_itself_holds_its_reply_to_the_verdict_too
 
     async with AgentSession(llm=model, user_away_timeout=None) as session:
         await session.start(agent=tutor, session_host=False)
-        await (await tutor.typed("mil seiscientos noventa y dos"))
+        await (await tutor.typed("mil seiscientos... noventa y dos"))
 
     heard = [line for role, *line in shown(tutor.chat_ctx) if role == "assistant"]
     assert heard[-2:] == [[reply(MEANWHILE[0], "es")], ["Sí, está bien: 47 por 36 es 1692."]]
@@ -427,6 +427,7 @@ def facts(words, theirs=(), tutors=(), language="es", **more):
         ("3/4 menos 1/8 son 4/8", [("3/4 − 1/8", "4/8", False)]),
         ("1/2 + 1/4 = 0,75", [("1/2 + 1/4", "0,75", True)]),
         ("(40 + 7) x 36 = 1692", [("(40 + 7) × 36", "1692", True)]),
+        ("6 : 8 son 3 cuartos", [("6 ÷ 8", "3/4", True)]),
         ("3 x 4 son 12 manzanas", [("3 × 4", "12", True)]),
         ("3 x 4 son 13 manzanas", [("3 × 4", "13", False)]),
         ("7 x 36 es 152 creo", [("7 × 36", "152", False)]),
@@ -455,10 +456,10 @@ def test_english_is_read_the_same_way():
         "25 entre 4 es 6 y sobra 1",
         "10 : 3 = 3,33",
         "2 : 3 = 0,67",
-        # A mixed number, a fraction named in words, an amount that goes on.
+        # A mixed number, an amount that goes on.
         "7 : 2 = 3 1/2",
+        "7 : 2 = 3 y 1/2",
         "3 + 3,5 es 6 y medio",
-        "6 : 8 son 3 cuartos",
         "2 : 8 es 1 de 4",
         # A thousands separator is a decimal point to some and not to others.
         "40 x 36 = 1.440",
@@ -634,9 +635,10 @@ def test_a_right_result_they_change_for_another_is_not_told_as_right():
             ("8 × 7", "56", True),
             ("3 × 4", "12", True),
         ]
-    # Changed for the whole part, for a rounding or in words: nothing to tell.
+    # Changed for the whole part, for a rounding or for one cut in two: nothing to tell.
     assert facts("10 entre 3 son 4, no, 3") == facts("10 : 3 = 4, no, 3.33") == []
-    assert facts("8 por 7 son 54, no, cincuenta y seis") == []
+    assert facts("8 por 7 son 54, no, cincuenta... y seis") == []
+    assert facts("8 por 7 son 54, no, cincuenta y seis") == [("8 × 7", "56", True)]
 
 
 @pytest.mark.parametrize("again", [", no", " ay no,", " espera no", " 54, no,"])
@@ -829,8 +831,9 @@ def test_a_turn_is_verified_whole_only_when_no_number_of_it_is_left_unread():
     for words in (FIXED, INSISTS, "1692", "47 x 36 = 1692"):
         assert claims.check(words, before, [], "es").right
     for words in (
-        # A number that matched nothing, one said in words, a result left unjudged.
+        # A number that matched nothing, one cut in two, a wrong one, a result left unjudged.
         "360. y 40 x 36 es 1440",
+        "7 x 36 es 252, entonces 47 x 36 es mil... quinientos",
         "7 x 36 es 252, entonces 47 x 36 es mil quinientos",
         "7 x 36 es 252 y 252 : 5 = 50",
         "1692 creo, o 1700",

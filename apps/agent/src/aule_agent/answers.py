@@ -17,7 +17,7 @@ Pure: no IO, and nothing here logs.
 
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from itertools import pairwise
 from math import gcd
@@ -744,6 +744,183 @@ def spoken_integer(text: str, language: str) -> int | None:
         return None
     number = _number_at(words, 0, language)
     return number[0] if number and number[1] == len(words) else None
+
+
+# A word, digits, or a mark; a hyphen between letters is a space ("forty-six").
+_SPOKEN = re.compile(r"[^\W\d_]+|\d+|[^\w\s]|[\n_]")
+_HYPHEN = re.compile(r"(?<=[^\W\d_])-(?=[^\W\d_])")
+# What a child may leave between the two halves of a number: "cuarenta... y
+# seis", "cuarenta y, este, seis". A dash only before an "y": alone it takes away.
+_PAUSES = frozenset(".,;…") | frozenset("este eh ah em mm mmm um uh hmm".split())
+_ALSO = frozenset({"y", "and"})
+_ONES = frozenset({"uno", "one"})
+_SCALES = frozenset({"mil", "hundred", "thousand"})
+_OPERATES = frozenset("mas menos por entre plus minus times + - * x".split())
+# What stands before a "uno" that is an answer and no pronoun: "es uno", "it's one".
+_BEFORE_ONE = _MARKERS | frozenset("s dan dio salio gives".split())
+# "Los dos" are both, "las tres" an hour, and "un veinte" a mark at school.
+_BEFORE_NO_NUMBER = frozenset("los las un una".split())
+_HALF_ALONE = frozenset({("la", "mitad"), ("es", "la", "mitad"), ("half",)})
+
+
+@dataclass(frozen=True)
+class _Phrase:
+    """A number as said, from token ``first`` to ``last``: how it is written
+    in digits, "" when it stays as it is, and its value when it is whole."""
+
+    first: int
+    last: int
+    digits: str
+    whole: int | None
+
+
+def in_digits(text: str, language: str) -> tuple[str, frozenset[int]]:
+    """``text`` with the numbers it says in words written in digits, whole
+    ones and simple fractions ("cuarenta y seis" 46, "siete octavos" and "7
+    octavos" 7/8), and where each of those starts in it. Every other word stays
+    as it is, and so does a number that may be another one, or none:
+
+    - "un", "una", "uno" and "one", but for an operand ("uno más dos") and an
+      answer alone ("Es uno."); "los dos", "las tres", "un veinte";
+    - "por ciento", and a number right beside another: "2 mil", "veinte 5",
+      "cuatro veinte";
+    - one that may go on after an "y" or a pause ("veinte y cinco",
+      "cuarenta... y seis"), or is said again whole ("cuarenta, cuarenta y seis");
+    - one of several words over a part, which may be a whole number and a
+      fraction ("treinta y dos tercios"), and an ordinal ("twenty fifth").
+
+    "La mitad" is a half only when nothing else is said."""
+    plain = _HYPHEN.sub(" ", _plain(text))
+    if len(plain) != len(text):
+        return text, frozenset()
+    tokens = list(_SPOKEN.finditer(plain))
+    words = [token.group() for token in tokens]
+    numbers: list[_Phrase] = []
+    at = 0
+    while at < len(words):
+        phrase = _phrase(words, at, language)
+        if phrase is None:
+            at += 1
+            continue
+        start, end = tokens[phrase.first].start(), tokens[phrase.last].end()
+        if re.search(r"\w[.,/]?\Z", plain[max(0, start - 2) : start]) or re.match(
+            r"[.,/]?\w", plain[end : end + 2]
+        ):
+            # Stuck to something else: "4to", "3,5 octavos".
+            phrase = replace(phrase, digits="")
+        numbers.append(phrase)
+        at = phrase.last + 1
+    if tuple(word for word in words if word.isalpha()) in _HALF_ALONE:
+        first = next(at for at, word in enumerate(words) if word in ("la", "half"))
+        numbers = [_Phrase(first, first + (words[first] == "la"), "1/2", None)]
+    held = _held(words, numbers, language)
+    written: list[str] = []
+    starts: list[int] = []
+    at = length = 0
+    for index, phrase in enumerate(numbers):
+        if not phrase.digits or index in held:
+            continue
+        start = tokens[phrase.first].start()
+        length += start - at
+        starts.append(length)
+        length += len(phrase.digits)
+        written += (text[at:start], phrase.digits)
+        at = tokens[phrase.last].end()
+    return "".join((*written, text[at:])), frozenset(starts)
+
+
+def _phrase(words: list[str], at: int, language: str) -> _Phrase | None:
+    """The number said from ``words[at]``, in digits already or not."""
+    word, before = words[at], words[at - 1] if at else ""
+    article = language == "en" and word in ("a", "an") and at + 1 < len(words)
+    found: tuple[int, int] | None
+    if word.isdecimal():
+        found = (int(word), 1) if len(word) <= 18 else None
+    elif article and words[at + 1] in ("hundred", "thousand"):
+        # "A hundred and five": the article is part of it.
+        value, used = _number_at(words, at + 1, language) or (0, 0)
+        found = value, used + 1
+    elif article:
+        found = (1, 1) if _part(words[at + 1], language) else None
+    else:
+        found = _number_at(words, at, language)
+    if found is None:
+        return None
+    value, used = found
+    last = at + used - 1
+    after = words[last + 1] if last + 1 < len(words) else ""
+    beside_digits = before.isdecimal() or (after.isdecimal() and not word.isdecimal())
+    apart = beside_digits or before in _BEFORE_NO_NUMBER
+    if part := _part(after, language):
+        ordinal = language == "en" and value != 1 and not after.endswith("s")
+        sure = used == 1 and value < 1000 and not (apart or ordinal)
+        return _Phrase(at, last + 1, f"{value}/{part}" if sure else "", None)
+    if word.isdecimal():
+        return _Phrase(at, last, "", value)
+    if used == 1 and (word in _ARTICLES or word in _ONES):
+        apart = apart or not _is_one(words, at, language)
+    percent = used == 1 and word == "ciento" and before == "por"
+    return _Phrase(at, last, "" if apart or percent else str(value), value)
+
+
+def _is_one(words: list[str], at: int, language: str) -> bool:
+    """Whether the "uno" or "one" at ``at`` is a number and no pronoun: an
+    operand, or an answer with nothing after it. "Uno por uno" is a way to go
+    through things."""
+
+    def number(side: int) -> bool:
+        return 0 <= side < len(words) and (
+            words[side].isdecimal()
+            or (words[side] not in _ARTICLES and _number_at(words, side, language) is not None)
+        )
+
+    if words[at] not in _ONES:
+        return False
+    before = words[at - 1] if at else ""
+    after = words[at + 1] if at + 1 < len(words) else ""
+    for sign, other in ((before, at - 2), (after, at + 2)):
+        if sign in _OPERATES and number(other):
+            return not (sign == "por" and words[other] in _ONES)
+    return not after[:1].isalnum() and (not before[:1].isalnum() or before in _BEFORE_ONE)
+
+
+def _held(words: list[str], numbers: list[_Phrase], language: str) -> set[int]:
+    """Which of ``numbers`` may be only a part of what was meant: with the one
+    beside them ("cuarenta... y seis", "veinte y cinco", "cuarenta, cuarenta
+    y seis"), with a part ("siete... octavos") or cut short ("cuarenta y")."""
+    held: set[int] = set()
+    for index, number in enumerate(numbers):
+        at = number.last + 1
+        while at < len(words) and words[at] in _PAUSES:
+            at += 1
+        rest, then = [*words[at : at + 2], "", ""][:2]
+        cut = rest in _ALSO and (not then[:1].isalnum() or then in _PAUSES)
+        if number.whole and (_part(rest, language) or (cut and number.whole % 10 == 0)):
+            held.add(index)
+    for index, (one, other) in enumerate(pairwise(numbers)):
+        between = set(words[one.last + 1 : other.first])
+        if not between <= _PAUSES | _ALSO | ({"-"} if between & _ALSO else set()):
+            continue
+        if not between and one.digits:
+            # "Cuatro veinte" is an amount, and "ocho cuarenta" the end of one
+            # number and the start of another: nothing tells which.
+            held |= {index, index + 1}
+        said, again = words[one.first : one.last + 1], words[other.first : other.last + 1]
+        if len(said) < len(again) and said == again[: len(said)]:
+            held.add(index)
+        if not one.whole or not other.whole:
+            continue
+        if again[0] in _ARTICLES and not between & _ALSO:
+            # "Son veinte, una más que antes": only "veinte y una" may be 21.
+            continue
+        # "Mil" may multiply what comes before it, or only its first word:
+        # "treinta y siete... mil cien", "cuarenta y... cuatro mil".
+        begins = other.whole // 1000 or other.whole
+        if again[0] in _SCALES or any(
+            one.whole % scale == 0 and begins < scale for scale in (10, 100, 1000)
+        ):
+            held |= {index, index + 1}
+    return held
 
 
 def number_words(language: str, largest: int) -> list[str]:
