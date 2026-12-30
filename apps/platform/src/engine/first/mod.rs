@@ -1198,7 +1198,9 @@ impl<'a> Runner<'a> {
             return out;
         }
         // A question about the options ("¿Minecraft cuenta como videojuego?")
-        // is answered yes, and is the answer.
+        // is answered yes, and is the answer. An option said alone in a
+        // question's tone ("eh… ¿nadar?") asks nothing about them: it is the
+        // answer, and is acknowledged as when it is said plainly.
         let unasked = screened.replace(['?', '¿'], " ");
         if marked
             && intent.is_none()
@@ -1209,7 +1211,11 @@ impl<'a> Runner<'a> {
             && self.node().and_then(|n| self.program.slot(&n.llena)).is_some_and(|s| !s.permission())
             && self.reads(&unasked, None)
         {
-            if let Some(lines) = common.situaciones.get("cuenta") {
+            let unsure = self
+                .node()
+                .and_then(|n| self.program.slot(&n.llena))
+                .is_some_and(|slot| slot.only_named(&dialogue::asked(&screened), common));
+            if !unsure && let Some(lines) = common.situaciones.get("cuenta") {
                 out.lines.push(self.line(lines));
             }
             self.interview_answer(&mut out, &unasked, &normalizar(&unasked), None, None, followup);

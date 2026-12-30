@@ -1545,6 +1545,44 @@ async fn an_answer_said_in_a_questions_tone_among_other_words_is_the_answer(pool
     finish(&pupil).await;
 }
 
+/// `curious`, where the first value of each question of the rapport has a
+/// line of its own and "eh" is a filler.
+fn unsure(file: &str, doc: &mut Value) {
+    curious(file, doc);
+    match file {
+        "programa.json" => doc["lectores"]["muletillas"] = json!(["eh"]),
+        "rapport.json" => {
+            for slot in 0..2 {
+                doc["casillas"][slot]["valores"][0]["eco"] = lines("quartz!");
+            }
+        }
+        _ => {}
+    }
+}
+
+// Regression: #856, an option said alone in a question's tone is the answer, and gets no yes for a
+// question about the options in place of its acknowledgement.
+#[sqlx::test(migrations = false)]
+async fn an_option_said_alone_in_a_questions_tone_asks_nothing_about_the_options(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, unsure).await;
+    let (pupil, _) = start(&app, &child).await;
+    let says = |words: &'static str| pupil.says(json!({"said":words}));
+    // Synthetic answers. An unsure student names an option as if asking: it
+    // is the answer, and gets the line of its value as when it is said plainly.
+    let own_line = said_in(&says("eh… ¿cuarzo?").await);
+    // A value with no line of its own keeps the plain acknowledgement, also
+    // with a filler inside the question and no mark that opens it.
+    let stock = said_in(&says("eh mica?").await);
+    // A question about an option still gets the program's yes.
+    let about = said_in(&says("¿el cuarzo cuenta?").await);
+    assert_eq!(
+        (own_line.as_str(), stock.split(" | ").next(), about.split(" | ").next()),
+        ("quartz! | wood?", Some("neutro"), Some("cuenta")),
+        "{own_line} / {stock} / {about}"
+    );
+    finish(&pupil).await;
+}
+
 /// A bird any answer may tell in passing, whose slot names the question that
 /// follows it: by its turn, `leaf` would be asked first.
 fn bird_in_passing(file: &str, doc: &mut Value) {
