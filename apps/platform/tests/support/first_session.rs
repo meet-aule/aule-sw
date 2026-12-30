@@ -2226,6 +2226,8 @@ fn two_told(file: &str, doc: &mut Value) {
 const QUARTZ_AND_CONCH: &str =
     "El cuarzo parece un castillo cuando lo giro al lado de mi caracola más grande";
 
+// Regression: #855, an answer that names the value asked for and tells another in passing
+// heard the line of each, one after the other, before the next question.
 #[sqlx::test(migrations = false)]
 async fn an_answer_that_names_two_values_is_said_back_in_one_line(pool: PgPool) {
     let (app, child) = setup_with(pool, false, two_told).await;
@@ -2243,6 +2245,7 @@ async fn an_answer_that_names_two_values_is_said_back_in_one_line(pool: PgPool) 
     finish(&pupil).await;
 }
 
+// Regression: #855, two values the tutor says the same way got two lines of a kind in a turn.
 #[sqlx::test(migrations = false)]
 async fn a_value_said_as_the_answers_own_is_not_said_back_after_it(pool: PgPool) {
     let (app, child) = setup_with(pool, false, two_told).await;
@@ -2269,6 +2272,27 @@ async fn the_models_sentence_about_two_values_stands_for_that_one_line(pool: PgP
     assert_eq!(told["converse"], "rapport_bridge", "{told}");
     assert_eq!(said_in(&told), "quartz! | wood?");
     assert_eq!((&told["lines"][0]["reword"], &told["lines"][1]["reword"]), (&json!(true), &json!(false)));
+    finish(&pupil).await;
+}
+
+/// `two_told`, where an answer that names no stone closes the first question,
+/// which has a line of its own for such an answer.
+fn two_told_or_other(file: &str, doc: &mut Value) {
+    two_told(file, doc);
+    if file == "rapport.json" {
+        doc["casillas"][0]["otro"] = json!("cierra");
+        doc["nodos"][0]["ramas"] = json!({"otro":{"decir":lines("other!")}});
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_is_told_in_passing_is_said_back_after_a_line_that_names_no_value(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, two_told_or_other).await;
+    let (pupil, _) = start(&app, &child).await;
+    // No stone is named: the question's line for such an answer says nothing
+    // of what was told, and the conch's line is still the one said back.
+    let said = "Junto piedras del río y las guardo al lado de mi caracola más grande";
+    assert_eq!(said_in(&pupil.says(json!({"said":said})).await), "other! | shell! | wood?");
     finish(&pupil).await;
 }
 

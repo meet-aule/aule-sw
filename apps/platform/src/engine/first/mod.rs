@@ -1880,8 +1880,9 @@ impl<'a> Runner<'a> {
             values.clear();
         }
         // An answer that names its value and tells more in passing has the
-        // tutor say that back: a question of the model's about the story
-        // tends to ask for it again ("juego de delantero", "¿qué posición?").
+        // tutor say one line back (the value's own, else that of what was
+        // told in passing): a question of the model's about the story tends
+        // to ask for it again ("juego de delantero", "¿qué posición?").
         if story && !values.is_empty() && passing.is_some() {
             tracing::info!(reason = "said_back", question = %node.id, "rapport follow-up not granted");
         }
@@ -1897,6 +1898,8 @@ impl<'a> Runner<'a> {
         }
         let eases = skipped && !self.dialogue.easy && self.dialogue.skips >= dialogue::EASY_AFTER;
         self.dialogue.easy |= eases;
+        // Whether the answer names a value of what the question asks for.
+        let names = !values.is_empty();
         self.dialogue.slots.insert(slot.id.clone(), values);
         let branch = node.ramas.get(&key);
         if let Some(branch) = branch {
@@ -1955,7 +1958,16 @@ impl<'a> Runner<'a> {
                 acknowledged = stock;
             }
         }
+        // Of the values an answer names, one is said back. Where the one
+        // asked for has a line (`own`), that is the one, as it is when a
+        // sentence of the model's is granted and comes late. What was told in
+        // passing is kept all the same: its line after the other would be two
+        // of the program's in a row, and two of a kind where the tutor says
+        // both values the same way. After a line that names nothing of the
+        // answer (a stock one, or the branch of an answer that names no
+        // value), what was told in passing is still said back.
         if out.converse.is_none()
+            && (!names || own.is_none())
             && let Some(lines) = passing
         {
             out.lines.push(self.line(lines));
