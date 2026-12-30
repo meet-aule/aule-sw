@@ -3,7 +3,7 @@
 /* The owner's sketch of 12 Dec, in the page's own look: paper, surfaces, lines and ink, flat,
    with no gradient and no relief, and no shadow but a faint one under the board. On a laptop
    or a tablet on its side, two columns: on the left the whiteboard, a flat frame around a
-   white surface with a tab hanging from its bottom edge, and under it one wide bar to talk;
+   white surface with a tab standing on its bottom edge, and under it one wide bar to talk;
    on the right Aule's card (the session's title and the clock, Aule's face, the tutor's state
    in a speech bubble, or in a badge while the conversation goes on, D85) over the conversation,
    whose card ends with the box to type in, on the bar's row and as tall as the bar. On a phone
@@ -482,26 +482,40 @@ html[data-screen="session"] body {
   flex: none;
 }
 
-/* The whiteboard: a flat frame around the surface. Its tab hangs under it, so it keeps that
-   room clear of what comes next. */
+/* The whiteboard: a flat frame around the surface. Its tabs stand on the frame's bottom edge, inside
+   it, over a foot of the surface that is theirs (D91). */
 .whiteboard {
-  --tab: 34px;
+  --tab: 30px;
   position: relative;
   display: flex;
   flex: 0 1 auto;
   min-height: 0;
-  margin-bottom: calc(var(--tab) - var(--frame));
-  padding: var(--frame);
+  padding: var(--frame) var(--frame) var(--tab);
   border-radius: calc(var(--frame) + 8px);
   background: var(--board-frame);
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
 }
 
-/* A finger needs a taller tab than a mouse. */
+/* A finger needs a taller tab than a mouse: what it can press goes on under the frame, to 44 px. */
 @media (pointer: coarse) {
   .whiteboard {
-    --tab: 44px;
+    --tab: 38px;
   }
+}
+
+/* The surface's own foot, as tall as its tabs stand over the frame: they never cover what the board
+   holds, which scrolls and sticks above it. It laps 1 px over the surface, for no line between them. */
+.whiteboard::after,
+.homework-panel::after {
+  content: "";
+  position: absolute;
+  inset: auto var(--frame) var(--frame);
+  height: calc(var(--tab) - var(--frame) + 1px);
+  border: 1px solid var(--board-fillet);
+  border-top: 0;
+  border-radius: 0 0 9px 9px;
+  background: var(--board-white);
+  pointer-events: none;
 }
 
 /* The surface, a fillet between it and the frame. What it holds is one page: taller than the
@@ -521,7 +535,8 @@ html[data-screen="session"] body {
   scrollbar-width: thin;
   scrollbar-color: var(--line) transparent;
   border: 1px solid var(--board-fillet);
-  border-radius: 9px;
+  border-bottom: 0;
+  border-radius: 9px 9px 0 0;
   background: var(--board-white);
 }
 
@@ -659,25 +674,25 @@ html[data-screen="session"] body {
 
 /* ---- The tab and the tools ---------------------------------------------------------- */
 
-/* The tab hangs from the frame's bottom edge, in the frame's own grey, over the frame and
-   never over the surface: «Herramientas», «Ocultar» with the tools open, «Volver» while the
+/* The tab stands on the frame's bottom edge, in the frame's own grey, inside the board and never
+   over what it holds: «Herramientas», «Ocultar» with the tools open, «Volver» while the
    camera or the ways to take a photo show. It is as wide for its shortest word as for its
-   longest, as the sketch's is. The photo's boards hang theirs the same way: «Volver a tomar
+   longest, as the sketch's is. The photo's boards have theirs the same way: «Volver a tomar
    foto» and «Aprobar contenido». */
 .board-tab {
   position: absolute;
-  top: calc(100% - var(--frame));
+  bottom: 0;
   left: 50%;
   z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-width: 144px;
+  min-width: 128px;
   height: var(--tab);
-  padding: 0 18px;
+  padding: 0 14px;
   border: 0;
-  border-radius: 0 0 12px 12px;
+  border-radius: 12px 12px 0 0;
   background: var(--board-frame);
   color: var(--ink);
   font: 600 var(--text-small)/1 var(--serif);
@@ -686,21 +701,29 @@ html[data-screen="session"] body {
 }
 
 .board-tab .icon {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
+}
+
+/* Smaller than a finger to the eye, not to the press: a tab takes the taps that land just under it,
+   between the board and what comes next, where there is nothing else to press. */
+:is(.board-tab, .board-reload, .board-handle, .board-swap)::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 calc(-1 * var(--frame));
 }
 
 /* A temporary patch: "Actualizar pizarra" (app.ts, refreshBoard), for a board that missed the
-   tutor's new exercise. It hangs from the frame's bottom edge at its left as the tab does in its
-   middle, in the frame's grey and as tall (44 px under a finger), so it covers nothing of the
-   surface, the tab or the bar to talk; at least 44 px wide. Its words show where the board is wide
+   tutor's new exercise. It stands on the frame's bottom edge in its left corner as the tab does in
+   its middle, in the frame's grey and as tall, so it covers nothing the board holds, nor the tab;
+   at least 44 px wide with the frame's side, which it runs into. Its words show where the board is wide
    enough for them beside the tab; on a phone, upright or on its side, it is its icon, named by its
    aria-label. Under the tools, the camera or the approved homework the board is not what shows,
    and neither is it. */
 .board-reload,
 .board-handle {
   position: absolute;
-  top: calc(100% - var(--frame));
+  bottom: 0;
   z-index: 2;
   display: flex;
   align-items: center;
@@ -710,7 +733,6 @@ html[data-screen="session"] body {
   height: var(--tab);
   padding: 0 12px;
   border: 0;
-  border-radius: 0 0 12px 12px;
   background: var(--board-frame);
   color: var(--ink);
   font: 600 var(--text-small)/1 var(--serif);
@@ -718,12 +740,14 @@ html[data-screen="session"] body {
 }
 
 .board-reload {
-  left: var(--frame);
+  left: 0;
+  padding-left: calc(var(--frame) + 12px);
+  border-radius: 0 12px 0 calc(var(--frame) + 8px);
 }
 
 .board-reload .icon {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
 }
 
 /* While it works it is quiet, as a tab that cannot be pressed yet. */
@@ -737,7 +761,7 @@ html[data-screen="session"] body {
 
 @media (max-width: 559px), (max-width: 900px) and (max-height: 639px) {
   .board-reload {
-    padding: 0;
+    padding: 0 0 0 var(--frame);
   }
 
   .board-reload-label {
@@ -747,9 +771,10 @@ html[data-screen="session"] body {
 
 /* The opposite corner folds the board down. Only this button owns the gesture. */
 .board-handle {
-  right: var(--frame);
+  right: 0;
   gap: 0;
-  padding: 0;
+  padding: 0 var(--frame) 0 0;
+  border-radius: 12px 0 calc(var(--frame) + 8px) 0;
   cursor: grab;
   touch-action: none;
   -webkit-user-select: none;
@@ -758,8 +783,8 @@ html[data-screen="session"] body {
 
 .board-handle:active { cursor: grabbing; }
 .board-handle svg {
-  width: 22px;
-  height: 22px;
+  width: 19px;
+  height: 19px;
   fill: none;
   stroke: currentColor;
   stroke-width: 2;
@@ -769,18 +794,10 @@ html[data-screen="session"] body {
 
 .board-placeholder { display: none; }
 /* As the board comes down, reveal the chat behind it. Shrink towards the tab
-   under the finger and keep a solid strip behind the other tabs. */
+   under the finger. */
 [data-board-pulling] .talking {
   grid-row: 2 / 4;
   margin-bottom: calc(var(--mini-height) + var(--row-gap));
-}
-[data-board-pulling] .whiteboard::before {
-  content: "";
-  position: absolute;
-  inset: calc(100% - var(--frame)) 0 auto;
-  height: var(--tab);
-  border-radius: 0 0 12px 12px;
-  background: var(--board-frame);
 }
 
 /* In one column the chat takes the board's room. The preview occupies its own row
@@ -794,10 +811,11 @@ html[data-screen="session"] body {
 [data-board-mini] .whiteboard {
   flex: none;
   min-height: var(--mini-height);
-  margin: 0;
   background: var(--surface);
   border: 1px solid var(--line);
 }
+[data-board-mini] .whiteboard::after,
+[data-board-mini] :is(.board-tab, .board-handle)::after { content: none; }
 
 [data-board-mini] .session-notice {
   position: fixed;
@@ -862,7 +880,7 @@ html[data-screen="session"] body {
   /* A tile's side: 104 px, down to 88 on a 360 px phone. */
   --tile: 104px;
   position: absolute;
-  inset: var(--frame);
+  inset: var(--frame) var(--frame) var(--tab);
   z-index: 1;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, var(--tile)));
@@ -874,7 +892,8 @@ html[data-screen="session"] body {
   padding: 12px;
   overflow: auto;
   border: 1px solid var(--board-fillet);
-  border-radius: 9px;
+  border-bottom: 0;
+  border-radius: 9px 9px 0 0;
   background: var(--board-white);
   color: var(--ink);
 }
@@ -943,7 +962,8 @@ html[data-screen="session"] body {
     0 1px 2px rgb(0 0 0 / 0.06);
 }
 
-.whiteboard[data-camera] .work {
+.whiteboard[data-camera] .work,
+.whiteboard[data-camera]::after {
   border-color: transparent;
 }
 
@@ -1152,13 +1172,12 @@ html[data-screen="session"] body {
 }
 
 .homework-panel {
-  --tab: 34px;
+  --tab: 30px;
   position: relative;
   display: flex;
   min-width: 0;
   min-height: 0;
-  margin-bottom: calc(var(--tab) - var(--frame));
-  padding: var(--frame);
+  padding: var(--frame) var(--frame) var(--tab);
   border-radius: calc(var(--frame) + 8px);
   background: var(--board-frame);
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
@@ -1166,7 +1185,7 @@ html[data-screen="session"] body {
 
 @media (pointer: coarse) {
   .homework-panel {
-    --tab: 44px;
+    --tab: 38px;
   }
 }
 
@@ -1180,7 +1199,8 @@ html[data-screen="session"] body {
   overscroll-behavior: contain;
   padding: 20px;
   border: 1px solid var(--board-fillet);
-  border-radius: 9px;
+  border-bottom: 0;
+  border-radius: 9px 9px 0 0;
   background: var(--board-white);
   color: var(--ink);
 }
@@ -1352,13 +1372,14 @@ html[data-screen="session"] body {
    board's corner a tile that swaps the two. The tools, open, cover both. */
 .homework-big:not([hidden]) {
   position: absolute;
-  inset: var(--frame);
+  inset: var(--frame) var(--frame) var(--tab);
   z-index: 1;
   overflow: auto;
   /* Scroll the last answer clear of the tile (72 px tall, 12 px from the edge). */
   padding: 24px 24px 96px;
   border: 1px solid var(--board-fillet);
-  border-radius: 9px;
+  border-bottom: 0;
+  border-radius: 9px 9px 0 0;
   background: var(--board-white);
 }
 
@@ -1369,7 +1390,7 @@ html[data-screen="session"] body {
 .board-swap:not([hidden]) {
   position: absolute;
   right: calc(var(--frame) + 12px);
-  bottom: calc(var(--frame) + 12px);
+  bottom: calc(var(--tab) + 12px);
   z-index: 2;
   display: grid;
   justify-items: center;
@@ -1415,22 +1436,21 @@ html[data-screen="session"] body {
     padding-bottom: 24px;
   }
 
-  /* Frames 7 and 8: the tile that swaps the board and the homework hangs from the
-     frame's bottom edge at its right as a second tab, so it covers nothing of the surface, where
+  /* Frames 7 and 8: the tile that swaps the board and the homework stands on the frame's
+     bottom edge in its right corner as a second tab, so it covers nothing the board holds, where
      an exercise keeps its answers and «Listo». The tools' tab keeps the middle and makes room for
      it: no wider than its words. */
   .board-swap:not([hidden]) {
-    top: calc(100% - var(--frame));
-    right: var(--frame);
-    bottom: auto;
+    right: 0;
+    bottom: 0;
     grid-auto-flow: column;
     align-items: center;
     gap: 6px;
     width: auto;
     height: var(--tab);
-    padding: 0 8px;
+    padding: 0 calc(var(--frame) + 8px) 0 8px;
     border: 0;
-    border-radius: 0 0 12px 12px;
+    border-radius: 12px 0 calc(var(--frame) + 8px) 0;
     background: var(--board-frame);
   }
 
@@ -1487,6 +1507,10 @@ html[data-screen="session"] body {
   .whiteboard[data-swap] > .board-tab,
   .board-swap:not([hidden]) {
     padding-inline: 5px;
+  }
+
+  .board-swap:not([hidden]) {
+    padding-right: calc(var(--frame) + 5px);
   }
 
   .board-swap .icon,
@@ -1876,7 +1900,7 @@ html[data-screen="session"] body {
 @media (max-width: 900px) and (min-height: 640px), (max-width: 559px) {
   .whiteboard {
     z-index: 1;
-    transform-origin: calc(100% - 28px) calc(100% + var(--tab) - var(--frame));
+    transform-origin: calc(100% - 28px) 100%;
   }
 
   /* While the child aims, the camera has the room: the viewfinder takes what the screen

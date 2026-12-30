@@ -397,7 +397,7 @@ test.describe("the photo on a touch screen", () => {
           beside: a.right <= b.left && a.top === b.top,
           tabs: [photo, sheet].every((panel) => {
             const tab = panel.querySelector(".board-tab")!.getBoundingClientRect(), box = panel.getBoundingClientRect();
-            return tab.left >= box.left && tab.right <= box.right && tab.height >= 44 && tab.bottom <= review.getBoundingClientRect().bottom + 1;
+            return tab.left >= box.left && tab.right <= box.right && tab.height >= 38 && document.elementFromPoint(tab.left + tab.width / 2, tab.top + 43.5)?.closest(".board-tab") === panel.querySelector(".board-tab") && tab.bottom <= review.getBoundingClientRect().bottom + 1;
           }),
           lines: [...sheet.querySelectorAll(".homework-item")].every((item) =>
             item.children[0].getBoundingClientRect().bottom > item.children[1].getBoundingClientRect().top),
@@ -436,9 +436,9 @@ test.describe("the photo on a touch screen", () => {
     // box; a phone on its side keeps the tab and the strip, wider than 900 px too.
     for (const [width, height, sketch] of [[1366, 625, true], [1280, 593, true], [915, 412, false], [740, 360, false]] as const) {
       await page.setViewportSize({ width, height });
-      const board = (await page.locator("#whiteboard").boundingBox())!;
       const swap = (await page.locator("#board-swap").boundingBox())!;
-      expect(swap.y + swap.height <= board.y + board.height, `the tile at ${width} × ${height}`).toBe(sketch);
+      // The tile is 72 px tall; the tab, 38.
+      expect(Math.round(swap.height) === 72, `the tile at ${width} × ${height}`).toBe(sketch);
       expect((await page.locator("#mascot").boundingBox())!.width > 100, `Aule's face at ${width} × ${height}`).toBe(sketch);
     }
   });

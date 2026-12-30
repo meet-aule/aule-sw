@@ -452,18 +452,17 @@ test("on a wide screen the whiteboard takes most of it, the bar to talk is under
   expect(right(board)).toBeLessThanOrEqual(chat.x);
   expect(board.width).toBeGreaterThan(chat.width * 1.5);
   expect(board.height).toBeGreaterThan(400);
-  // The board's frame is 8 px all round its surface.
-  expect([surface.x - board.x, surface.y - board.y, right(board) - right(surface), bottom(board) - bottom(surface)].map(Math.round)).toEqual([8, 8, 8, 8]);
-  // One bar, as wide as the board and under it, with the tab hanging from the frame between them,
-  // in the board's middle.
+  // The board's frame is 8 px round its surface, and under it the foot where its tabs stand (D91).
+  expect([surface.x - board.x, surface.y - board.y, right(board) - right(surface), bottom(board) - bottom(surface)].map(Math.round)).toEqual([8, 8, 8, 30]);
+  // One bar, as wide as the board and under it. The tab stands on the frame's bottom edge, inside the
+  // board and under what it holds, in its middle.
   expect(talk.y).toBeGreaterThanOrEqual(bottom(board));
   expect(Math.abs(talk.x - board.x)).toBeLessThan(2);
   expect(Math.abs(talk.width - board.width)).toBeLessThan(2);
   expect(talk.height).toBe(56);
-  expect(tab.y).toBeLessThan(bottom(board));
-  expect(bottom(tab)).toBeGreaterThan(bottom(board));
-  expect(bottom(tab)).toBeLessThanOrEqual(talk.y);
-  expect(tab.height).toBe(34);
+  expect(Math.abs(bottom(tab) - bottom(board))).toBeLessThan(0.5);
+  expect(tab.y).toBeGreaterThanOrEqual(bottom(surface) - 0.5);
+  expect(tab.height).toBe(30);
   expect(Math.abs(tab.x + tab.width / 2 - (board.x + board.width / 2))).toBeLessThan(1.5);
   // Aule's card over the conversation: the title at the start of its first row and the clock at
   // its end. «Terminar» is in the page and not on the screen: «Salir», among the tools, presses it.
@@ -511,15 +510,16 @@ test("on a 375 px phone Aule's card, the board, the conversation and the bar to 
   expect(stage.width).toBeGreaterThanOrEqual(375 - 34 - 1);
   expect(stage.height).toBeGreaterThanOrEqual(Math.floor((375 - 34) * 0.6));
   // The box to type in is at the foot of the conversation, over the bar; the bar is 64 px, on the
-  // first screen; and the tab is a finger's height where a finger is the pointer.
+  // first screen; and the tab is taller where a finger is the pointer.
   expect(bottom(typed)).toBeLessThanOrEqual(bottom(chat));
   expect(bottom(typed)).toBeLessThanOrEqual(talk.y);
   expect(talk.height).toBe(64);
   expect(talk.width).toBeGreaterThanOrEqual(300);
   expect(right(talk)).toBeLessThanOrEqual(375);
   expect(bottom(talk)).toBeLessThanOrEqual(812);
-  expect(tab.height).toBe((await page.evaluate(() => matchMedia("(pointer: coarse)").matches)) ? 44 : 34);
-  expect(bottom(tab)).toBeLessThanOrEqual(chat.y);
+  expect(tab.height).toBe((await page.evaluate(() => matchMedia("(pointer: coarse)").matches)) ? 38 : 30);
+  expect(Math.abs(bottom(tab) - bottom(board))).toBeLessThan(0.5);
+  expect(tab.y).toBeGreaterThanOrEqual(bottom(stage) - 0.5);
   // Even on a phone, a talk tip floats on the board without taking a row from the chat.
   const tip = page.locator("#talk-coach");
   await tip.evaluate((line) => { line.textContent = "Déjalo pulsado mientras hablas."; });
@@ -539,9 +539,9 @@ test("on a 375 px phone Aule's card, the board, the conversation and the bar to 
   expect(widths.surface).toBeLessThanOrEqual(0);
 });
 
-// A temporary patch (app.ts, refreshBoard): "Actualizar pizarra" hangs from the board's frame at its
-// left, as the tab hangs in its middle, and covers nothing at any size a session is used at.
-test("Actualizar pizarra hangs under the board's left corner, clear of the tab, the surface, the bar and the conversation", async ({ page }) => {
+// A temporary patch (app.ts, refreshBoard): "Actualizar pizarra" stands in the board's left corner, as
+// the tab stands in its middle (D91), and covers nothing at any size a session is used at.
+test("Actualizar pizarra stands in the board's left corner, clear of the tab, the surface, the bar and the conversation", async ({ page }) => {
   await openSession(page);
   const coarse = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);
   const apart = (a: Box, b: Box) => right(a) <= b.x + 0.5 || right(b) <= a.x + 0.5 || bottom(a) <= b.y + 0.5 || bottom(b) <= a.y + 0.5;
@@ -552,7 +552,8 @@ test("Actualizar pizarra hangs under the board's left corner, clear of the tab, 
     const [board, surface, reload, tab, talk, chat, card] = await Promise.all(
       ["#whiteboard", ".work", "#board-reload", "#tools-tab", "#talk", ".session-chat", "#avatar-card"].map((selector) => box(page, selector)),
     );
-    // In the frame's left corner, hanging from its bottom edge beside the tab and as tall.
+    // In the frame's left corner, on its bottom edge inside it, beside the tab and as tall.
+    expect(Math.abs(bottom(reload) - bottom(board)), name).toBeLessThan(0.5);
     expect(reload.x, name).toBeGreaterThanOrEqual(board.x);
     expect(reload.x - board.x, name).toBeLessThanOrEqual(8);
     expect(Math.abs(reload.y - tab.y), name).toBeLessThan(1);
@@ -562,9 +563,14 @@ test("Actualizar pizarra hangs under the board's left corner, clear of the tab, 
     for (const [other, what] of [[surface, "the surface"], [talk, "the bar"], [chat, "the conversation"], [card, "Aule's card"]] as const) {
       expect(apart(reload, other), `${name}: ${what}`).toBe(true);
     }
-    // A finger's target: 44 px wide, and 44 px tall where a finger is the pointer, as the tab is.
+    // A finger's target: 44 px wide, and 44 px tall where a finger is the pointer, as the tab's is: the
+    // last of them under the frame, where nothing else is pressed.
     expect(reload.width, name).toBeGreaterThanOrEqual(44);
-    if (coarse) expect(reload.height, name).toBeGreaterThanOrEqual(44);
+    if (coarse) {
+      for (const [id, { x, y, width: wide }] of [["board-reload", reload], ["tools-tab", tab]] as const) {
+        expect(await page.evaluate(([left, top]) => document.elementFromPoint(left, top)?.closest("button")?.id, [x + wide / 2, y + 43.5]), `${name}: ${id}`).toBe(id);
+      }
+    }
     const hit = await page.evaluate(() => {
       const { left, top, width: wide, height: tall } = document.getElementById("board-reload")!.getBoundingClientRect();
       return document.elementFromPoint(left + wide / 2, top + tall / 2)?.closest("button")?.id;

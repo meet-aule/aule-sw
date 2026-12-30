@@ -78,7 +78,7 @@ export function LiveSession() {
              The stops still to come are not shown (D39). */}
         <p id="route" className="route" hidden></p>
         {/* Figma: web-only state of the session: the whiteboard (D58), a flat frame around a white surface,
-             with a tab hanging from its bottom edge. The surface holds what Aule draws, the camera while
+             with a tab standing on its bottom edge. The surface holds what Aule draws, the camera while
              the child shows their work, and the exercise in hand; taller than the frame, it scrolls as one
              page inside it (D30). */}
         <div className="whiteboard" id="whiteboard">
@@ -190,8 +190,8 @@ export function LiveSession() {
               </form>
             </section>
           </div>
-          {/* Figma: web-only state of the session, a temporary patch: "Actualizar pizarra" hangs from the
-               frame's bottom edge at its left, as the tab does in its middle, for a board that missed
+          {/* Figma: web-only state of the session, a temporary patch: "Actualizar pizarra" stands on the
+               frame's bottom edge in its left corner, as the tab does in its middle (D91), for a board that missed
                the tutor's new exercise (app.ts, refreshBoard). It goes when that bug is fixed. */}
           <button type="button" className="board-reload" id="board-reload" aria-label={t("session.board_reload")}
                   data-i18n-attr="aria-label:session.board_reload">
