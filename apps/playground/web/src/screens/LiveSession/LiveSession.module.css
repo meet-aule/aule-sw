@@ -4,8 +4,8 @@
    (Aule's card, the whiteboard with its tab and tools, the bar to talk, the conversation)
    is in Whiteboard.module.css (FIGMA.md D58). */
 
-/* A16 Hola, soy Aule (no longer in the Figma, only in its version history), on a first run: the lines in Aule's card; while Aule does not
-   arrive, the line that says so. A status that is never hidden, only empty; empty, it takes
+/* The line of Aule's card: while Aule does not arrive, it says so (A16's own lines, on a first run,
+   are behind the card's (i), D84). A status that is never hidden, only empty; empty, it takes
    no room. */
 .session-intro:empty {
   position: absolute;
@@ -864,9 +864,9 @@
 }
 .type input:focus-visible { outline: 0; }
 
-/* Under 901 px, and on a screen up to 900 px tall, A16's lines step aside while a drawing or
+/* Under 901 px, and on a screen up to 900 px tall, the card's line steps aside while a drawing or
    the camera takes the stage, or an exercise card the room under it, so each has the room,
-   and come back with Aule's face. Out of sight only: the first is a status, and stays where a
+   and comes back with Aule's face. Out of sight only: it is a status, and stays where a
    screen reader reads it. */
 @media (max-width: 900px), (max-height: 900px) {
   .screen[data-screen="session"]:has(#card:not([hidden])) .session-intro:not(:empty),

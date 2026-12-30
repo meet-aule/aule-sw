@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
 import { functionSource, functionsSource, pageScript } from "./support/page-code.ts";
+import { cardNotices } from "../web/src/notices.ts";
 
 const app = await pageScript("app.ts");
 const JOIN = functionSource(app, "join");
@@ -20,6 +21,8 @@ const STANDARD = 0;
 function page({ apple = false, old = false } = {}) {
   type Handler = (...args: unknown[]) => void;
   const calls: [string, ...unknown[]][] = [];
+  const earlier = cardNotices();
+  earlier.told("Synthetic notice of an earlier session.");
   const record = (name: string): Handler => (...args) => {
     calls.push([name, ...args]);
   };
@@ -78,6 +81,8 @@ function page({ apple = false, old = false } = {}) {
     hearRightAnswers: record("hearRightAnswers"),
     soundNotYet: record("soundNotYet"),
     hearNotYet: record("hearNotYet"),
+    // The standing notices behind the (i) of a session's card (notices.ts): one of an earlier session, which join forgets.
+    hearNotices: record("hearNotices"), notices: earlier,
     // A session's run of right answers, and whether it is a first meeting, which join starts again.
     answerStreak: 4, firstMeeting: true,
     report: (note: string) => calls.push(["report", note]),
@@ -187,6 +192,11 @@ test("answers to tap and a right answer are heard in this room, with the tutor a
   assert.equal(notYetIn, room);
   assert.equal(sameTutor, isTutor);
   assert.equal(notYetSound, state.soundNotYet);
+  // A standing notice of a first meeting: the same room, and the same tutor alone. The card starts with none.
+  const [[noticesIn, tutorOfNotices]] = named("hearNotices");
+  assert.equal(noticesIn, room);
+  assert.equal(tutorOfNotices, isTutor);
+  assert.deepEqual(state.notices.shown(), []);
   // A session starts with no run of right answers, and as no first meeting until its steps say so.
   assert.equal(state.answerStreak, 0);
   assert.equal(state.firstMeeting, false);
