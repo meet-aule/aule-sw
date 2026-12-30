@@ -104,9 +104,9 @@ html[data-family] [data-screen="home"] .frame {
 :local(.studentRow) h3 + .student-sessions { margin-top: 40px; }
 .student-sessions b { color: var(--ink); font-weight: 500; margin-inline-end: 6px; }
 .student-sessions li { text-wrap: pretty; }
-.student-actions { display: grid; gap: 22px; margin-top: auto; padding-top: 24px; }
+.student-actions { display: grid; gap: 30px; margin-top: auto; padding-top: 32px; }
 /* One row in every card, however many buttons it has. */
-.student-main { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 14px; }
+.student-main { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 24px; }
 .student-links {
   display: flex;
   flex-wrap: wrap;
@@ -181,7 +181,8 @@ html[data-family] [data-screen="home"] .frame {
   :local(.studentRow) { --pad: 20px; --drawing: 80px; min-height: 200px; padding-bottom: 16px; }
   :local(.studentRow) h3 { font-size: 39px; }
   :local(.studentRow) small { font-size: 14px; }
-  .student-main { gap: 10px; }
+  .student-actions { gap: 26px; padding-top: 28px; }
+  .student-main { gap: 16px; }
   .student-actions :is(.student-go, .student-more) { padding-inline: 10px; }
 }
 /* No room there for the arrow beside a second button. */
@@ -191,6 +192,9 @@ html[data-family] [data-screen="home"] .frame {
 @media (max-width: 350px) {
   :local(.studentRow) { --pad: 16px; --drawing: 60px; }
   :local(.studentRow) h3 { font-size: 34px; }
+  .student-main { gap: 12px; }
+  .student-links { column-gap: 12px; }
+  .student-actions :is(.student-go, .student-more) { padding-inline: 6px; }
 }
 @media (min-width: 760px) and (max-width: 864px) {
   :local(.studentRow) { --pad: 16px; }
