@@ -70,6 +70,18 @@ _EXAM_REVIEW = {
         "Where would you start?",
     ),
 }
+# The same with the question not on the board yet: read aloud, or, with no words
+# of it to read, for the tutor to put up next.
+_EXAM_UNDRAWN = {
+    "es": (
+        "Vamos a ver una pregunta de tu examen.",
+        "Vamos a ver unas preguntas de tu examen. ¿Empezamos?",
+    ),
+    "en": (
+        "Let's look at a question of your test.",
+        "Let's look at some questions of your test. Shall we start?",
+    ),
+}
 
 
 def greeting(
@@ -95,6 +107,10 @@ def greeting(
         look, thought, start = _EXAM_REVIEW[language]
         first = _FIRST_SESSION[language] if session_number == 0 else ""
         ask = thought if review.answered else start
+        if review.show is None:
+            look, all_of_it = _EXAM_UNDRAWN[language]
+            if not review.reads:
+                look, ask = all_of_it, ""
         return " ".join(filter(None, (hello, introduction, first, look, review.reads, ask)))
     choices = GREETINGS[language]
     if session_zero or session_number == 0:

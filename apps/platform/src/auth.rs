@@ -262,6 +262,9 @@ pub struct Session {
     pub skill_practice: bool,
     /// A script the team is trying (`sessions::EXPERIMENTS`): no plan, advice or review.
     pub experiment: bool,
+    /// Goes over questions of the student's finished exam: no exercise in it is
+    /// a question to find their level, of which nothing right or wrong is told.
+    pub reviewing: bool,
     /// Where the session is operated from; see `surface`.
     pub surface: crate::surface::Surface,
 }
@@ -281,6 +284,7 @@ impl From<crate::entity::session::Model> for Session {
             ended_at: row.ended_at,
             engine: row.engine,
             experiment: crate::sessions::is_experiment(row.objective.as_ref()),
+            reviewing: crate::engine::first::is_review(row.objective.as_ref()),
             skill_practice: row.engine_start.as_ref().is_some_and(|s| s.get("skill_practice").is_some()),
             first_session: row.engine && row.engine_start.is_some_and(|s| s.get("first_session").is_some()),
             surface: crate::surface::Surface::opened_by(row.device_id),

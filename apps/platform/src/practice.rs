@@ -195,8 +195,12 @@ pub async fn pose(
         .filter(exercise_row::Column::Status.eq(Status::Open.as_str()))
         .exec(&state.db)
         .await?;
-    let stage =
-        if body.brought { Stage::Practice } else { stage(&past(&state.db, session.id, skill_id, 0).await?) };
+    // Nor is there anything to find out in a session over their exam, which found it.
+    let stage = if body.brought || session.reviewing {
+        Stage::Practice
+    } else {
+        stage(&past(&state.db, session.id, skill_id, 0).await?)
+    };
     let probe = stage == Stage::Diagnose;
     let form = exercise.form(stage, body.form);
     let id = exercise_row::Entity::insert(exercise_row::ActiveModel {
@@ -302,7 +306,8 @@ pub async fn answer(
     let history = past(&txn, session.id, row.skill_id.as_deref(), row.id).await?;
     let current = Current {
         probe: row.probe,
-        brought: row.brought,
+        // What follows one is the exam's next question, not a harder exercise.
+        settled: row.brought || session.reviewing,
         attempts: row.attempts,
         hints: row.hints,
         answer: &row.answer,

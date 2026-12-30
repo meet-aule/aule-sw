@@ -11,7 +11,9 @@ the last sentence that asks the student for something, which is what they
 answer next, with the sentence before it: a question is about what was said
 right before it (the exercise it asks about, the step it names, the reason
 it follows from). More of what leads to it is said while it fits, and then
-the reply's first sentence, which answers what the student said. The rest is
+the reply's first sentence, which answers what the student said; it is always said
+when they had something to be answered (``opening``: what they told of their
+day). The rest is
 not said, and is not kept in the conversation either: the model reads what
 the student heard, and says the rest in a later turn if it still matters. By
 rule, like the goodbyes (``closing``): what is left out must not depend on
@@ -40,13 +42,19 @@ def _words(text: str) -> int:
     return len(text.split())
 
 
-def short(reply: str) -> str:
+# A first sentence of no more words («¡Qué bonito!») is said with the next one.
+FEW_WORDS = 3
+
+
+def short(reply: str, *, opening: bool = False) -> str:
     """What is said of a reply the model wrote: itself, when it has at most
     two sentences or at most twenty-five words. Of a longer one, its last
     sentence that asks the student for something (``asking.asks``) and the
     one before it, the sentences before those while all fit in twenty-five
     words, and then its first sentence if it fits too; or its first two
-    sentences when none asks.
+    sentences when none asks. With ``opening``, how the reply begins is said
+    whether it fits or not: its first sentence, and the second after one of
+    very few words.
 
     Said whole too: a reply that closes the session (``closing.closes``),
     which is the tutor's goodbye where one is allowed, and one with a point
@@ -66,7 +74,9 @@ def short(reply: str) -> str:
     ):
         first -= 1
         words += _words(sentences[first])
-    said = sentences[first : last + 1]
-    if first > 0 and words + _words(sentences[0]) <= MAX_WORDS:
-        said.insert(0, sentences[0])
-    return "".join(said).strip()
+    begins = 0
+    if opening:
+        begins = 2 if _words(sentences[0]) <= FEW_WORDS else 1
+    elif words + _words(sentences[0]) <= MAX_WORDS:
+        begins = 1
+    return "".join(sentences[: min(begins, first)] + sentences[first : last + 1]).strip()

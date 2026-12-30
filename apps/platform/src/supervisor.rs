@@ -200,6 +200,8 @@ impl Opening {
     pub fn of(objective: Option<&Value>) -> Self {
         match objective {
             Some(objective) if objective["topic"].is_string() => Self::Start,
+            // Over their exam, what it is about is known without a topic.
+            Some(objective) if objective["exam"].is_object() => Self::Start,
             Some(objective) if objective["kind"].as_str().is_some_and(|kind| SCHOOLWORK.contains(&kind)) => {
                 Self::Ask
             }
@@ -1561,6 +1563,10 @@ language. Keep schema keys, enums and skill IDs unchanged."
             assert_eq!(Opening::of(Some(&objective(kind, json!("fracciones")))), Opening::Start, "{kind}");
         }
         assert_eq!(Opening::of(Some(&objective("explore", Value::Null))), Opening::Offer);
+        // Over questions of their exam there is nothing to ask them for.
+        let mut exam = objective("exam_review", Value::Null);
+        exam["exam"] = json!({ "questions": [] });
+        assert_eq!(Opening::of(Some(&exam)), Opening::Start);
         assert_eq!(Opening::of(None), Opening::Offer);
 
         // The planner is told that nobody knows yet what it is, and only then.

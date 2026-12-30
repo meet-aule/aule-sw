@@ -138,9 +138,10 @@ pub struct Outcome {
 #[derive(Clone, Copy, Debug)]
 pub struct Current<'a> {
     pub probe: bool,
-    /// The student's own problem, from their homework: never a probe, and
-    /// with no exercise of the tutor's to follow it.
-    pub brought: bool,
+    /// The student's own problem, from their homework, or any exercise of a
+    /// session over their exam: never a probe, and with no exercise of the
+    /// tutor's to follow it.
+    pub settled: bool,
     pub attempts: i32,
     pub hints: i32,
     pub answer: &'a str,
@@ -318,8 +319,8 @@ pub fn judge(current: Current<'_>, past: &[Past], reading: &Reading) -> Outcome 
         // same level again, until it comes at once.
         let first_try = attempts == 1 && current.hints == 0;
         // Their own problem is settled: what comes next is their homework's
-        // next one, not an exercise of the tutor's.
-        let (stage, next, say) = if current.brought {
+        // next one, or the exam's next question, not an exercise a step harder.
+        let (stage, next, say) = if current.settled {
             (Stage::Practice, Next::NextExercise, "Correct. Say so.".to_string())
         } else if after == Stage::Done {
             (
@@ -384,7 +385,7 @@ pub fn judge(current: Current<'_>, past: &[Past], reading: &Reading) -> Outcome 
         first_try: Some(false),
         directive: Directive {
             // Their own problem leaves the skill's track where it was.
-            stage: if current.brought { Stage::Practice } else { with(Status::Failed) },
+            stage: if current.settled { Stage::Practice } else { with(Status::Failed) },
             next: Next::Teach,
             say: "They are stuck; be kind. Work it out together to the answer given, re-explain the idea, then an easier one; call pose_exercise before asking it."
                 .to_string(),
@@ -467,11 +468,11 @@ mod tests {
     }
 
     fn practice(attempts: i32, hints: i32) -> Current<'static> {
-        Current { probe: false, brought: false, attempts, hints, answer: "7/8", form: Form::Any }
+        Current { probe: false, settled: false, attempts, hints, answer: "7/8", form: Form::Any }
     }
 
     const PROBE: Current<'static> =
-        Current { probe: true, brought: false, attempts: 0, hints: 0, answer: "7/8", form: Form::Any };
+        Current { probe: true, settled: false, attempts: 0, hints: 0, answer: "7/8", form: Form::Any };
 
     #[test]
     fn arithmetic_uses_the_requested_form_in_practice_and_grades_the_current_question() {
@@ -659,7 +660,7 @@ mod tests {
 
     #[test]
     fn the_students_own_problem_gets_a_verdict_and_no_exercise_of_the_tutors_after_it() {
-        let own = |attempts, hints| Current { brought: true, ..practice(attempts, hints) };
+        let own = |attempts, hints| Current { settled: true, ..practice(attempts, hints) };
         // Right, in a session that has diagnosed nothing yet: said to be right, and no more.
         let right = judge(own(0, 0), &[], &reading(Verdict::Correct, None));
         assert_eq!((right.status, right.first_try), (Status::Correct, Some(true)));
