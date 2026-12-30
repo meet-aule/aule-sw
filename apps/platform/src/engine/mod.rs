@@ -526,6 +526,11 @@ pub struct Choices {
     /// Several may be marked and sent together. The engine's questions take one.
     #[serde(default)]
     pub multiple: bool,
+    /// The place in `options` of the one that skips the question and is not an
+    /// answer to it, where one does: a screen draws it apart from the answers.
+    /// Left out when none does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skip: Option<usize>,
 }
 
 // The contract's limits. Options outside them are not offered, never cut down.
@@ -538,8 +543,11 @@ fn choices(options: &[String]) -> Option<Choices> {
     let distinct = options.iter().collect::<BTreeSet<_>>().len() == options.len();
     let fit =
         options.iter().all(|option| !option.trim().is_empty() && option.chars().count() <= MAX_CHOICE_CHARS);
-    (!options.is_empty() && options.len() <= MAX_CHOICES && distinct && fit)
-        .then(|| Choices { options: options.to_vec(), multiple: false })
+    (!options.is_empty() && options.len() <= MAX_CHOICES && distinct && fit).then(|| Choices {
+        options: options.to_vec(),
+        multiple: false,
+        skip: None,
+    })
 }
 
 /// What the tutor does with one thing the student said.

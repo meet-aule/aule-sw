@@ -2025,6 +2025,24 @@ fn the_engines_questions_offer_what_can_be_tapped_and_a_tap_is_said() {
 }
 
 #[test]
+fn the_option_that_skips_a_question_goes_by_its_place_and_is_left_out_when_none_does() {
+    let contract = choices_contract();
+    // No question of the motor's has one: its choices are written as before.
+    let plain = choices(&["Sí".to_string(), "No".to_string()]).unwrap();
+    assert_eq!(plain.skip, None);
+    assert_eq!(json!(plain), json!({ "options": ["Sí", "No"], "multiple": false }));
+    // With one, its place goes with the options, as the contract has it.
+    let skipping = Choices { skip: Some(1), ..plain.clone() };
+    assert_eq!(json!(skipping), json!({ "options": ["Sí", "No"], "multiple": false, "skip": 1 }));
+    assert!(contract.is_valid(&json!(skipping)));
+    assert!(!contract.is_valid(&json!(Choices { skip: Some(2), ..plain.clone() })));
+    // Choices written before the field existed read as having none.
+    let stored: Choices =
+        serde_json::from_value(json!({ "options": ["Sí", "No"], "multiple": false })).unwrap();
+    assert_eq!(stored, plain);
+}
+
+#[test]
 fn an_exercises_options_are_offered_while_it_waits_for_one_and_not_while_it_is_explained() {
     let contract = choices_contract();
     // A true-or-false that asks how it was worked out.

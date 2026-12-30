@@ -285,11 +285,16 @@ impl<'a> Runner<'a> {
             && self.program.test.lineas.contains_key("retoma")
     }
 
-    /// An interview question in some words, with its options.
+    /// An interview question in some words, with its options. The one that
+    /// skips the question goes with its place among them: it is not an answer,
+    /// and a screen draws it apart (`contracts/choices`).
     fn asking(&self, node: &Node, lines: &Lines) -> Line {
         let mut line = self.line(lines);
         if let Some(buttons) = for_age(&node.opciones, &self.progress.band) {
             line.choices = choices(&buttons.iter().map(|b| b.texto.clone()).collect::<Vec<_>>());
+            if let Some(offered) = &mut line.choices {
+                offered.skip = buttons.iter().position(|b| b.valor == "paso");
+            }
         }
         line
     }
