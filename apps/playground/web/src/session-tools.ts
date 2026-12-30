@@ -1,6 +1,6 @@
 // The whiteboard's tab and its tools, and Aule's latest line in its card (FIGMA.md D55, D58).
 //
-// The tab hangs from the board's frame and says what it does now: «Herramientas» opens six square
+// The tab stands on the board's frame and says what it does now: «Herramientas» opens six square
 // tiles over the board, «Ocultar» puts them away, and while the camera shows it is «Volver», which
 // turns the camera off; while the board offers the ways to take a photo of the homework (D59) it is
 // «Volver» too, which closes them. A tool does nothing of its own: it presses the control the page

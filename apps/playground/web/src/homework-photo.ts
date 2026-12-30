@@ -218,7 +218,7 @@ export function setupHomeworkPhoto(page: HomeworkPage) {
     button("homework-approve").disabled = view !== "proposed" || approving;
     button("homework-retake").disabled = approving;
     // Frames 7 and 8: an approved sheet is a tile in the board's corner, or the board's own page. On
-    // a phone the tile hangs from the frame as a second tab, so it covers nothing (the style sheet's).
+    // a phone the tile stands on the frame as a second tab, so it covers nothing (the style sheet's).
     const tile = Boolean(accepted) && view === "closed";
     $("board-swap").hidden = !tile;
     $("whiteboard").toggleAttribute("data-swap", tile);
