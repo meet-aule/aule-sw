@@ -410,8 +410,16 @@ async fn finished_events(app: &App) -> i64 {
     app.count("select count(*) from outbox where type = 'exam.finished.v1'").await
 }
 
+/// Long enough after the sheets so far for the other form to be taken.
+async fn later(app: &App) {
+    sqlx::query("update exams set started_at = started_at - interval '22 days', finished_at = finished_at - interval '22 days'")
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+}
+
 #[sqlx::test(migrations = false)]
-async fn a_sheet_handed_in_is_mailed_to_each_guardian_once_in_their_language(pool: PgPool) {
+async fn each_sheet_handed_in_is_mailed_to_each_guardian_once_in_their_language(pool: PgPool) {
     let (app, child, ana) = mailing_app(pool).await;
     // Alex reads English, and Sam takes no notices by email. Ana's phone takes pushes.
     sqlx::raw_sql(
@@ -474,6 +482,55 @@ async fn a_sheet_handed_in_is_mailed_to_each_guardian_once_in_their_language(poo
     app.deliver_events().await;
     assert_eq!(app.mail.sent.lock().unwrap().len(), 2);
     assert_eq!(app.count("select count(*) from exams where told_at is not null").await, 1);
+
+    // The other form, once it may be taken, is a sheet of its own: it has its
+    // mail too, and neither sheet is told of twice.
+    later(&app).await;
+    let (status, second) = begin(&app, &ana, &child).await;
+    assert_eq!(status, StatusCode::CREATED, "{second}");
+    fill(&app, &ana, &second, &[], &[]).await;
+    hand_in(&app, &ana, &second).await;
+    assert_eq!(finished_events(&app).await, 2);
+    app.deliver_events().await;
+    let spanish = mailed_to(&app, "ana@example.org");
+    assert_eq!(spanish.len(), 2, "{spanish:?}");
+    assert!(spanish[1].1.contains("Respondió bien 20 de 20 preguntas."), "{}", spanish[1].1);
+    let english = mailed_to(&app, "alex@example.org");
+    assert_eq!(english.len(), 2, "{english:?}");
+    assert!(english[1].1.contains("20 of 20 questions right."), "{}", english[1].1);
+    sqlx::query("update outbox set delivered_at = null").execute(&app.state.pool).await.unwrap();
+    app.deliver_events().await;
+    for sheet in [&exam, &second] {
+        hand_in(&app, &ana, sheet).await;
+    }
+    app.deliver_events().await;
+    assert_eq!(app.mail.sent.lock().unwrap().len(), 4);
+    assert_eq!(app.count("select count(*) from exams where told_at is not null").await, 2);
+}
+
+/// A mail is a sheet's, not a child's: one whose first sheet was handed in
+/// before there was an event for it is told of the next.
+#[sqlx::test(migrations = false)]
+async fn a_sheet_is_mailed_though_the_one_before_it_never_was(pool: PgPool) {
+    let (app, child, ana) = mailing_app(pool).await;
+    let (_, first) = begin(&app, &ana, &child).await;
+    fill(&app, &ana, &first, &[6, 17], &[2, 10]).await;
+    hand_in(&app, &ana, &first).await;
+    sqlx::query("delete from outbox").execute(&app.state.pool).await.unwrap();
+    later(&app).await;
+    let (_, second) = begin(&app, &ana, &child).await;
+    fill(&app, &ana, &second, &[], &[]).await;
+    hand_in(&app, &ana, &second).await;
+    app.deliver_events().await;
+    let mails = mailed_to(&app, "ana@example.org");
+    assert_eq!(mails.len(), 1, "{mails:?}");
+    assert!(mails[0].1.contains("Respondió bien 20 de 20 preguntas."), "{}", mails[0].1);
+    // The first stays as it was, handed in again too.
+    hand_in(&app, &ana, &first).await;
+    app.deliver_events().await;
+    assert_eq!(app.mail.sent.lock().unwrap().len(), 1);
+    assert_eq!(app.count("select count(*) from exams where form = 'A' and told_at is null").await, 1);
+    assert_eq!(app.count("select count(*) from exams where form = 'B' and told_at is not null").await, 1);
 }
 
 #[sqlx::test(migrations = false)]
@@ -492,10 +549,7 @@ async fn a_sheet_handed_in_before_or_gone_since_is_mailed_to_nobody(pool: PgPool
 
     // What was learned of the child is forgotten before the worker tells of
     // the sheet: the event goes with the sheet.
-    sqlx::query("update exams set started_at = started_at - interval '22 days', finished_at = finished_at - interval '22 days'")
-        .execute(&app.state.pool)
-        .await
-        .unwrap();
+    later(&app).await;
     let (_, second) = begin(&app, &ana, &child).await;
     fill(&app, &ana, &second, &[], &[]).await;
     hand_in(&app, &ana, &second).await;
