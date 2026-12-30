@@ -37,8 +37,8 @@ fn text(language: &str, nickname: &str, right: usize, total: usize, level: &str)
     }
 }
 
-/// The button's words, as the family's home names the result (`exam.see`).
-/// It opens the home, where the student's row shows it.
+/// The button's words. It opens the family's home, where the student's row
+/// has the result (the page's `exam.see_of`): the result has no address.
 fn see(language: &str) -> &'static str {
     if language == "en" { "See the check-in" } else { "Ver el diagnóstico" }
 }
