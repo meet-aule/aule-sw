@@ -481,7 +481,11 @@ up last, until the meeting ends or the consent is taken back. Form B comes at
 least 21 days after finishing A, only when there is no requested activity, and
 an unfinished one waits for such a session too. `GET /v1/children/{id}` says
 how the first meeting stands (`first_session.status`: `not_started`,
-`in_progress`, `finished` or `declined`; null where none is offered). The
+`in_progress`, `finished` or `declined`; null where none is offered) and, in
+`free_diagnosis`, whether that diagnosis is still to be finished: true until the
+meeting ends, and false once the family erased what a session of the child
+learned. A child who is offered none has its first session that counts instead.
+It says nothing of the family's plan. The
 family gets one summary per meeting, from the room that ends it. An explicit
 stop ends the interview. The session and agent time limits still apply.
 
@@ -782,8 +786,8 @@ their address. It is tried again while no mail at all could be sent.
 | `GET /v1/admin/families/{id}/notices` | The notices it was sent, newest first: `kind`, when, about which child, and when they were read, mailed and pushed; never their words. Paged like its sessions |
 | `GET /v1/admin/settings/primary-pace` | Team timing for new primary sessions. Returns `planned_minutes`, `extra_minutes` and the installed `ceiling_minutes`. The initial preference is 20 minutes plus 10 optional minutes, capped to that ceiling. The ceiling is the lowest of the platform limit, the explicitly configured agent limit and the exercise engine's 90-minute maximum. |
 | `PUT /v1/admin/settings/primary-pace` | Save both whole-minute values together. Planned time must be positive and their sum must fit the ceiling. An extension of zero disables the offer. Returns the settings that took effect. |
-| `GET /v1/admin/settings/family-limits` | What a family may use besides its plan: `trial_sessions` (null is no cap), `trial_days` and `sessions_per_day` (null is no cap). |
-| `PUT /v1/admin/settings/family-limits` | Save the three together; one left out is an error, not a cap taken away. They apply at once, to the trials going on too. |
+| `GET /v1/admin/settings/family-limits` | What a family may use besides its plan: `trial_sessions` (null is no cap), `trial_days`, `sessions_per_day` (null is no cap) and `card_trial_days`, the free days a card has before its first charge (1 to 30; null, the default, asks for no card). |
+| `PUT /v1/admin/settings/family-limits` | Save the four together; one left out is an error, not a cap taken away. They apply at once, to the trials going on too, except that a trial without a card that began before `card_trial_days` was set goes on to its end. Setting it needs [a statement run by hand](#changing-the-schema) first. |
 | `GET /v1/admin/settings/spanish-tutor-voice` | Returns `voice`, `default` and `voices` (each with `id` and `name`). The default is `mascot`. Saved choices take precedence. |
 | `PUT /v1/admin/settings/spanish-tutor-voice` | Accepts `voice` set to `mascot`, `aai-dalma` or `aai-ainhoa`. New Spanish rooms carry this setting in `spanish_tutor_voice`. English rooms omit it. |
 | `GET /v1/admin/sessions/open` | Who is in a session now, newest first: the family and its id, the child's nickname (null for the operator's own tests), `status` (`created` while starting, `active`), when it was made and started, `engine`, `via` and `overdue`: open longer than the session's length and 50 minutes more (`overdue_after_minutes`), so more likely stuck than running; the housekeeping closes it after 3 hours. `open`, `starting` and `overdue` count every open session, the team's tests too; the list stops at 100 (`more`). Before a deploy that restarts the playground or the agent, `open` should be 0 |
@@ -1122,6 +1126,19 @@ the platform and the worker, run the statements in one transaction with
 then start the image whose entities match. Put the statements in the pull
 request that needs them: an empty database (the tests, a new server) gets only
 what the migrations and the entities make.
+
+A card's free days are a subscription whose `plan` is `card_trial`, and the
+check of migration 0019 takes only `paid` and `granted`. Before the team sets
+`card_trial_days`, on a new server too, run by hand:
+
+```sql
+alter table subscriptions
+    drop constraint subscriptions_plan_check,
+    add constraint subscriptions_plan_check check (plan in ('paid', 'granted', 'card_trial'));
+```
+
+Without it the row is refused, and a family whose card was just authorized gets
+no days. Earlier images run on the wider check unchanged.
 
 An image from before an entity change still starts on a database that has it:
 sync never removes a column or a table. The exception is a unique key: an older

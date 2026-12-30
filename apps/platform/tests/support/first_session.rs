@@ -190,7 +190,7 @@ async fn wait_for_name(app: &App, verdict: &'static str) {
     panic!("the pet's name was never read");
 }
 
-async fn setup(pool: PgPool, memory: bool) -> (App, String) {
+pub(super) async fn setup(pool: PgPool, memory: bool) -> (App, String) {
     setup_with(pool, memory, |_, _| {}).await
 }
 
@@ -210,7 +210,7 @@ async fn setup_with(pool: PgPool, memory: bool, change: impl FnMut(&str, &mut Va
     (app, child)
 }
 
-async fn start<'a>(app: &'a App, child: &str) -> (Pupil<'a>, Value) {
+pub(super) async fn start<'a>(app: &'a App, child: &str) -> (Pupil<'a>, Value) {
     start_with(app, child, Value::Null).await
 }
 
@@ -248,7 +248,7 @@ async fn start_with<'a>(app: &'a App, child: &str, objective: Value) -> (Pupil<'
     (pupil, opening["script"].clone())
 }
 
-async fn finish(pupil: &Pupil<'_>) {
+pub(super) async fn finish(pupil: &Pupil<'_>) {
     let app = pupil.app;
     let (status, _) =
         app.call(Method::POST, "/v1/agent/session/end", Some(&pupil.token), Some(json!({}))).await;
@@ -259,7 +259,7 @@ async fn finish(pupil: &Pupil<'_>) {
     assert_eq!(app.count("select count(*) from session_engine_inputs").await, 0);
 }
 
-async fn measure(pupil: &Pupil<'_>, form: &str) -> usize {
+pub(super) async fn measure(pupil: &Pupil<'_>, form: &str) -> usize {
     assert_eq!(pupil.step().await["stage"], "ready");
     for words in ["no se oye", "¿sí?"] {
         let reply = pupil.says(json!({"said":words})).await;
@@ -2424,7 +2424,7 @@ fn takes_up(file: &str, doc: &mut Value) {
 }
 
 /// What a guardian's app reads of how the child's first meeting stands.
-async fn first_status(app: &App, child: &str) -> Value {
+pub(super) async fn first_status(app: &App, child: &str) -> Value {
     app.admin(Method::GET, &format!("/v1/children/{child}"), None).await.1["first_session"]["status"].clone()
 }
 
