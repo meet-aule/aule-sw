@@ -52,7 +52,7 @@ const EVALUATOR: &str = "exam-v1";
 /// (`MAX_TEXT_CHARS`), so past five minutes the screen was more likely left
 /// open than worked at, and a longer time would say no more than "too long",
 /// which this one says already.
-pub(super) const SHOWN_MS_MAX: u64 = 5 * 60 * 1000;
+const SHOWN_MS_MAX: u64 = 5 * 60 * 1000;
 
 /// Words for a family, in the two languages of its screens.
 #[derive(Clone, Deserialize, Serialize)]
