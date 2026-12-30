@@ -5,7 +5,7 @@ use super::*;
 use aule_platform::engine::first::Program;
 use std::fs;
 
-fn lines(key: &str) -> Value {
+pub(super) fn lines(key: &str) -> Value {
     json!({"6_17":[key]})
 }
 fn groups(names: &[&str]) -> Value {
@@ -28,14 +28,17 @@ fn interview(id: &str) -> Value {
 }
 
 /// The questions are codes so a screen can identify the item and level
-/// without knowing its key. Each asks for the same number.
-fn fixture(mut change: impl FnMut(&str, &mut Value)) -> Result<Program, String> {
+/// without knowing its key. Each asks for the same number. A file `change` is
+/// given as null is one the package may leave out: it is written once filled.
+pub(super) fn fixture(mut change: impl FnMut(&str, &mut Value)) -> Result<Program, String> {
     let dir = std::env::temp_dir().join(format!("aule-synthetic-{}", uuid::Uuid::now_v7()));
     let root = dir.join("interview");
     fs::create_dir_all(root.join("t2/items")).unwrap();
     let mut write = |path: &str, mut value: Value| {
         change(path, &mut value);
-        fs::write(root.join(path), value.to_string()).unwrap();
+        if !value.is_null() {
+            fs::write(root.join(path), value.to_string()).unwrap();
+        }
     };
     let clock = json!({"rapport":{"referencia":8,"tope":9},"t1":{"referencia":4,"tope":5},
         "t2":{"tope":21},"sesion":{"tope":40},"items_por_competencia":4});
@@ -108,6 +111,7 @@ fn fixture(mut change: impl FnMut(&str, &mut Value)) -> Result<Program, String> 
             "modelo":{"confianza":0.8,"dificultad_semilla":{"L1":-2.0,"L2":-1.0,"L3":0,"L4":0.7,"L5":1.5,"L6":2.5}}
         }),
     );
+    write("t2/examen.json", Value::Null);
     let result = Program::load(&dir, "interview", &HashSet::from(["mock.item"]));
     fs::remove_dir_all(dir).unwrap();
     result

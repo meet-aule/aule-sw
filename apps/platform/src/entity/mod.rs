@@ -15,6 +15,7 @@ pub mod consent_record;
 pub mod correction;
 pub mod device;
 pub mod device_claim;
+pub mod exam;
 pub mod family;
 pub mod family_access_day;
 pub mod family_limit_setting;
@@ -64,6 +65,7 @@ pub fn schema() -> sea_orm::SchemaBuilder {
         .register(skill::Entity)
         .register(item_difficulty::Entity)
         .register(attempt::Entity)
+        .register(exam::Entity)
         .register(correction::Entity)
         .register(consent_record::Entity)
         .register(session::Entity)

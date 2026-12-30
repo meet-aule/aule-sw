@@ -41,6 +41,13 @@ pub fn router(state: AppState) -> Router {
             "/v1/children/{child_id}/family_words",
             get(families::get_family_words).put(families::set_family_words),
         )
+        .route(
+            "/v1/children/{child_id}/exam",
+            get(engine::first::sheets::latest).post(engine::first::sheets::start),
+        )
+        .route("/v1/exams/{exam_id}/answers/{question}", put(engine::first::sheets::answer))
+        .route("/v1/exams/{exam_id}/questions/{question}/audio", get(engine::first::sheets::recording))
+        .route("/v1/exams/{exam_id}/finish", post(engine::first::sheets::finish))
         .route("/v1/children/{child_id}/skills", get(child_skills))
         .route("/v1/children/{child_id}/attempts", post(record_attempts))
         .route("/v1/children/{child_id}/corrections", post(record_correction))

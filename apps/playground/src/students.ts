@@ -6,6 +6,7 @@ import { LANGUAGES, type Settings } from "./config.ts";
 import { PlatformError, platform, type Session, type SessionSpeech } from "./session.ts";
 
 import { rememberedSketch } from "./student-sketch.ts";
+import { standingOf } from "./exam.ts";
 import { localeOf } from "../web/src/i18n.ts";
 import {
   STATISTICS_POLICY, type StatisticsChoice,
@@ -203,7 +204,7 @@ type Child = {
 };
 type Consent = { voice?: unknown; memory?: unknown; transcripts?: unknown };
 
-function studentOf(child: Child, consent: Consent, relationship: unknown, firstMeeting?: unknown, told?: unknown, freeDiagnosis?: unknown): Student {
+function studentOf(child: Child, consent: Consent, relationship: unknown, firstMeeting?: unknown, told?: unknown, freeDiagnosis?: unknown, exam?: unknown): Student {
   if (typeof child.id !== "string" || typeof child.nickname !== "string") {
     throw new PlatformError("the platform sent no student");
   }
@@ -231,6 +232,7 @@ function studentOf(child: Child, consent: Consent, relationship: unknown, firstM
     ...(told === true ? { told } : {}),
     // Both answers are kept: a profile that could not be read has neither, and is not one whose diagnosis is done.
     ...(typeof freeDiagnosis === "boolean" ? { freeDiagnosis } : {}),
+    ...standingOf(exam),
   };
 }
 
@@ -247,7 +249,7 @@ async function fetchChild(
   settings: Settings,
   token: string,
   id: string,
-): Promise<{ child: Child; consent: Consent; relationship: unknown; firstMeeting: unknown; told: unknown; freeDiagnosis: unknown }> {
+): Promise<{ child: Child; consent: Consent; relationship: unknown; firstMeeting: unknown; told: unknown; freeDiagnosis: unknown; exam: unknown }> {
   const answer = (await platform(settings, pathOf(id), undefined, token)) as {
     child?: Child;
     consent?: Consent;
@@ -255,6 +257,7 @@ async function fetchChild(
     first_session?: unknown;
     family_told?: unknown;
     free_diagnosis?: unknown;
+    exam?: unknown;
   };
   return {
     child: answer.child ?? {},
@@ -263,12 +266,13 @@ async function fetchChild(
     firstMeeting: answer.first_session,
     told: answer.family_told,
     freeDiagnosis: answer.free_diagnosis,
+    exam: answer.exam,
   };
 }
 
 export async function readStudent(settings: Settings, token: string, id: string): Promise<Student> {
   const kept = await fetchChild(settings, token, id);
-  return studentOf(kept.child, kept.consent, kept.relationship, kept.firstMeeting, kept.told, kept.freeDiagnosis);
+  return studentOf(kept.child, kept.consent, kept.relationship, kept.firstMeeting, kept.told, kept.freeDiagnosis, kept.exam);
 }
 
 // Only enrich the family list. Profile reads, edits and session startup never need the drawing.
@@ -593,6 +597,7 @@ export async function startSession(
   objective?: Objective,
   practicing = false,
   experiment?: Experiment,
+  examQuestion?: { exam: string; question: number },
 ): Promise<Session> {
   const body = {
     audience: "child",
@@ -602,8 +607,10 @@ export async function startSession(
     ...(objective ? { objective } : {}),
     // One of the team's scripts, in place of a lesson. The platform decides who may.
     ...(experiment ? { experiment } : {}),
+    // A question of their diagnosis to go over, in place of an objective.
+    ...(examQuestion ? { exam_question: examQuestion } : {}),
     // The engine selects its own exercise; the conversational tutor can use this sheet's question.
-    ...(settings.engine && !practicing && !experiment ? { engine: true } : {}),
+    ...(settings.engine && !practicing && !experiment && !examQuestion ? { engine: true } : {}),
   };
   return (await platform(settings, "/v1/sessions", body, token)) as Session;
 }

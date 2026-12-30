@@ -18,7 +18,7 @@ use time::Duration;
 use uuid::Uuid;
 
 use super::content::{Kind, for_age};
-use super::{Carried, Dialogue, Form, Phase, Program, Progress, Runner, Turn, dialogue, normalizar};
+use super::{Carried, Dialogue, Form, Phase, Program, Progress, Runner, Turn, dialogue, normalizar, sheets};
 use crate::auth::Session;
 use crate::entity::{child, session, session_engine_input as input, session_flag, session_turn};
 use crate::error::{ApiError, ApiResult};
@@ -94,11 +94,27 @@ pub(crate) async fn status(state: &AppState, child: &Child) -> ApiResult<Option<
         .one(&state.db)
         .await?;
     let Some(row) = first else { return Ok(Some("not_started")) };
-    Ok(Some(match restore(row.engine_start)?.phase {
+    let phase = restore(row.engine_start)?.phase;
+    // With only its challenges left, it is over: they are the exam's now.
+    if matches!(phase, Phase::Ready | Phase::T2) && sheets::on(state, child).await? {
+        return Ok(Some("finished"));
+    }
+    Ok(Some(match phase {
         Phase::Finished => "finished",
         Phase::Declined => "declined",
         _ => "in_progress",
     }))
+}
+
+/// Where the child's first meeting with challenges of its own stands, if they
+/// had one: not a meeting whose challenges are the exam on the screen.
+pub(super) async fn measured(state: &AppState, child_id: Uuid) -> ApiResult<Option<Phase>> {
+    let row = full_meetings(child_id)
+        .filter(Expr::cust("engine_start #>> '{first_session,assessment,form}' = 'A'"))
+        .filter(Expr::cust("coalesce(engine_start #>> '{first_session,exam}', 'false') = 'false'"))
+        .one(&state.db)
+        .await?;
+    Ok(row.map(|row| restore(row.engine_start)).transpose()?.map(|progress| progress.phase))
 }
 
 /// Whether the child's first meeting (`status`) finished in this session.
@@ -113,12 +129,13 @@ pub(crate) async fn finished_in(
         .one(db)
         .await?;
     let Some(row) = row else { return Ok(false) };
-    Ok(restore(row.engine_start)?.phase == Phase::Finished)
+    let progress = restore(row.engine_start)?;
+    Ok(progress.phase == Phase::Finished && !progress.exam)
 }
 
 /// How long after the first measurement the second one may be offered: soon
 /// enough to fall inside a month of lessons.
-const SECOND_READING_DAYS: i64 = 21;
+pub(super) const SECOND_READING_DAYS: i64 = 21;
 
 /// Called under the child lock, before the session is inserted. Only the
 /// first meeting takes precedence over an objective. A later measurement
@@ -138,7 +155,13 @@ pub(crate) async fn pick(
     let now = when::now();
     let local = now + Duration::minutes(i64::from(state.config.timezone_offset_minutes));
     let day = u16::from(u8::from(local.month())) * 100 + u16::from(local.day());
-    let new = |form| Progress::new(program, grade, child.age(now), day, form);
+    // With the exam on the screen the meeting asks no challenges, and it is
+    // not what is free without a plan.
+    let exam = sheets::on(state, child).await?;
+    if exam && diagnosis_only {
+        return Ok(None);
+    }
+    let new = |form| Progress { exam, ..Progress::new(program, grade, child.age(now), day, form) };
     let requested = crate::entity::child::Entity::find_by_id(child.id)
         .select_only()
         .column(crate::entity::child::Column::RapportRequest)
@@ -165,6 +188,14 @@ pub(crate) async fn pick(
         let mut progress = restore(row.engine_start)?;
         if row.ended_at.is_none() || progress.phase == Phase::Declined {
             return Ok(None);
+        }
+        if exam {
+            // What is left of an earlier meeting is its interviews: its
+            // challenges, and the second measurement, are the exam's.
+            if !matches!(progress.phase, Phase::Rapport | Phase::T1) {
+                return Ok(None);
+            }
+            progress.exam = true;
         }
         if progress.phase == Phase::Finished {
             if progress.assessment.form != Form::A
@@ -219,6 +250,10 @@ pub(crate) async fn pick(
 
 /// Only the grade, form and provisional levels go to the learner profile.
 pub(crate) async fn levels(db: &impl ConnectionTrait, child_id: Uuid) -> ApiResult<Option<Value>> {
+    // A finished exam is the later and the longer measurement.
+    if let Some(bands) = sheets::bands(db, child_id).await? {
+        return Ok(Some(bands));
+    }
     // Opening a follow-up, or declining it, cannot erase the first
     // measurement. Preserve the baseline when there is a second reading.
     let scored = meetings(child_id)

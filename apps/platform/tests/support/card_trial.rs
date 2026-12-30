@@ -87,7 +87,7 @@ async fn told(app: &App, guardian: &str) -> Value {
 }
 
 /// The family opens a session for its child, asking for `more` than that.
-async fn open(app: &App, guardian: &str, child: &str, more: Value) -> (StatusCode, Value) {
+pub(super) async fn open(app: &App, guardian: &str, child: &str, more: Value) -> (StatusCode, Value) {
     let mut body = json!({ "child_id": child, "audience": "child" });
     body.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
     app.call(Method::POST, "/v1/sessions", Some(guardian), Some(body)).await
@@ -99,7 +99,7 @@ fn lesson() -> Value {
 }
 
 /// Why the session was refused.
-fn refusal((status, answer): (StatusCode, Value)) -> String {
+pub(super) fn refusal((status, answer): (StatusCode, Value)) -> String {
     assert_eq!(
         (status, &answer["error"]["code"]),
         (StatusCode::PAYMENT_REQUIRED, &json!("plan_limit")),

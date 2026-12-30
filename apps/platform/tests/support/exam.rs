@@ -1,0 +1,386 @@
+//! The diagnosis as an exam on the screen: its sheet, its marking, what it
+//! says, and what it leaves of the first meeting and of what is free.
+
+use super::card_trial::{asked_for_a_card, open, refusal};
+use super::first_session::{finish as finish_meeting, first_status, fixture, lines, offer, start};
+use super::*;
+
+fn named(name: &str) -> Value {
+    json!({ "es": name, "en": name })
+}
+
+/// The invented package with an exam: three core questions and two others of
+/// each area, all with options but the last, which is typed.
+fn with_exam(path: &str, doc: &mut Value) {
+    if path == "t2/examen.json" {
+        let level = |id: &str, from: usize| json!({ "id": id, "desde": from, "nombre": named(id), "dice": named(&format!("says {id}")) });
+        *doc = json!({
+            "formato": "aule.examen/1", "version": "test", "idioma": "es", "estado": "test",
+            "areas": { "red": named("Red"), "blue": named("Blue"), "green": named("Green"), "pink": named("Pink") },
+            "niveles": [level("previo", 0), level("inicio", 6), level("proceso", 11), level("satisfactorio", 16)],
+        });
+    }
+    if path == "programa.json" {
+        doc["sin_retos"] =
+            json!({ "encuadre": lines("Only a talk"), "a_despedida": lines("bye without challenges") });
+        for language in ["es", "en"] {
+            doc["resumen"][language]["conversacion"] = json!("A talk");
+        }
+    }
+    if path == "t1.json" {
+        // A required question about the challenges, asked before the others, and
+        // an answer whose usual line names them.
+        doc["casillas"].as_array_mut().unwrap().push(json!({
+            "id": "first_challenge", "tipo": "opcion", "requerida": true,
+            "valores": [{ "id": "red", "dice": "red", "significa": "Red", "palabras": ["rojo"] }]
+        }));
+        doc["nodos"].as_array_mut().unwrap().push(json!({
+            "id": "first_challenge", "llena": "first_challenge", "prioridad": 0, "retos": true,
+            "cuando": { "casilla": "first_challenge", "estado": "desconocida" },
+            "pregunta": lines("Which challenge first?")
+        }));
+        doc["casillas"][0]["valores"][1]["eco"] = lines("Mica, and then the challenges");
+        doc["casillas"][0]["valores"][1]["sin_retos"] = lines("Mica, just that");
+    }
+    if !path.starts_with("t2/items/") {
+        return;
+    }
+    for item in doc["items"].as_array_mut().unwrap() {
+        let id = item["id"].as_str().unwrap().to_string();
+        match id.split('-').nth(3).unwrap() {
+            "0" | "1" | "2" | "4" => {
+                item["examen"] = json!({ "alternativas": [
+                    { "texto": "7", "error": "Counts one less." }, { "texto": "8", "correcta": true },
+                    { "texto": "9", "error": "Counts one more." },
+                ] });
+            }
+            "5" => {
+                item["examen"] = json!({ "escribe": true, "unidad": "cm", "pregunta": format!("Type {id}") })
+            }
+            _ => {}
+        }
+    }
+}
+
+async fn exam_app(pool: PgPool, who: ExamFor) -> (App, String, String) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let mut app = app(pool);
+    Arc::make_mut(&mut app.state.config).exam = who;
+    offer(&mut app, with_exam);
+    app.admin(
+        Method::PUT,
+        "/v1/skills",
+        Some(json!({ "skills": [{ "id": "mock.item", "subject": "matematica", "name": "Mock skill" }] })),
+    )
+    .await;
+    let child = app.child().await;
+    app.consent(&child, "voice", true).await;
+    let ana = app.sign_in("ana@example.org", "Ana").await;
+    (app, child, ana)
+}
+
+async fn begin(app: &App, guardian: &str, child: &str) -> (StatusCode, Value) {
+    app.call(Method::POST, &format!("/v1/children/{child}/exam"), Some(guardian), None).await
+}
+
+async fn reply(app: &App, guardian: &str, exam: &Value, n: usize, answer: Value) -> StatusCode {
+    let path = format!("/v1/exams/{}/answers/{n}", exam["id"].as_str().unwrap());
+    app.call(Method::PUT, &path, Some(guardian), Some(answer)).await.0
+}
+
+async fn hand_in(app: &App, guardian: &str, exam: &Value) -> (StatusCode, Value) {
+    let path = format!("/v1/exams/{}/finish", exam["id"].as_str().unwrap());
+    app.call(Method::POST, &path, Some(guardian), None).await
+}
+
+/// Answers the whole sheet: right but for `wrong`, and not knowing `unknown`.
+async fn fill(app: &App, guardian: &str, exam: &Value, wrong: &[usize], unknown: &[usize]) {
+    for question in exam["questions"].as_array().unwrap() {
+        let n = question["n"].as_u64().unwrap() as usize;
+        let typed = question["options"].as_array().unwrap().is_empty();
+        let answer = match (unknown.contains(&n), wrong.contains(&n), typed) {
+            (true, ..) => json!({}),
+            (_, true, true) => json!({ "typed": "5" }),
+            (_, false, true) => json!({ "typed": "8" }),
+            (_, true, false) => json!({ "choice": 0 }),
+            (_, false, false) => json!({ "choice": 1 }),
+        };
+        assert_eq!(reply(app, guardian, exam, n, answer).await, StatusCode::NO_CONTENT, "{n}");
+    }
+}
+
+async fn standing(app: &App, child: &str) -> Value {
+    app.admin(Method::GET, &format!("/v1/children/{child}"), None).await.1["exam"].clone()
+}
+
+#[test]
+fn a_package_whose_exam_cannot_be_put_or_marked_does_not_load() {
+    let program = fixture(with_exam).unwrap();
+    // Twenty questions a sheet, for eleven grades and two forms.
+    assert_eq!(program.exam_questions(), Some(20 * 11 * 2));
+    assert_eq!(program.check_routes().unwrap(), 11 * 3 * 2 * 3 + 9);
+    assert_eq!(fixture(|_, _| {}).unwrap().exam_questions(), None);
+
+    for (file, field, bad) in [
+        ("t2/examen.json", "/formato", json!("aule.examen/9")),
+        ("t2/examen.json", "/niveles/2/desde", json!(6)),
+        ("t2/examen.json", "/niveles/0/desde", json!(1)),
+        ("t2/examen.json", "/niveles/3/id", json!("excelente")),
+        ("t2/examen.json", "/areas/red", json!({ "es": "", "en": "Red" })),
+        ("programa.json", "/sin_retos/encuadre", json!({ "6_8": ["only for some"] })),
+        ("programa.json", "/sin_retos", json!({ "no_such_line": lines("never said") })),
+        // The first item of the grade, with options.
+        ("t2/items/p4.json", "/items/0/examen/alternativas/0", json!({ "texto": "8" })),
+        ("t2/items/p4.json", "/items/0/examen/alternativas/0", json!({ "texto": "7" })),
+        ("t2/items/p4.json", "/items/0/examen/alternativas/0", json!({ "texto": "7", "correcta": true })),
+        ("t2/items/p4.json", "/items/0/examen", json!({})),
+        ("t2/items/p4.json", "/items/0/examen", json!({ "escribe": true, "pregunta": "{mascota}?" })),
+        // A sheet one question short.
+        ("t2/items/p4.json", "/items/0/examen", Value::Null),
+    ] {
+        let broken = fixture(|path, doc| {
+            with_exam(path, doc);
+            if path == file {
+                *doc.pointer_mut(field).unwrap() = bad.clone();
+            }
+        });
+        assert!(broken.is_err(), "{file} {field} {bad}");
+    }
+    // A drawing is only looked at, and a typed answer is one that can be read.
+    for (key, bad) in [
+        ("examen", json!({ "escribe": true, "figura": { "kind": "number_line", "respond": {} } })),
+        ("examen", json!({ "escribe": true, "figura": { "kind": "embed" } })),
+        ("respuesta", json!("a rhombus")),
+    ] {
+        let broken = fixture(|path, doc| {
+            with_exam(path, doc);
+            if path == "t2/items/p4.json" {
+                let items = doc["items"].as_array_mut().unwrap();
+                let item = items.iter_mut().find(|item| item["examen"]["escribe"] == true).unwrap();
+                item[key] = bad.clone();
+            }
+        });
+        assert!(broken.is_err(), "{key} {bad}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_sheet_is_answered_left_taken_up_and_handed_in_once(pool: PgPool) {
+    let (app, child, ana) = exam_app(pool, ExamFor::Everyone).await;
+    assert_eq!(
+        standing(&app, &child).await,
+        json!({ "status": "not_started", "due": true, "again": false, "result": false })
+    );
+    let (status, exam) = begin(&app, &ana, &child).await;
+    assert_eq!(status, StatusCode::CREATED, "{exam}");
+    let questions = exam["questions"].as_array().unwrap();
+    assert_eq!((questions.len(), &exam["total"], &exam["grade"]), (20, &json!(20), &json!("P4")));
+    // The areas take turns, the grade's core first and the typed ones last.
+    assert_eq!(questions[0]["text"], "A P4 red nucleo 0?");
+    assert_eq!(questions[1]["text"], "A P4 blue nucleo 0?");
+    assert_eq!(questions[12]["text"], "A P4 red completo 4?");
+    assert_eq!((&questions[16]["options"], &questions[16]["unit"]), (&json!([]), &json!("cm")));
+    assert_eq!((&questions[16]["keys"], &questions[0]["keys"]), (&json!("decimal"), &json!(null)));
+    assert_eq!((&questions[0]["options"], &questions[0]["audio"]), (&json!(["7", "8", "9"]), &json!(false)));
+    // Nothing on the sheet says which one is right, or why the others are not.
+    for told in ["\"right\"", "\"answer\"", "mistake", "Counts one", "skill", "mock.item", "\"band\""] {
+        assert!(!exam.to_string().contains(told), "{told}: {exam}");
+    }
+
+    // An answer that cannot be read is not kept.
+    for (n, bad) in [
+        (1, json!({ "choice": 3 })),
+        (1, json!({ "typed": "8" })),
+        (1, json!({ "choice": 1, "typed": "8" })),
+        (17, json!({ "choice": 0 })),
+        (17, json!({ "typed": "what?" })),
+        (17, json!({ "typed": " " })),
+    ] {
+        assert_eq!(reply(&app, &ana, &exam, n, bad.clone()).await, StatusCode::BAD_REQUEST, "{n} {bad}");
+    }
+    assert_eq!(reply(&app, &ana, &exam, 21, json!({})).await, StatusCode::NOT_FOUND);
+    assert_eq!(reply(&app, &ana, &exam, 0, json!({})).await, StatusCode::NOT_FOUND);
+
+    // Left halfway, it is the same sheet with its answers, the last one of each.
+    assert_eq!(reply(&app, &ana, &exam, 1, json!({ "choice": 0 })).await, StatusCode::NO_CONTENT);
+    assert_eq!(reply(&app, &ana, &exam, 1, json!({ "choice": 1 })).await, StatusCode::NO_CONTENT);
+    assert_eq!(reply(&app, &ana, &exam, 2, json!({})).await, StatusCode::NO_CONTENT);
+    let (status, taken_up) = begin(&app, &ana, &child).await;
+    assert_eq!((status, &taken_up["id"]), (StatusCode::OK, &exam["id"]));
+    assert_eq!(taken_up["answers"], json!({ "1": { "choice": 1 }, "2": {} }));
+    assert_eq!(standing(&app, &child).await["status"], "in_progress");
+    assert_eq!(hand_in(&app, &ana, &exam).await.0, StatusCode::CONFLICT);
+    assert_eq!(app.count("select count(*) from attempts").await, 0);
+
+    // Blue is the weakest: one wrong, two not known. Red has one wrong.
+    fill(&app, &ana, &exam, &[6, 17], &[2, 10]).await;
+    let (status, result) = hand_in(&app, &ana, &exam).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(
+        (&result["status"], &result["right"], &result["total"]),
+        (&json!("finished"), &json!(16), &json!(20))
+    );
+    assert_eq!(
+        result["level"],
+        json!({ "id": "satisfactorio", "position": 3, "says": named("says satisfactorio") })
+    );
+    assert_eq!(result["levels"].as_array().unwrap().len(), 4);
+    assert_eq!(result["areas"][0], json!({ "id": "red", "name": named("Red"), "right": 4, "total": 5 }));
+    assert_eq!(result["areas"][1]["right"], 2);
+    // What was not known teaches less about how they think than what was missed.
+    assert_eq!((&result["reinforce"], &result["review"]), (&json!(["Mock skill"]), &json!(6)));
+    assert_eq!(result["before"], Value::Null);
+    // The questions not known are no evidence, and handing it in again adds none.
+    assert_eq!(hand_in(&app, &ana, &exam).await, (StatusCode::OK, result.clone()));
+    assert_eq!(
+        app.count("select count(*) from attempts where source = 'engine' and session_id is null").await,
+        18
+    );
+    assert_eq!(app.count("select count(*) from attempts where choice").await, 14);
+    assert_eq!(app.count("select count(*) from attempts where not correct").await, 2);
+    assert_eq!(reply(&app, &ana, &exam, 1, json!({})).await, StatusCode::CONFLICT);
+    let (_, latest) = app.call(Method::GET, &format!("/v1/children/{child}/exam"), Some(&ana), None).await;
+    assert_eq!(latest, json!({ "open": null, "finished": result }));
+
+    // The other form waits until a month of lessons is nearly over.
+    assert_eq!(begin(&app, &ana, &child).await.0, StatusCode::CONFLICT);
+    sqlx::query("update exams set started_at = started_at - interval '22 days', finished_at = finished_at - interval '22 days'")
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        standing(&app, &child).await,
+        json!({ "status": "finished", "due": false, "again": true, "result": true })
+    );
+    let (status, second) = begin(&app, &ana, &child).await;
+    assert_eq!(
+        (status, &second["questions"][0]["text"]),
+        (StatusCode::CREATED, &json!("B P4 red nucleo 0?"))
+    );
+    fill(&app, &ana, &second, &[], &[]).await;
+    let (_, better) = hand_in(&app, &ana, &second).await;
+    assert_eq!((&better["right"], &better["review"]), (&json!(20), &Value::Null));
+    assert_eq!(better["before"], json!({ "right": 16, "total": 20, "level": named("satisfactorio") }));
+
+    // What was learned of the child goes with its exams.
+    let forget = Some(json!({ "forget": true }));
+    let (status, answer) =
+        app.call(Method::POST, &format!("/v1/children/{child}/rapport"), Some(&ana), forget).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+    assert_eq!(app.count("select count(*) from exams").await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_sheet_is_the_familys_own(pool: PgPool) {
+    let (app, child, ana) = exam_app(pool, ExamFor::Everyone).await;
+    let (_, exam) = begin(&app, &ana, &child).await;
+    let luis = app.sign_in("luis@example.org", "Luis").await;
+    assert_eq!(begin(&app, &luis, &child).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(reply(&app, &luis, &exam, 1, json!({ "choice": 1 })).await, StatusCode::NOT_FOUND);
+    assert_eq!(hand_in(&app, &luis, &exam).await.0, StatusCode::NOT_FOUND);
+    let id = exam["id"].as_str().unwrap();
+    for path in [format!("/v1/children/{child}/exam"), format!("/v1/exams/{id}/questions/1/audio")] {
+        assert_eq!(app.call(Method::GET, &path, Some(&luis), None).await.0, StatusCode::NOT_FOUND, "{path}");
+    }
+    // Not recorded in this package.
+    let path = format!("/v1/exams/{id}/questions/1/audio");
+    assert_eq!(app.call(Method::GET, &path, Some(&ana), None).await.0, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_team_can_have_the_exam_before_the_families(pool: PgPool) {
+    let (mut app, child, ana) = exam_app(pool, ExamFor::Team).await;
+    assert_eq!(standing(&app, &child).await, Value::Null);
+    assert_eq!(begin(&app, &ana, &child).await.0, StatusCode::SERVICE_UNAVAILABLE);
+    Arc::make_mut(&mut app.state.config).admin_emails = vec!["ana@example.org".into()];
+    app.router = http::router(app.state.clone());
+    assert_eq!(standing(&app, &child).await["due"], true);
+    assert_eq!(begin(&app, &ana, &child).await.0, StatusCode::CREATED);
+}
+
+#[sqlx::test(migrations = false)]
+async fn beside_the_exam_the_first_meeting_is_a_conversation(pool: PgPool) {
+    let (app, child, ana) = exam_app(pool, ExamFor::Everyone).await;
+    let (pupil, opening) = start(&app, &child).await;
+    // Its frame is the one of a meeting without challenges.
+    assert!(
+        opening.to_string().contains("Only a talk") && !opening.to_string().contains("Intro"),
+        "{opening}"
+    );
+    // The last answer closes it, where the challenges are offered without the exam.
+    assert_ne!(pupil.says(json!({ "said": "mica" })).await["closed"], true);
+    let bye = pupil.says(json!({ "said": "mica" })).await;
+    assert_eq!(bye["closed"], true, "{bye}");
+    assert!(bye.to_string().contains("bye without challenges"), "{bye}");
+    assert!(
+        bye.to_string().contains("Mica, just that") && !bye.to_string().contains("then the challenges"),
+        "{bye}"
+    );
+    finish_meeting(&pupil).await;
+    assert_eq!(first_status(&app, &child).await, "finished");
+    sqlx::query("update sessions set started_at = started_at - interval '20 minutes'")
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    // However long it was, the diagnosis is still to do, and it is the exam.
+    let page = app.admin(Method::GET, &format!("/v1/children/{child}"), None).await.1;
+    assert_eq!((&page["free_diagnosis"], &page["exam"]["due"]), (&json!(true), &json!(true)), "{page}");
+    let (_, exam) = begin(&app, &ana, &child).await;
+    fill(&app, &ana, &exam, &[1], &[]).await;
+    assert_eq!(hand_in(&app, &ana, &exam).await.1["right"], 19);
+    assert_eq!(standing(&app, &child).await["due"], false);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_question_of_the_exam_is_gone_over_with_the_tutor(pool: PgPool) {
+    let (app, child, ana) = exam_app(pool, ExamFor::Everyone).await;
+    let (_, exam) = begin(&app, &ana, &child).await;
+    let asked = |n: usize| json!({ "exam_question": { "exam": exam["id"], "question": n } });
+    // Not before it is handed in: the tutor is told the answer.
+    assert_eq!(open(&app, &ana, &child, asked(2)).await.0, StatusCode::CONFLICT);
+    fill(&app, &ana, &exam, &[2], &[]).await;
+    hand_in(&app, &ana, &exam).await;
+    let mut both = asked(2);
+    both["objective"] = json!({ "kind": "homework", "subject": "matematica" });
+    assert_eq!(open(&app, &ana, &child, both).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(open(&app, &ana, &child, asked(21)).await.0, StatusCode::NOT_FOUND);
+
+    let (status, session) = open(&app, &ana, &child, asked(2)).await;
+    assert_eq!(status, StatusCode::CREATED, "{session}");
+    assert_ne!(app.dispatched(&session)["first_session"], true);
+    let token = agent_token(&app, &session);
+    let (status, opening) = app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK, "{opening}");
+    let told = opening["instructions"].as_str().unwrap();
+    for part in
+        ["A P4 blue nucleo 0?", "7; 8; 9", "They answered \"7\"", "\"8\": never say it", "Counts one less."]
+    {
+        assert!(told.contains(part), "{part}: {told}");
+    }
+}
+
+/// While only the diagnosis is free, that is the exam and the session that
+/// goes over it: no lesson before, beside or after them.
+#[sqlx::test(migrations = false)]
+async fn the_free_diagnosis_is_the_exam_and_one_session_about_it(pool: PgPool) {
+    let (app, child, ana) = exam_app(pool, ExamFor::Everyone).await;
+    asked_for_a_card(&app, 7, "10 days").await;
+    assert_eq!(refusal(open(&app, &ana, &child, json!({})).await), "card_needed");
+    let (_, exam) = begin(&app, &ana, &child).await;
+    fill(&app, &ana, &exam, &[2, 3], &[]).await;
+    hand_in(&app, &ana, &exam).await;
+    let asked = |n: usize| json!({ "exam_question": { "exam": exam["id"], "question": n } });
+    assert_eq!(refusal(open(&app, &ana, &child, json!({})).await), "card_needed");
+    let (status, session) = open(&app, &ana, &child, asked(2)).await;
+    assert_eq!(status, StatusCode::CREATED, "{session}");
+    // Long enough to count, it was the free one.
+    sqlx::query(
+        "update sessions set status = 'ended', started_at = now() - interval '15 minutes', ended_at = now()",
+    )
+    .execute(&app.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(refusal(open(&app, &ana, &child, asked(3)).await), "card_needed");
+    let page = app.admin(Method::GET, &format!("/v1/children/{child}"), None).await.1;
+    assert_eq!(page["free_diagnosis"], false);
+}

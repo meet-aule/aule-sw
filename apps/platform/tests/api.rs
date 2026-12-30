@@ -11,6 +11,8 @@ mod authenticator;
 mod billing_cases;
 #[path = "support/card_trial.rs"]
 mod card_trial;
+#[path = "support/exam.rs"]
+mod exam;
 #[path = "support/family_words.rs"]
 mod family_words;
 #[path = "support/first_hour.rs"]
@@ -46,7 +48,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use async_trait::async_trait;
-use aule_platform::config::{AdminPasskeys, Config, EventsWebhook, LiveKit, TrialAgent};
+use aule_platform::config::{AdminPasskeys, Config, EventsWebhook, ExamFor, LiveKit, TrialAgent};
 use aule_platform::google::{Identity, IdentityError, IdentityProvider};
 use aule_platform::livekit::{DispatchKey, NewRoom, RoomError, Rooms};
 use aule_platform::llm::{Llm, LlmError, Request as LlmRequest};
@@ -336,6 +338,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         agent_max_minutes: None,
         first_hour_minutes: None,
         first_session: false,
+        exam: ExamFor::Nobody,
         skill_practice: false,
         break_every_minutes: 30,
         transcript_hours: 24,

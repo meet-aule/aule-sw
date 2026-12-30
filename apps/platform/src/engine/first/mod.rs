@@ -6,9 +6,12 @@ mod assessment;
 mod check;
 mod content;
 mod dialogue;
+mod exam;
+pub(crate) mod sheets;
 mod store;
 
 pub use content::Program;
+pub(crate) use sheets::{diagnosis, is_review, review_notes, review_objective};
 pub(crate) use store::{
     Worker, care, conclude, finished_in, forget_kept, levels, open, pick, said, status, step,
 };
@@ -45,6 +48,10 @@ struct Progress {
     phase: Phase,
     #[serde(default)]
     rapport_request: Option<Uuid>,
+    /// The challenges are the exam on the screen (`exam`), not this meeting's:
+    /// it is its two interviews and the goodbye.
+    #[serde(default)]
+    exam: bool,
     assessment: Assessment,
     /// The student asked to keep nothing (`olvidar`): it holds for the rest
     /// of the meeting, in a later room too, and no memory is kept.
@@ -81,6 +88,7 @@ impl Progress {
             period: period.into(),
             phase: if form == Form::A { Phase::Rapport } else { Phase::Ready },
             rapport_request: None,
+            exam: false,
             assessment: Assessment::new(form, &program.test),
             forget: false,
             resumed: None,
@@ -92,6 +100,9 @@ impl Progress {
         let common = &program.common;
         let labels = common.resumen.get(language).unwrap_or(&common.resumen["es"]);
         let start = if self.assessment.form == Form::A { &labels.inicio } else { &labels.seguimiento };
+        if self.exam {
+            return labels.conversacion.as_ref().unwrap_or(start).clone();
+        }
         // A meeting that closed before any challenge was answered has no
         // result to speak of: the family is told so, where the program has the words.
         if self.assessment.evidence.is_empty()
@@ -407,6 +418,18 @@ impl<'a> Runner<'a> {
         out.closed = true;
     }
 
+    /// The program's line of this name for a meeting without challenges, when
+    /// this is one and the program has it; else its usual line.
+    fn told(&self, name: &str, usual: &'a Lines) -> &'a Lines {
+        let program = self.program;
+        program.common.sin_retos.get(name).filter(|_| self.progress.exam).unwrap_or(usual)
+    }
+
+    /// One of the program's situations, as this meeting says it.
+    fn situation(&self, name: &str) -> Option<&'a Lines> {
+        self.program.common.situaciones.get(name).map(|usual| self.told(name, usual))
+    }
+
     fn ready(&mut self, out: &mut Turn) {
         // A domain the student chose to start with only changes order.
         let first = self
@@ -456,9 +479,14 @@ impl<'a> Runner<'a> {
                 }
                 // Every first meeting has its rapport and its T1: how long
                 // each lasts depends on the student, never whether it happens.
-                out.lines.push(self.line(&self.program.common.puentes["rapport_a_t1"]));
+                out.lines
+                    .push(self.line(self.told("rapport_a_t1", &self.program.common.puentes["rapport_a_t1"])));
                 self.phase(Phase::T1);
                 preferred = None;
+            } else if self.progress.exam {
+                self.phase(Phase::Finished);
+                self.farewell(out);
+                return;
             } else {
                 self.ready(out);
             }
@@ -488,8 +516,9 @@ impl<'a> Runner<'a> {
     }
 
     fn farewell(&mut self, out: &mut Turn) {
-        out.lines.push(self.line(&self.program.common.puentes["a_despedida"]));
-        out.lines.push(self.line(&self.program.common.despedida));
+        let common = &self.program.common;
+        out.lines.push(self.line(self.told("a_despedida", &common.puentes["a_despedida"])));
+        out.lines.push(self.line(self.told("despedida", &common.despedida)));
         self.dialogue.closed = true;
         out.closed = true;
     }
@@ -561,7 +590,7 @@ impl<'a> Runner<'a> {
         } else if self.expired() {
             self.stop(&mut out, "fin_tiempo");
         } else if self.dialogue.revision > 0 {
-            out.lines.push(self.line(&common.situaciones["vuelve"]));
+            out.lines.push(self.line(self.told("vuelve", &common.situaciones["vuelve"])));
             if self.tree().is_some() && self.node().is_none() && !self.dialogue.paused {
                 self.next(&mut out, None);
             } else {
@@ -578,11 +607,11 @@ impl<'a> Runner<'a> {
                     .into_notice(),
                 );
             } else {
-                out.lines.push(self.line(&common.apertura));
+                out.lines.push(self.line(self.told("apertura", &common.apertura)));
                 // Who Aule is and what is kept: a standing notice, not conversation (`Line::notice`).
-                out.lines.push(self.line(&common.encuadre).into_notice());
+                out.lines.push(self.line(self.told("encuadre", &common.encuadre)).into_notice());
                 // What the student may say, apart from who Aule is: a notice too.
-                if let Some(lines) = common.situaciones.get("opciones") {
+                if let Some(lines) = self.situation("opciones") {
                     out.lines.push(self.line(lines).into_notice());
                 }
             }
@@ -597,7 +626,7 @@ impl<'a> Runner<'a> {
             // A room that takes up the meeting says it goes on where the last
             // one stopped, then asks the next question of that phase.
             if self.progress.resumed.is_some()
-                && let Some(lines) = common.situaciones.get("retoma")
+                && let Some(lines) = self.situation("retoma")
             {
                 out.lines.push(self.line(lines));
             }
@@ -1034,7 +1063,7 @@ impl<'a> Runner<'a> {
                 self.dialogue.pause_asks = 0;
                 out.lines.extend(self.question());
             } else if let Some(reply) = to_tutor {
-                out.lines.push(self.line(&reply.decir));
+                out.lines.push(self.line(reply.says(self.progress.exam)));
                 if common.agrees_plainly(raw, &text) || common.goes_on(&text) {
                     // "Sí quiero, ¿y si me sale mal no pasa nada?": answered,
                     // and its yes goes on.
@@ -1085,10 +1114,10 @@ impl<'a> Runner<'a> {
             self.dialogue.hurries = self.dialogue.hurries.saturating_add(1);
             if self.dialogue.hurries > 1 && self.progress.phase == Phase::Rapport {
                 // Asked again, the rapport is over.
-                out.lines.push(self.line(&common.puentes["rapport_a_t1"]));
+                out.lines.push(self.line(self.told("rapport_a_t1", &common.puentes["rapport_a_t1"])));
                 self.phase(Phase::T1);
             } else {
-                out.lines.push(self.line(&common.situaciones["empezar_ya"]));
+                out.lines.push(self.line(self.told("empezar_ya", &common.situaciones["empezar_ya"])));
                 // What the answer tells besides its hurry is still its
                 // answer ("me quedo con el mar, ¿y cuándo empezamos?").
                 let told = dialogue::statement(raw);
@@ -1111,7 +1140,7 @@ impl<'a> Runner<'a> {
                     out.lines.extend(self.question());
                 }
             } else if let Some(reply) = to_tutor {
-                out.lines.push(self.line(&reply.decir));
+                out.lines.push(self.line(reply.says(self.progress.exam)));
                 out.lines.extend(self.question());
             } else if let Some(key @ ("por_que" | "tarea_propia" | "repite")) = intent {
                 // The choice to stop is offered for whys once in a meeting.
@@ -1123,7 +1152,7 @@ impl<'a> Runner<'a> {
                     self.dialogue.pause_asks = 0;
                 } else {
                     self.dialogue.remember_signal(&text, key);
-                    out.lines.push(self.line(&common.situaciones[key]));
+                    out.lines.push(self.line(self.told(key, &common.situaciones[key])));
                 }
                 out.lines.extend(self.question());
             } else {
@@ -1175,14 +1204,14 @@ impl<'a> Runner<'a> {
             let replied = reply.is_some();
             if let Some(reply) = reply {
                 self.dialogue.small_talk |= reply.una_vez;
-                out.lines.push(self.line(&reply.decir));
+                out.lines.push(self.line(reply.says(self.progress.exam)));
             }
             match intent {
                 None => self.after_story(&mut out, &screened, replied),
                 Some(key) => {
                     self.no_bridge("intent");
                     let lines = match key {
-                        "por_que" | "tarea_propia" => common.situaciones.get(key),
+                        "por_que" | "tarea_propia" => self.situation(key),
                         "cuanto_falta" => {
                             out.lines.extend(self.how_long());
                             None
@@ -1270,8 +1299,8 @@ impl<'a> Runner<'a> {
             // A question it asks gets a line when it is about the tutor or
             // why; a curious one waits for no line: the answer is heard.
             let before = match (to_tutor, intent) {
-                (Some(reply), _) => Some(&reply.decir),
-                (None, Some(key @ ("por_que" | "tarea_propia"))) => common.situaciones.get(key),
+                (Some(reply), _) => Some(reply.says(self.progress.exam)),
+                (None, Some(key @ ("por_que" | "tarea_propia"))) => self.situation(key),
                 _ => None,
             };
             if let Some(lines) = before {
@@ -1283,7 +1312,7 @@ impl<'a> Runner<'a> {
             return out;
         }
         if let Some(reply) = to_tutor {
-            out.lines.push(self.line(&reply.decir));
+            out.lines.push(self.line(reply.says(self.progress.exam)));
             if named {
                 // The pet's name told with a question back ("es Nemo, ¿y tú
                 // tienes mascota?") is the answer.
@@ -1329,7 +1358,7 @@ impl<'a> Runner<'a> {
                 }
                 self.dialogue.remember_signal(&text, "por_que");
                 let line = if self.dialogue.signal("por_ques") { "turno_libre" } else { "por_que" };
-                out.lines.push(self.line(&common.situaciones[line]));
+                out.lines.push(self.line(self.told(line, &common.situaciones[line])));
                 self.hear(&mut out, &told, followup);
             }
             Some("cuanto_falta") => {
@@ -1344,7 +1373,7 @@ impl<'a> Runner<'a> {
                 if self.progress.rapport_request.is_none() {
                     self.dialogue.short = true;
                 }
-                out.lines.push(self.line(&common.situaciones["tarea_propia"]));
+                out.lines.push(self.line(self.told("tarea_propia", &common.situaciones["tarea_propia"])));
                 self.again(&mut out);
             }
             // "No entendí la pregunta, ¿me repites?", "no entiendo… ¿ya
@@ -1439,7 +1468,7 @@ impl<'a> Runner<'a> {
             }
             _ => return None,
         };
-        self.program.common.situaciones.get(key).map(|lines| self.line(lines))
+        self.situation(key).map(|lines| self.line(lines))
     }
 
     /// The intent of an answer. Words to hurry that are an option of the
@@ -1508,7 +1537,8 @@ impl<'a> Runner<'a> {
         let (Some(tree), Some(node)) = (self.tree(), self.node()) else { return };
         let known = self.dialogue.slots.clone();
         self.dialogue.other_slots(tree, node, true, told, &self.program.common);
-        if let Some(lines) = self.dialogue.learned(tree, &known, &node.llena).and_then(|v| v.eco.as_ref()) {
+        let exam = self.progress.exam;
+        if let Some(lines) = self.dialogue.learned(tree, &known, &node.llena).and_then(|v| v.echo(exam)) {
             out.lines.push(self.line(lines));
         }
     }
@@ -1587,7 +1617,9 @@ impl<'a> Runner<'a> {
             self.resume(out, intent == Some("ya_dicho"));
         } else {
             match intent {
-                Some(key @ ("por_que" | "repite")) => out.lines.push(self.line(&common.situaciones[key])),
+                Some(key @ ("por_que" | "repite")) => {
+                    out.lines.push(self.line(self.told(key, &common.situaciones[key])));
+                }
                 Some("cuanto_falta") => out.lines.extend(self.how_long()),
                 Some("aclarar") => {
                     let lines = common.situaciones.get("aclarar").unwrap_or(&common.situaciones["repite"]);
@@ -1647,13 +1679,15 @@ impl<'a> Runner<'a> {
         self.near_family_care(raw).then(|| acuses.get("otro").unwrap_or(&acuses["neutro"]))
     }
 
-    /// Whether the program leaves a question of its own unasked: in the
-    /// rapport, one that comes near what the family asked to be careful with
-    /// and whose answer the meeting can do without.
+    /// Whether the program leaves a question of its own unasked: one about
+    /// the challenges of a meeting that has none, and in the rapport one that
+    /// comes near what the family asked to be careful with and whose answer
+    /// the meeting can do without.
     fn spares(&self, tree: &Tree, node: &Node) -> bool {
-        self.progress.phase == Phase::Rapport
-            && tree.slot(&node.llena).is_some_and(|slot| !slot.requerida)
-            && node.pregunta.values().flatten().any(|line| self.near_family_care(line))
+        node.retos && self.progress.exam
+            || self.progress.phase == Phase::Rapport
+                && tree.slot(&node.llena).is_some_and(|slot| !slot.requerida)
+                && node.pregunta.values().flatten().any(|line| self.near_family_care(line))
     }
 
     /// Whether the model may ask about what the student told: in the
@@ -1770,7 +1804,7 @@ impl<'a> Runner<'a> {
         let learned = self
             .dialogue
             .learned(tree, &known, besides)
-            .and_then(|v| v.eco.as_ref())
+            .and_then(|v| v.echo(self.progress.exam))
             .filter(|_| thanks.is_none());
         if learned.is_some() || !replied {
             let ack = match learned.or(thanks) {
@@ -1945,7 +1979,7 @@ impl<'a> Runner<'a> {
         let passing = self
             .dialogue
             .learned(tree, &known, &node.llena)
-            .and_then(|v| v.eco.as_ref())
+            .and_then(|v| v.echo(self.progress.exam))
             .filter(|_| !cheerless);
         if key == "no_claro" && story {
             // It answers nothing asked: the question waits for the story.
@@ -2021,7 +2055,7 @@ impl<'a> Runner<'a> {
                 self.dialogue.slots.entry(id.clone()).or_default();
             }
         }
-        let echo = slot.valores.iter().find(|v| v.id == key).and_then(|v| v.eco.as_ref());
+        let echo = slot.valores.iter().find(|v| v.id == key).and_then(|v| v.echo(self.progress.exam));
         // Where this turn says a stock acknowledgement, one that names
         // nothing of what the student told.
         let mut stock = None;

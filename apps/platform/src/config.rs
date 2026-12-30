@@ -7,6 +7,15 @@ use std::path::PathBuf;
 
 use webauthn_rs::prelude::Url;
 
+/// Whose children take the diagnosis as an exam on the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExamFor {
+    Nobody,
+    /// The families of Aule's team, to try it first.
+    Team,
+    Everyone,
+}
+
 #[derive(Clone, Debug)]
 pub struct Config {
     pub database_url: String,
@@ -30,6 +39,8 @@ pub struct Config {
     pub first_hour_minutes: Option<u32>,
     /// Run the package's first meeting and follow-up measurement.
     pub first_session: bool,
+    /// Who has the diagnosis as an exam on the screen (`engine::first::sheets`).
+    pub exam: ExamFor,
     /// Offer authored skill practice after onboarding.
     pub skill_practice: bool,
     /// Minutes of work after which a break is offered.
@@ -359,6 +370,15 @@ impl Config {
             _ => {
                 problems.push("AULE_FIRST_SESSION must be 1, 0 or left out".into());
                 false
+            }
+        };
+        let exam = match get("AULE_DIAGNOSTIC_EXAM") {
+            None | Some("0") => ExamFor::Nobody,
+            Some("team") => ExamFor::Team,
+            Some("1") => ExamFor::Everyone,
+            _ => {
+                problems.push("AULE_DIAGNOSTIC_EXAM must be 1, team, 0 or left out".into());
+                ExamFor::Nobody
             }
         };
         let jev_intent = match get("AULE_JEV_INTENT") {
@@ -757,6 +777,7 @@ impl Config {
             agent_max_minutes,
             first_hour_minutes,
             first_session,
+            exam,
             skill_practice,
             break_every_minutes,
             transcript_hours,
@@ -837,6 +858,18 @@ mod tests {
         env.insert("AULE_FIRST_SESSION".into(), "1".into());
         assert!(Config::from_map(&env).unwrap().first_session);
         env.insert("AULE_FIRST_SESSION".into(), "enable".into());
+        assert!(Config::from_map(&env).is_err());
+    }
+
+    #[test]
+    fn the_exam_is_off_by_default_and_can_be_the_teams_alone() {
+        let mut env = complete();
+        assert_eq!(Config::from_map(&env).unwrap().exam, ExamFor::Nobody);
+        for (value, who) in [("team", ExamFor::Team), ("1", ExamFor::Everyone), ("0", ExamFor::Nobody)] {
+            env.insert("AULE_DIAGNOSTIC_EXAM".into(), value.into());
+            assert_eq!(Config::from_map(&env).unwrap().exam, who);
+        }
+        env.insert("AULE_DIAGNOSTIC_EXAM".into(), "yes".into());
         assert!(Config::from_map(&env).is_err());
     }
 

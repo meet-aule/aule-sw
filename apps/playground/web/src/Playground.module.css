@@ -10,3 +10,4 @@
 @value boardPauseIcon, boardPlayIcon, farewellArt from "./screens/LiveSession/Notebook.module.css";
 @value toolIcon from "./screens/LiveSession/Whiteboard.module.css";
 @value petsTitle from "./screens/DeviceLobby/DeviceLobby.module.css";
+@value examFigure from "./screens/Exam/Exam.module.css";

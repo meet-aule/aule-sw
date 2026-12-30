@@ -66,6 +66,9 @@ export const SCREENS: Readonly<Record<string, Screen>> = {
   billing: { code: "", name: "Pagos", nodes: ["161:2101", "160:1392"], surface: "paper", auth: "in", progress: null, back: "home" },
   account: { code: "", name: "Cuenta", nodes: ["161:2101", "160:1392"], surface: "paper", auth: "in", progress: null, back: "home" },
   summaries: { code: "", name: "Resúmenes", nodes: ["161:2101", "161:2096"], surface: "paper", auth: "in", progress: null, back: "home", needs: "summaries" },
+  // The diagnosis as an exam on the screen, and what it says (D86).
+  exam: { code: "", name: "Diagnóstico", nodes: ["161:2101", "190:806", "160:1392"], surface: "paper", auth: "in", progress: null, back: "home", needs: "exam" },
+  "exam-result": { code: "", name: "Resultado", nodes: ["161:2101", "160:1392", "161:2096"], surface: "paper", auth: "in", progress: null, back: "home", needs: "exam-result" },
   editor: { code: "", name: "Configurar", nodes: ["161:2101", "160:1355", "160:1374", "160:1397", "160:1392", "161:2104"], surface: "paper", auth: "in", progress: null, back: "home", needs: "editing" },
   a04: { code: "SE00", name: "¿Qué hacemos hoy?", nodes: ["974:818", "1183:1825"], surface: "ink", auth: "in", progress: null, back: "home", needs: "student" },
   "a04-details": { code: "", name: "Detalles", nodes: ["974:818", "410:1394", "160:1392"], surface: "ink", auth: "in", progress: null, back: "a04", needs: "objective" },

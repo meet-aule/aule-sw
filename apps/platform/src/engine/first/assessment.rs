@@ -11,6 +11,7 @@ use time::OffsetDateTime;
 
 use super::super::{Line, choices, visuals};
 use super::content::{Common, Lines, Map, read};
+use super::exam::OnSheet;
 use crate::learning::{CheckedItem, NewAttempt, is_grade, is_slug};
 
 const LEVELS: [&str; 6] = ["L1", "L2", "L3", "L4", "L5", "L6"];
@@ -22,7 +23,7 @@ pub(super) struct Test {
     pub lineas: Map<Lines>,
     puntos_del_banco: Vec<String>,
     pub tabla_por_grado: Map<Map<String>>,
-    modelo: Model,
+    pub modelo: Model,
 }
 
 #[derive(Deserialize)]
@@ -33,7 +34,7 @@ pub(super) struct Domain {
 }
 
 #[derive(Deserialize)]
-struct Model {
+pub(super) struct Model {
     dificultad_semilla: Map<f64>,
     confianza: f64,
 }
@@ -47,23 +48,27 @@ struct Point {
 #[derive(Serialize, Deserialize)]
 pub(super) struct Item {
     pub id: String,
-    punto: String,
-    competencia: String,
-    tramo: String,
-    forma: Form,
+    pub punto: String,
+    pub competencia: String,
+    pub tramo: String,
+    pub forma: Form,
     paralelo_de: Option<String>,
-    habilidad: Option<String>,
+    pub habilidad: Option<String>,
     enunciado: String,
     neutro: Option<String>,
-    en_pantalla: Option<String>,
+    pub en_pantalla: Option<String>,
     pub respuesta: String,
     #[serde(default)]
-    opciones: Vec<String>,
+    pub opciones: Vec<String>,
     #[serde(default)]
     acepta: Vec<String>,
     #[serde(default)]
     lecturas: Vec<Vec<String>>,
     tiempo_s: u32,
+    /// How the exam puts the question. Left out of the item's revision
+    /// (`Observation::checked`): the conversation asks it as before.
+    #[serde(default, skip_serializing)]
+    pub examen: Option<OnSheet>,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq, Debug)]
@@ -149,10 +154,23 @@ impl Bank {
         }
         Ok(Self(items))
     }
+
+    pub fn items(&self) -> impl Iterator<Item = &Item> {
+        self.0.values()
+    }
 }
 
 impl Item {
-    fn pair_id(&self) -> &str {
+    /// The skill an answer is evidence of. A question without a catalog link
+    /// still has evidence: its separate namespace must never imply mastery of
+    /// a taught skill.
+    pub fn evidence_of(&self) -> String {
+        self.habilidad
+            .clone()
+            .unwrap_or_else(|| format!("t2.{}.{}", self.punto.to_lowercase(), self.competencia))
+    }
+
+    pub fn pair_id(&self) -> &str {
         self.paralelo_de.as_deref().unwrap_or(&self.id)
     }
 
@@ -198,7 +216,7 @@ impl Item {
             && visuals::statement(None, &self.display(None)).is_some()
     }
 
-    fn statement(&self, pet: Option<&str>) -> String {
+    pub fn statement(&self, pet: Option<&str>) -> String {
         match pet {
             Some(name) => self.enunciado.replace("{mascota}", name),
             None => self.neutro.as_ref().unwrap_or(&self.enunciado).clone(),
@@ -370,16 +388,10 @@ impl Assessment {
         self.seen.push(item.id.clone());
         let asked = self.level;
         if let Some(correct) = answer {
-            // A domain without a catalog link still has evidence. Its
-            // separate namespace must never imply mastery of a taught skill.
-            let skill = item
-                .habilidad
-                .clone()
-                .unwrap_or_else(|| format!("t2.{}.{}", item.punto.to_lowercase(), item.competencia));
             self.evidence.push(Observation {
                 item: item.id.clone(),
                 domain: item.competencia.clone(),
-                skill,
+                skill: item.evidence_of(),
                 level: asked,
                 correct,
                 at: now,
@@ -421,7 +433,14 @@ impl Model {
     /// Normal prior on the grade core, unit slope, chance floor only for
     /// choices. A conservative lower bound, never a population percentile.
     fn placement(&self, observations: &[&Observation]) -> Option<u8> {
-        if observations.len() < 3 {
+        let answers: Vec<_> = observations.iter().map(|o| (o.level, o.options, o.correct)).collect();
+        self.place(&answers)
+    }
+
+    /// The same, from each answer's band, how many options it had and whether
+    /// it was right.
+    pub fn place(&self, answers: &[(u8, usize, bool)]) -> Option<u8> {
+        if answers.len() < 3 {
             return None;
         }
         let mut above = [0.0; 6];
@@ -429,12 +448,12 @@ impl Model {
         for step in -40..=40 {
             let theta = f64::from(step) / 10.0;
             let mut mass = (-0.5 * theta * theta).exp();
-            for observation in observations {
-                let label = LEVELS.get(usize::from(observation.level.checked_sub(1)?))?;
+            for (level, options, correct) in answers {
+                let label = LEVELS.get(usize::from(level.checked_sub(1)?))?;
                 let b = self.dificultad_semilla.get(*label)?;
-                let floor = if observation.options == 0 { 0.0 } else { 1.0 / observation.options as f64 };
+                let floor = if *options == 0 { 0.0 } else { 1.0 / *options as f64 };
                 let probability = floor + (1.0 - floor) / (1.0 + (b - theta).exp());
-                mass *= if observation.correct { probability } else { 1.0 - probability };
+                mass *= if *correct { probability } else { 1.0 - probability };
             }
             for (i, threshold) in LEVELS.iter().enumerate() {
                 if theta >= self.dificultad_semilla[*threshold] {

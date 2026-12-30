@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use super::assessment::{Bank, Test};
+use super::exam::Exam;
 use crate::learning::is_slug;
 
 pub(super) type Map<T> = BTreeMap<String, T>;
@@ -28,6 +29,10 @@ pub struct Program {
     pub(super) t1: Tree,
     pub(super) test: Test,
     pub(super) bank: Bank,
+    /// The diagnosis as an exam on the screen, when the package brings one.
+    pub(super) exam: Option<Exam>,
+    /// Where the questions' recordings are, by the item's id.
+    pub(super) recordings: std::path::PathBuf,
 }
 
 #[derive(Deserialize)]
@@ -42,6 +47,10 @@ pub(super) struct Common {
     pub acuses: Map<Lines>,
     pub lectores: Map<Vec<String>>,
     pub situaciones: Map<Lines>,
+    /// What a meeting says in place of its usual lines when the exam on the
+    /// screen took the place of its challenges, by the line's name.
+    #[serde(default)]
+    pub sin_retos: Map<Lines>,
     pub pregunta_al_tutor: Vec<Question>,
     /// Asked once the challenges are over, before the goodbye.
     #[serde(default)]
@@ -86,6 +95,10 @@ pub(super) struct Summary {
     /// was answered, in place of the lines about its results.
     #[serde(default)]
     pub sin_retos: Option<String>,
+    /// For a meeting that was a conversation alone, its challenges on the
+    /// exam's sheet instead.
+    #[serde(default)]
+    pub conversacion: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -98,10 +111,20 @@ struct IntentExample {
 pub(super) struct Question {
     pub palabras: Vec<String>,
     pub decir: Lines,
+    /// The reply of a meeting without challenges, where the usual one names them.
+    #[serde(default)]
+    sin_retos: Option<Lines>,
     /// Small talk ("¿y tú?") gets its line once in a meeting; then what the
     /// answer tells is heard with no line.
     #[serde(default)]
     pub una_vez: bool,
+}
+
+impl Question {
+    /// The reply, as a meeting beside the exam says it or not.
+    pub fn says(&self, exam: bool) -> &Lines {
+        self.sin_retos.as_ref().filter(|_| exam).unwrap_or(&self.decir)
+    }
 }
 
 /// How the challenges felt, asked as a friend would after an exam, and what
@@ -189,10 +212,20 @@ pub(super) struct OptionValue {
     /// another answer told it in passing.
     #[serde(default)]
     pub eco: Option<Lines>,
+    /// The same of a meeting without challenges, where `eco` names them.
+    #[serde(default)]
+    sin_retos: Option<Lines>,
     /// The value an answer that names several of the others has: "los dos"
     /// for "el mar, y un bosque cerca". One in a slot at most.
     #[serde(default)]
     pub varios: bool,
+}
+
+impl OptionValue {
+    /// What is said on learning this value, in a meeting beside the exam or not.
+    pub fn echo(&self, exam: bool) -> Option<&Lines> {
+        self.sin_retos.as_ref().filter(|_| exam).or(self.eco.as_ref())
+    }
 }
 
 #[derive(Deserialize)]
@@ -226,6 +259,10 @@ pub(super) struct Node {
     /// A light rapport question, asked first of a student who passes them.
     #[serde(default)]
     pub facil: bool,
+    /// A question about the challenges that follow: a meeting without them
+    /// leaves it unasked, also when its slot is required.
+    #[serde(default)]
+    pub retos: bool,
 }
 
 impl Node {
@@ -314,7 +351,10 @@ impl Program {
         let t1: Tree = read(&directory.join("t1.json"))?;
         let test: Test = read(&directory.join("t2/pruebas.json"))?;
         let bank = Bank::load(&directory.join("t2/items"), &test, skills)?;
-        let program = Self { common, rapport, t1, test, bank };
+        let sheet = directory.join("t2/examen.json");
+        let exam = if sheet.is_file() { Some(read(&sheet)?) } else { None };
+        let recordings = directory.join("t2/audio");
+        let program = Self { common, rapport, t1, test, bank, exam, recordings };
         program.check()?;
         Ok(program)
     }
@@ -341,7 +381,10 @@ impl Program {
             if [&report.inicio, &report.seguimiento, &report.pendiente, &report.siguiente, &report.nivel]
                 .iter()
                 .any(|s| s.trim().is_empty())
-                || report.sin_retos.as_deref().is_some_and(|s| s.trim().is_empty())
+                || [&report.sin_retos, &report.conversacion]
+                    .into_iter()
+                    .flatten()
+                    .any(|s| s.trim().is_empty())
                 || holes(&report.nivel)
                     .any(|s| !matches!(s, "competencia" | "nivel" | "aciertos" | "intentos"))
                 || !(report.nivel.contains("{nivel}")
@@ -387,8 +430,20 @@ impl Program {
                 self.check_lines(lines)?;
             }
         }
+        for (name, lines) in &common.sin_retos {
+            let known = ["apertura", "encuadre", "despedida"].contains(&name.as_str())
+                || common.situaciones.contains_key(name)
+                || common.puentes.contains_key(name);
+            if !known {
+                return Err(format!("sin_retos has no line called {name}"));
+            }
+            self.check_lines(lines)?;
+        }
+        self.check_exam()?;
         for question in &common.pregunta_al_tutor {
-            self.check_lines(&question.decir)?;
+            for exam in [false, true] {
+                self.check_lines(question.says(exam))?;
+            }
         }
         if let Some(parting) = &common.cierre {
             let said = parting.respuestas.iter().map(|reply| &reply.decir);
@@ -505,7 +560,7 @@ impl Program {
                 {
                     return Err(format!("invalid first session slot {}", slot.id));
                 }
-                for lines in slot.valores.iter().filter_map(|v| v.eco.as_ref()) {
+                for lines in slot.valores.iter().flat_map(|v| [v.echo(false), v.echo(true)]).flatten() {
                     self.check_lines(lines)?;
                 }
             }

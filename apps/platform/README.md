@@ -79,7 +79,9 @@ with no card, and nothing else.
   it is unfinished, or, for a child who is not offered one, its first session
   that counts. `GET /v1/children/{id}` says in `free_diagnosis` whether it is
   still to be had. One the student declined was had, and erasing what was
-  learned gives no other.
+  learned gives no other. Where the diagnosis is
+  [an exam on the screen](#the-diagnosis-as-an-exam-on-the-screen), it is the
+  exam and one session that goes over a question of it.
 - A free diagnosis is only that. An objective or another language sent with it
   is ignored, a conversation asked for again waits for a plan, and a session
   that turns out not to be the meeting is refused. Anything more returns
@@ -366,6 +368,10 @@ name_refused`, and one they could not read waits, `503`.
 | `PUT /v1/children/{id}/tutor_mascot` | Saves the tutor's face and voice for future sessions. Accepts `{mascot}` with `cuy` (default), `rex`, `miso`, `hop`, `bao`, `axolotl`, `spinosaurus`, `velociraptor`, `hummingbird` or `platypus`. Other values return 400. The optional `tutor_mascot` on `POST /v1/sessions` takes precedence for that room alone. |
 | `POST /v1/children/{id}/rapport` | The student's guardian schedules a rapport-only meeting on the student's next session. Body `{"forget":false}`. With `forget:true`, erases preferences, saved conversations, memories and learning evidence while keeping the profile's identity, school grade, language, permissions and session accounting. An open session or unfinished review can return 409. Requires guided meetings and a Spanish profile with a supported grade. |
 | `GET /v1/children/{id}/skills` | What the child knows now, what the model would work on next, and what to reinforce (`reinforce`: up to three names of the catalog's, the weakest first, of the skills the child got an answer wrong on and has not mastered; the first summary's email says the same of its session) |
+| `GET`, `POST /v1/children/{id}/exam` | [The diagnosis as an exam](#the-diagnosis-as-an-exam-on-the-screen). `GET` returns `{open, finished}`: the sheet the child has open and the latest one handed in, each `null` when there is none. `POST` hands them a sheet (201) or returns the open one (200); 409 when the other form is not to be taken yet |
+| `PUT /v1/exams/{id}/answers/{n}` | Keeps the answer to question `n`, from 1, in place of the one before: `{choice}`, an option from 0, `{typed}`, or `{}` for «No lo sé». One that cannot be read is 400 and is not kept |
+| `POST /v1/exams/{id}/finish` | Hands the sheet in and returns what it says; 409 while a question has no answer |
+| `GET /v1/exams/{id}/questions/{n}/audio` | The question read aloud, where the package has it recorded (404 otherwise; the sheet's `audio` says which, as its `keys` says what a phone shows for a typed answer) |
 | `POST /v1/children/{id}/attempts` | Answers reported by a guardian (the operator can also import past records) |
 | `POST /v1/children/{id}/corrections` | "They already know this": override a skill |
 | `GET /v1/children/{id}/memories?query=` | What is remembered, closest to the query first. With `groups=true` and no query, returns whole groups, newest first. Pass the returned `next` cursor as `before` to read older groups |
@@ -567,6 +573,40 @@ nothing says or keeps it before they find it fine. It is dropped after the
 room and, with the family's consent, becomes one memory. Each eligible fact is a
 separate memory under the existing consent, embedding and deletion rules. Remembered preferences stay in memory so
 revoking permission removes them without changing the family's own list.
+
+### The diagnosis as an exam on the screen
+
+`AULE_DIAGNOSTIC_EXAM` puts the diagnosis on the screen, in the manner of a
+national school test: 20 questions, five of each area, the same for every
+student of a grade and form, marked or typed with no conversation, hint or
+clock. `team` gives it to the families of `AULE_ADMIN_EMAILS` alone, `1` to
+everyone with a Spanish profile and a school grade. The platform does not start
+with it on unless the package has `t2/examen.json` and whole sheets for every
+grade and form ([`engine/first/exam.rs`](src/engine/first/exam.rs)).
+
+- **Content.** `t2/examen.json` (`aule.examen/1`) names the areas and the four
+  levels, each with the right answers it starts at. The questions are the
+  bank's items with a key `examen`: `alternativas` (two to four, one
+  `correcta`, the others with the `error` that leads to them) or `escribe`,
+  with an optional `unidad`, `pregunta` and `figura` (a drawing of
+  `contracts/visuals` with nothing to answer on it).
+- **Sheet.** Kept as it was handed out, with each answer as it is given: left
+  halfway, it is taken up on any screen. It goes to the page without its key.
+- **Result.** The level is over the whole sheet; a question left as not known
+  counts as not right there, and is no evidence for the learner model. The
+  cut-offs are the package's estimate, not an official result, and the page
+  says so. The bank's provisional band of each area goes to the tutor's plans
+  (`screening`), never to the family as a level.
+- **First meeting.** Its challenges are not asked: it is its two interviews
+  and the goodbye. Where a usual line speaks of challenges the package writes
+  another: by the line's name in the program's `sin_retos`, or in a `sin_retos`
+  beside the `decir` of a reply to the tutor and the `eco` of an answer. A
+  question marked `retos` is left unasked. A child with nothing measured and no session that
+  counts does the exam first: `exam.due` in `GET /v1/children/{id}`.
+- **Going over it.** `POST /v1/sessions` with `exam_question: {exam, question}`
+  opens a session on one question of a sheet handed in. The tutor is told the
+  question, what was answered, the key and the usual mistake behind it.
+- **Again.** The other form, 21 days after the first was handed in.
 
 ### Remembering between lessons
 

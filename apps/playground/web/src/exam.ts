@@ -1,0 +1,133 @@
+// The diagnosis as an exam on the screen (FIGMA.md D86): a sheet of questions to mark or type, one
+// at a time, and what it says once handed in. The platform keeps each answer as it is given, so a
+// sheet left halfway is taken up where it was, on any screen. Going over a question of it with
+// Aule is a session, and home.ts asks for it.
+
+import { call } from "./api.ts";
+import type { ExamReply, ExamSheet } from "./contracts/exam.ts";
+import { exam } from "./screens/Exam/state.ts";
+import { current, go, need, onAccount } from "./screens.ts";
+
+type Who = { id: string; name: string };
+
+need("exam", () => exam.get().student !== null);
+need("exam-result", () => exam.get().student !== null);
+
+// Each opening of a screen is one visit: an answer that arrives after another began is not drawn.
+let visit = 0;
+
+/** Whether a reply answers something; an empty one is «No lo sé». */
+export const answers = (reply: ExamReply | null | undefined) => Boolean(reply && (reply.choice !== undefined || reply.typed?.trim()));
+
+/** The place of the first question with no reply yet, or the last one's. */
+export function firstOpen(sheet: ExamSheet) {
+  const place = sheet.questions.findIndex(question => !(question.n in sheet.answers));
+  return place < 0 ? sheet.questions.length - 1 : place;
+}
+
+/** The student's sheet: a new one, or the one they left. */
+export async function startExam(student: Who) {
+  const mine = ++visit;
+  exam.set({ ...exam.initial, student: { id: student.id, name: student.name } });
+  if (current() !== "exam") go("exam");
+  try {
+    const sheet = await call("api/student/exam/start", { student_id: student.id });
+    if (mine !== visit) return;
+    exam.set({ phase: "ready", sheet, at: firstOpen(sheet) });
+  } catch (error) {
+    if (mine !== visit) return;
+    // Handed in from another screen, and too soon for the other form: what it says is there to see.
+    if ((error as Error).message === "exam_moved" && current() === "exam") return openResult(student, true);
+    exam.set({ phase: "failed" });
+  }
+}
+
+/** What the student's latest exam says. */
+export async function openResult(student: Who, replace = false) {
+  const mine = ++visit;
+  exam.set({ ...exam.initial, student: { id: student.id, name: student.name } });
+  if (current() !== "exam-result") go("exam-result", { replace });
+  try {
+    const { finished } = await call("api/student/exam", { student_id: student.id });
+    if (mine === visit) exam.set(finished ? { phase: "ready", result: finished } : { phase: "failed" });
+  } catch {
+    if (mine === visit) exam.set({ phase: "failed" });
+  }
+}
+
+export function retryExam() {
+  const { student } = exam.get();
+  if (student) void (current() === "exam-result" ? openResult(student) : startExam(student));
+}
+
+export function mark(choice: number) {
+  if (!exam.get().busy) exam.set({ draft: { choice }, notice: "" });
+}
+
+export function write(typed: string) {
+  if (!exam.get().busy) exam.set({ draft: { typed }, notice: "" });
+}
+
+/** «Pregunta anterior»: its reply is kept, and can be changed. */
+export function previous() {
+  const { at, busy } = exam.get();
+  if (at > 0 && !busy) exam.set({ at: at - 1, draft: null, notice: "" });
+}
+
+/** «Siguiente», or «Terminar» on the last one: keeps what is marked or written and goes on. */
+export function next() {
+  const { sheet, at, draft } = exam.get();
+  const reply = draft ?? sheet?.answers[sheet.questions[at].n];
+  if (reply) void keep(reply);
+}
+
+/** «No lo sé»: no answer, which is one to keep too. */
+export const unknown = () => void keep({});
+
+const same = (one: ExamReply | undefined, other: ExamReply) => one !== undefined && one.choice === other.choice && one.typed === other.typed;
+
+async function keep(sent: ExamReply) {
+  const { student, sheet, at, busy } = exam.get();
+  if (!student || !sheet || busy) return;
+  const mine = visit;
+  const { n } = sheet.questions[at];
+  const reply = sent.typed === undefined ? sent : { typed: sent.typed.trim() };
+  exam.set({ busy: true, notice: "" });
+  try {
+    if (!same(sheet.answers[n], reply)) {
+      await call("api/student/exam/answer", { student_id: student.id, exam_id: sheet.id, question: n, reply });
+      if (mine !== visit) return;
+    }
+    const answered = { ...sheet, answers: { ...sheet.answers, [n]: reply } };
+    if (at + 1 < sheet.questions.length) return exam.set({ sheet: answered, at: at + 1, draft: null, busy: false });
+    exam.set({ sheet: answered, draft: null });
+    const result = await call("api/student/exam/finish", { student_id: student.id, exam_id: sheet.id });
+    if (mine !== visit) return;
+    exam.set({ busy: false, result });
+    // The sheet is over: Back does not go into it.
+    if (current() === "exam") go("exam-result", { replace: true, fresh: true });
+  } catch (error) {
+    if (mine !== visit) return;
+    const { message } = error as Error;
+    // Changed from another screen: the sheet as it is now, or what it says.
+    if (message === "exam_moved") return startExam(student);
+    exam.set({ busy: false, notice: message === "unreadable" ? "unreadable" : "not_kept" });
+  }
+}
+
+/** «Pausa»: back to the home. What was marked and not sent yet is sent on the way. */
+export function pause() {
+  const { student, sheet, at, draft, busy } = exam.get();
+  if (student && sheet && !busy && draft && answers(draft)) {
+    void call("api/student/exam/answer", { student_id: student.id, exam_id: sheet.id, question: sheet.questions[at].n, reply: draft })
+      .catch(() => { /* It is asked again when the sheet is taken up. */ });
+  }
+  visit++;
+  go("home", { replace: true, fresh: true, direction: "back" });
+}
+
+onAccount((account) => {
+  if (account.signed_in === true) return;
+  visit++;
+  exam.set(exam.initial);
+});

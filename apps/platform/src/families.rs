@@ -792,13 +792,16 @@ pub async fn get_child(
     let meeting = crate::engine::first::status(&state, &child).await?;
     // Whether its diagnosis is still to be finished, whatever the family's
     // plan is: the plan says whether that one is free (`plans::Standing`).
-    let free_diagnosis = crate::plans::diagnosis_left(&state.db, child_id, meeting).await?;
+    let diagnosis = crate::engine::first::diagnosis(&state, &child).await?;
+    let free_diagnosis = crate::plans::diagnosis_left(&state.db, child_id, diagnosis).await?;
+    // How the exam on the screen stands, where the diagnosis is one.
+    let exam = crate::engine::first::sheets::standing(&state, &child).await?;
     let first_session = meeting.map(|status| json!({ "status": status }));
     // Whether the family told Aule anything, never what.
     let family_told = family_words(&state.db, child_id).await?.told();
     Ok(Json(json!({
         "child": child, "consent": consent, "relationship": relationship, "first_session": first_session,
-        "free_diagnosis": free_diagnosis, "family_told": family_told,
+        "free_diagnosis": free_diagnosis, "exam": exam, "family_told": family_told,
     })))
 }
 
@@ -867,7 +870,7 @@ async fn erase_learning(db: &impl ConnectionTrait, child_id: Uuid) -> ApiResult<
         [child_id.into()],
     ))
     .await?;
-    for table in ["attempts", "corrections", "memories", "session_reviews"] {
+    for table in ["attempts", "corrections", "exams", "memories", "session_reviews"] {
         db.execute_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
             format!("delete from {table} where child_id = $1"),

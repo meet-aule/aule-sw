@@ -17,6 +17,8 @@ import { openSummaries } from "./reviews.ts";
 import teachingContent from "./teaching-content.js";
 import { linkedPractice, matchesPractice } from "./practice-intent.ts";
 import { t } from "./i18n.ts";
+import { startExam } from "./exam.ts";
+import { exam } from "./screens/Exam/state.ts";
 import { askVoice, beginInterview } from "./interview.ts";
 import { prepareQuestions } from "./question-voice.ts";
 
@@ -28,6 +30,7 @@ let chosen: Student | null = null;
 let kind: string | undefined;
 type SessionRequest = {
   experiment?: Experiment;
+  exam_question?: { exam: string; question: number };
   student_id: string; language: string; objective?: NonNullable<ReturnType<typeof objectiveFor>>; practice?: string;
 };
 // What the next session is asked with; null until it is known.
@@ -333,6 +336,23 @@ export function startExperiment(id: string, experiment: Experiment) {
   go("a05");
 }
 
+/**
+ * A session that goes over the question the student's diagnosis chose (exam.ts): straight to A05,
+ * with nothing asked of what it is for.
+ */
+export function reviewExam() {
+  const { student: who, result } = exam.get();
+  const student = getAccount().students?.find(one => one.id === who?.id);
+  if (!student || !result?.review || current() !== "exam-result") return;
+  ++studyChoice;
+  chosen = student;
+  offeredSheet = null;
+  usingSheet = false;
+  kind = "";
+  request = { student_id: student.id, language: student.language ?? "es", exam_question: { exam: result.id, question: result.review } };
+  go("a05");
+}
+
 // --- A first session, straight from the steps that made the student -----------------------
 //
 // On the device the parent passes it to the child, who confirms the profile
@@ -381,6 +401,8 @@ async function firstSession(id: string, rapport = false) {
   if (current() !== from) return;
   const failed = () => go("home", { replace: true, fresh: true, message: t("home.account_failed") });
   if (!student) return failed();
+  // Where the diagnosis is an exam, it is what they do first.
+  if (student.exam?.due && !rapport) return startExam(student);
   confirmed = true;
   const choice = ++studyChoice;
   await study(student.id, choice, rapport);

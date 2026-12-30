@@ -149,6 +149,9 @@ async fn main() {
             let meeting = meeting.as_ref().unwrap_or_else(|error| fail("first session", error));
             let n = meeting.check_routes().unwrap_or_else(|error| fail("first session", &error));
             println!("First session: {n} simulated routes passed");
+            if let Some(questions) = meeting.exam_questions() {
+                println!("Exam: {questions} questions on whole sheets");
+            }
         }
         println!(
             "Content {} is valid ({} skills, {} with a teacher-guide explanation, {} school methods with {} guides)",
@@ -193,6 +196,12 @@ async fn main() {
     };
     if matches!(command.as_str(), "serve" | "worker") && config.first_session && first_session.is_none() {
         fail("content package", "AULE_FIRST_SESSION needs a package with sesion_cero");
+    }
+    if matches!(command.as_str(), "serve" | "worker")
+        && config.exam != config::ExamFor::Nobody
+        && !first_session.as_ref().is_some_and(aule_platform::engine::first::Program::has_exam)
+    {
+        fail("content package", "AULE_DIAGNOSTIC_EXAM needs a package with an exam");
     }
     if matches!(command.as_str(), "serve" | "worker")
         && config.skill_practice
