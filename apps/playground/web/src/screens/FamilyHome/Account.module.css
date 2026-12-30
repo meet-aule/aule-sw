@@ -102,14 +102,14 @@ html[data-family] [data-screen="home"] .frame {
 :local(.studentRow) h3 + .student-sessions { margin-top: 40px; }
 .student-sessions b { color: var(--ink); font-weight: 500; margin-inline-end: 6px; }
 .student-sessions li { text-wrap: pretty; }
-.student-actions {
+.student-actions { display: grid; gap: 14px; margin-top: auto; padding-top: 20px; }
+.student-main { display: flex; flex-wrap: wrap; gap: 12px; }
+.student-links {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: auto;
-  padding-top: 22px;
+  gap: 0 24px;
+  padding-top: 6px;
+  border-top: 1px solid rgb(63 45 18 / 12%);
 }
 .student-actions button {
   display: inline-flex;
@@ -125,13 +125,20 @@ html[data-family] [data-screen="home"] .frame {
   font: 500 14px/1.35 var(--serif);
 }
 .student-actions svg { flex: none; width: 18px; height: 18px; }
-.student-actions .student-go {
-  padding-inline: 17px;
+/* Both have an edge that sinks when pressed, as the exam's own buttons do. */
+.student-actions :is(.student-go, .student-more) {
+  min-height: 48px;
+  padding-inline: 20px;
+  border-radius: 14px;
+  font-size: 16px;
   font-weight: 600;
-  color: var(--surface);
-  background: var(--ink);
+  transition: transform 80ms ease-out, box-shadow 80ms ease-out;
 }
-.student-go[aria-disabled="true"] { background: var(--picked); color: var(--muted); cursor: not-allowed; }
+.student-actions .student-go { background: var(--copper); box-shadow: 0 4px 0 #6c3d1c, inset 0 1px 0 rgb(255 255 255 / 0.26); color: var(--surface); }
+.student-actions .student-more { background: var(--surface); box-shadow: 0 4px 0 var(--binding), inset 0 0 0 1px var(--binding); color: var(--pen); }
+.student-actions .student-go:active:not([aria-disabled]) { transform: translateY(3px); box-shadow: 0 1px 0 #6c3d1c; }
+.student-actions .student-more:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--binding), inset 0 0 0 1px var(--binding); }
+.student-actions .student-go[aria-disabled="true"] { background: var(--picked); box-shadow: none; color: var(--muted); cursor: not-allowed; }
 .student-add { display: grid; min-height: 200px; }
 .student-add button {
   display: grid;
@@ -157,8 +164,9 @@ html[data-family] [data-screen="home"] .frame {
 .student-add button:focus-visible { border-color: var(--copper); }
 @media (hover: hover) {
   .student-add button:hover { border-color: var(--copper); background: var(--surface); }
-  .student-actions button:not(.student-go):hover { color: var(--pen); text-decoration: underline; text-underline-offset: 3px; }
-  .student-go:not([aria-disabled]):hover { background: var(--pen); }
+  .student-links button:hover { color: var(--pen); text-decoration: underline; text-underline-offset: 3px; }
+  .student-actions .student-go:not([aria-disabled]):hover { background: #87491f; }
+  .student-actions .student-more:hover { background: var(--cover); }
 }
 @media (min-width: 760px) {
   :local(.studentList) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -170,25 +178,19 @@ html[data-family] [data-screen="home"] .frame {
   :local(.studentRow) { --pad: 18px; --drawing: 80px; min-height: 200px; padding-bottom: 16px; }
   :local(.studentRow) h3 { font-size: 39px; }
   :local(.studentRow) small { font-size: 14px; }
-  .student-actions { padding-top: 18px; gap: 4px; }
-  .student-actions .student-go { padding-inline: 12px; }
-  .student-actions .student-summaries { font-size: 13px; }
-  /* The words stay and the drawings go: a lone drawing does not say it opens the settings. */
-  .student-actions .student-settings { min-width: 44px; font-size: 13px; }
-  :is(.student-summaries, .student-settings) svg { display: none; }
+  .student-main button { flex: 1 1 auto; }
 }
-/* A phone of 360 px has no pixel to spare for the three in one row. */
-@media (min-width: 351px) and (max-width: 389px) {
-  .student-actions .student-go svg { display: none; }
-}
-@media (max-width: 350px) {
-  .student-actions .student-go { width: 100%; }
+@media (max-width: 559px) {
+  .student-main { flex-direction: column; }
 }
 @media (min-width: 760px) and (max-width: 864px) {
   :local(.studentRow) { --pad: 14px; }
-  .student-actions { column-gap: 2px; }
-  .student-actions .student-go { padding-inline: 8px; }
-  .student-actions .student-go svg { display: none; }
+}
+@media (forced-colors: active) {
+  .student-actions :is(.student-go, .student-more) { border: 2px solid ButtonText; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .student-actions :is(.student-go, .student-more), .student-actions :is(.student-go, .student-more):active { transform: none; transition: none; }
 }
 @media (min-width: 480px) {
   .frame .question-actions { flex-direction: row; justify-content: space-between; }
