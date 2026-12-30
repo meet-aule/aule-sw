@@ -64,6 +64,11 @@ html[data-screen="exam"] .site-footer { display: none; }
 }
 .exam-title[data-long] { font-size: 20px; line-height: 1.38; }
 
+/* Before the first question: whose turn it is, alone in the middle of the sheet. */
+.exam-handover { display: grid; gap: 12px; margin-block: auto; text-align: center; }
+.exam-handover .exam-title { font-size: 32px; line-height: 1.15; text-wrap: balance; }
+.exam-handover p { font: 400 19px/1.45 var(--serif); text-wrap: balance; }
+
 /* A question with a recording has the way to hear it at the end of its first line (D88): a circle
    of 40 px in a target of 44, paper with a line around it, and copper for as long as it is read
    aloud. The question wraps beside it, never under it. */

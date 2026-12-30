@@ -36,13 +36,21 @@ export async function startExam(student: Who) {
   try {
     const sheet = await call("api/student/exam/start", { student_id: student.id });
     if (mine !== visit) return;
-    exam.set({ phase: "ready", sheet, at: firstOpen(sheet) });
+    // Whoever opens it is often the parent, straight from their own questions: a sheet with no answer
+    // yet says first whose turn it is.
+    const phase = Object.keys(sheet.answers).length ? "ready" : "handover";
+    exam.set({ phase, sheet, at: firstOpen(sheet) });
   } catch (error) {
     if (mine !== visit) return;
     // Handed in from another screen, and too soon for the other form: what it says is there to see.
     if ((error as Error).message === "exam_moved" && current() === "exam") return openResult(student, true);
     exam.set({ phase: "failed" });
   }
+}
+
+/** «Empezar», once the student has the screen: the first question. */
+export function begin() {
+  if (exam.get().phase === "handover") exam.set({ phase: "ready" });
 }
 
 /** What the student's latest exam says. */

@@ -69,6 +69,11 @@ async function picture(page: Page, info: TestInfo, name: string) {
     .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity).map((animation) => animation.finished)));
   await capture(page, info, name);
 }
+/** Opens a sheet not begun and passes whose turn it is (D92), to its first question. */
+async function begin(page: Page) {
+  await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
+  await page.locator("#exam-begin").click();
+}
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 
 test("a sheet is marked, typed and handed in, and says its result to the family", async ({ page }, info) => {
@@ -76,6 +81,15 @@ test("a sheet is marked, typed and handed in, and says its result to the family"
   await page.getByRole("button", { name: "Entendido" }).click();
   await picture(page, info, "exam-home");
   await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
+  // Whoever opened it is often the parent: it says whose turn it is, and no question shows until «Empezar».
+  await expect(page.getByRole("heading", { name: "Ahora le toca a Prueba" })).toBeFocused();
+  await expect(page.locator(".exam-handover")).toContainText("Son 3 preguntas. Puede pausar cuando quiera.");
+  await expect(page.locator(".exam-option, #exam-unknown, #exam-next")).toHaveCount(0);
+  await expect(page.locator("#exam-begin")).toHaveText("Empezar");
+  await expect(page.locator("#exam-begin")).toBeInViewport({ ratio: 1 });
+  expect(await fits(page)).toBe(true);
+  await picture(page, info, "exam-handover");
+  await page.locator("#exam-begin").click();
   await expect(page.getByRole("heading", { name: "¿Cuánto es 3 + 4?" })).toBeFocused();
   await expect(page.locator("#exam-place")).toHaveText("1 de 3");
   await expect(page.locator("#exam-back")).toBeDisabled();
@@ -162,7 +176,7 @@ test("on a phone «No lo sé» and «Siguiente» stay under the thumb, whatever 
   await page.setViewportSize({ width: 360, height: 640 });
   await family(page, { status: "not_started", due: true, result: false });
   await page.getByRole("button", { name: "Entendido" }).click();
-  await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
+  await begin(page);
   const place = () => page.locator("#exam-unknown, #exam-next").evaluateAll((all) => all.map((button) => {
     const { left, top, bottom } = button.getBoundingClientRect();
     return [left, top, bottom].map(Math.round);
@@ -229,7 +243,7 @@ for (const [width, height] of [[375, 667], [1280, 720]] as const) {
     await page.setViewportSize({ width, height });
     await family(page, SHEET, { questions: SPOKEN });
     await page.getByRole("button", { name: "Entendido" }).click();
-    await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
+    await begin(page);
     // A question of one line, and one that wraps.
     for (const [n, shown] of [[1, "idle"], [2, "long"]] as const) {
       await expect(page.locator("#exam-place")).toHaveText(`${n} de 3`);
@@ -272,7 +286,7 @@ for (const [width, height] of [[375, 667], [1280, 720]] as const) {
 test("a question is read aloud only on asking, and stops with a second tap, at its end and with its question", async ({ page }) => {
   await standIn(page);
   const kept = await family(page, SHEET, { questions: SPOKEN });
-  await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
+  await begin(page);
   await expect(page.locator("#exam-place")).toHaveText("1 de 3");
   // Nothing sounds, and nothing is asked for, by itself.
   await expect(listen(page)).toHaveAttribute("aria-pressed", "false");
@@ -326,7 +340,7 @@ test("a question is read aloud only on asking, and stops with a second tap, at i
 test("a recording that cannot be had or played says nothing, and the sheet goes on", async ({ page }) => {
   await standIn(page);
   const kept = await family(page, SHEET, { questions: SPOKEN });
-  await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
+  await begin(page);
   await expect(page.locator("#exam-place")).toHaveText("1 de 3");
   // The platform has none after all, what comes is no recording, and the page's server cannot be reached.
   for (const [asked, recording] of ([null, Buffer.alloc(0), "unreachable"] as const).entries()) {
@@ -362,7 +376,7 @@ test("a recording sounds to its end in the browser's own player", async ({ page,
   const kept = await family(page, SHEET, { questions: SPOKEN });
   // One of the page's own recordings, a few seconds long, stands for the platform's.
   kept.recording = await readFile(new URL("../../web/public/voice/es/thanks.mp3", import.meta.url));
-  await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
+  await begin(page);
   await listen(page).click();
   await expect.poll(() => page.evaluate(() => Reflect.get(window, "sounded").started)).toBe(1);
   await expect(listen(page)).toHaveAttribute("aria-pressed", "true");
@@ -390,12 +404,18 @@ async function musicTold(page: Page, held = false) {
   return () => page.evaluate(() => (window as unknown as { told: string[] }).told);
 }
 
-test("the sheet has music from the tap that opens it; its button silences it for the visit, and leaving the sheet stops it", async ({ page }, info) => {
+test("the sheet has music from «Empezar»; its button silences it for the visit, and leaving the sheet stops it", async ({ page }, info) => {
   const told = await musicTold(page);
   const last = async () => (await told()).at(-1);
+  const fetched = page.waitForEvent("requestfinished", (request) => request.url().includes("/music/"));
   await family(page, { status: "not_started", due: true, result: false });
   await page.getByRole("button", { name: "Entendido" }).click();
   await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
+  // Whose turn it is has none: the file is only brought.
+  await fetched;
+  await expect(page.getByRole("heading", { name: "Ahora le toca a Prueba" })).toBeVisible();
+  expect(await told()).toEqual([]);
+  await page.locator("#exam-begin").click();
   await expect(page.locator("#exam-place")).toHaveText("1 de 3");
   // The page's own file, fetched whole and played round from memory.
   await expect.poll(told).toEqual(["play round blob"]);
@@ -439,16 +459,17 @@ test("the sheet has music from the tap that opens it; its button silences it for
   expect(await page.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter((key) => /music/i.test(key)))).toEqual([]);
 });
 
-test("a phone that starts no sound outside a tap starts the music at the first tap on the sheet", async ({ page }) => {
+test("a phone that starts no sound outside a tap starts the music with «Empezar», or at the next tap", async ({ page }) => {
   const told = await musicTold(page, true);
   const fetched = page.waitForEvent("requestfinished", (request) => request.url().includes("/music/"));
   await family(page, { status: "not_started", due: true, result: false });
   await page.getByRole("button", { name: "Entendido" }).click();
   await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
-  await expect(page.locator("#exam-place")).toHaveText("1 de 3");
   await fetched;
   expect(await told()).toEqual([]);
-  // The file may still be on its way to the player at the first tap; a mark can be made again.
+  await page.locator("#exam-begin").click();
+  await expect(page.locator("#exam-place")).toHaveText("1 de 3");
+  // The file may still be on its way to the player at that tap; a mark can be made again.
   await expect.poll(async () => {
     await page.locator(".exam-option").first().click();
     return told();
@@ -461,7 +482,7 @@ test("the music waits while a question is read aloud, and stays silenced if it w
   await standIn(page);
   await family(page, SHEET, { questions: SPOKEN });
   await page.getByRole("button", { name: "Entendido" }).click();
-  await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
+  await begin(page);
   await expect.poll(last).toBe("play round blob");
   await listen(page).click();
   await expect.poll(() => heard(page)).toEqual({ started: 1, stopped: 0 });
@@ -505,7 +526,7 @@ for (const [why, hold] of [
     page.on("pageerror", (error) => errors.push(error.message));
     const kept = await family(page, { status: "not_started", due: true, result: false });
     await page.getByRole("button", { name: "Entendido" }).click();
-    await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
+    await begin(page);
     await expect(page.getByRole("button", { name: "Música" })).toHaveAttribute("aria-pressed", "true");
     await page.locator(".exam-option").first().click();
     await page.locator("#exam-next").click();
@@ -515,15 +536,21 @@ for (const [why, hold] of [
   });
 }
 
-test("a sheet left halfway is taken up where it was, with what was marked on leaving", async ({ page }) => {
+test("a sheet left halfway says so on the home, and is taken up where it was, with what was marked on leaving", async ({ page }, info) => {
   const kept = await family(page, { status: "in_progress", due: true, result: false }, { answers: { 1: { choice: 0 } } });
-  await page.getByRole("button", { name: "Diagnóstico de Prueba: seguir" }).click();
+  await page.getByRole("button", { name: "Entendido" }).click();
+  const resume = page.getByRole("button", { name: "Seguir el diagnóstico de Prueba" });
+  await expect(resume).toHaveText("Seguir");
+  await expect(page.locator(".student-sessions")).toHaveText("Diagnóstico en pausa");
+  expect(await fits(page)).toBe(true);
+  await picture(page, info, "exam-paused");
+  await resume.click();
   await expect(page.locator("#exam-place")).toHaveText("2 de 3");
   await page.locator(".exam-option").nth(2).click();
   await page.locator("#exam-pause").click();
   await expect(page.locator("#home-title")).toBeVisible();
   await expect.poll(() => kept.sent).toEqual([{ question: 2, reply: { choice: 2 } }]);
-  await page.getByRole("button", { name: "Diagnóstico de Prueba: seguir" }).click();
+  await resume.click();
   await expect(page.locator("#exam-place")).toHaveText("3 de 3");
 });
 
@@ -547,7 +574,7 @@ test("a student who has had sessions leads with one, and is offered the exam too
   expect(second).toEqual(first);
   await picture(page, info, "exam-offered");
   expect(await fits(page)).toBe(true);
-  await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
+  await begin(page);
   await expect(page.locator("#exam-place")).toHaveText("1 de 3");
 });
 
@@ -599,10 +626,14 @@ test("an answer goes with how long its question was in sight: not hidden, not pa
   await ownClock(page);
   const times = timesSent(page);
   const kept = await family(page, { status: "not_started", due: true, result: false });
-  const begin = page.getByRole("button", { name: /^Diagnóstico de Prueba: (empezar|seguir)$/ });
+  const open = page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" });
   const options = page.locator(".exam-option");
   await page.getByRole("button", { name: "Entendido" }).click();
-  await begin.click();
+  await open.click();
+  // Nor is what it took to hand the phone over.
+  await expect(page.locator("#exam-begin")).toBeVisible();
+  await pass(page, 300_000);
+  await page.locator("#exam-begin").click();
   await expect(page.locator("#exam-place")).toHaveText("1 de 3");
 
   // Ten minutes in another app are not the question's.
@@ -624,7 +655,7 @@ test("an answer goes with how long its question was in sight: not hidden, not pa
   await expect.poll(() => kept.sent.length).toBe(2);
   about(times[2][0], 20_000);
   await pass(page, 900_000);
-  await begin.click();
+  await open.click();
   await expect(page.locator("#exam-place")).toHaveText("3 de 3");
 
   // Going back: a question passed again as it was sends that visit's time, and so does one whose
@@ -666,7 +697,7 @@ test("no clock shows on the sheet: while a question's time is counted nothing on
   const times = timesSent(page);
   await family(page, { status: "not_started", due: true, result: false });
   await page.getByRole("button", { name: "Entendido" }).click();
-  await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
+  await begin(page);
   await expect(page.getByRole("heading", { name: QUESTIONS[0].text })).toBeFocused();
   // The bar of the sheet is none: it says the question, and stays where it is while time goes by.
   const clocks = 'time, progress:not(.exam-progress), meter, [role="timer"], [role="progressbar"]';
