@@ -1,0 +1,9 @@
+{
+  "options": [
+    "Sumar",
+    "Restar",
+    "Multiplicar",
+    "Prefiero otra"
+  ],
+  "skip": 3
+}

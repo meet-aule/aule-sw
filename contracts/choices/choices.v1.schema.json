@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/meet-aule/aule-sw/contracts/choices/choices.v1.schema.json",
   "title": "choices.v1",
-  "description": "Answers the student can tap under the question the tutor has just asked, on a screen with a conversation. Tapping one is the student's turn, exactly as if they had typed its words: the screen sends them as a typed message, which passes the same gates. With multiple, the student marks several and sends them together, joined by commas, as one turn.",
+  "description": "Answers the student can tap under the question the tutor has just asked, on a screen with a conversation. Tapping one is the student's turn, exactly as if they had typed its words: the screen sends them as a typed message, which passes the same gates. With multiple, the student marks several and sends them together, joined by commas, as one turn. With skip, one of the options is the way past the question and not an answer to it.",
   "type": "object",
   "required": [
     "options"
@@ -25,6 +25,74 @@
     "multiple": {
       "type": "boolean",
       "description": "true lets the student mark several before sending them, for a question such as «marca todas las que…». Left out, one tap answers."
+    },
+    "skip": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3,
+      "description": "The place in options, counted from 0, of the one that skips the question and is not an answer to it. A screen may draw it apart from the answers, as quiet words after them; tapping it sends its words, alone, as any other. Left out, every option is an answer."
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "options": {
+            "type": "array",
+            "maxItems": 1
+          }
+        }
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "skip": {
+            "type": "integer",
+            "maximum": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "options": {
+            "type": "array",
+            "maxItems": 2
+          }
+        }
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "skip": {
+            "type": "integer",
+            "maximum": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "options": {
+            "type": "array",
+            "maxItems": 3
+          }
+        }
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "skip": {
+            "type": "integer",
+            "maximum": 2
+          }
+        }
+      }
+    }
+  ]
 }
