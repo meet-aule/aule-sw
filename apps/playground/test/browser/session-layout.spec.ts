@@ -42,7 +42,7 @@ const bottom = (one: Box) => one.y + one.height;
 const right = (one: Box) => one.x + one.width;
 
 /**
- * The card's (i) as card-info.ts shows it once the card has words about Aule (FIGMA.md D81). The
+ * The card's (i) as card-info.ts shows it once the card has words about Aule (FIGMA.md D82). The
  * page is in no session here, so the test puts the words behind it; what answers a mouse, a tap
  * and Escape is the page's own script.
  */
@@ -60,7 +60,7 @@ async function showInfo(page: Page, lines: readonly string[]): Promise<void> {
 const FIRST_VISIT = ["intro_line", "intro_parent"].map((key) => words(key, "es"));
 
 // Regression #675: the board squeezed the first visit's family notice out of Aule's card. The
-// card's introduction is behind its (i) now (D81), in no paragraph of the card: the strip is as
+// card's introduction is behind its (i) now (D82), in no paragraph of the card: the strip is as
 // tall as without it, and the words show whole under it.
 test("the first visit's introduction is behind the card's (i): the strip is no taller, and the talk bar stays in view on short phones", async ({ page }) => {
   await openSession(page);

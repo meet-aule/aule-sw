@@ -1,4 +1,4 @@
-// Standing notices of a first meeting, behind the (i) of Aule's card (FIGMA.md D80 and D81,
+// Standing notices of a first meeting, behind the (i) of Aule's card (FIGMA.md D81 and D82,
 // contracts/notice): the built page in a session with the eval's stand-in room
 // (evals/board/stand-in-room.ts). The tutor tells the page which line is a notice, then says it,
 // as the agent does. The card writes no paragraph of them: its (i) shows them to a mouse, to the

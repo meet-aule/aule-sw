@@ -484,6 +484,7 @@ export async function known(settings: Settings, token: string, id: string, summa
     {
       skills?: { skill_id?: unknown; mastered?: unknown; attempts?: unknown }[];
       next?: { skill_id?: unknown; name?: unknown; reason?: unknown }[];
+      reinforce?: unknown;
     },
     Awaited<ReturnType<typeof memoryPage>> | null,
     Reviews,
@@ -495,7 +496,16 @@ export async function known(settings: Settings, token: string, id: string, summa
     .filter((item) => item.reason === reason && typeof item.skill_id === "string" && workedIds.has(item.skill_id))
     .flatMap((item) => typeof item.name === "string" && item.name.trim() ? [item.name.trim()] : [])
     .slice(0, MAX_NEXT);
-  const practice = { revisit: practiceNames("review_due"), ongoing: practiceNames("in_progress") };
+  // What the student got wrong and has not mastered, as the summary's email names it. It is what a
+  // family looks for, so what is merely under way gives way to it, and no skill is named twice.
+  const reinforce = (Array.isArray(skills.reinforce) ? skills.reinforce : [])
+    .flatMap((name) => typeof name === "string" && name.trim() ? [name.trim()] : [])
+    .slice(0, MAX_NEXT);
+  const practice = {
+    reinforce,
+    revisit: practiceNames("review_due").filter((name) => !reinforce.includes(name)),
+    ongoing: reinforce.length ? [] : practiceNames("in_progress"),
+  };
   const sessions = summariesOf(reviews);
   if (!page) return { practice, sessions, pending };
   return {

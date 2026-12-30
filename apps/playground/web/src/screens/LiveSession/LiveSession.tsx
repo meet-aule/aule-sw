@@ -22,7 +22,7 @@ export function LiveSession() {
            its title is the card's, and its introduction and family notice are behind the card's (i). */}
       <div className="avatar-card" id="avatar-card">
         <h2 className="session-title" id="session-title" tabIndex={-1}>La sesión empezó.</h2>
-        {/* Figma: web-only state of the session (D81): the (i) after the title, there only while the card has
+        {/* Figma: web-only state of the session (D82): the (i) after the title, there only while the card has
              words about Aule behind it (card-info.ts). A disclosure whose panel, after the card, is also its
              description; its name is in the student's language (words/, `first`). */}
         <button type="button" className="card-info" id="card-info" aria-label="Sobre Aule" aria-expanded="false"

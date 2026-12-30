@@ -714,6 +714,7 @@ export default {
     start_with: "Empezar con {name}",
     summaries_title: "Resúmenes de {name}",
     summaries_help: "Lo que practicó y qué puede trabajar después.",
+    reinforce: "Para reforzar",
     revisit: "Sugerencias de repaso",
     ongoing: "Temas en práctica",
     summary_list: "Últimos resúmenes",
@@ -835,7 +836,7 @@ export default {
     intro_line: "Soy tu tutor. Soy una inteligencia artificial.",
     // A16's second line, true now that the home shows each session's summary (D35).
     intro_parent: "Tu papá o mamá recibe un resumen de lo que hacemos.",
-    // The (i) of Aule's card (D81), which has those two lines behind it, and the standing notices
+    // The (i) of Aule's card (D82), which has those two lines behind it, and the standing notices
     // Aule says in their place: its name, and the phrase that says what Aule is, in bold wherever
     // a line has it.
     intro_about: "Sobre Aule",

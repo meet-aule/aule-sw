@@ -1236,7 +1236,7 @@ test("the home says what each child did in their latest sessions, facts only, an
   assert.match(scripts["screens/FamilyHome/FamilyHome.tsx"], /web-only and built from it, ul\.student-sessions/);
 });
 
-test("A16's two lines are behind the card's (i), in no paragraph of the card (D81)", () => {
+test("A16's two lines are behind the card's (i), in no paragraph of the card (D82)", () => {
   // Which words are behind it is run in page-behaviour.test.ts (showIntro); how it shows them, in notices.test.ts.
   assert.doesNotMatch(html, /id="session-parent"/, "the line for the parent has no element of its own");
   // A real button, away until there are words behind it: a disclosure whose panel is also its description.
@@ -1249,7 +1249,7 @@ test("A16's two lines are behind the card's (i), in no paragraph of the card (D8
   assert.ok(html.indexOf('id="session-intro"') < html.indexOf('id="card-info-said"'));
 });
 
-test("the card's (i) and its panel are drawn flat, in the card's own colours and a size to read (D81)", async () => {
+test("the card's (i) and its panel are drawn flat, in the card's own colours and a size to read (D82)", async () => {
   // Styles checked as data, as the session's sheet is above (D58). Where they are on the screen is measured
   // in test/browser/session-layout.spec.ts and notices.spec.ts.
   const sheet = (await readFile(new URL("screens/LiveSession/Whiteboard.module.css", src), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "");
@@ -1351,7 +1351,7 @@ test("the session puts Aule's face in its card and what it draws on a whiteboard
   document.body.innerHTML = session;
   // Aule's card: the title and the clock, the face with the tutor's state, Aule's latest line (a
   // copy of the conversation's, kept from a screen reader), the status line and «Intentar otra vez»; and
-  // the (i) after the title, with the status that says its new words (D81).
+  // the (i) after the title, with the status that says its new words (D82).
   const card = document.querySelector("#avatar-card.avatar-card");
   assert.ok(card);
   assert.deepEqual(Array.from(card.children, child => child.id), ["session-title", "card-info", "clock", "teacher-banner", "tutor", "tutor-line", "session-intro", "card-info-said", "retry-session"]);

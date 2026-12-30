@@ -901,6 +901,44 @@ async function invite(page: Page) {
   }, CALL);
 }
 
+// The same question used to be on Aule's card, on the board and in the conversation at once (D80).
+test("a question on the board is written once, and is a line of the conversation when the board goes on", async ({ page }) => {
+  const question = "Una caja tiene 15 filas de 12 lápices. ¿Cuántos lápices hay?";
+  const says = (text: string) => page.evaluate((words) => window.standIn.says(words), text);
+  await session(page, { width: 390, height: 844 });
+  await says("Vamos con otro.");
+  await shows(page, { kind: "exercise", lines: [question] });
+  await says(question);
+  const line = page.locator('#transcript li[data-who="tutor"]').filter({ hasText: "15 filas" });
+  const width = () => line.evaluate((item) => item.getBoundingClientRect().width);
+  await expect(line).toHaveAttribute("data-on-board", "");
+  expect(await width()).toBeLessThanOrEqual(1);
+  // Out of sight, and still read out with the conversation.
+  await expect(page.locator("#transcript").getByRole("listitem").filter({ hasText: "15 filas" })).toHaveCount(1);
+  await expect(line.locator("+ li.report-line")).toBeHidden();
+  await expect(page.locator("#tutor-line")).toHaveText("Vamos con otro.");
+  // Words that are not the whole of the board's stay in the conversation.
+  await says("Una caja.");
+  await expect(page.locator('#transcript li[data-who="tutor"]').filter({ hasText: "Una caja." })).not.toHaveAttribute("data-on-board");
+  await expect(page.locator("#tutor-line")).toHaveText("Una caja.");
+  await says("Piensa en las filas.");
+  const hint = page.locator('#transcript li[data-who="tutor"]').filter({ hasText: "Piensa" });
+  await expect(hint).not.toHaveAttribute("data-on-board");
+  await expect(page.locator("#tutor-line")).toHaveText("Piensa en las filas.");
+  // A board made small by the microphone cannot be read: the line shows.
+  await page.locator("#board-handle").click();
+  await expect(page.locator("[data-board-mini]")).toHaveCount(1);
+  expect(await width()).toBeGreaterThan(100);
+  await page.locator("#board-handle").click();
+  await expect(page.locator("[data-board-mini]")).toHaveCount(0);
+  expect(await width()).toBeLessThanOrEqual(1);
+  // The board goes on: the question is back in its place, with its «Reportar».
+  await shows(page, { kind: "exercise", lines: ["¿Cuánto es 7 + 5?"] });
+  await expect(line).not.toHaveAttribute("data-on-board");
+  expect(await width()).toBeGreaterThan(100);
+  await expect(line.locator("+ li.report-line")).toBeVisible();
+});
+
 test("a learner can decline a teacher, then talk and return to Aule without losing a draft", async ({ page }) => {
   await session(page, { width: 375, height: 812 });
   await page.locator("#typed").fill("Borrador");

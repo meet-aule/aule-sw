@@ -596,7 +596,7 @@ test("any new line of the conversation closes them; more words of a line already
   Object.assign(context, {
     room: { localParticipant: { identity: "student", trackPublications: new Map() }, remoteParticipants: new Map() },
     lines: new Map(), heldLines: [], manualTurns: false,
-    boardHistory: { steps: [], narrate() {} }, aulePosed() {}, plain: (text: string) => text, spaced: (text: string) => text,
+    boardHistory: { steps: [], narrate() {} }, aulePosed() {}, writeOnce() {}, plain: (text: string) => text, spaced: (text: string) => text,
   });
   const onTranscription: (
     reader: AsyncIterable<string> & { info: { id: string; attributes: Record<string, string> } },

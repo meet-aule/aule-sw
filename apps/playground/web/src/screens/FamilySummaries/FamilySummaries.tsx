@@ -46,7 +46,7 @@ export function FamilySummaries() {
         </div>
         <div className="controls">
           <p className="small-help" id="summaries-status" role="status">{status && t(`summary.${status}`)}</p>
-          {(["revisit", "ongoing"] as const).map(group => (
+          {(["reinforce", "revisit", "ongoing"] as const).map(group => (
             <section key={group} className="known" id={`practice-${group}`} hidden={!state[group].length} aria-labelledby={`practice-${group}-title`}>
               <h3 id={`practice-${group}-title`} data-i18n={`summary.${group}`}>{t(`summary.${group}`)}</h3>
               <ul id={`practice-${group}-list`}>{state[group].map((skill, i) => <li key={i} lang="es">{skill}</li>)}</ul>

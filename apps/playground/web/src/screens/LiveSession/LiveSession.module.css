@@ -5,7 +5,7 @@
    is in Whiteboard.module.css (FIGMA.md D58). */
 
 /* The line of Aule's card: while Aule does not arrive, it says so (A16's own lines, on a first run,
-   are behind the card's (i), D81). A status that is never hidden, only empty; empty, it takes
+   are behind the card's (i), D82). A status that is never hidden, only empty; empty, it takes
    no room. */
 .session-intro:empty {
   position: absolute;
@@ -173,6 +173,7 @@
 #transcript:not(:empty) + .chat-empty { display: none; }
 
 #transcript {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
@@ -221,6 +222,18 @@
   font: 600 var(--text-small)/1.25 var(--sans);
 }
 #transcript li[data-who="you"]::before { color: var(--line); }
+
+/* A question the board has written (app.ts writeOnce, D80) is out of sight here, and still read out.
+   Its «Reportar» comes back with it. A board made small by the microphone cannot be read: the line shows. */
+.screen:not([data-board-mini]) #transcript li[data-on-board] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.screen:not([data-board-mini]) #transcript li[data-on-board] + li.report-line { display: none; }
 
 /* Answers to tap under Aule's question (D44): Cuadro/Opción 190:806 made compact for the
    conversation, its Seleccionada 190:825 for what was chosen, and Botón/Negro 190:834 «Listo»

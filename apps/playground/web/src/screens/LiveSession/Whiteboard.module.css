@@ -134,7 +134,7 @@ html[data-screen="session"] body {
   --symbol: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20Zm0 5v5l3.5 2'/%3E%3C/svg%3E");
 }
 
-/* The (i) of Aule's card (D81): what the card has to say of Aule (its introduction on a first run,
+/* The (i) of Aule's card (D82): what the card has to say of Aule (its introduction on a first run,
    the standing notices of a first meeting) is behind it, and no paragraph of the card's. A round
    button after the title, in the title's ink, there only while there are words behind it
    (card-info.ts marks the card): it takes a column between the title's and the clock's, never
@@ -1649,7 +1649,7 @@ html[data-screen="session"] body {
   white-space: normal;
 }
 
-/* A notice Aule says is behind the (i) of its card (D80, D81): its line is out of the conversation, and so is that line's «Reportar». */
+/* A notice Aule says is behind the (i) of its card (D81, D82): its line is out of the conversation, and so is that line's «Reportar». */
 #transcript li[hidden] + li.report-line {
   display: none;
 }

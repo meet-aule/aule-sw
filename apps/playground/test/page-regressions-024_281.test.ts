@@ -72,7 +72,7 @@ test("words that arrive scroll the conversation's own list while it follows, and
     boardHistory: { steps: [], narrate() {} },
     document: { createElement: () => ({ dataset: {}, textContent: "", scrollIntoView: () => pageScrolled.push("line") }) },
     requestAnimationFrame: (frame: () => void) => frames.push(frame),
-    closeChoices() {}, nextTutorQuestion() {}, showHeldLines() {}, aulePosed() {},
+    closeChoices() {}, nextTutorQuestion() {}, showHeldLines() {}, aulePosed() {}, writeOnce() {},
     words: () => "Tú", sessionLanguage: () => "es", spaced: (text: string) => text, plain: (text: string) => text,
   };
   const segment = (id: string, ...chunks: string[]) =>

@@ -242,7 +242,7 @@ let tutorLate = false;
 // A first run (home.js firstRun()): A16's words in the title, and the coach.
 let firstSession = false;
 // The standing notices Aule has said in this session (notices.ts): they are behind the card's (i), in
-// place of the card's own introduction (D80, D81).
+// place of the card's own introduction (D81, D82).
 const notices = cardNotices();
 // The stages of a guided first meeting, as the platform's step names them
 // (apps/platform/src/engine/first/mod.rs, Phase): rapport, T1, the wait before
@@ -280,7 +280,7 @@ const lobbyEntry = new LobbyEntry();
 // The language a session's words are in: the student's, when the page has
 // words in it, else Spanish, the page's own.
 const sessionLanguage = () => languageOf(sessionRequest()?.language);
-// The (i) of Aule's card, and the words about Aule behind it (card-info.ts, D81).
+// The (i) of Aule's card, and the words about Aule behind it (card-info.ts, D82).
 const cardInfo = setupCardInfo($, sessionLanguage);
 // The tutor left the room while the session shows: the page asks the platform
 // until it comes back or the session is closed (tutor-gone.js). Only the
@@ -1096,9 +1096,10 @@ async function onTranscription(reader: TextReader, participant: { identity: stri
     if (room !== sourceRoom) return;
     text = mine ? text + chunk : spaced(text + chunk);
     line.textContent = text;
-    // A notice Aule is saying is behind the (i) of its card (D80, D81): the line that says it stays out of the conversation.
+    // A notice Aule is saying is behind the (i) of its card (D81, D82): the line that says it stays out of the conversation.
     if (!mine && isTutor(participant.identity)) line.hidden = notices.saying(text);
     if (heldLines.includes(line)) showHeldLines();
+    if (!mine) writeOnce();
     followTranscript();
   }
   if (room !== sourceRoom) return;
@@ -1116,6 +1117,7 @@ async function onTranscription(reader: TextReader, participant: { identity: stri
     const currentStep = boardHistory.steps[boardHistory.steps.length - 1];
     boardHistory.narrate(beforePosed !== currentStep ? currentStep : stepAtStart ?? currentStep, text);
     line.dataset.captioned = "true";
+    writeOnce();
   }
 }
 
@@ -1504,6 +1506,7 @@ function clearCardDrawing() {
     $("board").hidden = true;
   }
   boardShows = null;
+  boardSays = "";
   showStage();
   updateBoardPlayback(false);
 }
@@ -1750,6 +1753,8 @@ async function sendTyped(text: string, who: string) {
 // on the device's panel.
 // What the board shows: a drawing's kind, or null when empty.
 let boardShows: Visual["kind"] | null = null;
+// The words of the exercise drawn on the board now, as plain() leaves them; none with any other drawing.
+let boardSays = "";
 let progressiveBoard: Board | null = null;
 let engineBoard = false;
 const boardFocus = setupBoardFocus($, sessionLanguage);
@@ -1928,6 +1933,23 @@ function showStage() {
   $("stage").dataset.shows = !$("camera-view").hidden ? "camera" : !$("photo-choose").hidden ? "choose" :
     !$("board").hidden ? "drawing" : !$("card").hidden ? "card" : "face";
   if (coaching) showCoach();
+  writeOnce();
+}
+
+/**
+ * A question the board has written is not written again in the conversation (D80): the line that
+ * says it is marked, and only out of sight (the style sheet's), so a screen reader follows the
+ * conversation as before. It is back in its place, with its «Reportar», once the board goes on to
+ * something else, is covered or goes back over an earlier step. While Aule is saying it, its words
+ * so far have to be the board's from the first one on; once finished, all of them: «12» is not
+ * «12 + 8».
+ */
+function writeOnce() {
+  const written = $("stage").dataset.shows === "drawing" && !boardHistory.selected ? boardSays : "";
+  for (const line of $("transcript").querySelectorAll<HTMLElement>('li[data-who="tutor"]')) {
+    const said = written && plain(line.textContent);
+    line.toggleAttribute("data-on-board", said !== "" && (line.dataset.captioned ? said === written : written.startsWith(said)));
+  }
 }
 
 function draw(visual: Visual) {
@@ -1946,6 +1968,7 @@ function paintBoard(visual: Visual, options?: RenderOptions) {
     boardQuestion = null;
   } else prepareBoardQuestion(visual);
   boardShows = visual.kind;
+  boardSays = visual.kind === "exercise" ? plain((visual.lines ?? []).join(" ")) : "";
   if (!boardHistory.selected) drawBoardFrame({ visual, options }, false, drawing);
   showStage();
   // Something new on the board: it comes back big over an approved homework (D59), and open tools
@@ -2528,10 +2551,10 @@ function tutorMissing() {
  * state): that line is a status, never hidden, only empty, so that Aule not arriving is said once,
  * and politely, and it says nothing else.
  *
- * What the card has to say of Aule is behind its (i) (card-info.ts, D81): on a first run A16's
+ * What the card has to say of Aule is behind its (i) (card-info.ts, D82): on a first run A16's
  * «Soy tu tutor. Soy una inteligencia artificial.» and «Tu papá o mamá recibe un resumen de lo que
  * hacemos.», true for every family since the home shows a summary of each session (D35); and in
- * their place, in any session, the standing notices Aule says in a first meeting (notices.ts, D80),
+ * their place, in any session, the standing notices Aule says in a first meeting (notices.ts, D81),
  * as they come, so nothing is said twice. A16's words wait for Aule: while it does not arrive
  * there is no (i).
  */
@@ -2951,7 +2974,7 @@ async function join(session: Session, signal: AbortSignal, { resumed = false } =
   hearRightAnswers(connectedRoom, isTutor, soundRight);
   hearNotYet(connectedRoom, isTutor, soundNotYet);
   // A standing notice Aule is about to say goes behind the (i) of its card, not in the conversation
-  // (notices.ts, D80): unless the (i)'s panel could not hold it on this screen (card-info.ts).
+  // (notices.ts, D81): unless the (i)'s panel could not hold it on this screen (card-info.ts).
   hearNotices(connectedRoom, isTutor, (text) => {
     if (room === connectedRoom && notices.told(text, cardInfo.holds)) showIntro();
   });
@@ -3738,6 +3761,7 @@ function teardown({ quiet = false } = {}) {
   $("board-drawing").replaceChildren();
   $("board").hidden = true;
   boardShows = null;
+  boardSays = "";
   showStage();
   forgetWords();
   sessionId = null;

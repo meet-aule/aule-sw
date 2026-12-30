@@ -425,7 +425,7 @@ test("one welcome gives way to the current hint, never covering a problem or res
 // Regression: #672. Reserve drawing space only when there is something to draw.
 test("the stage shows the camera, a drawing, a text exercise or the empty board (D30)", () => {
   let interrupted = 0;
-  const state = { $: elements(), coaching: false, progressiveBoard: { interrupt: () => (interrupted += 1) } };
+  const state = { $: elements(), coaching: false, progressiveBoard: { interrupt: () => (interrupted += 1) }, writeOnce() {} };
   const { showStage } = runInNewContext(`${functionSource(app, "showStage")}\n({ showStage })`, state);
   const stage = state.$("stage");
   stage.dataset.shows = "face";
@@ -516,10 +516,10 @@ test("when Aule does not arrive the title says so, «Intentar otra vez» shows, 
   assert.deepEqual(behind, []);
   tutorArrived();
   assert.equal(title.textContent, words("intro_title", "es"));
-  // They are behind the card's (i), and in no paragraph of the card (D81).
+  // They are behind the card's (i), and in no paragraph of the card (D82).
   assert.deepEqual(behind, [words("intro_line", "es"), words("intro_parent", "es")]);
   assert.equal($("session-intro").textContent, "");
-  // The standing notices Aule says take their place as they come, the card's own two giving way whole (D80).
+  // The standing notices Aule says take their place as they come, the card's own two giving way whole (D81).
   const who = "Invented notice: I am an artificial intelligence.", may = "Made-up notice: you can say «a made-up word».";
   state.notices.told(who);
   showIntro();
