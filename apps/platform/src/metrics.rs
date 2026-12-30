@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 use crate::auth::Staff;
 use crate::error::ApiResult;
 use crate::jobs::STALE_SESSION_HOURS;
-use crate::plans::{COUNTS, SHORT_MINUTES, TRIAL_DAYS, TRIAL_SESSIONS};
+use crate::plans::{COUNTS, SHORT_MINUTES};
 use crate::state::AppState;
 
 /// The agent reports some 45 numbers (usage, timing per stage, the family's
@@ -26,6 +26,11 @@ const MAX_METRICS: usize = 64;
 /// the trial's length until the trial became four sessions in 30 days; the
 /// pilot's numbers keep it so they read as before.
 const FIRST_WEEK_DAYS: i32 = 7;
+/// What the pilot calls a completed trial (`trial_completed`): four sessions
+/// without a plan in 30 days. The trial was that until the team could change
+/// it (`family_limits`); the number keeps its meaning, so weeks compare.
+const COMPLETED_SESSIONS: i64 = 4;
+const COMPLETED_DAYS: i64 = 30;
 const MAX_NAME_CHARS: usize = 40;
 
 /// The agent's own measurements, kept only when they are what they claim to
@@ -498,8 +503,8 @@ pub async fn weekly_report(state: &AppState, weeks: i32) -> ApiResult<Value> {
                 REPEAT_SESSIONS.into(),
                 FIRST_WEEK_DAYS.into(),
                 UNDONE_GRANT_HOURS.into(),
-                TRIAL_DAYS.into(),
-                TRIAL_SESSIONS.into(),
+                COMPLETED_DAYS.into(),
+                COMPLETED_SESSIONS.into(),
             ],
         ))
         .await?;

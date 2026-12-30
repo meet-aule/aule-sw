@@ -41,7 +41,7 @@ async function openLobby(page: Page, microphone: "granted" | "refused" | "voice"
   );
   await page.route("**/api/student/mascot", (route) => route.fulfill({ json: {} }));
   // No session starts here: the day's sessions are used up, as the server says.
-  await page.route("**/api/session", (route) => route.fulfill({ status: 429, json: { error: "daily_limit" } }));
+  await page.route("**/api/session", (route) => route.fulfill({ status: 402, json: { error: "plan_limit", reason: "day_used" } }));
   await page.goto("./");
   if (sessions.length) await expect(page.locator("[data-student]")).toContainText("6 ejercicios");
   await page.locator(".student-go").first().click();
@@ -248,7 +248,7 @@ test("once the check hears the child, letting go starts the session, with the ba
   let starts = 0;
   await page.route("**/api/session", (route) => {
     starts += 1;
-    return route.fulfill({ status: 429, json: { error: "daily_limit" } });
+    return route.fulfill({ status: 402, json: { error: "plan_limit", reason: "day_used" } });
   });
   await page.locator("#lobby-next").press("Enter");
   await page.locator("#mic-activate").press("Enter");

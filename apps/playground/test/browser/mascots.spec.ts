@@ -47,7 +47,7 @@ async function openLobby(page: Page, language: "es" | "en", way: string | Way): 
     route.fulfill({ json: open ? { available: true, student_id: "synthetic", session_id: "synthetic-session" } : { available: false } }),
   );
   // No session starts here: the day's sessions are used up, as the server says.
-  await page.route("**/api/session", (route) => route.fulfill({ status: 429, json: { error: "daily_limit" } }));
+  await page.route("**/api/session", (route) => route.fulfill({ status: 402, json: { error: "plan_limit", reason: "day_used" } }));
   await page.route("**/api/session/end", (route) => route.fulfill({ json: { ended: true } }));
   await page.route("**/api/session/resume", (route) => route.fulfill({ status: 409, json: { error: "failed" } }));
   await page.route("**/api/student/mascot", async (route) => {

@@ -356,7 +356,6 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         free_access: false,
         closed_beta: false,
         max_open_sessions: None,
-        free_sessions_per_day: None,
         unpaid_minutes_per_day: None,
         payments: None,
         github: None,
@@ -6655,11 +6654,8 @@ async fn a_child_is_in_one_session_at_a_time_so_a_family_holds_no_more_than_it_h
 #[sqlx::test(migrations = false)]
 async fn a_session_whose_tutor_vanished_is_closed_and_the_child_can_start_again(pool: PgPool) {
     aule_platform::migrate(&pool).await.unwrap();
-    let mut app = app(pool);
-    let config = Arc::make_mut(&mut app.state.config);
-    config.free_access = true;
-    config.free_sessions_per_day = Some(1);
-    app.router = http::router(app.state.clone());
+    let app = app(pool);
+    set_limits(&app, Some(4), 30, Some(1)).await;
     let (ana, mateo) = family_ready(&app, "ana@example.org").await;
     let (luis, pablo) = family_ready(&app, "luis@example.org").await;
     let (status, lost) = start_child_session(&app, &ana, &mateo).await;
@@ -6799,16 +6795,40 @@ async fn families_asking_at_once_cannot_all_take_the_last_places(pool: PgPool) {
     assert_eq!(app.count("select count(*) from sessions where status <> 'ended'").await, 2);
 }
 
+/// What the team lets a family use (`family_limits`), as the console saves it.
+async fn set_limits(app: &App, trial_sessions: Option<i32>, trial_days: i32, sessions_per_day: Option<i32>) {
+    let limits = json!({ "trial_sessions": trial_sessions, "trial_days": trial_days,
+                         "sessions_per_day": sessions_per_day });
+    let saved = app.admin(Method::PUT, "/v1/admin/settings/family-limits", Some(limits.clone())).await;
+    assert_eq!(saved, (StatusCode::OK, limits));
+}
+
+/// Every child's session that is still open ends a minute after its tutor
+/// started it: too short for the trial, and one of the family's day.
+async fn children_learned(app: &App) {
+    sqlx::query(
+        "update sessions set status = 'ended', started_at = now() - interval '1 minute', ended_at = now()
+         where audience = 'child' and status <> 'ended'",
+    )
+    .execute(&app.state.pool)
+    .await
+    .unwrap();
+}
+
 #[sqlx::test(migrations = false)]
-async fn free_access_gives_a_family_only_so_many_sessions_a_day(pool: PgPool) {
+async fn a_family_starts_only_so_many_sessions_a_day_whatever_its_plan(pool: PgPool) {
     aule_platform::migrate(&pool).await.unwrap();
     let mut app = app(pool);
-    let config = Arc::make_mut(&mut app.state.config);
-    config.free_access = true;
-    config.free_sessions_per_day = Some(3);
-    app.router = http::router(app.state.clone());
+    set_limits(&app, None, 30, Some(3)).await;
     let (ana, child) = family_ready(&app, "ana@example.org").await;
     let (luis, his_child) = family_ready(&app, "luis@example.org").await;
+    let day_used = |(status, refused): (StatusCode, Value)| {
+        assert_eq!(status, StatusCode::PAYMENT_REQUIRED, "{refused}");
+        assert_eq!(
+            (refused["error"]["code"].as_str(), refused["error"]["message"].as_str()),
+            (Some("plan_limit"), Some("day_used"))
+        );
+    };
 
     // A session the service could not open is not the family's doing, and the
     // operator's sessions with the child are not the family's.
@@ -6819,25 +6839,24 @@ async fn free_access_gives_a_family_only_so_many_sessions_a_day(pool: PgPool) {
     app.rooms.down.store(false, std::sync::atomic::Ordering::SeqCst);
     app.session(&child).await;
 
-    // Every session the family opens counts, started or not.
+    // Every session its tutor started counts, however short.
     for _ in 0..3 {
         assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
-        children_leave(&app).await;
+        children_learned(&app).await;
     }
-    let (status, refused) = start_child_session(&app, &ana, &child).await;
-    assert_eq!(status, StatusCode::PAYMENT_REQUIRED);
-    assert_eq!(
-        (refused["error"]["code"].as_str(), refused["error"]["message"].as_str()),
-        (Some("plan_limit"), Some("free_day_used"))
-    );
-    // The plan reads as before: the ceiling is against abuse, not an offer.
+    day_used(start_child_session(&app, &ana, &child).await);
+    // The plan stays open and says nothing of the day: only the start is refused.
     let (_, plan) = app.call(Method::GET, "/v1/me/plan", Some(&ana), None).await;
-    assert_eq!((plan["plan"].as_str(), plan["left"].clone()), (Some("free"), Value::Null));
+    assert_eq!(
+        (plan["plan"].as_str(), &plan["allowed"], &plan["left"]),
+        (Some("trial"), &Value::Null, &Value::Null)
+    );
     // Another family has its own day, and the operator is not held.
     assert_eq!(start_child_session(&app, &luis, &his_child).await.0, StatusCode::CREATED);
     app.session(&child).await;
 
-    // The next day starts again.
+    // The next day starts again. One closed before its tutor came is given
+    // back, at most as many times as the day has.
     sqlx::query("update sessions set created_at = created_at - interval '1 day'")
         .execute(&app.state.pool)
         .await
@@ -6846,13 +6865,24 @@ async fn free_access_gives_a_family_only_so_many_sessions_a_day(pool: PgPool) {
         assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
         children_leave(&app).await;
     }
-    assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::PAYMENT_REQUIRED);
+    for _ in 0..2 {
+        assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
+        children_learned(&app).await;
+    }
+    assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
+    children_leave(&app).await;
+    day_used(start_child_session(&app, &ana, &child).await);
+
+    // Free access lifts the plans' quotas and not the day.
+    Arc::make_mut(&mut app.state.config).free_access = true;
+    app.router = http::router(app.state.clone());
+    day_used(start_child_session(&app, &ana, &child).await);
 
     // A family of Aule's team is not held, as with the plans...
     Arc::make_mut(&mut app.state.config).admin_emails = vec!["ana@example.org".into()];
     app.router = http::router(app.state.clone());
     assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
-    children_leave(&app).await;
+    children_learned(&app).await;
     // The same exemption is available without giving the guardian console access.
     let config = Arc::make_mut(&mut app.state.config);
     config.admin_emails.clear();
@@ -6865,13 +6895,81 @@ async fn free_access_gives_a_family_only_so_many_sessions_a_day(pool: PgPool) {
     assert_eq!(plan["team"], false);
     assert_eq!(app.call(Method::GET, "/v1/admin/families", Some(&ana), None).await.0, StatusCode::FORBIDDEN);
     assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
-    children_leave(&app).await;
-    // With free access and testing access off, the trial applies again.
-    let config = Arc::make_mut(&mut app.state.config);
-    config.developer_emails.clear();
-    config.free_access = false;
+    children_learned(&app).await;
+    // With testing access off the day applies again, until the team lifts it.
+    Arc::make_mut(&mut app.state.config).developer_emails.clear();
     app.router = http::router(app.state.clone());
+    day_used(start_child_session(&app, &ana, &child).await);
+    set_limits(&app, None, 30, None).await;
     assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
+}
+
+#[sqlx::test(migrations = false)]
+async fn only_staff_set_what_a_family_may_use_and_everything_reads_it(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool.clone());
+    let path = "/v1/admin/settings/family-limits";
+    app.sign_in("team@example.org", "Team").await;
+    let team = team_token(&app, "team@example.org").await;
+    let (ana, child) = family_ready(&app, "ana@example.org").await;
+    let limits = |sessions: Value, days: Value, day: Value| json!({ "trial_sessions": sessions, "trial_days": days, "sessions_per_day": day });
+    for method in [Method::GET, Method::PUT] {
+        let body = (method == Method::PUT).then(|| limits(json!(null), json!(7), json!(3)));
+        assert_eq!(app.call(method.clone(), path, None, body.clone()).await.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(app.call(method, path, Some(&ana), body).await.0, StatusCode::FORBIDDEN);
+    }
+    // Until the team saves its own.
+    let first = limits(json!(4), json!(30), json!(null));
+    assert_eq!(app.call(Method::GET, path, Some(&team), None).await, (StatusCode::OK, first.clone()));
+    for invalid in [
+        limits(json!(0), json!(30), json!(3)),
+        limits(json!(4), json!(0), json!(3)),
+        limits(json!(4), json!(367), json!(3)),
+        limits(json!(4), json!(null), json!(3)),
+        limits(json!(4), json!(30), json!(0)),
+        limits(json!(4), json!(30), json!(101)),
+        limits(json!(4.5), json!(30), json!(3)),
+        // A limit left out is not one taken away.
+        json!({ "trial_days": 30, "sessions_per_day": 3 }),
+        json!({ "trial_sessions": 4, "trial_days": 30 }),
+        json!({ "trial_sessions": 4, "trial_days": 30, "sessions_per_day": 3, "sessions_per_week": 3 }),
+    ] {
+        let (status, answer) = app.call(Method::PUT, path, Some(&team), Some(invalid.clone())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{invalid}: {answer}");
+    }
+    assert_eq!(app.call(Method::GET, path, Some(&team), None).await.1, first);
+
+    // Five sessions that count: over with a cap of four, and open again at
+    // once when the team takes the cap away, for the trials going on too.
+    for ago in ["5 days", "4 days", "3 days", "2 days", "1 day"] {
+        app.past_session(&child, ago, 12).await;
+    }
+    let plan = || app.call(Method::GET, "/v1/me/plan", Some(&ana), None);
+    assert_eq!(start_child_session(&app, &ana, &child).await.1["error"]["message"], "trial_used");
+    let open = limits(json!(null), json!(7), json!(3));
+    assert_eq!(
+        app.call(Method::PUT, path, Some(&team), Some(open.clone())).await,
+        (StatusCode::OK, open.clone())
+    );
+    let (_, standing) = plan().await;
+    assert_eq!(
+        (standing["plan"].as_str(), standing["used"].as_i64(), &standing["allowed"], &standing["left"]),
+        (Some("trial"), Some(5), &Value::Null, &Value::Null)
+    );
+    let ends = aule_platform::when::parse(standing["ends_at"].as_str().unwrap()).unwrap();
+    assert_eq!((ends - aule_platform::when::now()).whole_days(), 1, "7 days from the first, five days ago");
+    assert_eq!(start_child_session(&app, &ana, &child).await.0, StatusCode::CREATED);
+    children_leave(&app).await;
+    // The days end a trial with no cap on its sessions.
+    let short = limits(json!(null), json!(3), json!(3));
+    assert_eq!(app.call(Method::PUT, path, Some(&team), Some(short)).await.0, StatusCode::OK);
+    assert_eq!(plan().await.1["plan"], "none");
+    assert_eq!(start_child_session(&app, &ana, &child).await.1["error"]["message"], "trial_over");
+
+    // What the team saved outlives a restart.
+    assert_eq!(app.call(Method::PUT, path, Some(&team), Some(open.clone())).await.0, StatusCode::OK);
+    let restarted = crate::app(pool);
+    assert_eq!(restarted.admin(Method::GET, path, None).await, (StatusCode::OK, open));
 }
 
 #[sqlx::test(migrations = false)]

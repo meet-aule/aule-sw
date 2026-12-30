@@ -29,16 +29,14 @@ export function EnglishGuide() {
         <h2 id="trial-title"><span className={styles.guideNumber}>2</span>Free access</h2>
         <p>
           <strong>Tutoring is free for now.</strong> No card is needed. Sessions do not count against a plan.
-          There may be a daily limit on the number of sessions your family can start.
         </p>
         {comment("/access")}
         {comment("paid-access")}
         <h2 id="trial-title"><span className={styles.guideNumber}>2</span>The free trial</h2>
         <p>
-          In the open beta you can start without an invitation. The trial includes <strong>4 free sessions</strong>,
-          no card needed, within 30 days. The 30 days start with the first session that lasts at least two minutes.
-          If your family had sessions of two minutes or more during free access or under a plan,
-          those sessions also count toward the four-session limit.
+          In the open beta you can start without an invitation. The trial is <strong>free, with no card</strong>, and
+          starts with the first session that lasts at least two minutes, even one during free access or under a
+          plan. What it includes today is at <a href="https://meetaule.com/en/pricing">meetaule.com/en/pricing</a>.
         </p>
         <p>
           If there is a waiting list, the trial starts when the Aule team gives your family access.
@@ -73,15 +71,14 @@ export function EnglishGuide() {
         {comment("free-access")}
         <p>When free access ends, you can choose this plan to continue tutoring.</p>
         {comment("/access")}
-        <div className={styles.guidePlan}>
-          <p className={styles.guidePrice}>S/69 <span>a month</span></p>
-          <p>3 sessions in any 7 days for your family: each one comes back 7 days after it is used.</p>
-        </div>
+        <p>
+          The price and what the plan includes are at <a href="https://meetaule.com/en/pricing">meetaule.com/en/pricing</a>.
+        </p>
         {comment("/web-payments")}
         <p>
           A session counts once the tutor has started it. If it ends in under two minutes, it doesn't count: a slip of
           the finger doesn't use one up. Sessions belong to the family: if you have more than one child, they share
-          them.
+          them. There may be a daily limit on the number of sessions your family can start.
         </p>
       </section>
 

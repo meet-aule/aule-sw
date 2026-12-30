@@ -14,18 +14,18 @@ the hosted checkout; shipping details remain in Aule and its company email.
   Lima Metropolitana and Callao. Three calendar months of tutoring per device.
 - The browser tutor is in open beta. Families can sign up without approval.
   With the default settings (`AULE_CLOSED_BETA=0` and `AULE_FREE_ACCESS=0`),
-  [trial and plan limits](README.md#api) apply. The trial includes 4 sessions
-  within 30 days of the first session that counts.
+  [trial and plan limits](README.md#api) apply. The team sets the trial's
+  sessions and days, and a family's sessions a day, in the console.
   `AULE_UNPAID_MINUTES_PER_DAY` can cap the minutes that all the families
   without a plan, on their trial or under free access, take in a day.
-- The [family guides](../playground/README.md) describe the S/69 monthly
-  plan with three sessions in any seven days. The team manages tiers in
-  the console. Changes there do not update the guides automatically.
+- The team manages tiers in the console. The [family
+  guides](../playground/README.md) say no price or quota: they link to the
+  store's pricing page, which reads this catalog.
   A family can authorize monthly renewal or pay for one month at a time
   without renewal or a Mercado Pago account, using Yape, a card or cash.
 - For temporary free access, set `AULE_FREE_ACCESS=1` on both platform and
   playground. The platform bypasses trial and plan limits but still records
-  usage. It can limit daily sessions with `AULE_FREE_SESSIONS_PER_DAY`. Monthly
+  usage, and the family's sessions a day still hold. Monthly
   checkout and device-month redemption return 409 while free access is on.
   Included months remain reserved.
 - The verified purchase-email account activates included months from

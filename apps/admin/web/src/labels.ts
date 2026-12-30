@@ -287,13 +287,16 @@ export function labelsFor(ui: typeof es) {
   }
 
   /**
-   * The trial: its sessions used of four, and from when to when (from the
+   * The trial: its sessions used of those it has, or with no cap only the
+   * used, and from when to when (from the
    * family's acceptance into the closed beta, or its first session with the
    * beta open). A platform from before says no sessions.
    */
   function trialText(trial: Trial | null | undefined): string {
     if (!trial?.started_at) return ui.trialPending;
-    const used = Number.isInteger(trial.used) && Number.isInteger(trial.sessions) ? ui.trialUsage(String(trial.used), String(trial.sessions)) : "";
+    const used = !Number.isInteger(trial.used) ? ""
+      : Number.isInteger(trial.sessions) ? ui.trialUsage(String(trial.used), String(trial.sessions))
+      : trial.sessions === null ? ui.trialUsed(String(trial.used)) : "";
     return ui.trialPeriod(used, dayYear(trial.started_at), dayYear(trial.ends_at));
   }
 

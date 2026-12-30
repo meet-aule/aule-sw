@@ -211,7 +211,7 @@ test("a plan's limit is said in the plan's own words, and a reason the page does
   const plan: Record<string, string> = es.plan;
   const limits = Object.keys(plan).filter((key) => key.startsWith("limit_"));
   const reasons = limits.filter((key) => !key.endsWith("_app")).map((key) => key.slice("limit_".length));
-  assert.ok(reasons.includes("free_day_used") && reasons.includes("trial_over"));
+  assert.ok(reasons.includes("day_used") && reasons.includes("trial_over"));
   for (const reason of reasons) {
     assert.equal(startError({ error: "plan_limit", reason }), plan[`limit_${reason}`], reason);
     assert.equal(inApp({ error: "plan_limit", reason }), plan[`limit_${reason}_app`] ?? plan[`limit_${reason}`], reason);

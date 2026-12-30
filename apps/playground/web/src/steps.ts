@@ -178,8 +178,6 @@ export function greeting(returning: boolean) {
   return returning ? "¡Qué bueno que estés de vuelta!" : "Te damos la bienvenida";
 }
 
-// The trial's sessions, for a platform that does not say them (its plans::TRIAL_SESSIONS).
-const TRIAL_SESSIONS = 4;
 // With fewer minutes than this left of a plan's month, the platform starts no
 // session (its plans::MIN_SESSION_MINUTES).
 const MIN_SESSION_MINUTES = 5;
@@ -189,9 +187,11 @@ const MIN_SESSION_MINUTES = 5;
  * session can start. A granted plan has the same quota as a paid one. A plan's
  * tier may cap the sessions in 7 days, the minutes in 30, both or neither
  * (`allowed` and `minutes_allowed` null for no cap); a family the closed beta
- * has not let in yet waits. The trial is so many sessions until a date (none
- * before it starts), and a plan the team grants at no cost says so by its
- * tier's name.
+ * has not let in yet waits. The trial lasts until a date (none before it
+ * starts), with so many sessions or no cap on them, and a plan the team grants
+ * at no cost says so by its tier's name. Every number is the platform's: one it
+ * does not say is not said here. A family's day (`day_used`) is not in the
+ * plan: it refuses a start and never closes the line.
  */
 export function planLine(plan: Plan | null | undefined, lang: string = SOURCE, now = Date.now(), app = openedFromApp()) {
   if (!plan) return { text: "", open: true };
@@ -202,7 +202,10 @@ export function planLine(plan: Plan | null | undefined, lang: string = SOURCE, n
   const locale = localeOf(lang);
   const dateOf = (at: string | null | undefined) => new Date(at === null ? 0 : at ?? NaN).toLocaleDateString(locale, { day: "numeric", month: "long" });
   if (plan.plan === "trial") {
-    const values = { n: left, allowed: plan.allowed ?? TRIAL_SESSIONS };
+    if (plan.allowed == null) {
+      return { text: plan.ends_at ? wordsIn(lang, "plan.trial_until", { date: dateOf(plan.ends_at) }) : wordsIn(lang, "plan.trial_any"), open: true };
+    }
+    const values = { n: left, allowed: plan.allowed };
     if (!plan.ends_at) return { text: wordsIn(lang, "plan.trial_new", values), open: true };
     if (left <= 0) return { text: wordsIn(lang, "plan.trial_used", values), open: false };
     return { text: wordsIn(lang, "plan.trial_open", { ...values, date: dateOf(plan.ends_at) }), open: true };
@@ -226,15 +229,10 @@ export function planLine(plan: Plan | null | undefined, lang: string = SOURCE, n
     if (minutes) return { text: countIn(lang, "plan.minutes_left", minutes.left, minutes.values), open: true };
     return { text: wordsIn(lang, "plan.no_cap", { date }), open: true };
   }
-  // The tier it would buy; a platform from before tiers says only the price.
-  const tier = plan.tier ?? {
-    price_cents: plan.price?.amount_cents ?? 5900,
-    sessions_per_week: plan.price ? plan.price.sessions_per_week ?? null : 3,
-    minutes_per_month: null,
-  };
-  // Inside the family app the web's price and its «Pagos» are not offered (in-app.js).
-  if (app) return { text: wordsIn(lang, "plan.over_app"), open: false };
-  const { price, includes } = tierWords(tier, lang);
+  // The tier it would buy, when one is on sale. Inside the family app the
+  // web's price and its «Pagos» are not offered (in-app.js).
+  if (app || !plan.tier) return { text: wordsIn(lang, "plan.over_app"), open: false };
+  const { price, includes } = tierWords(plan.tier, lang);
   return { text: wordsIn(lang, "plan.over", { price, includes }), open: false };
 }
 

@@ -29,16 +29,15 @@ export function SpanishGuide() {
         <h2 id="prueba-title"><span className={styles.guideNumber}>2</span>Acceso gratuito</h2>
         <p>
           <strong>La tutoría es gratis por ahora.</strong> No necesitas tarjeta. Las sesiones no se descuentan
-          de ningún plan. Puede haber un máximo de sesiones al día por familia.
+          de ningún plan.
         </p>
         {comment("/access")}
         {comment("paid-access")}
         <h2 id="prueba-title"><span className={styles.guideNumber}>2</span>La prueba gratis</h2>
         <p>
-          En la beta abierta puedes empezar sin invitación. La prueba incluye <strong>4 sesiones gratis</strong>,
-          sin tarjeta, que vencen a los 30 días. El plazo empieza con la primera sesión de al menos dos minutos.
-          Si tu familia ya tuvo sesiones de dos minutos o más durante el acceso gratuito o con un plan,
-          también cuentan para el límite de cuatro.
+          En la beta abierta puedes empezar sin invitación. La prueba es <strong>gratis y sin tarjeta</strong>, y
+          empieza con la primera sesión de al menos dos minutos, también si fue durante el acceso gratuito o con
+          un plan. Lo que incluye hoy está en <a href="https://meetaule.com/pricing">meetaule.com/pricing</a>.
         </p>
         <p>
           Si hay lista de espera, el plazo empieza cuando el equipo de Aule le da acceso a tu familia.
@@ -73,14 +72,14 @@ export function SpanishGuide() {
         {comment("free-access")}
         <p>Cuando termine el acceso gratuito, podrás elegir este plan para seguir con la tutoría.</p>
         {comment("/access")}
-        <div className={styles.guidePlan}>
-          <p className={styles.guidePrice}>S/69 <span>al mes</span></p>
-          <p>3 sesiones cada 7 días para tu familia: cada una vuelve a los 7 días de usarla.</p>
-        </div>
+        <p>
+          El precio y lo que incluye el plan están en <a href="https://meetaule.com/pricing">meetaule.com/pricing</a>.
+        </p>
         {comment("/web-payments")}
         <p>
           Una sesión cuenta cuando el tutor la empieza. Si termina antes de los dos minutos, no cuenta: un toque sin
           querer no te cuesta una sesión. Las sesiones son de la familia: si tienes más de un hijo, las comparten.
+          Puede haber un máximo de sesiones al día por familia.
         </p>
       </section>
 

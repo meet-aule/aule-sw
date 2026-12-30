@@ -51,16 +51,23 @@ The browser tutor is in open beta. With `AULE_CLOSED_BETA=0` (the default),
 families can sign up without team approval. The platform records acceptance
 at sign-up. Opening the beta does not reset usage or lift plan limits.
 
-A family without a plan gets 4 trial sessions (`TRIAL_SESSIONS`) over 30 days
-(`TRIAL_DAYS`). In open mode the clock starts at the first session that counts,
+What a family may use besides its plan is decided in one place, the team's
+family limits (`family_limits`, `GET` and `PUT
+/v1/admin/settings/family-limits`, the console's Plans page): the trial's
+sessions, the trial's days and the sessions a family may open in a day. Until
+the team saves its own they are 4 sessions, 30 days and no daily cap. The
+plans, the emails, the family's page and the store's catalog read them there,
+and no code or text repeats the numbers. A plan's own caps are its tier's.
+
+A family without a plan is on its trial. In open mode the clock starts at the first session that counts,
 even if it took place under a plan or during temporary free access. A child's
 session counts once it starts. A session that ends before two minutes or
 fails on Aule's side is excluded.
 
-For a trial, `/v1/me/plan` returns `period: "trial"`, `used`, `allowed` (4),
-`left` and `ends_at` (null until the trial starts). A fifth session returns
-`402 plan_limit` with `trial_used`. After 30 days the reason is `trial_over`,
-even if the family used fewer than four sessions.
+For a trial, `/v1/me/plan` returns `period: "trial"`, `used`, `allowed` and
+`left` (null with no cap on its sessions) and `ends_at` (null until the trial
+starts). One session more than it allows returns `402 plan_limit` with
+`trial_used`. After its days the reason is `trial_over`, whatever was used.
 
 A family that signed up from a campaign's link (`signin::is_campaign`: `fb` or
 `wa` and two digits, such as `fb01`) has a first hour when
@@ -158,15 +165,15 @@ family has. The platform does not start if an address is not also in
 
 `AULE_FREE_ACCESS=1` temporarily lets signed-in families start sessions without
 plan quotas or trial expiry. Set it on the platform and playground together.
-The playground shows the temporary free offer and bypasses its own daily cap.
-The platform still enforces any configured free-family and service-wide limits.
+The playground shows the temporary free offer.
+The platform still enforces the family's day and any service-wide limits.
 Usage is still measured; existing subscriptions and trial history are not
 rewritten. Setting it back to `0` (the default) restores the usual plans.
 Authentication, consent, family isolation, staff permissions, safety gates and
 each session's duration limit still apply.
 
-Three ceilings keep the service from being used up, each only when its setting
-is there (`plans::hold`); left out, nothing changes:
+Three ceilings keep the service from being used up, each only when it is set
+(`plans::hold`); left out, nothing changes:
 
 - `AULE_MAX_OPEN_SESSIONS`: how many sessions may be open at once, whoever
   opened them. One more is answered `503` with the code `service_full` and
@@ -174,16 +181,19 @@ is there (`plans::hold`); left out, nothing changes:
   while it is not ended and not yet past its own length and the 5 minutes its
   room's token outlives it; after that it is stuck, not running. The operator's
   token is never refused, and its sessions take a place like any other.
-- `AULE_FREE_SESSIONS_PER_DAY`: while `AULE_FREE_ACCESS=1`, how many sessions a
-  family may open in a day, in the configured local time. One more is answered
-  `402` with the code `plan_limit` and the message `free_day_used`, as the
-  plans' own limits are. Every session opened for one of the family's children
-  counts, started or not and however short, except one whose room the service
-  could not open, and the operator's own. The families of Aule's team are not
-  held, and `/v1/me/plan` reads as before.
+- `sessions_per_day`, one of the team's family limits: how many sessions a
+  family may open in a day, in the configured local time, whatever its plan and
+  under free access too. One more is answered `402` with the code `plan_limit`
+  and the message `day_used`, as the plans' own limits are. Every session
+  opened for one of the family's children counts, however short, except one
+  whose room the service could not open, one whose tutor it lost and the
+  operator's own. One that closed before its tutor started it is given back, at
+  most as many a day as the day has. The families of Aule's team are not held,
+  and `/v1/me/plan` does not change: a used day refuses a start and closes
+  nothing.
 - `AULE_UNPAID_MINUTES_PER_DAY`: how many minutes the sessions of all the
   families without a plan may take in a day, together, in the configured local
-  time: those on their trial (every new address has four sessions free) and
+  time: those on their trial (every new address has one) and
   those under free access. A session takes what it ran once it has ended, as a
   plan's minutes are counted (nothing if it failed on Aule's side or ended
   within two minutes), and all of its own length while it is open. A new
@@ -772,6 +782,8 @@ their address. It is tried again while no mail at all could be sent.
 | `GET /v1/admin/families/{id}/notices` | The notices it was sent, newest first: `kind`, when, about which child, and when they were read, mailed and pushed; never their words. Paged like its sessions |
 | `GET /v1/admin/settings/primary-pace` | Team timing for new primary sessions. Returns `planned_minutes`, `extra_minutes` and the installed `ceiling_minutes`. The initial preference is 20 minutes plus 10 optional minutes, capped to that ceiling. The ceiling is the lowest of the platform limit, the explicitly configured agent limit and the exercise engine's 90-minute maximum. |
 | `PUT /v1/admin/settings/primary-pace` | Save both whole-minute values together. Planned time must be positive and their sum must fit the ceiling. An extension of zero disables the offer. Returns the settings that took effect. |
+| `GET /v1/admin/settings/family-limits` | What a family may use besides its plan: `trial_sessions` (null is no cap), `trial_days` and `sessions_per_day` (null is no cap). |
+| `PUT /v1/admin/settings/family-limits` | Save the three together; one left out is an error, not a cap taken away. They apply at once, to the trials going on too. |
 | `GET /v1/admin/settings/spanish-tutor-voice` | Returns `voice`, `default` and `voices` (each with `id` and `name`). The default is `mascot`. Saved choices take precedence. |
 | `PUT /v1/admin/settings/spanish-tutor-voice` | Accepts `voice` set to `mascot`, `aai-dalma` or `aai-ainhoa`. New Spanish rooms carry this setting in `spanish_tutor_voice`. English rooms omit it. |
 | `GET /v1/admin/sessions/open` | Who is in a session now, newest first: the family and its id, the child's nickname (null for the operator's own tests), `status` (`created` while starting, `active`), when it was made and started, `engine`, `via` and `overdue`: open longer than the session's length and 50 minutes more (`overdue_after_minutes`), so more likely stuck than running; the housekeeping closes it after 3 hours. `open`, `starting` and `overdue` count every open session, the team's tests too; the list stops at 100 (`more`). Before a deploy that restarts the playground or the agent, `open` should be 0 |

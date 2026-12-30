@@ -478,10 +478,12 @@ export default {
     team: "Equipo de Aule: sesiones sin límite.",
     // Says what free access is, not how many sessions: the service may set a ceiling a day.
     free: "Acceso gratuito: las sesiones no tienen costo.",
-    // The trial: four sessions within 30 days of its start (the platform's plans::TRIAL_*).
+    // The trial, as the team sets it (the platform's family_limits): with so many sessions, or none said.
     trial_new: "{allowed} sesiones gratis · sin tarjeta",
     trial_open: "{n} de {allowed} sesiones gratis · vence el {date}",
     trial_used: "Usaste tus {allowed} sesiones gratis",
+    trial_any: "Prueba gratis · sin tarjeta",
+    trial_until: "Prueba gratis · vence el {date}",
     // A plan the team grants at no cost, such as the closed beta's.
     free_tier: "{name} · gratis",
     free_tier_left_one: "{name} · gratis · queda {n} sesión de {allowed}. Cada sesión se recupera a los 7 días de usarla.",
@@ -493,10 +495,10 @@ export default {
     used_other: "Usaste tus {n} sesiones. Recuperas cada una 7 días después de usarla.\nPlan vigente hasta el {date}.",
     over: "Tu prueba gratis terminó. El plan Aule cuesta S/{price} al mes e incluye {includes}. Abre «Pagos» para ver tus opciones.",
     over_app: "Tu prueba gratis terminó.",
-    limit_trial_used: "Usaste tus 4 sesiones gratis. Mira «Pagos».",
-    limit_trial_used_app: "Usaste tus 4 sesiones gratis.",
-    // Under free access, the day's ceiling: nothing is charged, today or tomorrow.
-    limit_free_day_used: "Hoy tu familia ya usó todas sus sesiones. Aule los espera mañana, sin costo, como siempre.",
+    limit_trial_used: "Usaste tus sesiones gratis. Mira «Pagos».",
+    limit_trial_used_app: "Usaste tus sesiones gratis.",
+    // The family's day, whatever its plan: what happened and when to come back.
+    limit_day_used: "Hoy tu familia ya usó todas sus sesiones. Aule los espera mañana.",
     // Aule's free minutes of the day, every family's without a plan together
     // (the platform's AULE_UNPAID_MINUTES_PER_DAY): what happened and when to come back.
     limit_free_today_full: "Por hoy ya no quedan sesiones gratis. Aule los espera mañana.",
@@ -1165,7 +1167,6 @@ export default {
 
     tap_again: "Espera un momento y vuelve a pulsar el botón.",
     back: "Volver",
-    daily_limit: "Ya usaste las sesiones de hoy. Vuelve mañana.",
     session_active: "Todavía hay una sesión en curso. Elige al mismo alumno para continuarla o cerrarla.",
     session_elsewhere: "Ya hay una sesión abierta en otro dispositivo. Si nadie la está usando, espera un par de minutos y vuelve a intentarlo.",
     session_changed: "La sesión cambió en otra pestaña. Vuelve a elegir al alumno.",

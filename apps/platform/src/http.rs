@@ -104,6 +104,10 @@ pub fn router(state: AppState) -> Router {
             get(crate::primary_pace::get).put(crate::primary_pace::update),
         )
         .route(
+            "/v1/admin/settings/family-limits",
+            get(crate::family_limits::get).put(crate::family_limits::update),
+        )
+        .route(
             "/v1/admin/settings/spanish-tutor-voice",
             get(crate::tutor_voice::get).put(crate::tutor_voice::update),
         )

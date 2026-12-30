@@ -65,7 +65,6 @@ import {
 } from "./providers.ts";
 import {
   clearedSourceCookie,
-  DailyLimit,
   guardianToken,
   signedInCookie,
   signedOutCookie,
@@ -393,7 +392,6 @@ export function createPlayground(
   // Wrong capture codes, counted apart from wrong access codes: neither locks the other out.
   const captureGuesses = new GuessLimiter();
   const clientName = clientNamer(settings);
-  const daily = new DailyLimit(settings.dailySessions);
   const recoveries = new RecoveryTickets(settings);
 
   // A family reports what the AI said (ai-report.ts): a signed-in guardian, from
@@ -470,9 +468,8 @@ export function createPlayground(
     }
     if (path === "/api/session/end") {
       // A session its tutor never started (the platform still has it "created")
-      // has nothing to flush and cost no speech or model time: it closes at
-      // once, and the day's session it took is given back, so a family whose
-      // tutor did not arrive can try again (the plan does not count it either).
+      // has nothing to flush: it closes at once, so a family whose tutor did not
+      // arrive can try again (the platform gives the day's session back).
       const started = state.status !== "created";
       // Let the tutor flush its final turns and usage before the platform closes.
       // If room teardown or agent cleanup fails, the authorized stop still wins.
@@ -487,7 +484,6 @@ export function createPlayground(
       await platform(settings, `${endpoint}/end`, {}, token);
       // No photo from a phone outlives the session it was for.
       captures.end(saved.session.session_id);
-      if (!started && saved.countedToday !== false) daily.giveBack(token);
       clear();
       return json(response, 200, { ended: true });
     }
@@ -788,7 +784,6 @@ export function createPlayground(
     if (body.experiment !== undefined && (!experiment || objective || practicing || language !== "es")) {
       return json(response, 400, { error: "bad_request" });
     }
-    let countedToday = false;
     try {
       const previous = recoveryTicket(request);
       const saved = recoveries.get(previous, token);
@@ -801,38 +796,24 @@ export function createPlayground(
       if (practicing && (await readStudent(settings, token, id)).language !== language) {
         return json(response, 400, { error: "bad_request" });
       }
-      if (!settings.freeAccess) {
-        countedToday = daily.take(token);
-        // The platform is authoritative about testing access. Only ask when the
-        // local limit would refuse the session.
-        if (!countedToday && (await readPlan(settings, token)).standing?.plan !== "team") {
-          return json(response, 429, { error: "daily_limit" });
-        }
-      }
       const speech = sessionSpeech(language, request.headers["x-aule-speech-locale"], body.tutor_mascot);
       const started = await startSession(settings, token, id, speech, objective, practicing, experiment);
-      const ticket = recoveries.remember(token, id, started, countedToday);
+      const ticket = recoveries.remember(token, id, started);
       response.setHeader("Set-Cookie", recoveryCookie(ticket, settings.basePath, started.expiresInSeconds + STATUS_GRACE_SECONDS));
       return json(response, 200, started);
     } catch (error) {
-      // The family's plan has no session left now; the platform says which limit.
+      // The family has no session left now, by its plan or its day; the platform says which limit.
       if (error instanceof PlatformError && error.status === 402) {
-        // Today's free minutes are used across Aule: as with a full service,
-        // nothing was opened, so this attempt is not one of the day's sessions.
-        if (error.message === "free_today_full" && countedToday) daily.undo(token);
         return json(response, 402, { error: "plan_limit", reason: error.message });
       }
       // The student already has a session, which this browser does not hold (another
-      // device's, or one just left): nothing was opened, so it costs no day's session.
+      // device's, or one just left).
       if (error instanceof PlatformError && error.status === 409 && error.code === "session_open") {
-        if (countedToday) daily.undo(token);
         return json(response, 409, { error: "session_elsewhere" });
       }
-      // Every place is taken: nothing was opened, so this attempt is not one of
-      // the day's sessions, however many times the family tries, and the page
-      // is told how long to wait before the same request can be sent again.
+      // Every place is taken: nothing was opened, and the page is told how long
+      // to wait before the same request can be sent again.
       if (error instanceof PlatformError && error.status === 503 && error.code === "service_full") {
-        if (countedToday) daily.undo(token);
         response.writeHead(503, {
           ...headers,
           "Retry-After": String(error.retryAfter ?? FULL_RETRY_SECONDS),

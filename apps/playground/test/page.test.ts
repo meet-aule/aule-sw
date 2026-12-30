@@ -413,13 +413,13 @@ test("the guides and the documentation name the session's controls as the screen
   assert.doesNotMatch(JSON.stringify(es.docs), /estudiante/);
 });
 
-test("the guide says the plan in the landing's words, and the child's needs", () => {
+test("the guide sends to the pricing page for the plan, and says the child's needs", () => {
   const text = (page: string) => page.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
   const es = text(guides.es);
   for (const words of [
     "El plan Aule",
-    "S/69 al mes",
-    "3 sesiones cada 7 días",
+    "El precio y lo que incluye el plan están en meetaule.com/pricing",
+    "Puede haber un máximo de sesiones al día por familia",
     "abre «Pagos» para ver tus opciones",
     "Si aparece «Continuar a Mercado Pago»",
     "Un lugar tranquilo",
@@ -430,8 +430,8 @@ test("the guide says the plan in the landing's words, and the child's needs", ()
   const en = text(guides.en);
   for (const words of [
     "The Aule plan",
-    "S/69 a month",
-    "3 sessions in any 7 days",
+    "The price and what the plan includes are at meetaule.com/en/pricing",
+    "There may be a daily limit on the number of sessions your family can start",
     "open “Billing” to see your options",
     "If you see “Continue to Mercado Pago”",
     "A quiet place",
@@ -452,7 +452,17 @@ test("the guide says the plan in the landing's words, and the child's needs", ()
   }
 });
 
-test("a full service is said in calm words; a used free day is said as the plan's limits are, with no charge implied", () => {
+// The price and the quotas are data: the tiers' and the team's (the platform's plan_tiers and family_limits).
+// A number written in a text is one more place to change, and the one that gets forgotten.
+test("no guide and no word of the page writes a price or a number of sessions", () => {
+  const literal = /S\/\s?\d|\b(?:\d+|dos|tres|cuatro|cinco|two|three|four|five)[ -](?:free )?(?:sesi[oó]n|session)/i;
+  for (const wrong of ["S/69 al mes", "S/ 59.00", "4 sesiones gratis", "the four-session limit", "3 free sessions"]) assert.match(wrong, literal);
+  for (const [language, page] of Object.entries(guides)) assert.doesNotMatch(page.replace(/<[^>]+>/g, " "), literal, language);
+  const lines = (value: unknown): string[] => (typeof value === "string" ? [value] : value && typeof value === "object" ? Object.values(value).flatMap(lines) : []);
+  for (const words of [es, en]) for (const line of lines(words)) assert.doesNotMatch(line, literal);
+});
+
+test("a full service is said in calm words; a used day is said as the plan's limits are, with no charge implied", () => {
   // That a full service stays on the lobby, and that a plan's reason is said in the plan's words, is run in
   // page-behaviour.test.ts (startSession, startError); lobby-entry.test.ts frees the buttons for a retry.
   // Its words: what is so, and when to try again, in one calm sentence a language (session-messages.test.ts holds every such line to that).
@@ -460,16 +470,15 @@ test("a full service is said in calm words; a used free day is said as the plan'
   assert.equal(en.recovery.service_full, "Aule is full right now; try again in a few minutes.");
   for (const words of [es, en]) assert.notEqual(words.recovery.service_full, words.recovery.failed);
 
-  // A family's free day used up: one of the plan's reasons, said by the same rule as the others.
-  assert.equal(es.plan.limit_free_day_used, "Hoy tu familia ya usó todas sus sesiones. Aule los espera mañana, sin costo, como siempre.");
-  assert.equal(en.plan.limit_free_day_used, "Your family has used all of today's sessions. Aule will be here tomorrow, at no cost, as always.");
+  // A family's day used up, on its trial or with a plan: one of the plan's reasons, said by the same rule as the others.
+  assert.equal(es.plan.limit_day_used, "Hoy tu familia ya usó todas sus sesiones. Aule los espera mañana.");
+  assert.equal(en.plan.limit_day_used, "Your family has used all of today's sessions. Aule will be here tomorrow.");
   for (const [language, words] of [["es", es], ["en", en]] as const) {
-    const line = words.plan.limit_free_day_used;
+    const line = words.plan.limit_day_used;
     // Kind, for a parent, and nothing that reads as a bill: no price, plan, trial or payment, and no number of sessions.
     assert.doesNotMatch(line, /S\/|\d|plan|prueba|trial|pag|pay|cobr|charg|suscri|subscri|[!¡]/i, language);
     assert.match(line, language === "es" ? /mañana/ : /tomorrow/, language);
-    assert.match(line, language === "es" ? /sin costo/ : /no cost/, language);
-    // The home's own line for free access promises what stays true with a ceiling a day: that it costs nothing.
+    // The home's own line for free access promises what stays true with a cap a day: that it costs nothing.
     assert.doesNotMatch(words.plan.free, /sin límite|unlimited|ilimitad|\d/i, language);
     assert.match(words.plan.free, language === "es" ? /no tienen costo/ : /cost nothing/, language);
   }
@@ -484,13 +493,12 @@ test("Aule's free minutes of the day used up is said as the plan's limits are: w
     // Calm, and nothing that reads as a bill: no price, plan or payment, and no number.
     assert.doesNotMatch(line, /S\/|\d|plan|pag|pay|cobr|charg|suscri|subscri|[!¡]/i, language);
     assert.match(line, language === "es" ? /mañana/ : /tomorrow/, language);
-    assert.notEqual(line, words.plan.limit_free_day_used, language);
+    assert.notEqual(line, words.plan.limit_day_used, language);
   }
 });
 
 test("the page's words for an ended trial and a used week are the plan's, and the cookie notice names the link's cookie", () => {
   for (const words of [es, en]) {
-    assert.match(words.plan.limit_trial_used, /\b4\b/);
     // They send the family to the sidebar's link by the name it shows.
     for (const line of [words.plan.over, words.plan.limit_trial_used, words.plan.limit_trial_over]) assert.ok(line.includes(words.nav.billing), line);
     assert.ok(words.billing.unavailable.includes(words.docs.families));

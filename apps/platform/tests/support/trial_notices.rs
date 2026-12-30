@@ -403,6 +403,33 @@ async fn the_trial_clock_uses_the_first_counted_session_and_does_not_backfill_ol
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_trial_with_no_cap_on_its_sessions_counts_none_down_and_ends_by_its_days(pool: PgPool) {
+    let (app, child) = setup(pool).await;
+    set_limits(&app, None, 7, Some(3)).await;
+    for ago in ["6 days", "5 days", "4 days", "3 days", "2 days"] {
+        app.past_session(&child, ago, 12).await;
+    }
+    let last = app.past_session(&child, "30 minutes", 12).await;
+    review(&app, &last).await;
+    app.deliver_events().await;
+    notices::tell_trials_over(&app.state).await.unwrap();
+    {
+        let mail = app.mail.sent.lock().unwrap();
+        assert_eq!(mail.len(), 1, "the summary, and no end of the trial after six sessions");
+        assert!(!mail[0].2.contains("sesiones gratis"), "{}", mail[0].2);
+    }
+    // The seventh day passed an hour ago.
+    sqlx::query("update sessions set started_at = started_at - interval '1 day 1 hour', ended_at = ended_at - interval '1 day 1 hour'")
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    notices::tell_trials_over(&app.state).await.unwrap();
+    let mail = app.mail.sent.lock().unwrap();
+    assert_eq!(mail.len(), 2);
+    assert_eq!(mail[1].1, "Terminó tu prueba gratis de Aule");
+}
+
+#[sqlx::test(migrations = false)]
 async fn paid_granted_team_waiting_and_unsubscribed_families_are_not_sent_an_offer(pool: PgPool) {
     let (mut app, opted_out) = setup(pool).await;
     app.past_session(&opted_out, "30 days 2 hours", 12).await;

@@ -16,6 +16,7 @@ pub mod error;
 pub mod events;
 pub mod exercise;
 pub mod families;
+pub mod family_limits;
 pub mod google;
 pub mod hearing;
 pub mod http;

@@ -109,6 +109,8 @@ test("the trial's dates, and every plan's days and who gave it", () => {
     "Prueba: 1 de 4 sesiones · del 4 dic. 2026 al 3 ene. 2027.",
   );
   assert.equal(trialText({ started_at: "2026-11-08T15:00:00Z", ends_at: "2026-11-15T15:00:00Z" }), "Prueba: del 8 nov. 2026 al 15 nov. 2026.");
+  // A trial with no cap on its sessions says only those used.
+  assert.equal(trialText({ started_at: "2026-12-04T15:00:00Z", ends_at: "2026-12-11T15:00:00Z", used: 5, sessions: null }), "Prueba: 5 usadas · del 4 dic. 2026 al 11 dic. 2026.");
   assert.equal(trialText({ started_at: null, ends_at: null, used: 0, sessions: 4 }), "Prueba: sin empezar.");
   assert.equal(trialText(undefined), "Prueba: sin empezar.");
   assert.equal(planDays({ starts_at: "2026-11-23T15:00:00Z", ends_at: "2026-12-23T15:00:00Z" }), "30");

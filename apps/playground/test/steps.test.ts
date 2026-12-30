@@ -172,8 +172,8 @@ test("the plan line: free access is open with no number in both languages, and a
     const free = planLine({ plan: "free", left: null, allowed: null, ends_at: null }, lang);
     assert.equal(free.open, true);
     assert.equal(free.text, text);
-    // What free access is, never how many: the service may hold a family to so many sessions a day
-    // (the platform's AULE_FREE_SESSIONS_PER_DAY), and the plan it reports is the same with or without.
+    // What free access is, never how many: the team may hold a family to so many sessions a day
+    // (the platform's family_limits), and the plan it reports is the same with or without.
     assert.doesNotMatch(free.text, /sin límite|unlimited|ilimitad|\d/i, lang);
   }
   const now = Date.parse("2026-11-23T12:00:00Z");
@@ -197,8 +197,17 @@ test("the trial is said in one short line: sessions left of four and the day it 
   assert.deepEqual(planLine(used, "en", now), { text: "You've used your 4 free sessions", open: false });
   // Not started yet (no session with the beta open): no date to say.
   assert.deepEqual(planLine({ ...trial, ends_at: null, used: 0, left: 4 }, "es", now), { text: "4 sesiones gratis · sin tarjeta", open: true });
-  // A platform that does not say how many still reads right.
-  assert.equal(planLine({ plan: "trial", ends_at: null, left: 4 }, "en", now).text, "4 free sessions · no card");
+});
+
+test("a trial with no cap on its sessions says no number and never closes on one", () => {
+  const now = Date.parse("2026-12-04T12:00:00Z");
+  const trial = { plan: "trial", ends_at: "2026-12-11T12:00:00Z", used: 9, allowed: null, left: null, period: "trial" };
+  assert.deepEqual(planLine(trial, "es", now), { text: "Prueba gratis · vence el 11 de diciembre", open: true });
+  assert.deepEqual(planLine(trial, "en", now), { text: "Free trial · ends 11 December", open: true });
+  assert.deepEqual(planLine({ ...trial, ends_at: null, used: 0 }, "es", now), { text: "Prueba gratis · sin tarjeta", open: true });
+  assert.deepEqual(planLine({ ...trial, ends_at: null, used: 0 }, "en", now), { text: "Free trial · no card", open: true });
+  // A number the platform does not say is not made up here.
+  assert.deepEqual(planLine({ plan: "trial", ends_at: null }, "en", now), { text: "Free trial · no card", open: true });
 });
 
 test("a plan the team gives at no cost, as the closed beta's, says its name and that it is free, with no price", () => {
@@ -241,11 +250,13 @@ test("billing distinguishes the plan end date from session recovery, and an expi
   const used = planLine({ plan: "granted", ends_at: "2026-12-20T12:00:00Z", left: 0, allowed: 3, price }, "es", now);
   assert.equal(used.open, false);
   assert.equal(used.text, "Usaste tus 3 sesiones. Recuperas cada una 7 días después de usarla.\nPlan vigente hasta el 20 de diciembre.");
-  assert.deepEqual(planLine({ plan: "none", left: 0, allowed: 0, price }, "es", now), {
+  const tier = { price_cents: 5900, sessions_per_week: 3, minutes_per_month: null };
+  assert.deepEqual(planLine({ plan: "none", left: 0, allowed: 0, price, tier }, "es", now), {
     text: "Tu prueba gratis terminó. El plan Aule cuesta S/59 al mes e incluye 3 sesiones cada 7 días. Abre «Pagos» para ver tus opciones.",
     open: false,
   });
-  assert.doesNotMatch(planLine({ plan: "none", left: 0 }).text, /suscrib|por semana|pronto/i);
+  // With no plan on sale there is no price to say.
+  assert.deepEqual(planLine({ plan: "none", left: 0, allowed: 0, tier: null }, "es", now), { text: "Tu prueba gratis terminó.", open: false });
 });
 
 test("the plan line of a tier without a weekly cap counts minutes, never closes on a null, and says when the month is used", () => {

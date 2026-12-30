@@ -41,7 +41,7 @@ for (const edit of [false, true]) {
     await page.route("**/api/student/sessions", route => route.fulfill({ json: { sessions: [] } }));
     await page.route("**/api/session/recovery", route => route.fulfill({ json: { available: false } }));
     await page.route("**/api/student/mascot", route => route.fulfill({ json: {} }));
-    await page.route("**/api/session", route => route.fulfill({ status: 429, json: { error: "daily_limit" } }));
+    await page.route("**/api/session", route => route.fulfill({ status: 402, json: { error: "plan_limit", reason: "day_used" } }));
     await page.goto(`./?practice=${sheet}`);
     await page.locator(".student-go").click();
     const practice = page.locator("#kind-practice");

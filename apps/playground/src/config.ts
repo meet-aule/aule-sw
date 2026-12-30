@@ -23,9 +23,7 @@ export type Settings = {
   mobileOriginSecret: string;
   agentName: string;
   sessionMinutes: number;
-  /** Sessions one signed-in account may start in a day. */
-  dailySessions: number;
-  /** Temporary free access also bypasses the page's daily session cap. */
+  /** Whether access is free for now: the guides say so. The platform decides what a family may use. */
   freeAccess: boolean;
   /** Whether the session engine is asked to run the sessions this page starts. */
   engine: boolean;
@@ -81,10 +79,6 @@ export function readSettings(env: Record<string, string | undefined>): Settings 
   if (!Number.isInteger(sessionMinutes) || sessionMinutes < 1 || sessionMinutes > 120) {
     problems.push("PLAYGROUND_SESSION_MINUTES must be a whole number from 1 to 120");
   }
-  const dailySessions = Number(get("PLAYGROUND_DAILY_SESSIONS", "3"));
-  if (!Number.isInteger(dailySessions) || dailySessions < 1 || dailySessions > 100) {
-    problems.push("PLAYGROUND_DAILY_SESSIONS must be a whole number from 1 to 100");
-  }
   // Renamed: an old name left behind would turn the engine off without a word.
   if (get("PLAYGROUND_FLOW") !== "") {
     problems.push("PLAYGROUND_FLOW was renamed to PLAYGROUND_ENGINE (1 to turn the session engine on)");
@@ -133,7 +127,6 @@ export function readSettings(env: Record<string, string | undefined>): Settings 
     mobileOriginSecret: /^[0-9a-f]{64}$/.test(mobileOriginSecret) ? mobileOriginSecret : "",
     agentName: get("AULE_AGENT_NAME", "aule-tutor"),
     sessionMinutes,
-    dailySessions,
     freeAccess: freeAccess === "1",
     engine: engine === "1",
     platform: platformUrl ? { url: platformUrl, adminToken, childId: childId || null } : null,

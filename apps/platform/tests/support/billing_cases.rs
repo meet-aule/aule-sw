@@ -350,6 +350,11 @@ async fn the_store_catalog_adds_the_plans_on_sale_the_trial_and_the_beta(pool: P
     );
     assert_eq!((&catalog["closed_beta"], &catalog["price_cents"]), (&json!(true), &json!(10000)));
 
+    // The trial is the team's to change, and no cap on its sessions is null.
+    set_limits(&app, None, 7, Some(3)).await;
+    let (_, catalog) = app.call(Method::GET, "/v1/store/catalog", Some(STORE), None).await;
+    assert_eq!(catalog["trial"], json!({ "sessions": null, "days": 7 }));
+
     // The beta's tier made free is no longer on sale.
     let free = json!({ "price_cents": 0 });
     assert_eq!(app.admin(Method::PUT, "/v1/admin/tiers/beta", Some(free)).await.0, StatusCode::OK);

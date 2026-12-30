@@ -16,10 +16,14 @@ const TIERS = [
   { id: "basico", name: "Básico", price_cents: 4990, currency: "PEN", minutes_per_month: 450, sessions_per_week: 3, active: true, position: 1 },
 ];
 
-/** The platform as the console passes it on: the plans, and each save answered with what was sent. */
+const LIMITS = "/api/settings/family-limits";
+const limits = { trial_sessions: 4, trial_days: 30, sessions_per_day: null };
+
+/** The platform as the console passes it on: the plans, the family limits, and each save answered with what was sent. */
 function platform(tiers = TIERS, saved: (path: string, init: RequestInit) => number = () => 200): ApiAnswer {
   return (path, init) => {
     if (path === "/api/tiers") return { status: 200, body: { tiers } };
+    if (path === LIMITS) return { status: 200, body: limits };
     assert.ok(typeof init.body === "string");
     const status = saved(path, init);
     return { status, body: status === 200 ? JSON.parse(init.body) : { error: "bad_request" } };
@@ -144,13 +148,60 @@ test("no plans yet is said, a list that does not load can be asked for again, an
   const none = await open("/plans", { answer: platform([]) });
   assert.equal(none.$("empty").hidden, false);
   let status = 502;
-  const failed = await open("/plans", { answer: () => ({ status, body: status === 200 ? { tiers: TIERS } : {} }) });
+  const failed = await open("/plans", { answer: (path) => path === LIMITS ? { status: 200, body: limits } : { status, body: status === 200 ? { tiers: TIERS } : {} } });
   assert.equal(failed.$("message").textContent, "No se pudieron cargar los planes.");
   assert.equal(failed.$("retry").hidden, false);
   status = 200;
   await failed.$("retry").fire("click");
   assert.equal(failed.$("message").hidden, true);
   assert.equal(rows(failed.$("tiers")).length, 2);
-  const out = await open("/plans", { answer: () => ({ status: 401, body: {} }) });
+  const out = await open("/plans", { answer: (path) => path === LIMITS ? { status: 200, body: limits } : { status: 401, body: {} } });
   assert.deepEqual(out.moves, ["/signin"]);
+});
+
+test("the trial and the daily use are read and changed here, with an empty box as no cap", async () => {
+  let status = 502;
+  const opened = await open("/plans", {
+    answer: (path, init) => {
+      if (path !== `${LIMITS}/save`) return platform()(path, init);
+      assert.ok(typeof init.body === "string");
+      return { status, body: status === 200 ? JSON.parse(init.body) : {} };
+    },
+  });
+  await settle();
+  const { $ } = opened;
+  assert.deepEqual(["trial-sessions", "trial-days", "sessions-per-day"].map((id) => $(id).value), ["4", "30", ""]);
+  // The days always have a number, and no cap is 0: said by its box, and nothing is sent.
+  for (const [id, value] of [["trial-days", ""], ["sessions-per-day", "0"], ["trial-sessions", "1.5"]] as const) {
+    const before = $(id).value;
+    $(id).value = value;
+    await $("limits-form").fire("input");
+    await $("limits-form").fire("submit");
+    assert.equal($("limits-status").textContent, "Escribe un número entero desde 1.", id);
+    assert.equal($(id).getAttribute("aria-invalid"), "true");
+    assert.equal($(id).focused, true);
+    $(id).value = before;
+  }
+  assert.deepEqual(posts(opened), []);
+  $("trial-sessions").value = "";
+  $("sessions-per-day").value = "3";
+  await $("limits-form").fire("input");
+  await $("limits-form").fire("submit");
+  assert.match($("limits-status").textContent, /No se pudo confirmar/);
+  assert.equal($("sessions-per-day").value, "3", "what was typed stays");
+  status = 200;
+  await $("limits-form").fire("submit");
+  assert.equal($("limits-status").textContent, "Límites guardados. Ya valen para todas las familias.");
+  const sent = [`${LIMITS}/save`, { trial_sessions: null, trial_days: 30, sessions_per_day: 3 }];
+  assert.deepEqual(posts(opened), [sent, sent]);
+});
+
+test("limits that do not load, or that are not limits, are never shown to be saved over", async () => {
+  let body: unknown = { trial_days: 30 };
+  const opened = await open("/plans", { answer: (path, init) => path === LIMITS ? { status: 200, body } : platform()(path, init) });
+  await settle();
+  assert.equal(opened.$("limits-status").textContent, "No se pudieron cargar los límites.");
+  body = limits;
+  await opened.$("reload-limits").fire("click");
+  assert.equal(opened.$("trial-days").value, "30");
 });
