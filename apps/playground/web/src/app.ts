@@ -149,9 +149,8 @@ const CHAT_TOPIC = "lk.chat";
 // language: the family's plan has none left now (the platform's reason, in the
 // plan's own words: words/es.js `plan` limit_*), or the sign-in or the session
 // changed meanwhile (`session`).
-const PLAN_LIMITS = ["trial_used", "week_used", "trial_over", "free_day_used", "free_today_full", "month_hours_used", "beta_pending"];
+const PLAN_LIMITS = ["trial_used", "week_used", "trial_over", "day_used", "free_today_full", "month_hours_used", "beta_pending"];
 const ERRORS: Record<string, string> = {
-  daily_limit: "session.daily_limit",
   not_signed_in: "common.session_closed",
   session_active: "session.session_active",
   session_elsewhere: "session.session_elsewhere",

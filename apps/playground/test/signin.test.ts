@@ -5,7 +5,7 @@ import { after, before, test } from "node:test";
 
 import { readSettings } from "../src/config.ts";
 import { createPlayground } from "../src/server.ts";
-import { DailyLimit, guardianToken, signedInCookie } from "../src/signin.ts";
+import { guardianToken, signedInCookie } from "../src/signin.ts";
 import { COMPLETE } from "./fixtures.ts";
 
 const TOKEN = "ab".repeat(32);
@@ -63,7 +63,7 @@ before(async () => {
   await new Promise<void>((resolve) => platform.listen(0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${(platform.address() as AddressInfo).port}`;
   server = createPlayground(
-    readSettings({ ...COMPLETE, AULE_PLATFORM_URL: url, AULE_ADMIN_TOKEN: "admin", PLAYGROUND_DAILY_SESSIONS: "2" }),
+    readSettings({ ...COMPLETE, AULE_PLATFORM_URL: url, AULE_ADMIN_TOKEN: "admin" }),
   );
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/playground`;
@@ -156,7 +156,7 @@ test("a student is created only signed in, with a name, a grade and the guardian
   );
 });
 
-test("a signed-in session is a student's, asked for as the guardian, and bounded per day", async () => {
+test("a signed-in session is a student's, asked for as the guardian, and the platform alone counts them", async () => {
   seen.length = 0;
   assert.equal((await post("session", { student_id: "nope" }, COOKIE)).status, 400);
 
@@ -170,31 +170,8 @@ test("a signed-in session is a student's, asked for as the guardian, and bounded
     auth: `Bearer ${TOKEN}`,
     body: { audience: "child", progressive_board: true, language: "en", child_id: STUDENT },
   });
-  assert.equal((await post("session", { student_id: STUDENT }, COOKIE)).status, 200);
-  const third = await post("session", { student_id: STUDENT }, COOKIE);
-  assert.equal(third.status, 429);
-  assert.deepEqual(await third.json(), { error: "daily_limit" });
-});
-
-test("free access bypasses the page's daily cap but still needs sign-in", async () => {
-  const url = `http://127.0.0.1:${(platform.address() as AddressInfo).port}`;
-  const free = createPlayground(readSettings({
-    ...COMPLETE, AULE_PLATFORM_URL: url, AULE_ADMIN_TOKEN: "admin",
-    PLAYGROUND_DAILY_SESSIONS: "1", AULE_FREE_ACCESS: "1",
-  }));
-  await new Promise<void>((resolve) => free.listen(0, "127.0.0.1", resolve));
-  const endpoint = `http://127.0.0.1:${(free.address() as AddressInfo).port}/playground/api/session`;
-  try {
-    const start = (cookie?: string) => fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...(cookie ? { Cookie: cookie } : {}) },
-      body: JSON.stringify({ student_id: STUDENT, language: "es" }),
-    });
-    assert.equal((await start()).status, 401);
-    for (let i = 0; i < 4; i++) assert.equal((await start(COOKIE)).status, 200);
-  } finally {
-    free.close();
-  }
+  // The page keeps no count of its own: a second one would drift from the platform's (family_limits).
+  for (let more = 0; more < 5; more += 1) assert.equal((await post("session", { student_id: STUDENT }, COOKIE)).status, 200);
 });
 
 test("signing out ends the platform session and clears the cookie", async () => {
@@ -213,39 +190,6 @@ test("only a well-formed session cookie counts as signed in", () => {
   assert.equal(guardianToken(request("aule_guardian=short")), null);
   assert.equal(guardianToken(request("")), null);
   assert.match(signedInCookie(TOKEN, "", 1), /Path=\/; HttpOnly; Secure; SameSite=Strict$/);
-});
-
-test("the daily limit counts per sign-in and starts over the next day", () => {
-  let now = 0;
-  const limit = new DailyLimit(1, () => now);
-
-  assert.equal(limit.take("a"), true);
-  assert.equal(limit.take("a"), false);
-  assert.equal(limit.take("b"), true);
-  now = 86_400_000;
-  assert.equal(limit.take("a"), true);
-});
-
-test("a day's session its tutor never started is given back, at most as many times as the day has", () => {
-  let now = 0;
-  const limit = new DailyLimit(1, () => now);
-
-  // Nothing taken, nothing to give back.
-  limit.giveBack("a");
-  assert.equal(limit.take("a"), true);
-  assert.equal(limit.take("a"), false);
-  limit.giveBack("a");
-  assert.equal(limit.take("a"), true);
-  // Starting and closing sessions at once has an end.
-  limit.giveBack("a");
-  assert.equal(limit.take("a"), false);
-  // Another sign-in's is its own, and a new day starts over.
-  limit.giveBack("b");
-  assert.equal(limit.take("b"), true);
-  now = 86_400_000;
-  assert.equal(limit.take("a"), true);
-  limit.giveBack("a");
-  assert.equal(limit.take("a"), true);
 });
 
 test("a student is removed only signed in, as the guardian", async () => {
@@ -278,18 +222,4 @@ test("the account is erased only with the address typed again, and the cookie go
   assert.deepEqual(await response.json(), { signed_in: false, erased: true });
   assert.match(response.headers.get("set-cookie") ?? "", /^aule_guardian=; Max-Age=0;/);
   assert.deepEqual(seen.at(-1)?.body, { confirm_email: "ana@example.org" });
-});
-
-test("a start the platform refused is not one of the day's sessions, however many are refused", () => {
-  const limit = new DailyLimit(1, () => Date.UTC(2026, 10, 30, 15));
-  const token = "ab".repeat(32);
-  for (let refused = 0; refused < 10; refused += 1) {
-    assert.equal(limit.take(token), true, `attempt ${refused + 1}`);
-    limit.undo(token);
-  }
-  // Nothing to undo is nothing undone: the count never goes below none.
-  limit.undo(token);
-  limit.undo("cd".repeat(32));
-  assert.equal(limit.take(token), true);
-  assert.equal(limit.take(token), false, "the day's one session, once it is opened");
 });

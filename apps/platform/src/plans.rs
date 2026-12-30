@@ -36,12 +36,10 @@ use uuid::Uuid;
 use crate::auth::{Guardian, Input, Staff};
 use crate::entity::{billing_checkout, family, guardian, plan_tier, subscription};
 use crate::error::{ApiError, ApiResult};
+use crate::family_limits;
 use crate::state::AppState;
 use crate::team::{self, Cursor};
 
-/// The sessions of the trial, and the days from its start it lasts at most.
-pub const TRIAL_SESSIONS: i64 = 4;
-pub const TRIAL_DAYS: i64 = 30;
 pub const CURRENCY: &str = "PEN";
 /// A session shorter than this does not count.
 pub const SHORT_MINUTES: i32 = 2;
@@ -496,24 +494,30 @@ pub(crate) async fn first_hour_left(db: &impl ConnectionTrait, family_id: Uuid) 
 }
 
 /// A family's trial: when it started and ends (none while it has not
-/// started) and the sessions it has used of it.
+/// started), the sessions it has used of it and those it has in all (none is
+/// no cap), as the team set them (`family_limits`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Trial {
     pub starts_at: Option<OffsetDateTime>,
     pub ends_at: Option<OffsetDateTime>,
     pub used: i64,
+    pub sessions: Option<i64>,
 }
 
-/// When a trial that starts at `start` ends, given the family's plans (when
-/// each started and ended): `TRIAL_DAYS` later, not counting the time a plan
+/// When a trial of `days` that starts at `start` ends, given the family's
+/// plans (when each started and ended): `days` later, not counting the time a plan
 /// held. A family accepted with a grant, as every family was when the closed
 /// beta began, has its whole trial once the grant ends, whichever came
 /// first by a few hours; one given a plan halfway through has the rest of
 /// its days after it.
-pub fn trial_ends(start: OffsetDateTime, plans: &[(OffsetDateTime, OffsetDateTime)]) -> OffsetDateTime {
+pub fn trial_ends(
+    start: OffsetDateTime,
+    days: i32,
+    plans: &[(OffsetDateTime, OffsetDateTime)],
+) -> OffsetDateTime {
     let mut plans = plans.to_vec();
     plans.sort();
-    let mut left = Duration::days(TRIAL_DAYS);
+    let mut left = Duration::days(i64::from(days));
     let mut at = start;
     for (from, to) in plans {
         if to <= at {
@@ -534,14 +538,16 @@ pub fn trial_ends(start: OffsetDateTime, plans: &[(OffsetDateTime, OffsetDateTim
 /// accepted the family, and time and sessions under a plan are not the
 /// trial's (`trial_ends`): a family waits for the team, not for its first
 /// session, and one the team has not accepted has none. With the beta open,
-/// it starts at the family's first session that counts and lasts
-/// `TRIAL_DAYS`, as it always did.
+/// it starts at the family's first session that counts and lasts the days the
+/// team set (`family_limits`).
 pub async fn trial(state: &AppState, family_id: Uuid) -> ApiResult<Trial> {
     let db = &state.db;
+    let limits = family_limits::read(db).await?;
+    let sessions = limits.trial_sessions.map(i64::from);
     if !state.config.closed_beta {
         let (used, first) = trial_sessions(db, family_id, OffsetDateTime::UNIX_EPOCH, false).await?;
-        let ends_at = first.map(|first| first + Duration::days(TRIAL_DAYS));
-        return Ok(Trial { starts_at: first, ends_at, used });
+        let ends_at = first.map(|first| trial_ends(first, limits.trial_days, &[]));
+        return Ok(Trial { starts_at: first, ends_at, used, sessions });
     }
     let accepted_at: Option<Option<OffsetDateTime>> = family::Entity::find_by_id(family_id)
         .select_only()
@@ -550,7 +556,7 @@ pub async fn trial(state: &AppState, family_id: Uuid) -> ApiResult<Trial> {
         .one(db)
         .await?;
     let Some(start) = accepted_at.flatten() else {
-        return Ok(Trial { starts_at: None, ends_at: None, used: 0 });
+        return Ok(Trial { starts_at: None, ends_at: None, used: 0, sessions });
     };
     let plans: Vec<(OffsetDateTime, OffsetDateTime)> = subscription::Entity::find()
         .select_only()
@@ -562,7 +568,8 @@ pub async fn trial(state: &AppState, family_id: Uuid) -> ApiResult<Trial> {
         .all(db)
         .await?;
     let (used, _) = trial_sessions(db, family_id, start, true).await?;
-    Ok(Trial { starts_at: Some(start), ends_at: Some(trial_ends(start, &plans)), used })
+    let ends_at = Some(trial_ends(start, limits.trial_days, &plans));
+    Ok(Trial { starts_at: Some(start), ends_at, used, sessions })
 }
 
 // Recheck at the claim in case the family bought a plan during the scan.
@@ -572,11 +579,13 @@ const WITHOUT_PLAN: &str = "not exists (select 1 from subscriptions
 
 /// Find a page of possible trial endings. The date test is only a lower bound in
 /// closed enrollment because grants may pause the trial. `standing` decides.
-/// Keep the time the quota was reached, even if more sessions followed.
+/// Keep the time the quota was reached, even if more sessions followed; with
+/// no cap on the trial's sessions, only its days end it.
 pub(crate) async fn trials_to_close(
     state: &AppState,
     after: Option<Uuid>,
 ) -> ApiResult<Vec<(Uuid, Option<OffsetDateTime>)>> {
+    let limits = family_limits::read(&state.db).await?;
     let rows = state
         .db
         .query_all_raw(Statement::from_sql_and_values(
@@ -609,8 +618,8 @@ pub(crate) async fn trials_to_close(
              order by families.id limit $8"
             ),
             [
-                i32::try_from(TRIAL_SESSIONS).unwrap_or(i32::MAX).into(),
-                i32::try_from(TRIAL_DAYS).unwrap_or(i32::MAX).into(),
+                limits.trial_sessions.into(),
+                limits.trial_days.into(),
                 SHORT_MINUTES.into(),
                 // Allow a lost session to close and its summary to go first.
                 (crate::jobs::STALE_SESSION_HOURS + 1).into(),
@@ -791,8 +800,8 @@ pub async fn standing(state: &AppState, family_id: Uuid, now: OffsetDateTime) ->
         });
     }
     let tier = offered_tier(db).await?;
-    // Four sessions until the 30 days are over: the fifth is refused as
-    // `trial_used`, and after the 30 days, used or not, it is `trial_over`.
+    // The trial's sessions until its days are over: one more is refused as
+    // `trial_used`, and after its days, used or not, it is `trial_over`.
     let trial = trial(state, family_id).await?;
     let trial_ends = trial.ends_at;
     if trial_ends.is_none_or(|ends| now < ends) {
@@ -800,7 +809,7 @@ pub async fn standing(state: &AppState, family_id: Uuid, now: OffsetDateTime) ->
             plan: Plan::Trial,
             ends_at: trial_ends,
             used: trial.used,
-            allowed: Some(TRIAL_SESSIONS),
+            allowed: trial.sessions,
             period: "trial",
             tier,
             ..unlimited(Plan::Trial)
@@ -1100,11 +1109,11 @@ pub async fn one_at_a_time(
 }
 
 /// Holds a new session to the service's ceilings, in the transaction that
-/// writes its row: the family's day while access is free, then the minutes
+/// writes its row: the family's day (`family_limits`), then the minutes
 /// the families without a plan take today, then the sessions open at once.
 /// One lock makes the counts and the row one step, so of two requests at once
 /// only one takes the last place; it is released when the row is committed,
-/// before the room is opened. With no ceiling set nothing is read or locked.
+/// before the room is opened. With no ceiling set nothing is locked.
 /// `family_id` is none for a session without a child, and `limit_minutes` is
 /// the new session's own length. The operator's own sessions are not held
 /// (`sessions::open_session`).
@@ -1115,7 +1124,7 @@ pub async fn hold(
     limit_minutes: u32,
     now: OffsetDateTime,
 ) -> ApiResult<()> {
-    let per_day = config.free_sessions_per_day.filter(|_| config.free_access).zip(family_id);
+    let per_day = family_limits::read(db).await?.sessions_per_day.zip(family_id);
     let unpaid = config.unpaid_minutes_per_day.zip(family_id);
     if per_day.is_none() && unpaid.is_none() && config.max_open_sessions.is_none() {
         return Ok(());
@@ -1129,23 +1138,31 @@ pub async fn hold(
     if let Some((ceiling, family_id)) = per_day
         && !quota_exempt(db, config, family_id).await?
     {
-        // Every session opened for the family's children today counts, started
-        // or not and however short: each one took a room and a plan. One the
-        // service itself could not start does not, nor one whose tutor it lost,
-        // nor the operator's own.
+        // Every session opened for the family's children today counts, however
+        // short: each one took a room and a plan. One the service itself could
+        // not start does not, nor one whose tutor it lost, nor the operator's
+        // own. One that closed before its tutor started it is given back, at
+        // most as many a day as the day has, so opening and closing sessions
+        // has an end.
         let row = db
             .query_one_raw(Statement::from_sql_and_values(
                 DbBackend::Postgres,
-                "select count(*) as opened from sessions join children on children.id = sessions.child_id
+                "select count(*) filter (where sessions.started_at is not null or sessions.status <> 'ended') as taken,
+                        count(*) filter (where sessions.started_at is null and sessions.status = 'ended') as unstarted
+                 from sessions join children on children.id = sessions.child_id
                  where children.family_id = $1 and sessions.audience = 'child' and sessions.created_at >= $2
                    and not (sessions.started_at is null and sessions.end_reason is not distinct from 'error')
                    and sessions.end_reason is distinct from 'agent_lost'",
                 [family_id.into(), start_of_day(now, config.timezone_offset_minutes).into()],
             ))
             .await?;
-        let opened = row.map(|row| row.try_get::<i64>("", "opened")).transpose()?.unwrap_or(0);
-        if opened >= i64::from(ceiling) {
-            return Err(ApiError::PlanLimit("free_day_used"));
+        let ceiling = i64::from(ceiling);
+        let (taken, unstarted) = match row {
+            Some(row) => (row.try_get::<i64>("", "taken")?, row.try_get::<i64>("", "unstarted")?),
+            None => (0, 0),
+        };
+        if taken + (unstarted - ceiling).max(0) >= ceiling {
+            return Err(ApiError::PlanLimit("day_used"));
         }
     }
     // Then today's free minutes, before the places open now: those come back
@@ -1693,8 +1710,9 @@ mod tests {
 
     #[test]
     fn the_limit_is_said_only_when_nothing_is_left() {
-        assert_eq!(standing(Plan::Trial, 3, Some(TRIAL_SESSIONS)).limit(), None);
-        assert_eq!(standing(Plan::Trial, 4, Some(TRIAL_SESSIONS)).limit(), Some("trial_used"));
+        assert_eq!(standing(Plan::Trial, 3, Some(4)).limit(), None);
+        assert_eq!(standing(Plan::Trial, 4, Some(4)).limit(), Some("trial_used"));
+        assert_eq!(standing(Plan::Trial, 40, None).limit(), None, "a trial with no cap on its sessions");
         assert_eq!(standing(Plan::Granted, 3, Some(3)).limit(), Some("week_used"));
         assert_eq!(standing(Plan::None, 0, Some(0)).limit(), Some("trial_over"));
         assert_eq!(standing(Plan::Team, 9, None).limit(), None);
@@ -1710,23 +1728,23 @@ mod tests {
         let at = |text: &str| crate::when::parse(text).unwrap();
         let accepted = at("2026-12-03T15:00:00Z");
         // No plan: 30 days from the acceptance.
-        assert_eq!(trial_ends(accepted, &[]), at("2027-01-02T15:00:00Z"));
+        assert_eq!(trial_ends(accepted, 30, &[]), at("2027-01-02T15:00:00Z"));
         // Accepted with a 30-day grant, given an hour before or a day after:
         // the whole trial comes once it ends.
         let grant = (at("2026-12-03T14:00:00Z"), at("2027-01-02T14:00:00Z"));
-        assert_eq!(trial_ends(accepted, &[grant]), at("2027-02-01T14:00:00Z"));
+        assert_eq!(trial_ends(accepted, 30, &[grant]), at("2027-02-01T14:00:00Z"));
         let next_day = (at("2026-12-04T15:00:00Z"), at("2027-01-03T15:00:00Z"));
-        assert_eq!(trial_ends(accepted, &[next_day]), at("2027-02-01T15:00:00Z"));
+        assert_eq!(trial_ends(accepted, 30, &[next_day]), at("2027-02-01T15:00:00Z"));
         // Plans that touch or overlap, in any order, are one pause.
         let renewal = (at("2027-01-01T00:00:00Z"), at("2027-02-01T00:00:00Z"));
-        assert_eq!(trial_ends(accepted, &[renewal, grant]), at("2027-03-03T00:00:00Z"));
+        assert_eq!(trial_ends(accepted, 30, &[renewal, grant]), at("2027-03-03T00:00:00Z"));
         // A plan halfway through: ten days used, twenty after it.
         let halfway = (at("2026-12-13T15:00:00Z"), at("2026-12-23T15:00:00Z"));
-        assert_eq!(trial_ends(accepted, &[halfway]), at("2027-01-12T15:00:00Z"));
+        assert_eq!(trial_ends(accepted, 30, &[halfway]), at("2027-01-12T15:00:00Z"));
         // One that ended before, or starts after the trial is over, changes nothing.
         let before = (at("2026-11-01T00:00:00Z"), at("2026-12-01T00:00:00Z"));
         let after = (at("2027-01-05T00:00:00Z"), at("2027-02-05T00:00:00Z"));
-        assert_eq!(trial_ends(accepted, &[before, after]), at("2027-01-02T15:00:00Z"));
+        assert_eq!(trial_ends(accepted, 30, &[before, after]), at("2027-01-02T15:00:00Z"));
     }
 
     #[test]

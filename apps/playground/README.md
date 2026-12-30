@@ -306,8 +306,7 @@ fallback plans from the matching skills and may offer another exercise.
 | `PLAYGROUND_HOST`, `PLAYGROUND_PORT` | Default `127.0.0.1:8090` |
 | `PLAYGROUND_BASE_PATH` | Default `/playground` |
 | `PLAYGROUND_SESSION_MINUTES` | How long a token lasts. Default 20 |
-| `PLAYGROUND_DAILY_SESSIONS` | Daily cap per signed-in account. Default 3; the platform also enforces the family's plan |
-| `AULE_FREE_ACCESS` | `1` bypasses plan/trial quotas and the browser's daily cap when set on both platform and playground. Authentication, consent, safety gates and individual session deadlines remain enforced |
+| `AULE_FREE_ACCESS` | `1` bypasses plan and trial quotas when set on both platform and playground; the family's sessions a day, which the platform counts, still hold. Authentication, consent, safety gates and individual session deadlines remain enforced |
 | `PLAYGROUND_ENGINE` | `1` asks the platform to run supported topics through the session engine |
 | `AULE_AGENT_NAME` | The agent to ask for. Default `aule-tutor` |
 | `AULE_PLATFORM_URL`, `AULE_ADMIN_TOKEN` | Required for the family experience. Sessions are created by the [platform](../platform/README.md); sign-in uses emailed codes and configured Google, GitHub, Facebook or Apple providers |
@@ -352,8 +351,9 @@ They work without JavaScript. In the open beta, families can sign up without
 an invitation. The guides explain when the trial starts and how plans work.
 Only the [platform](../platform/README.md#api) controls the optional waiting
 list. With `AULE_FREE_ACCESS=1`, the guides instead describe temporary free
-access and the possible daily limit. Keep both languages aligned with the
-[billing configuration](../platform/BILLING.md).
+access. They write no price and no quota: those are data the team changes in
+the console (the [platform's](../platform/README.md#api) tiers and family
+limits), and the guides link to the store's pricing page, which reads them.
 
 Rooms wait up to two minutes after a network disconnect so LiveKit can rejoin
 the same session. This applies both with the platform and to operator sessions

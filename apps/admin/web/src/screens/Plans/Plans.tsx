@@ -11,6 +11,7 @@ import { Message, Page, panel } from "../../components/Page/Page.tsx";
 import { type TierField, text, tierFields } from "../../labels.ts";
 import { labels, ui } from "../../language.ts";
 import type { Tier } from "../../platform.ts";
+import { FamilyLimits } from "./PlansFamilyLimits.tsx";
 import styles from "./Plans.module.css";
 
 const { hours, price, readTier } = labels;
@@ -265,6 +266,8 @@ export function Plans() {
           </p>
         </form>
       </section>
+
+      <FamilyLimits />
     </Page>
   );
 }

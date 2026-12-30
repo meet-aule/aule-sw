@@ -23,6 +23,7 @@ export const MAX_NOTE_CHARS = 500;
 
 export const PRIMARY_PACE = "/api/settings/primary-pace";
 export const SPANISH_VOICE = "/api/settings/spanish-tutor-voice";
+export const FAMILY_LIMITS = "/api/settings/family-limits";
 export const TEACHER = "/api/teacher";
 // One mono 16 kHz PCM16 phrase, ten seconds plus the JSON envelope.
 const PCM_BYTES = 16_000 * 2 * 10;
@@ -44,6 +45,7 @@ function voiceAction(body: Record<string, unknown>) {
 }
 const VOICE_TARGET = "/v1/admin/settings/spanish-tutor-voice";
 const PACE_TARGET = "/v1/admin/settings/primary-pace";
+const LIMITS_TARGET = "/v1/admin/settings/family-limits";
 
 /** The data routes a session may read, and the platform path each one reads. */
 export const READS: ReadonlyMap<string, string | null> = new Map([
@@ -52,6 +54,7 @@ export const READS: ReadonlyMap<string, string | null> = new Map([
   ["/api/metrics/weekly", "/v1/metrics/weekly?weeks=12"],
   [PRIMARY_PACE, PACE_TARGET],
   [SPANISH_VOICE, VOICE_TARGET],
+  [FAMILY_LIMITS, LIMITS_TARGET],
   ["/api/orders", "/v1/admin/orders"],
   ["/api/families", "/v1/admin/families"],
   // Who is in a session now, for «En vivo».
@@ -236,6 +239,19 @@ export function apiRoutes({ platform, sessions, commit, reply }: ApiParts) {
     return asTeam(request, response, 200, () => platform.teamCall(token, "PUT", VOICE_TARGET, { voice }));
   }
 
+  async function saveLimits(
+    request: IncomingMessage, response: ServerResponse, token: string, body: Record<string, unknown>,
+  ): Promise<void> {
+    const { trial_sessions, trial_days, sessions_per_day } = body;
+    const count = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+    // No cap is null and is said: a limit left out is a mistake, not a cap taken away.
+    if (!count(trial_days) || ![trial_sessions, sessions_per_day].every((cap) => cap === null || count(cap))) {
+      return reply(response, 400, { error: "bad_request" });
+    }
+    return asTeam(request, response, 200, () =>
+      platform.teamCall(token, "PUT", LIMITS_TARGET, { trial_sessions, trial_days, sessions_per_day }));
+  }
+
   async function savePace(
     request: IncomingMessage, response: ServerResponse, token: string, body: Record<string, unknown>,
   ): Promise<void> {
@@ -378,5 +394,5 @@ export function apiRoutes({ platform, sessions, commit, reply }: ApiParts) {
     }, undefined, "call_unavailable");
   }
 
-  return { read, write, passkeyWrite, savePace, saveVoice, saveTier, teacher };
+  return { read, write, passkeyWrite, saveLimits, savePace, saveVoice, saveTier, teacher };
 }

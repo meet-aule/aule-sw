@@ -1032,7 +1032,8 @@ pub(crate) fn from_the_store(state: &AppState, headers: &HeaderMap) -> ApiResult
 }
 /// What the store shows: the device's offer, and with it the plans a family
 /// can buy (`plans::buyable_tiers`: active, with a price, in the team's
-/// order; a tier the team only grants, at no cost, is not one), the trial
+/// order; a tier the team only grants, at no cost, is not one), the trial as
+/// the team set it (`family_limits`; null sessions are no cap on them)
 /// and whether the beta is closed.
 pub async fn catalog(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
     let (settings, _) = configured(&state)?;
@@ -1051,6 +1052,7 @@ pub async fn catalog(State(state): State<AppState>, headers: HeaderMap) -> ApiRe
             })
         })
         .collect();
+    let limits = crate::family_limits::read(&state.db).await?;
     Ok(Json(json!({
         "available": settings.device_price_cents.is_some(),
         "price_cents": settings.device_price_cents,
@@ -1060,7 +1062,7 @@ pub async fn catalog(State(state): State<AppState>, headers: HeaderMap) -> ApiRe
         "included_months": 3,
         "coverage": ["Lima Metropolitana", "Callao"],
         "plans": on_sale,
-        "trial": { "sessions": plans::TRIAL_SESSIONS, "days": plans::TRIAL_DAYS },
+        "trial": { "sessions": limits.trial_sessions, "days": limits.trial_days },
         "closed_beta": state.config.closed_beta,
     })))
 }

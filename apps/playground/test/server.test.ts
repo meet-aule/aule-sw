@@ -94,25 +94,23 @@ for (const freeAccess of [true, false]) {
     const origin = `http://127.0.0.1:${(playground.address() as AddressInfo).port}/playground`;
     const guides = [
       {
-        path: "/guia", title: "Guía para familias", price: "S/69 al mes", quota: "3 sesiones cada 7 días",
-        free: ["La tutoría es gratis por ahora", "No necesitas tarjeta", "un máximo de sesiones al día", "Cuando termine el acceso gratuito", "no se inicia ningún cobro"],
+        path: "/guia", title: "Guía para familias", plan: "El precio y lo que incluye el plan están en meetaule.com/pricing", day: "un máximo de sesiones al día",
+        free: ["La tutoría es gratis por ahora", "No necesitas tarjeta", "Cuando termine el acceso gratuito", "no se inicia ningún cobro"],
         paid: [
-          "En la beta abierta puedes empezar sin invitación", "4 sesiones gratis", "vencen a los 30 días",
-          "también cuentan para el límite de cuatro", "durante el acceso gratuito o con un plan",
+          "En la beta abierta puedes empezar sin invitación", "gratis y sin tarjeta", "también si fue durante el acceso gratuito o con un plan",
           "Si hay lista de espera", "Continuar a Mercado Pago",
         ],
       },
       {
-        path: "/guide", title: "A guide for families", price: "S/69 a month", quota: "3 sessions in any 7 days",
-        free: ["Tutoring is free for now", "No card is needed", "a daily limit", "When free access ends", "won’t be charged during free access"],
+        path: "/guide", title: "A guide for families", plan: "The price and what the plan includes are at meetaule.com/en/pricing", day: "a daily limit",
+        free: ["Tutoring is free for now", "No card is needed", "When free access ends", "won’t be charged during free access"],
         paid: [
-          "In the open beta you can start without an invitation", "4 free sessions", "within 30 days",
-          "also count toward the four-session limit", "during free access or under a plan",
+          "In the open beta you can start without an invitation", "free, with no card", "even one during free access or under a plan",
           "If there is a waiting list", "Continue to Mercado Pago",
         ],
       },
     ];
-    for (const { path, title, price, quota, free, paid } of guides) {
+    for (const { path, title, plan, day, free, paid } of guides) {
       const response = await fetch(origin + path);
       assert.equal(response.status, 200, path);
       assert.equal(response.headers.get("content-type"), "text/html; charset=utf-8");
@@ -122,7 +120,7 @@ for (const freeAccess of [true, false]) {
       assert.match(html, /href="style\.css\?v=[0-9a-f]{12}"/);
       assert.doesNotMatch(html, /\{\{(version|commit)\}\}|<!-- (free|paid)-access/);
       const page = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-      for (const words of [title, price, quota, ...(freeAccess ? free : paid)]) {
+      for (const words of [title, plan, day, ...(freeAccess ? free : paid)]) {
         assert.ok(page.includes(words), `${path} shows ${words}`);
       }
       for (const words of freeAccess ? paid : free) {

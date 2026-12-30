@@ -93,6 +93,28 @@ test("only the staff token and the two editable minutes reach primary settings",
   assert.deepEqual(await answer(await post(`${path}/save`, { planned_minutes: 44, extra_minutes: 2 })), [400, { error: "bad_request" }]);
 });
 
+test("only the staff token and the three limits reach the family limits, and a missing one is refused", async () => {
+  const target = "/v1/admin/settings/family-limits";
+  const path = "/api/settings/family-limits";
+  const limits = { trial_sessions: null, trial_days: 7, sessions_per_day: 3 };
+  const from = platform.heard.length;
+  platform.once(`GET ${target}`, { status: 200, body: limits });
+  assert.deepEqual(await answer(await get(path)), [200, limits]);
+  platform.once(`PUT ${target}`, { status: 200, body: limits });
+  assert.deepEqual(await answer(await post(`${path}/save`, { ...limits, sessions_per_week: 3 })), [200, limits]);
+  assert.deepEqual(heardSince(from), [
+    ["GET", target, `Bearer ${token}`, null],
+    ["PUT", target, `Bearer ${token}`, limits],
+  ]);
+  const calls = platform.heard.length;
+  for (const wrong of [
+    { trial_days: 7, sessions_per_day: 3 }, { trial_sessions: null, trial_days: 7 }, { ...limits, trial_days: null },
+    { ...limits, trial_sessions: 0 }, { ...limits, sessions_per_day: "3" }, { ...limits, trial_days: 7.5 },
+  ]) assert.equal((await post(`${path}/save`, wrong)).status, 400, JSON.stringify(wrong));
+  assert.equal((await write(base, `${path}/save`, limits)).status, 401);
+  assert.equal(platform.heard.length, calls);
+});
+
 test("the team's Spanish voice uses the staff token and forwards only the choice", async () => {
   const target = "/v1/admin/settings/spanish-tutor-voice";
   const path = "/api/settings/spanish-tutor-voice";

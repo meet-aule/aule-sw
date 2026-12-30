@@ -67,6 +67,8 @@ AudioWorklet support. A teacher receives no room credential or chat history.
 | POST | `/api/settings/primary-pace/save` | a session, the write rules | Forwards `planned_minutes` and `extra_minutes` to `PUT /v1/admin/settings/primary-pace`. Zero extra minutes disables the extension. The setting applies to future sessions. |
 | GET | `/api/settings/spanish-tutor-voice` | a session | Spanish voices follow the character by default. The team can also choose Dalma or Ainhoa for everyone. |
 | POST | `/api/settings/spanish-tutor-voice/save` | a session, the write rules | Forwards `voice` to the staff settings endpoint. Applies to new Spanish tutoring rooms that use AssemblyAI for speech synthesis. |
+| GET | `/api/settings/family-limits` | a session | The trial's sessions and days, and the sessions a family may start in a day |
+| POST | `/api/settings/family-limits/save` | a session, the write rules | Forwards `trial_sessions`, `trial_days` and `sessions_per_day` to `PUT /v1/admin/settings/family-limits`. A null cap is no cap; a missing one is refused |
 | GET | `/api/build` | a session | `{admin: {version, commit}, platform: {version, commit}}` |
 | GET | `/api/metrics/daily` | a session | The platform's `GET /v1/metrics/daily?days=14` |
 | GET | `/api/metrics/weekly` | a session | The platform's `GET /v1/metrics/weekly?weeks=12` |

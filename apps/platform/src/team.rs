@@ -26,7 +26,7 @@ use crate::entity::{child, family, guardian, subscription};
 use crate::error::{ApiError, ApiResult};
 use crate::families::{PURPOSES, age};
 use crate::jobs::STALE_SESSION_HOURS;
-use crate::plans::{self, TRIAL_SESSIONS};
+use crate::plans;
 use crate::state::AppState;
 
 /// The most characters a search may have.
@@ -438,7 +438,7 @@ pub async fn family(
             "started_at": crate::when::json(trial.starts_at),
             "ends_at": crate::when::json(trial.ends_at),
             "used": trial.used,
-            "sessions": TRIAL_SESSIONS,
+            "sessions": trial.sessions,
         },
         "plans": plans,
         "sessions": sessions,

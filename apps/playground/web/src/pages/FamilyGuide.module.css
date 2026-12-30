@@ -94,26 +94,6 @@
   text-underline-offset: 3px;
 }
 
-/* The plan's price on a card, as the landing shows it. */
-:local(.guidePlan) {
-  display: grid;
-  gap: 4px;
-  margin-bottom: 12px;
-  padding: 16px;
-  border: 1.5px solid var(--ink);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-
-.guide :local(.guidePrice) {
-  font: 500 28px/34px var(--serif);
-}
-
-:local(.guidePrice) span {
-  color: var(--muted);
-  font: 400 16px/1 var(--sans);
-}
-
 :local(.guideFoot) {
   display: grid;
   gap: 14px;
