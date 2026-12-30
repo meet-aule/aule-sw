@@ -344,12 +344,24 @@ class PublishJobTests(unittest.TestCase):
         action, _, version = provenance["uses"].partition("@")
         self.assertEqual(action, "actions/attest-build-provenance")
         self.assertRegex(version, r"^[0-9a-f]{40}$")
-        self.assertEqual(provenance["with"]["subject-digest"], "${{ steps.push.outputs.digest }}")
+        # Signed is the push that went through: the second one's, where there was one.
+        digest = "${{ steps.again.outputs.digest || steps.push.outputs.digest }}"
+        self.assertEqual(provenance["with"]["subject-digest"], digest)
+        self.assertEqual(step(publish, "Provenance in Artifact Registry")["with"]["subject-digest"], digest)
         self.assertEqual(provenance["with"]["subject-name"], "${{ steps.image.outputs.name }}")
         self.assertIs(provenance["with"]["push-to-registry"], True)
         # Right after, the server's own check runs on what was published.
         runs = " ".join(s.get("run", "") for s in self.jobs["published"]["steps"])
         self.assertIn('bash infra/server/aule-images.sh "$GITHUB_SHA"', runs)
+
+    def test_a_refused_push_is_made_once_more_and_no_other_failure_passes(self) -> None:
+        publish = self.jobs["publish"]
+        first, again = step(publish, "Publish"), step(publish, "Publish again")
+        self.assertEqual((first["id"], again["id"]), ("push", "again"))
+        self.assertEqual(again["if"], "steps.push.outcome == 'failure'")
+        # The same image by the same action, and its second failure is the job's.
+        self.assertEqual((again["uses"], again["with"]), (first["uses"], first["with"]))
+        self.assertEqual([s.get("name") for s in publish["steps"] if s.get("continue-on-error")], ["Publish"])
 
 
 if __name__ == "__main__":
