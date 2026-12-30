@@ -1,0 +1,13 @@
+{
+  "specversion": "1.0",
+  "id": "8a4f2c1e-5d7b-4e3a-9c60-1f2e3d4c5b6a",
+  "source": "aule/platform",
+  "type": "exam.finished.v1",
+  "time": "2026-12-30T16:20:11Z",
+  "datacontenttype": "application/json",
+  "subject": "7b9e4d21-3c5a-4f8e-a1d2-6e0f9b8c7a54",
+  "data": {
+    "exam_id": "7b9e4d21-3c5a-4f8e-a1d2-6e0f9b8c7a54",
+    "child_id": "c0ffee00-1234-4abc-9def-001122334455"
+  }
+}

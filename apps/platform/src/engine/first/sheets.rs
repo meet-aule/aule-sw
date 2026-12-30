@@ -18,7 +18,7 @@ use time::Duration;
 use uuid::Uuid;
 
 use super::assessment::Form;
-use super::exam::{Answered, Answers, Exam, Question, Reply, Score, attempts};
+use super::exam::{Answered, Answers, Exam, Question, Reply, Score, Words, attempts};
 use super::store::{self, SECOND_READING_DAYS};
 use super::{Phase, Program};
 use crate::auth::{Caller, Input};
@@ -27,7 +27,7 @@ use crate::entity::{child, exam, guardian};
 use crate::error::{ApiError, ApiResult};
 use crate::families::{Child, child_for};
 use crate::state::AppState;
-use crate::{learning, when};
+use crate::{events, learning, when};
 
 /// The program and its exam, when the platform has one to offer.
 fn offered(state: &AppState) -> Option<(&Program, &Exam)> {
@@ -306,6 +306,7 @@ pub(crate) async fn start(
         started_at: Set(now),
         finished_at: Set(None),
         result: Set(None),
+        told_at: Set(None),
     }
     .insert(&txn)
     .await?;
@@ -378,6 +379,9 @@ pub(crate) async fn finish(
         // With the sheet or not at all: it is evidence once.
         let evidence = attempts(&questions, &answers);
         learning::record(&txn, row.child_id, None, "engine", &evidence, now).await?;
+        // And the family is told of it once (`notices::exam`).
+        let told = json!({ "exam_id": id, "child_id": row.child_id });
+        events::publish(&txn, events::EXAM_FINISHED, id, told).await?;
         exam::ActiveModel {
             id: Unchanged(id),
             finished_at: Set(Some(now)),
@@ -390,6 +394,42 @@ pub(crate) async fn finish(
     txn.commit().await?;
     let rows = taken(&state.db, row.child_id).await?;
     Ok(Json(view(&state, &row, &rows).await?))
+}
+
+/// What a finished sheet says in a few words, for the mail a family gets of it
+/// (`notices::exam`).
+pub(crate) struct Outcome {
+    pub child_id: Uuid,
+    pub right: usize,
+    pub total: usize,
+    level: Words,
+}
+
+impl Outcome {
+    /// The level's name, as the package words it for a family.
+    pub fn level(&self, language: &str) -> &str {
+        if language == "en" { &self.level.en } else { &self.level.es }
+    }
+}
+
+/// The outcome of a sheet. None for one that is gone or still open, and while
+/// the platform has no exam to name its level by: the page shows none then.
+pub(crate) async fn outcome(state: &AppState, id: Uuid) -> Result<Option<Outcome>, DbErr> {
+    let Some((_, exam)) = offered(state) else { return Ok(None) };
+    let Some(row) = exam::Entity::find_by_id(id).one(&state.db).await? else { return Ok(None) };
+    if row.finished_at.is_none() {
+        return Ok(None);
+    }
+    let Some(score) = row.result.as_ref().and_then(|score| kept::<Score>(score).ok()) else {
+        return Ok(None);
+    };
+    let level = exam.niveles.iter().find(|level| level.id == score.level);
+    Ok(level.map(|level| Outcome {
+        child_id: row.child_id,
+        right: score.right,
+        total: score.total,
+        level: level.nombre.clone(),
+    }))
 }
 
 fn recording_of(program: &Program, question: &Question) -> std::path::PathBuf {
