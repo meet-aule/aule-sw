@@ -64,7 +64,11 @@ _SESSION_ZERO = {
 # the question on the board: asked how their day went, they told of the exam.
 _EXAM_REVIEW = {
     "es": ("Mira esta pregunta de tu examen.", "¿Cómo la pensaste?", "¿Por dónde empezarías?"),
-    "en": ("Look at this question of your test.", "How did you think it?", "Where would you start?"),
+    "en": (
+        "Look at this question of your test.",
+        "How did you work it out?",
+        "Where would you start?",
+    ),
 }
 
 
