@@ -181,6 +181,8 @@ html[data-screen="exam"] .site-footer { display: none; }
 }
 @media (min-width: 600px) {
   .exam-frame { padding: 24px 0 40px; }
+  /* The same height from one question to the next, so the buttons stay under the hand. */
+  [data-screen="exam"] .exam-frame { min-height: 640px; min-height: min(640px, calc(100dvh - var(--notice-room))); }
 }
 
 /* More contrast, or colours the system forces: a line around each tile, and what is marked in full. */
