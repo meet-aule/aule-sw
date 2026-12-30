@@ -1796,8 +1796,8 @@ html[data-screen="session"] body {
    From 901 px wide it is for a screen up to 500 px tall: a laptop's short window keeps the
    sketch's card, and the conversation under it still has 250 px. */
 @media (max-width: 900px), (max-height: 500px) {
+  /* --face is the tile's side, and --bleed how far it reaches into the strip's padding on each side. */
   .avatar-card {
-    /* The tile's side, and how far it reaches into the strip's padding on each side. */
     --face: 64px;
     --bleed: 0px;
     grid-template-columns: auto minmax(0, 1fr) auto;
