@@ -7,11 +7,10 @@
 //
 // The tests also take pictures of the card, closed and open, at a laptop's size and a phone's, open
 // at three more widths, and of the phone's strip with a question of three lines and while Aule
-// thinks (D85), for whoever reviews the change: CI keeps them a week in the artifact
+// thinks (D85), for whoever reviews the change (captures.ts): CI keeps them a week in the artifact
 // `playwright-captures-chromium`, named `chromium-card-….png`.
-import { fileURLToPath } from "node:url";
-
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { capture } from "./captures.ts";
 import { session } from "./live-session.ts";
 
 const FIRST = "Mira la pizarra.";
@@ -53,14 +52,6 @@ const bottom = (one: Box) => one.y + one.height;
 const right = (one: Box) => one.x + one.width;
 /** Two boxes in the same place, to less than half a pixel. */
 const near = (one: Box, other: Box) => (["x", "y", "width", "height"] as const).every((side) => Math.abs(one[side] - other[side]) < 0.5);
-
-const CAPTURES = fileURLToPath(new URL("../../test-results/captures/", import.meta.url));
-/** A picture of the screen as it is, kept with the run's results and attached to the test. */
-async function capture(page: Page, testInfo: TestInfo, name: string) {
-  const path = `${CAPTURES}${testInfo.project.name}-${name}.png`;
-  await page.screenshot({ path });
-  await testInfo.attach(name, { path, contentType: "image/png" });
-}
 
 /**
  * The paragraphs the card itself shows (with text, laid out, and not kept for a screen reader
