@@ -9,6 +9,7 @@ import { runInNewContext } from "node:vm";
 
 import type { Visual } from "../web/src/board-types.ts";
 import { count, t } from "../web/src/i18n.ts";
+import { cardNotices } from "../web/src/notices.ts";
 
 const app = await pageScript("app.ts");
 // The rule that writes a space between two sentences that came joined, as written in app.js.
@@ -227,6 +228,7 @@ test("lesson captions accept a completed tutor segment and leave student audio, 
     $: () => ({ append() {} }), lines: new Map(), heldLines: [], manualTurns: false,
     boardQuestion: null, answeredChatOffer: null,
     closeChoices() {}, followTranscript() {}, sessionLanguage: () => "en", words() {}, aulePosed(what: string) { cues.push(what); }, plain: (s: string) => s,
+    notices: cardNotices(),
     boardHistory: { steps: [live], narrate: (step: typeof live, text: string) => captions.push([step, text]) },
   };
   assert.ok(spacedSource, "spaced");
@@ -709,6 +711,7 @@ test("Aule's lines, and only Aule's, reach the card", async () => {
     boardQuestion: null, answeredChatOffer: null,
     closeChoices() {}, followTranscript() {}, sessionLanguage: () => "es", words() {},
     aulePosed: (what: string) => posed.push(what),
+    notices: cardNotices(),
     boardHistory: { steps: [], narrate() {} },
   };
   const plainSource = app.match(/\nconst plain = [^\n]*;/)?.[0];

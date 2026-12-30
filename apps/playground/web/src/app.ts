@@ -25,6 +25,7 @@ import { BoardAnswers, RPC as ANSWER_RPC, replyOf } from "./board-answer.ts";
 import { TOPIC as CHOICES_TOPIC, boardOfferKey, choicesItem, choicesOf, exerciseChoices, keyOf, restores } from "./choices.ts";
 import { hearRightAnswers } from "./right-answer.ts";
 import { hearNotYet } from "./not-yet.ts";
+import { cardNotices, hearNotices } from "./notices.ts";
 import { soundContext } from "./sound-context.ts";
 import { notYet, rightSound } from "./answer-sounds.ts";
 import { TutorGone } from "./tutor-gone.ts";
@@ -238,6 +239,8 @@ let tutorCame = false;
 let tutorLate = false;
 // A first run (home.js firstRun()): A16's words in the title, and the coach.
 let firstSession = false;
+// The standing notices Aule has said in this session (notices.ts): they take the card's lines (D79).
+const notices = cardNotices();
 // The stages of a guided first meeting, as the platform's step names them
 // (apps/platform/src/engine/first/mod.rs, Phase): rapport, T1, the wait before
 // the screening, the screening and its end. A meeting never says right or
@@ -1088,10 +1091,13 @@ async function onTranscription(reader: TextReader, participant: { identity: stri
     if (room !== sourceRoom) return;
     text = mine ? text + chunk : spaced(text + chunk);
     line.textContent = text;
+    // A notice Aule is saying is on its card (D79): the line that says it stays out of the conversation.
+    if (!mine && isTutor(participant.identity)) line.hidden = notices.saying(text);
     if (heldLines.includes(line)) showHeldLines();
     followTranscript();
   }
   if (room !== sourceRoom) return;
+  if (!mine && isTutor(participant.identity)) notices.said(text);
   // The publisher can also transcribe a student's audio track. Only attach a
   // completed tutor segment from this room to a lesson step.
   const track = attributes["lk.transcribed_track_id"];
@@ -2518,21 +2524,37 @@ function tutorMissing() {
  * and «No es tu culpa.» (a web-only state): A16's words wait for Aule. The
  * first line is a status, never hidden, only empty, so that Aule not arriving
  * is said once, and politely; the second is not one.
+ *
+ * The standing notices Aule says in a first meeting (notices.ts, D79) take those two lines as
+ * they come, in any session: the card's own give way, so nothing is written twice. The first
+ * goes in the status, and the second line is live from then on, so a screen reader is told of
+ * each once, as it is written; neither is written again while it stays the same.
  */
 function showIntro(starting: boolean | "returned" = false) {
+  const said: readonly (string | undefined)[] = tutorLate ? [] : notices.shown();
+  const [first, second] = said;
   if (tutorLate) {
     write($("session-title"), recoveryText("missing_title"));
     write($("session-intro"), recoveryText("tutor_missing"));
   } else if (firstSession) {
     writeWords($("session-title"), "intro_title");
-    writeWords($("session-intro"), "intro_line");
+    if (first === undefined) writeWords($("session-intro"), "intro_line");
   } else {
     // SE01's «La sesión empezó.», in the student's language too.
     write($("session-title"), recoveryText("started"));
-    write($("session-intro"), "", "es");
+    if (first === undefined) write($("session-intro"), "", "es");
   }
-  // True for every family: the home shows a summary of each session (D35).
-  writeWords($("session-parent"), firstSession && !tutorLate ? "intro_parent" : "");
+  const parent = $("session-parent");
+  if (first === undefined) {
+    // True for every family: the home shows a summary of each session (D35).
+    writeWords(parent, firstSession && !tutorLate ? "intro_parent" : "");
+    parent.removeAttribute("aria-live");
+  } else {
+    parent.setAttribute("aria-live", "polite");
+    for (const [line, notice] of [[$("session-intro"), first], [parent, second ?? ""]] as const) {
+      if (line.textContent !== notice) write(line, notice);
+    }
+  }
   // Aule not arriving is the card's first thing to read: its title is set in ink (the style sheet's).
   $("avatar-card").toggleAttribute("data-late", tutorLate);
   const brief = !firstSession && !tutorLate;
@@ -2819,6 +2841,7 @@ async function join(session: Session, signal: AbortSignal, { resumed = false } =
   $("retry-session").hidden = true;
   // A session carried on after a reload has had its first turns already.
   firstSession = !resumed && firstRun();
+  notices.clear();
   coaching = firstSession;
   // A run of right answers is a session's own, and so is a first meeting, which its steps say.
   answerStreak = 0;
@@ -2934,6 +2957,10 @@ async function join(session: Session, signal: AbortSignal, { resumed = false } =
   // The tutor says when code checked an answer and found it right, or not right yet: its sound, once an answer.
   hearRightAnswers(connectedRoom, isTutor, soundRight);
   hearNotYet(connectedRoom, isTutor, soundNotYet);
+  // A standing notice Aule is about to say goes on its card, not in the conversation (notices.ts, D79).
+  hearNotices(connectedRoom, isTutor, (text) => {
+    if (room === connectedRoom && notices.told(text)) showIntro();
+  });
 
   // Where the reading of a photo of the homework stands, from the tutor only (contracts/homework).
   room.registerTextStreamHandler(HOMEWORK_TOPIC, (reader, participant) => {
