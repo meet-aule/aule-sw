@@ -635,7 +635,7 @@ pub(crate) fn review_notes(objective: Option<&Value>) -> Option<String> {
     notes.push(
         "Put each one on the board when its turn comes, the first at once unless it is up already, and ask how \
          they thought about it, or where they would start if they did not know it. Once they say its right \
-         answer, never ask it again: give one more like it and, that solved, go to the next question. These \
+         answer, ask no more of it: give one more like it and, that solved, go to the next question. These \
          are the whole session, so here you do end it: after the last, say in one short line what they can do \
          now and call end_session, which asks them whether to stop. Go on with the plan only if they want more."
             .into(),

@@ -136,8 +136,11 @@ in order, are:
    the question at hand, whether its right answer has been said, the next one, or that
    none is left. Code follows it: it reads the student's words against the sheet's key,
    takes the checker's word for the one more like it, and goes on when they ask for
-   another question or say it was asked already. Words it does not read are never called
-   wrong, and the line never has the key.
+   another question or say it was asked already. A sum or a problem with no number of the
+   question is another one's: the line says so and asks the question again in that reply.
+   Words it does not read are never called wrong, and the line never has the key. A reply
+   that goes on about a question just answered is not said (`Review.goes_over`): it is asked
+   again once with `Review.go_on` among its notes, and then a fixed line is said.
 9. One final output-language rule, on creation and after every update.
 
 An answer the student gives to an open exercise is checked in code once their
