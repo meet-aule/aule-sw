@@ -1,5 +1,5 @@
 // Standing notices of a first meeting, behind the (i) of Aule's card (contracts/notice, FIGMA.md
-// D81 and D82). In a first meeting Aule says who it is (an artificial intelligence), what is kept
+// D82 and D83). In a first meeting Aule says who it is (an artificial intelligence), what is kept
 // and that the family gets a summary, and what the student may say at any time. Those lines are
 // notices, not conversation: just before it says one, the tutor sends its words on a topic of
 // their own, and the page keeps them behind the (i) of Aule's card (card-info.ts), in place of the

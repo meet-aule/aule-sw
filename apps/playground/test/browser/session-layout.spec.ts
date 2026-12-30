@@ -42,7 +42,7 @@ const bottom = (one: Box) => one.y + one.height;
 const right = (one: Box) => one.x + one.width;
 
 /**
- * The card's (i) as card-info.ts shows it once the card has words about Aule (FIGMA.md D82). The
+ * The card's (i) as card-info.ts shows it once the card has words about Aule (FIGMA.md D83). The
  * page is in no session here, so the test puts the words behind it; what answers a mouse, a tap
  * and Escape is the page's own script.
  */
@@ -60,7 +60,7 @@ async function showInfo(page: Page, lines: readonly string[]): Promise<void> {
 const FIRST_VISIT = ["intro_line", "intro_parent"].map((key) => words(key, "es"));
 
 // Regression #675: the board squeezed the first visit's family notice out of Aule's card. The
-// card's introduction is behind its (i) now (D82), in no paragraph of the card: the strip is as
+// card's introduction is behind its (i) now (D83), in no paragraph of the card: the strip is as
 // tall as without it, and the words show whole under the strip.
 test("the first visit's introduction is behind the card's (i): the strip is no taller, and the talk bar stays in view on short phones", async ({ page }) => {
   await openSession(page);
@@ -185,7 +185,7 @@ const THREE = "Pinté tres de las ocho partes. ¿Qué parte del círculo está p
 const LONG = `${THREE} Dímelo con tus palabras y después lo escribimos en la pizarra.`;
 
 // The owner, 30 Dec: on a 375 × 667 phone the strip cut Aule's question to one line with an ellipsis.
-test("on a 375 × 667 phone the strip shows Aule's line whole, up to three lines, on the card's own surface (D83)", async ({ page }) => {
+test("on a 375 × 667 phone the strip shows Aule's line whole, up to three lines, on the card's own surface (D84)", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 667 });
   await openSession(page);
   await showInfo(page, FIRST_VISIT);
@@ -242,7 +242,7 @@ test("on a 375 × 667 phone the strip shows Aule's line whole, up to three lines
   expect(bottom(await box(page, "#talk"))).toBeLessThanOrEqual(553);
 });
 
-test("that Aule listens, thinks or talks is a badge with no words to see, which a screen reader still has (D83)", async ({ page, isMobile }) => {
+test("that Aule listens, thinks or talks is a badge with no words to see, which a screen reader still has (D84)", async ({ page, isMobile }) => {
   await openSession(page);
   for (const [width, height, side] of [[375, 667, 26], [1280, 720, 36]] as const) {
     if (isMobile === true && width > 900) continue;
@@ -286,7 +286,7 @@ test("that Aule listens, thinks or talks is a badge with no words to see, which 
   }
 });
 
-test("every other state keeps its words in sight, and the strip is no taller for it (D83)", async ({ page, isMobile }) => {
+test("every other state keeps its words in sight, and the strip is no taller for it (D84)", async ({ page, isMobile }) => {
   await openSession(page);
   // The tutor's state, the cue under its face, its words and Aule's line meanwhile. Those that last,
   // and those of a moment: two of these fade by themselves, so each comes after one that does not.
@@ -529,7 +529,7 @@ test("on a 375 px phone Aule's card, the board, the conversation and the bar to 
   // «Terminar» is not on the screen: «Salir», among the tools, presses it.
   await expect(page.locator("#end")).toBeHidden();
   // Regression: #587, Aule's latest line started a pixel under «Terminar», which was drawn over
-  // the row above it, and read as crowded. The line is beside Aule's face now (D83): under the
+  // the row above it, and read as crowded. The line is beside Aule's face now (D84): under the
   // state while it is written in words, short of the clock, and inside the card.
   await page.evaluate(() => {
     (document.getElementById("tutor-line") as HTMLElement).textContent = "Pinté tres de las ocho partes. ¿Qué fracción del círculo está pintada?";

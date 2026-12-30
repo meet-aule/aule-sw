@@ -516,10 +516,10 @@ test("when Aule does not arrive the title says so, «Intentar otra vez» shows, 
   assert.deepEqual(behind, []);
   tutorArrived();
   assert.equal(title.textContent, words("intro_title", "es"));
-  // They are behind the card's (i), and in no paragraph of the card (D82).
+  // They are behind the card's (i), and in no paragraph of the card (D83).
   assert.deepEqual(behind, [words("intro_line", "es"), words("intro_parent", "es")]);
   assert.equal($("session-intro").textContent, "");
-  // The standing notices Aule says take their place as they come, the card's own two giving way whole (D81).
+  // The standing notices Aule says take their place as they come, the card's own two giving way whole (D82).
   const who = "Invented notice: I am an artificial intelligence.", may = "Made-up notice: you can say «a made-up word».";
   state.notices.told(who);
   showIntro();

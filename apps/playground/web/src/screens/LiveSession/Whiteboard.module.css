@@ -5,7 +5,7 @@
    or a tablet on its side, two columns: on the left the whiteboard, a flat frame around a
    white surface with a tab hanging from its bottom edge, and under it one wide bar to talk;
    on the right Aule's card (the session's title and the clock, Aule's face, the tutor's state
-   in a speech bubble, or in a badge while the conversation goes on, D83) over the conversation,
+   in a speech bubble, or in a badge while the conversation goes on, D84) over the conversation,
    whose card ends with the box to type in, on the bar's row and as tall as the bar. On a phone
    held upright, one column: Aule's card as a strip, with its latest line whole beside its face,
    the board at the screen's width, the conversation with the box to type in, and the bar to talk
@@ -135,7 +135,7 @@ html[data-screen="session"] body {
   --symbol: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20Zm0 5v5l3.5 2'/%3E%3C/svg%3E");
 }
 
-/* The (i) of Aule's card (D82): what the card has to say of Aule (its introduction on a first run,
+/* The (i) of Aule's card (D83): what the card has to say of Aule (its introduction on a first run,
    the standing notices of a first meeting) is behind it, and no paragraph of the card's. A round
    button after the title, in the title's ink, there only while there are words behind it
    (card-info.ts marks the card): it takes a column between the title's and the clock's, never
@@ -186,7 +186,7 @@ html[data-screen="session"] body {
 }
 
 /* Its words: a panel under the (i) on two columns, over the scene, and under the strip the card
-   is on one, over the board (D83), as wide as the card less 12 px a side. It is outside the card,
+   is on one, over the board (D84), as wide as the card less 12 px a side. It is outside the card,
    which cuts what it holds at its edge, and card-info.ts gives it its place and the card's width:
    the padding here keeps the words off the card's sides and 9 px under the (i) or the strip, and
    takes no press, so one beside the words is a press outside them. Flat, as the card is (D58): a
@@ -433,7 +433,7 @@ html[data-screen="session"] body {
 }
 
 /* The three states of the conversation, that Aule listens, thinks or talks, are a badge with their
-   icon and no words to see (D83): a white round under Aule's face, as tall as the bubble's row,
+   icon and no words to see (D84): a white round under Aule's face, as tall as the bubble's row,
    and no tail. The words are still the element's, for a screen reader: they start past the
    badge's edge, which cuts them, and are in no way hidden from it. Every other state keeps its
    words: it tells the student something to do or to wait for. */
@@ -1678,7 +1678,7 @@ html[data-screen="session"] body {
   white-space: normal;
 }
 
-/* A notice Aule says is behind the (i) of its card (D81, D82): its line is out of the conversation, and so is that line's «Reportar». */
+/* A notice Aule says is behind the (i) of its card (D82, D83): its line is out of the conversation, and so is that line's «Reportar». */
 #transcript li[hidden] + li.report-line {
   display: none;
 }
@@ -1787,7 +1787,7 @@ html[data-screen="session"] body {
 
 /* ---- Aule's card where room is short: one column, and a phone on its side ----------- */
 
-/* A strip (D83), on the card's own surface and line: Aule's face in a tile on the left, with the
+/* A strip (D84), on the card's own surface and line: Aule's face in a tile on the left, with the
    conversation's state as a badge on its corner; beside it what Aule says, the strip's main thing,
    whole up to three lines (the title in its place until Aule has said one); and at the right the
    clock over the (i), both quiet. The strip is as tall as the tile whatever the line and the

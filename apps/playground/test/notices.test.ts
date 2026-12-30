@@ -1,5 +1,5 @@
 // Standing notices of a first meeting, behind the (i) of Aule's card (contracts/notice,
-// web/src/notices.ts, FIGMA.md D81 and D82): the tutor's message, who is heard, the two places,
+// web/src/notices.ts, FIGMA.md D82 and D83): the tutor's message, who is heard, the two places,
 // and which of the tutor's lines stay out of the conversation; then the (i) itself
 // (web/src/card-info.ts) on the session's own markup in a page of happy-dom, and what it writes
 // in bold (web/src/emphasis.ts). The page with them in a browser is browser/notices.spec.ts.

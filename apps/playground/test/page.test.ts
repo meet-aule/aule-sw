@@ -718,7 +718,7 @@ test("the session's screen is drawn flat, in the page's own colours: no gradient
     "0 0 0 1px var(--ink)",
   ]);
   // The board, the ink of the tutor's card, and «Enviar» under a pointer. The strip the card is on one
-  // column had a sky of its own, and is on the card's surface now (D83).
+  // column had a sky of its own, and is on the card's surface now (D84).
   const raw = [...new Set(sheet.match(/#[0-9a-f]{3,8}\b/gi))].sort();
   assert.deepEqual(raw, ["#147461", "#163a42", "#29465b", "#33312d", "#b7b0a0", "#cfc8b8", "#fff"]);
   assert.deepEqual([...sheet.matchAll(/var\(--danger\)/g)].length, 1);
@@ -1237,7 +1237,7 @@ test("the home says what each child did in their latest sessions, facts only, an
   assert.match(scripts["screens/FamilyHome/FamilyHome.tsx"], /web-only and built from it, ul\.student-sessions/);
 });
 
-test("A16's two lines are behind the card's (i), in no paragraph of the card (D82)", () => {
+test("A16's two lines are behind the card's (i), in no paragraph of the card (D83)", () => {
   // Which words are behind it is run in page-behaviour.test.ts (showIntro); how it shows them, in notices.test.ts.
   assert.doesNotMatch(html, /id="session-parent"/, "the line for the parent has no element of its own");
   // A real button, away until there are words behind it: a disclosure whose panel is also its description.
@@ -1250,7 +1250,7 @@ test("A16's two lines are behind the card's (i), in no paragraph of the card (D8
   assert.ok(html.indexOf('id="session-intro"') < html.indexOf('id="card-info-said"'));
 });
 
-test("the card's (i) and its panel are drawn flat, in the card's own colours and a size to read (D82)", async () => {
+test("the card's (i) and its panel are drawn flat, in the card's own colours and a size to read (D83)", async () => {
   // Styles checked as data, as the session's sheet is above (D58). Where they are on the screen is measured
   // in test/browser/session-layout.spec.ts and notices.spec.ts.
   const sheet = (await readFile(new URL("screens/LiveSession/Whiteboard.module.css", src), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "");
@@ -1281,7 +1281,7 @@ test("the card's (i) and its panel are drawn flat, in the card's own colours and
   assert.match(look(".avatar-card[data-teacher] + .card-info-panel"), /display: none;/);
 });
 
-test("the conversation's three states are a badge whose words are still there, and on one column the strip shows Aule's line whole (D83)", async () => {
+test("the conversation's three states are a badge whose words are still there, and on one column the strip shows Aule's line whole (D84)", async () => {
   // Styles checked as data; what they come to on the screen is measured in test/browser/session-layout.spec.ts.
   const sheet = (await readFile(new URL("screens/LiveSession/Whiteboard.module.css", src), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "");
   const look = (text: string, selector: string) => rules(text).filter(([found]) => found === selector).map(([, body]) => body).join("\n");
@@ -1395,7 +1395,7 @@ test("the session puts Aule's face in its card and what it draws on a whiteboard
   document.body.innerHTML = session;
   // Aule's card: the title and the clock, the face with the tutor's state, Aule's latest line (a
   // copy of the conversation's, kept from a screen reader), the status line and «Intentar otra vez»; and
-  // the (i) after the title, with the status that says its new words (D82).
+  // the (i) after the title, with the status that says its new words (D83).
   const card = document.querySelector("#avatar-card.avatar-card");
   assert.ok(card);
   assert.deepEqual(Array.from(card.children, child => child.id), ["session-title", "card-info", "clock", "teacher-banner", "tutor", "tutor-line", "session-intro", "card-info-said", "retry-session"]);

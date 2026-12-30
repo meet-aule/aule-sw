@@ -1,4 +1,4 @@
-// Standing notices of a first meeting, behind the (i) of Aule's card (FIGMA.md D81 and D82,
+// Standing notices of a first meeting, behind the (i) of Aule's card (FIGMA.md D82 and D83,
 // contracts/notice): the built page in a session with the eval's stand-in room
 // (evals/board/stand-in-room.ts). The tutor tells the page which line is a notice, then says it,
 // as the agent does. The card writes no paragraph of them: its (i) shows them to a mouse, to the
@@ -7,7 +7,7 @@
 //
 // The tests also take pictures of the card, closed and open, at a laptop's size and a phone's, open
 // at three more widths, and of the phone's strip with a question of three lines and while Aule
-// thinks (D83), for whoever reviews the change: CI keeps them a week in the artifact
+// thinks (D84), for whoever reviews the change: CI keeps them a week in the artifact
 // `playwright-captures-chromium`, named `chromium-card-….png`.
 import { fileURLToPath } from "node:url";
 
@@ -190,7 +190,7 @@ test("on a laptop the card writes no paragraph of its introduction: the (i) afte
   await page.mouse.move(10, 10, { steps: 4 });
 
   // Aule says its notices: they take the introduction's place behind the (i), which gives way whole.
-  // That it talks is a badge under its face, with no words to see (D83), and the card is no taller.
+  // That it talks is a badge under its face, with no words to see (D84), and the card is no taller.
   await tutorIs(page, "speaking");
   await expect(page.locator("#tutor-state")).toHaveAttribute("data-cue", "speaking");
   await expect(page.locator("#avatar-card").getByRole("status").filter({ hasText: "Hablando" })).toHaveCount(1);
@@ -251,7 +251,7 @@ test("on a laptop the card writes no paragraph of its introduction: the (i) afte
     await info(page).hover();
     await expect(lines(page).filter({ visible: true })).toHaveText([WHO, MAY_WRITTEN]);
     const [around, at, shown] = await Promise.all(["#avatar-card", "#card-info", "#card-info-words"].map((id) => box(page, id)));
-    // On one column the card is a strip, and the words hang under it (D83); on two, under the (i).
+    // On one column the card is a strip, and the words hang under it (D84); on two, under the (i).
     const side = wide <= 900 ? 8 : 12;
     expect(Math.round(shown.x - around.x)).toBe(side);
     expect(Math.round(right(around) - right(shown))).toBe(side);
@@ -273,7 +273,7 @@ test.describe("under a finger", () => {
     for (const line of OWN) await expect(page.getByText(line, { exact: true }).filter({ visible: true })).toHaveCount(0);
     await expect(info(page)).toBeVisible();
     await expect(panel(page)).toBeHidden();
-    // Under the clock, at the end of the strip the card is on one column (D83); the strip is no taller for it.
+    // Under the clock, at the end of the strip the card is on one column (D84); the strip is no taller for it.
     const [card, button, clock, talk] = await Promise.all(["#avatar-card", "#card-info", "#clock", "#talk"].map((id) => box(page, id)));
     expect([button.width, button.height].map(Math.round)).toEqual([24, 24]);
     expect(button.y).toBeGreaterThanOrEqual(bottom(clock));
@@ -377,7 +377,7 @@ test.describe("under a finger", () => {
     await info(page).tap();
     await expect(panel(page)).toBeHidden();
 
-    // A question of three lines is whole beside Aule's face (D83), and the strip no taller. That
+    // A question of three lines is whole beside Aule's face (D84), and the strip no taller. That
     // Aule talks is a badge on the corner of its tile: the words are there for a screen reader.
     await says(page, ASKS_MORE);
     await expect(page.locator("#tutor-line")).toHaveText(ASKS_MORE);
