@@ -40,7 +40,7 @@ jobs:
       - run: |
           failed=0
           for run in 1 2 3 4 5; do
-            uv run pytest -q -p no:cacheprovider || { echo "::error::run $run of 5 failed"; failed=1; }
+            uv run pytest -n 4 --dist loadfile -q -p no:cacheprovider || { echo "::error::run $run of 5 failed"; failed=1; }
           done
           exit "$failed"
 
