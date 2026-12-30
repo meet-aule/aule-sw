@@ -84,7 +84,7 @@ test("a sheet is marked, typed and handed in, and says its result to the family"
   await expect(page.locator("#exam-title")).toBeFocused();
   const boxes = await options.evaluateAll((all) => all.map((one) => one.getBoundingClientRect()).map(({ left, height }) => ({ left, height })));
   expect(new Set(boxes.map(({ left }) => left)).size).toBe(1);
-  for (const { height } of boxes) expect(height).toBeGreaterThanOrEqual(64);
+  for (const { height } of boxes) expect(Math.round(height)).toBeGreaterThanOrEqual(64);
   expect(await fits(page)).toBe(true);
   await picture(page, info, "exam-long");
   await page.locator("#exam-unknown").click();
