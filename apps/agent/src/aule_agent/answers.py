@@ -1,7 +1,9 @@
 """What of a child's turn goes to the exercise checker, decided without a model.
 
 The platform's exercise checker owns numeric interpretation. Send a request
-for help, a standalone amount in soles, or digits offered as an answer.
+for help, a standalone amount in soles, or a number offered as an answer: in
+digits as it was written, in words only when it is plainly the answer, as the
+number alone in digits (``_said_alone``).
 Pass amounts intact so a second count (the céntimos) stays with its unit.
 A standalone amount with conflicting units needs clarification before any
 attempt is counted. Leave questions, explanations and other uncertain turns
@@ -147,6 +149,21 @@ _DENIED = re.compile(
     r"quedan?|creo|pueden?|podrian?|deben?|deberian?)|(?:is|are|was|it.?s|that.?s)\s+not|"
     r"(?:isn|aren|wasn).?t|can(?:no|.?)t\s+be|don.?t\s+think)(?:\s+[^\W\d_]+){0,3}\s+$"
 )
+# What may be said with an answer in words, and nothing else (``_said_alone``):
+# any other word may make the number one of something else.
+_WITH_ANSWER = {
+    "es": frozenset(
+        "a ah ahora al bueno creo da dan diria digo dio eh el en entonces es final igual la "
+        "listo me mi mm mmm nos oh ok pero pienso profe profesor profesora pues que queda quedan "
+        "respuesta resultado sale salen salio seria serian si son total uhm um ver ya".split()
+    ),
+    "en": frozenset(
+        "ah all altogether answer be equals get gives got hmm i in is it makes now oh ok okay "
+        "s so teacher that the then think total uh um well would yes".split()
+    ),
+}
+# "No, son cuarenta y seis": a no to what was said before.
+_NO_FIRST = re.compile(r"^no\s*[,.;]\s*(?=\S)")
 # The word after a number, which may name the bottom of a fraction.
 _WORD_AFTER = re.compile(r"\s+([^\W\d_]+)")
 # The numbers the platform reads in digits: a fraction of whole numbers, a
@@ -268,7 +285,8 @@ def to_check(words: str, expression: str, language: str) -> Reading:
     if not _NUMBER.search(rest):
         if _asks_for_help(rest):
             return Reading(HELP_SENT[language], "help", restated)
-        return Reading(None, "left", restated)
+        alone = _said_alone(rest, expression, language) if exercise is not None else None
+        return Reading(alone, "answer" if alone else "left", restated)
     if exercise is None:
         # Algebra, or anything else that is not plain arithmetic: its answers
         # are read another way, and the model passes them.
@@ -293,6 +311,35 @@ def to_check(words: str, expression: str, language: str) -> Reading:
     ):
         return Reading(None, "left", restated)
     return Reading(said, "answer", restated)
+
+
+def _said_alone(text: str, expression: str, language: str) -> str | None:
+    """The answer that ``text``, which holds no digit, says in words, in
+    digits: "Creo que son cuarenta y seis" is 46. The platform would read it
+    as 40, and a wrong answer counts as a try, so only a number with nothing
+    beside it but what goes with an answer (``_WITH_ANSWER``). None for a
+    question, a number denied, two of them or one of the exercise's own; and
+    for one that may be the beginning of the right one, cut by a pause that
+    ended the turn: "cuarenta" and then "y seis", "siete" and "octavos"."""
+    core = _TAG.sub("", _REASON.sub(" ", _TAG.sub("", _plain(text)))).strip()
+    said = _NO_FIRST.sub("", in_digits(core, language)[0])
+    numbers = list(_NUMBER.finditer(said))
+    if len(numbers) != 1 or re.search(r"[?¿]|(?:…|\.\.|[^\w.!)])$", said):
+        return None
+    before, after = said[: numbers[0].start()], said[numbers[0].end() :]
+    given, exact = _value(numbers[0].group()), value(expression)
+    if (
+        given is None
+        or exact is None
+        or given in _own_numbers(expression)
+        or re.search(r"\b(?:el|la|mi|en|al?|the|in)\s+$", before)
+        or not _WITH_ANSWER[language].issuperset(_WORD.findall(f"{before} {after}"))
+    ):
+        return None
+    begins = given in (exact.numerator, *(exact // scale for scale in (1, 100, 1000))) or any(
+        given % scale == 0 and given < exact < given + scale for scale in (10, 100, 1000)
+    )
+    return None if given and given != exact and begins else numbers[0].group()
 
 
 def _plain(text: str) -> str:

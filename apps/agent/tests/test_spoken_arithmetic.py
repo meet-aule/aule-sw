@@ -377,15 +377,51 @@ def test_a_number_that_may_not_answer_what_was_asked_is_left_to_the_model(words,
     assert held(words, ROWS, asked) is None
 
 
+# Only the last question counts: what the tutor told before it does not matter.
+@pytest.mark.parametrize(
+    "asked",
+    [
+        f"¡Exacto! 6 más 12 es 18. {TOWER}",
+        "Tienes razón, son 18. Ahora, ¿cuántas fichas usaron las dos torres juntas?",
+        f"¿Cuánto es 6 más 12? Son 18, muy bien. {TOWER}",
+        f"¡Eso! Dieciocho. {TOWER} Tómate tu tiempo.",
+    ],
+)
+def test_numbers_told_before_the_last_question_do_not_keep_a_reply_from_proving_it(asked):
+    assert held("Veintidós.", ROWS, asked) == RIGHT
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        # That question names a quantity itself.
+        "Muy bien. ¿Cuántas fichas le faltan a la torre para tener 30?",
+        "Muy bien. ¿Cuántas fichas usó la torre en tres pisos?",
+        # Their number was just told: they may be saying it back.
+        f"¡Exacto! 6 más 16 es 22. {TOWER}",
+        f"Tienes razón, son veintidós. {TOWER}",
+        # An operation was left open, and they may answer that.
+        f"¿Cuánto es 6 más 12? Mira la torre. {TOWER}",
+        # What was asked last is something else, or nothing.
+        f"{TOWER} ¿Y cuántos años tienes?",
+        f"{TOWER} ¿Te gusta armar torres?",
+        "Mira cuántas fichas usó la torre.",
+    ],
+)
+def test_the_last_question_may_still_leave_their_number_to_the_model(asked):
+    checked = claims.check("Veintidós.", [], [asked], "es", last=asked, asked=asked)
+    assert not claims.contradicts(ROWS, checked, "es")
+
+
 def test_with_something_open_no_reply_proves_a_number():
     # ``asked`` is only given when nothing else may be what they answer.
     checked = claims.check("Veintidós.", [], [TOWER], "es", last=TOWER)
     assert checked == claims.Checked() and not claims.contradicts(ROWS, checked, "es")
 
 
-async def answered(words, *steps, checker=None, show=None, drawn=None):
-    """A tutor that asked ``TOWER``, and its screen, after the model answered
-    ``words`` with ``steps``."""
+async def answered(words, *steps, checker=None, show=None, drawn=None, asked=TOWER):
+    """What a tutor that ``asked`` said last, and its screen, after the model
+    answered ``words`` with ``steps``."""
     screen = Screen()
     tutor = Tutor(
         language="es",
@@ -396,7 +432,7 @@ async def answered(words, *steps, checker=None, show=None, drawn=None):
     )
     if drawn is not None:
         await tool(tutor, "show")(drawn)
-    await after(tutor, TOWER)
+    await after(tutor, asked)
     async with AgentSession(llm=ScriptedModel(*steps), user_away_timeout=None) as session:
         await session.start(agent=tutor, session_host=False)
         await (await tutor.typed(words))
@@ -422,6 +458,13 @@ async def test_it_is_read_whole_before_what_the_drawing_does_not_back_is_left_ou
     assert line == RIGHT and len(screen.told) == 1
 
 
+async def test_neither_is_one_after_the_tutor_told_the_result_before_it():
+    asked = "Tienes razón, son 18. Ahora, ¿cuántas fichas usaron las dos torres juntas?"
+    line, screen = await answered("Veintidós.", said(ROWS), asked=asked)
+
+    assert line == RIGHT and len(screen.told) == 1
+
+
 async def test_praise_that_goes_on_to_the_same_result_is_said_as_written():
     goes_on = "¡Muy bien! Ahora dime, ¿cuánto es 7 más 15?"
     line, screen = await answered("Veintidós.", said(goes_on))
@@ -443,3 +486,24 @@ async def test_neither_is_one_posed_in_the_same_turn_proved_by_the_reply():
     line, screen = await answered("Veintidós.", pose, said(ROWS), checker=checker)
 
     assert line == ROWS and screen.told == []
+
+
+async def test_an_answer_in_words_to_an_exercise_open_goes_to_the_platform_in_digits():
+    exercise = OpenExercise(3, "26 + 20")
+    checker = ScriptedChecker(judged="Correct. Say so.", exercise=exercise, right=True)
+    tutor = await tutor_with(SUM, checker=checker)
+
+    turn_ctx, _ = await spoken(tutor, Session(), "Son cuarenta y seis.")
+
+    assert checker.calls == [("answer", "46")]
+    assert calls_in(turn_ctx)[-1].output == "Correct. Say so."
+
+
+async def test_a_number_in_words_that_may_be_no_answer_costs_no_try():
+    checker = ScriptedChecker(judged="Incorrect.", exercise=OpenExercise(3, "26 + 20"))
+    tutor = await tutor_with(SUM, checker=checker)
+
+    for words in ("Tengo ocho años.", "Cuarenta... y seis.", "Cuarenta."):
+        await spoken(tutor, Session(), words)
+
+    assert checker.calls == []

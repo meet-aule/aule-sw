@@ -791,6 +791,13 @@ def _may_answer(text: str, number: _Item, counted: set[str]) -> bool:
     return word not in _COUNTS_NOTHING and len(_stem(word)) > 2 and _stem(word) in counted
 
 
+def _last_question(text: str) -> str:
+    """The last sentence of ``text`` that asks, "" when none does."""
+    asks = text[: text.rfind("?") + 1]
+    ends = [end.end() for end in re.finditer(r"[!?…\n]|\.(?!\d)", asks[:-1])]
+    return asks[max(ends, default=0) :]
+
+
 def _changed_in_words(text: str, end: int, language: str) -> bool:
     """Whether a number is changed for one said in words that is not read
     here: "54, no, cincuenta... y seis"."""
@@ -833,8 +840,9 @@ def check(
     hand; ``last`` is what the tutor said since their turn before this one.
     ``leave`` is an operation nothing is said about here, however it is
     written: the exercise the platform has open, whose answer it alone
-    judges. ``asked`` is what the tutor asked aloud last, None when their
-    turn may answer something else, an open exercise included."""
+    judges. ``asked`` is what the tutor said aloud last, whose last question
+    they answer; None when their turn may answer something else, an open
+    exercise included."""
     asked_last = _read(last, language).asked
     left_open = [*asked_last, *(item for line in tutors for item in _read(line, language).asked)]
     said_before = [_read(line, language) for line in theirs]
@@ -918,18 +926,24 @@ def check(
     facts = [fact for _, fact in sorted(found, key=lambda pair: pair[0])]
     direct = all(lone) and bool(lone or awaited)
     offered = ""
+    question = _last_question(asked or "")
     if (
-        asked is not None
-        and not (direct or asked_last)
+        not direct
         and len(read.items) == 1
         and read.alone == read.items
         and not answers.mentions_quantity(re.sub(r"\d+", " ", words), language)
-        and _ASKS_A_NUMBER.search(asked)
-        and not answers.mentions_quantity(_THE_TWO.sub(r"\1", asked), language)
-        and not (_ABOUT_THEM.search(asked) or _ABOUT_THEM.search(words))
+        and _ASKS_A_NUMBER.search(question)
+        and not answers.mentions_quantity(_THE_TWO.sub(r"\1", question), language)
+        and not (_ABOUT_THEM.search(question) or _ABOUT_THEM.search(words))
         and _may_answer(words, read.alone[0], counted)
     ):
-        offered = read.alone[0].shown
+        # What the tutor told before asking: a number of it may only be said
+        # back, and an operation whose result is there was not left open.
+        just_told = _numbers(_read(f"{asked}\n{last}", language).text)
+        if read.alone[0].value not in just_told and all(
+            item.value in just_told for item in asked_last
+        ):
+            offered = read.alone[0].shown
     return Checked(tuple(facts[-MAX_FACTS:]), whole, direct, tuple(awaited), offered)
 
 
