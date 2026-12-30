@@ -566,7 +566,8 @@ async fn a_device_asks_for_the_card_only_where_the_trial_with_one_applies(pool: 
     let email = "ana@example.org";
     let (ana, child) = family_ready(&app, email).await;
     link_device(&app, &ana, &child).await;
-    for ago in ["4 days", "3 days", "2 days", "1 day"] {
+    // Before this week, which a plan of its own may cap.
+    for ago in ["14 days", "13 days", "12 days", "11 days"] {
         app.past_session(&child, ago, 12).await;
     }
     let opens = async |press: i64| {
@@ -583,7 +584,7 @@ async fn a_device_asks_for_the_card_only_where_the_trial_with_one_applies(pool: 
     opens(2).await;
 
     // One that is asked for a card is asked for it here too, and nothing is opened.
-    asked_for_a_card(&app, 7, "10 days").await;
+    asked_for_a_card(&app, 7, "20 days").await;
     let before = app.count("select count(*) from sessions").await;
     assert_eq!(refusal(press_device(&app, 3).await), "card_needed");
     assert_eq!(app.count("select count(*) from sessions").await, before);
