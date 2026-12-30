@@ -530,7 +530,9 @@ pub(crate) fn review_notes(objective: Option<&Value>) -> Option<String> {
     }
     notes.push(
         "Open by saying which question you will look at together, put it on the board and ask how they thought \
-         about it. Once they have it, give them one more like it, and then go on with the plan."
+         about it. Once they have it, give them one more like it. Those two are the whole session, so here you do \
+         end it: when the second is solved, say in one short line what they can do now and call end_session, \
+         which asks them whether to stop. Go on with the plan only if they want more."
             .into(),
     );
     Some(notes.join(" "))
