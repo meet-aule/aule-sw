@@ -95,7 +95,7 @@ from .providers import (
     Prompt,
 )
 from .replies import ADULT_HELP_SEQUENCE, ANSWERABLE, CARING, MEANWHILE, REPLIES, reply
-from .review import Review
+from .review import SETTLED, Review
 from .safety import AFTER_A_CARING_LINE, MAX_TUTOR_LINE_CHARS, Gates
 from .script import Awaits, Engine, Line, Reply, Reviewed
 from .timing import Timing
@@ -1921,12 +1921,14 @@ class Tutor(Agent):
         if self._review is None:
             return
         try:
+            told = homework_math.proposal(text, [], self._language)
             turn.review = self._review.heard(
                 text,
                 self._said_since_the_student(),
                 self._language,
                 drawn=self._drawn,
                 to_a_line=turn.after_a_stop or self._after_a_fixed_line(),
+                problem=told.problem if told is not None else "",
             )
         except Exception as error:
             logger.warning("turn of a review not read", extra={"error": type(error).__name__})
@@ -1958,6 +1960,33 @@ class Tutor(Agent):
         context.insert(checked)
         await self.update_chat_ctx(context)
         return checked
+
+    async def _verified_in_the_exam(self, turn: _Turn) -> None:
+        """Reads the sums code verified in the turn against the exam's question
+        still open (``Review.verified``). Those of another problem answer
+        nothing here: the screen does not mark them, nor is the reply held to
+        them, which told the student that they had answered the question."""
+        if turn.review is None:
+            return
+        since = self._said_since_the_student()
+        now = turn.review.verified(turn.verified.facts, since, self._language)
+        if now.news == "aside":
+            turn.verified = replace(turn.verified, direct=False, awaited=())
+        elif now.news == "reached" and turn.review.news != "reached":
+            await self._found_right(turn, "exam")
+        self._moves_the_review(turn, now)
+
+    def _moves_the_review(self, turn: _Turn, review: Review) -> None:
+        """What a check of ``turn``, or the reply to it, found of the session
+        over the exam. A newer turn that already began keeps its own."""
+        if self._review is turn.review:
+            self._review = review
+        turn.review = review
+
+    def _facts_told(self, turn: _Turn) -> str:
+        """What the model reads of the sums code verified in the turn."""
+        told = claims.told(turn.verified.facts)
+        return told if turn.review is None else turn.review.told(told)
 
     def _solved_in_the_exam(self, turn: _Turn, expression: str, *, whole: bool) -> None:
         """What an answer code found right changes of the session over the
@@ -2328,7 +2357,10 @@ class Tutor(Agent):
         if self._checker is None:
             return []
         probe = self._checker.exercise and self._checker.exercise.probe
-        if self._engine is None and not probe and not turn.board_reply:
+        # Nor over an exam: the fixed line that answers a problem of theirs says
+        # nothing else, and the question on the board would be left behind.
+        exam = turn.review is not None and not turn.review.done
+        if self._engine is None and not probe and not turn.board_reply and not exam:
             # After a turn the gates stopped, what the student says may answer
             # the gate's line. A problem whole in this turn does not: it is
             # still a proposal. One that leans on what was said before is not.
@@ -2433,8 +2465,10 @@ class Tutor(Agent):
                     turn.verified = verified
                     if not verified.facts:
                         return []
+                    await self._verified_in_the_exam(turn)
+                    verified = turn.verified
                     turn.reported = tuple(claims.reported(verified.facts))
-                    said, told = words[: answers.MAX_SAID_CHARS], claims.told(verified.facts)
+                    said, told = words[: answers.MAX_SAID_CHARS], self._facts_told(turn)
                     # A count only: never the words, the operations or the verdicts.
                     logger.info("own arithmetic verified", extra={"results": len(verified.facts)})
                     # Every number of the turn right, and the answer to what was
@@ -2752,6 +2786,11 @@ class Tutor(Agent):
                 tutors.append(item.text_content or "")
             elif item.type == "function_call" and item.name == "show":
                 tutors.append("\n".join(_shown_lines(item.arguments)))
+        if self._review is not None and not (self._review.done or self._review.reached):
+            # Code put it on the board, so the conversation does not have it:
+            # with nothing to answer in sight, any right sum would answer it.
+            question = self._review.questions[self._review.at]
+            tutors += [question.text, f"exam question {question.number}"]
         return theirs[::-1], tutors[::-1]
 
     async def _checked_by_the_model(self, checker: Checker, said: str) -> str:
@@ -2773,14 +2812,15 @@ class Tutor(Agent):
                 turn.check = replace(done, by=(*done.by, "reused"))
                 return done.told
             if exercise is None and turn.verified.facts:
-                return claims.told(turn.verified.facts)
+                return self._facts_told(turn)
             told = await self._told(checker, said, turn)
             if told == UNCHECKED and exercise is None and not turn.after_a_stop:
                 with contextlib.suppress(Exception):
                     verified = claims.check(said, *self._work_at_hand(), self._language)
                     if verified.facts:
                         turn.verified = verified
-                        told = claims.told(verified.facts)
+                        await self._verified_in_the_exam(turn)
+                        told = self._facts_told(turn)
             kind = done.kind if done is not None else None
             turn.check = TurnCheck(kind=kind, exercise=open_now, told=told, by=("model",))
             return told
@@ -2842,6 +2882,8 @@ class Tutor(Agent):
                 )
             await self._found_right(turn, "checker", light=getattr(checker, "light", False) is True)
             await self._puts_up_the_next(turn)
+            if turn.review is not None and exercise is not None:
+                told = turn.review.told(told)
         elif getattr(checker, "wrong", False) is True:
             await self._found_not_yet(turn, "checker")
         return told
@@ -3455,9 +3497,6 @@ class Tutor(Agent):
         checked = await self._reached_in_the_exam(turn, words)
         if checked is None:
             checked = await self._check_after_the_gates(turn, words)
-            for fact in turn.verified.facts:
-                if fact.right:
-                    self._solved_in_the_exam(turn, fact.expression, whole=False)
         checked += await self._answered_on_the_board(turn)
         await self._puts_up_the_next(turn)
         if not checked and not scripted:
@@ -4768,6 +4807,18 @@ class Tutor(Agent):
                 "unbacked sentences left out of a reply",
                 extra={"chars": len(written) - len(said), "all": not said},
             )
+        # What the model asks after drawing something else is about that.
+        if said and turn.review is not None and not self._drew:
+            review = turn.review.confirmed_by(said, self._language)
+            if review.goes_over(said, self._language):
+                self._moves_the_review(turn, review)
+                again = not turn.asked_again
+                # That it happened only: never what the reply said.
+                logger.info("a reply went over an answered question", extra={"again": again})
+                if not again:
+                    return SETTLED[self._language]
+                turn.asked_again = True
+                raise AskAgain(review.go_on)
         if not said:
             # After a drawing, the line that points to it, as for an empty step.
             return reply("look_at_screen" if self._drew else "declined", self._language)

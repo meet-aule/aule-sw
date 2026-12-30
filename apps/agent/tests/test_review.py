@@ -8,6 +8,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 from livekit.agents import ToolResult
+from test_backing import Model, conversation, step
+from test_backing import words as voiced
 from test_board import Screen
 from test_checks import calls_in, spoken
 from test_end_session import end_session
@@ -23,9 +25,19 @@ from test_tutor import (
     tool,
 )
 
-from aule_agent.review import GREETED, OVER, Question, Review, asks_to_go_on, questions_from, says
+from aule_agent import claims
+from aule_agent.review import (
+    GREETED,
+    OVER,
+    SETTLED,
+    Question,
+    Review,
+    asks_to_go_on,
+    questions_from,
+    says,
+)
 from aule_agent.script import Reviewed
-from aule_agent.tutor import STOP_ASKED, OpenExercise, Tutor
+from aule_agent.tutor import SHOWN, STOP_ASKED, OpenExercise, Tutor
 
 
 def written(*lines):
@@ -54,16 +66,23 @@ HALF = Question(12, "Which one is bigger, 1/2 or 1/3?", "1/2", ("1/2", "1/3"))
 SHARED = Question(13, "Sam shares 24 stickers among 4 friends. How many does each get?", "6")
 
 AT_HAND = (
-    "The one at hand is exam question {}: what they say of another problem does not settle it, "
-    "so come back to it. Once its right answer has been said, do not ask it again."
+    "The one at hand is exam question {}: if they speak of another problem, it does not answer "
+    "this one, so come back to it in the same reply. Once its right answer has been said, do not "
+    "ask it again."
 )
 REACHED = (
-    "They have just said the right answer of exam question {}: say it is right. Do not ask it "
-    "again, in other words or written another way: give one more like it, with other numbers."
+    "They have just said the right answer of exam question {}: say so in one short sentence and "
+    "ask nothing more about it, not even why or in another form. In this same reply give one more "
+    "like it, with other numbers."
+)
+ASIDE = (
+    "What they have just said has no number of exam question {0}. Unless it is a step of it, it is "
+    "of another problem and does not answer it: say so in a few words and, in this same reply, ask "
+    "exam question {0} again."
 )
 SAID = (
-    "The right answer of exam question {} has been said: do not ask it again. Give just one more "
-    "like it, and once that is solved, {}."
+    "The right answer of exam question {} has been said: ask nothing more about it. Give just one "
+    "more like it, and once that is solved, {}."
 )
 NEXT = (
     "Go to exam question {} now: {}. Ask about it, never go back to the ones before it, nor ask "
@@ -225,6 +244,74 @@ def test_what_the_tutor_did_by_itself_is_taken_up():
         assert review.heard("ya", since, "es", drawn=drawn).at == 1
 
 
+def right(expression, said):
+    return claims.Fact(expression, said, True)
+
+
+# Regression: #885, d. A right sum of another problem was told as the answer.
+@pytest.mark.parametrize(
+    ("question", "language", "fact", "since", "news"),
+    [
+        (BOXES, "es", right("4 × 6", "24"), "", "reached"),
+        (BOXES, "es", right("9 + 3", "12"), "", "aside"),
+        (BOXES, "es", right("9 + 3", "12"), "Vamos con la pregunta 3.", "aside"),
+        (SHARED, "en", right("9 + 3", "12"), "", "aside"),
+        (SHARED, "en", right("24 ÷ 4", "6"), "", "reached"),
+        # A step of the question's own, or one the tutor asked for.
+        (BOXES, "es", right("6 + 6", "12"), "", ""),
+        (BOXES, "es", right("5 + 7", "12"), "¿Cuánto es 5 más 7?", ""),
+        # It comes to the answer with numbers of its own: neither is known.
+        (BOXES, "es", right("12 + 12", "24"), "", ""),
+    ],
+)
+def test_a_sum_of_another_problem_is_not_the_answer(question, language, fact, since, news):
+    review = Review((question, CAKE)).verified([fact], since, language)
+
+    assert review.news == news and review.reached is (news == "reached")
+
+
+def test_what_they_worked_out_of_the_question_is_of_it_and_the_rest_is_not():
+    begun = Review((BOXES, CAKE))
+    # 6 and 6 are 12, and 12 and 12 are 24: their own way to the answer.
+    halfway = begun.verified([right("6 + 6", "12")], "", "es").again()
+    assert halfway.verified([right("12 + 12", "24")], "", "es").reached
+    # The tutor said their other sum back, and it is still of another problem.
+    away = begun.verified([right("9 + 3", "12")], "", "es").again()
+    back = "Sí, 9 más 3 son 12."
+    assert away.verified([right("12 + 5", "17")], back, "es").news == "aside"
+
+
+@pytest.mark.parametrize(
+    ("question", "language", "answer", "reply", "goes_over"),
+    [
+        (BOXES, "es", "24", "¡Eso es! ¿Y por qué no 10, que sería sumar?", True),
+        (BOXES, "es", "24", "¡Eso es! ¿Y por qué no 18, que sería quitar?", True),
+        (BOXES, "es", "24", "¡Eso es! ¿Cómo lo supiste?", True),
+        (BOXES, "es", "24", "¡Muy bien! ¿Cuántos lápices hay en total?", True),
+        (BOXES, "es", "24", "Casi, todavía no. Mira bien las cajas.", True),
+        (SHAPE, "es", "el triángulo", "¡Eso es! ¿Y por qué no el cuadrado?", True),
+        (SHARED, "en", "six", "Yes! And why not 20, which would be taking away?", True),
+        (SHARED, "en", "six", "Not quite, look again.", True),
+        (BOXES, "es", "24", "¡Eso es! Ahora, 5 cajas con 7 lápices. ¿Cuántos hay?", False),
+        (BOXES, "es", "24", "¡Eso es! ¿Y si fueran 5 cajas con 6 lápices?", False),
+        (BOXES, "es", "24", "¡Eso es! ¿Por qué no probamos otra?", False),
+        (BOXES, "es", "24", "¡Eso es! ¿Lista para una parecida?", False),
+        (SHAPE, "es", "el triángulo", "¡Eso es! ¿Y qué figura tiene cuatro lados?", False),
+        (SHARED, "en", "six", "Yes! Now share 35 stickers among 5 friends.", False),
+        # They asked for a reason, and the reply may give it.
+        (BOXES, "es", "24, ¿pero por qué?", "Porque son 4 veces 6. ¿Lo ves en las 4?", False),
+        # Nothing was answered: a step of the question is what comes.
+        (BOXES, "es", "no sé", "¿Cuántas cajas hay?", False),
+    ],
+)
+def test_a_reply_that_goes_on_about_an_answered_question(
+    question, language, answer, reply, goes_over
+):
+    review = Review((question, CAKE)).heard(answer, "", language)
+
+    assert review.goes_over(reply, language) is goes_over
+
+
 def test_an_answer_to_a_fixed_line_is_no_answer_to_the_question():
     assert not Review((BOXES,)).heard("24", "", "es", to_a_line=True).reached
 
@@ -235,6 +322,9 @@ def test_no_line_ever_has_the_key(language):
         first = Review((question, HALF))
         states = [first, first.heard("hola", "", language), Review((question,), reached=True)]
         states += [Review((HALF, question), at=0).heard("next question", "", language)]
+        states += [first.verified([right("98 + 1", "99")], "", language)]
+        assert question.right not in first.go_on
+        assert question.right not in states[-1].told("Right: 98 + 1 = 99.")
         for review in states:
             assert question.right not in review.line
 
@@ -252,7 +342,7 @@ def test_questions_that_cannot_be_read_are_none_at_all():
 # --- in the tutor ------------------------------------------------------------------
 
 
-def reviewing(*questions, checker=None, gates=None, session=None, **options):
+def reviewing(*questions, checker=None, gates=None, session=None, language="es", **options):
     """A tutor going over these questions, as a platform that sends them opens
     it, with what it drew and what it marked on the screen."""
     drawn, marked = [], []
@@ -265,7 +355,7 @@ def reviewing(*questions, checker=None, gates=None, session=None, **options):
 
     first = questions[0] if questions else BOXES
     tutor = Tutor(
-        language="es",
+        language=language,
         gates=gates or ScriptedGates(*[ALLOW] * 20),
         checker=checker,
         show=show,
@@ -395,6 +485,144 @@ async def test_a_problem_that_is_not_the_one_on_the_board_does_not_settle_it():
 
     assert AT_HAND.format(3) in await reads(tutor)
     assert drawn == []
+
+
+# Regression: #885, d. The sum was right, so the screen marked it and the model
+# read that it answered what was asked: the tutor came back six turns later.
+@pytest.mark.parametrize(
+    ("language", "question", "said"),
+    [
+        ("es", BOXES, "En el cole hicimos 9 más 3 y me salió 12."),
+        ("en", SHARED, "At school I did 9 plus 3 and it is 12."),
+    ],
+)
+async def test_a_right_sum_of_another_problem_is_told_as_that_and_not_marked(
+    language, question, said
+):
+    tutor, drawn, marked = reviewing(question, CAKE, checker=ScriptedChecker(), language=language)
+
+    turn_ctx, _ = await spoken(tutor, Session(), said)
+
+    [output] = calls_in(turn_ctx)[1:]
+    assert output.output.startswith("Verified in code, exactly. Right: 9 + 3 = 12.")
+    assert output.output.endswith(
+        f"It has no number of exam question {question.number}: it is of another problem, not its "
+        "answer."
+    )
+    assert ASIDE.format(question.number) in await reads(tutor)
+    assert marked == [] and drawn == []
+    # The question on the board is still the one at hand.
+    await spoken(tutor, Session(), "ok")
+    assert AT_HAND.format(question.number) in await reads(tutor)
+
+
+# Regression: #885, d. A problem of theirs told whole got a fixed line that only
+# says whether it is right, and the question on the board was left behind.
+@pytest.mark.parametrize(
+    ("language", "question", "said"),
+    [
+        ("es", BOXES, "Un tren tenía 15 vagones y perdió 7. ¿Cuántos le quedan? Me salió 8."),
+        ("en", SHARED, "A bus has 15 people and 7 get off. How many are left? I got 8."),
+    ],
+)
+async def test_a_whole_problem_of_theirs_comes_back_to_the_question(language, question, said):
+    tutor, _, marked = reviewing(question, CAKE, checker=ScriptedChecker(), language=language)
+
+    turn_ctx, _ = await spoken(tutor, Session(), said)
+
+    assert turn_ctx is not None and marked == []
+    assert ASIDE.format(question.number) in await reads(tutor)
+
+
+# A step of the question is right, and it is never called another problem.
+async def test_a_step_of_the_question_is_told_as_a_step():
+    step_only = "Say that it answers exam question 3 only if it does: it may be just a step."
+    checker = ScriptedChecker()
+    tutor, _, marked = reviewing(BOXES, CAKE, checker=checker)
+
+    turn_ctx, _ = await spoken(tutor, Session(), "6 más 6 son 12")
+
+    assert calls_in(turn_ctx)[1].output.endswith(step_only) and marked == []
+    assert AT_HAND.format(3) in await reads(tutor)
+    # So it is with a step the tutor posed, which the checker found right.
+    checker.exercise = OpenExercise(7, "10 + 2")
+    checker.judged, checker.closes, checker.right = "Correct. Say so.", True, True
+    turn_ctx, _ = await spoken(tutor, Session(), "12")
+    assert calls_in(turn_ctx)[-1].output == f"Correct. Say so. {step_only}"
+    assert len(marked) == 1
+
+
+# Regression: #885, a. After the right answer the tutor went on with "and why
+# not 10, which would be adding?".
+@pytest.mark.parametrize(
+    ("language", "question", "said", "goes_on", "one_more"),
+    [
+        (
+            "es",
+            BOXES,
+            "Son veinticuatro.",
+            "¡Eso es! ¿Y por qué no 10, que sería sumar?",
+            "¡Eso es! Ahora, 5 cajas con 7 lápices. ¿Cuántos hay?",
+        ),
+        (
+            "en",
+            SHARED,
+            "Six.",
+            "Yes! And why not 20, which would be taking away?",
+            "Yes! Now share 35 stickers among 5 friends. How many each?",
+        ),
+    ],
+)
+async def test_a_reply_that_goes_on_about_the_answer_is_asked_again(
+    monkeypatch, language, question, said, goes_on, one_more
+):
+    monkeypatch.setattr("aule_agent.tutor.NO_REPLY_SECONDS", 0)
+    for replies, heard in (
+        ((one_more,), one_more),
+        ((goes_on, one_more), one_more),
+        # Asked again only once: then a fixed line goes on.
+        ((goes_on, goes_on), SETTLED[language]),
+    ):
+        tutor, _, _ = reviewing(question, CAKE, language=language)
+        await spoken(tutor, Session(), said)
+        model = Model(*replies)
+
+        chunks = await step(tutor, model, conversation(("user", said)))
+
+        assert voiced(chunks) == heard and model.steps == []
+        for asked, (prompt, _) in enumerate(model.asked):
+            assert ("Your reply was not said" in prompt.notes) is (asked > 0)
+
+
+# Regression: #885, a. A right answer that code did not read is known by what
+# the tutor says of it, in that same reply.
+async def test_an_answer_only_the_tutor_judged_right_is_settled_too(monkeypatch):
+    monkeypatch.setattr("aule_agent.tutor.NO_REPLY_SECONDS", 0)
+    tutor, _, _ = reviewing(BOXES, CAKE)
+    said, one_more = "dos docenas", "¡Eso es! Ahora, 5 cajas con 7 lápices. ¿Cuántos hay?"
+    await spoken(tutor, Session(), said)
+    assert AT_HAND.format(3) in await reads(tutor)
+    model = Model("¡Exacto! Son 24. ¿Y por qué no 10?", one_more)
+
+    chunks = await step(tutor, model, conversation(("user", said)))
+
+    assert voiced(chunks) == one_more
+    assert REACHED.format(3) in model.asked[1][0].notes
+    await spoken(tutor, Session(), "a ver")
+    assert SAID.format(3, "go to question 5, if you have not yet") in await reads(tutor)
+
+
+# What is asked after a drawing is about the drawing, in the same words or not.
+async def test_after_drawing_one_more_like_it_its_question_is_said(monkeypatch):
+    monkeypatch.setattr("aule_agent.tutor.NO_REPLY_SECONDS", 0)
+    tutor, _, _ = reviewing(BOXES, CAKE)
+    await spoken(tutor, Session(), "24")
+    assert await tool(tutor, "show")(written("Hay 5 cajas con 7 lápices cada una.")) == SHOWN
+    model = Model("¿Cuántos lápices hay?")
+
+    chunks = await step(tutor, model, conversation(("user", "24")))
+
+    assert voiced(chunks) == "¿Cuántos lápices hay?"
 
 
 # Nor is the model told, as it is with a board in any other session, to leave

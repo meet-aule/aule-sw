@@ -11,7 +11,9 @@ So code reads each turn of the student (``Review.heard``) and each answer the
 checker found right (``Review.solved``), and tells the model one short line of
 where the session is (``Review.line``). It moves on when the answer was
 reached and one more was solved, and when the student asks for another question
-or says it was asked before.
+or says it was asked before. A right sum of another problem is told as that,
+and never as the question's answer (``verified``, ``told``), and a reply that
+goes on about a question just answered is not said (``goes_over``).
 
 The right answer is read strictly (``says``): only from words that give it and
 say nothing else. A turn this does not read is no wrong answer: nothing is
@@ -20,13 +22,15 @@ told of it, and the tutor judges it as before. The line never carries the key.
 Pure: no IO, and nothing here logs.
 """
 
+import json
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from . import answers, visuals
-from .closing import plain
+from . import answers, claims, visuals
+from .asking import asks
+from .closing import SENTENCE, plain
 
 # The most questions the platform puts in a session, with room to grow.
 MAX_QUESTIONS = 10
@@ -42,6 +46,12 @@ class Question:
     right: str
     options: tuple[str, ...] = ()
     show: Mapping[str, object] | None = None
+
+    @property
+    def numbers(self) -> frozenset[str]:
+        """Every number of it, its options, its key and its drawing."""
+        drawn = json.dumps(self.show, ensure_ascii=False) if self.show else ""
+        return _digits(" ; ".join((self.text, *self.options, self.right, drawn)), "es")
 
 
 def questions_from(value: object) -> tuple[Question, ...]:
@@ -71,9 +81,9 @@ def questions_from(value: object) -> tuple[Question, ...]:
     return tuple(read)
 
 
-# What the turn at hand brought: the right answer, the next question, or a
-# greeting and nothing else.
-News = Literal["", "reached", "next", "greeting"]
+# What the turn at hand brought: the right answer, the next question, a sum or
+# a problem that is not the question's, or a greeting and nothing else.
+News = Literal["", "reached", "next", "aside", "greeting"]
 
 GREETED = (
     "They only greeted you: greet them in a word and ask again just what you asked last, "
@@ -84,6 +94,11 @@ OVER = (
     "one: never ask which it was, nor ask these again. Unless they want something else, say in "
     "one short line what they can do now and call end_session."
 )
+# Said in place of a reply that went over an answered question twice.
+SETTLED = {
+    "es": "¡Eso es, esa es la respuesta correcta! ¿Vamos con una parecida?",
+    "en": "Yes, that is the right answer! Shall we do one more like it?",
+}
 
 
 @dataclass(frozen=True)
@@ -99,6 +114,12 @@ class Review:
     up: bool = False
     # The student was asked whether to stop: what follows is no longer this.
     closed: bool = False
+    # The turn at hand asks something, or for help: what answers it may be said.
+    wonders: bool = False
+    # Numbers the student worked out from the question's own, and those of
+    # another problem they spoke of.
+    derived: frozenset[str] = frozenset()
+    strays: frozenset[str] = frozenset()
 
     @property
     def done(self) -> bool:
@@ -106,7 +127,7 @@ class Review:
 
     def again(self) -> "Review":
         """As a new turn finds it."""
-        return replace(self, news="", up=False) if self.news else self
+        return replace(self, news="", up=False, wonders=False)
 
     def heard(
         self,
@@ -116,22 +137,122 @@ class Review:
         *,
         drawn: Mapping[str, object] | None = None,
         to_a_line: bool = False,
+        problem: str = "",
     ) -> "Review":
         """After a turn of the student. ``since`` is what the tutor said and
         showed after their turn before, and ``drawn`` the drawing up: it may
         have gone on to the next question by itself. ``to_a_line``: the turn
-        may answer a fixed line, so no answer to the question is read in it."""
+        may answer a fixed line, so no answer to the question is read in it.
+        ``problem``: one the turn tells whole."""
         now = self.again()._taken_up(since, language, drawn)
         if now.done:
             return now
         said = _bare(words)
-        if not now.reached and _confirmed(since, now.questions[now.at], language):
+        question = now.questions[now.at]
+        if not now.reached and _confirmed(since, question, language):
             now = replace(now, reached=True)
         if _GREETING.fullmatch(said):
             return replace(now, news="greeting")
-        if not now.reached and not to_a_line and says(words, now.questions[now.at], language):
+        now = replace(now, wonders=_WONDERS.search(said) is not None)
+        if not now.reached and not to_a_line and says(words, question, language):
             return replace(now, reached=True, news="reached")
-        return now._next() if asks_to_go_on(said) else now
+        if asks_to_go_on(said):
+            return now._next()
+        now = replace(now, wonders=now.wonders or "?" in words)
+        if not now.reached:
+            for other in (problem, answers.asked_computation(words, language) or ""):
+                if now._stray(other, since, language):
+                    return now._aside(other, language)
+        return now
+
+    def verified(self, facts: Sequence[claims.Fact], since: str, language: str) -> "Review":
+        """After code verified sums the student said: the question's own gives
+        its right answer, a step of it leaves a number they may go on with,
+        and when none has a number of it they speak of another problem."""
+        if self.done or self.reached or self.news or not facts:
+            return self
+        now, of_it = self, False
+        for fact in facts:
+            if now._stray(fact.expression, since, language):
+                continue
+            of_it = True
+            if fact.right and now.settled_by(fact.expression):
+                return replace(now, reached=True, news="reached")
+            if fact.right:
+                now = replace(now, derived=now.derived | _digits(fact.said, language))
+        if of_it:
+            return now
+        return now._aside(
+            " ; ".join(f"{fact.expression} ; {fact.said}" for fact in facts), language
+        )
+
+    def _at_hand(self, since: str, language: str) -> frozenset[str]:
+        """The numbers a step of the question may have: its own, what they
+        worked out of it and what the tutor just asked, but not those of
+        another problem it only said back."""
+        tokens = _tokens(since, language)
+        asked = [
+            token
+            for at, token in enumerate(tokens)
+            if not {"pregunta", "question"}.intersection(tokens[max(0, at - 1) : at])
+        ]
+        said = _digits(" ; ".join(_numbers(asked)), language) - self.strays
+        return self.questions[self.at].numbers | self.derived | said
+
+    def _stray(self, other: str, since: str, language: str) -> bool:
+        """Whether a sum or a problem has no number of the question at hand.
+        One that comes to its answer is left to the tutor: they may have got
+        there their own way."""
+        said = _digits(other, language)
+        return (
+            bool(said and self.questions[self.at].numbers)
+            and said.isdisjoint(self._at_hand(since, language))
+            and not self._comes_to_the_answer(other)
+        )
+
+    def _aside(self, other: str, language: str) -> "Review":
+        return replace(self, news="aside", strays=self.strays | _digits(other, language))
+
+    def told(self, told: str) -> str:
+        """What the model reads of a sum found right (``told``), which says to
+        tell them so: with the question still open, a sum of another problem
+        was told as its answer."""
+        if self.done or self.reached:
+            return told
+        here = f"exam question {self.questions[self.at].number}"
+        if self.news == "aside":
+            return f"{told} It has no number of {here}: it is of another problem, not its answer."
+        return f"{told} Say that it answers {here} only if it does: it may be just a step."
+
+    def confirmed_by(self, reply: str, language: str) -> "Review":
+        """With the question answered when the reply itself says they had its
+        right answer, in a turn that code did not read."""
+        if self.done or self.reached or self.news == "next":
+            return self
+        told = _confirmed(reply, self.questions[self.at], language)
+        return replace(self, reached=True, news="reached") if told else self
+
+    def goes_over(self, reply: str, language: str) -> bool:
+        """Whether the reply to the turn that gave the right answer goes on
+        about the question: it refuses the answer, asks for it again, or asks
+        why or about the same numbers. Not when the turn asks something, which
+        the reply may be answering."""
+        if self.done or self.news != "reached" or self.wonders:
+            return False
+        question = self.questions[self.at]
+        right = (claims.Fact("", question.right, True),)
+        settled = claims.Checked(right, whole=True, direct=True, awaited=right)
+        refused = claims.contradicts(reply, settled, language)
+        return bool(refused) or _of_the_same(reply, question, language)
+
+    @property
+    def go_on(self) -> str:
+        """The note with which a reply that ``goes_over`` it is asked again."""
+        return (
+            "Your reply was not said, because it went on about exam question "
+            f"{self.questions[self.at].number}, which they have answered right. Say so in one "
+            "short sentence and give one more like it, with other numbers."
+        )
 
     def solved(self, expression: str, *, whole: bool) -> "Review":
         """After the checker found an answer right. ``whole``: the tutor
@@ -155,21 +276,26 @@ class Review:
         """Whether a computation is the one of the question at hand: it comes
         to its right answer, when that is one number, with a number of its
         own. 12 + 12 is another problem that comes to 24."""
-        if self.done:
+        if self.done or not self._comes_to_the_answer(expression):
             return False
-        question = self.questions[self.at]
-        numbers = _numbers(_tokens(question.right, "es"))
+        given = _digits(self.questions[self.at].text, "es")
+        return not given or not (given | self.derived).isdisjoint(_digits(expression, "es"))
+
+    def _comes_to_the_answer(self, expression: str) -> bool:
+        numbers = _numbers(_tokens(self.questions[self.at].right, "es"))
         worked = answers.value(expression)
-        if worked is None or len(numbers) != 1:
-            return False
-        # Of a fraction, its two numbers: 1/4 + 1/4 is of a cake in 4 pieces.
-        given = set(re.findall(r"\d+", " ".join(_tokens(question.text, "es"))))
-        return answers.value(numbers[0].replace(" ", "+")) == worked and (
-            not given or not given.isdisjoint(re.findall(r"\d+", expression))
+        return (
+            worked is not None
+            and len(numbers) == 1
+            and answers.value(numbers[0].replace(" ", "+")) == worked
         )
 
     def _next(self) -> "Review":
-        return replace(self, at=self.at + 1, reached=False, news="next")
+        return replace(self._at(self.at + 1), news="next")
+
+    def _at(self, at: int) -> "Review":
+        """At a question as it begins."""
+        return Review(self.questions, at, closed=self.closed)
 
     def _taken_up(self, since: str, language: str, drawn: Mapping[str, object] | None) -> "Review":
         """On a later question when the tutor has put it since: it judged by
@@ -185,7 +311,7 @@ class Review:
                 or _share(said, question, language) > max(here, 0.7)
                 or (_draws(drawn, question) and not _draws(drawn, now))
             ):
-                return replace(self, at=at, reached=False)
+                return self._at(at)
         return self
 
     @property
@@ -206,9 +332,15 @@ class Review:
             )
         if self.news == "reached":
             return (
-                f"They have just said the right answer of {here}: say it is right. Do not ask "
-                "it again, in other words or written another way: give one more like it, with "
-                "other numbers."
+                f"They have just said the right answer of {here}: say so in one short sentence "
+                "and ask nothing more about it, not even why or in another form. In this same "
+                "reply give one more like it, with other numbers."
+            )
+        if self.news == "aside":
+            return (
+                f"What they have just said has no number of {here}. Unless it is a step of it, it "
+                "is of another problem and does not answer it: say so in a few words and, in this "
+                f"same reply, ask {here} again."
             )
         if self.reached:
             after = self.questions[self.at + 1 :]
@@ -218,12 +350,13 @@ class Review:
                 else "say in one short line what they can do now and call end_session"
             )
             return (
-                f"The right answer of {here} has been said: do not ask it again. Give just one "
-                f"more like it, and once that is solved, {then}."
+                f"The right answer of {here} has been said: ask nothing more about it. Give just "
+                f"one more like it, and once that is solved, {then}."
             )
         return (
-            f"The one at hand is {here}: what they say of another problem does not settle it, so "
-            "come back to it. Once its right answer has been said, do not ask it again."
+            f"The one at hand is {here}: if they speak of another problem, it does not answer "
+            "this one, so come back to it in the same reply. Once its right answer has been "
+            "said, do not ask it again."
         )
 
 
@@ -332,6 +465,12 @@ def _tokens(text: str, language: str) -> list[str]:
     return read
 
 
+def _digits(text: str, language: str) -> frozenset[str]:
+    """The numbers of a text, said or written, and of a fraction its two:
+    1/4 + 1/4 is of a cake cut in 4."""
+    return frozenset(re.findall(r"\d+", " ".join(_numbers(_tokens(text, language)))))
+
+
 def _numbers(tokens: list[str]) -> list[str]:
     return [token for token in tokens if token[0].isdigit()]
 
@@ -412,6 +551,11 @@ def says(words: str, question: Question, language: str) -> bool:
     others = [_tokens(option, language) for option in question.options if option != question.right]
     numbers = _numbers(key)
     if numbers and all(_numbers(other) != numbers for other in others):
+        # «12 más 12 son 24» may be of another problem that comes to the same.
+        rest = [number for number in _numbers(said) if number not in numbers]
+        its_own = question.numbers.difference(_digits(question.right, language))
+        if len(rest) > 1 and its_own and its_own.isdisjoint(_digits(" ; ".join(rest), language)):
+            return False
         spans = [said]
         if "?" not in said and not set(numbers) & set(_numbers(asked)):
             # Not of a number the question gives, nor of one they ask about.
@@ -442,6 +586,46 @@ def _confirmed(since: str, question: Question, language: str) -> bool:
     return _PRAISE.search(_bare(since)) is not None and any(
         "?" not in sentence and says(_PRAISE.sub(" ", plain(sentence)), question, language)
         for sentence in re.split(r"(?<=[.!?])\s+", since)
+    )
+
+
+# --- whether a reply goes on about a question already answered -----------------------
+
+# Why, or how they knew; not «¿por qué no probamos otra?».
+_ASKS_WHY = re.compile(
+    r"\b(?:por que(?! no (?:\w+mos|pruebas|intentas)\b)|explica\w*"
+    r"|(?:de|en) otra (?:forma|manera)|de otro modo"
+    r"|como (?:lo |la |te )?(?:sabes|supiste|pensaste|hiciste|llegaste|sacaste|resolviste|salio)"
+    r"|why(?! don t (?:we|you try)\b)|explain|how (?:do|did) you|(?:an)?other way)\b"
+)
+# They ask for help, or for a reason of their own.
+_WONDERS = re.compile(
+    r"\b(?:no (?:lo |te )?(?:entiendo|entendi)|ayuda\w*|explica\w*|por que"
+    r"|don ?t (?:get|understand)|help|explain|why)\b"
+)
+
+
+def _of_the_same(reply: str, question: Question, language: str) -> bool:
+    """Whether what a reply asks is still of the question: why, or its own
+    words or numbers. With other numbers it is one more like it, but for one
+    number in a why, which is what they might have answered instead: «¿y por
+    qué no 12, que sería sumar?»."""
+
+    def new(sentences: list[str]) -> int:
+        return len(_digits(" ".join(sentences), language) - question.numbers)
+
+    sentences = SENTENCE.findall(reply)
+    asked = [sentence for sentence in sentences if asks(sentence)]
+    whys = [sentence for sentence in asked if _ASKS_WHY.search(_bare(sentence))]
+    if new([sentence for sentence in sentences if sentence not in whys]):
+        return False
+    if whys:
+        return new(whys) <= 1
+    tokens = _tokens(" ".join(asked), language)
+    words = {word for word in _words(tokens) if len(word) > 3}
+    own = _words(_tokens(question.text, language))
+    return not question.numbers.isdisjoint(_digits(" ".join(asked), language)) or (
+        len(words) > 1 and len(words & own) / len(words) > 0.6
     )
 
 
