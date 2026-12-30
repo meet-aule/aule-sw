@@ -232,7 +232,10 @@ impl Question {
                 }
                 let key =
                     answer::Answer { respuesta: &self.answer, acepta: &[], opciones: &[], lecturas: &[] };
-                key.grade(text, &common.lectores).map(Some).ok_or("the typed answer is not a number")
+                let read = |text: &str| key.grade(text, &common.lectores);
+                let whole = grouped(text).and_then(|number| read(&number));
+                let right = if whole == Some(true) { whole } else { read(text).or(whole) };
+                right.map(Some).ok_or("the typed answer is not a number")
             }
             _ => Err("send one option, one typed answer or neither"),
         }
@@ -429,5 +432,37 @@ impl Question {
     /// The catalog's skill the question is about, when it is one of its.
     pub fn taught_skill(&self) -> Option<&str> {
         self.taught.then_some(self.skill.as_str())
+    }
+}
+
+/// A number typed with its thousands apart, put together: a space, a point or
+/// a comma may part them, as families in Peru write them. None for any other text.
+fn grouped(text: &str) -> Option<String> {
+    let mut parts = text.split([' ', '\u{a0}', '\u{202f}', '.', ',']);
+    let digits = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());
+    let first = parts.next()?;
+    let rest: Vec<&str> = parts.collect();
+    let thousands = !rest.is_empty()
+        && (1..=3).contains(&first.len())
+        && digits(first)
+        && !first.starts_with('0')
+        && rest.iter().all(|part| part.len() == 3 && digits(part));
+    thousands.then(|| format!("{first}{}", rest.concat()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::grouped;
+
+    #[test]
+    fn thousands_are_put_together_however_they_are_parted() {
+        for text in ["1 200", "1\u{a0}200", "1.200", "1,200"] {
+            assert_eq!(grouped(text).as_deref(), Some("1200"), "{text}");
+        }
+        assert_eq!(grouped("12 000 500").as_deref(), Some("12000500"));
+        // A decimal, a mixed number and what is not a number stay as they are.
+        for text in ["1200", "1,2", "0.125", "1 1/2", "1 20", "1,,200", "-1 200", "a 200", ""] {
+            assert_eq!(grouped(text), None, "{text}");
+        }
     }
 }
