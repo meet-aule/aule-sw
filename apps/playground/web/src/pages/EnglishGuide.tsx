@@ -13,15 +13,11 @@ export function EnglishGuide() {
       <section id="sign-in" aria-labelledby="sign-in-title">
         <h2 id="sign-in-title"><span className={styles.guideNumber}>1</span>How to sign in</h2>
         <ol>
-          <li>Open <a href="./?lang=en">playground.meetaule.com/session</a> in the browser of a phone, a tablet or a computer.</li>
-          <li>Sign in with your Google account or with your email (we send you a six-digit code). No password needed. For a new account, we ask for your name on the same screen after checking the code.</li>
+          <li>Open <a href="./?lang=en">playground.meetaule.com/session</a> on a phone, a tablet or a computer.</li>
+          <li>Sign in with your Google account or with the code we email you. No password needed.</li>
           <li>Give your consent, enter their preferred name and choose their grade.</li>
-          <li>Tap “Start their first session”. You can answer three questions about their lessons or skip them. When prompted, pass the device to your child so they can confirm their name.</li>
+          <li>Tell us about your child, or skip those questions, and pass them the device.</li>
         </ol>
-        <p>
-          When you come back in the same browser, the page greets you with <span lang="es">«¡Qué bueno que estés de vuelta!»</span>{" "}
-          (good to have you back): sign in the same way, including from another browser.
-        </p>
       </section>
 
       <section id="trial" aria-labelledby="trial-title">
@@ -47,21 +43,14 @@ export function EnglishGuide() {
       <section id="session" aria-labelledby="session-title">
         <h2 id="session-title"><span className={styles.guideNumber}>3</span>What a session is like</h2>
         <ul>
-          <li>With your account open, choose your child and what they want to do today: finish homework, review for a test or learn something new.</li>
-          <li>Before starting, the browser asks to use the microphone. If the bar moves when your child talks, Aule can hear them.</li>
-          <li>The camera is optional, and the browser asks for it only when it is turned on: it lets your child show their notebook to Aule.</li>
-          <li>Your child talks with Aule by voice. If the bar <span lang="es">«Mantén pulsado para hablar»</span> (hold to talk) appears, they hold it while they speak. They can also type.</li>
-          <li>Aule shows exercises on the screen and gives hints, without giving away the answer.</li>
-          <li>The session ends when your child says goodbye, when they tap <span lang="es">«Herramientas»</span> (tools), then <span lang="es">«Salir»</span> (leave) and confirm with <span lang="es">«Terminar»</span> (end), or when the time is up.</li>
-          <li>Afterwards, tap <span lang="es">«Ver resúmenes»</span> (see summaries) beside your child to read their latest sessions and what to work on next, without opening their settings.</li>
+          <li>Choose your child and what they want to do today: finish homework, review for a test or learn something new.</li>
+          <li>Allow the microphone when the browser asks. The camera is optional: it lets your child show their notebook to Aule.</li>
+          <li>Your child talks with Aule by voice. If <span lang="es">«Mantén pulsado para hablar»</span> (hold to talk) appears, they hold the bar while they speak. They can also type.</li>
+          <li>Aule shows exercises and gives hints, without giving away the answer.</li>
+          <li>To finish, they say goodbye or tap <span lang="es">«Herramientas»</span> (tools), <span lang="es">«Salir»</span> (leave) and <span lang="es">«Terminar»</span> (end).</li>
+          <li>Afterwards, tap <span lang="es">«Ver resúmenes»</span> (see summaries) to read what they did and what to work on.</li>
         </ul>
-        <h3>What your child needs</h3>
-        <ul>
-          <li>A quiet place, with little noise.</li>
-          <li>A phone, a tablet or a computer with a microphone.</li>
-          <li>Headphones, if you like: they are optional.</li>
-          <li>Their notebook and a pencil, if they want to work on paper.</li>
-        </ul>
+        <p>It helps to have a quiet place, and their notebook and a pencil at hand. Headphones are optional.</p>
       </section>
 
       <section id="plan" aria-labelledby="plan-title">
@@ -75,9 +64,8 @@ export function EnglishGuide() {
         </p>
         {comment("/web-payments")}
         <p>
-          A session counts once the tutor has started it. If it ends in under two minutes, it doesn't count: a slip of
-          the finger doesn't use one up. Sessions belong to the family: if you have more than one child, they share
-          them. There may be a daily limit on the number of sessions your family can start.
+          A session that ends in under two minutes doesn't count. Sessions belong to the family: if you have more than
+          one child, they share them. There may be a daily limit on the number of sessions your family can start.
         </p>
       </section>
 
@@ -85,14 +73,13 @@ export function EnglishGuide() {
         <h2 id="continue-title"><span className={styles.guideNumber}>5</span>Where to check your payments</h2>
         <p>
           {comment("web-payments")}
-          In the sidebar or the top menu on your phone, open “Billing” to see your options.
+          In the menu, open “Billing” to see your options.
           {" "}{comment("free-access")}
           You won’t be charged during free access. Monthly renewal requires your authorisation.
           {" "}{comment("/access")}
           {comment("paid-access")}
-          If you see “Continue to Mercado Pago”, you can review the monthly renewal terms and decide whether to continue.
-          If you would rather not authorise renewal, “Pay for one month” lets you pay for a single month with Yape, a
-          card or cash, without a Mercado Pago account; we email you before it ends, and you can pay for another.
+          If you see “Continue to Mercado Pago”, you can review the monthly renewal before you authorise it. With “Pay
+          for one month” you pay for a single one, with Yape, a card or cash, and we email you before it ends.
           {" "}{comment("/access")}
           {comment("/web-payments")}
           If you need help with your plan, <a href="mailto:support@meetaule.com">contact us</a>.
@@ -103,9 +90,8 @@ export function EnglishGuide() {
         <h2 id="privacy-title"><span className={styles.guideNumber}>6</span>Your privacy</h2>
         <p>
           Aule uses your child's voice, and the image of their notebook if they turn the camera on, to talk with them
-          and check their exercises, and doesn't store the session's audio or video. We keep your name and email and,
-          for each student, what you choose when you set them up, and you can delete your account with everything
-          stored whenever you like: our <a href="https://meetaule.com/legal/privacy">privacy policy</a> explains it.
+          and check their exercises, and doesn't store the session's audio or video. What we keep and how to delete it
+          is in our <a href="https://meetaule.com/legal/privacy">privacy policy</a>.
         </p>
       </section>
 

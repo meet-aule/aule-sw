@@ -378,12 +378,10 @@ test("every «…» a guide quotes is the page's own words, and the English guid
   for (const [lang, guide] of Object.entries(guides)) {
     const visible = guide.replace(/<!--[\s\S]*?-->/g, "");
     const quoted = [...visible.matchAll(/«([^«»]+)»/g)].map(([, words]) => words);
-    assert.ok(quoted.length >= 6, lang);
+    assert.ok(quoted.length >= 5, lang);
     for (const words of quoted) assert.ok(page.includes(words), `${lang}: «${words}» is on the page`);
   }
-  for (const words of ["¡Qué bueno que estés de vuelta!", "Ver resúmenes"]) {
-    assert.ok(guides.es.includes(`«${words}»`) && guides.en.includes(`<span lang="es">«${words}»</span>`), words);
-  }
+  assert.ok(guides.es.includes("«Ver resúmenes»") && guides.en.includes('<span lang="es">«Ver resúmenes»</span>'));
   const english = guides.en.replace(/<!--[\s\S]*?-->/g, "").replace(/<span lang="es">«[^«»]+»<\/span>/g, "");
   assert.doesNotMatch(english, /«/, "each Spanish quote of the English guide is marked lang=es");
   // The browser asks for the camera only when it is turned on (D12).
@@ -427,8 +425,8 @@ test("the guide sends to the pricing page for the plan, and says the child's nee
     "Puede haber un máximo de sesiones al día por familia",
     "abre «Pagos» para ver tus opciones",
     "Si aparece «Continuar a Mercado Pago»",
-    "Un lugar tranquilo",
-    "Audífonos, si quieres: son opcionales",
+    "un lugar tranquilo",
+    "Los audífonos son opcionales",
   ]) {
     assert.ok(es.includes(words), words);
   }
@@ -439,8 +437,8 @@ test("the guide sends to the pricing page for the plan, and says the child's nee
     "There may be a daily limit on the number of sessions your family can start",
     "open “Billing” to see your options",
     "If you see “Continue to Mercado Pago”",
-    "A quiet place",
-    "Headphones, if you like",
+    "a quiet place",
+    "Headphones are optional",
   ]) {
     assert.ok(en.includes(words), words);
   }
