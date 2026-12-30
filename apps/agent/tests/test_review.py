@@ -423,16 +423,31 @@ async def test_a_turn_the_gates_stop_changes_nothing():
     assert drawn == [] and marked == []
 
 
-async def test_once_they_are_asked_whether_to_stop_the_exam_is_behind():
+# Whatever they answer, and though code did not see the last question finished:
+# the line would send the tutor back to it, or to ask again.
+@pytest.mark.parametrize(("said", "line"), [("Otra pregunta.", OVER), ("24", REACHED.format(3))])
+async def test_once_they_are_asked_whether_to_stop_the_exam_is_behind(said, line):
     tutor, _, _ = reviewing(BOXES)
-    await spoken(tutor, Session(), "Otra pregunta.")
-    assert OVER in await reads(tutor)
+    tutor.on_goodbye = lambda: None
+    await spoken(tutor, Session(), said)
+    assert line in await reads(tutor)
 
     assert await end_session(tutor, Session()) == ToolResult(STOP_ASKED, reply_required=False)
     await spoken(tutor, Session(), "Quiero practicar divisiones.")
 
     told = await reads(tutor)
     assert OVER not in told and "exam question" not in told
+
+
+async def test_asked_to_stop_halfway_the_questions_left_are_still_to_do():
+    tutor, _, _ = reviewing(BOXES, CAKE)
+    tutor.on_goodbye = lambda: None
+    await spoken(tutor, Session(), "Estoy cansado de esto.")
+
+    assert await end_session(tutor, Session()) == ToolResult(STOP_ASKED, reply_required=False)
+    await spoken(tutor, Session(), "No, sigamos con el examen.")
+
+    assert AT_HAND.format(3) in await reads(tutor)
 
 
 # In a session over their exam the student is always told whether they are

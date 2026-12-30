@@ -1876,9 +1876,8 @@ class Tutor(Agent):
             return ToolResult(SESSION_CLOSING, reply_required=False)
         if self._engine is not None:
             return SESSION_GOES_ON
-        if self._review is not None and self._review.done:
-            # Whatever they answer, the questions of the exam are behind.
-            self._review = turn.review = replace(self._review, closed=True)
+        if self._review is not None:
+            self._review = turn.review = self._review.asked_to_stop()
         self._in_background(self._ask_whether_to_stop())
         return ToolResult(STOP_ASKED, reply_required=False)
 

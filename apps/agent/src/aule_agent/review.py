@@ -145,6 +145,12 @@ class Review:
             return replace(self, reached=True, news="reached") if settled else self
         return self._next() if whole else self
 
+    def asked_to_stop(self) -> "Review":
+        """After the model asked to end the session. On the last question it
+        found it finished, though code may not have: if the student wants to
+        go on, it is with something else."""
+        return replace(self, closed=True) if self.at + 1 >= len(self.questions) else self
+
     def settled_by(self, expression: str) -> bool:
         """Whether a computation is the one of the question at hand: it comes
         to its right answer, when that is one number, with a number of its
