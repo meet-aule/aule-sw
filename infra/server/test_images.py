@@ -285,11 +285,12 @@ class PublishJobTests(unittest.TestCase):
 
     def test_publishing_waits_for_every_test_and_image_build_and_only_on_main(self) -> None:
         publish, required = self.jobs["publish"], self.jobs["required"]
-        self.assertEqual(needs(publish), ["required"])
+        # Beside the tests, only the platform's compiling, whose cache publish reads.
+        self.assertEqual(needs(publish), ["required", "compile"])
         self.assertEqual(publish["if"], "github.event_name == 'push' && github.ref == 'refs/heads/main'")
         # Software CI needs every other job but the manual smoke test and what comes after it:
         # pull requests are gated as before, and publish needs every test through it.
-        after = {"runner-smoke", "required", "publish", "published"}
+        after = {"runner-smoke", "required", "compile", "publish", "published"}
         self.assertEqual(set(needs(required)), set(self.jobs) - after)
         self.assertIn("images", needs(required))
         self.assertEqual(required["if"], "${{ always() }}")
@@ -297,6 +298,21 @@ class PublishJobTests(unittest.TestCase):
         published = self.jobs["published"]
         self.assertEqual(needs(published), ["publish"])
         self.assertEqual(published["if"], publish["if"])
+
+    def test_the_platform_is_compiled_beside_the_tests_and_never_published_from_there(self) -> None:
+        job, publish = self.jobs["compile"], self.jobs["publish"]
+        self.assertEqual(needs(job), [])
+        self.assertEqual(job["if"], publish["if"])
+        # What it writes is the cache of what is published: on GitHub's own machines, as publish.
+        self.assertEqual(job["runs-on"], "ubuntu-latest")
+        self.assertNotIn("permissions", job)
+        for s in job["steps"]:
+            self.assertNotIn("login-action", s.get("uses", ""))
+            self.assertNotIn("push", s.get("with", {}))
+        compiled, pushed = step(job, "Compile")["with"], step(publish, "Publish")["with"]
+        self.assertEqual(compiled["context"], pushed["context"])
+        self.assertEqual(compiled["file"], pushed["file"].replace("${{ matrix.app }}", "platform"))
+        self.assertEqual(compiled["cache-from"], pushed["cache-from"].replace("${{ matrix.app }}", "platform"))
 
     def test_only_the_publish_job_may_write_packages_or_sign(self) -> None:
         self.assertEqual(self.ci["permissions"], {"contents": "read"})

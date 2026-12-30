@@ -54,18 +54,25 @@ jobs:
   browsers:
     name: Playground in ${{ matrix.browsers }}
     runs-on: blacksmith-4vcpu-ubuntu-2604
-    # The five profiles of playwright.config.ts, in three parts at once. Together they took a runner
+    # The five profiles of playwright.config.ts, in four parts at once. Together they took a runner
     # 16 to 25 minutes, and under a limit of 25 a slow one cancelled the job with every test passing
-    # so far (2026-12-23). Chromium's part is the longest, about 12: what runs only once runs there.
+    # so far (2026-12-23). Chromium's is in two halves: what runs only once runs there, and whole it
+    # was among the longest jobs, which every change waits for.
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         include:
-          - browsers: Chromium
-            projects: --project=chromium
+          - browsers: Chromium (1 of 2)
+            projects: --project=chromium --shard=1/2
             installs: chromium
             part: chromium
+            half: -1
+          - browsers: Chromium (2 of 2)
+            projects: --project=chromium --shard=2/2
+            installs: chromium
+            part: chromium
+            half: -2
           - browsers: Firefox and WebKit
             projects: --project=firefox --project=webkit
             installs: firefox webkit
@@ -111,13 +118,13 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ failure() }}
         with:
-          name: playwright-traces-${{ matrix.part }}
+          name: playwright-traces-${{ matrix.part }}${{ matrix.half }}
           path: apps/playground/test-results/
           retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: playwright-captures-${{ matrix.part }}
+          name: playwright-captures-${{ matrix.part }}${{ matrix.half }}
           path: apps/playground/test-results/captures/
           if-no-files-found: ignore
           retention-days: 7
@@ -125,7 +132,6 @@ jobs:
   agent:
     name: Agent (Python)
     runs-on: blacksmith-4vcpu-ubuntu-2604
-    # Its tests take nine minutes and a half.
     timeout-minutes: 20
     defaults:
       run:
@@ -138,7 +144,9 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked
-      - run: uv run pytest
+      # A file's tests stay together, on one of the machine's four processors: several files share
+      # what is slow to set up. One after another they took eight minutes.
+      - run: uv run pytest -n 4 --dist loadfile
       - name: Pedagogy evaluation budget (offline)
         run: uv run pytest evals/pedagogy/test_budget.py
 
@@ -354,6 +362,29 @@ jobs:
           test "$VERSION_RESULT" = success
           test "$PUBLIC_RESULT" = success
 
+  # The platform's image is the slow one to publish: five minutes of compiling, which used to start
+  # when the last test ended. It is compiled while the tests run, on GitHub's machine, and kept in
+  # the cache publish reads. It publishes and signs nothing, and nothing is published without
+  # Software CI: publish waits for both.
+  compile:
+    name: Compile the platform for publishing
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # The publish job builds the same inputs again: keep the two steps' inputs alike.
+      - name: Compile
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/platform/Dockerfile
+          cache-from: type=gha,scope=aule-platform
+          cache-to: type=gha,mode=max,scope=aule-platform
+
   # Only a push to main, and only once Software CI passed: every test job and the five image
   # builds above. Each image is built again from the cache its images job just wrote, pushed as
   # ghcr.io/<owner>/aule-<app> tagged with the commit's first 12 characters and with main, and
@@ -369,7 +400,7 @@ jobs:
   # which accepts only this organization's main branch: there is no stored key.
   publish:
     name: Publish (${{ matrix.app }})
-    needs: [required]
+    needs: [required, compile]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -439,7 +470,7 @@ jobs:
           username: oauth2accesstoken
           password: ${{ steps.gcp.outputs.access_token }}
       # The images job's inputs, built again here: its cache stays on Blacksmith's machines, and this
-      # job keeps one of its own.
+      # job keeps one of its own. The platform's was just written by the compile job.
       - name: Publish
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -453,7 +484,7 @@ jobs:
           tags: ${{ steps.image.outputs.tags }}
           push: true
           cache-from: type=gha,scope=aule-${{ matrix.app }}
-          cache-to: type=gha,mode=max,scope=aule-${{ matrix.app }}
+          cache-to: ${{ matrix.app != 'platform' && format('type=gha,mode=max,scope=aule-{0}', matrix.app) || '' }}
       # Signed for this workflow, this commit and refs/heads/main: what aule-images.sh asks of it.
       - name: Provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
