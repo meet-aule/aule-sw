@@ -1715,12 +1715,30 @@ impl Dialogue {
     /// The slots an answer fills besides the one asked: those the question
     /// names (`tambien`), and those any answer tells in passing (`indirecta`).
     /// A question the student has not `heard` names none, and its own slot
-    /// is told in passing like any other.
+    /// is told in passing like any other. None is filled whose every question
+    /// rests on a value of the slot asked that the answer does not give, as
+    /// the program's words read it: "no tengo, pero quisiera un hámster"
+    /// tells of no hamster they have, and "tengo un hámster" of no wish.
     pub fn other_slots(&mut self, tree: &Tree, node: &Node, heard: bool, raw: &str, common: &Common) {
         let text = &readable(raw);
+        // What the answer gives the slot asked, in the words of any age.
+        let given = match tree.slot(&node.llena) {
+            Some(slot) if heard => slot.read(node, "6_17", raw, common),
+            _ => Vec::new(),
+        };
+        let denied = |slot: &Slot| {
+            let mut questions = tree.nodos.iter().filter(|question| question.llena == slot.id).peekable();
+            !given.is_empty()
+                && questions.peek().is_some()
+                && questions.all(|question| {
+                    question.cuando.premises().into_iter().any(|(id, held)| {
+                        id == node.llena.as_str() && !given.iter().any(|value| value == held)
+                    })
+                })
+        };
         for slot in &tree.casillas {
             let asked = heard && slot.id == node.llena;
-            if self.slots.contains_key(&slot.id) || asked || slot.tipo == Kind::Nombre {
+            if self.slots.contains_key(&slot.id) || asked || slot.tipo == Kind::Nombre || denied(slot) {
                 continue;
             }
             let direct = heard && node.tambien.contains(&slot.id);
