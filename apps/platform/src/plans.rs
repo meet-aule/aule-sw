@@ -157,7 +157,8 @@ pub struct Standing {
     /// The free days the family would have by leaving its card now; none when
     /// it has had them, or none are offered.
     pub card_trial_days: Option<i32>,
-    /// Whether the plan's card is charged when it ends.
+    /// Whether the plan's card is charged when it ends. With `Plan::None`, that
+    /// it was to be charged and has not been yet (`charge_missing`).
     pub renews: bool,
 }
 
@@ -879,6 +880,7 @@ pub async fn standing(state: &AppState, family_id: Uuid, now: OffsetDateTime) ->
         });
     }
     let tier = offered_tier(db).await?;
+    let missing = renews && charge_missing(db, family_id, card.is_some()).await?;
     let Some(trial) = cardless_trial(state, family_id).await? else {
         let days = card_trial_left(state, family_id).await?;
         return Ok(Standing {
@@ -886,6 +888,7 @@ pub async fn standing(state: &AppState, family_id: Uuid, now: OffsetDateTime) ->
             tier,
             free_diagnosis: card.is_some(),
             card_trial_days: days,
+            renews: missing,
             ..unlimited(if days.is_some() { Plan::Diagnosis } else { Plan::None })
         });
     };
@@ -908,8 +911,31 @@ pub async fn standing(state: &AppState, family_id: Uuid, now: OffsetDateTime) ->
         allowed: Some(0),
         tier,
         free_diagnosis: card.is_some(),
+        renews: missing,
         ..unlimited(Plan::None)
     })
+}
+
+/// Whether what the family's card pays for is over and its renewal still
+/// authorized: the charge has not gone through. Asked when no plan holds. A
+/// renewal that has given nothing yet is not one: its first charge is on its
+/// way. As with the day of grace, a paid month's is told of only while the
+/// team asks for a card (`paid_too`).
+async fn charge_missing(db: &impl ConnectionTrait, family_id: Uuid, paid_too: bool) -> ApiResult<bool> {
+    let row = db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            format!(
+                "select exists(select 1 from subscriptions
+                   join billing_checkouts on billing_checkouts.provider_id = subscriptions.provider_subscription
+                   where subscriptions.family_id = $1 and (subscriptions.plan = '{CARD_TRIAL}' or $2)
+                     and billing_checkouts.kind = 'plan' and billing_checkouts.status = 'authorized'
+                     and billing_checkouts.cancelled_at is null) as missing"
+            ),
+            [family_id.into(), paid_too.into()],
+        ))
+        .await?;
+    Ok(row.map(|row| row.try_get::<bool>("", "missing")).transpose()?.unwrap_or(false))
 }
 
 /// The family's trial without a card (`trial`), or none when the one with a

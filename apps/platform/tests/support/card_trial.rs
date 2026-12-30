@@ -273,17 +273,17 @@ async fn while_the_team_asks_for_no_card_every_plan_is_as_it_was(pool: PgPool) {
     // ...until the team asks for a card: from then on it waits a day for it.
     ask_for_a_card(&app, Some(7)).await;
     assert_eq!(told(&app, &ana).await, json!(["paid", false, null, true]));
+    // Later than that it has not gone through, which is told only then too.
+    run(&app, "update subscriptions set ends_at = now() - interval '2 days';
+               update sessions set started_at = started_at - interval '40 days', ended_at = ended_at - interval '40 days'").await;
+    assert_eq!(told(&app, &ana).await, json!(["none", true, null, true]));
     ask_for_a_card(&app, None).await;
+    assert_eq!(told(&app, &ana).await, json!(["none", false, null, false]));
 
     run(&app, "delete from subscriptions").await;
     planned(&app, email, "granted", "-1 day", "10 days").await;
     assert_eq!(told(&app, &ana).await, json!(["granted", false, null, false]));
-    run(
-        &app,
-        "delete from subscriptions; update sessions set started_at = started_at - interval '40 days',
-               ended_at = ended_at - interval '40 days'",
-    )
-    .await;
+    run(&app, "delete from subscriptions").await;
     assert_eq!(told(&app, &ana).await, json!(["none", false, null, false]));
     // Nor is a child who never had a session let in by its diagnosis.
     let lucia = sibling(&app, &ana).await;
@@ -429,8 +429,17 @@ async fn a_cards_free_days_open_everything_until_they_end_and_come_once(pool: Pg
     assert_eq!(open(&app, &ana, &child, lesson()).await.0, StatusCode::CREATED);
     children_leave(&app).await;
     run(&app, "update subscriptions set ends_at = now() - interval '25 hours'").await;
+    // After it the sessions stop, and the plan says that the card is to be charged yet.
+    assert_eq!(told(&app, &ana).await, json!(["none", true, null, true]));
+    assert_eq!(refusal(open(&app, &ana, &child, lesson()).await), "trial_over");
+    ask_for_a_card(&app, None).await;
+    assert_eq!(told(&app, &ana).await, json!(["none", false, null, true]));
+    ask_for_a_card(&app, Some(7)).await;
+    // Another card authorized just now has not failed: its first charge is on its way.
     let over = json!(["none", true, null, false]);
+    run(&app, "update billing_checkouts set provider_id = 'agreement-2'").await;
     assert_eq!(told(&app, &ana).await, over);
+    run(&app, "update billing_checkouts set provider_id = 'agreement-1'").await;
 
     // Cancelled, nothing will arrive: the days left are used, and that is all.
     run(
