@@ -19,13 +19,15 @@ const TIERS = [
 const LIMITS = "/api/settings/family-limits";
 const limits = { trial_sessions: 4, trial_days: 30, sessions_per_day: null, card_trial_days: null };
 
-/** The platform as the console passes it on: the plans, the family limits, and each save answered with what was sent. */
+/** The platform as the console passes it on: the plans, the family limits as last saved, and each save answered with what was sent. */
 function platform(tiers = TIERS, saved: (path: string, init: RequestInit) => number = () => 200): ApiAnswer {
+  let kept: unknown = limits;
   return (path, init) => {
     if (path === "/api/tiers") return { status: 200, body: { tiers } };
-    if (path === LIMITS) return { status: 200, body: limits };
+    if (path === LIMITS) return { status: 200, body: kept };
     assert.ok(typeof init.body === "string");
     const status = saved(path, init);
+    if (status === 200 && path === `${LIMITS}/save`) kept = JSON.parse(init.body);
     return { status, body: status === 200 ? JSON.parse(init.body) : { error: "bad_request" } };
   };
 }
@@ -273,4 +275,85 @@ test("a platform from before the card trial keeps the other limits, with no box 
   assert.deepEqual(posts(opened), [[`${LIMITS}/save`, { ...older, sessions_per_day: 3 }]]);
   assert.equal(opened.$("limits-status").textContent, "Límites guardados. Ya están en vigor.");
   assert.deepEqual(opened.dialogs, []);
+});
+
+test("a card trial turned on or off elsewhere is never undone from a page opened before: it is shown, and nothing is sent", async () => {
+  const answer = platform();
+  const opened = await open("/plans", { answer, confirms: [true] });
+  const { $ } = opened;
+  const elsewhere = (saved: object) => answer(`${LIMITS}/save`, { method: "POST", body: JSON.stringify(saved) });
+  const shown = () => ["trial-sessions", "trial-days", "sessions-per-day", "card-trial-days"].map((id) => $(id).value);
+  const save = async (id: string, value: string) => {
+    $(id).value = value;
+    await $("limits-form").fire("input");
+    await $("limits-form").fire("submit");
+  };
+  const changed = "No se guardó nada: alguien cambió los límites desde que abriste esta página. Ya ves los de ahora. Haz tu cambio y guarda otra vez.";
+
+  // A teammate turns it on; this page, which has it off, saves another limit.
+  const on = { ...limits, trial_days: 20, card_trial_days: 7 };
+  await elsewhere(on);
+  await save("sessions-per-day", "3");
+  assert.equal($("limits-status").textContent, changed);
+  assert.deepEqual(posts(opened), []);
+  assert.deepEqual(shown(), ["4", "20", "", "7"]);
+  // Saved again, it goes with what the teammate chose.
+  await save("sessions-per-day", "3");
+  assert.equal($("limits-status").textContent, "Límites guardados. Ya están en vigor.");
+  assert.deepEqual(posts(opened), [[`${LIMITS}/save`, { ...on, sessions_per_day: 3 }]]);
+  assert.deepEqual(opened.dialogs, [], "this page never turned it on or off");
+
+  // The teammate turns it off; this page only changes its days, which would turn it on again.
+  await elsewhere({ ...on, sessions_per_day: 3, card_trial_days: null });
+  await save("card-trial-days", "14");
+  assert.equal($("limits-status").textContent, changed);
+  assert.deepEqual(shown(), ["4", "20", "3", ""]);
+  assert.equal(posts(opened).length, 1);
+
+  // Confirmed here, but the teammate was first and chose other days: theirs stay.
+  await elsewhere({ ...on, sessions_per_day: 3 });
+  await save("card-trial-days", "14");
+  assert.equal(opened.dialogs.length, 1);
+  assert.equal($("limits-status").textContent, changed);
+  assert.deepEqual(shown(), ["4", "20", "3", "7"]);
+  assert.equal(posts(opened).length, 1);
+});
+
+test("when the limits cannot be checked before saving, nothing is sent and what was typed stays", async () => {
+  let now: { status: number; body: unknown } = { status: 200, body: limits };
+  const opened = await open("/plans", { answer: (path, init) => path === LIMITS ? now : platform()(path, init) });
+  const { $ } = opened;
+  $("sessions-per-day").value = "3";
+  for (const wrong of [{ status: 502, body: {} }, { status: 400, body: {} }, { status: 200, body: { ...limits, card_trial_days: "7" } }]) {
+    now = wrong;
+    await $("limits-form").fire("submit");
+    assert.equal($("limits-status").textContent, "No se guardó nada: no se pudieron comprobar los límites de ahora. Vuelve a intentarlo.", JSON.stringify(wrong));
+    assert.equal($("sessions-per-day").value, "3");
+    assert.equal($("save-limits").disabled, false);
+  }
+  assert.deepEqual(posts(opened), []);
+  now = { status: 200, body: limits };
+  await $("limits-form").fire("submit");
+  assert.deepEqual(posts(opened), [[`${LIMITS}/save`, { ...limits, sessions_per_day: 3 }]]);
+});
+
+test("a save that was kept but whose answer was lost is told as saved when it is tried again, not as someone else's", async () => {
+  const kept = platform();
+  let lost = true;
+  const opened = await open("/plans", {
+    confirms: [true, true],
+    answer: async (path, init) => {
+      const answered = await kept(path, init);
+      return path === `${LIMITS}/save` && lost ? { status: 502, body: {} } : answered;
+    },
+  });
+  const { $ } = opened;
+  $("card-trial-days").value = "7";
+  await $("limits-form").fire("submit");
+  assert.match($("limits-status").textContent, /No se pudo confirmar/);
+  lost = false;
+  await $("limits-form").fire("submit");
+  assert.equal($("limits-status").textContent, "Límites guardados. Ya están en vigor.");
+  assert.equal($("card-trial-days").value, "7");
+  assert.deepEqual(posts(opened), [[`${LIMITS}/save`, { ...limits, card_trial_days: 7 }]]);
 });

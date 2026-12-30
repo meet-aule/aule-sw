@@ -154,6 +154,13 @@ test("a family with a card sees its free days' end and whether the card is charg
   const over = await page({ standing: { plan: "none", ends_at: null, used: 0, allowed: 0, left: 0 } });
   assert.equal(over("plan").textContent, "Sin plan");
   assert.equal(over("trial").hidden, true);
+  // A family that was given a plan and has no trial without a card, by the platform's word.
+  const given = await page({ standing: FAMILY.standing, plans: FAMILY.plans, trial: null });
+  assert.equal(given("plan").textContent, "Regalado hasta 23 dic. · quedan 2 de 3");
+  assert.equal(given("trial").hidden, true);
+  const waiting = await page({ standing: { plan: "trial" }, plans: [], trial: { started_at: null, ends_at: null, used: 0, sessions: 4 } });
+  assert.equal(waiting("trial").textContent, "Prueba: sin empezar.");
+  assert.equal(waiting("trial").hidden, false);
 });
 
 test("what the platform answers is drawn as text, never as HTML", async () => {

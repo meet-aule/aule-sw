@@ -307,8 +307,9 @@ export function labelsFor(ui: typeof es) {
   /**
    * The trial a family's page tells: with a card, when its free days end and
    * whether the card is charged then, or what leaving one would give; without
-   * one, `trialText`. Nothing for a family whose free days with a card are
-   * over: they are among its plans, and it had no other trial.
+   * one, `trialText`. Nothing for a family the platform says has no trial
+   * without a card, nor for one whose free days with a card are over: they are
+   * among its plans, and it had no other trial.
    */
   function familyTrialText({ standing, trial, plans }: FamilyPage): string {
     if (standing?.plan === "card_trial") {
@@ -319,7 +320,7 @@ export function labelsFor(ui: typeof es) {
       const days = standing.card_trial_days;
       return `${ui.cardTrialPending}${typeof days === "number" && Number.isInteger(days) ? ui.cardTrialOffer(days) : ""}`;
     }
-    if (standing?.plan !== "trial" && plans?.some(({ plan }) => plan === "card_trial")) return "";
+    if (trial === null || (standing?.plan !== "trial" && plans?.some(({ plan }) => plan === "card_trial"))) return "";
     return trialText(trial);
   }
 

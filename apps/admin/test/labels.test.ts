@@ -141,6 +141,10 @@ test("a trial with a card says when its free days end and whether the card is ch
   // Its free days are over: they are among its plans, and it had no trial without a card.
   const had = [{ plan: "paid" }, { plan: "card_trial" }];
   for (const plan of ["paid", "granted", "none"]) assert.equal(familyTrialText({ trial, plans: had, standing: { plan } }), "", plan);
+  // The platform says the card's trial took its place: nothing of the other, whatever its plan.
+  for (const plan of ["paid", "granted", "none"]) assert.equal(familyTrialText({ trial: null, standing: { plan } }), "", plan);
+  assert.equal(familyTrialText({ trial: null, standing: { ...running, renews: true } }), "Prueba con tarjeta: gratis hasta el 6 ene. 2027. Ese día se cobra la tarjeta.");
+  assert.equal(familyTrialText({ trial: { started_at: null, ends_at: null, used: 0, sessions: 4 }, standing: { plan: "trial" } }), "Prueba: sin empezar.");
   // Any other family's trial is told as ever, also once the team stops asking for a card.
   for (const family of [{ trial, standing: { plan: "trial" }, plans: had }, { trial, standing: { plan: "paid" }, plans: [{ plan: "paid" }] }, { trial }]) {
     assert.equal(familyTrialText(family), trialText(trial));

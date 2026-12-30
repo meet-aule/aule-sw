@@ -74,6 +74,7 @@ export type FamilyPage = FamilyRow & {
   created_at?: string | null;
   guardians?: Guardian[];
   children?: Child[];
+  /** The trial without a card; null for a family that has the one with a card in its place. */
   trial?: Trial | null;
   plans?: Plan[];
   sessions?: { started?: number; last_started_at?: string | null; open?: number };

@@ -97,11 +97,27 @@ export function FamilyLimits() {
     pending.current = true;
     setBusy(true);
     setStatus(ui.saving);
+    let sent = false;
     try {
+      // Every limit is sent, so a page opened before the card trial was turned
+      // on or off elsewhere would undo it, unasked, by saving another one.
+      const now = readLimits(await get<Limits>(PATH));
+      if (now.card_trial_days !== limits.card_trial_days) {
+        for (const { name, id } of boxesOf(now)) {
+          const shown = box(id);
+          if (shown) shown.value = String(now[name] ?? "");
+        }
+        setLimits(now);
+        // This page's own save, when its answer was lost, is what is there now.
+        const saved = boxesOf(now).every(({ name }) => now[name] === typed[name]);
+        return setStatus(saved ? ui.limitsSaved : ui.limitsChanged);
+      }
+      sent = true;
       setLimits(readLimits(await post<Limits>(`${PATH}/save`, typed)));
       setStatus(ui.limitsSaved);
     } catch (error) {
-      if (reason(error) !== "signed_out") setStatus(statusOf(error) === 400 ? ui.limitsRejected : ui.saveUnconfirmed);
+      if (reason(error) === "signed_out") return;
+      setStatus(!sent ? ui.limitsUnchecked : statusOf(error) === 400 ? ui.limitsRejected : ui.saveUnconfirmed);
     } finally {
       pending.current = false;
       setBusy(false);

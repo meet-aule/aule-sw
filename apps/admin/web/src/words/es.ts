@@ -394,6 +394,8 @@ const es = {
   invalidLimit: "Escribe un número entero desde 1.",
   invalidCardTrialDays: (max: number) => `Escribe un número entero de 1 a ${max}, o deja la casilla vacía.`,
   limitsSaved: "Límites guardados. Ya están en vigor.",
+  limitsChanged: "No se guardó nada: alguien cambió los límites desde que abriste esta página. Ya ves los de ahora. Haz tu cambio y guarda otra vez.",
+  limitsUnchecked: "No se guardó nada: no se pudieron comprobar los límites de ahora. Vuelve a intentarlo.",
   limitsRejected: "El servidor no aceptó estos límites. Revisa los valores.",
   reload: "Volver a cargar",
   price: "Precio",

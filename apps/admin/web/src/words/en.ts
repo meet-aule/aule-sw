@@ -395,6 +395,8 @@ const en = {
   invalidLimit: "Enter a whole number, 1 or more.",
   invalidCardTrialDays: (max: number) => `Enter a whole number from 1 to ${max}, or leave the box blank.`,
   limitsSaved: "Limits saved. They are now in effect.",
+  limitsChanged: "Nothing was saved: someone changed the limits since you opened this page. You now see the current ones. Make your change and save again.",
+  limitsUnchecked: "Nothing was saved: the current limits could not be checked. Try again.",
   limitsRejected: "The server rejected these limits. Check the values.",
   reload: "Reload",
   price: "Price",
