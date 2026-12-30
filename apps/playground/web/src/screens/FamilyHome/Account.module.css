@@ -40,7 +40,7 @@ html[data-family] [data-screen="home"] .frame {
 
 :local(.studentList) {
   display: grid;
-  gap: 24px;
+  gap: 28px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -53,14 +53,14 @@ html[data-family] [data-screen="home"] .frame {
   /* The tones, softened: a page of cards is quieter than one of the exam's tiles. */
   --soft: color-mix(in srgb, var(--cover) 55%, var(--surface));
   --edge: color-mix(in srgb, var(--binding) 60%, var(--surface));
-  --pad: 24px;
+  --pad: 28px;
   --drawing: 120px;
   position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 224px;
-  padding: var(--pad) var(--pad) 20px calc(var(--pad) + 10px);
+  padding: var(--pad) var(--pad) 20px calc(var(--pad) + 12px);
   border: 1px solid rgb(63 45 18 / 12%);
   border-radius: 8px 20px 20px 8px;
   background: var(--soft);
@@ -90,7 +90,7 @@ html[data-family] [data-screen="home"] .frame {
   color: var(--pen);
   pointer-events: none;
 }
-:local(.studentRow) h3, :local(.studentRow) small { margin: 0 var(--drawing) 0 0; }
+:local(.studentRow) h3, :local(.studentRow) small { margin: 0 calc(var(--drawing) + 8px) 0 0; }
 :local(.studentRow) h3 { font: 600 48px/1.08 var(--hand); color: var(--pen); }
 :local(.studentRow) small { margin-top: 6px; color: var(--pen); font: 500 14px/1.45 var(--serif); }
 .student-sessions {
@@ -105,13 +105,13 @@ html[data-family] [data-screen="home"] .frame {
 :local(.studentRow) h3 + .student-sessions { margin-top: 40px; }
 .student-sessions b { color: var(--ink); font-weight: 500; margin-inline-end: 6px; }
 .student-sessions li { text-wrap: pretty; }
-.student-actions { display: grid; gap: 14px; margin-top: auto; padding-top: 20px; }
-.student-main { display: flex; flex-wrap: wrap; gap: 12px; }
+.student-actions { display: grid; gap: 22px; margin-top: auto; padding-top: 24px; }
+.student-main { display: flex; flex-wrap: wrap; gap: 16px; }
 .student-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 24px;
-  padding-top: 6px;
+  gap: 0 28px;
+  padding-top: 10px;
   border-top: 1px solid rgb(63 45 18 / 8%);
 }
 .student-actions button {
@@ -178,7 +178,7 @@ html[data-family] [data-screen="home"] .frame {
   .student-add { min-height: 224px; }
 }
 @media (max-width: 559px), (min-width: 760px) and (max-width: 1259px) {
-  :local(.studentRow) { --pad: 18px; --drawing: 80px; min-height: 200px; padding-bottom: 16px; }
+  :local(.studentRow) { --pad: 20px; --drawing: 80px; min-height: 200px; padding-bottom: 16px; }
   :local(.studentRow) h3 { font-size: 39px; }
   :local(.studentRow) small { font-size: 14px; }
   .student-main button { flex: 1 1 auto; }
@@ -186,8 +186,12 @@ html[data-family] [data-screen="home"] .frame {
 @media (max-width: 559px) {
   .student-main { flex-direction: column; }
 }
+@media (max-width: 350px) {
+  :local(.studentRow) { --pad: 16px; --drawing: 60px; }
+  :local(.studentRow) h3 { font-size: 34px; }
+}
 @media (min-width: 760px) and (max-width: 864px) {
-  :local(.studentRow) { --pad: 14px; }
+  :local(.studentRow) { --pad: 16px; }
 }
 @media (forced-colors: active) {
   .student-actions :is(.student-go, .student-more) { border: 2px solid ButtonText; }
