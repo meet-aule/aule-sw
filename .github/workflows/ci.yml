@@ -114,14 +114,12 @@ jobs:
           name: playwright-traces-${{ matrix.part }}
           path: apps/playground/test-results/
           retention-days: 7
-      # Pictures of the page a browser test takes for whoever reviews a change (the card's (i), closed and
-      # open: test/browser/notices.spec.ts), which a run that passes would otherwise not keep.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ success() && matrix.part == 'chromium' }}
+        if: ${{ !cancelled() }}
         with:
-          name: playwright-captures
+          name: playwright-captures-${{ matrix.part }}
           path: apps/playground/test-results/captures/
-          if-no-files-found: error
+          if-no-files-found: ignore
           retention-days: 7
 
   agent:
