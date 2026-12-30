@@ -92,6 +92,33 @@ class Engine(Protocol):
     async def homework(self, report: Reading) -> Reply | None: ...
 
 
+@dataclass(frozen=True)
+class Reviewed:
+    """The question of the student's exam a session opens on: its drawing,
+    the words to read with it when the drawing does not have them, and whether
+    the student answered it or said they did not know it."""
+
+    show: dict[str, Any]
+    reads: str = ""
+    answered: bool = True
+
+
+def reviewed_from(value: object) -> Reviewed | None:
+    """What the platform sent of that question; None when it cannot be drawn,
+    and the session then opens like any other."""
+    if not isinstance(value, dict):
+        return None
+    show, reads = value.get("show"), value.get("reads")
+    if not isinstance(show, dict) or visuals.problems(show):
+        return None
+    readable = isinstance(reads, str) and len(reads) <= MAX_LINE_CHARS
+    return Reviewed(
+        show=show,
+        reads=reads.strip() if readable else "",
+        answered=value.get("answered") is not False,
+    )
+
+
 def lines_from(value: object) -> tuple[Line, ...]:
     """The lines in something the platform sent. Anything malformed is left out:
     a broken line is never said and never stops the others."""

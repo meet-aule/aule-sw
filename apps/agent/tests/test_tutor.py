@@ -35,7 +35,7 @@ from aule_agent.prompts import RESPONSE_LANGUAGES, response_language
 from aule_agent.providers import REQUEST, TOOL_STARTED, layout
 from aule_agent.replies import ADULT_HELP_SEQUENCE, CARING, MEANWHILE, REPLIES, reply
 from aule_agent.safety import AFTER_A_CARING_LINE
-from aule_agent.script import Line, Reply
+from aule_agent.script import Line, Reply, Reviewed
 from aule_agent.timing import Timing
 from aule_agent.tutor import (
     FRESH_FRAME_SECONDS,
@@ -1050,6 +1050,50 @@ async def test_the_session_opens_with_a_written_greeting_and_no_model():
         )
     ]
     assert not hasattr(session, "replies_to")
+
+
+async def test_a_session_over_an_exam_opens_with_its_question_on_the_board():
+    drawing = {"kind": "exercise", "lines": ["¿Cuánto es 2 por 3?"]}
+    shown = []
+
+    async def show(visual):
+        shown.append(visual)
+        return "Shown."
+
+    for answered, asks in ((True, "¿Cómo la pensaste?"), (False, "¿Por dónde empezarías?")):
+        tutor = Tutor(
+            language="es",
+            gates=ScriptedGates(ALLOW),
+            student_name="Liam",
+            session_number=2,
+            show=show,
+            reviewed=Reviewed(show=drawing, answered=answered),
+        )
+        session = Session()
+
+        await enter(tutor, session)
+
+        [(said, *_)] = session.said
+        assert said == (
+            "¡Hola, Liam! Mi nombre es Aule. Soy tu tutor de inteligencia artificial. "
+            f"Mira esta pregunta de tu examen. {asks}"
+        )
+        assert not hasattr(session, "replies_to")
+    assert shown == [drawing, drawing]
+
+
+async def test_a_hold_not_heard_is_answered_and_told_how_when_it_happens_again():
+    tutor, session = Tutor(language="es", gates=ScriptedGates(ALLOW)), Session()
+    with patch.object(Tutor, "session", new_callable=PropertyMock, return_value=session):
+        for heard in (False, False, True, False):
+            if not tutor.hold_ended(heard=heard) and not heard:
+                tutor.not_heard()
+            await asyncio.sleep(0.01)
+
+    first, again = reply("not_heard", "es"), reply("not_heard_again", "es")
+    assert [text for text, *_ in session.said] == [first, again, first]
+    # Out of the conversation: the question before it is still the one asked.
+    assert not any(kept for _, kept, *_ in session.said)
 
 
 async def test_a_name_the_gate_stops_is_left_out_of_the_greeting():

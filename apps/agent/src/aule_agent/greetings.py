@@ -8,6 +8,8 @@ student who comes three times a week does not hear the same one for a month.
 
 import random
 
+from .script import Reviewed
+
 _HELLO = {"es": ("¡Hola!", "¡Hola, {name}!"), "en": ("Hi!", "Hi, {name}!")}
 
 # Every session says the tutor is AI (Peru D.S. 115-2025-PCM art. 25; ICO children's
@@ -58,6 +60,13 @@ _SESSION_ZERO = {
     "en": "What do you like doing?",
 }
 
+# A session that goes over a question of the student's exam opens on it, with
+# the question on the board: asked how their day went, they told of the exam.
+_EXAM_REVIEW = {
+    "es": ("Mira esta pregunta de tu examen.", "¿Cómo la pensaste?", "¿Por dónde empezarías?"),
+    "en": ("Look at this question of your test.", "How did you think it?", "Where would you start?"),
+}
+
 
 def greeting(
     language: str,
@@ -65,17 +74,24 @@ def greeting(
     name: str | None = None,
     session_number: int | None = None,
     session_zero: bool = False,
+    review: Reviewed | None = None,
 ) -> str:
     """The greeting for this session.
 
     With the number of the student's session they are taken in turn, so two
     sessions in a row never open the same way; without it, one at random. Every
     one says that the tutor is an AI; the first session (number 0) also says
-    that the family gets a summary, and a session zero asks what they like.
+    that the family gets a summary, and a session zero asks what they like. One
+    that goes over a question of an exam (``review``) asks about it.
     """
     plain, named = _HELLO[language]
     hello = named.format(name=name) if name else plain
     introduction = _INTRODUCTION[language].format(tutor=tutor)
+    if review is not None:
+        look, thought, start = _EXAM_REVIEW[language]
+        first = _FIRST_SESSION[language] if session_number == 0 else ""
+        ask = thought if review.answered else start
+        return " ".join(filter(None, (hello, introduction, first, look, review.reads, ask)))
     choices = GREETINGS[language]
     if session_zero or session_number == 0:
         question = _SESSION_ZERO[language] if session_zero else choices[0]

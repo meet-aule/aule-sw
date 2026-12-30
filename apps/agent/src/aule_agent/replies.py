@@ -91,6 +91,16 @@ REPLIES: dict[str, dict[str, str]] = {
         "es": "No entendí bien qué quieres hacer. ¿Me lo cuentas de otra manera?",
         "en": "I didn't quite get what you want to do. Can you tell me another way?",
     },
+    # The talk button was held and no word was made out. Said at once: left
+    # without an answer, a student cannot tell whether to wait or say it again.
+    "not_heard": {
+        "es": "No te escuché bien. ¿Me lo repites?",
+        "en": "I didn't hear you well. Can you say it again?",
+    },
+    "not_heard_again": {
+        "es": "Todavía no te escucho. Acércate al micrófono, o escríbeme.",
+        "en": "I still can't hear you. Get closer to the microphone, or write to me.",
+    },
     # The clock. Said in a quiet moment, never over a reply: a session does not
     # end without a warning.
     "primary_wrap_up": {
