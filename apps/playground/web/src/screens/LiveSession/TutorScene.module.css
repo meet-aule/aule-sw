@@ -267,7 +267,7 @@
   /* It is the student's turn: the bar to talk glows, or the box to type in, softly and slowly. */
   .talk[data-turn]:not([aria-pressed="true"]),
   .type[data-turn]:not(:focus-within) {
-    box-shadow: 0 0 0 3px rgb(154 91 46 / 0.24);
+    box-shadow: 0 0 0 4px rgb(154 91 46 / 0.24);
     animation: turn-glow 1.8s ease-in-out infinite;
   }
 }

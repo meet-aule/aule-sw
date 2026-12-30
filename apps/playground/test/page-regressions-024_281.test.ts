@@ -154,7 +154,10 @@ test("a session's room asks for the camera facing the work and a cleaned-up voic
   for (const clean of ["echoCancellation", "noiseSuppression", "autoGainControl"] as const) {
     assert.equal(options.audioCaptureDefaults[clean], true, clean);
   }
-  assert.doesNotMatch(css, /scaleX\(-1\)/, "what the student holds up reads the right way round");
+  // Only Aule turns round, to face the way it walks (TutorScene.module.css, D90).
+  const turns = /@keyframes tutor-turn\b[^{]*\{(?:[^{}]*\{[^{}]*\})*\s*\}/;
+  assert.match(css, turns);
+  assert.doesNotMatch(css.replace(turns, ""), /scaleX\(-1\)/, "what the student holds up reads the right way round");
 });
 
 // Regression: #152, on a phone the hold-to-talk button stays at the bottom of the screen
