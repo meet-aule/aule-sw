@@ -89,6 +89,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/me/billing/subscribe", post(crate::billing::subscribe))
         .route("/v1/me/billing/month", post(crate::billing::month))
         .route("/v1/me/billing/cancel", post(crate::billing::cancel))
+        .route("/v1/me/billing/refund", post(crate::billing::refund))
         .route("/v1/me/billing/refresh", post(crate::billing::refresh))
         .route("/v1/me/billing/redeem", post(crate::billing::redeem))
         .route("/v1/payments/webhook", post(crate::billing::webhook).layer(DefaultBodyLimit::max(16_384)))
