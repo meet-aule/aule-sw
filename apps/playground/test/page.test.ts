@@ -347,10 +347,9 @@ test("the family guide is a page of its own, in Spanish and in English, with the
   assert.equal(ids(guides.en).length, ids(guides.es).length);
   // The site's Spanish pages are at its root and the English ones under /en.
   const root: Record<string, string> = { es: "https://meetaule.com/", en: "https://meetaule.com/en/" };
-  const translated = ["pricing", "legal/terms"];
   const links = (page: string, lang: string) => [...page.matchAll(/href="([^"]+)"/g)]
     .map(([, href]) => href.replace(`?lang=${lang}`, ""))
-    .map((href) => translated.find((path) => href === root[lang] + path) ?? href)
+    .map((href) => href.replace(root.en, root.es))
     .filter((href) => !/^(guia|guide)$/.test(href));
   assert.deepEqual(links(guides.en, "en"), links(guides.es, "es"), "the same links, in the same order");
   for (const [lang, page] of Object.entries(guides)) {
@@ -361,7 +360,8 @@ test("the family guide is a page of its own, in Spanish and in English, with the
     assert.doesNotMatch(page, /<script\b/, lang);
     assert.doesNotMatch(page, /\sstyle="|\son[a-z]+="/, lang);
     assert.match(page, /href="https:\/\/meetaule\.com\/legal\/privacy"/, `${lang} links the privacy policy`);
-    for (const path of translated) assert.ok(page.includes(`href="${root[lang]}${path}"`), `${lang} leads to ${path} in its own language`);
+    for (const path of ["pricing", "legal/terms"]) assert.ok(page.includes(`href="${root[lang]}${path}"`), `${lang} leads to ${path} in its own language`);
+    assert.ok(!page.includes(`href="${root[lang === "es" ? "en" : "es"]}pricing"`), `${lang} never leads to the other language's prices`);
     const afterTrial = page.match(/<section id="(?:seguir|continue)"[\s\S]*?<\/section>/)?.[0] ?? "";
     assert.match(afterTrial, /href="mailto:support@meetaule\.com"/, lang);
     assert.ok(page.includes(`class="primary" href="./?lang=${lang}"`), `${lang} leads into Aule`);
