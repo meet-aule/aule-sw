@@ -1658,6 +1658,10 @@ async fn a_month_is_given_back_in_its_days_and_only_once(pool: PgPool) {
     assert_eq!(told.len(), 1);
     assert!(told[0].contains("S/ 59.00") && told[0].contains("ya no está activo"), "{}", told[0]);
     assert!(!told[0].contains("antes de que termine"), "{}", told[0]);
+    // Its money back, the family had its free days: it is not offered others.
+    assert_eq!(billing_of(&app, &token).await["trial_days"], Value::Null);
+    assert_eq!(subscribe_with(&app, &token, Some(7)).await.0, StatusCode::CONFLICT);
+    assert_eq!(month_with(&app, &token, Some(7)).await.0, StatusCode::CONFLICT);
 
     // Its days over, the month stays and so does the money.
     let late = app.sign_in("late@example.org", "Late").await;
@@ -1699,11 +1703,15 @@ async fn a_refund_asked_for_in_time_is_honoured_although_the_provider_fails(pool
     assert_eq!(ask_refund(&app, &token).await.1["refund_pending"], true);
 
     // It takes it, and has not given it back yet: still not said to be.
+    // It is the platform's own schedule that asks, with nobody's page open.
     provider.refund_down.store(false, Ordering::SeqCst);
     provider.refund_waits.store(true, Ordering::SeqCst);
-    billing::reconcile_checkout(&app.state, row.id).await.unwrap();
-    assert_eq!(billing_of(&app, &token).await["refund_pending"], true);
+    let tries = provider.refunds.load(Ordering::SeqCst);
+    sqlx::query("update billing_checkouts set checked_at = null").execute(&app.state.pool).await.unwrap();
+    billing::schedule(&app.state).await.unwrap();
     assert!(mailed(&app, "buyer@example.org", "Pago reembolsado").await.is_empty());
+    assert_eq!(provider.refunds.load(Ordering::SeqCst), tries + 1);
+    assert_eq!(billing_of(&app, &token).await["refund_pending"], true);
 
     provider.gave_back(730);
     billing::reconcile_checkout(&app.state, row.id).await.unwrap();

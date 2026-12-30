@@ -90,8 +90,8 @@ paid, in the checkout's language, without an unsubscribe link.
 
 ### Free days with a card
 
-Off while the team's `card_trial_days` is null (`family_limits`), and then
-nothing in this section happens. While it is a number of days, a family that
+Off while the team's `card_trial_days` is null (`family_limits`): then no family
+is offered any of this. While it is a number of days, a family that
 never had a trial or paid has them once (`plans::card_trial_left`):
 `GET /v1/me/billing` says how many in `trial_days`. `subscribe` and `month` take
 `trial_days`, the days the page showed; if they are not what the family would
@@ -120,6 +120,11 @@ in the buyer's consent (`buyer.trial_days`). The code is `src/billing/trial.rs`.
 - Two days before they end the buyer is told the day, the amount, that it
   repeats every month and where to cancel (`card_trial_reminder`), once
   (`subscriptions.reminded`). A renewal cancelled since is not written to.
+- A charge that fails (`rejected`) gives no month. The buyer is told that it
+  failed, that sessions stop when the time they have runs out, that Mercado Pago
+  may try again, and how to pay: the card of the subscription in their Mercado
+  Pago account, or cancelling and paying a month. This mail is every renewal's,
+  with free days or without.
 - A charge approved after such a renewal was cancelled is given back, and gives
   no month. A renewal bought without free days is not: a payment of one that
   comes in late still counts, as before. A renewal cancelled in the provider's
