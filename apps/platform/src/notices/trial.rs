@@ -200,7 +200,7 @@ pub(super) async fn summary_extras(
     let diagnosis = match standing.card_trial_days {
         Some(days) => {
             let child = crate::families::find_child(db, child_id).await?;
-            let meeting = crate::engine::first::status(state, &child).await?;
+            let meeting = crate::engine::first::diagnosis(state, &child).await?;
             if plans::diagnosis_finished_in(state, &child, session_id).await? {
                 let on_sale = billing::available(state) && standing.tier.is_some();
                 on_sale.then_some(Diagnosis::Finished(days))

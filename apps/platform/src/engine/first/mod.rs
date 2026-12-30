@@ -6,9 +6,12 @@ mod assessment;
 mod check;
 mod content;
 mod dialogue;
+mod exam;
+pub(crate) mod sheets;
 mod store;
 
 pub use content::Program;
+pub(crate) use sheets::{diagnosis, is_review, review_notes, review_objective};
 pub(crate) use store::{
     Worker, care, conclude, finished_in, forget_kept, levels, open, pick, said, status, step,
 };
@@ -45,6 +48,10 @@ struct Progress {
     phase: Phase,
     #[serde(default)]
     rapport_request: Option<Uuid>,
+    /// The challenges are the exam on the screen (`exam`), not this meeting's:
+    /// it is its two interviews and the goodbye.
+    #[serde(default)]
+    exam: bool,
     assessment: Assessment,
     /// The student asked to keep nothing (`olvidar`): it holds for the rest
     /// of the meeting, in a later room too, and no memory is kept.
@@ -81,6 +88,7 @@ impl Progress {
             period: period.into(),
             phase: if form == Form::A { Phase::Rapport } else { Phase::Ready },
             rapport_request: None,
+            exam: false,
             assessment: Assessment::new(form, &program.test),
             forget: false,
             resumed: None,
@@ -92,6 +100,9 @@ impl Progress {
         let common = &program.common;
         let labels = common.resumen.get(language).unwrap_or(&common.resumen["es"]);
         let start = if self.assessment.form == Form::A { &labels.inicio } else { &labels.seguimiento };
+        if self.exam {
+            return labels.conversacion.as_ref().unwrap_or(start).clone();
+        }
         // A meeting that closed before any challenge was answered has no
         // result to speak of: the family is told so, where the program has the words.
         if self.assessment.evidence.is_empty()
@@ -407,6 +418,13 @@ impl<'a> Runner<'a> {
         out.closed = true;
     }
 
+    /// The program's line of this name for a meeting without challenges, when
+    /// this is one and the program has it; else its usual line.
+    fn told(&self, name: &str, usual: &'a Lines) -> &'a Lines {
+        let program = self.program;
+        program.common.sin_retos.get(name).filter(|_| self.progress.exam).unwrap_or(usual)
+    }
+
     fn ready(&mut self, out: &mut Turn) {
         // A domain the student chose to start with only changes order.
         let first = self
@@ -459,6 +477,10 @@ impl<'a> Runner<'a> {
                 out.lines.push(self.line(&self.program.common.puentes["rapport_a_t1"]));
                 self.phase(Phase::T1);
                 preferred = None;
+            } else if self.progress.exam {
+                self.phase(Phase::Finished);
+                self.farewell(out);
+                return;
             } else {
                 self.ready(out);
             }
@@ -488,8 +510,9 @@ impl<'a> Runner<'a> {
     }
 
     fn farewell(&mut self, out: &mut Turn) {
-        out.lines.push(self.line(&self.program.common.puentes["a_despedida"]));
-        out.lines.push(self.line(&self.program.common.despedida));
+        let common = &self.program.common;
+        out.lines.push(self.line(self.told("a_despedida", &common.puentes["a_despedida"])));
+        out.lines.push(self.line(self.told("despedida", &common.despedida)));
         self.dialogue.closed = true;
         out.closed = true;
     }
@@ -561,7 +584,7 @@ impl<'a> Runner<'a> {
         } else if self.expired() {
             self.stop(&mut out, "fin_tiempo");
         } else if self.dialogue.revision > 0 {
-            out.lines.push(self.line(&common.situaciones["vuelve"]));
+            out.lines.push(self.line(self.told("vuelve", &common.situaciones["vuelve"])));
             if self.tree().is_some() && self.node().is_none() && !self.dialogue.paused {
                 self.next(&mut out, None);
             } else {
@@ -574,11 +597,11 @@ impl<'a> Runner<'a> {
                     None,
                 ));
             } else {
-                out.lines.push(self.line(&common.apertura));
-                out.lines.push(self.line(&common.encuadre));
+                out.lines.push(self.line(self.told("apertura", &common.apertura)));
+                out.lines.push(self.line(self.told("encuadre", &common.encuadre)));
                 // What the student may say, apart from who Aule is.
                 if let Some(lines) = common.situaciones.get("opciones") {
-                    out.lines.push(self.line(lines));
+                    out.lines.push(self.line(self.told("opciones", lines)));
                 }
             }
             // With the family's consent to memory the student is told what is
@@ -594,7 +617,7 @@ impl<'a> Runner<'a> {
             if self.progress.resumed.is_some()
                 && let Some(lines) = common.situaciones.get("retoma")
             {
-                out.lines.push(self.line(lines));
+                out.lines.push(self.line(self.told("retoma", lines)));
             }
             if self.progress.phase == Phase::Ready && !self.takes_up_challenges() {
                 out.lines.push(self.line(&self.program.test.lineas["entrada"]));
@@ -994,7 +1017,7 @@ impl<'a> Runner<'a> {
                 out.lines.push(self.line(&common.puentes["rapport_a_t1"]));
                 self.phase(Phase::T1);
             } else {
-                out.lines.push(self.line(&common.situaciones["empezar_ya"]));
+                out.lines.push(self.line(self.told("empezar_ya", &common.situaciones["empezar_ya"])));
                 // What the answer tells besides its hurry is still its
                 // answer ("me quedo con el mar, ¿y cuándo empezamos?").
                 let told = dialogue::statement(raw);

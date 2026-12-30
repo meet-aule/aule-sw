@@ -981,11 +981,29 @@ pub async fn card_trial_left(state: &AppState, family_id: Uuid) -> ApiResult<Opt
     Ok((!had).then_some(card.days))
 }
 
+/// Whether the child has had a session that counts, other than a first meeting
+/// beside the exam (`first::sheets`), which is a conversation.
+pub(crate) async fn has_studied(db: &impl ConnectionTrait, child_id: Uuid) -> ApiResult<bool> {
+    let row = db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            format!(
+                "select exists(select 1 from sessions
+                   where sessions.child_id = $1 and {COUNTS}
+                     and coalesce(sessions.engine_start #>> $2::text[], 'false') = 'false') as had"
+            ),
+            [child_id.into(), "{first_session,exam}".into(), SHORT_MINUTES.into()],
+        ))
+        .await?;
+    Ok(row.map(|row| row.try_get::<bool>("", "had")).transpose()?.unwrap_or(false))
+}
+
 /// Whether the child's diagnosis is still to be finished, which is what every
 /// child has free while the team asks for a card. A first meeting cut short
 /// goes on free until it ends. One whose learning the family erased had its
-/// own. A child who is not offered the guided one (`first::status`) has its
-/// first session that counts instead.
+/// own. A child who is not offered the guided one (`first::diagnosis`) has its
+/// first session that counts instead, and so has one whose exam on the screen
+/// is finished (`examined`): the session that goes over it is part of it.
 pub(crate) async fn diagnosis_left(
     db: &impl ConnectionTrait,
     child_id: Uuid,
@@ -993,9 +1011,10 @@ pub(crate) async fn diagnosis_left(
 ) -> ApiResult<bool> {
     match first_meeting {
         Some("in_progress") => return Ok(true),
-        Some("not_started") | None => {}
+        Some("not_started" | "examined") | None => {}
         Some(_) => return Ok(false),
     }
+    let any_session = matches!(first_meeting, Some("examined") | None);
     let row = db
         .query_one_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
@@ -1003,7 +1022,7 @@ pub(crate) async fn diagnosis_left(
                 "select exists(select 1 from sessions
                    where sessions.child_id = $1 and (sessions.learning_erased or $2) and {COUNTS}) as had"
             ),
-            [child_id.into(), first_meeting.is_none().into(), SHORT_MINUTES.into()],
+            [child_id.into(), any_session.into(), SHORT_MINUTES.into()],
         ))
         .await?;
     Ok(!row.map(|row| row.try_get::<bool>("", "had")).transpose()?.unwrap_or(false))
@@ -1017,7 +1036,9 @@ pub(crate) async fn diagnosis_finished_in(
     child: &Child,
     session_id: Uuid,
 ) -> ApiResult<bool> {
-    if crate::engine::first::status(state, child).await?.is_some() {
+    // The exam is finished on the screen: the session that ends its diagnosis
+    // is the first that counts, which goes over it.
+    if !matches!(crate::engine::first::diagnosis(state, child).await?, Some("examined") | None) {
         return crate::engine::first::finished_in(&state.db, child.id, session_id).await;
     }
     let row = state
@@ -1435,7 +1456,7 @@ pub async fn admit(state: &AppState, child: &Child) -> ApiResult<Admission> {
     let standing = standing(state, child.family_id, crate::when::now()).await?;
     let Some(reason) = standing.limit() else { return Ok(Admission::Any) };
     if standing.free_diagnosis {
-        let meeting = crate::engine::first::status(state, child).await?;
+        let meeting = crate::engine::first::diagnosis(state, child).await?;
         if diagnosis_left(&state.db, child.id, meeting).await? {
             return Ok(if meeting.is_some() { Admission::Diagnosis(reason) } else { Admission::Any });
         }

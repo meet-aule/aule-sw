@@ -133,6 +133,16 @@ pub struct NewSession {
     /// One of `EXPERIMENTS`, in place of a lesson. The team's own accounts only.
     #[serde(default)]
     experiment: Option<String>,
+    /// A question of the child's finished exam to go over, in place of an
+    /// objective (`engine::first::review_objective`).
+    #[serde(default)]
+    exam_question: Option<ExamQuestion>,
+}
+
+#[derive(Deserialize)]
+pub struct ExamQuestion {
+    exam: Uuid,
+    question: usize,
 }
 
 /// The scripts the team tries before families have them; the agent holds each
@@ -251,6 +261,15 @@ pub async fn create_session(
         }
         objective = Some(json!({ "kind": EXPERIMENT_KIND, "experiment": experiment }));
     }
+    if let Some(asked) = &body.exam_question {
+        let child = child.as_ref().filter(|_| body.audience == "child");
+        let child = child.ok_or_else(|| ApiError::bad_request("exam_question is for a child's session"))?;
+        if objective.is_some() || body.engine {
+            return Err(ApiError::bad_request("a question of the exam takes the place of an objective"));
+        }
+        let review = engine::first::review_objective(&state, child, asked.exam, asked.question).await?;
+        objective = Some(review);
+    }
     // A child's own sessions start where the last one left them.
     if body.engine_start.is_some() && body.audience != "operator" {
         return Err(ApiError::bad_request("engine_start is for an operator's session"));
@@ -310,10 +329,12 @@ pub async fn open_session(
     // first meeting.
     admission: Admission,
 ) -> ApiResult<Value> {
+    // Going over the child's exam is part of their diagnosis, never a new one.
+    let reviewing = engine::first::is_review(objective.as_ref());
     // The diagnosis asks for nothing and is in the child's own language.
     let (language, objective, diagnosis_only) = match admission {
         Admission::Any => (language, objective, None),
-        Admission::Diagnosis(reason) => (None, None, Some(reason)),
+        Admission::Diagnosis(reason) => (None, objective.filter(|_| reviewing), Some(reason)),
     };
     let language =
         language.or(child.as_ref().map(|child| child.language.clone())).unwrap_or_else(|| "es".to_string());
@@ -361,7 +382,7 @@ pub async fn open_session(
     // An experiment takes the place of the lesson, the first meeting included.
     let scripted = student.filter(|_| !experiment);
     let meeting = match scripted {
-        Some(child) if state.config.first_session && language == "es" => {
+        Some(child) if state.config.first_session && language == "es" && !reviewing => {
             engine::first::pick(state, &txn, child, objective.is_some(), diagnosis_only.is_some()).await?
         }
         _ => None,
@@ -370,7 +391,13 @@ pub async fn open_session(
     // Asked again with the child's row locked: its first meeting may have
     // finished since `admit`, or still hold a room, and then this would be a lesson.
     if let Some(reason) = diagnosis_only.filter(|_| !guided) {
-        return Err(ApiError::PlanLimit(reason));
+        let left = match child.as_ref().filter(|_| reviewing) {
+            Some(child) => crate::plans::diagnosis_left(&txn, child.id, Some("examined")).await?,
+            None => false,
+        };
+        if !left {
+            return Err(ApiError::PlanLimit(reason));
+        }
     }
     let full_course = engine
         && !guided
@@ -888,7 +915,9 @@ pub async fn plan_ahead(state: &AppState, session_id: Uuid) -> ApiResult<()> {
     // Planned as the family would start it, on the web: its first hour while it has one.
     let minutes =
         SessionPace::for_student(&state.db, Some(&child), &state.config, true).await?.planned_minutes;
-    let planning = planning_for(state, &child, session.objective, use_memory, now, minutes).await?;
+    // A question of the exam is gone over once: the next session is not for it.
+    let objective = session.objective.filter(|objective| !engine::first::is_review(Some(objective)));
+    let planning = planning_for(state, &child, objective, use_memory, now, minutes).await?;
     let key = planning.inputs().key();
     let (brief, written) = plan_from(state, session_id, &planning).await;
     if written {
@@ -1083,15 +1112,21 @@ pub async fn agent_start(
     };
     // A session zero is led, not chosen: its plan's topics are not offered.
     let zero = session_zero(&state.db, session.id).await?;
+    let objective = objective_of(&state.db, session.id).await?;
     let plan = match &brief {
         Some(brief) => {
-            let opening = if zero { Opening::Start } else { opening_of(&state.db, session.id).await? };
+            let opening = if zero { Opening::Start } else { Opening::of(objective.as_ref()) };
             plan_for_the_tutor(&state, &session, Some(&child), brief, opening).await?
         }
         None => None,
     };
     let profile = about_the_student(&state, &child);
-    let opening = if zero { format!("\n\n{}", supervisor::SESSION_ZERO) } else { String::new() };
+    let opening = if zero {
+        format!("\n\n{}", supervisor::SESSION_ZERO)
+    } else {
+        engine::first::review_notes(objective.as_ref())
+            .map_or_else(String::new, |notes| format!("\n\n{notes}"))
+    };
     let base = format!("{profile}{opening}");
     let instructions = match plan {
         Some(plan) => format!("{profile}\n\n{plan}{opening}"),

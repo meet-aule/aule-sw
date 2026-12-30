@@ -62,6 +62,28 @@ impl Program {
                 }
             }
         }
+        // With the exam on the screen the meeting asks no challenge.
+        if self.has_exam()
+            && let Some(grade) = self.test.tabla_por_grado.keys().next()
+        {
+            for age in [7, 10, 15] {
+                for profile in [Profile::Quiet, Profile::Curious, Profile::Restless] {
+                    let progress =
+                        Progress { exam: true, ..Progress::new(self, grade, Some(age), 401, Form::A) };
+                    let mut runner = Runner {
+                        program: self,
+                        progress,
+                        dialogue: Dialogue::default(),
+                        name: "",
+                        family_care: None,
+                        now: crate::when::now(),
+                        elapsed: 0,
+                    };
+                    runner.exercise(profile).map_err(|why| format!("age {age} beside the exam: {why}"))?;
+                    count += 1;
+                }
+            }
+        }
         Ok(count)
     }
 }
@@ -101,7 +123,8 @@ impl Runner<'_> {
                     Profile::Restless => "zzz zzz zzz",
                 },
                 Phase::Finished => {
-                    if !self.dialogue.closed || seen.len() < 12 || seen.len() > 16 {
+                    let asked = if self.progress.exam { 0..=0 } else { 12..=16 };
+                    if !self.dialogue.closed || !asked.contains(&seen.len()) {
                         return Err("wrong number of items or no goodbye");
                     }
                     if !matches!(profile, Profile::Curious)

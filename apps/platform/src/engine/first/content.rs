@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use super::assessment::{Bank, Test};
+use super::exam::Exam;
 use crate::learning::is_slug;
 
 pub(super) type Map<T> = BTreeMap<String, T>;
@@ -28,6 +29,10 @@ pub struct Program {
     pub(super) t1: Tree,
     pub(super) test: Test,
     pub(super) bank: Bank,
+    /// The diagnosis as an exam on the screen, when the package brings one.
+    pub(super) exam: Option<Exam>,
+    /// Where the questions' recordings are, by the item's id.
+    pub(super) recordings: std::path::PathBuf,
 }
 
 #[derive(Deserialize)]
@@ -42,6 +47,10 @@ pub(super) struct Common {
     pub acuses: Map<Lines>,
     pub lectores: Map<Vec<String>>,
     pub situaciones: Map<Lines>,
+    /// What a meeting says in place of its usual lines when the exam on the
+    /// screen took the place of its challenges, by the line's name.
+    #[serde(default)]
+    pub sin_retos: Map<Lines>,
     pub pregunta_al_tutor: Vec<Question>,
     /// Asked once the challenges are over, before the goodbye.
     #[serde(default)]
@@ -86,6 +95,10 @@ pub(super) struct Summary {
     /// was answered, in place of the lines about its results.
     #[serde(default)]
     pub sin_retos: Option<String>,
+    /// For a meeting that was a conversation alone, its challenges on the
+    /// exam's sheet instead.
+    #[serde(default)]
+    pub conversacion: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -314,7 +327,10 @@ impl Program {
         let t1: Tree = read(&directory.join("t1.json"))?;
         let test: Test = read(&directory.join("t2/pruebas.json"))?;
         let bank = Bank::load(&directory.join("t2/items"), &test, skills)?;
-        let program = Self { common, rapport, t1, test, bank };
+        let sheet = directory.join("t2/examen.json");
+        let exam = if sheet.is_file() { Some(read(&sheet)?) } else { None };
+        let recordings = directory.join("t2/audio");
+        let program = Self { common, rapport, t1, test, bank, exam, recordings };
         program.check()?;
         Ok(program)
     }
@@ -341,7 +357,10 @@ impl Program {
             if [&report.inicio, &report.seguimiento, &report.pendiente, &report.siguiente, &report.nivel]
                 .iter()
                 .any(|s| s.trim().is_empty())
-                || report.sin_retos.as_deref().is_some_and(|s| s.trim().is_empty())
+                || [&report.sin_retos, &report.conversacion]
+                    .into_iter()
+                    .flatten()
+                    .any(|s| s.trim().is_empty())
                 || holes(&report.nivel)
                     .any(|s| !matches!(s, "competencia" | "nivel" | "aciertos" | "intentos"))
                 || !(report.nivel.contains("{nivel}")
@@ -387,6 +406,10 @@ impl Program {
                 self.check_lines(lines)?;
             }
         }
+        for lines in common.sin_retos.values() {
+            self.check_lines(lines)?;
+        }
+        self.check_exam()?;
         for question in &common.pregunta_al_tutor {
             self.check_lines(&question.decir)?;
         }
