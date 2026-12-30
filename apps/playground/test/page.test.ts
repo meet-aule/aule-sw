@@ -1649,6 +1649,8 @@ test("the session is the screen's height: the board's page scrolls inside its fr
     ".board-answer > .keypad-field",
     ".family-bar",
     ".whiteboard[data-review] .work > .board-controls",
+    // On a phone, the exam's two buttons stay under the thumb (D86).
+    '[data-screen="exam"] .exam-foot',
   ]);
   // A card is always whole: it neither shrinks nor scrolls in a box of its own.
   const [, card] = rules(css).find(([found]) => found.replace(/\/\*[\s\S]*?\*\//g, "").trim() === ".work > .card") ?? [];

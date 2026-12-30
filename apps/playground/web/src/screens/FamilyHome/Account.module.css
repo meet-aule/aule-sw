@@ -186,7 +186,7 @@ html[data-family] [data-screen="home"] .frame {
   .student-actions :is(.student-go, .student-more) { padding-inline: 10px; }
 }
 /* No room there for the arrow beside a second button. */
-@media (max-width: 379px), (min-width: 760px) and (max-width: 864px) {
+@media (max-width: 379px), (min-width: 760px) and (max-width: 919px) {
   .student-go:not(:only-child) svg { display: none; }
 }
 @media (max-width: 350px) {
@@ -197,7 +197,11 @@ html[data-family] [data-screen="home"] .frame {
   .student-actions :is(.student-go, .student-more) { padding-inline: 6px; }
 }
 @media (min-width: 760px) and (max-width: 864px) {
-  :local(.studentRow) { --pad: 16px; }
+  :local(.studentRow) { --pad: 16px; --drawing: 64px; }
+  :local(.studentRow) h3 { font-size: 36px; }
+  .student-main { gap: 12px; }
+  .student-actions :is(.student-go, .student-more) { padding-inline: 6px; }
+  .student-links { column-gap: 12px; }
 }
 @media (forced-colors: active) {
   .student-actions :is(.student-go, .student-more) { border: 2px solid ButtonText; }
