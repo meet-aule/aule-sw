@@ -189,8 +189,9 @@ test("on one column Aule's card is a scene with no words on it: the landscape fi
   for (const [width, height, tall, side] of [[390, 844, 96, 90], [375, 667, 82, 76], [360, 640, 82, 76], [375, 553, 70, 66], [320, 568, 70, 66], [768, 1024, 128, 120], [740, 360, 70, 66]] as const) {
     const name = `${width} × ${height}`;
     await page.setViewportSize({ width, height });
+    // A phone's browser lays the page out a moment after its window changes.
+    await expect.poll(async () => Math.round((await box(page, "#avatar-card")).height), { message: name }).toBe(tall);
     const [card, scene, clock, info] = await Promise.all(["#avatar-card", ".tutor-landscape", "#clock", "#card-info"].map((id) => box(page, id)));
-    expect(Math.round(card.height), name).toBe(tall);
     // From side to side inside the card's line, and past its top and its foot: no ground of the card's own shows.
     expect(scene.x - card.x, name).toBeLessThanOrEqual(1.5);
     expect(right(card) - right(scene), name).toBeLessThanOrEqual(1.5);
