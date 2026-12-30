@@ -2167,6 +2167,58 @@ async fn what_an_answer_asks_corrects_nothing(pool: PgPool) {
     finish(&pupil).await;
 }
 
+/// `fern_or_none`, where any answer may tell which fern they keep, or which
+/// they would like, and the tutor says each back in its own words.
+fn fern_or_wish(file: &str, doc: &mut Value) {
+    fern_or_none(file, doc);
+    if file != "rapport.json" {
+        return;
+    }
+    for slot in doc["casillas"].as_array_mut().unwrap() {
+        let id = slot["id"].as_str().unwrap().to_string();
+        if matches!(id.as_str(), "which" | "wish") {
+            slot["indirecta"] = json!(true);
+            slot["valores"][0]["palabras_indirectas"] = json!(["uno grande"]);
+            slot["valores"][0]["eco"] = lines(&format!("{id} big!"));
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_an_answer_wishes_for_is_not_what_it_denies_having(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, fern_or_wish).await;
+    let (pupil, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("has?"), "{opening}");
+    let said = said_in(&pupil.says(json!({"said":"no tengo, pero quisiera uno grande"})).await);
+    // The question about the fern they keep rests on keeping one, and the
+    // answer denies it: its wish tells of none, and no line says it does.
+    assert!(!said.contains("which big!"), "{said}");
+    let kept = "select count(*) from session_engine_inputs where input->'slots'->'which' is not null";
+    assert_eq!(app.count(kept).await, 0);
+    // It tells what they would like: said back as a wish, and not asked for again.
+    assert!(said.contains("wish big!") && !said.contains("wish?"), "{said}");
+    let wished =
+        "select count(*) from session_engine_inputs where input->'slots'->'wish' = '[\"big\"]'::jsonb";
+    assert_eq!(app.count(wished).await, 1);
+    let without =
+        "select count(*) from session_engine_inputs where input->'slots'->'has' = '[\"without\"]'::jsonb";
+    assert_eq!(app.count(without).await, 1);
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_an_answer_tells_of_what_they_have_is_no_wish(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, fern_or_wish).await;
+    let (pupil, _) = start(&app, &child).await;
+    let said = said_in(&pupil.says(json!({"said":"tengo uno grande"})).await);
+    // The fern they keep is said back, and its question is not asked.
+    assert!(said.contains("which big!") && !said.contains("which?"), "{said}");
+    // The question about a wish rests on keeping none: the answer tells no wish.
+    let wished = "select count(*) from session_engine_inputs where input->'slots'->'wish' is not null";
+    assert_eq!(app.count(wished).await, 0);
+    finish(&pupil).await;
+}
+
 #[sqlx::test(migrations = false)]
 async fn what_a_story_tells_in_passing_is_said_back_and_the_model_asks_nothing_of_it(pool: PgPool) {
     let (app, child) = setup_with(pool, false, fern_or_none).await;
