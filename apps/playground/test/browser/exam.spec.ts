@@ -61,7 +61,7 @@ test("a sheet is marked, typed and handed in, and says its result to the family"
   const kept = await family(page, { status: "not_started", due: true, result: false });
   await page.getByRole("button", { name: "Entendido" }).click();
   await picture(page, info, "exam-home");
-  await page.getByRole("button", { name: "Empezar el diagnóstico de Prueba" }).click();
+  await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
   await expect(page.getByRole("heading", { name: "¿Cuánto es 3 + 4?" })).toBeFocused();
   await expect(page.locator("#exam-place")).toHaveText("1 de 3");
   await expect(page.locator("#exam-back")).toBeDisabled();
@@ -127,20 +127,43 @@ test("a sheet is marked, typed and handed in, and says its result to the family"
   // Back does not go into a sheet that was handed in, and the home has its result.
   await page.locator("#exam-home").click();
   await expect(page.locator("#home-title")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Empezar el diagnóstico de Prueba" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Ver el diagnóstico de Prueba" }).click();
+  await expect(page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Diagnóstico de Prueba: ver el resultado" }).click();
   await expect(page.getByRole("heading", { name: "Prueba está en proceso" })).toBeVisible();
+});
+
+test("on a phone «No lo sé» and «Siguiente» stay under the thumb, whatever the question and with the keyboard up", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await family(page, { status: "not_started", due: true, result: false });
+  await page.getByRole("button", { name: "Entendido" }).click();
+  await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
+  const place = () => page.locator("#exam-unknown, #exam-next").evaluateAll((all) => all.map((button) => {
+    const { left, top, bottom } = button.getBoundingClientRect();
+    return [left, top, bottom].map(Math.round);
+  }));
+  await expect(page.locator("#exam-place")).toHaveText("1 de 3");
+  // Side by side, 16 px over the foot of the screen, once the screen has come in.
+  const foot = (bottom: number) => [[20, bottom - 56, bottom], [158, bottom - 56, bottom]];
+  await expect.poll(place).toEqual(foot(624));
+  for (const n of [2, 3]) {
+    await page.locator("#exam-unknown").click();
+    await expect(page.locator("#exam-place")).toHaveText(`${n} de 3`);
+    await expect.poll(place).toEqual(foot(624));
+  }
+  // What a keyboard covers, as the page measures it.
+  await page.evaluate(() => document.documentElement.style.setProperty("--keys", "260px"));
+  await expect.poll(place).toEqual(foot(624 - 260));
 });
 
 test("a sheet left halfway is taken up where it was, with what was marked on leaving", async ({ page }) => {
   const kept = await family(page, { status: "in_progress", due: true, result: false }, { answers: { 1: { choice: 0 } } });
-  await page.getByRole("button", { name: "Seguir el diagnóstico de Prueba" }).click();
+  await page.getByRole("button", { name: "Diagnóstico de Prueba: seguir" }).click();
   await expect(page.locator("#exam-place")).toHaveText("2 de 3");
   await page.locator(".exam-option").nth(2).click();
   await page.locator("#exam-pause").click();
   await expect(page.locator("#home-title")).toBeVisible();
   await expect.poll(() => kept.sent).toEqual([{ question: 2, reply: { choice: 2 } }]);
-  await page.getByRole("button", { name: "Seguir el diagnóstico de Prueba" }).click();
+  await page.getByRole("button", { name: "Diagnóstico de Prueba: seguir" }).click();
   await expect(page.locator("#exam-place")).toHaveText("3 de 3");
 });
 
@@ -150,6 +173,22 @@ test("the result leads to a session about the question it chose, also with no pl
   await page.getByRole("button", { name: /^Repasar con Aule/ }).click();
   await page.locator("#exam-review").click();
   await expect(page.locator("html")).toHaveAttribute("data-screen", "a05");
+});
+
+test("a student who has had sessions leads with one, and is offered the exam too", async ({ page }, info) => {
+  await family(page, { status: "not_started", due: false, result: false });
+  await expect(page.locator(".student-go")).toHaveText("Empezar");
+  await page.getByRole("button", { name: "Entendido" }).click();
+  // Side by side and alike at every width: one over the other broke the card's order.
+  const [first, second] = await page.locator(".student-main button").evaluateAll((all) => all.map((button) => {
+    const { top, width, height } = button.getBoundingClientRect();
+    return [top, width, height].map(Math.round);
+  }));
+  expect(second).toEqual(first);
+  await picture(page, info, "exam-offered");
+  expect(await fits(page)).toBe(true);
+  await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
+  await expect(page.locator("#exam-place")).toHaveText("1 de 3");
 });
 
 test("a student whose diagnosis is not an exam has the home as it was", async ({ page }) => {

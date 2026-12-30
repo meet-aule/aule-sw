@@ -54,6 +54,29 @@ export function Exam() {
     title.current?.focus({ preventScroll: true });
     scrollTo(0, 0);
   }, [sheet?.id, at]);
+  // A phone's keyboard covers the foot of the page: what it covers is left free under the buttons.
+  useLayoutEffect(() => {
+    const view = window.visualViewport;
+    if (!view) return;
+    const root = document.documentElement;
+    const place = () => {
+      const covered = view.scale > 1 ? 0 : Math.max(0, Math.round(innerHeight - view.height - view.offsetTop));
+      root.style.setProperty("--keys", `${covered}px`);
+      return covered;
+    };
+    // The answer being typed is kept in sight over them.
+    const resized = () => {
+      if (place() && document.activeElement?.id === "exam-answer") document.activeElement.scrollIntoView({ block: "nearest" });
+    };
+    place();
+    view.addEventListener("resize", resized);
+    view.addEventListener("scroll", place);
+    return () => {
+      view.removeEventListener("resize", resized);
+      view.removeEventListener("scroll", place);
+      root.style.removeProperty("--keys");
+    };
+  }, []);
   const says = phase === "failed" ? "failed" : phase === "loading" ? "loading" : notice;
   return (
     <div className="frame exam-frame">
@@ -89,10 +112,10 @@ export function Exam() {
       <p className="exam-status" id="exam-status" role="status" data-error={phase !== "loading" || undefined}>{says && t(`exam.${says}`)}</p>
       <div className="exam-foot">
         {question && <>
+          <button type="button" className="exam-skip" id="exam-unknown" disabled={busy} onClick={unknown}>{t("exam.unknown")}</button>
           <button type="button" className="exam-go" id="exam-next" disabled={!ready || busy} onClick={next}>
             {t(at + 1 < total ? "exam.next" : "exam.finish")}
           </button>
-          <button type="button" className="exam-quiet" id="exam-unknown" disabled={busy} onClick={unknown}>{t("exam.unknown")}</button>
         </>}
         {phase === "failed" && <button type="button" className="exam-go" onClick={retryExam}>{t("exam.retry")}</button>}
       </div>
