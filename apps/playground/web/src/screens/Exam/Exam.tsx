@@ -100,7 +100,7 @@ export function Exam() {
         {question?.audio && (
           <button type="button" className="exam-listen" id="exam-listen" aria-label={t("exam.listen")} aria-pressed={aloud} onClick={listen}>
             <span>
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M4 9.5h3.2l4.3-3.6v12.2l-4.3-3.6H4z" /><path d="M15.3 9.2a4 4 0 0 1 0 5.6" /><path d="M17.9 6.6a7.6 7.6 0 0 1 0 10.8" />
               </svg>
             </span>

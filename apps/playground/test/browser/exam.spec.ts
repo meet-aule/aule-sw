@@ -208,6 +208,7 @@ const heard = (page: Page) => page.evaluate(() => {
   return { started, stopped };
 });
 const listen = (page: Page) => page.getByRole("button", { name: "Escuchar la pregunta" });
+const asksToHear = (request: { url(): string }) => request.url().endsWith("/exam/audio");
 const SHEET = { status: "not_started", due: true, result: false };
 
 for (const [width, height] of [[375, 667], [1280, 720]] as const) {
@@ -318,7 +319,7 @@ test("a recording that cannot be had or played says nothing, and the sheet goes 
   // The platform has none after all, what comes is no recording, and the page's server cannot be reached.
   for (const [asked, recording] of ([null, Buffer.alloc(0), "unreachable"] as const).entries()) {
     kept.recording = recording;
-    const over = page.waitForEvent(recording === "unreachable" ? "requestfailed" : "requestfinished", (request) => request.url().endsWith("/exam/audio"));
+    const over = recording === "unreachable" ? page.waitForEvent("requestfailed", asksToHear) : page.waitForEvent("requestfinished", asksToHear);
     await listen(page).click();
     await over;
     await expect(listen(page)).toHaveAttribute("aria-pressed", "false");
