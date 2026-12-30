@@ -35,13 +35,12 @@ export function SpanishGuide() {
         {comment("paid-access")}
         <h2 id="prueba-title"><span className={styles.guideNumber}>2</span>La prueba gratis</h2>
         <p>
-          En la beta abierta puedes empezar sin invitación. La prueba es <strong>gratis y sin tarjeta</strong>, y
-          empieza con la primera sesión de al menos dos minutos, también si fue durante el acceso gratuito o con
-          un plan. Lo que incluye hoy está en <a href="https://meetaule.com/pricing">meetaule.com/pricing</a>.
+          En la beta abierta puedes empezar sin invitación, <strong>gratis y sin tarjeta</strong>. Qué incluye la
+          prueba hoy está en <a href="https://meetaule.com/pricing">meetaule.com/pricing</a>; cuándo empieza y si
+          después pide una tarjeta, en los <a href="https://meetaule.com/legal/terms">Términos</a>.
         </p>
         <p>
-          Si hay lista de espera, el plazo empieza cuando el equipo de Aule le da acceso a tu familia.
-          En ese caso, los días y las sesiones con un plan no se descuentan de la prueba.
+          Si hay lista de espera, podrás empezar cuando el equipo de Aule le dé acceso a tu familia.
         </p>
         {comment("/access")}
       </section>

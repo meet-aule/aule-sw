@@ -34,13 +34,12 @@ export function EnglishGuide() {
         {comment("paid-access")}
         <h2 id="trial-title"><span className={styles.guideNumber}>2</span>The free trial</h2>
         <p>
-          In the open beta you can start without an invitation. The trial is <strong>free, with no card</strong>, and
-          starts with the first session that lasts at least two minutes, even one during free access or under a
-          plan. What it includes today is at <a href="https://meetaule.com/en/pricing">meetaule.com/en/pricing</a>.
+          In the open beta you can start without an invitation, <strong>free and with no card</strong>. What the
+          trial includes today is at <a href="https://meetaule.com/en/pricing">meetaule.com/en/pricing</a>; when it
+          starts and whether it later asks for a card is in the <a href="https://meetaule.com/en/legal/terms">Terms</a>.
         </p>
         <p>
-          If there is a waiting list, the trial starts when the Aule team gives your family access.
-          In that case, days and sessions covered by a plan do not count against the trial.
+          If there is a waiting list, you can start when the Aule team gives your family access.
         </p>
         {comment("/access")}
       </section>

@@ -97,7 +97,7 @@ for (const freeAccess of [true, false]) {
         path: "/guia", title: "Guía para familias", plan: "El precio y lo que incluye el plan están en meetaule.com/pricing", day: "un máximo de sesiones al día",
         free: ["La tutoría es gratis por ahora", "No necesitas tarjeta", "Cuando termine el acceso gratuito", "no se inicia ningún cobro"],
         paid: [
-          "En la beta abierta puedes empezar sin invitación", "gratis y sin tarjeta", "también si fue durante el acceso gratuito o con un plan",
+          "En la beta abierta puedes empezar sin invitación", "gratis y sin tarjeta", "si después pide una tarjeta",
           "Si hay lista de espera", "Continuar a Mercado Pago",
         ],
       },
@@ -105,7 +105,7 @@ for (const freeAccess of [true, false]) {
         path: "/guide", title: "A guide for families", plan: "The price and what the plan includes are at meetaule.com/en/pricing", day: "a daily limit",
         free: ["Tutoring is free for now", "No card is needed", "When free access ends", "won’t be charged during free access"],
         paid: [
-          "In the open beta you can start without an invitation", "free, with no card", "even one during free access or under a plan",
+          "In the open beta you can start without an invitation", "free and with no card", "whether it later asks for a card",
           "If there is a waiting list", "Continue to Mercado Pago",
         ],
       },
