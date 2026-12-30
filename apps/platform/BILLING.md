@@ -341,10 +341,12 @@ where version = 32` in one transaction.
 
 1. With platform and worker on an image that has them, run once the statement in
    [Changing the schema](README.md#changing-the-schema) that lets a subscription
-   be a `card_trial`. The team's own tries need it too. Without it a card left
-   with the provider is still charged when its days end, and the family gets
-   neither the days nor the month: the reconciliation fails, says so in the log,
-   and recovers by itself once the statement is run.
+   be a `card_trial`. Until then the platform refuses the setting (step 3) and
+   sells no free days, the team's own tries included (step 2): the card would be
+   charged when they end and the family would have had neither the days nor the
+   month. If the check is ever narrowed again with cards already left, the
+   reconciliation fails, says so in the log, and recovers by itself once the
+   statement is run.
 2. Try a real card and a real month from a team account, with a tier that is not
    on sale, and go through the list below.
 3. Set `card_trial_days` in the console. Null turns it off again: the days going

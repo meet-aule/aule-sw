@@ -22,27 +22,30 @@ use super::{
 use crate::auth::Guardian;
 use crate::entity::{billing_checkout as checkout, billing_payment as payment, subscription};
 use crate::error::{ApiError, ApiResult};
-use crate::family_limits::MAX_CARD_TRIAL_DAYS;
+use crate::family_limits::{MAX_CARD_TRIAL_DAYS, card_trials_admitted};
 use crate::plans;
 use crate::state::AppState;
 
 /// The free days a purchase is made with. `asked` is what the page showed: if
 /// it is not what the family would get now, nothing is bought. Someone on the
-/// team may ask for any, to try a real card while nobody is offered them.
+/// team may ask for any, to try a real card while nobody is offered them. None
+/// is sold on a database that could not keep them: the card would be charged
+/// when they end, and they would not have been given.
 pub(super) async fn days_for(
     state: &AppState,
     guardian: &Guardian,
     asked: Option<i32>,
 ) -> ApiResult<Option<i32>> {
-    if asked == plans::card_trial_left(state, guardian.family_id).await? {
-        return Ok(asked);
+    let offered = asked == plans::card_trial_left(state, guardian.family_id).await?
+        || (asked.is_some_and(|days| (1..=MAX_CARD_TRIAL_DAYS).contains(&days))
+            && plans::on_team(state, guardian.id).await?);
+    if !offered {
+        return Err(ApiError::Conflict("the free days offered changed; reload before going on"));
     }
-    if asked.is_some_and(|days| (1..=MAX_CARD_TRIAL_DAYS).contains(&days))
-        && plans::on_team(state, guardian.id).await?
-    {
-        return Ok(asked);
+    if asked.is_some() && !card_trials_admitted(&state.db).await? {
+        return Err(ApiError::Conflict("the database does not take a card's free days yet"));
     }
-    Err(ApiError::Conflict("the free days offered changed; reload before going on"))
+    Ok(asked)
 }
 
 /// Whether an agreement gives exactly the free days its checkout was bought

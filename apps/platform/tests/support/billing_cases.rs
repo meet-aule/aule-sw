@@ -1872,7 +1872,6 @@ async fn a_charge_that_fails_gives_no_month_and_says_how_to_pay(pool: PgPool) {
 async fn only_the_team_tries_free_days_and_tiers_nobody_is_offered(pool: PgPool) {
     aule_platform::migrate(&pool).await.unwrap();
     let (app, provider) = configured(pool);
-    takes_card_trials(&app).await;
     for (id, tier) in [
         ("trying", json!({ "name": "Trying", "price_cents": 500, "active": false })),
         ("gift", json!({ "name": "Gift", "price_cents": 0 })),
@@ -1894,6 +1893,10 @@ async fn only_the_team_tries_free_days_and_tiers_nobody_is_offered(pool: PgPool)
         assert_eq!(buy(&family, what, "paid", Some(3)).await.0, StatusCode::CONFLICT, "{what}");
     }
     let team = app.sign_in("team@example.org", "Team").await;
+    // Not before the database can keep the days: the card would be charged without them.
+    assert_eq!(buy(&team, "subscribe", "trying", Some(1)).await.0, StatusCode::CONFLICT);
+    assert!(provider.agreements.lock().unwrap().is_empty());
+    takes_card_trials(&app).await;
     for (tier, days, refused) in [
         ("trying", Some(0), StatusCode::CONFLICT),
         ("trying", Some(31), StatusCode::CONFLICT),
