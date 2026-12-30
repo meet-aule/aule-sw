@@ -1970,6 +1970,17 @@ impl Slot {
         rest.trim().to_string()
     }
 
+    /// Whether what an answer asks (`asked`, clause by clause) is the words
+    /// of this slot's values and no word besides, past courtesies, fillers
+    /// and yeses: "¿nadar?" and "eh nadar?" name an option in a question's
+    /// tone, and "¿nadar cuenta?" asks about it.
+    pub fn only_named(&self, asked: &[String], common: &Common) -> bool {
+        asked.iter().all(|question| {
+            let besides = self.without_values(&normalizar(question)).replace('|', " ");
+            !common.tells(&besides, 1)
+        })
+    }
+
     /// Whether the answer names a value in words with a negation ("no tengo
     /// equipo"): its "no" is the value, and the program's words read it.
     pub fn names_by_negation(&self, raw: &str, common: &Common) -> bool {

@@ -1556,6 +1556,8 @@ fn unsure(file: &str, doc: &mut Value) {
     }
 }
 
+// Regression: #856, an option said alone in a question's tone is the answer, and gets no yes for a
+// question about the options in place of its acknowledgement.
 #[sqlx::test(migrations = false)]
 async fn an_option_said_alone_in_a_questions_tone_asks_nothing_about_the_options(pool: PgPool) {
     let (app, child) = setup_with(pool, false, unsure).await;
