@@ -500,6 +500,8 @@ async fn a_question_of_the_exam_is_gone_over_with_the_tutor(pool: PgPool) {
     let (status, opening) = app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
     assert_eq!(status, StatusCode::OK, "{opening}");
     let told = opening["instructions"].as_str().unwrap();
+    // It ends after its second exercise, and does not go on until the clock.
+    assert!(told.contains("when the second is solved") && told.contains("call end_session"), "{told}");
     for part in
         ["A P4 blue nucleo 0?", "7; 8; 9", "They answered \"7\"", "\"8\": never say it", "Counts one less."]
     {

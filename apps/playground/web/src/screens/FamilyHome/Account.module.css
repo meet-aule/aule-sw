@@ -190,15 +190,15 @@ html[data-family] [data-screen="home"] .frame {
   .student-go:not(:only-child) svg { display: none; }
 }
 @media (max-width: 350px) {
-  :local(.studentRow) { --pad: 16px; --drawing: 60px; }
-  :local(.studentRow) h3 { font-size: 34px; }
+  :local(.studentRow) { --pad: 16px; }
+  :local(.studentRow) h3 { margin-inline-end: var(--drawing); font-size: 34px; }
   .student-main { gap: 12px; }
   .student-links { column-gap: 12px; }
   .student-actions :is(.student-go, .student-more) { padding-inline: 6px; }
 }
 @media (min-width: 760px) and (max-width: 864px) {
-  :local(.studentRow) { --pad: 16px; --drawing: 64px; }
-  :local(.studentRow) h3 { font-size: 36px; }
+  :local(.studentRow) { --pad: 16px; }
+  :local(.studentRow) h3 { margin-inline-end: var(--drawing); font-size: 34px; }
   .student-main { gap: 12px; }
   .student-actions :is(.student-go, .student-more) { padding-inline: 6px; }
   .student-links { column-gap: 12px; }
