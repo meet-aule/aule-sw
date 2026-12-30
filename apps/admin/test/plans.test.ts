@@ -210,9 +210,13 @@ test("limits that do not load, or that are not limits, are never shown to be sav
     assert.equal(opened.$("limits-status").textContent, "No se pudieron cargar los límites.", JSON.stringify(odd));
     assert.equal(opened.window.document.getElementById("limits-form"), null, JSON.stringify(odd));
   }
-  body = limits;
+  // Fewer days than a card may be given now are shown as they are, and not sent again.
+  body = { ...limits, card_trial_days: 2 };
   await opened.$("reload-limits").fire("click");
-  assert.equal(opened.$("trial-days").value, "30");
+  assert.deepEqual(["trial-days", "card-trial-days"].map((id) => opened.$(id).value), ["30", "2"]);
+  await opened.$("limits-form").fire("submit");
+  assert.match(opened.$("limits-status").textContent, /de 3 a 30/);
+  assert.deepEqual(posts(opened), []);
 });
 
 test("turning the card trial on or off asks first and says what changes; its days or another limit alone do not", async () => {
@@ -225,12 +229,12 @@ test("turning the card trial on or off asks first and says what changes; its day
   };
   const last = () => posts(opened).at(-1)?.[1];
   assert.equal(opened.window.document.querySelector('label[for="card-trial-days"]')?.textContent, "Días gratis al dejar una tarjeta");
-  for (const said of [/gratis solo el diagnóstico de cada alumno/, /al dejar su tarjeta, estos días/, /pruebas en curso terminan como se prometió/, /dejan de valer para las familias nuevas/]) {
+  for (const said of [/^De 3 a 30\. Vacío: no se pide tarjeta/, /gratis solo el diagnóstico de cada alumno/, /al dejar su tarjeta, estos días/, /pruebas en curso terminan como se prometió/, /dejan de valer para las familias nuevas/]) {
     assert.match($("card-trial-days-hint").textContent, said);
   }
-  for (const wrong of ["0", "31", "7.5"]) {
+  for (const wrong of ["0", "1", "2", "31", "7.5"]) {
     await save("card-trial-days", wrong);
-    assert.equal($("limits-status").textContent, "Escribe un número entero de 1 a 30, o deja la casilla vacía.", wrong);
+    assert.equal($("limits-status").textContent, "Escribe un número entero de 3 a 30, o deja la casilla vacía.", wrong);
     assert.equal($("card-trial-days").getAttribute("aria-invalid"), "true", wrong);
   }
   assert.deepEqual([posts(opened), opened.dialogs], [[], []]);
@@ -242,17 +246,17 @@ test("turning the card trial on or off asks first and says what changes; its day
 
   // On: a no sends nothing and what was typed stays; a yes sends it.
   const before = posts(opened).length;
-  await save("card-trial-days", "7");
+  await save("card-trial-days", "3");
   assert.equal(opened.dialogs.length, 1);
   assert.match(opened.dialogs[0], /^¿Activar la prueba con tarjeta\?/);
-  for (const said of [/cada familia nueva: gratis solo el diagnóstico/, /7 días antes del primer cobro/, /dejan de valer/, /pruebas en curso terminan como se prometió/]) {
+  for (const said of [/cada familia nueva: gratis solo el diagnóstico/, /3 días antes del primer cobro/, /dejan de valer/, /pruebas en curso terminan como se prometió/]) {
     assert.match(opened.dialogs[0], said);
   }
   assert.equal(posts(opened).length, before);
-  assert.equal($("card-trial-days").value, "7");
+  assert.equal($("card-trial-days").value, "3");
   await $("limits-form").fire("submit");
   assert.equal(opened.dialogs.length, 2);
-  assert.deepEqual(last(), { ...limits, sessions_per_day: 3, card_trial_days: 7 });
+  assert.deepEqual(last(), { ...limits, sessions_per_day: 3, card_trial_days: 3 });
 
   // While it is on, other days or another limit are only saved.
   await save("card-trial-days", "14");
@@ -317,6 +321,45 @@ test("a card trial turned on or off elsewhere is never undone from a page opened
   assert.equal($("limits-status").textContent, changed);
   assert.deepEqual(shown(), ["4", "20", "3", "7"]);
   assert.equal(posts(opened).length, 1);
+});
+
+test("any limit changed elsewhere is kept too: a page that saves another one shows it and sends nothing", async () => {
+  const answer = platform();
+  const opened = await open("/plans", { answer });
+  const { $ } = opened;
+  await answer(`${LIMITS}/save`, { method: "POST", body: JSON.stringify({ ...limits, trial_days: 20 }) });
+  $("sessions-per-day").value = "3";
+  await $("limits-form").fire("submit");
+  assert.match($("limits-status").textContent, /^No se guardó nada: alguien cambió los límites/);
+  assert.deepEqual(posts(opened), []);
+  assert.deepEqual(["trial-days", "sessions-per-day"].map((id) => $(id).value), ["20", ""]);
+  $("sessions-per-day").value = "3";
+  await $("limits-form").fire("submit");
+  assert.deepEqual(posts(opened), [[`${LIMITS}/save`, { ...limits, trial_days: 20, sessions_per_day: 3 }]]);
+});
+
+test("a server not ready for the card trial says so in both languages: nothing was saved, and what was typed stays", async () => {
+  for (const [search, range, said] of [
+    ["", "Escribe un número entero de 3 a 30, o deja la casilla vacía.", "No se guardó nada: el servidor todavía no está listo para la prueba con tarjeta. Falta preparar su base de datos."],
+    ["?lang=en", "Enter a whole number from 3 to 30, or leave the box blank.", "Nothing was saved: the server is not ready for the card trial yet. Its database has not been prepared."],
+  ]) {
+    const opened = await open("/plans", {
+      search,
+      confirms: [true],
+      answer: (path, init) => path === `${LIMITS}/save` ? { status: 409, body: { error: "card_trial_not_ready" } } : platform()(path, init),
+    });
+    const { $ } = opened;
+    $("card-trial-days").value = "2";
+    await $("limits-form").fire("submit");
+    assert.equal($("limits-status").textContent, range);
+    $("sessions-per-day").value = "3";
+    $("card-trial-days").value = "7";
+    await $("limits-form").fire("submit");
+    assert.equal(posts(opened).length, 1);
+    assert.equal($("limits-status").textContent, said);
+    assert.deepEqual(["sessions-per-day", "card-trial-days"].map((id) => $(id).value), ["3", "7"]);
+    assert.equal($("save-limits").disabled, false);
+  }
 });
 
 test("when the limits cannot be checked before saving, nothing is sent and what was typed stays", async () => {

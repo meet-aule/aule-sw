@@ -17,10 +17,11 @@ const PATH = "/api/settings/family-limits";
 type Limits = { trial_sessions: number | null; trial_days: number; sessions_per_day: number | null; card_trial_days?: number | null };
 type Field = keyof Limits;
 
-// The platform's MAX_CARD_TRIAL_DAYS.
+// The platform's own bounds: families are written to two days before the charge.
+const MIN_CARD_TRIAL_DAYS = 3;
 const MAX_CARD_TRIAL_DAYS = 30;
 
-type Box = { name: Field; id: string; label: string; hint: string; optional: boolean; most?: number; mistake?: string };
+type Box = { name: Field; id: string; label: string; hint: string; optional: boolean; least?: number; most?: number; mistake?: string };
 const FIELDS: Box[] = [
   { name: "trial_sessions", id: "trial-sessions", label: ui.trialSessions, hint: ui.trialSessionsHint, optional: true },
   { name: "trial_days", id: "trial-days", label: ui.trialDays, hint: ui.trialDaysHint, optional: false },
@@ -29,10 +30,11 @@ const FIELDS: Box[] = [
     name: "card_trial_days",
     id: "card-trial-days",
     label: ui.cardTrialDays,
-    hint: ui.cardTrialDaysHint(MAX_CARD_TRIAL_DAYS),
+    hint: ui.cardTrialDaysHint(MIN_CARD_TRIAL_DAYS, MAX_CARD_TRIAL_DAYS),
     optional: true,
+    least: MIN_CARD_TRIAL_DAYS,
     most: MAX_CARD_TRIAL_DAYS,
-    mistake: ui.invalidCardTrialDays(MAX_CARD_TRIAL_DAYS),
+    mistake: ui.invalidCardTrialDays(MIN_CARD_TRIAL_DAYS, MAX_CARD_TRIAL_DAYS),
   },
 ];
 
@@ -45,7 +47,10 @@ const count = (value: unknown, most = Infinity) => typeof value === "number" && 
  */
 const boxesOf = (limits: object) => FIELDS.filter(({ name }) => name !== "card_trial_days" || Object.hasOwn(limits, name));
 
-/** The limits as the platform answers them; anything else is not shown, so it cannot be saved over them. */
+/**
+ * The limits as the platform answers them; anything else is not shown, so it
+ * cannot be saved over them. Fewer days than a card may be given now are shown.
+ */
 function readLimits(answer: Partial<Record<Field, unknown>> | null): Limits {
   if (!answer || !boxesOf(answer).every(({ name, optional, most }) => count(answer[name], most) || (optional && answer[name] === null))) throw new Error("invalid_limits");
   return answer as Limits;
@@ -83,10 +88,10 @@ export function FamilyLimits() {
     event.preventDefault();
     if (pending.current || !limits) return;
     const typed: Partial<Record<Field, number | null>> = {};
-    for (const { name, id, optional, most, mistake } of boxesOf(limits)) {
+    for (const { name, id, optional, least = 1, most, mistake } of boxesOf(limits)) {
       const value = box(id)?.value.trim() ?? "";
       const number = /^\d{1,4}$/.test(value) ? Number(value) : 0;
-      if (!count(number, most) && !(optional && value === "")) {
+      if ((number < least || !count(number, most)) && !(optional && value === "")) {
         setWrong(name);
         setStatus(mistake ?? ui.invalidLimit);
         return box(id)?.focus();
@@ -99,10 +104,10 @@ export function FamilyLimits() {
     setStatus(ui.saving);
     let sent = false;
     try {
-      // Every limit is sent, so a page opened before the card trial was turned
-      // on or off elsewhere would undo it, unasked, by saving another one.
+      // Every limit is sent, so a page opened before one was changed elsewhere
+      // would undo it, unasked, by saving another.
       const now = readLimits(await get<Limits>(PATH));
-      if (now.card_trial_days !== limits.card_trial_days) {
+      if (FIELDS.some(({ name }) => now[name] !== limits[name])) {
         for (const { name, id } of boxesOf(now)) {
           const shown = box(id);
           if (shown) shown.value = String(now[name] ?? "");
@@ -117,7 +122,8 @@ export function FamilyLimits() {
       setStatus(ui.limitsSaved);
     } catch (error) {
       if (reason(error) === "signed_out") return;
-      setStatus(!sent ? ui.limitsUnchecked : statusOf(error) === 400 ? ui.limitsRejected : ui.saveUnconfirmed);
+      const refused = statusOf(error);
+      setStatus(!sent ? ui.limitsUnchecked : refused === 400 ? ui.limitsRejected : refused === 409 ? ui.cardTrialNotReady : ui.saveUnconfirmed);
     } finally {
       pending.current = false;
       setBusy(false);

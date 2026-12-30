@@ -252,7 +252,8 @@ export function apiRoutes({ platform, sessions, commit, reply }: ApiParts) {
       return reply(response, 400, { error: "bad_request" });
     }
     const limits = { trial_sessions, trial_days, sessions_per_day, ...(card_trial_days === undefined ? {} : { card_trial_days }) };
-    return asTeam(request, response, 200, () => platform.teamCall(token, "PUT", LIMITS_TARGET, limits));
+    // The platform keeps nothing (409) while its database is not prepared for the card trial, which the page says as such.
+    return asTeam(request, response, 200, () => platform.teamCall(token, "PUT", LIMITS_TARGET, limits), undefined, "card_trial_not_ready");
   }
 
   async function savePace(

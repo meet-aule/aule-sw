@@ -108,11 +108,15 @@ test("only the staff token and the four limits reach the family limits, and a mi
   const { card_trial_days: _, ...older } = limits;
   platform.once(`PUT ${target}`, { status: 400 });
   assert.deepEqual(await answer(await post(`${path}/save`, older)), [400, { error: "bad_request" }]);
+  // A database not prepared for the card trial: the refusal reaches the page as one, not as a failure.
+  platform.once(`PUT ${target}`, { status: 409, body: { error: { code: "conflict", message: "not prepared" } } });
+  assert.deepEqual(await answer(await post(`${path}/save`, { ...limits, card_trial_days: 7 })), [409, { error: "card_trial_not_ready" }]);
   assert.deepEqual(heardSince(from), [
     ["GET", target, `Bearer ${token}`, null],
     ["PUT", target, `Bearer ${token}`, limits],
     ["PUT", target, `Bearer ${token}`, { ...limits, card_trial_days: 7 }],
     ["PUT", target, `Bearer ${token}`, older],
+    ["PUT", target, `Bearer ${token}`, { ...limits, card_trial_days: 7 }],
   ]);
   const calls = platform.heard.length;
   for (const wrong of [
