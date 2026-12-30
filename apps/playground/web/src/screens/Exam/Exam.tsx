@@ -89,7 +89,7 @@ export function Exam() {
             <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
           </button>
           <p className="sr-only" id="exam-place">{question && t("exam.of", { n: at + 1, total })}</p>
-          <div className="exam-progress" aria-hidden="true"><i style={{ width: `${total ? ((at + 1) / total) * 100 : 0}%` }}></i></div>
+          <progress className="exam-progress" aria-hidden="true" value={question ? at + 1 : 0} max={total || 1}></progress>
           <div className="exam-side">
             <button type="button" className="exam-music" id="exam-music" aria-label={t("exam.music")} aria-pressed={on} onClick={toggleMusic}>
               <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

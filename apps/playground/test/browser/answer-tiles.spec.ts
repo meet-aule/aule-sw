@@ -28,7 +28,7 @@ const QUIET = "rgb(107, 107, 107)";
 const NOTHING = "rgba(0, 0, 0, 0)";
 const CHECK = "16.17L4.83";
 // The same cut out of a round, on a tile (Ink.module.css).
-const ROUND = "m7 12.4";
+const ROUND = "14.17l7.59";
 
 const tiles = (page: Page) => page.locator("#transcript .choice-option:not(.choice-skip)");
 const skipping = (page: Page) => page.locator("#transcript .choice-skip");

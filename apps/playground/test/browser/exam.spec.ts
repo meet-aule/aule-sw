@@ -82,8 +82,8 @@ test("a sheet is marked, typed and handed in, and says its result to the family"
   await expect(page.locator("#exam-next")).toBeDisabled();
   await expect(page.locator(".site-footer")).toBeHidden();
   // How far along it is shows as a bar, and is said in words to who does not see it.
-  const along = () => page.locator(".exam-progress").evaluate((bar) => Math.round((bar.firstElementChild!.getBoundingClientRect().width / bar.getBoundingClientRect().width) * 100));
-  await expect.poll(along).toBe(33);
+  const along = () => page.locator(".exam-progress").evaluate((bar: HTMLProgressElement) => [bar.value, bar.max]);
+  expect(await along()).toEqual([1, 3]);
   await picture(page, info, "exam-question");
 
   // What is marked can be changed until it is sent.

@@ -618,7 +618,7 @@ const PLACES = [
 const INK = "rgb(72, 46, 37)";
 const CHECK = "16.17L4.83";
 // The same cut out of a round, on a tile (Ink.module.css).
-const ROUND = "m7 12.4";
+const ROUND = "14.17l7.59";
 
 const QUIET = "rgb(107, 107, 107)";
 const NOTHING = "rgba(0, 0, 0, 0)";
