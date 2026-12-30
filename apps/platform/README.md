@@ -640,8 +640,12 @@ grade and form ([`engine/first/exam.rs`](src/engine/first/exam.rs)).
   question marked `retos` is left unasked. A child with nothing measured and no session that
   counts does the exam first: `exam.due` in `GET /v1/children/{id}`.
 - **Going over it.** `POST /v1/sessions` with `exam_question: {exam, question}`
-  opens a session on one question of a sheet handed in. The tutor is told the
-  question, what was answered, the key and the usual mistake behind it.
+  opens a session on one question of a sheet handed in, and the next two to go
+  over. The tutor is told each question, what was answered, the key and the
+  usual mistake behind it. The agent gets them too, with their drawings
+  (`exam_review.questions`), and follows in code which one is at hand and
+  whether it was answered right. No exercise there is one to find the level:
+  the student is always told whether they are right.
 - **Again.** The other form, 21 days after the first was handed in.
 - **Telling the family.** Handing a sheet in writes `exam.finished.v1` with it,
   ids alone. From it the worker mails each guardian who takes notices by email,

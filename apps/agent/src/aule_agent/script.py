@@ -13,6 +13,7 @@ from typing import Any, Literal, Protocol
 from . import choices, visuals
 from .homework import Reading
 from .practice_help import Guidance
+from .review import Question, questions_from
 
 # The longest line that is said. A line of the script is a sentence or two.
 MAX_LINE_CHARS = 1200
@@ -95,27 +96,31 @@ class Engine(Protocol):
 @dataclass(frozen=True)
 class Reviewed:
     """The question of the student's exam a session opens on: its drawing,
-    the words to read with it when the drawing does not have them, and whether
-    the student answered it or said they did not know it."""
+    when it has one, the words to read with it when the drawing does not have
+    them, and whether the student answered it or said they did not know it.
+    With it, every question the session goes over (``review``), from a platform
+    that sends them."""
 
-    show: dict[str, Any]
+    show: dict[str, Any] | None
     reads: str = ""
     answered: bool = True
+    questions: tuple[Question, ...] = ()
 
 
 def reviewed_from(value: object) -> Reviewed | None:
-    """What the platform sent of that question; None when it cannot be drawn,
-    and the session then opens like any other."""
+    """What the platform sent of that question; None in a session that goes
+    over no exam. One that cannot be drawn is still what the session is about:
+    until 2026-12-30 such a session opened asking how their day went."""
     if not isinstance(value, dict):
         return None
     show, reads = value.get("show"), value.get("reads")
-    if not isinstance(show, dict) or visuals.problems(show):
-        return None
+    drawable = isinstance(show, dict) and not visuals.problems(show)
     readable = isinstance(reads, str) and len(reads) <= MAX_LINE_CHARS
     return Reviewed(
-        show=show,
+        show=show if drawable else None,
         reads=reads.strip() if readable else "",
         answered=value.get("answered") is not False,
+        questions=questions_from(value.get("questions")),
     )
 
 

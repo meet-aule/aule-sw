@@ -330,8 +330,8 @@ class Platform:
         if type(number) is int and number >= 0:
             self.session_number = number
         self.session_zero = answer.get("session_zero") is True
-        self.goes_over_exam = isinstance(answer.get("exam_review"), dict)
         self.reviewed = reviewed_from(answer.get("exam_review"))
+        self.goes_over_exam = self.reviewed is not None
         age = answer.get("student_age")
         if type(age) is int:
             self.student_age = age

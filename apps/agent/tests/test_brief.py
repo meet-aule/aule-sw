@@ -5,6 +5,8 @@ Every reply here is invented: the shapes are the ones the model wrote in typed
 sessions with a synthetic student (2026-12-12), not their words.
 """
 
+import asyncio
+
 import pytest
 from livekit.agents import AgentSession
 from test_asking import Engine, Gates, lines
@@ -140,6 +142,29 @@ def test_a_reply_within_either_limit_a_goodbye_and_a_number_are_said_whole(writt
     assert brief.short(written) == written
 
 
+# Regression: #884. Told of their day, the tutor went straight to the plan: the
+# sentence that answered them did not fit, and was the one left out.
+@pytest.mark.parametrize(
+    ("written", "heard"),
+    [
+        (PRAISE_EN + RECAP_EN + NEXT_EN + ASK_EN, PRAISE_EN + NEXT_EN + ASK_EN),
+        # One of very few words is said with the next, which is what answers.
+        (
+            "¡Qué bonito! Un viaje para ver a la familia se espera con muchas ganas."
+            + NEXT_ES
+            + ASK_ES,
+            "¡Qué bonito! Un viaje para ver a la familia se espera con muchas ganas."
+            + NEXT_ES
+            + ASK_ES,
+        ),
+        # Nothing is said twice when the request is right after it.
+        (PRAISE_ES + NEXT_ES + ASK_ES + RECAP_ES, PRAISE_ES + NEXT_ES + ASK_ES),
+    ],
+)
+def test_how_a_reply_begins_is_always_said_when_it_answers_what_they_told(written, heard):
+    assert brief.short(written, opening=True) == heard
+
+
 # --- the reply on its way to the voice ---------------------------------------------
 
 
@@ -177,6 +202,50 @@ async def test_a_long_reply_is_judged_said_and_kept_short(language, written, hea
     # Counts only: what was left out is never logged.
     assert "a long reply said short" in caplog.text
     assert "paso a paso" not in caplog.text and "multiplied" not in caplog.text
+
+
+TRIP_ES = "¡Qué lindo que mañana viajes a la playa con tus primos!"
+TRIP_EN = "How lovely that you are going to the beach with your cousins tomorrow!"
+
+
+# Regression: #884. The turn that answers the greeting's question about their
+# day is answered, however long the reply; later turns are shortened as before.
+@pytest.mark.parametrize(
+    ("language", "told", "written", "heard"),
+    [
+        (
+            "es",
+            "Estoy de vacaciones y mañana viajo a la playa",
+            TRIP_ES + RECAP_ES + NEXT_ES + ASK_ES,
+            TRIP_ES + NEXT_ES + ASK_ES,
+        ),
+        (
+            "en",
+            "I am on holiday and tomorrow I go to the beach",
+            TRIP_EN + RECAP_EN + NEXT_EN + ASK_EN,
+            TRIP_EN + NEXT_EN + ASK_EN,
+        ),
+    ],
+)
+async def test_what_they_tell_of_their_day_is_answered_before_the_plan(
+    language, told, written, heard
+):
+    gates = ScriptedGates(*[ALLOW] * 8)
+    tutor = Tutor(language=language, gates=gates, session_number=2)
+    model = ScriptedModel(said(written), said(written))
+
+    async with AgentSession(llm=model, user_away_timeout=None) as session:
+        await session.start(agent=tutor, session_host=False)
+        async with asyncio.timeout(5):
+            while not shown(tutor.chat_ctx):
+                await asyncio.sleep(0.01)
+        await (await tutor.typed(told))
+        first = shown(tutor.chat_ctx)[-1]
+        await (await tutor.typed(told))
+        later = shown(tutor.chat_ctx)[-1]
+
+    assert first == ("assistant", heard)
+    assert later == ("assistant", brief.short(written)) != first
 
 
 async def test_a_refusal_in_a_sentence_that_would_not_be_said_still_gets_the_fixed_line():

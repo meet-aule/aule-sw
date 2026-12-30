@@ -132,7 +132,13 @@ in order, are:
    through the same speech gate. The session engine limits this to identification
    during screening or while the engine supplies the hints and turns it off
    during breaks and closing.
-8. One final output-language rule, on creation and after every update.
+8. In a session over the student's exam, one line of where it is (`review.Review.line`):
+   the question at hand, whether its right answer has been said, the next one, or that
+   none is left. Code follows it: it reads the student's words against the sheet's key,
+   takes the checker's word for the one more like it, and goes on when they ask for
+   another question or say it was asked already. Words it does not read are never called
+   wrong, and the line never has the key.
+9. One final output-language rule, on creation and after every update.
 
 An answer the student gives to an open exercise is checked in code once their
 turn has passed every input gate. The check is not a block of the prompt: it

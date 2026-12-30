@@ -17,6 +17,7 @@ from aule_agent.platform import (
     platform_session,
     user_agent,
 )
+from aule_agent.review import Question
 from aule_agent.script import Line, Reply, Reviewed
 from aule_agent.tutor import OpenExercise
 
@@ -790,9 +791,30 @@ async def test_a_session_that_goes_over_an_exam_opens_on_its_question():
         await platform.start()
 
     assert over.reviewed == Reviewed(show=show, reads="Mira el dibujo.", answered=False)
-    # One that cannot be drawn still goes over the exam: it opens like any other.
+    # One that cannot be drawn still goes over the exam, and opens on it.
     assert [p.goes_over_exam for p in (over, odd, other)] == [True, True, False]
-    assert odd.reviewed is None and other.reviewed is None
+    assert odd.reviewed == Reviewed(show=None) and other.reviewed is None
+
+
+async def test_the_questions_a_session_goes_over_are_read_from_a_platform_that_sends_them():
+    show = {"kind": "exercise", "lines": ["¿Cuánto es 2 por 3?"]}
+    question = {
+        "question": 4,
+        "text": "¿Cuánto es 2 por 3?",
+        "options": ["5", "6"],
+        "right": "6",
+        "show": show,
+    }
+    opening = {"show": show, "reads": None, "answered": True}
+    sends = Platform(SESSION, Recorder({"exam_review": {**opening, "questions": [question]}}))
+    before = Platform(SESSION, Recorder({"exam_review": opening}))
+
+    for platform in (sends, before):
+        await platform.start()
+
+    asked = Question(4, "¿Cuánto es 2 por 3?", "6", ("5", "6"), show)
+    assert sends.reviewed == Reviewed(show=show, questions=(asked,))
+    assert before.reviewed == Reviewed(show=show)
 
 
 async def test_a_session_zero_is_what_the_platform_says_it_is():

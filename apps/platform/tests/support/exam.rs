@@ -509,6 +509,14 @@ async fn a_question_of_the_exam_is_gone_over_with_the_tutor(pool: PgPool) {
             "show": { "kind": "exercise", "lines": ["A P4 blue nucleo 0?"] },
             "reads": null,
             "answered": true,
+            // The agent follows in code which one is at hand, against its key.
+            "questions": [{
+                "question": 2,
+                "text": "A P4 blue nucleo 0?",
+                "show": { "kind": "exercise", "lines": ["A P4 blue nucleo 0?"] },
+                "options": ["7", "8", "9"],
+                "right": "8",
+            }],
         })
     );
     for part in
@@ -516,6 +524,20 @@ async fn a_question_of_the_exam_is_gone_over_with_the_tutor(pool: PgPool) {
     {
         assert!(told.contains(part), "{part}: {told}");
     }
+
+    // Regression: #884. The exam found their level already: no exercise here is
+    // a question to find it, of which nothing right or wrong is told, and what
+    // follows a right answer is the exam's next question, not a harder exercise.
+    let post = async |path: &str, body: Value| {
+        app.call(Method::POST, &format!("/v1/agent/session/{path}"), Some(&token), Some(body)).await
+    };
+    let (status, posed) = post("exercises", json!({ "expression": "23 x 14" })).await;
+    assert_eq!(status, StatusCode::CREATED, "{posed}");
+    assert_eq!((&posed["stage"], &posed["probe"]), (&json!("practice"), &json!(false)));
+    let (_, wrong) = post("answers", json!({ "said": "312" })).await;
+    assert_eq!((&wrong["verdict"], &wrong["closed"]), (&json!("incorrect"), &json!(false)), "{wrong}");
+    let (_, right) = post("answers", json!({ "said": "322" })).await;
+    assert_eq!((&right["closed"], &right["say"]), (&json!(true), &json!("Correct. Say so.")), "{right}");
 }
 
 /// Three questions a session, the ones not known among them, and the next

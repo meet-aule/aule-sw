@@ -566,16 +566,38 @@ pub(crate) fn is_review(objective: Option<&Value>) -> bool {
 }
 
 /// The question the session opens on, for the tutor's first words: its drawing,
-/// the words to read when the drawing does not have them, and whether the
-/// student answered it.
+/// the words to read when no drawing has them, and whether the student answered
+/// it. With it, every question of the session with its drawing and its key, for
+/// the agent alone: it follows in code which one is at hand and whether it was
+/// answered right.
 pub(crate) fn review_opening(objective: Option<&Value>) -> Option<Value> {
-    let first = reviewed(objective).first()?;
+    let asked = reviewed(objective);
+    let first = asked.first()?;
     let text = first["text"].as_str()?;
-    let drawn = first["figure"].is_object();
+    // The figure it came with, else its words written, when they fit.
+    let show = |question: &Value| match &question["figure"] {
+        Value::Null => visuals::statement(None, question["text"].as_str()?),
+        figure => Some(figure.clone()),
+    };
+    let opens_on = show(first);
+    let written = first["figure"].is_null() && opens_on.is_some();
+    let questions: Vec<Value> = asked
+        .iter()
+        .map(|question| {
+            json!({
+                "question": question["question"],
+                "text": question["text"],
+                "show": show(question),
+                "options": question["options"],
+                "right": question["right"],
+            })
+        })
+        .collect();
     Some(json!({
-        "show": if drawn { Some(first["figure"].clone()) } else { visuals::statement(None, text) },
-        "reads": drawn.then_some(text),
+        "show": opens_on,
+        "reads": (!written).then_some(text),
         "answered": first["answered"].is_string(),
+        "questions": questions,
     }))
 }
 
@@ -612,12 +634,54 @@ pub(crate) fn review_notes(objective: Option<&Value>) -> Option<String> {
     }
     notes.push(
         "Put each one on the board when its turn comes, the first at once unless it is up already, and ask how \
-         they thought about it, or where they would start if they did not know it. Stay on it until they say \
-         its right answer; only then give them one more like it, and once that is solved go to the next \
-         question. These are the whole session, so here you do end it: after the last, say in one short line \
-         what they can do now and call end_session, which asks them whether to stop. Go on with the plan only \
-         if they want more."
+         they thought about it, or where they would start if they did not know it. Once they say its right \
+         answer, never ask it again: give one more like it and, that solved, go to the next question. These \
+         are the whole session, so here you do end it: after the last, say in one short line what they can do \
+         now and call end_session, which asks them whether to stop. Go on with the plan only if they want more."
             .into(),
     );
     Some(notes.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An objective that goes over these questions, with invented words.
+    fn going_over(questions: Value) -> Value {
+        json!({ "kind": "exam_review", "topic": null, "exam": { "id": "x", "questions": questions } })
+    }
+
+    // Regression: #884. With no drawing and no words sent, the tutor could not
+    // open on the question, and asked how their day went.
+    #[test]
+    fn a_question_too_long_to_write_is_sent_to_be_read() {
+        let long = "Sam puts seven red marbles and nine green marbles in every single bag. ".repeat(6);
+        let asked = |text: &str, figure: Value| {
+            let question = json!({
+                "question": 4, "text": text, "figure": figure, "options": [], "answered": null,
+                "right": "16", "mistake": null,
+            });
+            review_opening(Some(&going_over(json!([question])))).unwrap()
+        };
+        let opening = asked(&long, Value::Null);
+        assert_eq!((&opening["show"], &opening["reads"]), (&Value::Null, &json!(long)));
+        assert_eq!((&opening["answered"], &opening["questions"][0]["show"]), (&json!(false), &Value::Null));
+        // One that fits is written, and read by the student; a figure has no
+        // words, so they are read with it.
+        let opening = asked("7 + 9 = ?", Value::Null);
+        assert_eq!(opening["show"]["lines"], json!(["7 + 9 = ?"]));
+        assert_eq!(opening["reads"], Value::Null);
+        let figure = json!({ "kind": "fraction_bars" });
+        let opening = asked("7 + 9 = ?", figure.clone());
+        assert_eq!((&opening["show"], &opening["reads"]), (&figure, &json!("7 + 9 = ?")));
+        assert_eq!(opening["questions"][0]["show"], figure);
+    }
+
+    #[test]
+    fn any_other_session_opens_on_no_question() {
+        assert_eq!(review_opening(None), None);
+        assert_eq!(review_opening(Some(&json!({ "kind": "homework", "topic": "sumas" }))), None);
+        assert_eq!(review_opening(Some(&going_over(json!([])))), None);
+    }
 }

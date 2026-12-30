@@ -95,6 +95,7 @@ from .providers import (
     Prompt,
 )
 from .replies import ADULT_HELP_SEQUENCE, ANSWERABLE, CARING, MEANWHILE, REPLIES, reply
+from .review import Review
 from .safety import AFTER_A_CARING_LINE, MAX_TUTOR_LINE_CHARS, Gates
 from .script import Awaits, Engine, Line, Reply, Reviewed
 from .timing import Timing
@@ -385,6 +386,12 @@ class _Turn:
     leaving: bool = False
     # Whether the model's end_session was answered in it: once a turn.
     end_asked: bool = False
+    # Where the session over their exam is with this turn read (``review``).
+    # Read before the gates, so that a reply asked meanwhile has the same notes;
+    # it is the session's only once the turn passes them.
+    review: Review | None = None
+    # Whether it answers the greeting, which asks about their day.
+    tells_their_day: bool = False
 
 
 # The student's turn that the reply running now answers, with the tutor it
@@ -1527,7 +1534,16 @@ class Tutor(Agent):
         self._student_name = student_name
         self._session_number = session_number
         self._session_zero = session_zero
+        # Set in every session over the student's exam; where it is among its
+        # questions, when the platform sent them.
         self._reviewed = reviewed
+        self._review = Review(reviewed.questions) if reviewed and reviewed.questions else None
+        # An exercise that may be a step of the exam's question and not one more
+        # like it: code registered it from the tutor's own words
+        # (``_pose_what_was_asked``), or it was open when the answer was reached.
+        self._a_step: int | None = None
+        # The greeting said, when it asks about the student's day.
+        self._asked_their_day = ""
         # The holds in a row no word was made out of (``not_heard``).
         self._unheard = 0
         # What closes the session when the student says goodbye, and when the
@@ -1786,7 +1802,7 @@ class Tutor(Agent):
                         expression,
                         skill_id if isinstance(skill_id, str) else None,
                         form if isinstance(form, str) else None,
-                        brought=self._brought(expression),
+                        brought=self._finds_no_level(expression),
                     )
                     # Not taken, the tutor asks something else now, and the
                     # exercise before stays open behind it until it is posed again.
@@ -1860,6 +1876,9 @@ class Tutor(Agent):
             return ToolResult(SESSION_CLOSING, reply_required=False)
         if self._engine is not None:
             return SESSION_GOES_ON
+        if self._review is not None and self._review.done:
+            # Whatever they answer, the questions of the exam are behind.
+            self._review = turn.review = replace(self._review, closed=True)
         self._in_background(self._ask_whether_to_stop())
         return ToolResult(STOP_ASKED, reply_required=False)
 
@@ -1891,6 +1910,94 @@ class Tutor(Agent):
         that request and the one after the gates carry the same notes."""
         turn.leaving = farewell.mentions_leaving(text) or self._answers_whether_to_stop()
 
+    def _reads_review(self, turn: _Turn, text: str) -> None:
+        """Reads, as the turn begins too, what its words change of where the
+        session over their exam is (``review``). Never raises: a turn that
+        cannot be read leaves it as it was, and the tutor judges it."""
+        last = self._last_line()
+        # Cut short by the student, only its beginning is in the conversation.
+        turn.tells_their_day = (
+            bool(last) and self._asked_their_day.startswith(last) and len(text.split()) > 2
+        )
+        if self._review is None:
+            return
+        try:
+            turn.review = self._review.heard(
+                text,
+                self._said_since_the_student(),
+                self._language,
+                drawn=self._drawn,
+                to_a_line=turn.after_a_stop or self._after_a_fixed_line(),
+            )
+        except Exception as error:
+            logger.warning("turn of a review not read", extra={"error": type(error).__name__})
+
+    async def _reached_in_the_exam(self, turn: _Turn, words: str) -> list[llm.ChatItem] | None:
+        """The check of a turn whose words give the right answer of the exam's
+        question at hand: the screen marks it, and the model reads it as a
+        check of its own, which stays in the conversation. None for any other
+        turn. An exercise open for that same computation is counted by the
+        checker, whose words are not told: it may ask for a simpler form than
+        the sheet's. One open for anything else is not asked about: it would
+        call the answer wrong."""
+        review = turn.review
+        if review is None or review.news != "reached":
+            return None
+        checker = self._checker
+        exercise = checker.exercise if checker is not None else None
+        turn.passed, turn.words = True, words
+        self._a_step = exercise.id if exercise is not None else None
+        await self._found_right(turn, "exam")
+        if checker is not None and exercise is not None:
+            if review.settled_by(exercise.expression):
+                async with self._checking:
+                    await self._told(checker, words[: answers.MAX_SAID_CHARS], turn)
+        told = "Right: that is the answer of the exam question."
+        turn.check = TurnCheck("answer", self._a_step, told, ("code",))
+        checked = _check_pair(words[: answers.MAX_SAID_CHARS], told)
+        context = self.chat_ctx.copy()
+        context.insert(checked)
+        await self.update_chat_ctx(context)
+        return checked
+
+    def _solved_in_the_exam(self, turn: _Turn, expression: str, *, whole: bool) -> None:
+        """What an answer code found right changes of the session over the
+        student's exam (``Review.solved``)."""
+        if self._review is not None:
+            self._review = turn.review = self._review.solved(expression, whole=whole)
+
+    async def _puts_up_the_next(self, turn: _Turn) -> None:
+        """When this turn takes the session to the exam's next question, code
+        puts it on the board before the reply asks about it, as it did the
+        first one with the greeting. The drawing is the sheet's, written by
+        people. Without one, or when it cannot be sent, the model is told to
+        draw it. Never raises."""
+        review, show = turn.review, self._show
+        if (
+            review is None
+            or review.news != "next"
+            or review.done
+            or review.up
+            or show is None
+            or turn is not self._turn
+            or turn.board_interrupted
+            or turn.board_used
+        ):
+            return
+        drawn = review.questions[review.at].show
+        if drawn is None:
+            return
+        visual = dict(drawn)
+        try:
+            if not (turn.view and await self._replace_board(turn, visual)):
+                await show(visual)
+        except Exception as error:
+            logger.warning("exam question not drawn", extra={"error": type(error).__name__})
+            return
+        turn.board_used, self._open_answer = True, None
+        self._showing, self._drawn = str(visual["kind"]), visual
+        self._review = turn.review = replace(review, up=True)
+
     async def _session_choice(self, text: str) -> bool:
         if self._goodbye(text):
             return True
@@ -1911,7 +2018,11 @@ class Tutor(Agent):
     def _starts_a_turn(self, *, passed: bool = False) -> _Turn:
         """A new turn of the student. Nothing of the turn before is checked with
         it; whether that turn was stopped is kept with it."""
-        self._turn = _Turn(after_a_stop=not self._turn.passed, passed=passed)
+        self._turn = _Turn(
+            after_a_stop=not self._turn.passed,
+            passed=passed,
+            review=self._review and self._review.again(),
+        )
         _ANSWERING.set((self, self._turn))
         return self._turn
 
@@ -2513,7 +2624,11 @@ class Tutor(Agent):
             async with self._checking:
                 if checker.exercise is not None:
                     return
-                told = await checker.pose(expression, None, None, brought=self._brought(expression))
+                told = await checker.pose(
+                    expression, None, None, brought=self._finds_no_level(expression)
+                )
+                opened = checker.exercise
+                self._a_step = opened.id if opened is not None else None
             posed = _pose_pair(expression, told or UNCHECKED)
             context = self.chat_ctx.copy()
             context.insert(posed)
@@ -2564,6 +2679,15 @@ class Tutor(Agent):
         except Exception as error:
             logger.warning("pose not read", extra={"error": type(error).__name__})
             return False
+
+    def _finds_no_level(self, expression: str) -> bool:
+        """Whether the platform is told that an exercise is the student's own,
+        so that it is no question to find their level, of which nothing right
+        or wrong may be told. In a session over their exam no exercise is one:
+        the platform that sends its questions knows it, and one before that is
+        told so of every exercise."""
+        old_platform = self._reviewed is not None and self._review is None
+        return old_platform or self._brought(expression)
 
     def _note_reported(self, turn: _Turn, message_id: str) -> None:
         """Keeps what was verified of a turn for the report of its message.
@@ -2690,6 +2814,7 @@ class Tutor(Agent):
         the screen is told for ``turn``, the student's turn that gave it, and
         so it is when it found it wrong. Called with the checker's lock, so
         what it found is this answer's."""
+        exercise = checker.exercise
         try:
             told = await checker.answer(said) or UNCHECKED
         except asyncio.CancelledError:
@@ -2700,7 +2825,12 @@ class Tutor(Agent):
             return UNCHECKED
         # A stand-in that says nothing of it found nothing right, or wrong, to tell.
         if getattr(checker, "right", False) is True:
+            if exercise is not None:
+                self._solved_in_the_exam(
+                    turn, exercise.expression, whole=exercise.id != self._a_step
+                )
             await self._found_right(turn, "checker", light=getattr(checker, "light", False) is True)
+            await self._puts_up_the_next(turn)
         elif getattr(checker, "wrong", False) is True:
             await self._found_not_yet(turn, "checker")
         return told
@@ -2844,6 +2974,9 @@ class Tutor(Agent):
                 board_note = (
                     "Interactive board unconfirmed. Do not rely on earlier drawings or selections."
                 )
+        # A reply asked for no turn finds the session where the last one left it.
+        review = answered.review or self._review
+        exam = review.line if review is not None else ""
         return Prompt(
             rules=self._rules,
             student=_joined(self._context, self._tone),
@@ -2856,11 +2989,16 @@ class Tutor(Agent):
                 (
                     "When the learner answers about a drawing, reply by voice first. If the amount "
                     "is equivalent, name both forms and accept it. Leave the drawing in place. "
-                    "When the learner chooses different schoolwork, your very next example or "
-                    "question must be about that topic. Skip unfinished questions on the old one."
                     if self._engine is None and board_note
                     else ""
+                )
+                + (
+                    "When the learner chooses different schoolwork, your very next example or "
+                    "question must be about that topic. Skip unfinished questions on the old one."
+                    if self._engine is None and board_note and not exam
+                    else ""
                 ),
+                exam,
                 note,
                 MAY_BE_LEAVING if answered.leaving and not answered.end_asked else "",
                 response_language(self._language),
@@ -2913,12 +3051,14 @@ class Tutor(Agent):
         )
         if not allowed:
             await self._forget_the_name()
-        if self._reviewed is not None:
+        if self._reviewed is not None and self._reviewed.show is not None:
             # The question goes up with the line that asks about it.
             drawn = self._reviewed.show
             self._showing, self._drawn = str(drawn["kind"]), dict(drawn)
             await self._say((Line(say=text, show=drawn),))
         else:
+            if self._reviewed is None and not self._session_zero:
+                self._asked_their_day = text
             await self.session.say(text, add_to_chat_ctx=True, allow_interruptions=True)
         self._voice_the_lines_ahead()
 
@@ -3300,8 +3440,15 @@ class Tutor(Agent):
             if self._experiment is not None and self._experiment.verifies:
                 self._verify_aloud(turn, words)
             return []
-        checked = await self._check_after_the_gates(turn, words)
+        self._review = turn.review
+        checked = await self._reached_in_the_exam(turn, words)
+        if checked is None:
+            checked = await self._check_after_the_gates(turn, words)
+            for fact in turn.verified.facts:
+                if fact.right:
+                    self._solved_in_the_exam(turn, fact.expression, whole=False)
         checked += await self._answered_on_the_board(turn)
+        await self._puts_up_the_next(turn)
         if not checked and not scripted:
             await self._read_practice_help(turn)
         return checked
@@ -3447,6 +3594,7 @@ class Tutor(Agent):
         self._drew = False
         turn = self._starts_a_turn()
         self._reads_leaving(turn, new_message.text_content or "")
+        self._reads_review(turn, new_message.text_content or "")
         # A spoken turn during a drill is the student's try (a typed one never comes here).
         if self._drill is not None:
             self._drill.took()
@@ -3511,6 +3659,7 @@ class Tutor(Agent):
         self._drew = False
         turn = self._starts_a_turn()
         self._reads_leaving(turn, text)
+        self._reads_review(turn, text)
         # Someone who types or taps reads the question on the screen, maybe before it is
         # said: their words are never early.
         self._unsaid = ()
@@ -3670,7 +3819,9 @@ class Tutor(Agent):
         # Whether it was sent, never the answer or the verdict.
         logger.info("board answer checked", extra={"submitted": response.submitted})
         if scored.right:
+            self._solved_in_the_exam(turn, "", whole=True)
             await self._found_right(turn, "board")
+            await self._puts_up_the_next(turn)
         elif scored.right is False and response.submitted:
             # One still being placed is read with whatever the student says
             # next, which may be that they do not know: it is no answer given.
@@ -4516,9 +4667,13 @@ class Tutor(Agent):
 
     def _short(self, said: str) -> str:
         """What is said of the model's own words when they are a long reply
-        (``brief``): its last request and what leads to it. Never given a
+        (``brief``): its last request and what leads to it, and always how it
+        begins when that answers what they told of their day, or an answer of
+        their exam that was right. Never given a
         fixed line, a line of the engine's or what a tool says."""
-        short = brief.short(said)
+        turn = self._turn_answered()
+        reached = turn.review is not None and turn.review.news in ("reached", "next")
+        short = brief.short(said, opening=turn.tells_their_day or reached)
         if short != said:
             # Counts only: what was left out is never logged.
             logger.info("a long reply said short", extra={"chars": len(said) - len(short)})
