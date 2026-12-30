@@ -69,7 +69,7 @@ export async function load() {
         : index && updated ? "summaries_updated" : "";
       summaries.set({
         phase: "ready", notice, sessions: known.sessions,
-        revisit: known.practice?.revisit ?? [], ongoing: known.practice?.ongoing ?? [],
+        reinforce: known.practice?.reinforce ?? [], revisit: known.practice?.revisit ?? [], ongoing: known.practice?.ongoing ?? [],
       });
       if (!waiting && !(known.pending === null && index === 0)) return;
     } catch {

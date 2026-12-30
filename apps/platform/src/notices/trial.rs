@@ -4,8 +4,6 @@
 //! a card, the summary says instead what comes after the student's diagnosis.
 //! No sales message is stored in the child's history.
 
-use std::collections::BTreeSet;
-
 use sea_orm::{ConnectionTrait, DbBackend, Statement};
 use time::Duration;
 use uuid::Uuid;
@@ -216,20 +214,15 @@ pub(super) async fn summary_extras(
     };
     let spanish = recipients.iter().any(|recipient| recipient.language == "es");
     let reinforce = if spanish && flag("answered")? && !flag("answered_before")? {
-        let missed: BTreeSet<String> = db
-            .query_all_raw(Statement::from_sql_and_values(
-                DbBackend::Postgres,
-                "select distinct skill_id from attempts
-                 where child_id = $1 and session_id = $2 and source <> 'review' and not correct",
-                [child_id.into(), session_id.into()],
-            ))
-            .await?
-            .iter()
-            .map(|row| row.try_get::<String>("", "skill_id"))
-            .collect::<Result<_, _>>()?;
+        let missed = learning::missed(db, child_id, Some(session_id)).await?;
         let trace = learning::trace_child(db, child_id, now).await?;
         let catalog = learning::catalog(db).await?;
-        Some(Reinforce::Topics(learning::to_reinforce(&trace.skills, &missed, &catalog, 3)))
+        Some(Reinforce::Topics(learning::to_reinforce(
+            &trace.skills,
+            &missed,
+            &catalog,
+            learning::TO_REINFORCE,
+        )))
     } else if spanish && first && !flag("answered_ever")? {
         Some(Reinforce::Later)
     } else {
