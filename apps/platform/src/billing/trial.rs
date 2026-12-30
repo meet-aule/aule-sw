@@ -91,9 +91,9 @@ pub(super) async fn keep_agreement(
 }
 
 /// Closes a checkout the provider refused to make.
-pub(super) async fn close(state: &AppState, row: &checkout::Model) -> ApiResult<()> {
+pub(super) async fn close(state: &AppState, row: checkout::Model) -> ApiResult<()> {
     let now = crate::when::now();
-    let mut update = row.clone().into_active_model();
+    let mut update = row.into_active_model();
     update.status = Set("cancelled".into());
     update.active_family_id = Set(None);
     update.cancelled_at = Set(Some(now));

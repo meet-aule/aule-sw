@@ -474,10 +474,7 @@ pub async fn month(
         .filter(checkout::Column::Status.is_in(["creating", "pending"]))
         .filter(checkout::Column::TierId.eq(tier.id.clone()))
         .filter(checkout::Column::AmountCents.eq(i64::from(tier.price_cents)))
-        .filter(match trial_days {
-            Some(days) => checkout::Column::TrialDays.eq(days),
-            None => checkout::Column::TrialDays.is_null(),
-        })
+        .filter(checkout::Column::TrialDays.eq(trial_days))
         .order_by_desc(checkout::Column::CreatedAt)
         .one(&state.db)
         .await?;
