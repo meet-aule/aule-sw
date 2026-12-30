@@ -345,8 +345,11 @@ test("the family guide is a page of its own, in Spanish and in English, with the
   const ids = (page: string) => [...page.matchAll(/<section id="([^"]+)"/g)].map(([, id]) => id);
   assert.deepEqual(ids(guides.es), ["entrar", "prueba", "sesion", "plan", "seguir", "privacidad"]);
   assert.equal(ids(guides.en).length, ids(guides.es).length);
+  const pricing: Record<string, string> = { es: "https://meetaule.com/pricing", en: "https://meetaule.com/en/pricing" };
   const links = (page: string, lang: string) => [...page.matchAll(/href="([^"]+)"/g)]
     .map(([, href]) => href.replace(`?lang=${lang}`, ""))
+    // The site's Spanish pages are at its root and the English ones under /en.
+    .map((href) => (href === pricing[lang] ? "pricing" : href))
     .filter((href) => !/^(guia|guide)$/.test(href));
   assert.deepEqual(links(guides.en, "en"), links(guides.es, "es"), "the same links, in the same order");
   for (const [lang, page] of Object.entries(guides)) {
@@ -357,6 +360,7 @@ test("the family guide is a page of its own, in Spanish and in English, with the
     assert.doesNotMatch(page, /<script\b/, lang);
     assert.doesNotMatch(page, /\sstyle="|\son[a-z]+="/, lang);
     assert.match(page, /href="https:\/\/meetaule\.com\/legal\/privacy"/, `${lang} links the privacy policy`);
+    assert.ok(page.includes(`href="${pricing[lang]}"`), `${lang} leads to the prices in its own language`);
     const afterTrial = page.match(/<section id="(?:seguir|continue)"[\s\S]*?<\/section>/)?.[0] ?? "";
     assert.match(afterTrial, /href="mailto:support@meetaule\.com"/, lang);
     assert.ok(page.includes(`class="primary" href="./?lang=${lang}"`), `${lang} leads into Aule`);
