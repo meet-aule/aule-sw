@@ -465,6 +465,7 @@ export default {
     level_2: "{name} is in progress",
     level_3: "{name} is at a satisfactory level",
     levels: "Levels",
+    areas: "By topic",
     right: "{right} of {total} questions right.",
     before: "Last time, {right} of {total}.",
     reinforce: "To work on",

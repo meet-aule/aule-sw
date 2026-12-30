@@ -8,8 +8,7 @@ html[data-screen="exam"] .site-footer { display: none; }
 
 .exam-frame { gap: 20px; padding: 16px 20px 24px; }
 
-.exam-head { display: grid; gap: 10px; }
-.exam-bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; min-height: 44px; }
+.exam-bar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 44px; }
 .exam-back {
   display: grid;
   place-items: center;
@@ -22,7 +21,6 @@ html[data-screen="exam"] .site-footer { display: none; }
   color: var(--ink);
 }
 .exam-back:disabled { opacity: 0.3; }
-.exam-place { font: 600 18px/1.3 var(--serif); font-variant-numeric: tabular-nums; }
 .exam-bar .link { font-size: 16px; }
 /* The sheet's music (D89) is silenced beside «Pausa»: two notes drawn in the stroke of the way
    back, in a target of 44 px, and in the quiet ink with a line across them once silenced. */
@@ -41,11 +39,21 @@ html[data-screen="exam"] .site-footer { display: none; }
 }
 .exam-music[aria-pressed="false"] { color: var(--muted); }
 
-/* One mark for each question: kept, the one showing, and those to come. */
-.exam-steps { display: flex; gap: 3px; min-height: 6px; }
-.exam-steps i { flex: 1; height: 6px; border-radius: 3px; background: #d9d3c4; }
-.exam-steps [data-step="done"] { background: var(--copper); }
-.exam-steps [data-step="now"] { background: var(--ink); }
+/* How far along the sheet is, said once: one bar between the way back and the rest. */
+.exam-progress {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 10px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 5px;
+  background: #d9d3c4;
+}
+.exam-progress::-webkit-progress-bar { background: #d9d3c4; }
+.exam-progress::-webkit-progress-value { border-radius: 5px; background: var(--copper); }
+.exam-progress::-moz-progress-bar { border-radius: 5px; background: var(--copper); }
 
 .exam-title {
   margin: 0;
@@ -104,6 +112,8 @@ html[data-screen="exam"] .site-footer { display: none; }
   --tile-tint: var(--tone-orange-tint);
   --tile-edge: var(--tone-orange-edge);
   --tile-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3C/svg%3E");
+  /* The edge's colour, paler on what was not marked. */
+  --tile-rim: var(--tile-edge);
   position: relative;
   display: flex;
   align-items: center;
@@ -114,11 +124,11 @@ html[data-screen="exam"] .site-footer { display: none; }
   border: 0;
   border-radius: 14px;
   background: var(--tile-fill);
-  box-shadow: 0 4px 0 var(--tile-edge), inset 0 1px 0 rgb(255 255 255 / 0.45);
+  box-shadow: 0 4px 0 var(--tile-rim), inset 0 1px 0 rgb(255 255 255 / 0.45);
   color: var(--device-ink);
   font: 600 20px/1.25 var(--serif);
   text-align: start;
-  transition: transform 80ms ease-out, box-shadow 80ms ease-out;
+  transition: transform 80ms ease-out, box-shadow 80ms ease-out, background-color 120ms ease-out;
   -webkit-tap-highlight-color: transparent;
 }
 .exam-option span { min-width: 0; overflow-wrap: anywhere; }
@@ -150,15 +160,16 @@ html[data-screen="exam"] .site-footer { display: none; }
   mask: var(--tile-shape) center / contain no-repeat;
   forced-color-adjust: none;
 }
-/* Once one is marked the others fade, and can still be marked instead. */
-.exam-options[data-marked] .exam-option:not([aria-pressed="true"]) { background: var(--tile-tint); }
-/* Marked: it stays down, with a check where its shape was (Ícono/check 410:1459). */
+/* Once one is marked the others fade, edge and all, and can still be marked instead. */
+.exam-options[data-marked] .exam-option:not([aria-pressed="true"]) { --tile-rim: var(--tile-fill); background: var(--tile-tint); }
+/* Marked: let go, it comes back up and keeps its body, with a line of its edge's tone inside it and
+   a round with a check where its shape was, as in the conversation (D82). */
 .exam-option[aria-pressed="true"] {
-  --tile-shape: var(--check);
-  transform: translateY(4px);
-  box-shadow: inset 0 3px 0 var(--tile-edge);
+  --tile-shape: var(--check-round);
+  box-shadow: 0 4px 0 var(--tile-rim), inset 0 0 0 3px var(--tile-rim);
 }
-.exam-option:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--tile-edge); }
+.exam-option[aria-pressed="true"]::before { width: 28px; height: 28px; margin: -3px; }
+.exam-option:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--tile-rim); }
 
 .exam-typed { display: flex; align-items: center; gap: 12px; font: 600 24px/1.25 var(--serif); }
 /* Narrower beside a long unit on a small phone. */
@@ -221,6 +232,7 @@ html[data-screen="exam"] .site-footer { display: none; }
 
 /* What the sheet says to the family. */
 [data-screen="exam-result"] .exam-frame { gap: 24px; padding-block: 20px 28px; }
+[data-screen="exam-result"] .exam-foot { margin-top: 0; }
 .exam-says { display: grid; gap: 8px; font: 400 18px/1.45 var(--serif); }
 .exam-course, .exam-note { color: #5f5b52; }
 .exam-course { font-size: 16px; }
@@ -229,13 +241,18 @@ html[data-screen="exam"] .site-footer { display: none; }
 .exam-levels li::before { content: ""; display: block; height: 12px; margin-bottom: 8px; background: #ddd8cb; }
 .exam-levels li:first-child::before { border-radius: 6px 0 0 6px; }
 .exam-levels li:last-child::before { border-radius: 0 6px 6px 0; }
+/* The scale's two ends are written, each past its own column if it needs to; the title says the level. */
+.exam-levels li { white-space: nowrap; }
+.exam-levels li:last-child { display: grid; justify-items: end; }
+.exam-levels li:last-child::before { width: 100%; }
 .exam-levels [data-level="past"]::before { background: #d8b799; }
 .exam-levels [aria-current] { color: var(--ink); font-weight: 700; }
 .exam-levels [aria-current]::before { background: var(--copper); }
-.exam-areas { margin: 0; padding: 4px 18px; list-style: none; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); }
-.exam-areas li { display: grid; grid-template-columns: 1fr auto 46px; align-items: center; gap: 12px; padding: 15px 0; font: 400 17px/1.3 var(--serif); }
-.exam-areas li + li { border-top: 1px solid #ddd8cb; }
-.exam-areas b { font-size: 16px; font-weight: 600; text-align: end; white-space: nowrap; }
+/* The detail comes after what to do, and quieter. */
+.exam-detail { padding-top: 20px; border-top: 1px solid var(--line); }
+.exam-detail h3 { margin: 0 0 4px; font: 600 18px/1.25 var(--serif); }
+.exam-areas { margin: 0; padding: 0; list-style: none; }
+.exam-areas li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; padding: 9px 0; font: 400 17px/1.3 var(--serif); }
 .exam-dots { display: flex; gap: 4px; }
 .exam-dots i { width: 12px; height: 12px; border: 1.5px solid var(--copper); border-radius: 50%; }
 .exam-dots [data-right] { background: var(--copper); }
@@ -274,8 +291,9 @@ html[data-screen="exam"] .site-footer { display: none; }
   .exam-option::before { background: ButtonText; }
   .exam-option[aria-pressed="true"], .exam-listen[aria-pressed="true"] span { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
   .exam-option[aria-pressed="true"]::before { background: HighlightText; }
-  .exam-steps [data-step], .exam-dots [data-right], .exam-levels [aria-current]::before { forced-color-adjust: none; background: CanvasText; }
+  .exam-progress { -webkit-appearance: auto; appearance: auto; }
+  .exam-dots [data-right], .exam-levels [aria-current]::before { forced-color-adjust: none; background: CanvasText; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .exam-option, .exam-option[aria-pressed="true"], .exam-option:active, :is(.exam-go, .exam-skip), :is(.exam-go, .exam-skip):active:not(:disabled), .exam-listen span { transform: none; transition: none; }
+  .exam-option, .exam-option:active, :is(.exam-go, .exam-skip), :is(.exam-go, .exam-skip):active:not(:disabled), .exam-listen span { transform: none; transition: none; }
 }
