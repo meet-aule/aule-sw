@@ -919,13 +919,21 @@ function checkFractionLine(input: Visual<"number_line">, ticksExact: Rational[],
   const [, left, axis, right] = svg.match(/<line x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="\2" stroke="#111" stroke-width="3"\/>/)!.map(Number);
   const ticks = [...svg.matchAll(/<line x1="([^"]+)" y1="[^"]+" x2="\1" y2="[^"]+" stroke="#111" stroke-width="2"\/>/g)].map(([, at]) => Number(at));
   if (ticks.length !== ticksExact.length || !near(ticks[0], left) || !near(ticks.at(-1)!, right)) fail(`${ticks.length} ticks for ${ticksExact.length}`, input);
-  // Each text under the line belongs to the tick nearest its middle.
+  // The whole number or sign before a fraction is hung on it: read alone, it can be as near the tick beside.
+  const under = texts(svg).filter((t) => t.y > axis);
+  const fractions = under.filter((t) => t.anchor === "middle").map((t) => t.x);
+  const written = new Map<number, TextRun[]>();
+  for (const t of under) {
+    const at = t.anchor === "end" ? Math.min(...fractions.filter((x) => x > t.x)) : t.x;
+    written.set(at, [...(written.get(at) ?? []), t]);
+  }
+  // Each label under the line belongs to the tick nearest its middle.
   const groups = new Map<number, TextRun[]>();
-  for (const t of texts(svg).filter((t) => t.y > axis)) {
-    const box = extent(t);
-    const middle = (box.left + box.right) / 2;
+  for (const parts of written.values()) {
+    const boxes = parts.map(extent);
+    const middle = (Math.min(...boxes.map((b) => b.left)) + Math.max(...boxes.map((b) => b.right))) / 2;
     const tick = ticks.reduce((best, x, i) => (Math.abs(x - middle) < Math.abs(ticks[best] - middle) ? i : best), 0);
-    groups.set(tick, [...(groups.get(tick) ?? []), t]);
+    groups.set(tick, [...(groups.get(tick) ?? []), ...parts]);
   }
   if (!groups.has(0) || !groups.has(ticks.length - 1)) fail("an end of the line is not labelled", input);
   const denominators = new Set<number>();

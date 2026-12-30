@@ -88,21 +88,21 @@ test("a shared link to the page shows a short card with the site's image", () =>
   assert.match(html, /<meta name="twitter:card" content="summary_large_image" \/>/);
 });
 
-test("the page's fonts are its own: Inter and Source Serif 4 from fonts/, nothing from elsewhere", async () => {
+test("the page's fonts are its own: Source Serif 4 from fonts/, nothing from elsewhere", async () => {
   const urls = [...css.matchAll(/url\(\s*["']?([^"')]+)/g)].map(([, url]) => url);
   assert.ok(urls.length > 0);
   for (const url of urls) assert.ok(url.startsWith("data:") || url.startsWith("#") || /^[\w./-]+$/.test(url), url);
   const faces = blocks(css, "@font-face");
   const face = (family: string, file: string) => faces.some((body) => body.includes(`font-family: "${family}"`) && body.includes(`url("fonts/${file}")`));
-  assert.ok(face("Inter", "sans.woff2"));
-  assert.ok(face("Inter", "sans-italic.woff2"));
   assert.ok(face("Source Serif 4", "serif.woff2"));
   assert.ok(face("Source Serif 4", "serif-italic.woff2"));
   // The brand site's handwriting, for the sign-in's eyebrow: the file and its licence are the page's own.
   assert.ok(face("Caveat", "caveat-semibold-latin.woff2"));
   assert.ok((await readdir(new URL("fonts/", pub))).includes("OFL-caveat.txt"));
   assert.doesNotMatch(html + css, /fonts\.googleapis|fonts\.gstatic|fonts\.bunny/);
-  assert.match(css, /--sans: "Inter"/);
+  // One typeface for titles, text and the board (D81).
+  assert.match(css, /--serif: "Source Serif 4"/);
+  assert.doesNotMatch(css, /"Inter"|--sans/);
 });
 
 test("motion stops for those who ask for less: the screens change without moving", () => {
@@ -1100,16 +1100,16 @@ test("a screen's or a page's title is set once, from the scale's step (D62)", as
   assert.match(css, /--text-title: 28px;[\s\S]*@media \(min-width: 1024px\) \{\s*:root \{\s*--text-title: 40px;/);
 });
 
-test("the entry's type is the brand site's: its eyebrow in handwriting, its serif statement, its button's Inter", () => {
+test("the entry's type is the brand site's: its eyebrow in handwriting, its serif statement, its button's serif", () => {
   const rule = (selector: string) => rules(css).find(([found]) => found.split("\n").at(-1)?.trim() === selector)?.[1] ?? "";
-  assert.match(css, /--hand: "Caveat", var\(--sans\);/);
+  assert.match(css, /--hand: "Caveat", var\(--serif\);/);
   assert.match(rule(".entry .question-step"), /font: 600 22px\/1\.3 var\(--hand\);\s*letter-spacing: 0;/);
   // The entry's statement alone is set larger than a screen's title; the code step's is the screens'.
   assert.match(rule('.screen[data-screen="p01"] .question:not(.campaign) > .question-title'), /font: 400 var\(--text-display\)\/1\.08 var\(--serif\);\s*letter-spacing: -0\.025em;/);
   assert.equal(rule('.screen[data-screen="p03"] .question-title'), "");
   assert.match(rule(".question-title"), /font: 500 var\(--text-title\)\/1\.12 var\(--serif\);\s*letter-spacing: -0\.01em;/);
-  assert.match(rule(".provider"), /font: 600 16px\/1\.2 var\(--sans\);\s*letter-spacing: 0;/);
-  assert.match(rule(".primary"), /font: 600 16px\/1\.2 var\(--sans\);/);
+  assert.match(rule(".provider"), /font: 600 16px\/1\.2 var\(--serif\);\s*letter-spacing: 0;/);
+  assert.match(rule(".primary"), /font: 600 16px\/1\.2 var\(--serif\);/);
 });
 
 test("the entry leaves less air above its title on a screen that is not tall, so the small print ends above the cookie notice", () => {
@@ -1179,7 +1179,7 @@ test("an email that is missing or is not one is said under the field: a red edge
   const rule = (selector: string) => rules(css).find(([found]) => found.split("\n").at(-1)?.trim() === selector)?.[1] ?? "";
   assert.match(rule('.entry-card .field [aria-invalid="true"]'), /border-color: var\(--danger\);/);
   assert.match(rule(".entry-card .field input"), /border: 1px solid transparent;/);
-  assert.match(rule(".entry-card .field-error"), /display: flex;[^}]*font: 400 15px\/20px var\(--sans\);[^}]*text-align: left;/);
+  assert.match(rule(".entry-card .field-error"), /display: flex;[^}]*font: 400 15px\/20px var\(--serif\);[^}]*text-align: left;/);
   assert.match(rule(".entry-card .field-error::before"), /border: 1\.5px solid currentColor;\s*border-radius: 50%;/);
   assert.match(rule(".entry-card .field-error::before"), /content: "!" \/ "";/);
 });
@@ -1264,7 +1264,7 @@ test("the card's (i) and its panel are drawn flat, in the card's own colours and
   const panel = look(".card-info-panel"), words = look(".card-info-words");
   assert.match(panel, /position: fixed;/);
   assert.match(words, /border: 1px solid var\(--line\);\s*border-radius: 12px;\s*background: var\(--surface\);\s*color: var\(--ink\);/);
-  assert.match(words, /font: 400 var\(--text-small\)\/1\.45 var\(--sans\);\s*text-align: left;/);
+  assert.match(words, /font: 400 var\(--text-small\)\/1\.45 var\(--serif\);\s*text-align: left;/);
   assert.doesNotMatch(panel + words + button, /shadow/);
   assert.match(look(".card-info-words strong"), /font-weight: 650;/);
   // The panel's margin takes no press: one beside the words is a press outside them (card-info.ts).
@@ -1309,7 +1309,7 @@ test("the conversation's three states are a badge whose words are still there, a
   assert.match(look(strip, HINT), /place-self: end start;[\s\S]*border: 2px solid var\(--surface\);[\s\S]*white-space: nowrap;/);
   // Aule's line is the strip's main thing: the body's size, and whole up to three lines while the
   // conversation goes on. No rule for a phone cuts it to one any more, but where the screen is short.
-  assert.match(look(strip, ".avatar-card > .session-title,\n  .avatar-card > .tutor-line"), /color: var\(--ink\);\s*font: 500 var\(--text-body\)\/1\.35 var\(--sans\);/);
+  assert.match(look(strip, ".avatar-card > .session-title,\n  .avatar-card > .tutor-line"), /color: var\(--ink\);\s*font: 500 var\(--text-body\)\/1\.35 var\(--serif\);/);
   const TALKING = '.avatar-card[data-said] .tutor:is([data-state="listening"], [data-state="thinking"], [data-state="speaking"]) + .tutor-line';
   assert.match(look(strip, ".avatar-card[data-said] .tutor-line"), /-webkit-line-clamp: 2;/);
   assert.match(look(strip, TALKING), /-webkit-line-clamp: 3;/);
@@ -1319,7 +1319,7 @@ test("the conversation's three states are a badge whose words are still there, a
   assert.match(look(short, ".avatar-card[data-said] .tutor-line"), /-webkit-line-clamp: 1;/);
   assert.match(look(short, TALKING), /-webkit-line-clamp: 2;/);
   // The clock and the (i) are quiet there, and the (i) is 44 px under a finger inside the strip.
-  assert.match(look(strip, ".avatar-card > .clock"), /color: var\(--muted\);\s*font: 500 var\(--text-small\)\/1\.3 var\(--sans\);/);
+  assert.match(look(strip, ".avatar-card > .clock"), /color: var\(--muted\);\s*font: 500 var\(--text-small\)\/1\.3 var\(--serif\);/);
   assert.match(look(strip, ".avatar-card > .card-info"), /width: 24px;\s*height: 24px;[\s\S]*color: var\(--muted\);/);
   assert.match(look(strip, ".avatar-card > .card-info::after"), /inset: -10px -6px -10px -14px;/);
 });
@@ -1480,7 +1480,7 @@ test("a session is left through the board's tools: «Terminar» is in the page f
   // The clock is in Aule's card, small and quiet at the end of the title's row.
   assert.ok(document.querySelector("#avatar-card > #session-title + #card-info + #clock"));
   assert.match(row(".avatar-card"), /grid-row: 1;/);
-  assert.match(row(".avatar-card > .session-title"), /grid-column: 1;[\s\S]*color: var\(--ink\);\s*font: 650 15px\/1\.3 var\(--sans\);/);
+  assert.match(row(".avatar-card > .session-title"), /grid-column: 1;[\s\S]*color: var\(--ink\);\s*font: 650 15px\/1\.3 var\(--serif\);/);
   assert.match(row(".avatar-card > .clock"), /grid-column: 2;\s*justify-self: end;[\s\S]*color: #29465b;[\s\S]*font-variant-numeric: tabular-nums;/);
   const two = css.match(/@media \(min-width: 901px\), \(min-width: 560px\) and \(max-width: 900px\) and \(max-height: 639px\) \{((?:[^{}]*\{[^{}]*\})+)\s*\}/)?.[1] ?? "";
   assert.match(two, /\.avatar-card \{\s*grid-column: 2;\s*grid-row: 1;/);
