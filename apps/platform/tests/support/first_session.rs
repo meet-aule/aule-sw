@@ -1039,6 +1039,138 @@ async fn a_disclosure_never_reaches_the_model_that_acknowledges(pool: PgPool) {
     finish(&pupil).await;
 }
 
+/// The platform's log as it writes it (`log_subscriber`), for a test to read.
+#[derive(Clone, Default)]
+struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Log {
+    /// What this thread logs from here on, while what comes with it lives. The
+    /// log is set up as a running platform sets it up (`main.rs`), so the `log`
+    /// crate reaches it too: through it sqlx asks, as each statement ends,
+    /// whether a quieter line would be written. Without that the lines of a
+    /// turn, which follow its statements, were read here and lost there (#859).
+    fn listen() -> (Self, tracing::subscriber::DefaultGuard, tracing::Dispatch) {
+        use tracing_subscriber::util::SubscriberInitExt;
+        let log = Self::default();
+        let writer = log.clone();
+        let subscriber = aule_platform::log_subscriber(None, move || writer.clone());
+        let guard = SubscriberInitExt::set_default(subscriber);
+        // While one subscriber exists, tracing asks only the thread that first
+        // reaches a log line whether the line is wanted, and remembers the
+        // answer: the thread of another test, which listens to nothing, would
+        // turn it off for this one. With a second one alive it asks them all.
+        // This one wants the same lines, as the only one of a platform does.
+        let second = tracing::Dispatch::new(aule_platform::log_subscriber(None, std::io::sink));
+        (log, guard, second)
+    }
+
+    /// Why an answer got no sentence of the model's, for each line logged
+    /// since the last call that says so: the reason, the question and whether
+    /// the answer was to the model's question. Such a line has those and a
+    /// count of words: nothing the student said has a field to be in.
+    fn unbridged(&self) -> Vec<String> {
+        let written = String::from_utf8(std::mem::take(&mut *self.0.lock().unwrap())).unwrap();
+        written
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter(|line| line["fields"]["message"] == "rapport bridge not granted")
+            .map(|line| {
+                let fields = line["fields"].as_object().unwrap();
+                let mut names: Vec<&str> = fields.keys().map(String::as_str).collect();
+                names.sort_unstable();
+                assert_eq!(names, ["after_followup", "message", "question", "reason", "words"], "{line}");
+                assert!(fields["words"].as_u64().is_some_and(|words| words >= 4), "{line}");
+                assert_eq!(line["target"], "aule_platform::engine::first", "{line}");
+                let text = |field: &str| fields[field].as_str().unwrap().to_string();
+                format!("{} {} {}", text("reason"), text("question"), fields["after_followup"])
+            })
+            .collect()
+    }
+}
+
+// Synthetic answers. An answer with details that the model was offered and
+// does not acknowledge says why in the log, by a reason alone.
+#[sqlx::test(migrations = false)]
+async fn an_answer_the_model_does_not_acknowledge_says_why_in_the_log(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, talkative).await;
+    let (pupil, _) = start(&app, &child).await;
+    let (log, _guard, _second) = Log::listen();
+    let both = |words: &str| json!({"said":words,"rapport_followup":true,"rapport_bridge":true});
+    let say = |words: &str| json!({"said":words,"rapport_bridge":true});
+    // The model's one request of the turn is its question about the story.
+    let story = pupil.says(both("El cuarzo parece un castillo cuando lo giro")).await;
+    assert_eq!(story["converse"], "rapport_followup", "{story}");
+    assert_eq!(log.unbridged(), ["followup stone false"]);
+    // The answer to that question gets the model's sentence as any other
+    // does: there is nothing to say why.
+    let back = pupil.says(both("Brilla mucho con la luz de la ventana")).await;
+    assert_eq!((said_in(&back), &back["converse"]), ("neutro | wood?".to_string(), &json!("rapport_bridge")));
+    assert_eq!((&back["lines"][0]["reword"], &back["lines"][1]["reword"]), (&json!(true), &json!(false)));
+    assert!(log.unbridged().is_empty());
+    // A disclosure is not given to the model.
+    let disclosed = pupil.says(say("hay mica, en la calle de mi casa")).await;
+    assert!(disclosed["converse"].is_null(), "{disclosed}");
+    assert_eq!(log.unbridged(), ["disclosure wood false"]);
+    // An answer that was not read has its question asked again.
+    assert_eq!(pupil.step().await["stage"], "t1");
+    let unread = pupil.says(say("Junto piedras bonitas para pintar con témperas")).await;
+    assert!(unread["converse"].is_null() && said_in(&unread).ends_with("Retry?"), "{unread}");
+    assert_eq!(log.unbridged(), ["asked_again tile false"]);
+    // One that declines the question is acknowledged by the program.
+    let declined = pupil.says(say("de eso paso, mejor hablemos de la mica")).await;
+    assert!(declined["converse"].is_null(), "{declined}");
+    assert_eq!(log.unbridged(), ["declined tile false"]);
+    // The value alone tells too little for a sentence: nothing is logged.
+    pupil.says(say("mica")).await;
+    assert!(log.unbridged().is_empty());
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_log_tells_an_answer_to_the_models_question_from_any_other(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, talkative).await;
+    let (pupil, _) = start(&app, &child).await;
+    let (log, _guard, _second) = Log::listen();
+    let both = |words: &str| json!({"said":words,"rapport_followup":true,"rapport_bridge":true});
+    let story = pupil.says(both("El cuarzo parece un castillo cuando lo giro")).await;
+    assert_eq!(story["converse"], "rapport_followup", "{story}");
+    assert_eq!(log.unbridged(), ["followup stone false"]);
+    // "I told you" in the answer to the model's question is the program's to
+    // answer: logged at the question that waited, as an answer to the model's.
+    let told = pupil.says(both("ya te dije que brilla mucho con la luz")).await;
+    assert!(told["converse"].is_null() && said_in(&told).ends_with("wood?"), "{told}");
+    assert_eq!(log.unbridged(), ["intent wood true"]);
+    // Without what it asks, this answer tells the value alone.
+    let asked = json!({"said":"mica, ¿y tú cuál prefieres de las dos?","rapport_bridge":true});
+    assert!(pupil.says(asked).await["converse"].is_null());
+    assert_eq!(log.unbridged(), ["little_told wood false"]);
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_log_says_when_an_answer_came_near_what_the_family_asked_to_be_careful_with(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, caring).await;
+    asks_for_care(&app, &child, "Extraña a su abuela, que vive en Iquitos").await;
+    let (pupil, _) = start(&app, &child).await;
+    pupil.says(json!({"said":"cuarzo"})).await;
+    let (log, _guard, _second) = Log::listen();
+    let near = json!({"said":"Junto piedras bonitas para mi abuela cuando salimos","rapport_bridge":true});
+    assert!(pupil.says(near).await["converse"].is_null());
+    assert_eq!(log.unbridged(), ["family_care stone false"]);
+    finish(&pupil).await;
+}
+
 #[sqlx::test(migrations = false)]
 async fn how_long_is_left_is_answered_and_asked_again_shortens_the_interviews(pool: PgPool) {
     let (app, child) = setup_with(pool, false, patient).await;
@@ -1546,6 +1678,44 @@ async fn an_answer_said_in_a_questions_tone_among_other_words_is_the_answer(pool
         "Jaja, a ver, creo que es el cuarzo? Más o menos eso me acuerdo de la clase de ayer con mi tío";
     let said = said_in(&pupil.says(json!({"said":unsure})).await);
     assert!(said.starts_with("cuenta | ") && !said.contains("curiosidad"), "{said}");
+    finish(&pupil).await;
+}
+
+/// `curious`, where the first value of each question of the rapport has a
+/// line of its own and "eh" is a filler.
+fn unsure(file: &str, doc: &mut Value) {
+    curious(file, doc);
+    match file {
+        "programa.json" => doc["lectores"]["muletillas"] = json!(["eh"]),
+        "rapport.json" => {
+            for slot in 0..2 {
+                doc["casillas"][slot]["valores"][0]["eco"] = lines("quartz!");
+            }
+        }
+        _ => {}
+    }
+}
+
+// Regression: #856, an option said alone in a question's tone is the answer, and gets no yes for a
+// question about the options in place of its acknowledgement.
+#[sqlx::test(migrations = false)]
+async fn an_option_said_alone_in_a_questions_tone_asks_nothing_about_the_options(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, unsure).await;
+    let (pupil, _) = start(&app, &child).await;
+    let says = |words: &'static str| pupil.says(json!({"said":words}));
+    // Synthetic answers. An unsure student names an option as if asking: it
+    // is the answer, and gets the line of its value as when it is said plainly.
+    let own_line = said_in(&says("eh… ¿cuarzo?").await);
+    // A value with no line of its own keeps the plain acknowledgement, also
+    // with a filler inside the question and no mark that opens it.
+    let stock = said_in(&says("eh mica?").await);
+    // A question about an option still gets the program's yes.
+    let about = said_in(&says("¿el cuarzo cuenta?").await);
+    assert_eq!(
+        (own_line.as_str(), stock.split(" | ").next(), about.split(" | ").next()),
+        ("quartz! | wood?", Some("neutro"), Some("cuenta")),
+        "{own_line} / {stock} / {about}"
+    );
     finish(&pupil).await;
 }
 
@@ -2171,6 +2341,61 @@ async fn what_an_answer_asks_corrects_nothing(pool: PgPool) {
     finish(&pupil).await;
 }
 
+/// `fern_or_none`, where any answer may tell which fern they keep, or which
+/// they would like, and the tutor says each back in its own words.
+fn fern_or_wish(file: &str, doc: &mut Value) {
+    fern_or_none(file, doc);
+    if file != "rapport.json" {
+        return;
+    }
+    for slot in doc["casillas"].as_array_mut().unwrap() {
+        let id = slot["id"].as_str().unwrap().to_string();
+        if matches!(id.as_str(), "which" | "wish") {
+            slot["indirecta"] = json!(true);
+            slot["valores"][0]["palabras_indirectas"] = json!(["uno grande"]);
+            slot["valores"][0]["eco"] = lines(&format!("{id} big!"));
+        }
+    }
+}
+
+// Regression: #857, an answer that denied keeping a fern and wished for a big one had the
+// big one kept as the fern they keep, and its line said back.
+#[sqlx::test(migrations = false)]
+async fn what_an_answer_wishes_for_is_not_what_it_denies_having(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, fern_or_wish).await;
+    let (pupil, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).ends_with("has?"), "{opening}");
+    let said = said_in(&pupil.says(json!({"said":"no tengo, pero quisiera uno grande"})).await);
+    // The question about the fern they keep rests on keeping one, and the
+    // answer denies it: its wish tells of none, and no line says it does.
+    assert!(!said.contains("which big!"), "{said}");
+    let kept = "select count(*) from session_engine_inputs where input->'slots'->'which' is not null";
+    assert_eq!(app.count(kept).await, 0);
+    // It tells what they would like: said back as a wish, and not asked for again.
+    assert!(said.contains("wish big!") && !said.contains("wish?"), "{said}");
+    let wished =
+        "select count(*) from session_engine_inputs where input->'slots'->'wish' = '[\"big\"]'::jsonb";
+    assert_eq!(app.count(wished).await, 1);
+    let without =
+        "select count(*) from session_engine_inputs where input->'slots'->'has' = '[\"without\"]'::jsonb";
+    assert_eq!(app.count(without).await, 1);
+    finish(&pupil).await;
+}
+
+// Regression: #857, an answer that told of the fern they keep had it kept as their wish too.
+#[sqlx::test(migrations = false)]
+async fn what_an_answer_tells_of_what_they_have_is_no_wish(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, fern_or_wish).await;
+    let (pupil, _) = start(&app, &child).await;
+    let said = said_in(&pupil.says(json!({"said":"tengo uno grande"})).await);
+    // The fern they keep is said back, and its question is not asked.
+    assert!(said.contains("which big!") && !said.contains("which?"), "{said}");
+    // The question about a wish rests on keeping none: the answer tells no wish.
+    let wished = "select count(*) from session_engine_inputs where input->'slots'->'wish' is not null";
+    assert_eq!(app.count(wished).await, 0);
+    finish(&pupil).await;
+}
+
 #[sqlx::test(migrations = false)]
 async fn what_a_story_tells_in_passing_is_said_back_and_the_model_asks_nothing_of_it(pool: PgPool) {
     let (app, child) = setup_with(pool, false, fern_or_none).await;
@@ -2211,6 +2436,96 @@ async fn what_the_tutor_said_back_before_is_not_said_back_again(pool: PgPool) {
     assert!(said.starts_with("neutro | ") && !said.contains("gem!"), "{said}");
     let kept = "select count(*) from session_engine_inputs where input->'slots'->'gem' = '[\"rose\"]'::jsonb";
     assert_eq!(app.count(kept).await, 1);
+    finish(&pupil).await;
+}
+
+/// `talkative`, where the tutor says back a quartz of the first question, a
+/// conch any answer may tell of, and a rose quartz it says as it says a quartz.
+fn two_told(file: &str, doc: &mut Value) {
+    talkative(file, doc);
+    if file == "rapport.json" {
+        doc["casillas"][0]["valores"][0]["eco"] = lines("quartz!");
+        let slots = doc["casillas"].as_array_mut().unwrap();
+        slots.push(json!({"id":"shell","tipo":"opcion","indirecta":true,
+            "valores":[{"id":"conch","dice":"conch","significa":"Conch","palabras":[],
+                "palabras_indirectas":["caracola"],"eco":lines("shell!")}]}));
+        slots.push(json!({"id":"gem","tipo":"opcion","indirecta":true,
+            "valores":[{"id":"rose","dice":"quartz","significa":"Rose quartz","palabras":[],
+                "palabras_indirectas":["cuarzo rosa"],"eco":lines("gem!")}]}));
+    }
+}
+
+/// Fifteen invented words that name the quartz asked for and, in passing, a conch.
+const QUARTZ_AND_CONCH: &str =
+    "El cuarzo parece un castillo cuando lo giro al lado de mi caracola más grande";
+
+// Regression: #855, an answer that names the value asked for and tells another in passing
+// heard the line of each, one after the other, before the next question.
+#[sqlx::test(migrations = false)]
+async fn an_answer_that_names_two_values_is_said_back_in_one_line(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, two_told).await;
+    let (pupil, _) = start(&app, &child).await;
+    assert_eq!(QUARTZ_AND_CONCH.split_whitespace().count(), 15);
+    // No sentence of the model's is granted: the quartz is what was asked
+    // and has its line. The conch's line is not said after it, one line of
+    // the program after another before the next question.
+    let told = pupil.says(json!({"said":QUARTZ_AND_CONCH})).await;
+    assert_eq!(said_in(&told), "quartz! | wood?");
+    // The conch is kept all the same.
+    let kept =
+        "select count(*) from session_engine_inputs where input->'slots'->'shell' = '[\"conch\"]'::jsonb";
+    assert_eq!(app.count(kept).await, 1);
+    finish(&pupil).await;
+}
+
+// Regression: #855, two values the tutor says the same way got two lines of a kind in a turn.
+#[sqlx::test(migrations = false)]
+async fn a_value_said_as_the_answers_own_is_not_said_back_after_it(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, two_told).await;
+    let (pupil, _) = start(&app, &child).await;
+    // "Cuarzo rosa" names the quartz asked for and, in passing, the rose
+    // quartz the tutor says the same way: one line, never two of a kind.
+    let said = "Mi cuarzo rosa parece un castillo cuando lo giro cerca de la ventana cada tarde";
+    assert_eq!(said.split_whitespace().count(), 15);
+    assert_eq!(said_in(&pupil.says(json!({"said":said})).await), "quartz! | wood?");
+    let kept = "select count(*) from session_engine_inputs where input->'slots'->'gem' = '[\"rose\"]'::jsonb";
+    assert_eq!(app.count(kept).await, 1);
+    finish(&pupil).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_models_sentence_about_two_values_stands_for_that_one_line(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, two_told).await;
+    let (pupil, _) = start(&app, &child).await;
+    // The worker asks for both, as in a meeting. The model's sentence is
+    // granted in place of the quartz's line, which is what is said when the
+    // sentence comes late; the conch's line was never said beside either.
+    let both = json!({"said":QUARTZ_AND_CONCH,"rapport_followup":true,"rapport_bridge":true});
+    let told = pupil.says(both).await;
+    assert_eq!(told["converse"], "rapport_bridge", "{told}");
+    assert_eq!(said_in(&told), "quartz! | wood?");
+    assert_eq!((&told["lines"][0]["reword"], &told["lines"][1]["reword"]), (&json!(true), &json!(false)));
+    finish(&pupil).await;
+}
+
+/// `two_told`, where an answer that names no stone closes the first question,
+/// which has a line of its own for such an answer.
+fn two_told_or_other(file: &str, doc: &mut Value) {
+    two_told(file, doc);
+    if file == "rapport.json" {
+        doc["casillas"][0]["otro"] = json!("cierra");
+        doc["nodos"][0]["ramas"] = json!({"otro":{"decir":lines("other!")}});
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_is_told_in_passing_is_said_back_after_a_line_that_names_no_value(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, two_told_or_other).await;
+    let (pupil, _) = start(&app, &child).await;
+    // No stone is named: the question's line for such an answer says nothing
+    // of what was told, and the conch's line is still the one said back.
+    let said = "Junto piedras del río y las guardo al lado de mi caracola más grande";
+    assert_eq!(said_in(&pupil.says(json!({"said":said})).await), "other! | shell! | wood?");
     finish(&pupil).await;
 }
 

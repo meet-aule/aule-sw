@@ -105,6 +105,11 @@ pub(super) struct Dialogue {
     /// place of the program's acknowledgement (`rapport_bridge`): this turn only.
     #[serde(skip)]
     pub bridge: bool,
+    /// Why the worker's offer of that sentence was not taken up, where the
+    /// turn finds it out (`Runner::unbridged`): a reason for the logs, never
+    /// what was said. This turn only.
+    #[serde(skip)]
+    pub unbridged: Option<&'static str>,
     /// This turn's words ask something ("El cuarzo, ¿qué es un volcán?"):
     /// what they tell beside it is read without the question, and is no
     /// value named alone for the model to ask about. This turn only.
@@ -1715,12 +1720,30 @@ impl Dialogue {
     /// The slots an answer fills besides the one asked: those the question
     /// names (`tambien`), and those any answer tells in passing (`indirecta`).
     /// A question the student has not `heard` names none, and its own slot
-    /// is told in passing like any other.
+    /// is told in passing like any other. None is filled whose every question
+    /// rests on a value of the slot asked that the answer does not give, as
+    /// the program's words read it: "no tengo, pero quisiera un hámster"
+    /// tells of no hamster they have, and "tengo un hámster" of no wish.
     pub fn other_slots(&mut self, tree: &Tree, node: &Node, heard: bool, raw: &str, common: &Common) {
         let text = &readable(raw);
+        // What the answer gives the slot asked, in the words of any age.
+        let given = match tree.slot(&node.llena) {
+            Some(slot) if heard => slot.read(node, "6_17", raw, common),
+            _ => Vec::new(),
+        };
+        let denied = |slot: &Slot| {
+            let mut questions = tree.nodos.iter().filter(|question| question.llena == slot.id).peekable();
+            !given.is_empty()
+                && questions.peek().is_some()
+                && questions.all(|question| {
+                    question.cuando.premises().into_iter().any(|(id, held)| {
+                        id == node.llena.as_str() && !given.iter().any(|value| value == held)
+                    })
+                })
+        };
         for slot in &tree.casillas {
             let asked = heard && slot.id == node.llena;
-            if self.slots.contains_key(&slot.id) || asked || slot.tipo == Kind::Nombre {
+            if self.slots.contains_key(&slot.id) || asked || slot.tipo == Kind::Nombre || denied(slot) {
                 continue;
             }
             let direct = heard && node.tambien.contains(&slot.id);
@@ -1968,6 +1991,17 @@ impl Slot {
                 rest.replace(&format!(" {} ", normalizar(phrase)), " | ")
             });
         rest.trim().to_string()
+    }
+
+    /// Whether what an answer asks (`asked`, clause by clause) is the words
+    /// of this slot's values and no word besides, past courtesies, fillers
+    /// and yeses: "¿nadar?" and "eh nadar?" name an option in a question's
+    /// tone, and "¿nadar cuenta?" asks about it.
+    pub fn only_named(&self, asked: &[String], common: &Common) -> bool {
+        asked.iter().all(|question| {
+            let besides = self.without_values(&normalizar(question)).replace('|', " ");
+            !common.tells(&besides, 1)
+        })
     }
 
     /// Whether the answer names a value in words with a negation ("no tengo

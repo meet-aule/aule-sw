@@ -203,12 +203,28 @@ const choiceExamples = readdirSync(new URL('choices/examples/', root));
 
 test('every example of choices validates, a single tap and several marked', () => {
   assert.ok(choiceExamples.length > 0);
-  const examples = choiceExamples.map((file) => read<{ multiple?: boolean }>(`choices/examples/${file}`));
+  const examples = choiceExamples.map((file) => read<{ multiple?: boolean; skip?: number }>(`choices/examples/${file}`));
   for (const [i, example] of examples.entries()) {
     assert.ok(validateChoices(example), `${choiceExamples[i]}: ${JSON.stringify(validateChoices.errors)}`);
   }
   assert.ok(examples.some((example) => example.multiple === true), 'an example marks several');
   assert.ok(examples.some((example) => example.multiple !== true), 'an example is answered with one tap');
+  assert.ok(examples.some((example) => example.skip !== undefined), 'an example has an option that skips the question');
+});
+
+test('the option that skips the question is a place in the options, whatever else they say', () => {
+  const four = ['a', 'b', 'c', 'd'];
+  // Any place of the options offered, with one tap or with several to mark.
+  for (let count = 1; count <= 4; count++) {
+    for (let skip = 0; skip < count; skip++) assert.ok(validateChoices({ options: four.slice(0, count), skip }), `${skip} of ${count}`);
+    assert.equal(validateChoices({ options: four.slice(0, count), skip: count }), false, `${count} of ${count}`);
+  }
+  assert.ok(validateChoices({ options: four, multiple: true, skip: 3 }));
+  // Not a place: under the first, between two, or said in another way.
+  for (const skip of [-1, 0.5, '1', true, null, [1], 'Prefiero otra']) {
+    assert.equal(validateChoices({ options: ['Sí', 'No'], skip }), false, JSON.stringify(skip));
+  }
+  assert.equal(validateChoices({ skip: 0 }), false);
 });
 
 test('choices without options, with too many, repeated, blank or with unknown fields are rejected', () => {
