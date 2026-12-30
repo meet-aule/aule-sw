@@ -1659,7 +1659,7 @@ test("the session is the screen's height: the board's page scrolls inside its fr
   const short = block("(max-width: 900px), (max-height: 500px)");
   assert.match(short, /\.avatar-card:not\(\[data-teacher\]\) \{\s*--scene: 94px;\s*--face: 90px;/);
   assert.match(short, /\.tutor \.mascot \{[^}]*width: var\(--face\);\s*height: var\(--face\);/);
-  assert.match(short, /\.board-swap:not\(\[hidden\]\) \{\s*top: calc\(100% - var\(--frame\)\);/);
+  assert.match(short, /\.board-swap:not\(\[hidden\]\) \{\s*right: 0;\s*bottom: 0;/);
   // As a tile in the board's corner it would stand over the end of the steps' strip, which stops short of it.
   assert.match(css, /@media \(min-width: 901px\) and \(min-height: 501px\) \{\s*\.whiteboard:has\(> \.board-swap:not\(\[hidden\]\)\) \.work > \.board-controls \{\s*padding-inline-end: 116px;/);
   assert.equal(block("(max-width: 900px), (max-height: 639px)"), "");
