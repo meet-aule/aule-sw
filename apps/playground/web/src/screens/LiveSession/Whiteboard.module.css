@@ -150,6 +150,8 @@ html[data-screen="session"] body {
 
 .avatar-card > .card-info {
   position: relative;
+  /* Over its neighbours' edges, which what it has more than it shows under a finger may reach. */
+  z-index: 1;
   grid-row: 1;
   grid-column: 2;
   justify-self: start;

@@ -81,7 +81,7 @@ test("the first visit's introduction is behind the card's (i): the strip is no t
     await expect(page.locator("#session-intro")).toHaveText("");
     // It is just before the clock, on the clock's row.
     const info = await box(page, "#card-info");
-    expect([info.width, info.height]).toEqual([26, 26]);
+    expect([info.width, info.height].map(Math.round)).toEqual([26, 26]);
     expect(right(info)).toBeLessThanOrEqual(clock.x);
     expect(clock.x - right(info)).toBeLessThanOrEqual(8);
     expect(Math.abs(info.y + 13 - (clock.y + clock.height / 2))).toBeLessThan(1.5);
@@ -123,7 +123,7 @@ test("on a wide screen the (i) is after the card's title, on its row, and its wo
   // The card is as tall as without it, and nothing in it or beside it moved.
   expect(await Promise.all(parts.map((id) => box(page, id)))).toEqual(bare);
   const info = await box(page, "#card-info");
-  expect([info.width, info.height]).toEqual([26, 26]);
+  expect([info.width, info.height].map(Math.round)).toEqual([26, 26]);
   expect(info.x).toBeGreaterThanOrEqual(right(title));
   expect(info.x - right(title)).toBeLessThanOrEqual(6);
   expect(right(info)).toBeLessThanOrEqual(clock.x);

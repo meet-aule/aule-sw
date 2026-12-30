@@ -3071,7 +3071,7 @@ function microphoneHint(element: HTMLElement, key: string) {
   const language = sessionLanguage();
   element.lang = languageOf(language);
   const parts = words(key, language).split(/(\[[^\]]+\])/);
-  element.replaceChildren(...parts.flatMap((text, index) => {
+  element.replaceChildren(...parts.flatMap((text, index): (string | HTMLElement)[] => {
     if (index % 2 === 0) return inBold(document, text);
     const icon = document.createElement("span");
     icon.className = "mic-page-menu";

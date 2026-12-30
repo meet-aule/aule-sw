@@ -77,7 +77,7 @@ export function setupCardInfo($: (id: string) => HTMLElement, language: () => st
   }
   // A tap, a click, Enter or Space shows the words, and the next one puts them away. A click of the
   // mouse that already holds them open leaves them so.
-  button.addEventListener("click", () => open(over || panel.hidden));
+  button.addEventListener("click", () => open(over || Boolean(panel.hidden)));
   button.addEventListener("focus", () => {
     // A press gives the button the focus too, and its click decides; the keyboard's focus shows the words.
     if (view.CSS.supports("selector(:focus-visible)") && !button.matches(":focus-visible")) return;

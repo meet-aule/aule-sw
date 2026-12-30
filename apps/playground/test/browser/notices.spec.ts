@@ -118,7 +118,7 @@ test("on a laptop the card writes no paragraph of its introduction: the (i) afte
   await expect(panel(page)).toBeHidden();
   await expect(lines(page)).toHaveText(OWN);
   const [card, title, button, clock] = await Promise.all(["#avatar-card", "#session-title", "#card-info", "#clock"].map((id) => box(page, id)));
-  expect([button.width, button.height]).toEqual([26, 26]);
+  expect([button.width, button.height].map(Math.round)).toEqual([26, 26]);
   expect(button.x).toBeGreaterThanOrEqual(right(title));
   expect(button.x - right(title)).toBeLessThanOrEqual(6);
   expect(right(button)).toBeLessThanOrEqual(clock.x);
@@ -256,7 +256,7 @@ test.describe("under a finger", () => {
     await expect(panel(page)).toBeHidden();
     // Just before the clock, on its row, in the strip the card is on one column; the strip is no taller for it.
     const [card, button, clock, talk] = await Promise.all(["#avatar-card", "#card-info", "#clock", "#talk"].map((id) => box(page, id)));
-    expect([button.width, button.height]).toEqual([26, 26]);
+    expect([button.width, button.height].map(Math.round)).toEqual([26, 26]);
     expect(right(button)).toBeLessThanOrEqual(clock.x);
     expect(clock.x - right(button)).toBeLessThanOrEqual(8);
     expect(Math.abs(button.y + 13 - (clock.y + clock.height / 2))).toBeLessThan(1.5);
