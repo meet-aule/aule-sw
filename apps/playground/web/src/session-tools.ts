@@ -164,15 +164,26 @@ export function setupSessionTools($: (id: string) => HTMLElement, language: () =
   review();
 
   // Aule's latest line, beside its face on one column. The conversation is where it is read aloud.
+  // A question written on the board (app.ts writeOnce, D80) is not written here too: what Aule said
+  // just before it stays, but nothing from before the student last spoke.
   const latest = () => {
-    const lines = [...transcript.querySelectorAll<HTMLElement>('li[data-who="tutor"]')].filter((one) => !one.hidden);
-    const said = lines[lines.length - 1];
+    let said: HTMLElement | undefined, onBoard = false;
+    for (const one of [...transcript.querySelectorAll<HTMLElement>("li[data-who]")].reverse()) {
+      if (one.hidden) continue;
+      if (one.dataset.who !== "tutor") {
+        if (onBoard) break;
+      } else if (one.hasAttribute("data-on-board")) onBoard = true;
+      else {
+        said = one;
+        break;
+      }
+    }
     const text = said?.textContent?.trim() ?? "";
     if (line.textContent !== text) line.textContent = text;
     if (said?.lang) line.lang = said.lang;
     card.toggleAttribute("data-said", text !== "");
   };
-  new Observer(latest).observe(transcript, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden"] });
+  new Observer(latest).observe(transcript, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "data-on-board"] });
   latest();
 
   show();
