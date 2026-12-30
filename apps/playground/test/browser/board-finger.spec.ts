@@ -242,7 +242,9 @@ test("a finger folds the board down to read the chat and brings the same drawing
   const original = await drawing.elementHandle();
   await expect(handle).toHaveAccessibleName("Minimizar la pizarra");
   expect((await handle.boundingBox())!.width).toBeGreaterThanOrEqual(44);
-  expect((await handle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  // 38 px to the eye, and a finger's 44 to the press.
+  const { x, y, width } = (await handle.boundingBox())!;
+  expect(await page.evaluate(([left, top]) => document.elementFromPoint(left, top)?.closest("button")?.id, [x + width / 2, y + 43.5])).toBe("board-handle");
   // A short pull must not turn into a tap. A longer pull keeps following outside the tab.
   await touchDrag(cdp, page, from, { x: from.x, y: from.y + 18 });
   await expect(handle).toHaveAttribute("aria-expanded", "true");

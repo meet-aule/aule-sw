@@ -687,9 +687,14 @@ test("on a phone's empty board the tools open whole, and under a finger each tar
   // The tab, "Actualizar pizarra" beside it, the arrow that sends, the box to type in, the bar and
   // "Reportar" under Aule's line.
   await expect(page.locator("#transcript .ai-report-open")).toHaveCount(1);
+  // The board's tabs are 38 px to the eye: what a finger can press of them goes on under the frame (D91).
+  const tall = (selector: string) => page.locator(selector).evaluate((button) => {
+    const { left, top, width, height } = button.getBoundingClientRect();
+    return document.elementFromPoint(left + width / 2, top + 43.5)?.closest("button") === button ? Math.max(height, 44) : height;
+  });
   for (const selector of ["#tools-tab", "#board-reload", "#type-send", "#typed", "#talk", "#transcript .ai-report-open"]) {
     const box = (await page.locator(selector).boundingBox())!;
-    expect(box.height, selector).toBeGreaterThanOrEqual(44);
+    expect(await tall(selector), selector).toBeGreaterThanOrEqual(44);
     expect(box.width, selector).toBeGreaterThanOrEqual(44);
   }
   // "Actualizar pizarra" is its icon alone on a phone, named all the same, and a finger on it is not on the tab.
@@ -703,8 +708,7 @@ test("on a phone's empty board the tools open whole, and under a finger each tar
   await tool(page, "camera").click();
   await page.locator("#cam-send").waitFor();
   for (const selector of ["#cam-send", "#cam-cancel", "#tools-tab"]) {
-    const box = (await page.locator(selector).boundingBox())!;
-    expect(box.height, selector).toBeGreaterThanOrEqual(44);
+    expect(await tall(selector), selector).toBeGreaterThanOrEqual(44);
     expect(await reached(page, selector), selector).toBe(true);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);

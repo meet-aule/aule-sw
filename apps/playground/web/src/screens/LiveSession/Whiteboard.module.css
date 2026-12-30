@@ -485,7 +485,7 @@ html[data-screen="session"] body {
 /* The whiteboard: a flat frame around the surface. Its tabs stand on the frame's bottom edge, inside
    it, over a foot of the surface that is theirs (D91). */
 .whiteboard {
-  --tab: 34px;
+  --tab: 30px;
   position: relative;
   display: flex;
   flex: 0 1 auto;
@@ -496,10 +496,10 @@ html[data-screen="session"] body {
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
 }
 
-/* A finger needs a taller tab than a mouse. */
+/* A finger needs a taller tab than a mouse: what it can press goes on under the frame, to 44 px. */
 @media (pointer: coarse) {
   .whiteboard {
-    --tab: 44px;
+    --tab: 38px;
   }
 }
 
@@ -688,9 +688,9 @@ html[data-screen="session"] body {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-width: 144px;
+  min-width: 128px;
   height: var(--tab);
-  padding: 0 18px;
+  padding: 0 14px;
   border: 0;
   border-radius: 12px 12px 0 0;
   background: var(--board-frame);
@@ -701,14 +701,22 @@ html[data-screen="session"] body {
 }
 
 .board-tab .icon {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
+}
+
+/* Smaller than a finger to the eye, not to the press: a tab takes the taps that land just under it,
+   between the board and what comes next, where there is nothing else to press. */
+:is(.board-tab, .board-reload, .board-handle, .board-swap)::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 calc(-1 * var(--frame));
 }
 
 /* A temporary patch: "Actualizar pizarra" (app.ts, refreshBoard), for a board that missed the
    tutor's new exercise. It stands on the frame's bottom edge in its left corner as the tab does in
-   its middle, in the frame's grey and as tall (44 px under a finger), so it covers nothing the
-   board holds, nor the tab; at least 44 px wide clear of the frame's side, which it runs into. Its words show where the board is wide
+   its middle, in the frame's grey and as tall, so it covers nothing the board holds, nor the tab;
+   at least 44 px wide with the frame's side, which it runs into. Its words show where the board is wide
    enough for them beside the tab; on a phone, upright or on its side, it is its icon, named by its
    aria-label. Under the tools, the camera or the approved homework the board is not what shows,
    and neither is it. */
@@ -721,7 +729,7 @@ html[data-screen="session"] body {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-width: calc(44px + var(--frame));
+  min-width: 44px;
   height: var(--tab);
   padding: 0 12px;
   border: 0;
@@ -738,8 +746,8 @@ html[data-screen="session"] body {
 }
 
 .board-reload .icon {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
 }
 
 /* While it works it is quiet, as a tab that cannot be pressed yet. */
@@ -775,8 +783,8 @@ html[data-screen="session"] body {
 
 .board-handle:active { cursor: grabbing; }
 .board-handle svg {
-  width: 22px;
-  height: 22px;
+  width: 19px;
+  height: 19px;
   fill: none;
   stroke: currentColor;
   stroke-width: 2;
@@ -806,7 +814,8 @@ html[data-screen="session"] body {
   background: var(--surface);
   border: 1px solid var(--line);
 }
-[data-board-mini] .whiteboard::after { content: none; }
+[data-board-mini] .whiteboard::after,
+[data-board-mini] :is(.board-tab, .board-handle)::after { content: none; }
 
 [data-board-mini] .session-notice {
   position: fixed;
@@ -1163,7 +1172,7 @@ html[data-screen="session"] body {
 }
 
 .homework-panel {
-  --tab: 34px;
+  --tab: 30px;
   position: relative;
   display: flex;
   min-width: 0;
@@ -1176,7 +1185,7 @@ html[data-screen="session"] body {
 
 @media (pointer: coarse) {
   .homework-panel {
-    --tab: 44px;
+    --tab: 38px;
   }
 }
 

@@ -453,7 +453,7 @@ test("on a wide screen the whiteboard takes most of it, the bar to talk is under
   expect(board.width).toBeGreaterThan(chat.width * 1.5);
   expect(board.height).toBeGreaterThan(400);
   // The board's frame is 8 px round its surface, and under it the foot where its tabs stand (D91).
-  expect([surface.x - board.x, surface.y - board.y, right(board) - right(surface), bottom(board) - bottom(surface)].map(Math.round)).toEqual([8, 8, 8, 34]);
+  expect([surface.x - board.x, surface.y - board.y, right(board) - right(surface), bottom(board) - bottom(surface)].map(Math.round)).toEqual([8, 8, 8, 30]);
   // One bar, as wide as the board and under it. The tab stands on the frame's bottom edge, inside the
   // board and under what it holds, in its middle.
   expect(talk.y).toBeGreaterThanOrEqual(bottom(board));
@@ -462,7 +462,7 @@ test("on a wide screen the whiteboard takes most of it, the bar to talk is under
   expect(talk.height).toBe(56);
   expect(Math.abs(bottom(tab) - bottom(board))).toBeLessThan(0.5);
   expect(tab.y).toBeGreaterThanOrEqual(bottom(surface) - 0.5);
-  expect(tab.height).toBe(34);
+  expect(tab.height).toBe(30);
   expect(Math.abs(tab.x + tab.width / 2 - (board.x + board.width / 2))).toBeLessThan(1.5);
   // Aule's card over the conversation: the title at the start of its first row and the clock at
   // its end. «Terminar» is in the page and not on the screen: «Salir», among the tools, presses it.
@@ -510,14 +510,14 @@ test("on a 375 px phone Aule's card, the board, the conversation and the bar to 
   expect(stage.width).toBeGreaterThanOrEqual(375 - 34 - 1);
   expect(stage.height).toBeGreaterThanOrEqual(Math.floor((375 - 34) * 0.6));
   // The box to type in is at the foot of the conversation, over the bar; the bar is 64 px, on the
-  // first screen; and the tab is a finger's height where a finger is the pointer.
+  // first screen; and the tab is taller where a finger is the pointer.
   expect(bottom(typed)).toBeLessThanOrEqual(bottom(chat));
   expect(bottom(typed)).toBeLessThanOrEqual(talk.y);
   expect(talk.height).toBe(64);
   expect(talk.width).toBeGreaterThanOrEqual(300);
   expect(right(talk)).toBeLessThanOrEqual(375);
   expect(bottom(talk)).toBeLessThanOrEqual(812);
-  expect(tab.height).toBe((await page.evaluate(() => matchMedia("(pointer: coarse)").matches)) ? 44 : 34);
+  expect(tab.height).toBe((await page.evaluate(() => matchMedia("(pointer: coarse)").matches)) ? 38 : 30);
   expect(Math.abs(bottom(tab) - bottom(board))).toBeLessThan(0.5);
   expect(tab.y).toBeGreaterThanOrEqual(bottom(stage) - 0.5);
   // Even on a phone, a talk tip floats on the board without taking a row from the chat.
@@ -563,9 +563,14 @@ test("Actualizar pizarra stands in the board's left corner, clear of the tab, th
     for (const [other, what] of [[surface, "the surface"], [talk, "the bar"], [chat, "the conversation"], [card, "Aule's card"]] as const) {
       expect(apart(reload, other), `${name}: ${what}`).toBe(true);
     }
-    // A finger's target: 44 px wide, and 44 px tall where a finger is the pointer, as the tab is.
+    // A finger's target: 44 px wide, and 44 px tall where a finger is the pointer, as the tab's is: the
+    // last of them under the frame, where nothing else is pressed.
     expect(reload.width, name).toBeGreaterThanOrEqual(44);
-    if (coarse) expect(reload.height, name).toBeGreaterThanOrEqual(44);
+    if (coarse) {
+      for (const [id, { x, y, width: wide }] of [["board-reload", reload], ["tools-tab", tab]] as const) {
+        expect(await page.evaluate(([left, top]) => document.elementFromPoint(left, top)?.closest("button")?.id, [x + wide / 2, y + 43.5]), `${name}: ${id}`).toBe(id);
+      }
+    }
     const hit = await page.evaluate(() => {
       const { left, top, width: wide, height: tall } = document.getElementById("board-reload")!.getBoundingClientRect();
       return document.elementFromPoint(left + wide / 2, top + tall / 2)?.closest("button")?.id;
