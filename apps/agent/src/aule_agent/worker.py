@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import sys
+import time
 from dataclasses import replace
 from typing import Any, Literal, Protocol
 
@@ -151,6 +152,9 @@ async def someone_joined(ctx: JobContext) -> bool:
 # How long a released talk button waits for the last final transcript, when
 # one may still be on its way.
 COMMIT_TRANSCRIPT_TIMEOUT_SECONDS = 0.8
+# A press shorter than this is a tap, which the page explains (its TAP_MS). A
+# longer one was meant as a turn, and is answered though no word came of it.
+TAP_SECONDS = 0.4
 # How long the last AI observability events of a session wait for its close,
 # which runs beside the job's other shutdown callbacks and reports the
 # requests it stops.
@@ -168,7 +172,9 @@ class Hearing(Protocol):
 
     def hold_started(self) -> None: ...
 
-    def hold_ended(self, *, heard: bool) -> None: ...
+    def hold_ended(self, *, heard: bool) -> bool | None: ...
+
+    def not_heard(self) -> None: ...
 
 
 async def enable_push_to_talk(
@@ -196,11 +202,14 @@ async def enable_push_to_talk(
     # up, and a stall while it is held (logs.QuietWhileUp). A session that
     # ends with the button held leaves its hold: the warnings then pass.
     quiet = quiet_idle_hearing()
+    held_at: float | None = None
 
     async def start_turn(data: rtc.RpcInvocationData) -> str:
+        nonlocal held_at
         if handoff and (result := handoff.button(data, "start")) is not None:
             return result
         quiet.held(ctx, True)
+        held_at = time.monotonic()
         if timing is not None:
             timing.pressed()
         if gates is not None:
@@ -222,9 +231,12 @@ async def enable_push_to_talk(
         return "ok"
 
     async def end_turn(data: rtc.RpcInvocationData) -> str:
+        nonlocal held_at
         if handoff and (result := handoff.button(data, "end")) is not None:
             return result
         quiet.held(ctx, False)
+        meant = held_at is not None and time.monotonic() - held_at >= TAP_SECONDS
+        held_at = None
         if timing is not None:
             timing.released()
         # The microphone stays attached, so there is no flush to wait for. A
@@ -249,13 +261,16 @@ async def enable_push_to_talk(
             and not hearing.awaiting_final
         )
         heard = ""
+        said_again: bool | None = None
         try:
             heard = await session.commit_user_turn(
                 transcript_timeout=0.0 if settled else COMMIT_TRANSCRIPT_TIMEOUT_SECONDS
             )
         finally:
             if hearing is not None:
-                hearing.hold_ended(heard=bool(heard.strip()))
+                said_again = hearing.hold_ended(heard=bool(heard.strip()))
+        if hearing is not None and meant and not heard.strip() and not said_again:
+            hearing.not_heard()
         if timing is not None:
             # A commit with no words is no turn: nothing answers it.
             if heard.strip():
@@ -710,6 +725,7 @@ async def entrypoint(ctx: JobContext) -> None:
         student_name=platform.student_name if platform else None,
         session_number=platform.session_number if platform else None,
         session_zero=bool(platform and platform.session_zero),
+        reviewed=platform.reviewed if platform else None,
         first_session=first_session,
         experiment=experiment,
         # With the session engine the answers are its own to check, and the
@@ -818,8 +834,12 @@ async def entrypoint(ctx: JobContext) -> None:
     def teacher_leads() -> bool:
         return handoff is not None and handoff.paused
 
-    if platform and platform.practicing:
-        pace.practice_check_in = lambda: platform.practice_check_in and not teacher_leads()
+    if platform and (platform.practicing or platform.goes_over_exam):
+        # A student left alone with a question of their exam is offered a clue
+        # too: before, the first thing they heard was after three minutes.
+        pace.practice_check_in = lambda: (
+            (platform.practice_check_in or platform.goes_over_exam) and not teacher_leads()
+        )
 
     async def typed(_: AgentSession, event: room_io.TextInputEvent) -> None:
         if not teacher_leads():

@@ -1293,6 +1293,51 @@ class Heard:
 
     def hold_ended(self, *, heard):
         self.heard = heard
+        return getattr(self, "said_again", False)
+
+    def not_heard(self):
+        self.answered = True
+
+
+@pytest.mark.parametrize(
+    ("held", "transcript", "said_again", "answered"),
+    [
+        # Held as long as a turn and no word made out: it is answered.
+        (1.2, "  ", False, True),
+        # A tap: the page explains the button.
+        (0.2, "", False, False),
+        # Words are a turn, and the tutor's reply answers them.
+        (1.2, "tres cuartos", False, False),
+        # The lines the hold stopped are said again: nothing goes over them.
+        (1.2, "", True, False),
+    ],
+)
+async def test_a_hold_no_word_is_made_out_of_is_not_met_with_silence(
+    monkeypatch, held, transcript, said_again, answered
+):
+    now = [100.0]
+    monkeypatch.setattr(worker, "time", SimpleNamespace(monotonic=lambda: now[0]))
+
+    class Session:
+        user_state = "listening"
+
+        def interrupt(self):
+            pass
+
+        def clear_user_turn(self):
+            pass
+
+        async def commit_user_turn(self, *, transcript_timeout):
+            return transcript
+
+    room, heard = Room(), Heard(False)
+    heard.said_again = said_again
+    await worker.enable_push_to_talk(SimpleNamespace(room=room), Session(), None, heard)
+    await room.local_participant.rpcs["start_turn"](None)
+    now[0] += held
+    await room.local_participant.rpcs["end_turn"](None)
+
+    assert getattr(heard, "answered", False) is answered
 
 
 @pytest.mark.parametrize(

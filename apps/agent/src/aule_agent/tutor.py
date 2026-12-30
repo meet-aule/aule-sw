@@ -96,7 +96,7 @@ from .providers import (
 )
 from .replies import ADULT_HELP_SEQUENCE, ANSWERABLE, CARING, MEANWHILE, REPLIES, reply
 from .safety import AFTER_A_CARING_LINE, MAX_TUTOR_LINE_CHARS, Gates
-from .script import Awaits, Engine, Line, Reply
+from .script import Awaits, Engine, Line, Reply, Reviewed
 from .timing import Timing
 
 logger = logging.getLogger("aule.agent.tutor")
@@ -1322,6 +1322,7 @@ class Tutor(Agent):
         homework_model: llm.LLM | None = None,
         session_number: int | None = None,
         session_zero: bool = False,
+        reviewed: Reviewed | None = None,
         engine: Engine | None = None,
         first_session: bool = False,
         reader: Reader | None = None,
@@ -1526,6 +1527,9 @@ class Tutor(Agent):
         self._student_name = student_name
         self._session_number = session_number
         self._session_zero = session_zero
+        self._reviewed = reviewed
+        # The holds in a row no word was made out of (``not_heard``).
+        self._unheard = 0
         # What closes the session when the student says goodbye, and when the
         # model cannot answer any more; set by the worker, which owns the
         # session's pace and its platform.
@@ -2892,18 +2896,30 @@ class Tutor(Agent):
             self._student_name,
             self._session_number,
             self._session_zero,
+            self._reviewed,
         )
         allowed = self._student_name is None or (await self._gates.spoken(named)).allowed
         text = (
             named
             if allowed
             else written_greeting(
-                self._language, self._tutor_name, None, self._session_number, self._session_zero
+                self._language,
+                self._tutor_name,
+                None,
+                self._session_number,
+                self._session_zero,
+                self._reviewed,
             )
         )
         if not allowed:
             await self._forget_the_name()
-        await self.session.say(text, add_to_chat_ctx=True, allow_interruptions=True)
+        if self._reviewed is not None:
+            # The question goes up with the line that asks about it.
+            drawn = self._reviewed.show
+            self._showing, self._drawn = str(drawn["kind"]), dict(drawn)
+            await self._say((Line(say=text, show=drawn),))
+        else:
+            await self.session.say(text, add_to_chat_ctx=True, allow_interruptions=True)
         self._voice_the_lines_ahead()
 
     async def _forget_the_name(self) -> None:
@@ -4036,15 +4052,40 @@ class Tutor(Agent):
         self._drop_early_reply()
         self._drop_voice()
 
-    def hold_ended(self, *, heard: bool) -> None:
+    def hold_ended(self, *, heard: bool) -> bool:
         """The hold came to an end. With nothing heard no turn follows it, and
-        the lines it stopped are said."""
+        the lines it stopped are said: whether there were any."""
         if heard:
-            return
+            self._unheard = 0
+            return False
         self._floor_taken = False
         unsaid, self._unsaid = self._unsaid, ()
         if unsaid:
             self._in_background(self._say(unsaid))
+        return bool(unsaid)
+
+    def not_heard(self) -> None:
+        """A hold as long as a turn, in which no word was made out. LiveKit
+        makes no turn of it, so a fixed line answers: until 2026-12-30 nothing
+        did, and a student who had just spoken met silence. It stays out of the
+        conversation: what the tutor asked before it is still what is asked."""
+        self._unheard += 1
+        self._in_background(
+            self._say_not_heard("not_heard" if self._unheard == 1 else "not_heard_again")
+        )
+
+    async def _say_not_heard(self, key: str) -> None:
+        # Which line only: there are no words of theirs to log.
+        logger.info("nothing was made out of a hold", extra={"in_a_row": self._unheard})
+        try:
+            await self.session.say(
+                reply(key, self._language), add_to_chat_ctx=False, allow_interruptions=True
+            )
+        except RuntimeError as error:
+            # The session is closing: its goodbye is what they hear.
+            logger.warning(
+                "the line for a hold not heard was not said", extra={"error": type(error).__name__}
+            )
 
     def _give_voice(self, text: str, whole: bool) -> None:
         """Gives the voice the beginning of what may be said next (``HeldVoice``),
