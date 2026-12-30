@@ -1,5 +1,6 @@
 //! How whole numbers and fractions are said, for the tests and evaluations
-//! that give an answer the way a student says it and read it back.
+//! that give an answer the way a student says it and read it back, and for
+//! `whole_number`, which takes only a number said this way.
 
 /// A whole number below a million as it is said in Spanish, with its accents.
 pub fn spanish(n: u64) -> String {
@@ -90,7 +91,7 @@ pub fn spanish(n: u64) -> String {
     }
 }
 
-/// A whole number below ten thousand as it is said in English.
+/// A whole number below a million as it is said in English.
 pub fn english(n: u64) -> String {
     const UNITS: [&str; 20] = [
         "zero",

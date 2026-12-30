@@ -25,6 +25,7 @@ use text2num::{text2digits, Language};
 
 use crate::help::{self, Said};
 use crate::number::{self, Notation};
+use crate::say;
 
 /// A turn longer than this is not an answer.
 const MAX_SAID: usize = 2000;
@@ -1038,6 +1039,77 @@ pub fn hear(said: &str, notation: Notation) -> Heard {
             }
         }
     }
+}
+
+/// The whole number that the first of `words` say, and how many of them say
+/// it: "cuarenta y seis más doce" starts with 46, in three words. The words
+/// come in small letters and without accents.
+///
+/// For a text where a number is one thing among others, so stricter than
+/// `hear`, which knows it is reading an answer. The number is below a million
+/// and said the usual way, as `say` says it: "cien y veinte" and "siete y
+/// ocho" are two numbers each. It never ends right before another number word:
+/// in "mil dos mil", where one number ends and the next starts is a guess.
+pub fn whole_number(words: &[&str]) -> Option<(u64, usize)> {
+    let reader = Reader {
+        raw: &[],
+        notation: Notation::UNKNOWN,
+        languages: [Language::spanish(), Language::english()],
+    };
+    let mut words: Vec<&str> = words.iter().take(MAX_WORDS).copied().collect();
+    if matches!(words[..], ["a", "hundred" | "thousand", ..]) {
+        words[0] = "one";
+    }
+    let joins = |word: &str| matches!(word, "y" | "and");
+    let run = words
+        .iter()
+        .take_while(|word| joins(word) || reader.cardinal(&[**word]).is_some())
+        .count();
+    let words = &words[..run];
+    (1..=run).rev().find_map(|length| {
+        if words.get(length).is_some_and(|next| !joins(next)) {
+            return None;
+        }
+        let number: u64 = reader.cardinal(&words[..length])?.parse().ok()?;
+        is_usual(&words[..length], number).then_some((number, length))
+    })
+}
+
+/// Whether `words` are how `number` is said, in Spanish or in English.
+fn is_usual(words: &[&str], number: u64) -> bool {
+    if number >= 1_000_000 {
+        return false;
+    }
+    // "treinta y un", "doscientas": both agree with what is counted.
+    let alone = |word: &str| match word {
+        "un" | "una" => "uno".to_string(),
+        "veintiun" | "veintiuna" => "veintiuno".to_string(),
+        word => match word.strip_suffix("ientas") {
+            Some(hundreds) => format!("{hundreds}ientos"),
+            None => word.to_string(),
+        },
+    };
+    let spanish: String = normal(&say::spanish(number)).into_iter().collect();
+    if words
+        .iter()
+        .map(|word| alone(word))
+        .eq(spanish.split(' ').map(alone))
+    {
+        return true;
+    }
+    // "one hundred and five", "two thousand and forty-six": "and" goes after a
+    // hundred or a thousand and before tens and ones. "One thousand and two
+    // hundred" are two numbers.
+    let is_and = |at: usize| {
+        at > 0
+            && words[at] == "and"
+            && matches!(words[at - 1], "hundred" | "thousand")
+            && words.get(at + 2) != Some(&"hundred")
+    };
+    let said = (0..words.len())
+        .filter(|&at| !is_and(at))
+        .map(|at| words[at]);
+    say::english(number).split([' ', '-']).eq(said)
 }
 
 /// Reads the result a student gives for a problem of their own, which nobody

@@ -330,10 +330,40 @@ fn decimal(text: &str) -> Option<Rational> {
     Rational::new(whole.checked_mul(scale)?.checked_add(fraction)?, scale)
 }
 
+/// The whole number said in words at the start of `chars`, "cuarenta y seis"
+/// or "forty-six", and where it ends. Its words have only spaces between them,
+/// or the hyphen after an English ten: any other hyphen is a minus.
+fn said_whole(chars: &[char]) -> Option<(i64, usize)> {
+    let mut words: Vec<String> = Vec::new();
+    let mut ends = Vec::new();
+    let mut at = 0;
+    // A number below a million has at most eleven, and the next one is looked at too.
+    while words.len() < 12 && chars.get(at).is_some_and(|c| c.is_alphabetic()) {
+        let end = at + chars[at..].iter().take_while(|c| c.is_alphabetic()).count();
+        let word: String = chars[at..end].iter().collect();
+        let hyphen = usize::from(word.ends_with("ty") && chars.get(end) == Some(&'-'));
+        at = end + hyphen + chars[end..].iter().take_while(|c| c.is_whitespace()).count();
+        words.push(word);
+        ends.push(end);
+    }
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let (mut value, mut used) = math_check::whole_number(&words)?;
+    // "treinta y dos tercios" is a whole and its parts, 30 2/3, as "2 y 1/3" is.
+    if words.get(used).is_some_and(|next| parts(next).is_some())
+        && let Some(and) = words[..used].iter().rposition(|word| matches!(*word, "y" | "and"))
+    {
+        (value, used) = math_check::whole_number(&words[..and])?;
+    }
+    Some((i64::try_from(value).ok()?, ends[used - 1]))
+}
+
 fn tokens(text: &str) -> Vec<Token> {
     let text = plain(text);
     let chars: Vec<char> = text.chars().collect();
     let mut out = Vec::new();
+    // Where the last number ended. The "mil" of "5 mil" or "un mil" is not a
+    // number of its own: "5 mil / 4" would be worked out as 5 1000/4.
+    let mut number_end = None;
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
@@ -356,9 +386,18 @@ fn tokens(text: &str) -> Vec<Token> {
                 let word: String = chars[start..i].iter().collect();
                 out.push(word.parse().map_or(Token::Word, Token::Int));
             }
+            number_end = Some(i);
             continue;
         }
         if c.is_alphabetic() {
+            let after_a_number =
+                number_end.is_some_and(|end: usize| chars[end..i].iter().all(|c| c.is_whitespace()));
+            if !after_a_number && let Some((value, length)) = said_whole(&chars[i..]) {
+                out.push(Token::Int(value));
+                i += length;
+                number_end = Some(i);
+                continue;
+            }
             let start = i;
             while i < chars.len() && chars[i].is_alphabetic() {
                 i += 1;
@@ -381,7 +420,13 @@ fn tokens(text: &str) -> Vec<Token> {
                 _ => match (parts(&word), cardinal(&word)) {
                     // "un cuarto" is a quarter, but "cuarto" alone after a number is too.
                     (Some(value), _) => Token::Parts(value),
-                    (None, Some(value)) => Token::Int(value),
+                    (None, Some(value)) => {
+                        // "llega a cuarenta y seis": "a" is an article or a preposition too.
+                        if !matches!(word.as_str(), "a" | "an") {
+                            number_end = Some(i);
+                        }
+                        Token::Int(value)
+                    }
                     (None, None) => Token::Word,
                 },
             });
@@ -1183,6 +1228,91 @@ mod tests {
         assert!(!same.is_given_away_by("5 x 1", "¿Cuánto es 5 por 1?"));
     }
 
+    // "Cuarenta y seis" was read as 40 and 6, and "forty-six" as 40 minus 6.
+    #[test]
+    fn a_whole_number_said_in_several_words_is_one_number() {
+        use math_check::say::{english, spanish};
+        for n in 0..=9_999 {
+            let mut ways = vec![spanish(n), english(n), english(n).replace('-', " ")];
+            if n > 100 && n % 100 != 0 {
+                ways.push(format!("{} and {}", english(n - n % 100), english(n % 100)));
+            }
+            for said in ways {
+                assert_eq!(numbers(&said), [Rational::whole(i64::try_from(n).unwrap())], "{said}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_number_in_words_keeps_apart_from_what_is_next_to_it() {
+        let whole = |values: &[i64]| values.iter().map(|value| Rational::whole(*value)).collect::<Vec<_>>();
+        for (text, read) in [
+            ("7 y 8", whole(&[7, 8])),
+            ("siete y ocho", whole(&[7, 8])),
+            ("cien y veinte", whole(&[100, 20])),
+            ("cuarenta y seis y doce", whole(&[46, 12])),
+            ("cuarenta y seis, doce", whole(&[46, 12])),
+            ("one thousand and two hundred", whole(&[1_000, 200])),
+            ("ciento veinte soles", whole(&[120])),
+            ("treinta y un centímetros", whole(&[31])),
+            ("a hundred and five", whole(&[105])),
+            // Digits before "mil", and "un mil": not read, and no 1,000 out of them.
+            ("5 mil", whole(&[5])),
+            ("un mil", whole(&[1])),
+            // A whole and its parts.
+            ("dos y un cuarto", vec![r(9, 4)]),
+            ("uno y medio", vec![r(3, 2)]),
+            ("cuarenta y seis y medio", vec![r(93, 2)]),
+            ("treinta y dos tercios", vec![r(92, 3)]),
+            ("ciento treinta y dos tercios", vec![r(392, 3)]),
+            ("one hundred and two thirds", vec![r(302, 3)]),
+            // Nothing joins a whole to these parts.
+            ("ciento veinte cuartos", whole(&[30])),
+            ("forty-six tenths", vec![r(23, 5)]),
+            ("cuarenta y seis sobre ocho", vec![r(23, 4)]),
+        ] {
+            assert_eq!(numbers(text), read, "{text}");
+        }
+    }
+
+    #[test]
+    fn an_exercise_with_its_numbers_in_words_is_worked_out() {
+        for (expression, expected) in [
+            ("cuarenta y seis más doce", 58),
+            ("mil doscientos entre cuatro", 300),
+            ("ciento veinte menos ochenta y cinco", 35),
+            ("forty-six minus twelve", 34),
+            ("one hundred and five times two", 210),
+            // These two were worked out as 20 - 5 + 3 and as 2 100/4.
+            ("twenty-five + 3", 28),
+            ("two hundred / 4", 50),
+            // The hyphen after any other word is still a minus.
+            ("seis-dos", 4),
+        ] {
+            assert_eq!(answer(expression), r(expected, 1), "{expression}");
+        }
+        for expression in ["5 mil / 4", "un mil / 4", "cien veinte mil / 4", "dos millones / 4"] {
+            assert_eq!(Exercise::parse(expression), None, "{expression}");
+        }
+        let exercise = Exercise::parse("cuarenta y seis más doce").unwrap();
+        assert_eq!(check(&exercise, Form::Any, "cincuenta y ocho", "es").verdict, Verdict::Correct);
+    }
+
+    #[test]
+    fn an_answer_given_away_in_several_words_is_noticed() {
+        let given = |expression: &str, said: &str| {
+            Exercise::parse(expression).unwrap().is_given_away_by(expression, said)
+        };
+        assert!(given("32 + 14", "Muy cerca: es cuarenta y seis, ¿ves por qué?"));
+        assert!(given("32 + 14", "Almost: it is forty-six."));
+        assert!(given("600 x 2", "Son mil doscientos."));
+        // 46 gives away neither 40 nor 6.
+        assert!(!given("25 + 15", "Fíjate en el cuarenta y seis."));
+        assert!(!given("2 x 3", "Fíjate en el cuarenta y seis."));
+        // Nor does stating the exercise in words.
+        assert!(!given("46 - 6", "¿Cuánto es cuarenta y seis menos seis?"));
+    }
+
     #[test]
     fn units_and_a_trailing_question_do_not_stop_an_exercise_from_being_checked() {
         let whole = |n: i64| Exercise::parse(&n.to_string()).unwrap().answer;
@@ -1346,6 +1476,10 @@ mod tests {
         assert!(!is_about_something_else("5 + 7 + 9", "sumé 5 más 7 es 12, más 9 es 21"));
         assert!(!is_about_something_else("2/3 + 1/4", "8 más 3 es 11, entonces 11/12"));
         assert!(!is_about_something_else("3 x 4", "tres por cuatro es 11"));
+        // Numbers said in several words are shared, or not, as whole numbers.
+        let slip = "cuarenta y seis más treinta y dos es setenta";
+        assert!(!is_about_something_else("46 + 32", slip));
+        assert!(is_about_something_else("6 x 5", "cuarenta y seis más doce es cincuenta y ocho"));
         // A question about a clock while 2 x 4 is open.
         assert!(is_about_something_else(
             "2 * 4",
