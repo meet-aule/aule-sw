@@ -18,6 +18,33 @@ struct Provider {
     creates: AtomicUsize,
     lose_create: AtomicBool,
     cancel_down: AtomicBool,
+    /// It makes agreements without the free days it is asked for.
+    forgets_free_days: AtomicBool,
+    /// It refuses to make an agreement, with this status.
+    refuses_create: Mutex<Option<u16>>,
+    /// It takes its time to give a payment back.
+    refund_waits: AtomicBool,
+    /// It has no balance to give one back from.
+    refund_down: AtomicBool,
+    refunds: AtomicUsize,
+}
+impl Provider {
+    /// The payments of a checkout, in the order they were made.
+    fn payments_of(&self, id: Uuid) -> Vec<Payment> {
+        let mut paid: Vec<Payment> = self.payments.lock().unwrap().values().cloned().collect();
+        paid.retain(|payment| payment.external_reference == Some(reference(id)));
+        paid.sort_by_key(|payment| payment.id);
+        paid
+    }
+    fn pay(&self, payment: Payment) {
+        self.payments.lock().unwrap().insert(payment.id, payment);
+    }
+    fn gave_back(&self, id: u64) {
+        let mut payments = self.payments.lock().unwrap();
+        let payment = payments.get_mut(&id).unwrap();
+        payment.status = "refunded".into();
+        payment.transaction_amount_refunded = payment.transaction_amount;
+    }
 }
 fn agreement(id: Uuid, amount_cents: i64) -> Agreement {
     Agreement {
@@ -30,15 +57,30 @@ fn agreement(id: Uuid, amount_cents: i64) -> Agreement {
             frequency_type: "months".into(),
             transaction_amount: amount_cents as f64 / 100.0,
             currency_id: "PEN".into(),
+            free_trial: None,
         },
+        next_payment_date: None,
         init_point: Some("https://www.mercadopago.com.pe/subscriptions/checkout".into()),
     }
 }
 #[async_trait]
 impl Gateway for Provider {
-    async fn create_agreement(&self, id: Uuid, _: &str, amount_cents: i64) -> Result<Agreement> {
+    async fn create_agreement(
+        &self,
+        id: Uuid,
+        _: &str,
+        amount_cents: i64,
+        trial_days: Option<i32>,
+    ) -> Result<Agreement> {
+        if let Some(status) = *self.refuses_create.lock().unwrap() {
+            return Err(GatewayError::Rejected(status));
+        }
         self.creates.fetch_add(1, Ordering::SeqCst);
-        let row = agreement(id, amount_cents);
+        let mut row = agreement(id, amount_cents);
+        if !self.forgets_free_days.load(Ordering::SeqCst) {
+            row.auto_recurring.free_trial =
+                trial_days.map(|days| FreeTrial { frequency: days, frequency_type: "days".into() });
+        }
         self.agreements.lock().unwrap().insert(id, row.clone());
         if self.lose_create.load(Ordering::SeqCst) {
             return Err(GatewayError::Unavailable);
@@ -68,17 +110,24 @@ impl Gateway for Provider {
             .cloned()
             .ok_or(GatewayError::Invalid)
     }
+    async fn refund(&self, id: &str) -> Result<()> {
+        self.refunds.fetch_add(1, Ordering::SeqCst);
+        if self.refund_down.load(Ordering::SeqCst) {
+            return Err(GatewayError::Rejected(400));
+        }
+        if !self.refund_waits.load(Ordering::SeqCst) {
+            self.gave_back(id.parse().map_err(|_| GatewayError::Invalid)?);
+        }
+        Ok(())
+    }
     async fn invoice(&self, _: &str) -> Result<Invoice> {
         Err(GatewayError::Invalid)
     }
     async fn invoices(&self, id: &str) -> Result<Vec<Invoice>> {
         let order = Uuid::parse_str(id).map_err(|_| GatewayError::Invalid)?;
         Ok(self
-            .payments
-            .lock()
-            .unwrap()
-            .values()
-            .filter(|p| p.external_reference == Some(reference(order)))
+            .payments_of(order)
+            .iter()
             .map(|p| Invoice { preapproval_id: id.into(), payment: Some(InvoicePayment { id: p.id }) })
             .collect())
     }
@@ -111,14 +160,7 @@ impl Gateway for Provider {
         Ok(self.orders.lock().unwrap().get(&id).cloned())
     }
     async fn order_payments(&self, id: Uuid) -> Result<Vec<Payment>> {
-        Ok(self
-            .payments
-            .lock()
-            .unwrap()
-            .values()
-            .filter(|p| p.external_reference == Some(reference(id)))
-            .cloned()
-            .collect())
+        Ok(self.payments_of(id))
     }
 }
 fn configured(pool: PgPool) -> (App, Arc<Provider>) {
@@ -310,7 +352,7 @@ async fn the_store_catalog_adds_the_plans_on_sale_the_trial_and_the_beta(pool: P
             "included_months": 3, "coverage": ["Lima Metropolitana", "Callao"],
             "plans": [{ "id": "paid", "name": "Monthly plan", "price_cents": 5900, "currency": "PEN",
                         "sessions_per_week": 3, "minutes_per_month": null }],
-            "trial": { "sessions": 4, "days": 30 },
+            "trial": { "sessions": 4, "days": 30, "card_days": null },
             "closed_beta": false,
         })
     );
@@ -353,7 +395,7 @@ async fn the_store_catalog_adds_the_plans_on_sale_the_trial_and_the_beta(pool: P
     // The trial is the team's to change, and no cap on its sessions is null.
     set_limits(&app, None, 7, Some(3)).await;
     let (_, catalog) = app.call(Method::GET, "/v1/store/catalog", Some(STORE), None).await;
-    assert_eq!(catalog["trial"], json!({ "sessions": null, "days": 7 }));
+    assert_eq!(catalog["trial"], json!({ "sessions": null, "days": 7, "card_days": null }));
 
     // The beta's tier made free is no longer on sale.
     let free = json!({ "price_cents": 0 });
@@ -1252,4 +1294,729 @@ async fn a_family_waiting_for_the_beta_cannot_pay_a_month_either(pool: PgPool) {
     assert_eq!((status, answer["error"]["message"].as_str()), (StatusCode::FORBIDDEN, Some("beta_pending")));
     assert_eq!(provider.creates.load(Ordering::SeqCst), 0);
     assert_eq!(checkout::Entity::find().count(&app.state.db).await.unwrap(), 0);
+}
+
+/// The trial that asks for a card, as the team turns it on, or off with none,
+/// on a database that takes its access.
+async fn set_card_trial(app: &App, days: Option<i32>) {
+    takes_card_trials(app).await;
+    let limits =
+        json!({ "trial_sessions": 4, "trial_days": 30, "sessions_per_day": null, "card_trial_days": days });
+    let (status, saved) = app.admin(Method::PUT, "/v1/admin/settings/family-limits", Some(limits)).await;
+    assert_eq!((status, &saved["card_trial_days"]), (StatusCode::OK, &json!(days)), "{saved}");
+}
+async fn takes_card_trials(app: &App) {
+    sqlx::raw_sql(super::card_trial::ADMIT_CARD_TRIALS).execute(&app.state.pool).await.unwrap();
+}
+/// A renewal asked for by a page that showed these free days.
+async fn subscribe_with(app: &App, token: &str, trial_days: Option<i32>) -> (StatusCode, Value) {
+    let body = json!({ "accept_recurring": true, "language": "es", "trial_days": trial_days });
+    app.call(Method::POST, "/v1/me/billing/subscribe", Some(token), Some(body)).await
+}
+async fn checkout_of(app: &App, answer: &Value) -> checkout::Model {
+    let id: Uuid = answer["id"].as_str().unwrap().parse().unwrap();
+    checkout::Entity::find_by_id(id).one(&app.state.db).await.unwrap().unwrap()
+}
+/// The family leaves its card with the provider, which says when it charges.
+async fn authorize(
+    app: &App,
+    provider: &Provider,
+    row: &checkout::Model,
+    next: Option<time::OffsetDateTime>,
+) {
+    leaves_card(provider, row, next);
+    billing::reconcile_checkout(&app.state, row.id).await.unwrap();
+}
+/// The same at the provider, before the platform learns of it.
+fn leaves_card(provider: &Provider, row: &checkout::Model, next: Option<time::OffsetDateTime>) {
+    let mut agreements = provider.agreements.lock().unwrap();
+    let agreement = agreements.get_mut(&row.id).unwrap();
+    agreement.status = "authorized".into();
+    agreement.next_payment_date = next;
+}
+/// The platform's own next pass over the checkouts, once they are due again.
+async fn next_pass(app: &App) {
+    sqlx::query("update billing_checkouts set checked_at = now() - interval '16 minutes'")
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    billing::schedule(&app.state).await.unwrap();
+    while jobs::work_once(&app.state).await.unwrap() {}
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_renewal_is_bought_only_with_the_free_days_offered_now(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let (app, provider) = configured(pool);
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    let offered =
+        async || app.call(Method::GET, "/v1/me/billing", Some(&token), None).await.1["trial_days"].clone();
+    let free_days = |row: &checkout::Model| {
+        provider.agreements.lock().unwrap()[&row.id].auto_recurring.free_trial.clone()
+    };
+
+    // While it is off nobody is offered any, and asking for them buys nothing.
+    assert_eq!(offered().await, Value::Null);
+    assert_eq!(subscribe_with(&app, &token, Some(7)).await.0, StatusCode::CONFLICT);
+    // On, the page must have shown the days there are.
+    set_card_trial(&app, Some(7)).await;
+    assert_eq!(offered().await, 7);
+    for shown in [None, Some(0), Some(14)] {
+        assert_eq!(subscribe_with(&app, &token, shown).await.0, StatusCode::CONFLICT, "{shown:?}");
+    }
+    assert_eq!(provider.creates.load(Ordering::SeqCst), 0);
+    assert_eq!(checkout::Entity::find().count(&app.state.db).await.unwrap(), 0);
+
+    // The provider is asked for them, and the checkout and the consent keep them.
+    let (status, answer) = subscribe_with(&app, &token, Some(7)).await;
+    assert_eq!((status, &answer["trial_days"]), (StatusCode::OK, &json!(7)), "{answer}");
+    let seven = checkout_of(&app, &answer).await;
+    assert_eq!((seven.trial_days, &seven.buyer["trial_days"]), (Some(7), &json!(7)));
+    assert_eq!(free_days(&seven), Some(FreeTrial { frequency: 7, frequency_type: "days".into() }));
+    // Asked again before the card is left: the same one.
+    assert_eq!(subscribe_with(&app, &token, Some(7)).await.1["id"], answer["id"]);
+    assert_eq!(provider.creates.load(Ordering::SeqCst), 1);
+
+    // The team changes them: the one left open is ended and another is made.
+    set_card_trial(&app, Some(14)).await;
+    assert_eq!(subscribe_with(&app, &token, Some(7)).await.0, StatusCode::CONFLICT);
+    let (status, answer) = subscribe_with(&app, &token, Some(14)).await;
+    assert_eq!((status, &answer["trial_days"]), (StatusCode::OK, &json!(14)), "{answer}");
+    assert_eq!(provider.agreements.lock().unwrap()[&seven.id].status, "cancelled");
+    let seven = checkout::Entity::find_by_id(seven.id).one(&app.state.db).await.unwrap().unwrap();
+    assert!(seven.cancelled_at.is_some() && seven.activated_at.is_none());
+
+    // Off again, what is bought charges on the first day, and says so nowhere else.
+    set_card_trial(&app, None).await;
+    let (status, answer) = subscribe_with(&app, &token, None).await;
+    assert_eq!((status, &answer["trial_days"]), (StatusCode::OK, &Value::Null), "{answer}");
+    let plain = checkout_of(&app, &answer).await;
+    assert_eq!((plain.trial_days, free_days(&plain)), (None, None));
+    assert!(plain.buyer.get("trial_days").is_none(), "{}", plain.buyer);
+    assert_eq!(provider.creates.load(Ordering::SeqCst), 3);
+    assert_eq!(subscription::Entity::find().count(&app.state.db).await.unwrap(), 0);
+}
+#[sqlx::test(migrations = false)]
+async fn the_free_days_begin_once_and_the_first_month_follows_them(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let (app, provider) = configured(pool);
+    set_card_trial(&app, Some(7)).await;
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    let row = checkout_of(&app, &subscribe_with(&app, &token, Some(7)).await.1).await;
+    assert_eq!(subscription::Entity::find().count(&app.state.db).await.unwrap(), 0, "no card, no days");
+
+    // However often the provider is asked, one access until the day it charges.
+    let charges = aule_platform::when::now() + time::Duration::days(7) + time::Duration::hours(3);
+    authorize(&app, &provider, &row, Some(charges)).await;
+    let (a, b) = tokio::join!(
+        billing::reconcile_checkout(&app.state, row.id),
+        billing::reconcile_checkout(&app.state, row.id)
+    );
+    a.unwrap();
+    b.unwrap();
+    let periods = subscription::Entity::find().all(&app.state.db).await.unwrap();
+    assert_eq!(periods.len(), 1, "{periods:?}");
+    let free = &periods[0];
+    assert_eq!(
+        (free.plan.as_str(), free.tier_id.as_deref(), free.price_cents),
+        ("card_trial", Some("paid"), Some(5900))
+    );
+    assert_eq!(aule_platform::when::micros(free.ends_at), aule_platform::when::micros(charges));
+    let row = checkout::Entity::find_by_id(row.id).one(&app.state.db).await.unwrap().unwrap();
+    assert_eq!(free.provider_subscription, row.provider_id);
+    assert_eq!(row.activated_at, Some(free.starts_at));
+    let (_, plan) = app.call(Method::GET, "/v1/me/plan", Some(&token), None).await;
+    assert_eq!((&plan["plan"], &plan["renews"]), (&json!("card_trial"), &json!(true)), "{plan}");
+    // They are had once: nothing more is offered, and the renewal says its own.
+    let (_, mine) = app.call(Method::GET, "/v1/me/billing", Some(&token), None).await;
+    assert_eq!((&mine["trial_days"], &mine["subscription"]["trial_days"]), (&Value::Null, &json!(7)));
+    // Asked for again, the one authorized is answered.
+    assert_eq!(subscribe_with(&app, &token, Some(7)).await.1["id"], json!(row.id));
+
+    // The first charge pays the month after them, not one on top.
+    billing::apply_payment(&app.state, &row, approved(&row, 700)).await.unwrap();
+    let month = subscription::Entity::find()
+        .all(&app.state.db)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|period| period.plan == "paid")
+        .unwrap();
+    assert_eq!(month.starts_at, free.ends_at);
+    assert_eq!(month.ends_at, aule_platform::when::add_months(free.ends_at, 1).unwrap());
+
+    // A date that is not the one the family was told does not shorten its days.
+    for (email, next) in [
+        ("late@example.org", None),
+        ("early@example.org", Some(aule_platform::when::now() + time::Duration::days(1))),
+    ] {
+        let token = app.sign_in(email, "Other").await;
+        let row = checkout_of(&app, &subscribe_with(&app, &token, Some(7)).await.1).await;
+        authorize(&app, &provider, &row, next).await;
+        let row = checkout::Entity::find_by_id(row.id).one(&app.state.db).await.unwrap().unwrap();
+        let free = subscription::Entity::find()
+            .all(&app.state.db)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|period| period.provider_subscription == row.provider_id)
+            .unwrap();
+        assert_eq!(free.ends_at - free.starts_at, time::Duration::days(7), "{email}");
+    }
+}
+#[sqlx::test(migrations = false)]
+async fn an_agreement_without_its_free_days_is_ended_before_anybody_is_sent_to_it(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let (app, provider) = configured(pool);
+    set_card_trial(&app, Some(7)).await;
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    provider.forgets_free_days.store(true, Ordering::SeqCst);
+    let (status, answer) = subscribe_with(&app, &token, Some(7)).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{answer}");
+    let row = checkout::Entity::find().one(&app.state.db).await.unwrap().unwrap();
+    assert!(row.cancelled_at.is_some());
+    assert_eq!(provider.agreements.lock().unwrap()[&row.id].status, "cancelled");
+
+    // The next try starts clean. One whose answer was lost is found with its days.
+    provider.forgets_free_days.store(false, Ordering::SeqCst);
+    provider.lose_create.store(true, Ordering::SeqCst);
+    assert_eq!(subscribe_with(&app, &token, Some(7)).await.0, StatusCode::SERVICE_UNAVAILABLE);
+    let (status, answer) = subscribe_with(&app, &token, Some(7)).await;
+    assert_eq!((status, &answer["status"]), (StatusCode::OK, &json!("pending")), "{answer}");
+    assert_eq!(provider.creates.load(Ordering::SeqCst), 2);
+
+    // Shown and then changed at the provider, it is never taken as authorized.
+    let row = checkout_of(&app, &answer).await;
+    {
+        let mut agreements = provider.agreements.lock().unwrap();
+        let agreement = agreements.get_mut(&row.id).unwrap();
+        agreement.auto_recurring.free_trial = None;
+        agreement.status = "authorized".into();
+    }
+    assert!(billing::reconcile_checkout(&app.state, row.id).await.is_err());
+    assert_eq!(subscription::Entity::find().count(&app.state.db).await.unwrap(), 0);
+}
+#[sqlx::test(migrations = false)]
+async fn cancelled_during_its_free_days_a_renewal_keeps_them_and_what_it_charges_is_given_back(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let (app, provider) = configured(pool);
+    set_card_trial(&app, Some(7)).await;
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    let row = checkout_of(&app, &subscribe_with(&app, &token, Some(7)).await.1).await;
+    authorize(&app, &provider, &row, None).await;
+    let cancel = app.call(Method::POST, "/v1/me/billing/cancel", Some(&token), Some(json!({}))).await;
+    assert_eq!(cancel.0, StatusCode::OK, "{}", cancel.1);
+    let (_, plan) = app.call(Method::GET, "/v1/me/plan", Some(&token), None).await;
+    assert_eq!((&plan["plan"], &plan["renews"]), (&json!("card_trial"), &json!(false)), "{plan}");
+
+    // Charged anyway: kept as the provider has it, giving nothing, and asked back.
+    let told = async |words: &str| {
+        while jobs::work_once(&app.state).await.unwrap() {}
+        app.mail.sent.lock().unwrap().iter().filter(|(_, subject, _)| subject.contains(words)).count()
+    };
+    let charge = async || payment::Entity::find_by_id("701").one(&app.state.db).await.unwrap().unwrap();
+    provider.refund_waits.store(true, Ordering::SeqCst);
+    provider.pay(approved(&row, 701));
+    billing::reconcile_checkout(&app.state, row.id).await.unwrap();
+    let kept = charge().await;
+    assert_eq!((kept.status.as_str(), kept.access_id), ("approved", None), "not given back until it is");
+    assert_eq!(provider.refunds.load(Ordering::SeqCst), 1);
+    assert_eq!((told("Pago confirmado").await, told("Pago reembolsado").await), (0, 0));
+
+    // The reconciliation finds it given back, and asks for it no more.
+    provider.gave_back(701);
+    for _ in 0..2 {
+        billing::reconcile_checkout(&app.state, row.id).await.unwrap();
+    }
+    assert_eq!(charge().await.status, "refunded");
+    assert_eq!(provider.refunds.load(Ordering::SeqCst), 1);
+    assert_eq!((told("Pago confirmado").await, told("Pago reembolsado").await), (0, 1));
+    // The free days are still the family's, and it has no others.
+    let periods = subscription::Entity::find().all(&app.state.db).await.unwrap();
+    assert_eq!(periods.iter().map(|period| period.plan.as_str()).collect::<Vec<_>>(), ["card_trial"]);
+    assert_eq!(subscribe_with(&app, &token, Some(7)).await.0, StatusCode::CONFLICT);
+    assert_eq!(subscribe_with(&app, &token, None).await.0, StatusCode::OK);
+}
+
+async fn month_with(app: &App, token: &str, trial_days: Option<i32>) -> (StatusCode, Value) {
+    let body = json!({ "accept_month": true, "language": "es", "trial_days": trial_days });
+    app.call(Method::POST, "/v1/me/billing/month", Some(token), Some(body)).await
+}
+async fn ask_refund(app: &App, token: &str) -> (StatusCode, Value) {
+    app.call(Method::POST, "/v1/me/billing/refund", Some(token), Some(json!({}))).await
+}
+async fn billing_of(app: &App, token: &str) -> Value {
+    app.call(Method::GET, "/v1/me/billing", Some(token), None).await.1
+}
+/// The plans of the accesses there are, the ones a checkout's family has.
+async fn accesses(app: &App, row: &checkout::Model) -> Vec<String> {
+    let mut all = subscription::Entity::find().all(&app.state.db).await.unwrap();
+    all.retain(|access| Some(access.family_id) == row.family_id);
+    all.sort_by_key(|access| access.starts_at);
+    all.into_iter().map(|access| access.plan).collect()
+}
+/// What was mailed to an address under a subject, once the work due is done.
+async fn mailed(app: &App, to: &str, words: &str) -> Vec<String> {
+    while jobs::work_once(&app.state).await.unwrap() {}
+    let sent = app.mail.sent.lock().unwrap();
+    let told = sent.iter().filter(|(address, subject, _)| address == to && subject.contains(words));
+    told.map(|(_, _, body)| body.clone()).collect()
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_cards_own_check_gives_nothing_and_does_not_hide_the_first_charge(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let (app, provider) = configured(pool);
+    set_card_trial(&app, Some(7)).await;
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    let row = checkout_of(&app, &subscribe_with(&app, &token, Some(7)).await.1).await;
+    authorize(&app, &provider, &row, None).await;
+
+    // The provider tries the card for another amount, before the real charge.
+    provider.pay(Payment { transaction_amount: 1.0, ..approved(&row, 710) });
+    provider.pay(approved(&row, 711));
+    for _ in 0..2 {
+        assert!(billing::reconcile_checkout(&app.state, row.id).await.is_err(), "it is still said");
+    }
+    assert_eq!(accesses(&app, &row).await, ["card_trial", "paid"]);
+    assert!(payment::Entity::find_by_id("710").one(&app.state.db).await.unwrap().is_none());
+    let charged = payment::Entity::find_by_id("711").one(&app.state.db).await.unwrap().unwrap();
+    assert_eq!((charged.status.as_str(), charged.access_id.is_some()), ("approved", true));
+}
+#[sqlx::test(migrations = false)]
+async fn a_creation_the_provider_refuses_leaves_the_family_free_to_try_again(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let (app, provider) = configured(pool);
+    set_card_trial(&app, Some(7)).await;
+    let only = async || checkout::Entity::find().one(&app.state.db).await.unwrap().unwrap();
+
+    // It failed: the agreement may be there, so another is never made.
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    *provider.refuses_create.lock().unwrap() = Some(500);
+    assert_eq!(subscribe_with(&app, &token, Some(7)).await.0, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!((only().await.status.as_str(), only().await.cancelled_at), ("creating", None));
+    *provider.refuses_create.lock().unwrap() = None;
+    assert_eq!(subscribe_with(&app, &token, Some(7)).await.0, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(provider.creates.load(Ordering::SeqCst), 0);
+    checkout::Entity::delete_many().exec(&app.state.db).await.unwrap();
+
+    // It refused: nothing was made, and the next try starts clean.
+    *provider.refuses_create.lock().unwrap() = Some(400);
+    assert_eq!(subscribe_with(&app, &token, Some(7)).await.0, StatusCode::SERVICE_UNAVAILABLE);
+    let refused = only().await;
+    assert!(refused.cancelled_at.is_some() && refused.active_family_id.is_none(), "{refused:?}");
+    *provider.refuses_create.lock().unwrap() = None;
+    let (status, answer) = subscribe_with(&app, &token, Some(7)).await;
+    assert_eq!((status, &answer["status"]), (StatusCode::OK, &json!("pending")), "{answer}");
+    assert_ne!(answer["id"], json!(refused.id));
+}
+#[sqlx::test(migrations = false)]
+async fn a_month_is_given_back_in_its_days_and_only_once(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let (app, provider) = configured(pool);
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    // Bought while it is off, a month has no days to give it back in.
+    let old = app.sign_in("before@example.org", "Before").await;
+    let before = pay_a_month(&app, &old).await;
+    provider.pay(approved(&before, 719));
+    billing::reconcile_checkout(&app.state, before.id).await.unwrap();
+    set_card_trial(&app, Some(7)).await;
+    assert_eq!(billing_of(&app, &old).await["refund_until"], Value::Null);
+    assert_eq!(ask_refund(&app, &old).await.0, StatusCode::CONFLICT);
+
+    // The page must have shown the days, and the checkout and the consent keep them.
+    assert_eq!(month_with(&app, &token, None).await.0, StatusCode::CONFLICT);
+    let (status, answer) = month_with(&app, &token, Some(7)).await;
+    assert_eq!((status, &answer["trial_days"]), (StatusCode::OK, &json!(7)), "{answer}");
+    let row = checkout_of(&app, &answer).await;
+    assert_eq!((row.trial_days, &row.buyer["trial_days"]), (Some(7), &json!(7)));
+    assert_eq!(
+        month_with(&app, &token, Some(7)).await.1["id"],
+        answer["id"],
+        "the same one, still to be paid"
+    );
+    assert_eq!(ask_refund(&app, &token).await.0, StatusCode::CONFLICT, "nothing was paid");
+
+    let paid = approved(&row, 720);
+    let until = paid.date_approved.unwrap() + time::Duration::days(7);
+    provider.pay(paid);
+    billing::reconcile_checkout(&app.state, row.id).await.unwrap();
+    let mine = billing_of(&app, &token).await;
+    assert_eq!(
+        aule_platform::when::parse(mine["refund_until"].as_str().unwrap()).map(aule_platform::when::micros),
+        Some(aule_platform::when::micros(until))
+    );
+    assert_eq!((&mine["refund_pending"], &mine["trial_days"]), (&json!(false), &Value::Null));
+    assert_eq!(accesses(&app, &row).await, ["paid"]);
+
+    // Given back whole, the month goes with it. Asked again, there is nothing.
+    let (status, answer) = ask_refund(&app, &token).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!((&answer["refund_until"], &answer["refund_pending"]), (&Value::Null, &json!(false)));
+    assert_eq!(answer["payments"][0]["status"], "refunded");
+    assert!(accesses(&app, &row).await.is_empty());
+    assert_eq!(ask_refund(&app, &token).await.0, StatusCode::CONFLICT);
+    billing::reconcile_checkout(&app.state, row.id).await.unwrap();
+    assert_eq!(provider.refunds.load(Ordering::SeqCst), 1);
+    let told = mailed(&app, "buyer@example.org", "Pago reembolsado").await;
+    assert_eq!(told.len(), 1);
+    assert!(told[0].contains("S/ 59.00") && told[0].contains("ya no está activo"), "{}", told[0]);
+    assert!(!told[0].contains("antes de que termine"), "{}", told[0]);
+    // Its money back, the family had its free days: it is not offered others.
+    assert_eq!(billing_of(&app, &token).await["trial_days"], Value::Null);
+    assert_eq!(subscribe_with(&app, &token, Some(7)).await.0, StatusCode::CONFLICT);
+    assert_eq!(month_with(&app, &token, Some(7)).await.0, StatusCode::CONFLICT);
+
+    // Its days over, the month stays and so does the money.
+    let late = app.sign_in("late@example.org", "Late").await;
+    let row = checkout_of(&app, &month_with(&app, &late, Some(7)).await.1).await;
+    let long_ago = aule_platform::when::now() - time::Duration::days(8);
+    provider.pay(Payment { date_approved: Some(long_ago), ..approved(&row, 721) });
+    billing::reconcile_checkout(&app.state, row.id).await.unwrap();
+    assert_eq!(billing_of(&app, &late).await["refund_until"], Value::Null);
+    assert_eq!(ask_refund(&app, &late).await.0, StatusCode::CONFLICT);
+    assert_eq!(accesses(&app, &row).await, ["paid"]);
+    assert_eq!(provider.refunds.load(Ordering::SeqCst), 1);
+}
+#[sqlx::test(migrations = false)]
+async fn a_refund_asked_for_in_time_is_honoured_although_the_provider_fails(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let (app, provider) = configured(pool);
+    set_card_trial(&app, Some(7)).await;
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    let row = checkout_of(&app, &month_with(&app, &token, Some(7)).await.1).await;
+    provider.pay(approved(&row, 730));
+    billing::reconcile_checkout(&app.state, row.id).await.unwrap();
+    let asked_at =
+        async || checkout::Entity::find_by_id(row.id).one(&app.state.db).await.unwrap().unwrap().cancelled_at;
+
+    // No balance to give it back from: the family is told it is on its way.
+    provider.refund_down.store(true, Ordering::SeqCst);
+    for _ in 0..2 {
+        let (status, answer) = ask_refund(&app, &token).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!((&answer["refund_pending"], &answer["refund_until"]), (&json!(true), &Value::Null));
+    }
+    let first = asked_at().await;
+    assert!(first.is_some());
+
+    // Its days pass, and the provider goes on failing: it is still owed.
+    provider.payments.lock().unwrap().get_mut(&730).unwrap().date_approved =
+        Some(aule_platform::when::now() - time::Duration::days(8));
+    assert!(billing::reconcile_checkout(&app.state, row.id).await.is_err());
+    assert_eq!(ask_refund(&app, &token).await.1["refund_pending"], true);
+
+    // It takes it, and has not given it back yet: still not said to be.
+    // It is the platform's own schedule that asks, with nobody's page open.
+    provider.refund_down.store(false, Ordering::SeqCst);
+    provider.refund_waits.store(true, Ordering::SeqCst);
+    let tries = provider.refunds.load(Ordering::SeqCst);
+    next_pass(&app).await;
+    assert!(mailed(&app, "buyer@example.org", "Pago reembolsado").await.is_empty());
+    assert_eq!(provider.refunds.load(Ordering::SeqCst), tries + 1);
+    assert_eq!(billing_of(&app, &token).await["refund_pending"], true);
+
+    provider.gave_back(730);
+    billing::reconcile_checkout(&app.state, row.id).await.unwrap();
+    let mine = billing_of(&app, &token).await;
+    assert_eq!(
+        (&mine["refund_pending"], &mine["payments"][0]["status"]),
+        (&json!(false), &json!("refunded"))
+    );
+    assert!(accesses(&app, &row).await.is_empty());
+    assert_eq!(asked_at().await, first, "when it was asked for does not move");
+    assert_eq!(mailed(&app, "buyer@example.org", "Pago reembolsado").await.len(), 1);
+}
+#[sqlx::test(migrations = false)]
+async fn a_family_that_pays_a_month_is_left_with_no_card_to_leave(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let (app, provider) = configured(pool);
+    set_card_trial(&app, Some(7)).await;
+    let now_in = async |row: &checkout::Model| {
+        checkout::Entity::find_by_id(row.id).one(&app.state.db).await.unwrap().unwrap()
+    };
+    let at_provider = |row: &checkout::Model| provider.agreements.lock().unwrap()[&row.id].status.clone();
+
+    // The renewal it opened and did not finish is ended before the month is
+    // handed over; if it cannot be, no month is either.
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    let open = checkout_of(&app, &subscribe_with(&app, &token, Some(7)).await.1).await;
+    provider.cancel_down.store(true, Ordering::SeqCst);
+    assert_eq!(month_with(&app, &token, Some(7)).await.0, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(checkout::Entity::find().count(&app.state.db).await.unwrap(), 1);
+    provider.cancel_down.store(false, Ordering::SeqCst);
+    assert_eq!(month_with(&app, &token, Some(7)).await.0, StatusCode::OK);
+    assert_eq!(at_provider(&open), "cancelled");
+    assert!(now_in(&open).await.cancelled_at.is_some());
+
+    // One it finished a moment ago is its renewal, although no notice came yet.
+    let token = app.sign_in("quick@example.org", "Quick").await;
+    let left = checkout_of(&app, &subscribe_with(&app, &token, Some(7)).await.1).await;
+    provider.agreements.lock().unwrap().get_mut(&left.id).unwrap().status = "authorized".into();
+    assert_eq!(month_with(&app, &token, Some(7)).await.0, StatusCode::CONFLICT);
+    assert_eq!(
+        (at_provider(&left).as_str(), now_in(&left).await.status.as_str()),
+        ("authorized", "authorized")
+    );
+    assert_eq!(accesses(&app, &left).await, ["card_trial"]);
+
+    // The month's page was opened first, and is paid with the renewal open.
+    let token = app.sign_in("back@example.org", "Back").await;
+    let month = checkout_of(&app, &month_with(&app, &token, Some(7)).await.1).await;
+    let open = checkout_of(&app, &subscribe_with(&app, &token, Some(7)).await.1).await;
+    provider.pay(approved(&month, 740));
+    billing::reconcile_checkout(&app.state, month.id).await.unwrap();
+    assert_eq!(at_provider(&open), "cancelled");
+    assert!(now_in(&open).await.cancelled_at.is_some());
+    assert_eq!(accesses(&app, &month).await, ["paid"]);
+
+    // While it is off nothing of this changes: both may be open, as before.
+    set_card_trial(&app, None).await;
+    let token = app.sign_in("plain@example.org", "Plain").await;
+    let open = checkout_of(&app, &subscribe_with(&app, &token, None).await.1).await;
+    assert_eq!(month_with(&app, &token, None).await.0, StatusCode::OK);
+    assert_eq!(at_provider(&open), "pending");
+}
+#[sqlx::test(migrations = false)]
+async fn the_first_charge_is_told_once_two_days_before_unless_it_was_cancelled(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let (app, provider) = configured(pool);
+    set_card_trial(&app, Some(7)).await;
+    let ends_in = async |row: &checkout::Model, left: time::Duration| {
+        let mut all = subscription::Entity::find().all(&app.state.db).await.unwrap();
+        all.retain(|access| Some(access.family_id) == row.family_id);
+        let mut update = all.remove(0).into_active_model();
+        update.starts_at = Set(aule_platform::when::now() - time::Duration::days(5));
+        update.ends_at = Set(aule_platform::when::now() + left);
+        update.update(&app.state.db).await.unwrap();
+    };
+    let start = async |email: &str, language: &str| {
+        let token = app.sign_in(email, "Buyer").await;
+        let body = json!({ "accept_recurring": true, "language": language, "trial_days": 7 });
+        let answer = app.call(Method::POST, "/v1/me/billing/subscribe", Some(&token), Some(body)).await.1;
+        let row = checkout_of(&app, &answer).await;
+        authorize(&app, &provider, &row, None).await;
+        (token, row)
+    };
+    let cancel = async |token: &str| {
+        let answer = app.call(Method::POST, "/v1/me/billing/cancel", Some(token), Some(json!({}))).await;
+        assert_eq!(answer.0, StatusCode::OK, "{}", answer.1);
+    };
+
+    let (_, row) = start("buyer@example.org", "es").await;
+    billing::schedule(&app.state).await.unwrap();
+    assert!(mailed(&app, "buyer@example.org", "primer cobro").await.is_empty(), "it is far");
+    ends_in(&row, time::Duration::hours(47)).await;
+    for _ in 0..2 {
+        billing::schedule(&app.state).await.unwrap();
+        let told = mailed(&app, "buyer@example.org", "Tu primer cobro es el").await;
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0].matches("S/ 59.00").count(), 2, "{}", told[0]);
+        assert!(told[0].contains("cada mes") && told[0].contains("no pagas nada"), "{}", told[0]);
+        assert!(told[0].ends_with("https://page.example.org/?page=billing"), "{}", told[0]);
+    }
+
+    let (_, row) = start("english@example.org", "en").await;
+    ends_in(&row, time::Duration::hours(30)).await;
+    billing::schedule(&app.state).await.unwrap();
+    let told = mailed(&app, "english@example.org", "Your first charge is on").await;
+    assert_eq!(told.len(), 1);
+    assert!(told[0].contains("S/ 59.00 every month"), "{}", told[0]);
+
+    // Cancelled before it is due, or after it was queued: nobody is told.
+    let (token, row) = start("early@example.org", "es").await;
+    ends_in(&row, time::Duration::hours(30)).await;
+    cancel(&token).await;
+    billing::schedule(&app.state).await.unwrap();
+    let (token, row) = start("queued@example.org", "es").await;
+    ends_in(&row, time::Duration::hours(30)).await;
+    billing::schedule(&app.state).await.unwrap();
+    assert_eq!(
+        app.count("select count(*) from jobs where kind = 'card_trial_reminder' and done_at is null").await,
+        1
+    );
+    cancel(&token).await;
+    for email in ["early@example.org", "queued@example.org"] {
+        assert!(mailed(&app, email, "primer cobro").await.is_empty(), "{email}");
+    }
+}
+#[sqlx::test(migrations = false)]
+async fn a_charge_that_fails_gives_no_month_and_says_how_to_pay(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let (app, provider) = configured(pool);
+    set_card_trial(&app, Some(7)).await;
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    let row = checkout_of(&app, &subscribe_with(&app, &token, Some(7)).await.1).await;
+    authorize(&app, &provider, &row, None).await;
+    let failed = Payment { status: "rejected".into(), date_approved: None, ..approved(&row, 750) };
+    provider.pay(failed.clone());
+    billing::reconcile_checkout(&app.state, row.id).await.unwrap();
+    assert_eq!(accesses(&app, &row).await, ["card_trial"]);
+    let told = mailed(&app, "buyer@example.org", "Pago rechazado").await;
+    assert_eq!(told.len(), 1);
+    for words in [
+        "No pudimos cobrar tu plan de Aule: S/ 59.00",
+        "las sesiones se detienen hasta que se complete el pago",
+        "Mercado Pago puede volver a intentarlo",
+        "https://page.example.org/?page=billing",
+    ] {
+        assert!(told[0].contains(words), "{words}: {}", told[0]);
+    }
+
+    // Tried again and paid, the month comes after the free days.
+    provider.pay(approved(&row, 750));
+    billing::reconcile_checkout(&app.state, row.id).await.unwrap();
+    assert_eq!(accesses(&app, &row).await, ["card_trial", "paid"]);
+}
+#[sqlx::test(migrations = false)]
+async fn only_the_team_tries_free_days_and_tiers_nobody_is_offered(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let (app, provider) = configured(pool);
+    for (id, tier) in [
+        ("trying", json!({ "name": "Trying", "price_cents": 500, "active": false })),
+        ("gift", json!({ "name": "Gift", "price_cents": 0 })),
+    ] {
+        let saved = app.admin(Method::PUT, &format!("/v1/admin/tiers/{id}"), Some(tier)).await;
+        assert_eq!(saved.0, StatusCode::OK, "{}", saved.1);
+    }
+    let buy = |token: &str, what: &str, tier: &str, days: Option<i32>| {
+        let accept = if what == "month" { "accept_month" } else { "accept_recurring" };
+        let body = json!({ accept: true, "tier_id": tier, "trial_days": days });
+        let (path, token) = (format!("/v1/me/billing/{what}"), token.to_string());
+        let app = &app;
+        async move { app.call(Method::POST, &path, Some(&token), Some(body)).await }
+    };
+
+    let family = app.sign_in("buyer@example.org", "Buyer").await;
+    for what in ["subscribe", "month"] {
+        assert_eq!(buy(&family, what, "trying", None).await.0, StatusCode::BAD_REQUEST, "{what}");
+        assert_eq!(buy(&family, what, "paid", Some(3)).await.0, StatusCode::CONFLICT, "{what}");
+    }
+    let team = app.sign_in("team@example.org", "Team").await;
+    // Not before the database can keep the days: the card would be charged without them.
+    assert_eq!(buy(&team, "subscribe", "trying", Some(1)).await.0, StatusCode::CONFLICT);
+    assert!(provider.agreements.lock().unwrap().is_empty());
+    takes_card_trials(&app).await;
+    for (tier, days, refused) in [
+        ("trying", Some(0), StatusCode::CONFLICT),
+        ("trying", Some(31), StatusCode::CONFLICT),
+        ("gift", Some(3), StatusCode::BAD_REQUEST),
+    ] {
+        assert_eq!(buy(&team, "subscribe", tier, days).await.0, refused, "{tier} {days:?}");
+    }
+    assert_eq!(checkout::Entity::find().count(&app.state.db).await.unwrap(), 0);
+
+    // With the trial off, a card of the team's; and again, as often as needed.
+    for days in [1, 30] {
+        let (status, answer) = buy(&team, "subscribe", "trying", Some(days)).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!((&answer["amount_cents"], &answer["trial_days"]), (&json!(500), &json!(days)));
+        let row = checkout_of(&app, &answer).await;
+        authorize(&app, &provider, &row, None).await;
+        assert_eq!(accesses(&app, &row).await.last().map(String::as_str), Some("card_trial"));
+        let cancel = app.call(Method::POST, "/v1/me/billing/cancel", Some(&team), Some(json!({}))).await;
+        assert_eq!(cancel.0, StatusCode::OK, "{}", cancel.1);
+    }
+    let (status, answer) = buy(&team, "month", "trying", Some(2)).await;
+    assert_eq!((status, &answer["trial_days"]), (StatusCode::OK, &json!(2)), "{answer}");
+}
+#[sqlx::test(migrations = false)]
+async fn the_store_is_told_the_days_a_card_has_before_it_is_charged(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let (app, _) = configured(pool);
+    set_card_trial(&app, Some(7)).await;
+    let (_, catalog) = app.call(Method::GET, "/v1/store/catalog", Some(STORE), None).await;
+    assert_eq!(catalog["trial"], json!({ "sessions": 4, "days": 30, "card_days": 7 }));
+}
+#[sqlx::test(migrations = false)]
+async fn free_days_the_database_refused_are_written_on_the_next_pass_and_once(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let (app, provider) = configured(pool);
+    set_card_trial(&app, Some(7)).await;
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    let row = checkout_of(&app, &subscribe_with(&app, &token, Some(7)).await.1).await;
+    let kept = async || checkout::Entity::find_by_id(row.id).one(&app.state.db).await.unwrap().unwrap();
+
+    // The check as migration 0019 left it: the card is left, and the row refused.
+    sqlx::raw_sql(
+        "alter table subscriptions drop constraint subscriptions_plan_check,
+             add constraint subscriptions_plan_check check (plan in ('paid', 'granted'))",
+    )
+    .execute(&app.state.pool)
+    .await
+    .unwrap();
+    leaves_card(&provider, &row, None);
+    assert!(billing::reconcile_checkout(&app.state, row.id).await.is_err());
+    next_pass(&app).await;
+    assert_eq!((kept().await.status.as_str(), kept().await.activated_at), ("pending", None), "not done");
+    assert!(accesses(&app, &row).await.is_empty());
+
+    takes_card_trials(&app).await;
+    for _ in 0..2 {
+        next_pass(&app).await;
+        assert_eq!(accesses(&app, &row).await, ["card_trial"]);
+    }
+    assert_eq!(kept().await.status, "authorized");
+    assert!(kept().await.activated_at.is_some());
+}
+#[sqlx::test(migrations = false)]
+async fn a_card_learned_of_late_is_charged_the_day_the_provider_says(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let (app, provider) = configured(pool);
+    set_card_trial(&app, Some(7)).await;
+    let now = aule_platform::when::now();
+    let ends = async |email: &str, bought: time::Duration, next: time::OffsetDateTime| {
+        let token = app.sign_in(email, "Buyer").await;
+        let row = checkout_of(&app, &subscribe_with(&app, &token, Some(7)).await.1).await;
+        let mut update = row.into_active_model();
+        update.created_at = Set(now - bought);
+        let row = update.update(&app.state.db).await.unwrap();
+        authorize(&app, &provider, &row, Some(next)).await;
+        let mut all = subscription::Entity::find().all(&app.state.db).await.unwrap();
+        all.retain(|access| Some(access.family_id) == row.family_id);
+        assert_eq!(all.len(), 1);
+        all.remove(0).ends_at
+    };
+
+    // It left its card six days ago, and nobody told the platform until now.
+    let charged = now + time::Duration::hours(26);
+    let late = ends("late@example.org", time::Duration::days(6), charged).await;
+    assert_eq!(aule_platform::when::micros(late), aule_platform::when::micros(charged));
+    billing::schedule(&app.state).await.unwrap();
+    let local = time::UtcOffset::from_whole_seconds(app.state.config.timezone_offset_minutes * 60).unwrap();
+    let day = format!("Tu primer cobro es el {} de", charged.to_offset(local).day());
+    assert_eq!(mailed(&app, "late@example.org", &day).await.len(), 1);
+
+    // Sooner than its days allow, or a month on, it is not the day it was told.
+    for (email, bought, next) in [
+        ("sooner@example.org", 3, now + time::Duration::days(2)),
+        ("month@example.org", 6, now + time::Duration::days(31)),
+    ] {
+        let kept = ends(email, time::Duration::days(bought), next).await;
+        assert!(
+            (kept - (now + time::Duration::days(7))).abs() < time::Duration::minutes(5),
+            "{email}: {kept}"
+        );
+    }
+}
+#[sqlx::test(migrations = false)]
+async fn a_payment_given_back_without_its_date_gives_no_second_trial(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let (app, provider) = configured(pool);
+    set_card_trial(&app, Some(7)).await;
+    let token = app.sign_in("buyer@example.org", "Buyer").await;
+    let row = checkout_of(&app, &month_with(&app, &token, Some(7)).await.1).await;
+    provider.pay(approved(&row, 760));
+    billing::reconcile_checkout(&app.state, row.id).await.unwrap();
+    let kept = async || payment::Entity::find_by_id("760").one(&app.state.db).await.unwrap().unwrap();
+    let paid_at = kept().await.approved_at;
+    assert!(paid_at.is_some());
+
+    provider.gave_back(760);
+    provider.payments.lock().unwrap().get_mut(&760).unwrap().date_approved = None;
+    billing::reconcile_checkout(&app.state, row.id).await.unwrap();
+    assert_eq!((kept().await.status.as_str(), kept().await.approved_at), ("refunded", paid_at));
+    assert!(accesses(&app, &row).await.is_empty());
+    assert_eq!(billing_of(&app, &token).await["trial_days"], Value::Null);
+    assert_eq!(subscribe_with(&app, &token, Some(7)).await.0, StatusCode::CONFLICT);
 }

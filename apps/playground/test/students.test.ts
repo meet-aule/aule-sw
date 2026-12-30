@@ -30,6 +30,8 @@ const seen: { method: string; path: string; auth: string | undefined; body: unkn
 let keepsSubjects = true;
 let memoryConsent = true;
 let memories: unknown[] | null = [];
+// Whether the platform says that Liam's diagnosis is still to be finished, and what.
+let freeDiagnosis: boolean | undefined;
 // Whether the platform has methods a student's school may teach with (AUL-19), and what it sends of them.
 let keepsMethods = false;
 const METHODS = [
@@ -117,6 +119,7 @@ const platform = createServer(async (request, response) => {
     return answer(200, {
       child: liam(), consent: { voice: true, memory: memoryConsent, transcripts: false }, relationship: "GRMTH",
       first_session: { status: "in_progress" },
+      ...(freeDiagnosis === undefined ? {} : { free_diagnosis: freeDiagnosis }),
     });
   }
   if (path === `/v1/children/${LIAM}` && method === "PUT") return answer(200, liam());
@@ -138,6 +141,7 @@ const platform = createServer(async (request, response) => {
         { skill_id: "a", name: "Sumar hasta 20", reason: "review_due" },
         { skill_id: "c", name: "Restar hasta 10", reason: "in_progress" },
       ],
+      reinforce: toReinforce,
     });
   }
   if (path === `/v1/children/${LIAM}/memories?limit=20`) {
@@ -198,6 +202,8 @@ const LATEST = [
 
 let base = "";
 let server: ReturnType<typeof createPlayground>;
+// What the platform says to reinforce: nothing, as from one that does not say it, unless a test sets it.
+let toReinforce: unknown;
 
 before(async () => {
   await new Promise<void>((resolve) => platform.listen(0, "127.0.0.1", resolve));
@@ -336,6 +342,21 @@ test("the account lists each student as the family set them up, and the subjects
   assert.ok(!JSON.stringify(body).includes("from the team"));
   assert.ok(!JSON.stringify(body).includes("2016"));
   assert.ok(seen.slice(1).every((call) => call.auth === `Bearer ${TOKEN}`), "every call is the guardian's own");
+});
+
+test("the account says whether each student's diagnosis is still to be finished, both answers kept, and nothing of one that cannot be read", async () => {
+  const students = async () => (await (await fetch(`${base}/api/account`, { headers: { Cookie: COOKIE } })).json()).students;
+  try {
+    for (const answer of [true, false]) {
+      freeDiagnosis = answer;
+      const [liam, sofia] = await students();
+      assert.equal(liam.freeDiagnosis, answer);
+      assert.ok(!("freeDiagnosis" in sofia), "her profile could not be read");
+    }
+  } finally {
+    freeDiagnosis = undefined;
+  }
+  assert.ok(!("freeDiagnosis" in (await students())[0]), "a platform that does not say it adds nothing");
 });
 
 test("a card follows a consented conversation, independently of profile interests, without sending memory text", async () => {
@@ -643,7 +664,7 @@ test("what is kept about a student is short enough to read, and one memory can b
   assert.deepEqual(await known.json(), {
     mastered: 1,
     practising: 1,
-    practice: { revisit: ["Sumar hasta 20"], ongoing: ["Comparar fracciones"] },
+    practice: { reinforce: [], revisit: ["Sumar hasta 20"], ongoing: ["Comparar fracciones"] },
     next: ["Comparar fracciones", "Fracciones equivalentes", "Sumar hasta 20"],
     memories: [{ id: MEMORY, text: "Le gusta el fútbol." }],
     // Each summary says which session it is of, so the family can report it (src/ai-report.ts).
@@ -659,6 +680,16 @@ test("what is kept about a student is short enough to read, and one memory can b
     auth: `Bearer ${TOKEN}`,
     body: null,
   });
+});
+
+test("what to reinforce comes first, once, and in place of what is merely under way", async () => {
+  toReinforce = ["Sumar hasta 20", 7, "  ", " Medir ángulos "];
+  try {
+    const known = await (await post("student/known", { student_id: LIAM, scope: "summaries" })).json();
+    assert.deepEqual(known.practice, { reinforce: ["Sumar hasta 20", "Medir ángulos"], revisit: [], ongoing: [] });
+  } finally {
+    toReinforce = undefined;
+  }
 });
 
 test("older memories use the guardian's cookie and do not depend on reviews", async () => {

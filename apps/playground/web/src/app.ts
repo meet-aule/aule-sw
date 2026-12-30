@@ -149,7 +149,7 @@ const CHAT_TOPIC = "lk.chat";
 // language: the family's plan has none left now (the platform's reason, in the
 // plan's own words: words/es.js `plan` limit_*), or the sign-in or the session
 // changed meanwhile (`session`).
-const PLAN_LIMITS = ["trial_used", "week_used", "trial_over", "day_used", "free_today_full", "month_hours_used", "beta_pending"];
+const PLAN_LIMITS = ["trial_used", "week_used", "trial_over", "day_used", "free_today_full", "month_hours_used", "beta_pending", "card_needed"];
 const ERRORS: Record<string, string> = {
   not_signed_in: "common.session_closed",
   session_active: "session.session_active",
@@ -1089,6 +1089,7 @@ async function onTranscription(reader: TextReader, participant: { identity: stri
     text = mine ? text + chunk : spaced(text + chunk);
     line.textContent = text;
     if (heldLines.includes(line)) showHeldLines();
+    if (!mine) writeOnce();
     followTranscript();
   }
   if (room !== sourceRoom) return;
@@ -1105,6 +1106,7 @@ async function onTranscription(reader: TextReader, participant: { identity: stri
     const currentStep = boardHistory.steps[boardHistory.steps.length - 1];
     boardHistory.narrate(beforePosed !== currentStep ? currentStep : stepAtStart ?? currentStep, text);
     line.dataset.captioned = "true";
+    writeOnce();
   }
 }
 
@@ -1493,6 +1495,7 @@ function clearCardDrawing() {
     $("board").hidden = true;
   }
   boardShows = null;
+  boardSays = "";
   showStage();
   updateBoardPlayback(false);
 }
@@ -1739,6 +1742,8 @@ async function sendTyped(text: string, who: string) {
 // on the device's panel.
 // What the board shows: a drawing's kind, or null when empty.
 let boardShows: Visual["kind"] | null = null;
+// The words of the exercise drawn on the board now, as plain() leaves them; none with any other drawing.
+let boardSays = "";
 let progressiveBoard: Board | null = null;
 let engineBoard = false;
 const boardFocus = setupBoardFocus($, sessionLanguage);
@@ -1917,6 +1922,23 @@ function showStage() {
   $("stage").dataset.shows = !$("camera-view").hidden ? "camera" : !$("photo-choose").hidden ? "choose" :
     !$("board").hidden ? "drawing" : !$("card").hidden ? "card" : "face";
   if (coaching) showCoach();
+  writeOnce();
+}
+
+/**
+ * A question the board has written is not written again in the conversation (D80): the line that
+ * says it is marked, and only out of sight (the style sheet's), so a screen reader follows the
+ * conversation as before. It is back in its place, with its «Reportar», once the board goes on to
+ * something else, is covered or goes back over an earlier step. While Aule is saying it, its words
+ * so far have to be the board's from the first one on; once finished, all of them: «12» is not
+ * «12 + 8».
+ */
+function writeOnce() {
+  const written = $("stage").dataset.shows === "drawing" && !boardHistory.selected ? boardSays : "";
+  for (const line of $("transcript").querySelectorAll<HTMLElement>('li[data-who="tutor"]')) {
+    const said = written && plain(line.textContent);
+    line.toggleAttribute("data-on-board", said !== "" && (line.dataset.captioned ? said === written : written.startsWith(said)));
+  }
 }
 
 function draw(visual: Visual) {
@@ -1935,6 +1957,7 @@ function paintBoard(visual: Visual, options?: RenderOptions) {
     boardQuestion = null;
   } else prepareBoardQuestion(visual);
   boardShows = visual.kind;
+  boardSays = visual.kind === "exercise" ? plain((visual.lines ?? []).join(" ")) : "";
   if (!boardHistory.selected) drawBoardFrame({ visual, options }, false, drawing);
   showStage();
   // Something new on the board: it comes back big over an approved homework (D59), and open tools
@@ -3722,6 +3745,7 @@ function teardown({ quiet = false } = {}) {
   $("board-drawing").replaceChildren();
   $("board").hidden = true;
   boardShows = null;
+  boardSays = "";
   showStage();
   forgetWords();
   sessionId = null;

@@ -35,7 +35,7 @@ html[data-family] [data-screen="home"] .frame {
   border-radius: 4px var(--radius) var(--radius) 4px;
   background: var(--picked);
   color: var(--ink);
-  font: 400 14px/1.5 var(--sans);
+  font: 400 14px/1.5 var(--serif);
 }
 
 :local(.studentList) {
@@ -89,7 +89,7 @@ html[data-family] [data-screen="home"] .frame {
 }
 :local(.studentRow) h3, :local(.studentRow) small { margin: 0 var(--drawing) 0 0; }
 :local(.studentRow) h3 { font: 600 48px/1.08 var(--hand); color: var(--pen); }
-:local(.studentRow) small { margin-top: 6px; color: var(--pen); font: 500 14px/1.45 var(--sans); }
+:local(.studentRow) small { margin-top: 6px; color: var(--pen); font: 500 14px/1.45 var(--serif); }
 .student-sessions {
   display: grid;
   gap: 6px;
@@ -97,7 +97,7 @@ html[data-family] [data-screen="home"] .frame {
   padding: 0;
   margin: 16px 0 0;
   color: #5f564e;
-  font: 400 14px/1.45 var(--sans);
+  font: 400 14px/1.45 var(--serif);
 }
 :local(.studentRow) h3 + .student-sessions { margin-top: 40px; }
 .student-sessions b { color: var(--ink); font-weight: 500; margin-inline-end: 6px; }
@@ -122,7 +122,7 @@ html[data-family] [data-screen="home"] .frame {
   border-radius: var(--radius);
   background: transparent;
   color: var(--ink);
-  font: 500 14px/1.35 var(--sans);
+  font: 500 14px/1.35 var(--serif);
 }
 .student-actions svg { flex: none; width: 18px; height: 18px; }
 .student-actions .student-go {
@@ -234,7 +234,7 @@ html:is([data-screen^="family-"], [data-screen^="p04"], [data-screen="p10-name"]
   border-radius: 14px;
   background: #fff1db;
   color: var(--ink);
-  font: 600 18px/1.2 var(--sans);
+  font: 600 18px/1.2 var(--serif);
 }
 .family-mic svg {
   width: 28px;
@@ -262,7 +262,7 @@ html:is([data-screen^="family-"], [data-screen^="p04"], [data-screen="p10-name"]
 /* Statistics are an optional disclosure in the guardian's forms. */
 .learning-statistics {
   border-block: 1px solid var(--line);
-  font: 400 14px/1.5 var(--sans);
+  font: 400 14px/1.5 var(--serif);
   color: var(--muted);
 }
 .learning-statistics summary {
@@ -272,7 +272,7 @@ html:is([data-screen^="family-"], [data-screen^="p04"], [data-screen="p10-name"]
   min-height: 52px;
   cursor: pointer;
   list-style: none;
-  font: 550 15px/1.4 var(--sans);
+  font: 550 15px/1.4 var(--serif);
   color: var(--ink);
 }
 .learning-statistics summary::-webkit-details-marker { display: none; }
@@ -412,7 +412,7 @@ html[data-family]:not([data-screen="account"]) #builds { display: none; }
   border-radius: 9px;
   background: #322a23;
   color: var(--surface);
-  font: 500 var(--text-small)/1.3 var(--sans);
+  font: 500 var(--text-small)/1.3 var(--serif);
   box-shadow: 0 3px 10px rgb(56 33 16 / 10%);
 }
 
@@ -495,7 +495,7 @@ html[data-family] .add-row input:placeholder-shown { text-overflow: ellipsis; }
     padding-inline: 12px;
     gap: 12px;
     border-radius: 11px;
-    font: 500 15px/1.3 var(--sans);
+    font: 500 15px/1.3 var(--serif);
   }
   #family-links svg { width: 20px; height: 20px; }
   #family-links :is(a, button) > span:first-of-type {
@@ -524,8 +524,8 @@ html[data-screen="billing"] .frame { width: min(100%, 880px); }
   background: var(--surface);
 }
 :local(.billingNow):not(:has(> :not(:empty):not([hidden]))) { display: none; }
-#billing-balance { white-space: pre-line; font: 500 17px/1.5 var(--sans); }
-:local(.billingNow) .small-help { font: 400 var(--text-body)/1.55 var(--sans); }
+#billing-balance { white-space: pre-line; font: 500 17px/1.5 var(--serif); }
+:local(.billingNow) .small-help { font: 400 var(--text-body)/1.55 var(--serif); }
 /* The offer: what the family gets on one side, how it pays on the other. */
 #billing-offer:not([hidden]) {
   display: grid;
@@ -537,7 +537,7 @@ html[data-screen="billing"] .frame { width: min(100%, 880px); }
 :local(.billingPlan), :local(.billingPay) { display: grid; align-content: start; gap: 20px; min-width: 0; padding: clamp(20px, 4vw, 36px); }
 :local(.billingPay) { border-top: 1px solid var(--line); }
 #billing-plans, #billing-ways { min-width: 0; margin: 0; padding: 0; border: 0; }
-#billing-plans legend, #billing-ways legend { padding: 0 0 12px; font: 600 16px/1.35 var(--sans); }
+#billing-plans legend, #billing-ways legend { padding: 0 0 12px; font: 600 16px/1.35 var(--serif); }
 #billing-options { display: grid; gap: 8px; }
 .billing-card { position: relative; display: grid; min-width: 0; cursor: pointer; }
 /* Opción/Grande 160:1374, as every choice of the family's is: the radio lies over the whole card,
@@ -557,9 +557,9 @@ html[data-screen="billing"] .frame { width: min(100%, 880px); }
 /* On the picked tone the muted words fall under 4.5 to 1: they take the ink. */
 .billing-card input:checked + :local(.billingCardBody) :is(small, .billing-includes) { color: var(--ink); }
 .billing-card input:focus-visible + :local(.billingCardBody) { outline: 3px solid var(--focus); outline-offset: 2px; }
-.billing-name { font: 600 16px/1.35 var(--sans); }
+.billing-name { font: 600 16px/1.35 var(--serif); }
 :local(.billingPrice) b { font: 600 32px/1.1 var(--serif); }
-:local(.billingPrice) small, .billing-includes { color: var(--muted); font: 400 14px/1.4 var(--sans); }
+:local(.billingPrice) small, .billing-includes { color: var(--muted); font: 400 14px/1.4 var(--serif); }
 /* One plan on sale is no choice: its name, its price large and what it includes, with nothing to pick. */
 #billing-plans:has(.billing-card:only-child) legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .billing-card:only-child { cursor: default; }
@@ -573,7 +573,7 @@ html[data-screen="billing"] .frame { width: min(100%, 880px); }
 :local(.billingBenefits) { display: grid; gap: 12px; margin: 0; list-style: none; }
 #billing-panel :local(.billingBenefits) { padding: 0; }
 #billing-plans:has(.billing-card:only-child) + :local(.billingBenefits) { margin-top: -8px; }
-:local(.billingBenefits) li, .billing-card:only-child .billing-includes { position: relative; padding-inline-start: 28px; color: var(--ink); font: 400 var(--text-body)/1.5 var(--sans); }
+:local(.billingBenefits) li, .billing-card:only-child .billing-includes { position: relative; padding-inline-start: 28px; color: var(--ink); font: 400 var(--text-body)/1.5 var(--serif); }
 :local(.billingBenefits) li::before, .billing-card:only-child .billing-includes::before { content: "✓"; position: absolute; inset-inline-start: 0; color: var(--copper); font-weight: 600; }
 /* The two ways to pay, rows of one list: the dot says which. */
 :local(.billingWay) { position: relative; display: flex; gap: 12px; padding: 14px 0; cursor: pointer; }
@@ -581,20 +581,22 @@ html[data-screen="billing"] .frame { width: min(100%, 880px); }
 :local(.billingWay) input { flex: none; width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--ink); cursor: pointer; }
 :local(.billingWay) input:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 :local(.billingWay) span { display: grid; gap: 4px; min-width: 0; }
-:local(.billingWay) strong { font: 600 16px/1.35 var(--sans); }
-:local(.billingWay) small { color: var(--muted); font: 400 14px/1.45 var(--sans); }
-#billing-consent-error { color: var(--danger); font: 500 14px/1.4 var(--sans); }
+:local(.billingWay) strong { font: 600 16px/1.35 var(--serif); }
+:local(.billingWay) small { color: var(--muted); font: 400 14px/1.45 var(--serif); }
+/* What a card's free days cost, before what authorizes it and the button. */
+#billing-trial { font: 400 16px/1.5 var(--serif); }
+#billing-consent-error { color: var(--danger); font: 500 14px/1.4 var(--serif); }
 #billing-consent-error:empty { display: none; }
-#billing-total:not([hidden]) { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding-top: 16px; border-top: 1px solid var(--line); font: 400 16px/1.4 var(--sans); }
+#billing-total:not([hidden]) { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding-top: 16px; border-top: 1px solid var(--line); font: 400 16px/1.4 var(--serif); }
 #billing-total strong { font-weight: 600; }
 #billing-terms { text-align: center; }
 #billing-terms a { color: var(--ink); text-underline-offset: 3px; }
-#billing-cancel { min-height: 44px; }
+#billing-cancel, #billing-refund { min-height: 44px; }
 #billing-devices, #billing-history { margin: 0; list-style: none; }
 #billing-panel :is(#billing-devices, #billing-history) { padding: 0; }
 #billing-panel ul:empty { display: none; }
-#billing-history-title { margin: 12px 0 -8px; font: 600 18px/1.35 var(--sans); }
-#billing-history li { padding: 14px 0; border-bottom: 1px solid var(--line); font: 400 15px/1.45 var(--sans); font-variant-numeric: tabular-nums; }
+#billing-history-title { margin: 12px 0 -8px; font: 600 18px/1.35 var(--serif); }
+#billing-history li { padding: 14px 0; border-bottom: 1px solid var(--line); font: 400 15px/1.45 var(--serif); font-variant-numeric: tabular-nums; }
 @media (min-width: 900px) {
   #billing-offer:not([hidden]) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); }
   :local(.billingPay) { border-top: 0; border-inline-start: 1px solid var(--line); }
@@ -619,7 +621,7 @@ html[data-screen="account"] .frame { max-width: 600px; }
   min-height: 68px;
   padding: 14px var(--inset);
   list-style: none;
-  font: 550 var(--text-body)/1.35 var(--sans);
+  font: 550 var(--text-body)/1.35 var(--serif);
   white-space: normal;
   text-decoration: none;
   cursor: pointer;
@@ -646,7 +648,7 @@ html[data-screen="account"] .frame { max-width: 600px; }
 #account .language summary span:last-child {
   margin-inline-start: auto;
   color: var(--muted);
-  font: 400 var(--text-small)/1.4 var(--sans);
+  font: 400 var(--text-small)/1.4 var(--serif);
 }
 #account .language summary::after { margin-inline-start: 0; }
 #account .language ul {
@@ -659,7 +661,7 @@ html[data-screen="account"] .frame { max-width: 600px; }
 #account-data p {
   padding: 0 var(--inset) 20px;
   color: var(--muted);
-  font: 400 15px/1.5 var(--sans);
+  font: 400 15px/1.5 var(--serif);
 }
 #account-erase summary { color: var(--danger); }
 .erase {
@@ -698,9 +700,9 @@ html[data-screen="account"] .frame { max-width: 600px; }
 }
 .editor-part + .editor-part { border-top: 1px solid var(--line); }
 .editor-part > summary b { display: block; font-weight: 600; }
-.editor-part > summary small { display: block; margin-top: 2px; color: var(--muted); font: 400 var(--text-small)/1.4 var(--sans); }
+.editor-part > summary small { display: block; margin-top: 2px; color: var(--muted); font: 400 var(--text-small)/1.4 var(--serif); }
 .editor-part > .editor-fields { gap: 28px; padding: 8px var(--inset) 24px; }
-.editor-part h3, .editor-part .group > legend { margin: 0; color: var(--ink); font: 600 15px/1.35 var(--sans); }
+.editor-part h3, .editor-part .group > legend { margin: 0; color: var(--ink); font: 600 15px/1.35 var(--serif); }
 .editor-part .group > legend { margin-bottom: 10px; }
 .editor-part .add-row > button:only-child { justify-self: start; }
 
@@ -750,7 +752,7 @@ html[data-screen="account"] .frame { max-width: 600px; }
   padding: 0 14px;
   border: 1.5px solid var(--ink);
   border-radius: var(--radius);
-  font: 400 15px/1.2 var(--sans);
+  font: 400 15px/1.2 var(--serif);
 }
 
 .chip input:checked + span {
@@ -788,13 +790,13 @@ html[data-screen="account"] .frame { max-width: 600px; }
   border: 1.5px solid var(--ink);
   border-radius: var(--radius);
   color: var(--muted);
-  font: 400 13px/1.35 var(--sans);
+  font: 400 13px/1.35 var(--serif);
 }
 
 .tone b {
   display: block;
   color: var(--ink);
-  font: 600 15px/1.3 var(--sans);
+  font: 600 15px/1.3 var(--serif);
 }
 
 /* Picked, as a chip is: the fill, a «✓» after the name, and the description in
@@ -834,7 +836,7 @@ html[data-screen="account"] .frame { max-width: 600px; }
 
 .known h3 {
   margin: 0;
-  font: 600 15px/1.3 var(--sans);
+  font: 600 15px/1.3 var(--serif);
 }
 
 .known ul {
@@ -850,7 +852,7 @@ html[data-screen="account"] .frame { max-width: 600px; }
   gap: 4px 10px;
   padding: 8px 0;
   border-bottom: 1.5px solid var(--line);
-  font: 400 14px/1.4 var(--sans);
+  font: 400 14px/1.4 var(--serif);
 }
 
 .known li details { grid-column: 1 / -1; padding-inline-start: 12px; }
@@ -882,29 +884,29 @@ html[data-screen="account"] .frame { max-width: 600px; }
 
 :local(.reviewList) h3 {
   margin: 0 0 12px;
-  font: 600 18px/1.4 var(--sans);
+  font: 600 18px/1.4 var(--serif);
 }
 
 :local(.reviewList) h4 {
   margin: 16px 0 8px;
-  font: 600 16px/1.4 var(--sans);
+  font: 600 16px/1.4 var(--serif);
 }
 
 :local(.reviewList) p {
   margin: 0;
-  font: 400 16px/1.5 var(--sans);
+  font: 400 16px/1.5 var(--serif);
   white-space: pre-line;
 }
 
 /* The team's experiments (FIGMA.md D75), under the students. */
 .experiments { margin-top: 40px; padding-top: 24px; border-top: 1px solid var(--line); }
 .experiments:has(+ ul) { margin: 0 0 40px; padding: 0 0 40px; border-top: 0; border-bottom: 1px solid var(--line); }
-.experiments h3 { margin: 0; font: 600 20px/1.3 var(--sans); }
-.experiments p { margin: 4px 0 16px; color: var(--muted); font: 400 14px/1.5 var(--sans); }
+.experiments h3 { margin: 0; font: 600 20px/1.3 var(--serif); }
+.experiments p { margin: 4px 0 16px; color: var(--muted); font: 400 14px/1.5 var(--serif); }
 .experiments .field { max-width: 320px; margin-bottom: 24px; }
 .experiments ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
 .experiments li { display: grid; }
-.experiments button { display: grid; align-content: start; gap: 4px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); text-align: start; font: 400 14px/1.5 var(--sans); }
+.experiments button { display: grid; align-content: start; gap: 4px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); text-align: start; font: 400 14px/1.5 var(--serif); }
 .experiments button b { font-size: 16px; }
 .experiments button span { color: var(--muted); }
 .experiments button:disabled { background: var(--picked); cursor: not-allowed; }

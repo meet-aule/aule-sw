@@ -93,23 +93,36 @@ test("only the staff token and the two editable minutes reach primary settings",
   assert.deepEqual(await answer(await post(`${path}/save`, { planned_minutes: 44, extra_minutes: 2 })), [400, { error: "bad_request" }]);
 });
 
-test("only the staff token and the three limits reach the family limits, and a missing one is refused", async () => {
+test("only the staff token and the four limits reach the family limits, and a missing one is refused", async () => {
   const target = "/v1/admin/settings/family-limits";
   const path = "/api/settings/family-limits";
-  const limits = { trial_sessions: null, trial_days: 7, sessions_per_day: 3 };
+  const limits = { trial_sessions: null, trial_days: 7, sessions_per_day: 3, card_trial_days: null };
   const from = platform.heard.length;
   platform.once(`GET ${target}`, { status: 200, body: limits });
   assert.deepEqual(await answer(await get(path)), [200, limits]);
   platform.once(`PUT ${target}`, { status: 200, body: limits });
-  assert.deepEqual(await answer(await post(`${path}/save`, { ...limits, sessions_per_week: 3 })), [200, limits]);
+  assert.deepEqual(await answer(await post(`${path}/save`, { ...limits, sessions_per_week: 3, card_trial_since: "2026-12-29T00:00:00Z" })), [200, limits]);
+  platform.once(`PUT ${target}`, { status: 200, body: { ...limits, card_trial_days: 7 } });
+  assert.deepEqual(await answer(await post(`${path}/save`, { ...limits, card_trial_days: 7 })), [200, { ...limits, card_trial_days: 7 }]);
+  // A page that was not told the card's days leaves them out, and so does the console: whether they are missing is the platform's to say.
+  const { card_trial_days: _, ...older } = limits;
+  platform.once(`PUT ${target}`, { status: 400 });
+  assert.deepEqual(await answer(await post(`${path}/save`, older)), [400, { error: "bad_request" }]);
+  // A database not prepared for the card trial: the refusal reaches the page as one, not as a failure.
+  platform.once(`PUT ${target}`, { status: 409, body: { error: { code: "conflict", message: "not prepared" } } });
+  assert.deepEqual(await answer(await post(`${path}/save`, { ...limits, card_trial_days: 7 })), [409, { error: "card_trial_not_ready" }]);
   assert.deepEqual(heardSince(from), [
     ["GET", target, `Bearer ${token}`, null],
     ["PUT", target, `Bearer ${token}`, limits],
+    ["PUT", target, `Bearer ${token}`, { ...limits, card_trial_days: 7 }],
+    ["PUT", target, `Bearer ${token}`, older],
+    ["PUT", target, `Bearer ${token}`, { ...limits, card_trial_days: 7 }],
   ]);
   const calls = platform.heard.length;
   for (const wrong of [
-    { trial_days: 7, sessions_per_day: 3 }, { trial_sessions: null, trial_days: 7 }, { ...limits, trial_days: null },
+    { trial_days: 7, sessions_per_day: 3, card_trial_days: null }, { trial_sessions: null, trial_days: 7, card_trial_days: null }, { ...limits, trial_days: null },
     { ...limits, trial_sessions: 0 }, { ...limits, sessions_per_day: "3" }, { ...limits, trial_days: 7.5 },
+    { ...limits, card_trial_days: 0 }, { ...limits, card_trial_days: "7" }, { ...limits, card_trial_days: 7.5 },
   ]) assert.equal((await post(`${path}/save`, wrong)).status, 400, JSON.stringify(wrong));
   assert.equal((await write(base, `${path}/save`, limits)).status, 401);
   assert.equal(platform.heard.length, calls);
@@ -153,6 +166,8 @@ test("the families' search, link, plan and page reach the platform checked, writ
     ["?q=%3Cscript%3E%27", "?q=%3Cscript%3E%27"],
     [`?q=${"ñ".repeat(100)}`, `?q=${encodeURIComponent("ñ".repeat(100))}`],
     ["?status=free&status=trial", "?status=free"],
+    ["?status=diagnosis", "?status=diagnosis"],
+    ["?status=card_trial", "?status=card_trial"],
     // Not a plan: the families waiting for the closed beta.
     ["?status=waitlist", "?status=waitlist"],
   ] as const) {

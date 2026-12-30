@@ -60,8 +60,6 @@ test("serves the page and its scripts with a strict policy", async () => {
     "/wobnimo.js",
     "/fonts/serif.woff2",
     "/fonts/serif-italic.woff2",
-    "/fonts/sans.woff2",
-    "/fonts/sans-italic.woff2",
     "/fonts/caveat-semibold-latin.woff2",
     "/fonts/OFL-caveat.txt",
   ]) {
@@ -81,7 +79,7 @@ test("serves the page and its scripts with a strict policy", async () => {
   const policy = (await fetch(`${base}/`)).headers.get("content-security-policy") ?? "";
   assert.match(policy, /connect-src 'self' wss:\/\/livekit\.example\.org https:\/\/livekit\.example\.org/);
   assert.match(policy, /font-src 'self'/);
-  const font = await fetch(`${base}/fonts/sans.woff2`);
+  const font = await fetch(`${base}/fonts/serif.woff2`);
   assert.equal(font.headers.get("content-type"), "font/woff2");
   await font.arrayBuffer();
 });
@@ -97,7 +95,7 @@ for (const freeAccess of [true, false]) {
         path: "/guia", title: "Guía para familias", plan: "El precio y lo que incluye el plan están en meetaule.com/pricing", day: "un máximo de sesiones al día",
         free: ["La tutoría es gratis por ahora", "No necesitas tarjeta", "Cuando termine el acceso gratuito", "no se inicia ningún cobro"],
         paid: [
-          "En la beta abierta puedes empezar sin invitación", "gratis y sin tarjeta", "también si fue durante el acceso gratuito o con un plan",
+          "En la beta abierta puedes empezar sin invitación", "gratis y sin tarjeta", "si después pide una tarjeta",
           "Si hay lista de espera", "Continuar a Mercado Pago",
         ],
       },
@@ -105,7 +103,7 @@ for (const freeAccess of [true, false]) {
         path: "/guide", title: "A guide for families", plan: "The price and what the plan includes are at meetaule.com/en/pricing", day: "a daily limit",
         free: ["Tutoring is free for now", "No card is needed", "When free access ends", "won’t be charged during free access"],
         paid: [
-          "In the open beta you can start without an invitation", "free, with no card", "even one during free access or under a plan",
+          "In the open beta you can start without an invitation", "free and with no card", "whether it later asks for a card",
           "If there is a waiting list", "Continue to Mercado Pago",
         ],
       },

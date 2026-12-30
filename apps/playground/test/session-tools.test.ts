@@ -257,6 +257,37 @@ test("Aule's latest line is copied beside its face, kept from a screen reader, a
   assert.equal(card.hasAttribute("data-said"), false);
 });
 
+test("a question written on the board is not copied beside Aule's face, nor is anything from before the student spoke", async () => {
+  const { $, document, settled } = screen();
+  const line = $("tutor-line"), card = $("avatar-card"), transcript = $("transcript");
+  const say = (who: string, text: string, onBoard = false) => {
+    const item = document.createElement("li");
+    item.dataset.who = who;
+    item.textContent = text;
+    item.toggleAttribute("data-on-board", onBoard);
+    transcript.append(item);
+    return item;
+  };
+  say("tutor", "¿Empezamos los retos?");
+  say("you", "sí");
+  const question = say("tutor", "¿Cuánto es 2 + 3?", true);
+  await settled();
+  assert.equal(line.textContent, "", "the student already answered the line before");
+  assert.equal(card.hasAttribute("data-said"), false);
+  say("you", "cinco");
+  await settled();
+  assert.equal(line.textContent, "", "nor does it come back as the student answers the board");
+  say("tutor", "Gracias.");
+  const next = say("tutor", "¿Cuánto es 4 + 4?", true);
+  question.toggleAttribute("data-on-board", false);
+  await settled();
+  assert.equal(line.textContent, "Gracias.");
+  // The board goes on to something else: the question is a line like any other.
+  next.toggleAttribute("data-on-board", false);
+  await settled();
+  assert.equal(line.textContent, "¿Cuánto es 4 + 4?");
+});
+
 test("the tools are in the session's language, written again as a session shows", () => {
   const { $, document, state, tools } = screen();
   $("tools-tab").click();

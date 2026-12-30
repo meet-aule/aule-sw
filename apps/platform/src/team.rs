@@ -297,9 +297,9 @@ struct ChildRow {
     created_at: OffsetDateTime,
 }
 
-/// A plan the family has had, paid or granted. A card's token and the
-/// provider's charge are not read. An ungrant ends a grant by moving its
-/// `ends_at`, so a grant shows the days it really ran.
+/// A plan the family has had: paid, granted or a card's free days. A card's
+/// token and the provider's charge are not read. An ungrant ends a grant by
+/// moving its `ends_at`, so a grant shows the days it really ran.
 #[derive(DerivePartialModel, Serialize)]
 #[sea_orm(entity = "subscription::Entity")]
 struct PlanRow {
@@ -423,7 +423,15 @@ pub async fn family(
         None => json!({ "started": 0, "last_started_at": null, "open": 0 }),
     };
     // The trial as it runs, or would once the plan the family has now ends.
-    let trial = plans::trial(&state, family_id).await?;
+    // Null when the one with a card took its place, which is among its plans.
+    let trial = plans::cardless_trial(&state, family_id).await?.map(|trial| {
+        json!({
+            "started_at": crate::when::json(trial.starts_at),
+            "ends_at": crate::when::json(trial.ends_at),
+            "used": trial.used,
+            "sessions": trial.sessions,
+        })
+    });
     let standing = plans::standing(&state, family_id, now).await?;
     Ok(Json(json!({
         "id": family_id,
@@ -434,12 +442,7 @@ pub async fn family(
         "guardians": guardians,
         "children": children,
         "standing": standing.json(),
-        "trial": {
-            "started_at": crate::when::json(trial.starts_at),
-            "ends_at": crate::when::json(trial.ends_at),
-            "used": trial.used,
-            "sessions": trial.sessions,
-        },
+        "trial": trial,
         "plans": plans,
         "sessions": sessions,
         "hearing": crate::hearing::page(hearing.as_deref(), &state.config),

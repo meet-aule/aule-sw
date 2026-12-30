@@ -270,7 +270,11 @@ pub async fn on_event(state: &AppState, event: &Value) -> Result<(), DbErr> {
                 (title.clone(), body.clone())
             };
             let result = if let Some(settings) = &state.config.mail {
-                let links = links(state, &recipient, settings);
+                let mut links = links(state, &recipient, settings);
+                if let Some((page, label)) = extras.as_ref().and_then(|extras| extras.action(language)) {
+                    links.app.push_str(page);
+                    links.label = Some(label);
+                }
                 mailer.send_notice(&recipient.email, &title, &body, &links).await
             } else {
                 mailer.send(&recipient.email, &title, &body).await

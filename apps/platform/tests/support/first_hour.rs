@@ -76,10 +76,11 @@ async fn unstarted(app: &App, session: &Value) {
     .unwrap();
 }
 
-/// The guardian links a device to the child, and the device starts a session:
-/// the platform's answer.
-async fn on_device(app: &App, token: &str, child: &str) -> Value {
-    let key = [9u8; 32];
+const DEVICE_KEY: [u8; 32] = [9; 32];
+
+/// The guardian links a device to the child.
+pub(super) async fn link_device(app: &App, token: &str, child: &str) {
+    let key = DEVICE_KEY;
     let devices =
         json!({ "devices": [{ "serial": "CAP-0301", "hmac_key": hex::encode(key), "model": "aule-v0.2" }] });
     assert_eq!(app.admin(Method::POST, "/v1/devices", Some(devices)).await.0, StatusCode::CREATED);
@@ -94,10 +95,22 @@ async fn on_device(app: &App, token: &str, child: &str) -> Value {
     assert_eq!(app.call(Method::POST, "/ota/activate", None, Some(activation)).await.0, StatusCode::ACCEPTED);
     let code = waiting["activation"]["code"].as_str().unwrap();
     assert_eq!(claim(app, token, code, Some(child)).await.0, StatusCode::OK);
-    let now = aule_platform::when::now().unix_timestamp();
-    let request = json!({ "serial_number": "CAP-0301", "timestamp": now,
-                          "hmac": sign(&key, &format!("session:CAP-0301:{now}")) });
-    let (status, session) = app.call(Method::POST, "/ota/session", None, Some(request)).await;
+}
+
+/// The linked device asks for a session: the platform's answer. A signed
+/// second works once, so each `press` of a test is a later one.
+pub(super) async fn press_device(app: &App, press: i64) -> (StatusCode, Value) {
+    let at = aule_platform::when::now().unix_timestamp() + press;
+    let request = json!({ "serial_number": "CAP-0301", "timestamp": at,
+                          "hmac": sign(&DEVICE_KEY, &format!("session:CAP-0301:{at}")) });
+    app.call(Method::POST, "/ota/session", None, Some(request)).await
+}
+
+/// The guardian links a device to the child, and the device starts a session:
+/// the platform's answer.
+async fn on_device(app: &App, token: &str, child: &str) -> Value {
+    link_device(app, token, child).await;
+    let (status, session) = press_device(app, 0).await;
     assert_eq!(status, StatusCode::CREATED, "{session}");
     session
 }

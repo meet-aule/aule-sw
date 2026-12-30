@@ -89,6 +89,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/me/billing/subscribe", post(crate::billing::subscribe))
         .route("/v1/me/billing/month", post(crate::billing::month))
         .route("/v1/me/billing/cancel", post(crate::billing::cancel))
+        .route("/v1/me/billing/refund", post(crate::billing::refund))
         .route("/v1/me/billing/refresh", post(crate::billing::refresh))
         .route("/v1/me/billing/redeem", post(crate::billing::redeem))
         .route("/v1/payments/webhook", post(crate::billing::webhook).layer(DefaultBodyLimit::max(16_384)))
@@ -213,7 +214,11 @@ async fn child_skills(
     let trace = learning::trace_child(&state.db, child_id, now).await?;
     let catalog = learning::catalog(&state.db).await?;
     let next = learning::candidates(&trace.skills, &catalog, child.grade.as_deref(), now);
-    let mut answer = json!({ "ability": trace.ability, "skills": trace.skills, "next": next });
+    // What the summary's email tells the family to reinforce, over every session.
+    let missed = learning::missed(&state.db, child_id, None).await?;
+    let reinforce = learning::to_reinforce(&trace.skills, &missed, &catalog, learning::TO_REINFORCE);
+    let mut answer =
+        json!({ "ability": trace.ability, "skills": trace.skills, "next": next, "reinforce": reinforce });
     if let Some(levels) = engine::first::levels(&state.db, child_id).await? {
         answer["screening"] = levels;
     }

@@ -203,7 +203,7 @@ type Child = {
 };
 type Consent = { voice?: unknown; memory?: unknown; transcripts?: unknown };
 
-function studentOf(child: Child, consent: Consent, relationship: unknown, firstMeeting?: unknown, told?: unknown): Student {
+function studentOf(child: Child, consent: Consent, relationship: unknown, firstMeeting?: unknown, told?: unknown, freeDiagnosis?: unknown): Student {
   if (typeof child.id !== "string" || typeof child.nickname !== "string") {
     throw new PlatformError("the platform sent no student");
   }
@@ -229,6 +229,8 @@ function studentOf(child: Child, consent: Consent, relationship: unknown, firstM
     ...("school_methods" in child ? { schoolMethods: schoolMethods(child.school_methods) ?? null } : {}),
     ...meetingOf(firstMeeting),
     ...(told === true ? { told } : {}),
+    // Both answers are kept: a profile that could not be read has neither, and is not one whose diagnosis is done.
+    ...(typeof freeDiagnosis === "boolean" ? { freeDiagnosis } : {}),
   };
 }
 
@@ -245,13 +247,14 @@ async function fetchChild(
   settings: Settings,
   token: string,
   id: string,
-): Promise<{ child: Child; consent: Consent; relationship: unknown; firstMeeting: unknown; told: unknown }> {
+): Promise<{ child: Child; consent: Consent; relationship: unknown; firstMeeting: unknown; told: unknown; freeDiagnosis: unknown }> {
   const answer = (await platform(settings, pathOf(id), undefined, token)) as {
     child?: Child;
     consent?: Consent;
     relationship?: unknown;
     first_session?: unknown;
     family_told?: unknown;
+    free_diagnosis?: unknown;
   };
   return {
     child: answer.child ?? {},
@@ -259,12 +262,13 @@ async function fetchChild(
     relationship: answer.relationship,
     firstMeeting: answer.first_session,
     told: answer.family_told,
+    freeDiagnosis: answer.free_diagnosis,
   };
 }
 
 export async function readStudent(settings: Settings, token: string, id: string): Promise<Student> {
   const kept = await fetchChild(settings, token, id);
-  return studentOf(kept.child, kept.consent, kept.relationship, kept.firstMeeting, kept.told);
+  return studentOf(kept.child, kept.consent, kept.relationship, kept.firstMeeting, kept.told, kept.freeDiagnosis);
 }
 
 // Only enrich the family list. Profile reads, edits and session startup never need the drawing.
@@ -480,6 +484,7 @@ export async function known(settings: Settings, token: string, id: string, summa
     {
       skills?: { skill_id?: unknown; mastered?: unknown; attempts?: unknown }[];
       next?: { skill_id?: unknown; name?: unknown; reason?: unknown }[];
+      reinforce?: unknown;
     },
     Awaited<ReturnType<typeof memoryPage>> | null,
     Reviews,
@@ -491,7 +496,16 @@ export async function known(settings: Settings, token: string, id: string, summa
     .filter((item) => item.reason === reason && typeof item.skill_id === "string" && workedIds.has(item.skill_id))
     .flatMap((item) => typeof item.name === "string" && item.name.trim() ? [item.name.trim()] : [])
     .slice(0, MAX_NEXT);
-  const practice = { revisit: practiceNames("review_due"), ongoing: practiceNames("in_progress") };
+  // What the student got wrong and has not mastered, as the summary's email names it. It is what a
+  // family looks for, so what is merely under way gives way to it, and no skill is named twice.
+  const reinforce = (Array.isArray(skills.reinforce) ? skills.reinforce : [])
+    .flatMap((name) => typeof name === "string" && name.trim() ? [name.trim()] : [])
+    .slice(0, MAX_NEXT);
+  const practice = {
+    reinforce,
+    revisit: practiceNames("review_due").filter((name) => !reinforce.includes(name)),
+    ongoing: reinforce.length ? [] : practiceNames("in_progress"),
+  };
   const sessions = summariesOf(reviews);
   if (!page) return { practice, sessions, pending };
   return {

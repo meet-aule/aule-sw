@@ -117,6 +117,11 @@ export type Student = Profile & {
   firstMeeting?: FirstMeeting;
   /** Read-only: the family told Aule something about them. What it told is asked for on its own (family-words.ts). */
   told?: boolean;
+  /**
+   * Read-only: whether their diagnosis is still to be finished, from a platform that says it. It is free to
+   * them only while the family's plan says so too (`free_diagnosis`, steps.ts startOf).
+   */
+  freeDiagnosis?: boolean;
 };
 
 /** What the family says a session is for, before it starts. */
@@ -138,8 +143,12 @@ export type Known = {
   /** Skills the student has by now, and skills they have started on. */
   mastered: number;
   practising: number;
-  /** Named skills with recorded attempts that the model suggests practising or revisiting. */
-  practice: { revisit: string[]; ongoing: string[] };
+  /**
+   * Named skills with recorded attempts: `reinforce`, those the student got wrong and has not
+   * mastered, the weakest first; `revisit`, those due a review; and `ongoing`, those under way,
+   * only while there is nothing to reinforce.
+   */
+  practice: { reinforce: string[]; revisit: string[]; ongoing: string[] };
   /** What comes next, by name. */
   next: string[];
   memories: { id: string; text: string; relatedTo?: string }[];
