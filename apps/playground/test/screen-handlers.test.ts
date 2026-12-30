@@ -14,7 +14,7 @@ import { store } from "../web/src/store.ts";
 import { noTeacher, functionSource, functionsSource, pageScript, statementSource, withoutImports } from "./support/page-code.ts";
 import { FAMILY_ANSWERS } from "../web/src/contracts/family-words.ts";
 import { beginInterview, finishInterview, interview } from "../web/src/interview.ts";
-import { planLine } from "../web/src/steps.ts";
+import { canStart } from "../web/src/steps.ts";
 
 const app = await pageScript("app.ts");
 const home = await pageScript("home.ts");
@@ -263,6 +263,15 @@ test("a child just made goes straight to their first session, as a first run, wi
   assert.deepEqual([state.studied.at(-1), state.went], [["s1", true], []]);
 });
 
+test("before the card's free days a diagnosis not started yet is a first run, for each student, and one taken up again is not", () => {
+  const plan = { plan: "diagnosis", used: 0 };
+  for (const [firstMeeting, first] of [["not_started", true], ["in_progress", false], [undefined, false]] as const) {
+    const { state, firstRun } = firstSessions({ students: [ANA], plan });
+    Object.assign(state, { chosen: { ...ANA, firstMeeting } });
+    assert.equal(firstRun(), first, String(firstMeeting));
+  }
+});
+
 test("a child the account does not have yet is read once more, and the session goes on: never a dead end", async () => {
   const { state, firstRun, firstSession } = firstSessions({ students: [], reread: [ANA] });
   await firstSession("s1");
@@ -309,7 +318,7 @@ function family() {
     // What the tab keeps of a child being added runs in child-draft.test.ts; here the tab keeps nothing.
     keepInTab() {},
     window: element("window"),
-    document, beginInterview, askVoice: async () => {}, dropRecording: () => state.audio.push("drop"), FAMILY_ANSWERS, interview, planLine,
+    document, beginInterview, askVoice: async () => {}, dropRecording: () => state.audio.push("drop"), FAMILY_ANSWERS, interview, canStart,
     studied: [] as string[],
     study(id: string): void | Promise<void> { state.studied.push(id); },
     went: [] as [string, unknown][],
@@ -399,6 +408,27 @@ test("a plan that ran out during the home refresh cannot start an interview", as
   await starting;
   assert.equal(page.needs.interview(), false);
   assert.deepEqual(page.state.studied, []);
+});
+
+test("while only diagnoses are free, a start is the student's own: whose is done does not start, before the interview or after the refresh", async () => {
+  const plan = { plan: "diagnosis", free_diagnosis: true, card_trial_days: 7, allowed: 0, left: 0 };
+  const page = family();
+  const { students } = Object.assign(page.state.getAccount(), { plan });
+  Object.assign(students[0], { freeDiagnosis: true });
+  students.push(Object.assign({ ...students[0], id: "s2" }, { freeDiagnosis: false }));
+  await page.startStudy("s2");
+  assert.deepEqual([page.state.went, page.state.studied, page.state.audio], [[], [], []]);
+  await page.startStudy("s1");
+  assert.equal(interview.get().current?.id, "s1", "a sibling's free diagnosis still starts");
+  // The home refresh says it is done meanwhile: another device finished it.
+  const late = family();
+  const [student] = Object.assign(late.state.getAccount(), { plan }).students;
+  Object.assign(student, { freeDiagnosis: true });
+  const starting = late.startStudy("s1");
+  Object.assign(student, { freeDiagnosis: false });
+  await starting;
+  assert.equal(late.needs.interview(), false);
+  assert.deepEqual(late.state.studied, []);
 });
 
 test("a slow start keeps the choices visible and locked until the next screen", async () => {

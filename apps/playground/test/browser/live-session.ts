@@ -13,10 +13,12 @@ const SESSION = { session_id: "00000000-0000-4000-8000-000000000001", serverUrl:
 type Options = {
   language?: string; team?: boolean; firstRun?: boolean; tutor?: Record<string, string>; typing?: boolean;
   width?: number; height?: number; step?: () => object;
+  /** The account each time the page reads it, instead of one student whose plan allows everything. */
+  account?: () => object;
 };
 
 /** A session with its tutor in and one line said, at a laptop's size unless another is given. */
-export async function session(page: Page, { language = "es", team = false, firstRun = false, tutor = {}, typing = false, width = 1280, height = 800, step }: Options = {}) {
+export async function session(page: Page, { language = "es", team = false, firstRun = false, tutor = {}, typing = false, width = 1280, height = 800, step, account }: Options = {}) {
   await page.setViewportSize({ width, height });
   await page.addInitScript(() => {
     // A microphone that hears nothing, for A05 to check and the session to publish; and a printer that only counts.
@@ -33,7 +35,7 @@ export async function session(page: Page, { language = "es", team = false, first
   await page.route("**/api/step", (route) => route.fulfill(step ? { json: step() } : { status: 409, json: { error: "not_engine" } }));
   await page.route("**/api/session", (route) => route.fulfill({ json: { ...SESSION, engine: Boolean(step) } }));
   await page.route("**/api/account", (route) =>
-    route.fulfill({ json: { signed_in: true, team, students: [{ id: "synthetic", name: "Prueba", language }], plan: firstRun ? { plan: "trial" } : undefined } }),
+    route.fulfill({ json: account?.() ?? { signed_in: true, team, students: [{ id: "synthetic", name: "Prueba", language }], plan: firstRun ? { plan: "trial" } : undefined } }),
   );
   // The server names each of its files with its fingerprint: the stand-in answers for the client's, whatever it is.
   await page.route(/\/session-client\.js(\?|$)/, async (route) => route.fulfill({ contentType: "text/javascript", body: await standIn }));

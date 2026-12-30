@@ -43,7 +43,7 @@ async fn rpc(app: &App, token: &str, method: &str, params: Value) -> Value {
 
 /// A tool's result: `structuredContent`, after checking that the text content
 /// says the same and that it is not an error.
-async fn tool(app: &App, token: &str, name: &str, arguments: Value) -> Value {
+pub(super) async fn tool(app: &App, token: &str, name: &str, arguments: Value) -> Value {
     let result =
         rpc(app, token, "tools/call", json!({ "name": name, "arguments": arguments })).await["result"]
             .clone();

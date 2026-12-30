@@ -3,15 +3,22 @@ import { StudentSketch } from "../../components/StudentSketch.tsx";
 import { FamilyIcon as Icon } from "../../components/FamilyIcon.tsx";
 import { edit, gradeName, openSummaries, startStudy } from "../../home.ts";
 import { useLanguage, useT } from "../../hooks.ts";
+import { countIn } from "../../i18n.ts";
+import { go } from "../../screens.ts";
+import { startOf } from "../../steps.ts";
 import { firstMeetingLine, sessionLine } from "../../summaries.ts";
 import type { SessionFacts } from "../../contracts/student.ts";
-import type { Student } from "../../account.ts";
+import type { Plan, Student } from "../../account.ts";
 
-export function StudentRow({ student, index, open, planDescription, sessions }: { student: Student; index: number; open: boolean; planDescription?: string; sessions: SessionFacts[] }) {
+export function StudentRow({ student, index, plan, planDescription, sessions }: { student: Student; index: number; plan?: Plan | null; planDescription?: string; sessions: SessionFacts[] }) {
   const t = useT();
   const language = useLanguage();
   const named = { name: student.name };
   const meeting = firstMeetingLine(student.firstMeeting, { language });
+  const start = startOf(plan, student);
+  const free = student.firstMeeting === "in_progress" ? "home.continue_free" : "home.start_free";
+  // The card's days are the whole family's, so what leads to «Pagos» is named alike in every row.
+  const pays = start === "trial" ? countIn(language, "home.start_trial", plan?.card_trial_days ?? 0) : start === "plans" ? t("home.see_plans") : null;
   return (
     <li className={styles.studentRow} data-student={student.id}>
       <StudentSketch index={index} interest={student.remembers ? student.sketch : undefined} />
@@ -25,10 +32,11 @@ export function StudentRow({ student, index, open, planDescription, sessions }: 
         })}
       </ul>
       <footer className="student-actions">
-        <button type="button" className="student-go" aria-label={t("summary.start_with", named)}
-          aria-disabled={!open || undefined} aria-describedby={planDescription}
-          onClick={() => { if (open) void startStudy(student.id); }}>
-          <span>{t("home.start")}</span>
+        <button type="button" className="student-go"
+          aria-label={pays ? undefined : start === "diagnosis" ? t(`${free}_of`, named) : t("summary.start_with", named)}
+          aria-disabled={start === "closed" || undefined} aria-describedby={planDescription}
+          onClick={() => { if (pays) go("billing"); else if (start !== "closed") void startStudy(student.id); }}>
+          <span>{pays ?? t(start === "diagnosis" ? free : "home.start")}</span>
           <Icon><path d="M4 12h16m-6-6 6 6-6 6" /></Icon>
         </button>
         <button type="button" className="student-summaries" aria-label={t("summary.see_summaries_of", named)}

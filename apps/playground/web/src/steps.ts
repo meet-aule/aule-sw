@@ -2,7 +2,7 @@
 // rules for moving between them. Pure data and functions: nothing here touches
 // the page, so the tests import it as it is. FIGMA.md maps it all to the file.
 
-import type { Plan, Tier } from "./account.ts";
+import type { Plan, Student, Tier } from "./account.ts";
 import { GRADES as gradeCodes } from "./contracts/student.ts";
 import { SOURCE, countIn, localeOf, wordsIn } from "./i18n.ts";
 // Whether the family app opened the page: it reads the address and a cookie, and
@@ -191,9 +191,11 @@ const MIN_SESSION_MINUTES = 5;
  * starts), with so many sessions or no cap on them, and a plan the team grants
  * at no cost says so by its tier's name. Every number is the platform's: one it
  * does not say is not said here. A family's day (`day_used`) is not in the
- * plan: it refuses a start and never closes the line.
+ * plan: it refuses a start and never closes the line. While the team asks for a
+ * card, `diagnosis` and `none` close the line although a student may still have
+ * their free diagnosis: that is each student's (`startOf`).
  */
-export function planLine(plan: Plan | null | undefined, lang: string = SOURCE, now = Date.now(), app = openedFromApp()) {
+export function planLine(plan: Plan | null | undefined, lang: string = SOURCE, now = Date.now(), app = openedFromApp()): { text: string; open: boolean } {
   if (!plan) return { text: "", open: true };
   if (plan.plan === "team") return { text: wordsIn(lang, "plan.team"), open: true };
   if (plan.plan === "free") return { text: wordsIn(lang, "plan.free"), open: true };
@@ -209,6 +211,23 @@ export function planLine(plan: Plan | null | undefined, lang: string = SOURCE, n
     if (!plan.ends_at) return { text: wordsIn(lang, "plan.trial_new", values), open: true };
     if (left <= 0) return { text: wordsIn(lang, "plan.trial_used", values), open: false };
     return { text: wordsIn(lang, "plan.trial_open", { ...values, date: dateOf(plan.ends_at) }), open: true };
+  }
+  if (plan.plan === "diagnosis") {
+    const days = app ? 0 : plan.card_trial_days ?? 0;
+    return { text: days ? countIn(lang, "plan.diagnosis", days) : wordsIn(lang, "plan.diagnosis_only"), open: false };
+  }
+  if (plan.plan === "card_trial") {
+    // Its tier's caps close it as they close a paid plan, in the same words.
+    const capped = planLine({ ...plan, plan: "paid" }, lang, now, app);
+    if (!capped.open) return capped;
+    const date = dateOf(plan.ends_at);
+    if (plan.renews === false) return { text: wordsIn(lang, "plan.card_trial_cancelled", { date }), open: true };
+    // The web's price is not said inside the family app (in-app.js).
+    if (app || !plan.tier) return { text: wordsIn(lang, "plan.card_trial_app", { date }), open: true };
+    const { price } = tierWords(plan.tier, lang);
+    // The platform keeps the days open while the charge arrives, and then it is late to cancel for nothing.
+    const over = plan.ends_at != null && Date.parse(plan.ends_at) <= now;
+    return { text: wordsIn(lang, over ? "plan.card_trial_charging" : "plan.card_trial", { date, price }), open: true };
   }
   if (plan.plan === "granted" && plan.tier?.price_cents === 0) {
     const values = { name: plan.tier.name, n: left, allowed: plan.allowed };
@@ -229,16 +248,43 @@ export function planLine(plan: Plan | null | undefined, lang: string = SOURCE, n
     if (minutes) return { text: countIn(lang, "plan.minutes_left", minutes.left, minutes.values), open: true };
     return { text: wordsIn(lang, "plan.no_cap", { date }), open: true };
   }
+  // A card is left and its charge has not gone through: the plan waits for it, and no trial ended.
+  if (plan.plan === "none" && plan.renews) return { text: wordsIn(lang, app ? "plan.charge_waiting_app" : "plan.charge_waiting"), open: false };
   // The tier it would buy, when one is on sale. Inside the family app the
   // web's price and its «Pagos» are not offered (in-app.js).
-  if (app || !plan.tier) return { text: wordsIn(lang, "plan.over_app"), open: false };
+  const over = plan.free_diagnosis ? "plan.over_diagnosis" : "plan.over";
+  if (app || !plan.tier) return { text: wordsIn(lang, `${over}_app`), open: false };
   const { price, includes } = tierWords(plan.tier, lang);
-  return { text: wordsIn(lang, "plan.over", { price, includes }), open: false };
+  return { text: wordsIn(lang, over, { price, includes }), open: false };
+}
+
+/**
+ * What a student's «Empezar» leads to: a `session`, or only the free
+ * `diagnosis` they have not finished, when the family's plan allows nothing
+ * else. With neither, «Pagos»: for the free days a card gives (`trial`), or for
+ * the plans once the family has had them (`plans`). It is `closed` while the
+ * team asks for no card, as on a platform that does not say; while a card left
+ * is still to be charged, since there is nothing to buy; and inside the family
+ * app, where nothing is sold (in-app.js). A student whose profile could not be
+ * read may have it to finish: the platform decides when they start.
+ */
+export function startOf(plan: Plan | null | undefined, student: Pick<Student, "freeDiagnosis">, app = openedFromApp()): "session" | "diagnosis" | "trial" | "plans" | "closed" {
+  if (planLine(plan).open) return "session";
+  if (!plan?.free_diagnosis) return "closed";
+  if (student.freeDiagnosis === undefined) return "session";
+  if (student.freeDiagnosis) return "diagnosis";
+  if (app || plan.renews) return "closed";
+  return plan.card_trial_days ? "trial" : "plans";
+}
+
+/** Whether the student may start now: a session, or their free diagnosis alone. */
+export function canStart(plan: Plan | null | undefined, student: Pick<Student, "freeDiagnosis">) {
+  return ["session", "diagnosis"].includes(startOf(plan, student));
 }
 
 // The limits whose words send the family to «Pagos» to buy:
 // inside the family app they say only what happened (in-app.js).
-const BOUGHT_ON_THE_WEB = ["trial_used", "trial_over"];
+const BOUGHT_ON_THE_WEB = ["trial_used", "trial_over", "card_needed"];
 
 /** The key of the words for a session refused by the plan's `reason`, as the family app or the web says them. */
 export function limitKey(reason: string, app = openedFromApp()) {

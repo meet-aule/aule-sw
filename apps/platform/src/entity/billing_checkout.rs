@@ -38,6 +38,11 @@ pub struct Model {
     pub tier_name: Option<String>,
     pub minutes_per_month: Option<i32>,
     pub sessions_per_week: Option<i32>,
+    /// The free days it was bought with (`plans::card_trial_left`): of a
+    /// renewal (`plan`), those before its first charge; of a month paid at
+    /// once (`month`), those in which the family may take its money back. None
+    /// is none. A renewal's `activated_at` is when those days began.
+    pub trial_days: Option<i32>,
     #[sea_orm(belongs_to, from = "tier_id", to = "id", on_delete = "Restrict")]
     pub tier: HasOne<super::plan_tier::Entity>,
     #[sea_orm(belongs_to, from = "family_id", to = "id", on_delete = "SetNull")]

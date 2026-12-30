@@ -111,6 +111,7 @@ async fn run(state: &AppState, kind: &str, payload: &Value) -> Result<(), String
         crate::billing::ORDER_NOTICE => crate::billing::send_order_notice(state, payment_id()?).await,
         crate::billing::RECEIPT => crate::billing::send_receipt(state, payment_id()?).await,
         crate::billing::REMINDER => crate::billing::send_reminder(state, payload).await,
+        crate::billing::CHARGE_REMINDER => crate::billing::send_charge_reminder(state, payload).await,
         other => return Err(format!("unknown job kind {other}")),
     };
     done.map_err(|error| match error {

@@ -5,7 +5,13 @@ export type SaleTier = Tier & { name: string };
 export type Billing = {
   tiers?: SaleTier[];
   price_cents?: number;
-  subscription?: { status: string; amount_cents?: number; cancelled_at?: string | null } | null;
+  subscription?: { status: string; amount_cents?: number; cancelled_at?: string | null; trial_days?: number | null } | null;
+  /** The free days buying now would carry: before a card's first charge, or to have a month's money back. */
+  trial_days?: number | null;
+  /** Until when the month paid at once can be given back; null once it was asked for. */
+  refund_until?: string | null;
+  /** The money was asked back in time and has not been given back yet. */
+  refund_pending?: boolean;
   included_until?: string | null;
   paid_until?: string | null;
   waitlist?: boolean;
