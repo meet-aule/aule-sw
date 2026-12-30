@@ -185,7 +185,7 @@ test("on one column Aule's card is a scene with no words on it: the landscape fi
   // The character's place, whether or not this browser can draw one.
   await page.evaluate(() => document.getElementById("tutor")!.classList.add("has-mascot"));
   // The clock's digits are the page's own, in the scene's squares.
-  await page.waitForFunction(() => document.fonts.check('16px "Aule Pixel"', "0123456789:+"));
+  expect(await page.evaluate(async () => (await document.fonts.load('16px "Aule Pixel"', "0123456789:+")).length)).toBe(1);
   for (const [width, height, tall, side] of [[390, 844, 96, 90], [375, 667, 82, 76], [360, 640, 82, 76], [375, 553, 70, 66], [320, 568, 70, 66], [768, 1024, 128, 120], [740, 360, 70, 66]] as const) {
     const name = `${width} × ${height}`;
     await page.setViewportSize({ width, height });
