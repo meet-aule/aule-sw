@@ -31,31 +31,38 @@ export function ExamResult() {
       {result ? <>
         <ol className="exam-levels" aria-label={t("exam.levels")}>
           {result.levels.map((name, index) => (
-            <li key={index} aria-current={index === result.level || undefined} data-level={index < result.level ? "past" : undefined}>{say(name)}</li>
-          ))}
-        </ol>
-        <ul className="exam-areas">
-          {result.areas.map((area, index) => (
-            <li key={index}>
-              <span>{say(area.name)}</span>
-              <span className="exam-dots" aria-hidden="true">
-                {Array.from({ length: area.total }, (_, dot) => <i key={dot} data-right={dot < area.right || undefined}></i>)}
-              </span>
-              <b>{t("exam.of", { n: area.right, total: area.total })}</b>
+            <li key={index} aria-current={index === result.level || undefined} data-level={index < result.level ? "past" : undefined}>
+              <span className={index > 0 && index < result.levels.length - 1 ? "sr-only" : undefined}>{say(name)}</span>
             </li>
           ))}
-        </ul>
+        </ol>
         {result.reinforce.length > 0 && (
           <section className="exam-reinforce">
             <h3>{t("exam.reinforce")}</h3>
             <ol lang="es">{result.reinforce.map(skill => <li key={skill}>{skill}</li>)}</ol>
           </section>
         )}
-        <div className="exam-foot">
-          {result.review !== null && <button type="button" className="exam-go" id="exam-review" onClick={reviewExam}>{t("exam.review")}</button>}
-          {again && student && <button type="button" className="exam-quiet" id="exam-again" onClick={() => void startExam(student)}>{t("exam.again")}</button>}
-          <p className="exam-note">{t("exam.note")}</p>
-        </div>
+        {(result.review !== null || again) && (
+          <div className="exam-foot">
+            {result.review !== null && <button type="button" className="exam-go" id="exam-review" onClick={reviewExam}>{t("exam.review")}</button>}
+            {again && student && <button type="button" className="exam-quiet" id="exam-again" onClick={() => void startExam(student)}>{t("exam.again")}</button>}
+          </div>
+        )}
+        <section className="exam-detail">
+          <h3>{t("exam.areas")}</h3>
+          <ul className="exam-areas">
+            {result.areas.map((area, index) => (
+              <li key={index}>
+                <span>{say(area.name)}</span>
+                <span className="exam-dots" aria-hidden="true">
+                  {Array.from({ length: area.total }, (_, dot) => <i key={dot} data-right={dot < area.right || undefined}></i>)}
+                </span>
+                <span className="sr-only">{t("exam.of", { n: area.right, total: area.total })}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+        <p className="exam-note">{t("exam.note")}</p>
       </> : (
         <>
           <p className="exam-status" role="status" data-error={phase === "failed" || undefined}>{t(phase === "failed" ? "exam.failed" : "exam.loading")}</p>

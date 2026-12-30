@@ -834,10 +834,10 @@ test("by its place a tile takes one of the page's four colours and a shape of it
   assert.match(shape, /-webkit-mask: var\(--tile-shape\) center \/ contain no-repeat;\s*mask: var\(--tile-shape\) center \/ contain no-repeat;\s*forced-color-adjust: none;/);
 });
 
-test("a tile's states hold without colour alone: pressed goes down, chosen stays down with a check, the rest is flat and quiet (D82)", () => {
+test("a tile's states hold without colour alone: pressed goes down, chosen comes back up with a line and a check, the rest is flat and quiet (D82)", () => {
   assert.match(bodies("#transcript .choice-option:active:not(:disabled)"), /transform: translateY\(3px\);\s*box-shadow: 0 1px 0 var\(--tile-rim\)/);
   const chosen = bodies('#transcript .choice-option[aria-pressed="true"]');
-  assert.match(chosen, /--tile-shape: var\(--check\);\s*transform: translateY\(4px\);\s*box-shadow: inset 0 3px 0 var\(--tile-rim\);/);
+  assert.match(chosen, /--tile-shape: var\(--check-round\);\s*box-shadow: 0 4px 0 var\(--tile-rim\), inset 0 0 0 3px var\(--tile-rim\);/);
   // No dashes on what cannot be pressed (D14): a tile is no device button.
   const rest = bodies('#transcript .choice-option:disabled:not([aria-pressed="true"])', plain.slice(0, plain.indexOf("@container answers")));
   assert.match(rest, /^\s*background: var\(--tile-tint\);\s*box-shadow: none;\s*color: var\(--muted\);\s*$/);

@@ -81,6 +81,9 @@ test("a sheet is marked, typed and handed in, and says its result to the family"
   await expect(page.locator("#exam-back")).toBeDisabled();
   await expect(page.locator("#exam-next")).toBeDisabled();
   await expect(page.locator(".site-footer")).toBeHidden();
+  // How far along it is shows as a bar, and is said in words to who does not see it.
+  const along = () => page.locator(".exam-progress").evaluate((bar) => Math.round((bar.firstElementChild!.getBoundingClientRect().width / bar.getBoundingClientRect().width) * 100));
+  await expect.poll(along).toBe(33);
   await picture(page, info, "exam-question");
 
   // What is marked can be changed until it is sent.
@@ -89,6 +92,10 @@ test("a sheet is marked, typed and handed in, and says its result to the family"
   await options.nth(0).click();
   await expect(options.nth(0)).toHaveAttribute("aria-pressed", "true");
   await expect(options.nth(1)).toHaveAttribute("aria-pressed", "false");
+  // Let go, the one marked is up on its edge, in its place beside the others, whose edge pales with them.
+  await expect(options.nth(0)).toHaveCSS("box-shadow", "rgb(196, 135, 63) 0px 4px 0px 0px, rgb(196, 135, 63) 0px 0px 0px 3px inset");
+  await expect(options.nth(1)).toHaveCSS("box-shadow", /^rgb\(148, 189, 225\) 0px 4px 0px 0px/);
+  await expect.poll(() => options.evaluateAll(([one, two]) => one.getBoundingClientRect().top - two.getBoundingClientRect().top)).toBe(0);
   await picture(page, info, "exam-marked");
   expect(kept.sent).toEqual([]);
   await page.locator("#exam-next").click();
@@ -135,6 +142,9 @@ test("a sheet is marked, typed and handed in, and says its result to the family"
   await expect(says).toContainText("Respondió bien 12 de 20 preguntas.");
   await expect(page.locator(".exam-levels [aria-current]")).toHaveText("En proceso");
   await expect(page.locator(".exam-areas li").first()).toContainText("3 de 5");
+  // What to do comes before the detail, and is on the first screen of a phone without scrolling.
+  await expect(page.locator("#exam-review")).toBeInViewport({ ratio: 1 });
+  expect(await page.locator("#exam-review").evaluate((go) => go.compareDocumentPosition(document.querySelector(".exam-areas")!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
   await expect(page.locator(".exam-reinforce li")).toHaveText(RESULT.reinforce);
   await expect(says).toContainText("no un resultado oficial");
   expect(await fits(page)).toBe(true);
