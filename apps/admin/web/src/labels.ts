@@ -201,7 +201,9 @@ export function labelsFor(ui: typeof es) {
     const tier = TIERED.has(standing.plan ?? "") && tierName(standing) ? ` · ${tierName(standing)}` : "";
     const until = standing.ends_at ? ui.until(day(standing.ends_at)) : "";
     const left = standing.left == null || UNCOUNTED.has(standing.plan ?? "") ? "" : ui.remaining(standing.left, standing.allowed ?? NONE);
-    return `${label(PLANS, standing.plan)}${tier}${until}${left}`;
+    // Its card is still to be charged for days or a month that are over.
+    const unpaid = standing.plan === "none" && standing.renews === true ? ui.cardUnpaid : "";
+    return `${label(PLANS, standing.plan)}${tier}${until}${left}${unpaid}`;
   }
 
   /** Minutes as hours, to a tenth: «2.5 h», «10 h». */

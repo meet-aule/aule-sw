@@ -72,6 +72,7 @@ const es = {
   cardTrialEnds: (end: string) => `Prueba con tarjeta: gratis hasta el ${end}.`,
   cardCharged: " Ese día se cobra la tarjeta.",
   cardNotCharged: " No se cobrará la tarjeta.",
+  cardUnpaid: " · todavía no se pudo cobrar su tarjeta",
   operator: "operador",
   no: "no",
   yes: "sí",

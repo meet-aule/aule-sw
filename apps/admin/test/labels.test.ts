@@ -103,6 +103,12 @@ test("a plan in one line, as the panel has always said it", () => {
   assert.equal(planText({ plan: "diagnosis", ends_at: null, left: 0, allowed: 0, tier: { name: "Mensual" } }), "Solo diagnóstico");
   assert.equal(planText({ plan: "card_trial", ends_at: "2027-01-06T15:00:00Z", left: null, allowed: null, tier: { name: "Mensual" } }), "Prueba con tarjeta · Mensual hasta 6 ene.");
   assert.equal(planText({ plan: "card_trial", ends_at: "2027-01-06T15:00:00Z", left: 2, allowed: 3 }), "Prueba con tarjeta hasta 6 ene. · quedan 2 de 3");
+  // It left a card and the charge has not gone through: not a family that chose to stop.
+  const stopped = { plan: "none", ends_at: null, left: 0, allowed: 0 };
+  assert.equal(planText({ ...stopped, renews: true }), "Sin plan · todavía no se pudo cobrar su tarjeta");
+  assert.equal(labelsFor(en).planText({ ...stopped, renews: true }), "No plan · their card could not be charged yet");
+  for (const renews of [false, undefined, null]) assert.equal(planText({ ...stopped, renews }), "Sin plan", String(renews));
+  assert.equal(planText({ plan: "paid", ends_at: null, left: null, renews: true }), "Pagado");
   assert.deepEqual(Object.keys(PLANS), ["trial", "diagnosis", "card_trial", "paid", "granted", "none", "team", "free", "waitlist"]);
 });
 

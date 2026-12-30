@@ -154,6 +154,8 @@ test("a family with a card sees its free days' end and whether the card is charg
   const over = await page({ standing: { plan: "none", ends_at: null, used: 0, allowed: 0, left: 0 } });
   assert.equal(over("plan").textContent, "Sin plan");
   assert.equal(over("trial").hidden, true);
+  const unpaid = await page({ standing: { plan: "none", ends_at: null, used: 0, allowed: 0, left: 0, renews: true }, trial: null });
+  assert.equal(unpaid("plan").textContent, "Sin plan · todavía no se pudo cobrar su tarjeta");
   // A family that was given a plan and has no trial without a card, by the platform's word.
   const given = await page({ standing: FAMILY.standing, plans: FAMILY.plans, trial: null });
   assert.equal(given("plan").textContent, "Regalado hasta 23 dic. · quedan 2 de 3");

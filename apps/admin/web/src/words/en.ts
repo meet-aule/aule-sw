@@ -73,6 +73,7 @@ const en = {
   cardTrialEnds: (end: string) => `Card trial · free until ${end}.`,
   cardCharged: " The card is charged that day.",
   cardNotCharged: " The card will not be charged.",
+  cardUnpaid: " · their card could not be charged yet",
   operator: "operator",
   no: "no",
   yes: "yes",

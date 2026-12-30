@@ -15,7 +15,7 @@ export type Standing = {
   minutes_allowed?: unknown;
   /** The free days the family would have by leaving its card now; null when none. */
   card_trial_days?: unknown;
-  /** Whether the plan's card is charged when it ends. */
+  /** Whether the plan's card is charged when it ends; with no plan, that the charge has not gone through. */
   renews?: unknown;
 };
 
