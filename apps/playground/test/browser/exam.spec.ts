@@ -128,7 +128,9 @@ test("a sheet is marked, typed and handed in, and says its result to the family"
   await page.getByRole("button", { name: "Terminar" }).click();
 
   await expect(page.getByRole("heading", { name: "Prueba está en proceso" })).toBeFocused();
-  expect(kept.sent).toEqual([{ question: 1, reply: { choice: 0 } }, { question: 2, reply: {} }, { question: 3, reply: { typed: "12" } }]);
+  // The two passed again on the way back to the third went again as they were, each for the time it took (exam-time.ts).
+  const passed = [{ question: 1, reply: { choice: 0 } }, { question: 2, reply: {} }];
+  expect(kept.sent).toEqual([...passed, ...passed, { question: 3, reply: { typed: "12" } }]);
   const says = page.locator('section[data-screen="exam-result"]');
   await expect(says).toContainText("Respondió bien 12 de 20 preguntas.");
   await expect(page.locator(".exam-levels [aria-current]")).toHaveText("En proceso");
@@ -545,4 +547,135 @@ test("a student whose diagnosis is not an exam has the home as it was", async ({
   await page.goto("./?lang=es");
   await expect(page.locator(".student-go")).toHaveText("Empezar");
   await expect(page.locator("[data-exam], .student-exam, .student-class")).toHaveCount(0);
+});
+
+// How long each question was in front of the student (web/src/exam-time.ts) is on no screen, so a
+// test reads it where it goes: with the question's answer. The page's clock is a stand-in that the
+// test moves forward: `pass` is that long with the page as it is. The test's own steps take a moment
+// too, which counts like any other, so a time is at least what was passed and under `SLACK` more.
+const SLACK = 30_000;
+async function ownClock(page: Page) {
+  await page.addInitScript(() => {
+    const real = performance.now.bind(performance);
+    let ahead = 0;
+    performance.now = () => real() + ahead;
+    Object.assign(window, { pass: (ms: number) => void (ahead += ms) });
+  });
+}
+const pass = (page: Page, ms: number) => page.evaluate((ms) => Reflect.get(window, "pass")(ms), ms);
+/** The tab hidden or seen again, as the browser says it of a phone whose app goes to the background. */
+const tab = (page: Page, state: "hidden" | "visible") => page.evaluate((state) => {
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => state === "hidden" });
+  document.dispatchEvent(new Event("visibilitychange"));
+}, state);
+/** Every time the page sends with an answer, by its question. */
+function timesSent(page: Page) {
+  const times: Record<number, number[]> = {};
+  page.on("request", (request) => {
+    if (!request.url().endsWith("/api/student/exam/answer")) return;
+    const { question, shown_ms } = request.postDataJSON();
+    (times[question] ??= []).push(shown_ms);
+  });
+  return times;
+}
+function about(time: number | undefined, passed: number) {
+  expect(Number.isInteger(time)).toBe(true);
+  expect(time).toBeGreaterThanOrEqual(passed);
+  expect(time).toBeLessThan(passed + SLACK);
+}
+
+test("an answer goes with how long its question was in sight: not hidden, not paused, and each visit's with its own answer", async ({ page }) => {
+  await ownClock(page);
+  const times = timesSent(page);
+  const kept = await family(page, { status: "not_started", due: true, result: false });
+  const begin = page.getByRole("button", { name: /^Diagnóstico de Prueba: (empezar|seguir)$/ });
+  const options = page.locator(".exam-option");
+  await page.getByRole("button", { name: "Entendido" }).click();
+  await begin.click();
+  await expect(page.locator("#exam-place")).toHaveText("1 de 3");
+
+  // Ten minutes in another app are not the question's.
+  await pass(page, 40_000);
+  await tab(page, "hidden");
+  await pass(page, 600_000);
+  await tab(page, "visible");
+  await pass(page, 5_000);
+  await options.nth(0).click();
+  await page.locator("#exam-next").click();
+  await expect(page.locator("#exam-place")).toHaveText("2 de 3");
+  about(times[1][0], 45_000);
+
+  // Neither is a quarter of an hour with the sheet paused. What is marked on leaving goes with its time.
+  await pass(page, 20_000);
+  await options.nth(2).click();
+  await page.locator("#exam-pause").click();
+  await expect(page.locator("#home-title")).toBeVisible();
+  await expect.poll(() => kept.sent.length).toBe(2);
+  about(times[2][0], 20_000);
+  await pass(page, 900_000);
+  await begin.click();
+  await expect(page.locator("#exam-place")).toHaveText("3 de 3");
+
+  // Going back: a question passed again as it was sends that visit's time, and so does one whose
+  // answer changes. The platform adds each to what the question took before.
+  await pass(page, 7_000);
+  await page.locator("#exam-back").click();
+  await page.locator("#exam-back").click();
+  await expect(page.locator("#exam-place")).toHaveText("1 de 3");
+  await pass(page, 4_000);
+  await page.locator("#exam-next").click();
+  await expect(page.locator("#exam-place")).toHaveText("2 de 3");
+  await pass(page, 10_000);
+  await options.nth(1).click();
+  await page.locator("#exam-next").click();
+  // The third had seven seconds before the way back, which wait for its answer.
+  await expect(page.locator("#exam-place")).toHaveText("3 de 3");
+  await pass(page, 3_000);
+  await page.getByRole("textbox", { name: "Tu respuesta" }).fill("12");
+  await page.getByRole("button", { name: "Terminar" }).click();
+  await expect(page.getByRole("heading", { name: "Prueba está en proceso" })).toBeFocused();
+  expect(kept.sent).toEqual([
+    { question: 1, reply: { choice: 0 } }, { question: 2, reply: { choice: 2 } },
+    { question: 1, reply: { choice: 0 } }, { question: 2, reply: { choice: 1 } }, { question: 3, reply: { typed: "12" } },
+  ]);
+  expect([times[1].length, times[2].length, times[3].length]).toEqual([2, 2, 1]);
+  about(times[1][1], 4_000);
+  about(times[2][1], 10_000);
+  about(times[3][0], 10_000);
+
+  // What the sheet says is no question: nothing is counted there, and nothing more is sent.
+  await pass(page, 600_000);
+  await page.locator("#exam-home").click();
+  await expect(page.locator("#home-title")).toBeVisible();
+  expect(kept.sent).toHaveLength(5);
+});
+
+test("no clock shows on the sheet: while a question's time is counted nothing on the screen changes, and what the sheet says has no time", async ({ page }) => {
+  await ownClock(page);
+  const times = timesSent(page);
+  await family(page, { status: "not_started", due: true, result: false });
+  await page.getByRole("button", { name: "Entendido" }).click();
+  await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
+  await expect(page.getByRole("heading", { name: QUESTIONS[0].text })).toBeFocused();
+  const clocks = 'time, progress, meter, [role="timer"], [role="progressbar"]';
+  const told = /\d:\d\d|segundo|minuto|tiempo/i;
+  const sheet = page.locator('section[data-screen="exam"]');
+  const drawn = await sheet.innerHTML();
+  // Four minutes by the page's clock, and by the wall's long enough for a clock that ticked to tick.
+  await pass(page, 240_000);
+  await page.waitForTimeout(1_100);
+  expect(await sheet.innerHTML()).toBe(drawn);
+  await expect(sheet.locator(clocks)).toHaveCount(0);
+  await expect(sheet).not.toContainText(told);
+  // The four minutes were counted all the same.
+  for (const n of [1, 2, 3]) {
+    await expect(page.locator("#exam-place")).toHaveText(`${n} de 3`);
+    await page.locator("#exam-unknown").click();
+  }
+  about(times[1][0], 240_000);
+  const says = page.locator('section[data-screen="exam-result"]');
+  await expect(says).toContainText("Respondió bien 12 de 20 preguntas.");
+  await expect(says.locator(clocks)).toHaveCount(0);
+  await expect(says).not.toContainText(told);
 });

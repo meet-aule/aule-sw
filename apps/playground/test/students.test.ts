@@ -421,6 +421,14 @@ test("an answer is an option, a short text or neither, and each refusal has its 
     assert.deepEqual(await (await reply(sent)).json(), { kept: 3 });
     assert.deepEqual(seen.at(-1), { method: "PUT", path: `/v1/exams/${EXAM}/answers/3`, auth: `Bearer ${TOKEN}`, body: kept });
   }
+  // How long the question was in front of the student goes on with its reply when it is a whole number of
+  // milliseconds. Anything else in its place is left out, and the reply goes on as one from a page that sent none.
+  for (const [shown_ms, kept] of [[41250, { choice: 2, shown_ms: 41250 }], [-1, { choice: 2 }], [1.5, { choice: 2 }], ["41250", { choice: 2 }], [null, { choice: 2 }], [{}, { choice: 2 }]]) {
+    assert.deepEqual(await (await reply({ choice: 2 }, { shown_ms })).json(), { kept: 3 }, JSON.stringify(shown_ms));
+    assert.deepEqual(seen.at(-1)?.body, kept, JSON.stringify(shown_ms));
+  }
+  assert.deepEqual(await (await reply({}, { shown_ms: 900 })).json(), { kept: 3 });
+  assert.deepEqual(seen.at(-1)?.body, { shown_ms: 900 }, "«No lo sé» has its time too");
   seen.length = 0;
   for (const wrong of [undefined, null, "7", { choice: -1 }, { choice: 1.5 }, { choice: 1, typed: "7" }, { typed: "" }, { typed: "1".repeat(21) }]) {
     assert.equal((await reply(wrong)).status, 400, JSON.stringify(wrong));

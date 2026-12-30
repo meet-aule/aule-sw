@@ -369,7 +369,7 @@ name_refused`, and one they could not read waits, `503`.
 | `POST /v1/children/{id}/rapport` | The student's guardian schedules a rapport-only meeting on the student's next session. Body `{"forget":false}`. With `forget:true`, erases preferences, saved conversations, memories and learning evidence while keeping the profile's identity, school grade, language, permissions and session accounting. An open session or unfinished review can return 409. Requires guided meetings and a Spanish profile with a supported grade. |
 | `GET /v1/children/{id}/skills` | What the child knows now, what the model would work on next, and what to reinforce (`reinforce`: up to three names of the catalog's, the weakest first, of the skills the child got an answer wrong on and has not mastered; the first summary's email says the same of its session) |
 | `GET`, `POST /v1/children/{id}/exam` | [The diagnosis as an exam](#the-diagnosis-as-an-exam-on-the-screen). `GET` returns `{open, finished}`: the sheet the child has open and the latest one handed in, each `null` when there is none. `POST` hands them a sheet (201) or returns the open one (200); 409 when the other form is not to be taken yet |
-| `PUT /v1/exams/{id}/answers/{n}` | Keeps the answer to question `n`, from 1, in place of the one before: `{choice}`, an option from 0, `{typed}`, or `{}` for «No lo sé». One that cannot be read is 400 and is not kept |
+| `PUT /v1/exams/{id}/answers/{n}` | Keeps the answer to question `n`, from 1, in place of the one before: `{choice}`, an option from 0, `{typed}`, or `{}` for «No lo sé». One that cannot be read is 400 and is not kept. With any of them, `shown_ms` says how long the question was in front of the student since the page last said so, in whole milliseconds: the sheet [keeps their sum](#the-diagnosis-as-an-exam-on-the-screen). Anything else in its place is no time, and the answer is kept the same |
 | `POST /v1/exams/{id}/finish` | Hands the sheet in and returns what it says; 409 while a question has no answer |
 | `GET /v1/exams/{id}/questions/{n}/audio` | The question read aloud, where the package has it recorded (404 otherwise; the sheet's `audio` says which, as its `keys` says what a phone shows for a typed answer) |
 | `POST /v1/children/{id}/attempts` | Answers reported by a guardian (the operator can also import past records) |
@@ -592,6 +592,42 @@ grade and form ([`engine/first/exam.rs`](src/engine/first/exam.rs)).
   `contracts/visuals` with nothing to answer on it).
 - **Sheet.** Kept as it was handed out, with each answer as it is given: left
   halfway, it is taken up on any screen. It goes to the page without its key.
+- **Time.** Decided by the owner on 30 Dec 2026: how long each question was in
+  front of the student is measured and kept, and shown nowhere. It is for the
+  team to calibrate the sheets: the questions that take long, and the answers
+  that came too fast to have been read. The sheet stays one with no clock, and
+  no mark, level, band, plan, order of questions or word to the student, the
+  family or the tutor comes from it.
+  - *Measured* by the page
+    ([`exam-time.ts`](../playground/web/src/exam-time.ts)): the time the
+    question was the one on the screen in a tab that is seen. Not while its
+    answer is on its way, the sheet is paused or left, the tab is hidden or the
+    phone's screen is off, nor on the screen that says the result.
+  - *Sent* with the question's answer, «No lo sé» too, as `shown_ms`: what was
+    counted since the page last sent it. An answer passed again as it was is
+    sent again for its time, and stays the answer it was, marked and given
+    then.
+  - *Kept* with the answer, in `exams.answers`: `shown_ms`, whole milliseconds,
+    the sum of the question's visits, and never more than five minutes
+    (`SHOWN_MS_MAX`). Past that a screen was more likely left open than worked
+    at, so the ceiling reads as "five minutes or more".
+  - *Never needed.* It is the page's word. A time that is missing, or is not a
+    whole number that is not negative, is no time, and the answer is kept the
+    same: a page from before, which sends none, works as it did. An answer kept
+    before this has none, and nothing fills it in. What was counted of a
+    question is lost if the page is closed before that question is next
+    answered.
+  - *Read* from the sheet alone: no route returns it, nothing logs it, and it
+    goes when the child's exams are erased.
+
+    ```sql
+    select n::int as question, questions -> (n::int - 1) ->> 'item' as item,
+           (answer ->> 'right')::boolean as answered_right,
+           (answer ->> 'shown_ms')::int as shown_ms
+    from exams, jsonb_each(answers) as kept(n, answer)
+    where id = '<the sheet>'
+    order by question;
+    ```
 - **Result.** The level is over the whole sheet; a question left as not known
   counts as not right there, and is no evidence for the learner model. The
   cut-offs are the package's estimate, not an official result, and the page

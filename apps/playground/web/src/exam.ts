@@ -6,6 +6,7 @@
 import { ask, call } from "./api.ts";
 import type { ExamReply, ExamSheet } from "./contracts/exam.ts";
 import { hushMusic } from "./exam-music.ts";
+import { owe, timeShown } from "./exam-time.ts";
 import { playRecording, stopClip } from "./question-voice.ts";
 import { exam } from "./screens/Exam/state.ts";
 import { current, go, need, onAccount, onHide } from "./screens.ts";
@@ -123,8 +124,16 @@ async function keep(sent: ExamReply) {
   stopClip();
   exam.set({ busy: true, notice: "" });
   try {
-    if (!same(sheet.answers[n], reply)) {
-      await call("api/student/exam/answer", { student_id: student.id, exam_id: sheet.id, question: n, reply });
+    // With the answer goes how long its question was in front of the student, which no screen says
+    // (exam-time.ts). An answer passed again as it was goes for that alone: the sheet goes on without it.
+    const again = same(sheet.answers[n], reply);
+    const shown_ms = timeShown(sheet.id, n);
+    if (!again || shown_ms) {
+      const body = { student_id: student.id, exam_id: sheet.id, question: n, reply, shown_ms };
+      await call("api/student/exam/answer", body).catch((error: unknown) => {
+        owe(sheet.id, n, shown_ms);
+        if (!again) throw error;
+      });
       if (mine !== visit) return;
     }
     const answered = { ...sheet, answers: { ...sheet.answers, [n]: reply } };
@@ -148,8 +157,11 @@ async function keep(sent: ExamReply) {
 export function pause() {
   const { student, sheet, at, draft, busy } = exam.get();
   if (student && sheet && !busy && draft && answers(draft)) {
-    void call("api/student/exam/answer", { student_id: student.id, exam_id: sheet.id, question: sheet.questions[at].n, reply: draft })
-      .catch(() => { /* It is asked again when the sheet is taken up. */ });
+    const { n } = sheet.questions[at];
+    const shown_ms = timeShown(sheet.id, n);
+    void call("api/student/exam/answer", { student_id: student.id, exam_id: sheet.id, question: n, reply: draft, shown_ms })
+      // It is asked again when the sheet is taken up.
+      .catch(() => owe(sheet.id, n, shown_ms));
   }
   visit++;
   go("home", { replace: true, fresh: true, direction: "back" });

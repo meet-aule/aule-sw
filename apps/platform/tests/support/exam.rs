@@ -287,6 +287,154 @@ async fn a_sheet_is_the_familys_own(pool: PgPool) {
     assert_eq!(app.call(Method::GET, &path, Some(&ana), None).await.0, StatusCode::NOT_FOUND);
 }
 
+/// The answers of the one sheet there is, as the database keeps them.
+async fn kept_answers(app: &App) -> Value {
+    sqlx::query_scalar("select answers from exams").fetch_one(&app.state.pool).await.unwrap()
+}
+
+/// An answer with how long its page says the question was in front of the student.
+fn timed(mut answer: Value, shown_ms: Value) -> Value {
+    answer["shown_ms"] = shown_ms;
+    answer
+}
+
+/// The time of a question comes with its answer, as the page measured it: it
+/// is kept there, summed over the question's visits and up to five minutes,
+/// and nothing a sheet marks, says or tells comes from it.
+#[sqlx::test(migrations = false)]
+async fn the_time_of_a_question_is_kept_with_its_answer_and_says_nothing(pool: PgPool) {
+    let (app, child, ana) = exam_app(pool, ExamFor::Everyone).await;
+    let (_, exam) = begin(&app, &ana, &child).await;
+    let kept = StatusCode::NO_CONTENT;
+
+    // Its visits add up, whether the answer changes or stays.
+    assert_eq!(reply(&app, &ana, &exam, 1, json!({ "choice": 0, "shown_ms": 41_250 })).await, kept);
+    assert_eq!(reply(&app, &ana, &exam, 1, json!({ "choice": 1, "shown_ms": 8_000 })).await, kept);
+    assert_eq!(kept_answers(&app).await["1"]["shown_ms"], 49_250);
+    // The same answer passed again is the one given then, with the time it took now.
+    sqlx::query(r#"update exams set answers = jsonb_set(answers, '{1,at}', '"2026-12-01T10:00:00Z"')"#)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(reply(&app, &ana, &exam, 1, json!({ "choice": 1, "shown_ms": 750 })).await, kept);
+    assert_eq!(
+        kept_answers(&app).await["1"],
+        json!({ "reply": { "choice": 1 }, "right": true, "at": "2026-12-01T10:00:00Z", "shown_ms": 50_000 })
+    );
+    // «No lo sé» took its time too.
+    assert_eq!(reply(&app, &ana, &exam, 2, json!({ "shown_ms": 12_000 })).await, kept);
+    let unknown = kept_answers(&app).await["2"].clone();
+    assert_eq!(
+        (&unknown["reply"], &unknown["right"], &unknown["shown_ms"]),
+        (&json!({}), &Value::Null, &json!(12_000))
+    );
+
+    // A screen left open is five minutes of its question and no more, in one visit or in many.
+    for (n, visits) in [(3, vec![json!(3_600_000), json!(1_000)]), (4, vec![json!(200_000), json!(u64::MAX)])]
+    {
+        for (visit, shown_ms) in visits.into_iter().enumerate() {
+            let answer = timed(json!({ "choice": visit }), shown_ms);
+            assert_eq!(reply(&app, &ana, &exam, n, answer.clone()).await, kept, "{n} {answer}");
+        }
+        assert_eq!(kept_answers(&app).await[n.to_string()]["shown_ms"], 300_000, "{n}");
+    }
+
+    // What is not a whole number of milliseconds is no time, and its answer is kept all the same.
+    let not_times = [
+        json!(-1),
+        json!(1.5),
+        json!(1e30),
+        json!("9000"),
+        json!(true),
+        json!([9000]),
+        json!({ "ms": 9000 }),
+        Value::Null,
+    ];
+    for (turn, bad) in not_times.into_iter().enumerate() {
+        // Another option each time, to see it kept.
+        let choice = turn % 2;
+        let answer = timed(json!({ "choice": choice }), bad);
+        assert_eq!(reply(&app, &ana, &exam, 5, answer.clone()).await, kept, "{answer}");
+        let fifth = kept_answers(&app).await["5"].clone();
+        assert_eq!(
+            (&fifth["reply"], fifth.get("shown_ms")),
+            (&json!({ "choice": choice }), None),
+            "{answer}"
+        );
+        // Nor does it take away the time a question had.
+        assert_eq!(
+            reply(&app, &ana, &exam, 1, timed(json!({ "choice": 1 }), answer["shown_ms"].clone())).await,
+            kept
+        );
+        assert_eq!(kept_answers(&app).await["1"]["shown_ms"], 50_000, "{answer}");
+    }
+    // An answer that cannot be read is not kept for coming with a time, and neither is its time.
+    assert_eq!(
+        reply(&app, &ana, &exam, 1, json!({ "choice": 3, "shown_ms": 5_000 })).await,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(kept_answers(&app).await["1"]["shown_ms"], 50_000);
+
+    // The sheet taken up says what was answered, and no more.
+    let (_, taken_up) = begin(&app, &ana, &child).await;
+    assert_eq!(taken_up["answers"]["1"], json!({ "choice": 1 }));
+    assert_eq!(taken_up["answers"]["2"], json!({}));
+    assert!(!taken_up.to_string().contains("shown_ms"), "{taken_up}");
+
+    // A page from before sends no time. Its answers are kept as they always were,
+    // and the times the sheet had stay: here it answers the whole sheet again.
+    fill(&app, &ana, &exam, &[6, 17], &[2, 10]).await;
+    let answers = kept_answers(&app).await;
+    let times: Vec<_> =
+        (1..=7).map(|n| answers[n.to_string()].get("shown_ms").and_then(Value::as_u64)).collect();
+    assert_eq!(times, [Some(50_000), Some(12_000), Some(300_000), Some(300_000), None, None, None]);
+    assert_eq!(answers["1"]["at"], "2026-12-01T10:00:00Z");
+    assert_ne!(answers["4"]["at"], "2026-12-01T10:00:00Z");
+
+    // It says what the same sheet says with no time on it (the first test's): the
+    // count, the level, what to reinforce, the question to go over and the evidence.
+    let (status, result) = hand_in(&app, &ana, &exam).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(
+        (&result["right"], &result["level"]["id"], &result["reinforce"], &result["review"]),
+        (&json!(16), &json!("satisfactorio"), &json!(["Mock skill"]), &json!(6))
+    );
+    assert_eq!(app.count("select count(*) from attempts").await, 18);
+    assert_eq!(app.count("select count(*) from attempts where not correct").await, 2);
+    // Nothing the family's page reads has it, and the tutor is not told.
+    let (_, latest) = app.call(Method::GET, &format!("/v1/children/{child}/exam"), Some(&ana), None).await;
+    let (_, page) = app.call(Method::GET, &format!("/v1/children/{child}"), Some(&ana), None).await;
+    let asked = json!({ "exam_question": { "exam": exam["id"], "question": 6 } });
+    let (status, session) = open(&app, &ana, &child, asked).await;
+    assert_eq!(status, StatusCode::CREATED, "{session}");
+    let token = agent_token(&app, &session);
+    let (_, opening) = app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+    assert!(opening["instructions"].as_str().unwrap().contains("They answered \"7\""), "{opening}");
+    for told in [&result, &latest, &page, &session, &opening] {
+        assert!(!told.to_string().contains("shown_ms"), "{told}");
+    }
+    // The sheet is where it stays, handed in too, and where the team reads it (the README's query).
+    let read: Vec<(i32, String, Option<bool>, Option<i32>)> = sqlx::query_as(
+        "select n::int as question, questions -> (n::int - 1) ->> 'item' as item,
+                (answer ->> 'right')::boolean as answered_right,
+                (answer ->> 'shown_ms')::int as shown_ms
+         from exams, jsonb_each(answers) as kept(n, answer)
+         where id = $1::uuid
+         order by question",
+    )
+    .bind(exam["id"].as_str().unwrap())
+    .fetch_all(&app.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(read.len(), 20);
+    let times: Vec<_> = read.iter().take(3).map(|(n, _, right, shown_ms)| (*n, *right, *shown_ms)).collect();
+    assert_eq!(
+        times,
+        [(1, Some(true), Some(50_000)), (2, None, Some(12_000)), (3, Some(true), Some(300_000))]
+    );
+    assert!(read.iter().all(|(_, item, ..)| !item.is_empty()), "{read:?}");
+}
+
 #[sqlx::test(migrations = false)]
 async fn the_team_can_have_the_exam_before_the_families(pool: PgPool) {
     let (mut app, child, ana) = exam_app(pool, ExamFor::Team).await;

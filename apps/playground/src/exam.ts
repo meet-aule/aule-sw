@@ -115,8 +115,14 @@ export async function startExam(settings: Settings, token: string, id: string): 
   return known(sheetOf(await platform(settings, pathOf(id), {}, token)));
 }
 
-export async function answerExam(settings: Settings, token: string, exam: string, question: number, reply: ExamReply): Promise<{ kept: number }> {
-  await platform(settings, `/v1/exams/${encodeURIComponent(exam)}/answers/${question}`, reply, token, "PUT");
+/**
+ * Keeps a reply. `shown` is what the page sent with it for how long the question was in front of the
+ * student: a whole number of milliseconds goes on to the platform, which keeps it with the reply and
+ * shows it to no one, and anything else is left out. It is the page's own count: no reply waits for it.
+ */
+export async function answerExam(settings: Settings, token: string, exam: string, question: number, reply: ExamReply, shown?: unknown): Promise<{ kept: number }> {
+  const body = count(shown) ? { ...reply, shown_ms: shown } : reply;
+  await platform(settings, `/v1/exams/${encodeURIComponent(exam)}/answers/${question}`, body, token, "PUT");
   return { kept: question };
 }
 
