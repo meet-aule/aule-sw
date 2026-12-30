@@ -4,6 +4,12 @@ import type { Visual } from "../board-types.ts";
 /** An option marked, from 0, or an answer typed. Neither one is «No lo sé». */
 export type ExamReply = { choice?: number; typed?: string };
 
+/**
+ * How long a question was in front of the student since the page last sent it, in whole
+ * milliseconds. It goes beside a reply, as `shown_ms`, and comes back in nothing the page reads.
+ */
+export type ExamShown = number;
+
 export type ExamQuestion = {
   /** Its number on the sheet, from 1. */
   n: number;

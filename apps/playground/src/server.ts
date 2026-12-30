@@ -752,7 +752,7 @@ export function createPlayground(
         const question = questionFrom(body.question);
         const reply = replyFrom(body.reply);
         if (question === null || !reply) return json(response, 400, { error: "bad_request" });
-        return json(response, 200, await answerExam(settings, token, exam, question, reply));
+        return json(response, 200, await answerExam(settings, token, exam, question, reply, body.shown_ms));
       }
       if (path === "/api/student/forget") {
         if (typeof body.memory_id !== "string" || !ID.test(body.memory_id)) {

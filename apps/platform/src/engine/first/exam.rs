@@ -47,6 +47,12 @@ const MAX_TYPED_CHARS: usize = 20;
 const TO_REINFORCE: usize = 3;
 /// The revision of how answers are marked (`CheckedItem`).
 const EVALUATOR: &str = "exam-v1";
+/// The most that is kept of the time a question was in front of a student, in
+/// milliseconds: five minutes. A question is a few lines to read
+/// (`MAX_TEXT_CHARS`), so past five minutes the screen was more likely left
+/// open than worked at, and a longer time would say no more than "too long",
+/// which this one says already.
+pub(super) const SHOWN_MS_MAX: u64 = 5 * 60 * 1000;
 
 /// Words for a family, in the two languages of its screens.
 #[derive(Clone, Deserialize, Serialize)]
@@ -160,6 +166,28 @@ pub struct Reply {
     pub typed: Option<String>,
 }
 
+/// A reply as its page sends it. With it comes how long the question was in
+/// front of the student since the page last said so, in milliseconds. It is
+/// the page's own measure, and only a whole number that is not negative is
+/// one: anything else in its place is no time, and the reply is kept the same.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sent {
+    #[serde(default)]
+    choice: Option<usize>,
+    #[serde(default)]
+    typed: Option<String>,
+    #[serde(default)]
+    shown_ms: Value,
+}
+
+impl Sent {
+    /// The reply, and the time that came with it.
+    pub fn parts(self) -> (Reply, Option<u64>) {
+        (Reply { choice: self.choice, typed: self.typed }, self.shown_ms.as_u64())
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Answered {
     pub reply: Reply,
@@ -167,6 +195,12 @@ pub(super) struct Answered {
     pub right: Option<bool>,
     #[serde(with = "crate::when::rfc3339")]
     at: OffsetDateTime,
+    /// How long the question was in front of the student, over all its visits,
+    /// in milliseconds and up to `SHOWN_MS_MAX`. None when no page said. It is
+    /// for the team to calibrate the sheets: no mark, level, plan or word to
+    /// the family or the tutor comes from it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shown_ms: Option<u64>,
 }
 
 /// A sheet's answers, by the question's number from 1.
@@ -273,7 +307,20 @@ impl Question {
 
 impl Answered {
     pub fn new(reply: Reply, right: Option<bool>, at: OffsetDateTime) -> Self {
-        Self { reply, right, at }
+        Self { reply, right, at, shown_ms: None }
+    }
+
+    /// The answer to keep in place of `before`, the one the question had. The
+    /// same reply sent again is the answer it was, marked and given then. What
+    /// the page says the question took now adds to what it took before.
+    pub fn after(self, before: Option<&Self>, shown_ms: Option<u64>) -> Self {
+        let kept = before.and_then(|before| before.shown_ms);
+        let mut answer = before.filter(|before| before.reply == self.reply).cloned().unwrap_or(self);
+        if kept.is_some() || shown_ms.is_some() {
+            let sum = kept.unwrap_or(0).saturating_add(shown_ms.unwrap_or(0));
+            answer.shown_ms = Some(sum.min(SHOWN_MS_MAX));
+        }
+        answer
     }
 }
 

@@ -325,15 +325,18 @@ async fn own(state: &AppState, caller: &Caller, id: Uuid) -> ApiResult<exam::Mod
 }
 
 /// Keeps the answer to one question, in place of the one before. An answer
-/// that cannot be read is not kept: the page asks for it again.
+/// that cannot be read is not kept: the page asks for it again. With it the
+/// page may say how long the question was in front of the student: the sheet
+/// keeps the sum with the answer (`Answered::after`), and shows it to no one.
 pub(crate) async fn answer(
     caller: Caller,
     State(state): State<AppState>,
     Path((id, n)): Path<(Uuid, usize)>,
-    Input(reply): Input<Reply>,
+    Input(sent): Input<super::exam::Sent>,
 ) -> ApiResult<StatusCode> {
     own(&state, &caller, id).await?;
     let (program, _) = program(&state)?;
+    let (reply, shown_ms): (Reply, _) = sent.parts();
     let txn = state.db.begin().await?;
     let row =
         exam::Entity::find_by_id(id).lock_exclusive().one(&txn).await?.ok_or(ApiError::NotFound("exam"))?;
@@ -345,7 +348,8 @@ pub(crate) async fn answer(
     let question = question.ok_or(ApiError::NotFound("question"))?;
     let right = question.mark(&reply, &program.common).map_err(ApiError::bad_request)?;
     let mut answers: Answers = kept(&row.answers)?;
-    answers.insert(n, Answered::new(reply, right, when::now()));
+    let answered = Answered::new(reply, right, when::now()).after(answers.get(&n), shown_ms);
+    answers.insert(n, answered);
     exam::ActiveModel { id: Unchanged(id), answers: Set(json!(answers)), ..Default::default() }
         .update(&txn)
         .await?;
