@@ -792,8 +792,8 @@ async fn the_family_reads_what_to_reinforce_from_the_wrong_answers(pool: PgPool)
     assert_eq!(reinforce().await, json!(["Thirds", "Halves"]));
     // A review's reading of the session is not an answer of the child's.
     sqlx::query("insert into attempts (id, child_id, skill_id, correct, choice, source, at) values ($1, $2, 'sub', false, false, 'review', now())")
-        .bind(Uuid::now_v7())
-        .bind(child.parse::<Uuid>().unwrap())
+        .bind(uuid::Uuid::now_v7())
+        .bind(child.parse::<uuid::Uuid>().unwrap())
         .execute(&app.state.pool)
         .await
         .unwrap();
