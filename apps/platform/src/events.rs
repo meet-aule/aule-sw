@@ -24,6 +24,7 @@ pub const SESSION_REVIEWED: &str = "session.reviewed.v1";
 pub const SESSION_STOPPED: &str = "session.stopped.v1";
 pub const SAFETY_FLAGGED: &str = "safety.flagged.v1";
 pub const DEVICE_CLAIMED: &str = "device.claimed.v1";
+pub const EXAM_FINISHED: &str = "exam.finished.v1";
 const MAX_ATTEMPTS: i32 = 10;
 
 /// Writes the event to the outbox, in the caller's transaction.

@@ -891,10 +891,10 @@ async fn erase_learning(db: &impl ConnectionTrait, child_id: Uuid) -> ApiResult<
     db.execute_raw(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "with removed_events as (
-            delete from outbox where type = $2 and data->>'child_id' = ($1::uuid)::text
+            delete from outbox where type in ($2, $3) and data->>'child_id' = ($1::uuid)::text
          )
          delete from notices where child_id = $1 and kind = 'session_summary'",
-        [child_id.into(), crate::events::SESSION_REVIEWED.into()],
+        [child_id.into(), crate::events::SESSION_REVIEWED.into(), crate::events::EXAM_FINISHED.into()],
     ))
     .await?;
     db.execute_raw(Statement::from_sql_and_values(

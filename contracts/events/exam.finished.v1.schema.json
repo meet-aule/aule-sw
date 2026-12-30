@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/meet-aule/aule-sw/contracts/events/exam.finished.v1.schema.json",
+  "title": "exam.finished.v1",
+  "description": "A student handed in the diagnosis they took as an exam on the screen, and it was marked. Produced by the platform, once for each exam. Carries ids only: never a question, an answer or the result, which a consumer asks the platform for.",
+  "type": "object",
+  "required": [
+    "exam_id",
+    "child_id"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "exam_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "child_id": {
+      "type": "string",
+      "format": "uuid"
+    }
+  }
+}

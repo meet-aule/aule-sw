@@ -85,6 +85,7 @@ Defined today:
 | `session.ended.v1` | platform, from the agent's report | A tutoring session on a device finished |
 | `session.reviewed.v1` | platform | The supervisor finished reviewing a session |
 | `safety.flagged.v1` | platform, from the agent's report | A safety gate stopped a turn (categories only) |
+| `exam.finished.v1` | platform | A student handed in the diagnosis taken as an exam on the screen (ids only) |
 
 Planned: `family.registered`, `consent.granted`, `consent.revoked`, `device.online`, `device.offline`, `session.started`, `transcript.ready`, `skill.updated`, `entitlement.granted`, `entitlement.ended`.
 
