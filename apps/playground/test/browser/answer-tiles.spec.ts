@@ -290,7 +290,7 @@ for (const [width, height, narrow] of [[375, 667, false], [1280, 720, true]] as 
       const before = getComputedStyle(button, "::before");
       return { wide: before.width, kept: before.getPropertyValue("forced-color-adjust"), drawn: before.getPropertyValue("-webkit-mask-image") };
     });
-    expect([shape.wide, shape.kept, shape.drawn.includes("20.5h-17z")]).toEqual([narrow ? "18px" : "20px", "none", true]);
+    expect([shape.wide, shape.kept, shape.drawn.includes("19.5h-17z")]).toEqual([narrow ? "18px" : "20px", "none", true]);
     await capture(page, info, `options-session-${size}-13-forced-colours`);
     // Less motion asked for: a marked tile keeps its check and does not move.
     await page.emulateMedia({ forcedColors: "none", reducedMotion: "reduce" });

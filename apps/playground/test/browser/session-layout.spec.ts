@@ -286,7 +286,7 @@ test("held, the bar is copper with its level inside it, and the screen's parts a
 // The page's four colours by place (Theme.module.css), and a stroke of each place's own shape.
 const PLACES = [
   { fill: "rgb(233, 173, 109)", tint: "rgb(255, 240, 218)", edge: "rgb(196, 135, 63)", shape: "%3Ccircle" },
-  { fill: "rgb(148, 189, 225)", tint: "rgb(232, 242, 252)", edge: "rgb(99, 148, 194)", shape: "20.5h-17z" },
+  { fill: "rgb(148, 189, 225)", tint: "rgb(232, 242, 252)", edge: "rgb(99, 148, 194)", shape: "19.5h-17z" },
   { fill: "rgb(153, 190, 142)", tint: "rgb(234, 243, 227)", edge: "rgb(111, 154, 99)", shape: "%3Crect" },
   { fill: "rgb(228, 161, 176)", tint: "rgb(252, 235, 236)", edge: "rgb(198, 122, 140)", shape: "14.59" },
 ];
