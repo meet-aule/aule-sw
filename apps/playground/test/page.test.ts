@@ -1303,7 +1303,7 @@ test("on two columns the conversation's three states are a badge whose words are
   // where Aule is when there is no bar to talk to say it.
   const scene = (await readFile(new URL("screens/LiveSession/TutorScene.module.css", src), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "");
   const narrow = blocks(scene, "@media (max-width: 900px), (max-height: 500px)").join("\n");
-  const unseen = look(narrow, ".tile-state,\n  .avatar-card:not([data-late]) > .session-title");
+  const unseen = look(narrow, ".avatar-card .tile-state,\n  .avatar-card:not([data-late]) > .session-title");
   assert.match(unseen, /width: 1px;\s*height: 1px;[\s\S]*clip: rect\(0 0 0 0\);/);
   assert.doesNotMatch(unseen, /display: none|visibility|opacity/);
   assert.match(look(narrow, 'main:not(.push-to-talk) .tile-state:is([data-cue="waiting"], [data-cue="initializing"], [data-cue="reconnecting"], [data-cue="left"])'), /clip: auto;/);

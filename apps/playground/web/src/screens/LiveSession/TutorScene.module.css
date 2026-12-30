@@ -138,7 +138,7 @@
 
   /* The state's words and the title are not taken from a screen reader: the first is a status, and
      the second is where the keyboard's place goes and what the screen is named by. */
-  .tile-state,
+  .avatar-card .tile-state,
   .avatar-card:not([data-late]) > .session-title {
     position: absolute;
     width: 1px;
