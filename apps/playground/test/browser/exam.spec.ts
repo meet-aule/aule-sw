@@ -132,6 +132,31 @@ test("a sheet is marked, typed and handed in, and says its result to the family"
   await expect(page.getByRole("heading", { name: "Prueba está en proceso" })).toBeVisible();
 });
 
+test("on a phone «No lo sé» and «Siguiente» stay under the thumb, whatever the question and with the keyboard up", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await family(page, { status: "not_started", due: true, result: false });
+  await page.getByRole("button", { name: "Entendido" }).click();
+  await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
+  const place = () => page.locator("#exam-unknown, #exam-next").evaluateAll((all) => all.map((button) => {
+    const { left, top, bottom } = button.getBoundingClientRect();
+    return [left, top, bottom].map(Math.round);
+  }));
+  await expect(page.locator("#exam-place")).toHaveText("1 de 3");
+  const [unknown, next] = await place();
+  expect(unknown[1]).toBe(next[1]);
+  expect(unknown[0]).toBeLessThan(next[0]);
+  expect(next[2]).toBeGreaterThan(640 - 40);
+  expect(next[2]).toBeLessThanOrEqual(640);
+  for (const n of [2, 3]) {
+    await page.locator("#exam-unknown").click();
+    await expect(page.locator("#exam-place")).toHaveText(`${n} de 3`);
+    expect(await place()).toEqual([unknown, next]);
+  }
+  // What a keyboard covers, as the page measures it.
+  await page.evaluate(() => document.documentElement.style.setProperty("--keys", "260px"));
+  expect((await place())[1][2]).toBe(next[2] - 260);
+});
+
 test("a sheet left halfway is taken up where it was, with what was marked on leaving", async ({ page }) => {
   const kept = await family(page, { status: "in_progress", due: true, result: false }, { answers: { 1: { choice: 0 } } });
   await page.getByRole("button", { name: "Diagnóstico de Prueba: seguir" }).click();
