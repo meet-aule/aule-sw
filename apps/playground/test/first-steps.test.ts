@@ -100,7 +100,7 @@ const SPEC_KEYS = [
   "intro_line",
   // A16's second line, held back until the home showed a summary of each session (D35).
   "intro_parent",
-  // The (i) of Aule's card (D83): its name, and the phrase of A16's line that is written in bold.
+  // The (i) of Aule's card (D84): its name, and the phrase of A16's line that is written in bold.
   "intro_about",
   "intro_ai",
   // Not the spec's: the talk button the coach speaks of, and «Mostrar mi tarea», in both languages.

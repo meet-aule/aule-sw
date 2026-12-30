@@ -1,7 +1,7 @@
-// The (i) on Aule's card (FIGMA.md D83): what Aule's card has to say of Aule is behind it, not
+// The (i) on Aule's card (FIGMA.md D84): what Aule's card has to say of Aule is behind it, not
 // written on the card. On a first run those are the card's own two lines (D28), and in their place
-// the standing notices of a first meeting once Aule says them (notices.ts, D82). The (i) is a
-// button after the card's title (under the clock where the card is a strip, D84), there only
+// the standing notices of a first meeting once Aule says them (notices.ts, D83). The (i) is a
+// button after the card's title (under the clock where the card is a strip, D85), there only
 // while there are words behind it. Its panel shows while a mouse is on the button or on the
 // panel, while the keyboard is on the button, and after a tap or a click, which a second one
 // undoes; it goes when the mouse leaves, the keyboard moves on, with Escape and with a press

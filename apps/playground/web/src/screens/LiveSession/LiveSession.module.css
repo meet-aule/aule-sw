@@ -5,7 +5,7 @@
    is in Whiteboard.module.css (FIGMA.md D58). */
 
 /* The line of Aule's card: while Aule does not arrive, it says so (A16's own lines, on a first run,
-   are behind the card's (i), D83). A status that is never hidden, only empty; empty, it takes
+   are behind the card's (i), D84). A status that is never hidden, only empty; empty, it takes
    no room. */
 .session-intro:empty {
   position: absolute;
