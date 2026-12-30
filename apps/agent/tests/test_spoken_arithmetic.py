@@ -6,17 +6,27 @@ digits only, the second was verified by nobody, and the model alone told
 children to add again what they had right.
 """
 
+from unittest.mock import AsyncMock
+
 import pytest
 from livekit.agents import AgentSession
-from test_checks import ScriptedModel, calls_in, said, shown, spoken
-from test_own_arithmetic import facts, tutor_with
-from test_tutor import ScriptedChecker, Session, tool
+from test_checks import ScriptedModel, calls, calls_in, said, shown, spoken
+from test_own_arithmetic import Unregistered, facts, tutor_with
+from test_right_answer import Screen, after
+from test_tutor import ALLOW, ScriptedChecker, ScriptedGates, Session, tool
 
 from aule_agent import answers, claims
+from aule_agent.tutor import OpenExercise, Tutor
 
 SUM = "¿Cuánto es 26 más 20?"
 AGAIN = "Revisemos eso con calma. ¿Cuánto es 26 más 20?"
 BARS = "Una barra mide 9 y la otra 11. ¿Cuánto suman?"
+# Asked of a drawing, with no number in it; and the refusal that names the sum.
+TOWER = "¿Cuántas fichas usó la torre?"
+TOWER_EN = "How many tiles did the tower use?"
+ROWS = "Casi, mira las dos filas. Una tiene 7 y la otra 15. ¿Cuánto suman?"
+RIGHT = "Sí, está bien: 7 más 15 es 22."
+RIGHT_EN = "Yes, that is right: 7 plus 15 is 22."
 
 
 @pytest.mark.parametrize(
@@ -244,3 +254,192 @@ async def test_another_exercise_with_the_same_result_waits_for_its_own_answer():
 
     assert await tool(tutor, "pose_exercise")({"expression": "12 + 8"}) == "Ask it and wait."
     assert checker.calls == [("pose", "12 + 8", None, None)]
+
+
+def held(words, reply, asked=TOWER, language="es"):
+    """What is said in place of ``reply`` to a turn that answers ``asked``,
+    None when it is said as written."""
+    checked = claims.check(words, [], [asked], language, last=asked, asked=asked)
+    assert checked.facts == ()
+    refused = claims.contradicts(reply, checked, language)
+    return claims.confirmation(refused, language) if refused else None
+
+
+@pytest.mark.parametrize("words", ["Veintidós.", "22", "Son veintidós, creo.", "Usó 22 fichas."])
+@pytest.mark.parametrize(
+    "reply",
+    [
+        ROWS,
+        "Casi casi. Una tiene 7 y la otra 15. ¿Cuánto tienen las dos juntas?",
+        "Revisemos eso con calma. ¿Cuánto suman 7 y 15?",
+        "Dijiste 22. Revisemos: la primera tiene 7 y la segunda 15. ¿Cuánto suman?",
+        "Vamos con calma: ¿cuánto es siete más quince?",
+        "A ver, sumemos 7 y 15. ¿Cuánto da?",
+        "Todavía no. ¿Cuánto es 7 + 15?",
+        "Mmm, no son 22. ¿Cuánto es 7 + 15?",
+        "No es correcto. Vuelve a sumar siete y quince.",
+        "Buen intento. ¿Cuánto es 7 más 15?",
+    ],
+)
+def test_a_reply_that_asks_for_the_sum_they_just_gave_proves_them_right(words, reply):
+    assert held(words, reply) == RIGHT
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Almost, check the two rows. One has 7 and the other has 15. What do they add up to?",
+        "Not quite. What is 7 plus 15?",
+        "Good try! What is seven plus fifteen?",
+        "Let's look again, slowly. What is 7 plus 15?",
+        "Let's see, let's add 7 and 15. How much is it?",
+        "It's not 22. What is 7 + 15?",
+    ],
+)
+def test_so_does_one_in_english(reply):
+    assert held("Twenty-two.", reply, TOWER_EN, "en") == RIGHT_EN
+
+
+def test_a_difference_proves_them_right_too():
+    assert held("Ocho", "Casi. ¿Cuánto es 15 menos 7?") == "Sí, está bien: 15 menos 7 es 8."
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        # No refusal: a new question whose result is the same number.
+        "¡Muy bien! Ahora dime, ¿cuánto es 7 más 15?",
+        "¡Exacto! Otra: ¿cuánto suman 7 y 15?",
+        "¡Qué rápido! A ver, ¿cuánto es 7 más 15?",
+        "¿Cuánto es 7 más 15?",
+        "Ya casi terminamos. ¿Cuánto es 7 más 15?",
+        # They are told right, or go on to something else, whatever else is said.
+        "Sí, 22. Revisemos: ¿cuánto es 7 más 15?",
+        "¡Bien! Revisemos otra: ¿cuánto es 7 más 15?",
+        "Casi. Ahora mira la otra torre: ¿cuánto es 7 más 15?",
+        # Another operation, more of it, or a step of a longer one.
+        "Casi. ¿Cuánto es 7 más 16?",
+        "Casi. ¿Cuánto es 7 más 15 más 4?",
+        "Casi. Una tiene 7, otra 15 y otra 4. ¿Cuánto suman?",
+        "Casi, te faltó una fila. ¿Cuánto es 7 más 15?",
+        "Casi. Primero, ¿cuánto es 7 más 15?",
+        "Casi. ¿Cuánto es 7 más 15? Y súmale las de la base.",
+        "Casi. ¿Cuánto es 7 más 15? ¿Y con las de la base?",
+        "Casi. ¿Cuánto es 7 más 15? ¿Y cuánto es 22 más 4?",
+        # Its result is said, or no operation is.
+        "Casi. 7 más 15 es 22. ¿Y la base?",
+        "Casi, mira las dos filas.",
+    ],
+)
+def test_a_reply_that_may_be_no_refusal_of_their_number_is_said_as_written(reply):
+    assert held("Veintidós.", reply) is None
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Great! Now, what is 7 plus 15?",
+        "What is 7 plus 15?",
+        "We're almost there! What is 7 plus 15?",
+        "Right! Let's check: what is 7 plus 15?",
+        "Let's see. What is 7 plus 15?",
+        "Almost. What is 7 plus 15? Then add the base.",
+        "Not quite. What is 7 plus 16?",
+    ],
+)
+def test_neither_is_one_in_english(reply):
+    assert held("Twenty-two.", reply, TOWER_EN, "en") is None
+
+
+@pytest.mark.parametrize(
+    ("words", "asked"),
+    [
+        # Two numbers, or one that is about something else.
+        ("Siete y veintidós", TOWER),
+        ("Veintidós o veintitrés", TOWER),
+        ("22, no, 23", TOWER),
+        ("tengo veintidós años", TOWER),
+        ("tengo 22 años", TOWER),
+        ("Dame veintidós minutos", TOWER),
+        ("El ejercicio veintidós", TOWER),
+        ("Casi veintidós", TOWER),
+        ("No son veintidós", TOWER),
+        # One of the two the reply asks to add.
+        ("Quince", TOWER),
+        # Asked about themselves, or nothing a number answers.
+        ("Veintidós", "¿Cuántos años tiene tu mamá?"),
+        ("Veintidós", "¿Cómo te fue hoy?"),
+        # What was asked had numbers of its own.
+        ("Veintidós", "En el reto 3, ¿cuántas fichas usó la torre?"),
+    ],
+)
+def test_a_number_that_may_not_answer_what_was_asked_is_left_to_the_model(words, asked):
+    assert held(words, ROWS, asked) is None
+
+
+def test_with_something_open_no_reply_proves_a_number():
+    # ``asked`` is only given when nothing else may be what they answer.
+    checked = claims.check("Veintidós.", [], [TOWER], "es", last=TOWER)
+    assert checked == claims.Checked() and not claims.contradicts(ROWS, checked, "es")
+
+
+async def answered(words, *steps, checker=None, show=None, drawn=None):
+    """A tutor that asked ``TOWER``, and its screen, after the model answered
+    ``words`` with ``steps``."""
+    screen = Screen()
+    tutor = Tutor(
+        language="es",
+        gates=ScriptedGates(*[ALLOW] * 8),
+        checker=Unregistered() if checker is None else checker,
+        right=screen,
+        show=show,
+    )
+    if drawn is not None:
+        await tool(tutor, "show")(drawn)
+    await after(tutor, TOWER)
+    async with AgentSession(llm=ScriptedModel(*steps), user_away_timeout=None) as session:
+        await session.start(agent=tutor, session_host=False)
+        await (await tutor.typed(words))
+    said_last = [item for item in tutor.chat_ctx.items if item.type == "message"][-1]
+    return said_last.text_content, screen
+
+
+async def test_a_reply_that_proves_the_answer_it_refuses_is_not_said():
+    line, screen = await answered("Veintidós.", said(ROWS))
+
+    assert line == RIGHT
+    # Verified now, it is marked on the screen as any other: once.
+    assert len(screen.told) == 1
+
+
+async def test_it_is_read_whole_before_what_the_drawing_does_not_back_is_left_out():
+    bars = [{"label": "Arriba", "value": 6}, {"label": "Abajo", "value": 16}]
+    drawn = {"kind": "bar_chart", "bars": bars}
+    line, screen = await answered(
+        "Veintidós.", said(ROWS), show=AsyncMock(return_value=None), drawn=drawn
+    )
+
+    assert line == RIGHT and len(screen.told) == 1
+
+
+async def test_praise_that_goes_on_to_the_same_result_is_said_as_written():
+    goes_on = "¡Muy bien! Ahora dime, ¿cuánto es 7 más 15?"
+    line, screen = await answered("Veintidós.", said(goes_on))
+
+    assert line == goes_on and screen.told == []
+
+
+@pytest.mark.parametrize("aside", [False, True])
+async def test_the_answer_to_an_exercise_open_is_the_platforms_to_judge(aside):
+    checker = ScriptedChecker(exercise=OpenExercise(3, "9 + 13", aside=aside))
+    line, screen = await answered("Veintidós.", said(ROWS), checker=checker)
+
+    assert line == ROWS and screen.told == []
+
+
+async def test_neither_is_one_posed_in_the_same_turn_proved_by_the_reply():
+    checker = ScriptedChecker(posed="Ask it and wait.")
+    pose = calls("pose_exercise", {"expression": "7 + 15"})
+    line, screen = await answered("Veintidós.", pose, said(ROWS), checker=checker)
+
+    assert line == ROWS and screen.told == []

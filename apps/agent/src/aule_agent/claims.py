@@ -71,12 +71,17 @@ class Checked:
     ``awaited`` are the facts that give one its result, and ``direct`` says
     the turn answers what was asked last, and offers no other number as the
     answer. With nothing else in numbers said before, what they wrote is all
-    there is to answer."""
+    there is to answer.
+
+    ``offered`` is the one number of a turn that answers a question which named
+    none ("¿Cuántas fichas usó la torre?", read off a drawing): nothing
+    at hand verifies it, and the reply that refuses it may (``_proved``)."""
 
     facts: tuple[Fact, ...] = ()
     whole: bool = False
     direct: bool = False
     awaited: tuple[Fact, ...] = ()
+    offered: str = ""
 
     @property
     def right(self) -> bool:
@@ -218,6 +223,74 @@ _ASKS_AGAIN = re.compile(
     re.IGNORECASE,
 )
 
+# What a reply that refuses a number nothing verified says (``_proved``): that it
+# is not right, or to do it again; or only to go over it, which a reply that
+# takes the number, and says it, may also do.
+_REFUSES = re.compile(
+    r"\b(?:casi(?:\s+casi)?(?=\s*[^\w\s]|\s*$|\s+(?:l[oa]\s+tienes|aciertas|correct[oa]|bien|"
+    r"perfect[oa]|exact[oa])\b)(?:\s+\w+)?|(?:buen|good|nice)\s+(?:intento|try|effort)|"
+    r"revis(?:a|ar|emos|[eé]moslo)|repas(?:a|ar|emos)|vuelve\s+a|volvamos\s+a|otra\s+vez|"
+    r"de\s+nuevo|int[eé]ntal[oa]|f[ií]jate\s+bien|mira\s+bien|"
+    r"(?<!we['’]re\s)almost(?=\s*[^\w\s]|\s*$|\s+(?:there|got|right|correct|had)\b)(?:\s+\w+)?|"
+    r"(?:so\s+)?close(?=\s*[!.,])|check|again|try\s+(?:it|that|to)|look\s+closely)\b",
+    re.IGNORECASE,
+)
+_GOES_OVER = re.compile(
+    r"\b(?:con\s+calma|despacio|(?:a\s+ver|veamos)\W+(?:sumemos|juntemos|contemos|miremos|"
+    r"vamos\s+a\s+(?:sumar|juntar|contar|mirar))|let['’]?s\s+(?:see|look)\W+let['’]?s\s+"
+    r"(?:add|count|look)|let['’]?s\s+(?:go\s+over|look\s+at)|slowly|carefully|calmly)\b",
+    re.IGNORECASE,
+)
+# One that takes the answer; one that goes on to something new; and one that
+# asks a step, whose result is no answer even when it is their number.
+_TAKES_IT = re.compile(
+    r"\bs[ií]\s*[,.!:]|(?:^|[.!?¡¿:,])\s*(?:bien|good|ok|okay|listo|vale)\b(?!\s+tr)|"
+    r"\b(?:muy\s+bien|qu[eé]\s+(?:bien|r[aá]pid[oa])|bien\s+hecho|vas\s+bien|est[aá]\s+bien|"
+    r"eso\s+es|as[ií]\s+(?:es|me\s+gusta)|ya\s+l[oa]\s+tienes|exact(?:o|a|amente)|perfect[oa]?|"
+    r"genial|excelente|s[uú]per|incre[ií]ble|fant[aá]stic[oa]|correct[oa]?|cierto|acertaste|"
+    r"lograste|bravo|buen\s+trabajo|yes|yep|right|exactly|great|got\s+it|well\s+done|"
+    r"good\s+(?:job|work)|nice|excellent|awesome|amazing|wow)\b",
+    re.IGNORECASE,
+)
+_MOVES_ON = re.compile(
+    r"\b(?:ahora|siguiente|pr[oó]xim[oa]s?|[uú]ltim[oa]s?|(?<!de\s)nuev[oa]s?|sigamos|seguimos|"
+    r"pasemos|vamos\s+con(?!\s+calma)|probemos|jug\w+|(?<!la\s)(?<!el\s)otr[oa]s?(?!\s+vez)|"
+    r"now|next|new|last|another|moving\s+on|play)\b",
+    re.IGNORECASE,
+)
+_A_STEP = re.compile(
+    r"\b(?:(?<!el\s)(?<!la\s)primer[oa]?s?|luego|despu[eé]s|empie(?:za|zas|ces)|empecemos|"
+    r"comienza|comencemos|(?:te|nos)\s+falt[oóa]n?|faltan?\s+(?:l[ao]s?|el|una?|contar|sumar)|"
+    r"olvid\w+|tambi[eé]n|adem[aá]s|s[oó]lo|solamente|parte|paso|(?<!the\s)first|then|start|"
+    r"begin|missing|forgot|also|only|part|step|left\s+out)\b",
+    re.IGNORECASE,
+)
+# What is still to be done with the result, said after the operation.
+_MORE_TO_DO = re.compile(
+    r"\b(?:s[uú]ma(?:le|les|lo|los)|agr[eé]g\w+|a[ñn][aá]d\w+|qu[ií]ta\w*|r[eé]sta\w*|"
+    r"multiplica\w*|div[ií]de\w*|add(?!\s+up)|take|subtract|multiply|divide|m[aá]s|menos|"
+    r"plus|minus)\b",
+    re.IGNORECASE,
+)
+# "The two bars" says how many the operation joins, not one more number.
+_THE_TWO = re.compile(
+    r"\b(the|these|those|l[ao]s|est[ao]s|es[ao]s)\s+(?:two|dos)"
+    r"(?=\s+(?!(?:y|and|m[aá]s|menos|por|plus|minus|times)\b)[^\W\d])",
+    re.IGNORECASE,
+)
+# A question that a number answers, and one about the student, whose answer no
+# reply can prove: "¿Cuántos años tienes?".
+_ASKS_A_NUMBER = re.compile(
+    r"\b(?:cu[aá]nt[oa]s?|total|suma|resultado|qu[eé]\s+n[uú]mero|how\s+(?:many|much|long|tall|far)|"
+    r"sum|result|what\s+number)\b",
+    re.IGNORECASE,
+)
+_ABOUT_THEM = re.compile(
+    r"\b(?:a[ñn]os?|tienes|herman[oa]s?|cumples?|years?|do\s+you\s+have|are\s+you|brothers?|sisters?|"
+    r"siblings|birthday)\b",
+    re.IGNORECASE,
+)
+
 # A number of a turn said in words answers something only as a short answer
 # does. It may go on into these words, or into what the lines at hand count.
 _AFTER_AN_ANSWER = _NEXT | frozenset(
@@ -244,7 +317,7 @@ _NO_ANSWER_BEFORE = re.compile(
 _ASKS_TOTAL = re.compile(
     r"\b(?:cu[aá]nto\s+(?:(?:te|les?|nos)\s+)?(?:suman?|hacen|son|es|dan?|ser[ií]an?)"
     r"|(?:how\s+much|what)(?:\s+(?:is|(?P<plural>are|do|does))|['’]s)"
-    r"|(?P<order>suma(?:r|s|mos)?|junta(?:r|s|mos)?|la\s+suma\s+de|add|adding|the\s+sum\s+of))"
+    r"|(?P<order>suma(?:r|s|mos)?|sumemos|junta(?:r|s|mos)?|juntemos|la\s+suma\s+de|add|adding|the\s+sum\s+of))"
     r"\s+(?:(?:los|las|el|la|the)\s+)?(?=\d)",
     re.IGNORECASE,
 )
@@ -752,6 +825,7 @@ def check(
     *,
     leave: str | None = None,
     last: str = "",
+    asked: str | None = None,
 ) -> Checked:
     """What ``words``, a learner's turn, states that can be verified: in the
     order they said it. ``theirs`` are their lines before it and ``tutors``
@@ -759,12 +833,13 @@ def check(
     hand; ``last`` is what the tutor said since their turn before this one.
     ``leave`` is an operation nothing is said about here, however it is
     written: the exercise the platform has open, whose answer it alone
-    judges."""
+    judges. ``asked`` is what the tutor asked aloud last, None when their
+    turn may answer something else, an open exercise included."""
     asked_last = _read(last, language).asked
-    asked = [*asked_last, *(item for line in tutors for item in _read(line, language).asked)]
+    left_open = [*asked_last, *(item for line in tutors for item in _read(line, language).asked)]
     said_before = [_read(line, language) for line in theirs]
     # The operations a lone number may be the result of, the learner's own last.
-    before = [*asked, *(item for line in said_before for item in line.items if item.operation)]
+    before = [*left_open, *(item for line in said_before for item in line.items if item.operation)]
     read = _read(words, language, before)
     words = read.text
     left_out = answers.value(leave) if leave else None
@@ -792,7 +867,7 @@ def check(
             if right and operation.value is not None:
                 worked.append((fact, operation.value))
     seen = {(fact.expression, fact.said) for _, fact in found}
-    waiting = _waiting(asked, said_before, read)
+    waiting = _waiting(left_open, said_before, read)
     results = [value for _, value in worked]
     # A problem worked out in parts, 40 × 36 and 7 × 36 for 47 × 36: together
     # they are its result. And with no other number said, nothing else was asked.
@@ -842,7 +917,20 @@ def check(
     )
     facts = [fact for _, fact in sorted(found, key=lambda pair: pair[0])]
     direct = all(lone) and bool(lone or awaited)
-    return Checked(tuple(facts[-MAX_FACTS:]), whole, direct, tuple(awaited))
+    offered = ""
+    if (
+        asked is not None
+        and not (direct or asked_last)
+        and len(read.items) == 1
+        and read.alone == read.items
+        and not answers.mentions_quantity(re.sub(r"\d+", " ", words), language)
+        and _ASKS_A_NUMBER.search(asked)
+        and not answers.mentions_quantity(_THE_TWO.sub(r"\1", asked), language)
+        and not (_ABOUT_THEM.search(asked) or _ABOUT_THEM.search(words))
+        and _may_answer(words, read.alone[0], counted)
+    ):
+        offered = read.alone[0].shown
+    return Checked(tuple(facts[-MAX_FACTS:]), whole, direct, tuple(awaited), offered)
 
 
 def told(facts: Sequence[Fact]) -> str:
@@ -867,12 +955,56 @@ def told(facts: Sequence[Fact]) -> str:
     return " ".join(parts)
 
 
-def contradicts(reply: str, checked: Checked, language: str) -> bool:
-    """Whether ``reply`` refuses what the learner got right. Only when every
-    number of their turn was verified and right: a reply may still correct
-    what code did not read.
+def _proved(reply: str, offered: str, language: str) -> Fact | None:
+    """The operation whose exact result the learner ``offered``, when ``reply``
+    refuses that number and asks for the operation: "Casi, mira las dos
+    filas. Una tiene 7 y la otra 15. ¿Cuánto suman?", after "Veintidós". Asked
+    for that sum, the reply says itself that they were right.
 
-    It does when it says "not yet" or asks again, and names an operation that
+    Their number may also be the result by chance, or of a step. So not when
+    the reply takes the number, goes on to something new, asks a first step,
+    names any other number or operation, or asks anything after it."""
+    value = answers.value(offered)
+    read = _read(_THE_TWO.sub(r"\1", reply), language)
+    if value is None or not read.asked:
+        return None
+    operation = read.asked[-1]
+    operands = _numbers(operation.key)
+    named = list(_NUMBERS.finditer(read.text))
+    said = _numbers(read.text)
+    before, after = read.text[: named[0].start()], read.text[named[-1].end() :]
+    refuses = (
+        _DENIES.search(reply)
+        or _REFUSES.search(reply)
+        or re.search(rf"\b(?:no\s+(?:es|son)|not|isn['’]t)\s+{re.escape(offered)}\b", read.text)
+    )
+    if (
+        operation.value != value
+        or not all(_same(operation, other) for other in read.asked)
+        or read.given
+        or value in operands
+        or not said <= operands | {value}
+        or answers.mentions_quantity(re.sub(r"\d+", " ", read.text), language)
+        or not (refuses or (_GOES_OVER.search(reply) and value not in said))
+        or _TAKES_IT.search(_REFUSES.sub(" ", _DENIES.sub(" ", reply)))
+        # What stands between the two numbers tells them: "7 y la otra 15".
+        or _MOVES_ON.search(before)
+        or _MOVES_ON.search(after)
+        or _MORE_TO_DO.search(after)
+        or _A_STEP.search(reply)
+        or read.text.count("?", operation.end) > 1
+    ):
+        return None
+    return Fact(operation.shown, offered, True)
+
+
+def contradicts(reply: str, checked: Checked, language: str) -> tuple[Fact, ...]:
+    """The results the learner got right that ``reply`` refuses, none when it
+    refuses none. Only when every number of their turn was verified and right,
+    or the reply itself proves it was (``_proved``): it may still correct what
+    code did not read.
+
+    It refuses them when it says "not yet" or asks again, and names an operation that
     comes to a result they just gave for one that was waiting for it
     (``Checked.awaited``: "revisa bien: 1440 más 252", after a right 1692 for
     47 × 36). A reply that names another operation moves on, and is no
@@ -880,21 +1012,24 @@ def contradicts(reply: str, checked: Checked, language: str) -> bool:
     results answer what was asked last (``Checked.direct``). A number matched
     with an earlier operation, or a sum only they thought of, may be a wrong
     answer to what was asked, and the model may say so."""
+    if checked.offered and (fact := _proved(reply, checked.offered, language)):
+        return (fact,)
     if not checked.right:
-        return False
+        return ()
     denies = _DENIES.search(reply) is not None
     asked = _read(reply, language).asked
     if not asked:
-        return denies and checked.direct
+        return checked.awaited if denies and checked.direct else ()
     given = {answers.value(fact.said) for fact in checked.awaited} - {None}
-    return (denies or _ASKS_AGAIN.search(reply) is not None) and any(
-        item.value in given for item in asked
+    refuses = denies or any(
+        pattern.search(reply) for pattern in (_ASKS_AGAIN, _REFUSES, _GOES_OVER)
     )
+    return checked.awaited if refuses and any(item.value in given for item in asked) else ()
 
 
 def confirmation(facts: Sequence[Fact], language: str) -> str:
     """The fixed line said in place of a reply that ``contradicts``: the last
-    of ``facts``, the results that were waited for, said back to them."""
+    of ``facts``, the results it refused, said back to them."""
 
     def spoken(written: str) -> str:
         for sign, shown in _SHOWN.items():
