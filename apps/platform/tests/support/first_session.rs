@@ -579,7 +579,12 @@ async fn a_skip_typed_as_the_option_on_the_screen_gets_the_next_question(pool: P
         }
     })
     .await;
-    let (pupil, _) = start(&app, &child).await;
+    let (pupil, opening) = start(&app, &child).await;
+    // The question goes to the screen with the place of the option that skips it, which is not
+    // an answer to it (contracts/choices): under its line, and on the step for a page that reloads.
+    let offered = json!({"options":["First","Second","Paso"],"multiple":false,"skip":2});
+    assert_eq!(opening["lines"].as_array().unwrap().last().unwrap()["choices"], offered, "{opening}");
+    assert_eq!(pupil.step().await["choices"], offered);
     // Read as the option it is, it names nothing to ask about.
     let skipped = pupil.says(json!({"said":"Paso","rapport_followup":true})).await;
     assert_eq!((said_in(&skipped), &skipped["converse"]), ("no_importa | wood?".to_string(), &json!(null)));
