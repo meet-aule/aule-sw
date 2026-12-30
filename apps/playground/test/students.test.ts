@@ -141,6 +141,7 @@ const platform = createServer(async (request, response) => {
         { skill_id: "a", name: "Sumar hasta 20", reason: "review_due" },
         { skill_id: "c", name: "Restar hasta 10", reason: "in_progress" },
       ],
+      reinforce: toReinforce,
     });
   }
   if (path === `/v1/children/${LIAM}/memories?limit=20`) {
@@ -201,6 +202,8 @@ const LATEST = [
 
 let base = "";
 let server: ReturnType<typeof createPlayground>;
+// What the platform says to reinforce: nothing, as from one that does not say it, unless a test sets it.
+let toReinforce: unknown;
 
 before(async () => {
   await new Promise<void>((resolve) => platform.listen(0, "127.0.0.1", resolve));
@@ -661,7 +664,7 @@ test("what is kept about a student is short enough to read, and one memory can b
   assert.deepEqual(await known.json(), {
     mastered: 1,
     practising: 1,
-    practice: { revisit: ["Sumar hasta 20"], ongoing: ["Comparar fracciones"] },
+    practice: { reinforce: [], revisit: ["Sumar hasta 20"], ongoing: ["Comparar fracciones"] },
     next: ["Comparar fracciones", "Fracciones equivalentes", "Sumar hasta 20"],
     memories: [{ id: MEMORY, text: "Le gusta el fútbol." }],
     // Each summary says which session it is of, so the family can report it (src/ai-report.ts).
@@ -677,6 +680,16 @@ test("what is kept about a student is short enough to read, and one memory can b
     auth: `Bearer ${TOKEN}`,
     body: null,
   });
+});
+
+test("what to reinforce comes first, once, and in place of what is merely under way", async () => {
+  toReinforce = ["Sumar hasta 20", 7, "  ", " Medir ángulos "];
+  try {
+    const known = await (await post("student/known", { student_id: LIAM, scope: "summaries" })).json();
+    assert.deepEqual(known.practice, { reinforce: ["Sumar hasta 20", "Medir ángulos"], revisit: [], ongoing: [] });
+  } finally {
+    toReinforce = undefined;
+  }
 });
 
 test("older memories use the guardian's cookie and do not depend on reviews", async () => {

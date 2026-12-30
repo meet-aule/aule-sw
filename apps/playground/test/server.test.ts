@@ -60,8 +60,6 @@ test("serves the page and its scripts with a strict policy", async () => {
     "/wobnimo.js",
     "/fonts/serif.woff2",
     "/fonts/serif-italic.woff2",
-    "/fonts/sans.woff2",
-    "/fonts/sans-italic.woff2",
     "/fonts/caveat-semibold-latin.woff2",
     "/fonts/OFL-caveat.txt",
   ]) {
@@ -81,7 +79,7 @@ test("serves the page and its scripts with a strict policy", async () => {
   const policy = (await fetch(`${base}/`)).headers.get("content-security-policy") ?? "";
   assert.match(policy, /connect-src 'self' wss:\/\/livekit\.example\.org https:\/\/livekit\.example\.org/);
   assert.match(policy, /font-src 'self'/);
-  const font = await fetch(`${base}/fonts/sans.woff2`);
+  const font = await fetch(`${base}/fonts/serif.woff2`);
   assert.equal(font.headers.get("content-type"), "font/woff2");
   await font.arrayBuffer();
 });

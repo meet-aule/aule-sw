@@ -52,7 +52,7 @@
    tone). Empty, it takes no room, and stays where a screen reader listens. */
 :local(.photoSaid) {
   color: var(--ink);
-  font: 500 var(--text-body) / 1.5 var(--sans);
+  font: 500 var(--text-body) / 1.5 var(--serif);
 }
 
 :local(.photoSaid):not(:empty) {

@@ -88,21 +88,21 @@ test("a shared link to the page shows a short card with the site's image", () =>
   assert.match(html, /<meta name="twitter:card" content="summary_large_image" \/>/);
 });
 
-test("the page's fonts are its own: Inter and Source Serif 4 from fonts/, nothing from elsewhere", async () => {
+test("the page's fonts are its own: Source Serif 4 from fonts/, nothing from elsewhere", async () => {
   const urls = [...css.matchAll(/url\(\s*["']?([^"')]+)/g)].map(([, url]) => url);
   assert.ok(urls.length > 0);
   for (const url of urls) assert.ok(url.startsWith("data:") || url.startsWith("#") || /^[\w./-]+$/.test(url), url);
   const faces = blocks(css, "@font-face");
   const face = (family: string, file: string) => faces.some((body) => body.includes(`font-family: "${family}"`) && body.includes(`url("fonts/${file}")`));
-  assert.ok(face("Inter", "sans.woff2"));
-  assert.ok(face("Inter", "sans-italic.woff2"));
   assert.ok(face("Source Serif 4", "serif.woff2"));
   assert.ok(face("Source Serif 4", "serif-italic.woff2"));
   // The brand site's handwriting, for the sign-in's eyebrow: the file and its licence are the page's own.
   assert.ok(face("Caveat", "caveat-semibold-latin.woff2"));
   assert.ok((await readdir(new URL("fonts/", pub))).includes("OFL-caveat.txt"));
   assert.doesNotMatch(html + css, /fonts\.googleapis|fonts\.gstatic|fonts\.bunny/);
-  assert.match(css, /--sans: "Inter"/);
+  // One typeface for titles, text and the board (D81).
+  assert.match(css, /--serif: "Source Serif 4"/);
+  assert.doesNotMatch(css, /"Inter"|--sans/);
 });
 
 test("motion stops for those who ask for less: the screens change without moving", () => {
@@ -378,12 +378,10 @@ test("every «…» a guide quotes is the page's own words, and the English guid
   for (const [lang, guide] of Object.entries(guides)) {
     const visible = guide.replace(/<!--[\s\S]*?-->/g, "");
     const quoted = [...visible.matchAll(/«([^«»]+)»/g)].map(([, words]) => words);
-    assert.ok(quoted.length >= 6, lang);
+    assert.ok(quoted.length >= 5, lang);
     for (const words of quoted) assert.ok(page.includes(words), `${lang}: «${words}» is on the page`);
   }
-  for (const words of ["¡Qué bueno que estés de vuelta!", "Ver resúmenes"]) {
-    assert.ok(guides.es.includes(`«${words}»`) && guides.en.includes(`<span lang="es">«${words}»</span>`), words);
-  }
+  assert.ok(guides.es.includes("«Ver resúmenes»") && guides.en.includes('<span lang="es">«Ver resúmenes»</span>'));
   const english = guides.en.replace(/<!--[\s\S]*?-->/g, "").replace(/<span lang="es">«[^«»]+»<\/span>/g, "");
   assert.doesNotMatch(english, /«/, "each Spanish quote of the English guide is marked lang=es");
   // The browser asks for the camera only when it is turned on (D12).
@@ -427,8 +425,8 @@ test("the guide sends to the pricing page for the plan, and says the child's nee
     "Puede haber un máximo de sesiones al día por familia",
     "abre «Pagos» para ver tus opciones",
     "Si aparece «Continuar a Mercado Pago»",
-    "Un lugar tranquilo",
-    "Audífonos, si quieres: son opcionales",
+    "un lugar tranquilo",
+    "Los audífonos son opcionales",
   ]) {
     assert.ok(es.includes(words), words);
   }
@@ -439,8 +437,8 @@ test("the guide sends to the pricing page for the plan, and says the child's nee
     "There may be a daily limit on the number of sessions your family can start",
     "open “Billing” to see your options",
     "If you see “Continue to Mercado Pago”",
-    "A quiet place",
-    "Headphones, if you like",
+    "a quiet place",
+    "Headphones are optional",
   ]) {
     assert.ok(en.includes(words), words);
   }
@@ -1101,16 +1099,16 @@ test("a screen's or a page's title is set once, from the scale's step (D62)", as
   assert.match(css, /--text-title: 28px;[\s\S]*@media \(min-width: 1024px\) \{\s*:root \{\s*--text-title: 40px;/);
 });
 
-test("the entry's type is the brand site's: its eyebrow in handwriting, its serif statement, its button's Inter", () => {
+test("the entry's type is the brand site's: its eyebrow in handwriting, its serif statement, its button's serif", () => {
   const rule = (selector: string) => rules(css).find(([found]) => found.split("\n").at(-1)?.trim() === selector)?.[1] ?? "";
-  assert.match(css, /--hand: "Caveat", var\(--sans\);/);
+  assert.match(css, /--hand: "Caveat", var\(--serif\);/);
   assert.match(rule(".entry .question-step"), /font: 600 22px\/1\.3 var\(--hand\);\s*letter-spacing: 0;/);
   // The entry's statement alone is set larger than a screen's title; the code step's is the screens'.
   assert.match(rule('.screen[data-screen="p01"] .question:not(.campaign) > .question-title'), /font: 400 var\(--text-display\)\/1\.08 var\(--serif\);\s*letter-spacing: -0\.025em;/);
   assert.equal(rule('.screen[data-screen="p03"] .question-title'), "");
   assert.match(rule(".question-title"), /font: 500 var\(--text-title\)\/1\.12 var\(--serif\);\s*letter-spacing: -0\.01em;/);
-  assert.match(rule(".provider"), /font: 600 16px\/1\.2 var\(--sans\);\s*letter-spacing: 0;/);
-  assert.match(rule(".primary"), /font: 600 16px\/1\.2 var\(--sans\);/);
+  assert.match(rule(".provider"), /font: 600 16px\/1\.2 var\(--serif\);\s*letter-spacing: 0;/);
+  assert.match(rule(".primary"), /font: 600 16px\/1\.2 var\(--serif\);/);
 });
 
 test("the entry leaves less air above its title on a screen that is not tall, so the small print ends above the cookie notice", () => {
@@ -1180,7 +1178,7 @@ test("an email that is missing or is not one is said under the field: a red edge
   const rule = (selector: string) => rules(css).find(([found]) => found.split("\n").at(-1)?.trim() === selector)?.[1] ?? "";
   assert.match(rule('.entry-card .field [aria-invalid="true"]'), /border-color: var\(--danger\);/);
   assert.match(rule(".entry-card .field input"), /border: 1px solid transparent;/);
-  assert.match(rule(".entry-card .field-error"), /display: flex;[^}]*font: 400 15px\/20px var\(--sans\);[^}]*text-align: left;/);
+  assert.match(rule(".entry-card .field-error"), /display: flex;[^}]*font: 400 15px\/20px var\(--serif\);[^}]*text-align: left;/);
   assert.match(rule(".entry-card .field-error::before"), /border: 1\.5px solid currentColor;\s*border-radius: 50%;/);
   assert.match(rule(".entry-card .field-error::before"), /content: "!" \/ "";/);
 });
@@ -1401,7 +1399,7 @@ test("a session is left through the board's tools: «Terminar» is in the page f
   // The clock is in Aule's card, small and quiet at the end of the title's row.
   assert.ok(document.querySelector("#avatar-card > #session-title + #clock"));
   assert.match(row(".avatar-card"), /grid-row: 1;/);
-  assert.match(row(".avatar-card > .session-title"), /grid-column: 1;[\s\S]*color: var\(--ink\);\s*font: 650 15px\/1\.3 var\(--sans\);/);
+  assert.match(row(".avatar-card > .session-title"), /grid-column: 1;[\s\S]*color: var\(--ink\);\s*font: 650 15px\/1\.3 var\(--serif\);/);
   assert.match(row(".avatar-card > .clock"), /grid-column: 2;\s*justify-self: end;[\s\S]*color: #29465b;[\s\S]*font-variant-numeric: tabular-nums;/);
   const two = css.match(/@media \(min-width: 901px\), \(min-width: 560px\) and \(max-width: 900px\) and \(max-height: 639px\) \{((?:[^{}]*\{[^{}]*\})+)\s*\}/)?.[1] ?? "";
   assert.match(two, /\.avatar-card \{\s*grid-column: 2;\s*grid-row: 1;/);

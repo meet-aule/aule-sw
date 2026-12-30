@@ -214,7 +214,11 @@ async fn child_skills(
     let trace = learning::trace_child(&state.db, child_id, now).await?;
     let catalog = learning::catalog(&state.db).await?;
     let next = learning::candidates(&trace.skills, &catalog, child.grade.as_deref(), now);
-    let mut answer = json!({ "ability": trace.ability, "skills": trace.skills, "next": next });
+    // What the summary's email tells the family to reinforce, over every session.
+    let missed = learning::missed(&state.db, child_id, None).await?;
+    let reinforce = learning::to_reinforce(&trace.skills, &missed, &catalog, learning::TO_REINFORCE);
+    let mut answer =
+        json!({ "ability": trace.ability, "skills": trace.skills, "next": next, "reinforce": reinforce });
     if let Some(levels) = engine::first::levels(&state.db, child_id).await? {
         answer["screening"] = levels;
     }

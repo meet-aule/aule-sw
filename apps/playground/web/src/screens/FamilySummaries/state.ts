@@ -7,9 +7,10 @@ type Summaries = {
   phase: "idle" | "loading" | "ready" | "failed";
   notice: "" | "summaries_pending" | "summaries_delayed" | "summaries_updated";
   sessions: Review[];
+  reinforce: string[];
   revisit: string[];
   ongoing: string[];
 };
 export const summaries = store<Summaries>({
-  name: "", phase: "idle", notice: "", sessions: [], revisit: [], ongoing: [],
+  name: "", phase: "idle", notice: "", sessions: [], reinforce: [], revisit: [], ongoing: [],
 });

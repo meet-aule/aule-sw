@@ -555,6 +555,29 @@ pub fn candidates(
         .collect()
 }
 
+/// How many skills a guardian is told to reinforce at a time.
+pub const TO_REINFORCE: usize = 3;
+
+/// The skills the child got an answer wrong on, in one session or in all of
+/// them. A review's reading of a session is not an answer of the child's.
+pub async fn missed(
+    db: &impl ConnectionTrait,
+    child_id: Uuid,
+    session_id: Option<Uuid>,
+) -> Result<BTreeSet<String>, sea_orm::DbErr> {
+    let mut wrong = attempt::Entity::find()
+        .select_only()
+        .column(attempt::Column::SkillId)
+        .distinct()
+        .filter(attempt::Column::ChildId.eq(child_id))
+        .filter(attempt::Column::Source.ne("review"))
+        .filter(attempt::Column::Correct.eq(false));
+    if let Some(session_id) = session_id {
+        wrong = wrong.filter(attempt::Column::SessionId.eq(session_id));
+    }
+    Ok(wrong.into_tuple::<String>().all(db).await?.into_iter().collect())
+}
+
 /// What a guardian is told to reinforce: of the skills the child got an
 /// answer wrong on (`missed`), those not mastered, the weakest first, as the
 /// catalog names them. A skill answered only right is left out even when the
