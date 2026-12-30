@@ -94,7 +94,7 @@ for (const freeAccess of [true, false]) {
     const origin = `http://127.0.0.1:${(playground.address() as AddressInfo).port}/playground`;
     const guides = [
       {
-        path: "/guia", title: "Guía para familias", price: "S/59 al mes", quota: "3 sesiones cada 7 días",
+        path: "/guia", title: "Guía para familias", price: "S/69 al mes", quota: "3 sesiones cada 7 días",
         free: ["La tutoría es gratis por ahora", "No necesitas tarjeta", "un máximo de sesiones al día", "Cuando termine el acceso gratuito", "no se inicia ningún cobro"],
         paid: [
           "En la beta abierta puedes empezar sin invitación", "4 sesiones gratis", "vencen a los 30 días",
@@ -103,7 +103,7 @@ for (const freeAccess of [true, false]) {
         ],
       },
       {
-        path: "/guide", title: "A guide for families", price: "S/59 a month", quota: "3 sessions in any 7 days",
+        path: "/guide", title: "A guide for families", price: "S/69 a month", quota: "3 sessions in any 7 days",
         free: ["Tutoring is free for now", "No card is needed", "a daily limit", "When free access ends", "won’t be charged during free access"],
         paid: [
           "In the open beta you can start without an invitation", "4 free sessions", "within 30 days",

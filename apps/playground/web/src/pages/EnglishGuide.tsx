@@ -74,7 +74,7 @@ export function EnglishGuide() {
         <p>When free access ends, you can choose this plan to continue tutoring.</p>
         {comment("/access")}
         <div className={styles.guidePlan}>
-          <p className={styles.guidePrice}>S/59 <span>a month</span></p>
+          <p className={styles.guidePrice}>S/69 <span>a month</span></p>
           <p>3 sessions in any 7 days for your family: each one comes back 7 days after it is used.</p>
         </div>
         {comment("/web-payments")}

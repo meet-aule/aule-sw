@@ -418,7 +418,7 @@ test("the guide says the plan in the landing's words, and the child's needs", ()
   const es = text(guides.es);
   for (const words of [
     "El plan Aule",
-    "S/59 al mes",
+    "S/69 al mes",
     "3 sesiones cada 7 días",
     "abre «Pagos» para ver tus opciones",
     "Si aparece «Continuar a Mercado Pago»",
@@ -430,7 +430,7 @@ test("the guide says the plan in the landing's words, and the child's needs", ()
   const en = text(guides.en);
   for (const words of [
     "The Aule plan",
-    "S/59 a month",
+    "S/69 a month",
     "3 sessions in any 7 days",
     "open “Billing” to see your options",
     "If you see “Continue to Mercado Pago”",
