@@ -785,14 +785,16 @@ test("a student's card says its three actions in words, within the card", async 
   for (const width of [360, 390, 768, 1024, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     const { x, width: wide } = (await card.boundingBox())!;
-    const tops = new Set<number>();
+    const rows: number[] = [];
     for (const words of ["Empezar", "Ver resúmenes", "Configurar"]) {
       const box = (await card.getByText(words, { exact: true }).boundingBox())!;
       expect(box.width, `${words} at ${width}`).toBeGreaterThan(40);
       expect(box.x + box.width).toBeLessThanOrEqual(x + wide);
-      tops.add(Math.round((box.y + box.height / 2) / 10));
+      rows.push(Math.round((box.y + box.height / 2) / 10));
     }
-    expect(tops.size, `one row at ${width}`).toBe(1);
+    // The button has its own row, and the two links share the one under it (D87).
+    expect(rows[1], `the links' row at ${width}`).toBe(rows[2]);
+    expect(rows[0], `the button's row at ${width}`).toBeLessThan(rows[1]);
   }
 });
 
