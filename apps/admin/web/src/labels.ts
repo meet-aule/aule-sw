@@ -2,7 +2,7 @@
 // small arithmetic of times and lengths. No page element here: kept apart from
 // the screens so it is tested on its own (test/labels.test.ts), like pilot.ts.
 
-import type { Buyer, Consent, FamilyRow, Guardian, Live, Plan, Session, Standing, Tier, Trial } from "./platform.ts";
+import type { Buyer, Consent, FamilyPage, FamilyRow, Guardian, Live, Plan, Session, Standing, Tier, Trial } from "./platform.ts";
 import type es from "./words/es.ts";
 
 /** What the page shows where there is nothing. */
@@ -38,7 +38,9 @@ export function tierName(standing: Standing | null | undefined): string {
 
 // The plans that are a tier the family has; on any other, the platform's tier
 // is only the one it would buy.
-const TIERED: ReadonlySet<string> = new Set(["paid", "granted"]);
+const TIERED: ReadonlySet<string> = new Set(["card_trial", "paid", "granted"]);
+// The plans with no session to count: what is left of one is not said.
+const UNCOUNTED: ReadonlySet<string> = new Set(["diagnosis", "none", "waitlist"]);
 
 /** A plan's id: a lowercase letter, then up to 31 lowercase letters, digits, «-» or «_» (the platform's plan_tiers_id_check). */
 export const TIER_ID = /^[a-z][a-z0-9_-]{0,31}$/;
@@ -105,6 +107,9 @@ export function labelsFor(ui: typeof es) {
   /** A family's plan, as the panel has always named it (the platform's plans::Plan). */
   const PLANS: Words = {
     trial: ui.trial,
+    // While the team asks for a card: before leaving it, and its free days.
+    diagnosis: ui.diagnosisOnly,
+    card_trial: ui.cardTrial,
     paid: ui.paid,
     granted: ui.granted,
     none: ui.noPlan,
@@ -195,9 +200,10 @@ export function labelsFor(ui: typeof es) {
     if (!standing) return "";
     const tier = TIERED.has(standing.plan ?? "") && tierName(standing) ? ` · ${tierName(standing)}` : "";
     const until = standing.ends_at ? ui.until(day(standing.ends_at)) : "";
-    // No plan, or waiting for the beta: no session left to count.
-    const left = standing.left == null || standing.plan === "none" || standing.plan === "waitlist" ? "" : ui.remaining(standing.left, standing.allowed ?? NONE);
-    return `${label(PLANS, standing.plan)}${tier}${until}${left}`;
+    const left = standing.left == null || UNCOUNTED.has(standing.plan ?? "") ? "" : ui.remaining(standing.left, standing.allowed ?? NONE);
+    // Its card is still to be charged for days or a month that are over.
+    const unpaid = standing.plan === "none" && standing.renews === true ? ui.cardUnpaid : "";
+    return `${label(PLANS, standing.plan)}${tier}${until}${left}${unpaid}`;
   }
 
   /** Minutes as hours, to a tenth: «2.5 h», «10 h». */
@@ -300,6 +306,26 @@ export function labelsFor(ui: typeof es) {
     return ui.trialPeriod(used, dayYear(trial.started_at), dayYear(trial.ends_at));
   }
 
+  /**
+   * The trial a family's page tells: with a card, when its free days end and
+   * whether the card is charged then, or what leaving one would give; without
+   * one, `trialText`. Nothing for a family the platform says has no trial
+   * without a card, nor for one whose free days with a card are over: they are
+   * among its plans, and it had no other trial.
+   */
+  function familyTrialText({ standing, trial, plans }: FamilyPage): string {
+    if (standing?.plan === "card_trial") {
+      const charge = standing.renews === true ? ui.cardCharged : standing.renews === false ? ui.cardNotCharged : "";
+      return `${ui.cardTrialEnds(dayYear(standing.ends_at) || NONE)}${charge}`;
+    }
+    if (standing?.plan === "diagnosis") {
+      const days = standing.card_trial_days;
+      return `${ui.cardTrialPending}${typeof days === "number" && Number.isInteger(days) ? ui.cardTrialOffer(days) : ""}`;
+    }
+    if (trial === null || (standing?.plan !== "trial" && plans?.some(({ plan }) => plan === "card_trial"))) return "";
+    return trialText(trial);
+  }
+
   /** Who gave a plan: a team member's address, «operador» for a grant with the operator's token, «—» for a paid one. */
   const grantedBy = (plan: Plan): string => (plan.plan === "granted" ? text(plan.granted_by || ui.operator) : NONE);
 
@@ -348,6 +374,6 @@ export function labelsFor(ui: typeof es) {
     STATUSES, PLANS, ENDINGS, NOTICES, CONSENTS, LANGUAGES, DOCUMENTS, documentType,
     serverHearing, mode, way, day, dayYear, dayTime, clock, clockSeconds,
     ago, since, planText, hours, hoursText, BETA_HINT, betaText, price,
-    readTier, trialText, grantedBy, consentText, noticesBy, ending, age, verdict,
+    readTier, trialText, familyTrialText, grantedBy, consentText, noticesBy, ending, age, verdict,
   };
 }
