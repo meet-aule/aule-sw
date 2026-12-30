@@ -142,19 +142,19 @@ test("on a phone «No lo sé» and «Siguiente» stay under the thumb, whatever 
     return [left, top, bottom].map(Math.round);
   }));
   await expect(page.locator("#exam-place")).toHaveText("1 de 3");
+  // Once the screen has come in.
+  await expect.poll(async () => (await place())[1][2]).toBe(640 - 16);
   const [unknown, next] = await place();
   expect(unknown[1]).toBe(next[1]);
   expect(unknown[0]).toBeLessThan(next[0]);
-  expect(next[2]).toBeGreaterThan(640 - 40);
-  expect(next[2]).toBeLessThanOrEqual(640);
   for (const n of [2, 3]) {
     await page.locator("#exam-unknown").click();
     await expect(page.locator("#exam-place")).toHaveText(`${n} de 3`);
-    expect(await place()).toEqual([unknown, next]);
+    await expect.poll(place).toEqual([unknown, next]);
   }
   // What a keyboard covers, as the page measures it.
   await page.evaluate(() => document.documentElement.style.setProperty("--keys", "260px"));
-  expect((await place())[1][2]).toBe(next[2] - 260);
+  await expect.poll(async () => (await place())[1][2]).toBe(next[2] - 260);
 });
 
 test("a sheet left halfway is taken up where it was, with what was marked on leaving", async ({ page }) => {

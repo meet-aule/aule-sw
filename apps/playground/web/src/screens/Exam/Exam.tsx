@@ -62,12 +62,17 @@ export function Exam() {
     const place = () => {
       const covered = view.scale > 1 ? 0 : Math.max(0, Math.round(innerHeight - view.height - view.offsetTop));
       root.style.setProperty("--keys", `${covered}px`);
+      return covered;
+    };
+    // The answer being typed is kept in sight over them.
+    const resized = () => {
+      if (place() && document.activeElement?.id === "exam-answer") document.activeElement.scrollIntoView({ block: "nearest" });
     };
     place();
-    view.addEventListener("resize", place);
+    view.addEventListener("resize", resized);
     view.addEventListener("scroll", place);
     return () => {
-      view.removeEventListener("resize", place);
+      view.removeEventListener("resize", resized);
       view.removeEventListener("scroll", place);
       root.style.removeProperty("--keys");
     };
