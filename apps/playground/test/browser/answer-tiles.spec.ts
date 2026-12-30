@@ -27,6 +27,8 @@ const QUIET = "rgb(107, 107, 107)";
 
 const NOTHING = "rgba(0, 0, 0, 0)";
 const CHECK = "16.17L4.83";
+// The same cut out of a round, on a tile (Ink.module.css).
+const ROUND = "14.17l7.59";
 
 const tiles = (page: Page) => page.locator("#transcript .choice-option:not(.choice-skip)");
 const skipping = (page: Page) => page.locator("#transcript .choice-skip");
@@ -127,16 +129,17 @@ for (const [width, height, narrow] of [[375, 667, false], [1280, 720, true]] as 
     await expect(tiles(page)).toHaveCount(4);
     await expect(pressed).toBeEnabled();
 
-    // Tapped, and the answer on its way: the chosen one stays down with a check, the rest are
+    // Tapped, and the answer on its way: the chosen one is back up with a line and a check, the rest are
     // their colour's tint, flat and quiet, and none can be pressed.
     await holdsWhatIsSent(page);
     await tiles(page).nth(2).click();
     await expect(tiles(page).nth(2)).toHaveAttribute("aria-pressed", "true");
     for (const place of [0, 1, 2, 3]) await expect(tiles(page).nth(place)).toBeDisabled();
-    await expect(tiles(page).nth(2)).toHaveCSS("transform", "matrix(1, 0, 0, 1, 0, 4)");
+    await page.mouse.move(2, 2);
+    await expect(tiles(page).nth(2)).toHaveCSS("transform", "none");
     await expect(tiles(page).nth(2)).toHaveCSS("background-color", PLACES[2].fill);
-    await expect(tiles(page).nth(2)).toHaveCSS("box-shadow", `${PLACES[2].edge} 0px 3px 0px 0px inset`);
-    expect(await tiles(page).nth(2).evaluate((button) => getComputedStyle(button, "::before").getPropertyValue("-webkit-mask-image"))).toContain(CHECK);
+    await expect(tiles(page).nth(2)).toHaveCSS("box-shadow", `${PLACES[2].edge} 0px 4px 0px 0px, ${PLACES[2].edge} 0px 0px 0px 3px inset`);
+    expect(await tiles(page).nth(2).evaluate((button) => getComputedStyle(button, "::before").getPropertyValue("-webkit-mask-image"))).toContain(ROUND);
     for (const place of [0, 1, 3]) {
       await expect(tiles(page).nth(place)).toHaveAttribute("aria-pressed", "false");
       await expect(tiles(page).nth(place)).toHaveCSS("background-color", PLACES[place].tint);
@@ -263,7 +266,8 @@ for (const [width, height, narrow] of [[375, 667, false], [1280, 720, true]] as 
     await expect(tiles(page).nth(1)).toHaveAttribute("aria-pressed", "false");
     await expect(tiles(page).nth(0)).toHaveCSS("background-color", PLACES[0].fill);
     await page.mouse.move(2, 2);
-    await expect(tiles(page).nth(0)).toHaveCSS("transform", "matrix(1, 0, 0, 1, 0, 4)");
+    await expect(tiles(page).nth(0)).toHaveCSS("box-shadow", `${PLACES[0].edge} 0px 4px 0px 0px, ${PLACES[0].edge} 0px 0px 0px 3px inset`);
+    await expect(tiles(page).nth(0)).toHaveCSS("transform", "none");
     await expect(tiles(page).nth(1)).toHaveCSS("transform", "none");
     await expect(page.locator("#transcript .choices-done")).toBeEnabled();
     await fits(page, width, height, "several to mark");

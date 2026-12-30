@@ -500,6 +500,7 @@ export default {
     level_2: "{name} está en proceso",
     level_3: "{name} está en satisfactorio",
     levels: "Niveles",
+    areas: "Por tema",
     right: "Respondió bien {right} de {total} preguntas.",
     before: "La vez anterior, {right} de {total}.",
     reinforce: "Para reforzar",

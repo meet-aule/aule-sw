@@ -623,6 +623,8 @@ const PLACES = [
 ];
 const INK = "rgb(72, 46, 37)";
 const CHECK = "16.17L4.83";
+// The same cut out of a round, on a tile (Ink.module.css).
+const ROUND = "14.17l7.59";
 
 const QUIET = "rgb(107, 107, 107)";
 const NOTHING = "rgba(0, 0, 0, 0)";
@@ -939,15 +941,15 @@ test("a tile goes down when pressed, stays down with a check when chosen, and th
   await page.mouse.up();
   await expect(tile).toHaveCSS("transform", "none");
 
-  // Chosen: down for good, no edge under it, a check where its shape was. The rest: their
+  // Chosen: up again on its edge, a line inside it and a check where its shape was. The rest: their
   // colour's tint, flat, with quiet words and no dashes.
   await offer(page, ["Rojo", "Azul", "Verde", "Rosa"], { chosen: 1 });
   const answered = await tilesOf(page);
   for (const [place, one] of answered.entries()) {
     if (place === 1) {
-      expect([one.fill, one.ink, one.moved, one.line], "chosen").toEqual([PLACES[1].fill, INK, "matrix(1, 0, 0, 1, 0, 4)", 0]);
-      expect(one.shadow, "chosen").toBe(`${PLACES[1].edge} 0px 3px 0px 0px inset`);
-      expect(one.shape.drawn, "chosen").toContain(CHECK);
+      expect([one.fill, one.ink, one.moved, one.line], "chosen").toEqual([PLACES[1].fill, INK, "none", 0]);
+      expect(one.shadow, "chosen").toBe(`${PLACES[1].edge} 0px 4px 0px 0px, ${PLACES[1].edge} 0px 0px 0px 3px inset`);
+      expect(one.shape.drawn, "chosen").toContain(ROUND);
     } else {
       expect([one.fill, one.ink, one.shadow, one.moved, one.line], `answer ${place + 1}`).toEqual([PLACES[place].tint, QUIET, "none", "none", 0]);
       expect([one.shape.ink, one.shape.drawn.includes(PLACES[place].shape)], `answer ${place + 1}`).toEqual([QUIET, true]);
@@ -957,7 +959,7 @@ test("a tile goes down when pressed, stays down with a check when chosen, and th
   // Less motion asked for: chosen keeps its check and stays where it was.
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(page.locator("#transcript .choice-option").nth(1)).toHaveCSS("transform", "none");
-  expect((await tilesOf(page))[1].shape.drawn).toContain(CHECK);
+  expect((await tilesOf(page))[1].shape.drawn).toContain(ROUND);
 });
 
 test("the one that skips turns ink under a press, takes a check when chosen, and loses its line when it cannot be pressed (D82)", async ({ page }, info) => {
@@ -992,5 +994,5 @@ test("the one that skips turns ink under a press, takes a check when chosen, and
   await offer(page, options, { skip: 3, chosen: 0 });
   const passed = await skipOf(page);
   expect([passed.fill, passed.shadow, passed.ink, passed.under, passed.before], "passed over").toEqual([NOTHING, "none", QUIET, "none", "none"]);
-  expect((await tilesOf(page))[0].shape.drawn).toContain(CHECK);
+  expect((await tilesOf(page))[0].shape.drawn).toContain(ROUND);
 });
