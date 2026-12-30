@@ -1,8 +1,9 @@
 // The music of the exam's sheet (FIGMA.md D89): one quiet instrumental track that goes round
-// while the sheet's questions show, not while it says whose turn it is (D92), and a button on the sheet that silences it. How soft it is, is in the
-// file (web/public/music/first-snow.txt): a phone's Safari plays a page's <audio> at full level
-// whatever volume the page asks for. The file is fetched whole and played from memory, since the
-// page's server answers no byte ranges, which Safari asks of a file it plays from its address.
+// while the sheet's questions show, not while it says whose turn it is (D92), and a button on the
+// sheet that silences it. How soft it is, is in the file (web/public/music/first-snow.txt): a
+// phone's Safari plays a page's <audio> at full level whatever volume the page asks for. The file
+// is fetched whole and played from memory, since the page's server answers no byte ranges, which
+// Safari asks of a file it plays from its address.
 //
 // Whether it is silenced is kept for the visit only, and nowhere in the browser.
 
