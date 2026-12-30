@@ -238,7 +238,7 @@
 /* Answers to tap under Aule's question (D44): Cuadro/Opción 190:806 made compact, its
    Seleccionada 190:825 for what was chosen, and Botón/Negro 190:834 «Listo» when several may be
    marked. Each answer is at least 56 px tall and 88 px wide, for a six-year-old's finger. So they
-   are drawn on the board; in the conversation they are tiles of their own (D81, below). */
+   are drawn on the board; in the conversation they are tiles of their own (D82, below). */
 #transcript li.choices {
   display: grid;
   gap: 10px;
@@ -290,7 +290,7 @@
   justify-self: start;
 }
 
-/* ---- The conversation's answers to tap (FIGMA.md D81) ---------------------------------- */
+/* ---- The conversation's answers to tap (FIGMA.md D82) ---------------------------------- */
 
 /* In the conversation an answer is a tile with body: one of the page's four colours and a shape,
    by its place, over an edge in a darker tone of that colour, which a press pushes down. The shape
@@ -321,7 +321,7 @@
   gap: 12px 8px;
   /* Room for the last row's edge, a shadow that takes none of its own. */
   padding-bottom: 4px;
-  font: 600 17px/1.2 var(--sans);
+  font: 600 17px/1.2 var(--serif);
 }
 
 #transcript .choice-option {
@@ -436,7 +436,7 @@
   background: none;
   box-shadow: none;
   color: var(--muted);
-  font: 600 16px/1.2 var(--sans);
+  font: 600 16px/1.2 var(--serif);
   text-align: center;
   text-decoration: underline;
   text-underline-offset: 3px;

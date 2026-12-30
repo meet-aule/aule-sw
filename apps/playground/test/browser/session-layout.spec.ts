@@ -3,7 +3,7 @@
 // them on a wide screen, with the box to type in on the bar's row; on a phone Aule's card, the
 // board, the conversation and the bar, in that order; and a bar that turns copper while it is
 // held, on a screen drawn flat; and the conversation's answers to tap, tiles in two columns with
-// a colour and a shape each, and the one that skips the question, quiet words after them (D81),
+// a colour and a shape each, and the one that skips the question, quiet words after them (D82),
 // with a picture of each for whoever reviews the look (captures.ts). A session needs a platform and a tutor, so the markup's session
 // screen is shown as screens.js would show it, with held turns on; session-screen.spec.ts and
 // answer-tiles.spec.ts run a session against a stand-in room, in Chromium.
@@ -281,7 +281,7 @@ test("held, the bar is copper with its level inside it, and the screen's parts a
   await expect(page.locator("#board-reload")).toHaveCSS("box-shadow", "none");
 });
 
-// ---- The conversation's answers to tap (FIGMA.md D81) -------------------------------------------
+// ---- The conversation's answers to tap (FIGMA.md D82) -------------------------------------------
 
 // The page's four colours by place (Theme.module.css), and a stroke of each place's own shape.
 const PLACES = [
@@ -335,7 +335,7 @@ async function offer(page: Page, options: string[], { chosen, skip }: { chosen?:
     if (skip !== undefined) (answers.length % 2 === 1 ? group : item).append(buttons[skip]);
     list.replaceChildren(line, item);
     // The words in the page's own font, and the newest item in sight, as app.ts leaves it.
-    await Promise.all([document.fonts.load('600 17px "Inter"'), document.fonts.load('600 16px "Inter"')]);
+    await Promise.all([document.fonts.load('600 17px "Source Serif 4"'), document.fonts.load('600 16px "Source Serif 4"')]);
     list.scrollTop = list.scrollHeight;
   }, { options, layout, chosen, skip });
 }
@@ -416,7 +416,7 @@ const halves = ({ width }: { width: number }, ems: number) => {
   return ems * (narrow ? 16 : 17) + (narrow ? 50 : 57) <= (width - 8) / 2;
 };
 
-test("the conversation's answers are tiles in two equal columns, each its place's colour and shape, with nothing off the screen (D81)", async ({ page, isMobile }, info) => {
+test("the conversation's answers are tiles in two equal columns, each its place's colour and shape, with nothing off the screen (D82)", async ({ page, isMobile }, info) => {
   await openSession(page);
   for (const [width, height] of sizes(isMobile)) {
     const name = `${width} × ${height}`;
@@ -458,7 +458,37 @@ test("the conversation's answers are tiles in two equal columns, each its place'
   }
 });
 
-test("two or three answers keep their columns; long words and long answers take a line each where the column cannot halve them (D81)", async ({ page, isMobile }, info) => {
+test("no word is drawn wider in a tile than the page reckons it, in the font the page serves (D82)", async ({ page, browserName, isMobile }) => {
+  test.skip(browserName !== "chromium" || Boolean(isMobile), "measured once, in Chromium");
+  await openSession(page);
+  // Every character the board's table lists and the font's other letters and signs, each by
+  // itself and every pair of them, and words whose letters sit close or apart: as wide as the
+  // tiles' weight draws them, and large, so that no pixel's rounding is in the way.
+  const alone = [..."abcdefghijklmnñopqrstuvwxyzáéíóúüABCDEFGHIJKLMNÑOPQRSTUVWXYZÁÉÍÓÚÜ0123456789.,:;·!¡?¿'\"()[]/-–—…%$€+−×÷=<>°²³àèìòùâêîôûäëïöçãõÀÈÇÆŒæœß@&#*½¼¾"];
+  const words = [
+    "Multiplicar", "Paralelogramo", "Hamburguesa", "Anaranjado", "Equivalentes", "AVATAR", "WAVE", "Tomorrow", "illiterally", "Mmmmmmmmmm",
+    "WWWWWWWWWW", "¿Cuál?", "¿juegas?", "(golf)", "difícil", "3,1416", "1000000", "50%", "1/2",
+  ];
+  const drawn = await page.evaluate(async ({ alone, words }) => {
+    const served = await document.fonts.load('600 17px "Source Serif 4"');
+    const context = document.createElement("canvas").getContext("2d") as CanvasRenderingContext2D;
+    context.font = '600 1000px "Source Serif 4"';
+    const wide = (text: string) => context.measureText(text).width / 1000;
+    return { served: served.length, alone: alone.map(wide), pairs: alone.map((first) => alone.map((second) => wide(first + second))), words: words.map(wide) };
+  }, { alone, words });
+  expect(drawn.served, "the page's own font").toBeGreaterThan(0);
+  const reckoned = alone.map((character) => layoutOf([character]).word);
+  const wider = alone.filter((_, place) => !(drawn.alone[place] > 0 && drawn.alone[place] <= reckoned[place]));
+  expect(wider, "characters drawn wider than reckoned").toEqual([]);
+  // A word is reckoned as the sum of its characters, so no pair may be wider than its two.
+  const apart = alone.flatMap((first, a) => alone.filter((_, b) => drawn.pairs[a][b] > reckoned[a] + reckoned[b]).map((second) => first + second));
+  expect(apart, "pairs drawn wider than reckoned").toEqual([]);
+  expect(words.filter((word, place) => layoutOf([word]).word < drawn.words[place]), "words drawn wider than reckoned").toEqual([]);
+  // And little over it: a word reckoned much wider than it is would take a column it does not need.
+  expect(words.filter((word, place) => layoutOf([word]).word > drawn.words[place] * 1.15), "words reckoned much wider than drawn").toEqual([]);
+});
+
+test("two or three answers keep their columns; long words and long answers take a line each where the column cannot halve them (D82)", async ({ page, isMobile }, info) => {
   await openSession(page);
   for (const [width, height] of sizes(isMobile)) {
     const name = `${width} × ${height}`;
@@ -513,7 +543,7 @@ test("two or three answers keep their columns; long words and long answers take 
   }
 });
 
-test("the option that skips the question is quiet words after the answers: where an odd number leaves a place free, or under an even number in a row of its own (D81)", async ({ page, isMobile }, info) => {
+test("the option that skips the question is quiet words after the answers: where an odd number leaves a place free, or under an even number in a row of its own (D82)", async ({ page, isMobile }, info) => {
   await openSession(page);
   for (const [width, height] of sizes(isMobile)) {
     const name = `${width} × ${height}`;
@@ -557,7 +587,7 @@ test("the option that skips the question is quiet words after the answers: where
   }
 });
 
-test("a tile goes down when pressed, stays down with a check when chosen, and the rest go flat and quiet (D81)", async ({ page }, info) => {
+test("a tile goes down when pressed, stays down with a check when chosen, and the rest go flat and quiet (D82)", async ({ page }, info) => {
   await page.setViewportSize({ width: 375, height: 667 });
   await openSession(page);
   await offer(page, ["Rojo", "Azul", "Verde", "Rosa"]);
@@ -599,7 +629,7 @@ test("a tile goes down when pressed, stays down with a check when chosen, and th
   expect((await tilesOf(page))[1].shape.drawn).toContain(CHECK);
 });
 
-test("the one that skips turns ink under a press, takes a check when chosen, and loses its line when it cannot be pressed (D81)", async ({ page }, info) => {
+test("the one that skips turns ink under a press, takes a check when chosen, and loses its line when it cannot be pressed (D82)", async ({ page }, info) => {
   await page.setViewportSize({ width: 375, height: 667 });
   await openSession(page);
   const options = ["Sumar", "Restar", "Multiplicar", "Otra pregunta"];

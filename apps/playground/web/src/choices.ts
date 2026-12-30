@@ -8,13 +8,14 @@
 // conversation has moved on, the buttons cannot be pressed: the page takes them
 // out of the conversation, and on the board they stay to be read (app.js).
 // In the conversation each is a tile with a colour and a shape by its place
-// (D81); the style sheet draws them, from what `layoutOf` reckons of their words.
+// (D82); the style sheet draws them, from what `layoutOf` reckons of their words.
 // The option that skips the question (`skip`) is not an answer: it comes after
 // them, as quiet words.
 // Nothing here reaches the network by itself, and nothing is kept.
 
 import type { Visual } from "./board-types.ts";
 import { wordsIn } from "./i18n.ts";
+import { textWidth } from "./visuals/design.ts";
 
 /** `skip` is the place in `options` of the one that skips the question, where one does. */
 export type Choices = { options: string[]; multiple: boolean; skip?: number };
@@ -105,22 +106,30 @@ export function turnOf(options: string[], marked: ReadonlySet<string>) {
 }
 
 // What the conversation's tiles need to know of their words (LiveSession.module.css, FIGMA.md
-// D81), which a style sheet cannot read: an answer is long past this many letters, and a narrow
+// D82), which a style sheet cannot read: an answer is long past this many letters, and a narrow
 // column then lists the answers one under another.
 const LONG = 14;
 
-// How wide the page's font draws a character in a tile, in hundredths of an em, by kind: no
-// character of a kind is wider than its number (Inter Semi Bold, measured from the font the page
-// serves). What is of no kind here, another alphabet's letter or a drawing, is taken as the widest.
-const WIDEST = 102;
-const KINDS: readonly (readonly [RegExp, number])[] = [
-  [/[IijlÌ-Ïì-ï]/u, 28],
-  [/[!'(),./1:;\[\]frt|¡’]/u, 43],
-  [/[%@MWmwÆæŒœ]/u, WIDEST],
-  [/[a-zà-öø-ÿ"*?¿-]/u, 63],
-  [/[A-ZÀ-ÖØ-Þß0-9#$&+<=>×÷−€]/u, 78],
-];
-const widthOf = (word: string) => [...word].reduce((sum, character) => sum + (KINDS.find(([kind]) => kind.test(character))?.[1] ?? WIDEST), 0);
+// How wide the page's font draws a word in a tile, in hundredths of an em, and never under it.
+// Each character by the board's table of widths (textWidth in visuals/design.ts: Source Serif 4,
+// the widest of its weights, and one em for what it does not list) and a hundredth of an em
+// more: that table is rounded to the nearest hundredth, half of one under at most, and the other
+// half is for what one browser's drawing of the font differs from another's. And what the font
+// sets a few pairs further apart than the two characters by themselves, for each character such
+// a pair needs: an f before a capital, a closing sign or a raised number (under a tenth of an
+// em), and a j after an opening sign, a stop, a g or a q (under half a tenth). Measured in
+// Chromium at the tiles' weight, 600, from the font the page serves: every character of the
+// font's Latin, and every pair of the ones the table lists.
+const MARGIN = 1;
+const APART = new Map([["f", 10], ["j", 4], ["J", 4]]);
+const widthOf = (word: string) =>
+  [...word].reduce((sum, character) => sum + Math.round(textWidth(character, 1) * 100) + MARGIN + (APART.get(character) ?? 0), 0);
+
+// Where a line can end inside an answer: at a space that is not one of the kind that holds its
+// neighbours together (as between the thousands of a number), and after a hyphen between two
+// letters. Where it is not sure that one can, the word is reckoned whole.
+const BREAK = /(?:(?![\u00a0\u2007\u202f\ufeff])\s)+/u;
+const HYPHEN = /(\p{L})-(?=\p{L})/gu;
 
 /**
  * How `labels` are laid out as tiles: `word`, how wide their widest word is drawn, in ems, which
@@ -129,8 +138,7 @@ const widthOf = (word: string) => [...word].reduce((sum, character) => sum + (KI
  * find it, and the style sheet, which knows the column's width, decides.
  */
 export function layoutOf(labels: readonly string[]) {
-  // A line can end after a hyphen, which stays on it.
-  const words = labels.flatMap((label) => label.replace(/-/g, "- ").split(/\s+/u));
+  const words = labels.flatMap((label) => label.replace(HYPHEN, "$1- ").split(BREAK));
   return { word: Math.max(0, ...words.map(widthOf)) / 100, long: labels.some((label) => [...label.trim()].length > LONG) };
 }
 
@@ -175,7 +183,7 @@ export function choicesItem(document: Document, choices: Choices, { language, sa
   });
   // The answers in the order offered, and after them the one that skips: in the place an odd
   // number of answers leaves free beside the last, or under an even number, in a row of its own
-  // (D81). The style sheet lays the answers out from their own words alone.
+  // (D82). The style sheet lays the answers out from their own words alone.
   const answers = buttons.filter((_, i) => !skips(i));
   const skip = choices.skip === undefined ? null : buttons[choices.skip];
   const beside = answers.length % 2 === 1;

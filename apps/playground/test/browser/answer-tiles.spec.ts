@@ -1,4 +1,4 @@
-// The conversation's answers to tap, in a session (FIGMA.md D81): tiles with a colour and a shape
+// The conversation's answers to tap, in a session (FIGMA.md D82): tiles with a colour and a shape
 // by their place, what a press, a choice and an answer on its way look like, the option that
 // skips the question as quiet words after them, how they hold with forced colours, more contrast
 // and less motion, and a picture of each state for whoever reviews the look (captures.ts). The page is the built one, served by the tests' server; the room is the
