@@ -289,6 +289,16 @@
   }
 }
 
+/* While the board shows what was read of a homework's photo, a long sheet, the scene is as low on a
+   tall phone as on a short one: the sheet's last line stays in sight. */
+@media (max-width: 559px) and (min-height: 701px) {
+  .screen[data-screen="session"]:has(#homework-review:not([hidden])) .avatar-card:not([data-teacher]) {
+    --scene: 80px;
+    --face: 76px;
+    --rise: 21px;
+  }
+}
+
 /* A tablet held upright: the landscape is twice as large, and so is what is left of its foot. */
 @media (min-width: 560px) and (max-width: 900px) and (min-height: 701px) {
   .avatar-card:not([data-teacher]) {

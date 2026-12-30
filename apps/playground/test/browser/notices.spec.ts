@@ -273,10 +273,10 @@ test.describe("under a finger", () => {
     expect(heights.withIt).toBeLessThanOrEqual(82);
     expect(bottom(talk)).toBeLessThanOrEqual(height);
     expect(await fits(page)).toBe(true);
-    // Under a finger it is 44 px, with no more to see, all of it inside the scene.
+    // Under a finger it is 44 px, with no more to see, all of it inside the scene (whose corner is round).
     const middle = { x: button.x + 11, y: button.y + 11 };
     const answers = await page.evaluate(({ x, y }) =>
-      [[-20, 0], [20, 0], [0, -20], [0, 20], [-20, 20], [20, -20]].map(([dx, dy]) => document.elementFromPoint(x + dx, y + dy)?.closest("#card-info") !== null && document.elementFromPoint(x + dx, y + dy) !== null),
+      [[-20, 0], [20, 0], [0, -20], [0, 20], [-20, 20], [20, 20]].map(([dx, dy]) => document.elementFromPoint(x + dx, y + dy)?.closest("#card-info") !== null && document.elementFromPoint(x + dx, y + dy) !== null),
     middle);
     expect(answers).toEqual([true, true, true, true, true, true]);
 

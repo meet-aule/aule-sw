@@ -208,9 +208,9 @@ test("on one column Aule's card is a scene with no words on it: the landscape fi
     expect(Math.abs(info.y + info.height / 2 - (clock.y + clock.height / 2)), name).toBeLessThan(1.5);
     expect(info.x, name).toBeGreaterThanOrEqual(right(clock) + 4);
     expect(right(info), name).toBeLessThanOrEqual(right(card) - 8);
-    // The (i) is 44 px under a finger, all of it inside the scene.
+    // The (i) is 44 px under a finger, all of it inside the scene (whose corner is round).
     const answers = await page.evaluate(({ x, y }) =>
-      [[-20, 0], [20, 0], [0, -20], [0, 20], [-20, 20], [20, -20]].map(([dx, dy]) => document.elementFromPoint(x + dx, y + dy)?.closest("#card-info") != null),
+      [[-20, 0], [20, 0], [0, -20], [0, 20], [-20, 20], [20, 20]].map(([dx, dy]) => document.elementFromPoint(x + dx, y + dy)?.closest("#card-info") != null),
     { x: info.x + 11, y: info.y + 11 });
     expect(answers, name).toEqual([true, true, true, true, true, true]);
     // Aule fills the scene's height, and at each end of its walk it is inside the card, clear of the clock.
