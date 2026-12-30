@@ -21,7 +21,7 @@ impl std::io::Write for Written {
     }
 }
 
-// Regression: #859, a first meeting wrote none of the lines of its turns.
+// Regression: #863, the log dropped the first line a thread wrote after a statement.
 /// As each statement ends sqlx asks the log, through the `log` crate, whether
 /// it would write the statement, which it writes at debug. A line that follows
 /// a statement on the same thread, as the lines of a request do, is written

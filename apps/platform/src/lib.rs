@@ -72,7 +72,7 @@ pub fn version_line(commit: &str) -> String {
 /// writes (`with_filter`). That kind keeps its answer for the thread's next
 /// event, and a question that no event follows leaves it behind: sqlx asks
 /// as each statement ends whether a debug line would be written, and the next
-/// line of that thread, whatever its level, was dropped (#859).
+/// line of that thread, whatever its level, was dropped (#863).
 pub fn log_subscriber<W>(rust_log: Option<&str>, writer: W) -> impl tracing::Subscriber + Send + Sync
 where
     W: for<'writer> tracing_subscriber::fmt::MakeWriter<'writer> + Send + Sync + 'static,
