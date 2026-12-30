@@ -19,7 +19,7 @@ use time::Duration;
 use uuid::Uuid;
 
 use super::assessment::Form;
-use super::exam::{Answered, Answers, Exam, Question, Reply, Score, attempts, to_go_over};
+use super::exam::{Answered, Answers, Exam, Question, Reply, Score, attempts};
 use super::store::{self, SECOND_READING_DAYS};
 use super::{Phase, Program, visuals};
 use crate::auth::{Caller, Input};
@@ -206,7 +206,7 @@ async fn view(state: &AppState, row: &exam::Model, rows: &[exam::Model]) -> ApiR
         .collect();
     // Where the next session with the tutor starts: what is left to go over,
     // or the first again when nothing is.
-    let to_go = to_go_over(&score.areas, &questions, &answers);
+    let to_go = super::exam::to_go_over(&score.areas, &questions, &answers);
     let gone = if to_go.is_empty() { BTreeSet::new() } else { gone_over(&state.db, row).await? };
     let review = to_go.iter().find(|n| !gone.contains(n)).or(to_go.first());
     let catalog = learning::catalog(&state.db).await?;
@@ -455,7 +455,7 @@ pub(crate) async fn review_objective(
         .map(|skill| skill.name.clone())
         .or_else(|| exam.areas.get(&question.area).map(|area| area.es.clone()));
     let gone = gone_over(&state.db, &row).await?;
-    let rest = to_go_over(&score.areas, &questions, &answers)
+    let rest = super::exam::to_go_over(&score.areas, &questions, &answers)
         .into_iter()
         .filter(|other| *other != n && !gone.contains(other));
     let asked: Vec<Value> = std::iter::once(n)
