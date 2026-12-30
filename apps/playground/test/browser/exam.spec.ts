@@ -1,5 +1,5 @@
 // The diagnosis as an exam on the screen (FIGMA.md D83), with an invented student and invented questions.
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
 
 import { capture } from "./captures.ts";
 import type { ExamReply, ExamResult, ExamSheet } from "../../web/src/contracts/exam.ts";
@@ -15,7 +15,7 @@ const QUESTIONS: ExamSheet["questions"] = [
   question(2, "Rosa ordena sus cuentas de colores. ¿Qué hizo primero?", [
     "Las separó por color antes de contarlas", "Las contó todas juntas", "Las guardó en una caja", "Las repartió con su hermano",
   ]),
-  question(3, "¿Cuánto mide la cinta?", [], { unit: "cm" }),
+  question(3, "¿Cuánto mide la cinta?", [], { unit: "cm", figure: { kind: "number_line", from: 0, to: 14, step: 2, marks: [12] } }),
 ];
 const RESULT: ExamResult = {
   id: EXAM, grade: "P4", right: 12, total: 20, level: 2,
@@ -49,18 +49,25 @@ async function family(page: Page, exam: Standing, { plan, answers = {} }: { plan
   await page.goto("./?lang=es");
   return kept;
 }
+/** A picture once what moves has stopped: a screen coming in, or a tile going down. */
+async function picture(page: Page, info: TestInfo, name: string) {
+  await page.evaluate(() => Promise.allSettled(document.getAnimations()
+    .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity).map((animation) => animation.finished)));
+  await capture(page, info, name);
+}
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 
 test("a sheet is marked, typed and handed in, and says its result to the family", async ({ page }, info) => {
   const kept = await family(page, { status: "not_started", due: true, result: false });
-  await capture(page, info, "exam-home");
+  await page.getByRole("button", { name: "Entendido" }).click();
+  await picture(page, info, "exam-home");
   await page.getByRole("button", { name: "Empezar el diagnóstico de Prueba" }).click();
   await expect(page.getByRole("heading", { name: "¿Cuánto es 3 + 4?" })).toBeFocused();
   await expect(page.locator("#exam-place")).toHaveText("1 de 3");
   await expect(page.locator("#exam-back")).toBeDisabled();
   await expect(page.locator("#exam-next")).toBeDisabled();
   await expect(page.locator(".site-footer")).toBeHidden();
-  await capture(page, info, "exam-question");
+  await picture(page, info, "exam-question");
 
   // What is marked can be changed until it is sent.
   const options = page.locator(".exam-option");
@@ -68,7 +75,7 @@ test("a sheet is marked, typed and handed in, and says its result to the family"
   await options.nth(0).click();
   await expect(options.nth(0)).toHaveAttribute("aria-pressed", "true");
   await expect(options.nth(1)).toHaveAttribute("aria-pressed", "false");
-  await capture(page, info, "exam-marked");
+  await picture(page, info, "exam-marked");
   expect(kept.sent).toEqual([]);
   await page.locator("#exam-next").click();
 
@@ -79,7 +86,7 @@ test("a sheet is marked, typed and handed in, and says its result to the family"
   expect(new Set(boxes.map(({ left }) => left)).size).toBe(1);
   for (const { height } of boxes) expect(height).toBeGreaterThanOrEqual(64);
   expect(await fits(page)).toBe(true);
-  await capture(page, info, "exam-long");
+  await picture(page, info, "exam-long");
   await page.locator("#exam-unknown").click();
 
   // The answer before is kept and shown again.
@@ -92,6 +99,7 @@ test("a sheet is marked, typed and handed in, and says its result to the family"
 
   const answer = page.getByRole("textbox", { name: "Tu respuesta" });
   await expect(answer).toHaveAttribute("inputmode", "decimal");
+  await expect(page.locator('section[data-screen="exam"] svg[role="img"], section[data-screen="exam"] div > svg').last()).toBeVisible();
   await answer.fill("doce");
   kept.fail = "unreadable";
   await page.locator("#exam-next").click();
@@ -99,19 +107,19 @@ test("a sheet is marked, typed and handed in, and says its result to the family"
   kept.fail = "";
   await answer.fill("12");
   await expect(page.locator("#exam-status")).toBeEmpty();
-  await capture(page, info, "exam-typed");
+  await picture(page, info, "exam-typed");
   await page.getByRole("button", { name: "Terminar" }).click();
 
   await expect(page.getByRole("heading", { name: "Prueba está en proceso" })).toBeFocused();
   expect(kept.sent).toEqual([{ question: 1, reply: { choice: 0 } }, { question: 2, reply: {} }, { question: 3, reply: { typed: "12" } }]);
-  const says = page.locator('[data-screen="exam-result"]');
+  const says = page.locator('section[data-screen="exam-result"]');
   await expect(says).toContainText("Respondió bien 12 de 20 preguntas.");
   await expect(page.locator(".exam-levels [aria-current]")).toHaveText("En proceso");
   await expect(page.locator(".exam-areas li").first()).toContainText("3 de 5");
   await expect(page.locator(".exam-reinforce li")).toHaveText(RESULT.reinforce);
   await expect(says).toContainText("no un resultado oficial");
   expect(await fits(page)).toBe(true);
-  await capture(page, info, "exam-result");
+  await picture(page, info, "exam-result");
 
   // Back does not go into a sheet that was handed in, and the home has its result.
   await page.locator("#exam-home").click();

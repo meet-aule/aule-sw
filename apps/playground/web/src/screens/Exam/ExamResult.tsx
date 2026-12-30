@@ -14,9 +14,11 @@ export function ExamResult() {
   const again = result?.againAt && Date.parse(result.againAt) <= Date.now();
   return (
     <div className="frame exam-frame">
-      <header className="head-row">
-        <p className="wordmark"><img src="aule-logo.svg" alt="Aule" width="81" height="40" /></p>
-        <button type="button" className="link" id="exam-home" onClick={() => go("home", { replace: true, fresh: true, direction: "back" })}>{t("exam.home")}</button>
+      <header className="screen-head">
+        <div className="head-row">
+          <p className="wordmark"><img src="aule-logo.svg" alt="Aule" width="81" height="40" /></p>
+          <button type="button" className="link" id="exam-home" onClick={() => go("home", { replace: true, fresh: true, direction: "back" })}>{t("exam.home")}</button>
+        </div>
       </header>
       <div className="exam-says">
         {result && <p className="exam-course">{t("exam.course", { grade: gradeName(result.grade) })}</p>}
