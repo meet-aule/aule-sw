@@ -67,24 +67,27 @@ pub fn version_line(commit: &str) -> String {
 /// browser's answers and the credentials at debug and trace, so every crate of
 /// it is held at warn by a filter of its own: no RUST_LOG directive, however
 /// narrow its target, lifts that.
+///
+/// Both filters are layers over the whole log, not filters of the layer that
+/// writes (`with_filter`). That kind keeps its answer for the thread's next
+/// event, and a question that no event follows leaves it behind: sqlx asks
+/// as each statement ends whether a debug line would be written, and the next
+/// line of that thread, whatever its level, was dropped (#859).
 pub fn log_subscriber<W>(rust_log: Option<&str>, writer: W) -> impl tracing::Subscriber + Send + Sync
 where
     W: for<'writer> tracing_subscriber::fmt::MakeWriter<'writer> + Send + Sync + 'static,
 {
-    use tracing_subscriber::Layer;
-    use tracing_subscriber::filter::{EnvFilter, FilterExt, filter_fn};
+    use tracing_subscriber::filter::{EnvFilter, filter_fn};
     use tracing_subscriber::layer::SubscriberExt;
     let asked = rust_log
         .and_then(|directives| EnvFilter::try_new(directives).ok())
         .unwrap_or_else(|| EnvFilter::new("info"));
     let webauthn_warnings_only =
         filter_fn(|event| !event.target().starts_with("webauthn") || *event.level() <= tracing::Level::WARN);
-    tracing_subscriber::registry().with(
-        tracing_subscriber::fmt::layer()
-            .json()
-            .with_writer(writer)
-            .with_filter(asked.and(webauthn_warnings_only)),
-    )
+    tracing_subscriber::registry()
+        .with(tracing_subscriber::fmt::layer().json().with_writer(writer))
+        .with(asked)
+        .with(webauthn_warnings_only)
 }
 
 /// The SQL migrations: the schema as it was when the closed beta began, and
