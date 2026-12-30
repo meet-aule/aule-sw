@@ -628,9 +628,24 @@ test("on a phone: Aule's card, the board, the conversation with the box to type 
   await expect(page.locator("#board figcaption")).toBeVisible();
   expect(await scale(page)).toBeGreaterThanOrEqual(PHONE_SCALE);
   await fits("with a drawing and its hint");
-  // Aule's latest line is beside its face: a copy, which a screen reader is not read twice.
-  await expect(page.locator("#tutor-line")).toHaveText("Mira la pizarra.");
-  await expect(page.locator("#tutor-line")).toHaveAttribute("aria-hidden", "true");
+  // Aule's card is a scene (D90): on the student's turn it strolls and the bar glows; held, it stands and the bar is copper.
+  const strolls = page.locator("#tutor[data-strolls]"), glows = page.locator("#talk[data-turn]");
+  await expect(strolls).toHaveCount(1);
+  await expect(glows).toHaveCSS("animation-name", "turn-glow");
+  await page.keyboard.down("Space");
+  await expect(page.locator("#talk")).toHaveAttribute("aria-pressed", "true");
+  await expect(strolls).toHaveCount(0);
+  await expect(glows).toHaveCount(0);
+  await page.keyboard.up("Space");
+  await expect(strolls).toHaveCount(1);
+  // While Aule is getting ready the bar cannot be pressed, and says so.
+  await page.evaluate(() => window.standIn.tutorJoins({ "lk.agent.state": "initializing" }));
+  await expect(page.locator("#talk")).toBeDisabled();
+  await expect(page.locator("#talk-label")).toHaveText("Aule está llegando…");
+  await expect(strolls).toHaveCount(0);
+  await page.evaluate(() => window.standIn.tutorJoins());
+  await expect(page.locator("#talk")).toBeEnabled();
+  await expect(page.locator("#talk-label")).toHaveText("Mantén pulsado para hablar");
   // A widget's «Listo» under the drawing takes nothing from it either, and is on the screen.
   await shows(page, LINE);
   await page.locator(".board-answer-done").waitFor();
@@ -916,15 +931,12 @@ test("a question on the board is written once, and is a line of the conversation
   // Out of sight, and still read out with the conversation.
   await expect(page.locator("#transcript").getByRole("listitem").filter({ hasText: "15 filas" })).toHaveCount(1);
   await expect(line.locator("+ li.report-line")).toBeHidden();
-  await expect(page.locator("#tutor-line")).toHaveText("Vamos con otro.");
   // Words that are not the whole of the board's stay in the conversation.
   await says("Una caja.");
   await expect(page.locator('#transcript li[data-who="tutor"]').filter({ hasText: "Una caja." })).not.toHaveAttribute("data-on-board");
-  await expect(page.locator("#tutor-line")).toHaveText("Una caja.");
   await says("Piensa en las filas.");
   const hint = page.locator('#transcript li[data-who="tutor"]').filter({ hasText: "Piensa" });
   await expect(hint).not.toHaveAttribute("data-on-board");
-  await expect(page.locator("#tutor-line")).toHaveText("Piensa en las filas.");
   // A board made small by the microphone cannot be read: the line shows.
   await page.locator("#board-handle").click();
   await expect(page.locator("[data-board-mini]")).toHaveCount(1);
@@ -966,7 +978,6 @@ test("a learner can decline a teacher, then talk and return to Aule without losi
   await expect(page.locator("#board-drawing svg").first()).toBeVisible();
   await expect(hint).toBeHidden();
   await expect(page.locator("#talk-label")).toHaveText("Mantén pulsado para hablar");
-  await expect(page.locator("#tutor-line")).toBeHidden();
   await expect(page.locator("#tutor")).toBeHidden();
   await expect(page.locator("#typed")).toBeHidden();
   await expect(page.locator("#talk")).toBeEnabled();

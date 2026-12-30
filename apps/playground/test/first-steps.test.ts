@@ -121,6 +121,7 @@ const SPEC_KEYS = [
   "teacher_listening",
   "talk_hold",
   "talk_listening",
+  "talk_coming",
   "talk_off",
   "coach",
   "coach_tap",

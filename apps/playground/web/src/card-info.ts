@@ -1,7 +1,7 @@
 // The (i) on Aule's card (FIGMA.md D84): what Aule's card has to say of Aule is behind it, not
 // written on the card. On a first run those are the card's own two lines (D28), and in their place
 // the standing notices of a first meeting once Aule says them (notices.ts, D83). The (i) is a
-// button after the card's title (under the clock where the card is a strip, D85), there only
+// button after the card's title (after the clock where the card is a scene, D90), there only
 // while there are words behind it. Its panel shows while a mouse is on the button or on the
 // panel, while the keyboard is on the button, and after a tap or a click, which a second one
 // undoes; it goes when the mouse leaves, the keyboard moves on, with Escape and with a press
@@ -19,6 +19,9 @@ import { words } from "./first-steps.ts";
 
 // The least the panel keeps between its foot and the screen's, and the bar to talk.
 const FOOT = 8;
+
+// With less than this of the card under the (i), the panel is under the card and not over it.
+const LOW_CARD_PX = 120;
 
 export function setupCardInfo($: (id: string) => HTMLElement, language: () => string) {
   const card = $("avatar-card"), button = $("card-info"), panel = $("card-info-panel");
@@ -45,15 +48,15 @@ export function setupCardInfo($: (id: string) => HTMLElement, language: () => st
   }
 
   /**
-   * The panel's place, as wide as the card: right under the (i), over the scene, where the (i) is
-   * in the card's upper half, after its title; and under the card where it is in the lower half,
-   * as on the strip the card is on one column, so the panel covers nothing of the strip. Its own
+   * The panel's place, as wide as the card: right under the (i), over the landscape, where the card
+   * goes on under it; and under the card where the card is low, as on one column (D90), so the
+   * panel covers nothing of the scene. Its own
    * padding, the style sheet's, keeps its words off the card's sides and off the (i); its arrow
    * points at the (i), and what is between the two is the panel's to a mouse on its way down.
    */
   function place() {
     const at = button.getBoundingClientRect(), around = card.getBoundingClientRect();
-    const top = at.top + at.height / 2 > around.top + around.height / 2 ? around.bottom : at.bottom;
+    const top = around.bottom - at.bottom < LOW_CARD_PX ? around.bottom : at.bottom;
     panel.style.left = `${around.left}px`;
     panel.style.top = `${top}px`;
     panel.style.width = `${around.width}px`;

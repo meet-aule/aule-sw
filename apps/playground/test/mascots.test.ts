@@ -102,8 +102,8 @@ interface LobbyElement {
 }
 
 /** app.ts's mascots on A05, run with stand-ins for the page, the account, the engine's faces and the network. */
-function lobby({ student = { id: "s1", mascot: "rex" }, language = "es", drawn = true }: {
-  student?: { id: string; mascot?: string } | null; language?: string; drawn?: boolean;
+function lobby({ student = { id: "s1", mascot: "rex" }, language = "es", drawn = true, narrow = false }: {
+  student?: { id: string; mascot?: string } | null; language?: string; drawn?: boolean; narrow?: boolean;
 } = {}) {
   const start = app.indexOf("// --- A05's mascots");
   const end = app.indexOf("/**\n * Aule's face and the one line under it");
@@ -150,6 +150,9 @@ function lobby({ student = { id: "s1", mascot: "rex" }, language = "es", drawn =
     $, mountMascotChoices, MASCOTS, DEFAULT_MASCOT, mascotOr, offeredMascot,
     dress: (face: LobbyElement, spec: LobbyElement["spec"]) => { if (spec && face.spec !== spec) face.spec = spec; },
     faces: { move: (id: string) => moved.push(id) },
+    // Where the card is a scene the session's own face wears the character with nothing flying off it (D90).
+    matchMedia: () => ({ matches: narrow, addEventListener() {} }),
+    unmarked: (spec: { id: string }) => ({ id: `${spec.id}, unmarked` }),
     request: student ? { student_id: student.id, language } : null,
     account: { signed_in: true, students: student ? [student] : [] },
     sent: [] as [string, string, { student_id: string; mascot: string }][],
@@ -189,6 +192,12 @@ test("A05 chooses the student's latest mascot already, names them in the student
   assert.deepEqual(page.sent(), [], "showing A05 keeps nothing");
   // Its tile is the one that moves; the other four are stills.
   assert.deepEqual(page.moved, ["pet-rex"]);
+});
+
+test("where the session's card is a scene, its face alone wears the character with nothing flying off it (D90)", () => {
+  const page = lobby({ narrow: true });
+  page.showPets();
+  assert.deepEqual(page.wearing(), ["rex", "rex, unmarked", "rex"]);
 });
 
 test("a choice dresses the session's faces at once and hops the face once; the session's start asks the platform to keep it", async () => {

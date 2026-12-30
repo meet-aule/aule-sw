@@ -314,7 +314,7 @@ test("a microphone A05 cannot use leaves its talk button unpressable, and a held
 function tutorLine() {
   const state = {
     $: elements(), writes: 0, nextTutorQuestion() {},
-    wanted: { mic: true }, manualTurns: true, talking: false, closingTurn: false,
+    wanted: { mic: true }, manualTurns: true, talking: false, closingTurn: false, handoff: { active: false },
     sessionLanguage: () => "es", words, voiceAt: -Infinity, voiceSounds: false,
     write: (element: Control, text: string, language: string) => {
       state.writes += 1;
@@ -323,7 +323,7 @@ function tutorLine() {
     },
   };
   const { setTutorState } = runInNewContext(
-    `${declaration(app, "STATE_KEYS")}\n${declaration(app, "MASCOT_STATE")}\n${functionSource(app, "setTutorState")}\n({ setTutorState })`,
+    `${declaration(app, "STATE_KEYS")}\n${declaration(app, "MASCOT_STATE")}\n${declaration(app, "AWAY")}\n${functionsSource(app, ["setTutorState", "labelTalk"])}\n({ setTutorState })`,
     state,
   );
   return { state, setTutorState, line: state.$("tutor-state") };
@@ -366,6 +366,42 @@ test("the line under Aule's face says «Tu turno» only once Aule has the child'
   assert.equal(state.$("mascot").getAttribute("state"), "sad");
 });
 
+test("where the card is a scene, Aule strolls and what the student answers with glows on their turn, and the bar says where Aule is (D90)", () => {
+  const { state, setTutorState } = tutorLine();
+  const { $ } = state;
+  const on = (id: string, name: string) => $(id).getAttribute(name) !== null;
+  const shown = () => [on("tutor", "data-strolls"), on("talk", "data-turn"), on("type", "data-turn"), $("talk-label").textContent];
+  const hold = words("talk_hold", "es");
+  // Before it is here, and while it is away, the bar cannot be pressed: it says why.
+  for (const [away, said] of [["waiting", "talk_coming"], ["initializing", "talk_coming"], ["reconnecting", "state_reconnecting"], ["left", "state_left"]] as const) {
+    setTutorState(away);
+    assert.deepEqual(shown(), [false, false, false, words(said, "es")], away);
+  }
+  setTutorState("speaking");
+  assert.deepEqual(shown(), [false, false, false, hold]);
+  setTutorState("thinking");
+  assert.deepEqual(shown(), [true, false, false, hold]);
+  setTutorState("listening");
+  assert.deepEqual(shown(), [true, true, false, hold]);
+  // Held, Aule stands and listens, and the glow gives way to the bar's own copper.
+  state.talking = true;
+  setTutorState("listening");
+  assert.deepEqual(shown(), [false, false, false, words("talk_listening", "es")]);
+  state.talking = false;
+  // With a docent in, the bar is to talk with them, whatever state Aule left.
+  state.handoff.active = true;
+  setTutorState("left");
+  assert.equal($("talk-label").textContent, hold);
+  state.talking = true;
+  setTutorState("left");
+  assert.equal($("talk-label").textContent, words("teacher_listening", "es"));
+  Object.assign(state, { talking: false, handoff: { active: false } });
+  // By typing, the box is what glows.
+  state.wanted.mic = false;
+  setTutorState("listening");
+  assert.deepEqual(shown(), [true, false, true, words("talk_off", "es")]);
+});
+
 test("one welcome gives way to the current hint, never covering a problem or restarting on resume", () => {
   const { state, line } = tutorLine();
   const timers: (() => void)[] = [];
@@ -376,8 +412,8 @@ test("one welcome gives way to the current hint, never covering a problem or res
     setTimeout: (run: () => void) => timers.push(run),
   };
   const { showIntro, setTutorState } = runInNewContext(
-    `${declaration(app, "STATE_KEYS")}\n${declaration(app, "MASCOT_STATE")}
-     ${functionsSource(app, ["setTutorState", "showIntro"])}
+    `${declaration(app, "STATE_KEYS")}\n${declaration(app, "MASCOT_STATE")}\n${declaration(app, "AWAY")}
+     ${functionsSource(app, ["setTutorState", "labelTalk", "showIntro"])}
      ({ showIntro, setTutorState })`, page,
   );
   page.wanted.mic = false;
@@ -478,7 +514,7 @@ test("when Aule does not arrive the title says so, «Intentar otra vez» shows, 
     hideKeepingFocus: (button: Control) => {
       button.hidden = true;
     },
-    showCamera() {},
+    showCamera() {}, showTalk() {},
   };
   const { tutorMissing, tutorArrived, showIntro } = runInNewContext(
     `${functionsSource(app, ["tutorMissing", "showIntro", "tutorArrived"])}\n({ tutorMissing, tutorArrived, showIntro })`,

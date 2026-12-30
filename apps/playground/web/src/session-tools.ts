@@ -30,7 +30,6 @@ interface Controls {
 
 export function setupSessionTools($: (id: string) => HTMLElement, language: () => string, { canReplay, replay, back }: Controls) {
   const board = $("whiteboard"), stage = $("stage"), tab = $("tools-tab"), panel = $("tools");
-  const card = $("avatar-card"), line = $("tutor-line"), transcript = $("transcript");
   // The page the board is on, and its own observer: a test's page is not the global one.
   const page = board.ownerDocument;
   const Observer = page.defaultView?.MutationObserver ?? MutationObserver;
@@ -162,29 +161,6 @@ export function setupSessionTools($: (id: string) => HTMLElement, language: () =
   const review = () => board.toggleAttribute("data-review", !live.hidden);
   new Observer(review).observe(live, { attributes: true, attributeFilter: ["hidden"] });
   review();
-
-  // Aule's latest line, beside its face on one column. The conversation is where it is read aloud.
-  // A question written on the board (app.ts writeOnce, D80) is not written here too: what Aule said
-  // just before it stays, but nothing from before the student last spoke.
-  const latest = () => {
-    let said: HTMLElement | undefined, onBoard = false;
-    for (const one of [...transcript.querySelectorAll<HTMLElement>("li[data-who]")].reverse()) {
-      if (one.hidden) continue;
-      if (one.dataset.who !== "tutor") {
-        if (onBoard) break;
-      } else if (one.hasAttribute("data-on-board")) onBoard = true;
-      else {
-        said = one;
-        break;
-      }
-    }
-    const text = said?.textContent?.trim() ?? "";
-    if (line.textContent !== text) line.textContent = text;
-    if (said?.lang) line.lang = said.lang;
-    card.toggleAttribute("data-said", text !== "");
-  };
-  new Observer(latest).observe(transcript, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "data-on-board"] });
-  latest();
 
   show();
   return {

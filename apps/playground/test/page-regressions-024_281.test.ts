@@ -154,7 +154,10 @@ test("a session's room asks for the camera facing the work and a cleaned-up voic
   for (const clean of ["echoCancellation", "noiseSuppression", "autoGainControl"] as const) {
     assert.equal(options.audioCaptureDefaults[clean], true, clean);
   }
-  assert.doesNotMatch(css, /scaleX\(-1\)/, "what the student holds up reads the right way round");
+  // Only Aule turns round, to face the way it walks (TutorScene.module.css, D90).
+  const turns = /@keyframes tutor-turn\b[^{]*\{(?:[^{}]*\{[^{}]*\})*\s*\}/;
+  assert.match(css, turns);
+  assert.doesNotMatch(css.replace(turns, ""), /scaleX\(-1\)/, "what the student holds up reads the right way round");
 });
 
 // Regression: #152, on a phone the hold-to-talk button stays at the bottom of the screen
@@ -164,7 +167,7 @@ test("held turns show the talk button alone, marked for its place under the boar
   const main = $("main");
   const state = {
     ...noTeacher,
-    $, document: { querySelector: () => main }, manualTurns: true, wanted: { mic: true }, tutorReady: true,
+    $, document: { querySelector: () => main }, manualTurns: true, wanted: { mic: true }, tutorReady: true, tutorLate: false,
     connectionLost: false, closingTurn: false, talking: false,
     writeWords() {}, setTutorState() {}, showCoach() {}, sessionLanguage: () => "es", words: (key: string) => key,
   };
@@ -178,6 +181,14 @@ test("held turns show the talk button alone, marked for its place under the boar
   assert.equal($("talk").hidden, true);
   assert.equal($("mic").hidden, false);
   assert.equal(main.classList.contains("push-to-talk"), false);
+  // Before the tutor says how its turns go the bar is there, not to be pressed: it says where Aule is
+  // (D90). Once Aule did not arrive the card says so, and there is no bar and no switch.
+  state.tutorReady = false;
+  showTalk();
+  assert.deepEqual([$("talk").hidden, $("talk").disabled, $("mic").hidden], [false, true, true]);
+  state.tutorLate = true;
+  showTalk();
+  assert.deepEqual([$("talk").hidden, $("mic").hidden], [true, true]);
 });
 
 // Regression: #154, the sign-in waited for the call library before it showed

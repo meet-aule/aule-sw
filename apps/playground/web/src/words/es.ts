@@ -902,6 +902,7 @@ export default {
     teacher_listening: "Suelta para enviar",
     talk_hold: "Mantén pulsado para hablar",
     talk_listening: "Te escucho… suelta para enviar",
+    talk_coming: "Aule está llegando…",
     talk_off: "El micrófono está apagado",
     // The talk button's coach: what the button's own words do not say.
     coach: "Mantenlo pulsado y luego suelta.",
