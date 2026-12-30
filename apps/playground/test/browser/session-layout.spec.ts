@@ -2,14 +2,19 @@
 // whiteboard first, one wide bar to talk under it, Aule's card and the conversation beside
 // them on a wide screen, with the box to type in on the bar's row; on a phone Aule's card, the
 // board, the conversation and the bar, in that order; and a bar that turns copper while it is
-// held, on a screen drawn flat. A session needs a platform and a tutor, so the markup's session
-// screen is shown as screens.js would show it, with held turns on; session-screen.spec.ts runs
-// a session against a stand-in room, in Chromium.
+// held, on a screen drawn flat; and the conversation's answers to tap, tiles in two columns with
+// a colour and a shape each, and the one that skips the question, quiet words after them (D82),
+// with a picture of each for whoever reviews the look (captures.ts). A session needs a platform and a tutor, so the markup's session
+// screen is shown as screens.js would show it, with held turns on; session-screen.spec.ts and
+// answer-tiles.spec.ts run a session against a stand-in room, in Chromium.
 import { createRequire } from "node:module";
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { capture } from "./captures.ts";
+
 const { words } = createRequire(import.meta.url)("../../web/src/first-steps.ts") as typeof import("../../web/src/first-steps.ts");
+const { layoutOf } = createRequire(import.meta.url)("../../web/src/choices.ts") as typeof import("../../web/src/choices.ts");
 
 type Box = { x: number; y: number; width: number; height: number };
 
@@ -274,4 +279,387 @@ test("held, the bar is copper with its level inside it, and the screen's parts a
   const tabColor = await page.locator("#tools-tab").evaluate((tab) => getComputedStyle(tab).backgroundColor);
   await expect(page.locator("#board-reload")).toHaveCSS("background-color", tabColor);
   await expect(page.locator("#board-reload")).toHaveCSS("box-shadow", "none");
+});
+
+// ---- The conversation's answers to tap (FIGMA.md D82) -------------------------------------------
+
+// The page's four colours by place (Theme.module.css), and a stroke of each place's own shape.
+const PLACES = [
+  { fill: "rgb(233, 173, 109)", tint: "rgb(255, 240, 218)", edge: "rgb(196, 135, 63)", shape: "%3Ccircle" },
+  { fill: "rgb(148, 189, 225)", tint: "rgb(232, 242, 252)", edge: "rgb(99, 148, 194)", shape: "19.5h-17z" },
+  { fill: "rgb(153, 190, 142)", tint: "rgb(234, 243, 227)", edge: "rgb(111, 154, 99)", shape: "%3Crect" },
+  { fill: "rgb(228, 161, 176)", tint: "rgb(252, 235, 236)", edge: "rgb(198, 122, 140)", shape: "14.59" },
+];
+const INK = "rgb(72, 46, 37)";
+const CHECK = "16.17L4.83";
+
+const QUIET = "rgb(107, 107, 107)";
+const NOTHING = "rgba(0, 0, 0, 0)";
+
+/**
+ * Answers to tap under a line of Aule's, as choices.ts builds them (choicesItem): the item, its
+ * group with what `layoutOf` reckons of the answers' words, and a button for each. `skip` is the
+ * place of the option that skips the question: it comes after the answers, in their group when
+ * they are odd in number and under it when they are even. `chosen` is the place of the one that
+ * was tapped, once the answer is on its way: the rest cannot be pressed.
+ */
+async function offer(page: Page, options: string[], { chosen, skip }: { chosen?: number; skip?: number } = {}): Promise<void> {
+  const layout = layoutOf(options.filter((_, place) => place !== skip));
+  await page.evaluate(async ({ options, layout, chosen, skip }) => {
+    const list = document.getElementById("transcript") as HTMLElement;
+    const line = document.createElement("li");
+    line.dataset.who = "tutor";
+    line.dataset.name = "Aule";
+    line.textContent = "Elige una.";
+    const item = document.createElement("li");
+    item.className = "choices";
+    const group = document.createElement("div");
+    group.className = "choices-options";
+    group.setAttribute("role", "group");
+    group.style.setProperty("--tile-word", String(layout.word));
+    group.toggleAttribute("data-long", layout.long);
+    const buttons = options.map((option, place) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = place === skip ? "choice-option choice-skip" : "choice-option";
+      button.textContent = option;
+      if (chosen !== undefined) {
+        button.disabled = true;
+        button.setAttribute("aria-pressed", String(place === chosen));
+      }
+      return button;
+    });
+    const answers = buttons.filter((_, place) => place !== skip);
+    group.append(...answers);
+    item.append(group);
+    if (skip !== undefined) (answers.length % 2 === 1 ? group : item).append(buttons[skip]);
+    list.replaceChildren(line, item);
+    // The words in the page's own font, and the newest item in sight, as app.ts leaves it.
+    await Promise.all([document.fonts.load('600 17px "Source Serif 4"'), document.fonts.load('600 16px "Source Serif 4"')]);
+    list.scrollTop = list.scrollHeight;
+  }, { options, layout, chosen, skip });
+}
+
+type Tile = {
+  x: number; y: number; width: number; height: number;
+  fill: string; ink: string; shadow: string; moved: string; size: number; weight: string; radius: string; line: number; pad: number;
+  shape: { size: number; ink: string; drawn: string };
+  lines: number; spills: boolean;
+};
+
+/** Each answer as it is drawn: its box, its colours, its shape and how its words fit. */
+const tilesOf = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLButtonElement>("#transcript .choice-option:not(.choice-skip)")].map((button): Tile => {
+  const style = getComputedStyle(button);
+  const before = getComputedStyle(button, "::before");
+  const { x, y, width, height } = button.getBoundingClientRect();
+  const words = document.createRange();
+  words.selectNodeContents(button);
+  const rows = [...words.getClientRects()];
+  return {
+    x, y, width, height,
+    fill: style.backgroundColor, ink: style.color, shadow: style.boxShadow, moved: style.transform,
+    size: parseFloat(style.fontSize), weight: style.fontWeight, radius: style.borderTopLeftRadius, line: parseFloat(style.borderTopWidth), pad: parseFloat(style.paddingLeft),
+    shape: { size: parseFloat(before.width), ink: before.backgroundColor, drawn: before.getPropertyValue("-webkit-mask-image") || before.getPropertyValue("mask-image") },
+    // The lines its words take, and whether any runs out of the tile.
+    lines: new Set(rows.map((row) => Math.round(row.top))).size,
+    spills: button.scrollWidth > button.clientWidth + 1 || rows.some((row) => row.left < x - 0.5 || row.right > x + width + 0.5),
+  };
+}));
+
+/** The option that skips the question, as it is drawn: its box, its words and what is before them. */
+const skipOf = (page: Page) => page.evaluate(() => {
+  const button = document.querySelector<HTMLButtonElement>("#transcript .choice-skip") as HTMLButtonElement;
+  const style = getComputedStyle(button);
+  const before = getComputedStyle(button, "::before");
+  const { x, y, width, height } = button.getBoundingClientRect();
+  const words = document.createRange();
+  words.selectNodeContents(button);
+  const rows = [...words.getClientRects()];
+  return {
+    x, y, width, height,
+    fill: style.backgroundColor, ink: style.color, shadow: style.boxShadow, moved: style.transform,
+    size: parseFloat(style.fontSize), weight: style.fontWeight, line: parseFloat(style.borderTopWidth), under: style.textDecorationLine,
+    // What stands before its words: nothing, or the check once it is the one chosen.
+    before: before.content, drawn: before.getPropertyValue("-webkit-mask-image") || before.getPropertyValue("mask-image"),
+    // How far the middle of its words is from its own middle, and whether any runs out of it.
+    off: (Math.min(...rows.map((row) => row.left)) + Math.max(...rows.map((row) => row.right))) / 2 - (x + width / 2),
+    lines: new Set(rows.map((row) => Math.round(row.top))).size,
+    spills: button.scrollWidth > button.clientWidth + 1 || rows.some((row) => row.left < x - 0.5 || row.right > x + width + 0.5),
+  };
+});
+
+/** The room the conversation's column gives its answers, and what is on the screen with them. */
+const columnOf = (page: Page) => page.evaluate(() => {
+  const list = document.getElementById("transcript") as HTMLElement;
+  const style = getComputedStyle(list);
+  const inner = list.getBoundingClientRect();
+  const item = (list.querySelector("li.choices") as HTMLElement).getBoundingClientRect();
+  return {
+    left: inner.left + parseFloat(style.paddingLeft), width: list.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+    item: { left: item.left, width: item.width },
+    spill: list.scrollWidth - list.clientWidth, page: document.documentElement.scrollWidth,
+    typed: (document.getElementById("type") as HTMLElement).getBoundingClientRect().bottom,
+    talk: (document.getElementById("talk") as HTMLElement).getBoundingClientRect().bottom,
+  };
+});
+
+const near = (a: number, b: number) => Math.abs(a - b) <= 0.6;
+const columns = (tiles: Tile[]) => new Set(tiles.map((tile) => Math.round(tile.x))).size;
+// A phone's screen and a tablet's, where the conversation is as wide as the screen; and three
+// wider ones, where it is a column beside the board: the narrowest of them, a laptop's and a
+// desk's. A phone or a tablet is never as wide as those.
+const sizes = (isMobile: boolean | undefined): [number, number][] =>
+  isMobile ? [[375, 667], [768, 1024]] : [[375, 667], [768, 1024], [1024, 768], [1280, 720], [1440, 900]];
+/** Whether half a column holds a word `ems` wide beside a tile's padding and its shape (LiveSession.module.css). */
+const halves = ({ width }: { width: number }, ems: number) => {
+  const narrow = width < 320;
+  return ems * (narrow ? 16 : 17) + (narrow ? 50 : 57) <= (width - 8) / 2;
+};
+
+test("the conversation's answers are tiles in two equal columns, each its place's colour and shape, with nothing off the screen (D82)", async ({ page, isMobile }, info) => {
+  await openSession(page);
+  for (const [width, height] of sizes(isMobile)) {
+    const name = `${width} × ${height}`;
+    await page.setViewportSize({ width, height });
+    await offer(page, ["Rojo", "Azul", "Verde", "Rosa"]);
+    const tiles = await tilesOf(page);
+    const column = await columnOf(page);
+    // As wide as the conversation's column, in two columns 8 px apart and rows 12 px apart.
+    expect(near(column.item.left, column.left) && near(column.item.width, column.width), `${name}: as wide as its column`).toBe(true);
+    expect(near(tiles[0].x, column.left) && near(tiles[1].x + tiles[1].width, column.left + column.width), `${name}: from side to side`).toBe(true);
+    expect(near(tiles[1].x - (tiles[0].x + tiles[0].width), 8), `${name}: 8 px between columns`).toBe(true);
+    expect(near(tiles[2].y - (tiles[0].y + tiles[0].height), 12), `${name}: 12 px between rows`).toBe(true);
+    expect([near(tiles[0].y, tiles[1].y), near(tiles[2].y, tiles[3].y), near(tiles[0].x, tiles[2].x), near(tiles[1].x, tiles[3].x)], `${name}: two by two`).toEqual([true, true, true, true]);
+    // Under 320 px, a laptop's side column, a tile is a point tighter.
+    const narrow = column.width < 320;
+    for (const [place, tile] of tiles.entries()) {
+      const what = `${name}: answer ${place + 1}`;
+      // Every answer the same size, a finger's height and more, with its words whole inside it.
+      expect(near(tile.width, tiles[0].width) && near(tile.height, tiles[0].height), `${what} is the first's size`).toBe(true);
+      expect(tile.height, what).toBeGreaterThanOrEqual(54);
+      expect(tile.width, what).toBeGreaterThanOrEqual(44);
+      expect([tile.lines, tile.spills], what).toEqual([1, false]);
+      // Its place's fill, no border, the edge under it and the light line inside its top.
+      expect([tile.fill, tile.line, tile.radius, tile.moved], what).toEqual([PLACES[place].fill, 0, "14px", "none"]);
+      expect(tile.shadow, what).toContain(`${PLACES[place].edge} 0px 4px 0px 0px`);
+      expect(tile.shadow, what).toMatch(/rgba\(255, 255, 255, 0\.45\) 0px 1px 0px 0px inset/);
+      // Its words in the page's ink, 17 px or 16, never under 14; and its place's shape before them, in the same ink.
+      expect([tile.ink, tile.weight, tile.size, tile.pad], what).toEqual([INK, "600", narrow ? 16 : 17, narrow ? 12 : 14]);
+      expect(tile.size, what).toBeGreaterThanOrEqual(14);
+      expect([tile.shape.size, tile.shape.ink], what).toEqual([narrow ? 18 : 20, INK]);
+      expect(tile.shape.drawn, what).toContain(PLACES[place].shape);
+    }
+    // Nothing wider than the column or the screen, and the box to type in and the bar still on it.
+    expect(column.spill, `${name}: the conversation does not scroll sideways`).toBeLessThanOrEqual(0);
+    expect(column.page, `${name}: the page is no wider than the screen`).toBeLessThanOrEqual(width);
+    expect(column.typed, `${name}: the box to type in is on the screen`).toBeLessThanOrEqual(height);
+    expect(column.talk, `${name}: the bar is on the screen`).toBeLessThanOrEqual(height);
+    await capture(page, info, `options-${width}x${height}-four`);
+  }
+});
+
+test("no word is drawn wider in a tile than the page reckons it, in the font the page serves (D82)", async ({ page, browserName, isMobile }) => {
+  test.skip(browserName !== "chromium" || Boolean(isMobile), "measured once, in Chromium");
+  await openSession(page);
+  // Every character the board's table lists and the font's other letters and signs, each by
+  // itself and every pair of them, and words whose letters sit close or apart: as wide as the
+  // tiles' weight draws them, and large, so that no pixel's rounding is in the way.
+  const alone = [..."abcdefghijklmnñopqrstuvwxyzáéíóúüABCDEFGHIJKLMNÑOPQRSTUVWXYZÁÉÍÓÚÜ0123456789.,:;·!¡?¿'\"()[]/-–—…%$€+−×÷=<>°²³àèìòùâêîôûäëïöçãõÀÈÇÆŒæœß@&#*½¼¾"];
+  const words = [
+    "Multiplicar", "Paralelogramo", "Hamburguesa", "Anaranjado", "Equivalentes", "AVATAR", "WAVE", "Tomorrow", "illiterally", "Mmmmmmmmmm",
+    "WWWWWWWWWW", "¿Cuál?", "¿juegas?", "(golf)", "difícil", "3,1416", "1000000", "50%", "1/2",
+  ];
+  const drawn = await page.evaluate(async ({ alone, words }) => {
+    const served = await document.fonts.load('600 17px "Source Serif 4"');
+    const context = document.createElement("canvas").getContext("2d") as CanvasRenderingContext2D;
+    context.font = '600 1000px "Source Serif 4"';
+    const wide = (text: string) => context.measureText(text).width / 1000;
+    return { served: served.length, alone: alone.map(wide), pairs: alone.map((first) => alone.map((second) => wide(first + second))), words: words.map(wide) };
+  }, { alone, words });
+  expect(drawn.served, "the page's own font").toBeGreaterThan(0);
+  const reckoned = alone.map((character) => layoutOf([character]).word);
+  const wider = alone.filter((_, place) => !(drawn.alone[place] > 0 && drawn.alone[place] <= reckoned[place]));
+  expect(wider, "characters drawn wider than reckoned").toEqual([]);
+  // A word is reckoned as the sum of its characters, so no pair may be wider than its two.
+  const apart = alone.flatMap((first, a) => alone.filter((_, b) => drawn.pairs[a][b] > reckoned[a] + reckoned[b]).map((second) => first + second));
+  expect(apart, "pairs drawn wider than reckoned").toEqual([]);
+  expect(words.filter((word, place) => layoutOf([word]).word < drawn.words[place]), "words drawn wider than reckoned").toEqual([]);
+  // And little over it: a word reckoned much wider than it is would take a column it does not need.
+  expect(words.filter((word, place) => layoutOf([word]).word > drawn.words[place] * 1.15), "words reckoned much wider than drawn").toEqual([]);
+});
+
+test("two or three answers keep their columns; long words and long answers take a line each where the column cannot halve them (D82)", async ({ page, isMobile }, info) => {
+  await openSession(page);
+  for (const [width, height] of sizes(isMobile)) {
+    const name = `${width} × ${height}`;
+    await page.setViewportSize({ width, height });
+    const drawn = async (options: string[]) => {
+      await offer(page, options);
+      const [tiles, column] = await Promise.all([tilesOf(page), columnOf(page)]);
+      // Whatever they say: every answer the same size, its words inside it, and nothing wider than the column.
+      for (const tile of tiles) {
+        expect(near(tile.width, tiles[0].width) && near(tile.height, tiles[0].height), `${name}: ${options.join(", ")}: one size`).toBe(true);
+        expect(tile.spills, `${name}: ${options.join(", ")}: inside the tile`).toBe(false);
+        expect(tile.size, name).toBeGreaterThanOrEqual(14);
+      }
+      expect(column.spill, `${name}: ${options.join(", ")}`).toBeLessThanOrEqual(0);
+      expect(column.typed, `${name}: ${options.join(", ")}: the box to type in is on the screen`).toBeLessThanOrEqual(height);
+      return { tiles, column, narrow: column.width < 320 };
+    };
+
+    const two = await drawn(["Sí", "No"]);
+    expect([columns(two.tiles), near(two.tiles[0].y, two.tiles[1].y)], `${name}: two`).toEqual([2, true]);
+    expect(near(two.tiles[0].x, two.column.left) && near(two.tiles[1].x + two.tiles[1].width, two.column.left + two.column.width), `${name}: two, from side to side`).toBe(true);
+    await capture(page, info, `options-${width}x${height}-two`);
+
+    // The third is under the first and as wide: it does not stretch over the row it has to itself.
+    const three = await drawn(["Uno", "Dos", "Tres"]);
+    expect([columns(three.tiles), near(three.tiles[2].x, three.tiles[0].x), three.tiles[2].y > three.tiles[0].y], `${name}: three`).toEqual([2, true, true]);
+
+    // A word that half the column holds stays whole in two columns; one it cannot hold takes the
+    // whole column, and is not broken there either.
+    for (const options of [["Triángulo", "Círculo"], ["Paralelogramo", "Trapecio"]]) {
+      const worded = await drawn(options);
+      expect(columns(worded.tiles), `${name}: ${options[0]}`).toBe(halves(worded.column, layoutOf(options).word) ? 2 : 1);
+      expect(worded.tiles.map((tile) => tile.lines), `${name}: ${options[0]} is not broken`).toEqual([1, 1]);
+    }
+    if (width === 375) {
+      expect(columns((await drawn(["Triángulo", "Círculo"])).tiles), `${name}: a word of nine letters`).toBe(2);
+      expect(columns((await drawn(["Paralelogramo", "Trapecio"])).tiles), `${name}: a word of thirteen`).toBe(1);
+    }
+
+    // Answers of several words: in two columns, on as many lines as they need; one under another
+    // where the column is narrow, each on a line of its own.
+    const long = ["La mitad de la torta", "Tres cuartos de la torta", "Toda la torta entera", "Ninguna de las tres"];
+    const worded = await drawn(long);
+    expect(columns(worded.tiles), `${name}: long answers`).toBe(worded.narrow ? 1 : 2);
+    if (worded.narrow) {
+      expect(worded.tiles.every((tile) => near(tile.width, worded.column.width) && tile.lines === 1), `${name}: one under another`).toBe(true);
+    } else if (width === 375) {
+      expect(Math.max(...worded.tiles.map((tile) => tile.lines)), `${name}: on more than one line`).toBeGreaterThan(1);
+      expect(worded.tiles[0].height, `${name}: taller for it`).toBeGreaterThan(54);
+    }
+    await capture(page, info, `options-${width}x${height}-long`);
+  }
+});
+
+test("the option that skips the question is quiet words after the answers: where an odd number leaves a place free, or under an even number in a row of its own (D82)", async ({ page, isMobile }, info) => {
+  await openSession(page);
+  for (const [width, height] of sizes(isMobile)) {
+    const name = `${width} × ${height}`;
+    await page.setViewportSize({ width, height });
+
+    // Three answers and the one that skips: three tiles, and it where a fourth would be.
+    await offer(page, ["Sumar", "Restar", "Multiplicar", "Otra pregunta"], { skip: 3 });
+    const [three, beside, column] = await Promise.all([tilesOf(page), skipOf(page), columnOf(page)]);
+    expect(three.map((tile) => tile.fill), `${name}: three tiles`).toEqual([0, 1, 2].map((place) => PLACES[place].fill));
+    expect(three.every((tile) => near(tile.width, three[0].width) && near(tile.height, three[0].height) && !tile.spills), `${name}: one size`).toBe(true);
+    // Not a tile: no fill, no edge, no line round it and no shape; quiet words under a line, in the middle of its place.
+    expect([beside.fill, beside.shadow, beside.line, beside.before, beside.moved], `${name}: not a tile`).toEqual([NOTHING, "none", 0, "none", "none"]);
+    expect([beside.ink, beside.size, beside.weight, beside.under], `${name}: quiet words`).toEqual([QUIET, 16, "600", "underline"]);
+    expect([Math.abs(beside.off) <= 1, beside.lines, beside.spills], `${name}: centred, whole`).toEqual([true, 1, false]);
+    expect(Math.min(beside.width, beside.height), `${name}: a finger's size`).toBeGreaterThanOrEqual(44);
+    const two = halves(column, layoutOf(["Sumar", "Restar", "Multiplicar"]).word);
+    expect(columns(three), `${name}: columns`).toBe(two ? 2 : 1);
+    if (two) {
+      // Beside the third answer, in the place it leaves free, and as large as that place.
+      expect([near(beside.x, three[1].x), near(beside.y, three[2].y), near(beside.width, three[2].width), near(beside.height, three[2].height)], `${name}: in the free place`).toEqual([true, true, true, true]);
+    } else {
+      // One under another: it is the last, as wide as they are.
+      expect([near(beside.x, three[2].x), near(beside.y - (three[2].y + three[2].height), 12), near(beside.width, three[2].width)], `${name}: under the last`).toEqual([true, true, true]);
+    }
+    if (width === 375) expect(two, `${name}: two columns on a phone`).toBe(true);
+    expect(column.spill, `${name}: the conversation does not scroll sideways`).toBeLessThanOrEqual(0);
+    expect(column.page, `${name}: the page is no wider than the screen`).toBeLessThanOrEqual(width);
+    expect(column.typed, `${name}: the box to type in is on the screen`).toBeLessThanOrEqual(height);
+    await capture(page, info, `options-${width}x${height}-three-and-skip`);
+
+    // Two answers and the one that skips: a row of its own under them, as wide as they are and a finger tall.
+    await offer(page, ["Sí", "No", "Otra pregunta"], { skip: 2 });
+    const [pair, under, wide] = await Promise.all([tilesOf(page), skipOf(page), columnOf(page)]);
+    expect([columns(pair), near(pair[0].y, pair[1].y)], `${name}: two tiles`).toEqual([2, true]);
+    expect([near(under.x, wide.left), near(under.width, wide.width), near(under.height, 44)], `${name}: a row of its own`).toEqual([true, true, true]);
+    // Clear of the tiles' edge, which is 4 px under them.
+    expect(under.y - (pair[0].y + pair[0].height), `${name}: under the tiles`).toBeGreaterThanOrEqual(8);
+    expect([under.fill, under.shadow, under.before, under.ink, under.under, Math.abs(under.off) <= 1], `${name}: quiet words`).toEqual([NOTHING, "none", "none", QUIET, "underline", true]);
+    expect(wide.typed, `${name}: the box to type in is on the screen`).toBeLessThanOrEqual(height);
+    await capture(page, info, `options-${width}x${height}-two-and-skip`);
+  }
+});
+
+test("a tile goes down when pressed, stays down with a check when chosen, and the rest go flat and quiet (D82)", async ({ page }, info) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await openSession(page);
+  await offer(page, ["Rojo", "Azul", "Verde", "Rosa"]);
+  const tile = page.locator("#transcript .choice-option").nth(3);
+  await tile.scrollIntoViewIfNeeded();
+  const at = (await tile.boundingBox()) as Box;
+  // Its edge, and the 4 px it travels, are its own to press; the row above is another's.
+  const reached = (x: number, y: number) => page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.closest("button")?.textContent ?? "", [x, y]);
+  expect(await reached(at.x + at.width / 2, at.y - 3)).toBe("Rosa");
+  expect(await reached(at.x + at.width / 2, bottom(at) + 3)).toBe("Rosa");
+  expect(await reached(at.x + at.width / 2, at.y - 7)).toBe("");
+  // Pressed: 3 px down, on 1 px of edge.
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await page.mouse.down();
+  await expect(tile).toHaveCSS("transform", "matrix(1, 0, 0, 1, 0, 3)");
+  await expect.poll(() => tile.evaluate((button) => getComputedStyle(button).boxShadow)).toContain(`${PLACES[3].edge} 0px 1px 0px 0px`);
+  await capture(page, info, "options-375x667-pressed");
+  await page.mouse.up();
+  await expect(tile).toHaveCSS("transform", "none");
+
+  // Chosen: down for good, no edge under it, a check where its shape was. The rest: their
+  // colour's tint, flat, with quiet words and no dashes.
+  await offer(page, ["Rojo", "Azul", "Verde", "Rosa"], { chosen: 1 });
+  const answered = await tilesOf(page);
+  for (const [place, one] of answered.entries()) {
+    if (place === 1) {
+      expect([one.fill, one.ink, one.moved, one.line], "chosen").toEqual([PLACES[1].fill, INK, "matrix(1, 0, 0, 1, 0, 4)", 0]);
+      expect(one.shadow, "chosen").toBe(`${PLACES[1].edge} 0px 3px 0px 0px inset`);
+      expect(one.shape.drawn, "chosen").toContain(CHECK);
+    } else {
+      expect([one.fill, one.ink, one.shadow, one.moved, one.line], `answer ${place + 1}`).toEqual([PLACES[place].tint, QUIET, "none", "none", 0]);
+      expect([one.shape.ink, one.shape.drawn.includes(PLACES[place].shape)], `answer ${place + 1}`).toEqual([QUIET, true]);
+    }
+  }
+  await capture(page, info, "options-375x667-chosen");
+  // Less motion asked for: chosen keeps its check and stays where it was.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(page.locator("#transcript .choice-option").nth(1)).toHaveCSS("transform", "none");
+  expect((await tilesOf(page))[1].shape.drawn).toContain(CHECK);
+});
+
+test("the one that skips turns ink under a press, takes a check when chosen, and loses its line when it cannot be pressed (D82)", async ({ page }, info) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await openSession(page);
+  const options = ["Sumar", "Restar", "Multiplicar", "Otra pregunta"];
+  await offer(page, options, { skip: 3 });
+  const skip = page.locator("#transcript .choice-skip");
+  await skip.scrollIntoViewIfNeeded();
+  const at = (await skip.boundingBox()) as Box;
+  // Pressed: its words in ink over a heavier line, and it stays where it is: it has no body to go down.
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await page.mouse.down();
+  await expect(skip).toHaveCSS("color", INK);
+  await expect(skip).toHaveCSS("text-decoration-thickness", "2px");
+  await expect(skip).toHaveCSS("transform", "none");
+  await expect(skip).toHaveCSS("box-shadow", "none");
+  await page.mouse.up();
+
+  // Chosen: ink, the check before its words, no line under them, and still no tile. The answers
+  // are passed over: their colour's tint, flat and quiet.
+  await offer(page, options, { skip: 3, chosen: 3 });
+  const chosen = await skipOf(page);
+  expect([chosen.fill, chosen.shadow, chosen.line, chosen.moved, chosen.ink, chosen.under], "chosen").toEqual([NOTHING, "none", 0, "none", INK, "none"]);
+  expect([chosen.before === "none", chosen.drawn.includes(CHECK), chosen.spills], "chosen").toEqual([false, true, false]);
+  for (const [place, one] of (await tilesOf(page)).entries()) {
+    expect([one.fill, one.ink, one.shadow, one.moved], `answer ${place + 1}`).toEqual([PLACES[place].tint, QUIET, "none", "none"]);
+  }
+  await capture(page, info, "options-375x667-skip-chosen");
+
+  // An answer was chosen instead: it stays quiet words, with no line under what cannot be pressed.
+  await offer(page, options, { skip: 3, chosen: 0 });
+  const passed = await skipOf(page);
+  expect([passed.fill, passed.shadow, passed.ink, passed.under, passed.before], "passed over").toEqual([NOTHING, "none", QUIET, "none", "none"]);
+  expect((await tilesOf(page))[0].shape.drawn).toContain(CHECK);
 });
