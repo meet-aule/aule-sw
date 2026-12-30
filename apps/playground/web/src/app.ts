@@ -36,7 +36,7 @@ import { browserFamily, followLink } from "./link-stats.ts";
 import { GOOD_ENDINGS, farewellLines, farewellTitle } from "./farewell-words.ts";
 import { endedMessage, languageOf, recoveryMessage, sessionClock } from "./session-messages.ts";
 import { BAR_MOVES, BAR_STILL_MS, COACH_HOLD_MS, HINTS_MS, VOICE, WINDOW_MS, cameraProblem, heard, isTap, levelOf, micProblem, words } from "./first-steps.ts";
-import { aule, customCharacters } from "./characters/index.ts";
+import { aule, customCharacters, unmarked } from "./characters/index.ts";
 import { Faces } from "./faces.ts";
 import { DEFAULT_MASCOT, MASCOTS, mascotOr, offeredMascot } from "./mascots.ts";
 import { canDrawFaces, dress, leaveOut, pixelate } from "./pixels.ts";
@@ -876,6 +876,9 @@ const WORN_BY = ["check-face", "mascot", "ended-face"] as const;
 // What was chosen on this page since the account was read, by student id ("" for no student's session).
 const petsChosen = new Map<string, string>();
 let worn: (typeof MASCOTS)[number] = DEFAULT_MASCOT;
+// Where the session's card is a scene (TutorScene.module.css, D90); a window that changes dresses Aule again.
+const scene = matchMedia("(max-width: 900px), (max-height: 500px)");
+scene.addEventListener("change", () => wear(worn));
 // When a face on A05 last hopped by itself, from a tap on it.
 let petPokedAt = -Infinity;
 
@@ -895,7 +898,7 @@ function wear(mascot: string) {
   worn = mascotOr(mascot);
   const spec = $(`pet-${worn}`)?.spec;
   if (!spec) return;
-  for (const id of WORN_BY) dress($(id), spec);
+  for (const id of WORN_BY) dress($(id), id === "mascot" && scene.matches ? unmarked(spec) : spec);
   faces.move(`pet-${worn}`);
 }
 
@@ -981,6 +984,26 @@ function setTutorState(state = $("tutor").dataset.state ?? "waiting") {
   const pause = state === "speaking" && Number.isFinite(voiceAt) && !voiceSounds;
   const face = pause || key === "ready_to_read" ? "idle" : (MASCOT_STATE[state] ?? "idle");
   if ($("mascot").getAttribute("state") !== face) $("mascot").setAttribute("state", face);
+  // Where the card is a scene (D90) Aule strolls while the turn is the student's and while it
+  // thinks, and what the student talks with, or writes in, glows on their turn.
+  $("tutor").toggleAttribute("data-strolls", state === "thinking" || key === "your_turn" || key === "ready_to_read");
+  $("talk").toggleAttribute("data-turn", key === "your_turn");
+  $("type").toggleAttribute("data-turn", key === "ready_to_read");
+  labelTalk(state);
+}
+
+// Aule is not here to be talked to: the bar to talk cannot be pressed, and says why.
+const AWAY: Record<string, string> = {
+  waiting: "talk_coming", initializing: "talk_coming", reconnecting: "state_reconnecting", left: "state_left",
+};
+
+/** What the bar to talk says: how to use it, that it listens, or where Aule is while it cannot be pressed for that. */
+function labelTalk(state: string) {
+  const away = handoff.active ? undefined : AWAY[state];
+  const voice = talking ? (handoff.active ? "teacher_listening" : "talk_listening") : "talk_hold";
+  const key = !wanted.mic ? "talk_off" : (away ?? voice);
+  const label = $("talk-label"), language = sessionLanguage();
+  if (label.textContent !== words(key, language)) write(label, words(key, language), language);
 }
 
 // The icon a compact toggle (Botón/Compacto 191:1396) shows beside its label,
@@ -2271,18 +2294,17 @@ if (typeof CSS !== "undefined" && !CSS.supports("height", "100dvh")) {
 
 // A student who joined by typing can turn the microphone on explicitly.
 function showTalk() {
-  const holdToTalk = manualTurns && wanted.mic;
+  // Before the tutor says how its turns go the bar is there already, saying where Aule is (D90):
+  // nothing moves when it comes. Not while Aule did not arrive: the card says that.
+  const holdToTalk = wanted.mic && (manualTurns || (!tutorReady && !tutorLate));
   $("talk").hidden = !holdToTalk;
   $("mic").hidden = holdToTalk || !tutorReady;
   // Then the talk button is the wide bar under the board (style.css).
   document.querySelector("main")?.classList.toggle("push-to-talk", holdToTalk);
   $("talk").disabled = !wanted.mic || !tutorReady || connectionLost || closingTurn || handoff.changing;
   $("talk").setAttribute("aria-pressed", String(talking));
-  // The label has a span of its own: the level bar sits next to it, in the
-  // button. In the student's language, like the tip on the board.
-  const voice = talking ? (handoff.active ? "teacher_listening" : "talk_listening") : "talk_hold";
-  writeWords($("talk-label"), !wanted.mic ? "talk_off" : voice);
-  // The line under Aule's face follows the hold: «Tu turno», then «Te escucho».
+  // The line under Aule's face follows the hold, «Tu turno», then «Te escucho», and so do the
+  // bar's own words (labelTalk), which are in a span of their own: the level is next to it.
   setTutorState();
   showCoach();
 }
@@ -2535,6 +2557,8 @@ function tutorMissing() {
   const focused = document.activeElement === title;
   tutorLate = true;
   setTutorState("missing");
+  // The bar to talk, which said that Aule was on its way, goes: the card says what happened.
+  showTalk();
   showIntro();
   if (focused) {
     title.blur();
@@ -3004,6 +3028,7 @@ async function join(session: Session, signal: AbortSignal, { resumed = false } =
     if (room === connectedRoom && tutorCame && !tutorVoiceCame) report("no tutor voice 20 s after joining");
   }, NO_VOICE_MS);
   setTutorState("waiting");
+  showTalk();
   // Until the tutor is in, after a while, the page says Aule did not arrive.
   tutorTimer = setTimeout(tutorMissing, TUTOR_WAIT_MS);
   showIntro(!resumed);

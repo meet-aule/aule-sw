@@ -65,39 +65,32 @@ async function showInfo(page: Page, lines: readonly string[]): Promise<void> {
 const FIRST_VISIT = ["intro_line", "intro_parent"].map((key) => words(key, "es"));
 
 // Regression #675: the board squeezed the first visit's family notice out of Aule's card. The
-// card's introduction is behind its (i) now (D84), in no paragraph of the card: the strip is as
-// tall as without it, and the words show whole under the strip.
-test("the first visit's introduction is behind the card's (i): the strip is no taller, and the talk bar stays in view on short phones", async ({ page }) => {
+// card's introduction is behind its (i) now (D84), in no paragraph of the card: the scene is as
+// tall as without it, and the words show whole under it.
+test("the first visit's introduction is behind the card's (i): the scene is no taller, and the talk bar stays in view on short phones", async ({ page }) => {
   await openSession(page);
-  await page.evaluate(([title, state]) => {
-    document.getElementById("session-title")!.textContent = title;
-    // The line over the title while Aule is on its way: a long one has less room beside the clock.
-    document.getElementById("tutor-state")!.textContent = state;
-  }, [words("intro_title", "es"), words("state_waiting", "es")]);
-  const parts = ["#avatar-card", "#whiteboard", "#tutor-state", "#session-title", "#typed", "#talk"];
+  const parts = ["#avatar-card", "#whiteboard", "#typed", "#talk"];
   for (const [width, height] of [[320, 568], [375, 553], [375, 667]]) {
     await page.setViewportSize({ width, height });
     await showInfo(page, []);
     const bare = await Promise.all(parts.map((id) => box(page, id)));
     await showInfo(page, FIRST_VISIT);
-    const [card, board, , , typed, talk] = await Promise.all(parts.map((id) => box(page, id)));
-    // Nothing moved for the (i): the card, the board, the line over the title, the title and the bar.
+    const [card, board, typed, talk] = await Promise.all(parts.map((id) => box(page, id)));
+    // Nothing moved for the (i): the card, the board, the box to type in and the bar.
     expect(await Promise.all(parts.map((id) => box(page, id)))).toEqual(bare);
     await expect(page.locator("#session-intro")).toHaveText("");
-    // It is under the clock, at the strip's end: 24 px, the two in the middle of the face's height.
-    const [info, clock, face] = await Promise.all(["#card-info", "#clock", ".tutor-landscape"].map((id) => box(page, id)));
-    expect([info.width, info.height].map(Math.round)).toEqual([24, 24]);
-    expect(info.y).toBeGreaterThanOrEqual(bottom(clock) - 0.5);
-    expect(info.y - bottom(clock)).toBeLessThanOrEqual(4);
-    expect(Math.abs((clock.y + bottom(info)) / 2 - (face.y + face.height / 2))).toBeLessThan(1.5);
+    // It is after the clock, on its row, at the scene's end.
+    const [info, clock] = await Promise.all(["#card-info", "#clock"].map((id) => box(page, id)));
+    expect([info.width, info.height].map(Math.round)).toEqual([22, 22]);
+    expect(info.x).toBeGreaterThanOrEqual(right(clock) + 4);
+    expect(Math.abs(info.y + info.height / 2 - (clock.y + clock.height / 2))).toBeLessThan(1.5);
     expect(right(info)).toBeLessThanOrEqual(right(card));
-    expect(right(clock)).toBeLessThanOrEqual(right(card));
     expect(bottom(info)).toBeLessThanOrEqual(bottom(card));
     expect(card.height).toBeLessThanOrEqual(82);
     expect(bottom(card)).toBeLessThanOrEqual(board.y);
     expect(bottom(typed)).toBeLessThanOrEqual(talk.y);
     expect(bottom(talk)).toBeLessThanOrEqual(height);
-    // Its words show under the strip, 8 px from its sides, whole on the screen, clear of the bar
+    // Its words show under the scene, 8 px from its sides, whole on the screen, clear of the bar
     // to talk and at a size to read (TY02).
     await page.locator("#card-info").click();
     await expect(page.locator("#card-info-panel")).toBeVisible();
@@ -113,7 +106,7 @@ test("the first visit's introduction is behind the card's (i): the strip is no t
     // The panel is over the page, not in it: the card and the board are where they were, and nothing scrolls.
     expect([await box(page, "#avatar-card"), await box(page, "#whiteboard")]).toEqual([card, board]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    // Placed on the screen, it goes with the strip when the page moves under it, as a phone moves
+    // Placed on the screen, it goes with the card when the page moves under it, as a phone moves
     // a page to bring what is typed in over its keyboard. Opened as a finger's tap leaves it, with
     // no mouse on the (i): a mouse there is no longer on it once the page moves, and its leaving
     // puts the words away, which is the mouse's rule and not this one.
@@ -151,26 +144,6 @@ async function showState(page: Page, state: string, cue: string, text: string): 
   }, [state, cue, text]);
 }
 
-/** Aule's latest line beside its face, as session-tools.ts copies it from the conversation. */
-async function showLine(page: Page, text: string): Promise<void> {
-  await page.evaluate((written) => {
-    document.getElementById("tutor-line")!.textContent = written;
-    document.getElementById("avatar-card")!.toggleAttribute("data-said", written !== "");
-  }, text);
-}
-
-/** How many lines of Aule's line the strip shows, how many it has, and its size. */
-const lineShown = (page: Page) =>
-  page.locator("#tutor-line").evaluate((line: HTMLElement) => {
-    const tall = parseFloat(getComputedStyle(line).lineHeight);
-    const shown = Math.round(line.getBoundingClientRect().height / tall);
-    // The whole line, measured with nothing cut and put back at once.
-    line.style.display = "block";
-    const all = Math.round(line.getBoundingClientRect().height / tall);
-    line.style.removeProperty("display");
-    return { shown, all, size: getComputedStyle(line).fontSize };
-  });
-
 /** Whether the words of the state under Aule's face are in sight: inside the element, which cuts what is outside it. */
 const stateWords = (page: Page) =>
   page.locator("#tutor-state").evaluate((state: HTMLElement) => {
@@ -184,217 +157,213 @@ const stateWords = (page: Page) =>
     };
   });
 
-// Invented lines: of two lines, of three and of more in the strip of a 375 px phone.
-const TWO = "¿Cuánto es doce más ocho, y cómo lo sabes?";
-const THREE = "Pinté tres de las ocho partes. ¿Qué parte del círculo está pintada?";
-const LONG = `${THREE} Dímelo con tus palabras y después lo escribimos en la pizarra.`;
+/** Aule as setTutorState leaves it for the scene: whether it strolls, and whether the bar to talk is where to answer. */
+async function stroll(page: Page, strolls: boolean, turn: boolean): Promise<void> {
+  await page.evaluate(([walks, glows]) => {
+    document.getElementById("tutor")!.toggleAttribute("data-strolls", walks);
+    document.getElementById("talk")!.toggleAttribute("data-turn", glows);
+  }, [strolls, turn]);
+}
 
-// The owner, 30 Dec: on a 375 × 667 phone the strip cut Aule's question to one line with an ellipsis.
-test("on a 375 × 667 phone the strip shows Aule's line whole, up to three lines, on the card's own surface (D85)", async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 667 });
+/** Aule's walk put at a moment of it and stopped there. */
+const walkAt = (page: Page, share: number) =>
+  page.locator(".tutor-walk").evaluate((walk, at) => {
+    const [animation] = walk.getAnimations();
+    animation.pause();
+    animation.currentTime = at * 14_000;
+  }, share);
+
+const animationOf = (page: Page, selector: string) =>
+  page.locator(selector).evaluate((one) => [getComputedStyle(one).animationName, getComputedStyle(one).animationPlayState]);
+
+// The owner, 30 Dec: the strip was crowded with words. The card is a landscape Aule walks in, as a watch's face is.
+test("on one column Aule's card is a scene with no words on it: the landscape fills it, Aule walks clear of the clock, and the clock and the (i) are on one row (D90)", async ({ page }, testInfo) => {
   await openSession(page);
   await showInfo(page, FIRST_VISIT);
-  await showState(page, "speaking", "speaking", words("state_speaking", "es"));
-  await showLine(page, TWO);
-  const [card, face, line, clock, info, board] = await Promise.all(
-    ["#avatar-card", ".tutor-landscape", "#tutor-line", "#clock", "#card-info", "#whiteboard"].map((id) => box(page, id)),
-  );
-  // A question of two lines is whole, at the body's size, and the strip is no taller than the mock's 82 px.
-  expect(await lineShown(page)).toEqual({ shown: 2, all: 2, size: "16px" });
-  expect(card.height).toBeLessThanOrEqual(82);
-  // Aule's face in its tile at the left, the line beside it in the middle of its height, and at the
-  // right the clock over the (i).
-  expect(Math.round(face.width)).toBe(64);
-  expect(right(face)).toBeLessThanOrEqual(line.x);
-  expect(Math.abs(line.y + line.height / 2 - (face.y + face.height / 2))).toBeLessThan(1.5);
-  expect(right(line)).toBeLessThanOrEqual(clock.x);
-  expect(right(line)).toBeLessThanOrEqual(info.x);
-  expect(bottom(clock)).toBeLessThanOrEqual(info.y + 0.5);
-  expect(bottom(card)).toBeLessThanOrEqual(board.y);
-  // The strip is on the surface and the line the conversation's card has, and its line is in the page's ink.
-  const look = (selector: string) => page.locator(selector).evaluate((one) => [getComputedStyle(one).backgroundColor, getComputedStyle(one).borderTopColor, getComputedStyle(one).borderTopWidth]);
-  expect(await look("#avatar-card")).toEqual(await look(".session-chat"));
-  await expect(page.locator("#tutor-line")).toHaveCSS("color", "rgb(20, 20, 20)");
-  await expect(page.locator("#tutor-line")).toHaveCSS("font-weight", "500");
-  for (const quiet of ["#clock", "#card-info"]) await expect(page.locator(quiet)).toHaveCSS("color", "rgb(107, 107, 107)");
-  await expect(page.locator("#clock")).toHaveCSS("font-size", "14px");
-  // Three lines are whole too, and the strip is as tall: nothing under it moves as Aule's line changes.
-  await showLine(page, THREE);
-  expect(await lineShown(page)).toEqual({ shown: 3, all: 3, size: "16px" });
-  const three = await box(page, "#avatar-card");
-  expect(Math.abs(three.height - card.height)).toBeLessThan(0.5);
-  expect(bottom(three)).toBeLessThanOrEqual((await box(page, "#whiteboard")).y);
-  // A longer one keeps three: the whole of it is in the conversation.
-  await showLine(page, LONG);
-  const long = await lineShown(page);
-  expect(long.shown).toBe(3);
-  expect(long.all).toBeGreaterThan(3);
-  expect(Math.abs((await box(page, "#avatar-card")).height - three.height)).toBeLessThan(0.5);
-  expect(bottom(await box(page, "#talk"))).toBeLessThanOrEqual(667);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight)).toBe(true);
-  // Where the screen is short the strip is as tall as it was, 70 px, with the same tile and two lines.
-  await page.setViewportSize({ width: 375, height: 553 });
-  expect((await lineShown(page)).shown).toBe(2);
-  const [shortCard, shortFace] = await Promise.all(["#avatar-card", ".tutor-landscape"].map((id) => box(page, id)));
-  expect(Math.round(shortFace.width)).toBe(64);
-  expect(Math.round(shortCard.height)).toBe(70);
-  expect(shortFace.y).toBeGreaterThan(shortCard.y);
-  expect(bottom(shortFace)).toBeLessThan(bottom(shortCard));
-  expect(right(shortFace)).toBeLessThan((await box(page, "#tutor-line")).x);
-  const shortBadge = await box(page, "#tutor-state");
-  expect(right(shortBadge)).toBeGreaterThan(right(shortFace));
-  expect(bottom(shortBadge)).toBeLessThanOrEqual(bottom(shortCard));
-  // The line starts where it does on a taller phone, so the hint of every turn ends before it here too.
-  await showState(page, "listening", "your_turn", words("state_your_turn", "en"));
-  expect(right(await box(page, "#tutor-state"))).toBeLessThanOrEqual((await box(page, "#tutor-line")).x + 0.5);
-  expect(bottom(await box(page, "#talk"))).toBeLessThanOrEqual(553);
-});
-
-test("that Aule listens, thinks or talks is a badge with no words to see, which a screen reader still has (D85)", async ({ page, isMobile }) => {
-  await openSession(page);
-  for (const [width, height, side] of [[375, 667, 26], [1280, 720, 36]] as const) {
-    if (isMobile === true && width > 900) continue;
+  await showState(page, "listening", "your_turn", words("state_your_turn", "es"));
+  await stroll(page, true, true);
+  // The character's place, whether or not this browser can draw one.
+  await page.evaluate(() => document.getElementById("tutor")!.classList.add("has-mascot"));
+  // The clock's digits are the page's own, in the scene's squares.
+  await page.waitForFunction(() => document.fonts.check('16px "Aule Pixel"', "0123456789:+"));
+  for (const [width, height, tall, side] of [[390, 844, 96, 90], [375, 667, 82, 76], [360, 640, 82, 76], [375, 553, 70, 66], [320, 568, 70, 66], [768, 1024, 128, 120], [740, 360, 70, 66]] as const) {
+    const name = `${width} × ${height}`;
     await page.setViewportSize({ width, height });
-    await showLine(page, TWO);
-    // A state written in words first, to compare with: where its bubble is, and how tall the card is with it.
-    await showState(page, "reconnecting", "reconnecting", words("state_reconnecting", "es"));
-    const [worded, bubble] = await Promise.all(["#avatar-card", "#tutor-state"].map((id) => box(page, id)));
-    for (const state of ["listening", "thinking", "speaking"]) {
-      const name = `${width} × ${height}: ${state}`;
-      const said = words(`state_${state}`, "es");
-      await showState(page, state, state, said);
-      const [card, badge] = await Promise.all(["#avatar-card", "#tutor-state"].map((id) => box(page, id)));
-      // A round with the icon alone: the words start past its edge, which cuts them.
-      expect([badge.width, badge.height].map(Math.round), name).toEqual([side, side]);
-      expect(await stateWords(page), name).toEqual({ inside: false, past: true, cuts: "hidden" });
-      await expect(page.locator("#tutor-state")).toHaveCSS("background-color", "rgb(255, 255, 255)");
-      await expect(page.locator("#tutor-state")).toHaveCSS("border-top-left-radius", "50%");
-      // They are still the element's, and nothing takes it from a screen reader: a status that says them.
-      await expect(page.locator("#tutor-state"), name).toHaveText(said);
-      await expect(page.locator("#tutor-state"), name).toBeVisible();
-      await expect(page.locator("#tutor-state"), name).toHaveAttribute("role", "status");
-      await expect(page.locator("#avatar-card").getByRole("status").filter({ hasText: said }), name).toHaveCount(1);
-      expect(await page.locator("#tutor").ariaSnapshot(), name).toContain(said);
-      if (width <= 900) {
-        // On the lower corner of the face's tile, a little over its edge, inside the strip and short of the line.
-        const face = await box(page, ".tutor-landscape");
-        expect(right(badge) - right(face), name).toBeGreaterThan(2);
-        expect(right(badge) - right(face), name).toBeLessThan(10);
-        expect(bottom(badge) - bottom(face), name).toBeGreaterThan(1);
-        expect(bottom(badge), name).toBeLessThanOrEqual(bottom(card));
-        expect(right(badge), name).toBeLessThanOrEqual((await box(page, "#tutor-line")).x + 0.5);
-      } else {
-        // Under Aule's face, in the middle of the place the bubble has.
-        expect(Math.abs(badge.x + badge.width / 2 - (bubble.x + bubble.width / 2)), name).toBeLessThan(1.5);
-        expect(Math.abs(badge.y + badge.height / 2 - (bubble.y + bubble.height / 2)), name).toBeLessThan(1.5);
-      }
-      // The card is as tall as with a state written in words: nothing moves as the state changes.
-      expect(Math.abs(card.height - worded.height), name).toBeLessThan(0.5);
+    const [card, scene, clock, info] = await Promise.all(["#avatar-card", ".tutor-landscape", "#clock", "#card-info"].map((id) => box(page, id)));
+    expect(Math.round(card.height), name).toBe(tall);
+    // From side to side inside the card's line, and past its top and its foot: no ground of the card's own shows.
+    expect(scene.x - card.x, name).toBeLessThanOrEqual(1.5);
+    expect(right(card) - right(scene), name).toBeLessThanOrEqual(1.5);
+    expect(scene.y, name).toBeLessThanOrEqual(card.y);
+    expect(bottom(scene), name).toBeGreaterThanOrEqual(bottom(card));
+    // Neither the title nor the state is on it: each is one px, cut, and a screen reader has it.
+    for (const said of ["#session-title", "#tutor-state"]) {
+      const one = await box(page, said);
+      expect([one.width, one.height].map(Math.round), `${name}: ${said}`).toEqual([1, 1]);
+      await expect(page.locator(said), `${name}: ${said}`).toHaveCSS("clip", "rect(0px, 0px, 0px, 0px)");
     }
+    // The clock, 14 px tall at the least, and the (i) after it, their middles on one line.
+    await expect(page.locator("#clock"), name).toHaveCSS("font-size", "16px");
+    expect(Math.abs(info.y + info.height / 2 - (clock.y + clock.height / 2)), name).toBeLessThan(1.5);
+    expect(info.x, name).toBeGreaterThanOrEqual(right(clock) + 4);
+    expect(right(info), name).toBeLessThanOrEqual(right(card) - 8);
+    // The (i) is 44 px under a finger, all of it inside the scene.
+    const answers = await page.evaluate(({ x, y }) =>
+      [[-20, 0], [20, 0], [0, -20], [0, 20], [-20, 20], [20, -20]].map(([dx, dy]) => document.elementFromPoint(x + dx, y + dy)?.closest("#card-info") != null),
+    { x: info.x + 11, y: info.y + 11 });
+    expect(answers, name).toEqual([true, true, true, true, true, true]);
+    // Aule fills the scene's height, and at each end of its walk it is inside the card, clear of the clock.
+    const places = [];
+    for (const share of [0, 0.48]) {
+      await walkAt(page, share);
+      const face = await box(page, ".tutor-walk > .mascot");
+      expect(Math.round(face.width), name).toBe(side);
+      expect(face.x, name).toBeGreaterThanOrEqual(card.x);
+      expect(face.y, name).toBeGreaterThanOrEqual(card.y - 4);
+      expect(bottom(face), name).toBeLessThanOrEqual(bottom(card));
+      expect(right(face), name).toBeLessThanOrEqual(clock.x - 8);
+      places.push(face.x);
+    }
+    expect(places[1] - places[0], `${name}: it walks`).toBeGreaterThan(60);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name).toBe(true);
+    await walkAt(page, 0.2);
+    await capture(page, testInfo, `session-scene-${width}x${height}`);
   }
 });
 
-test("every other state keeps its words in sight, and the strip is no taller for it (D85)", async ({ page, isMobile }) => {
+test("on the scene Aule strolls on the student's turn and while it thinks, stands otherwise, and the bar to talk glows on their turn (D90)", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await openSession(page);
-  // The tutor's state, the cue under its face, its words and Aule's line meanwhile. Those that last,
-  // and those of a moment: two of these fade by themselves, so each comes after one that does not.
-  const ONE = "Mira la pizarra.";
+  const dots = page.locator(".thinking-dots");
+  for (const [state, cue, strolls, turn] of [["listening", "your_turn", true, true], ["listening", "listening", false, false], ["thinking", "thinking", true, false], ["speaking", "speaking", false, false]] as const) {
+    await showState(page, state, cue, words(`state_${cue}`, "es"));
+    await stroll(page, strolls, turn);
+    expect(await animationOf(page, ".tutor-walk"), cue).toEqual(["tutor-stroll", strolls ? "running" : "paused"]);
+    expect((await animationOf(page, ".tutor-walk > .mascot"))[0], cue).toBe(strolls ? "tutor-turn, tutor-step" : "tutor-turn");
+    expect((await animationOf(page, "#talk"))[0], cue).toBe(turn ? "turn-glow" : "none");
+    // What it thinks is three dots by its head, and only then.
+    await expect(dots, cue).toBeVisible({ visible: state === "thinking" });
+    // The words of the state are a status all the same.
+    await expect(page.locator("#avatar-card").getByRole("status").filter({ hasText: words(`state_${cue}`, "es") }), cue).toHaveCount(1);
+  }
+  // Held, the bar has its own copper and no glow.
+  await stroll(page, false, true);
+  await page.evaluate(() => document.getElementById("talk")!.setAttribute("aria-pressed", "true"));
+  expect((await animationOf(page, "#talk"))[0]).toBe("none");
+  await page.evaluate(() => document.getElementById("talk")!.setAttribute("aria-pressed", "false"));
+  // For who asks for less motion Aule stands, and the bar's glow is a ring that stays.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await stroll(page, true, true);
+  for (const still of [".tutor-walk", ".tutor-walk > .mascot", "#talk"]) expect((await animationOf(page, still))[0], still).toBe("none");
+  await expect(page.locator("#talk")).not.toHaveCSS("box-shadow", "none");
+});
+
+test("on the scene, that Aule is not here is written on it only when there is no bar to talk to say it, and that it did not arrive, under it (D90)", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await openSession(page);
+  const state = page.locator("#tutor-state"), card = await box(page, "#avatar-card");
+  for (const away of ["waiting", "initializing", "reconnecting", "left"]) {
+    await showState(page, away, away, words(`state_${away}`, "es"));
+    await page.evaluate(() => document.querySelector("main")!.classList.add("push-to-talk"));
+    expect(Math.round((await box(page, "#tutor-state")).width), away).toBe(1);
+    await page.evaluate(() => document.querySelector("main")!.classList.remove("push-to-talk"));
+    const chip = await box(page, "#tutor-state"), clock = await box(page, "#clock");
+    expect(chip.width, away).toBeGreaterThan(80);
+    expect(chip.x, away).toBeGreaterThanOrEqual(card.x);
+    expect(right(chip), away).toBeLessThanOrEqual(right(card));
+    expect(chip.y, away).toBeGreaterThanOrEqual(bottom(clock));
+    expect(bottom(chip), away).toBeLessThanOrEqual(bottom(card));
+    expect(parseFloat(await state.evaluate((one) => getComputedStyle(one).fontSize)), away).toBeGreaterThanOrEqual(14);
+    expect((await box(page, "#avatar-card")).height, away).toBe(card.height);
+  }
+  await showState(page, "missing", "", "");
+  await page.evaluate(() => {
+    document.getElementById("avatar-card")!.setAttribute("data-late", "");
+    document.getElementById("session-title")!.textContent = "Aule no pudo llegar";
+    document.getElementById("session-intro")!.textContent = "No es tu culpa.";
+    for (const [id, hidden] of [["retry-session", false], ["clock", true]] as const) document.getElementById(id)!.hidden = hidden;
+  });
+  const [late, title, line, retry, board] = await Promise.all(["#avatar-card", "#session-title", "#session-intro", "#retry-session", "#whiteboard"].map((id) => box(page, id)));
+  const foot = late.y + card.height;
+  expect(title.y).toBeGreaterThanOrEqual(foot - 2);
+  expect(line.y).toBeGreaterThanOrEqual(bottom(title) - 0.5);
+  expect(retry.y).toBeGreaterThanOrEqual(bottom(line) - 0.5);
+  expect(bottom(retry)).toBeLessThanOrEqual(bottom(late));
+  expect(bottom(late)).toBeLessThanOrEqual(board.y);
+  for (const one of [title, line, retry]) expect(one.x - late.x).toBeLessThan(16);
+});
+
+test("on two columns, that Aule listens, thinks or talks is a badge with no words to see, which a screen reader still has (D85)", async ({ page, isMobile }) => {
+  test.skip(isMobile === true, "on a phone the card is a scene");
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await openSession(page);
+  // A state written in words first, to compare with: where its bubble is, and how tall the card is with it.
+  await showState(page, "reconnecting", "reconnecting", words("state_reconnecting", "es"));
+  const [worded, bubble] = await Promise.all(["#avatar-card", "#tutor-state"].map((id) => box(page, id)));
+  for (const state of ["listening", "thinking", "speaking"]) {
+    const said = words(`state_${state}`, "es");
+    await showState(page, state, state, said);
+    await stroll(page, state === "thinking", false);
+    const [card, badge] = await Promise.all(["#avatar-card", "#tutor-state"].map((id) => box(page, id)));
+    // A round with the icon alone: the words start past its edge, which cuts them.
+    expect([badge.width, badge.height].map(Math.round), state).toEqual([36, 36]);
+    expect(await stateWords(page), state).toEqual({ inside: false, past: true, cuts: "hidden" });
+    await expect(page.locator("#tutor-state")).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await expect(page.locator("#tutor-state")).toHaveCSS("border-top-left-radius", "50%");
+    // They are still the element's, and nothing takes it from a screen reader: a status that says them.
+    await expect(page.locator("#tutor-state"), state).toHaveText(said);
+    await expect(page.locator("#tutor-state"), state).toBeVisible();
+    await expect(page.locator("#avatar-card").getByRole("status").filter({ hasText: said }), state).toHaveCount(1);
+    expect(await page.locator("#tutor").ariaSnapshot(), state).toContain(said);
+    // Under Aule's face, in the middle of the place the bubble has.
+    expect(Math.abs(badge.x + badge.width / 2 - (bubble.x + bubble.width / 2)), state).toBeLessThan(1.5);
+    expect(Math.abs(badge.y + badge.height / 2 - (bubble.y + bubble.height / 2)), state).toBeLessThan(1.5);
+    // The card is as tall as with a state written in words: nothing moves as the state changes.
+    expect(Math.abs(card.height - worded.height), state).toBeLessThan(0.5);
+    // The scene's walk and its dots are of one column: here Aule stands in the middle.
+    expect((await animationOf(page, "#tutor .mascot"))[0], state).toBe("none");
+    await expect(page.locator(".thinking-dots"), state).toBeHidden();
+  }
+});
+
+test("on two columns every other state keeps its words in sight, and the card is no taller for it (D85)", async ({ page, isMobile }) => {
+  test.skip(isMobile === true, "on a phone the card is a scene");
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await openSession(page);
+  // The tutor's state, the cue under its face and its words. Two of these fade by themselves, so
+  // each comes after one that does not.
   const CUES = [
-    ["waiting", "waiting", words("state_waiting", "es"), TWO],
-    ["listening", "your_turn", words("state_your_turn", "es"), THREE],
-    ["initializing", "initializing", words("state_initializing", "es"), ONE],
-    ["listening", "ready_to_read", words("state_ready_to_read", "es"), TWO],
-    ["reconnecting", "reconnecting", words("state_reconnecting", "es"), THREE],
-    ["listening", "started", "La sesión empezó.", TWO],
-    ["left", "left", words("state_left", "es"), TWO],
-    ["listening", "teacher_back", words("teacher_back", "es"), TWO],
+    ["waiting", "waiting", words("state_waiting", "es")],
+    ["listening", "your_turn", words("state_your_turn", "es")],
+    ["initializing", "initializing", words("state_initializing", "es")],
+    ["listening", "ready_to_read", words("state_ready_to_read", "es")],
+    ["reconnecting", "reconnecting", words("state_reconnecting", "es")],
+    ["listening", "started", "La sesión empezó."],
+    ["left", "left", words("state_left", "es")],
+    ["listening", "teacher_back", words("teacher_back", "es")],
   ];
-  for (const [width, height] of [[375, 667], [1280, 720]]) {
-    if (isMobile === true && width > 900) continue;
-    await page.setViewportSize({ width, height });
-    await showLine(page, TWO);
-    await showState(page, "speaking", "speaking", words("state_speaking", "es"));
-    const badge = await box(page, "#avatar-card");
-    for (const [state, cue, said, line] of CUES) {
-      const name = `${width} × ${height}: ${cue}`;
-      expect(said, name).not.toBe("");
-      await showLine(page, line);
-      await showState(page, state, cue, said);
-      await expect(page.locator("#tutor-state"), name).toBeVisible();
-      await expect(page.locator("#tutor-state"), name).toHaveCSS("opacity", "1");
-      const shown = await stateWords(page);
-      expect([shown.inside, shown.past, shown.cuts], name).toEqual([true, false, "visible"]);
-      const [card, chip] = await Promise.all(["#avatar-card", "#tutor-state"].map((id) => box(page, id)));
-      expect(chip.x, name).toBeGreaterThanOrEqual(card.x);
-      expect(right(chip), name).toBeLessThanOrEqual(right(card));
-      expect(chip.y, name).toBeGreaterThanOrEqual(card.y);
-      expect(bottom(chip), name).toBeLessThanOrEqual(bottom(card));
-      expect(parseFloat(await page.locator("#tutor-state").evaluate((one) => getComputedStyle(one).fontSize)), name).toBeGreaterThanOrEqual(14);
-      // The card is as tall as with the badge.
-      expect(Math.abs(card.height - badge.height), name).toBeLessThan(0.5);
-      if (width > 900) continue;
-      const [beside, face] = await Promise.all(["#tutor-line", ".tutor-landscape"].map((id) => box(page, id)));
-      const rows = (await lineShown(page)).shown;
-      if (state === cue) {
-        // One that lasts is plain words over Aule's line, which has up to two rows under it.
-        expect(chip.x, name).toBeGreaterThanOrEqual(right(face));
-        expect(bottom(chip), name).toBeLessThanOrEqual(beside.y + 0.5);
-        expect(rows, name).toBe(line === ONE ? 1 : 2);
-        await expect(page.locator("#tutor-state"), name).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      } else {
-        // One of a moment is a bubble from the tile's lower corner, over the face: Aule's line is
-        // where it was, with every row it has.
-        expect(chip.x, name).toBeLessThan(face.x);
-        expect(bottom(chip) - bottom(face), name).toBeGreaterThan(1);
-        expect(rows, name).toBe(line === THREE ? 3 : 2);
-        await expect(page.locator("#tutor-state"), name).toHaveCSS("background-color", "rgb(255, 255, 255)");
-        // «Tu turno», the one of every turn, ends where the line starts, and so does "Your turn".
-        if (cue === "your_turn") {
-          expect(right(chip), name).toBeLessThanOrEqual(beside.x + 0.5);
-          await showState(page, state, cue, words("state_your_turn", "en"));
-          expect(right(await box(page, "#tutor-state")), name).toBeLessThanOrEqual(beside.x + 0.5);
-        }
-      }
-    }
-    // With no title and no line yet, a later room's card says its state in plain words beside the face.
-    if (width > 900) continue;
-    await showLine(page, "");
-    await page.evaluate(() => document.getElementById("avatar-card")!.setAttribute("data-brief", ""));
-    const alone = await box(page, "#avatar-card");
-    for (const [state, cue, said] of CUES) {
-      await showState(page, state, cue, said);
-      const [card, chip, face] = await Promise.all(["#avatar-card", "#tutor-state", ".tutor-landscape"].map((id) => box(page, id)));
-      expect(chip.x, `alone: ${cue}`).toBeGreaterThanOrEqual(right(face));
-      expect(Math.abs(chip.y + chip.height / 2 - (face.y + face.height / 2)), `alone: ${cue}`).toBeLessThan(1.5);
-      expect(Math.abs(card.height - alone.height), `alone: ${cue}`).toBeLessThan(0.5);
-    }
-    await page.evaluate(() => document.getElementById("avatar-card")!.removeAttribute("data-brief"));
-    // On the strip a state is its words or its icon, not both: the longest words keep to one row
-    // beside the face of a 360 px phone, over a title of two, and the strip is no taller meanwhile.
-    await page.setViewportSize({ width: 360, height: 640 });
-    const titled = await page.evaluate((title) => {
-      const own = document.getElementById("session-title")!, was = own.textContent;
-      own.textContent = title;
-      return was;
-    }, words("intro_title", "es"));
-    await showState(page, "speaking", "speaking", words("state_speaking", "es"));
-    const narrow = await box(page, "#avatar-card");
-    for (const [state, said] of [["initializing", words("state_initializing", "es")], ["waiting", words("state_waiting", "es")]]) {
-      await showState(page, state, state, said);
-      const [card, chip, face] = await Promise.all(["#avatar-card", "#tutor-state", ".tutor-landscape"].map((id) => box(page, id)));
-      expect(chip.height, `360: ${state}`).toBeLessThan(24);
-      expect(chip.x, `360: ${state}`).toBeGreaterThanOrEqual(right(face));
-      expect(Math.abs(card.height - narrow.height), `360: ${state}`).toBeLessThan(0.5);
-      expect(await page.locator("#tutor-state").evaluate((one) => getComputedStyle(one, "::before").display), `360: ${state}`).toBe("none");
-    }
-    await page.evaluate((title) => {
-      document.getElementById("session-title")!.textContent = title;
-    }, titled);
+  await showState(page, "speaking", "speaking", words("state_speaking", "es"));
+  const badge = await box(page, "#avatar-card");
+  for (const [state, cue, said] of CUES) {
+    expect(said, cue).not.toBe("");
+    await showState(page, state, cue, said);
+    await expect(page.locator("#tutor-state"), cue).toBeVisible();
+    await expect(page.locator("#tutor-state"), cue).toHaveCSS("opacity", "1");
+    const shown = await stateWords(page);
+    expect([shown.inside, shown.past, shown.cuts], cue).toEqual([true, false, "visible"]);
+    const [card, chip] = await Promise.all(["#avatar-card", "#tutor-state"].map((id) => box(page, id)));
+    expect(chip.x, cue).toBeGreaterThanOrEqual(card.x);
+    expect(right(chip), cue).toBeLessThanOrEqual(right(card));
+    expect(chip.y, cue).toBeGreaterThanOrEqual(card.y);
+    expect(bottom(chip), cue).toBeLessThanOrEqual(bottom(card));
+    expect(parseFloat(await page.locator("#tutor-state").evaluate((one) => getComputedStyle(one).fontSize)), cue).toBeGreaterThanOrEqual(14);
+    // The card is as tall as with the badge.
+    expect(Math.abs(card.height - badge.height), cue).toBeLessThan(0.5);
   }
 });
 
 test("on a wide screen the (i) is after the card's title, on its row, and its words show under it inside the card's sides", async ({ page, isMobile }) => {
-  test.skip(isMobile === true, "the phone's strip is the test above");
+  test.skip(isMobile === true, "on a phone the card is a scene");
   await page.setViewportSize({ width: 1280, height: 720 });
   await openSession(page);
   await page.evaluate((title) => {
@@ -504,7 +473,7 @@ test("on a wide screen the whiteboard takes most of it, the bar to talk is under
   expect(clock.x).toBeGreaterThan(card.x + card.width / 2);
   expect(right(title)).toBeLessThanOrEqual(clock.x);
   expect(Math.abs(title.y + title.height / 2 - (clock.y + clock.height / 2))).toBeLessThan(1.5);
-  const face = await box(page, "#tutor > :is(.mascot, .orb):visible");
+  const face = await box(page, "#tutor .tutor-walk > :is(.mascot, .orb):visible");
   expect(face.y).toBeGreaterThanOrEqual(bottom(title));
   await expect(page.locator(".tutor-landscape")).toHaveCSS("pointer-events", "none");
   await expect(page.locator("#end")).toBeHidden();
@@ -560,23 +529,6 @@ test("on a 375 px phone Aule's card, the board, the conversation and the bar to 
   expect(await box(page, "#talk")).toEqual(talk);
   // «Terminar» is not on the screen: «Salir», among the tools, presses it.
   await expect(page.locator("#end")).toBeHidden();
-  // Regression: #587, Aule's latest line started a pixel under «Terminar», which was drawn over
-  // the row above it, and read as crowded. The line is beside Aule's face now (D85): under the
-  // state while it is written in words, short of the clock, and inside the card.
-  await page.evaluate(() => {
-    (document.getElementById("tutor-line") as HTMLElement).textContent = "Pinté tres de las ocho partes. ¿Qué fracción del círculo está pintada?";
-    (document.getElementById("avatar-card") as HTMLElement).setAttribute("data-said", "");
-  });
-  const [line, clock, chip] = await Promise.all(["#tutor-line", "#clock", "#tutor-state"].map((selector) => box(page, selector)));
-  expect(right(line)).toBeLessThanOrEqual(clock.x);
-  expect(line.y).toBeGreaterThanOrEqual(bottom(chip));
-  const landscape = await box(page, ".tutor-landscape");
-  expect(right(landscape)).toBeLessThanOrEqual(Math.min(line.x, chip.x));
-  expect(landscape.y).toBeGreaterThanOrEqual(card.y);
-  expect(bottom(landscape)).toBeLessThanOrEqual(bottom(await box(page, "#avatar-card")));
-  expect(right(chip)).toBeLessThanOrEqual(clock.x);
-  expect(right(clock)).toBeLessThanOrEqual(right(card));
-  expect(bottom(line)).toBeLessThanOrEqual(bottom(await box(page, "#avatar-card")));
   const widths = await page.evaluate(() => {
     const surface = document.querySelector(".work") as HTMLElement;
     return { page: document.documentElement.scrollWidth, surface: surface.scrollWidth - surface.clientWidth };

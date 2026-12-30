@@ -818,6 +818,7 @@ export default {
     teacher_listening: "Release to send",
     talk_hold: "Hold to talk",
     talk_listening: "I'm listening… let go to send",
+    talk_coming: "Aule is on its way…",
     talk_off: "The microphone is off",
     coach: "Keep it pressed, then let go.",
     coach_tap: "Keep it pressed while you talk.",

@@ -201,9 +201,7 @@ test.describe("in a session", () => {
     expect(await page.locator("#transcript > li").evaluateAll((all) => all.map((one) => one.className || one.getAttribute("data-who")))).toEqual([
       "tutor", "report-line", "tutor", "report-line",
     ]);
-    // Aule's line stays its words: what is copied beside its face on a phone has no «Reportar» in it.
     await expect(lines.last()).toHaveText("Pinté tres de las ocho partes. ¿Qué fracción del círculo está pintada?");
-    expect(await page.locator("#tutor-line").textContent()).toBe("Pinté tres de las ocho partes. ¿Qué fracción del círculo está pintada?");
 
     const open = reports.last().getByRole("button", { name: "Reportar" });
     await expect(open).toHaveAttribute("aria-expanded", "false");

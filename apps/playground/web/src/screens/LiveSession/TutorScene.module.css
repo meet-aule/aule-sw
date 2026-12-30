@@ -1,0 +1,353 @@
+/* ---- Aule's card on one column: a scene (FIGMA.md D90) ------------------------------- */
+
+/* Where room is short (one column, and a phone on its side) the card is a small landscape, as a
+   watch's face is, and Aule is in it: it strolls while the turn is the student's and while it
+   thinks, and stands to listen and to talk. Over the scene there are only the clock and the (i),
+   on one row, in squares of the scene's own size. Nothing else is written on it: whose turn it is
+   shows on the bar to talk, which glows, and so does where Aule is while the bar cannot be
+   pressed. The words of each state stay in the card for a screen reader.
+   When Aule does not arrive, the card says so under the scene; with a docent in, it is theirs. */
+.tutor-walk {
+  display: contents;
+}
+
+.thinking-dots,
+:local(.infoPixels) {
+  display: none;
+}
+
+@media (max-width: 900px), (max-height: 500px) {
+  /* --scene is the scene's height, --face Aule's, and --drop how much of the landscape's foot is
+     under the scene's edge, and --rise how low the sun is, in the landscape's units. One unit of the landscape is 2 px here, as a square of the clock is. */
+  .avatar-card:not([data-teacher]) {
+    --scene: 94px;
+    --face: 90px;
+    --drop: 44px;
+    --rise: 17px;
+    --pixel-ink: #173a44;
+    --pixel-halo: #fff;
+    display: block;
+    justify-items: normal;
+    padding: var(--scene) 0 0;
+  }
+
+  .avatar-card[data-landscape="night"] {
+    --pixel-ink: #fff;
+    --pixel-halo: #2b2f5a;
+  }
+
+  .avatar-card[data-teacher] {
+    padding: 8px 10px;
+  }
+
+  .tutor {
+    position: static;
+    display: block;
+  }
+
+  .tutor-landscape {
+    top: calc(var(--scene) + var(--drop) - 264px);
+    bottom: auto;
+    left: 0;
+    width: 100%;
+    clip-path: inset(0 0 var(--drop) 0);
+  }
+
+  /* The sun and the moon rise behind the hills, clear of the clock. */
+  .tutor-sun,
+  .tutor-moon {
+    transform: translate(-24px, var(--rise));
+  }
+
+  /* What Aule walks along: as long as the way there is from the card's side to the clock, so that
+     its own length is the walk's, whatever the card's width. */
+  .tutor-walk {
+    position: absolute;
+    top: calc(var(--scene) - var(--face) - 2px);
+    left: 8px;
+    display: block;
+    width: calc(100% - var(--face) - 142px);
+    height: var(--face);
+    animation: tutor-stroll 14s steps(80) infinite paused;
+  }
+
+  .tutor[data-strolls] .tutor-walk {
+    animation-play-state: running;
+  }
+
+  /* Aule's shadow on the ground, in the scene's squares. */
+  .tutor-walk::before {
+    content: "";
+    position: absolute;
+    top: calc(var(--face) - 4px);
+    left: calc(var(--face) / 2 - 20px);
+    width: 40px;
+    height: 6px;
+    background: rgb(23 58 68 / 0.28);
+    clip-path: polygon(4px 0, 36px 0, 36px 2px, 40px 2px, 40px 4px, 36px 4px, 36px 6px, 4px 6px, 4px 4px, 0 4px, 0 2px, 4px 2px);
+  }
+
+  /* It faces the way it goes, and its steps lift it a square or two. */
+  .tutor .mascot {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: var(--face);
+    height: var(--face);
+    margin: 0;
+    animation: tutor-turn 14s step-end infinite paused;
+  }
+
+  .tutor[data-strolls] .mascot {
+    animation: tutor-turn 14s step-end infinite, tutor-step 500ms step-end infinite;
+  }
+
+  .tutor .orb {
+    position: absolute;
+    top: calc((var(--face) - 44px) / 2);
+    left: calc((var(--face) - 44px) / 2);
+    width: 44px;
+    height: 44px;
+    margin: 0;
+  }
+
+  /* What it thinks: three dots, in a bubble by its head. */
+  .thinking-dots {
+    position: absolute;
+    top: 4px;
+    left: calc(var(--face) - 12px);
+    width: 38px;
+    height: 24px;
+  }
+
+  .tutor[data-state="thinking"] .thinking-dots {
+    display: block;
+  }
+
+  .thinking-dots rect {
+    animation: thinking-dot 1.2s step-end infinite;
+  }
+
+  .thinking-dots rect:nth-of-type(2) {
+    animation-delay: 200ms;
+  }
+
+  .thinking-dots rect:nth-of-type(3) {
+    animation-delay: 400ms;
+  }
+
+  /* The state's words and the title are not taken from a screen reader: the first is a status, and
+     the second is where the keyboard's place goes and what the screen is named by. */
+  .tile-state,
+  .avatar-card:not([data-late]) > .session-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  /* Without the bar to talk (a session that is typed, or with the microphone always open) there is
+     no bar to say it: that Aule is not here is written at the scene's foot. */
+  main:not(.push-to-talk) .tile-state:is([data-cue="waiting"], [data-cue="initializing"], [data-cue="reconnecting"], [data-cue="left"]) {
+    top: calc(var(--scene) - 32px);
+    right: 10px;
+    width: auto;
+    height: 24px;
+    padding: 0 9px;
+    border-radius: 6px;
+    background: #fff;
+    clip: auto;
+    color: #173a44;
+    font: 600 var(--text-small)/24px var(--serif);
+  }
+
+  main:not(.push-to-talk) .tile-state:is([data-cue="waiting"], [data-cue="initializing"], [data-cue="reconnecting"], [data-cue="left"])::after {
+    display: none;
+  }
+
+  /* The clock and the (i): one row at the scene's end, their middles on one line. A digit is five
+     squares by seven, 10 × 14 px, and an outline one square wide keeps it clear of the landscape. */
+  .avatar-card:not([data-teacher]) > .clock {
+    position: absolute;
+    top: 16px;
+    right: 44px;
+    display: block;
+    height: 16px;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    color: var(--pixel-ink);
+    font: 400 16px/16px "Aule Pixel", var(--serif);
+    text-shadow: 2px 0 var(--pixel-halo), -2px 0 var(--pixel-halo), 0 2px var(--pixel-halo), 0 -2px var(--pixel-halo),
+      2px 2px var(--pixel-halo), -2px 2px var(--pixel-halo), 2px -2px var(--pixel-halo), -2px -2px var(--pixel-halo);
+  }
+
+  .avatar-card:not([data-teacher]) > .clock::before {
+    display: none;
+  }
+
+  .avatar-card:not([data-info]) > .clock {
+    right: 14px;
+  }
+
+  .avatar-card > .card-info {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    width: 22px;
+    height: 22px;
+    margin: 0;
+  }
+
+  .avatar-card > .card-info:hover,
+  .avatar-card > .card-info[aria-expanded="true"] {
+    background: transparent;
+  }
+
+  .avatar-card > .card-info > svg {
+    display: none;
+  }
+
+  .avatar-card > .card-info > :local(.infoPixels) {
+    display: block;
+    width: 22px;
+    height: 22px;
+    stroke: none;
+  }
+
+  :local(.infoPixels) path:first-child {
+    fill: var(--pixel-halo);
+  }
+
+  :local(.infoPixels) path:last-child {
+    fill: var(--pixel-ink);
+  }
+
+  /* Its words are showing: the (i) is the other way round. */
+  .avatar-card > .card-info[aria-expanded="true"] path:first-child {
+    fill: var(--pixel-ink);
+  }
+
+  .avatar-card > .card-info[aria-expanded="true"] path:last-child {
+    fill: var(--pixel-halo);
+  }
+
+  /* Under a finger it is 44 px, with no more to see, inside the scene. */
+  .avatar-card > .card-info::after {
+    content: "";
+    position: absolute;
+    inset: -11px;
+  }
+
+  /* Aule did not arrive: the title, the line under it and «Intentar otra vez», under the scene. */
+  .avatar-card[data-late] > .session-title {
+    padding: 10px 12px 0;
+  }
+
+  .avatar-card .session-intro:not(:empty) {
+    max-width: none;
+    padding: 2px 12px 10px;
+    text-align: left;
+  }
+
+  .avatar-card #retry-session {
+    justify-self: start;
+    margin: 0 12px 12px;
+  }
+
+  /* While it cannot be pressed the bar's words are not a button's name but where Aule is: in ink. */
+  .talk:disabled {
+    color: var(--ink);
+  }
+
+  /* It is the student's turn: the bar to talk glows, or the box to type in, softly and slowly. */
+  .talk[data-turn]:not([aria-pressed="true"]),
+  .type[data-turn]:not(:focus-within) {
+    box-shadow: 0 0 0 3px rgb(154 91 46 / 0.24);
+    animation: turn-glow 1.8s ease-in-out infinite;
+  }
+}
+
+/* A short phone: a lower scene, and the board keeps its height. */
+@media (max-width: 900px) and (max-height: 700px) {
+  .avatar-card:not([data-teacher]) {
+    --scene: 80px;
+    --face: 76px;
+    --rise: 21px;
+  }
+}
+
+@media (max-width: 559px) and (max-height: 620px), (max-height: 500px) {
+  .avatar-card:not([data-teacher]) {
+    --scene: 68px;
+    --face: 66px;
+    --rise: 26px;
+  }
+}
+
+/* A tablet held upright: the landscape is twice as large, and so is what is left of its foot. */
+@media (min-width: 560px) and (max-width: 900px) and (min-height: 701px) {
+  .avatar-card:not([data-teacher]) {
+    --scene: 126px;
+    --face: 120px;
+    --drop: 106px;
+    --rise: 27px;
+  }
+}
+
+/* The walk's length is its own: there and back, with a rest at each end. */
+@keyframes tutor-stroll {
+  0% { transform: translateX(0); }
+  46%, 50% { transform: translateX(100%); }
+  96%, 100% { transform: translateX(0); }
+}
+
+@keyframes tutor-turn {
+  0% { transform: scaleX(1); }
+  50% { transform: scaleX(-1); }
+}
+
+@keyframes tutor-step {
+  0%, 100% { translate: 0 0; }
+  25%, 75% { translate: 0 -2px; }
+  50% { translate: 0 -4px; }
+}
+
+@keyframes thinking-dot {
+  0%, 60%, 100% { transform: translateY(0); }
+  20% { transform: translateY(-2px); }
+}
+
+@keyframes turn-glow {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(154 91 46 / 0); }
+  50% { box-shadow: 0 0 0 5px rgb(154 91 46 / 0.38); }
+}
+
+/* For who asks for less motion Aule stands a little way in, and the bar's glow is still. */
+@media (prefers-reduced-motion: reduce) {
+  .tutor .tutor-walk,
+  .tutor .tutor-walk .mascot,
+  .thinking-dots rect,
+  .talk[data-turn]:not([aria-pressed="true"]),
+  .type[data-turn]:not(:focus-within) {
+    animation: none;
+  }
+
+  .tutor .tutor-walk {
+    transform: translateX(35%);
+  }
+}
+
+/* The clock's digits (0 to 9, the colon and the plus of the optional minutes), drawn for this page
+   as five squares by seven. scripts/pixel-font.py makes the file. */
+@font-face {
+  font-family: "Aule Pixel";
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url("fonts/aule-pixel.woff2") format("woff2");
+}

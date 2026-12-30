@@ -28,6 +28,11 @@ export function LiveSession() {
         <button type="button" className="card-info" id="card-info" aria-label="Sobre Aule" aria-expanded="false"
                 aria-controls="card-info-panel" aria-describedby="card-info-panel" hidden>
           <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6M12 7.4v.01"/></svg>
+          {/* The same «i» in the squares of the scene the card is on one column (D90). */}
+          <svg className={styles.infoPixels} aria-hidden="true" viewBox="0 0 11 11" shapeRendering="crispEdges">
+            <path d="M3 0h5v1h2v2h1v5h-1v2H8v1H3v-1H1V8H0V3h1V1h2z"/>
+            <path d="M5 2h1v1H5zM4 4h2v4h1v1H4V8h1V5H4z"/>
+          </svg>
         </button>
         {/* Shown once the tutor is in. */}
         <span id="clock" className="clock" role="timer" aria-label="Reloj de la sesión" hidden></span>
@@ -37,15 +42,21 @@ export function LiveSession() {
         </div>
         <div className="tutor" id="tutor" data-state="waiting">
           <TutorLandscape />
-          <div className="mascot face-box">
-            <wobnimo-mascot id="mascot" character="mochi" state="sleeping" floor="0" aria-hidden="true"></wobnimo-mascot>
+          {/* What Aule walks along where the card is a scene (D90): on one column alone, nothing elsewhere. */}
+          <div className="tutor-walk">
+            <div className="mascot face-box">
+              <wobnimo-mascot id="mascot" character="mochi" state="sleeping" floor="0" aria-hidden="true"></wobnimo-mascot>
+            </div>
+            <div className="orb" aria-hidden="true"></div>
+            <svg className="thinking-dots" aria-hidden="true" focusable="false" viewBox="0 0 19 12" shapeRendering="crispEdges">
+              <path fill="#fff" d="M2 0h15v1h1v1h1v6h-1v1h-1v1H5v1H3v1H1v-2h1V9H1V8H0V2h1V1h1z"/>
+              <rect fill="#147461" x="4" y="4" width="2" height="2"/>
+              <rect fill="#147461" x="8" y="4" width="2" height="2"/>
+              <rect fill="#147461" x="12" y="4" width="2" height="2"/>
+            </svg>
           </div>
-          <div className="orb" aria-hidden="true"></div>
           <p id="tutor-state" className="tile-state" role="status">Esperando a Aule…</p>
         </div>
-        {/* On one column, Aule's latest line beside its face: a copy of the conversation's, which is where
-             a screen reader hears it. */}
-        <p className="tutor-line" id="tutor-line" aria-hidden="true"></p>
         {/* What the card says while Aule does not arrive (app.ts `showIntro`): a status, never hidden, only empty. */}
         <p className="session-intro" id="session-intro" role="status"></p>
         {/* New words behind the (i), said once to a screen reader, which no one sees: they are in no line of

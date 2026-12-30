@@ -164,7 +164,7 @@ test("held turns show the talk button alone, marked for its place under the boar
   const main = $("main");
   const state = {
     ...noTeacher,
-    $, document: { querySelector: () => main }, manualTurns: true, wanted: { mic: true }, tutorReady: true,
+    $, document: { querySelector: () => main }, manualTurns: true, wanted: { mic: true }, tutorReady: true, tutorLate: false,
     connectionLost: false, closingTurn: false, talking: false,
     writeWords() {}, setTutorState() {}, showCoach() {}, sessionLanguage: () => "es", words: (key: string) => key,
   };
@@ -178,6 +178,14 @@ test("held turns show the talk button alone, marked for its place under the boar
   assert.equal($("talk").hidden, true);
   assert.equal($("mic").hidden, false);
   assert.equal(main.classList.contains("push-to-talk"), false);
+  // Before the tutor says how its turns go the bar is there, not to be pressed: it says where Aule is
+  // (D90). Once Aule did not arrive the card says so, and there is no bar and no switch.
+  state.tutorReady = false;
+  showTalk();
+  assert.deepEqual([$("talk").hidden, $("talk").disabled, $("mic").hidden], [false, true, true]);
+  state.tutorLate = true;
+  showTalk();
+  assert.deepEqual([$("talk").hidden, $("mic").hidden], [true, true]);
 });
 
 // Regression: #154, the sign-in waited for the call library before it showed

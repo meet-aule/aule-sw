@@ -21,6 +21,30 @@ export function facing(spec: CharacterSpec): CharacterSpec {
   return { ...spec, fx: { ...spec.fx, syllable: [], replace: replace.includes("syllable") ? replace : [...replace, "syllable"] } };
 }
 
+// What the engine lets fly off a character for the state it is in: marks, dots, a dream's letters.
+const MARKS = ["idle", "thinking", "listening", "speaking", "sleeping", "working", "error", "surprised", "celebrating", "sad", "happy"] as const;
+const MARKED = [...MARKS, ...MARKS.map((state) => `enter:${state}` as const), "ambient", "land"] as const;
+const bare = new Map<CharacterSpec, CharacterSpec>();
+
+/**
+ * The character with nothing flying off it, for the scene Aule's card is on one column (FIGMA.md D90):
+ * its face has the scene's height there, and the edge of its own drawing cut each mark in two. What goes
+ * with each word as it talks stays, the song at the hummingbird's bill. The same one each time for the
+ * same character, since a face is built again for another (pixels.ts dress).
+ */
+export function unmarked(spec: CharacterSpec): CharacterSpec {
+  const made = bare.get(spec) ?? {
+    ...spec,
+    fx: {
+      ...spec.fx,
+      ...Object.fromEntries(MARKED.map((trigger) => [trigger, []])),
+      replace: [...new Set([...(spec.fx?.replace ?? []), ...MARKED])],
+    },
+  };
+  bare.set(spec, made);
+  return made;
+}
+
 /** Aule's face: the cuy, before anyone chose, and the mascot a student has until choosing one. */
 export const aule = facing(cuy);
 

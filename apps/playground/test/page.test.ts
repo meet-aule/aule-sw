@@ -96,6 +96,8 @@ test("the page's fonts are its own: Source Serif 4 from fonts/, nothing from els
   const face = (family: string, file: string) => faces.some((body) => body.includes(`font-family: "${family}"`) && body.includes(`url("fonts/${file}")`));
   assert.ok(face("Source Serif 4", "serif.woff2"));
   assert.ok(face("Source Serif 4", "serif-italic.woff2"));
+  // The digits of the session's clock on one column, drawn for this page (D90, scripts/pixel-font.py).
+  assert.ok(face("Aule Pixel", "aule-pixel.woff2"));
   // The brand site's handwriting, for the sign-in's eyebrow: the file and its licence are the page's own.
   assert.ok(face("Caveat", "caveat-semibold-latin.woff2"));
   assert.ok((await readdir(new URL("fonts/", pub))).includes("OFL-caveat.txt"));
@@ -717,8 +719,8 @@ test("the session's screen is drawn flat, in the page's own colours: no gradient
     "0 1px 2px rgb(0 0 0 / 0.06)",
     "0 0 0 1px var(--ink)",
   ]);
-  // The board, the ink of the tutor's card, and «Enviar» under a pointer. The strip the card is on one
-  // column had a sky of its own, and is on the card's surface now (D85).
+  // The board, the ink of the tutor's card, and «Enviar» under a pointer. The scene the card is on one
+  // column has a sheet of its own (TutorScene.module.css, D90): its squares, its walk and the bar's glow.
   const raw = [...new Set(sheet.match(/#[0-9a-f]{3,8}\b/gi))].sort();
   assert.deepEqual(raw, ["#147461", "#163a42", "#29465b", "#33312d", "#b7b0a0", "#cfc8b8", "#fff"]);
   assert.deepEqual([...sheet.matchAll(/var\(--danger\)/g)].length, 1);
@@ -1281,7 +1283,7 @@ test("the card's (i) and its panel are drawn flat, in the card's own colours and
   assert.match(look(".avatar-card[data-teacher] + .card-info-panel"), /display: none;/);
 });
 
-test("the conversation's three states are a badge whose words are still there, and on one column the strip shows Aule's line whole (D85)", async () => {
+test("on two columns the conversation's three states are a badge whose words are still there (D85), and on one the card is a scene with none (D90)", async () => {
   // Styles checked as data; what they come to on the screen is measured in test/browser/session-layout.spec.ts.
   const sheet = (await readFile(new URL("screens/LiveSession/Whiteboard.module.css", src), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "");
   const look = (text: string, selector: string) => rules(text).filter(([found]) => found === selector).map(([, body]) => body).join("\n");
@@ -1296,34 +1298,19 @@ test("the conversation's three states are a badge whose words are still there, a
   assert.match(look(sheet, `${CONVERSATION}::after`), /display: none;/);
   // No other state's words are cut: each keeps them in sight.
   assert.deepEqual(rules(sheet).filter(([found, body]) => found.includes(".tile-state") && /overflow: hidden/.test(body)).map(([found]) => found), [CONVERSATION]);
-  // On one column the card is a strip on its own surface and line: the sheet gives it no ground of its own.
-  const strip = blocks(sheet, "@media (max-width: 900px), (max-height: 500px)").join("\n");
-  assert.match(look(strip, ".avatar-card"), /grid-template-columns: auto minmax\(0, 1fr\) auto;\s*grid-template-rows: auto 1fr;/);
-  assert.doesNotMatch(look(strip, ".avatar-card"), /background|border/);
-  // The badge is 26 px on the tile's corner, ringed in the strip's surface.
-  assert.match(look(strip, CONVERSATION), /place-self: end;[\s\S]*width: 26px;\s*height: 26px;[\s\S]*border: 2px solid var\(--surface\);/);
-  // A state written in words that lasts is plain words over the line, on no ground of its own; one
-  // of a moment is a bubble from the tile's corner, while the card has a title or a line beside it.
-  assert.match(look(strip, ".tile-state"), /grid-row: 1;\s*grid-column: 2;[\s\S]*background: none;\s*color: #147461;/);
-  // There a state is its words or its icon, not both, so the longest words keep to a row on a narrow phone.
-  assert.match(look(strip, '.tile-state:not(:is([data-cue="listening"], [data-cue="thinking"], [data-cue="speaking"]))::before'), /display: none;/);
-  const HINT = '.avatar-card:is(:not([data-brief]), [data-said]) .tile-state:is([data-cue="your_turn"], [data-cue="ready_to_read"], [data-cue="started"], [data-cue="teacher_back"])';
-  assert.match(look(strip, HINT), /place-self: end start;[\s\S]*border: 2px solid var\(--surface\);[\s\S]*white-space: nowrap;/);
-  // Aule's line is the strip's main thing: the body's size, and whole up to three lines while the
-  // conversation goes on. No rule for a phone cuts it to one any more, but where the screen is short.
-  assert.match(look(strip, ".avatar-card > .session-title,\n  .avatar-card > .tutor-line"), /color: var\(--ink\);\s*font: 500 var\(--text-body\)\/1\.35 var\(--serif\);/);
-  const TALKING = '.avatar-card[data-said] .tutor:is([data-state="listening"], [data-state="thinking"], [data-state="speaking"]) + .tutor-line';
-  assert.match(look(strip, ".avatar-card[data-said] .tutor-line"), /-webkit-line-clamp: 2;/);
-  assert.match(look(strip, TALKING), /-webkit-line-clamp: 3;/);
-  assert.doesNotMatch(blocks(sheet, "@media (max-width: 559px) and (max-height: 700px)").join("\n"), /line-clamp/);
-  const short = blocks(sheet, "@media (max-width: 559px) and (max-height: 620px), (max-height: 500px)").join("\n");
-  assert.match(look(short, ".avatar-card"), /--bleed: 4px;/);
-  assert.match(look(short, ".avatar-card[data-said] .tutor-line"), /-webkit-line-clamp: 1;/);
-  assert.match(look(short, TALKING), /-webkit-line-clamp: 2;/);
-  // The clock and the (i) are quiet there, and the (i) is 44 px under a finger inside the strip.
-  assert.match(look(strip, ".avatar-card > .clock"), /color: var\(--muted\);\s*font: 500 var\(--text-small\)\/1\.3 var\(--serif\);/);
-  assert.match(look(strip, ".avatar-card > .card-info"), /width: 24px;\s*height: 24px;[\s\S]*color: var\(--muted\);/);
-  assert.match(look(strip, ".avatar-card > .card-info::after"), /inset: -10px -6px -10px -14px;/);
+  // On one column the card is a scene, with a sheet of its own: the title and the states are cut to
+  // one px and taken from no screen reader, but for the title while Aule does not arrive, and for
+  // where Aule is when there is no bar to talk to say it.
+  const scene = (await readFile(new URL("screens/LiveSession/TutorScene.module.css", src), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "");
+  const narrow = blocks(scene, "@media (max-width: 900px), (max-height: 500px)").join("\n");
+  const unseen = look(narrow, ".tile-state,\n  .avatar-card:not([data-late]) > .session-title");
+  assert.match(unseen, /width: 1px;\s*height: 1px;[\s\S]*clip: rect\(0 0 0 0\);/);
+  assert.doesNotMatch(unseen, /display: none|visibility|opacity/);
+  assert.match(look(narrow, 'main:not(.push-to-talk) .tile-state:is([data-cue="waiting"], [data-cue="initializing"], [data-cue="reconnecting"], [data-cue="left"])'), /clip: auto;/);
+  // Nothing on the scene is under 14 px, and nothing moves for who asks for less motion.
+  for (const [, size] of scene.matchAll(/font: \d+ ([\d.]+)px/g)) assert.ok(Number(size) >= 14, size);
+  const still = blocks(scene, "@media (prefers-reduced-motion: reduce)").join("\n");
+  assert.match(still, /\.tutor \.tutor-walk,\s*\.tutor \.tutor-walk \.mascot,\s*\.thinking-dots rect,\s*\.talk\[data-turn\][^{]*\{\s*animation: none;/);
 });
 
 test("consent leads to the name, which starts the first session: P12 is folded in, and the grade is the one thing asked with it (D34)", () => {
@@ -1395,16 +1382,17 @@ test("the session puts Aule's face in its card and what it draws on a whiteboard
   assert.doesNotMatch(session.match(/<section[^>]*>/)![0], /id="stage"/);
   const { document } = testWindow();
   document.body.innerHTML = session;
-  // Aule's card: the title and the clock, the face with the tutor's state, Aule's latest line (a
-  // copy of the conversation's, kept from a screen reader), the status line and «Intentar otra vez»; and
-  // the (i) after the title, with the status that says its new words (D84).
+  // Aule's card: the title and the clock, the face with the tutor's state, the status line and
+  // «Intentar otra vez»; and the (i) after the title, with the status that says its new words (D84).
   const card = document.querySelector("#avatar-card.avatar-card");
   assert.ok(card);
-  assert.deepEqual(Array.from(card.children, child => child.id), ["session-title", "card-info", "clock", "teacher-banner", "tutor", "tutor-line", "session-intro", "card-info-said", "retry-session"]);
+  assert.deepEqual(Array.from(card.children, child => child.id), ["session-title", "card-info", "clock", "teacher-banner", "tutor", "session-intro", "card-info-said", "retry-session"]);
   assert.ok(card.querySelector("#tutor[data-state=waiting] wobnimo-mascot#mascot"));
   assert.ok(card.querySelector('#tutor svg.tutor-landscape[aria-hidden=true][focusable=false]'));
   assert.ok(card.querySelector("p#tutor-state.tile-state[role=status]"));
-  assert.ok(card.querySelector("p#tutor-line[aria-hidden=true]:empty"));
+  // What Aule walks along on one column (D90), with its face, and three dots for what it thinks: pictures alone.
+  assert.ok(card.querySelector("#tutor > .tutor-walk > .mascot > wobnimo-mascot#mascot"));
+  assert.ok(card.querySelector("#tutor > .tutor-walk > svg.thinking-dots[aria-hidden=true]"));
   // The whiteboard: what the page has to say, over it; its surface; then the tab and the tools the
   // tab opens. The surface holds the stage, the steps' strip and the dialog that enlarges them
   // (board-focus.ts moves the first two into the third), and the exercise's card.

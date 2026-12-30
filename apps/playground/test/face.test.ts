@@ -69,7 +69,7 @@ function voicePage({ apple = false } = {}) {
     metered(): boolean;
   } = runInNewContext(
     `${constantSource("STATE_KEYS")}
-    const wanted = { mic: true };
+    const wanted = { mic: true }, handoff = { active: false };
     let manualTurns = false, talking = false, closingTurn = false;
     const performance = { now: () => now };
     const requestAnimationFrame = (draw) => audio.frames.push(draw);
@@ -82,10 +82,11 @@ function voicePage({ apple = false } = {}) {
     ${constantSource("AULE_VOICE")}
     ${constantSource("AULE_PAUSE_MS")}
     ${constantSource("MASCOT_STATE")}
+    ${constantSource("AWAY")}
     let voiceMeter = null;
     let voiceAt = -Infinity;
     let voiceSounds = false;
-    ${["appleTouch", "startMeter", "stopMeter", "followVoice", "heardTutor", "forgetVoice", "setTutorState"].map((name) => app.match(new RegExp(`\\n(?:async )?function ${name}\\([^]*?\\n\\}`))?.[0] ?? assert.fail(name)).join("\n")}
+    ${["appleTouch", "startMeter", "stopMeter", "followVoice", "heardTutor", "forgetVoice", "setTutorState", "labelTalk"].map((name) => app.match(new RegExp(`\\n(?:async )?function ${name}\\([^]*?\\n\\}`))?.[0] ?? assert.fail(name)).join("\n")}
     ({ followVoice, heardTutor, forgetVoice, setTutorState, metered: () => voiceMeter !== null })`,
     page,
   );
