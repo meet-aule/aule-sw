@@ -5,7 +5,7 @@ import { testWindow } from "./support/dom.ts";
 import { functionSource, pageScript } from "./support/page-code.ts";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { DATED, OWN_SUBJECT, codeDigits, defaultSubject, kindKey, sessionZero } from "../web/src/steps.ts";
+import { DATED, OWN_SUBJECT, codeDigits, defaultSubject, kindKey, sessionZero, startOf } from "../web/src/steps.ts";
 import { SUBJECTS, homeWords } from "../web/src/summaries.ts";
 import { summaries as initialSummaries } from "../web/src/screens/FamilySummaries/state.ts";
 import { store } from "../web/src/store.ts";
@@ -16,7 +16,7 @@ import es from "../web/src/words/es.ts";
 import en from "../web/src/words/en.ts";
 
 import type { Known } from "../web/src/contracts/student.ts";
-import type { Account, Student } from "../web/src/account.ts";
+import type { Account, Plan, Student } from "../web/src/account.ts";
 import { AS_WRITTEN, shownWays } from "../web/src/screens/Entry/opened.ts";
 import { type Field, type SignInPage, EMAIL, codeHelp, createSignIn, emailInvalid, providerLink, waysFor } from "../web/src/signin.ts";
 import { cover, fitGoogle } from "../web/src/screens/Entry/fit.ts";
@@ -34,9 +34,9 @@ const lines = await read("screens/Entry/lines.ts");
 test("a student's first session skips SE00 and starts led by Aule; later ones ask what for", async () => {
   const home = await read("home.ts");
   type Session = { seconds: number };
-  const run = async (id: string, { latest, kept = ["matematica"], sheet = null, resumable = null, seen = new Map(), firstMeeting }: {
+  const run = async (id: string, { latest, kept = ["matematica"], sheet = null, resumable = null, seen = new Map(), firstMeeting, plan }: {
     latest: Session[] | Error; kept?: string[] | null; sheet?: { id: string } | null;
-    resumable?: string | null; seen?: Map<string, Session[]>; firstMeeting?: string;
+    resumable?: string | null; seen?: Map<string, Session[]>; firstMeeting?: string; plan?: Plan;
   }) => {
     const went: string[] = [], asked: [string, string][] = [];
     const page: { study(id: string): Promise<void>; state(): { kind: string; request: unknown } } = runInNewContext(
@@ -47,9 +47,9 @@ test("a student's first session skips SE00 and starts led by Aule; later ones as
       ${functionSource(home, "study")}
       ({ study, state: () => ({ kind, request }) })`,
       {
-        OWN_SUBJECT, sessionZero, sessionsOf: seen,
+        OWN_SUBJECT, sessionZero, startOf, sessionsOf: seen,
         current: () => "home", studyChoice: 0,
-        getAccount: () => ({ students: [{ id: "k1", language: "es", ...(firstMeeting ? { firstMeeting } : {}) }] }),
+        getAccount: () => ({ plan, students: [{ id: "k1", language: "es", freeDiagnosis: firstMeeting === "not_started", ...(firstMeeting ? { firstMeeting } : {}) }] }),
         takePractice: () => sheet,
         subjectsKept: () => kept,
         go: (screen: string) => went.push(screen),
@@ -86,6 +86,11 @@ test("a student's first session skips SE00 and starts led by Aule; later ones as
     assert.deepEqual([cut.went, cut.kind, cut.asked], [["a05"], "", []]);
     assert.deepEqual(JSON.parse(JSON.stringify(cut.request)), { student_id: "k1", language: "es" });
   }
+  // One not started, while the plan allows only the free diagnosis, is what starts: nothing is asked that would be ignored.
+  const plan = { plan: "diagnosis", free_diagnosis: true, card_trial_days: 7 };
+  const free = await run("k1", { latest: [{ seconds: 30 }], sheet: { id: "sheet" }, firstMeeting: "not_started", plan });
+  assert.deepEqual([free.went, free.kind, free.asked], [["a05"], "", []]);
+  assert.deepEqual((await run("k1", { latest: [{ seconds: 600 }], firstMeeting: "not_started" })).went, ["a04"], "on any other plan SE00 asks, as ever");
   // Once it is over, SE00 asks again.
   for (const firstMeeting of ["finished", "declined"]) {
     assert.deepEqual((await run("k1", { latest: [{ seconds: 600 }], firstMeeting })).went, ["a04"], firstMeeting);

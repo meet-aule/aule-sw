@@ -18,8 +18,8 @@ import styles from "./Family.module.css";
 const {
   BETA_HINT, CONSENTS, LANGUAGES, NOTICES, PLANS, age,
   betaText, consentText, day, dayTime, dayYear, ending,
-  grantedBy, hoursText, mode, noticesBy, planText, serverHearing,
-  trialText, way,
+  familyTrialText, grantedBy, hoursText, mode, noticesBy, planText,
+  serverHearing, way,
 } = labels;
 
 const PAGE = 20;
@@ -72,7 +72,7 @@ function shown(family: FamilyPage): Shown {
       day(child.created_at),
     ]),
     plan: planText(family.standing),
-    trial: trialText(family.trial),
+    trial: familyTrialText(family),
     granted: family.standing?.plan === "granted",
     hours: hoursText(family.standing),
     beta: betaText(family),
@@ -293,7 +293,7 @@ export function Family() {
 
         <h3>{ui.plan}</h3>
         <p id="plan">{page?.plan}</p>
-        <p id="trial" className={panel.lead}>
+        <p id="trial" className={panel.lead} hidden={!page?.trial}>
           {page?.trial}
         </p>
         <p id="hours" className={panel.lead} hidden={!page || page.hours === NONE}>

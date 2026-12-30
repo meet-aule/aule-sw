@@ -30,6 +30,8 @@ const seen: { method: string; path: string; auth: string | undefined; body: unkn
 let keepsSubjects = true;
 let memoryConsent = true;
 let memories: unknown[] | null = [];
+// Whether the platform says that Liam's diagnosis is still to be finished, and what.
+let freeDiagnosis: boolean | undefined;
 // Whether the platform has methods a student's school may teach with (AUL-19), and what it sends of them.
 let keepsMethods = false;
 const METHODS = [
@@ -117,6 +119,7 @@ const platform = createServer(async (request, response) => {
     return answer(200, {
       child: liam(), consent: { voice: true, memory: memoryConsent, transcripts: false }, relationship: "GRMTH",
       first_session: { status: "in_progress" },
+      ...(freeDiagnosis === undefined ? {} : { free_diagnosis: freeDiagnosis }),
     });
   }
   if (path === `/v1/children/${LIAM}` && method === "PUT") return answer(200, liam());
@@ -336,6 +339,21 @@ test("the account lists each student as the family set them up, and the subjects
   assert.ok(!JSON.stringify(body).includes("from the team"));
   assert.ok(!JSON.stringify(body).includes("2016"));
   assert.ok(seen.slice(1).every((call) => call.auth === `Bearer ${TOKEN}`), "every call is the guardian's own");
+});
+
+test("the account says whether each student's diagnosis is still to be finished, both answers kept, and nothing of one that cannot be read", async () => {
+  const students = async () => (await (await fetch(`${base}/api/account`, { headers: { Cookie: COOKIE } })).json()).students;
+  try {
+    for (const answer of [true, false]) {
+      freeDiagnosis = answer;
+      const [liam, sofia] = await students();
+      assert.equal(liam.freeDiagnosis, answer);
+      assert.ok(!("freeDiagnosis" in sofia), "her profile could not be read");
+    }
+  } finally {
+    freeDiagnosis = undefined;
+  }
+  assert.ok(!("freeDiagnosis" in (await students())[0]), "a platform that does not say it adds nothing");
 });
 
 test("a card follows a consented conversation, independently of profile interests, without sending memory text", async () => {

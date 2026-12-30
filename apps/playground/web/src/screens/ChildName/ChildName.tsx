@@ -48,7 +48,10 @@ export function ChildName() {
   useLayoutEffect(() => onAccount((account) => { if (!account.signed_in) reset(); }), []);
   useOnShow("p10-name", () => {
     setShowStatistics(getAccount().signed_in === true);
-    setPlan(planLine(getAccount().plan, language()));
+    const { plan } = getAccount();
+    const line = planLine(plan, language());
+    // A new child has a diagnosis to do, which is free to them whatever else the plan allows.
+    setPlan({ ...line, open: line.open || plan?.free_diagnosis === true });
     // The fields show what the draft holds: after a reload, the name and grade the tab kept (child-draft.ts).
     const draft = consent.get();
     if (field.current && field.current.value !== draft.name) field.current.value = draft.name;

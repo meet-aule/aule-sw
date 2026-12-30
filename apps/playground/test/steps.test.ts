@@ -11,6 +11,7 @@ import {
   SCREENS,
   SEGMENTS,
   afterConsent,
+  canStart,
   codeDigits,
   defaultSubject,
   greeting,
@@ -21,6 +22,7 @@ import {
   planName,
   progressAt,
   sessionZero,
+  startOf,
   tierWords,
 } from "../web/src/steps.ts";
 import { objectiveFrom } from "../src/students.ts";
@@ -197,6 +199,102 @@ test("the trial is said in one short line: sessions left of four and the day it 
   assert.deepEqual(planLine(used, "en", now), { text: "You've used your 4 free sessions", open: false });
   // Not started yet (no session with the beta open): no date to say.
   assert.deepEqual(planLine({ ...trial, ends_at: null, used: 0, left: 4 }, "es", now), { text: "4 sesiones gratis · sin tarjeta", open: true });
+});
+
+// The free trial that asks for a card: with it off, the platform sends none of these plans and fields.
+const TIER = { price_cents: 6900, sessions_per_week: null, minutes_per_month: null };
+
+test("before the card's free days the plan line says the diagnosis is free and how many days come after", () => {
+  const plan = { plan: "diagnosis", ends_at: null, used: 0, allowed: 0, left: 0, tier: TIER, free_diagnosis: true, card_trial_days: 7, renews: false };
+  assert.deepEqual(planLine(plan, "es"), {
+    text: "El diagnóstico de cada hijo es gratis, sin tarjeta. Después, con tu tarjeta, tienes 7 días gratis para toda la familia.", open: false,
+  });
+  assert.deepEqual(planLine(plan, "en"), {
+    text: "Each child's first check-in is free, no card needed. Then, with your card, you have 7 free days for the whole family.", open: false,
+  });
+  // The days are the platform's: another number, and one, are said as they come.
+  assert.match(planLine({ ...plan, card_trial_days: 14 }, "es").text, /tienes 14 días gratis/);
+  assert.match(planLine({ ...plan, card_trial_days: 1 }, "es").text, /tienes 1 día gratis/);
+  assert.equal(planLine({ ...plan, card_trial_days: null }, "es").text, "El diagnóstico de cada hijo es gratis.");
+});
+
+test("in the card's free days the plan line says until when, what is charged that day, and that nothing is once cancelled", () => {
+  const now = Date.parse("2026-12-30T12:00:00Z");
+  const plan = { plan: "card_trial", ends_at: "2027-01-06T17:00:00Z", used: 2, allowed: null, left: null, tier: TIER, free_diagnosis: false, card_trial_days: null, renews: true };
+  assert.deepEqual(planLine(plan, "es", now), {
+    text: "Tus días gratis duran hasta el 6 de enero. Ese día se cobran S/ 69, y luego S/ 69 cada mes. Si cancelas antes, no pagas nada.", open: true,
+  });
+  assert.deepEqual(planLine(plan, "en", now), {
+    text: "Your free days last until 6 January. That day S/ 69 is charged, and then S/ 69 every month. If you cancel before, you pay nothing.", open: true,
+  });
+  assert.deepEqual(planLine({ ...plan, renews: false }, "es", now), {
+    text: "Cancelaste la renovación: no se te cobrará nada. Puedes usar Aule hasta el 6 de enero.", open: true,
+  });
+  assert.deepEqual(planLine({ ...plan, renews: false }, "en", now), {
+    text: "You cancelled the renewal: nothing will be charged. You can use Aule until 6 January.", open: true,
+  });
+  // The charge can arrive a few hours late, and by then cancelling no longer costs nothing.
+  const late = planLine(plan, "es", Date.parse("2027-01-06T20:00:00Z"));
+  assert.deepEqual(late, { text: "Tus días gratis terminaron el 6 de enero. Estamos confirmando el cobro de S/ 69.", open: true });
+  // A cap of its tier closes it as it closes a paid plan.
+  const capped = { ...plan, allowed: 3, left: 0 };
+  assert.deepEqual(planLine(capped, "es", now), planLine({ ...capped, plan: "paid" }, "es", now));
+  assert.equal(planLine(capped, "es", now).open, false);
+});
+
+test("a family with no free days left is told the diagnosis is still free, and where the plans are", () => {
+  const plan = { plan: "none", left: 0, allowed: 0, tier: TIER, free_diagnosis: true, card_trial_days: null };
+  assert.deepEqual(planLine(plan, "es"), {
+    text: "Tu prueba gratis terminó. El diagnóstico de cada hijo sigue siendo gratis. Para las demás sesiones, mira los planes en Pagos.", open: false,
+  });
+  assert.deepEqual(planLine(plan, "en"), {
+    text: "Your free trial has ended. Each child's first check-in is still free. For other sessions, see the plans in Billing.", open: false,
+  });
+});
+
+test("a card whose charge has not gone through yet is not a trial that ended, and leaves nothing to buy", () => {
+  const plan = { plan: "none", left: 0, allowed: 0, tier: TIER, free_diagnosis: true, card_trial_days: null, renews: true };
+  assert.deepEqual(planLine(plan, "es"), {
+    text: "Todavía no pudimos cobrar tu tarjeta. Las sesiones esperan hasta que se haga el cobro. Míralo en Pagos.", open: false,
+  });
+  assert.deepEqual(planLine(plan, "en"), {
+    text: "We could not charge your card yet. Sessions wait until the charge goes through. See it in Billing.", open: false,
+  });
+  assert.equal(startOf(plan, { freeDiagnosis: false }, null), "closed");
+  assert.equal(startOf(plan, { freeDiagnosis: true }, null), "diagnosis", "a sibling's free diagnosis does not wait for it");
+  // Cancelled, the trial is what ended.
+  assert.match(planLine({ ...plan, renews: false }, "es").text, /^Tu prueba gratis terminó\./);
+});
+
+test("what a student's row leads to is the student's own while only diagnoses are free", () => {
+  const diagnosis = { plan: "diagnosis", allowed: 0, left: 0, free_diagnosis: true, card_trial_days: 7 };
+  const none = { plan: "none", allowed: 0, left: 0, free_diagnosis: true, card_trial_days: null };
+  const [toDo, done] = [{ freeDiagnosis: true }, { freeDiagnosis: false }];
+  for (const plan of [diagnosis, none]) {
+    assert.equal(startOf(plan, toDo, null), "diagnosis");
+    assert.equal(startOf(plan, toDo, "android"), "diagnosis", "the free diagnosis works inside the family app");
+    assert.equal(startOf(plan, done, "ios"), "closed", "and nothing is sold there");
+    // A profile that could not be read: the platform decides when they start.
+    assert.equal(startOf(plan, {}, null), "session");
+    assert.deepEqual([canStart(plan, toDo), canStart(plan, done)], [true, false]);
+  }
+  assert.equal(startOf(diagnosis, done, null), "trial");
+  assert.equal(startOf(none, done, null), "plans");
+  // A plan that is open is the whole family's.
+  for (const student of [toDo, done, {}]) {
+    assert.equal(startOf({ plan: "card_trial", ends_at: "2027-01-06T17:00:00Z", allowed: null, left: null }, student, null), "session");
+  }
+});
+
+test("a platform that sends none of the card trial's fields opens and closes every row as the family's plan does", () => {
+  for (const plan of [
+    undefined, null, { plan: "team" }, { plan: "free" }, { plan: "waitlist" }, { plan: "trial", allowed: 4, left: 1, ends_at: "2027-01-03T12:00:00Z" },
+    { plan: "trial", allowed: 4, left: 0, ends_at: "2027-01-03T12:00:00Z" }, { plan: "paid", allowed: 3, left: 0, ends_at: "2027-01-03T12:00:00Z" }, { plan: "none", left: 0, tier: TIER },
+  ]) {
+    const open = planLine(plan).open;
+    for (const app of [null, "android"]) assert.equal(startOf(plan, {}, app), open ? "session" : "closed", plan?.plan);
+    assert.equal(canStart(plan, {}), open, plan?.plan);
+  }
 });
 
 test("a trial with no cap on its sessions says no number and never closes on one", () => {

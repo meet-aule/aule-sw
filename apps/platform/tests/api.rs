@@ -9,6 +9,8 @@ mod ai_reports;
 mod authenticator;
 #[path = "support/billing_cases.rs"]
 mod billing_cases;
+#[path = "support/card_trial.rs"]
+mod card_trial;
 #[path = "support/family_words.rs"]
 mod family_words;
 #[path = "support/first_hour.rs"]
@@ -6798,7 +6800,7 @@ async fn families_asking_at_once_cannot_all_take_the_last_places(pool: PgPool) {
 /// What the team lets a family use (`family_limits`), as the console saves it.
 async fn set_limits(app: &App, trial_sessions: Option<i32>, trial_days: i32, sessions_per_day: Option<i32>) {
     let limits = json!({ "trial_sessions": trial_sessions, "trial_days": trial_days,
-                         "sessions_per_day": sessions_per_day });
+                         "sessions_per_day": sessions_per_day, "card_trial_days": null });
     let saved = app.admin(Method::PUT, "/v1/admin/settings/family-limits", Some(limits.clone())).await;
     assert_eq!(saved, (StatusCode::OK, limits));
 }
@@ -6912,7 +6914,7 @@ async fn only_staff_set_what_a_family_may_use_and_everything_reads_it(pool: PgPo
     app.sign_in("team@example.org", "Team").await;
     let team = team_token(&app, "team@example.org").await;
     let (ana, child) = family_ready(&app, "ana@example.org").await;
-    let limits = |sessions: Value, days: Value, day: Value| json!({ "trial_sessions": sessions, "trial_days": days, "sessions_per_day": day });
+    let limits = |sessions: Value, days: Value, day: Value| json!({ "trial_sessions": sessions, "trial_days": days, "sessions_per_day": day, "card_trial_days": null });
     for method in [Method::GET, Method::PUT] {
         let body = (method == Method::PUT).then(|| limits(json!(null), json!(7), json!(3)));
         assert_eq!(app.call(method.clone(), path, None, body.clone()).await.0, StatusCode::UNAUTHORIZED);
@@ -6930,9 +6932,10 @@ async fn only_staff_set_what_a_family_may_use_and_everything_reads_it(pool: PgPo
         limits(json!(4), json!(30), json!(101)),
         limits(json!(4.5), json!(30), json!(3)),
         // A limit left out is not one taken away.
-        json!({ "trial_days": 30, "sessions_per_day": 3 }),
-        json!({ "trial_sessions": 4, "trial_days": 30 }),
-        json!({ "trial_sessions": 4, "trial_days": 30, "sessions_per_day": 3, "sessions_per_week": 3 }),
+        json!({ "trial_days": 30, "sessions_per_day": 3, "card_trial_days": null }),
+        json!({ "trial_sessions": 4, "trial_days": 30, "card_trial_days": null }),
+        json!({ "trial_sessions": 4, "trial_days": 30, "sessions_per_day": 3 }),
+        json!({ "trial_sessions": 4, "trial_days": 30, "sessions_per_day": 3, "card_trial_days": null, "sessions_per_week": 3 }),
     ] {
         let (status, answer) = app.call(Method::PUT, path, Some(&team), Some(invalid.clone())).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{invalid}: {answer}");
@@ -7362,11 +7365,13 @@ async fn the_team_searches_and_filters_families_and_pages_through_them(pool: PgP
             "allowed",
             "amount_cents",
             "beta_accepted_at",
+            "card_trial_days",
             "children",
             "created_at",
             "currency",
             "emails",
             "ends_at",
+            "free_diagnosis",
             "id",
             "last_session",
             "left",
@@ -7380,6 +7385,7 @@ async fn the_team_searches_and_filters_families_and_pages_through_them(pool: PgP
             "plan",
             "price",
             "price_cents",
+            "renews",
             "sessions_30d",
             "sessions_7d",
             "sessions_per_week",
@@ -8100,6 +8106,7 @@ async fn the_team_reads_a_family_without_what_was_said(pool: PgPool) {
             "at",
             "beta_accepted_at",
             "cancelled_at",
+            "card_trial_days",
             "children",
             "choice",
             "choices",
@@ -8109,6 +8116,7 @@ async fn the_team_reads_a_family_without_what_was_said(pool: PgPool) {
             "default",
             "email",
             "ends_at",
+            "free_diagnosis",
             "grade",
             "granted",
             "granted_by",
@@ -8134,6 +8142,7 @@ async fn the_team_reads_a_family_without_what_was_said(pool: PgPool) {
             "plans",
             "price",
             "price_cents",
+            "renews",
             "sessions",
             "sessions_per_week",
             "source",

@@ -203,7 +203,7 @@ type Child = {
 };
 type Consent = { voice?: unknown; memory?: unknown; transcripts?: unknown };
 
-function studentOf(child: Child, consent: Consent, relationship: unknown, firstMeeting?: unknown, told?: unknown): Student {
+function studentOf(child: Child, consent: Consent, relationship: unknown, firstMeeting?: unknown, told?: unknown, freeDiagnosis?: unknown): Student {
   if (typeof child.id !== "string" || typeof child.nickname !== "string") {
     throw new PlatformError("the platform sent no student");
   }
@@ -229,6 +229,8 @@ function studentOf(child: Child, consent: Consent, relationship: unknown, firstM
     ...("school_methods" in child ? { schoolMethods: schoolMethods(child.school_methods) ?? null } : {}),
     ...meetingOf(firstMeeting),
     ...(told === true ? { told } : {}),
+    // Both answers are kept: a profile that could not be read has neither, and is not one whose diagnosis is done.
+    ...(typeof freeDiagnosis === "boolean" ? { freeDiagnosis } : {}),
   };
 }
 
@@ -245,13 +247,14 @@ async function fetchChild(
   settings: Settings,
   token: string,
   id: string,
-): Promise<{ child: Child; consent: Consent; relationship: unknown; firstMeeting: unknown; told: unknown }> {
+): Promise<{ child: Child; consent: Consent; relationship: unknown; firstMeeting: unknown; told: unknown; freeDiagnosis: unknown }> {
   const answer = (await platform(settings, pathOf(id), undefined, token)) as {
     child?: Child;
     consent?: Consent;
     relationship?: unknown;
     first_session?: unknown;
     family_told?: unknown;
+    free_diagnosis?: unknown;
   };
   return {
     child: answer.child ?? {},
@@ -259,12 +262,13 @@ async function fetchChild(
     relationship: answer.relationship,
     firstMeeting: answer.first_session,
     told: answer.family_told,
+    freeDiagnosis: answer.free_diagnosis,
   };
 }
 
 export async function readStudent(settings: Settings, token: string, id: string): Promise<Student> {
   const kept = await fetchChild(settings, token, id);
-  return studentOf(kept.child, kept.consent, kept.relationship, kept.firstMeeting, kept.told);
+  return studentOf(kept.child, kept.consent, kept.relationship, kept.firstMeeting, kept.told, kept.freeDiagnosis);
 }
 
 // Only enrich the family list. Profile reads, edits and session startup never need the drawing.
