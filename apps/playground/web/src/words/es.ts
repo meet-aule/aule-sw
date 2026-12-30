@@ -481,6 +481,7 @@ export default {
     of: "{n} de {total}",
     previous: "Pregunta anterior",
     pause: "Pausa",
+    music: "Música",
     answer: "Tu respuesta",
     next: "Siguiente",
     finish: "Terminar",

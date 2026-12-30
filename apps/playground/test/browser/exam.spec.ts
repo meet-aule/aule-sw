@@ -155,6 +155,94 @@ test("on a phone «No lo sé» and «Siguiente» stay under the thumb, whatever 
   await expect.poll(place).toEqual(foot(624 - 260));
 });
 
+/** What the sheet's music is told, in order: a test's browser has no one to hear it, and may not play at all. */
+async function musicTold(page: Page) {
+  await page.addInitScript(() => {
+    const told: string[] = [];
+    Object.assign(window, { told });
+    Object.defineProperty(HTMLMediaElement.prototype, "paused", { configurable: true, get: () => !told.at(-1)?.startsWith("play") });
+    HTMLMediaElement.prototype.play = function play() {
+      told.push(`play ${this.loop ? "round" : "once"} ${this.src.split(":")[0]}`);
+      return Promise.resolve();
+    };
+    HTMLMediaElement.prototype.pause = function pause() {
+      told.push("pause");
+    };
+  });
+  return () => page.evaluate(() => (window as unknown as { told: string[] }).told);
+}
+
+test("the sheet has music from the tap that opens it; its button silences it for the visit, and leaving the sheet stops it", async ({ page }, info) => {
+  const told = await musicTold(page);
+  const last = async () => (await told()).at(-1);
+  await family(page, { status: "not_started", due: true, result: false });
+  await page.getByRole("button", { name: "Entendido" }).click();
+  await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
+  await expect(page.locator("#exam-place")).toHaveText("1 de 3");
+  // The page's own file, fetched whole and played round from memory.
+  await expect.poll(told).toEqual(["play round blob"]);
+  const music = page.getByRole("button", { name: "Música" });
+  await expect(music).toHaveAttribute("aria-pressed", "true");
+  const { width, height } = (await music.boundingBox())!;
+  expect([width, height].map(Math.round)).toEqual([44, 44]);
+  expect(await fits(page)).toBe(true);
+
+  // Out of sight it waits, and goes on when the page is looked at again.
+  const sight = (hidden: boolean) => page.evaluate((value) => {
+    Object.defineProperty(document, "hidden", { configurable: true, value });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+  await sight(true);
+  expect(await last()).toBe("pause");
+  await sight(false);
+  expect(await last()).toBe("play round blob");
+
+  // Silenced, answering and going on do not bring it back.
+  await music.click();
+  await expect(music).toHaveAttribute("aria-pressed", "false");
+  expect(await last()).toBe("pause");
+  await picture(page, info, "exam-music-off");
+  await page.locator(".exam-option").first().click();
+  await page.locator("#exam-next").click();
+  await expect(page.locator("#exam-place")).toHaveText("2 de 3");
+  await expect(music).toHaveAttribute("aria-pressed", "false");
+  expect(await last()).toBe("pause");
+
+  // Brought back, it goes on from where it was; «Pausa» leaves the sheet, and it stops.
+  await music.click();
+  await expect(music).toHaveAttribute("aria-pressed", "true");
+  expect(await last()).toBe("play round blob");
+  await page.locator("#exam-pause").click();
+  await expect(page.locator("#home-title")).toBeVisible();
+  expect(await last()).toBe("pause");
+  await page.locator("#home-title").click();
+  expect(await last()).toBe("pause");
+  // Nothing of it is kept in the browser.
+  expect(await page.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter((key) => /music/i.test(key)))).toEqual([]);
+});
+
+for (const [why, hold] of [
+  ["will not play the music", (page: Page) => page.addInitScript(() => {
+    HTMLMediaElement.prototype.play = () => Promise.reject(new DOMException("held back", "NotAllowedError"));
+  })],
+  ["cannot fetch the music", (page: Page) => page.route("**/music/**", (route) => route.abort())],
+] as const) {
+  test(`a browser that ${why} shows the sheet whole`, async ({ page }) => {
+    await hold(page);
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    const kept = await family(page, { status: "not_started", due: true, result: false });
+    await page.getByRole("button", { name: "Entendido" }).click();
+    await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
+    await expect(page.getByRole("button", { name: "Música" })).toHaveAttribute("aria-pressed", "true");
+    await page.locator(".exam-option").first().click();
+    await page.locator("#exam-next").click();
+    await expect(page.locator("#exam-place")).toHaveText("2 de 3");
+    expect(kept.sent).toEqual([{ question: 1, reply: { choice: 0 } }]);
+    expect(errors).toEqual([]);
+  });
+}
+
 test("a sheet left halfway is taken up where it was, with what was marked on leaving", async ({ page }) => {
   const kept = await family(page, { status: "in_progress", due: true, result: false }, { answers: { 1: { choice: 0 } } });
   await page.getByRole("button", { name: "Diagnóstico de Prueba: seguir" }).click();
