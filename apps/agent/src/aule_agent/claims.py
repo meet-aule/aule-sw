@@ -10,12 +10,19 @@ out here, with exact rational arithmetic (``answers.value``):
 - a number on its own that is the exact result of an operation at hand: one
   they wrote in the last turns, or one the tutor asked and left open.
 
+A number said in words counts as one in digits, since the recognizer writes
+either ("cuarenta y seis", "siete octavos": ``answers.in_digits``), and so does
+a sum or a difference the tutor asks with no sign ("Una mide 9 y la otra 11.
+¿Cuánto suman?": ``_totals``). Facts are always told in digits and signs.
+
 Everything else is left unjudged, never called wrong: a number that matches
 no operation, a quotient given without its remainder, a rounded decimal, a
-mixed number, "6 octavos", an amount written with a separator for thousands,
-an operation on an amount said in two parts ("4 con 20 por 5"), a number that
-goes on into something else ("47 x 36 son 2 multiplicaciones"), but for one so
-near the result that it can only be a slip ("40 menos 28 son 14 patas").
+mixed number, an amount written with a separator for thousands, an operation
+on an amount said in two parts ("4 con 20 por 5"), a number that goes on into
+something else ("47 x 36 son 2 multiplicaciones"), but for one so near the
+result that it can only be a slip ("40 menos 28 son 14 patas"), and one in
+words that may be another or no result at all ("cuarenta... y seis", "dos
+cuartos" for two rooms, "tengo ocho años").
 A fact holds only the numbers the child said, never a result they did not
 give. A wrong one they change for the right one before the turn is over ("son
 54, no, 56") is no mistake, and a right one they change is not told as right.
@@ -27,7 +34,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from fractions import Fraction
-from itertools import islice, pairwise
+from itertools import islice, pairwise, takewhile
 
 from . import answers
 
@@ -97,7 +104,8 @@ _SPOKEN = {
     "en": {"+": "plus", "-": "minus", "*": "times", ":": "divided by"},
 }
 _WORD_SIGN = r"m[aá]s|menos|por|entre|dividido\s+(?:entre|por)|plus|minus|times|divided\s+by"
-_OPERATOR = rf"(?:[+\-−–*×·:÷x]|\b(?:{_WORD_SIGN})\b)"
+# A colon divides with a space on each side or on none; "Reto 5: 40 x 36" divides nothing.
+_OPERATOR = rf"(?:[+\-−–*×·÷x]|(?<!\s):(?!\s)|(?<=\s):(?=\s)|\b(?:{_WORD_SIGN})\b)"
 _OPERATION = rf"\(?\s*{_NUMBER}\s*\)?(?:\s*{_OPERATOR}\s*\(?\s*{_NUMBER}\s*\)?)+"
 # An operation or a number, neither stuck to a letter or to more digits:
 # "2x + 3", "4to" and "P4" are not read.
@@ -132,11 +140,15 @@ _CUT_AT_SIGN = re.compile(rf"\d\s*(?:[+*×·÷x]|\b(?:{_WORD_SIGN}))$", re.IGNOR
 # These also close a title ("Reto 5:", "3 -"): the line below says its result.
 _CUT_AT_MARK = re.compile(r"\d\s*[-−–:]$")
 _HALF_BELOW = re.compile(rf"\s*{_NUMBER}\s*{_GIVING}", re.IGNORECASE)
+# "1 y 1/2", "2 pizzas y 1/3": a whole number and a fraction are one amount.
+_AND_A_FRACTION = re.compile(
+    rf"(?:\s+[^\W\d_]+)?\s+(?:y|and)\s+\d+\s*/\s*\d+(?!\d|\s*{_OPERATOR})", re.IGNORECASE
+)
 # "1.692" and "1,440" are a thousand and something as often as a decimal.
 _THOUSANDS = re.compile(r"(?<!\d)[1-9]\d{0,2}[.,]\d{3}(?!\d)")
 # Words after a number that make it part of another amount: "5 de 8", "2 mil".
 _GOES_ON = frozenset(
-    "de sobre coma punto con mil millon millón millones por of out point thousand million "
+    "de sobre coma punto con mil millon millón millones por equis of out point thousand million "
     "percent".split()
 )
 # An amount said in two parts, "4 con 20", "4 soles 20", "2 mil 500", "1 y 1/2":
@@ -156,6 +168,15 @@ _SECOND_PART = re.compile(
     rf"\s+(?:{_UNIT}(?:\s+(?:con|y|and))?|con|coma|punto|point)\s+\d", re.IGNORECASE
 )
 _FRACTION = re.compile(r"\d+\s*/")
+_UNKNOWN = re.compile(r"\s+equis\b", re.IGNORECASE)
+# What makes the first number of an operation another one: "el doble de 3 más 2",
+# "2/3 de 9 más 1", "2 veces 4 más 1", "menos 3 más 5".
+_CHANGED_BEFORE = re.compile(
+    r"(?:(?:\b(?:doble|triple|cu[aá]druple|mitad|ciento|cuadrado|ra[ií]z|double|half|percent|"
+    r"square|root)|%|/\s*\d+)\s+(?:de|of)|\b(?:veces|double|twice|half)|"
+    r"(?:^|[,.;:!?¿¡…])\s*(?:menos|minus))\s+$",
+    re.IGNORECASE,
+)
 _WORDS = re.compile(r"[^\W\d_]+")
 _BREAK = re.compile(r"[\d.,;:!?¿¡()\n]")
 # What may follow a result that is called wrong: the end of what they said, a
@@ -191,8 +212,98 @@ _DENIES = re.compile(
     re.IGNORECASE,
 )
 _ASKS_AGAIN = re.compile(
-    r"\b(?:revisa|vuelve a|otra vez|de nuevo|int[eé]ntalo|cu[aá]nto (?:(?:te|les?) )?"
-    r"(?:da|sale|es|dio)|qu[eé] te da|check|again|try|how much is|what (?:is|do you get))\b",
+    r"\b(?:revisa|vuelve a|otra vez|de nuevo|int[eé]ntalo|cu[aá]nt[oa]s? (?:(?:te|les?) )?"
+    r"(?:da|sale|es|dio|suman?|son|hacen|miden|faltan?)|qu[eé] te da|check|again|try|"
+    r"how (?:much|many|long) (?:is|are|do|does|more)|what (?:is|are|do))\b",
+    re.IGNORECASE,
+)
+
+# A number of a turn said in words answers something only as a short answer
+# does. It may go on into these words, or into what the lines at hand count.
+_AFTER_AN_ANSWER = _NEXT | frozenset(
+    "porque because ya también tambien juntos juntas together altogether profe profesor "
+    "profesora teacher miss gracias thanks".split()
+)
+_IN_ALL = re.compile(r"\s*(?:en\s+total|in\s+(?:total|all))\b", re.IGNORECASE)
+_O_CLOCK = re.compile(r"\s*o\s?['’]?\s?clock\b", re.IGNORECASE)
+# Words a line has whatever it counts: "veinte más", "ocho para mí".
+_COUNTS_NOTHING = frozenset(
+    "más mas menos que por con para como cada cuando sobre desde entre antes después the and "
+    "more less than times plus minus with from when over".split()
+)
+# "El ejercicio dos", "casi veinte", "no son veinte": no answer.
+_NO_ANSWER_BEFORE = re.compile(
+    r"(?:\b(?:n[uú]mero|ejercicio|paso|p[aá]gina|pregunta|problema|reto|parte|casi|como|unos|unas|"
+    r"de|menos|number|exercise|step|page|question|problem|part|almost|about|nearly|than|under|"
+    r"over|minus|of|(?:m[aá]s|menos|mayor|menor)\s+que)|"
+    r"(?:\bno(?!\s+s[eé]\b)|\bnot|n['’]t)(?:\s+[^\W\d_]+){0,3})\s+$",
+    re.IGNORECASE,
+)
+
+# What asks for a sum or a difference of two numbers with no sign (``_totals``).
+_ASKS_TOTAL = re.compile(
+    r"\b(?:cu[aá]nto\s+(?:(?:te|les?|nos)\s+)?(?:suman?|hacen|son|es|dan?|ser[ií]an?)"
+    r"|(?:how\s+much|what)(?:\s+(?:is|(?P<plural>are|do|does))|['’]s)"
+    r"|(?P<order>suma(?:r|s|mos)?|junta(?:r|s|mos)?|la\s+suma\s+de|add|adding|the\s+sum\s+of))"
+    r"\s+(?:(?:los|las|el|la|the)\s+)?(?=\d)",
+    re.IGNORECASE,
+)
+_TWO_NUMBERS = re.compile(
+    rf"(?P<one>{_NUMBER})(?P<first>(?:\s+(?!(?:y|and|a|to)\b)[^\W\d_]+){{0,2}})"
+    r"\s+(?P<joint>y|and|a|to)\s+(?:(?:los|las|el|la|the)\s+)?"
+    rf"(?P<other>{_NUMBER})(?P<rest>[^.!?;:¿\d]*)",
+    re.IGNORECASE,
+)
+# All that may stand around the two: how a question of their sum ends, and how
+# an order to add them asks for the result.
+_IN_TOTAL = frozenset(
+    "juntos juntas en total sumados sumadas together altogether in all make makes add up to "
+    "come equal combined".split()
+)
+_TELL_ME = frozenset(
+    "y dime cuánto cuanto te da sale es con calma otra vez de nuevo and tell me what do you get "
+    "how much is it again".split()
+)
+_NO_ORDER_BEFORE = re.compile(
+    r"(?:\b(?:no|sin|antes\s+de|en\s+(?:vez|lugar)\s+de|not|without|before|instead\s+of)|n['’]t)"
+    r"(?:\s+[^\W\d_]+){0,2}\s+$",
+    re.IGNORECASE,
+)
+# A question of the sum of what was just told: "¿Cuánto suman?", "¿Cuánto miden
+# las dos juntas?", "How long are they together?". Never "¿cuánto tardan juntos?".
+_ASKS_THEIR_SUM = re.compile(
+    r"\b(?:cu[aá]nto\s+(?:suman|es\s+la\s+suma|(?:es|son|hacen|dan|miden|pesan|cuestan|valen|"
+    r"tienen)(?=[^?]*\bjunt[oa]s\b))|cu[aá]l\s+es\s+la\s+suma"
+    r"|what(?:\s+is|['’]s)\s+(?:the|their)\s+sum|(?:what|how\s+much)\s+do\s+(?:they|both)"
+    r"(?=\s+add\s+up\s+to\b)|how\s+(?:much|long|heavy|tall)\s+(?:is|are|do)\s+(?:that|they|both)"
+    r"(?=[^?]*\b(?:al)?together\b))(?P<rest>[^.!?¿;:\n]*)\?",
+    re.IGNORECASE,
+)
+_OF_BOTH = _IN_TOTAL | frozenset(
+    "las los dos 2 ambos ambas entonces they both have weigh cost measure".split()
+)
+_OTHER = frozenset("y and otro otra otros otras other segundo segunda second".split())
+# With one of these, the two numbers told are not all there is to add: "9 y la
+# otra 4 más", "3 cajas y en cada una 5".
+_NOT_JUST_TWO = frozenset(
+    "cada por veces más mas menos doble triple cuádruple mitad entre docena docenas decena "
+    "decenas centena centenas par pares todos todas regala quita presta pierde gasta come vende "
+    "diferencia each every times more less fewer than double twice triple half dozen dozens tens "
+    "hundreds pair pairs gives takes loses lends sells eats spends luego después quítale resta "
+    "réstale multiplica divide then subtract take multiply".split()
+)
+_SENTENCE = re.compile(r"[.!?¿¡;:…\n]")
+_COUNTED = re.compile(r"\s+([^\W\d_]+)")
+# "¿Cuánto le falta a 9 para llegar a 20?", "How much more is it from 9 to 20?".
+_ASKS_DIFFERENCE = re.compile(
+    r"\b(?:cu[aá]nt[oa]s?\s+(?:(?:le|te|me|nos)\s+)?faltan?\s+(?:a|para\s+(?:llegar|ir)\s+de|de)"
+    r"|cu[aá]nto\s+(?:le\s+sumas|hay\s+que\s+sumar(?:le)?|tienes\s+que\s+sumar(?:le)?)\s+a"
+    r"|how\s+(?:much|many)\s+more\s+(?:does|(?:is\s+it\s+|do\s+you\s+need\s+)?(?:to\s+get\s+)?from)"
+    r"|what\s+do\s+you\s+(?:need\s+to\s+)?add\s+to)\s+"
+    rf"(?P<one>{_NUMBER})\s+"
+    r"(?:para\s+(?:llegar\s+a|ser|hacer|completar|tener)|a|hasta|"
+    r"need\s+to\s+(?:get\s+to|reach|make|be)|to(?:\s+(?:get(?:\s+to)?|make|reach))?)\s+"
+    rf"(?P<other>{_NUMBER})(?=\s*\?)",
     re.IGNORECASE,
 )
 
@@ -217,8 +328,12 @@ class _Item:
 class _Read:
     """What a text states: the results given for operations, the operations
     left without one, and the numbers that stand on their own. ``instead``
-    says where what was changed starts, and where what took its place does."""
+    says where what was changed starts, and where what took its place does.
+    ``text`` is what was read, its numbers in digits, and ``spelled`` where
+    those said in words start in it."""
 
+    text: str
+    spelled: frozenset[int]
     items: tuple[_Item, ...]
     given: tuple[tuple[_Item, _Item], ...]
     asked: tuple[_Item, ...]
@@ -270,12 +385,14 @@ def _joined_before(text: str, start: int, language: str) -> bool:
     return joined is not None or _FRACTION.match(text, start) is not None
 
 
-def _goes_on(text: str, end: int, language: str) -> bool:
-    """Whether a number is only the start of an amount: "3 1/2", "6 octavos",
+def _goes_on(text: str, number: _Item, language: str) -> bool:
+    """Whether a number is only the start of an amount: "3 1/2", "3 y 1/2",
     "6 y medio", "5 de 8", "20 %", "2 mil", "4 soles 20"."""
-    if _SECOND_PART.match(text, end):
+    if _SECOND_PART.match(text, number.end):
         return True
-    rest = text[end:]
+    if number.key.isdecimal() and _AND_A_FRACTION.match(text, number.end):
+        return True
+    rest = text[number.end :]
     if rest.lstrip()[:1].isdigit() or rest.lstrip()[:1] == "%":
         return True
     words = _WORDS.findall(_BREAK.split(rest, maxsplit=1)[0])[:3]
@@ -293,9 +410,13 @@ def _ends_there(text: str, end: int) -> bool:
 
 def _known(item: _Item, text: str, language: str) -> _Item:
     """``item`` as it stands, or with no value when it is an operation on part
-    of an amount: "4 con 20 por 5" is no 20 × 5, nor "10 menos 4 con 20" 10 − 4."""
+    of an amount: "4 con 20 por 5" is no 20 × 5, nor "10 menos 4 con 20" 10 − 4,
+    nor "20 menos 3 equis" 20 − 3, nor "el doble de 3 más 2" 3 + 2."""
     if item.operation and (
-        _joined_before(text, item.start, language) or _SECOND_PART.match(text, item.end)
+        _joined_before(text, item.start, language)
+        or _SECOND_PART.match(text, item.end)
+        or _UNKNOWN.match(text, item.end)
+        or _CHANGED_BEFORE.search(text, max(0, item.start - 30), item.start)
     ):
         return replace(item, value=None)
     return item
@@ -347,7 +468,110 @@ def _change_of_mind(text: str, start: int) -> int | None:
     return None
 
 
+def _stem(word: str) -> str:
+    """What "canica" and "canicas", or "niños" and "niñas", have in common."""
+    return re.sub(r"(?:[aeo]?s|[aeo])$", "", word.lower())
+
+
+def _words_in(text: str) -> list[str]:
+    return [word.lower() for word in _WORDS.findall(text)]
+
+
+def _totals(text: str, items: Sequence[_Item], language: str) -> list[_Item]:
+    """The sums and differences of two numbers that ``text`` asks for with no
+    sign: "¿Cuánto suman 26 y 20?", "Suma 26 y 20", "Una mide 9 y la otra 11.
+    ¿Cuánto suman?", "¿Cuánto le falta a 9 para llegar a 20?". Only when the
+    two are all there is to it: neither part of an amount, both of the same
+    thing, and no word near them that asks for more, or for something else.
+    One whose result the text goes on to say was not left open."""
+    numbers = {
+        item.start: item
+        for item in items
+        if not item.operation and item.value is not None and not _goes_on(text, item, language)
+    }
+    found: list[_Item] = []
+
+    def left_open(start: int, sign: str, one: _Item | None, other: _Item | None) -> None:
+        if one is None or other is None:
+            return
+        key = f"{one.key}{sign}{other.key}"
+        value = answers.value(key)
+        end = max(one.end, other.end)
+        if value is not None and value >= 0 and not _joined_before(text, one.start, language):
+            if all(item.value != value for item in items if item.start > end):
+                shown = f"{one.shown} {_SHOWN[sign]} {other.shown}"
+                found.append(_Item(start, end, key, shown, value, True))
+
+    for asks in _ASKS_TOTAL.finditer(text):
+        two = _TWO_NUMBERS.match(text, asks.end())
+        if two is not None and _only_the_two(text, asks, two):
+            one, other = numbers.get(two.start("one")), numbers.get(two.start("other"))
+            left_open(asks.start(), "+", one, other)
+    for asks in _ASKS_THEIR_SUM.finditer(text):
+        before = [item for item in items if item.end <= asks.start()]
+        if len(before) > 1 and _just_told(text, asks, before):
+            one, other = (numbers.get(item.start) for item in before[-2:])
+            left_open(asks.start(), "+", one, other)
+    for asks in _ASKS_DIFFERENCE.finditer(text):
+        one, other = numbers.get(asks.start("one")), numbers.get(asks.start("other"))
+        if one is not None and not _joined_before(text, one.start, language):
+            left_open(asks.start(), "-", other, one)
+    return found
+
+
+def _only_the_two(text: str, asks: re.Match[str], two: re.Match[str]) -> bool:
+    """Whether a question or an order (``_ASKS_TOTAL``) is about the sum of
+    ``two`` and nothing else."""
+    order = asks["order"] is not None
+    ends = _IN_TOTAL | _TELL_ME if order else _IN_TOTAL
+    first, rest = _words_in(two["first"]), _words_in(two["rest"])
+    counted = list(takewhile(lambda word: word not in ends, rest[:2]))
+    tail = rest[len(counted) :]
+    if (
+        (first and counted and [*map(_stem, first)] != [*map(_stem, counted)])
+        or not _NOT_JUST_TWO.isdisjoint((*first, *counted))
+        or not ends.issuperset(tail)
+        or (asks["plural"] and not tail)
+    ):
+        return False
+    after = text[two.end() :]
+    if not order:
+        return two["joint"].lower() in ("y", "and") and not after[:1].isdigit()
+    return not (
+        _NO_ORDER_BEFORE.search(text, max(0, asks.start() - 60), asks.start())
+        or re.search(r"\d", after)
+        or not _NOT_JUST_TWO.isdisjoint(_words_in(after))
+    )
+
+
+def _just_told(text: str, asks: re.Match[str], before: Sequence[_Item]) -> bool:
+    """Whether a question of a sum that names no numbers (``_ASKS_THEIR_SUM``)
+    asks for that of the last two said ``before`` it, told side by side and
+    alone: "Una mide 9 y la otra 11"."""
+    one, other = before[-2:]
+    lead = max((end.end() for end in _SENTENCE.finditer(text, 0, one.start)), default=0)
+    between, after = text[one.end : other.start], text[other.end : asks.start()]
+    told, joined = _words_in(text[lead : one.start]), _words_in(between)
+    last, rest = _words_in(after), _words_in(asks["rest"])
+    things = [_COUNTED.match(part) for part in (between, after)]
+    nouns = {_stem(thing[1]) for thing in things if thing and thing[1].lower() not in _OTHER}
+    known = {_stem(word) for word in (*told, *joined, *last)}
+    breaks = len(_SENTENCE.findall(between))
+    return (
+        not (len(before) > 2 and before[-3].end > lead)
+        and _NOT_JUST_TWO.isdisjoint((*told, *joined, *last, *rest))
+        and not _OTHER.isdisjoint(joined)
+        and (not breaks or (breaks == 1 and not (_OTHER - {"y", "and"}).isdisjoint(joined)))
+        and "?" not in between + after
+        and len(joined) <= 8
+        and len(last) <= 4
+        and len(nouns) <= 1
+        and all(word in _OF_BOTH or _stem(word) in known for word in rest)
+    )
+
+
 def _read(text: str, language: str, at_hand: Sequence[_Item] = ()) -> _Read:
+    text, spelled = answers.in_digits(text, language)
     text = _lines_apart(text)
     items = tuple(_known(_item(found), text, language) for found in _ITEM.finditer(text))
     # Two numbers that answer two operations are two answers: "56. Espera, 12".
@@ -382,7 +606,7 @@ def _read(text: str, language: str, at_hand: Sequence[_Item] = ()) -> _Read:
         elif last.start in instead.values() and left.value in [number.value for number in said]:
             # The right one, changed for another: neither is told.
             continue
-        if right.value is not None and not _goes_on(text, right.end, language):
+        if right.value is not None and not _goes_on(text, right, language):
             if given and _same(given[-1][0], left):
                 before, result = given[-1]
                 if _change_of_mind(text, result.end) == left.start:
@@ -403,9 +627,10 @@ def _read(text: str, language: str, at_hand: Sequence[_Item] = ()) -> _Read:
         and item.start not in instead
         and item.value is not None
         and not _joined_before(text, item.start, language)
-        and not _goes_on(text, item.end, language)
+        and not _goes_on(text, item, language)
     )
-    return _Read(items, tuple(given), asked, alone, instead)
+    asked += tuple(_totals(text, items, language))
+    return _Read(text, spelled, items, tuple(given), asked, alone, instead)
 
 
 def _unjudged(operation: _Item, result: _Item) -> bool:
@@ -460,9 +685,42 @@ def _slip(text: str, operation: _Item, result: _Item) -> bool:
     )
 
 
+def _another_perhaps(read: _Read, operation: _Item, result: _Item) -> bool:
+    """Whether a result that differs may be no mistake for how it was said in
+    words: "es uno, y 4 más 4 es otro"; "son cuarenta...", which goes on; or a
+    fraction beside a whole number, that may be a noun ("dos cuartos más tres
+    son cinco": rooms)."""
+    if result.start in read.spelled and (
+        result.key == "1"
+        or (result.key.endswith("0") and re.match(r"\s*(?:…|\.\.)", read.text[result.end :]))
+    ):
+        return True
+    numbers = list(_NUMBERS.finditer(read.text, operation.start, result.end))
+    parts = [number for number in numbers if "/" in number.group()]
+    return len(parts) < len(numbers) and any(part.start() in read.spelled for part in parts)
+
+
+def _may_answer(text: str, number: _Item, counted: set[str]) -> bool:
+    """Whether a number said in words, on its own in a turn, may answer what
+    was asked: "Es cuarenta y seis", "veinte, creo", or with what the lines at
+    hand count (``counted``, their words). Not "tengo ocho años", "dame dos
+    minutos", "el ejercicio dos" nor "no son veinte"."""
+    if _NO_ANSWER_BEFORE.search(text, max(0, number.start - 60), number.start):
+        return False
+    if _O_CLOCK.match(text, number.end):
+        return False
+    after = _WORDS.match(text[number.end :].lstrip())
+    if after is None or _IN_ALL.match(text, number.end):
+        return True
+    word = after.group().lower()
+    if word in _AFTER_AN_ANSWER:
+        return True
+    return word not in _COUNTS_NOTHING and len(_stem(word)) > 2 and _stem(word) in counted
+
+
 def _changed_in_words(text: str, end: int, language: str) -> bool:
-    """Whether a number is changed for one said in words, which is not read
-    here: "54, no, cincuenta y seis"."""
+    """Whether a number is changed for one said in words that is not read
+    here: "54, no, cincuenta... y seis"."""
     at = _change_of_mind(text, end)
     word = _WORDS.match(text, at) if at is not None else None
     return word is not None and answers.mentions_quantity(word.group(), language)
@@ -502,13 +760,13 @@ def check(
     ``leave`` is an operation nothing is said about here, however it is
     written: the exercise the platform has open, whose answer it alone
     judges."""
-    words = _lines_apart(words)
     asked_last = _read(last, language).asked
     asked = [*asked_last, *(item for line in tutors for item in _read(line, language).asked)]
     said_before = [_read(line, language) for line in theirs]
     # The operations a lone number may be the result of, the learner's own last.
     before = [*asked, *(item for line in said_before for item in line.items if item.operation)]
     read = _read(words, language, before)
+    words = read.text
     left_out = answers.value(leave) if leave else None
     found: list[tuple[int, Fact]] = []
     worked: list[tuple[Fact, Fraction]] = []
@@ -525,6 +783,7 @@ def check(
             not _unjudged(operation, result)
             and not _cut(words, operation, read)
             and (_ends_there(words, result.end) or _slip(words, operation, result))
+            and not _another_perhaps(read, operation, result)
             and not _changed_in_words(words, result.end, language)
         ):
             fact = Fact(operation.shown, said, right)
@@ -548,7 +807,14 @@ def check(
     due = {item.value for item in asked_last} | waiting.intersection(results)
     lone: list[bool] = []
     at_hand = [*before, *(item for item in read.items if item.operation)]
+    counted = {_stem(word) for line in (*theirs, *tutors, last) for word in _words_in(line)}
     for number in read.alone:
+        if (
+            number.start in read.spelled
+            and number.value not in results
+            and not _may_answer(words, number, counted)
+        ):
+            continue
         matches: dict[str, _Item] = {}
         for operation in at_hand:
             if operation.value == number.value and number.value != left_out:
@@ -641,6 +907,24 @@ def confirmation(facts: Sequence[Fact], language: str) -> str:
     return f"Sí, está bien: {spoken(fact.expression)} es {spoken(fact.said)}."
 
 
+def answer_to(expression: str, checked: Checked) -> str | None:
+    """The result the learner's turn already gave for ``expression``, an
+    exercise the tutor poses in its reply to that same turn; None when it gave
+    none. Only one that code verified: the turn answers what was asked last,
+    with no other number in it left unread, and the operation it answers is
+    this one, its numbers in any order. A number that only comes to the same
+    may answer something else."""
+    found = _ITEM.fullmatch(re.sub(r"[\s=?]+$", "", expression.strip()))
+    if found is None or not (checked.right and checked.direct):
+        return None
+    posed = _item(found)
+    for fact in reversed(checked.awaited):
+        given = _ITEM.fullmatch(fact.expression)
+        if posed.value is not None and given is not None and _same(posed, _item(given)):
+            return fact.said
+    return None
+
+
 def reported(facts: Sequence[Fact]) -> list[dict[str, object]]:
     """The facts as the platform takes them with the learner's turn, for the
     review that writes the family's summary: an operation, the number they
@@ -683,10 +967,11 @@ def brought(expression: str, said: Sequence[tuple[bool, str]], language: str) ->
     story: bool | None = None
     theirs_all: set[Fraction] = set()
     for theirs, words in said:
-        operations = [item for item in _read(words, language).items if item.operation]
+        read = _read(words, language)
+        operations = [item for item in read.items if item.operation]
         for item in operations:
             first.setdefault(item.key, theirs)
-        told = _numbers(words)
+        told = _numbers(read.text)
         if story is None and len(numbers) > 1 and numbers <= told:
             story = theirs
         # Their own arithmetic, not an exercise of the tutor's said again.

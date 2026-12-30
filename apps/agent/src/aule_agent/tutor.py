@@ -2666,7 +2666,11 @@ class Tutor(Agent):
         it against after the gates: it is checked now, against the exercise
         just opened. Only when their words say it again as posed, or an answer
         to the exercise before, or "tengo 10 años", would be taken for an
-        answer to it. Called with the checker's lock held."""
+        answer to it. Or when code verified the turn as the right result of
+        this very operation, which the tutor had just asked aloud and poses
+        only now (``claims.answer_to``): asked it again, a child who was right
+        reads that they were not, and what they say next counts as a try.
+        Called with the checker's lock held."""
         posed, turn = checker.exercise, self._turn_answered()
         if (
             posed is None
@@ -2675,12 +2679,15 @@ class Tutor(Agent):
         ):
             return told
         reading = answers.to_check(turn.words, posed.expression, self._language)
-        if not reading.restated or reading.said is None:
+        kind, said = reading.kind, reading.said if reading.restated else None
+        if said is None:
+            kind, said = "answer", claims.answer_to(posed.expression, turn.verified)
+        if said is None:
             return told
-        answer = await self._told(checker, reading.said, turn)
-        turn.check = TurnCheck(kind=reading.kind, exercise=posed.id, told=answer, by=("pose",))
+        answer = await self._told(checker, said, turn)
+        turn.check = TurnCheck(kind=kind, exercise=posed.id, told=answer, by=("pose",))
         # The kind only: never the words, nor what the checker said.
-        logger.info("answer checked after a pose", extra={"kind": reading.kind})
+        logger.info("answer checked after a pose", extra={"kind": kind})
         return f"{told} Their answer in this turn, checked: {answer}"
 
     async def _told(self, checker: Checker, said: str, turn: _Turn) -> str:

@@ -418,7 +418,11 @@ async def the_tutor_said(tutor, *lines, shown=None):
     [
         # A worked example with other numbers, in digits or said in words.
         ("Hagamos uno parecido: 4 + 2 × 5. ¿Cuánto es 2 × 5?", "10", "Right: 2 × 5 = 10."),
-        ("Hagamos uno parecido: cuatro más dos por cinco. ¿Cuánto te da?", "Me da 14", None),
+        (
+            "Hagamos uno parecido: cuatro más dos por cinco. ¿Cuánto te da?",
+            "Me da 14",
+            "Right: 4 + 2 × 5 = 14.",
+        ),
         # A question of its own.
         ("¿Cuál es mayor, cero coma cinco o cero coma cuarenta y cinco?", "0,5", None),
     ],
