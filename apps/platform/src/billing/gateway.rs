@@ -99,9 +99,20 @@ pub struct Payment {
 pub struct InvoicePayment {
     pub id: u64,
 }
+// An invoice not charged yet has no payment, or one with no id.
+fn charged<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<InvoicePayment>, D::Error> {
+    let value = Value::deserialize(deserializer)?;
+    if value["id"].is_null() {
+        return Ok(None);
+    }
+    serde_json::from_value(value).map(Some).map_err(serde::de::Error::custom)
+}
 #[derive(Clone, Debug, Deserialize)]
 pub struct Invoice {
     pub preapproval_id: String,
+    #[serde(default, deserialize_with = "charged")]
     pub payment: Option<InvoicePayment>,
 }
 #[derive(Clone, Debug)]
@@ -417,6 +428,22 @@ mod tests {
         assert_eq!(refund_key("100"), refund_key("100"));
         assert_ne!(refund_key("100"), refund_key("101"));
         assert_eq!(refund_key("100").get_version_num(), 4);
+    }
+
+    #[test]
+    fn an_invoice_not_charged_yet_does_not_keep_the_others_from_being_read() {
+        let read = |payment: Value| {
+            serde_json::from_value::<Invoice>(json!({ "preapproval_id": "abc123", "payment": payment }))
+                .map(|invoice| invoice.payment.map(|payment| payment.id))
+                .ok()
+        };
+        for none in [Value::Null, json!({}), json!({ "id": null, "status": "pending" })] {
+            assert_eq!(read(none), Some(None));
+        }
+        assert_eq!(read(json!({ "id": 100, "status": "approved" })), Some(Some(100)));
+        assert_eq!(read(json!({ "id": "odd" })), None, "a payment that cannot be read is not passed over");
+        let bare: Invoice = serde_json::from_value(json!({ "preapproval_id": "abc123" })).unwrap();
+        assert!(bare.payment.is_none());
     }
 
     #[test]
