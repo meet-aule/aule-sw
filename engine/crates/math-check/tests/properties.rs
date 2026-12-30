@@ -3,7 +3,8 @@
 
 use math_check::say::{english, spanish, SPANISH_PARTS};
 use math_check::{
-    hear, judge, parse_rational, Answer, Form, Heard, Notation, Rational, Simplify, Verdict,
+    hear, judge, parse_rational, whole_number, Answer, Form, Heard, Notation, Rational, Simplify,
+    Verdict,
 };
 
 /// A small generator with a fixed seed: the same numbers on every run.
@@ -75,6 +76,64 @@ fn every_whole_number_said_in_english_is_read_back() {
         let said = english(n);
         assert_eq!(values(&said, Notation::UNKNOWN), [rational(n, 1)], "{said}");
     }
+}
+
+#[test]
+fn every_whole_number_at_the_start_of_a_text_is_read_with_its_length() {
+    let mut random = Random(0x5eed_0002);
+    let sampled: Vec<u64> = (0..2_000).map(|_| 10_000 + random.below(990_000)).collect();
+    let after = ["mas", "tercios", "y", "and", "times"];
+    for n in (0..10_000).chain(sampled) {
+        let next = after[random.below(after.len() as u64) as usize];
+        let mut ways = vec![unaccented(&spanish(n)), english(n).replace('-', " ")];
+        if n > 100 && n % 100 != 0 {
+            // "one hundred and five"
+            let rest = english(n % 100);
+            let start = english(n - n % 100);
+            ways.push(format!("{start} and {rest}").replace('-', " "));
+        }
+        for said in ways {
+            let words: Vec<&str> = said.split(' ').collect();
+            let read = Some((n, words.len()));
+            assert_eq!(whole_number(&words), read, "{said}");
+            let followed = [&words[..], &[next]].concat();
+            assert_eq!(whole_number(&followed), read, "{said} {next}");
+        }
+    }
+}
+
+#[test]
+fn only_one_number_said_the_usual_way_is_a_whole_number() {
+    for (text, read) in [
+        ("treinta y un soles", Some((31, 3))),
+        ("doscientas una fichas", Some((201, 2))),
+        ("a hundred and five", Some((105, 4))),
+        ("one hundred and five thousand", Some((105_000, 5))),
+        // Two numbers, and the first of them.
+        ("siete y ocho", Some((7, 1))),
+        ("cien y veinte", Some((100, 1))),
+        ("cuarenta y seis y doce", Some((46, 3))),
+        ("one thousand and two hundred", Some((1_000, 2))),
+        ("twenty and five", Some((20, 1))),
+        ("one hundred and two hundred", Some((100, 2))),
+        // Where one ends and the next starts is a guess.
+        ("mil dos mil", None),
+        ("cien veinte", None),
+        ("un mil", None),
+        ("cero cinco", None),
+        // Not a number, or not one by itself.
+        ("a cuarenta y seis", None),
+        ("ciento", None),
+        ("unos doscientos", None),
+        ("cuartos", None),
+        ("y seis", None),
+        ("un millon", None),
+        ("", None),
+    ] {
+        let words: Vec<&str> = text.split(' ').collect();
+        assert_eq!(whole_number(&words), read, "{text}");
+    }
+    assert_eq!(whole_number(&[]), None);
 }
 
 #[test]

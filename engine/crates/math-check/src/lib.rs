@@ -22,7 +22,7 @@ pub mod say;
 pub use expression::{AnswerProblem, Considered, Expression, ExpressionAnswer, Relation};
 pub use number::{Mark, Notation};
 pub use perseus::{Answer, Form, Simplify, Status};
-pub use read::{hear, hear_result, Heard};
+pub use read::{hear, hear_result, whole_number, Heard};
 
 mod rational;
 pub use rational::Rational;
