@@ -11,11 +11,13 @@ type ExamState = {
   /** What was just marked or written, before it is kept. */
   draft: ExamReply | null;
   busy: boolean;
+  /** The question showing is being read aloud, or about to be. */
+  aloud: boolean;
   /** Why the answer was not kept: words of `exam`. */
   notice: "" | "unreadable" | "not_kept";
   result: ExamResult | null;
 };
 
 export const exam = store<ExamState>({
-  student: null, phase: "loading", sheet: null, at: 0, draft: null, busy: false, notice: "", result: null,
+  student: null, phase: "loading", sheet: null, at: 0, draft: null, busy: false, aloud: false, notice: "", result: null,
 });

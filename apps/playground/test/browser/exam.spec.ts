@@ -1,4 +1,6 @@
 // The diagnosis as an exam on the screen (FIGMA.md D86), with an invented student and invented questions.
+import { readFile } from "node:fs/promises";
+
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 
 import { capture } from "./captures.ts";
@@ -9,7 +11,7 @@ test.use({ locale: "es-PE" });
 const EXAM = "00000000-0000-4000-8000-0000000000e1";
 const same = (name: string) => ({ es: name, en: name });
 const question = (n: number, text: string, options: string[], more: object = {}) =>
-  ({ n, text, options, figure: null, unit: "", keys: "decimal" as const, ...more });
+  ({ n, text, options, figure: null, unit: "", keys: "decimal" as const, audio: false, ...more });
 const QUESTIONS: ExamSheet["questions"] = [
   question(1, "¿Cuánto es 3 + 4?", ["7", "8", "9", "10"]),
   question(2, "Rosa ordena sus cuentas de colores. ¿Qué hizo primero?", [
@@ -17,6 +19,9 @@ const QUESTIONS: ExamSheet["questions"] = [
   ]),
   question(3, "¿Cuánto mide la cinta?", [], { unit: "cm", figure: { kind: "number_line", from: 0, to: 14, step: 2, marks: [12] } }),
 ];
+// The same sheet where the platform has the first two questions read aloud (D88), and what stands for a recording.
+const SPOKEN = QUESTIONS.map((one, index) => ({ ...one, audio: index < 2 }));
+const RECORDING = Buffer.from("an invented recording");
 const RESULT: ExamResult = {
   id: EXAM, grade: "P4", right: 12, total: 20, level: 2,
   levels: ["Previo al inicio", "En inicio", "En proceso", "Satisfactorio"].map(same),
@@ -26,14 +31,23 @@ const RESULT: ExamResult = {
 
 type Standing = { status: string; due: boolean; result: boolean };
 /** A family with one student whose diagnosis is an exam, and the platform's side of it kept in memory. */
-async function family(page: Page, exam: Standing, { plan, answers = {} }: { plan?: object; answers?: Record<string, ExamReply> } = {}) {
-  const kept = { exam, answers: { ...answers }, sent: [] as { question: number; reply: ExamReply }[], fail: "" };
+async function family(page: Page, exam: Standing, { plan, answers = {}, questions = QUESTIONS }: { plan?: object; answers?: Record<string, ExamReply>; questions?: ExamSheet["questions"] } = {}) {
+  const kept = {
+    exam, answers: { ...answers }, sent: [] as { question: number; reply: ExamReply }[], fail: "",
+    // What the page asked to hear, and what it gets: null where the platform has no recording after all.
+    asked: [] as unknown[], recording: RECORDING as Buffer | null | "unreachable",
+  };
   await page.route("**/api/**", (route) => route.fulfill({ json: { available: false } }));
   await page.route("**/api/account", (route) => route.fulfill({ json: {
     signed_in: true, plan, students: [{ id: "synthetic", name: "Prueba", grade: "P4", language: "es", interests: [], note: "", freeDiagnosis: true, exam: kept.exam }],
   } }));
   await page.route("**/api/student/sessions", (route) => route.fulfill({ json: { sessions: [] } }));
-  await page.route("**/api/student/exam/start", (route) => route.fulfill({ json: { id: EXAM, questions: QUESTIONS, answers: kept.answers } }));
+  await page.route("**/api/student/exam/start", (route) => route.fulfill({ json: { id: EXAM, questions, answers: kept.answers } }));
+  await page.route("**/api/student/exam/audio", (route) => {
+    kept.asked.push(route.request().postDataJSON());
+    if (kept.recording === "unreachable") return route.abort();
+    return kept.recording ? route.fulfill({ contentType: "audio/mpeg", body: kept.recording }) : route.fulfill({ status: 404, json: { error: "not_found" } });
+  });
   await page.route("**/api/student/exam/answer", (route) => {
     if (kept.fail) return route.fulfill({ status: 422, json: { error: kept.fail } });
     const { question: n, reply } = route.request().postDataJSON();
@@ -153,6 +167,194 @@ test("on a phone «No lo sé» and «Siguiente» stay under the thumb, whatever 
   // What a keyboard covers, as the page measures it.
   await page.evaluate(() => document.documentElement.style.setProperty("--keys", "260px"));
   await expect.poll(place).toEqual(foot(624 - 260));
+});
+
+// A question read aloud (D88). A test cannot hear: the browser's sound is a stand-in that counts what
+// starts and what is stopped, and whose `end` is a recording reaching its end.
+async function standIn(page: Page) {
+  await page.addInitScript(() => {
+    const heard = { started: 0, stopped: 0, end() {} };
+    class Sound {
+      state = "running";
+      destination = {};
+      async resume() {}
+      async decodeAudioData(bytes: ArrayBuffer) {
+        if (!bytes.byteLength) throw new Error("no recording");
+        return {};
+      }
+      createBufferSource() {
+        const source = {
+          buffer: null,
+          onended: null as (() => void) | null,
+          connect() {},
+          disconnect() {},
+          start() {
+            heard.started++;
+            heard.end = () => source.onended?.();
+          },
+          stop() {
+            heard.stopped++;
+          },
+        };
+        return source;
+      }
+    }
+    Object.defineProperty(window, "AudioContext", { configurable: true, value: Sound });
+    Object.assign(window, { heard });
+  });
+}
+const heard = (page: Page) => page.evaluate(() => {
+  const { started, stopped }: { started: number; stopped: number } = Reflect.get(window, "heard");
+  return { started, stopped };
+});
+const listen = (page: Page) => page.getByRole("button", { name: "Escuchar la pregunta" });
+const asksToHear = (request: { url(): string }) => request.url().endsWith("/exam/audio");
+const SHEET = { status: "not_started", due: true, result: false };
+
+for (const [width, height] of [[375, 667], [1280, 720]] as const) {
+  test(`at ${width} × ${height} a question with a recording has the way to hear it at the end of its first line`, async ({ page }, info) => {
+    await standIn(page);
+    await page.setViewportSize({ width, height });
+    await family(page, SHEET, { questions: SPOKEN });
+    await page.getByRole("button", { name: "Entendido" }).click();
+    await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
+    // A question of one line, and one that wraps.
+    for (const [n, shown] of [[1, "idle"], [2, "long"]] as const) {
+      await expect(page.locator("#exam-place")).toHaveText(`${n} de 3`);
+      await expect(listen(page)).toHaveAttribute("aria-pressed", "false");
+      await picture(page, info, `exam-listen-${width}x${height}-${shown}`);
+      const at = await page.evaluate(() => {
+        const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        const words = document.createRange();
+        words.selectNodeContents(document.querySelector("#exam-title")!);
+        const lines = Array.from(words.getClientRects());
+        const [button, circle, column] = [box("#exam-listen"), box("#exam-listen span"), box(".exam-options")];
+        return {
+          target: [button.width, button.height], circle: [circle.width, circle.height],
+          lines: new Set(lines.map((line) => Math.round(line.top))).size,
+          // How far the words end before the button, how far the circle is from the column's edge,
+          // and how far its middle is from the middle of the first line.
+          clear: button.left - Math.max(...lines.map((line) => line.right)),
+          edge: column.right - circle.right,
+          middle: (circle.top + circle.bottom) / 2 - (lines[0].top + lines[0].bottom) / 2,
+        };
+      });
+      expect([at.target, at.circle]).toEqual([[44, 44], [40, 40]]);
+      expect(at.clear).toBeGreaterThanOrEqual(0);
+      expect(Math.abs(at.edge)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(at.middle)).toBeLessThanOrEqual(3);
+      expect(n === 1 ? at.lines === 1 : at.lines > 1).toBe(true);
+      expect(await fits(page)).toBe(true);
+      if (n === 2) break;
+      // While it sounds the button says so, and another question stops it.
+      await listen(page).click();
+      await expect(listen(page)).toHaveAttribute("aria-pressed", "true");
+      await expect.poll(() => heard(page)).toEqual({ started: 1, stopped: 0 });
+      await picture(page, info, `exam-listen-${width}x${height}-playing`);
+      await page.locator("#exam-unknown").click();
+    }
+    expect(await heard(page)).toEqual({ started: 1, stopped: 1 });
+  });
+}
+
+test("a question is read aloud only on asking, and stops with a second tap, at its end and with its question", async ({ page }) => {
+  await standIn(page);
+  const kept = await family(page, SHEET, { questions: SPOKEN });
+  await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
+  await expect(page.locator("#exam-place")).toHaveText("1 de 3");
+  // Nothing sounds, and nothing is asked for, by itself.
+  await expect(listen(page)).toHaveAttribute("aria-pressed", "false");
+  expect([kept.asked, await heard(page)]).toEqual([[], { started: 0, stopped: 0 }]);
+  await listen(page).click();
+  await expect(listen(page)).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => heard(page)).toEqual({ started: 1, stopped: 0 });
+  expect(kept.asked).toEqual([{ student_id: "synthetic", exam_id: EXAM, question: 1 }]);
+  // A second tap stops it.
+  await listen(page).click();
+  await expect(listen(page)).toHaveAttribute("aria-pressed", "false");
+  expect([kept.asked.length, await heard(page)]).toEqual([1, { started: 1, stopped: 1 }]);
+  // At its end the button is as it was, and a tap reads the question again.
+  await listen(page).click();
+  await expect.poll(() => heard(page)).toEqual({ started: 2, stopped: 1 });
+  await page.evaluate(() => Reflect.get(window, "heard").end());
+  await expect(listen(page)).toHaveAttribute("aria-pressed", "false");
+  await listen(page).click();
+  await expect.poll(() => heard(page)).toEqual({ started: 3, stopped: 1 });
+  // Marking an answer leaves it sounding; the next question stops it.
+  await page.locator(".exam-option").first().click();
+  await expect(listen(page)).toHaveAttribute("aria-pressed", "true");
+  await page.locator("#exam-next").click();
+  await expect(page.locator("#exam-place")).toHaveText("2 de 3");
+  await expect(listen(page)).toHaveAttribute("aria-pressed", "false");
+  expect(await heard(page)).toEqual({ started: 3, stopped: 2 });
+  // So does the question before,
+  await listen(page).click();
+  await expect.poll(() => heard(page)).toEqual({ started: 4, stopped: 2 });
+  expect(kept.asked.at(-1)).toEqual({ student_id: "synthetic", exam_id: EXAM, question: 2 });
+  await page.locator("#exam-back").click();
+  await expect(page.locator("#exam-place")).toHaveText("1 de 3");
+  await expect(listen(page)).toHaveAttribute("aria-pressed", "false");
+  expect(await heard(page)).toEqual({ started: 4, stopped: 3 });
+  // and «Pausa», which leaves the sheet.
+  await listen(page).click();
+  await expect.poll(() => heard(page)).toEqual({ started: 5, stopped: 3 });
+  await page.locator("#exam-pause").click();
+  await expect(page.locator("#home-title")).toBeVisible();
+  expect(await heard(page)).toEqual({ started: 5, stopped: 4 });
+  // A question with no recording has no way to hear it.
+  await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
+  await expect(page.locator("#exam-place")).toHaveText("2 de 3");
+  await expect(listen(page)).toBeVisible();
+  await page.locator("#exam-unknown").click();
+  await expect(page.locator("#exam-place")).toHaveText("3 de 3");
+  await expect(listen(page)).toHaveCount(0);
+  expect(kept.asked).toHaveLength(5);
+});
+
+test("a recording that cannot be had or played says nothing, and the sheet goes on", async ({ page }) => {
+  await standIn(page);
+  const kept = await family(page, SHEET, { questions: SPOKEN });
+  await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
+  await expect(page.locator("#exam-place")).toHaveText("1 de 3");
+  // The platform has none after all, what comes is no recording, and the page's server cannot be reached.
+  for (const [asked, recording] of ([null, Buffer.alloc(0), "unreachable"] as const).entries()) {
+    kept.recording = recording;
+    const over = recording === "unreachable" ? page.waitForEvent("requestfailed", asksToHear) : page.waitForEvent("requestfinished", asksToHear);
+    await listen(page).click();
+    await over;
+    await expect(listen(page)).toHaveAttribute("aria-pressed", "false");
+    await expect(page.locator("#exam-status")).toBeEmpty();
+    await expect(page.locator("#message")).toBeHidden();
+    expect(kept.asked).toHaveLength(asked + 1);
+  }
+  expect(await heard(page)).toEqual({ started: 0, stopped: 0 });
+  // The question is whole on the screen, and is answered as any other.
+  await expect(page.locator("#exam-title")).toHaveText(SPOKEN[0].text);
+  await page.locator(".exam-option").first().click();
+  await page.locator("#exam-next").click();
+  await expect(page.locator("#exam-place")).toHaveText("2 de 3");
+  expect(kept.sent).toEqual([{ question: 1, reply: { choice: 0 } }]);
+});
+
+test("a recording sounds to its end in the browser's own player", async ({ page, browserName, isMobile }) => {
+  test.skip(browserName !== "chromium" || isMobile, "once, in Chromium");
+  await page.addInitScript(() => {
+    const { start } = AudioBufferSourceNode.prototype;
+    const sounded = { started: 0 };
+    AudioBufferSourceNode.prototype.start = function (...when) {
+      sounded.started++;
+      return start.apply(this, when);
+    };
+    Object.assign(window, { sounded });
+  });
+  const kept = await family(page, SHEET, { questions: SPOKEN });
+  // One of the page's own recordings, a few seconds long, stands for the platform's.
+  kept.recording = await readFile(new URL("../../web/public/voice/es/thanks.mp3", import.meta.url));
+  await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
+  await listen(page).click();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, "sounded").started)).toBe(1);
+  await expect(listen(page)).toHaveAttribute("aria-pressed", "true");
+  await expect(listen(page)).toHaveAttribute("aria-pressed", "false", { timeout: 15_000 });
 });
 
 test("a sheet left halfway is taken up where it was, with what was marked on leaving", async ({ page }) => {

@@ -43,17 +43,20 @@ type Replies = {
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
+/** What the page's server answers, as it comes: `call` reads it as JSON, a recording is its sound. */
+export const ask = (path: string, body?: unknown) => fetch(path, {
+  method: body === undefined ? "GET" : "POST",
+  headers: body === undefined ? {} : { "Content-Type": "application/json" },
+  body: body === undefined ? undefined : JSON.stringify(body),
+});
+
 // The server constructs the student profile and session facts. Check the response
 // envelope here so an invalid success cannot become a fresh family account.
 export function call(path: "api/student/known", body: { student_id: string; scope: "summaries" }): Promise<SummaryPage>;
 export function call<Path extends keyof Replies>(path: Path, body?: unknown): Promise<Replies[Path]>;
 export function call(path: string, body?: unknown): Promise<Record<string, unknown>>;
 export async function call(path: string, body?: unknown): Promise<unknown> {
-  const response = await fetch(path, {
-    method: body === undefined ? "GET" : "POST",
-    headers: body === undefined ? {} : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  const response = await ask(path, body);
   const answer: unknown = await response.json().catch(() => null);
   if (!response.ok) throw new Error(record(answer) && typeof answer.error === "string" ? answer.error : "failed");
   if (!record(answer)) throw new Error("failed");
