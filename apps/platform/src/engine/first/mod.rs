@@ -742,6 +742,95 @@ impl<'a> Runner<'a> {
         followup: bool,
         leaving: bool,
     ) -> Turn {
+        // An answer the worker offered the model's sentence for, and that
+        // tells enough for one, says in the log why it got none: a reason,
+        // how many words and at which question, never what was said.
+        let offered = self.dialogue.bridge;
+        let (before, story) = (self.position(), self.dialogue.following_up);
+        let out = self.turn_for(raw, interpretation, care, followup, leaving);
+        let found = self.dialogue.unbridged.take();
+        let words = normalizar(raw).split_whitespace().count();
+        let granted = out.converse.as_deref() == Some("rapport_bridge");
+        if offered && !granted && words >= dialogue::BRIDGE_WORDS {
+            // The answer to the model's question is given at the question
+            // that waited, which is then asked for the first time.
+            let stayed = !story && self.position() == before;
+            tracing::info!(
+                reason = self.unbridged(raw, before.0, &out, found, stayed),
+                question = before.2.as_deref().unwrap_or_default(),
+                words,
+                after_followup = story,
+                "rapport bridge not granted"
+            );
+        }
+        out
+    }
+
+    /// Why an answer that tells enough for a sentence of the model's
+    /// (`dialogue::BRIDGE_WORDS`) got none, for the logs. The first of these
+    /// that holds:
+    /// - `not_interview`: it was said outside the two interviews;
+    /// - `disclosure`, `family_care`: the model is not given these words
+    ///   (`dialogue::sensitive`, `near_family_care`);
+    /// - `closed`: the turn is the goodbye;
+    /// - `followup`, `aside`: the model's one request of the turn is its
+    ///   question about the story, or its answer to a question of theirs;
+    /// - what the turn `found` (`no_bridge`): `declined` (the answer has the
+    ///   words of a skip), `intent` (it is a skip, a "no sé" or a request the
+    ///   program answers), `name` (the question asks for a name), `spent`
+    ///   (the meeting has no sentence left, `bridges`) or `little_told`
+    ///   (without what it asks, it tells fewer words than that);
+    /// - `early`: it was said before the question was heard;
+    /// - `asked_again`: the turn left the student at the same question
+    ///   (`stayed`);
+    /// - `no_acknowledgement`: the turn says no acknowledgement for the model
+    ///   to word: another line of the program's stands for it, or none does.
+    fn unbridged(
+        &self,
+        raw: &str,
+        phase: Phase,
+        out: &Turn,
+        found: Option<&'static str>,
+        stayed: bool,
+    ) -> &'static str {
+        if !matches!(phase, Phase::Rapport | Phase::T1) {
+            "not_interview"
+        } else if dialogue::sensitive(raw, &self.program.common) {
+            "disclosure"
+        } else if self.near_family_care(raw) {
+            "family_care"
+        } else if out.closed {
+            "closed"
+        } else if out.converse.as_deref() == Some("rapport_followup") {
+            "followup"
+        } else if out.converse.is_some() {
+            "aside"
+        } else if let Some(reason) = found {
+            reason
+        } else if out.again {
+            "early"
+        } else if stayed {
+            "asked_again"
+        } else {
+            "no_acknowledgement"
+        }
+    }
+
+    /// Keeps the first reason this turn finds to say no sentence of the
+    /// model's about the answer (`unbridged`).
+    fn no_bridge(&mut self, why: &'static str) {
+        self.dialogue.unbridged = self.dialogue.unbridged.or(Some(why));
+    }
+
+    /// The turn for what the student said (`answer`).
+    fn turn_for(
+        &mut self,
+        raw: &str,
+        interpretation: Option<String>,
+        care: bool,
+        followup: bool,
+        leaving: bool,
+    ) -> Turn {
         let withdrawing = !self.withdrawals(&normalizar(raw)).is_empty();
         let before = self.position();
         let mut out = self.reply(raw, interpretation, care, followup, leaving);
@@ -1086,6 +1175,7 @@ impl<'a> Runner<'a> {
             match intent {
                 None => self.after_story(&mut out, &screened, replied),
                 Some(key) => {
+                    self.no_bridge("intent");
                     let lines = match key {
                         "por_que" | "tarea_propia" => common.situaciones.get(key),
                         "cuanto_falta" => {
@@ -1112,6 +1202,7 @@ impl<'a> Runner<'a> {
         // invite more of them or to promise what comes next.
         if common.recognizes(&text, "paso") {
             self.dialogue.bridge = false;
+            self.no_bridge("declined");
         }
         // What a "no sé" says is not known asks nothing ("no sé cómo se hace"),
         // nor do the words of an option of the question asked: "ver cómo se
@@ -1614,6 +1705,8 @@ impl<'a> Runner<'a> {
         let left = self.dialogue.bridges < most && words >= dialogue::BRIDGE_WORDS;
         if left {
             self.dialogue.bridges += 1;
+        } else {
+            self.no_bridge(if words < dialogue::BRIDGE_WORDS { "little_told" } else { "spent" });
         }
         left
     }
@@ -1901,6 +1994,11 @@ impl<'a> Runner<'a> {
         let bridge = self.dialogue.bridge && !skipped && intent.is_none() && slot.tipo != Kind::Nombre;
         self.dialogue.bridge = bridge && !story;
         let deferred = bridge && story && passing.is_none();
+        if skipped || intent.is_some() {
+            self.no_bridge("intent");
+        } else if slot.tipo == Kind::Nombre {
+            self.no_bridge("name");
+        }
         if skipped && !unheard && self.progress.phase == Phase::Rapport {
             self.dialogue.skips = self.dialogue.skips.saturating_add(1);
         }
