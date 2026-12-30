@@ -6,8 +6,8 @@
 // session-layout.spec.ts. Every notice here is invented.
 //
 // The tests also take pictures of the card, closed and open, at a laptop's size and a phone's, and
-// open at three more widths, for whoever reviews the change: CI keeps them a week as the artifact
-// `playwright-captures`.
+// open at three more widths, for whoever reviews the change: CI keeps them a week in the artifact
+// `playwright-captures-chromium`, named `chromium-card-….png`.
 import { fileURLToPath } from "node:url";
 
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
@@ -49,7 +49,7 @@ const right = (one: Box) => one.x + one.width;
 const CAPTURES = fileURLToPath(new URL("../../test-results/captures/", import.meta.url));
 /** A picture of the screen as it is, kept with the run's results and attached to the test. */
 async function capture(page: Page, testInfo: TestInfo, name: string) {
-  const path = `${CAPTURES}${name}.png`;
+  const path = `${CAPTURES}${testInfo.project.name}-${name}.png`;
   await page.screenshot({ path });
   await testInfo.attach(name, { path, contentType: "image/png" });
 }
