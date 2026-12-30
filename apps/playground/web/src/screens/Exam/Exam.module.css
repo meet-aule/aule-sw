@@ -23,7 +23,23 @@ html[data-screen="exam"] .site-footer { display: none; }
 }
 .exam-back:disabled { opacity: 0.3; }
 .exam-place { font: 600 18px/1.3 var(--serif); font-variant-numeric: tabular-nums; }
-.exam-bar .link { justify-self: end; font-size: 16px; }
+.exam-bar .link { font-size: 16px; }
+/* The sheet's music (D89) is silenced beside «Pausa»: two notes drawn in the stroke of the way
+   back, in a target of 44 px, and in the quiet ink with a line across them once silenced. */
+.exam-side { justify-self: end; display: flex; align-items: center; gap: 4px; }
+.exam-music {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  -webkit-tap-highlight-color: transparent;
+}
+.exam-music[aria-pressed="false"] { color: var(--muted); }
 
 /* One mark for each question: kept, the one showing, and those to come. */
 .exam-steps { display: flex; gap: 3px; min-height: 6px; }

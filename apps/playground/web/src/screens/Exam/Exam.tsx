@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
 
 import styles from "../../Playground.module.css";
 import type { ExamQuestion, ExamReply } from "../../contracts/exam.ts";
+import { music, toggleMusic } from "../../exam-music.ts";
 import { answers, listen, mark, next, pause, previous, retryExam, unknown, write } from "../../exam.ts";
 import { useT } from "../../hooks.ts";
 import { useStore } from "../../store.ts";
@@ -41,6 +42,7 @@ function Options({ question, reply, busy }: { question: ExamQuestion; reply?: Ex
 export function Exam() {
   const t = useT();
   const { phase, sheet, at, draft, busy, aloud, notice } = useStore(exam);
+  const { on } = useStore(music);
   const title = useRef<HTMLHeadingElement>(null);
   const question = sheet?.questions[at];
   const total = sheet?.questions.length ?? 0;
@@ -86,7 +88,15 @@ export function Exam() {
             <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
           </button>
           <p className="exam-place" id="exam-place">{question && t("exam.of", { n: at + 1, total })}</p>
-          <button type="button" className="link" id="exam-pause" onClick={pause}>{t("exam.pause")}</button>
+          <div className="exam-side">
+            <button type="button" className="exam-music" id="exam-music" aria-label={t("exam.music")} aria-pressed={on} onClick={toggleMusic}>
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 18V6l10-2v12" /><circle cx="6.5" cy="18" r="2.5" /><circle cx="16.5" cy="16" r="2.5" />
+                {!on && <path d="M4 3.5 20 20.5" />}
+              </svg>
+            </button>
+            <button type="button" className="link" id="exam-pause" onClick={pause}>{t("exam.pause")}</button>
+          </div>
         </div>
         <div className="exam-steps" aria-hidden="true">
           {sheet?.questions.map((one, index) => (
