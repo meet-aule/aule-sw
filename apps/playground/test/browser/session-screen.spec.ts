@@ -917,7 +917,10 @@ test("a question on the board is written once, and is a line of the conversation
   await expect(page.locator("#transcript").getByRole("listitem").filter({ hasText: "15 filas" })).toHaveCount(1);
   await expect(line.locator("+ li.report-line")).toBeHidden();
   await expect(page.locator("#tutor-line")).toHaveText("Vamos con otro.");
-  // Words that are not the board's stay in the conversation.
+  // Words that are not the whole of the board's stay in the conversation.
+  await says("Una caja.");
+  await expect(page.locator('#transcript li[data-who="tutor"]').filter({ hasText: "Una caja." })).not.toHaveAttribute("data-on-board");
+  await expect(page.locator("#tutor-line")).toHaveText("Una caja.");
   await says("Piensa en las filas.");
   const hint = page.locator('#transcript li[data-who="tutor"]').filter({ hasText: "Piensa" });
   await expect(hint).not.toHaveAttribute("data-on-board");

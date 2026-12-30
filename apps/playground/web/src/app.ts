@@ -1106,6 +1106,7 @@ async function onTranscription(reader: TextReader, participant: { identity: stri
     const currentStep = boardHistory.steps[boardHistory.steps.length - 1];
     boardHistory.narrate(beforePosed !== currentStep ? currentStep : stepAtStart ?? currentStep, text);
     line.dataset.captioned = "true";
+    writeOnce();
   }
 }
 
@@ -1926,16 +1927,17 @@ function showStage() {
 
 /**
  * A question the board has written is not written again in the conversation (D80): the line that
- * says it, from its first word on, is marked, and only out of sight (the style sheet's), so a screen
- * reader follows the conversation as before. It is back in its place, with its «Reportar», once the
- * board goes on to something else, is covered or goes back over an earlier step. Words that are not
- * the board's own, one after the other from the first, stay in the conversation.
+ * says it is marked, and only out of sight (the style sheet's), so a screen reader follows the
+ * conversation as before. It is back in its place, with its «Reportar», once the board goes on to
+ * something else, is covered or goes back over an earlier step. While Aule is saying it, its words
+ * so far have to be the board's from the first one on; once finished, all of them: «12» is not
+ * «12 + 8».
  */
 function writeOnce() {
   const written = $("stage").dataset.shows === "drawing" && !boardHistory.selected ? boardSays : "";
   for (const line of $("transcript").querySelectorAll<HTMLElement>('li[data-who="tutor"]')) {
     const said = written && plain(line.textContent);
-    line.toggleAttribute("data-on-board", said !== "" && written.startsWith(said));
+    line.toggleAttribute("data-on-board", said !== "" && (line.dataset.captioned ? said === written : written.startsWith(said)));
   }
 }
 
