@@ -653,6 +653,7 @@ export default {
     start_with: "Start with {name}",
     summaries_title: "Summaries for {name}",
     summaries_help: "What they practised and what they can work on next.",
+    reinforce: "To reinforce",
     revisit: "Suggested review",
     ongoing: "Skills in practice",
     summary_list: "Latest summaries",

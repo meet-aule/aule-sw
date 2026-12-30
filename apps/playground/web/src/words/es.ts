@@ -714,6 +714,7 @@ export default {
     start_with: "Empezar con {name}",
     summaries_title: "Resúmenes de {name}",
     summaries_help: "Lo que practicó y qué puede trabajar después.",
+    reinforce: "Para reforzar",
     revisit: "Sugerencias de repaso",
     ongoing: "Temas en práctica",
     summary_list: "Últimos resúmenes",
