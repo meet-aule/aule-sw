@@ -326,6 +326,7 @@ pub async fn subscribe(
             tier_name: Set(Some(tier.name.clone())),
             minutes_per_month: Set(tier.minutes_per_month),
             sessions_per_week: Set(tier.sessions_per_week),
+            trial_days: Set(None),
         };
         (row.insert(&txn).await?, true)
     };
@@ -382,7 +383,7 @@ pub async fn month(
         return Err(ApiError::Conflict("included tutoring months are still active"));
     }
     // A renewal that may still charge would pay the same month twice.
-    if renews(&state, guardian.family_id).await? {
+    if renews(&state.db, guardian.family_id).await? {
         return Err(ApiError::Conflict("monthly renewal is authorized; cancel it to pay a month at a time"));
     }
     let adult =
@@ -885,7 +886,7 @@ pub async fn send_reminder(state: &AppState, payload: &Value) -> ApiResult<()> {
         .filter(subscription::Column::EndsAt.gt(month.ends_at))
         .one(&state.db)
         .await?;
-    if later.is_some() || renews(state, month.family_id).await? {
+    if later.is_some() || renews(&state.db, month.family_id).await? {
         return Ok(());
     }
     let Some(paid) = payment::Entity::find().filter(payment::Column::AccessId.eq(id)).one(&state.db).await?
@@ -1358,13 +1359,13 @@ pub async fn redeem(
 }
 
 /// Whether a monthly renewal the family authorized may still charge it.
-async fn renews(state: &AppState, family_id: Uuid) -> ApiResult<bool> {
+pub(crate) async fn renews(db: &impl ConnectionTrait, family_id: Uuid) -> ApiResult<bool> {
     Ok(checkout::Entity::find()
         .filter(checkout::Column::FamilyId.eq(family_id))
         .filter(checkout::Column::Kind.eq("plan"))
         .filter(checkout::Column::Status.eq("authorized"))
         .filter(checkout::Column::CancelledAt.is_null())
-        .one(&state.db)
+        .one(db)
         .await?
         .is_some())
 }

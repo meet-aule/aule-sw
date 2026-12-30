@@ -228,6 +228,7 @@ pub async fn create_session(
         }
         None => None,
     };
+    let mut language = body.language.clone();
     let mut objective = body.objective.map(ObjectiveInput::checked).transpose()?;
     if let Some(experiment) = &body.experiment {
         if !EXPERIMENTS.contains(&experiment.as_str()) {
@@ -257,13 +258,17 @@ pub async fn create_session(
     let start_at = body.engine_start.map(|start| start.kept(state.bank.as_deref())).transpose()?;
     // A family's sessions are what its plan allows; the team's are not counted.
     if let (Caller::Guardian { .. }, Some(child)) = (&caller, &child) {
-        crate::plans::admit(&state, child.family_id).await?;
+        // The diagnosis asks for nothing and is in the child's own language.
+        if crate::plans::admit(&state, child).await? == crate::plans::Admission::Diagnosis {
+            objective = None;
+            language = None;
+        }
     }
     let session = open_session(
         &state,
         child,
         &body.audience,
-        body.language,
+        language,
         body.speech_locale,
         body.tutor_mascot.as_deref(),
         // No device opens a session here: it is operated from the web (`surface`).
