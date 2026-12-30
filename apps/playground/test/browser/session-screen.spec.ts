@@ -474,6 +474,7 @@ test("one wide bar under the board talks, held by a pointer or the space bar, th
 test("back from the session that finished a free diagnosis, the student's row leads to the card's free days without a reload", async ({ page }) => {
   let finished = false;
   const student = (id: string, name: string, free: boolean) => ({ id, name, language: "es", freeDiagnosis: free, firstMeeting: free ? "not_started" : "finished" });
+  await page.addInitScript(() => localStorage.setItem("aule.language", "es"));
   await session(page, { account: () => ({
     signed_in: true, students: [student("synthetic", "Prueba", !finished), student("sibling", "Luz", true)],
     plan: { plan: "diagnosis", used: 0, allowed: 0, left: 0, ends_at: null, free_diagnosis: true, card_trial_days: 7, renews: false },
@@ -486,8 +487,11 @@ test("back from the session that finished a free diagnosis, the student's row le
   await page.locator("#end-yes").click();
   const back = page.locator("#ended-home");
   await expect(back).toBeVisible();
+  // A student's screen ignores taps for a moment after it shows (D20).
+  await page.waitForTimeout(500);
   await back.press("Enter");
   const row = page.locator('[data-student="synthetic"] .student-go');
+  await expect(row).toBeVisible();
   await expect(row).toHaveText("Empezar 7 días gratis");
   await expect(page.getByRole("button", { name: "Empezar gratis el diagnóstico de Luz" })).toBeEnabled();
   await expect(page.locator("html")).toHaveAttribute("data-same-visit", "yes");
