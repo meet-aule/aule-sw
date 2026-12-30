@@ -20,6 +20,8 @@ export type ExamQuestion = {
   unit: string;
   /** The keys a phone shows for an answer that is typed. */
   keys: "decimal" | "text";
+  /** Whether there is a recording of it read aloud to ask for. */
+  audio: boolean;
 };
 
 export type ExamSheet = { id: string; questions: ExamQuestion[]; answers: Record<string, ExamReply> };

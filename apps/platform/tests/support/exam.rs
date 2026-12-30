@@ -500,13 +500,72 @@ async fn a_question_of_the_exam_is_gone_over_with_the_tutor(pool: PgPool) {
     let (status, opening) = app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
     assert_eq!(status, StatusCode::OK, "{opening}");
     let told = opening["instructions"].as_str().unwrap();
-    // It ends after its second exercise, and does not go on until the clock.
-    assert!(told.contains("when the second is solved") && told.contains("call end_session"), "{told}");
+    // It ends after them, and does not go on until the clock.
+    assert!(told.contains("after the last") && told.contains("call end_session"), "{told}");
+    // The tutor's first words are about it, with it on the board.
+    assert_eq!(
+        opening["exam_review"],
+        json!({
+            "show": { "kind": "exercise", "lines": ["A P4 blue nucleo 0?"] },
+            "reads": null,
+            "answered": true,
+        })
+    );
     for part in
         ["A P4 blue nucleo 0?", "7; 8; 9", "They answered \"7\"", "\"8\": never say it", "Counts one less."]
     {
         assert!(told.contains(part), "{part}: {told}");
     }
+}
+
+/// Three questions a session, the ones not known among them, and the next
+/// session goes on with what is left.
+#[sqlx::test(migrations = false)]
+async fn what_was_not_known_is_gone_over_too_and_the_next_session_goes_on(pool: PgPool) {
+    let (app, child, ana) = exam_app(pool, ExamFor::Everyone).await;
+    let (_, exam) = begin(&app, &ana, &child).await;
+    // 6 and 17 are wrong, 2 and 10 not known; the weakest area is that of 2, 6 and 10.
+    fill(&app, &ana, &exam, &[6, 17], &[2, 10]).await;
+    let (_, result) = hand_in(&app, &ana, &exam).await;
+    assert_eq!(result["review"], 6);
+    let asked = |n: usize| json!({ "exam_question": { "exam": exam["id"], "question": n } });
+    let told = async |session: &Value| {
+        let token = agent_token(&app, session);
+        let (_, opening) = app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+        let told = opening["instructions"].as_str().unwrap().to_owned();
+        let numbers = told
+            .lines()
+            .filter_map(|line| line.strip_prefix("Question ")?.split_once(':')?.0.parse::<usize>().ok());
+        (numbers.collect::<Vec<_>>(), told.clone())
+    };
+    // Every session ends with the student having spoken so many times.
+    let after = async |turns: i32| {
+        sqlx::query(
+            "update sessions set status = 'ended', started_at = now() - interval '5 minutes',
+                    ended_at = now(), child_turns = $1",
+        )
+        .bind(turns)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+        let path = format!("/v1/children/{child}/exam");
+        app.call(Method::GET, &path, Some(&ana), None).await.1["finished"]["review"].clone()
+    };
+
+    let (status, session) = open(&app, &ana, &child, asked(6)).await;
+    assert_eq!(status, StatusCode::CREATED, "{session}");
+    let (questions, notes) = told(&session).await;
+    assert_eq!(questions, [6, 2, 17], "{notes}");
+    assert!(notes.contains("They said they did not know it."), "{notes}");
+    // Left as it began, all of it is still to do; two questions in, the third.
+    assert_eq!(after(1).await, 6);
+    assert_eq!(after(16).await, 17);
+
+    let (status, session) = open(&app, &ana, &child, asked(17)).await;
+    assert_eq!(status, StatusCode::CREATED, "{session}");
+    assert_eq!(told(&session).await.0, [17, 10]);
+    // With nothing left, it starts over.
+    assert_eq!(after(16).await, 6);
 }
 
 /// While only the diagnosis is free, that is the exam and the session that
@@ -533,4 +592,196 @@ async fn the_free_diagnosis_is_the_exam_and_one_session_about_it(pool: PgPool) {
     assert_eq!(refusal(open(&app, &ana, &child, asked(3)).await), "card_needed");
     let page = app.admin(Method::GET, &format!("/v1/children/{child}"), None).await.1;
     assert_eq!(page["free_diagnosis"], false);
+}
+
+/// The exam's app with mail settings, so a mail has its links, a level named
+/// apart in each language, and an inbox with nothing in it yet.
+async fn mailing_app(pool: PgPool) -> (App, String, String) {
+    let (mut app, child, ana) = exam_app(pool, ExamFor::Everyone).await;
+    Arc::make_mut(&mut app.state.config).mail = Some(aule_platform::config::Mail {
+        smtp_url: "smtp://localhost:1025".into(),
+        from: "Aule <admin@example.org>".into(),
+        public_url: "https://example.org/session".into(),
+    });
+    offer(&mut app, |path, doc| {
+        with_exam(path, doc);
+        if path == "t2/examen.json" {
+            doc["niveles"][3]["nombre"] = json!({ "es": "Logrado", "en": "Achieved" });
+        }
+    });
+    app.mail.sent.lock().unwrap().clear();
+    (app, child, ana)
+}
+
+async fn finished_events(app: &App) -> i64 {
+    app.count("select count(*) from outbox where type = 'exam.finished.v1'").await
+}
+
+/// Long enough after the sheets so far for the other form to be taken.
+async fn later(app: &App) {
+    sqlx::query("update exams set started_at = started_at - interval '22 days', finished_at = finished_at - interval '22 days'")
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn each_sheet_handed_in_is_mailed_to_each_guardian_once_in_their_language(pool: PgPool) {
+    let (app, child, ana) = mailing_app(pool).await;
+    // Alex reads English, and Sam takes no notices by email. Ana's phone takes pushes.
+    sqlx::raw_sql(
+        "insert into guardians (id, family_id, email, name, language)
+         select gen_random_uuid(), id, 'alex@example.org', 'Alex Smith', 'en' from families;
+         insert into guardians (id, family_id, email, name, notices_by_email)
+         select gen_random_uuid(), id, 'sam@example.org', 'Sam', false from families;",
+    )
+    .execute(&app.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        register(&app, "a-phone-token-of-twenty-characters", &ana, "android").await,
+        StatusCode::NO_CONTENT
+    );
+
+    // Nothing is told of a sheet still open.
+    let (_, exam) = begin(&app, &ana, &child).await;
+    fill(&app, &ana, &exam, &[6, 17], &[2, 10]).await;
+    assert_eq!(finished_events(&app).await, 0);
+    let (status, result) = hand_in(&app, &ana, &exam).await;
+    assert_eq!((status, &result["right"]), (StatusCode::OK, &json!(16)), "{result}");
+    // Handed in again, it is the same sheet: one event, of ids alone.
+    assert_eq!(hand_in(&app, &ana, &exam).await.1, result);
+    assert_eq!(events_follow_the_contracts(&app).await, ["exam.finished.v1"]);
+    let told: Value = sqlx::query_scalar("select data from outbox").fetch_one(&app.state.pool).await.unwrap();
+    assert_eq!(told, json!({ "exam_id": exam["id"], "child_id": child }));
+
+    app.deliver_events().await;
+    let spanish = mailed_to(&app, "ana@example.org");
+    assert_eq!(spanish.len(), 1, "{spanish:?}");
+    assert_eq!(spanish[0].0, "El diagnóstico de Mateo");
+    let text = "Hola, Ana:\n\n\
+        Mateo terminó el diagnóstico de matemática. Respondió bien 16 de 20 preguntas. Nivel: Logrado.\n\n\
+        Usamos los niveles de la ENLA, la prueba del Minedu. Es una estimación de Aule, no un resultado oficial.\n\n\
+        Ver el diagnóstico: https://example.org/session/\n\
+        Dejar de recibir avisos por correo: https://example.org/session/unsubscribe?token=";
+    assert!(spanish[0].1.starts_with(text), "{}", spanish[0].1);
+    let english = mailed_to(&app, "alex@example.org");
+    assert_eq!(english.len(), 1, "{english:?}");
+    assert_eq!(english[0].0, "Mateo's check-in");
+    let text = "Hi Alex,\n\n\
+        Mateo finished the math check-in. 16 of 20 questions right. Level: Achieved.\n\n\
+        We use the levels of ENLA, the test of Peru's Ministry of Education. This is Aule's estimate, not an official result.\n\n\
+        See the check-in: https://example.org/session/\n\
+        Unsubscribe from email notices: https://example.org/session/unsubscribe?token=";
+    assert!(english[0].1.starts_with(text), "{}", english[0].1);
+    // Those are the whole mails: nothing of what was asked or answered. And
+    // none went to who turned them off.
+    assert_eq!(app.mail.sent.lock().unwrap().len(), 2);
+    // It is a mail alone: no notice in the app, whose kinds are a session's, and no push.
+    assert_eq!(app.count("select count(*) from notices").await, 0);
+    assert!(app.phones.pushed.lock().unwrap().is_empty());
+
+    // The event delivered again, or the sheet handed in again, tells nobody twice.
+    sqlx::query("update outbox set delivered_at = null").execute(&app.state.pool).await.unwrap();
+    app.deliver_events().await;
+    assert_eq!(app.count("select count(*) from outbox where delivered_at is not null").await, 1);
+    hand_in(&app, &ana, &exam).await;
+    app.deliver_events().await;
+    assert_eq!(app.mail.sent.lock().unwrap().len(), 2);
+    assert_eq!(app.count("select count(*) from exams where told_at is not null").await, 1);
+
+    // The other form, once it may be taken, is a sheet of its own: it has its
+    // mail too, and neither sheet is told of twice.
+    later(&app).await;
+    let (status, second) = begin(&app, &ana, &child).await;
+    assert_eq!(status, StatusCode::CREATED, "{second}");
+    fill(&app, &ana, &second, &[], &[]).await;
+    hand_in(&app, &ana, &second).await;
+    assert_eq!(finished_events(&app).await, 2);
+    app.deliver_events().await;
+    let spanish = mailed_to(&app, "ana@example.org");
+    assert_eq!(spanish.len(), 2, "{spanish:?}");
+    assert!(spanish[1].1.contains("Respondió bien 20 de 20 preguntas."), "{}", spanish[1].1);
+    let english = mailed_to(&app, "alex@example.org");
+    assert_eq!(english.len(), 2, "{english:?}");
+    assert!(english[1].1.contains("20 of 20 questions right."), "{}", english[1].1);
+    sqlx::query("update outbox set delivered_at = null").execute(&app.state.pool).await.unwrap();
+    app.deliver_events().await;
+    for sheet in [&exam, &second] {
+        hand_in(&app, &ana, sheet).await;
+    }
+    app.deliver_events().await;
+    assert_eq!(app.mail.sent.lock().unwrap().len(), 4);
+    assert_eq!(app.count("select count(*) from exams where told_at is not null").await, 2);
+}
+
+/// A mail is a sheet's, not a child's: one whose first sheet was handed in
+/// before there was an event for it is told of the next.
+#[sqlx::test(migrations = false)]
+async fn a_sheet_is_mailed_though_the_one_before_it_never_was(pool: PgPool) {
+    let (app, child, ana) = mailing_app(pool).await;
+    let (_, first) = begin(&app, &ana, &child).await;
+    fill(&app, &ana, &first, &[6, 17], &[2, 10]).await;
+    hand_in(&app, &ana, &first).await;
+    sqlx::query("delete from outbox").execute(&app.state.pool).await.unwrap();
+    later(&app).await;
+    let (_, second) = begin(&app, &ana, &child).await;
+    fill(&app, &ana, &second, &[], &[]).await;
+    hand_in(&app, &ana, &second).await;
+    app.deliver_events().await;
+    let mails = mailed_to(&app, "ana@example.org");
+    assert_eq!(mails.len(), 1, "{mails:?}");
+    assert!(mails[0].1.contains("Respondió bien 20 de 20 preguntas."), "{}", mails[0].1);
+    // The first stays as it was, handed in again too.
+    hand_in(&app, &ana, &first).await;
+    app.deliver_events().await;
+    assert_eq!(app.mail.sent.lock().unwrap().len(), 1);
+    assert_eq!(app.count("select count(*) from exams where form = 'A' and told_at is null").await, 1);
+    assert_eq!(app.count("select count(*) from exams where form = 'B' and told_at is not null").await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_sheet_handed_in_before_or_gone_since_is_mailed_to_nobody(pool: PgPool) {
+    let (app, child, ana) = mailing_app(pool).await;
+    // Handed in before there was an event for it: handing it in again writes
+    // none, and nothing walks the sheets to tell of them.
+    let (_, exam) = begin(&app, &ana, &child).await;
+    fill(&app, &ana, &exam, &[], &[]).await;
+    hand_in(&app, &ana, &exam).await;
+    sqlx::query("delete from outbox").execute(&app.state.pool).await.unwrap();
+    assert_eq!(hand_in(&app, &ana, &exam).await.0, StatusCode::OK);
+    assert_eq!(finished_events(&app).await, 0);
+    app.deliver_events().await;
+    assert_eq!(app.count("select count(*) from exams where told_at is null").await, 1);
+
+    // What was learned of the child is forgotten before the worker tells of
+    // the sheet: the event goes with the sheet.
+    later(&app).await;
+    let (_, second) = begin(&app, &ana, &child).await;
+    fill(&app, &ana, &second, &[], &[]).await;
+    hand_in(&app, &ana, &second).await;
+    assert_eq!(finished_events(&app).await, 1);
+    let forget = Some(json!({ "forget": true }));
+    let (status, answer) =
+        app.call(Method::POST, &format!("/v1/children/{child}/rapport"), Some(&ana), forget).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+    assert_eq!((finished_events(&app).await, app.count("select count(*) from exams").await), (0, 0));
+
+    // The child is erased before the worker tells of the sheet. The event goes
+    // with the child, and one already on its way finds no sheet to tell of.
+    let (_, third) = begin(&app, &ana, &child).await;
+    fill(&app, &ana, &third, &[], &[]).await;
+    hand_in(&app, &ana, &third).await;
+    let (id, event_type, subject, data, time): OutboxRow =
+        sqlx::query_as("select id, type, subject, data, time from outbox")
+            .fetch_one(&app.state.pool)
+            .await
+            .unwrap();
+    let on_its_way = events::envelope(id, &event_type, subject.as_deref(), time, &data);
+    let erased = app.call(Method::DELETE, &format!("/v1/children/{child}"), Some(&ana), None).await;
+    assert_eq!(erased.0, StatusCode::NO_CONTENT, "{}", erased.1);
+    assert_eq!(finished_events(&app).await, 0);
+    app.deliver_events().await;
+    aule_platform::notices::on_event(&app.state, &on_its_way).await.unwrap();
+    assert!(app.mail.sent.lock().unwrap().is_empty());
 }

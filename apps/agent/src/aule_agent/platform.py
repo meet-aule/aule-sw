@@ -28,7 +28,7 @@ from .interview import Stage
 from .practice_help import Guidance
 from .replies import reply
 from .safety import FLAG_ACTIONS, FLAG_CATEGORIES, FLAG_GATES, TEAM_ONLY
-from .script import Line, Reply, reply_from
+from .script import Line, Reply, Reviewed, reply_from, reviewed_from
 from .tutor import OpenExercise, Persona, persona_from
 
 logger = logging.getLogger("aule.agent.platform")
@@ -175,6 +175,10 @@ class Platform:
         # Whether the platform says this is the student's session zero, which
         # opens with its own greeting (``greetings.SESSION_ZERO_GREETINGS``).
         self.session_zero = False
+        # Whether the session goes over questions of the student's exam, and
+        # the one it opens on.
+        self.goes_over_exam = False
+        self.reviewed: Reviewed | None = None
         # For the physical-safety gate only: the student's age, from their
         # year of birth, and their school grade. Never logged; the gate decides
         # which of them it passes on.
@@ -326,6 +330,8 @@ class Platform:
         if type(number) is int and number >= 0:
             self.session_number = number
         self.session_zero = answer.get("session_zero") is True
+        self.goes_over_exam = isinstance(answer.get("exam_review"), dict)
+        self.reviewed = reviewed_from(answer.get("exam_review"))
         age = answer.get("student_age")
         if type(age) is int:
             self.student_age = age

@@ -1,7 +1,7 @@
 // The diagnosis as an exam on the screen: the platform's sheet and result as the page draws them.
 // Every call is the signed-in guardian's own. What is not a sheet or a result is no answer.
 
-import { PlatformError, platform } from "./session.ts";
+import { PlatformError, platform, platformFile } from "./session.ts";
 import type { Settings } from "./config.ts";
 import type { Visual } from "../web/src/board-types.ts";
 import {
@@ -11,6 +11,7 @@ import {
 
 const MAX_TYPED_CHARS = 20;
 const MAX_QUESTIONS = 100;
+export const RECORDING_TYPE = "audio/mpeg";
 
 type Fields = Record<string, unknown>;
 const record = (value: unknown): value is Fields => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -50,6 +51,7 @@ function questionOf(value: unknown): ExamQuestion | null {
     options: options as string[],
     unit: typeof value.unit === "string" ? value.unit : "",
     keys: value.keys === "decimal" ? "decimal" : "text",
+    audio: value.audio === true,
   };
 }
 
@@ -122,6 +124,13 @@ export async function answerExam(settings: Settings, token: string, exam: string
   const body = count(shown) ? { ...reply, shown_ms: shown } : reply;
   await platform(settings, `/v1/exams/${encodeURIComponent(exam)}/answers/${question}`, body, token, "PUT");
   return { kept: question };
+}
+
+/** A question read aloud, where the platform has it recorded: the sound as it keeps it. */
+export async function examRecording(settings: Settings, token: string, exam: string, question: number): Promise<Buffer> {
+  const { type, bytes } = await platformFile(settings, `/v1/exams/${encodeURIComponent(exam)}/questions/${question}/audio`, token);
+  if (type !== RECORDING_TYPE) throw new PlatformError("the platform sent no recording");
+  return bytes;
 }
 
 export async function finishExam(settings: Settings, token: string, exam: string): Promise<ExamResult> {

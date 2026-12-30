@@ -36,6 +36,9 @@ let freeDiagnosis: boolean | undefined;
 // How the platform says Liam's exam stands, what its routes for it answer, and what they were sent.
 let examStanding: unknown;
 let examAnswer: { status: number; value: unknown } = { status: 200, value: {} };
+// The type its recording of a question is sent with. The bytes are invented, no recording.
+let recordingType = "audio/mpeg";
+const RECORDING = Buffer.from([0xff, 0xfb, 0x90, 0x00, 1, 2, 3, 4]);
 // Whether the platform has methods a student's school may teach with (AUL-19), and what it sends of them.
 let keepsMethods = false;
 const METHODS = [
@@ -126,6 +129,10 @@ const platform = createServer(async (request, response) => {
       ...(freeDiagnosis === undefined ? {} : { free_diagnosis: freeDiagnosis }),
       ...(examStanding === undefined ? {} : { exam: examStanding }),
     });
+  }
+  if (path.startsWith(`/v1/exams/${EXAM}/questions/`) && examAnswer.status === 200) {
+    response.writeHead(200, { "Content-Type": recordingType });
+    return response.end(RECORDING);
   }
   if (path === `/v1/children/${LIAM}/exam` || path.startsWith(`/v1/exams/${EXAM}/`)) return answer(examAnswer.status, examAnswer.value);
   if (path === `/v1/children/${LIAM}` && method === "PUT") return answer(200, liam());
@@ -380,14 +387,14 @@ test("how a student's exam stands reaches the page as the platform says it, and 
 });
 
 test("an exam's sheet reaches the page with its questions and what was answered, and nothing else the platform sent", async () => {
-  const question = { n: 1, text: "¿Cuánto es 3 + 4?", figure: null, options: ["7", "8", "9"], unit: null, keys: null, audio: false, answer: MARK };
+  const question = { n: 1, text: "¿Cuánto es 3 + 4?", figure: null, options: ["7", "8", "9"], unit: null, keys: null, audio: true, answer: MARK };
   const typed = { n: 2, text: "¿Cuánto mide?", figure: { kind: "number_line", min: 0, max: 5 }, options: [], unit: "cm", keys: "decimal" };
   const sheet = { id: EXAM, grade: "P4", form: 1, total: 2, status: "in_progress", questions: [question, typed], answers: { 1: { choice: 0 }, 2: {} } };
   const shown = {
     id: EXAM,
     questions: [
-      { n: 1, text: "¿Cuánto es 3 + 4?", figure: null, options: ["7", "8", "9"], unit: "", keys: "text" },
-      { n: 2, text: "¿Cuánto mide?", figure: typed.figure, options: [], unit: "cm", keys: "decimal" },
+      { n: 1, text: "¿Cuánto es 3 + 4?", figure: null, options: ["7", "8", "9"], unit: "", keys: "text", audio: true },
+      { n: 2, text: "¿Cuánto mide?", figure: typed.figure, options: [], unit: "cm", keys: "decimal", audio: false },
     ],
     answers: { 1: { choice: 0 }, 2: {} },
   };
@@ -433,6 +440,28 @@ test("an answer is an option, a short text or neither, and each refusal has its 
     const refused = await reply({ typed: "siete" });
     assert.deepEqual([refused.status, (await refused.json()).error], [shown, word]);
   }
+});
+
+test("a question's recording reaches the page as the platform keeps it, asked for as the guardian", async () => {
+  examAnswer = { status: 200, value: {} };
+  const hear = (more: Record<string, unknown> = {}) => post("student/exam/audio", { student_id: LIAM, exam_id: EXAM, question: 3, ...more });
+  const heard = await hear();
+  assert.deepEqual([heard.status, heard.headers.get("content-type"), heard.headers.get("cache-control")], [200, "audio/mpeg", "no-store"]);
+  assert.deepEqual(Buffer.from(await heard.arrayBuffer()), RECORDING);
+  assert.deepEqual(seen.at(-1), { method: "GET", path: `/v1/exams/${EXAM}/questions/3/audio`, auth: `Bearer ${TOKEN}`, body: null });
+  seen.length = 0;
+  for (const wrong of [{ question: 0 }, { question: "3" }, { question: 101 }, { exam_id: "../me" }]) assert.equal((await hear(wrong)).status, 400);
+  assert.equal(seen.length, 0, "nothing that is not a question of a sheet is asked for");
+  assert.equal((await fetch(`${base}/api/student/exam/audio`, { headers: { Cookie: COOKIE } })).status, 405);
+  assert.equal((await post("student/exam/audio", { student_id: LIAM, exam_id: EXAM, question: 3 }, null)).status, 401);
+  // What is not a recording is not passed on, and a question that has none is a plain 404.
+  recordingType = "application/json";
+  const other = await hear();
+  recordingType = "audio/mpeg";
+  assert.deepEqual([other.status, (await other.json()).error], [502, "platform"]);
+  examAnswer = { status: 404, value: { error: { message: "the platform's own words" } } };
+  const none = await hear();
+  assert.deepEqual([none.status, await none.json()], [404, { error: "not_found" }]);
 });
 
 test("what an exam says is read with its level's place, its areas and the question to go over", async () => {

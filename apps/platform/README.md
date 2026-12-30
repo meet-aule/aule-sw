@@ -81,7 +81,7 @@ with no card, and nothing else.
   still to be had. One the student declined was had, and erasing what was
   learned gives no other. Where the diagnosis is
   [an exam on the screen](#the-diagnosis-as-an-exam-on-the-screen), it is the
-  exam and one session that goes over a question of it.
+  exam and one session that goes over what was not right in it.
 - A free diagnosis is only that. An objective or another language sent with it
   is ignored, a conversation asked for again waits for a plan, and a session
   that turns out not to be the meeting is refused. Anything more returns
@@ -643,6 +643,17 @@ grade and form ([`engine/first/exam.rs`](src/engine/first/exam.rs)).
   opens a session on one question of a sheet handed in. The tutor is told the
   question, what was answered, the key and the usual mistake behind it.
 - **Again.** The other form, 21 days after the first was handed in.
+- **Telling the family.** Handing a sheet in writes `exam.finished.v1` with it,
+  ids alone. From it the worker mails each guardian who takes notices by email,
+  in their language ([`notices/exam.rs`](src/notices/exam.rs)): how many were
+  right, the level by the package's name for it, that it is Aule's estimate and
+  not an official result, and a button to the family's home, where the result
+  is. Nothing of what was asked or answered. A sheet is told of once, however
+  often it is handed in or its event delivered: `exams.told_at` is set before
+  the mail goes, and a mail that could not be sent is not sent again. That
+  column comes from [schema sync](#changing-the-schema). It is a mail alone: no
+  notice in the app and no push, whose kinds and words are a session's. A sheet
+  handed in before the event existed has none, and nothing looks for those.
 
 ### Remembering between lessons
 
@@ -1057,6 +1068,7 @@ Events are written to an outbox in the same transaction as the change they descr
 | `session.ended.v1` | A child's session on a device ended |
 | `safety.flagged.v1` | A safety gate stopped a turn in a child's session |
 | `session.reviewed.v1` | The supervisor finished reviewing a child's session |
+| `exam.finished.v1` | A child handed in the diagnosis taken as [an exam on the screen](#the-diagnosis-as-an-exam-on-the-screen) |
 
 The platform consumes its own events to write notices: a summary after each reviewed session, and a short, fixed-text note when a gate that listens to the child answered with support or asked for an adult: one per session for each of the two, so a risky activity and a child who may need their guardian are both told, however many flags there were of each. A flag with the category `harm_disclosure` (a child telling that someone hits, hurts, threatens or frightens them) leaves no note, whatever the gate did, because the guardian may be that person; it is kept in `session_flags` and published like any other, for the team. A flag with `sexual/minors` (possible sexual content involving a minor) or `sexual_image` (sexual content in an image the child showed) leaves no note either, because the adult may be the one who made or asked for it, decided by the owner on 2026-12-04. A sexual image alone is set aside with `redirect`, which leaves no note anyway; `sexual_image` is what keeps the family from being told when the same image also scores self-harm, and then only the team is mailed, of both. That rule is `UNTOLD` in [`notices.rs`](src/notices.rs), first decided on the owner's behalf on 2026-11-30, and that list is where it changes. A new notice is also emailed and announced with a push.
 

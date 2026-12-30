@@ -53,7 +53,7 @@ import {
   statisticsFrom,
   startSession,
 } from "./students.ts";
-import { answerExam, finishExam, questionFrom, readExam, replyFrom, startExam } from "./exam.ts";
+import { RECORDING_TYPE, answerExam, examRecording, finishExam, questionFrom, readExam, replyFrom, startExam } from "./exam.ts";
 import {
   appleName,
   authorizeUrl,
@@ -745,11 +745,16 @@ export function createPlayground(
       if (path === "/api/student/sessions") return json(response, 200, await latestSessions(settings, token, id));
       if (path === "/api/student/exam") return json(response, 200, await readExam(settings, token, id));
       if (path === "/api/student/exam/start") return json(response, 200, await startExam(settings, token, id));
-      if (path === "/api/student/exam/answer" || path === "/api/student/exam/finish") {
+      if (path === "/api/student/exam/answer" || path === "/api/student/exam/finish" || path === "/api/student/exam/audio") {
         const exam = body.exam_id;
         if (typeof exam !== "string" || !ID.test(exam)) return json(response, 400, { error: "bad_request" });
         if (path === "/api/student/exam/finish") return json(response, 200, await finishExam(settings, token, exam));
         const question = questionFrom(body.question);
+        // A question read aloud: the platform's recording, for the sheet's own guardian and no one else.
+        if (path === "/api/student/exam/audio") {
+          if (question === null) return json(response, 400, { error: "bad_request" });
+          return send(response, 200, RECORDING_TYPE, await examRecording(settings, token, exam, question));
+        }
         const reply = replyFrom(body.reply);
         if (question === null || !reply) return json(response, 400, { error: "bad_request" });
         return json(response, 200, await answerExam(settings, token, exam, question, reply, body.shown_ms));
@@ -1193,6 +1198,7 @@ export function createPlayground(
         path === "/api/student/exam/start" ||
         path === "/api/student/exam/answer" ||
         path === "/api/student/exam/finish" ||
+        path === "/api/student/exam/audio" ||
         path === "/api/student/forget" ||
         path === "/api/student/remove" ||
         path === "/api/student/rapport" ||

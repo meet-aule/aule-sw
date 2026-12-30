@@ -1388,8 +1388,10 @@ VERDICTS = {
     # of the sheet in it; no other line changed.
     # Seven bilingual practice lines added for pauses, clarification, the
     # example and an idle check-in. All 36 prior lines and care sets are unchanged.
+    # Changed on purpose: two lines said when the talk button was held and no
+    # word was made out ("not_heard", "not_heard_again"); no other line changed.
     "replies": (
-        "e0a16aa21812747536324713f0395ae13ae33008c9c853d19eedbe46d231d53f",
+        "93335aaf48afe06cd6e7e8da1cd96fab41f9023ed7e27c9981331c407b376202",
         lambda: [
             replies.REPLIES,
             replies.ADULT_HELP_SEQUENCE,

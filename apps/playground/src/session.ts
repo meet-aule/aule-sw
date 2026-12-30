@@ -29,7 +29,7 @@ export class PlatformError extends Error {
 
 // `token` is a signed-in guardian's; without one the call is the team's own.
 // `more`: a header of the playground's own for the platform, beside those every call carries.
-export async function platform(
+async function answered(
   settings: Settings,
   path: string,
   body?: unknown,
@@ -37,7 +37,7 @@ export async function platform(
   method?: "DELETE" | "PUT",
   more: Record<string, string> = {},
   timeoutMs = 10_000,
-): Promise<unknown> {
+): Promise<Response> {
   const response = await fetch(`${settings.platform!.url}${path}`, {
     method: method ?? (body === undefined ? "GET" : "POST"),
     headers: {
@@ -50,8 +50,8 @@ export async function platform(
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(timeoutMs),
   });
-  const answer = (await response.json().catch(() => ({}))) as { error?: { code?: unknown; message?: string } };
   if (!response.ok) {
+    const answer = (await response.json().catch(() => ({}))) as { error?: { code?: unknown; message?: string } };
     const wait = response.headers.get("retry-after");
     throw new PlatformError(
       answer.error?.message ?? `the platform answered ${response.status}`,
@@ -60,7 +60,18 @@ export async function platform(
       wait !== null && /^\d{1,5}$/.test(wait) ? Number(wait) : null,
     );
   }
-  return answer;
+  return response;
+}
+
+/** What the platform answers a call with, as JSON. */
+export async function platform(...call: Parameters<typeof answered>): Promise<unknown> {
+  return (await answered(...call)).json().catch(() => ({}));
+}
+
+/** A file the platform keeps, asked for as a signed-in guardian: its type and its bytes. */
+export async function platformFile(settings: Settings, path: string, token: string): Promise<{ type: string; bytes: Buffer }> {
+  const response = await answered(settings, path, undefined, token);
+  return { type: response.headers.get("content-type") ?? "", bytes: Buffer.from(await response.arrayBuffer()) };
 }
 
 /** The public id of each provider people can sign in with; null where it is not set up. */
