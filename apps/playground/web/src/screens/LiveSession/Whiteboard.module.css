@@ -5,10 +5,11 @@
    or a tablet on its side, two columns: on the left the whiteboard, a flat frame around a
    white surface with a tab hanging from its bottom edge, and under it one wide bar to talk;
    on the right Aule's card (the session's title and the clock, Aule's face, the tutor's state
-   in a speech bubble) over the conversation, whose card ends with the box to type in, on the bar's
-   row and as tall as the bar. On a phone held upright, one column: Aule's card as a strip,
-   with its latest line beside its face, the board at the screen's width, the conversation
-   with the box to type in, and the bar to talk at the bottom.
+   in a speech bubble, or in a badge while the conversation goes on, D83) over the conversation,
+   whose card ends with the box to type in, on the bar's row and as tall as the bar. On a phone
+   held upright, one column: Aule's card as a strip, with its latest line whole beside its face,
+   the board at the screen's width, the conversation with the box to type in, and the bar to talk
+   at the bottom.
    The session is the screen's height. Aule's card and the bar to talk stay where they are;
    the conversation scrolls in its own box. What the board holds (a drawing, an exercise's
    card under it) scrolls as one page inside the frame when it is taller than the frame, so a
@@ -184,13 +185,13 @@ html[data-screen="session"] body {
   background: rgb(255 255 255 / 0.8);
 }
 
-/* Its words: a panel under the (i), over what is there (the scene on two columns, the board under
-   the strip), as wide as the card less 12 px a side. It is outside the card, which cuts what it
-   holds at its edge, and card-info.ts gives it the card's place and width: the padding here keeps
-   the words off the card's sides and 9 px under the (i), and takes no press, so one beside the
-   words is a press outside them. Flat, as the card is (D58): a surface, a line, and an arrow at
-   the (i). It comes in 120 ms where the browser can start a transition from nothing, and at once
-   elsewhere. */
+/* Its words: a panel under the (i) on two columns, over the scene, and under the strip the card
+   is on one, over the board (D83), as wide as the card less 12 px a side. It is outside the card,
+   which cuts what it holds at its edge, and card-info.ts gives it its place and the card's width:
+   the padding here keeps the words off the card's sides and 9 px under the (i) or the strip, and
+   takes no press, so one beside the words is a press outside them. Flat, as the card is (D58): a
+   surface, a line, and an arrow towards the (i). It comes in 120 ms where the browser can start
+   a transition from nothing, and at once elsewhere. */
 .card-info-panel {
   position: fixed;
   z-index: 5;
@@ -200,15 +201,16 @@ html[data-screen="session"] body {
   transition: opacity 120ms ease-out;
 }
 
-/* A mouse goes from the (i) down to its words without leaving them: the 9 px between are the panel's. */
+/* A mouse goes from the (i) down to its words without leaving them: what is between the two is
+   the panel's, the 9 px and, under the strip, what the strip has under the (i) (card-info.ts). */
 @media (hover: hover) {
   .card-info-panel::after {
     content: "";
     position: absolute;
-    top: 0;
+    top: calc(-1 * var(--reach, 0px));
     left: 12px;
     right: 12px;
-    height: 10px;
+    height: calc(var(--reach, 0px) + 10px);
     pointer-events: auto;
   }
 }
@@ -428,6 +430,33 @@ html[data-screen="session"] body {
   .tile-state:is([data-cue="ready_to_read"], [data-cue="your_turn"]) {
     transition-duration: 0s;
   }
+}
+
+/* The three states of the conversation, that Aule listens, thinks or talks, are a badge with their
+   icon and no words to see (D83): a white round under Aule's face, as tall as the bubble's row,
+   and no tail. The words are still the element's, for a screen reader: they start past the
+   badge's edge, which cuts them, and are in no way hidden from it. Every other state keeps its
+   words: it tells the student something to do or to wait for. */
+.tile-state:is([data-cue="listening"], [data-cue="thinking"], [data-cue="speaking"]) {
+  box-sizing: border-box;
+  justify-content: flex-start;
+  gap: 36px;
+  overflow: hidden;
+  width: 36px;
+  height: 36px;
+  margin-block: -1px;
+  padding: 0 0 0 8.5px;
+  border-radius: 50%;
+  white-space: nowrap;
+}
+
+.tile-state:is([data-cue="listening"], [data-cue="thinking"], [data-cue="speaking"])::before {
+  width: 19px;
+  height: 19px;
+}
+
+.tile-state:is([data-cue="listening"], [data-cue="thinking"], [data-cue="speaking"])::after {
+  display: none;
 }
 
 /* Aule's latest line shows on one column only (below). */
@@ -1758,18 +1787,23 @@ html[data-screen="session"] body {
 
 /* ---- Aule's card where room is short: one column, and a phone on its side ----------- */
 
-/* A strip: Aule's face on the left, the bubble beside it with the clock at the row's end, and
-   under the bubble the title, or Aule's latest line once it has said one. From 901 px wide it
-   is for a screen up to 500 px tall: a laptop's short window keeps the sketch's card, and
-   the conversation under it still has 250 px. */
+/* A strip (D83), on the card's own surface and line: Aule's face in a tile on the left, with the
+   conversation's state as a badge on its corner; beside it what Aule says, the strip's main thing,
+   whole up to three lines (the title in its place until Aule has said one); and at the right the
+   clock over the (i), both quiet. The strip is as tall as the tile whatever the line and the
+   state are, so nothing under it moves as they change: a state written in words has the first
+   row, and the line the middle of what the tile's height leaves, which is all of it otherwise.
+   From 901 px wide it is for a screen up to 500 px tall: a laptop's short window keeps the
+   sketch's card, and the conversation under it still has 250 px. */
 @media (max-width: 900px), (max-height: 500px) {
   .avatar-card {
+    --face: 64px;
     grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto 1fr;
     align-items: center;
     justify-items: start;
-    gap: 4px 10px;
-    padding: 8px 12px;
-    background: #e9f8ff;
+    gap: 0 10px;
+    padding: 8px 10px 8px 8px;
   }
 
   .tutor {
@@ -1781,15 +1815,14 @@ html[data-screen="session"] body {
   .orb {
     grid-row: 1 / 3;
     grid-column: 1;
+    place-self: center;
   }
 
   .tutor-landscape {
     position: static;
-    place-self: center;
-    width: 64px;
-    height: 64px;
-    margin: -4px;
-    border-radius: 14px;
+    width: var(--face);
+    height: var(--face);
+    border-radius: 12px;
   }
 
   .tutor-sun,
@@ -1798,68 +1831,145 @@ html[data-screen="session"] body {
   }
 
   .mascot {
-    width: 56px;
-    height: 56px;
+    width: calc(var(--face) - 8px);
+    height: calc(var(--face) - 8px);
     margin: 0;
   }
 
   .tutor .orb {
     width: 44px;
     height: 44px;
-    margin: 6px;
+    margin: calc((var(--face) - 44px) / 2);
   }
 
+  /* A state written in words that lasts (Aule is on its way, is getting ready, lost the
+     connection or left) is plain words in the icon's green over the line, with no bubble and no
+     tail: the line under it has a row less meanwhile. */
   .tile-state {
     grid-row: 1;
     grid-column: 2;
-    min-height: 28px;
     gap: 5px;
-    padding: 4px 9px;
-    font-size: var(--text-small);
+    margin-bottom: 2px;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    color: #147461;
+    font: 600 var(--text-small)/1.3 var(--sans);
   }
 
   .tile-state::after {
-    left: auto;
-    right: calc(100% - 3px);
-    bottom: calc(50% - 6px);
-    border: 6px solid transparent;
-    border-left: 0;
-    border-right-color: #fff;
+    display: none;
   }
 
+  /* The badge is on the tile's lower corner, a little over its edge, ringed in the strip's surface. */
+  .tile-state:is([data-cue="listening"], [data-cue="thinking"], [data-cue="speaking"]) {
+    grid-row: 1 / 3;
+    grid-column: 1;
+    place-self: end;
+    z-index: 1;
+    gap: 26px;
+    width: 26px;
+    height: 26px;
+    margin: 0 -7px -5px 0;
+    padding: 0 0 0 4px;
+    border: 2px solid var(--surface);
+    border-radius: 50%;
+    background: #fff;
+  }
+
+  .tile-state:is([data-cue="listening"], [data-cue="thinking"], [data-cue="speaking"])::before {
+    width: 14px;
+    height: 14px;
+  }
+
+  /* A hint that is there for a moment (it is the student's turn, they can write, the session
+     started, Aule is back) is the badge with its words in the icon's place: a bubble from the
+     tile's lower corner, over the face, that takes no room from the title or the line and leaves
+     them where they are when it goes. «Tu turno», the one of every turn, ends where the line starts,
+     in either language. */
+  .avatar-card:is(:not([data-brief]), [data-said]) .tile-state:is([data-cue="your_turn"], [data-cue="ready_to_read"], [data-cue="started"], [data-cue="teacher_back"]) {
+    grid-row: 1 / 3;
+    grid-column: 1 / 3;
+    place-self: end start;
+    z-index: 1;
+    box-sizing: border-box;
+    height: 26px;
+    margin: 0 0 -5px -7px;
+    padding: 0 6px;
+    border: 2px solid var(--surface);
+    border-radius: 13px;
+    background: #fff;
+    color: #163a42;
+    font-weight: 650;
+    white-space: nowrap;
+  }
+
+  .avatar-card:is(:not([data-brief]), [data-said]) .tile-state:is([data-cue="your_turn"], [data-cue="ready_to_read"], [data-cue="started"], [data-cue="teacher_back"])::before {
+    display: none;
+  }
+
+  /* With no title and no line of Aule's yet (a session that is no first run, until Aule says
+     one) the state written in words is all the strip says, whichever it is: the plain words. */
+  .avatar-card[data-brief]:not([data-said]) .tile-state:not(:is([data-cue="listening"], [data-cue="thinking"], [data-cue="speaking"])) {
+    grid-row: 1 / 3;
+    align-self: center;
+    margin-bottom: 0;
+  }
+
+  /* The clock over the (i), the two in the middle of the strip's height. Alone, the clock is in
+     the middle. */
   .avatar-card > .clock {
-    grid-row: 1;
+    grid-row: 1 / 3;
     grid-column: 3;
-    padding-inline: 0;
+    align-self: center;
+    padding: 0;
     background: none;
+    color: var(--muted);
+    font: 500 var(--text-small)/1.3 var(--sans);
   }
 
-  /* The (i) is just before the clock, in the clock's colour, and its panel 8 px from the card's
-     sides. Under a finger it is 44 px: what it has more than it shows reaches down, where the
-     strip has the room. */
-  .avatar-card[data-info] {
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
+  .avatar-card[data-info]:not([data-teacher]) > .clock {
+    margin-bottom: 26px;
   }
 
+  /* The (i): 24 px under the clock, quiet until a pointer is on it or its words show. Under a
+     finger it is 44 px, with no more to see, inside the strip. Its panel hangs under the strip
+     (card-info.ts), 8 px from the strip's sides. */
   .avatar-card > .card-info {
-    grid-row: 1;
+    grid-row: 1 / 3;
     grid-column: 3;
-    margin: -4px -9px;
-    color: #29465b;
+    place-self: center end;
+    width: 24px;
+    height: 24px;
+    margin: calc(1.3 * var(--text-small) + 2px) -3px 0 0;
+    color: var(--muted);
+  }
+
+  .avatar-card > .card-info:hover,
+  .avatar-card > .card-info[aria-expanded="true"] {
+    color: var(--ink);
+  }
+
+  .avatar-card > .card-info svg {
+    width: 18px;
+    height: 18px;
+    stroke-width: 2;
   }
 
   .avatar-card > .card-info::after {
     content: "";
     position: absolute;
-    inset: -6px -9px -12px;
-  }
-
-  .avatar-card[data-info] > .clock {
-    grid-column: 4;
+    inset: -10px -6px -10px -14px;
   }
 
   .card-info-panel {
     padding-inline: 8px;
+  }
+
+  /* The (i) is near the strip's end: the arrow stays on the panel's straight edge, short of its
+     round corner, a few px from the (i)'s middle. */
+  .card-info-panel::before {
+    left: clamp(23px, calc(var(--at, 23px) - 6px), calc(100% - 32px));
   }
 
   .card-info-panel::after {
@@ -1867,32 +1977,36 @@ html[data-screen="session"] body {
     right: 8px;
   }
 
-  .avatar-card[data-brief]:not([data-said]) > .clock,
-  .avatar-card[data-brief]:not([data-said]) > .card-info,
-  .avatar-card[data-brief]:not([data-said]) .tile-state {
-    grid-row: 1 / 3;
-    align-self: center;
-  }
-
+  /* A session that is no first run has no title to show. */
   .avatar-card[data-brief] > .session-title {
     position: absolute;
   }
 
+  /* What Aule says, and the title until then. */
   .avatar-card > .session-title,
   .avatar-card > .tutor-line {
     grid-row: 2;
-    grid-column: 2 / -1;
+    grid-column: 2;
     margin: 0;
     color: var(--ink);
-    font: 500 15px/1.35 var(--sans);
+    font: 500 var(--text-body)/1.35 var(--sans);
   }
 
-  /* Two lines of Aule's latest line: the whole of it is in the conversation. */
+  /* Aule's latest line: two lines under a state written in words, and whole up to three while
+     the conversation goes on, when the state is the badge or a hint over the face. The whole of
+     a longer one is in the conversation. */
   .avatar-card[data-said] .tutor-line {
     display: -webkit-box;
     overflow: hidden;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
+  }
+
+  /* Three lines are 0.8 px more than the tile: the line takes them from its own margin, and the
+     strip is no taller. */
+  .avatar-card[data-said] .tutor:is([data-state="listening"], [data-state="thinking"], [data-state="speaking"]) + .tutor-line {
+    -webkit-line-clamp: 3;
+    margin-block: calc((var(--face) - 3 * 1.35 * var(--text-body)) / 2);
   }
 
   /* Out of sight only: the title is where the keyboard's place goes, and what the screen is named by. */
@@ -1912,8 +2026,28 @@ html[data-screen="session"] body {
     text-align: left;
   }
 
-  .tutor-line + .session-intro:not(:empty) {
-    margin-top: 0;
+  .avatar-card .session-intro:not(:empty),
+  .avatar-card #retry-session {
+    margin-top: 6px;
+  }
+}
+
+/* Where the screen is short (a phone up to 620 px tall held upright, any screen up to 500 px
+   tall) the tile is 56 px and Aule's line has a row less: two lines, one under a state written
+   in words. The strip is as tall as it was before it showed the whole line, and the board loses
+   nothing. */
+@media (max-width: 559px) and (max-height: 620px), (max-height: 500px) {
+  .avatar-card {
+    --face: 56px;
+  }
+
+  .avatar-card[data-said] .tutor-line {
+    -webkit-line-clamp: 1;
+  }
+
+  .avatar-card[data-said] .tutor:is([data-state="listening"], [data-state="thinking"], [data-state="speaking"]) + .tutor-line {
+    -webkit-line-clamp: 2;
+    margin-block: 0;
   }
 }
 
@@ -2060,10 +2194,6 @@ html[data-screen="session"] body {
 
   .avatar-card {
     padding-block: 6px;
-  }
-
-  .avatar-card[data-said] .tutor-line {
-    -webkit-line-clamp: 1;
   }
 }
 

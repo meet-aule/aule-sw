@@ -717,9 +717,10 @@ test("the session's screen is drawn flat, in the page's own colours: no gradient
     "0 1px 2px rgb(0 0 0 / 0.06)",
     "0 0 0 1px var(--ink)",
   ]);
-  // The board, the sky and ink of the tutor's card, and «Enviar» under a pointer.
+  // The board, the ink of the tutor's card, and «Enviar» under a pointer. The strip the card is on one
+  // column had a sky of its own, and is on the card's surface now (D83).
   const raw = [...new Set(sheet.match(/#[0-9a-f]{3,8}\b/gi))].sort();
-  assert.deepEqual(raw, ["#147461", "#163a42", "#29465b", "#33312d", "#b7b0a0", "#cfc8b8", "#e9f8ff", "#fff"]);
+  assert.deepEqual(raw, ["#147461", "#163a42", "#29465b", "#33312d", "#b7b0a0", "#cfc8b8", "#fff"]);
   assert.deepEqual([...sheet.matchAll(/var\(--danger\)/g)].length, 1);
   assert.match(sheet, /\.session-notice \.message:not\(\[data-tone="info"\]\) \{\s*border-left: 3px solid var\(--danger\);/);
 });
@@ -1278,6 +1279,49 @@ test("the card's (i) and its panel are drawn flat, in the card's own colours and
   assert.match(coarse, /\.avatar-card > \.card-info::after \{\s*content: "";\s*position: absolute;\s*inset: -9px;/);
   // With a docent in, the card is theirs: the panel waits with the (i).
   assert.match(look(".avatar-card[data-teacher] + .card-info-panel"), /display: none;/);
+});
+
+test("the conversation's three states are a badge whose words are still there, and on one column the strip shows Aule's line whole (D83)", async () => {
+  // Styles checked as data; what they come to on the screen is measured in test/browser/session-layout.spec.ts.
+  const sheet = (await readFile(new URL("screens/LiveSession/Whiteboard.module.css", src), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "");
+  const look = (text: string, selector: string) => rules(text).filter(([found]) => found === selector).map(([, body]) => body).join("\n");
+  const CONVERSATION = '.tile-state:is([data-cue="listening"], [data-cue="thinking"], [data-cue="speaking"])';
+  // A round of 36 px with the icon alone. The words are cut by its edge, not taken from a screen reader:
+  // nothing hides the element, and no type is set to nothing.
+  const badge = look(sheet, CONVERSATION);
+  assert.match(badge, /overflow: hidden;\s*width: 36px;\s*height: 36px;/);
+  assert.match(badge, /border-radius: 50%;\s*white-space: nowrap;/);
+  assert.doesNotMatch(badge, /display: none|visibility|font-size|clip|opacity/);
+  assert.match(look(sheet, `${CONVERSATION}::before`), /width: 19px;\s*height: 19px;/);
+  assert.match(look(sheet, `${CONVERSATION}::after`), /display: none;/);
+  // No other state's words are cut: each keeps them in sight.
+  assert.deepEqual(rules(sheet).filter(([found, body]) => found.includes(".tile-state") && /overflow: hidden/.test(body)).map(([found]) => found), [CONVERSATION]);
+  // On one column the card is a strip on its own surface and line: the sheet gives it no ground of its own.
+  const strip = blocks(sheet, "@media (max-width: 900px), (max-height: 500px)").join("\n");
+  assert.match(look(strip, ".avatar-card"), /grid-template-columns: auto minmax\(0, 1fr\) auto;\s*grid-template-rows: auto 1fr;/);
+  assert.doesNotMatch(look(strip, ".avatar-card"), /background|border/);
+  // The badge is 26 px on the tile's corner, ringed in the strip's surface.
+  assert.match(look(strip, CONVERSATION), /place-self: end;[\s\S]*width: 26px;\s*height: 26px;[\s\S]*border: 2px solid var\(--surface\);/);
+  // A state written in words that lasts is plain words over the line, on no ground of its own; one
+  // of a moment is a bubble from the tile's corner, while the card has a title or a line beside it.
+  assert.match(look(strip, ".tile-state"), /grid-row: 1;\s*grid-column: 2;[\s\S]*background: none;\s*color: #147461;/);
+  const HINT = '.avatar-card:is(:not([data-brief]), [data-said]) .tile-state:is([data-cue="your_turn"], [data-cue="ready_to_read"], [data-cue="started"], [data-cue="teacher_back"])';
+  assert.match(look(strip, HINT), /place-self: end start;[\s\S]*border: 2px solid var\(--surface\);[\s\S]*white-space: nowrap;/);
+  // Aule's line is the strip's main thing: the body's size, and whole up to three lines while the
+  // conversation goes on. No rule for a phone cuts it to one any more, but where the screen is short.
+  assert.match(look(strip, ".avatar-card > .session-title,\n  .avatar-card > .tutor-line"), /color: var\(--ink\);\s*font: 500 var\(--text-body\)\/1\.35 var\(--sans\);/);
+  const TALKING = '.avatar-card[data-said] .tutor:is([data-state="listening"], [data-state="thinking"], [data-state="speaking"]) + .tutor-line';
+  assert.match(look(strip, ".avatar-card[data-said] .tutor-line"), /-webkit-line-clamp: 2;/);
+  assert.match(look(strip, TALKING), /-webkit-line-clamp: 3;/);
+  assert.doesNotMatch(blocks(sheet, "@media (max-width: 559px) and (max-height: 700px)").join("\n"), /line-clamp/);
+  const short = blocks(sheet, "@media (max-width: 559px) and (max-height: 620px), (max-height: 500px)").join("\n");
+  assert.match(look(short, ".avatar-card"), /--face: 56px;/);
+  assert.match(look(short, ".avatar-card[data-said] .tutor-line"), /-webkit-line-clamp: 1;/);
+  assert.match(look(short, TALKING), /-webkit-line-clamp: 2;/);
+  // The clock and the (i) are quiet there, and the (i) is 44 px under a finger inside the strip.
+  assert.match(look(strip, ".avatar-card > .clock"), /color: var\(--muted\);\s*font: 500 var\(--text-small\)\/1\.3 var\(--sans\);/);
+  assert.match(look(strip, ".avatar-card > .card-info"), /width: 24px;\s*height: 24px;[\s\S]*color: var\(--muted\);/);
+  assert.match(look(strip, ".avatar-card > .card-info::after"), /inset: -10px -6px -10px -14px;/);
 });
 
 test("consent leads to the name, which starts the first session: P12 is folded in, and the grade is the one thing asked with it (D34)", () => {

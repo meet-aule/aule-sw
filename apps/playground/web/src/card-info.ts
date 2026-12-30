@@ -1,10 +1,11 @@
 // The (i) on Aule's card (FIGMA.md D82): what Aule's card has to say of Aule is behind it, not
 // written on the card. On a first run those are the card's own two lines (D28), and in their place
 // the standing notices of a first meeting once Aule says them (notices.ts, D81). The (i) is a
-// button after the card's title (before the clock where the card is a strip), there only while
-// there are words behind it. Its panel shows while a mouse is on the button or on the panel, while
-// the keyboard is on the button, and after a tap or a click, which a second one undoes; it goes
-// when the mouse leaves, the keyboard moves on, with Escape and with a press anywhere else.
+// button after the card's title (under the clock where the card is a strip, D83), there only
+// while there are words behind it. Its panel shows while a mouse is on the button or on the
+// panel, while the keyboard is on the button, and after a tap or a click, which a second one
+// undoes; it goes when the mouse leaves, the keyboard moves on, with Escape and with a press
+// anywhere else.
 //
 // For a screen reader the button is a disclosure (aria-expanded, aria-controls) whose description
 // is the panel's words, so they are heard with its name whether it is open or not. New words
@@ -16,7 +17,7 @@
 import { inBold } from "./emphasis.ts";
 import { words } from "./first-steps.ts";
 
-// The least the panel keeps between its foot and the screen's.
+// The least the panel keeps between its foot and the screen's, and the bar to talk.
 const FOOT = 8;
 
 export function setupCardInfo($: (id: string) => HTMLElement, language: () => string) {
@@ -44,15 +45,20 @@ export function setupCardInfo($: (id: string) => HTMLElement, language: () => st
   }
 
   /**
-   * The panel's place: right under the (i) and as wide as the card. Its own padding, the style
-   * sheet's, keeps its words off the card's sides and off the (i); its arrow points at the (i).
+   * The panel's place, as wide as the card: right under the (i), over the scene, where the (i) is
+   * in the card's upper half, after its title; and under the card where it is in the lower half,
+   * as on the strip the card is on one column, so the panel covers nothing of the strip. Its own
+   * padding, the style sheet's, keeps its words off the card's sides and off the (i); its arrow
+   * points at the (i), and what is between the two is the panel's to a mouse on its way down.
    */
   function place() {
     const at = button.getBoundingClientRect(), around = card.getBoundingClientRect();
+    const top = at.top + at.height / 2 > around.top + around.height / 2 ? around.bottom : at.bottom;
     panel.style.left = `${around.left}px`;
-    panel.style.top = `${at.bottom}px`;
+    panel.style.top = `${top}px`;
     panel.style.width = `${around.width}px`;
     panel.style.setProperty("--at", `${at.left + at.width / 2 - around.left}px`);
+    panel.style.setProperty("--reach", `${top - at.bottom}px`);
   }
 
   function open(shown: boolean) {
@@ -132,9 +138,10 @@ export function setupCardInfo($: (id: string) => HTMLElement, language: () => st
       if (!panel.hidden) place();
     },
     /**
-     * Whether the panel would hold these lines with its foot on the screen. One it cannot hold
-     * whole is left to the conversation (notices.ts): the panel does not scroll, and nothing of a
-     * notice is cut. Measured in the panel itself, unseen, and put back at once.
+     * Whether the panel would hold these lines with its foot on the screen and clear of the bar
+     * to talk. One it cannot hold whole is left to the conversation (notices.ts): the panel does
+     * not scroll, nothing of a notice is cut, and the bar is never under it. Measured in the
+     * panel itself, unseen, and put back at once.
      */
     holds(next: readonly string[]) {
       const was = { words: [...box.childNodes], button: button.hidden, panel: panel.hidden, info: card.hasAttribute("data-info") };
@@ -144,7 +151,9 @@ export function setupCardInfo($: (id: string) => HTMLElement, language: () => st
       panel.style.visibility = "hidden";
       panel.hidden = false;
       place();
-      const fits = panel.getBoundingClientRect().bottom <= view.innerHeight - FOOT;
+      const shown = panel.getBoundingClientRect(), bar = page.getElementById("talk")?.getBoundingClientRect();
+      const onBar = bar !== undefined && bar.width > 0 && shown.right > bar.left && shown.left < bar.right && shown.bottom > bar.top - FOOT;
+      const fits = shown.bottom <= view.innerHeight - FOOT && !onBar;
       box.replaceChildren(...was.words);
       button.hidden = was.button;
       card.toggleAttribute("data-info", was.info);
