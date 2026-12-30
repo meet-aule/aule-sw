@@ -69,7 +69,7 @@
 :local(.contents) { grid-column: 3; padding-left: 16px; border-left: 1px solid var(--line); }
 .docs-navigation h2 {
   margin: 0 0 10px;
-  font: 600 14px/1.4 var(--sans);
+  font: 600 14px/1.4 var(--serif);
 }
 .docs-navigation a {
   display: flex;
@@ -109,7 +109,7 @@
 .docs-copy span { font-size: 14px; color: var(--muted); }
 .docs-article h1, .docs-article h2 { text-wrap: balance; }
 .docs-article h1 { margin: -0.1em 0 16px; font: 500 var(--text-title)/1.12 var(--serif); letter-spacing: -0.01em; }
-.docs-article :local(.docsLead) { margin: 0 0 32px; font: 400 clamp(18px, 1.5vw, 22px)/1.55 var(--sans); color: #4f4a40; }
+.docs-article :local(.docsLead) { margin: 0 0 32px; font: 400 clamp(18px, 1.5vw, 22px)/1.55 var(--serif); color: #4f4a40; }
 .docs-article h2 { margin: 0 0 14px; font: 500 var(--text-subtitle)/1.3 var(--serif); }
 .docs-article section { padding-block: 29px; border-top: 1px solid var(--line); }
 .docs-article p, .docs-article li { font-size: 16px; line-height: 1.7; }
@@ -120,7 +120,7 @@
 .docs-article a { display: inline-block; text-underline-offset: .2em; }
 .docs-article [id], .docs-article { scroll-margin-top: calc(var(--docs-header) + 24px); }
 :local(.docsCode) { max-width: 100%; margin: 20px 0 0; overflow: hidden; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
-:local(.docsCode) figcaption { padding: 9px 16px; border-bottom: 1px solid var(--line); color: var(--muted); font: 500 13px/1.5 var(--sans); }
+:local(.docsCode) figcaption { padding: 9px 16px; border-bottom: 1px solid var(--line); color: var(--muted); font: 500 13px/1.5 var(--serif); }
 :local(.docsCode) pre { margin: 0; padding: 15px 16px; overflow-x: auto; font: 14px/1.65 ui-monospace, monospace; }
 :local(.docsLinks) { display: flex; flex-wrap: wrap; gap: 8px 24px; }
 /* A link on a line of its own is a whole target under a finger (D21). */
@@ -155,7 +155,7 @@
     border-bottom: 1px solid var(--line);
     color: var(--ink);
     background: none;
-    font: 500 14px/1.4 var(--sans);
+    font: 500 14px/1.4 var(--serif);
     text-align: left;
   }
   :local(.docsMenuToggle)[hidden] { display: none; }
