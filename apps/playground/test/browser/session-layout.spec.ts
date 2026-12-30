@@ -109,8 +109,16 @@ test("the first visit's introduction is behind the card's (i): the strip is no t
     expect([await box(page, "#avatar-card"), await box(page, "#whiteboard")]).toEqual([card, board]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     // Placed on the screen, it goes with the strip when the page moves under it, as a phone moves
-    // a page to bring what is typed in over its keyboard.
+    // a page to bring what is typed in over its keyboard. Opened as a finger's tap leaves it, with
+    // no mouse on the (i): a mouse there is no longer on it once the page moves, and its leaving
+    // puts the words away, which is the mouse's rule and not this one.
+    await page.mouse.move(1, 1);
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#card-info-panel")).toBeHidden();
+    await page.locator("#card-info").dispatchEvent("click");
+    await expect(page.locator("#card-info-panel")).toBeVisible();
     const under = async () => Math.round((await box(page, "#card-info-words")).y - bottom(await box(page, "#avatar-card")));
+    expect(await under()).toBe(9);
     await page.evaluate(() => {
       document.body.style.paddingBottom = "200px";
       scrollTo(0, 40);
@@ -219,11 +227,18 @@ test("on a 375 × 667 phone the strip shows Aule's line whole, up to three lines
   expect(Math.abs((await box(page, "#avatar-card")).height - three.height)).toBeLessThan(0.5);
   expect(bottom(await box(page, "#talk"))).toBeLessThanOrEqual(667);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight)).toBe(true);
-  // Where the screen is short the strip is as tall as it was, 70 px, with a smaller tile and two lines.
+  // Where the screen is short the strip is as tall as it was, 70 px, with the same tile and two lines.
   await page.setViewportSize({ width: 375, height: 553 });
   expect((await lineShown(page)).shown).toBe(2);
-  expect(Math.round((await box(page, ".tutor-landscape")).width)).toBe(56);
-  expect(Math.round((await box(page, "#avatar-card")).height)).toBe(70);
+  const [shortCard, shortFace] = await Promise.all(["#avatar-card", ".tutor-landscape"].map((id) => box(page, id)));
+  expect(Math.round(shortFace.width)).toBe(64);
+  expect(Math.round(shortCard.height)).toBe(70);
+  expect(shortFace.y).toBeGreaterThan(shortCard.y);
+  expect(bottom(shortFace)).toBeLessThan(bottom(shortCard));
+  expect(right(shortFace)).toBeLessThan((await box(page, "#tutor-line")).x);
+  const shortBadge = await box(page, "#tutor-state");
+  expect(right(shortBadge)).toBeGreaterThan(right(shortFace));
+  expect(bottom(shortBadge)).toBeLessThanOrEqual(bottom(shortCard));
   expect(bottom(await box(page, "#talk"))).toBeLessThanOrEqual(553);
 });
 

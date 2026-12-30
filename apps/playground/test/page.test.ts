@@ -1315,7 +1315,7 @@ test("the conversation's three states are a badge whose words are still there, a
   assert.match(look(strip, TALKING), /-webkit-line-clamp: 3;/);
   assert.doesNotMatch(blocks(sheet, "@media (max-width: 559px) and (max-height: 700px)").join("\n"), /line-clamp/);
   const short = blocks(sheet, "@media (max-width: 559px) and (max-height: 620px), (max-height: 500px)").join("\n");
-  assert.match(look(short, ".avatar-card"), /--face: 56px;/);
+  assert.match(look(short, ".avatar-card"), /--bleed: 4px;/);
   assert.match(look(short, ".avatar-card[data-said] .tutor-line"), /-webkit-line-clamp: 1;/);
   assert.match(look(short, TALKING), /-webkit-line-clamp: 2;/);
   // The clock and the (i) are quiet there, and the (i) is 44 px under a finger inside the strip.
@@ -1665,7 +1665,8 @@ test("the session is the screen's height: the board's page scrolls inside its fr
   // columns over 500 px tall, and keeps the sketch's card and the homework's tile in the corner.
   assert.match(rule(".mascot"), /width: 148px;\s*height: 120px;/);
   const short = block("(max-width: 900px), (max-height: 500px)");
-  assert.match(short, /\.mascot \{\s*width: 56px;\s*height: 56px;/);
+  assert.match(short, /\.avatar-card \{\s*--face: 64px;/);
+  assert.match(short, /\.mascot \{\s*width: calc\(var\(--face\) - 8px\);\s*height: calc\(var\(--face\) - 8px\);/);
   assert.match(short, /\.board-swap:not\(\[hidden\]\) \{\s*top: calc\(100% - var\(--frame\)\);/);
   // As a tile in the board's corner it would stand over the end of the steps' strip, which stops short of it.
   assert.match(css, /@media \(min-width: 901px\) and \(min-height: 501px\) \{\s*\.whiteboard:has\(> \.board-swap:not\(\[hidden\]\)\) \.work > \.board-controls \{\s*padding-inline-end: 116px;/);
