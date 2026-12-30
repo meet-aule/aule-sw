@@ -257,9 +257,11 @@ pub async fn create_session(
     }
     let start_at = body.engine_start.map(|start| start.kept(state.bank.as_deref())).transpose()?;
     // A family's sessions are what its plan allows; the team's are not counted.
+    let mut diagnosis_only = None;
     if let (Caller::Guardian { .. }, Some(child)) = (&caller, &child) {
         // The diagnosis asks for nothing and is in the child's own language.
-        if crate::plans::admit(&state, child).await? == crate::plans::Admission::Diagnosis {
+        if let crate::plans::Admission::Diagnosis(reason) = crate::plans::admit(&state, child).await? {
+            diagnosis_only = Some(reason);
             objective = None;
             language = None;
         }
@@ -279,6 +281,7 @@ pub async fn create_session(
         body.progressive_board,
         // The operator's own sessions are never refused for a ceiling.
         caller != Caller::Operator,
+        diagnosis_only,
     )
     .await?;
     Ok((StatusCode::CREATED, Json(session)))
@@ -308,6 +311,9 @@ pub async fn open_session(
     // (`plans::one_at_a_time`) and to the service's ceilings (`plans::hold`):
     // a family's and a device's are, the operator's own is not.
     held: bool,
+    // What to refuse it with if it is not the child's first meeting, when the
+    // family may have nothing else (`plans::Admission::Diagnosis`).
+    diagnosis_only: Option<&'static str>,
 ) -> ApiResult<Value> {
     let language =
         language.or(child.as_ref().map(|child| child.language.clone())).unwrap_or_else(|| "es".to_string());
@@ -356,11 +362,16 @@ pub async fn open_session(
     let scripted = student.filter(|_| !experiment);
     let meeting = match scripted {
         Some(child) if state.config.first_session && language == "es" => {
-            engine::first::pick(state, &txn, child, objective.is_some()).await?
+            engine::first::pick(state, &txn, child, objective.is_some(), diagnosis_only.is_some()).await?
         }
         _ => None,
     };
     let guided = meeting.is_some();
+    // Asked again with the child's row locked: its first meeting may have
+    // finished since `admit`, or still hold a room, and then this would be a lesson.
+    if let Some(reason) = diagnosis_only.filter(|_| !guided) {
+        return Err(ApiError::PlanLimit(reason));
+    }
     let full_course = engine
         && !guided
         && child.is_some()

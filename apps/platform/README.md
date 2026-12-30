@@ -54,8 +54,9 @@ at sign-up. Opening the beta does not reset usage or lift plan limits.
 What a family may use besides its plan is decided in one place, the team's
 family limits (`family_limits`, `GET` and `PUT
 /v1/admin/settings/family-limits`, the console's Plans page): the trial's
-sessions, the trial's days and the sessions a family may open in a day. Until
-the team saves its own they are 4 sessions, 30 days and no daily cap. The
+sessions, the trial's days, the sessions a family may open in a day and the
+free days a card has (`card_trial_days`). Until the team saves its own they are
+4 sessions, 30 days, no daily cap and no card asked for. The
 plans, the emails, the family's page and the store's catalog read them there,
 and no code or text repeats the numbers. A plan's own caps are its tier's.
 
@@ -68,6 +69,35 @@ For a trial, `/v1/me/plan` returns `period: "trial"`, `used`, `allowed` and
 `left` (null with no cap on its sessions) and `ends_at` (null until the trial
 starts). One session more than it allows returns `402 plan_limit` with
 `trial_used`. After its days the reason is `trial_over`, whatever was used.
+
+**The trial with a card.** While `card_trial_days` is null, all of the above is
+the whole of it. Once the team sets it, a family without a plan is on
+`diagnosis` instead of `trial`: each of its children has its diagnosis free,
+with no card, and nothing else.
+
+- The diagnosis is the child's guided first meeting, which goes on free while
+  it is unfinished, or, for a child who is not offered one, its first session
+  that counts. `GET /v1/children/{id}` says in `free_diagnosis` whether it is
+  still to be had. One the student declined was had, and erasing what was
+  learned gives no other.
+- A free diagnosis is only that. An objective or another language sent with it
+  is ignored, a conversation asked for again waits for a plan, and a session
+  that turns out not to be the meeting is refused. Anything more returns
+  `402 plan_limit` with `card_needed`.
+- A card's free days are a subscription whose `plan` is `card_trial`, written by
+  `billing` ([BILLING.md](BILLING.md)). They cover every child until `ends_at`,
+  the day of the charge. The plan goes on for one day more while the renewal's
+  charge arrives, unless the family cancelled (`renews` is false), and so does
+  a paid month while the setting is on.
+- Then the plan is `none`, and the reason `trial_over`. A child who never had
+  its diagnosis still has it.
+- A family has one trial. One without a card that began before the setting
+  (`card_trial_since`, dated by the platform when the team turns it on) goes on
+  to its end, and no free days follow it. One that had its card's days has no
+  other, also after the setting is turned off.
+
+A linked device's session is not checked against the plan, with the setting or
+without it.
 
 A family that signed up from a campaign's link (`signin::is_campaign`: `fb` or
 `wa` and two digits, such as `fb01`) has a first hour when
@@ -242,7 +272,7 @@ which takes a guardian's bearer only.
 | `POST /v1/auth/signout` | Ends this session |
 | `GET`, `PUT /v1/me` | The guardian, their children, unread notices; language and whether notices are emailed or pushed. `guardian.name_given` is false for an account named after its address: nothing greets the guardian by that name. `GET` also lists what a family's page offers: the `subjects` to reinforce, and `school_methods`, the [methods a child's school may teach with](#the-schools-method) by subject (`[{subject, family_subject, methods: [{id, name, for_families}]}]`, the national curriculum first; empty when the content package has none) |
 | `DELETE /v1/me` | Erases the family and everything derived from it, the events written about it and its pending sign-in codes included. Needs the email typed again. Two things stay, on purpose: the consent records, as proof of what was agreed (below), and the accounting records of what was paid ([BILLING.md](BILLING.md)) |
-| `GET /v1/me/plan` | The family's plan and what is left of it: `plan` (`trial`, `paid`, `granted`, `none`, `team`, `free` or `waitlist`), when it ends, the sessions `used`, `allowed` and `left` in its `period` (`trial`, the whole trial, or `week`, any seven days; `allowed` and `left` null when nothing caps them), the price, its `tier` (or, without a plan, the one it would buy), the minutes of its sessions in the last 30 days `minutes_used`, and `minutes_allowed` and `minutes_left` under a tier with hours (null otherwise), `waitlist`: whether it waits for the closed beta, and `team`: whether the signed-in person is on Aule's team |
+| `GET /v1/me/plan` | The family's plan and what is left of it: `plan` (`trial`, `paid`, `granted`, `none`, `team`, `free`, `waitlist`, and, under the [trial with a card](#api), `diagnosis` or `card_trial`), when it ends (`ends_at`; for `card_trial`, the day of the charge), whether its renewal will charge (`renews`, false once cancelled), whether a child without a diagnosis has it free (`free_diagnosis`), the free days it would have by giving a card (`card_trial_days`, null when it is offered none), the sessions `used`, `allowed` and `left` in its `period` (`trial`, the whole trial, or `week`, any seven days; `allowed` and `left` null when nothing caps them), the price, its `tier` (or, without a plan, the one it would buy), the minutes of its sessions in the last 30 days `minutes_used`, and `minutes_allowed` and `minutes_left` under a tier with hours (null otherwise), `waitlist`: whether it waits for the closed beta, and `team`: whether the signed-in person is on Aule's team |
 | `GET /v1/notices`, `POST /v1/notices/{id}/read` | What the family has been told |
 | `PUT`, `DELETE /v1/push/tokens` | The app registers this phone for pushes each time it starts, and forgets it on sign-out. Body: `{"token", "platform"}` with `android`, `ios` or `web` |
 
@@ -779,8 +809,8 @@ their address. It is tried again while no mail at all could be sent.
 | `POST /v1/admin/passkeys` | `{ceremony, label, credential}`, with `credential` as the browser's `credential.toJSON()` (16 KiB at most): the passkey, kept once the library has checked it. `201 {id, label, created_at, last_used_at}`, and the member is mailed that a passkey of that name was added, where mail is set up. `409` when the session's sign-in is no longer from the last 15 minutes, as at the start: the ceremony outlives what was left of it. `400` for a name that is not 1 to 60 characters on one line, a ceremony that is unknown, used, expired or another session's, a credential the browser says is not discoverable, one the library refuses, one already registered to anyone, or an eleventh |
 | `GET /v1/admin/passkeys` | The caller's own passkeys, newest first: `{passkeys: [{id, label, created_at, last_used_at}]}`. Never a credential id, a key, a handle, a counter or a flag |
 | `DELETE /v1/admin/passkeys/{id}` | Deletes one of the caller's own, and every session it opened: `204`. Someone else's is the same `404` as one that never was. A team session is enough: deleting gives nobody a way in |
-| `GET /v1/admin/families` | The families, newest first, each with its guardians' addresses, how many children, its plan now (`standing`, as `/v1/me/plan` has it), its recorded acceptance date (`beta_accepted_at`, null if none is recorded), the link it came by (`source`) and how much it used Aule in the last 7 and 30 days. With nothing asked, the newest 300. `q` finds a family by its name or a guardian's address (any part, whatever the case; 100 characters at most), `source` by a link code and `status` by the plan it has now (`trial`, `paid`, `granted`, `none`, `team`, `free` or `waitlist`); an empty one is no filter. `limit` (1 to 300) and `before`, the `next` of the page before, page through them. `total` is how many match `q` and `source`, and null with a `status`: a plan is worked out family by family, so a search by plan looks at 300 at most, and its page can come back short with a `next` that goes on from where it stopped. `sources` is every link code with its number of families, the most first (100 at most) |
-| `GET /v1/admin/families/{id}` | One family's page: its name, link and sign-up date; when the team accepted it into the beta (`beta_accepted_at`); its guardians (name, address, language, how they get notices; 10 at most, oldest first); its children (nickname, age from the year of birth, grade, and for `voice`, `transcripts` and `memory` the current answer, `granted`, with when and how it was given: `at` and `source`, null when never answered; 20 at most); its plan now (`standing`), its `trial` (`started_at` and `ends_at`, as the trial runs or would once the plan it has now ends, null while it has not started; the sessions `used` of it, and its `sessions`, 4), every plan it has had, paid or granted, with its `tier_id`, the note and who on the team granted it (`granted_by`, null for the operator's token; 50 at most, newest first: a grant the team ended shows the days it ran); its `sessions`: how many `started`, the latest start, and how many are `open`; and its `hearing`: the speech recognition provider the team chose for it (`choice`, null for none), the agent's own setting (`default`, null when the platform is not told it) and what can be chosen (`choices`). Never a child's notes, interests or tutor, the id of a guardian or a child, who recorded a consent, a card's token, or anything said in a session. 404 for a family that is not there |
+| `GET /v1/admin/families` | The families, newest first, each with its guardians' addresses, how many children, its plan now (`standing`, as `/v1/me/plan` has it), its recorded acceptance date (`beta_accepted_at`, null if none is recorded), the link it came by (`source`) and how much it used Aule in the last 7 and 30 days. With nothing asked, the newest 300. `q` finds a family by its name or a guardian's address (any part, whatever the case; 100 characters at most), `source` by a link code and `status` by the plan it has now (`trial`, `diagnosis`, `card_trial`, `paid`, `granted`, `none`, `team`, `free` or `waitlist`); an empty one is no filter. `limit` (1 to 300) and `before`, the `next` of the page before, page through them. `total` is how many match `q` and `source`, and null with a `status`: a plan is worked out family by family, so a search by plan looks at 300 at most, and its page can come back short with a `next` that goes on from where it stopped. `sources` is every link code with its number of families, the most first (100 at most) |
+| `GET /v1/admin/families/{id}` | One family's page: its name, link and sign-up date; when the team accepted it into the beta (`beta_accepted_at`); its guardians (name, address, language, how they get notices; 10 at most, oldest first); its children (nickname, age from the year of birth, grade, and for `voice`, `transcripts` and `memory` the current answer, `granted`, with when and how it was given: `at` and `source`, null when never answered; 20 at most); its plan now (`standing`), its `trial` (`started_at` and `ends_at`, as the trial runs or would once the plan it has now ends, null while it has not started; the sessions `used` of it, and its `sessions`; the whole of it null when the trial with a card took its place), every plan it has had, paid, granted or a card's free days, with its `tier_id`, the note and who on the team granted it (`granted_by`, null for the operator's token; 50 at most, newest first: a grant the team ended shows the days it ran); its `sessions`: how many `started`, the latest start, and how many are `open`; and its `hearing`: the speech recognition provider the team chose for it (`choice`, null for none), the agent's own setting (`default`, null when the platform is not told it) and what can be chosen (`choices`). Never a child's notes, interests or tutor, the id of a guardian or a child, who recorded a consent, a card's token, or anything said in a session. 404 for a family that is not there |
 | `GET`, `PUT`, `DELETE /v1/admin/families/{id}/session-duration` | Staff can read, set or clear a fixed length for this family's new student sessions. PUT takes `{"minutes":45}` with a whole number from 1 to the installation ceiling. Each method returns `minutes`, null when the grade's usual timing applies. Fixed sessions have zero optional minutes. The installation ceiling and any remaining plan minutes still apply. |
 | `GET /v1/admin/families/{id}/sessions` | Its sessions, newest first, started or not: when, `seconds` (null for one that never started or that the housekeeping closed), `status`, `end_reason`, `engine`, `via` (`web` or `device`), the child's nickname, the audience and `hearing`: the provider that heard it, as its agent said at the end (null until then, and for a session that never reported). 20 to a page, or `limit` from 1 to 50; `before`, the `next` of the page before, goes on. No id, room, token, objective or anything said |
 | `GET /v1/admin/families/{id}/notices` | The notices it was sent, newest first: `kind`, when, about which child, and when they were read, mailed and pushed; never their words. Paged like its sessions |
@@ -835,6 +865,8 @@ than two minutes and sessions lost to a service failure.
 
 Completion requires a known session length. The pilot uses a fixed 30-day
 window even when a closed-beta grant extends a family's trial access.
+A card's free days are no plan coverage here: their sessions count for
+`trial_completed`, and a family on them has paid nothing yet.
 Trial and purchase shares show progress to date. Only families whose first
 paid month has ended enter the renewal rate. Device orders, refunds and
 grants are excluded from purchases.
@@ -1284,6 +1316,11 @@ for the child's own sessions (a team member's session with the child adds
 neither):
 
 - The family's remaining trial sessions go with the child's first summary.
+  Under the trial with a card there are none to count. The first summary says
+  that continuing the diagnosis costs nothing while it is unfinished, and the
+  summary of the session in which it finished says so and offers the free days,
+  with the plans page (`?page=billing`) behind its button. That goes once per
+  child, only while there is a plan to buy and the family has had no trial.
 - What to reinforce goes once, with the first summary of a session in which
   the child answered a challenge. It names up to three skills the child got
   at least one answer wrong on in that session and has not mastered, the
@@ -1295,14 +1332,15 @@ neither):
   review reads from the conversation do not count. It appears only in Spanish
   because that is the catalog's language.
 
-Both are worked out from the summaries already made and the session's
+They are worked out from the summaries already made and the session's
 answers, so nothing is stored to remember that they were sent.
 
 After the last counted session or the trial deadline, the worker checks for
 an offer once a minute. It waits for open sessions and recent reviews, then
 uses the same plan status and first buyable tier as the family page. Only
 families with a counted session, no current plan and a working checkout can
-get the email. It skips team accounts, the waitlist and free access. The
+get the email. A family whose trial is the one with a card is neither claimed
+nor written to. It skips team accounts, the waitlist and free access. The
 button opens `AULE_MAIL_PUBLIC_URL/?billing=return`. It never starts a payment.
 
 The worker claims each ending once in `families.trial_end_seen_at` before

@@ -627,7 +627,9 @@ const WITHOUT_PLAN: &str = "not exists (select 1 from subscriptions
 /// Find a page of possible trial endings. The date test is only a lower bound in
 /// closed enrollment because grants may pause the trial. `standing` decides.
 /// Keep the time the quota was reached, even if more sessions followed; with
-/// no cap on the trial's sessions, only its days end it.
+/// no cap on the trial's sessions, only its days end it. A family whose trial
+/// is the one with a card (`cardless_trial`) is never read: nothing would take
+/// it out of the next scan.
 pub(crate) async fn trials_to_close(
     state: &AppState,
     after: Option<Uuid>,
@@ -645,6 +647,8 @@ pub(crate) async fn trials_to_close(
              join sessions on sessions.child_id = children.id
              where families.trial_end_seen_at is null and sessions.ended_at is not null and {COUNTS}
                and ($7::uuid is null or families.id > $7) and {WITHOUT_PLAN}
+               and not exists (select 1 from subscriptions
+                 where subscriptions.family_id = families.id and subscriptions.plan = '{CARD_TRIAL}')
                and (not $5 or (sessions.started_at >= families.beta_accepted_at
                  and not exists (select 1 from subscriptions
                    where subscriptions.family_id = families.id
@@ -659,9 +663,11 @@ pub(crate) async fn trials_to_close(
                          select 1 from outbox where outbox.subject = waiting.id::text
                            and outbox.type = $6 and outbox.delivered_at is null)))))
              group by families.id
-             having count(*) >= $1
+             having (count(*) >= $1
                  or (case when $5 then families.beta_accepted_at else min(sessions.started_at) end)
-                    <= now() - make_interval(days => $2)
+                    <= now() - make_interval(days => $2))
+               and ($9::timestamptz is null
+                 or (case when $5 then families.beta_accepted_at else min(sessions.started_at) end) < $9)
              order by families.id limit $8"
             ),
             [
@@ -674,6 +680,7 @@ pub(crate) async fn trials_to_close(
                 crate::events::SESSION_REVIEWED.into(),
                 after.into(),
                 FAMILIES_PAGE.into(),
+                limits.card_trial().map(|card| card.since).into(),
             ],
         ))
         .await?;
@@ -824,15 +831,20 @@ pub async fn standing(state: &AppState, family_id: Uuid, now: OffsetDateTime) ->
     // one, whatever each lasts: a grant the team gave for long does not hide
     // what the family has just bought. Of two of a kind, the one that started
     // last: the family's latest purchase, or the team's latest word. What a
-    // renewal is about to charge for goes on while the charge arrives.
+    // renewal is about to charge for goes on while the charge arrives: a
+    // card's free days always, and a paid month only while the team asks for
+    // a card, so that without it every family's plan ends when it always did.
+    let card = family_limits::read(db).await?.card_trial();
     let renews = billing::renews(db, family_id).await?;
     let mut holds = Condition::any().add(subscription::Column::EndsAt.gt(now));
     if renews {
-        holds = holds.add(
-            Condition::all()
-                .add(subscription::Column::EndsAt.gt(now - CHARGE_GRACE))
-                .add(subscription::Column::ProviderSubscription.is_not_null()),
-        );
+        let mut late = Condition::all()
+            .add(subscription::Column::EndsAt.gt(now - CHARGE_GRACE))
+            .add(subscription::Column::ProviderSubscription.is_not_null());
+        if card.is_none() {
+            late = late.add(subscription::Column::Plan.eq(CARD_TRIAL));
+        }
+        holds = holds.add(late);
     }
     let plan = subscription::Entity::find()
         .filter(subscription::Column::FamilyId.eq(family_id))
@@ -867,23 +879,19 @@ pub async fn standing(state: &AppState, family_id: Uuid, now: OffsetDateTime) ->
         });
     }
     let tier = offered_tier(db).await?;
-    // The trial's sessions until its days are over: one more is refused as
-    // `trial_used`, and after its days, used or not, it is `trial_over`.
-    let trial = trial(state, family_id).await?;
-    let trial_ends = trial.ends_at;
-    let card = family_limits::read(db).await?.card_trial();
-    if let Some(card) = card
-        && !trial.before(card)
-    {
+    let Some(trial) = cardless_trial(state, family_id).await? else {
         let days = card_trial_left(state, family_id).await?;
         return Ok(Standing {
             allowed: Some(0),
             tier,
-            free_diagnosis: true,
+            free_diagnosis: card.is_some(),
             card_trial_days: days,
             ..unlimited(if days.is_some() { Plan::Diagnosis } else { Plan::None })
         });
-    }
+    };
+    // The trial's sessions until its days are over: one more is refused as
+    // `trial_used`, and after its days, used or not, it is `trial_over`.
+    let trial_ends = trial.ends_at;
     if trial_ends.is_none_or(|ends| now < ends) {
         return Ok(Standing {
             plan: Plan::Trial,
@@ -904,13 +912,31 @@ pub async fn standing(state: &AppState, family_id: Uuid, now: OffsetDateTime) ->
     })
 }
 
+/// The family's trial without a card (`trial`), or none when the one with a
+/// card took its place: the team asks for one and this had not begun, or the
+/// family has had its card's free days. A family has one trial, so those were
+/// it, also once the team stops asking for a card.
+pub(crate) async fn cardless_trial(state: &AppState, family_id: Uuid) -> ApiResult<Option<Trial>> {
+    let trial = trial(state, family_id).await?;
+    let card = family_limits::read(&state.db).await?.card_trial();
+    if card.is_some_and(|card| !trial.before(card)) {
+        return Ok(None);
+    }
+    let had = subscription::Entity::find()
+        .filter(subscription::Column::FamilyId.eq(family_id))
+        .filter(subscription::Column::Plan.eq(CARD_TRIAL))
+        .one(&state.db)
+        .await?;
+    Ok(had.is_none().then_some(trial))
+}
+
 /// The free days the family would have by leaving its card now, while the
 /// team asks for one: once a family. None when it has had a trial, with a
 /// card or without, or has ever paid for a plan, refunded or not.
 pub async fn card_trial_left(state: &AppState, family_id: Uuid) -> ApiResult<Option<i32>> {
     let db = &state.db;
     let Some(card) = family_limits::read(db).await?.card_trial() else { return Ok(None) };
-    if trial(state, family_id).await?.before(card) {
+    if cardless_trial(state, family_id).await?.is_some() {
         return Ok(None);
     }
     let row = db
@@ -955,6 +981,31 @@ pub(crate) async fn diagnosis_left(
         ))
         .await?;
     Ok(!row.map(|row| row.try_get::<bool>("", "had")).transpose()?.unwrap_or(false))
+}
+
+/// Whether the child's diagnosis (`diagnosis_left`) finished in this session:
+/// its guided meeting did, or, for a child who is not offered one, it is the
+/// first session that counts. A meeting the student declined did not finish.
+pub(crate) async fn diagnosis_finished_in(
+    state: &AppState,
+    child: &Child,
+    session_id: Uuid,
+) -> ApiResult<bool> {
+    if crate::engine::first::status(state, child).await?.is_some() {
+        return crate::engine::first::finished_in(&state.db, child.id, session_id).await;
+    }
+    let row = state
+        .db
+        .query_one_raw(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            format!(
+                "select coalesce((select sessions.id from sessions where sessions.child_id = $1 and {COUNTS}
+                                  order by sessions.started_at, sessions.id limit 1) = $2, false) as finished"
+            ),
+            [child.id.into(), session_id.into(), SHORT_MINUTES.into()],
+        ))
+        .await?;
+    Ok(row.map(|row| row.try_get::<bool>("", "finished")).transpose()?.unwrap_or(false))
 }
 
 /// Every tier, the lowest position first: what the team lists.
@@ -1347,8 +1398,9 @@ pub async fn hold(
 pub enum Admission {
     /// The session it asks for, whatever it is.
     Any,
-    /// Only the child's guided diagnosis, which is free.
-    Diagnosis,
+    /// Only the child's guided diagnosis, which is free, and why nothing else:
+    /// what a session that turns out not to be it is refused with.
+    Diagnosis(&'static str),
 }
 
 /// Whether a session of the child may start now, and which. A refusal says
@@ -1359,7 +1411,7 @@ pub async fn admit(state: &AppState, child: &Child) -> ApiResult<Admission> {
     if standing.free_diagnosis {
         let meeting = crate::engine::first::status(state, child).await?;
         if diagnosis_left(&state.db, child.id, meeting).await? {
-            return Ok(if meeting.is_some() { Admission::Diagnosis } else { Admission::Any });
+            return Ok(if meeting.is_some() { Admission::Diagnosis(reason) } else { Admission::Any });
         }
     }
     Err(ApiError::PlanLimit(reason))

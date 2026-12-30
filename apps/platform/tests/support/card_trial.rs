@@ -9,7 +9,7 @@ const LIMITS: &str = "/v1/admin/settings/family-limits";
 /// What is run by hand on a server before its team asks for a card (README,
 /// "Changing the schema"): the check on a subscription's plan is a frozen
 /// migration's, and the entities cannot widen it.
-const ADMIT_CARD_TRIALS: &str = "alter table subscriptions
+pub(super) const ADMIT_CARD_TRIALS: &str = "alter table subscriptions
     drop constraint subscriptions_plan_check,
     add constraint subscriptions_plan_check check (plan in ('paid', 'granted', 'card_trial'))";
 
@@ -19,6 +19,112 @@ async fn ask_for_a_card(app: &App, days: Option<i32>) {
         json!({ "trial_sessions": 4, "trial_days": 30, "sessions_per_day": null, "card_trial_days": days });
     let saved = app.admin(Method::PUT, LIMITS, Some(limits.clone())).await;
     assert_eq!(saved, (StatusCode::OK, limits));
+}
+
+/// The same, asked for since so long ago.
+pub(super) async fn asked_for_a_card(app: &App, days: i32, ago: &str) {
+    ask_for_a_card(app, Some(days)).await;
+    sqlx::query("update family_limit_settings set card_trial_since = now() - $1::interval")
+        .bind(ago)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+}
+
+/// A plan of the family of `email`, from and until so long from now. An
+/// agreement of the provider's renews it, unless the team granted it.
+pub(super) async fn planned(app: &App, email: &str, plan: &str, from: &str, until: &str) {
+    sqlx::query(
+        "insert into subscriptions (id, family_id, plan, starts_at, ends_at, provider_subscription)
+         select gen_random_uuid(), family_id, $2, now() + $3::interval, now() + $4::interval,
+                case when $2 <> 'granted' then 'agreement-1' end
+         from guardians where email = $1",
+    )
+    .bind(email)
+    .bind(plan)
+    .bind(from)
+    .bind(until)
+    .execute(&app.state.pool)
+    .await
+    .unwrap();
+}
+
+/// The renewal the family authorized, which may charge it.
+async fn renewing(app: &App, email: &str) {
+    sqlx::query(
+        "insert into billing_checkouts (id, family_id, active_family_id, kind, amount_cents, quantity,
+            included_months, currency, language, buyer, status, provider_id, created_at, updated_at)
+         select gen_random_uuid(), family_id, family_id, 'plan', 100, 1, 0, 'PEN', 'es', '{}', 'authorized',
+            'agreement-1', now(), now()
+         from guardians where email = $1",
+    )
+    .bind(email)
+    .execute(&app.state.pool)
+    .await
+    .unwrap();
+}
+
+async fn run(app: &App, sql: &'static str) {
+    sqlx::raw_sql(sql).execute(&app.state.pool).await.unwrap();
+}
+
+async fn standing(app: &App, guardian: &str) -> Value {
+    let (status, plan) = app.call(Method::GET, "/v1/me/plan", Some(guardian), None).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    plan
+}
+
+/// The plan's name and what the card trial adds to it: whether a diagnosis is
+/// free, the free days a card would have, and whether its card is charged.
+async fn told(app: &App, guardian: &str) -> Value {
+    let plan = standing(app, guardian).await;
+    json!([plan["plan"], plan["free_diagnosis"], plan["card_trial_days"], plan["renews"]])
+}
+
+/// The family opens a session for its child, asking for `more` than that.
+async fn open(app: &App, guardian: &str, child: &str, more: Value) -> (StatusCode, Value) {
+    let mut body = json!({ "child_id": child, "audience": "child" });
+    body.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    app.call(Method::POST, "/v1/sessions", Some(guardian), Some(body)).await
+}
+
+/// A lesson: something of the family's own to work on.
+fn lesson() -> Value {
+    json!({ "objective": { "kind": "homework", "subject": "matematica", "topic": "Fracciones" }, "engine": true })
+}
+
+/// Why the session was refused.
+fn refusal((status, answer): (StatusCode, Value)) -> String {
+    assert_eq!(
+        (status, &answer["error"]["code"]),
+        (StatusCode::PAYMENT_REQUIRED, &json!("plan_limit")),
+        "{answer}"
+    );
+    answer["error"]["message"].as_str().unwrap().to_string()
+}
+
+/// The family opens its child's guided meeting, and the tutor comes to it.
+async fn meet<'a>(app: &'a App, guardian: &str, child: &str, more: Value) -> Pupil<'a> {
+    let (status, session) = open(app, guardian, child, more).await;
+    assert_eq!(status, StatusCode::CREATED, "{session}");
+    assert_eq!(app.dispatched(&session)["first_session"], true, "the meeting and not a lesson: {session}");
+    let token = agent_token(app, &session);
+    let (status, opening) = app.call(Method::GET, "/v1/agent/session?homework=1", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK, "{opening}");
+    let session = session["session_id"].as_str().unwrap().to_string();
+    Pupil { app, session, token, contract: visual_contract() }
+}
+
+/// The trial the team reads on the family's page.
+async fn trial_on_the_page(app: &App, email: &str) -> Value {
+    let family: String = sqlx::query_scalar("select family_id::text from guardians where email = $1")
+        .bind(email)
+        .fetch_one(&app.state.pool)
+        .await
+        .unwrap();
+    let (status, page) = app.admin(Method::GET, &format!("/v1/admin/families/{family}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    page["trial"].clone()
 }
 
 /// Whether the child's page says its diagnosis is still to be finished.
@@ -141,4 +247,265 @@ async fn a_card_trials_row_is_refused_until_the_check_is_widened_by_hand(pool: P
     // The platform starts on the widened check, and leaves it so.
     aule_platform::migrate(&app.state.pool).await.unwrap();
     begin().await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn while_the_team_asks_for_no_card_every_plan_is_as_it_was(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool);
+    let email = "ana@example.org";
+    let (ana, child) = family_ready(&app, email).await;
+    assert_eq!(told(&app, &ana).await, json!(["trial", false, null, false]));
+    assert_eq!(standing(&app, &ana).await["left"], 4);
+    for ago in ["4 days", "3 days", "2 days", "1 day"] {
+        app.past_session(&child, ago, 12).await;
+    }
+    assert_eq!(refusal(open(&app, &ana, &child, lesson()).await), "trial_used");
+    assert_eq!(told(&app, &ana).await, json!(["trial", false, null, false]));
+    assert_eq!(trial_on_the_page(&app, email).await["used"], 4);
+
+    planned(&app, email, "paid", "-20 days", "10 days").await;
+    renewing(&app, email).await;
+    assert_eq!(told(&app, &ana).await, json!(["paid", false, null, true]));
+    // A paid month ends when it ends, its renewal's charge arrived or not...
+    run(&app, "update subscriptions set ends_at = now() - interval '1 hour'").await;
+    assert_eq!(told(&app, &ana).await, json!(["trial", false, null, false]));
+    // ...until the team asks for a card: from then on it waits a day for it.
+    ask_for_a_card(&app, Some(7)).await;
+    assert_eq!(told(&app, &ana).await, json!(["paid", false, null, true]));
+    ask_for_a_card(&app, None).await;
+
+    run(&app, "delete from subscriptions").await;
+    planned(&app, email, "granted", "-1 day", "10 days").await;
+    assert_eq!(told(&app, &ana).await, json!(["granted", false, null, false]));
+    run(
+        &app,
+        "delete from subscriptions; update sessions set started_at = started_at - interval '40 days',
+               ended_at = ended_at - interval '40 days'",
+    )
+    .await;
+    assert_eq!(told(&app, &ana).await, json!(["none", false, null, false]));
+    // Nor is a child who never had a session let in by its diagnosis.
+    let lucia = sibling(&app, &ana).await;
+    assert!(diagnosis_left(&app, &lucia).await);
+    assert_eq!(refusal(open(&app, &ana, &lucia, json!({})).await), "trial_over");
+}
+
+#[sqlx::test(migrations = false)]
+async fn without_a_card_each_child_has_its_diagnosis_and_no_lesson(pool: PgPool) {
+    let (app, mateo) = setup(pool, false).await;
+    asked_for_a_card(&app, 7, "10 days").await;
+    let ana = app.sign_in("ana@example.org", "Ana").await;
+    let diagnosis = json!(["diagnosis", true, 7, false]);
+    assert_eq!(told(&app, &ana).await, diagnosis);
+    let plan = standing(&app, &ana).await;
+    assert_eq!((&plan["allowed"], &plan["left"], &plan["ends_at"]), (&json!(0), &json!(0), &Value::Null));
+    assert_eq!(trial_on_the_page(&app, "ana@example.org").await, Value::Null);
+
+    // Whatever else is asked for, it is the diagnosis: no lesson, no other language.
+    let asked = || {
+        let mut more = lesson();
+        more["language"] = json!("en");
+        more
+    };
+    let cut = meet(&app, &ana, &mateo, asked()).await;
+    cut.says(json!({ "said": "First" })).await;
+    finish(&cut).await;
+    assert_eq!(first_status(&app, &mateo).await, "in_progress");
+    // Cut, it goes on free, and the family is where it was.
+    assert_eq!(told(&app, &ana).await, diagnosis);
+    let whole = meet(&app, &ana, &mateo, asked()).await;
+    whole.says(json!({ "said": "mica" })).await;
+    assert_eq!(measure(&whole, "A").await, 16);
+    finish(&whole).await;
+    assert_eq!(
+        app.count("select count(*) from sessions where objective is not null or language <> 'es'").await,
+        0
+    );
+
+    // Finished, the child needs a card, whatever it is asked for.
+    assert_eq!(first_status(&app, &mateo).await, "finished");
+    for more in [json!({}), lesson(), asked(), json!({ "language": "en" })] {
+        assert_eq!(refusal(open(&app, &ana, &mateo, more).await), "card_needed");
+    }
+    assert_eq!(app.count("select count(*) from sessions").await, 2, "a refusal opens nothing");
+    // Another child has its own.
+    let lucia = sibling(&app, &ana).await;
+    meet(&app, &ana, &lucia, lesson()).await;
+    assert_eq!(told(&app, &ana).await, diagnosis);
+}
+
+/// Neither a conversation asked for again, nor erasing what was learned, nor
+/// a room left open makes more of the free diagnosis than one.
+#[sqlx::test(migrations = false)]
+async fn the_free_diagnosis_cannot_be_made_into_other_free_sessions(pool: PgPool) {
+    let (app, child) = setup(pool, false).await;
+    asked_for_a_card(&app, 7, "10 days").await;
+    let ana = app.sign_in("ana@example.org", "Ana").await;
+    let again = async |forget: bool| {
+        let path = format!("/v1/children/{child}/rapport");
+        let (status, answer) =
+            app.call(Method::POST, &path, Some(&ana), Some(json!({ "forget": forget }))).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+    };
+    let conversations = "select count(*) from sessions
+        where engine_start #>> '{first_session,rapport_request}' is not null";
+
+    // A conversation is no diagnosis, so it would be free for ever: it waits.
+    again(false).await;
+    let first = meet(&app, &ana, &child, json!({})).await;
+    first.says(json!({ "said": "First" })).await;
+    finish(&first).await;
+    finish(&meet(&app, &ana, &child, json!({})).await).await;
+    assert_eq!((first_status(&app, &child).await, app.count(conversations).await), (json!("in_progress"), 0));
+    planned(&app, "ana@example.org", "granted", "-1 hour", "1 day").await;
+    finish(&meet(&app, &ana, &child, json!({})).await).await;
+    assert_eq!(app.count(conversations).await, 1, "with a plan it comes");
+    run(&app, "delete from subscriptions").await;
+
+    // A room nobody closed is no way into a lesson beside the meeting.
+    meet(&app, &ana, &child, json!({})).await;
+    run(&app, "update sessions set created_at = now() - interval '5 hours' where status <> 'ended'").await;
+    let before = app.count("select count(*) from sessions").await;
+    assert_eq!(refusal(open(&app, &ana, &child, lesson()).await), "card_needed");
+    assert_eq!(app.count("select count(*) from sessions").await, before);
+    children_leave(&app).await;
+
+    // Erased, the meetings start again, and the free one was had.
+    run(&app, "update sessions set started_at = started_at - interval '20 minutes', reviewed_at = now()")
+        .await;
+    again(true).await;
+    assert_eq!(first_status(&app, &child).await, "not_started");
+    assert_eq!(refusal(open(&app, &ana, &child, json!({})).await), "card_needed");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_child_with_no_guided_meeting_has_one_free_session(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool);
+    asked_for_a_card(&app, 7, "10 days").await;
+    let (ana, child) = family_ready(&app, "ana@example.org").await;
+    // One too short to count is given back.
+    assert_eq!(open(&app, &ana, &child, json!({})).await.0, StatusCode::CREATED);
+    children_learned(&app).await;
+    assert_eq!(open(&app, &ana, &child, lesson()).await.0, StatusCode::CREATED);
+    run(
+        &app,
+        "update sessions set status = 'ended', started_at = now() - interval '12 minutes', ended_at = now()
+               where status <> 'ended'",
+    )
+    .await;
+    assert_eq!(refusal(open(&app, &ana, &child, json!({})).await), "card_needed");
+    assert_eq!(told(&app, &ana).await, json!(["diagnosis", true, 7, false]));
+    let lucia = sibling(&app, &ana).await;
+    assert_eq!(open(&app, &ana, &lucia, json!({})).await.0, StatusCode::CREATED);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_cards_free_days_open_everything_until_they_end_and_come_once(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool);
+    run(&app, ADMIT_CARD_TRIALS).await;
+    asked_for_a_card(&app, 7, "10 days").await;
+    let email = "ana@example.org";
+    let (ana, child) = family_ready(&app, email).await;
+    app.past_session(&child, "3 days", 12).await;
+    assert_eq!(refusal(open(&app, &ana, &child, lesson()).await), "card_needed");
+
+    planned(&app, email, "card_trial", "-2 days", "5 days").await;
+    renewing(&app, email).await;
+    assert_eq!(told(&app, &ana).await, json!(["card_trial", false, null, true]));
+    let ends = aule_platform::when::parse(standing(&app, &ana).await["ends_at"].as_str().unwrap()).unwrap();
+    assert_eq!((ends - aule_platform::when::now()).whole_hours(), 5 * 24 - 1, "the day it is charged");
+    assert_eq!(open(&app, &ana, &child, lesson()).await.0, StatusCode::CREATED);
+    assert_eq!(app.count("select count(*) from sessions where objective is not null").await, 1);
+    children_leave(&app).await;
+    let (_, found) = app.admin(Method::GET, "/v1/admin/families?status=card_trial", None).await;
+    assert_eq!(found["families"].as_array().unwrap().len(), 1, "{found}");
+
+    // Its charge may arrive a little late, and no later than a day.
+    run(&app, "update subscriptions set ends_at = now() - interval '23 hours', starts_at = now() - interval '8 days'").await;
+    assert_eq!(told(&app, &ana).await, json!(["card_trial", false, null, true]));
+    assert_eq!(open(&app, &ana, &child, lesson()).await.0, StatusCode::CREATED);
+    children_leave(&app).await;
+    run(&app, "update subscriptions set ends_at = now() - interval '25 hours'").await;
+    let over = json!(["none", true, null, false]);
+    assert_eq!(told(&app, &ana).await, over);
+
+    // Cancelled, nothing will arrive: the days left are used, and that is all.
+    run(
+        &app,
+        "update billing_checkouts set cancelled_at = now(), active_family_id = null;
+               update subscriptions set ends_at = now() + interval '1 day'",
+    )
+    .await;
+    assert_eq!(told(&app, &ana).await, json!(["card_trial", false, null, false]));
+    run(&app, "update subscriptions set ends_at = now() - interval '1 minute'").await;
+    assert_eq!(told(&app, &ana).await, over);
+    assert_eq!(refusal(open(&app, &ana, &child, lesson()).await), "trial_over");
+    // A child who never had a diagnosis still has it.
+    let lucia = sibling(&app, &ana).await;
+    assert_eq!(open(&app, &ana, &lucia, json!({})).await.0, StatusCode::CREATED);
+    children_leave(&app).await;
+
+    // One trial a family, also once the team stops asking for a card, and if
+    // it asks again: the one without a card never comes after it.
+    assert_eq!(trial_on_the_page(&app, email).await, Value::Null);
+    ask_for_a_card(&app, None).await;
+    assert_eq!(told(&app, &ana).await, json!(["none", false, null, false]));
+    assert_eq!(trial_on_the_page(&app, email).await, Value::Null);
+    assert_eq!(refusal(open(&app, &ana, &lucia, json!({})).await), "trial_over");
+    ask_for_a_card(&app, Some(7)).await;
+    assert_eq!(told(&app, &ana).await, over);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_trial_without_a_card_from_before_goes_on_to_its_end_and_gets_no_other(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool);
+    let (ana, child) = family_ready(&app, "ana@example.org").await;
+    app.past_session(&child, "3 days", 12).await;
+    ask_for_a_card(&app, Some(7)).await;
+    let (luis, _) = family_ready(&app, "luis@example.org").await;
+
+    assert_eq!(told(&app, &ana).await, json!(["trial", false, null, false]));
+    assert_eq!(standing(&app, &ana).await["left"], 3);
+    assert_eq!(trial_on_the_page(&app, "ana@example.org").await["used"], 1);
+    assert_eq!(open(&app, &ana, &child, lesson()).await.0, StatusCode::CREATED);
+    children_leave(&app).await;
+    // A family that had not begun one is asked for a card.
+    assert_eq!(told(&app, &luis).await, json!(["diagnosis", true, 7, false]));
+
+    run(
+        &app,
+        "update sessions set started_at = started_at - interval '40 days',
+               ended_at = ended_at - interval '40 days' where started_at is not null",
+    )
+    .await;
+    assert_eq!(told(&app, &ana).await, json!(["none", true, null, false]));
+    assert_eq!(refusal(open(&app, &ana, &child, lesson()).await), "trial_over");
+    let lucia = sibling(&app, &ana).await;
+    assert_eq!(open(&app, &ana, &lucia, json!({})).await.0, StatusCode::CREATED, "its diagnosis is free");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_cards_free_days_are_no_purchase_in_the_weekly_numbers(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool);
+    run(&app, ADMIT_CARD_TRIALS).await;
+    let (_, child) = family_ready(&app, "ana@example.org").await;
+    for ago in ["10 days", "9 days", "2 days", "1 day"] {
+        app.past_session(&child, ago, 12).await;
+    }
+    // Two of the four sessions came in the free days, which began after the first week.
+    planned(&app, "ana@example.org", "card_trial", "-60 hours", "5 days").await;
+    let numbers = async || {
+        let (_, report) = app.admin(Method::GET, "/v1/metrics/weekly", None).await;
+        let week = &report["cohorts"][0];
+        json!([week["trial_completed"], week["paying"], week["paid"]])
+    };
+    assert_eq!(numbers().await, json!([1, 0, 0]));
+    // The same days granted by the team count as they always did.
+    run(&app, "update subscriptions set plan = 'granted'").await;
+    assert_eq!(numbers().await, json!([0, 1, 0]));
 }

@@ -626,6 +626,7 @@ pub async fn start_session(
         None,
         false,
         true,
+        None,
     )
     .await?;
     Ok((StatusCode::CREATED, Json(session)))

@@ -1,6 +1,8 @@
 //! Synthetic families. The test inbox, gateway and supervisor never contact a service.
 
 use super::*;
+use crate::card_trial::{self, asked_for_a_card, planned};
+use crate::first_session;
 use aule_platform::{learning, notices, sessions};
 
 async fn setup(pool: PgPool) -> (App, String) {
@@ -653,4 +655,154 @@ async fn the_diagnosis_asked_again_is_mailed_with_both_scores(pool: PgPool) {
     assert!(english.iter().all(|text| !text.contains("Cuartos") && !text.contains("mismas preguntas")));
     // Email only: the summary in the app stays the review's.
     assert_eq!(app.count("select count(*) from notices where body like '%mismas preguntas%'").await, 0);
+}
+
+/// The mails to a guardian so far, in order.
+fn to(app: &App, guardian: &str) -> Vec<String> {
+    let sent = app.mail.sent.lock().unwrap();
+    sent.iter().filter(|(to, _, _)| to == guardian).map(|(_, _, text)| text.clone()).collect()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_summary_of_the_finished_diagnosis_offers_a_cards_free_days(pool: PgPool) {
+    let (mut app, child) = setup(pool).await;
+    first_session::offer(&mut app, |_, _| {});
+    another_guardian(&app).await;
+    asked_for_a_card(&app, 7, "10 days").await;
+
+    // The first summary comes before the diagnosis: no session is counted down.
+    let early = app.past_session(&child, "3 hours", 12).await;
+    review(&app, &early).await;
+    app.deliver_events().await;
+    let (spanish, english) = (to(&app, "family@example.org"), to(&app, "other@example.org"));
+    assert_eq!((spanish.len(), english.len()), (1, 1));
+    assert!(
+        spanish[0].contains("\n\nEl diagnóstico todavía no termina. Continuarlo no cuesta nada.")
+            && spanish[0].contains("\n\nContinuar el diagnóstico: https://example.org/session/\n"),
+        "{}",
+        spanish[0]
+    );
+    assert!(!spanish[0].contains("sesiones gratis"), "{}", spanish[0]);
+    assert!(
+        english[0].contains("\n\nThe diagnosis is not finished yet. Continuing it costs nothing.")
+            && english[0].contains("\n\nContinue the diagnosis: https://example.org/session/\n"),
+        "{}",
+        english[0]
+    );
+    assert!(!english[0].contains("free session"), "{}", english[0]);
+
+    // A meeting cut short is told when it ends, and the offer goes with that.
+    let (cut, _) = first_session::start(&app, &child).await;
+    cut.says(json!({ "said": "First" })).await;
+    first_session::finish(&cut).await;
+    app.deliver_events().await;
+    assert_eq!(to(&app, "family@example.org").len(), 1);
+    let (whole, _) = first_session::start(&app, &child).await;
+    whole.says(json!({ "said": "mica" })).await;
+    first_session::measure(&whole, "A").await;
+    first_session::finish(&whole).await;
+    app.deliver_events().await;
+    let (spanish, english) = (to(&app, "family@example.org"), to(&app, "other@example.org"));
+    assert_eq!((spanish.len(), english.len()), (2, 2));
+    assert!(
+        spanish[1].contains("\n\nEl diagnóstico ya terminó. Cuando quieras, empieza 7 días gratis ")
+            && spanish[1].contains("si cancelas a tiempo, no pagas nada.")
+            && spanish[1].contains("\n\nEmpezar 7 días gratis: https://example.org/session/?page=billing\n"),
+        "{}",
+        spanish[1]
+    );
+    assert!(
+        english[1].contains("\n\nThe diagnosis is done. Whenever you like, start 7 free days ")
+            && english[1].contains("cancel in time and you pay nothing.")
+            && english[1].contains("\n\nStart 7 free days: https://example.org/session/?page=billing\n"),
+        "{}",
+        english[1]
+    );
+
+    // Once: a later summary just opens Aule, and the app's history sells nothing.
+    let later = app.past_session(&child, "1 minute", 0).await;
+    review(&app, &later).await;
+    app.deliver_events().await;
+    let spanish = to(&app, "family@example.org");
+    assert_eq!(spanish.len(), 3);
+    assert!(!spanish[2].contains("gratis") && !spanish[2].contains("page=billing"), "{}", spanish[2]);
+    assert_eq!(
+        app.count("select count(*) from notices where body like '%gratis%' or body like '%tarjeta%'").await,
+        0
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn each_child_s_first_session_offers_the_days_where_no_meeting_is_guided(pool: PgPool) {
+    let (mut app, child) = setup(pool).await;
+    another_guardian(&app).await;
+    asked_for_a_card(&app, 1, "10 days").await;
+    let family: String =
+        sqlx::query_scalar("select id::text from families").fetch_one(&app.state.pool).await.unwrap();
+    let told = async |app: &App, child: &str, ago: &str| {
+        let session = app.past_session(child, ago, 12).await;
+        review(app, &session).await;
+        app.deliver_events().await;
+        (to(app, "family@example.org").pop().unwrap(), to(app, "other@example.org").pop().unwrap())
+    };
+    let offered = |(spanish, english): (String, String)| {
+        assert!(
+            spanish.contains("empieza 1 día gratis ")
+                && spanish.contains("\n\nEmpezar 1 día gratis: https://example.org/session/?page=billing\n"),
+            "{spanish}"
+        );
+        assert!(
+            english.contains("start 1 free day ") && english.contains("\n\nStart 1 free day: "),
+            "{english}"
+        );
+    };
+    let silent = |(spanish, english): (String, String)| {
+        assert!(!spanish.contains("gratis") && !spanish.contains("page=billing"), "{spanish}");
+        assert!(!english.contains("free") && !english.contains("page=billing"), "{english}");
+    };
+    offered(told(&app, &child, "5 hours").await);
+    let sibling = app.child_of(&family).await;
+    offered(told(&app, &sibling, "4 hours").await);
+    // Nothing is offered that cannot be bought, nor to a family that had its days.
+    let gateway = app.state.payments.take();
+    let third = app.child_of(&family).await;
+    silent(told(&app, &third, "3 hours").await);
+    app.state.payments = gateway;
+    sqlx::raw_sql(card_trial::ADMIT_CARD_TRIALS).execute(&app.state.pool).await.unwrap();
+    planned(&app, "family@example.org", "card_trial", "-3 days", "-2 days").await;
+    let fourth = app.child_of(&family).await;
+    silent(told(&app, &fourth, "2 hours").await);
+}
+
+#[sqlx::test(migrations = false)]
+async fn only_a_trial_without_a_card_is_told_it_ended(pool: PgPool) {
+    let (app, before) = setup(pool).await;
+    let (_, after) = family_ready(&app, "after@example.org").await;
+    let (_, carded) = family_ready(&app, "carded@example.org").await;
+    sqlx::raw_sql(card_trial::ADMIT_CARD_TRIALS).execute(&app.state.pool).await.unwrap();
+    app.mail.sent.lock().unwrap().clear();
+    app.past_session(&before, "30 days 2 hours", 12).await;
+    app.past_session(&after, "30 days 1 hour", 12).await;
+    app.past_session(&carded, "30 days 2 hours", 12).await;
+    planned(&app, "carded@example.org", "card_trial", "-29 days", "-22 days").await;
+    asked_for_a_card(&app, 7, "30 days 90 minutes").await;
+    for _ in 0..2 {
+        notices::tell_trials_over(&app.state).await.unwrap();
+    }
+    let mail = app.mail.sent.lock().unwrap().clone();
+    assert_eq!(mail.len(), 1, "{mail:?}");
+    assert_eq!(
+        (mail[0].0.as_str(), mail[0].1.as_str()),
+        ("family@example.org", "Terminó tu prueba gratis de Aule")
+    );
+    // Not even seen: what the others had was not this trial.
+    assert_eq!(app.count("select count(*) from families where trial_end_seen_at is not null").await, 1);
+
+    // The team stops asking for a card, and the one that had its days had its trial.
+    sqlx::query("update family_limit_settings set card_trial_days = null, card_trial_since = null")
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    notices::tell_trials_over(&app.state).await.unwrap();
+    assert!(to(&app, "carded@example.org").is_empty());
 }

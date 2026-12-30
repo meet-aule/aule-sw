@@ -1,7 +1,8 @@
 //! Add the family's free sessions and what to reinforce to a student's early
 //! summaries, and a diagnosis asked again to the summary of the session that
-//! asked it; email a family once when its trial ends. No sales message is
-//! stored in the child's history.
+//! asked it; email a family once when its trial ends. While the team asks for
+//! a card, the summary says instead what comes after the student's diagnosis.
+//! No sales message is stored in the child's history.
 
 use std::collections::BTreeSet;
 
@@ -33,6 +34,54 @@ enum Reinforce {
     Later,
 }
 
+/// What a summary email says of the student's diagnosis, while it is all the
+/// family has free without a card (`Plan::Diagnosis`).
+#[derive(Clone, Copy)]
+enum Diagnosis {
+    /// It finished in this session: the free days the family can start.
+    Finished(i32),
+    /// With the first summary, while it is still to be finished.
+    Unfinished,
+}
+
+impl Diagnosis {
+    fn line(self, language: &str) -> String {
+        match (language, self) {
+            ("en", Self::Finished(days)) => format!(
+                "The diagnosis is done. Whenever you like, start {} to keep learning with Aule. We will ask for a card: cancel in time and you pay nothing.",
+                free_days(language, days)
+            ),
+            ("en", Self::Unfinished) => {
+                "The diagnosis is not finished yet. Continuing it costs nothing.".into()
+            }
+            (_, Self::Finished(days)) => format!(
+                "El diagnóstico ya terminó. Cuando quieras, empieza {} para seguir aprendiendo con Aule. Te pediremos una tarjeta: si cancelas a tiempo, no pagas nada.",
+                free_days(language, days)
+            ),
+            (_, Self::Unfinished) => "El diagnóstico todavía no termina. Continuarlo no cuesta nada.".into(),
+        }
+    }
+
+    /// Where the mail's button goes, after the app's address, and its words.
+    fn action(self, language: &str) -> (&'static str, String) {
+        match (language, self) {
+            ("en", Self::Finished(days)) => ("?page=billing", format!("Start {}", free_days(language, days))),
+            ("en", Self::Unfinished) => ("", "Continue the diagnosis".into()),
+            (_, Self::Finished(days)) => ("?page=billing", format!("Empezar {}", free_days(language, days))),
+            (_, Self::Unfinished) => ("", "Continuar el diagnóstico".into()),
+        }
+    }
+}
+
+fn free_days(language: &str, days: i32) -> String {
+    match (language, days) {
+        ("en", 1) => "1 free day".into(),
+        ("en", _) => format!("{days} free days"),
+        (_, 1) => "1 día gratis".into(),
+        _ => format!("{days} días gratis"),
+    }
+}
+
 /// What a summary email adds to the summary in the app.
 pub(super) struct Extras {
     /// The diagnoses this session asked again, by the catalog's name of
@@ -41,9 +90,15 @@ pub(super) struct Extras {
     reinforce: Option<Reinforce>,
     /// The family's free sessions left, with the student's first summary.
     left: Option<i64>,
+    diagnosis: Option<Diagnosis>,
 }
 
 impl Extras {
+    /// Where the summary's button goes instead of just opening Aule.
+    pub(super) fn action(&self, language: &str) -> Option<(&'static str, String)> {
+        self.diagnosis.map(|diagnosis| diagnosis.action(language))
+    }
+
     pub(super) fn append(&self, language: &str, text: &mut String) {
         if language == "es" && !self.measured.is_empty() {
             text.push_str("\n\nCon las mismas preguntas de su diagnóstico");
@@ -81,6 +136,10 @@ impl Extras {
             text.push_str("\n\n");
             text.push_str(&line);
         }
+        if let Some(diagnosis) = self.diagnosis {
+            text.push_str("\n\n");
+            text.push_str(&diagnosis.line(language));
+        }
     }
 }
 
@@ -92,6 +151,10 @@ impl Extras {
 ///   student answered in. A summary with no answers leaves it for a later one.
 ///   While no session of the student's has answers, their first summary says
 ///   it will come.
+/// - The days a card has free are offered with the summary of the session the
+///   student's diagnosis finished in, once for each student, while the family
+///   can have them and there is a plan to buy. Until it finishes, their first
+///   summary says that going on with it is free.
 ///
 /// Each is taken only while no other summary qualifies. Under read committed
 /// a summary's notice is in before this reads, so two summaries made at once
@@ -133,14 +196,27 @@ pub(super) async fn summary_extras(
     }
     let now = when::now();
     let first = !flag("summarised_before")?;
-    let left = if first {
-        let standing = plans::standing(state, family_id, now).await?;
-        match standing.plan {
-            Plan::Trial | Plan::None => standing.left(),
-            _ => None,
+    let standing = plans::standing(state, family_id, now).await?;
+    let left = match standing.plan {
+        Plan::Trial if first => standing.left(),
+        // Only the trial without a card counted sessions down.
+        Plan::None if first && plans::cardless_trial(state, family_id).await?.is_some() => standing.left(),
+        _ => None,
+    };
+    let diagnosis = match standing.card_trial_days {
+        Some(days) => {
+            let child = crate::families::find_child(db, child_id).await?;
+            let meeting = crate::engine::first::status(state, &child).await?;
+            if plans::diagnosis_finished_in(state, &child, session_id).await? {
+                let on_sale = billing::available(state) && standing.tier.is_some();
+                on_sale.then_some(Diagnosis::Finished(days))
+            } else if first && plans::diagnosis_left(db, child_id, meeting).await? {
+                Some(Diagnosis::Unfinished)
+            } else {
+                None
+            }
         }
-    } else {
-        None
+        None => None,
     };
     let spanish = recipients.iter().any(|recipient| recipient.language == "es");
     let reinforce = if spanish && flag("answered")? && !flag("answered_before")? {
@@ -176,7 +252,7 @@ pub(super) async fn summary_extras(
     } else {
         Vec::new()
     };
-    Ok(Some(Extras { measured, reinforce, left }))
+    Ok(Some(Extras { measured, reinforce, left, diagnosis }))
 }
 
 fn trial_end(language: &str, tier: &plans::Terms) -> (&'static str, String, &'static str) {
@@ -209,6 +285,8 @@ pub async fn tell_trials_over(state: &AppState) -> ApiResult<()> {
             if !matches!(standing.plan, Plan::Trial | Plan::None) || standing.left() != Some(0) {
                 continue;
             }
+            // Read again in case the team asked for a card during the scan.
+            let Some(trial) = plans::cardless_trial(state, family_id).await? else { continue };
             let ended = used_at.into_iter().chain(standing.ends_at).min();
             if !plans::claim_trial_end(state, family_id).await? {
                 continue;
@@ -218,7 +296,7 @@ pub async fn tell_trials_over(state: &AppState) -> ApiResult<()> {
             // a plan did not end as a trial: what ended for that family was the
             // plan, whenever it did. The family is seen and not written to.
             if !state.config.closed_beta
-                && let (Some(from), Some(until)) = (plans::trial(state, family_id).await?.starts_at, ended)
+                && let (Some(from), Some(until)) = (trial.starts_at, ended)
                 && plans::held_between(&state.db, family_id, from, until).await?
             {
                 continue;
