@@ -446,6 +446,7 @@ export default {
     of: "{n} of {total}",
     previous: "Previous question",
     pause: "Pause",
+    listen: "Listen to the question",
     music: "Music",
     answer: "Your answer",
     next: "Next",

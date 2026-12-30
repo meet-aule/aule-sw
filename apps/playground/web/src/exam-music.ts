@@ -18,7 +18,7 @@ let player: HTMLAudioElement | undefined;
 let track: Promise<string | null> | undefined;
 // The sheet is showing.
 let open = false;
-// Something else sounds on the sheet, and the music waits for it.
+// A question is being read aloud, and the music waits for it.
 let hushed = false;
 
 const wanted = () => open && music.get().on && !hushed && !document.hidden;
@@ -42,7 +42,8 @@ function play(audio: HTMLAudioElement) {
 
 /**
  * Sounds it if it should sound and does not. The sheet opens in a tap, where a browser lets a page
- * start sound; one that still holds it back is asked again at every tap and key on the sheet.
+ * start sound; one that still holds it back is asked again at every tap and key on the sheet. A tap
+ * is its click: Safari on a phone starts no sound for a finger that has only landed.
  */
 function sound() {
   if (!wanted()) return;
@@ -66,7 +67,7 @@ export function toggleMusic() {
   settle();
 }
 
-/** While something else sounds on the sheet (a question read aloud), the music waits for it. */
+/** While a question is read aloud (exam.ts, D88) the music waits for it. */
 export function hushMusic(on: boolean) {
   hushed = on;
   settle();
@@ -74,7 +75,7 @@ export function hushMusic(on: boolean) {
 
 onShow("exam", () => {
   open = true;
-  addEventListener("pointerdown", sound, true);
+  addEventListener("click", sound, true);
   addEventListener("keydown", sound, true);
   document.addEventListener("visibilitychange", settle);
   sound();
@@ -84,7 +85,7 @@ onShow("exam", () => {
 onHide("exam", () => {
   open = false;
   hushed = false;
-  removeEventListener("pointerdown", sound, true);
+  removeEventListener("click", sound, true);
   removeEventListener("keydown", sound, true);
   document.removeEventListener("visibilitychange", settle);
   settle();

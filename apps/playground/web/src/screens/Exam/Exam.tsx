@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import styles from "../../Playground.module.css";
 import type { ExamQuestion, ExamReply } from "../../contracts/exam.ts";
 import { music, toggleMusic } from "../../exam-music.ts";
-import { answers, mark, next, pause, previous, retryExam, unknown, write } from "../../exam.ts";
+import { answers, listen, mark, next, pause, previous, retryExam, unknown, write } from "../../exam.ts";
 import { useT } from "../../hooks.ts";
 import { useStore } from "../../store.ts";
 import { renderVisual } from "../../visuals.ts";
@@ -41,7 +41,7 @@ function Options({ question, reply, busy }: { question: ExamQuestion; reply?: Ex
 
 export function Exam() {
   const t = useT();
-  const { phase, sheet, at, draft, busy, notice } = useStore(exam);
+  const { phase, sheet, at, draft, busy, aloud, notice } = useStore(exam);
   const { on } = useStore(music);
   const title = useRef<HTMLHeadingElement>(null);
   const question = sheet?.questions[at];
@@ -104,8 +104,19 @@ export function Exam() {
           ))}
         </div>
       </header>
-      <h2 className="exam-title" id="exam-title" ref={title} tabIndex={-1} lang={question ? "es" : undefined}
-        data-long={question && question.text.length > 130 ? "" : undefined}>{question?.text ?? t("screen.exam")}</h2>
+      <div className="exam-ask">
+        <h2 className="exam-title" id="exam-title" ref={title} tabIndex={-1} lang={question ? "es" : undefined}
+          data-long={question && question.text.length > 130 ? "" : undefined}>{question?.text ?? t("screen.exam")}</h2>
+        {question?.audio && (
+          <button type="button" className="exam-listen" id="exam-listen" aria-label={t("exam.listen")} aria-pressed={aloud} onClick={listen}>
+            <span>
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 9.5h3.2l4.3-3.6v12.2l-4.3-3.6H4z" /><path d="M15.3 9.2a4 4 0 0 1 0 5.6" /><path d="M17.9 6.6a7.6 7.6 0 0 1 0 10.8" />
+              </svg>
+            </span>
+          </button>
+        )}
+      </div>
       {question && <Figure question={question} />}
       {question && (question.options.length
         ? <Options question={question} reply={reply} busy={busy} />

@@ -3,10 +3,12 @@
 // sheet left halfway is taken up where it was, on any screen. Going over a question of it with
 // Aule is a session, and home.ts asks for it.
 
-import { call } from "./api.ts";
+import { ask, call } from "./api.ts";
 import type { ExamReply, ExamSheet } from "./contracts/exam.ts";
+import { hushMusic } from "./exam-music.ts";
+import { playRecording, stopClip } from "./question-voice.ts";
 import { exam } from "./screens/Exam/state.ts";
-import { current, go, need, onAccount } from "./screens.ts";
+import { current, go, need, onAccount, onHide } from "./screens.ts";
 
 type Who = { id: string; name: string };
 
@@ -68,10 +70,36 @@ export function write(typed: string) {
   if (!exam.get().busy) exam.set({ draft: { typed }, notice: "" });
 }
 
+/**
+ * «Escuchar la pregunta»: the question showing read aloud, from the recording the platform keeps of
+ * it. A tap while it sounds stops it. One that cannot be had or played says nothing: the question
+ * is whole on the screen.
+ */
+export function listen() {
+  const { student, sheet, at, aloud } = exam.get();
+  const question = sheet?.questions[at];
+  stopClip();
+  if (aloud || !student || !sheet || !question?.audio) return;
+  exam.set({ aloud: true });
+  hushMusic(true);
+  playRecording(
+    () => ask("api/student/exam/audio", { student_id: student.id, exam_id: sheet.id, question: question.n }),
+    () => {
+      exam.set({ aloud: false });
+      hushMusic(false);
+    },
+  );
+}
+
+// It is the question's: it stops when another one shows and when the sheet is left, «Pausa» included.
+onHide("exam", stopClip);
+
 /** «Pregunta anterior»: its reply is kept, and can be changed. */
 export function previous() {
   const { at, busy } = exam.get();
-  if (at > 0 && !busy) exam.set({ at: at - 1, draft: null, notice: "" });
+  if (at === 0 || busy) return;
+  stopClip();
+  exam.set({ at: at - 1, draft: null, notice: "" });
 }
 
 /** «Siguiente», or «Terminar» on the last one: keeps what is marked or written and goes on. */
@@ -92,6 +120,7 @@ async function keep(sent: ExamReply) {
   const mine = visit;
   const { n } = sheet.questions[at];
   const reply = sent.typed === undefined ? sent : { typed: sent.typed.trim() };
+  stopClip();
   exam.set({ busy: true, notice: "" });
   try {
     if (!same(sheet.answers[n], reply)) {
