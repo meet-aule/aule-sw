@@ -525,7 +525,7 @@ async fn a_question_of_the_exam_is_gone_over_with_the_tutor(pool: PgPool) {
         assert!(told.contains(part), "{part}: {told}");
     }
 
-    // Regression: #884. The exam found their level already: no exercise here is
+    // Regression: #885. The exam found their level already: no exercise here is
     // a question to find it, of which nothing right or wrong is told, and what
     // follows a right answer is the exam's next question, not a harder exercise.
     let post = async |path: &str, body: Value| {

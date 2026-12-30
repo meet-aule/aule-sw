@@ -652,7 +652,7 @@ mod tests {
         json!({ "kind": "exam_review", "topic": null, "exam": { "id": "x", "questions": questions } })
     }
 
-    // Regression: #884. With no drawing and no words sent, the tutor could not
+    // Regression: #885. With no drawing and no words sent, the tutor could not
     // open on the question, and asked how their day went.
     #[test]
     fn a_question_too_long_to_write_is_sent_to_be_read() {

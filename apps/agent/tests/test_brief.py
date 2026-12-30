@@ -142,7 +142,7 @@ def test_a_reply_within_either_limit_a_goodbye_and_a_number_are_said_whole(writt
     assert brief.short(written) == written
 
 
-# Regression: #884. Told of their day, the tutor went straight to the plan: the
+# Regression: #885. Told of their day, the tutor went straight to the plan: the
 # sentence that answered them did not fit, and was the one left out.
 @pytest.mark.parametrize(
     ("written", "heard"),
@@ -208,7 +208,7 @@ TRIP_ES = "¡Qué lindo que mañana viajes a la playa con tus primos!"
 TRIP_EN = "How lovely that you are going to the beach with your cousins tomorrow!"
 
 
-# Regression: #884. The turn that answers the greeting's question about their
+# Regression: #885. The turn that answers the greeting's question about their
 # day is answered, however long the reply; later turns are shortened as before.
 @pytest.mark.parametrize(
     ("language", "told", "written", "heard"),

@@ -280,7 +280,7 @@ async def reads(tutor):
     return model_reads(await request_for_a_reply(tutor, Session()))
 
 
-# Regression: #884, a. The right answer was said and the tutor asked for it
+# Regression: #885, a. The right answer was said and the tutor asked for it
 # again in other words, since only the model knew that it had been said.
 async def test_a_right_answer_is_marked_and_told_and_not_asked_again():
     tutor, drawn, marked = reviewing(BOXES, CAKE)
@@ -301,7 +301,7 @@ async def test_a_right_answer_is_marked_and_told_and_not_asked_again():
     assert SAID.format(3, "go to question 5, if you have not yet") in await reads(tutor)
 
 
-# Regression: #884, a. The sheet's own answer was asked for in its simplest form.
+# Regression: #885, a. The sheet's own answer was asked for in its simplest form.
 async def test_the_sheets_own_form_is_right_whatever_the_checker_asks_of_it():
     checker = ScriptedChecker(
         judged="Right amount. Ask them to write it as the simplest form.",
@@ -319,7 +319,7 @@ async def test_the_sheets_own_form_is_right_whatever_the_checker_asks_of_it():
     assert len(marked) == 1
 
 
-# Regression: #884, a. A step was open, and the final answer was called wrong.
+# Regression: #885, a. A step was open, and the final answer was called wrong.
 async def test_the_answer_is_not_judged_against_a_step_left_open():
     checker = ScriptedChecker(judged="Not right yet.", exercise=OpenExercise(7, "6 + 6"))
     tutor, _, marked = reviewing(BOXES, CAKE, checker=checker)
@@ -334,7 +334,7 @@ async def test_the_answer_is_not_judged_against_a_step_left_open():
     assert SAID.format(3, "go to question 5, if you have not yet") in await reads(tutor)
 
 
-# Regression: #884, a. Told that it had asked that already, the tutor said it
+# Regression: #885, a. Told that it had asked that already, the tutor said it
 # was sorry and asked something else it had asked.
 @pytest.mark.parametrize("said", ["Ya me preguntaste eso.", "Quiero ver las otras que fallé."])
 async def test_asked_for_another_the_next_question_goes_up_and_none_is_asked_about(said):
@@ -372,7 +372,7 @@ async def test_one_more_like_it_solved_takes_the_session_to_the_next_question():
     assert NEXT.format(5, "it is on the board") in await reads(tutor)
 
 
-# Regression: #884, b. After a stray «hola» the tutor went back to an earlier step.
+# Regression: #885, b. After a stray «hola» the tutor went back to an earlier step.
 @pytest.mark.parametrize("said", ["Hola.", "¡Hola, Aule!", "Aló, ¿me escuchas?"])
 async def test_a_greeting_in_the_middle_asks_again_only_what_was_asked_last(said):
     tutor, drawn, _ = reviewing(BOXES, CAKE)
@@ -386,7 +386,7 @@ async def test_a_greeting_in_the_middle_asks_again_only_what_was_asked_last(said
     assert drawn == []
 
 
-# Regression: #884, d. Right about another problem, the student was told so
+# Regression: #885, d. Right about another problem, the student was told so
 # and the question on the board was dropped.
 async def test_a_problem_that_is_not_the_one_on_the_board_does_not_settle_it():
     tutor, drawn, _ = reviewing(BOXES, CAKE)
@@ -456,7 +456,7 @@ async def test_without_the_questions_the_model_reads_no_line():
     assert "exam question" not in await reads(tutor)
 
 
-# Regression: #884, e. One that could not be drawn opened asking about their day.
+# Regression: #885, e. One that could not be drawn opened asking about their day.
 @pytest.mark.parametrize(
     ("language", "reads_it", "opens"),
     [
