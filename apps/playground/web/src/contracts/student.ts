@@ -143,8 +143,12 @@ export type Known = {
   /** Skills the student has by now, and skills they have started on. */
   mastered: number;
   practising: number;
-  /** Named skills with recorded attempts that the model suggests practising or revisiting. */
-  practice: { revisit: string[]; ongoing: string[] };
+  /**
+   * Named skills with recorded attempts: `reinforce`, those the student got wrong and has not
+   * mastered, the weakest first; `revisit`, those due a review; and `ongoing`, those under way,
+   * only while there is nothing to reinforce.
+   */
+  practice: { reinforce: string[]; revisit: string[]; ongoing: string[] };
   /** What comes next, by name. */
   next: string[];
   memories: { id: string; text: string; relatedTo?: string }[];

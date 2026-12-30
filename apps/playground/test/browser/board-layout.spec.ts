@@ -2,10 +2,9 @@
 // estimate of each character's width (textWidth in web/src/visuals/design.ts), and
 // test/board-properties.test.ts checks layouts with that estimate; here every
 // text of invented drawings of every kind is measured with getBBox instead, and
-// must stay on the board and clear of the others all the same. Inter, which the
-// page ships, is measured rather than the machine's system font, so the result
-// is the same on every machine; of the fonts tried it set digits widest
-// (Liberation Sans, with Arial's widths, is narrower). Measured once, in Chromium.
+// must stay on the board and clear of the others all the same. Source Serif 4,
+// which the page ships, is measured rather than the machine's system font, so the
+// result is the same on every machine. Measured once, in Chromium.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
@@ -20,7 +19,7 @@ const { renderVisual } = createRequire(import.meta.url)("../../web/src/visuals.t
 // The drawings' own instance of the maps, which is not the one an import gives here.
 (createRequire(import.meta.url)("../../web/src/visuals/maps.ts") as { setMaps: (maps: unknown) => void }).setMaps(MAPS);
 const { TYPE } = createRequire(import.meta.url)("../../web/src/board-svg.ts") as { TYPE: { min: number; floor: number } };
-const inter = readFileSync(new URL("../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2", import.meta.url));
+const serif = readFileSync(new URL("../../node_modules/@fontsource-variable/source-serif-4/files/source-serif-4-latin-wght-normal.woff2", import.meta.url));
 
 test.skip(({ browserName, isMobile }) => browserName !== "chromium" || isMobile, "measured once, in Chromium");
 
@@ -35,8 +34,8 @@ test("every kind of drawing keeps its measured text on the board, apart and read
         return { kind, visual, least: least as number, svg: renderVisual(visual, undefined, i % 2 ? "en" : "es") };
       })));
   await page.setContent(
-    `<style>@font-face { font-family: Inter; font-weight: 100 900; src: url(data:font/woff2;base64,${inter.toString("base64")}) format("woff2"); }` +
-    "svg { display: block; width: 800px; height: 480px; } svg text { font-family: Inter; }</style>" +
+    `<style>@font-face { font-family: "Source Serif 4"; font-weight: 200 900; src: url(data:font/woff2;base64,${serif.toString("base64")}) format("woff2"); }` +
+    "svg { display: block; width: 800px; height: 480px; } svg text { font-family: \"Source Serif 4\"; }</style>" +
     corpus.map((c) => c.svg).join(""),
   );
   await page.evaluate(() => document.fonts.ready);

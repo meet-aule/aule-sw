@@ -19,7 +19,7 @@ html[data-screen="session"] body {
   .session-actions .compact { min-height: 44px; gap: 6px; padding: 0 10px; font-size: 14px; }
   .session-actions .compact .icon { width: 18px; height: 18px; }
 }
-.board:not(.device) svg { font-family: var(--sans); fill: var(--ink); }
+.board:not(.device) svg { font-family: var(--serif); fill: var(--ink); }
 .board:not(.device) [fill="#111"] { fill: #a45237; }
 .board:not(.device) [stroke="#111"] { stroke: #70402e; }
 
@@ -56,7 +56,7 @@ html[data-screen="session-end"] .screen[data-screen="session-end"]:not([hidden])
   text-align: left;
   gap: 14px;
 }
-.farewell .ink-text { margin: 0; color: var(--muted); font: 400 18px/1.55 var(--sans); text-wrap: pretty; }
+.farewell .ink-text { margin: 0; color: var(--muted); font: 400 18px/1.55 var(--serif); text-wrap: pretty; }
 :local(.farewellArt) {
   grid-area: art;
   position: relative;
@@ -80,7 +80,7 @@ html[data-screen="session-end"] .screen[data-screen="session-end"]:not([hidden])
 :local(.farewellArt)[data-done]::before { opacity: 0.18; }
 .farewell .ink-foot { grid-area: actions; }
 .farewell #ended-spacer { display: none; }
-.farewell .ink-link { align-self: center; min-height: 44px; font: 500 16px/1.4 var(--sans); }
+.farewell .ink-link { align-self: center; min-height: 44px; font: 500 16px/1.4 var(--serif); }
 /* Beside the picture the button is its words' and the link stands by it; on a phone the button
    takes the card's width, as on every screen of one column. */
 @media (min-width: 641px) {
@@ -131,19 +131,19 @@ html[data-screen="session-end"] .site-footer a:first-child {
   overflow-wrap: anywhere;
 }
 .board-question :is(h3, p, ul) { margin: 0; }
-.board-question h3 { font: 650 1.15rem/1.25 var(--sans); }
-.board-question p { font: 500 1rem/1.4 var(--sans); white-space: pre-line; }
+.board-question h3 { font: 650 1.15rem/1.25 var(--serif); }
+.board-question p { font: 500 1rem/1.4 var(--serif); white-space: pre-line; }
 .board-question ul { list-style: none; padding: 0; }
 .board-question .choices-options { justify-content: center; }
 /* A number line's buttons under the board (widgets/number-line-point.ts): the count of parts stands between − and +. */
 .number-line-controls { align-items: center; justify-content: center; }
-.number-line-controls output { min-width: 6ch; text-align: center; font: 600 1.125rem/1.25 var(--sans); }
+.number-line-controls output { min-width: 6ch; text-align: center; font: 600 1.125rem/1.25 var(--serif); }
 .board-question .choice-option { max-width: 100%; font-size: 1rem; }
 /* An answer written on the board (widgets/typed.ts, widgets/cells.ts): the field
    or the grid of fields, and the keypad (keypad.ts), whose keys are at least
    48 CSS pixels square and grow with the room, up to a row of 72-pixel keys. */
 .board-answer { display: grid; gap: 8px; justify-items: center; padding: 8px 0 4px; }
-.board-answer-hint { margin: 0; font: 500 0.95rem/1.3 var(--sans); color: var(--device-ink); }
+.board-answer-hint { margin: 0; font: 500 0.95rem/1.3 var(--serif); color: var(--device-ink); }
 .keypad-field {
   box-sizing: border-box;
   width: min(100%, 22rem);
@@ -153,7 +153,7 @@ html[data-screen="session-end"] .site-footer a:first-child {
   border-radius: var(--device-radius);
   background: var(--device-paper);
   color: var(--device-ink);
-  font: 600 1.6rem/1.2 var(--sans);
+  font: 600 1.6rem/1.2 var(--serif);
 }
 .answer-cells {
   display: grid;
@@ -165,7 +165,7 @@ html[data-screen="session-end"] .site-footer a:first-child {
 .answer-cells .keypad-field { width: 100%; min-width: 0; padding: 4px 6px; font-size: 1.25rem; text-align: center; }
 .answer-cells-header, .answer-cells-given {
   align-self: center;
-  font: 600 1rem/1.2 var(--sans);
+  font: 600 1rem/1.2 var(--serif);
   color: var(--device-ink);
   text-align: center;
   overflow-wrap: anywhere;
@@ -180,7 +180,7 @@ html[data-screen="session-end"] .site-footer a:first-child {
   border-radius: var(--device-radius);
   background: var(--device-paper);
   color: var(--device-ink);
-  font: 600 1.35rem/1 var(--sans);
+  font: 600 1.35rem/1 var(--serif);
   touch-action: manipulation;
 }
 .keypad-key:active:not(:disabled) { background: var(--device-ink); color: var(--device-paper); }
@@ -213,7 +213,7 @@ html[data-answering] .stage #board-drawing > .board-answer:has(.board-arrange-no
 .board-answer-note:empty { display: none; }
 /* Over «Listo», in the figure's own rows: what a send that failed has to say is in sight. A line
    sets it apart from the keys that scroll over it, which the box's edge may cut. */
-.board > .board-answer-note { justify-self: stretch; margin: 0; padding: 8px 12px 0; border-top: 1px solid var(--line); color: var(--device-ink); font: 500 0.95rem/1.3 var(--sans); text-align: center; }
+.board > .board-answer-note { justify-self: stretch; margin: 0; padding: 8px 12px 0; border-top: 1px solid var(--line); color: var(--device-ink); font: 500 0.95rem/1.3 var(--serif); text-align: center; }
 .board > .board-answer-note[hidden] { display: none; }
 .board-answer > .keypad-field { position: sticky; top: 0; z-index: 1; }
 /* It stays at the box's top while the keys scroll: its ring is drawn inside it, where the box's
@@ -265,7 +265,7 @@ html[data-answering] #board-drawing svg { -webkit-tap-highlight-color: transpare
   gap: 10px;
   width: min(100%, 560px);
   padding: 6px 12px;
-  font: 600 14px/1.35 var(--sans);
+  font: 600 14px/1.35 var(--serif);
   background: var(--device-paper);
   color: var(--device-ink);
 }
@@ -283,7 +283,7 @@ html[data-answering] #board-drawing svg { -webkit-tap-highlight-color: transpare
   border-radius: var(--radius);
   background: var(--device-paper);
   color: var(--device-ink);
-  font: 600 var(--text-small)/1.3 var(--sans);
+  font: 600 var(--text-small)/1.3 var(--serif);
 }
 .board-controls :is(button, select) {
   display: inline-grid;
@@ -366,7 +366,7 @@ html[data-answering] #board-drawing svg { -webkit-tap-highlight-color: transpare
   padding: 4px 12px 8px;
   color: var(--device-ink);
   background: var(--device-paper);
-  font: 500 14px/1.4 var(--sans);
+  font: 500 14px/1.4 var(--serif);
   overflow-wrap: anywhere;
 }
 @keyframes board-stroke { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
@@ -387,11 +387,11 @@ html[data-answering] #board-drawing svg { -webkit-tap-highlight-color: transpare
   }
   html[data-board-print] body > :not(.board-notes) { display: none !important; }
   html[data-board-print] #board-focus, html[data-board-print] #board-focus::backdrop { display: none !important; }
-  .board-notes { display: block; page: board-notes; background: white; font: 12pt/1.4 var(--sans); }
+  .board-notes { display: block; page: board-notes; background: white; font: 12pt/1.4 var(--serif); }
   .board-notes article { break-inside: avoid; padding: 3mm 1.5mm; }
   .board-notes article + article { border-top: 1px solid #ccc; }
   .board-notes header { margin-bottom: 3mm; font: 18pt var(--serif); }
-  .board-notes h2 { margin: 1mm 0; font: 600 11pt var(--sans); }
+  .board-notes h2 { margin: 1mm 0; font: 600 11pt var(--serif); }
   .board-notes h3, .board-notes p { margin: 2mm 0; }
   .board-note-picture { display: block; background: white; color: black; break-inside: avoid; }
   .board-note-picture svg { width: 100%; height: calc(78mm * var(--printed-fraction, 1)); }

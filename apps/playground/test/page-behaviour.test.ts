@@ -424,7 +424,7 @@ test("one welcome gives way to the current hint, never covering a problem or res
 // Regression: #672. Reserve drawing space only when there is something to draw.
 test("the stage shows the camera, a drawing, a text exercise or the empty board (D30)", () => {
   let interrupted = 0;
-  const state = { $: elements(), coaching: false, progressiveBoard: { interrupt: () => (interrupted += 1) } };
+  const state = { $: elements(), coaching: false, progressiveBoard: { interrupt: () => (interrupted += 1) }, writeOnce() {} };
   const { showStage } = runInNewContext(`${functionSource(app, "showStage")}\n({ showStage })`, state);
   const stage = state.$("stage");
   stage.dataset.shows = "face";

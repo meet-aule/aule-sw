@@ -724,6 +724,7 @@ async fn answers_build_the_learner_model_and_calibrate_difficulty(pool: PgPool) 
     assert_eq!(after["skills"][0]["attempts_by_source"], json!({ "import": 8 }));
     assert!(after["skills"][0]["p_now"].as_f64().unwrap() > 0.5);
     assert!(after["ability"].as_f64().unwrap() > 0.0);
+    assert_eq!(after["reinforce"], json!([]), "nothing was answered wrong");
     // Questions everyone gets right become easier than average.
     let difficulty: f64 =
         sqlx::query_scalar("select value from item_difficulty where skill_id = 'add' and question_id = ''")
@@ -755,6 +756,57 @@ async fn answers_build_the_learner_model_and_calibrate_difficulty(pool: PgPool) 
         )
         .await;
     assert_eq!((status, body["error"]["code"].as_str()), (StatusCode::BAD_REQUEST, Some("bad_request")));
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_family_reads_what_to_reinforce_from_the_wrong_answers(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool);
+    let child = app.child().await;
+    let guardian = app.sign_in("ana@example.org", "Ana").await;
+    let skill = |id: &str, name: &str| json!({ "id": id, "subject": "math", "name": name });
+    let skills: Vec<Value> =
+        [("half", "Halves"), ("third", "Thirds"), ("add", "Addition"), ("sub", "Subtraction")]
+            .iter()
+            .map(|(id, name)| skill(id, name))
+            .collect();
+    app.admin(Method::PUT, "/v1/skills", Some(json!({ "skills": skills }))).await;
+    let record = async |answers: &[(&str, bool)]| {
+        let attempts: Vec<Value> =
+            answers.iter().map(|(id, correct)| json!({ "skill_id": id, "correct": correct })).collect();
+        let body = json!({ "source": "import", "attempts": attempts });
+        let (status, _) =
+            app.admin(Method::POST, &format!("/v1/children/{child}/attempts"), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED);
+    };
+    let reinforce = async || {
+        let (status, body) =
+            app.call(Method::GET, &format!("/v1/children/{child}/skills"), Some(&guardian), None).await;
+        assert_eq!(status, StatusCode::OK);
+        body["reinforce"].clone()
+    };
+
+    assert_eq!(reinforce().await, json!([]));
+    // Only what was answered wrong, the weakest first: never what came out right.
+    record(&[("half", true), ("half", false), ("third", false), ("third", false), ("add", true)]).await;
+    assert_eq!(reinforce().await, json!(["Thirds", "Halves"]));
+    // A review's reading of the session is not an answer of the child's.
+    sqlx::query("insert into attempts (id, child_id, skill_id, correct, choice, source, at) values ($1, $2, 'sub', false, false, 'review', now())")
+        .bind(uuid::Uuid::now_v7())
+        .bind(child.parse::<uuid::Uuid>().unwrap())
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(reinforce().await, json!(["Thirds", "Halves"]));
+    // A few right answers are not mastery yet; once it is mastered, here by a
+    // correction, it leaves the list.
+    record(&[("half", true); 3]).await;
+    assert_eq!(reinforce().await, json!(["Thirds", "Halves"]));
+    let correction = json!({ "skill_id": "half", "level": 0.95 });
+    let (status, _) =
+        app.admin(Method::POST, &format!("/v1/children/{child}/corrections"), Some(correction)).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(reinforce().await, json!(["Thirds"]));
 }
 
 #[sqlx::test(migrations = false)]
