@@ -10,6 +10,7 @@ import type { RoomOptions } from "livekit-client";
 import type { Visual } from "../web/src/board-types.ts";
 import { testWindow } from "./support/dom.ts";
 import { entryHelp } from "../web/src/screens/Entry/help.ts";
+import { cardNotices } from "../web/src/notices.ts";
 import { noTeacher, functionSource, functionsSource, pageScript, statementSource } from "./support/page-code.ts";
 
 const app = await pageScript("app.ts");
@@ -134,7 +135,7 @@ test("a session's room asks for the camera facing the work and a cleaned-up voic
   const rooms: RoomOptions[] = [];
   const state = {
     $, MAX_REPORTS: 8, LIVEKIT_NOTES: 3, sounds: null, beforeIOS16: () => false,
-    firstRun: () => false, sessionWords() {}, appleTouch: () => false,
+    firstRun: () => false, sessionWords() {}, appleTouch: () => false, notices: cardNotices(),
     Room: class {
       constructor(given: RoomOptions) {
         rooms.push(given);

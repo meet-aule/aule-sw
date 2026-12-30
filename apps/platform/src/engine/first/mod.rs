@@ -573,15 +573,15 @@ impl<'a> Runner<'a> {
                         "Soy Aule, una inteligencia artificial. Hoy vamos a conversar para conocernos. Puedes pasar una pregunta, pedirme que repita o decir «terminar».",
                         None,
                     )
-                    .as_notice(),
+                    .into_notice(),
                 );
             } else {
                 out.lines.push(self.line(&common.apertura));
                 // Who Aule is and what is kept: a standing notice, not conversation (`Line::notice`).
-                out.lines.push(self.line(&common.encuadre).as_notice());
+                out.lines.push(self.line(&common.encuadre).into_notice());
                 // What the student may say, apart from who Aule is: a notice too.
                 if let Some(lines) = common.situaciones.get("opciones") {
-                    out.lines.push(self.line(lines).as_notice());
+                    out.lines.push(self.line(lines).into_notice());
                 }
             }
             // With the family's consent to memory the student is told what is

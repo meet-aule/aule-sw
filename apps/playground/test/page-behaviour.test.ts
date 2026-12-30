@@ -14,6 +14,7 @@ import { BAR_MOVES, VOICE, WINDOW_MS, heard, words } from "../web/src/first-step
 import { endedMessage, languageOf, recoveryMessage } from "../web/src/session-messages.ts";
 import { t, wordsIn } from "../web/src/i18n.ts";
 import { limitKey } from "../web/src/steps.ts";
+import { cardNotices } from "../web/src/notices.ts";
 import es from "../web/src/words/es.ts";
 
 const app = await pageScript("app.ts");
@@ -369,7 +370,7 @@ test("one welcome gives way to the current hint, never covering a problem or res
   const { state, line } = tutorLine();
   const timers: (() => void)[] = [];
   const page = {
-    ...state, firstSession: false, tutorLate: false, room: {},
+    ...state, firstSession: false, tutorLate: false, room: {}, notices: cardNotices(),
     recoveryText: (key: string) => recoveryMessage(key, "es"),
     writeWords() {},
     setTimeout: (run: () => void) => timers.push(run),
@@ -457,7 +458,7 @@ test("when Aule does not arrive the title says so, «Intentar otra vez» shows, 
   const $ = elements(document);
   const states: string[] = [];
   const state = {
-    $, document, room: {}, tutorCame: false, tutorLate: false, firstSession: false,
+    $, document, room: {}, tutorCame: false, tutorLate: false, firstSession: false, notices: cardNotices(),
     setTutorState: (tile: string) => states.push(tile),
     write: (element: Control, text: string) => {
       element.textContent = text;

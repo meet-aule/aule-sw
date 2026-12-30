@@ -512,7 +512,7 @@ impl Line {
     }
 
     /// The same line, as a standing notice.
-    fn as_notice(self) -> Self {
+    fn into_notice(self) -> Self {
         Self { notice: true, ..self }
     }
 }
