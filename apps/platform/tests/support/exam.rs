@@ -27,6 +27,21 @@ fn with_exam(path: &str, doc: &mut Value) {
             doc["resumen"][language]["conversacion"] = json!("A talk");
         }
     }
+    if path == "t1.json" {
+        // A required question about the challenges, asked before the others, and
+        // an answer whose usual line names them.
+        doc["casillas"].as_array_mut().unwrap().push(json!({
+            "id": "first_challenge", "tipo": "opcion", "requerida": true,
+            "valores": [{ "id": "red", "dice": "red", "significa": "Red", "palabras": ["rojo"] }]
+        }));
+        doc["nodos"].as_array_mut().unwrap().push(json!({
+            "id": "first_challenge", "llena": "first_challenge", "prioridad": 0, "retos": true,
+            "cuando": { "casilla": "first_challenge", "estado": "desconocida" },
+            "pregunta": lines("Which challenge first?")
+        }));
+        doc["casillas"][0]["valores"][1]["eco"] = lines("Mica, and then the challenges");
+        doc["casillas"][0]["valores"][1]["sin_retos"] = lines("Mica, just that");
+    }
     if !path.starts_with("t2/items/") {
         return;
     }
@@ -113,6 +128,7 @@ fn a_package_whose_exam_cannot_be_put_or_marked_does_not_load() {
         ("t2/examen.json", "/niveles/3/id", json!("excelente")),
         ("t2/examen.json", "/areas/red", json!({ "es": "", "en": "Red" })),
         ("programa.json", "/sin_retos/encuadre", json!({ "6_8": ["only for some"] })),
+        ("programa.json", "/sin_retos", json!({ "no_such_line": lines("never said") })),
         // The first item of the grade, with options.
         ("t2/items/p4.json", "/items/0/examen/alternativas/0", json!({ "texto": "8" })),
         ("t2/items/p4.json", "/items/0/examen/alternativas/0", json!({ "texto": "7" })),
@@ -296,6 +312,10 @@ async fn beside_the_exam_the_first_meeting_is_a_conversation(pool: PgPool) {
     let bye = pupil.says(json!({ "said": "mica" })).await;
     assert_eq!(bye["closed"], true, "{bye}");
     assert!(bye.to_string().contains("bye without challenges"), "{bye}");
+    assert!(
+        bye.to_string().contains("Mica, just that") && !bye.to_string().contains("then the challenges"),
+        "{bye}"
+    );
     finish_meeting(&pupil).await;
     assert_eq!(first_status(&app, &child).await, "finished");
     sqlx::query("update sessions set started_at = started_at - interval '20 minutes'")

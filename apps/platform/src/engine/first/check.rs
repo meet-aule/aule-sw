@@ -176,6 +176,9 @@ impl Runner<'_> {
             };
             let reply = self.answer(answer, None, false, false, false);
             check_reply(&reply)?;
+            if self.progress.exam && self.node().is_some_and(|node| node.retos) {
+                return Err("a question about challenges in a meeting without them");
+            }
             // The readers of names are not asked offline: the curious student's
             // pet is taken as read fine, so its name goes through every line.
             if matches!(profile, Profile::Curious)

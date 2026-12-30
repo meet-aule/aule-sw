@@ -598,8 +598,10 @@ grade and form ([`engine/first/exam.rs`](src/engine/first/exam.rs)).
   says so. The bank's provisional band of each area goes to the tutor's plans
   (`screening`), never to the family as a level.
 - **First meeting.** Its challenges are not asked: it is its two interviews
-  and the goodbye, with the lines of the program's `sin_retos` where the usual
-  ones speak of challenges. A child with nothing measured and no session that
+  and the goodbye. Where a usual line speaks of challenges the package writes
+  another: by the line's name in the program's `sin_retos`, or in a `sin_retos`
+  beside the `decir` of a reply to the tutor and the `eco` of an answer. A
+  question marked `retos` is left unasked. A child with nothing measured and no session that
   counts does the exam first: `exam.due` in `GET /v1/children/{id}`.
 - **Going over it.** `POST /v1/sessions` with `exam_question: {exam, question}`
   opens a session on one question of a sheet handed in. The tutor is told the

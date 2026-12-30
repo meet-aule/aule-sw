@@ -111,10 +111,20 @@ struct IntentExample {
 pub(super) struct Question {
     pub palabras: Vec<String>,
     pub decir: Lines,
+    /// The reply of a meeting without challenges, where the usual one names them.
+    #[serde(default)]
+    sin_retos: Option<Lines>,
     /// Small talk ("¿y tú?") gets its line once in a meeting; then what the
     /// answer tells is heard with no line.
     #[serde(default)]
     pub una_vez: bool,
+}
+
+impl Question {
+    /// The reply, as a meeting beside the exam says it or not.
+    pub fn says(&self, exam: bool) -> &Lines {
+        self.sin_retos.as_ref().filter(|_| exam).unwrap_or(&self.decir)
+    }
 }
 
 /// How the challenges felt, asked as a friend would after an exam, and what
@@ -202,10 +212,20 @@ pub(super) struct OptionValue {
     /// another answer told it in passing.
     #[serde(default)]
     pub eco: Option<Lines>,
+    /// The same of a meeting without challenges, where `eco` names them.
+    #[serde(default)]
+    sin_retos: Option<Lines>,
     /// The value an answer that names several of the others has: "los dos"
     /// for "el mar, y un bosque cerca". One in a slot at most.
     #[serde(default)]
     pub varios: bool,
+}
+
+impl OptionValue {
+    /// What is said on learning this value, in a meeting beside the exam or not.
+    pub fn echo(&self, exam: bool) -> Option<&Lines> {
+        self.sin_retos.as_ref().filter(|_| exam).or(self.eco.as_ref())
+    }
 }
 
 #[derive(Deserialize)]
@@ -239,6 +259,10 @@ pub(super) struct Node {
     /// A light rapport question, asked first of a student who passes them.
     #[serde(default)]
     pub facil: bool,
+    /// A question about the challenges that follow: a meeting without them
+    /// leaves it unasked, also when its slot is required.
+    #[serde(default)]
+    pub retos: bool,
 }
 
 impl Node {
@@ -406,12 +430,20 @@ impl Program {
                 self.check_lines(lines)?;
             }
         }
-        for lines in common.sin_retos.values() {
+        for (name, lines) in &common.sin_retos {
+            let known = ["apertura", "encuadre", "despedida"].contains(&name.as_str())
+                || common.situaciones.contains_key(name)
+                || common.puentes.contains_key(name);
+            if !known {
+                return Err(format!("sin_retos has no line called {name}"));
+            }
             self.check_lines(lines)?;
         }
         self.check_exam()?;
         for question in &common.pregunta_al_tutor {
-            self.check_lines(&question.decir)?;
+            for exam in [false, true] {
+                self.check_lines(question.says(exam))?;
+            }
         }
         if let Some(parting) = &common.cierre {
             let said = parting.respuestas.iter().map(|reply| &reply.decir);
@@ -528,7 +560,7 @@ impl Program {
                 {
                     return Err(format!("invalid first session slot {}", slot.id));
                 }
-                for lines in slot.valores.iter().filter_map(|v| v.eco.as_ref()) {
+                for lines in slot.valores.iter().flat_map(|v| [v.echo(false), v.echo(true)]).flatten() {
                     self.check_lines(lines)?;
                 }
             }

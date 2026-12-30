@@ -1690,7 +1690,9 @@ impl Dialogue {
             .collect();
         tree.casillas.iter().filter(new).find_map(|slot| {
             let id = self.slots.get(&slot.id)?.first()?;
-            slot.valores.iter().find(|v| &v.id == id && v.eco.is_some() && !given.contains(v.dice.as_str()))
+            slot.valores
+                .iter()
+                .find(|v| &v.id == id && v.echo(false).is_some() && !given.contains(v.dice.as_str()))
         })
     }
 
