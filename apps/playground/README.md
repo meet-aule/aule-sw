@@ -65,7 +65,10 @@ visible labels. Escape closes the menu or dismisses a label.
 
 Home shows a warning above the student cards when sessions are running
 low or study is blocked. The disabled start button describes the reason
-to screen readers. Billing shows the plan allowance, recovery rule and
+to screen readers. While the team asks for a card (`free_diagnosis` in the
+plan), each student's button is their own (`steps.ts` `startOf`): the free
+diagnosis they have not finished, or the way to «Pagos» for the card's free
+days or the plans. Billing shows the plan allowance, recovery rule and
 plan end date. The end date says how long the plan lasts. The platform
 does not report when the next session becomes available.
 

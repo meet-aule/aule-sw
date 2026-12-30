@@ -8,7 +8,7 @@ import type { Account, Student } from "./account.ts";
 import type { Experiment, SessionFacts } from "./contracts/student.ts";
 import type { TeachingResource } from "./teaching-resources.ts";
 import { SUBJECTS, call, clearEditor, gradeName, editingStudent, openEditor, sessionClosed } from "./students.ts";
-import { OWN_SUBJECT, objectiveFor, planLine, sessionZero } from "./steps.ts";
+import { OWN_SUBJECT, canStart, objectiveFor, sessionZero, startOf } from "./steps.ts";
 import { back, current, getAccount, go, landing, need, onAccount, onHide, onShow, readdress, sessionNamed, setAccount } from "./screens.ts";
 import { languageOf } from "./first-steps.ts";
 import { familyHome } from "./screens/FamilyHome/state.ts";
@@ -84,14 +84,16 @@ export function purposeAsked() {
 /**
  * Whether the session about to start is a first run, when A16's words and the
  * coach of the talk button show: a first session started in this visit
- * (firstSession), or no session of the family's trial has counted yet.
+ * (firstSession), or no session of the family's trial has counted yet, or,
+ * before the card's free days, the student's diagnosis has not started.
  * Held in this page's memory only; the home and signing out forget it. Never an
  * experiment: those words promise the family a summary, and it writes none.
  */
 export function firstRun() {
   if (request?.experiment) return false;
   const plan = getAccount().plan;
-  return confirmed || (plan?.plan === "trial" && !plan.used);
+  return confirmed || (plan?.plan === "trial" && !plan.used)
+    || (plan?.plan === "diagnosis" && chosen?.firstMeeting === "not_started");
 }
 
 function asked(objective: ReturnType<typeof objectiveFor>): SessionRequest | null {
@@ -255,7 +257,7 @@ function needsQuestions(student: Student) {
 
 export async function startStudy(id: string) {
   const student = getAccount().students?.find(one => one.id === id);
-  if (!student || current() !== "home") return;
+  if (!student || current() !== "home" || !canStart(getAccount().plan, student)) return;
   const choice = ++studyChoice;
   if (needsQuestions(student)) {
     prepareQuestions();
@@ -264,7 +266,7 @@ export async function startStudy(id: string) {
     if (choice !== studyChoice || visit !== homeVisit || current() !== "home") return;
     // The home refresh can finish while recovery is being checked.
     const latest = getAccount().students?.find(one => one.id === id);
-    if (!latest || !planLine(getAccount().plan).open) return;
+    if (!latest || !canStart(getAccount().plan, latest)) return;
     if (needsQuestions(latest)) return askFamily(latest, () => study(id, choice));
   }
   return study(id, choice);
@@ -277,7 +279,8 @@ export async function startStudy(id: string) {
  * it is their session zero: led by Aule, it asks for nothing (AUL-11). A
  * sheet the family came with is still offered on SE00. A first meeting in
  * progress asks for nothing either: the platform takes it up in the next
- * session, whatever that session would be asked for.
+ * session, whatever that session would be asked for. Nor does one not started
+ * while the plan allows only the free diagnosis: that is what starts.
  */
 async function study(id: string, choice = ++studyChoice, rapport = false) {
   if (choice !== studyChoice) return;
@@ -297,7 +300,8 @@ async function study(id: string, choice = ++studyChoice, rapport = false) {
   kind = undefined;
   request = asked(null);
   if (!subjectsKept() || id === resumable) return go("a05");
-  if (student.firstMeeting === "in_progress") {
+  if (student.firstMeeting === "in_progress"
+    || (student.firstMeeting === "not_started" && startOf(getAccount().plan, student) === "diagnosis")) {
     offeredSheet = null;
     kind = "";
     return go("a05");

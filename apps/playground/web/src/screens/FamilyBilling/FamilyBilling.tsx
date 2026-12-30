@@ -9,7 +9,7 @@ export function FamilyBilling() {
   const language = useLanguage();
   const { plan } = useAccount();
   // For a free grant the allowance itself is the billing status.
-  const showBalance = plan?.plan === "trial" || plan?.plan === "paid"
+  const showBalance = ["trial", "diagnosis", "card_trial", "paid"].includes(plan?.plan ?? "")
     || (plan?.plan === "granted" && plan.tier?.price_cents !== 0);
   return (
     <div className="frame">

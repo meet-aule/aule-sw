@@ -1,11 +1,11 @@
 // The synthetic family's profile form, including the native input, keyboard and two submit buttons.
 import { expect, test, type Page } from "@playwright/test";
 
-async function openName(page: Page, plan = "free", onSave?: (attempt: number) => Promise<string | void>) {
+async function openName(page: Page, plan: string | object = "free", onSave?: (attempt: number) => Promise<string | void>) {
   const writes: { name: string; grade: string | null }[] = [];
   let student: { id: string; name: string; grade: string | null; interests: string[] } | undefined;
   await page.route("**/api/account", (route) => route.fulfill({
-    json: { signed_in: true, students: student ? [student] : [], plan: { plan } },
+    json: { signed_in: true, students: student ? [student] : [], plan: typeof plan === "string" ? { plan } : plan },
   }));
   await page.route("**/api/session/recovery", (route) => route.fulfill({ json: { available: false } }));
   await page.route("**/api/student", async (route) => {
@@ -155,6 +155,17 @@ test("a plan with no sessions saves a cleaned paste, and a failed save can be re
   await expect(page.locator('section[data-screen="home"]')).toBeVisible();
   expect(writes).toHaveLength(2);
   for (const body of writes) expect(body).toMatchObject({ name: "Mati", grade: "S5" });
+});
+
+test("a new child can start their free diagnosis when the family's plan allows nothing else", async ({ page }) => {
+  await openName(page, { plan: "none", allowed: 0, left: 0, free_diagnosis: true, card_trial_days: null });
+  await expect(page.locator("#child-start")).toHaveText("Continue");
+  await expect(page.locator("#child-later")).toBeVisible();
+  await expect(page.locator("#child-plan")).toBeHidden();
+  await page.locator("#child-name").fill("Mati");
+  await page.locator("#child-grade").selectOption("P3");
+  await page.locator("#child-start").click();
+  await expect(page.locator("#family-about-title")).toHaveText("Tell us about Mati");
 });
 
 test("Back keeps an unfinished name and grade until the family returns home", async ({ page }) => {

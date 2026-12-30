@@ -411,6 +411,15 @@ export default {
   // The family's home, and a student's card on it.
   home: {
     start: "Empezar",
+    // Instead of it, when the plan allows only the student's free diagnosis; each name starts with the word it shows.
+    start_free: "Empezar gratis",
+    start_free_of: "Empezar gratis el diagnóstico de {name}",
+    continue_free: "Continuar gratis",
+    continue_free_of: "Continuar gratis el diagnóstico de {name}",
+    // And when that is done: the way to the card's free days, or to the plans.
+    start_trial_one: "Empezar {n} día gratis",
+    start_trial_other: "Empezar {n} días gratis",
+    see_plans: "Ver planes",
     docs: "Ayuda",
     new_tab: "(se abre en otra pestaña)",
     title: "¿Quién va a estudiar hoy?",
@@ -484,6 +493,15 @@ export default {
     trial_used: "Usaste tus {allowed} sesiones gratis",
     trial_any: "Prueba gratis · sin tarjeta",
     trial_until: "Prueba gratis · vence el {date}",
+    // While the team asks for a card: each student's diagnosis is free without one, then the family has some days.
+    diagnosis_one: "El diagnóstico de cada hijo es gratis, sin tarjeta. Después, con tu tarjeta, tienes {n} día gratis para toda la familia.",
+    diagnosis_other: "El diagnóstico de cada hijo es gratis, sin tarjeta. Después, con tu tarjeta, tienes {n} días gratis para toda la familia.",
+    diagnosis_only: "El diagnóstico de cada hijo es gratis.",
+    // The free days before a card's first charge; `_app` says them inside the family app, with no price.
+    card_trial: "Tus días gratis duran hasta el {date}. Ese día se cobran S/ {price}, y luego S/ {price} cada mes. Si cancelas antes, no pagas nada.",
+    card_trial_app: "Tus días gratis duran hasta el {date}. Ese día empieza tu plan mensual.",
+    card_trial_charging: "Tus días gratis terminaron el {date}. Estamos confirmando el cobro de S/ {price}.",
+    card_trial_cancelled: "Cancelaste la renovación: no se te cobrará nada. Puedes usar Aule hasta el {date}.",
     // A plan the team grants at no cost, such as the closed beta's.
     free_tier: "{name} · gratis",
     free_tier_left_one: "{name} · gratis · queda {n} sesión de {allowed}. Cada sesión se recupera a los 7 días de usarla.",
@@ -495,6 +513,8 @@ export default {
     used_other: "Usaste tus {n} sesiones. Recuperas cada una 7 días después de usarla.\nPlan vigente hasta el {date}.",
     over: "Tu prueba gratis terminó. El plan Aule cuesta S/{price} al mes e incluye {includes}. Abre «Pagos» para ver tus opciones.",
     over_app: "Tu prueba gratis terminó.",
+    over_diagnosis: "Tu prueba gratis terminó. El diagnóstico de cada hijo sigue siendo gratis. Para las demás sesiones, mira los planes en Pagos.",
+    over_diagnosis_app: "Tu prueba gratis terminó. El diagnóstico de cada hijo sigue siendo gratis.",
     limit_trial_used: "Usaste tus sesiones gratis. Mira «Pagos».",
     limit_trial_used_app: "Usaste tus sesiones gratis.",
     // The family's day, whatever its plan: what happened and when to come back.
@@ -505,6 +525,8 @@ export default {
     limit_week_used: "Ya usaste las sesiones del plan Aule de estos 7 días. Cada una vuelve a los 7 días de usarla.",
     limit_trial_over: "Tu prueba venció. Mira «Pagos».",
     limit_trial_over_app: "Tu prueba venció.",
+    limit_card_needed: "El diagnóstico gratis ya terminó. Para seguir, empieza tus días gratis en Pagos.",
+    limit_card_needed_app: "El diagnóstico gratis ya terminó.",
     // A plan whose tier caps the minutes in 30 days, or none at all.
     minutes_left_one: "El plan Aule hasta el {date}: te queda {n} minuto de {allowed} en estos 30 días.",
     minutes_left_other: "El plan Aule hasta el {date}: te quedan {n} minutos de {allowed} en estos 30 días.",
