@@ -11,6 +11,7 @@ content/               what a content package brings for the screens (the board'
 choices/               answers the student can tap under the tutor's question, with examples
 right-answer/          the tutor telling a screen that an answer was checked and found right
 not-yet/               the tutor telling a screen that an answer was checked and is not right yet
+notice/                a standing notice the tutor says in a first meeting, for a screen to show apart from the conversation
 speech/                regional Deepgram recognition locales and the countries that suggest them,
                        and the speech recognition providers a session can be heard through
 device/                the device routes: check-in, activation and a signed session, with examples
@@ -176,6 +177,12 @@ Code decides it, never a model's words, and only where a right answer would have
 - the board's check found wrong an answer the student sent from the board. One still being placed, read with whatever the student says next, is never marked: they may be saying they do not know.
 
 Nothing is sent for "I don't know", a hint, a skip, the right amount in another form, an answer that could not be read or checked, a question to find the level, or anything in a first meeting: rapport, T1 and the screening never say right or wrong. Nor for a slip the agent finds in the student's own arithmetic, or a result the homework verifier disagrees with: those are numbers picked out of free talk, where a misheard one would mark a right answer wrong, and a wrong mark costs a child more than a missing one. In a session the engine runs, the engine tells right answers only, so no not-yet comes there yet. At most one comes for a turn of the student, and none after a right one.
+
+## Notices
+
+`notice/notice.v1.schema.json` is what the tutor sends a screen before it says a standing notice of a first meeting: who Aule is (an artificial intelligence), what is kept and that the family gets a summary, and what the student may say at any time. Its `text` is the line, word for word. The session engine marks those lines (`"notice": true` on a line of the platform's reply to the agent); no model does, and nothing else is a notice: the greeting, the line about memory and every question are conversation.
+
+The agent sends it to the room on the text-stream topic `aule.notice` just before it says the line, and says the line as it says any other: the notice is always spoken. A screen with a conversation shows it apart from the conversation and writes it once: the Playground puts it in Aule's card, in place of the card's own introduction, and keeps the spoken line's words out of the conversation's list. A screen takes it only from the tutor. A screen that does not know the topic, or a message that did not arrive, changes nothing: the line is in the conversation, as before. The words are the engine's, as answers to tap are, and never the student's.
 
 ## Photos
 

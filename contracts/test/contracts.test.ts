@@ -224,6 +224,26 @@ test('choices without options, with too many, repeated, blank or with unknown fi
   assert.equal(validateChoices({ options: [1, 2] }), false);
 });
 
+// A standing notice the tutor says in a first meeting: its words, and nothing else. The examples are invented.
+const notice = schema('notice/notice.v1.schema.json');
+const validateNotice = new Ajv2020({ allErrors: true, strict: true }).compile(notice);
+const noticeExamples = readdirSync(new URL('notice/examples/', root));
+
+test('every example of a notice validates, and a notice is its words alone', () => {
+  assert.ok(noticeExamples.length > 0);
+  for (const file of noticeExamples) {
+    assert.ok(validateNotice(read(`notice/examples/${file}`)), `${file}: ${JSON.stringify(validateNotice.errors)}`);
+  }
+  assert.equal(validateNotice({}), false);
+  assert.equal(validateNotice({ text: '' }), false);
+  assert.equal(validateNotice({ text: '   ' }), false);
+  assert.equal(validateNotice({ text: 7 }), false);
+  assert.equal(validateNotice({ text: 'x'.repeat(1201) }), false);
+  assert.ok(validateNotice({ text: 'x'.repeat(1200) }));
+  assert.equal(validateNotice({ text: 'Synthetic notice.', html: '<b>Synthetic</b>' }), false);
+  assert.equal(validateNotice({ text: 'Synthetic notice.', said: 'tres cuartos' }), false);
+});
+
 // The tutor telling a screen that an answer was checked and found right: an id, and `light` for a probe.
 const rightAnswer = schema('right-answer/right-answer.v1.schema.json');
 const validateRight = new Ajv2020({ allErrors: true, strict: true }).compile(rightAnswer);

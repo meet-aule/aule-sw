@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/meet-aule/aule-sw/contracts/notice/notice.v1.schema.json",
+  "title": "notice.v1",
+  "description": "A standing notice the tutor is about to say aloud in a first meeting: who it is (an artificial intelligence), what is kept and that the family gets a summary, or what the student may say at any time. It is not conversation, so a screen with a conversation shows it apart from the lines of the conversation and writes it once (the Playground: in Aule's card, in place of the card's own introduction). The tutor says the line all the same, word for word. The words are the session engine's, as its lines are, never the student's.",
+  "type": "object",
+  "required": [
+    "text"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1200,
+      "pattern": "\\S",
+      "description": "The notice, word for word as the tutor says it next: at most as long as a line that is said."
+    }
+  }
+}

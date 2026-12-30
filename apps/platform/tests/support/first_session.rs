@@ -969,6 +969,25 @@ fn patient(file: &str, doc: &mut Value) {
     }
 }
 
+/// Who Aule is and what the student may say are standing notices, not
+/// conversation: the engine marks those lines, so a screen can show them apart
+/// from the conversation (`contracts/notice`). The greeting and the question
+/// carry no mark, as a line without answers to tap carries no choices.
+#[sqlx::test(migrations = false)]
+async fn the_opening_marks_its_standing_notices_and_no_other_line(pool: PgPool) {
+    let (app, child) = setup_with(pool, false, patient).await;
+    let (_, opening) = start(&app, &child).await;
+    assert!(said_in(&opening).starts_with("Synthetic AI | Intro | opciones | "), "{opening}");
+    let lines = opening["lines"].as_array().unwrap();
+    let notices: Vec<&str> = lines
+        .iter()
+        .filter(|line| line["notice"] == true)
+        .map(|line| line["say"].as_str().unwrap())
+        .collect();
+    assert_eq!(notices, ["Intro", "opciones"], "{opening}");
+    assert!(lines.iter().all(|line| line["notice"] == true || line.get("notice").is_none()), "{opening}");
+}
+
 #[sqlx::test(migrations = false)]
 async fn an_answer_with_details_may_be_acknowledged_by_the_model(pool: PgPool) {
     let (app, child) = setup_with(pool, false, talkative).await;
