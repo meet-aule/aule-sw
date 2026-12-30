@@ -30,6 +30,7 @@ use crate::entity::{
 use crate::error::{ApiError, ApiResult};
 use crate::families::{Child, child_for, current_consent, find_child};
 use crate::livekit::{NewRoom, RoomToken, room_token};
+use crate::plans::Admission;
 use crate::state::AppState;
 use crate::supervisor::{self, Brief, ChildContext, Opening, PlanInputs, StoredBrief, Turn};
 use crate::{ahead, engine, events, jobs, learning, llm, memory, practice, primary_pace};
@@ -228,7 +229,6 @@ pub async fn create_session(
         }
         None => None,
     };
-    let mut language = body.language.clone();
     let mut objective = body.objective.map(ObjectiveInput::checked).transpose()?;
     if let Some(experiment) = &body.experiment {
         if !EXPERIMENTS.contains(&experiment.as_str()) {
@@ -257,18 +257,15 @@ pub async fn create_session(
     }
     let start_at = body.engine_start.map(|start| start.kept(state.bank.as_deref())).transpose()?;
     // A family's sessions are what its plan allows; the team's are not counted.
-    if let (Caller::Guardian { .. }, Some(child)) = (&caller, &child) {
-        // The diagnosis asks for nothing and is in the child's own language.
-        if crate::plans::admit(&state, child).await? == crate::plans::Admission::Diagnosis {
-            objective = None;
-            language = None;
-        }
-    }
+    let admission = match (&caller, &child) {
+        (Caller::Guardian { .. }, Some(child)) => crate::plans::admit(&state, child).await?,
+        _ => Admission::Any,
+    };
     let session = open_session(
         &state,
         child,
         &body.audience,
-        language,
+        body.language,
         body.speech_locale,
         body.tutor_mascot.as_deref(),
         // No device opens a session here: it is operated from the web (`surface`).
@@ -279,6 +276,7 @@ pub async fn create_session(
         body.progressive_board,
         // The operator's own sessions are never refused for a ceiling.
         caller != Caller::Operator,
+        admission,
     )
     .await?;
     Ok((StatusCode::CREATED, Json(session)))
@@ -308,7 +306,15 @@ pub async fn open_session(
     // (`plans::one_at_a_time`) and to the service's ceilings (`plans::hold`):
     // a family's and a device's are, the operator's own is not.
     held: bool,
+    // What the family may start now: whatever is asked for, or only the child's
+    // first meeting.
+    admission: Admission,
 ) -> ApiResult<Value> {
+    // The diagnosis asks for nothing and is in the child's own language.
+    let (language, objective, diagnosis_only) = match admission {
+        Admission::Any => (language, objective, None),
+        Admission::Diagnosis(reason) => (None, None, Some(reason)),
+    };
     let language =
         language.or(child.as_ref().map(|child| child.language.clone())).unwrap_or_else(|| "es".to_string());
     let speech_locale = speech_locale_for(speech_locale.as_deref(), &language)?;
@@ -356,11 +362,16 @@ pub async fn open_session(
     let scripted = student.filter(|_| !experiment);
     let meeting = match scripted {
         Some(child) if state.config.first_session && language == "es" => {
-            engine::first::pick(state, &txn, child, objective.is_some()).await?
+            engine::first::pick(state, &txn, child, objective.is_some(), diagnosis_only.is_some()).await?
         }
         _ => None,
     };
     let guided = meeting.is_some();
+    // Asked again with the child's row locked: its first meeting may have
+    // finished since `admit`, or still hold a room, and then this would be a lesson.
+    if let Some(reason) = diagnosis_only.filter(|_| !guided) {
+        return Err(ApiError::PlanLimit(reason));
+    }
     let full_course = engine
         && !guided
         && child.is_some()

@@ -194,14 +194,18 @@ pub(super) async fn setup(pool: PgPool, memory: bool) -> (App, String) {
     setup_with(pool, memory, |_, _| {}).await
 }
 
-async fn setup_with(pool: PgPool, memory: bool, change: impl FnMut(&str, &mut Value)) -> (App, String) {
-    let program = fixture(change).unwrap();
-    aule_platform::migrate(&pool).await.unwrap();
-    let mut app = app(pool);
+/// Offers the synthetic meeting to the app's families.
+pub(super) fn offer(app: &mut App, change: impl FnMut(&str, &mut Value)) {
     Arc::make_mut(&mut app.state.config).first_session = true;
-    app.state.first_session = Some(Arc::new(program));
+    app.state.first_session = Some(Arc::new(fixture(change).unwrap()));
     app.state.bank = None;
     app.router = http::router(app.state.clone());
+}
+
+async fn setup_with(pool: PgPool, memory: bool, change: impl FnMut(&str, &mut Value)) -> (App, String) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let mut app = app(pool);
+    offer(&mut app, change);
     let child = app.child().await;
     app.consent(&child, "voice", true).await;
     if memory {

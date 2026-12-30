@@ -101,18 +101,37 @@ pub(crate) async fn status(state: &AppState, child: &Child) -> ApiResult<Option<
     }))
 }
 
+/// Whether the child's first meeting (`status`) finished in this session.
+pub(crate) async fn finished_in(
+    db: &impl ConnectionTrait,
+    child_id: Uuid,
+    session_id: Uuid,
+) -> ApiResult<bool> {
+    let row = full_meetings(child_id)
+        .filter(session::Column::Id.eq(session_id))
+        .filter(Expr::cust("engine_start #>> '{first_session,assessment,form}' = 'A'"))
+        .one(db)
+        .await?;
+    let Some(row) = row else { return Ok(false) };
+    Ok(restore(row.engine_start)?.phase == Phase::Finished)
+}
+
 /// How long after the first measurement the second one may be offered: soon
 /// enough to fall inside a month of lessons.
 const SECOND_READING_DAYS: i64 = 21;
 
 /// Called under the child lock, before the session is inserted. Only the
 /// first meeting takes precedence over an objective. A later measurement
-/// waits until a session with nothing else requested.
+/// waits until a session with nothing else requested. With `diagnosis_only`
+/// the family may only have the first meeting (`plans::Admission`): the
+/// conversation it asked for waits for its plan, as one after another would
+/// each be free without ever being that meeting.
 pub(crate) async fn pick(
     state: &AppState,
     db: &impl ConnectionTrait,
     child: &Child,
     has_objective: bool,
+    diagnosis_only: bool,
 ) -> ApiResult<Option<Value>> {
     let Some(grade) = child.grade.as_deref().filter(|g| learning::is_grade(g)) else { return Ok(None) };
     let program = program(state)?;
@@ -127,7 +146,7 @@ pub(crate) async fn pick(
         .one(db)
         .await?
         .flatten();
-    if let Some(requested) = requested
+    if let Some(requested) = requested.filter(|_| !diagnosis_only)
         && meetings(child.id)
             .filter(Expr::cust_with_values(
                 "engine_start #>> '{first_session,rapport_request}' = $1",
