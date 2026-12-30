@@ -1490,6 +1490,11 @@ html[data-screen="session"] body {
   white-space: normal;
 }
 
+/* A notice Aule says is on its card (D79): its line is out of the conversation, and so is that line's «Reportar». */
+#transcript li[hidden] + li.report-line {
+  display: none;
+}
+
 .session-chat .ai-report :is(.ai-report-open, .ai-report-status) {
   min-height: 24px;
   font: 400 var(--text-small)/1.25 var(--sans);

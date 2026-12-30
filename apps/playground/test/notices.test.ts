@@ -116,6 +116,27 @@ test("the card has two places: notices take them as they come, never the same on
   assert.equal(card.saying(WHO), false);
 });
 
+test("a notice the card cannot hold is left to the conversation, and is asked about with those before it", () => {
+  const card = cardNotices();
+  const asked: (readonly string[])[] = [];
+  const holds = (fits: boolean) => (lines: readonly string[]) => {
+    asked.push(lines);
+    return fits;
+  };
+  // A short phone with no room for it: the card keeps its own lines, and the line is conversation.
+  assert.equal(card.told(WHO, holds(false)), false);
+  assert.deepEqual(card.shown(), []);
+  assert.equal(card.saying(WHO), false);
+  assert.equal(card.told(WHO, holds(true)), true);
+  assert.equal(card.told(MAY, holds(false)), false);
+  assert.deepEqual(card.shown(), [WHO]);
+  assert.equal(card.saying(MAY), false);
+  // One that is on the card already is not measured again, and still stays out of the conversation.
+  assert.equal(card.told(WHO, holds(false)), false);
+  assert.equal(card.saying(WHO), true);
+  assert.deepEqual(asked, [[WHO], [WHO], [WHO, MAY]]);
+});
+
 // --- what stays out of the conversation -----------------------------------------------------
 
 test("the line that says a notice stays out of the conversation as it comes, and no other line does", () => {

@@ -2578,6 +2578,32 @@ function showIntro(starting: boolean | "returned" = false) {
   }
 }
 
+/**
+ * Whether Aule's card can hold these notices under its title with the whole session still on
+ * its screen: on one column a short phone keeps the board, the conversation and the bar to talk
+ * in sight under the card (D55), and a notice that would push them off stays a line of the
+ * conversation (D79). Measured with copies in the place and the style of the card's own lines,
+ * taken out again at once: the lines a screen reader follows are not written to.
+ */
+function cardHolds(lines: readonly string[]) {
+  const page = document.documentElement;
+  const own = [$("session-intro"), $("session-parent")];
+  const tall = Math.max(page.scrollHeight, page.clientHeight);
+  const copies = lines.map((text) => {
+    const copy = document.createElement("p");
+    copy.className = "session-intro";
+    copy.setAttribute("aria-hidden", "true");
+    copy.textContent = text;
+    return copy;
+  });
+  for (const line of own) line.style.display = "none";
+  own[1].after(...copies);
+  const holds = page.scrollHeight <= tall;
+  for (const copy of copies) copy.remove();
+  for (const line of own) line.style.removeProperty("display");
+  return holds;
+}
+
 // Metadata can give a phone its video dimensions before it has a frame to copy.
 // Listen for playback too: loadeddata alone may be skipped in data saver mode.
 function cameraHasFrame() {
@@ -2959,7 +2985,7 @@ async function join(session: Session, signal: AbortSignal, { resumed = false } =
   hearNotYet(connectedRoom, isTutor, soundNotYet);
   // A standing notice Aule is about to say goes on its card, not in the conversation (notices.ts, D79).
   hearNotices(connectedRoom, isTutor, (text) => {
-    if (room === connectedRoom && notices.told(text)) showIntro();
+    if (room === connectedRoom && notices.told(text, cardHolds)) showIntro();
   });
 
   // Where the reading of a photo of the homework stands, from the tutor only (contracts/homework).

@@ -48,6 +48,32 @@ test("on a first run the notices Aule says take the card's two lines, and are no
   }
   // Nor beside Aule's face on one column, a copy of the conversation's latest line.
   await expect(page.locator("#tutor-line")).toHaveText(ASKS);
+  // «Reportar» goes under each line of the conversation, and under no line that is not in it (D57).
+  await expect(page.locator("#transcript li.report-line:visible")).toHaveCount(3);
+});
+
+test("on a short phone a notice goes on the card only while the whole session stays on the screen", async ({ page }) => {
+  const [width, height] = [375, 553];
+  await session(page, { firstRun: true, width, height });
+  const long = `Aviso sintético largo: ${"palabras inventadas que ocupan varias líneas de la tarjeta. ".repeat(6)}`.trim();
+  await tells(page, WHO);
+  await says(page, WHO);
+  await tells(page, long);
+  await says(page, long);
+  await says(page, ASKS);
+  await expect(conversation(page).last()).toHaveText(ASKS);
+  // Nothing is pushed under the screen's foot: the page does not scroll, and the bar to talk is in sight.
+  expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(true);
+  const talk = await page.locator("#talk").boundingBox();
+  expect(talk).not.toBeNull();
+  expect(talk!.y + talk!.height).toBeLessThanOrEqual(height);
+  // Each notice is written once, on the card or in the conversation.
+  for (const notice of [WHO, long]) {
+    await expect(page.getByText(notice, { exact: true }).filter({ visible: true })).toHaveCount(1);
+  }
+  // The long one had no room on the card: it is a line of the conversation, as it was before.
+  await expect(conversation(page).filter({ hasText: "Aviso sintético largo" })).toHaveCount(1);
+  await expect(page.locator("#session-parent")).not.toHaveText(long);
 });
 
 test("a later room of the first meeting, with the short card, shows them on the card too", async ({ page }) => {

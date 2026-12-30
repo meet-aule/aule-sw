@@ -7,9 +7,10 @@
 // of the conversation's list, so the notice is written once.
 //
 // Aule says every notice aloud all the same: this only decides where the page writes it. With
-// no message (a tutor that sends none, one that failed on its way, a third notice with no place
-// left) the line is in the conversation, as every line was. Nothing here reaches the network
-// by itself, and nothing is kept after the session.
+// no message (a tutor that sends none, one that failed on its way), a third notice with no place
+// left, or a card with no room for it on a short phone, the line is in the conversation, as
+// every line was. Nothing here reaches the network by itself, and nothing is kept after the
+// session.
 
 import type { Room } from "livekit-client";
 
@@ -64,12 +65,14 @@ export function cardNotices() {
     /**
      * The tutor is about to say this notice. True when it takes a place on the card. One that
      * is there already (said again after it was cut off) takes none, and its line stays out of
-     * the conversation again; one the card has no place for is left to the conversation.
+     * the conversation again. One the card has no place for, or cannot hold with those before
+     * it (`holds`, asked with all of them), is left to the conversation.
      */
-    told(text: string) {
+    told(text: string, holds: (lines: readonly string[]) => boolean = () => true) {
       const key = plain(text);
+      if (!key) return false;
       const there = shown.some((one) => plain(one) === key);
-      if (!key || (!there && shown.length >= PLACES)) return false;
+      if (!there && (shown.length >= PLACES || !holds([...shown, text]))) return false;
       awaited.add(key);
       if (!there) shown = [...shown, text];
       return !there;
