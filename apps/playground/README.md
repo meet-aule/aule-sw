@@ -275,6 +275,15 @@ DeNisi, "The effects of feedback interventions on performance",
 "Response time in man-computer conversational transactions", *AFIPS Fall Joint
 Computer Conference*, 1968. Nielsen, *Usability Engineering*, 1993.
 
+**The exam's music.** The sheet of the diagnosis has one recorded track, the only
+sound of the page that is music: "First Snow" by HoliznaCC0, instrumental and in
+the public domain (CC0 1.0; `web/public/music/first-snow.txt`). It loops while the
+sheet shows, waits while a question is read aloud, and a button on the sheet
+silences it for the visit (`web/src/exam-music.ts`, FIGMA.md D89). It is low in the file itself, about
+-34 LUFS, 8 dB under Aule's recorded lines: a phone's Safari ignores the volume a
+page sets on an `<audio>`. The page fetches the file whole and plays it from
+memory, as the server answers no byte ranges.
+
 ## Browsers
 
 Support starts at Safari and iOS/iPadOS 15, Chrome and Edge 100, and Firefox 115.

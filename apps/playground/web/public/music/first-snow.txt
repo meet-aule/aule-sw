@@ -1,0 +1,20 @@
+first-snow.mp3
+
+"First Snow" by HoliznaCC0, from the album "Winter Lofi" (2022).
+https://freemusicarchive.org/music/holiznacc0/winter-lofi/first-snowmp3/
+
+The artist dedicated it to the public domain: CC0 1.0 Universal.
+https://creativecommons.org/publicdomain/zero/1.0/
+
+It is the music of the exam's sheet (apps/playground/FIGMA.md, D89), instrumental and quiet as
+recorded: a phone's Safari plays a page's audio at full level whatever the page asks, so how
+soft it is has to be in the file. The whole track, 18 dB lower (about -34 LUFS, 8 dB under
+Aule's recorded lines), with 1.5 s to come in and 4 s to go out so that its loop has no
+edge, at 32 kHz and 80 kbit/s:
+
+  ffmpeg -i "First Snow.mp3" -map 0:a:0 \
+    -af "volume=-17.9dB,afade=t=in:d=1.5,afade=t=out:st=170.1:d=4" \
+    -ar 32000 -c:a libmp3lame -b:a 80k -map_metadata -1 first-snow.mp3
+
+The file it was made from (320 kbit/s, 6965965 bytes) has the SHA-256
+855a35d81441ec653ceb36b44dbdbd1f750b62a2b530d8ccf2f03172349f6ee8.

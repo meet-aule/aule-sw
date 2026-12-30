@@ -76,6 +76,7 @@ import {
 import { RecoveryTickets, recoveryCookie, recoveryTicket, resumeToken, STATUS_GRACE_SECONDS } from "./recovery.ts";
 import { paymentRequest } from "./payments.ts";
 import { reportOf } from "./ai-report.ts";
+import { EXAM_MUSIC } from "../web/src/contracts/music.ts";
 import { CLIPS } from "../web/src/contracts/voice.ts";
 import { languageNamed } from "../web/src/i18n.ts";
 import { matchesPractice } from "../web/src/practice-intent.ts";
@@ -169,6 +170,9 @@ for (const clip of Object.values(CLIPS)) {
     STATIC[`/${file}`] = { file: new URL(file, publicDir), type: "audio/mpeg" };
   }
 }
+
+// The music of the exam's sheet, which the page fetches once the sheet shows.
+STATIC[`/${EXAM_MUSIC.file}`] = { file: new URL(EXAM_MUSIC.file, publicDir), type: "audio/mpeg" };
 
 const MAX_BODY_BYTES = 2_000;
 // A Google credential is a signed token of a couple of thousand characters.

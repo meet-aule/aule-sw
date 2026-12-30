@@ -5,6 +5,7 @@
 
 import { ask, call } from "./api.ts";
 import type { ExamReply, ExamSheet } from "./contracts/exam.ts";
+import { hushMusic } from "./exam-music.ts";
 import { owe, timeShown } from "./exam-time.ts";
 import { playRecording, stopClip } from "./question-voice.ts";
 import { exam } from "./screens/Exam/state.ts";
@@ -81,9 +82,13 @@ export function listen() {
   stopClip();
   if (aloud || !student || !sheet || !question?.audio) return;
   exam.set({ aloud: true });
+  hushMusic(true);
   playRecording(
     () => ask("api/student/exam/audio", { student_id: student.id, exam_id: sheet.id, question: question.n }),
-    () => exam.set({ aloud: false }),
+    () => {
+      exam.set({ aloud: false });
+      hushMusic(false);
+    },
   );
 }
 
