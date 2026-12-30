@@ -5,8 +5,9 @@
 // keyboard and to a tap. Once, in Chromium: the card's layout in every browser is
 // session-layout.spec.ts. Every notice here is invented.
 //
-// The tests also take pictures of the card, closed and open, at a laptop's size and a phone's, and
-// open at three more widths, for whoever reviews the change: CI keeps them a week in the artifact
+// The tests also take pictures of the card, closed and open, at a laptop's size and a phone's, open
+// at three more widths, and of the phone's strip with a question of three lines and while Aule
+// thinks (D83), for whoever reviews the change: CI keeps them a week in the artifact
 // `playwright-captures-chromium`, named `chromium-card-….png`.
 import { fileURLToPath } from "node:url";
 
@@ -20,6 +21,8 @@ const MAY = "Aviso sintético: cuando quieras puedes decir «una palabra inventa
 // The same line as the panel writes it: the marks go, and what they held is in bold.
 const MAY_WRITTEN = "Aviso sintético: cuando quieras puedes decir una palabra inventada u otra más.";
 const ASKS = "¿Pregunta sintética?";
+// A question that takes three lines beside Aule's face on a 375 px phone.
+const ASKS_MORE = "Pinté tres de las ocho partes. ¿Qué parte del círculo está pintada?";
 // The card's own introduction on a first run (D28), which the notices take the place of.
 const OWN = ["Soy tu tutor. Soy una inteligencia artificial.", "Tu papá o mamá recibe un resumen de lo que hacemos."];
 
@@ -31,6 +34,9 @@ const says = (page: Page, line: string) => page.evaluate((text) => window.standI
 /** The tutor's message before it says a notice (contracts/notice). */
 const tells = (page: Page, notice: string) =>
   page.evaluate((text) => window.standIn.tells("aule.notice", JSON.stringify({ text })), notice);
+/** The tutor's state changes, as its attributes bring it: the page hears it as it heard the tutor come in (live-session.ts). */
+const tutorIs = (page: Page, state: string) =>
+  page.evaluate((next) => window.standIn.tutorJoins({ "aule.turns": "manual", "aule.photos": "stream", "lk.agent.state": next }), state);
 const conversation = (page: Page) => page.locator('#transcript li[data-who="tutor"]:visible');
 const info = (page: Page) => page.locator("#card-info");
 const panel = (page: Page) => page.locator("#card-info-panel");
@@ -45,6 +51,8 @@ const box = async (page: Page, selector: string): Promise<Box> => {
 };
 const bottom = (one: Box) => one.y + one.height;
 const right = (one: Box) => one.x + one.width;
+/** Two boxes in the same place, to less than half a pixel. */
+const near = (one: Box, other: Box) => (["x", "y", "width", "height"] as const).every((side) => Math.abs(one[side] - other[side]) < 0.5);
 
 const CAPTURES = fileURLToPath(new URL("../../test-results/captures/", import.meta.url));
 /** A picture of the screen as it is, kept with the run's results and attached to the test. */
@@ -182,6 +190,14 @@ test("on a laptop the card writes no paragraph of its introduction: the (i) afte
   await page.mouse.move(10, 10, { steps: 4 });
 
   // Aule says its notices: they take the introduction's place behind the (i), which gives way whole.
+  // That it talks is a badge under its face, with no words to see (D83), and the card is no taller.
+  await tutorIs(page, "speaking");
+  await expect(page.locator("#tutor-state")).toHaveAttribute("data-cue", "speaking");
+  await expect(page.locator("#avatar-card").getByRole("status").filter({ hasText: "Hablando" })).toHaveCount(1);
+  const badge = await box(page, "#tutor-state");
+  expect([badge.width, badge.height].map(Math.round)).toEqual([36, 36]);
+  expect(Math.abs(badge.x + badge.width / 2 - (card.x + card.width / 2))).toBeLessThan(1.5);
+  expect((await box(page, "#avatar-card")).height).toBe(heights.withIt);
   await says(page, HELLO);
   await tells(page, WHO);
   await says(page, WHO);
@@ -235,10 +251,11 @@ test("on a laptop the card writes no paragraph of its introduction: the (i) afte
     await info(page).hover();
     await expect(lines(page).filter({ visible: true })).toHaveText([WHO, MAY_WRITTEN]);
     const [around, at, shown] = await Promise.all(["#avatar-card", "#card-info", "#card-info-words"].map((id) => box(page, id)));
+    // On one column the card is a strip, and the words hang under it (D83); on two, under the (i).
     const side = wide <= 900 ? 8 : 12;
     expect(Math.round(shown.x - around.x)).toBe(side);
     expect(Math.round(right(around) - right(shown))).toBe(side);
-    expect(Math.round(shown.y - bottom(at))).toBe(9);
+    expect(Math.round(shown.y - bottom(wide <= 900 ? around : at))).toBe(9);
     expect(bottom(shown)).toBeLessThanOrEqual(tall);
     expect(await fits(page)).toBe(true);
     await capture(page, testInfo, `card-info-${wide}x${tall}-open`);
@@ -248,7 +265,7 @@ test("on a laptop the card writes no paragraph of its introduction: the (i) afte
 test.describe("under a finger", () => {
   test.use({ hasTouch: true });
 
-  test("on a phone the (i) is before the clock, a tap shows its words under the strip and the next one puts them away", async ({ page }, testInfo) => {
+  test("on a phone the (i) is under the clock, a tap shows its words under the strip and the next one puts them away", async ({ page }, testInfo) => {
     const [width, height] = [375, 667];
     await session(page, { firstRun: true, width, height });
     expect(await paragraphsOnTheCard(page)).toEqual([]);
@@ -256,25 +273,28 @@ test.describe("under a finger", () => {
     for (const line of OWN) await expect(page.getByText(line, { exact: true }).filter({ visible: true })).toHaveCount(0);
     await expect(info(page)).toBeVisible();
     await expect(panel(page)).toBeHidden();
-    // Just before the clock, on its row, in the strip the card is on one column; the strip is no taller for it.
+    // Under the clock, at the end of the strip the card is on one column (D83); the strip is no taller for it.
     const [card, button, clock, talk] = await Promise.all(["#avatar-card", "#card-info", "#clock", "#talk"].map((id) => box(page, id)));
-    expect([button.width, button.height].map(Math.round)).toEqual([26, 26]);
-    expect(right(button)).toBeLessThanOrEqual(clock.x);
-    expect(clock.x - right(button)).toBeLessThanOrEqual(8);
-    expect(Math.abs(button.y + 13 - (clock.y + clock.height / 2))).toBeLessThan(1.5);
+    expect([button.width, button.height].map(Math.round)).toEqual([24, 24]);
+    expect(button.y).toBeGreaterThanOrEqual(bottom(clock));
+    expect(button.y - bottom(clock)).toBeLessThanOrEqual(4);
+    expect(right(button)).toBeLessThanOrEqual(right(card));
     expect(right(clock)).toBeLessThanOrEqual(right(card));
+    expect(bottom(button)).toBeLessThanOrEqual(bottom(card));
     const heights = await cardHeights(page);
     expect(heights.withIt).toBe(heights.without);
+    expect(heights.withIt).toBeLessThanOrEqual(82);
     expect(bottom(talk)).toBeLessThanOrEqual(height);
     expect(await fits(page)).toBe(true);
-    // Under a finger it is 44 px, with no more to see: the button answers 22 px from its middle on each side.
-    const middle = { x: button.x + 13, y: button.y + 13 };
+    // Under a finger it is 44 px, with no more to see, all of it inside the strip: 14 px more
+    // towards the line and 6 towards the strip's end, 10 over it and 10 under.
+    const middle = { x: button.x + 12, y: button.y + 12 };
     const answers = await page.evaluate(({ x, y }) =>
-      [[-21, 0], [21, 0], [0, -18], [0, 24], [-21, 24], [21, -18]].map(([dx, dy]) => document.elementFromPoint(x + dx, y + dy)?.closest("#card-info") !== null && document.elementFromPoint(x + dx, y + dy) !== null),
+      [[-25, 0], [17, 0], [0, -21], [0, 21], [-25, 21], [17, -21]].map(([dx, dy]) => document.elementFromPoint(x + dx, y + dy)?.closest("#card-info") !== null && document.elementFromPoint(x + dx, y + dy) !== null),
     middle);
     expect(answers).toEqual([true, true, true, true, true, true]);
 
-    // A tap shows the words: under the (i), 8 px from the card's sides, whole on the screen.
+    // A tap shows the words: under the strip, 8 px from its sides, whole on the screen and clear of the bar to talk.
     await info(page).tap();
     await expect(panel(page)).toBeVisible();
     await expect(info(page)).toHaveAttribute("aria-expanded", "true");
@@ -284,9 +304,18 @@ test.describe("under a finger", () => {
     const words = await box(page, "#card-info-words");
     expect(Math.round(words.x - card.x)).toBe(8);
     expect(Math.round(right(card) - right(words))).toBe(8);
-    expect(Math.round(words.y - bottom(button))).toBe(9);
-    expect(bottom(words)).toBeLessThanOrEqual(height);
+    expect(Math.round(words.y - bottom(card))).toBe(9);
+    expect(bottom(words)).toBeLessThanOrEqual(talk.y);
     expect((await box(page, "#avatar-card")).height).toBe(heights.withIt);
+    // The panel is on the screen, not in the page: it follows the strip when the window changes.
+    await page.setViewportSize({ width: 390, height });
+    await expect(panel(page)).toBeVisible();
+    const [wider, followed] = await Promise.all(["#avatar-card", "#card-info-words"].map((id) => box(page, id)));
+    expect(Math.round(followed.x - wider.x)).toBe(8);
+    expect(Math.round(right(wider) - right(followed))).toBe(8);
+    expect(Math.round(followed.y - bottom(wider))).toBe(9);
+    await page.setViewportSize({ width, height });
+    await expect(panel(page)).toBeVisible();
     expect(await fits(page)).toBe(true);
     await expect(panel(page)).toHaveCSS("opacity", "1");
     await capture(page, testInfo, "card-info-375x667-introduction-open");
@@ -305,8 +334,16 @@ test.describe("under a finger", () => {
     await expect(panel(page)).toBeVisible();
     await page.touchscreen.tap(card.x + 30, card.y + 14);
     await expect(panel(page)).toBeHidden();
+    // And a tap on the box to type in: the words are away before a phone's keyboard comes up over the page.
+    await info(page).tap();
+    await expect(panel(page)).toBeVisible();
+    await page.locator("#typed").tap();
+    await expect(panel(page)).toBeHidden();
+    await expect(page.locator("#typed")).toBeFocused();
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 
     // The notices Aule says take the introduction's place, and are no lines of the conversation or of the strip.
+    await tutorIs(page, "speaking");
     await says(page, HELLO);
     await tells(page, WHO);
     await says(page, WHO);
@@ -330,12 +367,54 @@ test.describe("under a finger", () => {
     const told = await box(page, "#card-info-words");
     expect(Math.round(told.x - strip.x)).toBe(8);
     expect(Math.round(right(strip) - right(told))).toBe(8);
-    expect(bottom(told)).toBeLessThanOrEqual(height);
+    expect(Math.round(told.y - bottom(strip))).toBe(9);
+    expect(bottom(told)).toBeLessThanOrEqual((await box(page, "#talk")).y);
     expect(await box(page, "#avatar-card")).toEqual(strip);
     expect(bottom(await box(page, "#talk"))).toBeLessThanOrEqual(height);
     expect(await fits(page)).toBe(true);
     await expect(panel(page)).toHaveCSS("opacity", "1");
     await capture(page, testInfo, "card-info-375x667-open");
+    await info(page).tap();
+    await expect(panel(page)).toBeHidden();
+
+    // A question of three lines is whole beside Aule's face (D83), and the strip no taller. That
+    // Aule talks is a badge on the corner of its tile: the words are there for a screen reader.
+    await says(page, ASKS_MORE);
+    await expect(page.locator("#tutor-line")).toHaveText(ASKS_MORE);
+    const rows = () =>
+      page.locator("#tutor-line").evaluate((line: HTMLElement) => {
+        const tall = parseFloat(getComputedStyle(line).lineHeight);
+        return [Math.round(line.getBoundingClientRect().height / tall), line.scrollHeight <= line.clientHeight + 1];
+      });
+    expect(await rows()).toEqual([3, true]);
+    await expect(page.locator("#tutor-line")).toHaveCSS("font-size", "16px");
+    expect(near(await box(page, "#avatar-card"), strip)).toBe(true);
+    await expect(page.locator("#tutor-state")).toHaveAttribute("data-cue", "speaking");
+    await expect(page.locator("#avatar-card").getByRole("status").filter({ hasText: "Hablando" })).toHaveCount(1);
+    const [badge, face, asked] = await Promise.all(["#tutor-state", ".tutor-landscape", "#tutor-line"].map((id) => box(page, id)));
+    expect([badge.width, badge.height].map(Math.round)).toEqual([26, 26]);
+    expect(right(badge)).toBeGreaterThan(right(face));
+    expect(right(badge)).toBeLessThanOrEqual(asked.x);
+    expect(bottom(badge)).toBeGreaterThan(bottom(face));
+    expect(bottom(badge)).toBeLessThanOrEqual(bottom(strip));
+    expect(await fits(page)).toBe(true);
+    await capture(page, testInfo, "card-strip-375x667-three-lines");
+    // While it thinks the badge has the other icon, and nothing moved.
+    await tutorIs(page, "thinking");
+    await expect(page.locator("#tutor-state")).toHaveAttribute("data-cue", "thinking");
+    await expect(page.locator("#avatar-card").getByRole("status").filter({ hasText: "Pensando" })).toHaveCount(1);
+    expect(near(await box(page, "#tutor-state"), badge)).toBe(true);
+    expect(near(await box(page, "#avatar-card"), strip)).toBe(true);
+    await capture(page, testInfo, "card-strip-375x667-thinking");
+    // Back to the student: «Tu turno» is a bubble over the face for a moment, and the question keeps its three lines.
+    await tutorIs(page, "listening");
+    await expect(page.locator("#tutor-state")).toHaveText("Tu turno");
+    expect(await rows()).toEqual([3, true]);
+    expect(near(await box(page, "#tutor-line"), asked)).toBe(true);
+    expect(near(await box(page, "#avatar-card"), strip)).toBe(true);
+    const turn = await box(page, "#tutor-state");
+    expect(right(turn)).toBeLessThanOrEqual(asked.x);
+    expect(bottom(turn)).toBeLessThanOrEqual(bottom(strip));
   });
 });
 
