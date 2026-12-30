@@ -32,6 +32,17 @@ test("billing needs a guardian session and a same-origin JSON write",async()=>{
   const paid=await post("/api/billing/subscribe",{...cookie,Origin:new URL(base).origin},{accept_recurring:true});
   assert.equal(paid.status,200); assert.equal(seen[0]!.authorization,`Bearer ${TOKEN}`); assert.equal(seen[0]!.url,"/v1/me/billing/subscribe"); assert.equal(paid.headers.get("cache-control"),"no-store");
 });
+test("a refund asks for the same session and origin as a cancellation, inside the family app too",async()=>{
+  const cookie={Cookie:`aule_guardian=${TOKEN}`};
+  const Origin=new URL(base).origin;
+  assert.equal((await post("/api/billing/refund",{Origin})).status,401);
+  assert.equal((await post("/api/billing/refund",cookie)).status,403);
+  assert.equal((await post("/api/billing/refund",{...cookie,Origin:"https://attacker.example"})).status,403);
+  assert.equal((await fetch(base+"/api/billing/refund",{headers:cookie})).status,405);
+  assert.equal(seen.length,0);
+  for(const Cookie of [cookie.Cookie,`${cookie.Cookie}; aule_app=ios`]) assert.equal((await post("/api/billing/refund",{Cookie,Origin})).status,200);
+  assert.deepEqual(seen.map(({url,authorization})=>[url,authorization]),Array(2).fill(["/v1/me/billing/refund",`Bearer ${TOKEN}`]));
+});
 test("the public callback forwards only the signed resource and never a browser or operator token",async()=>{
   const response=await post("/api/payments/webhook?data.id=123&type=payment",{"x-signature":"ts=1,v1=test","x-request-id":"event-1",Cookie:`aule_guardian=${TOKEN}`,Authorization:"Bearer unwanted"},{type:"payment",data:{id:"123"}});
   assert.equal(response.status,200);assert.equal(seen[0]!.authorization,undefined);assert.equal(seen[0]!.signature,"ts=1,v1=test");assert.equal(seen[0]!.url,"/v1/payments/webhook?data.id=123");

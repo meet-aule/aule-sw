@@ -85,7 +85,7 @@
 
 .progress .segment-name {
   min-height: 30px;
-  font: 500 12px/15px var(--sans);
+  font: 500 12px/15px var(--serif);
   color: var(--muted);
 }
 
@@ -114,7 +114,7 @@
 }
 
 .question-step {
-  font: 500 14px/1.3 var(--sans);
+  font: 500 14px/1.3 var(--serif);
   color: var(--copper);
 }
 
@@ -130,7 +130,7 @@
 }
 
 .question-help {
-  font: 400 15px/22px var(--sans);
+  font: 400 15px/22px var(--serif);
   color: var(--muted);
 }
 
@@ -174,7 +174,7 @@
 
 .small-help,
 .wait {
-  font: 400 14px/20px var(--sans);
+  font: 400 14px/20px var(--serif);
   color: var(--muted);
 }
 
@@ -184,7 +184,7 @@
 
 /* L04: where the code went. An address has no spaces: a long one breaks where the line ends. */
 .sent-to {
-  font: 500 15px/22px var(--sans);
+  font: 500 15px/22px var(--serif);
   color: var(--ink);
   overflow-wrap: anywhere;
 }
@@ -229,7 +229,7 @@
   border: 0;
   background: none;
   color: var(--ink);
-  font: 500 15px/1.25 var(--sans);
+  font: 500 15px/1.25 var(--serif);
   text-align: left;
   text-decoration: underline;
   text-decoration-thickness: 1px;
@@ -296,7 +296,7 @@
   border-radius: 8px;
   background: none;
   color: var(--ink);
-  font: 500 15px/1.25 var(--sans);
+  font: 500 15px/1.25 var(--serif);
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
@@ -342,7 +342,7 @@
   border: 0;
   background: none;
   color: var(--muted);
-  font: 500 13px/1.25 var(--sans);
+  font: 500 13px/1.25 var(--serif);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -361,7 +361,7 @@
   border-radius: var(--radius);
   background: var(--surface);
   color: var(--ink);
-  font: 500 14px/1.3 var(--sans);
+  font: 500 14px/1.3 var(--serif);
   text-align: left;
   /* Where a reason takes two lines, neither is left with one word, and no word is cut: the
      conversation breaks a long word anywhere, which would let a narrow button cut this one's. */
@@ -381,7 +381,7 @@
   align-items: center;
   min-height: 44px;
   color: var(--ink);
-  font: 500 13px/1.4 var(--sans);
+  font: 500 13px/1.4 var(--serif);
   white-space: normal;
 }
 
@@ -410,7 +410,7 @@
   border-radius: var(--radius);
   background: transparent;
   color: var(--ink);
-  font: 400 16px/20px var(--sans);
+  font: 400 16px/20px var(--serif);
   text-align: left;
 }
 
@@ -427,7 +427,7 @@
 .pick input:checked + .option::after {
   content: "✓";
   margin-left: auto;
-  font: 600 16px/1 var(--sans);
+  font: 600 16px/1 var(--serif);
 }
 
 .option:focus-visible,
@@ -467,7 +467,7 @@
   border-radius: var(--radius);
   background: var(--ink);
   color: var(--surface);
-  font: 600 16px/1.2 var(--sans);
+  font: 600 16px/1.2 var(--serif);
   text-align: center;
   text-decoration: none;
 }
@@ -519,7 +519,7 @@
   border-radius: var(--radius);
   background: transparent;
   color: var(--ink);
-  font: 500 14px/1.2 var(--sans);
+  font: 500 14px/1.2 var(--serif);
 }
 
 .small:hover {
@@ -535,7 +535,7 @@
   /* A one-line choice is still a 44 px target. */
   min-height: 44px;
   color: var(--ink);
-  font: 400 15px/22px var(--sans);
+  font: 400 15px/22px var(--serif);
   cursor: pointer;
 }
 
@@ -574,7 +574,7 @@
 .check input:checked + .box::after {
   content: "✓";
   color: var(--surface);
-  font: 600 14px/1 var(--sans);
+  font: 600 14px/1 var(--serif);
 }
 
 /* The real box is out of sight, so its face carries the ring. */
@@ -593,7 +593,7 @@
 .field > label,
 .group > legend {
   color: var(--muted);
-  font: 500 14px/1.3 var(--sans);
+  font: 500 14px/1.3 var(--serif);
 }
 
 .field input,
@@ -610,7 +610,7 @@
   border-radius: 0;
   background: transparent;
   color: var(--ink);
-  font: 400 22px/1.2 var(--sans);
+  font: 400 22px/1.2 var(--serif);
 }
 
 /* A line with room for a few lines of writing, as P06 draws it. */
@@ -649,7 +649,7 @@
 
 .field-error {
   color: var(--danger);
-  font: 400 14px/1.3 var(--sans);
+  font: 400 14px/1.3 var(--serif);
 }
 
 /* The line under a field a family types in (typed.js): what will be kept of it,
@@ -686,7 +686,7 @@
   height: 60px;
   border: 1.5px solid var(--ink);
   border-radius: var(--radius);
-  font: 600 24px/1 var(--sans);
+  font: 600 24px/1 var(--serif);
 }
 
 .digit-boxes span.focus {
@@ -722,7 +722,7 @@
 .keep-details {
   display: grid;
   gap: var(--space-4);
-  font: 400 var(--text-body)/1.45 var(--sans);
+  font: 400 var(--text-body)/1.45 var(--serif);
 }
 
 .keep-details p {

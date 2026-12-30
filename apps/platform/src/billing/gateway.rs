@@ -3,6 +3,7 @@ use async_trait::async_trait;
 use reqwest::{Client, Method};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -36,6 +37,25 @@ fn status<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Res
     Ok(if value == "canceled" { "cancelled".into() } else { value })
 }
 
+// Only a plan with free days needs these two. One that does not parse is read as
+// not there, so it never keeps the agreements without them from being read.
+fn free_trial<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<FreeTrial>, D::Error> {
+    Ok(serde_json::from_value(Value::deserialize(deserializer)?).ok())
+}
+fn instant<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<OffsetDateTime>, D::Error> {
+    Ok(Value::deserialize(deserializer)?.as_str().and_then(crate::when::parse))
+}
+
+/// The free time before an agreement's first charge.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct FreeTrial {
+    pub frequency: i32,
+    pub frequency_type: String,
+}
 #[derive(Clone, Debug, Deserialize)]
 pub struct Recurring {
     pub frequency: u32,
@@ -43,6 +63,8 @@ pub struct Recurring {
     #[serde(deserialize_with = "money")]
     pub transaction_amount: f64,
     pub currency_id: String,
+    #[serde(default, deserialize_with = "free_trial")]
+    pub free_trial: Option<FreeTrial>,
 }
 #[derive(Clone, Debug, Deserialize)]
 pub struct Agreement {
@@ -53,6 +75,9 @@ pub struct Agreement {
     pub status: String,
     pub auto_recurring: Recurring,
     pub init_point: Option<String>,
+    /// When it charges next, as the provider plans it.
+    #[serde(default, deserialize_with = "instant")]
+    pub next_payment_date: Option<OffsetDateTime>,
 }
 #[derive(Clone, Debug, Deserialize)]
 pub struct Payment {
@@ -74,9 +99,20 @@ pub struct Payment {
 pub struct InvoicePayment {
     pub id: u64,
 }
+// An invoice not charged yet has no payment, or one with no id.
+fn charged<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<InvoicePayment>, D::Error> {
+    let value = Value::deserialize(deserializer)?;
+    if value["id"].is_null() {
+        return Ok(None);
+    }
+    serde_json::from_value(value).map(Some).map_err(serde::de::Error::custom)
+}
 #[derive(Clone, Debug, Deserialize)]
 pub struct Invoice {
     pub preapproval_id: String,
+    #[serde(default, deserialize_with = "charged")]
     pub payment: Option<InvoicePayment>,
 }
 #[derive(Clone, Debug)]
@@ -100,6 +136,14 @@ pub fn cents(amount: f64) -> Option<i64> {
         && (scaled - scaled.round()).abs() < 0.00001)
         .then_some(scaled.round() as i64)
 }
+/// The idempotency key of giving a payment back: always the same for a payment,
+/// so a try after a lost answer is the same refund and never a second one.
+/// Shaped as the UUID v4 the provider asks for.
+fn refund_key(payment: &str) -> Uuid {
+    let mut key = [0; 16];
+    key.copy_from_slice(&Sha256::digest(format!("aule:refund:{payment}"))[..16]);
+    uuid::Builder::from_random_bytes(key).into_uuid()
+}
 /// Rows asked for per page of a search. The invoices of a subscription
 /// answer 400 "Invalid value for limit" above 15 (tried against the live API
 /// on 2026-12-07, when 100 left a subscription unreconciled); payments and
@@ -119,12 +163,22 @@ pub fn safe_checkout(url: &str) -> bool {
 
 #[async_trait]
 pub trait Gateway: Send + Sync {
-    /// A monthly agreement for `amount_cents`, the price the checkout recorded.
-    async fn create_agreement(&self, id: Uuid, email: &str, amount_cents: i64) -> Result<Agreement>;
+    /// A monthly agreement for `amount_cents`, the price the checkout recorded,
+    /// whose first charge comes after `trial_days` free days, if any.
+    async fn create_agreement(
+        &self,
+        id: Uuid,
+        email: &str,
+        amount_cents: i64,
+        trial_days: Option<i32>,
+    ) -> Result<Agreement>;
     async fn find_agreement(&self, id: Uuid) -> Result<Option<Agreement>>;
     async fn agreement(&self, id: &str) -> Result<Agreement>;
     async fn cancel(&self, id: &str) -> Result<Agreement>;
     async fn payment(&self, id: &str) -> Result<Payment>;
+    /// Asks for all of a payment to be given back. The provider may take its
+    /// time: only the payment, read again, says it was.
+    async fn refund(&self, id: &str) -> Result<()>;
     async fn invoice(&self, id: &str) -> Result<Invoice>;
     async fn invoices(&self, id: &str) -> Result<Vec<Invoice>>;
     async fn create_order(
@@ -234,10 +288,19 @@ impl MercadoPago {
 
 #[async_trait]
 impl Gateway for MercadoPago {
-    async fn create_agreement(&self, id: Uuid, email: &str, amount_cents: i64) -> Result<Agreement> {
-        let body = json!({ "reason": "Aule — tutoría mensual", "external_reference": reference(id), "payer_email": email,
+    async fn create_agreement(
+        &self,
+        id: Uuid,
+        email: &str,
+        amount_cents: i64,
+        trial_days: Option<i32>,
+    ) -> Result<Agreement> {
+        let mut body = json!({ "reason": "Aule — tutoría mensual", "external_reference": reference(id), "payer_email": email,
             "auto_recurring": { "frequency": 1, "frequency_type": "months", "transaction_amount": amount_cents as f64 / 100.0, "currency_id": CURRENCY },
             "back_url": format!("{}/?billing=return", self.settings.public_url), "status": "pending" });
+        if let Some(days) = trial_days {
+            body["auto_recurring"]["free_trial"] = json!({ "frequency": days, "frequency_type": "days" });
+        }
         serde_json::from_value(self.request(Method::POST, "/preapproval", Some(body), Some(id), &[]).await?)
             .map_err(|_| GatewayError::Invalid)
     }
@@ -272,6 +335,15 @@ impl Gateway for MercadoPago {
             return Err(GatewayError::Invalid);
         }
         Ok(payment)
+    }
+    async fn refund(&self, id: &str) -> Result<()> {
+        if !valid_id(id) {
+            return Err(GatewayError::Invalid);
+        }
+        // Without an amount it is all of it.
+        let path = format!("/v1/payments/{id}/refunds");
+        self.request(Method::POST, &path, Some(json!({})), Some(refund_key(id)), &[]).await?;
+        Ok(())
     }
     async fn invoice(&self, id: &str) -> Result<Invoice> {
         self.resource("/authorized_payments", id).await
@@ -349,5 +421,49 @@ mod tests {
         assert_eq!(page_size("/authorized_payments/search"), 12);
         assert_eq!(page_size("/v1/payments/search"), 100);
         assert_eq!(page_size("/preapproval/search"), 100);
+    }
+
+    #[test]
+    fn a_payment_is_given_back_under_one_key_of_its_own() {
+        assert_eq!(refund_key("100"), refund_key("100"));
+        assert_ne!(refund_key("100"), refund_key("101"));
+        assert_eq!(refund_key("100").get_version_num(), 4);
+    }
+
+    #[test]
+    fn an_invoice_not_charged_yet_does_not_keep_the_others_from_being_read() {
+        let read = |payment: Value| {
+            serde_json::from_value::<Invoice>(json!({ "preapproval_id": "abc123", "payment": payment }))
+                .map(|invoice| invoice.payment.map(|payment| payment.id))
+                .ok()
+        };
+        for none in [Value::Null, json!({}), json!({ "id": null, "status": "pending" })] {
+            assert_eq!(read(none), Some(None));
+        }
+        assert_eq!(read(json!({ "id": 100, "status": "approved" })), Some(Some(100)));
+        assert_eq!(read(json!({ "id": "odd" })), None, "a payment that cannot be read is not passed over");
+        let bare: Invoice = serde_json::from_value(json!({ "preapproval_id": "abc123" })).unwrap();
+        assert!(bare.payment.is_none());
+    }
+
+    #[test]
+    fn an_agreement_says_its_free_days_and_is_read_without_them() {
+        let read = |free_trial: Value, next: Value| {
+            let agreement: Agreement = serde_json::from_value(json!({
+                "id": "abc123", "external_reference": "aule:test", "collector_id": 7, "status": "pending",
+                "auto_recurring": { "frequency": 1, "frequency_type": "months", "transaction_amount": 59,
+                                    "currency_id": "PEN", "free_trial": free_trial },
+                "next_payment_date": next,
+            }))
+            .unwrap();
+            (agreement.auto_recurring.free_trial, agreement.next_payment_date)
+        };
+        let (free, next) =
+            read(json!({ "frequency": 7, "frequency_type": "days" }), json!("2027-01-06T10:00:00.000-04:00"));
+        assert_eq!(free, Some(FreeTrial { frequency: 7, frequency_type: "days".into() }));
+        assert_eq!(next, crate::when::parse("2027-01-06T14:00:00Z"));
+        for odd in [Value::Null, json!({}), json!("7 days")] {
+            assert_eq!(read(odd.clone(), odd), (None, None));
+        }
     }
 }

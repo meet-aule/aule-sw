@@ -471,6 +471,34 @@ test("one wide bar under the board talks, held by a pointer or the space bar, th
   await page.waitForFunction(() => document.documentElement.dataset.screen === "session-end");
 });
 
+test("back from the session that finished a free diagnosis, the student's row leads to the card's free days without a reload", async ({ page }) => {
+  let finished = false;
+  const student = (id: string, name: string, free: boolean) => ({ id, name, language: "es", freeDiagnosis: free, firstMeeting: free ? "not_started" : "finished" });
+  await page.addInitScript(() => localStorage.setItem("aule.language", "es"));
+  await session(page, { account: () => ({
+    signed_in: true, students: [student("synthetic", "Prueba", !finished), student("sibling", "Luz", true)],
+    plan: { plan: "diagnosis", used: 0, allowed: 0, left: 0, ends_at: null, free_diagnosis: true, card_trial_days: 7, renews: false },
+  }) });
+  await page.evaluate(() => { document.documentElement.dataset.sameVisit = "yes"; });
+  // The platform has the diagnosis as finished before its room closes (engine/first/store.rs).
+  finished = true;
+  await tab(page).click();
+  await tool(page, "exit").click();
+  await page.locator("#end-yes").click();
+  const back = page.locator("#ended-home");
+  await expect(back).toBeVisible();
+  // A student's screen ignores taps for a moment after it shows (D20).
+  await page.waitForTimeout(500);
+  await back.press("Enter");
+  const row = page.locator('[data-student="synthetic"] .student-go');
+  await expect(row).toBeVisible();
+  await expect(row).toHaveText("Empezar 7 días gratis");
+  await expect(page.getByRole("button", { name: "Empezar gratis el diagnóstico de Luz" })).toBeEnabled();
+  await expect(page.locator("html")).toHaveAttribute("data-same-visit", "yes");
+  await row.press("Enter");
+  await expect(page.locator("#billing-title")).toBeFocused();
+});
+
 test("what the page has to say floats over the top of the board, and nothing moves for it", async ({ page }) => {
   await session(page, { firstRun: true });
   const hint = page.locator(".session-notice #talk-coach");
@@ -872,6 +900,44 @@ async function invite(page: Page) {
     window.standIn.tutorJoins({ "aule.teacher": "pending:" + call });
   }, CALL);
 }
+
+// The same question used to be on Aule's card, on the board and in the conversation at once (D80).
+test("a question on the board is written once, and is a line of the conversation when the board goes on", async ({ page }) => {
+  const question = "Una caja tiene 15 filas de 12 lápices. ¿Cuántos lápices hay?";
+  const says = (text: string) => page.evaluate((words) => window.standIn.says(words), text);
+  await session(page, { width: 390, height: 844 });
+  await says("Vamos con otro.");
+  await shows(page, { kind: "exercise", lines: [question] });
+  await says(question);
+  const line = page.locator('#transcript li[data-who="tutor"]').filter({ hasText: "15 filas" });
+  const width = () => line.evaluate((item) => item.getBoundingClientRect().width);
+  await expect(line).toHaveAttribute("data-on-board", "");
+  expect(await width()).toBeLessThanOrEqual(1);
+  // Out of sight, and still read out with the conversation.
+  await expect(page.locator("#transcript").getByRole("listitem").filter({ hasText: "15 filas" })).toHaveCount(1);
+  await expect(line.locator("+ li.report-line")).toBeHidden();
+  await expect(page.locator("#tutor-line")).toHaveText("Vamos con otro.");
+  // Words that are not the whole of the board's stay in the conversation.
+  await says("Una caja.");
+  await expect(page.locator('#transcript li[data-who="tutor"]').filter({ hasText: "Una caja." })).not.toHaveAttribute("data-on-board");
+  await expect(page.locator("#tutor-line")).toHaveText("Una caja.");
+  await says("Piensa en las filas.");
+  const hint = page.locator('#transcript li[data-who="tutor"]').filter({ hasText: "Piensa" });
+  await expect(hint).not.toHaveAttribute("data-on-board");
+  await expect(page.locator("#tutor-line")).toHaveText("Piensa en las filas.");
+  // A board made small by the microphone cannot be read: the line shows.
+  await page.locator("#board-handle").click();
+  await expect(page.locator("[data-board-mini]")).toHaveCount(1);
+  expect(await width()).toBeGreaterThan(100);
+  await page.locator("#board-handle").click();
+  await expect(page.locator("[data-board-mini]")).toHaveCount(0);
+  expect(await width()).toBeLessThanOrEqual(1);
+  // The board goes on: the question is back in its place, with its «Reportar».
+  await shows(page, { kind: "exercise", lines: ["¿Cuánto es 7 + 5?"] });
+  await expect(line).not.toHaveAttribute("data-on-board");
+  expect(await width()).toBeGreaterThan(100);
+  await expect(line.locator("+ li.report-line")).toBeVisible();
+});
 
 test("a learner can decline a teacher, then talk and return to Aule without losing a draft", async ({ page }) => {
   await session(page, { width: 375, height: 812 });

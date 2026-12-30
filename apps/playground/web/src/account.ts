@@ -26,6 +26,12 @@ export type Plan = {
   minutes_left?: number | null;
   ends_at?: string | null;
   price?: { amount_cents: number; sessions_per_week?: number | null };
+  /** A student with an unfinished diagnosis may have it although the plan allows nothing else. */
+  free_diagnosis?: boolean;
+  /** The free days the family would have by leaving its card now; none when it has had them or none are offered. */
+  card_trial_days?: number | null;
+  /** Whether the card is charged when the plan ends: false once cancelled. */
+  renews?: boolean;
 };
 
 export type Account = {

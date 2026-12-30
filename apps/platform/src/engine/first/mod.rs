@@ -9,7 +9,9 @@ mod dialogue;
 mod store;
 
 pub use content::Program;
-pub(crate) use store::{Worker, care, conclude, forget_kept, levels, open, pick, said, status, step};
+pub(crate) use store::{
+    Worker, care, conclude, finished_in, forget_kept, levels, open, pick, said, status, step,
+};
 
 use aule_core::texto::normalizar;
 use serde::{Deserialize, Serialize};

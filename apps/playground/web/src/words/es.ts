@@ -120,7 +120,23 @@ export default {
     "includes_sessions": "{sessions} sesiones cada 7 días",
     "includes_minutes": "{minutes} minutos cada 30 días",
     "includes_both": "{sessions} sesiones cada 7 días y {minutes} minutos cada 30 días",
-    "includes_open": "sesiones sin tope semanal ni mensual"
+    "includes_open": "sesiones sin tope semanal ni mensual",
+    // The card's free days (the platform's trial_days). What is said before leaving the card keeps its order:
+    // nothing today, how much and when, that it repeats, and that cancelling before costs nothing.
+    "trial_card": "Hoy pagas S/ {today}. El {date} se cobran S/ {price}, y luego S/ {price} cada mes. Si cancelas antes, no pagas nada.",
+    "trial_month_one": "Hoy pagas S/ {price}, una sola vez. Si cancelas antes de {n} día, te devolvemos todo tu dinero.",
+    "trial_month_other": "Hoy pagas S/ {price}, una sola vez. Si cancelas antes de {n} días, te devolvemos todo tu dinero.",
+    "consent_trial": "Autorizo que se cobren S/ {price} el {date}, y luego S/ {price} cada mes. Si cancelo antes, no pago nada.",
+    "offer_changed": "La oferta cambió mientras veías esta página. Mira cómo queda ahora antes de continuar.",
+    "pending_trial": "Tus días gratis empiezan cuando Mercado Pago confirme tu tarjeta.",
+    "confirm_cancel_trial": "¿Cancelar la renovación? No se te cobrará nada y puedes usar Aule hasta el {date}.",
+    "charge_waiting": "Todavía no pudimos cobrar tu tarjeta. Las sesiones esperan hasta que se haga el cobro.",
+    // A month paid at once can be given back for as many days.
+    "refund": "Cancelar y devolver mi dinero",
+    "refund_until": "Si cancelas hasta el {date}, te devolvemos todo tu dinero.",
+    "confirm_refund": "¿Cancelar el mes que pagaste? Te devolvemos todo tu dinero y el mes termina.",
+    "refund_pending": "Ya recibimos tu pedido. Tu dinero está en camino.",
+    "refund_done": "Te devolvimos tu dinero."
 },
   // The language itself: its own name, as the picker lists it, and the locale
   // its dates and numbers are written in.
@@ -355,20 +371,20 @@ export default {
   interview: {
     skip: "Omitir por ahora",
     about_title: "Cuéntanos de {name}",
-    about_help: "¿Cómo es? ¿Qué le entusiasma y qué le cuesta? Tú conoces su forma de ser mejor que nadie.",
+    about_help: "¿Qué le entusiasma y qué le cuesta?",
     hopes_title: "¿Qué te gustaría que pase con Aule?",
-    hopes_help: "Puede ser algo del colegio, algo que te preocupa o algo que te ilusiona. No hay respuesta correcta.",
+    hopes_help: "Algo del colegio, algo que te preocupa o algo que te ilusiona.",
     care_title: "¿Hay algo que debamos cuidar al hablar con {name}?",
     care_help: "Un familiar que no está, una mudanza, un tema que le duele. Aule evitará el tema y no le dirá que nos lo contaste.",
     talk: "Toca para hablar",
     talk_end: "Ya terminé",
     talk_writing: "Escribiendo lo que dijiste…",
-    talk_help: "Tómate tu tiempo. Convertimos tu voz en texto y no guardamos el audio.",
+    talk_help: "Convertimos tu voz en texto y no guardamos el audio.",
     talk_mic: "No pudimos usar el micrófono. Puedes darle permiso en el navegador o escribir tu respuesta.",
     talk_silent: "No escuchamos nada. Inténtalo otra vez o escribe tu respuesta.",
     talk_cut: "Se cortó antes de terminar. Revisa lo que llegó y agrega lo que falte.",
     talk_failed: "No pudimos pasar tu voz a texto. Inténtalo otra vez o escribe tu respuesta.",
-    write: "O escríbelo aquí. Puedes corregir lo que haga falta.",
+    write: "O escríbelo aquí",
     write_only: "Tu respuesta",
     about_example: "Ej.: Tiene mucha curiosidad, pero se frustra cuando algo no le sale a la primera.",
     hopes_example: "Ej.: Que les pierda el miedo a las matemáticas.",
@@ -411,6 +427,15 @@ export default {
   // The family's home, and a student's card on it.
   home: {
     start: "Empezar",
+    // Instead of it, when the plan allows only the student's free diagnosis; each name starts with the word it shows.
+    start_free: "Empezar gratis",
+    start_free_of: "Empezar gratis el diagnóstico de {name}",
+    continue_free: "Continuar gratis",
+    continue_free_of: "Continuar gratis el diagnóstico de {name}",
+    // And when that is done: the way to the card's free days, or to the plans.
+    start_trial_one: "Empezar {n} día gratis",
+    start_trial_other: "Empezar {n} días gratis",
+    see_plans: "Ver planes",
     docs: "Ayuda",
     new_tab: "(se abre en otra pestaña)",
     title: "¿Quién va a estudiar hoy?",
@@ -484,6 +509,15 @@ export default {
     trial_used: "Usaste tus {allowed} sesiones gratis",
     trial_any: "Prueba gratis · sin tarjeta",
     trial_until: "Prueba gratis · vence el {date}",
+    // While the team asks for a card: each student's diagnosis is free without one, then the family has some days.
+    diagnosis_one: "El diagnóstico de cada hijo es gratis, sin tarjeta. Después, con tu tarjeta, tienes {n} día gratis para toda la familia.",
+    diagnosis_other: "El diagnóstico de cada hijo es gratis, sin tarjeta. Después, con tu tarjeta, tienes {n} días gratis para toda la familia.",
+    diagnosis_only: "El diagnóstico de cada hijo es gratis.",
+    // The free days before a card's first charge; `_app` says them inside the family app, with no price.
+    card_trial: "Tus días gratis duran hasta el {date}. Ese día se cobran S/ {price}, y luego S/ {price} cada mes. Si cancelas antes, no pagas nada.",
+    card_trial_app: "Tus días gratis duran hasta el {date}. Ese día empieza tu plan mensual.",
+    card_trial_charging: "Tus días gratis terminaron el {date}. Estamos confirmando el cobro de S/ {price}.",
+    card_trial_cancelled: "Cancelaste la renovación: no se te cobrará nada. Puedes usar Aule hasta el {date}.",
     // A plan the team grants at no cost, such as the closed beta's.
     free_tier: "{name} · gratis",
     free_tier_left_one: "{name} · gratis · queda {n} sesión de {allowed}. Cada sesión se recupera a los 7 días de usarla.",
@@ -495,6 +529,11 @@ export default {
     used_other: "Usaste tus {n} sesiones. Recuperas cada una 7 días después de usarla.\nPlan vigente hasta el {date}.",
     over: "Tu prueba gratis terminó. El plan Aule cuesta S/{price} al mes e incluye {includes}. Abre «Pagos» para ver tus opciones.",
     over_app: "Tu prueba gratis terminó.",
+    over_diagnosis: "Tu prueba gratis terminó. El diagnóstico de cada hijo sigue siendo gratis. Para las demás sesiones, mira los planes en Pagos.",
+    over_diagnosis_app: "Tu prueba gratis terminó. El diagnóstico de cada hijo sigue siendo gratis.",
+    // The card's days or month are over and its charge has not gone through yet: nothing ended, and nothing is on offer.
+    charge_waiting: "Todavía no pudimos cobrar tu tarjeta. Las sesiones esperan hasta que se haga el cobro. Míralo en Pagos.",
+    charge_waiting_app: "Tu plan mensual todavía no está al día. Las sesiones esperan hasta que lo esté.",
     limit_trial_used: "Usaste tus sesiones gratis. Mira «Pagos».",
     limit_trial_used_app: "Usaste tus sesiones gratis.",
     // The family's day, whatever its plan: what happened and when to come back.
@@ -505,6 +544,8 @@ export default {
     limit_week_used: "Ya usaste las sesiones del plan Aule de estos 7 días. Cada una vuelve a los 7 días de usarla.",
     limit_trial_over: "Tu prueba venció. Mira «Pagos».",
     limit_trial_over_app: "Tu prueba venció.",
+    limit_card_needed: "El diagnóstico gratis ya terminó. Para seguir, empieza tus días gratis en Pagos.",
+    limit_card_needed_app: "El diagnóstico gratis ya terminó.",
     // A plan whose tier caps the minutes in 30 days, or none at all.
     minutes_left_one: "El plan Aule hasta el {date}: te queda {n} minuto de {allowed} en estos 30 días.",
     minutes_left_other: "El plan Aule hasta el {date}: te quedan {n} minutos de {allowed} en estos 30 días.",
@@ -673,6 +714,7 @@ export default {
     start_with: "Empezar con {name}",
     summaries_title: "Resúmenes de {name}",
     summaries_help: "Lo que practicó y qué puede trabajar después.",
+    reinforce: "Para reforzar",
     revisit: "Sugerencias de repaso",
     ongoing: "Temas en práctica",
     summary_list: "Últimos resúmenes",

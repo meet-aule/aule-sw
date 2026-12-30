@@ -10,7 +10,8 @@ pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
     pub id: Uuid,
     pub family_id: Uuid,
-    /// `paid` or `granted`.
+    /// `paid`, `granted`, or `card_trial`: the free days of a renewal, before
+    /// its first charge.
     #[sea_orm(column_type = "Text")]
     pub plan: String,
     pub starts_at: TimeDateTimeWithTimeZone,
@@ -42,7 +43,7 @@ pub struct Model {
     pub sessions_per_week: Option<i32>,
     /// A month paid at once: the last reminder of its end that was sent
     /// (`billing::schedule`), 1 five days before, 2 the day before, 3 the day
-    /// it ends. None before the first.
+    /// it ends. A card trial: 1 once its charge was told. None before the first.
     pub reminded: Option<i16>,
     #[sea_orm(belongs_to, from = "tier_id", to = "id", on_delete = "Restrict")]
     pub tier: HasOne<super::plan_tier::Entity>,

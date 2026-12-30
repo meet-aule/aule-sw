@@ -32,7 +32,6 @@ export function Playground({ language = SOURCE }: { language?: Language }) {
         <link rel="apple-touch-icon" href="apple-touch-icon.png" />
         <link rel="manifest" href={page.manifest} data-i18n-attr="href:page.manifest" />
         <link rel="stylesheet" href="style.css" />
-        <link rel="preload" as="font" type="font/woff2" href="fonts/sans.woff2" crossOrigin="anonymous" />
         <link rel="preload" as="font" type="font/woff2" href="fonts/serif.woff2" crossOrigin="anonymous" />
 
         <link rel="modulepreload" href="language.js" />

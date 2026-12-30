@@ -621,6 +621,69 @@ test("session warnings carry the free tier balance and keep the greeting clear",
   await expect(notice).toContainText("lista de espera");
 });
 
+// The free trial that asks for a card: each student's diagnosis is free, and then the way to the card's days.
+test("while only diagnoses are free, each student's button is their own", async ({ page }) => {
+  await signedIn(page);
+  const plan: Record<string, unknown> = {
+    plan: "diagnosis", used: 0, allowed: 0, left: 0, ends_at: null, free_diagnosis: true, card_trial_days: 7, renews: false,
+    tier: { id: "paid", name: "Plan mensual", price_cents: 6900, sessions_per_week: null },
+  };
+  const students = [
+    { id: "to-do", name: "Alex", language: "es", interests: ["musica"], freeDiagnosis: true, firstMeeting: "not_started" },
+    { id: "cut", name: "Sam", language: "es", interests: ["musica"], freeDiagnosis: true, firstMeeting: "in_progress" },
+    { id: "done", name: "Luz", language: "es", interests: ["musica"], freeDiagnosis: false, firstMeeting: "finished" },
+  ];
+  await page.route("**/api/account", route => route.fulfill({ json: { ...family, students, plan } }));
+  await page.route("**/api/billing{,/refresh}", route => route.fulfill({ json: { available: true, tiers: plans.tiers } }));
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("./?lang=es");
+  const notice = page.locator("#student-start-notice");
+  await expect(notice).toHaveText(/El diagnóstico de cada hijo es gratis, sin tarjeta\..*7 días gratis/);
+  // Someone can still study, so the home still asks who.
+  await expect(page.locator("#home-title")).not.toHaveText("Tus alumnos");
+  const start = page.getByRole("button", { name: "Empezar gratis el diagnóstico de Alex" });
+  await expect(start).toHaveText("Empezar gratis");
+  await expect(start).toBeEnabled();
+  await expect(start).toHaveAccessibleDescription(/sin tarjeta/);
+  await expect(page.getByRole("button", { name: "Continuar gratis el diagnóstico de Sam" })).toBeEnabled();
+  const trial = page.getByRole("button", { name: "Empezar 7 días gratis" });
+  await expect(trial).toHaveCount(1);
+  await expect(page.locator('[data-student="done"] .student-go')).not.toHaveAttribute("aria-disabled");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  await trial.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#billing-title")).toBeFocused();
+  await expect(page).toHaveURL(/page=billing/);
+  await page.goBack();
+  await start.click();
+  await expect(page.locator("#a05-title")).toBeVisible();
+
+  // The days had: the plans are what is left to see, and the diagnosis is still free.
+  Object.assign(plan, { plan: "none", card_trial_days: null });
+  await page.goto("./?lang=en");
+  await expect(notice).toHaveText("Your free trial has ended. Each child's first check-in is still free. For other sessions, see the plans in Billing.");
+  await expect(page.getByRole("button", { name: "Start free: Alex's first check-in" })).toBeEnabled();
+  await page.getByRole("button", { name: "See plans" }).click();
+  await expect(page.locator("#billing-title")).toBeFocused();
+
+  // A card left and not charged yet: the sessions wait, with nothing to buy, and the diagnosis is still free.
+  Object.assign(plan, { renews: true });
+  await page.goto("./?lang=es");
+  await expect(notice).toHaveText("Todavía no pudimos cobrar tu tarjeta. Las sesiones esperan hasta que se haga el cobro. Míralo en Pagos.");
+  await expect(start).toBeEnabled();
+  await expect(page.locator('[data-student="done"] .student-go')).toBeDisabled();
+  await expect(page.locator('[data-student="done"] .student-go')).toHaveAccessibleDescription(/no pudimos cobrar/);
+  Object.assign(plan, { renews: false });
+
+  // Inside the family app the diagnosis is there and nothing is sold.
+  await page.goto("./?lang=es&app=android");
+  await expect(notice).toHaveText("Tu prueba gratis terminó. El diagnóstico de cada hijo sigue siendo gratis.");
+  await expect(start).toBeEnabled();
+  const closed = page.locator('[data-student="done"] .student-go');
+  await expect(closed).toHaveText("Empezar");
+  await expect(closed).toBeDisabled();
+});
+
 test("a long family name fits on a small phone", async ({ page }) => {
   await signedIn(page);
   const plan = { plan: "paid", left: 2, allowed: 3, ends_at: "2027-01-03T12:00:00Z" };

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import styles from "../../Playground.module.css";
 import { go } from "../../screens.ts";
-import { planLine } from "../../steps.ts";
+import { canStart, planLine } from "../../steps.ts";
 import { useStore } from "../../store.ts";
 import { familyHome } from "./state.ts";
 import { StudentRow } from "./StudentRow.tsx";
@@ -42,7 +42,7 @@ export function FamilyHome() {
   const showNotice = !plan.open || (!empty && lowBalance);
   const planDescription = showNotice ? "student-start-notice" : undefined;
   const title = home.signedIn && empty ? "home.first"
-    : !plan.open && home.heading?.key !== "recovery.resume_title" ? "home.students"
+    : !plan.open && !home.students.some(student => canStart(home.plan, student)) && home.heading?.key !== "recovery.resume_title" ? "home.students"
     : home.heading?.key ?? "home.title";
   // An account the team tests with has students by the hundred, and nobody would find them below.
   const many = home.students.length > 12;
@@ -67,7 +67,7 @@ export function FamilyHome() {
           {/* Figma: Fila/Alumno 161:2110, one per student. Under each, web-only and built from it, ul.student-sessions
                lists recent facts. «Ver resúmenes» opens the full summaries on their own screen (D43). */}
           <ul className={styles.studentList} id="student-list" aria-label={t("home.students")} data-i18n-attr="aria-label:home.students">
-            {home.students.map((student, index) => <StudentRow key={student.id} index={index} student={student} open={plan.open} planDescription={planDescription} sessions={home.sessions.get(student.id) ?? []} />)}
+            {home.students.map((student, index) => <StudentRow key={student.id} index={index} student={student} plan={home.plan} planDescription={planDescription} sessions={home.sessions.get(student.id) ?? []} />)}
             <li className="student-add">
               <button type="button" id={empty ? "add-first" : "add-student"} onClick={() => go("p04")}>
                 {home.signedIn && empty && <ReadingCuy />}

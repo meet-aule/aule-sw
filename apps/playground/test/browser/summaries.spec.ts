@@ -6,11 +6,16 @@ test("summaries show the family's review as plain text and forget it when the fa
   await page.route("**/api/student/sessions", route => route.fulfill({ json: { sessions: [] } }));
   await page.route("**/api/session/recovery", route => route.fulfill({ json: { available: false } }));
   await page.route("**/api/student/known", route => route.fulfill({ json: {
-    practice: { revisit: [sample] }, sessions: [{ day: "2026-01-10T15:00:00Z", summary: sample, next: "Example" }],
+    practice: { reinforce: ["Medir ángulos"], revisit: [sample] }, sessions: [{ day: "2026-01-10T15:00:00Z", summary: sample, next: "Example" }],
   } }));
-  await page.goto("./");
+  await page.goto("./?lang=es");
   await page.locator(".student-summaries").click();
   await expect(page.locator("#summary-list p").first()).toHaveText(sample);
+  // What to reinforce is the first thing on the page.
+  await expect(page.locator("#practice-reinforce-title")).toHaveText("Para reforzar");
+  await expect(page.locator("section.known:not([hidden])").first()).toHaveId("practice-reinforce");
+  await expect(page.locator("#practice-reinforce-list li")).toHaveText("Medir ángulos");
+  await expect(page.locator("#practice-ongoing")).toBeHidden();
   await expect(page.locator("#practice-revisit-list li")).toHaveText(sample);
   await expect(page.locator("#practice-revisit-list b, #summary-list b")).toHaveCount(0);
   await page.locator("#summaries-back").click();

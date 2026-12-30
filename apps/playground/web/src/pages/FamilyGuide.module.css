@@ -1,7 +1,7 @@
 /* ---- The family guide (guia.html, guide.html): one column of paper -------- */
 
 /* The parent's screens' column and type: the wordmark over the plain line,
-   Source Serif titles, Inter text, copper for what leads. */
+   Source Serif 4 for titles and text, copper for what leads. */
 .guide {
   max-width: 640px;
   margin: 0 auto;
@@ -36,7 +36,7 @@
 }
 
 :local(.guideLead) {
-  font: 400 17px/26px var(--sans);
+  font: 400 17px/26px var(--serif);
 }
 
 .guide section {
@@ -56,17 +56,17 @@
 :local(.guideNumber) {
   flex: none;
   color: var(--copper);
-  font: 600 15px/1 var(--sans);
+  font: 600 15px/1 var(--serif);
 }
 
 .guide h3 {
   margin: 20px 0 8px;
-  font: 600 16px/1.35 var(--sans);
+  font: 600 16px/1.35 var(--serif);
 }
 
 .guide section p,
 .guide li {
-  font: 400 16px/24px var(--sans);
+  font: 400 16px/24px var(--serif);
 }
 
 .guide section > p + p {
@@ -104,7 +104,7 @@
 
 :local(.guideNote) {
   color: var(--muted);
-  font: 400 13px/1.45 var(--sans);
+  font: 400 13px/1.45 var(--serif);
 }
 
 :local(.resourceGuide) {
@@ -127,7 +127,7 @@
 }
 
 :local(.resourceGuide) article p {
-  font: 400 16px/1.55 var(--sans);
+  font: 400 16px/1.55 var(--serif);
 }
 
 :local(.resourceGuide) :local(.resourcePrompt) {

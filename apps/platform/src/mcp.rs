@@ -219,7 +219,7 @@ pub fn tools() -> Vec<Value> {
              300 families: `more` says whether others were left unread.",
             json!({
                 "status": { "type": "string", "enum": statuses,
-                            "description": "The plan the family has now; beta, those accepted into the closed beta; or any." },
+                            "description": "The plan the family has now (diagnosis: only each child's diagnosis is free until it leaves a card; card_trial: a card's free days, before its first charge); beta, those accepted into the closed beta; or any." },
                 "limit": { "type": "integer", "minimum": 1, "maximum": MAX_FAMILIES,
                            "description": "How many families at most." },
             }),

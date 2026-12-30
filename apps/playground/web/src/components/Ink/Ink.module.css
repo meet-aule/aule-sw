@@ -2,7 +2,7 @@
 
 .screen[data-surface="ink"] {
   color: var(--device-ink);
-  font-family: var(--sans);
+  font-family: var(--serif);
 }
 
 /* Phones: one column, the button full width at the bottom. */
@@ -33,7 +33,7 @@
 }
 
 .ink-text {
-  font: 400 calc(22px * var(--k)) / calc(34px * var(--k)) var(--sans);
+  font: 400 calc(22px * var(--k)) / calc(34px * var(--k)) var(--serif);
 }
 
 /* A05's web-only status line (D22) stays in the accessibility tree while it
@@ -100,7 +100,7 @@
   border-radius: var(--device-radius);
   background: var(--device-ink);
   color: var(--device-paper);
-  font: 600 calc(24px * var(--k)) / 30px var(--sans);
+  font: 600 calc(24px * var(--k)) / 30px var(--serif);
 }
 
 .ink-button::before {
@@ -128,7 +128,7 @@
   border: 0;
   background: none;
   color: var(--device-ink);
-  font: 600 calc(22px * var(--k)) / calc(30px * var(--k)) var(--sans);
+  font: 600 calc(22px * var(--k)) / calc(30px * var(--k)) var(--serif);
   text-align: left;
   text-decoration: underline;
   text-underline-offset: 4px;
@@ -225,7 +225,7 @@
   border-radius: var(--device-card-radius);
   background: var(--device-paper);
   color: var(--device-ink);
-  font: 600 calc(24px * var(--k)) / calc(34px * var(--k)) var(--sans);
+  font: 600 calc(24px * var(--k)) / calc(34px * var(--k)) var(--serif);
   text-align: left;
 }
 
@@ -291,7 +291,7 @@ html:is([data-screen="a04"], [data-screen="a04-details"], [data-screen="a05"], [
 :local(.purposeNav) .wordmark img { width: 75px; height: auto; }
 :local(.purposeNav) .ink-link, :local(.purposeSheet) > .ink-link {
   min-height: 44px;
-  font: 600 15px/1.35 var(--sans);
+  font: 600 15px/1.35 var(--serif);
 }
 :local(.purposeNav) .ink-link { gap: 10px; text-decoration: none; }
 :local(.purposeNav) .ink-link::before, :local(.purposePage) .choice::after {
@@ -332,7 +332,7 @@ html:is([data-screen="a04"], [data-screen="a04-details"], [data-screen="a05"], [
   border-radius: var(--radius);
   background: transparent;
   color: var(--ink);
-  font: 600 16px/1.32 var(--sans);
+  font: 600 16px/1.32 var(--serif);
   cursor: pointer;
 }
 :local(.purposePage) .choice .icon {
@@ -394,7 +394,7 @@ html:is([data-screen="a04"], [data-screen="a04-details"], [data-screen="a05"], [
 #subject-note {
   margin: 10px 0 0;
   color: var(--muted);
-  font: 400 1rem/1.5 var(--sans);
+  font: 400 1rem/1.5 var(--serif);
 }
 
 .activity-fields {
@@ -403,7 +403,7 @@ html:is([data-screen="a04"], [data-screen="a04-details"], [data-screen="a05"], [
 }
 .activity-fields label {
   color: inherit;
-  font: 600 1rem/1.35 var(--sans);
+  font: 600 1rem/1.35 var(--serif);
 }
 .activity-fields .optional {
   color: var(--muted);
@@ -417,7 +417,7 @@ html:is([data-screen="a04"], [data-screen="a04-details"], [data-screen="a05"], [
   border-radius: var(--radius);
   background-color: var(--surface);
   color: inherit;
-  font: 400 1rem/1.5 var(--sans);
+  font: 400 1rem/1.5 var(--serif);
 }
 .activity-fields select {
   height: 48px;
@@ -483,7 +483,7 @@ html:is([data-screen="a04"], [data-screen="a04-details"], [data-screen="a05"], [
 }
 
 .round-text {
-  font: 400 calc(22px * var(--k)) / calc(34px * var(--k)) var(--sans);
+  font: 400 calc(22px * var(--k)) / calc(34px * var(--k)) var(--serif);
 }
 
 /* A05: the microphone (and the web's camera) with the sentence that explains its colour.
@@ -538,7 +538,7 @@ html:is([data-screen="a04"], [data-screen="a04-details"], [data-screen="a05"], [
    note and the sound test's line: smaller than the sentences they follow. */
 .level-line,
 .device-note {
-  font: 400 calc(18px * var(--k)) / 1.4 var(--sans);
+  font: 400 calc(18px * var(--k)) / 1.4 var(--serif);
 }
 
 /* A05's check (web-only): Aule's face, the session's mascot at 72 px, beside the status
@@ -575,7 +575,7 @@ html:is([data-screen="a04"], [data-screen="a04-details"], [data-screen="a05"], [
 }
 
 .check-status {
-  font: 600 calc(22px * var(--k)) / calc(30px * var(--k)) var(--sans);
+  font: 600 calc(22px * var(--k)) / calc(30px * var(--k)) var(--serif);
 }
 
 /* A05's sound test (web-only): its line, a status that is never hidden, only empty;

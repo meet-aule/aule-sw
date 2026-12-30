@@ -65,17 +65,17 @@ export const PROTRACTOR_RADIUS = 200;
 export const escape = (value: unknown) =>
   String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
 
-// The width of each character of Inter, the font the page sets the board in, as
+// The width of each character of Source Serif 4, the font the page sets the board in, as
 // a share of the font size: measured in Chromium, the widest of weights 400,
 // 600 and 700. A character not listed (an emoji, another script) counts as one
 // em, wider than any listed.
 const ADVANCES: [string, number][] = [
-  ["\u202f", 0.13], ["\u2009", 0.17], ["ijlí", 0.27], ["I Í", 0.28], [".,:·", 0.33], [";!¡'", 0.34], ["t", 0.37],
-  ["()[]", 0.38], ["/", 0.39], ["f", 0.4], ["r", 0.41], ["1", 0.43], ["°²", 0.46], ["-³", 0.47], ["–", 0.5],
-  ['"', 0.55], ["s?¿", 0.56], ["zL", 0.57], ["7akxJá", 0.58], ["cF", 0.59], ["evyé", 0.6], ["oEóÉ", 0.61],
-  ["5hnuúñü", 0.62], ["2bdgpq", 0.63], ["3689PS$", 0.65], ["BRZ", 0.66], ["0T", 0.67], ["4−+×÷=<>€", 0.68],
-  ["DK", 0.72], ["Y", 0.73], ["CUXÚ", 0.74], ["AGHVÁ", 0.75], ["NÑ", 0.76], ["OÓ", 0.77], ["Q", 0.78],
-  ["w", 0.85], ["m", 0.91], ["M", 0.93], ["…—", 1], ["%", 1.02], ["W", 1.04],
+  ["\u202f", 0.12], ["\u2009", 0.13], [" '", 0.24], [".,:·;", 0.31], ["j", 0.33], ["ií!¡°", 0.34], ["l-", 0.35],
+  ["t[]f", 0.38], ["/", 0.39], ["IÍ²³", 0.4], ["()J", 0.41], ["?¿", 0.45], ['"', 0.47], ["s", 0.49], ["r", 0.5],
+  ["z", 0.51], ["–c", 0.54], ["eé", 0.55], ["$−+×÷=<>€", 0.56], ["17aá52368904", 0.57], ["S", 0.58],
+  ["vg", 0.59], ["xyoóZ", 0.6], ["F", 0.61], ["L", 0.62], ["q", 0.63], ["kEÉbd", 0.64], ["uúüp", 0.65],
+  ["hnñP", 0.66], ["TYC", 0.67], ["BX", 0.69], ["AVÁ", 0.71], ["RG", 0.73], ["DKOÓQ", 0.75], ["UÚ", 0.76],
+  ["NÑ", 0.77], ["H", 0.81], ["—", 0.84], ["w", 0.87], ["…", 0.88], ["M", 0.94], ["m%", 0.97], ["W", 1.04],
 ];
 const ADVANCE = new Map(ADVANCES.flatMap(([chars, width]) => [...chars].map((c) => [c, width] as const)));
 

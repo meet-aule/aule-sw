@@ -13,6 +13,10 @@ export type Standing = {
   tier?: string | { id?: unknown; name?: unknown } | null;
   minutes_used?: unknown;
   minutes_allowed?: unknown;
+  /** The free days the family would have by leaving its card now; null when none. */
+  card_trial_days?: unknown;
+  /** Whether the plan's card is charged when it ends; with no plan, that the charge has not gone through. */
+  renews?: unknown;
 };
 
 /** A family as «Familias» lists it. */
@@ -70,6 +74,7 @@ export type FamilyPage = FamilyRow & {
   created_at?: string | null;
   guardians?: Guardian[];
   children?: Child[];
+  /** The trial without a card; null for a family that has the one with a card in its place. */
   trial?: Trial | null;
   plans?: Plan[];
   sessions?: { started?: number; last_started_at?: string | null; open?: number };

@@ -450,11 +450,13 @@ pub struct WeeklyQuery {
 ///   `week1_over`, those whose seven days are over;
 /// - `week4`: a session on days 21 to 27 from their first, out of
 ///   `week4_over`, those whose fourth week is over;
-/// - `trial_completed`: four completed sessions off plan in the first 30 days;
+/// - `trial_completed`: four completed sessions off plan in the first 30 days,
+///   those in a card's free days included;
 /// - `paid`: families with a verified tutoring purchase to date;
 /// - `renewed`: a paid period starting when the first one ended, out of
 ///   `first_month_over`, families whose first paid month has ended;
-/// - `paying`: legacy access proxy including grants, for older clients only.
+/// - `paying`: legacy access proxy including grants, for older clients only;
+///   a card's free days are not access paid for.
 ///
 /// Sessions follow plan rules. Staff and developer families are excluded.
 ///

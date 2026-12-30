@@ -8,9 +8,10 @@ export function FamilyBilling() {
   const t = useT();
   const language = useLanguage();
   const { plan } = useAccount();
-  // For a free grant the allowance itself is the billing status.
-  const showBalance = plan?.plan === "trial" || plan?.plan === "paid"
-    || (plan?.plan === "granted" && plan.tier?.price_cents !== 0);
+  const line = planLine(plan, language);
+  // For a free grant the allowance itself is the billing status, and so are a card's free days until their sessions are used up.
+  const showBalance = ["trial", "diagnosis", "paid"].includes(plan?.plan ?? "")
+    || (plan?.plan === "granted" && plan.tier?.price_cents !== 0) || (plan?.plan === "card_trial" && !line.open);
   return (
     <div className="frame">
       <div className="screen-body">
@@ -19,9 +20,10 @@ export function FamilyBilling() {
         </div>
         <div className="controls" id="billing-panel">
           <div className={styles.billingNow}>
-            {showBalance && <p id="billing-balance">{planLine(plan, language).text}</p>}
+            {showBalance && <p id="billing-balance">{line.text}</p>}
             <p className="small-help" id="billing-state" role="status" aria-live="polite"></p>
             <button className="link" type="button" id="billing-cancel" hidden data-i18n="billing.cancel">{t("billing.cancel")}</button>
+            <button className="link" type="button" id="billing-refund" hidden data-i18n="billing.refund">{t("billing.refund")}</button>
           </div>
           <div id="billing-offer" hidden>
             <div className={styles.billingPlan}>
@@ -62,6 +64,7 @@ export function FamilyBilling() {
                   </span>
                 </label>
               </fieldset>
+              <p id="billing-trial" hidden></p>
               <label id="billing-renewal" className="check" hidden><input type="checkbox" id="billing-consent" aria-describedby="billing-consent-error" /><span className="box" aria-hidden="true"></span><span id="billing-consent-words"></span></label>
               <p id="billing-consent-error" role="alert"></p>
               <p id="billing-total" hidden><span data-i18n="billing.total">{t("billing.total")}</span>{" "}<strong id="billing-total-price"></strong></p>
