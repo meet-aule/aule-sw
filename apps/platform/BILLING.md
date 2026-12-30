@@ -35,7 +35,7 @@ the hosted checkout; shipping details remain in Aule and its company email.
 
 ## Routes
 
-Guardian session: `GET /v1/me/billing`, `POST /v1/me/billing/{subscribe,month,cancel,refresh,redeem}`.
+Guardian session: `GET /v1/me/billing`, `POST /v1/me/billing/{subscribe,month,cancel,refund,refresh,redeem}`.
 The playground exposes these at `api/billing` and `api/billing/<action>` with
 same-origin JSON checks for writes. The child's session and gates are unchanged.
 
@@ -88,6 +88,89 @@ nothing to tell; a month that ended more than a day ago is not told of. The
 reminders are transactional mail, like receipts: sent to the address that
 paid, in the checkout's language, without an unsubscribe link.
 
+### Free days with a card
+
+Off while the team's `card_trial_days` is null (`family_limits`): then no family
+is offered any of this. While it is a number of days, a family that
+never had a trial or paid has them once (`plans::card_trial_left`):
+`GET /v1/me/billing` says how many in `trial_days`. `subscribe` and `month` take
+`trial_days`, the days the page showed; if they are not what the family would
+get now, 409 and nothing is bought. The checkout keeps them, in `trial_days` and
+in the buyer's consent (`buyer.trial_days`). The code is `src/billing/trial.rs`.
+
+**A renewal** charges after them. The agreement is made with
+`auto_recurring.free_trial` (`{"frequency": N, "frequency_type": "days"}`).
+
+- An agreement that comes back without exactly those days would charge on the
+  first day: it is cancelled before anybody is sent to it, and `subscribe`
+  answers 503. It is checked until the days begin and not after, so a provider
+  that stops saying them does not leave a paying family without its months.
+- An unfinished checkout with other days than those offered now is ended at
+  the provider and another is made. The provider is asked first: one the family
+  has just authorized stays.
+- A creation the provider refuses (4xx) is closed, so the family can try again.
+  After a timeout or a 5xx the agreement may exist: it is looked for and never
+  made twice, as always.
+- The first time it is seen `authorized`, in that transaction, the days begin:
+  one `subscriptions` row, plan `card_trial`, until the provider's
+  `next_payment_date`. The platform may learn of it days late, so that date is
+  taken when it is still to come and is no sooner than a day before the days
+  counted from the purchase, and no later than a day after them counted from
+  now; if not, the row lasts the days promised from now. The checkout's
+  `activated_at` is when they began, and what makes it happen once: if the row
+  cannot be written, the checkout stays as it was and the next pass tries again.
+- The first paid month begins where they end. Cancelling leaves them.
+- Two days before they end the buyer is told the day, the amount, that it
+  repeats every month and where to cancel (`card_trial_reminder`), once
+  (`subscriptions.reminded`). A renewal cancelled since is not written to.
+- A charge that fails (`rejected`) gives no month. The buyer is told that it
+  failed, that sessions stop when the time they have runs out, that Mercado Pago
+  may try again, and how to pay: the card of the subscription in their Mercado
+  Pago account, or cancelling and paying a month. This mail is every renewal's,
+  with free days or without.
+- A charge approved after such a renewal was cancelled is given back, and gives
+  no month. A renewal bought without free days is not: a payment of one that
+  comes in late still counts, as before. A renewal cancelled in the provider's
+  own page is dated when the platform learns of it.
+
+**A month paid at once** cannot be charged later. It is paid on the first day,
+and for as many days from its approval the family may have the money back:
+`refund_until` says until when, and `POST /v1/me/billing/refund` asks for it
+(409 when there is nothing to give back). That it was asked for is kept first,
+in the month's `cancelled_at`, and then the provider is asked. If it fails, the
+answer is still 200 with `refund_pending: true`, and each reconciliation asks
+again until the payment says it was refunded. The month stays until then.
+
+**One or the other.** Before a month is handed over, a renewal with free days
+that was not finished is ended at the provider; if that fails, 503 and there is
+no month. When a month is paid, one opened before that payment is ended too,
+since the month's page may have been opened first. What stays possible is what
+always was: a family that authorizes the renewal and then pays a month's page it
+had left open pays both, and the renewal's month waits behind the other.
+
+**Giving money back.** `Gateway::refund` posts to `/v1/payments/{id}/refunds`
+without an amount, which is all of it, with an `X-Idempotency-Key` made from the
+payment's id, so a try after a lost answer is the same refund. The key never
+changes because the provider's
+[reference](https://www.mercadopago.com.pe/developers/en/reference/online-payments/checkout-api-payments/create-refund/post)
+(read on 2026-12-29) does not say that a payment cannot be given back beyond its
+amount. It only names errors that suggest it, `4296 Charge-already-refunded` and
+`4293 Invalid-payment-status-to-refund-charges`, and does not say what a repeated
+key answers. Nothing is called refunded until the payment, read again, says so.
+A refund comes out of the account's balance and is refused without enough of it.
+The provider allows it for 90 days after the approval on
+[one page](https://www.mercadopago.com.pe/developers/es/docs/checkout-api-payments/payment-management/cancellations-and-refunds/introduction)
+and for 180 on
+[another](https://www.mercadopago.com.pe/developers/en/docs/checkout-pro-preferences/additional-settings/refunds-and-cancellations);
+the platform goes by the shorter: a month is reconciled for 90 days after it was
+opened and a cancelled renewal for 90 days after it was cancelled. One still owed then
+needs a person: it is a checkout with `trial_days` and `cancelled_at` whose
+payment is `approved` (for a renewal, approved after `cancelled_at`).
+
+**Trying it while it is off.** A guardian on the team (`plans::on_team`) may send
+any `trial_days` from 1 to 30, as often as needed, and a `tier_id` that is not on
+sale and has a price. Nobody else can. It is real money.
+
 Store token: `GET /v1/store/catalog`, `POST /v1/store/orders`,
 `GET /v1/store/order?id=<uuid>`.
 
@@ -99,13 +182,15 @@ mode. This example shows open enrollment with illustrative prices.
   "delivery": "…", "included_months": 3, "coverage": ["Lima Metropolitana", "Callao"],
   "plans": [{ "id": "mensual", "name": "Mensual", "price_cents": 5900, "currency": "PEN",
               "sessions_per_week": 3, "minutes_per_month": null }],
-  "trial": { "sessions": 4, "days": 30 },
+  "trial": { "sessions": 4, "days": 30, "card_days": null },
   "closed_beta": false }
 ```
 
 `plans` are the tiers a family can buy (`plans::buyable_tiers`, as
 `GET /v1/me/billing` lists them): active, with a price, by `position` and then
 `id`. Only the team can grant a tier at no cost, so the catalog omits it.
+`trial.card_days` is how many days a card has before its first charge, or null
+while the trial asks for none; `sessions` and `days` are the trial without one.
 With `closed_beta: false`, families need no approval and the trial starts
 with the first session that counts. With `closed_beta: true`, it starts at
 acceptance. The [trial and plan limits](README.md#api) still apply in open mode.
@@ -252,6 +337,54 @@ where version = 32` in one transaction.
    Payment activation is independent of enrollment and temporary free access.
    Automated tests make no real charges.
 
+### Turning the free days with a card on
+
+1. With platform and worker on an image that has them, run once the statement in
+   [Changing the schema](README.md#changing-the-schema) that lets a subscription
+   be a `card_trial`. Until then the platform refuses the setting (step 3) and
+   sells no free days, the team's own tries included (step 2): the card would be
+   charged when they end and the family would have had neither the days nor the
+   month. If the check is ever narrowed again with cards already left, the
+   reconciliation fails, says so in the log, and recovers by itself once the
+   statement is run.
+2. Try a real card and a real month from a team account, with a tier that is not
+   on sale, and go through the list below.
+3. Set `card_trial_days` in the console. Null turns it off again: the days going
+   on, the charges after them and the refunds asked for go on as they were bought.
+
+**What only a real card proves.** The tests use a fake provider that does what
+the documentation says. Nobody has seen these on the live account:
+
+- That `POST /preapproval` takes `free_trial` in days on an agreement without a
+  plan, and that the answer and `GET /preapproval/{id}` say it back as it was
+  sent. If they do not, every `subscribe` with free days answers 503.
+- Whether `/preapproval/search` says it. The code reads the agreement by its id
+  because it may not.
+- That the provider's own page shows nothing to pay today, the right day and the
+  right amount.
+- Whether leaving the card makes a payment of its own (none, or a small one it
+  gives back), and whether that is among the agreement's invoices. One of another
+  amount gives nothing and stops nothing, but its reconciliation is said to fail
+  each time.
+- That `next_payment_date` is there while the days run, and is the day it charges.
+- When on that day the charge comes, and that it is approved within the day
+  `plans::standing` waits for it. It is the first `authorized_payment`, for the
+  whole month.
+- That cancelling during the days charges nothing. The provider does not say so
+  in writing; if it charges, that it is given back as above.
+- What happens to a charge under way when the renewal is cancelled.
+- What a failed charge looks like (`rejected`, or an invoice without a payment),
+  how many times and for how long it is tried again, and whether the agreement is
+  then `paused` or `cancelled`. An invoice without a payment tells nobody.
+- That a refund is given: its status and for how long it is `in_process`, that a
+  month paid with Yape or cash can be given back, and what the family gets back.
+- What the provider answers without enough balance, and whether asking again
+  under the same idempotency key is then a new try or the same refusal. If it is
+  the same refusal, a refund that failed once has to be made by hand, in the
+  provider's page, unless the key is made to change with the day. For that, see
+  also what a second refund of a payment already given back answers.
+- That a refund made by hand in the provider's page is seen as any other.
+
 ## Processing and recovery
 
 A signed event is acknowledged after its job is durable. The worker reads the
@@ -267,6 +400,10 @@ at most every 15 minutes. Recent device orders and active subscriptions recover
 missed events; cancelled subscriptions remain polled for 90 days. Signed events
 still cover older receipts. Logs contain identifiers and safe error categories,
 not provider bodies, buyer details or credentials.
+
+A checkout's payments are all gone through before the first error is said, so one
+that cannot be kept does not hide the next. A payment of another amount gives
+nothing.
 
 After an ambiguous creation timeout, retry searches by the original reference;
 it never blindly creates another subscription. An unresolved `creating` checkout
@@ -285,8 +422,10 @@ retention and fulfillment process.
 Local PostgreSQL tests cover receipt validation, concurrent duplicates, stale
 updates after refunds, ambiguous creation recovery, cancellation, account
 erasure, delivery coverage, free-period reservations, one-time redemption,
-months paid at once (a month each, in turn, refused while a renewal may charge)
-and their reminders (each step once, none after the next month is paid).
+months paid at once (a month each, in turn, refused while a renewal may charge),
+their reminders (each step once, none after the next month is paid), and the
+free days with a card: bought as offered, begun once, charged after, cancelled,
+told, given back and tried by the team.
 Frontend tests cover signed forwarding, origin checks, server pricing and
 untrusted payment redirects. **Mock-provider tests are not a live integration
 certification.** Account verification and hosted provider tests are required
@@ -295,4 +434,5 @@ before enabling sales; record their result in the release PR.
 References: [Checkout Pro preferences](https://www.mercadopago.com.pe/developers/es/reference/preferences/_checkout_preferences/post),
 [pending subscriptions](https://www.mercadopago.com.pe/developers/es/docs/subscriptions/integration-configuration/subscription-no-associated-plan/pending-payments),
 [webhooks](https://www.mercadopago.com.pe/developers/es/docs/subscriptions/additional-content/your-integrations/notifications/webhooks),
+[refunds](https://www.mercadopago.com.pe/developers/es/reference/online-payments/checkout-api-payments/create-refund/post),
 [API](https://www.mercadopago.com.pe/developers/en/reference/online-payments/subscriptions/overview).

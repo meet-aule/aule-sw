@@ -67,12 +67,12 @@ AudioWorklet support. A teacher receives no room credential or chat history.
 | POST | `/api/settings/primary-pace/save` | a session, the write rules | Forwards `planned_minutes` and `extra_minutes` to `PUT /v1/admin/settings/primary-pace`. Zero extra minutes disables the extension. The setting applies to future sessions. |
 | GET | `/api/settings/spanish-tutor-voice` | a session | Spanish voices follow the character by default. The team can also choose Dalma or Ainhoa for everyone. |
 | POST | `/api/settings/spanish-tutor-voice/save` | a session, the write rules | Forwards `voice` to the staff settings endpoint. Applies to new Spanish tutoring rooms that use AssemblyAI for speech synthesis. |
-| GET | `/api/settings/family-limits` | a session | The trial's sessions and days, and the sessions a family may start in a day |
-| POST | `/api/settings/family-limits/save` | a session, the write rules | Forwards `trial_sessions`, `trial_days` and `sessions_per_day` to `PUT /v1/admin/settings/family-limits`. A null cap is no cap; a missing one is refused |
+| GET | `/api/settings/family-limits` | a session | The trial's sessions and days, the sessions a family may start in a day, and the free days a card has before its first charge |
+| POST | `/api/settings/family-limits/save` | a session, the write rules | Forwards `trial_sessions`, `trial_days`, `sessions_per_day` and `card_trial_days` to `PUT /v1/admin/settings/family-limits`. A null cap is no cap, and null `card_trial_days` asks for no card; a missing one is refused, except `card_trial_days`, which a platform from before it does not send or take. `409 {"error":"card_trial_not_ready"}`, with nothing saved, while the platform's database is not prepared for the card trial |
 | GET | `/api/build` | a session | `{admin: {version, commit}, platform: {version, commit}}` |
 | GET | `/api/metrics/daily` | a session | The platform's `GET /v1/metrics/daily?days=14` |
 | GET | `/api/metrics/weekly` | a session | The platform's `GET /v1/metrics/weekly?weeks=12` |
-| GET | `/api/families` | a session | The platform's `GET /v1/admin/families`, with `q` (up to 100 characters, one line), `source` (a link code), `status` (`trial`, `paid`, `granted`, `none`, `team`, `free`, or `waitlist` for families awaiting approval in closed mode), `before` (a cursor) and `limit` (1 to 100) |
+| GET | `/api/families` | a session | The platform's `GET /v1/admin/families`, with `q` (up to 100 characters, one line), `source` (a link code), `status` (`trial`, `diagnosis`, `card_trial`, `paid`, `granted`, `none`, `team`, `free`, or `waitlist` for families awaiting approval in closed mode), `before` (a cursor) and `limit` (1 to 100) |
 | GET | `/api/families/{id}` | a session | The platform's `GET /v1/admin/families/{id}`: the family's page |
 | GET | `/api/families/{id}/sessions`, `/api/families/{id}/notices` | a session | The platform's same routes, with `before` and `limit` (1 to 50) |
 | GET | `/api/sessions/open` | a session | The platform's `GET /v1/admin/sessions/open` |

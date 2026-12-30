@@ -6,10 +6,12 @@
 //! family's page and the store's catalog all read them from here, so changing
 //! one is a change of data and never of code or of a text.
 
+use std::ops::RangeInclusive;
+
 use axum::Json;
 use axum::extract::State;
 use sea_orm::sea_query::OnConflict;
-use sea_orm::{ConnectionTrait, DbErr, EntityTrait, Set};
+use sea_orm::{ConnectionTrait, DbBackend, DbErr, EntityTrait, Set, Statement};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use time::OffsetDateTime;
@@ -25,6 +27,9 @@ const SINGLETON: i16 = 1;
 const MAX_DAYS: i32 = 366;
 const MAX_TRIAL_SESSIONS: i32 = 1_000;
 const MAX_SESSIONS_PER_DAY: i32 = 100;
+/// The family is mailed two days before its first charge: fewer free days
+/// than this leave no time for it.
+const MIN_CARD_TRIAL_DAYS: i32 = 3;
 /// A card's free days end before its first month would.
 pub const MAX_CARD_TRIAL_DAYS: i32 = 30;
 
@@ -85,13 +90,34 @@ pub async fn read(db: &impl ConnectionTrait) -> Result<Limits, DbErr> {
     }))
 }
 
-fn check(field: &str, value: Option<i32>, max: i32) -> ApiResult<()> {
+fn check(field: &str, value: Option<i32>, allowed: RangeInclusive<i32>) -> ApiResult<()> {
     match value {
-        Some(value) if !(1..=max).contains(&value) => {
-            Err(ApiError::bad_request(format!("{field} must be from 1 to {max}")))
-        }
+        Some(value) if !allowed.contains(&value) => Err(ApiError::bad_request(format!(
+            "{field} must be from {} to {}",
+            allowed.start(),
+            allowed.end()
+        ))),
         _ => Ok(()),
     }
+}
+
+/// Whether the database takes a subscription whose plan is a card's free days.
+/// The check on that column is a frozen migration's and is widened by hand
+/// (README, "Changing the schema"): until then a family would leave its card
+/// and get no days.
+pub(crate) async fn card_trials_admitted(db: &impl ConnectionTrait) -> ApiResult<bool> {
+    let row = db
+        .query_one_raw(Statement::from_string(
+            DbBackend::Postgres,
+            format!(
+                "select not exists(select 1 from pg_constraint
+                   where conrelid = 'subscriptions'::regclass and conname = 'subscriptions_plan_check'
+                     and position('''{}''' in pg_get_constraintdef(oid)) = 0) as admitted",
+                crate::plans::CARD_TRIAL
+            ),
+        ))
+        .await?;
+    Ok(row.map(|row| row.try_get::<bool>("", "admitted")).transpose()?.unwrap_or(false))
 }
 
 pub async fn get(_: Staff, State(state): State<AppState>) -> ApiResult<Json<Value>> {
@@ -107,10 +133,15 @@ pub async fn update(
     State(state): State<AppState>,
     Input(mut limits): Input<Limits>,
 ) -> ApiResult<Json<Value>> {
-    check("trial_sessions", limits.trial_sessions, MAX_TRIAL_SESSIONS)?;
-    check("trial_days", Some(limits.trial_days), MAX_DAYS)?;
-    check("sessions_per_day", limits.sessions_per_day, MAX_SESSIONS_PER_DAY)?;
-    check("card_trial_days", limits.card_trial_days, MAX_CARD_TRIAL_DAYS)?;
+    check("trial_sessions", limits.trial_sessions, 1..=MAX_TRIAL_SESSIONS)?;
+    check("trial_days", Some(limits.trial_days), 1..=MAX_DAYS)?;
+    check("sessions_per_day", limits.sessions_per_day, 1..=MAX_SESSIONS_PER_DAY)?;
+    check("card_trial_days", limits.card_trial_days, MIN_CARD_TRIAL_DAYS..=MAX_CARD_TRIAL_DAYS)?;
+    if limits.card_trial_days.is_some() && !card_trials_admitted(&state.db).await? {
+        return Err(ApiError::Conflict(
+            "the database does not take a card's free days yet: run the statement in \"Changing the schema\" of apps/platform/README.md, then set card_trial_days",
+        ));
+    }
     let before = read(&state.db).await?.card_trial().map(|card| card.since);
     limits.card_trial_since = limits.card_trial_days.map(|_| before.unwrap_or_else(crate::when::now));
     setting::Entity::insert(setting::ActiveModel {

@@ -1,5 +1,6 @@
 //! Durable billing, independent of the redirect the browser comes back with.
 pub mod gateway;
+mod trial;
 
 use axum::Json;
 use axum::extract::{Query, State};
@@ -25,12 +26,16 @@ use crate::entity::{
 use crate::error::{ApiError, ApiResult};
 use crate::plans::{self, CURRENCY};
 use crate::state::AppState;
-use gateway::{Agreement, Gateway, Payment, cents, reference, safe_checkout, valid_id};
+use gateway::{
+    Agreement, Gateway, GatewayError, Invoice, Payment, cents, reference, safe_checkout, valid_id,
+};
+pub use trial::{refund, send_charge_reminder};
 
 pub const RECONCILE: &str = "reconcile_payment";
 pub const RECEIPT: &str = "payment_receipt";
 pub const ORDER_NOTICE: &str = "paid_order_notice";
 pub const REMINDER: &str = "paid_month_reminder";
+pub const CHARGE_REMINDER: &str = "card_trial_reminder";
 /// A checkout whose approved payments each give one month of a plan: the
 /// monthly renewal (`plan`), or a month paid at once (`month`).
 fn gives_months(kind: &str) -> bool {
@@ -155,6 +160,7 @@ fn check_agreement(settings: &Payments, row: &checkout::Model, value: &Agreement
         || value.auto_recurring.frequency != 1
         || value.auto_recurring.frequency_type != "months"
         || !["pending", "authorized", "paused", "cancelled"].contains(&value.status.as_str())
+        || !trial::agreed(row, value)
         || row.provider_id.as_ref().is_some_and(|id| id != &value.id)
     {
         return Err(ApiError::Unavailable("subscription verification failed"));
@@ -178,7 +184,11 @@ async fn save_agreement(
         return Ok(row);
     }
     let first_cancel = row.cancelled_at.is_none();
+    let began = if value.status == "authorized" { trial::begin(&txn, &row, &value).await? } else { None };
     let mut model = row.into_active_model();
+    if began.is_some() {
+        model.activated_at = Set(began);
+    }
     model.provider_id = Set(Some(value.id));
     model.status = Set(value.status.clone());
     model.checkout_url = Set(value.init_point.filter(|url| safe_checkout(url)));
@@ -198,7 +208,7 @@ async fn save_agreement(
     Ok(updated)
 }
 fn public_checkout(row: &checkout::Model) -> Value {
-    json!({ "id": row.id, "kind": row.kind, "tier_id": row.tier_id, "status": row.status, "amount_cents": row.amount_cents, "currency": row.currency,
+    json!({ "id": row.id, "kind": row.kind, "tier_id": row.tier_id, "status": row.status, "amount_cents": row.amount_cents, "currency": row.currency, "trial_days": row.trial_days,
         "checkout_url": if row.status == "pending" { row.checkout_url.as_deref() } else { None }, "cancelled_at": crate::when::json(row.cancelled_at) })
 }
 
@@ -238,8 +248,11 @@ pub async fn mine(guardian: Guardian, State(state): State<AppState>) -> ApiResul
     // What can be bought: the first tier is the price the page has always shown.
     let tiers = plans::buyable_tiers(&state.db).await?;
     let waitlist = plans::waiting(&state, guardian.family_id).await?;
+    let trial_days = plans::card_trial_left(&state, guardian.family_id).await?;
+    let (refund_until, refund_pending) = trial::money_back(&state.db, guardian.family_id).await?;
     Ok(Json(
-        json!({ "available": available(&state), "free_access": state.config.free_access, "waitlist": waitlist,
+        json!({ "available": available(&state), "free_access": state.config.free_access, "waitlist": waitlist, "trial_days": trial_days,
+        "refund_until": crate::when::json(refund_until), "refund_pending": refund_pending,
         "price_cents": tiers.first().map(|tier| tier.price_cents), "currency": CURRENCY, "tiers": tiers.iter().map(plans::tier_json).collect::<Vec<_>>(),
         "included_until": crate::when::json(included_until(&state, guardian.family_id).await?), "paid_until": crate::when::json(paid_until(&state, guardian.family_id).await?), "subscription": renewal.map(public_checkout), "devices": devices.iter().map(|o| json!({"id":o.id,"included_months":o.included_months,"activated_at":crate::when::json(o.activated_at)})).collect::<Vec<_>>(), "payments": payments.iter().map(|p| json!({ "id": p.id, "status": p.status, "amount_cents": p.amount_cents, "currency": p.currency, "approved_at": crate::when::json(p.approved_at) })).collect::<Vec<_>>() }),
     ))
@@ -254,6 +267,38 @@ pub struct Subscribe {
     /// one is on sale.
     #[serde(default)]
     pub tier_id: Option<String>,
+    /// The free days before the first charge, as the page showed them
+    /// (`trial::days_for`).
+    #[serde(default)]
+    pub trial_days: Option<i32>,
+}
+/// A checkout nobody finished: no card was left and nothing was paid.
+fn unfinished(row: &checkout::Model) -> bool {
+    matches!(row.status.as_str(), "creating" | "pending")
+}
+/// The tier bought (`plans::tier_to_buy`). Someone on the team may also buy one
+/// that has a price and is not on sale, to try a real payment.
+async fn tier_for(state: &AppState, guardian: &Guardian, asked: Option<&str>) -> ApiResult<plans::Tier> {
+    if let Some(id) = asked
+        && plans::on_team(state, guardian.id).await?
+        && let Some(tier) = plan_tier::Entity::find_by_id(id)
+            .filter(plan_tier::Column::PriceCents.gt(0))
+            .one(&state.db)
+            .await?
+    {
+        return Ok(tier);
+    }
+    plans::tier_to_buy(&state.db, asked).await
+}
+/// The family's renewal that is not cancelled, whether it was paid for or not.
+async fn current_renewal(db: &impl ConnectionTrait, family_id: Uuid) -> ApiResult<Option<checkout::Model>> {
+    Ok(checkout::Entity::find()
+        .filter(checkout::Column::FamilyId.eq(family_id))
+        .filter(checkout::Column::Kind.eq("plan"))
+        .filter(checkout::Column::CancelledAt.is_null())
+        .order_by_desc(checkout::Column::CreatedAt)
+        .one(db)
+        .await?)
 }
 pub async fn subscribe(
     guardian: Guardian,
@@ -271,10 +316,24 @@ pub async fn subscribe(
     if state.config.free_access {
         return Err(ApiError::Conflict("free access is currently enabled"));
     }
-    let tier = plans::tier_to_buy(&state.db, body.tier_id.as_deref()).await?;
+    let tier = tier_for(&state, &guardian, body.tier_id.as_deref()).await?;
     let _billing_lock = family_lock(&state, guardian.family_id).await?;
     if included_until(&state, guardian.family_id).await?.is_some() {
         return Err(ApiError::Conflict("included tutoring months are still active"));
+    }
+    // One already authorized is answered as it is. Anything else is bought
+    // with the free days offered now: one left open with others is ended first,
+    // since its page at the provider would not charge what this one says.
+    let started = current_renewal(&state.db, guardian.family_id).await?;
+    let trial_days = match &started {
+        Some(row) if !unfinished(row) => row.trial_days,
+        _ => trial::days_for(&state, &guardian, body.trial_days).await?,
+    };
+    if let Some(row) = started
+        && row.trial_days != trial_days
+        && row.tier_id.as_deref().unwrap_or(plans::DEFAULT_TIER) == tier.id
+    {
+        trial::end_unfinished(&state, row).await?;
     }
     let adult =
         guardian::Entity::find_by_id(guardian.id).one(&state.db).await?.ok_or(ApiError::Unauthorized)?;
@@ -285,21 +344,22 @@ pub async fn subscribe(
         .one(&txn)
         .await?
         .ok_or(ApiError::Unauthorized)?;
-    let existing = checkout::Entity::find()
-        .filter(checkout::Column::FamilyId.eq(guardian.family_id))
-        .filter(checkout::Column::Kind.eq("plan"))
-        .filter(checkout::Column::CancelledAt.is_null())
-        .order_by_desc(checkout::Column::CreatedAt)
-        .one(&txn)
-        .await?;
-    let (row, fresh) = if let Some(row) = existing {
+    let (row, fresh) = if let Some(row) = current_renewal(&txn, guardian.family_id).await? {
         // One plan at a time: another tier is bought once this one is cancelled.
         if row.tier_id.as_deref().unwrap_or(plans::DEFAULT_TIER) != tier.id {
             return Err(ApiError::Conflict("a plan of another tier is in progress; cancel it first"));
         }
+        // Not ended because the provider does not have it yet.
+        if unfinished(&row) && row.trial_days != trial_days {
+            return Err(ApiError::Unavailable("checkout is being confirmed; try again shortly"));
+        }
         (row, false)
     } else {
         let now = crate::when::now();
+        let mut consent = json!({ "email": adult.email, "recurring_consent": true, "accepted_at": crate::when::json(now), "monthly_cents": tier.price_cents, "tier_id": tier.id });
+        if trial_days.is_some() {
+            consent["trial_days"] = json!(trial_days);
+        }
         let row = checkout::ActiveModel {
             id: Set(Uuid::new_v4()),
             family_id: Set(Some(guardian.family_id)),
@@ -311,9 +371,7 @@ pub async fn subscribe(
             quantity: Set(1),
             currency: Set(CURRENCY.into()),
             language: Set(language(&body.language).into()),
-            buyer: Set(
-                json!({ "email": adult.email, "recurring_consent": true, "accepted_at": crate::when::json(now), "monthly_cents": tier.price_cents, "tier_id": tier.id }),
-            ),
+            buyer: Set(consent),
             status: Set("creating".into()),
             provider_id: Set(None),
             checkout_url: Set(None),
@@ -326,7 +384,7 @@ pub async fn subscribe(
             tier_name: Set(Some(tier.name.clone())),
             minutes_per_month: Set(tier.minutes_per_month),
             sessions_per_week: Set(tier.sessions_per_week),
-            trial_days: Set(None),
+            trial_days: Set(trial_days),
         };
         (row.insert(&txn).await?, true)
     };
@@ -337,15 +395,25 @@ pub async fn subscribe(
     // A timeout may mean the provider created it. Never issue a second create
     // for this reference: recover it through search, or leave it for support.
     let value = if fresh {
-        gateway.create_agreement(row.id, &adult.email, row.amount_cents).await.map_err(provider)?
+        match gateway.create_agreement(row.id, &adult.email, row.amount_cents, row.trial_days).await {
+            // Refused, it was not made, and searching for it would find nothing
+            // for ever: closed, the family can try again or pay another way.
+            // After a timeout or a failure of the provider's it may be there.
+            Err(refused @ GatewayError::Rejected(400..=499)) if row.trial_days.is_some() => {
+                trial::close(&state, row).await?;
+                return Err(provider(refused));
+            }
+            made => made.map_err(provider)?,
+        }
     } else {
-        gateway
-            .find_agreement(row.id)
-            .await
-            .map_err(provider)?
+        trial::find_agreement(gateway, &row)
+            .await?
             .ok_or(ApiError::Unavailable("checkout is being confirmed; try again shortly"))?
     };
-    let row = save_agreement(&state, row, value).await?;
+    let row = trial::keep_agreement(&state, row, value).await?;
+    if row.trial_days.is_some() && row.cancelled_at.is_some() {
+        return Err(ApiError::Unavailable("the free days were not confirmed; nothing was charged"));
+    }
     Ok(Json(public_checkout(&row)))
 }
 
@@ -357,6 +425,10 @@ pub struct Month {
     /// The tier bought, as for `Subscribe`.
     #[serde(default)]
     pub tier_id: Option<String>,
+    /// The days the family may take its money back in, as the page showed them
+    /// (`trial::days_for`).
+    #[serde(default)]
+    pub trial_days: Option<i32>,
 }
 /// One month of a plan paid at once through Checkout Pro: with Yape, a card or
 /// cash, without a Mercado Pago account. Nothing renews it; the family is
@@ -377,11 +449,15 @@ pub async fn month(
     if state.config.free_access {
         return Err(ApiError::Conflict("free access is currently enabled"));
     }
-    let tier = plans::tier_to_buy(&state.db, body.tier_id.as_deref()).await?;
+    let tier = tier_for(&state, &guardian, body.tier_id.as_deref()).await?;
     let _billing_lock = family_lock(&state, guardian.family_id).await?;
     if included_until(&state, guardian.family_id).await?.is_some() {
         return Err(ApiError::Conflict("included tutoring months are still active"));
     }
+    let trial_days = trial::days_for(&state, &guardian, body.trial_days).await?;
+    // Paying the month instead of leaving the card: a renewal left open with
+    // free days would still take a card later, and the family would have both.
+    trial::end_unfinished_of(&state, guardian.family_id, crate::when::now()).await?;
     // A renewal that may still charge would pay the same month twice.
     if renews(&state.db, guardian.family_id).await? {
         return Err(ApiError::Conflict("monthly renewal is authorized; cancel it to pay a month at a time"));
@@ -389,14 +465,16 @@ pub async fn month(
     let adult =
         guardian::Entity::find_by_id(guardian.id).one(&state.db).await?.ok_or(ApiError::Unauthorized)?;
     let now = crate::when::now();
-    // A month still to be paid, at this tier and price, is the one asked for
-    // again: one checkout, and one preference, however often the page asks.
+    // A month still to be paid, at this tier and price and with these days, is
+    // the one asked for again: one checkout, and one preference, however often
+    // the page asks.
     let open = checkout::Entity::find()
         .filter(checkout::Column::FamilyId.eq(guardian.family_id))
         .filter(checkout::Column::Kind.eq("month"))
         .filter(checkout::Column::Status.is_in(["creating", "pending"]))
         .filter(checkout::Column::TierId.eq(tier.id.clone()))
         .filter(checkout::Column::AmountCents.eq(i64::from(tier.price_cents)))
+        .filter(checkout::Column::TrialDays.eq(trial_days))
         .order_by_desc(checkout::Column::CreatedAt)
         .one(&state.db)
         .await?;
@@ -418,6 +496,10 @@ pub async fn month(
         update.updated_at = Set(crate::when::now());
         return Ok(Json(public_checkout(&update.update(&state.db).await?)));
     }
+    let mut consent = json!({ "email": adult.email, "month_consent": true, "accepted_at": crate::when::json(now), "monthly_cents": tier.price_cents, "tier_id": tier.id });
+    if trial_days.is_some() {
+        consent["trial_days"] = json!(trial_days);
+    }
     // The columns left out are nullable with no default: they start empty.
     let row = checkout::ActiveModel {
         id: Set(Uuid::new_v4()),
@@ -428,9 +510,7 @@ pub async fn month(
         quantity: Set(1),
         currency: Set(CURRENCY.into()),
         language: Set(language(&body.language).into()),
-        buyer: Set(
-            json!({ "email": adult.email, "month_consent": true, "accepted_at": crate::when::json(now), "monthly_cents": tier.price_cents, "tier_id": tier.id }),
-        ),
+        buyer: Set(consent),
         status: Set("creating".into()),
         created_at: Set(now),
         updated_at: Set(now),
@@ -438,6 +518,7 @@ pub async fn month(
         tier_name: Set(Some(tier.name.clone())),
         minutes_per_month: Set(tier.minutes_per_month),
         sessions_per_week: Set(tier.sessions_per_week),
+        trial_days: Set(trial_days),
         ..Default::default()
     }
     .insert(&state.db)
@@ -467,23 +548,29 @@ pub async fn cancel_family(state: &AppState, family_id: Uuid) -> ApiResult<()> {
     let (_, gateway) = configured(state)?;
     for row in rows {
         let row = if row.provider_id.is_none() {
-            let found =
-                gateway.find_agreement(row.id).await.map_err(provider)?.ok_or(ApiError::Unavailable(
-                    "the pending checkout must be reconciled before cancelling",
-                ))?;
-            save_agreement(state, row, found).await?
+            let found = trial::find_agreement(gateway, &row)
+                .await?
+                .ok_or(ApiError::Unavailable("the pending checkout must be reconciled before cancelling"))?;
+            trial::keep_agreement(state, row, found).await?
         } else {
             row
         };
-        let id =
-            row.provider_id.as_deref().ok_or(ApiError::Unavailable("subscription has no provider id"))?;
-        let cancelled = gateway.cancel(id).await.map_err(provider)?;
-        if cancelled.status != "cancelled" {
-            return Err(ApiError::Unavailable("cancellation was not confirmed"));
+        if row.cancelled_at.is_none() {
+            end_renewal(state, row).await?;
         }
-        save_agreement(state, row, cancelled).await?;
     }
     // Access rows are left alone: cancelling renewal keeps the month paid for.
+    Ok(())
+}
+/// Cancels a renewal at the provider and keeps that it did.
+async fn end_renewal(state: &AppState, row: checkout::Model) -> ApiResult<()> {
+    let (_, gateway) = configured(state)?;
+    let id = row.provider_id.as_deref().ok_or(ApiError::Unavailable("subscription has no provider id"))?;
+    let cancelled = gateway.cancel(id).await.map_err(provider)?;
+    if cancelled.status != "cancelled" {
+        return Err(ApiError::Unavailable("cancellation was not confirmed"));
+    }
+    save_agreement(state, row, cancelled).await?;
     Ok(())
 }
 pub async fn cancel(guardian: Guardian, State(state): State<AppState>) -> ApiResult<Json<Value>> {
@@ -582,8 +669,27 @@ pub async fn webhook(
     Ok(StatusCode::OK)
 }
 
-/// A valid receipt gives one calendar month. Replaying it gives no more time.
+/// Keeps a payment and what it gives, or gives it back if it is owed: charged
+/// after a renewal with free days was cancelled, or asked for in time.
 pub async fn apply_payment(state: &AppState, row: &checkout::Model, value: Payment) -> ApiResult<()> {
+    let id = value.id.to_string();
+    let paid_at = value.date_approved.filter(|_| value.status == "approved");
+    if record_payment(state, row, value).await? {
+        tracing::warn!(checkout = %row.id, payment = %id, "a payment is owed back: asking for its refund");
+        return trial::give_back(state, row, &id).await;
+    }
+    // The month may have been paid from a page opened before the renewal.
+    if row.kind == "month"
+        && let (Some(family_id), Some(paid_at)) = (row.family_id, paid_at)
+    {
+        trial::end_unfinished_of(state, family_id, paid_at).await?;
+    }
+    Ok(())
+}
+/// A valid receipt gives one calendar month. Replaying it gives no more time.
+/// Says whether the payment is owed back: it is kept as the provider has it,
+/// and gives nothing it had not given.
+async fn record_payment(state: &AppState, row: &checkout::Model, value: Payment) -> ApiResult<bool> {
     let (settings, _) = configured(state)?;
     if value.collector_id != settings.collector_id
         || value.live_mode != settings.live_mode
@@ -608,11 +714,19 @@ pub async fn apply_payment(state: &AppState, row: &checkout::Model, value: Payme
         None
     };
     let txn = state.db.begin().await?;
-    checkout::Entity::find_by_id(row.id)
+    let held = checkout::Entity::find_by_id(row.id)
         .lock_exclusive()
         .one(&txn)
         .await?
         .ok_or(ApiError::NotFound("checkout"))?;
+    // The provider does not say in writing that a renewal cancelled during its
+    // free days charges nothing. Aule says it to the family, so it makes it so.
+    // A month's `cancelled_at` is when the family asked for its money
+    // (`trial::refund`): all that was paid for it is owed, whenever it was.
+    let owed = held.trial_days.is_some()
+        && approved_at
+            .zip(held.cancelled_at)
+            .is_some_and(|(charged, cancelled)| held.kind == "month" || charged > cancelled);
     let old = payment::Entity::find_by_id(value.id.to_string()).one(&txn).await?;
     if old.as_ref().is_some_and(|p| p.checkout_id != row.id) {
         return Err(ApiError::Conflict("payment belongs to another checkout"));
@@ -620,15 +734,15 @@ pub async fn apply_payment(state: &AppState, row: &checkout::Model, value: Payme
     // A provider's refund is terminal here, so an older in-flight approval
     // cannot resurrect the entitlement after a newer refund has been applied.
     if old.as_ref().is_some_and(|p| ["refunded", "charged_back", "cancelled"].contains(&p.status.as_str())) {
-        return Ok(());
+        return Ok(false);
     }
     if old.as_ref().is_some_and(|p| p.status == "approved") && !approved && !revoked {
-        return Ok(());
+        return Ok(false);
     }
     let access_id = old
         .as_ref()
         .and_then(|p| p.access_id)
-        .or_else(|| (approved && gives_months(&row.kind)).then(Uuid::new_v4));
+        .or_else(|| (approved && !owed && gives_months(&row.kind)).then(Uuid::new_v4));
     if gives_months(&row.kind)
         && let (Some(id), Some(family_id), Some(approved_at)) = (access_id, row.family_id, approved_at)
         && subscription::Entity::find_by_id(id).one(&txn).await?.is_none()
@@ -636,10 +750,10 @@ pub async fn apply_payment(state: &AppState, row: &checkout::Model, value: Payme
         // A month already paid is not paid twice: one that runs then, or
         // waits its turn (another tier's, cancelled to change tier, or this
         // checkout's own paid early), comes first, and this one begins
-        // where the last of them ends.
+        // where the last of them ends. So do a renewal's free days.
         let start = subscription::Entity::find()
             .filter(subscription::Column::FamilyId.eq(family_id))
-            .filter(subscription::Column::Plan.eq("paid"))
+            .filter(subscription::Column::Plan.is_in(["paid", plans::CARD_TRIAL]))
             .filter(subscription::Column::EndsAt.gt(approved_at))
             .order_by_desc(subscription::Column::EndsAt)
             .one(&txn)
@@ -679,7 +793,9 @@ pub async fn apply_payment(state: &AppState, row: &checkout::Model, value: Payme
         status: Set(status.clone()),
         amount_cents: Set(row.amount_cents),
         currency: Set(row.currency.clone()),
-        approved_at: Set(value.date_approved),
+        // Kept if the provider no longer says it: of a payment given back it is
+        // what tells that the family had its free days (`plans::card_trial_left`).
+        approved_at: Set(value.date_approved.or(old.as_ref().and_then(|p| p.approved_at))),
         updated_at: Set(now),
         notified_status: Set(old.as_ref().and_then(|p| p.notified_status.clone())),
         merchant_notified_status: Set(old.as_ref().and_then(|p| p.merchant_notified_status.clone())),
@@ -702,52 +818,69 @@ pub async fn apply_payment(state: &AppState, row: &checkout::Model, value: Payme
         update.updated_at = Set(now);
         update.update(&txn).await?;
     }
-    if changed && ["approved", "rejected", "refunded", "charged_back"].contains(&status.as_str()) {
+    // Of one owed back the family is told once it is given.
+    if changed && !owed && ["approved", "rejected", "refunded", "charged_back"].contains(&status.as_str()) {
         crate::jobs::enqueue(&txn, RECEIPT, &json!({ "payment_id": value.id.to_string() })).await?;
         if row.kind == "device" {
             crate::jobs::enqueue(&txn, ORDER_NOTICE, &json!({ "payment_id": value.id.to_string() })).await?;
         }
     }
     txn.commit().await?;
-    Ok(())
+    Ok(owed)
 }
 
+/// What the provider says now of a renewal, kept; none if it does not have it.
+async fn read_renewal(state: &AppState, row: checkout::Model) -> ApiResult<Option<checkout::Model>> {
+    let (_, gateway) = configured(state)?;
+    if let Some(id) = &row.provider_id {
+        let value = gateway.agreement(id).await.map_err(provider)?;
+        return save_agreement(state, row, value).await.map(Some);
+    }
+    match trial::find_agreement(gateway, &row).await? {
+        Some(value) => trial::keep_agreement(state, row, value).await.map(Some),
+        None => Ok(None),
+    }
+}
+async fn apply_invoice(state: &AppState, row: &checkout::Model, invoice: Invoice) -> ApiResult<()> {
+    let (_, gateway) = configured(state)?;
+    if row.provider_id.as_ref() != Some(&invoice.preapproval_id) {
+        return Err(ApiError::Unavailable("invoice verification failed"));
+    }
+    if let Some(payment) = invoice.payment {
+        let value = gateway.payment(&payment.id.to_string()).await.map_err(provider)?;
+        apply_payment(state, row, value).await?;
+    }
+    Ok(())
+}
+/// Goes through every payment of a checkout and then says the first error: one
+/// that cannot be kept, such as a card's own check for another amount, must
+/// not hide the charge that comes after it.
 pub async fn reconcile_checkout(state: &AppState, id: Uuid) -> ApiResult<()> {
     let Some(mut row) = checkout::Entity::find_by_id(id).one(&state.db).await? else {
         return Ok(());
     };
     let (_, gateway) = configured(state)?;
+    let mut done = Ok(());
     if row.kind == "plan" {
-        let value = match row.provider_id.as_deref() {
-            Some(id) => gateway.agreement(id).await.map_err(provider)?,
-            None => match gateway.find_agreement(row.id).await.map_err(provider)? {
-                Some(value) => value,
-                None => return Ok(()),
-            },
-        };
-        row = save_agreement(state, row, value).await?;
+        let Some(read) = read_renewal(state, row).await? else { return Ok(()) };
+        row = read;
         let id = row.provider_id.as_deref().ok_or(ApiError::Unavailable("subscription has no id"))?;
         for invoice in gateway.invoices(id).await.map_err(provider)? {
-            if invoice.preapproval_id != id {
-                return Err(ApiError::Unavailable("invoice verification failed"));
-            }
-            if let Some(payment) = invoice.payment {
-                apply_payment(state, &row, gateway.payment(&payment.id.to_string()).await.map_err(provider)?)
-                    .await?;
-            }
+            done = done.and(apply_invoice(state, &row, invoice).await);
         }
     } else {
         for value in gateway.order_payments(row.id).await.map_err(provider)? {
-            if value.external_reference.as_deref() != Some(reference(row.id).as_str()) {
-                return Err(ApiError::Unavailable("order reference mismatch"));
-            }
-            apply_payment(state, &row, value).await?;
+            done = done.and(if value.external_reference.as_deref() == Some(reference(row.id).as_str()) {
+                apply_payment(state, &row, value).await
+            } else {
+                Err(ApiError::Unavailable("order reference mismatch"))
+            });
         }
     }
     let mut update = checkout::ActiveModel { id: Set(row.id), ..Default::default() };
     update.checked_at = Set(Some(crate::when::now()));
     update.update(&state.db).await?;
-    Ok(())
+    done
 }
 pub async fn reconcile(state: &AppState, payload: &Value) -> ApiResult<()> {
     let (_, gateway) = configured(state)?;
@@ -775,11 +908,10 @@ pub async fn reconcile(state: &AppState, payload: &Value) -> ApiResult<()> {
                 .filter(checkout::Column::ProviderId.eq(&invoice.preapproval_id))
                 .one(&state.db)
                 .await?;
-            if let (Some(row), Some(payment)) = (row, invoice.payment) {
-                apply_payment(state, &row, gateway.payment(&payment.id.to_string()).await.map_err(provider)?)
-                    .await?;
+            match row {
+                Some(row) => apply_invoice(state, &row, invoice).await,
+                None => Ok(()),
             }
-            Ok(())
         }
         "payment" => {
             let value = gateway.payment(id).await.map_err(provider)?;
@@ -808,7 +940,18 @@ pub async fn schedule(state: &AppState) -> ApiResult<()> {
     // of: one paid after it, a longer plan or a renewal leaves nothing to tell.
     state.db.execute_raw(Statement::from_string(DbBackend::Postgres,
         "with latest as (select distinct on (s.family_id) s.id, s.family_id, s.ends_at, c.kind from subscriptions s join billing_payments p on p.access_id = s.id and p.status = 'approved' join billing_checkouts c on c.id = p.checkout_id where s.plan = 'paid' order by s.family_id, s.ends_at desc), due as (select id, case when ends_at <= now() then 3 when ends_at <= now() + interval '1 day' then 2 else 1 end as step from latest where kind = 'month' and ends_at > now() - interval '1 day' and ends_at <= now() + interval '5 days' and not exists (select 1 from billing_checkouts r where r.family_id = latest.family_id and r.kind = 'plan' and r.status = 'authorized' and r.cancelled_at is null) and not exists (select 1 from subscriptions g where g.family_id = latest.family_id and g.ends_at > latest.ends_at)), marked as (update subscriptions set reminded = due.step from due where subscriptions.id = due.id and coalesce(subscriptions.reminded, 0) < due.step returning subscriptions.id, due.step) insert into jobs (kind, payload) select 'paid_month_reminder', jsonb_build_object('subscription_id', id::text, 'step', step) from marked".to_string())).await?;
+    // The first charge after free days is told two days before, once, while the
+    // renewal still stands.
+    state.db.execute_raw(Statement::from_string(DbBackend::Postgres,
+        "with due as (select s.id from subscriptions s join billing_checkouts c on c.provider_id = s.provider_subscription and c.kind = 'plan' where s.plan = 'card_trial' and s.reminded is null and s.ends_at > now() and s.ends_at <= now() + interval '2 days' and c.status = 'authorized' and c.cancelled_at is null), marked as (update subscriptions set reminded = 1 from due where subscriptions.id = due.id and subscriptions.reminded is null returning subscriptions.id) insert into jobs (kind, payload) select 'card_trial_reminder', jsonb_build_object('subscription_id', id::text) from marked".to_string())).await?;
     Ok(())
+}
+
+/// The day it is then where the families live.
+fn local_day(state: &AppState, at: OffsetDateTime) -> Date {
+    let local =
+        UtcOffset::from_whole_seconds(state.config.timezone_offset_minutes * 60).unwrap_or(UtcOffset::UTC);
+    at.to_offset(local).date()
 }
 
 /// "14 de diciembre", "14 December".
@@ -901,12 +1044,10 @@ pub async fn send_reminder(state: &AppState, payload: &Value) -> ApiResult<()> {
         return Ok(());
     };
     let mailer = state.mailer.as_ref().ok_or(ApiError::Unavailable("reminder email is unavailable"))?;
-    let local =
-        UtcOffset::from_whole_seconds(state.config.timezone_offset_minutes * 60).unwrap_or(UtcOffset::UTC);
     let (subject, body) = reminder_text(
         &order.language,
         step,
-        month.ends_at.to_offset(local).date(),
+        local_day(state, month.ends_at),
         &format!("{}/", settings.public_url),
     );
     mailer.send(email, &subject, &body).await.map_err(|_| ApiError::Unavailable("reminder email failed"))
@@ -999,7 +1140,8 @@ pub async fn send_receipt(state: &AppState, id: &str) -> ApiResult<()> {
             state.config.payments.as_ref().map(|p| p.public_url.as_str()).unwrap_or_default()
         )
     } else {
-        body
+        let link = state.config.payments.as_ref().map(|p| trial::account_link(&p.public_url));
+        trial::receipt_text(&order, &row.status, &link.unwrap_or_default()).unwrap_or(body)
     };
     mailer
         .send(email, &format!("Aule · {state_text}"), &body)
@@ -1034,8 +1176,8 @@ pub(crate) fn from_the_store(state: &AppState, headers: &HeaderMap) -> ApiResult
 /// What the store shows: the device's offer, and with it the plans a family
 /// can buy (`plans::buyable_tiers`: active, with a price, in the team's
 /// order; a tier the team only grants, at no cost, is not one), the trial as
-/// the team set it (`family_limits`; null sessions are no cap on them)
-/// and whether the beta is closed.
+/// the team set it (`family_limits`; null sessions are no cap on them, and
+/// null card days no card asked for) and whether the beta is closed.
 pub async fn catalog(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
     let (settings, _) = configured(&state)?;
     store_authorized(settings, &headers)?;
@@ -1063,7 +1205,11 @@ pub async fn catalog(State(state): State<AppState>, headers: HeaderMap) -> ApiRe
         "included_months": 3,
         "coverage": ["Lima Metropolitana", "Callao"],
         "plans": on_sale,
-        "trial": { "sessions": limits.trial_sessions, "days": limits.trial_days },
+        "trial": {
+            "sessions": limits.trial_sessions,
+            "days": limits.trial_days,
+            "card_days": limits.card_trial().map(|card| card.days),
+        },
         "closed_beta": state.config.closed_beta,
     })))
 }

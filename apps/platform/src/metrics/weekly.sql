@@ -21,9 +21,10 @@ with cohort as (
            bool_or(started_at >= first + interval '21 days' and started_at < first + interval '28 days') as week4,
            count(*) filter (
                where known_length and started_at < first + $10::bigint * interval '1 day'
+                 -- A card's free days are not a plan yet: nothing is paid.
                  and not exists (
                      select 1 from subscriptions s where s.family_id = counted.family_id
-                       and s.starts_at <= counted.started_at and s.ends_at > counted.started_at
+                       and s.plan <> 'card_trial' and s.starts_at <= counted.started_at and s.ends_at > counted.started_at
                  )
            ) >= $11 as trial_completed
     from counted group by family_id, first
@@ -40,7 +41,7 @@ with cohort as (
            a.first <= now() - interval '7 days' as week1_over,
            a.first <= now() - interval '28 days' as week4_over,
            -- Preserve the old access proxy for existing clients. It includes gifts.
-           exists (select 1 from subscriptions s where s.family_id = c.id
+           exists (select 1 from subscriptions s where s.family_id = c.id and s.plan <> 'card_trial'
                      and s.ends_at - s.starts_at >= make_interval(hours => $9)
                      and (s.plan = 'paid' or s.starts_at >= a.first + make_interval(days => $8))) as paying,
            f.family_id is not null as paid,

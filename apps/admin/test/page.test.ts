@@ -334,6 +334,8 @@ test("«Familias» and a family's page say what they are, in the panel's words",
   assert.deepEqual([...families.querySelector<HTMLSelectElement>('select#status')!.options].map((option) => [option.value, option.textContent]), [
     ["", "Todos los planes"],
     ["trial", "Prueba"],
+    ["diagnosis", "Solo diagnóstico"],
+    ["card_trial", "Prueba con tarjeta"],
     ["paid", "Pagado"],
     ["granted", "Regalado"],
     ["none", "Sin plan"],
