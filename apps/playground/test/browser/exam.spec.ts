@@ -61,7 +61,7 @@ test("a sheet is marked, typed and handed in, and says its result to the family"
   const kept = await family(page, { status: "not_started", due: true, result: false });
   await page.getByRole("button", { name: "Entendido" }).click();
   await picture(page, info, "exam-home");
-  await page.getByRole("button", { name: "Empezar el diagnóstico de Prueba" }).click();
+  await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
   await expect(page.getByRole("heading", { name: "¿Cuánto es 3 + 4?" })).toBeFocused();
   await expect(page.locator("#exam-place")).toHaveText("1 de 3");
   await expect(page.locator("#exam-back")).toBeDisabled();
@@ -127,20 +127,20 @@ test("a sheet is marked, typed and handed in, and says its result to the family"
   // Back does not go into a sheet that was handed in, and the home has its result.
   await page.locator("#exam-home").click();
   await expect(page.locator("#home-title")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Empezar el diagnóstico de Prueba" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Ver el diagnóstico de Prueba" }).click();
+  await expect(page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Diagnóstico de Prueba: ver el resultado" }).click();
   await expect(page.getByRole("heading", { name: "Prueba está en proceso" })).toBeVisible();
 });
 
 test("a sheet left halfway is taken up where it was, with what was marked on leaving", async ({ page }) => {
   const kept = await family(page, { status: "in_progress", due: true, result: false }, { answers: { 1: { choice: 0 } } });
-  await page.getByRole("button", { name: "Seguir el diagnóstico de Prueba" }).click();
+  await page.getByRole("button", { name: "Diagnóstico de Prueba: seguir" }).click();
   await expect(page.locator("#exam-place")).toHaveText("2 de 3");
   await page.locator(".exam-option").nth(2).click();
   await page.locator("#exam-pause").click();
   await expect(page.locator("#home-title")).toBeVisible();
   await expect.poll(() => kept.sent).toEqual([{ question: 2, reply: { choice: 2 } }]);
-  await page.getByRole("button", { name: "Seguir el diagnóstico de Prueba" }).click();
+  await page.getByRole("button", { name: "Diagnóstico de Prueba: seguir" }).click();
   await expect(page.locator("#exam-place")).toHaveText("3 de 3");
 });
 
@@ -156,9 +156,15 @@ test("a student who has had sessions leads with one, and is offered the exam too
   await family(page, { status: "not_started", due: false, result: false });
   await expect(page.locator(".student-go")).toHaveText("Empezar");
   await page.getByRole("button", { name: "Entendido" }).click();
+  // Side by side and alike at every width: one over the other broke the card's order.
+  const [first, second] = await page.locator(".student-main button").evaluateAll((all) => all.map((button) => {
+    const { top, width, height } = button.getBoundingClientRect();
+    return [top, width, height].map(Math.round);
+  }));
+  expect(second).toEqual(first);
   await picture(page, info, "exam-offered");
   expect(await fits(page)).toBe(true);
-  await page.getByRole("button", { name: "Empezar el diagnóstico de Prueba" }).click();
+  await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
   await expect(page.locator("#exam-place")).toHaveText("1 de 3");
 });
 

@@ -23,7 +23,7 @@ export function StudentRow({ student, index, plan, planDescription, sessions }: 
   // What is free without a plan is the exam itself.
   const due = pending && (start === "diagnosis" || (start === "session" && student.exam?.due === true));
   const offered = pending && !due && start === "session";
-  const examine = student.exam?.status === "in_progress" ? "exam.continue" : "exam.start";
+  const examine = student.exam?.status === "in_progress" ? "exam.continue_of" : "exam.start_of";
   const meeting = student.exam ? "" : firstMeetingLine(student.firstMeeting, { language });
   const free = student.firstMeeting === "in_progress" ? "home.continue_free" : "home.start_free";
   // The card's days are the whole family's, so what leads to «Pagos» is named alike in every row.
@@ -43,9 +43,9 @@ export function StudentRow({ student, index, plan, planDescription, sessions }: 
       <footer className="student-actions">
         <div className="student-main">
           {due ? <>
-            <button type="button" className="student-go" data-exam="" aria-label={t(`${examine}_of`, named)}
+            <button type="button" className="student-go" data-exam="" aria-label={t(examine, named)}
               onClick={() => void startExam(student)}>
-              <span>{t(examine)}</span>
+              <span>{t("exam.exam")}</span>
               <Icon><path d="M4 12h16m-6-6 6 6-6 6" /></Icon>
             </button>
             {start === "session" && <button type="button" className="student-more student-class" aria-label={t("exam.class_of", named)} onClick={() => void startStudy(student.id)}>{t("exam.class")}</button>}
@@ -63,8 +63,8 @@ export function StudentRow({ student, index, plan, planDescription, sessions }: 
             <Icon><path d="M4 12h16m-6-6 6 6-6 6" /></Icon>
           </button>}
           {(offered || (result && start !== "diagnosis")) && <button type="button" className="student-more student-exam"
-            aria-label={t(result ? "exam.see_of" : `${examine}_of`, named)} onClick={() => void (result ? openResult(student) : startExam(student))}>
-            {t(result ? "exam.see" : examine)}
+            aria-label={t(result ? "exam.see_of" : examine, named)} onClick={() => void (result ? openResult(student) : startExam(student))}>
+            {t("exam.exam")}
           </button>}
         </div>
         <div className="student-links">

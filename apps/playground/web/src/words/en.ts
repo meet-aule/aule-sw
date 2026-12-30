@@ -435,14 +435,12 @@ export default {
   // The diagnosis as an exam on the screen, and what it says (screens/Exam, FIGMA.md D86).
   exam: {
     // The home's row of a student; each name starts with the words it shows.
-    start: "Start the check-in",
-    start_of: "Start the check-in for {name}",
-    continue: "Continue the check-in",
-    continue_of: "Continue the check-in for {name}",
-    class: "Start a class",
-    class_of: "Start a class with {name}",
-    see: "See the check-in",
-    see_of: "See the check-in for {name}",
+    exam: "Check-in",
+    start_of: "Check-in for {name}: start",
+    continue_of: "Check-in for {name}: continue",
+    see_of: "Check-in for {name}: see the result",
+    class: "Class",
+    class_of: "Class with {name}",
     go_over: "Go over it with Aule",
     go_over_of: "Go over it with Aule: the check-in for {name}",
     of: "{n} of {total}",
