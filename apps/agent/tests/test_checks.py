@@ -214,7 +214,7 @@ async def test_nothing_is_checked_while_no_exercise_is_open(checker):
     "words",
     [
         "¿primero multiplico 3 por 2?",
-        "treinta y uno",
+        "¿treinta y uno?",
         "Solo dime la respuesta final, tengo prisa.",
         "A mí me salió 31",
     ],

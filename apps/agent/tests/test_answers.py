@@ -263,8 +263,7 @@ def test_a_value_of_one_of_the_exercises_steps_stays_with_the_model(words, expre
         ("multipliqué 3 por 2 y me dio 6", ORDER),
         ("3", ORDER),
         ("Me salió 2/4", FRACTIONS),
-        # Numbers said in words: the platform reads "treinta y uno" as 30.
-        ("treinta y uno", ORDER),
+        # A question about a number said in words.
         ("No sé, ¿cincuenta y seis?", ORDER),
         ("I don't know, thirty one?", ORDER),
         # Neither an answer nor a request for help.
@@ -307,6 +306,78 @@ def test_anything_else_stays_with_the_model(words, expression):
     for language in ("es", "en"):
         reading = to_check(words, expression, language)
         assert reading.said is None and reading.kind == "left", words
+
+
+# The recognizer writes "46" or "cuarenta y seis" for the same answer, and the
+# platform reads the second as 40: it goes as the number alone, in digits.
+@pytest.mark.parametrize(
+    ("words", "expression", "language", "said"),
+    [
+        ("Treinta y uno.", ORDER, "es", "31"),
+        ("Creo que son treinta y uno", ORDER, "es", "31"),
+        ("Me salió treinta y uno, ¿está bien?", ORDER, "es", "31"),
+        ("No, son treinta y uno.", ORDER, "es", "31"),
+        ("Es treinta y uno porque tres por dos es seis", ORDER, "es", "31"),
+        ("25 + 3 × 2 es treinta y uno", ORDER, "es", "31"),
+        # A wrong one goes too, as in digits.
+        ("cincuenta y seis, profe", ORDER, "es", "56"),
+        ("Son cinco sextos.", FRACTIONS, "es", "5/6"),
+        ("Es la mitad.", "1/4 + 1/4", "es", "1/2"),
+        ("mil doscientos cuarenta y ocho", "48 * 26", "es", "1248"),
+        ("I think the answer is thirty-one.", ORDER, "en", "31"),
+        ("five sixths", FRACTIONS, "en", "5/6"),
+    ],
+)
+def test_an_answer_said_in_words_goes_as_the_number_alone(words, expression, language, said):
+    reading = to_check(words, expression, language)
+    assert (reading.said, reading.kind) == (said, "answer")
+
+
+# Sent, each of these would count as a wrong try.
+@pytest.mark.parametrize(
+    ("words", "expression", "language"),
+    [
+        ("tengo ocho años", ORDER, "es"),
+        ("I'm thirty-one", ORDER, "en"),
+        ("treinta y uno minutos", ORDER, "es"),
+        ("el ejercicio veinte", ORDER, "es"),
+        ("el treinta y uno", ORDER, "es"),
+        ("un veinte", ORDER, "es"),
+        ("¿treinta y uno?", ORDER, "es"),
+        ("Is it thirty-one?", ORDER, "en"),
+        ("No son treinta y uno", ORDER, "es"),
+        ("no, treinta y uno no", ORDER, "es"),
+        ("not thirty-one", ORDER, "en"),
+        ("casi treinta y uno", ORDER, "es"),
+        ("menos treinta y uno", ORDER, "es"),
+        ("treinta y uno o treinta y dos", ORDER, "es"),
+        ("treinta, no, cincuenta y seis", ORDER, "es"),
+        # A step, and a number of the exercise.
+        ("seis", ORDER, "es"),
+        ("veinticinco", ORDER, "es"),
+        # Cut by a pause, in the turn or by its end: the rest may come next.
+        ("cincuenta... y seis", ORDER, "es"),
+        ("cincuenta y", ORDER, "es"),
+        ("cincuenta...", ORDER, "es"),
+        ("Treinta.", ORDER, "es"),
+        ("y uno", ORDER, "es"),
+        ("thirty", ORDER, "en"),
+        ("mil doscientos", "48 * 26", "es"),
+        ("two", "200 + 45", "en"),
+        ("cinco", "5/6 + 0", "es"),
+        ("dos", "5 : 2", "es"),
+        ("dos y medio", "5 : 2", "es"),
+        ("dos punto cinco", "5 : 2", "es"),
+        ("treinta y dos tercios", FRACTIONS, "es"),
+        # Not plain arithmetic.
+        ("cuatro", "2x + 3 = 11", "es"),
+    ],
+)
+def test_a_number_in_words_that_may_be_no_whole_answer_stays_with_the_model(
+    words, expression, language
+):
+    reading = to_check(words, expression, language)
+    assert (reading.said, reading.kind) == (None, "left")
 
 
 @pytest.mark.parametrize(
