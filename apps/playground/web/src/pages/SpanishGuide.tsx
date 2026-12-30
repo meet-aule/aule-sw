@@ -13,15 +13,11 @@ export function SpanishGuide() {
       <section id="entrar" aria-labelledby="entrar-title">
         <h2 id="entrar-title"><span className={styles.guideNumber}>1</span>Cómo entrar</h2>
         <ol>
-          <li>Abre <a href="./?lang=es">playground.meetaule.com/session</a> en el navegador de un celular, una tablet o una computadora.</li>
-          <li>Entra con tu cuenta de Google o con tu correo (te enviamos un código de seis dígitos). No necesitas contraseña. Si la cuenta es nueva, después de comprobar el código te pedimos tu nombre en esa misma pantalla.</li>
+          <li>Abre <a href="./?lang=es">playground.meetaule.com/session</a> en un celular, una tablet o una computadora.</li>
+          <li>Entra con tu cuenta de Google o con el código que te enviamos por correo. No necesitas contraseña.</li>
           <li>Da tu autorización, escribe cómo le gusta que lo llamen y elige su grado.</li>
-          <li>Toca «Empezar su primera sesión». Puedes responder tres preguntas sobre sus clases u omitirlas. Cuando Aule te lo indique, pásale el dispositivo a tu hijo para que confirme su nombre.</li>
+          <li>Cuéntanos cómo es tu hijo, u omite esas preguntas, y pásale el dispositivo.</li>
         </ol>
-        <p>
-          Cuando vuelvas en el mismo navegador, la página te recibe con «¡Qué bueno que estés de vuelta!»: entra de la
-          misma forma, también desde otro navegador.
-        </p>
       </section>
 
       <section id="prueba" aria-labelledby="prueba-title">
@@ -48,21 +44,14 @@ export function SpanishGuide() {
       <section id="sesion" aria-labelledby="sesion-title">
         <h2 id="sesion-title"><span className={styles.guideNumber}>3</span>Cómo es una sesión</h2>
         <ul>
-          <li>Con tu cuenta abierta, elige a tu hijo y qué quiere hacer hoy: terminar una tarea, repasar para una evaluación o aprender algo nuevo.</li>
-          <li>Antes de empezar, el navegador pide permiso para usar el micrófono. Si la barra se mueve cuando tu hijo habla, Aule lo escucha.</li>
-          <li>La cámara es opcional y el navegador la pide solo cuando se enciende: sirve para que tu hijo le muestre su cuaderno a Aule.</li>
-          <li>Tu hijo conversa con Aule por voz. Si en la pantalla aparece la barra «Mantén pulsado para hablar», la mantiene pulsada mientras habla. También puede escribirle.</li>
-          <li>Aule le muestra ejercicios en la pantalla y le da pistas, sin darle la respuesta.</li>
-          <li>La sesión termina cuando tu hijo se despide, cuando toca «Herramientas», luego «Salir» y confirma con «Terminar», o cuando se acaba el tiempo.</li>
-          <li>Después, toca «Ver resúmenes» junto a tu hijo: puedes leer las últimas sesiones y qué trabajar después, sin abrir su configuración.</li>
+          <li>Elige a tu hijo y qué quiere hacer hoy: terminar una tarea, repasar para una evaluación o aprender algo nuevo.</li>
+          <li>Permite el micrófono cuando el navegador lo pida. La cámara es opcional: sirve para mostrarle el cuaderno a Aule.</li>
+          <li>Tu hijo conversa con Aule por voz. Si aparece «Mantén pulsado para hablar», mantiene la barra pulsada mientras habla. También puede escribir.</li>
+          <li>Aule le muestra ejercicios y le da pistas, sin darle la respuesta.</li>
+          <li>Para terminar, se despide o toca «Herramientas», «Salir» y «Terminar».</li>
+          <li>Después, toca «Ver resúmenes» para leer qué hizo y qué trabajar.</li>
         </ul>
-        <h3>Lo que tu hijo necesita</h3>
-        <ul>
-          <li>Un lugar tranquilo, con poco ruido.</li>
-          <li>Un celular, una tablet o una computadora con micrófono.</li>
-          <li>Audífonos, si quieres: son opcionales.</li>
-          <li>Su cuaderno y un lápiz, si quiere resolver en papel.</li>
-        </ul>
+        <p>Ayuda tener un lugar tranquilo, y su cuaderno y un lápiz a la mano. Los audífonos son opcionales.</p>
       </section>
 
       <section id="plan" aria-labelledby="plan-title">
@@ -76,9 +65,8 @@ export function SpanishGuide() {
         </p>
         {comment("/web-payments")}
         <p>
-          Una sesión cuenta cuando el tutor la empieza. Si termina antes de los dos minutos, no cuenta: un toque sin
-          querer no te cuesta una sesión. Las sesiones son de la familia: si tienes más de un hijo, las comparten.
-          Puede haber un máximo de sesiones al día por familia.
+          Una sesión que termina antes de los dos minutos no cuenta. Las sesiones son de la familia: si tienes más de
+          un hijo, las comparten. Puede haber un máximo de sesiones al día por familia.
         </p>
       </section>
 
@@ -86,15 +74,13 @@ export function SpanishGuide() {
         <h2 id="seguir-title"><span className={styles.guideNumber}>5</span>Dónde consultar tus pagos</h2>
         <p>
           {comment("web-payments")}
-          En la barra lateral o en el menú superior del celular, abre «Pagos» para ver tus opciones.
+          En el menú, abre «Pagos» para ver tus opciones.
           {" "}{comment("free-access")}
           Mientras el acceso sea gratuito, no se inicia ningún cobro. La renovación mensual requiere tu autorización.
           {" "}{comment("/access")}
           {comment("paid-access")}
-          Si aparece «Continuar a Mercado Pago», puedes revisar las condiciones de renovación mensual y decidir si
-          quieres continuar. Si prefieres no autorizar la renovación, «Pagar un mes» te deja pagar un solo mes con
-          Yape, tarjeta o efectivo, sin cuenta de Mercado Pago; te avisamos por correo antes de que termine y puedes
-          pagar otro.
+          Si aparece «Continuar a Mercado Pago», puedes revisar la renovación mensual antes de autorizarla. Con «Pagar
+          un mes» pagas uno solo, con Yape, tarjeta o efectivo, y te avisamos por correo antes de que termine.
           {" "}{comment("/access")}
           {comment("/web-payments")}
           Si necesitas ayuda con tu plan, <a href="mailto:support@meetaule.com">escríbenos</a>.
@@ -105,9 +91,8 @@ export function SpanishGuide() {
         <h2 id="privacidad-title"><span className={styles.guideNumber}>6</span>Tu privacidad</h2>
         <p>
           Aule usa la voz de tu hijo, y la imagen de su cuaderno si enciende la cámara, para conversar con él y revisar
-          sus ejercicios, y no guarda el audio ni el video de la sesión. Guardamos tu nombre y tu correo y, de cada
-          alumno, lo que tú decidas al configurarlo, y puedes borrar tu cuenta con todo lo guardado cuando quieras: lo
-          explicamos en la <a href="https://meetaule.com/legal/privacy">Política de privacidad</a>.
+          sus ejercicios, y no guarda el audio ni el video de la sesión. Qué guardamos y cómo borrarlo está en la{" "}
+          <a href="https://meetaule.com/legal/privacy">Política de privacidad</a>.
         </p>
       </section>
 
