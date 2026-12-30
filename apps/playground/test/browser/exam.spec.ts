@@ -668,7 +668,8 @@ test("no clock shows on the sheet: while a question's time is counted nothing on
   await page.getByRole("button", { name: "Entendido" }).click();
   await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
   await expect(page.getByRole("heading", { name: QUESTIONS[0].text })).toBeFocused();
-  const clocks = 'time, progress, meter, [role="timer"], [role="progressbar"]';
+  // The bar of the sheet is none: it says the question, and stays where it is while time goes by.
+  const clocks = 'time, progress:not(.exam-progress), meter, [role="timer"], [role="progressbar"]';
   const told = /\d:\d\d|segundo|minuto|tiempo/i;
   const sheet = page.locator('section[data-screen="exam"]');
   const drawn = await sheet.innerHTML();
@@ -677,6 +678,7 @@ test("no clock shows on the sheet: while a question's time is counted nothing on
   await page.waitForTimeout(1_100);
   expect(await sheet.innerHTML()).toBe(drawn);
   await expect(sheet.locator(clocks)).toHaveCount(0);
+  expect(await sheet.locator(".exam-progress").evaluate((bar: HTMLProgressElement) => [bar.value, bar.max])).toEqual([1, 3]);
   await expect(sheet).not.toContainText(told);
   // The four minutes were counted all the same.
   for (const n of [1, 2, 3]) {
