@@ -50,6 +50,9 @@ html[data-family] [data-screen="home"] .frame {
   --wash: #ffb24c;
   --cover: var(--tone-orange-tint);
   --binding: var(--tone-orange);
+  /* The tones, softened: a page of cards is quieter than one of the exam's tiles. */
+  --soft: color-mix(in srgb, var(--cover) 55%, var(--surface));
+  --edge: color-mix(in srgb, var(--binding) 60%, var(--surface));
   --pad: 24px;
   --drawing: 120px;
   position: relative;
@@ -60,8 +63,8 @@ html[data-family] [data-screen="home"] .frame {
   padding: var(--pad) var(--pad) 20px calc(var(--pad) + 10px);
   border: 1px solid rgb(63 45 18 / 12%);
   border-radius: 8px 20px 20px 8px;
-  background: var(--cover);
-  box-shadow: inset 7px 0 var(--binding), 0 3px 0 -1px var(--surface), 0 4px 0 -1px #d9d1c4, 0 6px 12px rgb(71 51 27 / 4%);
+  background: var(--soft);
+  box-shadow: inset 7px 0 var(--edge), 0 3px 0 -1px var(--surface), 0 4px 0 -1px #d9d1c4, 0 6px 12px rgb(71 51 27 / 4%);
   overflow-wrap: anywhere;
 }
 :local(.studentRow):nth-child(4n + 2) { --pen: #2d567a; --wash: #81c5fc; --cover: var(--tone-blue-tint); --binding: var(--tone-blue); }
@@ -71,7 +74,7 @@ html[data-family] [data-screen="home"] .frame {
   content: "";
   position: absolute;
   inset: 0 auto 0 14px;
-  border-left: 1px solid var(--binding);
+  border-left: 1px solid var(--edge);
   opacity: 0.55;
 }
 .student-sketch, .student-add canvas {
@@ -109,7 +112,7 @@ html[data-family] [data-screen="home"] .frame {
   flex-wrap: wrap;
   gap: 0 24px;
   padding-top: 6px;
-  border-top: 1px solid rgb(63 45 18 / 12%);
+  border-top: 1px solid rgb(63 45 18 / 8%);
 }
 .student-actions button {
   display: inline-flex;
@@ -134,10 +137,10 @@ html[data-family] [data-screen="home"] .frame {
   font-weight: 600;
   transition: transform 80ms ease-out, box-shadow 80ms ease-out;
 }
-.student-actions .student-go { background: var(--copper); box-shadow: 0 4px 0 #6c3d1c, inset 0 1px 0 rgb(255 255 255 / 0.26); color: var(--surface); }
-.student-actions .student-more { background: var(--surface); box-shadow: 0 4px 0 var(--binding), inset 0 0 0 1px var(--binding); color: var(--pen); }
-.student-actions .student-go:active:not([aria-disabled]) { transform: translateY(3px); box-shadow: 0 1px 0 #6c3d1c; }
-.student-actions .student-more:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--binding), inset 0 0 0 1px var(--binding); }
+.student-actions .student-go { background: #9d5f33; box-shadow: 0 3px 0 #83502c; color: var(--surface); }
+.student-actions .student-more { background: var(--surface); box-shadow: 0 3px 0 var(--edge), inset 0 0 0 1px var(--edge); color: var(--pen); }
+.student-actions .student-go:active:not([aria-disabled]) { transform: translateY(2px); box-shadow: 0 1px 0 #83502c; }
+.student-actions .student-more:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--edge), inset 0 0 0 1px var(--edge); }
 .student-actions .student-go[aria-disabled="true"] { background: var(--picked); box-shadow: none; color: var(--muted); cursor: not-allowed; }
 .student-add { display: grid; min-height: 200px; }
 .student-add button {
@@ -165,8 +168,8 @@ html[data-family] [data-screen="home"] .frame {
 @media (hover: hover) {
   .student-add button:hover { border-color: var(--copper); background: var(--surface); }
   .student-links button:hover { color: var(--pen); text-decoration: underline; text-underline-offset: 3px; }
-  .student-actions .student-go:not([aria-disabled]):hover { background: #87491f; }
-  .student-actions .student-more:hover { background: var(--cover); }
+  .student-actions .student-go:not([aria-disabled]):hover { background: #8f552c; }
+  .student-actions .student-more:hover { background: var(--soft); }
 }
 @media (min-width: 760px) {
   :local(.studentList) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
