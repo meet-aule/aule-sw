@@ -40,6 +40,40 @@ html[data-screen="exam"] .site-footer { display: none; }
 }
 .exam-title[data-long] { font-size: 20px; line-height: 1.38; }
 
+/* A question with a recording has the way to hear it at the end of its first line (D88): a circle
+   of 40 px in a target of 44, paper with a line around it, and copper for as long as it is read
+   aloud. The question wraps beside it, never under it. */
+.exam-ask { display: flex; align-items: flex-start; gap: 12px; }
+.exam-ask .exam-title { flex: 1; min-width: 0; }
+.exam-listen {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  /* Centred on the first line, 31 px tall, and no taller than it; the circle at the column's edge. */
+  margin: -6px -2px -6px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink);
+  -webkit-tap-highlight-color: transparent;
+}
+.exam-title[data-long] + .exam-listen { margin-block: -8px; }
+.exam-listen span {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  transition: background-color 80ms ease-out, border-color 80ms ease-out, color 80ms ease-out;
+}
+.exam-listen:active span { background: var(--picked); }
+.exam-listen[aria-pressed="true"] span { border-color: var(--copper); background: var(--copper); color: var(--surface); }
+
 :local(.examFigure) { overflow: hidden; border-radius: var(--radius-card); background: #fff; }
 :local(.examFigure) svg { display: block; width: 100%; height: auto; font-family: var(--serif); fill: var(--ink); }
 /* In the board's colours (Notebook.module.css). */
@@ -216,14 +250,16 @@ html[data-screen="exam"] .site-footer { display: none; }
 @media (prefers-contrast: more) {
   .exam-option { border: 2px solid var(--device-ink); background: var(--tile-tint); }
   .exam-option[aria-pressed="true"] { background: var(--device-ink); color: var(--device-paper); }
+  .exam-listen span { border-color: var(--ink); }
+  .exam-listen[aria-pressed="true"] span { border-color: var(--ink); background: var(--ink); }
 }
 @media (forced-colors: active) {
   .exam-option, .exam-go, .exam-skip { border: 2px solid ButtonText; }
   .exam-option::before { background: ButtonText; }
-  .exam-option[aria-pressed="true"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+  .exam-option[aria-pressed="true"], .exam-listen[aria-pressed="true"] span { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
   .exam-option[aria-pressed="true"]::before { background: HighlightText; }
   .exam-steps [data-step], .exam-dots [data-right], .exam-levels [aria-current]::before { forced-color-adjust: none; background: CanvasText; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .exam-option, .exam-option[aria-pressed="true"], .exam-option:active, :is(.exam-go, .exam-skip), :is(.exam-go, .exam-skip):active:not(:disabled) { transform: none; transition: none; }
+  .exam-option, .exam-option[aria-pressed="true"], .exam-option:active, :is(.exam-go, .exam-skip), :is(.exam-go, .exam-skip):active:not(:disabled), .exam-listen span { transform: none; transition: none; }
 }
