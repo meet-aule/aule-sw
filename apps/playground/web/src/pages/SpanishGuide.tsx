@@ -74,7 +74,7 @@ export function SpanishGuide() {
         <p>Cuando termine el acceso gratuito, podrás elegir este plan para seguir con la tutoría.</p>
         {comment("/access")}
         <div className={styles.guidePlan}>
-          <p className={styles.guidePrice}>S/59 <span>al mes</span></p>
+          <p className={styles.guidePrice}>S/69 <span>al mes</span></p>
           <p>3 sesiones cada 7 días para tu familia: cada una vuelve a los 7 días de usarla.</p>
         </div>
         {comment("/web-payments")}
