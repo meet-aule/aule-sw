@@ -1,0 +1,158 @@
+// The (i) on Aule's card (FIGMA.md D81): what Aule's card has to say of Aule is behind it, not
+// written on the card. On a first run those are the card's own two lines (D28), and in their place
+// the standing notices of a first meeting once Aule says them (notices.ts, D80). The (i) is a
+// button after the card's title (before the clock where the card is a strip), there only while
+// there are words behind it. Its panel shows while a mouse is on the button or on the panel, while
+// the keyboard is on the button, and after a tap or a click, which a second one undoes; it goes
+// when the mouse leaves, the keyboard moves on, with Escape and with a press anywhere else.
+//
+// For a screen reader the button is a disclosure (aria-expanded, aria-controls) whose description
+// is the panel's words, so they are heard with its name whether it is open or not. New words
+// behind it are said once, politely, in a status no one sees: Aule's other lines reach a screen
+// reader as they are written in the conversation, and these are not written there.
+//
+// Words between quotation marks, and the phrase that says what Aule is, are in bold (emphasis.ts).
+// Nothing here reaches the network, and nothing is kept after the session.
+import { inBold } from "./emphasis.ts";
+import { words } from "./first-steps.ts";
+
+// The least the panel keeps between its foot and the screen's.
+const FOOT = 8;
+
+export function setupCardInfo($: (id: string) => HTMLElement, language: () => string) {
+  const card = $("avatar-card"), button = $("card-info"), panel = $("card-info-panel");
+  const box = $("card-info-words"), said = $("card-info-said");
+  // The page the card is on, and its window: a test's page is not the global one.
+  const page = card.ownerDocument;
+  const view = page.defaultView!;
+  // The lines behind the (i), a paragraph each.
+  let lines: readonly string[] = [];
+  // A mouse is on the button or on the panel.
+  let over = false;
+  // A press that began on the button or on the panel is still down.
+  let pressing = false;
+
+  const within = (target: EventTarget | null) =>
+    target instanceof view.Node && (button.contains(target) || panel.contains(target));
+
+  function paragraph(text: string) {
+    const line = page.createElement("p");
+    line.append(...inBold(page, text, words("intro_ai", language())));
+    return line;
+  }
+
+  /**
+   * The panel's place: right under the (i) and as wide as the card. Its own padding, the style
+   * sheet's, keeps its words off the card's sides and off the (i); its arrow points at the (i).
+   */
+  function place() {
+    const at = button.getBoundingClientRect(), around = card.getBoundingClientRect();
+    panel.style.left = `${around.left}px`;
+    panel.style.top = `${at.bottom}px`;
+    panel.style.width = `${around.width}px`;
+    panel.style.setProperty("--at", `${at.left + at.width / 2 - around.left}px`);
+  }
+
+  function open(shown: boolean) {
+    const next = shown && !button.hidden;
+    if (next === !panel.hidden) return;
+    panel.hidden = !next;
+    button.setAttribute("aria-expanded", String(next));
+    if (next) place();
+  }
+
+  for (const part of [button, panel]) {
+    part.addEventListener("pointerenter", (event) => {
+      // A finger does not hover: its tap is the click below.
+      if (event.pointerType === "touch") return;
+      over = true;
+      open(true);
+    });
+    part.addEventListener("pointerleave", (event) => {
+      // From the button onto the panel, or back, the mouse has not left.
+      if (event.pointerType === "touch" || within(event.relatedTarget)) return;
+      over = false;
+      open(false);
+    });
+  }
+  // A tap, a click, Enter or Space shows the words, and the next one puts them away. A click of the
+  // mouse that already holds them open leaves them so.
+  button.addEventListener("click", () => open(over || panel.hidden));
+  button.addEventListener("focus", () => {
+    // A press gives the button the focus too, and its click decides; the keyboard's focus shows the words.
+    if (view.CSS.supports("selector(:focus-visible)") && !button.matches(":focus-visible")) return;
+    open(true);
+  });
+  button.addEventListener("blur", () => {
+    // A press on the words takes the focus from the button: they stay while they are read.
+    if (!pressing) open(false);
+  });
+  page.addEventListener("pointerdown", (event) => {
+    pressing = within(event.target);
+    if (!pressing) open(false);
+  }, true);
+  for (const lifted of ["pointerup", "pointercancel"]) {
+    page.addEventListener(lifted, () => {
+      pressing = false;
+    }, true);
+  }
+  page.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") open(false);
+  });
+  // The panel is placed on the screen, not in the page: it follows the (i) when the window changes
+  // or anything scrolls under it.
+  for (const moved of ["resize", "scroll"]) {
+    view.addEventListener(moved, () => {
+      if (!panel.hidden) place();
+    }, true);
+  }
+
+  return {
+    /**
+     * The words behind the (i), a paragraph each, in the session's language; with none, there is
+     * no (i). Those that were not there before are said once to a screen reader.
+     */
+    show(next: readonly string[]) {
+      const spoken = language();
+      button.setAttribute("aria-label", words("intro_about", spoken));
+      button.lang = box.lang = said.lang = spoken;
+      if (next.length === lines.length && next.every((line, at) => line === lines[at])) return;
+      const fresh = next.filter((line) => !lines.includes(line));
+      lines = [...next];
+      said.textContent = fresh.join(" ");
+      box.replaceChildren(...lines.map(paragraph));
+      const none = lines.length === 0;
+      if (none) {
+        open(false);
+        over = false;
+        // The keyboard's place does not go with the button: the title takes it.
+        if (page.activeElement === button) $("session-title").focus({ preventScroll: true });
+      }
+      button.hidden = none;
+      card.toggleAttribute("data-info", !none);
+      if (!panel.hidden) place();
+    },
+    /**
+     * Whether the panel would hold these lines with its foot on the screen. One it cannot hold
+     * whole is left to the conversation (notices.ts): the panel does not scroll, and nothing of a
+     * notice is cut. Measured in the panel itself, unseen, and put back at once.
+     */
+    holds(next: readonly string[]) {
+      const was = { words: [...box.childNodes], button: button.hidden, panel: panel.hidden, info: card.hasAttribute("data-info") };
+      box.replaceChildren(...next.map(paragraph));
+      button.hidden = false;
+      card.setAttribute("data-info", "");
+      panel.style.visibility = "hidden";
+      panel.hidden = false;
+      place();
+      const fits = panel.getBoundingClientRect().bottom <= view.innerHeight - FOOT;
+      box.replaceChildren(...was.words);
+      button.hidden = was.button;
+      card.toggleAttribute("data-info", was.info);
+      panel.hidden = was.panel;
+      panel.style.removeProperty("visibility");
+      if (!panel.hidden) place();
+      return fits;
+    },
+  };
+}

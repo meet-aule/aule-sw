@@ -1,15 +1,16 @@
-// Standing notices of a first meeting, on Aule's card (contracts/notice, FIGMA.md D79). In a
-// first meeting Aule says who it is (an artificial intelligence), what is kept and that the
-// family gets a summary, and what the student may say at any time. Those lines are notices,
-// not conversation: just before it says one, the tutor sends its words on a topic of their
-// own, and the page writes them on Aule's card, in the two lines under its title, in place of
-// the card's own introduction (app.ts `showIntro`). The line that says a notice then stays out
-// of the conversation's list, so the notice is written once.
+// Standing notices of a first meeting, behind the (i) of Aule's card (contracts/notice, FIGMA.md
+// D80 and D81). In a first meeting Aule says who it is (an artificial intelligence), what is kept
+// and that the family gets a summary, and what the student may say at any time. Those lines are
+// notices, not conversation: just before it says one, the tutor sends its words on a topic of
+// their own, and the page keeps them behind the (i) of Aule's card (card-info.ts), in place of the
+// card's own introduction (app.ts `showIntro`): the first two, in the order they come. The line
+// that says a notice then stays out of the conversation's list. No paragraph of the card holds a
+// notice: the card shows the (i), and the (i) its words to a pointer, the keyboard or a tap.
 //
 // Aule says every notice aloud all the same: this only decides where the page writes it. With
 // no message (a tutor that sends none, one that failed on its way), a third notice with no place
-// left, or a card with no room for it on a short phone, the line is in the conversation, as
-// every line was. Nothing here reaches the network by itself, and nothing is kept after the
+// left, or one the (i)'s panel cannot hold whole on the screen, the line is in the conversation,
+// as every line was. Nothing here reaches the network by itself, and nothing is kept after the
 // session.
 
 import type { Room } from "livekit-client";
@@ -18,7 +19,7 @@ export const TOPIC = "aule.notice";
 
 // The contract's limit: a notice is at most as long as a line that is said.
 const LONGEST = 1200;
-// The card has two lines under its title (D28): the notices take them in the order they come.
+// The card's own introduction is two lines (D28): the notices take their places in the order they come.
 export const PLACES = 2;
 
 /** The words of a message that follows the contract, or null: `text`, and nothing else. */
@@ -53,20 +54,20 @@ export function hearNotices(room: Pick<Room, "registerTextStreamHandler">, isTut
 // reach the page in pieces, and one sentence can come against the next (app.ts `spaced`).
 const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
-/** A session's notices: those on the card, and the one Aule is saying now. */
+/** A session's notices: those behind the card's (i), and the one Aule is saying now. */
 export function cardNotices() {
-  // The notices on the card, in the order they came.
+  // The notices behind the (i), in the order they came.
   let shown: string[] = [];
   // Those the tutor said it is about to say, until their line is over.
   const awaited = new Set<string>();
   return {
-    /** The notices on the card, first to last. */
+    /** The notices behind the (i), first to last. */
     shown: (): readonly string[] => shown,
     /**
-     * The tutor is about to say this notice. True when it takes a place on the card. One that
+     * The tutor is about to say this notice. True when it takes a place behind the (i). One that
      * is there already (said again after it was cut off) takes none, and its line stays out of
-     * the conversation again. One the card has no place for, or cannot hold with those before
-     * it (`holds`, asked with all of them), is left to the conversation.
+     * the conversation again. One there is no place for, or that the (i)'s panel cannot hold with
+     * those before it (`holds`, asked with all of them), is left to the conversation.
      */
     told(text: string, holds: (lines: readonly string[]) => boolean = () => true) {
       const key = plain(text);
@@ -77,7 +78,7 @@ export function cardNotices() {
       if (!there) shown = [...shown, text];
       return !there;
     },
-    /** Whether a line of the tutor's, as far as it has come, is a notice being said: it is on the card. */
+    /** Whether a line of the tutor's, as far as it has come, is a notice being said: it is behind the (i). */
     saying(text: string) {
       const sofar = plain(text);
       return sofar !== "" && [...awaited].some((key) => key.startsWith(sofar));
@@ -88,7 +89,7 @@ export function cardNotices() {
       if (!whole) return;
       for (const key of awaited) if (key.startsWith(whole)) awaited.delete(key);
     },
-    /** A new session: the card's own lines, and every line conversation. */
+    /** A new session: the card's own introduction, and every line conversation. */
     clear() {
       shown = [];
       awaited.clear();

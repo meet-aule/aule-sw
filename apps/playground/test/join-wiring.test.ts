@@ -81,7 +81,7 @@ function page({ apple = false, old = false } = {}) {
     hearRightAnswers: record("hearRightAnswers"),
     soundNotYet: record("soundNotYet"),
     hearNotYet: record("hearNotYet"),
-    // The standing notices on a session's card (notices.ts): one of an earlier session, which join forgets.
+    // The standing notices behind the (i) of a session's card (notices.ts): one of an earlier session, which join forgets.
     hearNotices: record("hearNotices"), notices: earlier,
     // A session's run of right answers, and whether it is a first meeting, which join starts again.
     answerStreak: 4, firstMeeting: true,

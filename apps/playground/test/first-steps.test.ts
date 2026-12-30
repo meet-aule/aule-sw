@@ -100,6 +100,9 @@ const SPEC_KEYS = [
   "intro_line",
   // A16's second line, held back until the home showed a summary of each session (D35).
   "intro_parent",
+  // The (i) of Aule's card (D81): its name, and the phrase of A16's line that is written in bold.
+  "intro_about",
+  "intro_ai",
   // Not the spec's: the talk button the coach speaks of, and «Mostrar mi tarea», in both languages.
   "teacher_question",
   "teacher_permission",
@@ -248,6 +251,8 @@ test("the words are César's where he wrote them, and say «pulsado» as the liv
   assert.equal(words("intro_title", "en"), "Hi, my name is Aule");
   assert.equal(words("intro_line", "es"), "Soy tu tutor. Soy una inteligencia artificial.");
   assert.equal(words("intro_parent", "es"), "Tu papá o mamá recibe un resumen de lo que hacemos.");
+  // What the card's (i) writes in bold is in that line, word for word, in each language.
+  for (const language of ["es", "en"]) assert.ok(words("intro_line", language).includes(words("intro_ai", language)), language);
   assert.match(words("coach", "es"), /pulsado/);
   assert.match(words("coach_tap", "es"), /pulsado/);
   assert.match(words("turn_unheard", "es"), /pulsado/);

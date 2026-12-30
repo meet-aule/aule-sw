@@ -41,25 +41,116 @@ async function box(page: Page, selector: string): Promise<Box> {
 const bottom = (one: Box) => one.y + one.height;
 const right = (one: Box) => one.x + one.width;
 
-// Regression #675: the board squeezed the first visit's family notice out of Aule's card.
-test("the first visit keeps both notices and the talk bar in view on short phones", async ({ page }) => {
+/**
+ * The card's (i) as card-info.ts shows it once the card has words about Aule (FIGMA.md D81). The
+ * page is in no session here, so the test puts the words behind it; what answers a mouse, a tap
+ * and Escape is the page's own script.
+ */
+async function showInfo(page: Page, lines: readonly string[]): Promise<void> {
+  await page.evaluate((written) => {
+    const card = document.getElementById("avatar-card")!, button = document.getElementById("card-info")!;
+    document.getElementById("card-info-words")!.replaceChildren(
+      ...written.map((text) => Object.assign(document.createElement("p"), { textContent: text })),
+    );
+    button.hidden = written.length === 0;
+    card.toggleAttribute("data-info", written.length > 0);
+  }, lines);
+}
+
+const FIRST_VISIT = ["intro_line", "intro_parent"].map((key) => words(key, "es"));
+
+// Regression #675: the board squeezed the first visit's family notice out of Aule's card. The
+// card's introduction is behind its (i) now (D81), in no paragraph of the card: the strip is as
+// tall as without it, and the words show whole under it.
+test("the first visit's introduction is behind the card's (i): the strip is no taller, and the talk bar stays in view on short phones", async ({ page }) => {
   await openSession(page);
-  await page.evaluate(([title, intro, parent]) => {
+  await page.evaluate(([title, state]) => {
     document.getElementById("session-title")!.textContent = title;
-    document.getElementById("session-intro")!.textContent = intro;
-    document.getElementById("session-parent")!.textContent = parent;
-  }, ["intro_title", "intro_line", "intro_parent"].map((key) => words(key, "es")));
+    // What the line under Aule's face says for most of a session; a long hint has less room beside the (i).
+    document.getElementById("tutor-state")!.textContent = state;
+  }, [words("intro_title", "es"), words("state_listening", "es")]);
+  const parts = ["#avatar-card", "#whiteboard", "#clock", "#tutor-state", "#typed", "#talk"];
   for (const [width, height] of [[320, 568], [375, 553], [375, 667]]) {
     await page.setViewportSize({ width, height });
-    const [intro, parent, card, board, typed, talk] = await Promise.all(
-      ["#session-intro", "#session-parent", "#avatar-card", "#whiteboard", "#typed", "#talk"].map((id) => box(page, id)),
-    );
-    expect(bottom(intro)).toBeLessThanOrEqual(parent.y);
-    expect(bottom(parent)).toBeLessThanOrEqual(bottom(card));
+    await showInfo(page, []);
+    const bare = await Promise.all(parts.map((id) => box(page, id)));
+    await showInfo(page, FIRST_VISIT);
+    const [card, board, clock, , typed, talk] = await Promise.all(parts.map((id) => box(page, id)));
+    // Nothing moved for the (i): the card, the board, the clock, the line under Aule's face and the bar.
+    expect([card, board, clock, await box(page, "#tutor-state"), typed, talk]).toEqual(bare);
+    await expect(page.locator("#session-intro")).toHaveText("");
+    // It is just before the clock, on the clock's row.
+    const info = await box(page, "#card-info");
+    expect([info.width, info.height]).toEqual([26, 26]);
+    expect(right(info)).toBeLessThanOrEqual(clock.x);
+    expect(clock.x - right(info)).toBeLessThanOrEqual(8);
+    expect(Math.abs(info.y + 13 - (clock.y + clock.height / 2))).toBeLessThan(1.5);
     expect(bottom(card)).toBeLessThanOrEqual(board.y);
     expect(bottom(typed)).toBeLessThanOrEqual(talk.y);
     expect(bottom(talk)).toBeLessThanOrEqual(height);
+    // Its words show under it, 8 px from the strip's sides, whole on the screen and at a size to read (TY02).
+    await page.locator("#card-info").click();
+    await expect(page.locator("#card-info-panel")).toBeVisible();
+    await expect(page.locator("#card-info")).toHaveAttribute("aria-expanded", "true");
+    const shown = await box(page, "#card-info-words");
+    expect(Math.abs(shown.x - card.x - 8)).toBeLessThan(0.75);
+    expect(Math.abs(right(card) - right(shown) - 8)).toBeLessThan(0.75);
+    expect(Math.abs(shown.y - bottom(info) - 9)).toBeLessThan(0.75);
+    expect(bottom(shown)).toBeLessThanOrEqual(height);
+    for (const line of await page.locator("#card-info-words p").all()) {
+      expect(parseFloat(await line.evaluate((written) => getComputedStyle(written).fontSize))).toBeGreaterThanOrEqual(14);
+    }
+    // The panel is over the page, not in it: the card and the board are where they were, and nothing scrolls.
+    expect([await box(page, "#avatar-card"), await box(page, "#whiteboard")]).toEqual([card, board]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#card-info-panel")).toBeHidden();
   }
+});
+
+test("on a wide screen the (i) is after the card's title, on its row, and its words show under it inside the card's sides", async ({ page, isMobile }) => {
+  test.skip(isMobile === true, "the phone's strip is the test above");
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await openSession(page);
+  await page.evaluate((title) => {
+    document.getElementById("session-title")!.textContent = title;
+  }, words("intro_title", "es"));
+  const parts = ["#avatar-card", "#session-title", "#clock", "#whiteboard", ".session-chat"];
+  const bare = await Promise.all(parts.map((id) => box(page, id)));
+  await showInfo(page, FIRST_VISIT);
+  await page.mouse.move(10, 10);
+  const [card, title, clock] = await Promise.all(parts.map((id) => box(page, id)));
+  // The card is as tall as without it, and nothing in it or beside it moved.
+  expect(await Promise.all(parts.map((id) => box(page, id)))).toEqual(bare);
+  const info = await box(page, "#card-info");
+  expect([info.width, info.height]).toEqual([26, 26]);
+  expect(info.x).toBeGreaterThanOrEqual(right(title));
+  expect(info.x - right(title)).toBeLessThanOrEqual(6);
+  expect(right(info)).toBeLessThanOrEqual(clock.x);
+  for (const other of [title, clock]) expect(Math.abs(info.y + 13 - (other.y + other.height / 2))).toBeLessThan(1.5);
+  // In the title's ink: white over the night's sky, until it has its light ground.
+  await expect(page.locator("#card-info")).toHaveCSS("color", "rgb(20, 20, 20)");
+  await page.locator("#avatar-card").evaluate((element) => element.setAttribute("data-landscape", "night"));
+  await expect(page.locator("#card-info")).toHaveCSS("color", "rgb(255, 255, 255)");
+  await page.locator("#card-info").hover();
+  await expect(page.locator("#card-info-panel")).toBeVisible();
+  await expect(page.locator("#card-info")).toHaveCSS("color", "rgb(20, 20, 20)");
+  // Its words: under it, 12 px inside the card's sides, over the scene, and the page as it was.
+  const shown = await box(page, "#card-info-words");
+  expect(Math.abs(shown.x - card.x - 12)).toBeLessThan(0.75);
+  expect(Math.abs(right(card) - right(shown) - 12)).toBeLessThan(0.75);
+  expect(Math.abs(shown.y - bottom(info) - 9)).toBeLessThan(0.75);
+  expect(await Promise.all(parts.map((id) => box(page, id)))).toEqual(bare);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.mouse.move(10, 10);
+  await expect(page.locator("#card-info-panel")).toBeHidden();
+  // A session that is no first run shows no title: the (i) is at the row's start, and the row is as tall.
+  await page.locator("#avatar-card").evaluate((element) => element.setAttribute("data-brief", ""));
+  const brief = await box(page, "#card-info");
+  expect(brief.x - card.x).toBeLessThan(24);
+  expect(brief.x).toBeGreaterThan(card.x);
+  expect(await box(page, "#avatar-card")).toEqual(card);
+  expect(await box(page, "#clock")).toEqual(clock);
 });
 
 test("one landscape at a time fills the same space behind Aule", async ({ page }) => {

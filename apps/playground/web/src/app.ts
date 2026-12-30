@@ -26,6 +26,8 @@ import { TOPIC as CHOICES_TOPIC, boardOfferKey, choicesItem, choicesOf, exercise
 import { hearRightAnswers } from "./right-answer.ts";
 import { hearNotYet } from "./not-yet.ts";
 import { cardNotices, hearNotices } from "./notices.ts";
+import { setupCardInfo } from "./card-info.ts";
+import { inBold } from "./emphasis.ts";
 import { soundContext } from "./sound-context.ts";
 import { notYet, rightSound } from "./answer-sounds.ts";
 import { TutorGone } from "./tutor-gone.ts";
@@ -239,7 +241,8 @@ let tutorCame = false;
 let tutorLate = false;
 // A first run (home.js firstRun()): A16's words in the title, and the coach.
 let firstSession = false;
-// The standing notices Aule has said in this session (notices.ts): they take the card's lines (D79).
+// The standing notices Aule has said in this session (notices.ts): they are behind the card's (i), in
+// place of the card's own introduction (D80, D81).
 const notices = cardNotices();
 // The stages of a guided first meeting, as the platform's step names them
 // (apps/platform/src/engine/first/mod.rs, Phase): rapport, T1, the wait before
@@ -277,6 +280,8 @@ const lobbyEntry = new LobbyEntry();
 // The language a session's words are in: the student's, when the page has
 // words in it, else Spanish, the page's own.
 const sessionLanguage = () => languageOf(sessionRequest()?.language);
+// The (i) of Aule's card, and the words about Aule behind it (card-info.ts, D81).
+const cardInfo = setupCardInfo($, sessionLanguage);
 // The tutor left the room while the session shows: the page asks the platform
 // until it comes back or the session is closed (tutor-gone.js). Only the
 // platform's word ends the page, so a tutor that drops for a moment does not.
@@ -1091,7 +1096,7 @@ async function onTranscription(reader: TextReader, participant: { identity: stri
     if (room !== sourceRoom) return;
     text = mine ? text + chunk : spaced(text + chunk);
     line.textContent = text;
-    // A notice Aule is saying is on its card (D79): the line that says it stays out of the conversation.
+    // A notice Aule is saying is behind the (i) of its card (D80, D81): the line that says it stays out of the conversation.
     if (!mine && isTutor(participant.identity)) line.hidden = notices.saying(text);
     if (heldLines.includes(line)) showHeldLines();
     followTranscript();
@@ -2517,44 +2522,32 @@ function tutorMissing() {
 }
 
 /**
- * The session's title and the lines under it: SE01's «La sesión empezó.», or on
- * a first run A16's «Hola, soy Aule», «Soy tu tutor. Soy una inteligencia
- * artificial.» and «Tu papá o mamá recibe un resumen de lo que hacemos.», all
- * in the student's language. While Aule does not arrive, «Aule no pudo llegar»
- * and «No es tu culpa.» (a web-only state): A16's words wait for Aule. The
- * first line is a status, never hidden, only empty, so that Aule not arriving
- * is said once, and politely; the second is not one.
+ * The session's title, the line under it and the words behind the card's (i). The title is SE01's
+ * «La sesión empezó.», or on a first run A16's «Hola, soy Aule», in the student's language. While
+ * Aule does not arrive it is «Aule no pudo llegar», with «No es tu culpa.» under it (a web-only
+ * state): that line is a status, never hidden, only empty, so that Aule not arriving is said once,
+ * and politely, and it says nothing else.
  *
- * The standing notices Aule says in a first meeting (notices.ts, D79) take those two lines as
- * they come, in any session: the card's own give way, so nothing is written twice. The first
- * goes in the status, and the second line is live from then on, so a screen reader is told of
- * each once, as it is written; neither is written again while it stays the same.
+ * What the card has to say of Aule is behind its (i) (card-info.ts, D81): on a first run A16's
+ * «Soy tu tutor. Soy una inteligencia artificial.» and «Tu papá o mamá recibe un resumen de lo que
+ * hacemos.», true for every family since the home shows a summary of each session (D35); and in
+ * their place, in any session, the standing notices Aule says in a first meeting (notices.ts, D80),
+ * as they come, so nothing is said twice. A16's words wait for Aule: while it does not arrive
+ * there is no (i).
  */
 function showIntro(starting: boolean | "returned" = false) {
-  const said: readonly (string | undefined)[] = tutorLate ? [] : notices.shown();
-  const [first, second] = said;
   if (tutorLate) {
     write($("session-title"), recoveryText("missing_title"));
     write($("session-intro"), recoveryText("tutor_missing"));
-  } else if (firstSession) {
-    writeWords($("session-title"), "intro_title");
-    if (first === undefined) writeWords($("session-intro"), "intro_line");
   } else {
+    if (firstSession) writeWords($("session-title"), "intro_title");
     // SE01's «La sesión empezó.», in the student's language too.
-    write($("session-title"), recoveryText("started"));
-    if (first === undefined) write($("session-intro"), "", "es");
+    else write($("session-title"), recoveryText("started"));
+    write($("session-intro"), "", "es");
   }
-  const parent = $("session-parent");
-  if (first === undefined) {
-    // True for every family: the home shows a summary of each session (D35).
-    writeWords(parent, firstSession && !tutorLate ? "intro_parent" : "");
-    parent.removeAttribute("aria-live");
-  } else {
-    parent.setAttribute("aria-live", "polite");
-    for (const [line, notice] of [[$("session-intro"), first], [parent, second ?? ""]] as const) {
-      if (line.textContent !== notice) write(line, notice);
-    }
-  }
+  const told = notices.shown();
+  const own = firstSession ? ["intro_line", "intro_parent"].map((key) => words(key, sessionLanguage())) : [];
+  cardInfo.show(tutorLate ? [] : told.length > 0 ? told : own);
   // Aule not arriving is the card's first thing to read: its title is set in ink (the style sheet's).
   $("avatar-card").toggleAttribute("data-late", tutorLate);
   const brief = !firstSession && !tutorLate;
@@ -2576,32 +2569,6 @@ function showIntro(starting: boolean | "returned" = false) {
       setTutorState();
     }, 2400);
   }
-}
-
-/**
- * Whether Aule's card can hold these notices under its title with the whole session still on
- * its screen: on one column a short phone keeps the board, the conversation and the bar to talk
- * in sight under the card (D55), and a notice that would push them off stays a line of the
- * conversation (D79). Measured with copies in the place and the style of the card's own lines,
- * taken out again at once: the lines a screen reader follows are not written to.
- */
-function cardHolds(lines: readonly string[]) {
-  const page = document.documentElement;
-  const own = [$("session-intro"), $("session-parent")];
-  const tall = Math.max(page.scrollHeight, page.clientHeight);
-  const copies = lines.map((text) => {
-    const copy = document.createElement("p");
-    copy.className = "session-intro";
-    copy.setAttribute("aria-hidden", "true");
-    copy.textContent = text;
-    return copy;
-  });
-  for (const line of own) line.style.display = "none";
-  own[1].after(...copies);
-  const holds = page.scrollHeight <= tall;
-  for (const copy of copies) copy.remove();
-  for (const line of own) line.style.removeProperty("display");
-  return holds;
 }
 
 // Metadata can give a phone its video dimensions before it has a frame to copy.
@@ -2983,9 +2950,10 @@ async function join(session: Session, signal: AbortSignal, { resumed = false } =
   // The tutor says when code checked an answer and found it right, or not right yet: its sound, once an answer.
   hearRightAnswers(connectedRoom, isTutor, soundRight);
   hearNotYet(connectedRoom, isTutor, soundNotYet);
-  // A standing notice Aule is about to say goes on its card, not in the conversation (notices.ts, D79).
+  // A standing notice Aule is about to say goes behind the (i) of its card, not in the conversation
+  // (notices.ts, D80): unless the (i)'s panel could not hold it on this screen (card-info.ts).
   hearNotices(connectedRoom, isTutor, (text) => {
-    if (room === connectedRoom && notices.told(text, cardHolds)) showIntro();
+    if (room === connectedRoom && notices.told(text, cardInfo.holds)) showIntro();
   });
 
   // Where the reading of a photo of the homework stands, from the tutor only (contracts/homework).
@@ -3098,23 +3066,18 @@ function safariTab() {
   return /Version\/[^ ]+.*Safari\//.test(navigator.userAgent) && !homeScreenApp();
 }
 
-// Quoted labels appear in bold. Brackets supply the accessible name of Safari's page menu icon.
+// Quoted labels appear in bold (emphasis.ts). Brackets supply the accessible name of Safari's page menu icon.
 function microphoneHint(element: HTMLElement, key: string) {
   const language = sessionLanguage();
   element.lang = languageOf(language);
-  const parts = words(key, language).split(/([«“][^»”]+[»”]|\[[^\]]+\])/);
-  element.replaceChildren(...parts.map((text, index) => {
-    if (index % 2 === 0) return text;
-    if (text.startsWith("[")) {
-      const icon = document.createElement("span");
-      icon.className = "mic-page-menu";
-      icon.setAttribute("role", "img");
-      icon.setAttribute("aria-label", text.slice(1, -1));
-      return icon;
-    }
-    const label = document.createElement("strong");
-    label.textContent = text.slice(1, -1);
-    return label;
+  const parts = words(key, language).split(/(\[[^\]]+\])/);
+  element.replaceChildren(...parts.flatMap((text, index) => {
+    if (index % 2 === 0) return inBold(document, text);
+    const icon = document.createElement("span");
+    icon.className = "mic-page-menu";
+    icon.setAttribute("role", "img");
+    icon.setAttribute("aria-label", text.slice(1, -1));
+    return [icon];
   }));
 }
 
@@ -3783,9 +3746,10 @@ function teardown({ quiet = false } = {}) {
 
 /**
  * Empties what a session held of the student's words: the conversation, the
- * exercise card and its route, and anything half typed. None of it stays in
- * the page once the session is over, nor for the next family on this tab; the
- * end screen never shows it, and a new or resumed session starts its own.
+ * exercise card and its route, anything half typed, and what Aule's card said
+ * of Aule. None of it stays in the page once the session is over, nor for the
+ * next family on this tab; the end screen never shows it, and a new or resumed
+ * session starts its own.
  */
 function forgetWords() {
   boardFocus.close();
@@ -3812,6 +3776,8 @@ function forgetWords() {
   $("explanation-text").value = "";
   for (const id of ["card-title", "card-statement", "card-help"]) $(id).textContent = "";
   $("route").replaceChildren();
+  // What Aule's card had behind its (i) was the session's too: the words go, and their panel with them.
+  cardInfo.show([]);
 }
 
 /** A session that ended: the end screen says how, in place of the session. */

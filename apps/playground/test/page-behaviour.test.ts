@@ -370,7 +370,7 @@ test("one welcome gives way to the current hint, never covering a problem or res
   const { state, line } = tutorLine();
   const timers: (() => void)[] = [];
   const page = {
-    ...state, firstSession: false, tutorLate: false, room: {}, notices: cardNotices(),
+    ...state, firstSession: false, tutorLate: false, room: {}, notices: cardNotices(), cardInfo: { show() {} },
     recoveryText: (key: string) => recoveryMessage(key, "es"),
     writeWords() {},
     setTimeout: (run: () => void) => timers.push(run),
@@ -457,8 +457,15 @@ test("when Aule does not arrive the title says so, «Intentar otra vez» shows, 
   const document = { activeElement: null };
   const $ = elements(document);
   const states: string[] = [];
+  // The words behind the card's (i), as showIntro last gave them (card-info.ts shows them: notices.test.ts).
+  let behind: string[] = [];
   const state = {
     $, document, room: {}, tutorCame: false, tutorLate: false, firstSession: false, notices: cardNotices(),
+    cardInfo: {
+      show: (lines: readonly string[]) => {
+        behind = [...lines];
+      },
+    },
     setTutorState: (tile: string) => states.push(tile),
     write: (element: Control, text: string) => {
       element.textContent = text;
@@ -466,14 +473,15 @@ test("when Aule does not arrive the title says so, «Intentar otra vez» shows, 
     writeWords: (element: Control, key: string) => {
       element.textContent = words(key, "es");
     },
+    words, sessionLanguage: () => "es",
     recoveryText: (key: string) => recoveryMessage(key, "es"),
     hideKeepingFocus: (button: Control) => {
       button.hidden = true;
     },
     showCamera() {},
   };
-  const { tutorMissing, tutorArrived } = runInNewContext(
-    `${functionsSource(app, ["tutorMissing", "showIntro", "tutorArrived"])}\n({ tutorMissing, tutorArrived })`,
+  const { tutorMissing, tutorArrived, showIntro } = runInNewContext(
+    `${functionsSource(app, ["tutorMissing", "showIntro", "tutorArrived"])}\n({ tutorMissing, tutorArrived, showIntro })`,
     state,
   );
   const title = $("session-title");
@@ -485,7 +493,7 @@ test("when Aule does not arrive the title says so, «Intentar otra vez» shows, 
   assert.deepEqual(states, ["missing"]);
   assert.equal(title.textContent, recoveryMessage("missing_title", "es"));
   assert.equal($("session-intro").textContent, recoveryMessage("tutor_missing", "es"));
-  assert.equal($("session-parent").textContent, "");
+  assert.deepEqual(behind, []);
   assert.equal($("retry-session").hidden, false);
   assert.deepEqual(title.log, ["blur", "focus"], "a screen reader on the title hears the new one");
   // The card's title is its first thing to read while Aule has not arrived (the style sheet's data-late).
@@ -496,16 +504,40 @@ test("when Aule does not arrive the title says so, «Intentar otra vez» shows, 
   assert.equal($("clock").hidden, false);
   assert.equal($("retry-session").hidden, true);
   assert.equal(title.textContent, recoveryMessage("started", "es"));
+  // The card's line said only that Aule did not arrive; a session that is no first run has no words about Aule.
+  assert.equal($("session-intro").textContent, "");
+  assert.deepEqual(behind, []);
   // Once Aule is in, nothing says it did not arrive.
   tutorMissing();
   assert.deepEqual(states, ["missing"]);
   // On a first run A16's words, and the line for the parent, come with Aule; never with the sad face.
   Object.assign(state, { tutorCame: false, firstSession: true });
   tutorMissing();
-  assert.equal($("session-parent").textContent, "");
+  assert.deepEqual(behind, []);
   tutorArrived();
   assert.equal(title.textContent, words("intro_title", "es"));
-  assert.equal($("session-parent").textContent, words("intro_parent", "es"));
+  // They are behind the card's (i), and in no paragraph of the card (D81).
+  assert.deepEqual(behind, [words("intro_line", "es"), words("intro_parent", "es")]);
+  assert.equal($("session-intro").textContent, "");
+  // The standing notices Aule says take their place as they come, the card's own two giving way whole (D80).
+  const who = "Invented notice: I am an artificial intelligence.", may = "Made-up notice: you can say «a made-up word».";
+  state.notices.told(who);
+  showIntro();
+  assert.deepEqual(behind, [who]);
+  state.notices.told(may);
+  showIntro();
+  assert.deepEqual(behind, [who, may]);
+  assert.equal($("session-intro").textContent, "");
+  assert.equal(title.textContent, words("intro_title", "es"));
+  // In a session that is no first run there are none until Aule says one.
+  state.notices.clear();
+  state.firstSession = false;
+  showIntro();
+  assert.deepEqual(behind, []);
+  state.notices.told(who);
+  showIntro();
+  assert.deepEqual(behind, [who]);
+  assert.equal(title.textContent, recoveryMessage("started", "es"));
 });
 
 test("a session Aule never came to ends saying so, and «Intentar otra vez» closes the attempt quietly and goes back to A05", () => {
@@ -919,6 +951,8 @@ test("a session's words go with it: the conversation, the card and every field o
     lines: new Set(["a line"]), heldLines: ["held"],
     // What the student answered on the board goes too (board-answer.ts).
     answered: [] as (Visual | null)[], boardAnswers: { drawn: (visual: Visual | null) => state.answered.push(visual) },
+    // And what Aule's card had behind its (i) (card-info.ts): the notices of this session.
+    behind: [["a notice"]] as (readonly string[])[], cardInfo: { show: (lines: readonly string[]) => state.behind.push(lines) },
   };
   // Every field the session has, from the page itself: one added later is held to this too.
   const session = html.slice(html.indexOf('data-screen="session"'), html.indexOf('data-screen="session-end"'));
@@ -940,6 +974,8 @@ test("a session's words go with it: the conversation, the card and every field o
   assert.equal(state.heldLines.length, 0);
   assert.equal(state.choicesNow, null);
   assert.deepEqual(state.answered, [null]);
+  assert.equal(state.behind.length, 2);
+  assert.equal(state.behind[1].length, 0, "no words stay behind the card's (i)");
 });
 
 test("signing out forgets the session's words, and staying signed in does not", () => {

@@ -134,6 +134,142 @@ html[data-screen="session"] body {
   --symbol: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20Zm0 5v5l3.5 2'/%3E%3C/svg%3E");
 }
 
+/* The (i) of Aule's card (D81): what the card has to say of Aule (its introduction on a first run,
+   the standing notices of a first meeting) is behind it, and no paragraph of the card's. A round
+   button after the title, in the title's ink, there only while there are words behind it
+   (card-info.ts marks the card): it takes a column between the title's and the clock's, never
+   narrower than itself, so the card is as tall as without it wherever the title still has its
+   line. Under a pointer, and while its panel shows, a light ground. */
+.avatar-card[data-info] {
+  grid-template-columns: auto minmax(20px, 1fr) auto;
+}
+
+.avatar-card[data-info] > .clock {
+  grid-column: 3;
+}
+
+.avatar-card > .card-info {
+  position: relative;
+  grid-row: 1;
+  grid-column: 2;
+  justify-self: start;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin: -5px 0 -5px -6px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink);
+  cursor: help;
+  transition: background-color 120ms ease-out;
+}
+
+.card-info svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.avatar-card > .card-info:hover,
+.avatar-card > .card-info[aria-expanded="true"] {
+  background: rgb(255 255 255 / 0.8);
+}
+
+/* Its words: a panel under the (i), over what is there (the scene on two columns, the board under
+   the strip), as wide as the card less 12 px a side. It is outside the card, which cuts what it
+   holds at its edge, and card-info.ts gives it the card's place and width: the padding here keeps
+   the words off the card's sides and 9 px under the (i), and takes no press, so one beside the
+   words is a press outside them. Flat, as the card is (D58): a surface, a line, and an arrow at
+   the (i). It comes in 120 ms where the browser can start a transition from nothing, and at once
+   elsewhere. */
+.card-info-panel {
+  position: fixed;
+  z-index: 5;
+  box-sizing: border-box;
+  padding: 9px 12px 0;
+  pointer-events: none;
+  transition: opacity 120ms ease-out;
+}
+
+/* A mouse goes from the (i) down to its words without leaving them: the 9 px between are the panel's. */
+@media (hover: hover) {
+  .card-info-panel::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 12px;
+    right: 12px;
+    height: 10px;
+    pointer-events: auto;
+  }
+}
+
+@starting-style {
+  .card-info-panel {
+    opacity: 0;
+  }
+}
+
+/* The arrow: a square on its corner, half of it over the panel's top line. It keeps clear of the
+   panel's round corners where the (i) is at the card's edge. */
+.card-info-panel::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: clamp(27px, calc(var(--at, 27px) - 6px), calc(100% - 39px));
+  width: 12px;
+  height: 12px;
+  border: solid var(--line);
+  border-width: 1px 0 0 1px;
+  background: var(--surface);
+  transform: rotate(45deg);
+}
+
+.card-info-words {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font: 400 var(--text-small)/1.45 var(--sans);
+  text-align: left;
+  pointer-events: auto;
+}
+
+.card-info-words strong {
+  font-weight: 650;
+}
+
+/* With a docent the card is theirs: the words about Aule wait with the (i). */
+.avatar-card[data-teacher] + .card-info-panel {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .avatar-card > .card-info,
+  .card-info-panel {
+    transition-duration: 0s;
+  }
+}
+
+/* Under a finger the (i) is 44 px, with no more to see. */
+@media (pointer: coarse) {
+  .avatar-card > .card-info::after {
+    content: "";
+    position: absolute;
+    inset: -9px;
+  }
+}
+
 .tutor {
   position: relative;
   display: grid;
@@ -163,6 +299,27 @@ html[data-screen="session"] body {
 @media (min-width: 901px) and (min-height: 501px) {
   .avatar-card[data-landscape="night"] > .session-title {
     color: #fff;
+  }
+
+  /* The (i) is in the title's ink, until it has its light ground. */
+  .avatar-card[data-landscape="night"] > .card-info:not(:hover):not([aria-expanded="true"]) {
+    color: #fff;
+  }
+
+  /* A session that is no first run shows no title: there the (i) is at the row's start, as far
+     from the card's side as the clock's own glyph is from the other, where its panel's arrow
+     is clear of the panel's round corner. */
+  .avatar-card[data-brief][data-info] > .card-info {
+    grid-column: 1;
+    margin-left: 5px;
+  }
+
+  /* The title, unseen here, keeps the row's height and never adds a line to it. */
+  .avatar-card[data-brief][data-info] > .session-title {
+    grid-column: 2;
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
   }
 }
 
@@ -1490,7 +1647,7 @@ html[data-screen="session"] body {
   white-space: normal;
 }
 
-/* A notice Aule says is on its card (D79): its line is out of the conversation, and so is that line's «Reportar». */
+/* A notice Aule says is behind the (i) of its card (D80, D81): its line is out of the conversation, and so is that line's «Reportar». */
 #transcript li[hidden] + li.report-line {
   display: none;
 }
@@ -1675,7 +1832,41 @@ html[data-screen="session"] body {
     background: none;
   }
 
+  /* The (i) is just before the clock, in the clock's colour, and its panel 8 px from the card's
+     sides. Under a finger it is 44 px: what it has more than it shows reaches down, where the
+     strip has the room. */
+  .avatar-card[data-info] {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+  }
+
+  .avatar-card > .card-info {
+    grid-row: 1;
+    grid-column: 3;
+    margin: -4px -9px;
+    color: #29465b;
+  }
+
+  .avatar-card > .card-info::after {
+    content: "";
+    position: absolute;
+    inset: -6px -9px -12px;
+  }
+
+  .avatar-card[data-info] > .clock {
+    grid-column: 4;
+  }
+
+  .card-info-panel {
+    padding-inline: 8px;
+  }
+
+  .card-info-panel::after {
+    left: 8px;
+    right: 8px;
+  }
+
   .avatar-card[data-brief]:not([data-said]) > .clock,
+  .avatar-card[data-brief]:not([data-said]) > .card-info,
   .avatar-card[data-brief]:not([data-said]) .tile-state {
     grid-row: 1 / 3;
     align-self: center;

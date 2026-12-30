@@ -8,7 +8,7 @@ conversation, and the engine marks them (``script.Line.notice``). Just before
 one is said the tutor sends the screen this message
 (``contracts/notice/notice.v1.schema.json``): the line, word for word, so a
 screen with a conversation can write it once, apart from the conversation's
-lines. The playground puts it in Aule's card.
+lines. The playground keeps it behind the info button of Aule's card.
 
 The line is said all the same, like any other: the message only says where a
 screen writes it. A message that is not sent costs only that: the line is in

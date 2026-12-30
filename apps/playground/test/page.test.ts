@@ -1238,12 +1238,48 @@ test("the home says what each child did in their latest sessions, facts only, an
   assert.match(scripts["screens/FamilyHome/FamilyHome.tsx"], /web-only and built from it, ul\.student-sessions/);
 });
 
-test("A16's second line shows on a first run, now that the home says what each session was", () => {
-  // When it shows is run in page-behaviour.test.ts (showIntro).
-  const line = html.match(/<p[^>]*\bid="session-parent"[^>]*>/)?.[0] ?? "";
-  assert.match(line, /class="session-intro"/);
-  assert.doesNotMatch(line, /role=|aria-live/, "not live: the line above is");
-  assert.ok(html.indexOf('id="session-intro"') < html.indexOf('id="session-parent"'));
+test("A16's two lines are behind the card's (i), in no paragraph of the card (D81)", () => {
+  // Which words are behind it is run in page-behaviour.test.ts (showIntro); how it shows them, in notices.test.ts.
+  assert.doesNotMatch(html, /id="session-parent"/, "the line for the parent has no element of its own");
+  // A real button, away until there are words behind it: a disclosure whose panel is also its description.
+  const button = html.match(/<button[^>]*\bid="card-info"[^>]*>/)?.[0] ?? "";
+  assert.match(button, /^<button type="button" class="card-info" id="card-info" aria-label="Sobre Aule" aria-expanded="false" aria-controls="card-info-panel" aria-describedby="card-info-panel" hidden>$/);
+  // Its panel comes right after the card, which would cut it, and holds nothing until the page writes it.
+  assert.match(sessionHtml(), /id="retry-session" hidden>[^<]*<\/button>\s*<\/div>\s*<div class="card-info-panel" id="card-info-panel" hidden>\s*<div class="card-info-words" id="card-info-words"><\/div>\s*<\/div>/);
+  // New words behind it are said once in a status no one sees; the card's own status keeps Aule not arriving.
+  assert.match(html, /<p class="sr-only" id="card-info-said" role="status"><\/p>/);
+  assert.ok(html.indexOf('id="session-intro"') < html.indexOf('id="card-info-said"'));
+});
+
+test("the card's (i) and its panel are drawn flat, in the card's own colours and a size to read (D81)", async () => {
+  // Styles checked as data, as the session's sheet is above (D58). Where they are on the screen is measured
+  // in test/browser/session-layout.spec.ts and notices.spec.ts.
+  const sheet = (await readFile(new URL("screens/LiveSession/Whiteboard.module.css", src), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "");
+  const look = (selector: string) => rules(sheet).find(([found]) => found === selector)?.[1] ?? "";
+  // A round button of 26 px with no edge of its own, in the title's ink, and an icon of 19 px; the cursor says it explains.
+  const button = look(".avatar-card > .card-info");
+  assert.match(button, /width: 26px;\s*height: 26px;/);
+  assert.match(button, /border: 0;\s*border-radius: 50%;\s*background: transparent;\s*color: var\(--ink\);\s*cursor: help;/);
+  assert.match(look(".card-info svg"), /width: 19px;\s*height: 19px;\s*fill: none;\s*stroke: currentColor;/);
+  // Its panel is over the page, not in it: the card's surface and line, 14 px type, and no shadow.
+  const panel = look(".card-info-panel"), words = look(".card-info-words");
+  assert.match(panel, /position: fixed;/);
+  assert.match(words, /border: 1px solid var\(--line\);\s*border-radius: 12px;\s*background: var\(--surface\);\s*color: var\(--ink\);/);
+  assert.match(words, /font: 400 var\(--text-small\)\/1\.45 var\(--sans\);\s*text-align: left;/);
+  assert.doesNotMatch(panel + words + button, /shadow/);
+  assert.match(look(".card-info-words strong"), /font-weight: 650;/);
+  // The panel's margin takes no press: one beside the words is a press outside them (card-info.ts).
+  assert.match(panel, /pointer-events: none;/);
+  assert.match(words, /pointer-events: auto;/);
+  // It comes in 120 ms, with no animation of its own, and at once for who asks for less motion.
+  assert.match(panel, /transition: opacity 120ms ease-out;/);
+  const reduced = blocks(sheet, "@media (prefers-reduced-motion: reduce)").join("\n");
+  assert.match(reduced, /\.avatar-card > \.card-info,\s*\.card-info-panel \{\s*transition-duration: 0s;/);
+  // Under a finger the (i) is 44 px, with no more to see: 9 px more on each side of its 26.
+  const coarse = blocks(sheet, "@media (pointer: coarse)").join("\n");
+  assert.match(coarse, /\.avatar-card > \.card-info::after \{\s*content: "";\s*position: absolute;\s*inset: -9px;/);
+  // With a docent in, the card is theirs: the panel waits with the (i).
+  assert.match(look(".avatar-card[data-teacher] + .card-info-panel"), /display: none;/);
 });
 
 test("consent leads to the name, which starts the first session: P12 is folded in, and the grade is the one thing asked with it (D34)", () => {
@@ -1316,10 +1352,11 @@ test("the session puts Aule's face in its card and what it draws on a whiteboard
   const { document } = testWindow();
   document.body.innerHTML = session;
   // Aule's card: the title and the clock, the face with the tutor's state, Aule's latest line (a
-  // copy of the conversation's, kept from a screen reader), A16's two lines and «Intentar otra vez».
+  // copy of the conversation's, kept from a screen reader), the status line and «Intentar otra vez»; and
+  // the (i) after the title, with the status that says its new words (D81).
   const card = document.querySelector("#avatar-card.avatar-card");
   assert.ok(card);
-  assert.deepEqual(Array.from(card.children, child => child.id), ["session-title", "clock", "teacher-banner", "tutor", "tutor-line", "session-intro", "session-parent", "retry-session"]);
+  assert.deepEqual(Array.from(card.children, child => child.id), ["session-title", "card-info", "clock", "teacher-banner", "tutor", "tutor-line", "session-intro", "card-info-said", "retry-session"]);
   assert.ok(card.querySelector("#tutor[data-state=waiting] wobnimo-mascot#mascot"));
   assert.ok(card.querySelector('#tutor svg.tutor-landscape[aria-hidden=true][focusable=false]'));
   assert.ok(card.querySelector("p#tutor-state.tile-state[role=status]"));
@@ -1399,7 +1436,7 @@ test("a session is left through the board's tools: «Terminar» is in the page f
       .map(([, body]) => body)
       .join("\n");
   // The clock is in Aule's card, small and quiet at the end of the title's row.
-  assert.ok(document.querySelector("#avatar-card > #session-title + #clock"));
+  assert.ok(document.querySelector("#avatar-card > #session-title + #card-info + #clock"));
   assert.match(row(".avatar-card"), /grid-row: 1;/);
   assert.match(row(".avatar-card > .session-title"), /grid-column: 1;[\s\S]*color: var\(--ink\);\s*font: 650 15px\/1\.3 var\(--sans\);/);
   assert.match(row(".avatar-card > .clock"), /grid-column: 2;\s*justify-self: end;[\s\S]*color: #29465b;[\s\S]*font-variant-numeric: tabular-nums;/);
@@ -1502,8 +1539,8 @@ test("the board gives a drawing and the camera the room they need, and the camer
   assert.match(css, /\.session-chat \{[^}]*container: chat \/ size;/);
   assert.match(css, /@container chat \(max-height: 140px\) \{[^{}]*\.talking \.session-chat #transcript \{\s*flex: 0 0 0px;\s*min-height: 0;\s*padding-block: 0;\s*overflow: hidden;/);
   assert.match(one, /\.stage\[data-shows="camera"\] ~ \.card \{\s*display: none;/);
-  // Under 901 px, and on a screen up to 900 px tall, A16's lines step aside while a drawing or the
-  // camera shows: out of sight, not out of the tree, since the first is a status.
+  // Under 901 px, and on a screen up to 900 px tall, the card's line steps aside while a drawing or the
+  // camera shows: out of sight, not out of the tree, since it is a status.
   const aside = block("(max-width: 900px), (max-height: 900px)");
   assert.match(aside, /:has\(\.stage:not\(\[data-shows="face"\]\)\) \.session-intro:not\(:empty\) \{[^}]*clip: rect\(0 0 0 0\);/);
   const [, lines] = aside.match(/\.session-intro:not\(:empty\) \{([^}]*)\}/) ?? [];
@@ -1591,7 +1628,7 @@ test("the session is the screen's height: the board's page scrolls inside its fr
   // As a tile in the board's corner it would stand over the end of the steps' strip, which stops short of it.
   assert.match(css, /@media \(min-width: 901px\) and \(min-height: 501px\) \{\s*\.whiteboard:has\(> \.board-swap:not\(\[hidden\]\)\) \.work > \.board-controls \{\s*padding-inline-end: 116px;/);
   assert.equal(block("(max-width: 900px), (max-height: 639px)"), "");
-  // On a screen up to 900 px tall A16's lines step aside for an exercise's card.
+  // On a screen up to 900 px tall the card's line steps aside for an exercise's card.
   assert.match(block("(max-width: 900px), (max-height: 900px)"), /:has\(#card:not\(\[hidden\]\)\) \.session-intro:not\(:empty\),/);
   // Two columns on a screen up to 900 px tall: the card's two boxes share a row, and «Responder»
   // one with its note, so a 768 px laptop shows the drawing, the question and its answer at once.

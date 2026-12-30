@@ -19,9 +19,16 @@ export function LiveSession() {
   return (
     <>
       {/* A16 Hola, soy Aule (no longer in the file, only in its version history; no Vigente counterpart), first run:
-           the introduction and family notice stay separate from the live status. */}
+           its title is the card's, and its introduction and family notice are behind the card's (i). */}
       <div className="avatar-card" id="avatar-card">
         <h2 className="session-title" id="session-title" tabIndex={-1}>La sesión empezó.</h2>
+        {/* Figma: web-only state of the session (D81): the (i) after the title, there only while the card has
+             words about Aule behind it (card-info.ts). A disclosure whose panel, after the card, is also its
+             description; its name is in the student's language (words/, `first`). */}
+        <button type="button" className="card-info" id="card-info" aria-label="Sobre Aule" aria-expanded="false"
+                aria-controls="card-info-panel" aria-describedby="card-info-panel" hidden>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6M12 7.4v.01"/></svg>
+        </button>
         {/* Shown once the tutor is in. */}
         <span id="clock" className="clock" role="timer" aria-label="Reloj de la sesión" hidden></span>
         <div className="teacher-banner" id="teacher-banner" hidden>
@@ -39,11 +46,19 @@ export function LiveSession() {
         {/* On one column, Aule's latest line beside its face: a copy of the conversation's, which is where
              a screen reader hears it. */}
         <p className="tutor-line" id="tutor-line" aria-hidden="true"></p>
+        {/* What the card says while Aule does not arrive (app.ts `showIntro`): a status, never hidden, only empty. */}
         <p className="session-intro" id="session-intro" role="status"></p>
-        <p className="session-intro" id="session-parent"></p>
+        {/* New words behind the (i), said once to a screen reader, which no one sees: they are in no line of
+             the conversation, where it hears Aule's other lines. */}
+        <p className="sr-only" id="card-info-said" role="status"></p>
         {/* Figma: web-only state of the session: Aule did not arrive. SE01's title comes back, the line above
              says so and this Botón/Compacto 191:1396 ends the attempt and goes back to A05. */}
         <button type="button" className={`compact ${styles.sessionRetry}`} id="retry-session" hidden>Intentar otra vez</button>
+      </div>
+      {/* The words behind the card's (i), a paragraph each: outside the card, which cuts what it holds at its
+           edge, and placed under the (i) by card-info.ts. */}
+      <div className="card-info-panel" id="card-info-panel" hidden>
+        <div className="card-info-words" id="card-info-words"></div>
       </div>
 
       {/* The board's column: an engine's route over it, then the whiteboard, which takes the rest. */}
