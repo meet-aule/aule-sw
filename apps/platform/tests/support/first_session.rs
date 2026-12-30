@@ -2184,6 +2184,8 @@ fn fern_or_wish(file: &str, doc: &mut Value) {
     }
 }
 
+// Regression: #857, an answer that denied keeping a fern and wished for a big one had the
+// big one kept as the fern they keep, and its line said back.
 #[sqlx::test(migrations = false)]
 async fn what_an_answer_wishes_for_is_not_what_it_denies_having(pool: PgPool) {
     let (app, child) = setup_with(pool, false, fern_or_wish).await;
@@ -2206,6 +2208,7 @@ async fn what_an_answer_wishes_for_is_not_what_it_denies_having(pool: PgPool) {
     finish(&pupil).await;
 }
 
+// Regression: #857, an answer that told of the fern they keep had it kept as their wish too.
 #[sqlx::test(migrations = false)]
 async fn what_an_answer_tells_of_what_they_have_is_no_wish(pool: PgPool) {
     let (app, child) = setup_with(pool, false, fern_or_wish).await;
