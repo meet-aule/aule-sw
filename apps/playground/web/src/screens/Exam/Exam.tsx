@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import styles from "../../Playground.module.css";
 import type { ExamQuestion, ExamReply } from "../../contracts/exam.ts";
 import { music, toggleMusic } from "../../exam-music.ts";
-import { answers, listen, mark, next, pause, previous, retryExam, unknown, write } from "../../exam.ts";
+import { answers, begin, listen, mark, next, pause, previous, retryExam, unknown, write } from "../../exam.ts";
 import { useT } from "../../hooks.ts";
 import { useStore } from "../../store.ts";
 import { renderVisual } from "../../visuals.ts";
@@ -41,21 +41,22 @@ function Options({ question, reply, busy }: { question: ExamQuestion; reply?: Ex
 
 export function Exam() {
   const t = useT();
-  const { phase, sheet, at, draft, busy, aloud, notice } = useStore(exam);
+  const { student, phase, sheet, at, draft, busy, aloud, notice } = useStore(exam);
   const { on } = useStore(music);
   const title = useRef<HTMLHeadingElement>(null);
-  const question = sheet?.questions[at];
+  const handover = phase === "handover";
+  const question = handover ? undefined : sheet?.questions[at];
   const total = sheet?.questions.length ?? 0;
   const reply = draft ?? (question ? sheet?.answers[question.n] : null);
   // «No lo sé» was kept: the question can be passed again without answering it.
   const passed = !draft && question !== undefined && question.n in (sheet?.answers ?? {});
   const ready = answers(reply) || passed;
-  // Each question takes the focus as a screen of its own would.
+  // Each question takes the focus as a screen of its own would, and so does whose turn it is.
   useLayoutEffect(() => {
-    if (!question) return;
+    if (!question && !handover) return;
     title.current?.focus({ preventScroll: true });
     scrollTo(0, 0);
-  }, [sheet?.id, at]);
+  }, [sheet?.id, at, handover]);
   // A phone's keyboard covers the foot of the page: what it covers is left free under the buttons.
   useLayoutEffect(() => {
     const view = window.visualViewport;
@@ -79,7 +80,7 @@ export function Exam() {
       root.style.removeProperty("--keys");
     };
   }, []);
-  const says = phase === "failed" ? "failed" : phase === "loading" ? "loading" : notice;
+  const says = phase === "failed" || phase === "loading" ? phase : notice;
   return (
     // Safari on a phone shows a button pressed (`:active`) only where something listens to the touch.
     <div className="frame exam-frame" onTouchStart={() => undefined}>
@@ -101,7 +102,12 @@ export function Exam() {
           </div>
         </div>
       </header>
-      <div className="exam-ask">
+      {handover ? (
+        <div className="exam-handover">
+          <h2 className="exam-title" id="exam-title" ref={title} tabIndex={-1}>{t("exam.turn_of", { name: student?.name })}</h2>
+          <p>{t("exam.turn_says", { total })}</p>
+        </div>
+      ) : <div className="exam-ask">
         <h2 className="exam-title" id="exam-title" ref={title} tabIndex={-1} lang={question ? "es" : undefined}
           data-long={question && question.text.length > 130 ? "" : undefined}>{question?.text ?? t("screen.exam")}</h2>
         {question?.audio && (
@@ -113,7 +119,7 @@ export function Exam() {
             </span>
           </button>
         )}
-      </div>
+      </div>}
       {question && <Figure question={question} />}
       {question && (question.options.length
         ? <Options question={question} reply={reply} busy={busy} />
@@ -135,6 +141,7 @@ export function Exam() {
             {t(at + 1 < total ? "exam.next" : "exam.finish")}
           </button>
         </>}
+        {handover && <button type="button" className="exam-go" id="exam-begin" onClick={begin}>{t("exam.begin")}</button>}
         {phase === "failed" && <button type="button" className="exam-go" onClick={retryExam}>{t("exam.retry")}</button>}
       </div>
     </div>

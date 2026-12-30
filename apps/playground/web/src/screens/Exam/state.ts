@@ -4,7 +4,8 @@ import { store } from "../../store.ts";
 type ExamState = {
   /** Whose diagnosis it is, or null when no student was chosen. */
   student: { id: string; name: string } | null;
-  phase: "loading" | "ready" | "failed";
+  /** «handover»: a sheet with nothing answered yet, before its first question shows (exam.ts begin). */
+  phase: "loading" | "handover" | "ready" | "failed";
   sheet: ExamSheet | null;
   /** The place on the sheet of the question showing, from 0. */
   at: number;

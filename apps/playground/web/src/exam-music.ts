@@ -1,5 +1,5 @@
 // The music of the exam's sheet (FIGMA.md D89): one quiet instrumental track that goes round
-// while the sheet shows, and a button on the sheet that silences it. How soft it is, is in the
+// while the sheet's questions show, not while it says whose turn it is (D92), and a button on the sheet that silences it. How soft it is, is in the
 // file (web/public/music/first-snow.txt): a phone's Safari plays a page's <audio> at full level
 // whatever volume the page asks for. The file is fetched whole and played from memory, since the
 // page's server answers no byte ranges, which Safari asks of a file it plays from its address.
@@ -7,6 +7,7 @@
 // Whether it is silenced is kept for the visit only, and nowhere in the browser.
 
 import { EXAM_MUSIC } from "./contracts/music.ts";
+import { exam } from "./screens/Exam/state.ts";
 import { onHide, onShow } from "./screens.ts";
 import { store } from "./store.ts";
 
@@ -21,7 +22,7 @@ let open = false;
 // A question is being read aloud, and the music waits for it.
 let hushed = false;
 
-const wanted = () => open && music.get().on && !hushed && !document.hidden;
+const wanted = () => open && exam.get().phase === "ready" && music.get().on && !hushed && !document.hidden;
 
 function fetched() {
   track ??= fetch(EXAM_MUSIC.file)
@@ -41,14 +42,18 @@ function play(audio: HTMLAudioElement) {
 }
 
 /**
- * Sounds it if it should sound and does not. The sheet opens in a tap, where a browser lets a page
- * start sound; one that still holds it back is asked again at every tap and key on the sheet. A tap
- * is its click: Safari on a phone starts no sound for a finger that has only landed.
+ * Sounds it if it should sound and does not. The file is asked for as the sheet opens, so that it is
+ * there for the tap on «Empezar», where a browser lets a page start sound; one that still holds it
+ * back is asked again at every tap and key on the sheet. A tap is its click: Safari on a phone starts
+ * no sound for a finger that has only landed.
  */
 function sound() {
-  if (!wanted()) return;
+  if (!open || !music.get().on) return;
   const audio = (player ??= Object.assign(new Audio(), { loop: true }));
-  if (audio.src) return play(audio);
+  if (audio.src) {
+    if (wanted()) play(audio);
+    return;
+  }
   void fetched().then((address) => {
     if (!address || audio.src) return;
     audio.src = address;
@@ -58,8 +63,11 @@ function sound() {
 
 function settle() {
   if (wanted()) sound();
-  else player?.pause();
+  else if (player && !player.paused) player.pause();
 }
+
+// The first question, which a tap on «Empezar» brings, or the one a sheet left halfway was at.
+exam.subscribe(settle);
 
 /** The sheet's button: silences the music, or brings it back. */
 export function toggleMusic() {
