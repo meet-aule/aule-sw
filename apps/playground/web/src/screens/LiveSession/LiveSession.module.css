@@ -544,9 +544,15 @@
     background: ButtonText;
   }
 
+  /* Left to the browser, words get a plate of the page's colour under them, and HighlightText
+     may not show on it: so the browser forces nothing of a chosen tile, and every colour it has
+     is named here, the ring a keyboard puts round it too. */
   #transcript .choice-option[aria-pressed="true"] {
+    forced-color-adjust: none;
     border-color: Highlight;
+    outline-color: CanvasText;
     background: Highlight;
+    box-shadow: none;
     color: HighlightText;
   }
 
@@ -564,17 +570,18 @@
     background: GrayText;
   }
 
-  /* The one that skips stays words alone, in the colours of a button's words. */
+  /* The one that skips stays words alone, in the colour of the page's words: it has no face. */
   #transcript .choice-skip,
   #transcript .choice-skip[aria-pressed="true"] {
+    forced-color-adjust: auto;
     padding: 4px 8px;
     border: 0;
     background: none;
-    color: ButtonText;
+    color: CanvasText;
   }
 
   #transcript .choice-skip[aria-pressed="true"]::before {
-    background: ButtonText;
+    background: CanvasText;
   }
 
   #transcript .choice-skip:disabled:not([aria-pressed="true"]) {

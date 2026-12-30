@@ -824,7 +824,11 @@ test("a tile's states hold without colour alone: pressed goes down, chosen stays
   const forced = block("@media (forced-colors: active)", "#transcript .choice-option");
   assert.match(bodies("#transcript .choice-option", forced), /border: 2px solid ButtonText;/);
   assert.match(bodies("#transcript .choice-option::before", forced), /background: ButtonText;/);
-  assert.match(bodies('#transcript .choice-option[aria-pressed="true"]', forced), /background: Highlight;\s*color: HighlightText;/);
+  // A chosen tile names every colour it has, and the browser forces none: left to it, the words
+  // get a plate of the page's colour under them, which HighlightText may not show on.
+  assert.match(bodies('#transcript .choice-option[aria-pressed="true"]', forced), /forced-color-adjust: none;\s*border-color: Highlight;\s*outline-color: CanvasText;\s*background: Highlight;\s*box-shadow: none;\s*color: HighlightText;/);
+  assert.match(bodies("#transcript .choice-skip", forced), /forced-color-adjust: auto;[^}]*background: none;\s*color: CanvasText;/);
+  assert.match(bodies('#transcript .choice-skip[aria-pressed="true"]::before', forced), /background: CanvasText;/);
   assert.match(bodies('#transcript .choice-option[aria-pressed="true"]::before', forced), /background: HighlightText;/);
   assert.match(bodies('#transcript .choice-option:disabled:not([aria-pressed="true"])', forced), /border-style: dashed;\s*border-color: GrayText;\s*color: GrayText;/);
   // More contrast asked for: the tint, an ink line and an ink edge; chosen is ink, as Seleccionada.

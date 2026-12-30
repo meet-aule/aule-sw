@@ -160,6 +160,11 @@ for (const [width, height, narrow] of [[375, 667, false], [1280, 720, true]] as 
     await expect(tiles(page).nth(0)).toHaveCSS("border-top-style", "dashed");
     await expect(tiles(page).nth(0)).toHaveCSS("border-top-width", "2px");
     await expect(tiles(page).nth(2)).toHaveCSS("border-top-style", "solid");
+    // What was chosen keeps its words: the page names its colours, and the browser, which would
+    // put a plate of the page's colour under them, forces none.
+    await expect(tiles(page).nth(2)).toHaveCSS("forced-color-adjust", "none");
+    const [words, face] = await tiles(page).nth(2).evaluate((button) => [getComputedStyle(button).color, getComputedStyle(button).backgroundColor]);
+    expect(words).not.toBe(face);
     await capture(page, info, `options-session-${size}-03-chosen-forced-colours`);
     await page.emulateMedia({ forcedColors: "none" });
 
