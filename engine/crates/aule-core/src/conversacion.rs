@@ -48,7 +48,7 @@ impl Intencion {
 /// Qué puede y qué no puede hacer Aule en este momento de la sesión.
 #[derive(Clone, Debug, Serialize)]
 pub struct ContextoChat {
-    /// "Tamizaje · Pregunta 2 de 5", "Etapa 2: Refuerzo · Ejercicio 3 de 5"...
+    /// "Calentamiento Pregunta 2 de 5", "Etapa 2: Refuerzo · Ejercicio 3 de 5"...
     pub momento: String,
     /// Enunciado del ejercicio o paso en pantalla (si hay).
     pub enunciado: Option<String>,
@@ -244,7 +244,7 @@ mod tests {
 
     fn ctx(tamizaje: bool) -> ContextoChat {
         ContextoChat {
-            momento: "Tamizaje · Pregunta 2 de 5".into(),
+            momento: "Calentamiento Pregunta 2 de 5".into(),
             enunciado: Some("Simplifica 6/8 hasta su forma más simple.".into()),
             hay_pistas: !tamizaje,
             sin_ayuda: tamizaje,

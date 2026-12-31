@@ -48,7 +48,8 @@ the session all the same. An exercise's options are on its card.
 
 The code, its comments and its rules are in Spanish, unlike the rest of this
 repository. The vocabulary is part of the specification (Alumno, Tamizaje,
-Nivel objetivo, Pistas...) and is used as written.
+Nivel objetivo, Pistas...) and is used as written, except in what a student
+hears or reads: there the Tamizaje is "el calentamiento".
 
 Instructions addressed to the model (`ContextoChat::reglas`) are authored in
 English. During a Pausa activa they are the break's own and no other

@@ -70,7 +70,7 @@ function route(stops: { name: string; detail?: string; state: string }[]) {
 }
 
 const FIRST_SESSION = [
-  { name: "Tamizaje", detail: "5 preguntas", state: "done" },
+  { name: "Calentamiento", detail: "5 preguntas", state: "done" },
   { name: "Descubrimiento", detail: "Nivel 2", state: "done" },
   { name: "Refuerzo", detail: "Nivel 2", state: "current" },
   { name: "Descubrimiento", detail: "Nivel 3", state: "pending" },
@@ -89,11 +89,11 @@ test("the route shows only the stop in hand, after a dot for each stop done, and
 });
 
 test("the route's first stop has no dots, one stop done is said in the singular, and a stop without detail reads cleanly", () => {
-  const first = route([{ name: "Tamizaje", detail: "5 preguntas", state: "current" }, ...FIRST_SESSION.slice(3)]);
-  assert.equal(seen(first), "Tamizaje 5 preguntas");
+  const first = route([{ name: "Calentamiento", detail: "5 preguntas", state: "current" }, ...FIRST_SESSION.slice(3)]);
+  assert.equal(seen(first), "Calentamiento 5 preguntas");
   assert.equal(dots(first), 0);
-  assert.equal(said(first), "Ahora: Tamizaje 5 preguntas.");
-  const second = route([{ name: "Tamizaje", detail: "5 preguntas", state: "done" }, { name: "Descubrimiento", detail: "", state: "current" }]);
+  assert.equal(said(first), "Ahora: Calentamiento 5 preguntas.");
+  const second = route([{ name: "Calentamiento", detail: "5 preguntas", state: "done" }, { name: "Descubrimiento", detail: "", state: "current" }]);
   assert.equal(said(second), "Ahora: Descubrimiento. Ya hiciste 1 parte.");
 });
 
@@ -511,7 +511,7 @@ test("the engine's next exercise is not on the card until Aule poses it, and the
 // AUL-9: keep the question on the board, without a second copy beside the form.
 test("a screening question with a form is drawn once above the boxes to answer it", async () => {
   const page = cardPage();
-  const screening = { ...PIZZA, mode: "tamizaje", title: "Tamizaje · Pregunta 1 de 5", asks_explanation: true };
+  const screening = { ...PIZZA, mode: "tamizaje", title: "Calentamiento · Pregunta 1 de 5", asks_explanation: true };
   page.showCard(screening);
   page.say(screening.statement);
   assert.equal(page.$("card").hidden, false);
