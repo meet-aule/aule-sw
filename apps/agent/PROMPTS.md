@@ -142,11 +142,21 @@ in order, are:
    number of the question is another one's: the line says so and asks the question again in
    that reply. When a right answer is what moves it on, the line asks first for a sentence
    that says so. Words it does not read are never called wrong, and the line never has the
-   key. The tutor cannot put a later question, in words or drawn, in the turn that answers
+   key of a question of the sheet. The tutor cannot put a later question, in words or drawn, in the turn that answers
    the one at hand (`Review.skips_ahead`), nor end the session in it unless they asked to
    stop; with that one still open it is told so once in the turn. A reply that goes on about
    a question just answered is not said (`Review.goes_over`): it is asked again once with
    `Review.go_on` among its notes, and then a fixed line is said.
+   What is written for a question ([written.py](src/aule_agent/written.py)) is said by code,
+   word for word and past the output gate, without asking the model (`Review.follows`): the
+   hint for a plainly wrong answer or for "no sé", once each; after the right answer, one
+   more like it; after that one, unless the end is near, a mistake for the student to
+   correct, and what is right in two of their turns at most. The board has each step before
+   its first word. The mistake is wrong on purpose: no check reads it or their answer to it.
+   The line then says only that what comes next is said for the tutor, and has the hints
+   given, the one more like it with its answer, or the mistake. A reply with a right answer
+   they have not said gives way to the hint (`Review.gives_away`), or is asked again once,
+   and then a fixed line is said.
 9. One final output-language rule, on creation and after every update.
 
 An answer the student gives to an open exercise is checked in code once their

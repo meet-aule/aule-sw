@@ -91,6 +91,8 @@ BEADS = Question(
     (),
     written("A string has 5 red beads and 7 blue ones."),
 )
+CANS = Question(15, "Hay 7 latas y traen 5 más. ¿Cuántas latas hay?", "12", ("2", "12", "13"))
+RIBBON = Question(16, "Una cinta mide 7 cm y otra 5 cm. ¿Cuántos centímetros miden juntas?", "12")
 
 AT_HAND = (
     "The one at hand is exam question {}: if they speak of another problem, it does not answer "
@@ -131,6 +133,7 @@ SOLVED_NEXT = JUST_SOLVED + NEXT.replace("Go to", "Then, in this same reply, go 
         (BOXES, "es", "Ya te dije, 24."),
         (BOXES, "es", "24, ¿no?"),
         (BOXES, "es", "No, son 24."),
+        (BOXES, "es", "Yo puse 24."),
         (CAKE, "es", "Dos cuartos."),
         (CAKE, "es", "2/4 de la torta"),
         (SHAPE, "es", "Creo que el triángulo."),
@@ -151,6 +154,18 @@ SOLVED_NEXT = JUST_SOLVED + NEXT.replace("Go to", "Then, in this same reply, go 
         (NEEDED, "en", "I think how much 27 needs to get to 45, which is 18."),
         (NEEDED, "en", "I count from 27 up to 45, which is 18."),
         (SHARED, "en", "24 shared among 4 is 6."),
+        # Regression: #910. Worked aloud up to the right number, it was not taken.
+        (BEADS, "en", "5 plus 7, 12 beads"),
+        (BEADS, "en", "Five plus seven... twelve."),
+        (SHARED, "en", "24 over 4, then 6"),
+        (CANS, "es", "Siete más cinco, doce."),
+        (CANS, "es", "siete más cinco doce"),
+        (CANS, "es", "Siete más cinco, doce lata."),
+        (CANS, "es", "A ver, 7 más 3 son 10, más 2, 12 latas. 12."),
+        (CANS, "es", "¿Siete más cinco? Doce."),
+        (RIBBON, "es", "7 más 5, 12 cm"),
+        (RIBBON, "es", "7 más 5 son 12, 12 centímetros."),
+        (MISSING, "es", "27 más 10 son 37, más 8 son 45, entonces 18."),
     ],
 )
 def test_the_right_answer_is_read_in_digits_in_words_and_by_its_text(question, language, words):
@@ -182,6 +197,15 @@ def test_the_right_answer_is_read_in_digits_in_words_and_by_its_text(question, l
         (HALF, "en", "It is not one half."),
         (SHARED, "en", "I have six stickers at home."),
         (SHARED, "en", ""),
+        # A number more of what they work out, or of something else.
+        (CANS, "es", "7 más 5, más 12"),
+        (CANS, "es", "5 más 12, 17"),
+        (CANS, "es", "7, 12"),
+        (CANS, "es", "7 más 5, no 12"),
+        (CANS, "es", "7 más 5, 12 perros"),
+        (CANS, "es", "cuánto es 7 más 5, 12?"),
+        (BOXES, "es", "12 más 12 son 24"),
+        (MISSING, "es", "27 más 18 son 45"),
     ],
 )
 def test_what_is_not_plainly_the_right_answer_is_left_to_the_tutor(question, language, words):

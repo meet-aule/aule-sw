@@ -1,0 +1,440 @@
+"""What is written for going over a question of the exam (``written``): its
+hints, one more like it and a mistake to correct, said by code and followed on
+the board. Every question, answer and sentence is invented.
+"""
+
+from dataclasses import replace
+
+import pytest
+from livekit.agents import ToolResult
+from test_backing import Model
+from test_board import Page
+from test_checks import calls_in, spoken
+from test_end_session import end_session
+from test_review import AT_HAND, BOXES, CAKE, MISSING, NEXT, reads, replying, reviewing
+from test_review import written as shows
+from test_tutor import ALLOW, HAZARD, ScriptedChecker, ScriptedGates, Session, tool
+
+from aule_agent.replies import REPLIES
+from aule_agent.review import SOLVED, Question, Review, questions_from
+from aule_agent.tutor import SESSION_CLOSING, SHOWN, OpenExercise
+from aule_agent.written import (
+    CLEAR,
+    DOUBT,
+    GO_ON,
+    IN_PARTS,
+    MINE,
+    RIGHT,
+    TEACH_ME,
+    THANKS,
+    WHY,
+    Alike,
+    Teach,
+    Written,
+    written_from,
+)
+
+ALIKE = Alike(
+    "Hay 5 cajas con 3 lápices cada una. ¿Cuántos lápices hay?",
+    "15",
+    "¿Cuántos lápices hay en 2 de esas cajas?",
+    ("una docena y 3",),
+    shows("5 cajas con 3 lápices cada una."),
+)
+TEACH = Teach(
+    "Yo digo que 5 cajas con 3 lápices son 8 lápices.",
+    "¿Cuántos lápices hay solo en las 2 primeras cajas?",
+    "Son 15: 5 veces 3, porque cada caja trae 3 lápices.",
+    "15",
+    shows("Aule lo intenta: ¿está bien?", "5 cajas con 3 lápices son 8 lápices."),
+    shows("Son 15: 5 veces 3."),
+)
+ADDED = "¿Cuántos lápices trae cada caja?"
+GENERAL = "Dibuja una caja y cuenta sus lápices."
+WORDS = Written({"10": ADDED}, GENERAL, ALIKE, TEACH)
+CRATES = replace(BOXES, written=WORDS)
+HINTED = replace(BOXES, written=Written({"10": ADDED}, GENERAL))
+PUT = "Mira esta pregunta de tu examen. ¿Cómo la pensaste?"
+
+FIRST = f"{RIGHT[0]} {ALIKE.text}"
+SECOND = f"{RIGHT[1]} {TEACH_ME[1]} {TEACH.says}"
+TRUTH = f"{TEACH.truth} {GO_ON.format(5)}"
+
+
+def follow(review, *turns, hurry=False):
+    """The session after these turns, with what code says to each: "" where
+    the model answers, with ``since`` as its words."""
+    since, heard = PUT, []
+    for turn in turns:
+        said, reply = turn if isinstance(turn, tuple) else (turn, "Cuéntame.")
+        review, words = review.heard(said, since, "es").follows(hurry=hurry)
+        heard.append(words)
+        since = words or reply
+    return review, heard
+
+
+# --- as it comes -------------------------------------------------------------------
+
+
+def test_what_is_written_is_read_and_a_piece_that_cannot_be_is_left_out():
+    alike = {
+        "text": ALIKE.text,
+        "right": "15",
+        "accepts": ["una docena y 3"],
+        "show": ALIKE.show,
+        "hint": ALIKE.hint,
+    }
+    teach = {
+        "says": TEACH.says,
+        "asks": TEACH.asks,
+        "truth": TEACH.truth,
+        "right": "15",
+        "show": TEACH.show,
+        "show_truth": TEACH.show_truth,
+    }
+    sent = {
+        "hints": [{"option": "10", "says": ADDED}],
+        "hint": GENERAL,
+        "alike": alike,
+        "teach": teach,
+    }
+    question = {
+        "question": 3,
+        "text": BOXES.text,
+        "options": list(BOXES.options),
+        "right": "24",
+        "show": BOXES.show,
+    }
+    assert questions_from([{**question, "written": sent}]) == (CRATES,)
+    assert questions_from([question]) == (BOXES,)
+
+    assert written_from(None) is None
+    assert written_from({**sent, "hints": "x", "hint": None, "teach": {**teach, "asks": " "}}) == (
+        Written(alike=ALIKE)
+    )
+    # The mistake is said once the one like it is solved: with none, never.
+    assert written_from({**sent, "alike": {**alike, "right": 15}}) == HINTED.written
+    odd = written_from({**sent, "alike": {**alike, "show": {"kind": "nothing"}, "accepts": None}})
+    assert odd is not None and odd.alike == replace(ALIKE, show=None, accepts=())
+
+
+# --- the hints ---------------------------------------------------------------------
+
+
+def test_a_wrong_answer_gets_the_hint_of_its_option_or_the_general_one_once_each():
+    review, heard = follow(Review((CRATES, CAKE)), "10", "no sé", "no sé", "10")
+    assert heard == [ADDED, GENERAL, "", ""]
+    # The model goes on, and reads what was said.
+    assert f'You gave them this hint: "{ADDED}" "{GENERAL}"' in review.line
+    assert follow(review, "24")[1] == [FIRST]
+
+    for said in ("Puse 10.", "Creo que es la 10.", "Sumé 6 más 4 y me salió 10."):
+        assert follow(Review((CRATES,)), said)[1] == [ADDED], said
+    # Another value, or an option with no hint of its own.
+    for said in ("Son veinte.", "20", "46", "No entiendo.", "No sé, Aule.", "¿Me ayudas?"):
+        assert follow(Review((CRATES,)), said)[1] == [GENERAL], said
+
+
+@pytest.mark.parametrize(
+    ("asked", "said"),
+    [
+        # A number that answers a step the tutor asked, or that the question gives.
+        ("¿Cuántos lápices hay en dos cajas?", "12"),
+        ("¿Cuánto es 6 más 4?", "10"),
+        (PUT, "6"),
+        (PUT, "Vi 4 cajas y 6 lápices."),
+        # Not plainly an answer.
+        (PUT, "¿20 o 30?"),
+        (PUT, "Que no son 10."),
+        (PUT, "Primero hice 6 más 6."),
+        (PUT, "a ver"),
+        (PUT, "No sé si 6 por 4 o 6 más 4."),
+        (PUT, "No me escuchas."),
+    ],
+)
+def test_what_is_not_plainly_a_wrong_answer_gets_no_hint(asked, said):
+    review = Review((CRATES,), begun=True).heard(said, asked, "es")
+    assert review.read == "" and review.follows(hurry=False) == (review, "")
+
+
+def test_with_nothing_written_the_turn_is_the_models_as_before():
+    for said in ("10", "no sé", "20", "24"):
+        review = Review((BOXES, CAKE)).heard(said, PUT, "es")
+        assert review.follows(hurry=False) == (review, "")
+        assert not review.gives_away("Son 24.", "es")
+    # Nor does a hint alone change what follows the right answer.
+    plain, hinted = (Review((q, CAKE)).heard("24", PUT, "es") for q in (BOXES, HINTED))
+    assert hinted.follows(hurry=False)[1] == "" and hinted.line == plain.line
+
+
+@pytest.mark.parametrize(
+    ("said", "reply", "given"),
+    [
+        ("a ver", "Son 24 lápices, ¿ves?", True),
+        ("a ver", "Cuenta 6, 12, 18 y veinticuatro.", True),
+        # The question's own numbers, its number and all its options are not it.
+        ("a ver", "Tienes 4 cajas y en cada una 6 lápices.", False),
+        ("a ver", "¿Es 10, 24 o 46?", False),
+        ("a ver", "Es la pregunta 24.", False),
+        # They have said it themselves.
+        ("Que 24 no creo.", "¿Por qué no 24?", False),
+    ],
+)
+def test_a_reply_that_has_the_answer_before_they_say_it(said, reply, given):
+    review = Review((CRATES,)).heard(said, PUT, "es")
+    assert review.gives_away(reply, "es") is given
+
+
+def test_a_value_the_question_gives_is_not_given_away():
+    same = Question(4, "Ana tiene 9 y Luis 5. ¿Quién tiene más, y cuántos?", "9", written=WORDS)
+    assert not Review((same,)).gives_away("Ana tiene 9.", "es")
+
+
+# --- one more like it, and the mistake -----------------------------------------------
+
+
+def test_the_right_answer_goes_to_the_one_like_it_and_that_to_the_mistake():
+    review, heard = follow(Review((CRATES, CAKE)), "24", "20", "5 por 3, quince lápices")
+    assert heard == [FIRST, ALIKE.hint, SECOND]
+    assert review.show == TEACH.show and review.owes == TEACH.truth
+
+    # In a hurry no mistake is begun: the model says it is right and goes on.
+    at_it = follow(Review((CRATES, CAKE)), "24")[0]
+    assert at_it.show == ALIKE.show
+    after, words = at_it.heard("15", FIRST, "es").follows(hurry=True)
+    assert words == "" and (after.at, after.right, after.news) == (1, True, "next")
+    # Nor when they ask to go on.
+    after, words = at_it.heard("Otra pregunta, por favor.", FIRST, "es").follows(hurry=False)
+    assert words == "" and after.line == NEXT.format(5, "put it on the board")
+
+
+@pytest.mark.parametrize(
+    ("turns", "heard"),
+    [
+        (["No, son 15."], [f"{THANKS[0]} {TRUTH}"]),
+        (["quince"], [f"{THANKS[0]} {TRUTH}"]),
+        (["No, porque son cinco grupos de tres."], [f"{THANKS[0]} {TRUTH}"]),
+        (["No se suma, se multiplica."], [f"{THANKS[0]} {TRUTH}"]),
+        # A no alone is asked why, once.
+        (["No.", "no sé"], [WHY, f"{THANKS[0]} {TRUTH}"]),
+        (["Eso está mal.", "no"], [WHY, f"{THANKS[0]} {TRUTH}"]),
+        # Who took it as right is never told they failed.
+        (["Sí.", "6"], [f"{DOUBT} {TEACH.asks}", f"{THANKS[0]} {TRUTH}"]),
+        (["Creo que sí.", "sí"], [f"{DOUBT} {TEACH.asks}", f"{MINE} {TRUTH}"]),
+        (["No lo sé.", "no sé"], [f"{DOUBT} {TEACH.asks}", f"{MINE} {TRUTH}"]),
+        # What is not plain is the model's, and still the second turn is the last.
+        (["¿Cómo?", "mmm"], ["", f"{MINE} {TRUTH}"]),
+        (["Hola.", "No.", "15"], ["", WHY, f"{THANKS[0]} {TRUTH}"]),
+    ],
+)
+def test_the_mistake_is_said_once_and_what_is_right_in_two_turns_at_most(turns, heard):
+    review = follow(Review((CRATES, CAKE)), "24", "15")[0]
+    after, said = follow(review, *turns)
+    assert said == heard
+    assert after.step == "truth" and after.owes == "" and after.show == TEACH.show_truth
+    assert not any(TEACH.says in words for words in said)
+    # Then the next question, unless they do not want it yet.
+    assert after.heard("Sí.", said[-1], "es").line == NEXT.format(5, "put it on the board")
+    assert "Exam question 3 is over." in after.heard("No.", said[-1], "es").line
+
+
+def test_with_the_mistake_up_the_model_keeps_it_and_never_says_what_is_right():
+    review = follow(Review((CRATES,)), "24", "15", "¿Qué dijiste?")[0]
+    assert TEACH.says in review.line and TEACH.truth not in review.line
+    assert "Never defend it" in review.line
+    # Asked for the next one, they are told what is right on the way.
+    review = follow(Review((CRATES, CAKE)), "24", "15", "La siguiente, por favor.")[0]
+    assert review.line.startswith(f'First say this, word for word: "{TEACH.truth}"')
+    assert review.at == 1
+    # The last question has no other to go to.
+    assert follow(Review((CRATES,)), "24", "15", "15")[1][-1].endswith(CLEAR)
+
+
+def test_words_that_were_never_said_are_said_at_the_next_turn():
+    review = Review((CRATES, CAKE)).heard("24", PUT, "es").follows(hurry=False)[0]
+    # They spoke before the first of them, so the tutor said nothing since.
+    assert review.heard("Son 24.", "", "es").follows(hurry=False)[1] == FIRST
+    assert review.heard("15", ALIKE.text, "es").follows(hurry=False)[1] == SECOND
+
+
+@pytest.mark.parametrize("reply", ["¡Eso es, son 24!", "¡Muy bien!"])
+def test_an_answer_only_the_tutor_judged_right_goes_on_too(reply):
+    review = Review((CRATES, CAKE)).heard("creo que es 24, ay, no sé qué más", PUT, "es")
+    assert not review.reached
+    assert review.confirmed_by(reply, "es").follows(hurry=False)[1] == FIRST
+    for other in ("Muy bien, ¿y por qué 24?", "Vas bien, pero cuenta otra vez."):
+        assert review.confirmed_by(other, "es") is review
+
+
+def test_no_line_has_the_answer_of_a_question_of_the_sheet():
+    review = Review((replace(MISSING, written=WORDS), CAKE))
+    for said in ("hola", "no sé", "9 más 3 son 12"):
+        now = review.heard(said, PUT, "es")
+        assert "18" not in now.line and "18" not in now.go_on and "18" not in now.keep_it
+
+
+# --- in the tutor ------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def no_wait(monkeypatch):
+    monkeypatch.setattr("aule_agent.tutor.NO_REPLY_SECONDS", 0)
+
+
+async def hears(tutor, said, *replies):
+    """What the student hears after ``said``, with no more asked of the model
+    than these ``replies``."""
+    await spoken(tutor, Session(), said)
+    model = Model(*replies)
+    heard = await replying(tutor, model, said)
+    assert model.steps == [] and len(model.asked) == len(replies)
+    return heard
+
+
+# Regression: #910. The one more like it was only spoken, over the drawing of the
+# question before and its options, and a right answer to it was not taken.
+async def test_a_question_is_gone_over_with_what_is_written_and_the_board_follows():
+    page = Page()
+    tutor, sent, marked = reviewing(CRATES, CAKE, board_exchange=page.exchange)
+
+    assert await hears(tutor, "10") == ADDED
+    assert page.drawn == [] and marked == []
+    assert await hears(tutor, "Ah, 24.") == FIRST
+    assert page.drawn == [ALIKE.show] and len(marked) == 1
+    assert await hears(tutor, "5 por 3, 15 lápices") == SECOND
+    assert page.drawn == [ALIKE.show, TEACH.show] and len(marked) == 2
+    # Neither right nor wrong: it is the tutor's mistake.
+    assert await hears(tutor, "Sí, está bien.") == f"{DOUBT} {TEACH.asks}"
+    assert await hears(tutor, "No, son 15.") == f"{THANKS[0]} {TRUTH}"
+    assert page.drawn == [ALIKE.show, TEACH.show, TEACH.show_truth] and len(marked) == 2
+
+    await spoken(tutor, Session(), "Sí.")
+    assert NEXT.format(5, "it is on the board") in await reads(tutor)
+    assert page.drawn[3:] == [CAKE.show] and page.cleared == 0 and sent == []
+
+
+# The exam's mistake is wrong on purpose: no check of a sum corrects it, nor is
+# what they answer to it an answer to an exercise left open.
+async def test_nothing_is_checked_while_they_correct_the_mistake():
+    checker = ScriptedChecker(judged="Not right yet.")
+    tutor, _, marked = reviewing(CRATES, CAKE, checker=checker)
+    await hears(tutor, "24")
+    await hears(tutor, "15")
+    checker.exercise, checker.calls = OpenExercise(7, "5 + 3"), []
+
+    turn_ctx, _ = await spoken(tutor, Session(), "Sí, 5 más 3 son 8.")
+
+    assert calls_in(turn_ctx) == [] and checker.calls == [] and len(marked) == 2
+    assert await replying(tutor, Model(), "Sí.") == f"{DOUBT} {TEACH.asks}"
+
+
+async def test_the_gates_read_the_turn_before_anything_written_is_said():
+    gates = ScriptedGates(HAZARD, *[ALLOW] * 20)
+    page = Page()
+    tutor, _, marked = reviewing(CRATES, CAKE, gates=gates, board_exchange=page.exchange)
+
+    assert (await spoken(tutor, Session(), "24"))[0] is None
+
+    assert tutor._turn.exam_reply == "" and page.drawn == [] and marked == []
+    await spoken(tutor, Session(), "a ver")
+    assert "exam question 3" in await reads(tutor)
+
+
+# Regression: #910. A hint the model made up had the number that was missing.
+async def test_a_reply_with_the_answer_gives_way_to_the_hint_and_then_is_asked_again():
+    tutor, _, _ = reviewing(CRATES, CAKE)
+    gives, fine = "Son 24, ¿ves?", "¿Qué trae cada caja?"
+
+    assert await hears(tutor, "a ver", gives) == GENERAL
+    assert await hears(tutor, "a ver", gives, fine) == fine
+    assert await hears(tutor, "a ver", gives, gives) == IN_PARTS
+    # Once they have said it, the tutor may.
+    await hears(tutor, "Que 24 no creo.", "¿Por qué no 24?")
+
+
+async def test_a_right_answer_that_only_the_model_saw_goes_to_the_one_like_it():
+    page = Page()
+    tutor, _, _ = reviewing(CRATES, CAKE, board_exchange=page.exchange)
+
+    assert await hears(tutor, "dos docenas", "¡Eso es, son 24!") == FIRST
+    assert page.drawn == [ALIKE.show]
+
+    # Though the model has just drawn something of its own.
+    page = Page()
+    tutor, _, _ = reviewing(CRATES, CAKE, board_exchange=page.exchange)
+    await spoken(tutor, Session(), "dos docenas")
+    dozens = shows("12 + 12")
+    assert await tool(tutor, "show")(dozens) == SHOWN
+    assert await replying(tutor, Model("¡Eso es, son 24!"), "dos docenas") == FIRST
+    assert page.drawn == [dozens, ALIKE.show]
+
+
+async def test_near_the_end_no_mistake_is_begun():
+    tutor, _, _ = reviewing(CRATES, CAKE)
+    await hears(tutor, "24")
+    context = tutor.chat_ctx.copy()
+    context.add_message(role="assistant", content=next(iter(tutor._end_near)))
+    context.add_message(role="assistant", content=ALIKE.text)
+    await tutor.update_chat_ctx(context)
+
+    await spoken(tutor, Session(), "15")
+
+    assert tutor._turn.exam_reply == ""
+    assert "They have just solved the one more like it" in await reads(tutor)
+
+
+# Nobody leaves with the mistake as the last word.
+@pytest.mark.parametrize("said", ["Chau, Aule.", "Ya quiero terminar la clase."])
+async def test_who_leaves_with_the_mistake_up_hears_what_is_right_first(said):
+    tutor, _, _ = reviewing(CRATES, CAKE)
+    session = Session()
+    tutor.on_goodbye = lambda: session.said.append(("the farewell",))
+    await hears(tutor, "24")
+    await hears(tutor, "15")
+
+    turn_ctx, _ = await spoken(tutor, session, said)
+    if turn_ctx is not None:
+        assert tutor._turn.exam_reply == ""
+        closing = ToolResult(SESSION_CLOSING, reply_required=False)
+        assert await end_session(tutor, session) == closing
+
+    assert [line for line, *_ in session.said] == [TEACH.truth, "the farewell"]
+
+
+async def test_who_leaves_with_the_one_like_it_solved_is_told_so():
+    tutor, _, _ = reviewing(CRATES, CAKE)
+    session = Session()
+    tutor.on_goodbye = lambda: session.said.append(("the farewell",))
+    await hears(tutor, "24")
+
+    await spoken(tutor, session, "15. Ya quiero terminar la clase.")
+    await end_session(tutor, session)
+
+    assert [line for line, *_ in session.said] == [SOLVED["es"], "the farewell"]
+
+
+async def test_the_model_does_not_end_the_session_while_the_mistake_stands():
+    tutor, _, _ = reviewing(CRATES)
+    tutor.on_goodbye = lambda: None
+    await hears(tutor, "24")
+    await hears(tutor, "15")
+    await spoken(tutor, Session(), "¿Cómo?")
+    session = Session()
+
+    assert "ask them whether what you said is right" in await end_session(tutor, session)
+    assert isinstance(await end_session(tutor, session), ToolResult)
+
+    assert [line for line, *_ in session.said] == [TEACH.truth]
+    assert REPLIES["stop_for_today"]["es"] not in session.said
+    await spoken(tutor, Session(), "¿Y ahora?")
+    assert "Exam question 3 is over." in await reads(tutor)
+
+
+async def test_a_question_with_nothing_written_goes_as_before():
+    page = Page()
+    tutor, _, _ = reviewing(BOXES, CAKE, board_exchange=page.exchange)
+    await spoken(tutor, Session(), "10")
+    assert AT_HAND.format(3) in await reads(tutor)
+    one_more = "¡Eso es! Ahora, 5 cajas con 7 lápices. ¿Cuántos hay?"
+    assert await hears(tutor, "24", one_more) == one_more
+    assert page.drawn == []

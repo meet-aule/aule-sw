@@ -326,7 +326,8 @@ class Review:
         """With the wrong answer the turn plainly gives, or that it says they
         do not know. A number that answers a step the tutor asked is neither."""
         question = self.asked
-        if not re.search(r"\d", words) and answers.asks_for_help(words):
+        lost = not re.search(r"\d", words) and answers.asks_for_help(words)
+        if lost or _AT_A_LOSS.fullmatch(_bare(words)):
             return replace(self, read="unknown")
         step = _asks_a_step(since, question, language)
         if step:
@@ -903,7 +904,9 @@ _WITH_AN_ANSWER = _ARTICLES | frozenset(
     "yo pues ah eh oh mmm bueno ya entonces si seguro ahora aule profe ver "
     "cuesta cuestan vale costs gets need needs more necesita necesitan ella she he they "
     "is are it its s was be would answer result i think got get that so um uh yes ok okay then "
-    "of sure in you told said already".split()
+    "of sure in you told said already "
+    # What they answered in the exam.
+    "puse marque elegi escogi put picked chose".split()
 )
 _GIVES = frozenset(
     "es son era eran seria serian sera seran da dan daria dio sale salen salio queda quedan igual "
@@ -1102,7 +1105,10 @@ def _asks_a_step(since: str, question: Question, language: str) -> bool | None:
     if not asked:
         return None
     tokens = _tokens(asked[-1], language)
-    if _HOW_MANY.isdisjoint(tokens) and answers.asked_computation(asked[-1], language) is None:
+    if sum_of_it := answers.asked_computation(asked[-1], language):
+        key = _numbers(_tokens(question.right, language))
+        return len(key) != 1 or answers.value(sum_of_it) != _worth(key[0])
+    if _HOW_MANY.isdisjoint(tokens):
         return None
     own, numbers = _digits(question.text, language), _digits(asked[-1], language)
     if numbers:
@@ -1331,6 +1337,16 @@ def asks_to_go_on(said: str) -> bool:
     """Whether the student says the question was asked already, or asks for
     another one. ``said`` has no accents or marks (``_bare``)."""
     return _wants_another(said) or bool(_ASKED_ALREADY.search(said) and not _BEFORE.search(said))
+
+
+# Said alone, or with the few words that go with it, besides what an exercise
+# takes as a call for help (``answers.asks_for_help``). In Spanish, as the hints.
+_AT_A_LOSS = re.compile(
+    r"(?:(?:mm+|eh|ah|ay|uy|pues|aule|profe) )*"
+    r"(?:no (?:(?:lo|la|me) )?(?:se|acuerdo|entiendo|sale)|no se me ocurre|no puedo|ayudame"
+    r"|me ayudas|me puedes ayudar)"
+    r"(?: (?:nada|esta|esa|eso|la respuesta|cual es|aule|profe|por favor))*"
+)
 
 
 def _refuses(said: str) -> bool:
