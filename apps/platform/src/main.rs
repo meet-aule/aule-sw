@@ -11,11 +11,12 @@ use aule_platform::config::{self, Config};
 use aule_platform::learning::explanations::Explanations;
 use aule_platform::names::{self, Verdict};
 use aule_platform::state::AppState;
-use aule_platform::{families, http, jobs, learning};
+use aule_platform::{families, http, jobs, learning, memory};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 #[derive(serde::Deserialize)]
 struct SkillFile {
@@ -271,6 +272,11 @@ async fn main() {
                 .await
                 .unwrap_or_else(|error| fail("the address could not be bound", error));
             tracing::info!(%addr, version = aule_platform::VERSION, commit = %state.config.commit, "platform listening");
+            if let Some(embedder) = state.embedder.clone() {
+                tokio::spawn(
+                    async move { memory::warm_up(embedder.as_ref(), Duration::from_secs(15)).await },
+                );
+            }
             axum::serve(listener, http::router(state))
                 .with_graceful_shutdown(shutdown())
                 .await
