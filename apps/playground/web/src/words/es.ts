@@ -1100,15 +1100,11 @@ export default {
   // end_reason; "unknown" for a session with no reason kept.
   // A session that ended well, said as a friend does on the way out of an exam.
   farewell: {
-    title_a: "Uf, lo logramos.",
-    title_b: "Salimos, y ni nos despeinamos.",
-    title_c: "Listo, a estirar las piernas.",
-    tried_a_one: "Fue {n} ejercicio y yo todavía lo sigo pensando.",
-    tried_a_other: "Fueron {n} ejercicios y yo sigo pensando en el último.",
-    tried_b_one: "Hicimos {n} ejercicio, así que toca descanso.",
-    tried_b_other: "Hicimos {n} ejercicios, así que toca descanso.",
-    tried_c_one: "Fue {n} ejercicio y ya me sale humo de la cabeza.",
-    tried_c_other: "Fueron {n} ejercicios y ya me sale humo de la cabeza.",
+    title_a: "Lo logramos.",
+    title_b: "Pausa merecida.",
+    title_c: "Hora de estirarse.",
+    tried_one: "Hoy hicimos {n} ejercicio.",
+    tried_other: "Hoy hicimos {n} ejercicios.",
     talked: "Se nos pasó volando, ¿no?",
     practised: "Practicamos: {skills}.",
   },
