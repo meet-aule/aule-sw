@@ -13,7 +13,7 @@ right before it (the exercise it asks about, the step it names, the reason
 it follows from). More of what leads to it is said while it fits, and then
 the reply's first sentence, which answers what the student said; it is always said
 when they had something to be answered (``opening``: what they told of their
-day). The rest is
+day, or an answer that was right). The rest is
 not said, and is not kept in the conversation either: the model reads what
 the student heard, and says the rest in a later turn if it still matters. By
 rule, like the goodbyes (``closing``): what is left out must not depend on
