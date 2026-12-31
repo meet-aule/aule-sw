@@ -402,7 +402,8 @@ async def test_who_leaves_with_the_mistake_up_hears_what_is_right_first(said):
     # A goodbye closes it at once, and the model is asked about the rest.
     with patch.object(Tutor, "session", new_callable=PropertyMock, return_value=session):
         turn_ctx, _ = await spoken(tutor, session, said)
-        await asyncio.gather(*list(tutor._watches))
+        if turn_ctx is None:
+            await asyncio.gather(*list(tutor._watches))
     if turn_ctx is not None:
         assert tutor._turn.exam_reply == "" and session.said == []
         closing = ToolResult(SESSION_CLOSING, reply_required=False)
@@ -412,7 +413,7 @@ async def test_who_leaves_with_the_mistake_up_hears_what_is_right_first(said):
 
 
 async def test_who_leaves_with_the_one_like_it_solved_is_told_so():
-    tutor, _, _ = reviewing(CRATES, CAKE)
+    tutor, _, _ = reviewing(CRATES, CAKE, checker=ScriptedChecker())
     session = Session()
     tutor.on_goodbye = lambda: session.said.append(("the farewell",))
     await hears(tutor, "24")
