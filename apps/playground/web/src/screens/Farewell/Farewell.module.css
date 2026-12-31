@@ -75,7 +75,7 @@ html[data-screen="session-end"] .screen[data-screen="session-end"]:not([hidden])
 
 /* The painting is decorative, drawn in pixels as the mascots are: 150 × 120, which
    the card's widest size shows at four times. Fetch it only on a happy ending, and keep
-   all text on the paper even at large type sizes or if the image cannot load. */
+   all text beside it even at large type sizes or if the image cannot load. */
 .screen .farewell[data-done] {
   width: min(100%, 1100px);
   min-height: clamp(410px, 41vw, 480px);
@@ -84,6 +84,7 @@ html[data-screen="session-end"] .screen[data-screen="session-end"]:not([hidden])
   justify-items: center;
   gap: 20px;
   padding: clamp(24px, 4vw, 52px) 0;
+  background: #c5dde2; /* The painting's sky, lighter. */
   text-align: center;
 }
 .farewell[data-done]::before {
@@ -140,7 +141,7 @@ html[data-screen="session-end"] .screen[data-screen="session-end"]:not([hidden])
 }
 @media (forced-colors: active), (prefers-contrast: more), print {
   .farewell[data-done]::before, .farewell[data-done] :local(.farewellArt) svg { display: none; }
-  .screen .farewell[data-done] { grid-template-columns: minmax(0, 1fr); width: min(100%, 40rem); padding: 24px; }
+  .screen .farewell[data-done] { grid-template-columns: minmax(0, 1fr); width: min(100%, 40rem); padding: 24px; background: var(--surface); }
   .farewell .ink-foot .primary { border: 2px solid ButtonText; }
 }
 
