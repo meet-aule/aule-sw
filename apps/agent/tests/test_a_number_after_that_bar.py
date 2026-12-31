@@ -144,8 +144,8 @@ async def test_only_their_next_turn_is_read_so(language):
     ("language", "turn"),
     [
         ("es", "¿y la del lunes, 9?"),
-        ("es", "9. ¿y el miércoles?"),
-        ("en", "9. and Monday?"),
+        ("es", "el lunes, 9"),
+        ("en", "Monday is 9"),
     ],
 )
 async def test_with_the_name_of_another_bar_it_is_not_read_of_that_one(language, turn):
@@ -226,11 +226,11 @@ RIGHT, WRONG = [("Martes", "7", True)], [("Martes", "9", False)]
         ("tengo 7 años", []),
         ("4+7+9", []),
         ("no sé", []),
-        # Of the bar they name; and a question about another says nothing of the 9.
+        # Of the bar they name; and a question about another opens the next one.
         ("el lunes, 4", [("Lunes", "4", True)]),
         ("9 es del miércoles", [("Miércoles", "9", True)]),
         ("la otra 9", []),
-        ("9. ¿y el miércoles?", []),
+        ("9. ¿y el miércoles?", WRONG),
     ],
 )
 def test_the_number_they_answer_with(turn, found):
@@ -257,10 +257,10 @@ def test_so_it_is_with_bars_named_by_a_number(turn, found):
         ("Miremos juntos la barra del martes. ¿Hasta qué número llega?", RIGHT),
         ("Esa barra no llega a 9. ¿Hasta qué número llega?", RIGHT),
         ("Mira la barra del martes con cuidado. ¿Hasta dónde llega?", RIGHT),
-        # Another question, another bar, or bars that are not those up.
+        # Another bar, another question, or bars that are not those up.
         ("¿Seguimos?", []),
         ("Miremos esa barra. ¿Cuánto suman todas?", []),
-        ("Mira la barra del lunes. ¿Hasta qué número llega?", []),
+        ("Mira la barra del lunes. ¿Hasta qué número llega?", [("Lunes", "7", False)]),
         ("El 9 es del miércoles. Miremos esa barra: ¿hasta qué número llega?", []),
         ("Imagina que esa barra sube 2. ¿Hasta qué número llega?", []),
         ("Le quitaron 2. ¿Hasta qué número llega esa barra?", []),

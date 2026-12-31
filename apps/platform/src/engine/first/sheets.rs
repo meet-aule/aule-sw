@@ -555,12 +555,14 @@ pub(crate) async fn review_objective(
         .map(|skill| skill.name.clone())
         .or_else(|| exam.areas.get(&question.area).map(|area| area.es.clone()));
     let gone = gone_over(state, program, &row).await?;
-    let rest = super::exam::to_go_over(&score.areas, &questions, &answers)
+    let missed = super::exam::to_go_over(&score.areas, &questions, &answers);
+    let next = missed.iter().copied().filter(|other| *other != n && !gone.contains(other));
+    let now: Vec<usize> = std::iter::once(n).chain(next).take(REVIEWED_AT_ONCE).collect();
+    let (before, later): (Vec<usize>, Vec<usize>) =
+        missed.iter().filter(|other| !now.contains(other)).partition(|other| gone.contains(other));
+    let solved: Vec<usize> = (1..=questions.len()).filter(|other| !missed.contains(other)).collect();
+    let asked: Vec<Value> = now
         .into_iter()
-        .filter(|other| *other != n && !gone.contains(other));
-    let asked: Vec<Value> = std::iter::once(n)
-        .chain(rest)
-        .take(REVIEWED_AT_ONCE)
         .filter_map(|n| {
             let (question, answer) = (questions.get(n - 1)?, answers.get(&n)?);
             let options: Vec<&str> = question.options.iter().map(|option| option.text.as_str()).collect();
@@ -581,7 +583,11 @@ pub(crate) async fn review_objective(
         "subject": super::super::BANK_SUBJECT,
         "topic": topic,
         "due": null,
-        "exam": { "id": exam_id, "questions": asked },
+        "exam": {
+            "id": exam_id,
+            "questions": asked,
+            "rest": { "solved": solved, "before": before, "later": later },
+        },
     }))
 }
 
@@ -666,7 +672,10 @@ pub(crate) fn is_review(objective: Option<&Value>) -> bool {
 /// it. With it, every question of the session with its drawing and its key, for
 /// the agent alone: it follows in code which one is at hand and whether it was
 /// answered right, and says what is `written` for it. Each one too says whether
-/// the student `answered` it.
+/// the student `answered` it. And the numbers of the `rest`, in case they ask
+/// for one: those `solved` in the exam, those missed that a session went over
+/// `before`, and those left for `later`. Null in a session opened before they
+/// were kept.
 pub(crate) fn review_opening(state: &AppState, objective: Option<&Value>) -> Option<Value> {
     opening(offered(state).map(|(program, _)| program), objective)
 }
@@ -704,6 +713,7 @@ fn opening(program: Option<&Program>, objective: Option<&Value>) -> Option<Value
         "reads": (!written).then_some(text),
         "answered": first["answered"].is_string(),
         "questions": questions,
+        "rest": objective.map(|objective| &objective["exam"]["rest"]),
     }))
 }
 

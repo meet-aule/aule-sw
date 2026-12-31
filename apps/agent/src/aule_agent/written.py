@@ -195,6 +195,8 @@ def _keys(tokens: Sequence[str]) -> frozenset[str]:
 
 _SMALL_KEYS = _keys(tuple(_SMALL))
 _LINKS = _keys(("porque", "entonces"))
+_GOES_ON = _LINKS | _keys(("o", "sea", "osea", "que", "esa", "ese"))
+_ASKING = frozenset("que cual cuales cuanto cuantos cuantas como donde cuando quien por".split())
 # And what a comparison may have besides.
 _COMPARES = _SMALL_KEYS | _keys(("hay", "tiene", "tienen", "que", "de"))
 
@@ -300,6 +302,14 @@ class Mistake:
         again = not self.value.isdisjoint(keys) and keys <= self.claim | _SMALL_KEYS
         return again and not _NO.isdisjoint(self.claim) and not _NO.isdisjoint(keys)
 
+    def is_so(self, tokens: Sequence[str]) -> bool:
+        """Whether a turn says of the mistake that it is so, in its words and
+        with no other: «el promedio es eso», «entonces es el del medio»."""
+        told = _keys(tokens) - _SMALL_KEYS - _GOES_ON
+        opens = next((token for token in tokens if not _MARK.fullmatch(token)), "")
+        says_it = not _IS.isdisjoint(tokens) and _NO.isdisjoint(tokens) and opens not in _ASKING
+        return says_it and told <= self.words and not told.isdisjoint(self.claim)
+
     def affirms(self, tokens: Sequence[str]) -> Affirms:
         """Which value a turn that has the right one says it is: the first, when
         it compares the two in the claim's own words. "neither" when it only
@@ -402,6 +412,8 @@ def answer_to(said: str, tokens: Sequence[str], mistake: Mistake) -> Answer:
         return "" if others else "denies"
     if _AGREES.match(said) or _THEN_YES.search(marked):
         return "" if "pero" in tokens else "agrees"
+    if numbers <= mistake.words and mistake.is_so(tokens):
+        return "agrees"
     if others or not (numbers or keys & mistake.value):
         return ""
     # Only the mistake said again, or another value in its place.
