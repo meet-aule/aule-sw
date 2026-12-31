@@ -1392,8 +1392,11 @@ VERDICTS = {
     # word was made out ("not_heard", "not_heard_again"); no other line changed.
     # Changed on purpose: a line that looks at a bar the student misread, when the
     # reply only granted it ("look_at_that_bar"); no other line changed.
+    # Changed on purpose: the line said in place of a reply of the tutor's own that
+    # moderation held ("redirect") takes the tangle on itself, and no longer says
+    # that it cannot talk about what the student said; no other line changed.
     "replies": (
-        "942b665809281070d8d2b16bdedd6f641bc4fb74fa19a483ebf56a24a6ea0adb",
+        "ae8887fb55b2c1d4cec22956ab9bd0af30c20a362fdf60021fc8c9f7bfabbc04",
         lambda: [
             replies.REPLIES,
             replies.ADULT_HELP_SEQUENCE,

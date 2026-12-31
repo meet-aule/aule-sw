@@ -153,6 +153,8 @@ class State:
     # The bars of the chart up that the student's turn gave a number they do not
     # have (``granted.misread``), None when it did not or on any doubt.
     misread: granted.Misread | None = None
+    # What the student said in the turn it answers.
+    words: str = ""
 
 
 @dataclass(frozen=True)
@@ -1360,7 +1362,16 @@ def only_grants(reply: str, state: State) -> bool:
 def resolve(reply: str, state: State, *, asked_again: bool) -> str | Again:
     """What is said of the reply: itself when the state backs all it says, or
     without the sentences of its unbacked claims ("" when it was nothing else);
-    or ``Again``, to ask it again, once a turn, for the model to back them."""
+    or ``Again``, to ask it again, once a turn, for the model to back them. The praise
+    in front of a correction is not said, whatever else it says (``praise``)."""
+    if not state.photo:
+        reply = claims.without_praise(
+            reply,
+            state.slips,
+            state.words,
+            state.language or "es",
+            misread=state.misread is not None,
+        )
     found = [
         (claim, said) for claim, said in unbacked(reply, state) if not (claim.once and asked_again)
     ]

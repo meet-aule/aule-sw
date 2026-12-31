@@ -135,14 +135,20 @@ in order, are:
 8. In a session over the student's exam, one line of where it is (`review.Review.line`):
    the question at hand, whether its right answer has been said, the next one, or that
    none is left. Code follows it: it reads the student's words against the sheet's key,
+   and so what the model has checked as their answer, before the checker, which calls no
+   answer of the sheet wrong (`Review.passed`),
    takes the checker's word for the one more like it, and goes on when they ask for
-   another question or say it was asked already. A reply that asks about another question
+   another question or say it was asked already. An exercise that the tutor sets by itself
+   once the question is answered comes first: what is written waits until it says that they
+   have it, or offers to go on. A reply that asks about another question
    by itself takes it there too (`Review.taken_up`): one made of numbers has them in its own
    operation or order, since a step of the one at hand may have the same. An answer said with
-   a doubt counts once the reply takes it and says it of what was asked, or says that they are
-   right and puts a later question, which then gives way to what comes next. Worked out aloud,
-   it is the last value they try and confirm, after a fixed line too. Before any reply is said the board has
-   the question at hand, or no drawing when it has none to send. A sum or a problem with no
+   a doubt counts once the reply takes it («sí, la moda es 14») and says it of what was asked,
+   not of a step of it, or says that they are right and puts a later question, which then gives
+   way to what comes next. Of two sums with neither chosen code asks which one, and decides
+   nothing. Worked out aloud, it is the last value they try and confirm, after a fixed line too.
+   Before any reply is said the board has the question at hand, or no drawing when it has none to
+   send. A sum or a problem with no
    number of the question is another one's: the line says so and asks the question again in
    that reply. When a right answer is what moves it on, the line asks first for a sentence
    that says so. Words it does not read are never called wrong: an option that ends in a
@@ -155,7 +161,9 @@ in order, are:
    So are other words for the same: «3/5 es más grande» where the question asks which is
    greater, «cuatro y medio», «10 mil 500», or «una de cada 5» and «4 a 5» for a fraction.
    Inside a sentence it counts too: with its reason, before a question of theirs or a
-   «dale la siguiente», or chosen, «ya cambio a la B». A
+   «dale la siguiente», or chosen, «ya cambio a la B». Where the question asks which is
+   greater, a long reason is read in clauses ([greater.py](src/aule_agent/greater.py)): the
+   option that it says wins is the answer, unless it says so of two or takes it back. A
    value that the clue before it asked for is no wrong answer to the question.
    The line never has the
    key of a question of the sheet. The tutor cannot put a later question, in words or drawn, in the turn that answers
@@ -177,7 +185,11 @@ in order, are:
    (`Review.beside`), as the platform's notes have those of the sheet. A tap on «Actualizar
    pizarra» leaves the drawing of the step. A reply with a right answer
    they have not said gives way to the hint (`Review.gives_away`), or is asked again once,
-   and then a fixed line is said.
+   and then a fixed line is said. When they name a question that the session has not got
+   («me falta la 9»), and only in that turn, the line says whether they had it right in the
+   exam (`review.NOT_IN_IT`). Asked for those they missed with none left, in this session or
+   for another, code says so with their numbers (`review.NONE_LEFT`). A card that says it is a
+   question of the exam, and is none of the session's, is not drawn (`Review.made_up`).
 9. In the reply asked for by «Actualizar pizarra», one note (`board_refresh.NOTE`): put what
    was asked last on the board, or leave it if it is there, and ask the same question again.
    It is asked only when code could not put it up, at most once every 12 seconds, with no
@@ -197,8 +209,21 @@ student states of their own arithmetic is verified in code the same way
 never a result they did not give, and never one they put right in the same
 turn ("son 54, no, 56"). With the exercise open, the platform's verdict is of the
 answer alone, and a wrong step of theirs is told after it, in the same output.
-A check that could not be made says so, and
+That verdict counts only while the exercise open is the one the tutor asked last
+([board_refresh.py](src/aule_agent/board_refresh.py), `left_behind`): once it has asked
+another aloud, without posing it, the model's own check reads what code verified of the turn,
+or that nothing could check it. Nor is the right result of a step it had just asked sent as
+an answer to the whole. A check that could not be made says so, and
 that it is no verdict. No sentence of the policy was added for either.
+
+Right sums can still end in a wrong answer: 12 added six times, for 5 rows of 12. When the
+tutor asked a plain product or equal groups that code can read
+([equal_groups.py](src/aule_agent/equal_groups.py)), the same pair says that the last result
+is not what that comes to, without the right one, and no reply may approve it.
+
+Steps joined with one equals sign after another ("6 x 13 = 6 x 10 = 60 y 6 x 3 = 18, 60 + 18
+= 78") are read as steps: the first link is never told as a false sum. When they stop before
+the result of the whole, the pair says that the last one is not it yet.
 
 A number the student reads off a chart of bars on the board
 ([bars.py](src/aule_agent/bars.py)), for a bar they name or the one the tutor
@@ -208,8 +233,12 @@ open. A reply that gives a bar a number it does not have is asked again
 (`backing`, `bar_values`). Neither is done once the talk leaves the chart as
 drawn (`bars.as_drawn`): after an amount the bars do not explain, or a question
 that asks for anything else than a bar's value, until a question names the bar
-again. Nor while the screen has yet to take a drawing or to clear one: the question
-may be about the next chart. No sentence of the policy was added.
+again. The number they answer with is read however they say it («ah, 7», «llega al 7
+jaja»), and it is of the bar asked for: a name after it, in a sentence or a question of
+its own, opens the next one («7. ¿y el miércoles?»). «El miércoles 7» and «7 el
+miércoles» are Wednesday's. Neither is done while the screen has yet to take a drawing
+or to clear one: the question may be about the next chart. No sentence of the policy was
+added.
 
 Nor is a bar they misread granted ([granted.py](src/aule_agent/granted.py),
 `backing`'s `granted`): told that the 9 is Wednesday's, they say «no, el 9 es del
@@ -222,7 +251,10 @@ heard wrong, one bar of the pair has it, or it is about something else.
 Their turn is read sentence by sentence, so the sums that follow do not hide it. A
 number told as one of the chart's own («el 9 es del martes») is held to the chart
 though the talk has left it (`bars.of_the_chart`), unless other bars were imagined or
-that bar was given another amount since.
+that bar was given another amount since. In their next turn, and only in that one, when
+the tutor asked what that bar reaches (`bars.asks_again`), «esa barra» is the one they
+misread, and what comes after their number does not silence it. Not when they had misread
+two.
 
 When the tutor asks what a bar would come to with some more or less («si el
 Salón A leyera 2 libros más, ¿cuántos leería en total?»), one of the numbers is
@@ -230,6 +262,27 @@ only on the board, so no exercise is registered. Code works the sum out from
 the bar (`bars.asked_computation`) and the answer joins the conversation as the
 same `check_answer` pair, as their own arithmetic does. A question that may ask
 for more than that bar is left to the model.
+
+So does the right total of several bars said alone («¿cuánto suman las cinco barras
+naranjas, de lunes a viernes?», «son treinta y dos»), by the bars the question names
+(`bars.sought`). «De lunes a jueves» takes both ends and all between, and so does
+«entre» when it covers the whole chart or the question says how many bars there are.
+«Entre el lunes y el jueves» has more readings (with the ends, without them, the ends
+alone): a number that is one of those totals is told with the numbers it adds up, as a
+right sum that may not answer, and the model knows which it meant. A number that is no
+such total is left to the model, and so is a question that asks how much they rose, or
+about some of the bars without saying which. One that names two sides («¿por cuánto ganó
+el Equipo A al Equipo B?») compares them and is worth no total, whatever its verb. When
+no group is named, every word has to be known: «¿cuántas juntó el ganador el jueves?» is
+of one of them. «Sumando los dos grupos» and "if you add both groups" are known, and add
+them all.
+
+And so does the right difference between two bars («¿cuántas latas más juntó el Equipo A
+que el Equipo B el jueves?», «siete latas más»), when the question says «más», «menos» or
+«la diferencia» and it is plain which two they are. What they say has to agree with it:
+«el Equipo B juntó 7 más» is left to the model, and so is a question that says that the
+lower bar has more. Around a total or a difference they may say what they may around the
+number of one bar (`bars.comes_to`): «32 jaja», «32. ¿y el otro equipo?».
 
 An answer that code found right has to be told right. Outside a session over
 the exam, which has its own rule, a reply that does not say so
@@ -293,7 +346,12 @@ numbers that do;
 a result of the student's that code found wrong (`claims.slips`), as the first step of «sumé
 7+9+12+14 y me salió 34, y 34 entre 2 es 17», is not told to be right in that turn nor while
 that work is at hand, by its number, as their sum or with a yes alone, and its note names the
-step and never what it comes to. «Menos 6» told after their 6 is another number;
+step and never what it comes to. «Menos 6» told after their 6 is another number. Nor is
+plain praise said in front of its correction ([praise.py](src/aule_agent/praise.py)): «Muy
+bien, Sara: 32 menos 9 es 23, no 21» is said as «Sara, 32 menos 9 es 23, no 21», with no
+other request, when code, the platform or the reply itself tells that the number they just
+gave is wrong. Praise of something of its own stays («muy bien pensado lo de restar
+primero»), and praise with no correction after it is asked again like that yes alone;
 a goodbye, the day summed
 up or the session said to be over needs the clock to have said the end is near.
 The checks stay on after the tutor's own line said while a tool works ("Let me

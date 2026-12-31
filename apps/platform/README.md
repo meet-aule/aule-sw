@@ -718,7 +718,10 @@ grade and form ([`engine/first/exam.rs`](src/engine/first/exam.rs)).
   over. The tutor is told each question, what was answered, the key and the
   usual mistake behind it. The agent gets them too, with their drawings
   and whether each was answered (`exam_review.questions`), and follows in code which one is at hand, which is
-  the one it keeps on the board, and whether it was answered right. No exercise
+  the one it keeps on the board, and whether it was answered right. In
+  `exam_review.rest` it has the numbers of the other questions, for a student who
+  asks for one: those `solved` in the exam, those missed that a session went over
+  `before`, and those left for `later`. No exercise
   there is one to find the level: the student is always told whether they are
   right. The words written for it are looked up by the item's id when the
   session starts, and sent as `written` with the question while the item's

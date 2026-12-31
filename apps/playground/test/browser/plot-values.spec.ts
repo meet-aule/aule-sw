@@ -144,6 +144,8 @@ test.describe("by touch", () => {
     expect(await state(page)).toEqual({ values: [0, 0, 0] });
     await page.touchscreen.tap(third.x, third.y);
     await page.getByRole("button", { name: "Listo" }).tap();
+    // The columns take the touch itself; a button takes the click the browser makes of it, which can come after.
+    await expect.poll(async () => (await sent(page)).length, "answers after «Listo»").toBeGreaterThan(0);
     expect((await sent(page)).map((answer) => answer.state)).toEqual([{ values: [6, 0, 0] }]);
   });
 });

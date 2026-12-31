@@ -590,6 +590,9 @@ async fn a_question_of_the_exam_is_gone_over_with_the_tutor(pool: PgPool) {
                 "right": "8",
                 "answered": true,
             }],
+            "rest": {
+                "solved": (1..=20).filter(|n| *n != 2).collect::<Vec<usize>>(), "before": [], "later": [],
+            },
         })
     );
     for part in
@@ -631,7 +634,7 @@ async fn what_was_not_known_is_gone_over_too_and_the_next_session_goes_on(pool: 
         let numbers = told
             .lines()
             .filter_map(|line| line.strip_prefix("Question ")?.split_once(':')?.0.parse::<usize>().ok());
-        (numbers.collect::<Vec<_>>(), told.clone())
+        (numbers.collect::<Vec<_>>(), told.clone(), opening["exam_review"]["rest"].clone())
     };
     // Every session ends with the student having spoken so many times.
     let after = async |turns: i32| {
@@ -649,8 +652,9 @@ async fn what_was_not_known_is_gone_over_too_and_the_next_session_goes_on(pool: 
 
     let (status, session) = open(&app, &ana, &child, asked(6)).await;
     assert_eq!(status, StatusCode::CREATED, "{session}");
-    let (questions, notes) = told(&session).await;
+    let (questions, notes, rest) = told(&session).await;
     assert_eq!(questions, [6, 2, 17], "{notes}");
+    assert_eq!((&rest["before"], &rest["later"]), (&json!([]), &json!([10])));
     assert!(notes.contains("They said they did not know it."), "{notes}");
     // Left as it began, all of it is still to do; two questions in, the third.
     assert_eq!(after(1).await, 6);
@@ -658,7 +662,10 @@ async fn what_was_not_known_is_gone_over_too_and_the_next_session_goes_on(pool: 
 
     let (status, session) = open(&app, &ana, &child, asked(17)).await;
     assert_eq!(status, StatusCode::CREATED, "{session}");
-    assert_eq!(told(&session).await.0, [17, 10]);
+    let (questions, _, rest) = told(&session).await;
+    assert_eq!(questions, [17, 10]);
+    assert_eq!((&rest["before"], &rest["later"]), (&json!([6, 2]), &json!([])));
+    assert_eq!(rest["solved"].as_array().unwrap().len(), 16);
     // With nothing left, it starts over.
     assert_eq!(after(16).await, 6);
 }
