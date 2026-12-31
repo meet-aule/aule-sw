@@ -330,7 +330,12 @@ numbers that do;
 a result of the student's that code found wrong (`claims.slips`), as the first step of «sumé
 7+9+12+14 y me salió 34, y 34 entre 2 es 17», is not told to be right in that turn nor while
 that work is at hand, by its number, as their sum or with a yes alone, and its note names the
-step and never what it comes to. «Menos 6» told after their 6 is another number;
+step and never what it comes to. «Menos 6» told after their 6 is another number. Nor is
+plain praise said in front of its correction ([praise.py](src/aule_agent/praise.py)): «Muy
+bien, Sara: 32 menos 9 es 23, no 21» is said as «Sara, 32 menos 9 es 23, no 21», with no
+other request, when code, the platform or the reply itself tells that the number they just
+gave is wrong. Praise of something of its own stays («muy bien pensado lo de restar
+primero»), and praise with no correction after it is asked again like that yes alone;
 a goodbye, the day summed
 up or the session said to be over needs the clock to have said the end is near.
 The checks stay on after the tutor's own line said while a tool works ("Let me

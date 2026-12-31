@@ -415,6 +415,8 @@ class _Turn:
     to_tell: str | None = None
     # Or that it is not right yet: once a turn too, and never after a right one.
     not_yet_told: bool = False
+    # The result in it that the platform found wrong, as those that code works out.
+    judged_wrong: claims.Slip | None = None
     # Whether a reply to it was asked again (``Tutor._backed``): once a turn.
     asked_again: bool = False
     # Whether its words say goodbye or ask to end the session, or say yes to
@@ -4235,6 +4237,14 @@ class Tutor(Agent):
                 tutors += [question.text, f"exam question {question.number}"]
         return theirs[::-1], tutors[::-1]
 
+    def _words_answered(self, chat_ctx: llm.ChatContext) -> str:
+        """The student's words that a reply asked with ``chat_ctx`` answers, "" when it
+        answers a page of exercises as a model copied it."""
+        for item in reversed(chat_ctx.items):
+            if item.type == "message" and item.role == "user":
+                return "" if item.id in self._homework else item.text_content or ""
+        return ""
+
     def _slips_at_hand(
         self, turn: _Turn, chat_ctx: llm.ChatContext, words: str = ""
     ) -> tuple[claims.Slip, ...]:
@@ -4269,6 +4279,9 @@ class Tutor(Agent):
         except Exception as error:
             logger.warning("slips not read", extra={"error": type(error).__name__})
             return ()
+        judged = turn.judged_wrong
+        if judged is not None and all(one.expression != judged.expression for one in found):
+            found = (*found, judged)
         exercise = self._checker.exercise if self._checker is not None else None
         probing = exercise is not None and exercise.probe
         # A question that finds the level says nothing of right or wrong, and a
@@ -4425,6 +4438,9 @@ class Tutor(Agent):
             if turn.review is not None and exercise is not None:
                 told = turn.review.told(told)
         elif getattr(checker, "wrong", False) is True:
+            if exercise is not None:
+                with contextlib.suppress(Exception):
+                    turn.judged_wrong = claims.slip_of(said, exercise.expression, self._language)
             await self._found_not_yet(turn, "checker")
         return told
 
@@ -6150,6 +6166,7 @@ class Tutor(Agent):
                 cleared=turn.cleared,
                 slips=self._slips_at_hand(turn, chat_ctx),
                 misread=turn.misread,
+                words=self._words_answered(chat_ctx),
             )
         try:
             while True:
