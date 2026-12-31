@@ -160,7 +160,7 @@ async def test_a_problem_of_their_own_is_verified_with_its_steps_as_before():
 
     turn_ctx, _ = await spoken(tutor, Session(), "8 y 8 y 8, 24 fichas. es 3 x 8")
 
-    assert turn_ctx.items[-1].output.startswith("Checked in code, exactly.")
+    assert turn_ctx.items[-1].output.startswith("Verified in code, exactly.")
 
 
 @pytest.mark.parametrize(

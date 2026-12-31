@@ -323,8 +323,7 @@ async def test_the_model_reads_which_step_was_wrong_after_the_platforms_verdict(
     turn_ctx, _ = await spoken(tutor, Session(), "17, porque 7+9+12+14 es 34")
 
     output = calls_in(turn_ctx)[-1].output
-    wrong = "Checked in code, exactly. Wrong: 7 + 9 + 12 + 14 = 34."
-    assert output.startswith(f"{verdict} {wrong}")
+    assert output.startswith(f"{verdict} Verified in code, exactly. Wrong: 7 + 9 + 12 + 14 = 34.")
     assert "42" not in output
 
     # Code does not take which of its numbers is the answer: the model asks.

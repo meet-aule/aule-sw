@@ -96,7 +96,7 @@ async def checked(turn, *lines, **more):
 async def test_a_right_sum_of_other_bars_is_told_as_just_that(line, turn, stray):
     told, marks = await checked(turn, line)
 
-    assert told.startswith("Checked in code, exactly. Right: ")
+    assert told.startswith("Verified in code, exactly. Right: ")
     assert BESIDE in told and stray in told and RIGHT_NOW not in told
     assert "never that the answer is right" in told and marks == 0
 

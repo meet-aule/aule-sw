@@ -1832,7 +1832,7 @@ async def test_a_right_sum_of_another_problem_is_told_as_that_and_not_marked(
     turn_ctx, _ = await spoken(tutor, Session(), said)
 
     [output] = calls_in(turn_ctx)[1:]
-    assert output.output.startswith("Checked in code, exactly. Right: 9 + 3 = 12.")
+    assert output.output.startswith("Verified in code, exactly. Right: 9 + 3 = 12.")
     assert output.output.endswith(
         f"It has no number of exam question {question.number}: it is of another problem, not its "
         "answer."
