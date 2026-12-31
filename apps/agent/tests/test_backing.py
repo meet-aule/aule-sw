@@ -764,9 +764,8 @@ def test_a_bar_given_a_value_it_does_not_have_is_asked_again_with_the_bars_true_
         # What the reply, the tutor or the student supposed first.
         ("Imagina que leen 3 libros más. Ahora el Salón A llega a 7.", READING),
         ("Exacto, el Salón A llega a 7.", replace(READING, before="¿Y si el Salón A lee más?")),
-        # No screen to read, or the student shows a chart of their own.
-        (MISREAD, replace(READING, screen=False)),
-        (MISREAD, replace(READING, showing=None, drawn=None)),
+        # The student shows a chart of their own.
+        (MISREAD, replace(READING, screen=False, photo=True)),
     ],
 )
 def test_a_bar_given_its_value_or_supposed_another_is_said_as_written(said, state):
@@ -790,6 +789,14 @@ def test_what_is_supposed_after_a_wrong_value_does_not_excuse_it():
             "Siete.",
             "Sí, la barra naranja llega a siete. ¿Y la azul?",
             "Mira otra vez el número sobre la barra naranja. ¿Cuál es?",
+        ),
+        (
+            # Said with no camera on: it is the board they look at.
+            "es",
+            "¿Hasta qué número llega la barra naranja?",
+            "Mira, llega a siete.",
+            "Exacto, el Salón A leyó 7 libros. ¿Y el Salón B?",
+            "Casi. ¿Qué número está escrito sobre la barra naranja?",
         ),
         (
             "en",

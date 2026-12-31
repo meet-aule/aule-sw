@@ -89,6 +89,9 @@ class State:
     # with its values. None when nothing was drawn.
     drawn: Mapping[str, object] | None = None
     screen: bool = False
+    # Whether a picture of the student's own work went to the model with the
+    # turn: «mira» alone sends none, and the board is all there is to read.
+    photo: bool = False
     # Whether the tutor may say goodbye now: the clock said the end is near.
     # Otherwise only the student closes the session, with a goodbye of their
     # own or through the model's end_session, and fixed lines say goodbye.
@@ -902,7 +905,7 @@ def _has_a_scale(drawn: Mapping[str, object] | None) -> bool:
 def _bars_have_it(sentences: tuple[str, ...], state: State) -> bool:
     """Whether each number a sentence gives to a bar is one the bar up has, or
     is of other bars, supposed or told just before."""
-    if not state.screen or not bars.of(state.drawn):
+    if state.photo or not bars.of(state.drawn):
         return True
     return all(
         reading.right

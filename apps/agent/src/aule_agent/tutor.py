@@ -4750,6 +4750,7 @@ class Tutor(Agent):
                     and not shown
                     and (turn.wanted is not None or not shows_something(chat_ctx))
                 ),
+                photo=shown or frame is not None,
                 closing=self._closing(chat_ctx),
                 tools=frozenset({"show"} if draws else ()),
                 language=self._language,
