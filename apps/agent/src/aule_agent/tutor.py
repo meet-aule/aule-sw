@@ -3279,8 +3279,7 @@ class Tutor(Agent):
                     said = reading.said
                     started = time.monotonic()
                     told = await self._told(self._checker, said, turn)
-                    if told != UNCHECKED:
-                        told = f"{told} {self._slips_told(turn, words, exercise)}".strip()
+                    told += self._slips_told(turn, words, exercise, told)
                     turn.check = replace(check, told=told, by=("code",))
                     # Kinds and time only: never the words, nor what the checker said.
                     logger.info(
@@ -3352,12 +3351,10 @@ class Tutor(Agent):
                     if brought:
                         told = await self._result_told(exercise, verified.facts, check, turn, told)
                 elif exercise is not None and not answers_a_line:
-                    # No answer to it, and maybe a right sum of other numbers
-                    # or a wrong step of it: told so, and the exercise stays
-                    # the platform's to judge.
+                    # No answer to it, and maybe a right sum of other numbers:
+                    # told so, and the exercise stays the platform's to judge.
                     said = words[: answers.MAX_SAID_CHARS]
                     told = self._beside_the_exercise(turn, words, exercise)
-                    told = told or self._slips_told(turn, words, exercise)
                     if not told:
                         return []
                 else:
@@ -3912,12 +3909,20 @@ class Tutor(Agent):
             for one in found
         )
 
-    def _slips_told(self, turn: _Turn, words: str, exercise: OpenExercise) -> str:
-        """What the model reads, with an exercise open, of a step of theirs that
-        came out wrong, beside the platform's verdict when there is one: told
-        only that the answer is not right, it approved the wrong sum that led
-        to it. "" when there is none, and for a question that finds the level."""
-        if exercise.probe or turn.right_told or turn.board_reply or self._engine is not None:
+    def _slips_told(self, turn: _Turn, words: str, exercise: OpenExercise, verdict: str) -> str:
+        """What the model reads after the platform's ``verdict`` on their
+        answer, of a step of theirs that came out wrong: told only that the
+        answer is not right, it approved the wrong sum that led to it. "" with
+        no verdict, which is the platform's to give first, when there is no such
+        step and for a question that finds the level."""
+        if (
+            verdict == UNCHECKED
+            or not words
+            or exercise.probe
+            or turn.right_told
+            or turn.board_reply
+            or self._engine is not None
+        ):
             return ""
         whole = answers.value(exercise.expression)
         wrong = [
@@ -3926,7 +3931,7 @@ class Tutor(Agent):
             # The exercise's own result is the platform's to judge.
             if one.sure and one.now and answers.value(one.expression) != whole
         ]
-        return claims.told(wrong) if wrong else ""
+        return f" {claims.told(wrong)}" if wrong else ""
 
     async def _checked_by_the_model(self, checker: Checker, said: str) -> str:
         """The model's own check_answer: one call to the checker per turn and
@@ -3952,6 +3957,8 @@ class Tutor(Agent):
             if exercise is None and turn.verified.facts:
                 return self._facts_told(turn)
             told = await self._told(checker, said, turn)
+            if exercise is not None and not turn.after_a_stop:
+                told += self._slips_told(turn, turn.words, exercise, told)
             if told == UNCHECKED and exercise is None and not turn.after_a_stop:
                 with contextlib.suppress(Exception):
                     verified = claims.check(said, *self._work_at_hand(), self._language)

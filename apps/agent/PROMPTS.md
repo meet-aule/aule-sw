@@ -184,9 +184,9 @@ student states of their own arithmetic is verified in code the same way
 ([claims.py](src/aule_agent/claims.py)) and joins the conversation as the same
 `check_answer` pair: which of their results are right and which are wrong,
 never a result they did not give, and never one they put right in the same
-turn ("son 54, no, 56"). With the exercise open, a wrong step of theirs joins
-the same way, beside the platform's verdict when there is one: the verdict is of
-the answer alone. A check that could not be made says so, and
+turn ("son 54, no, 56"). With the exercise open, the platform's verdict is of the
+answer alone, and a wrong step of theirs is told after it, in the same output.
+A check that could not be made says so, and
 that it is no verdict. No sentence of the policy was added for either.
 
 A number the student reads off a chart of bars on the board

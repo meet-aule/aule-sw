@@ -6,7 +6,7 @@ import pytest
 from test_backing import Model, words
 from test_checks import asked, calls_in, spoken
 from test_own_arithmetic import tutor_with
-from test_tutor import ALLOW, ScriptedChecker, ScriptedGates, Session
+from test_tutor import ALLOW, ScriptedChecker, ScriptedGates, Session, tool
 
 from aule_agent import claims
 from aule_agent.backing import Again, State, resolve
@@ -280,21 +280,24 @@ def test_one_heard_wrong_perhaps_is_asked_for_and_not_called_wrong():
     assert "nor that it is wrong" in again.note
 
 
-# Regression: with the exercise open nothing told the model which step of theirs
-# was wrong, and at most that 17 is not the answer.
-@pytest.mark.parametrize(
-    ("said", "judged"),
-    [(THEIRS, ""), ("17, porque 7+9+12+14 es 34", "Incorrect. Give one hint. ")],
-)
-async def test_the_model_reads_which_step_was_wrong(said, judged):
-    checker = ScriptedChecker(judged="Incorrect. Give one hint.", exercise=HALF_OF_IT)
+# Regression: with the exercise open the model was told that 17 is not the answer,
+# and nothing of the step that was wrong.
+async def test_the_model_reads_which_step_was_wrong_after_the_platforms_verdict():
+    verdict = "Incorrect. Give one hint."
+    checker = ScriptedChecker(judged=verdict, exercise=HALF_OF_IT)
     tutor = await tutor_with(PROBLEM, checker=checker)
 
-    turn_ctx, _ = await spoken(tutor, Session(), said)
+    turn_ctx, _ = await spoken(tutor, Session(), "17, porque 7+9+12+14 es 34")
 
     output = calls_in(turn_ctx)[-1].output
-    assert output.startswith(f"{judged}Verified in code, exactly. Wrong: 7 + 9 + 12 + 14 = 34.")
+    assert output.startswith(f"{verdict} Verified in code, exactly. Wrong: 7 + 9 + 12 + 14 = 34.")
     assert "42" not in output
+
+    # Code does not take which of its numbers is the answer: the model asks.
+    tutor = await tutor_with(PROBLEM, checker=checker)
+    turn_ctx, _ = await spoken(tutor, Session(), THEIRS)
+    assert calls_in(turn_ctx) == []
+    assert await tool(tutor, "check_answer")({"said": "17"}) == output
 
 
 # Regression: the tutor approved the sum, in that turn and in the next.
