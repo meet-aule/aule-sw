@@ -122,8 +122,15 @@ async def test_a_table_of_the_same_numbers_does_not_take_the_charts_place(langua
         (
             "en",
             "Seven.",
-            "Very good! Here is the table: how many caps did the Sun group collect on Thursday?",
+            "Very good! Here is the table. How many caps did the Sun group collect on Thursday?",
             "Four.",
+        ),
+        # In one sentence, which does not read as a question of a bar in English (``bars``).
+        (
+            "en",
+            "Seven.",
+            "Very good! Here is the table: how many caps did the Sun group collect on Thursday?",
+            None,
         ),
     ],
 )
@@ -144,6 +151,8 @@ async def test_a_refused_table_costs_no_turn(language, read, reply, then, sent_f
     assert model.steps == [] and len(model.asked) == (2 if sent_first else 3)
     assert page.up == up and page.drawn == []
 
+    if then is None:
+        return
     context = tutor.chat_ctx.copy()
     context.add_message(role="user", content=read)
     context.add_message(role="assistant", content=reply)
