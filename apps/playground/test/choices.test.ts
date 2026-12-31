@@ -925,11 +925,12 @@ test("a narrow column tightens the tiles and lists long answers one under anothe
 
 test("the tiles are the conversation's and the exam's: the board's answers and the widgets' buttons keep their look (D82, D86)", () => {
   // Every rule that draws with a tile's values, or with the page's four colours, starts at the
-  // conversation's list or is an exam's answer; the colours' other use is a family's notebooks.
+  // conversation's list or is an exam's answer; the colours' other uses are a family's notebooks
+  // and a chart's bars (D93).
   const elsewhere = rulesIn(plain)
     .filter(({ body }) => /var\(--(?:tile|tone)-[a-z-]+\)/.test(body))
     .flatMap(({ selectors }) => selectors)
-    .filter((selector) => !selector.startsWith("#transcript ") && !selector.includes(".exam-option") && !selector.includes("studentRow"));
+    .filter((selector) => !selector.startsWith("#transcript ") && !selector.includes(".exam-option") && !selector.includes("studentRow") && !/^\[data-tone="[1-4]"\]$/.test(selector));
   assert.deepEqual(elsewhere, []);
   // What the board's own rules say is as it was (D44), and nothing of the tiles reaches them.
   for (const selector of [".board-question .choices-options", ".board-question .choice-option"]) {
