@@ -73,8 +73,8 @@ html[data-screen="session-end"] .screen[data-screen="session-end"]:not([hidden])
 }
 .ended-face.ready { display: grid; }
 
-/* The painting is decorative. Fetch it only on a happy ending, and keep all
-   text on the paper even at large type sizes or if the image cannot load. */
+/* Only a happy ending loads the painting. The edge stays fixed as the scenery
+   moves. Keep the words on the sky even at large type sizes or if the image fails. */
 .screen .farewell[data-done] {
   width: min(100%, 1100px);
   min-height: clamp(410px, 41vw, 480px);
@@ -83,6 +83,7 @@ html[data-screen="session-end"] .screen[data-screen="session-end"]:not([hidden])
   justify-items: center;
   gap: 20px;
   padding: clamp(24px, 4vw, 52px) 0;
+  background: #c5dde2;
   text-align: center;
 }
 .farewell-painting {
@@ -90,13 +91,10 @@ html[data-screen="session-end"] .screen[data-screen="session-end"]:not([hidden])
   z-index: -1;
   top: 0;
   right: 0;
-  width: 60%;
+  width: 54%;
   height: 100%;
   image-rendering: pixelated;
-  background: url("goya-gallina-ciega.webp") center bottom / cover no-repeat, linear-gradient(#8dd3eb, #ffdfba 58%, #968552);
-  --wash: linear-gradient(to right, transparent, #0003 7%, #000e 19%, black 26%);
-  -webkit-mask-image: var(--wash);
-  mask-image: var(--wash);
+  background: #cbbaa5 url("goya-gallina-ciega.webp") center bottom / cover no-repeat;
 }
 .farewell[data-done] :local(.farewellArt) {
   width: 222px;
@@ -134,7 +132,6 @@ html[data-screen="session-end"] .screen[data-screen="session-end"]:not([hidden])
   .farewell-painting {
     width: 100%;
     height: var(--scene);
-    --wash: linear-gradient(to bottom, black 58%, #000d 72%, transparent 100%);
   }
   .farewell[data-done] :local(.farewellArt) { width: 192px; }
   .farewell[data-done] .ink-body { padding: 0; }
@@ -166,7 +163,7 @@ html[data-screen="session-end"] .screen[data-screen="session-end"]:not([hidden])
 }
 @media (forced-colors: active), (prefers-contrast: more), print {
   .farewell-painting, .farewell[data-done] :local(.farewellArt) svg { display: none; }
-  .screen .farewell[data-done] { grid-template-columns: minmax(0, 1fr); width: min(100%, 40rem); padding: 24px; }
+  .screen .farewell[data-done] { grid-template-columns: minmax(0, 1fr); width: min(100%, 40rem); padding: 24px; background: var(--surface); }
   .farewell .ink-foot .primary { border: 2px solid ButtonText; }
 }
 

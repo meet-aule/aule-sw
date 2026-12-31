@@ -3,6 +3,9 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { capture, waitForMotion } from "./captures.ts";
 import { session } from "./live-session.ts";
 
+// How long a new student screen ignores presses (screens.ts, D20), plus a small margin.
+const SETTLE_MS = 350;
+
 test.describe.configure({ timeout: 90_000 });
 
 async function finish(page: Page) {
@@ -11,7 +14,7 @@ async function finish(page: Page) {
   await page.locator("#end-yes").click();
   await expect(page.locator("#ended-home")).toBeVisible();
   // D20 ignores presses for 300 ms even when reduced motion skips the entrance.
-  await Promise.all([waitForMotion(page), page.waitForTimeout(350)]);
+  await Promise.all([waitForMotion(page), page.waitForTimeout(SETTLE_MS)]);
 }
 
 test("a completed session brings in the painting, the chosen mascot and one way home", async ({ page, browserName }, info) => {
@@ -50,6 +53,12 @@ test("a completed session brings in the painting, the chosen mascot and one way 
   await expect(home).toHaveCSS("background-color", "rgb(154, 91, 46)");
   const picture = card.locator(".farewell-painting");
   await expect(picture).toHaveCSS("background-image", /goya-gallina-ciega\.webp/);
+  // The animated layer keeps the clean edge and the sky from #940.
+  await expect(picture).toHaveCSS("image-rendering", "pixelated");
+  await expect(picture).toHaveCSS("mask-image", "none");
+  await expect(picture).not.toHaveCSS("background-image", /gradient/);
+  await expect(card).toHaveCSS("background-color", "rgb(197, 221, 226)");
+  await expect(card.locator("svg:has(#farewell-sprig)")).toHaveCSS("animation-name", "none");
   expect(await motion(picture)).toEqual([]);
   await page.evaluate(() => document.fonts.ready);
   for (const [width, height] of [
