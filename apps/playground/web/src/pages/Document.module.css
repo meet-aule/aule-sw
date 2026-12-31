@@ -4,6 +4,7 @@
 .message {
   color: var(--danger);
   font: 400 14px/1.4 var(--serif);
+  scroll-margin-block: 16px;
 }
 
 .message[data-tone="info"] {

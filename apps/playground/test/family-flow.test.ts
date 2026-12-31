@@ -2,7 +2,7 @@
 // responses: no mailbox, real family or tutoring session is involved.
 import assert from "node:assert/strict";
 import { testWindow } from "./support/dom.ts";
-import { functionSource, pageScript } from "./support/page-code.ts";
+import { functionSource, functionsSource, numberConstant, pageScript } from "./support/page-code.ts";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { DATED, OWN_SUBJECT, codeDigits, defaultSubject, kindKey, sessionZero, startOf } from "../web/src/steps.ts";
@@ -31,23 +31,25 @@ const SIGN_IN = ["signin.ts", "signin-page.ts", "screens/Entry/google.ts", "scre
 const signIns = Object.fromEntries(await Promise.all(SIGN_IN.map(async (name) => [name, await read(name)] as const)));
 const lines = await read("screens/Entry/lines.ts");
 
-test("a student's first session skips SE00 and starts led by Aule; later ones ask what for", async () => {
+// What a start runs, from the tap to A05.
+const STARTS = ["sayWait", "begin", "hasStudied", "readSessions", "latestOf", "toLobby", "study"];
+
+test("a student's first session skips SE00 and starts led by Aule; later ones ask what for", { timeout: 10_000 }, async () => {
   const home = await read("home.ts");
   type Session = { seconds: number };
   const run = async (id: string, { latest, kept = ["matematica"], sheet = null, resumable = null, seen = new Map(), firstMeeting, plan }: {
-    latest: Session[] | Error; kept?: string[] | null; sheet?: { id: string } | null;
+    latest: Session[] | Error | "never"; kept?: string[] | null; sheet?: { id: string } | null;
     resumable?: string | null; seen?: Map<string, Session[]>; firstMeeting?: string; plan?: Plan;
   }) => {
     const went: string[] = [], asked: [string, string][] = [];
-    const page: { study(id: string): Promise<void>; state(): { kind: string; request: unknown } } = runInNewContext(
-      `let chosen = null, kind, request = null, detailsOf = "", offeredSheet = null, usingSheet = false;
+    const page: { study(id: string): Promise<void>; hasStudied(id: string): boolean; state(): { kind: string; request: unknown } } = runInNewContext(
+      `let chosen = null, kind, request = null, detailsOf = "", offeredSheet = null, usingSheet = false, limit, past;
       const resumable = ${JSON.stringify(resumable)};
       const asked = (objective) => ({ student_id: chosen.id, language: chosen.language ?? "es", ...(objective ? { objective } : {}) });
-      ${functionSource(home, "latestOf")}
-      ${functionSource(home, "study")}
-      ({ study, state: () => ({ kind, request }) })`,
+      ${functionsSource(home, STARTS)}
+      ({ study, hasStudied, state: () => ({ kind, request }) })`,
       {
-        OWN_SUBJECT, sessionZero, startOf, sessionsOf: seen,
+        OWN_SUBJECT, sessionZero, startOf, sessionsOf: seen, reading: new Map(), began: new Set(), START_WAIT_MS: 0, setTimeout: () => 0, say() {}, t: () => "", document: { getElementById: () => null },
         current: () => "home", studyChoice: 0,
         getAccount: () => ({ plan, students: [{ id: "k1", language: "es", freeDiagnosis: firstMeeting === "not_started", ...(firstMeeting ? { firstMeeting } : {}) }] }),
         takePractice: () => sheet,
@@ -56,12 +58,13 @@ test("a student's first session skips SE00 and starts led by Aule; later ones as
         call: async (path: string, body: { student_id: string }) => {
           asked.push([path, body.student_id]);
           if (latest instanceof Error) throw latest;
+          if (latest === "never") return new Promise(() => {});
           return { sessions: latest };
         },
       },
     );
     await page.study(id);
-    return { went, asked, ...page.state() };
+    return { went, asked, returning: page.hasStudied(id), ...page.state() };
   };
 
   // A student with no session yet: straight to A05, asking for nothing.
@@ -80,21 +83,104 @@ test("a student's first session skips SE00 and starts led by Aule; later ones as
   // Nothing to ask, or a session to carry on: A05 as before.
   assert.deepEqual((await run("k1", { latest: [], kept: null })).went, ["a05"]);
   assert.deepEqual((await run("k1", { latest: [{ seconds: 600 }], resumable: "k1" })).went, ["a05"]);
-  // A first meeting cut short is taken up at once: no SE00, no objective, no sheet, nothing to read first.
+  // A first meeting cut short is taken up at once: no SE00, no objective, no sheet, nothing to wait for.
   for (const sheet of [null, { id: "sheet" }]) {
-    const cut = await run("k1", { latest: [{ seconds: 600 }], sheet, firstMeeting: "in_progress" });
-    assert.deepEqual([cut.went, cut.kind, cut.asked], [["a05"], "", []]);
+    const cut = await run("k1", { latest: "never", sheet, firstMeeting: "in_progress" });
+    assert.deepEqual([cut.went, cut.kind], [["a05"], ""]);
     assert.deepEqual(JSON.parse(JSON.stringify(cut.request)), { student_id: "k1", language: "es" });
   }
   // One not started, while the plan allows only the free diagnosis, is what starts: nothing is asked that would be ignored.
   const plan = { plan: "diagnosis", free_diagnosis: true, card_trial_days: 7 };
   const free = await run("k1", { latest: [{ seconds: 30 }], sheet: { id: "sheet" }, firstMeeting: "not_started", plan });
-  assert.deepEqual([free.went, free.kind, free.asked], [["a05"], "", []]);
+  assert.deepEqual([free.went, free.kind], [["a05"], ""]);
   assert.deepEqual((await run("k1", { latest: [{ seconds: 600 }], firstMeeting: "not_started" })).went, ["a04"], "on any other plan SE00 asks, as ever");
   // Once it is over, SE00 asks again.
   for (const firstMeeting of ["finished", "declined"]) {
     assert.deepEqual((await run("k1", { latest: [{ seconds: 600 }], firstMeeting })).went, ["a04"], firstMeeting);
   }
+
+  // A05 asks for a face only who is known to be new (D77), on the ways that skip SE00 too.
+  const had = [{ seconds: 600 }];
+  assert.equal(first.returning, false);
+  assert.equal((await run("k1", { latest: [], kept: null })).returning, false);
+  assert.equal((await run("k1", { latest: had, kept: null })).returning, true, "a family that keeps no subjects");
+  assert.equal(free.returning, true, "a session before the free diagnosis");
+  assert.equal((await run("k1", { latest: had, kept: null, seen: new Map([["k1", []]]) })).returning, true, "one on another device since the home read none");
+  assert.equal((await run("k1", { latest: new Error("offline"), kept: null, seen: new Map([["k1", []]]) })).returning, true, "a read that failed says nothing");
+  // The list holds only sessions that ended.
+  const open = await run("k1", { latest: "never", resumable: "k1" });
+  assert.deepEqual([open.went, open.returning], [["a05"], true], "one still open");
+  assert.equal((await run("k1", { latest: [], firstMeeting: "in_progress" })).returning, true, "a first meeting cut short");
+});
+
+test("a tap before the home has read the student's sessions waits for them, but not for ever, and asks once", { timeout: 10_000 }, async () => {
+  const home = await read("home.ts");
+  type Sessions = { seconds: number }[];
+  const open = () => {
+    const answers: PromiseWithResolvers<{ sessions: Sessions }>[] = [], went: string[] = [], said: string[] = [], waits: { run(value: null): void; ms: number }[] = [];
+    const student = { id: "synthetic", language: "es" };
+    const state = { screen: "home", studyChoice: 0 };
+    const reading = new Map<string, Promise<Sessions | null>>(), sessionsOf = new Map<string, Sessions>();
+    const page: Record<"startStudy" | "study" | "readSessions", (id: string) => Promise<unknown>> & { hasStudied(id: string): boolean } = runInNewContext(
+      `let chosen = null, kind, request, offeredSheet, usingSheet, resumable = null, limit, past;
+      ${functionsSource(home, ["startStudy", ...STARTS])}
+      ({ startStudy, study, readSessions, hasStudied })`, {
+        OWN_SUBJECT, sessionZero, startOf, reading, sessionsOf, began: new Set(), START_WAIT_MS: numberConstant(home, "START_WAIT_MS"),
+        recovery: new Promise(() => {}), homeVisit: 1, canStart: () => true, needsQuestions: () => false,
+        say: (text: string) => said.push(text), t: (key: string) => key, document: { getElementById: () => null },
+        setTimeout: (run: (value: null) => void, ms: number) => waits.push({ run, ms }),
+        getAccount: () => ({ students: [student] }), current: () => state.screen, studyChoice: 0,
+        takePractice: () => null, subjectsKept: () => null, asked: () => ({ student_id: student.id }),
+        go: (to: string) => went.push(state.screen = to),
+        call: () => {
+          const answer = Promise.withResolvers<{ sessions: Sessions }>();
+          answers.push(answer);
+          return answer.promise;
+        },
+      },
+    );
+    return { page, answers, went, said, waits, state, reading, sessionsOf };
+  };
+  const settle = () => new Promise((done) => setImmediate(done));
+
+  for (const [sessions, returning] of [[[{ seconds: 600 }], true], [[], false]] as const) {
+    const { page, answers, went } = open();
+    void page.readSessions("synthetic");
+    const start = page.study("synthetic");
+    await settle();
+    assert.deepEqual(went, [], "A05 does not guess");
+    answers[0].resolve({ sessions: [...sessions] });
+    await start;
+    assert.deepEqual([went, page.hasStudied("synthetic"), answers.length], [["a05"], returning, 1]);
+  }
+
+  // Neither that answer nor whether a session is open: one limit for both, said meanwhile, and nobody is asked
+  // again for the face they had.
+  const slow = open();
+  const start = slow.page.startStudy("synthetic");
+  await settle();
+  assert.deepEqual([slow.went, slow.answers.length, slow.waits.map(({ ms }) => ms)], [[], 1, [5000]]);
+  slow.waits[0].run(null);
+  await start;
+  assert.deepEqual([slow.went, slow.page.hasStudied("synthetic"), slow.waits.length], [["a05"], true, 1]);
+  assert.deepEqual([...new Set(slow.said)], ["opening.wait"], "the line stays until the next screen clears it");
+
+  // The family went elsewhere meanwhile: the start does not bring them back.
+  const left = open();
+  const late = left.page.study("synthetic");
+  await settle();
+  left.state.screen = "summaries";
+  left.answers[0].resolve({ sessions: [] });
+  await late;
+  assert.deepEqual(left.went, []);
+
+  // Signed out meanwhile: the answer is nobody's here.
+  const out = open();
+  const read1 = out.page.readSessions("synthetic");
+  out.reading.clear();
+  out.answers[0].resolve({ sessions: [{ seconds: 600 }] });
+  await read1;
+  assert.equal(out.sessionsOf.size, 0);
 });
 
 // Regression: #671. A late first-session check could pull the family out of another screen
@@ -107,7 +193,8 @@ test("only the latest study choice can navigate from the screen that made it", a
     const went: string[] = [];
     let screen = "home", calls = 0;
     const study: (id: string) => Promise<void> = runInNewContext(
-      "let chosen, kind, request, offeredSheet, usingSheet, resumable;\n" + functionSource(home, "study") + "\nstudy", {
+      "let chosen, kind, request, offeredSheet, usingSheet, resumable, limit, past;\n" + functionsSource(home, ["sayWait", "begin", "study"]) + "\nstudy", {
+        START_WAIT_MS: 0, setTimeout: () => 0, say() {}, t: () => "", document: { getElementById: () => null },
         OWN_SUBJECT, sessionZero, getAccount: () => ({ students: [student] }), current: () => screen, studyChoice: 0,
         takePractice: () => null, subjectsKept: () => ["matematica"], asked: () => ({ student_id: student.id }),
         latestOf: () => ++calls === 1 ? delayed.promise : Promise.resolve([{ seconds: 600 }]),

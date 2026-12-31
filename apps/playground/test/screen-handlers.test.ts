@@ -221,7 +221,7 @@ type Family = { plan: { plan: string }; students: Kid[] };
  */
 function firstSessions({ students = [] as Kid[], reread = [] as Kid[] | Error, plan = { plan: "paid" }, moves = true } = {}) {
   const state = {
-    confirmed: false, studyChoice: 0, studied: [] as [string, boolean][], went: [] as [string, unknown][], reads: 0,
+    confirmed: false, studyChoice: 0, begin: (): number => ++state.studyChoice, studied: [] as [string, boolean][], went: [] as [string, unknown][], reads: 0,
     account: { plan, students } as Family,
     screen: "family-care",
     request: null,
@@ -307,7 +307,7 @@ test("a family that left the screen while the account was read is not moved", as
 
 function family() {
   interview.set(interview.initial);
-  const document = element("document");
+  const document = Object.assign(element("document"), { getElementById: () => null });
   const account = {
     signed_in: true,
     students: [{ id: "s1", name: "Demo", grade: "P5", note: "", interests: [], tone: "tranquilo" }],
@@ -326,7 +326,8 @@ function family() {
     audio: [] as string[],
     prepareQuestions: () => state.audio.push("prepare"),
     recovery: Promise.resolve(),
-    RECOVERY_WAIT_MS: 20,
+    START_WAIT_MS: 20,
+    latestOf: async () => null,
     setTimeout,
     said: [] as string[],
     say: (text: string) => state.said.push(text),
@@ -343,9 +344,9 @@ function family() {
   const startStudy = runInNewContext([
     withoutImports(onboarding),
     "const askedAbout = new Set(), homeVisit = 1, resumable = null;",
-    "let studyChoice = 0;",
+    "let studyChoice = 0, limit, past;",
     'const current = () => "home";',
-    functionsSource(home, ["startStudy", "needsQuestions", "askFamily"]),
+    functionsSource(home, ["sayWait", "begin", "startStudy", "needsQuestions", "askFamily"]),
     "startStudy",
   ].join("\n"), state);
   const show = (screen: string) => (shown[screen] ?? []).forEach((handler) => handler());
@@ -413,7 +414,7 @@ test("a tap on a student waits to know whether their session is still open, and 
   const page = family();
   page.state.getAccount().students[0].note = "Demo.";
   const answer = Promise.withResolvers<void>();
-  Object.assign(page.state, { recovery: answer.promise, RECOVERY_WAIT_MS: 60_000, setTimeout: () => 0 });
+  Object.assign(page.state, { recovery: answer.promise, START_WAIT_MS: 60_000, setTimeout: () => 0 });
   const starting = page.startStudy("s1");
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(page.state.studied, []);
@@ -421,7 +422,7 @@ test("a tap on a student waits to know whether their session is still open, and 
   answer.resolve();
   await starting;
   assert.deepEqual(page.state.studied, ["s1"]);
-  assert.deepEqual(page.state.said, ["Un momento…", ""]);
+  assert.deepEqual(page.state.said, ["Un momento…"], "the next screen clears it");
   // With no answer the student goes on, and A05 looks for the open session itself.
   const late = family();
   late.state.getAccount().students[0].note = "Demo.";
@@ -437,6 +438,7 @@ test("a plan that ran out during the home refresh cannot start an interview", as
   await starting;
   assert.equal(page.needs.interview(), false);
   assert.deepEqual(page.state.studied, []);
+  assert.equal(page.state.said.at(-1), "", "nothing is waited for any more");
 });
 
 test("while only diagnoses are free, a start is the student's own: whose is done does not start, before the interview or after the refresh", async () => {
