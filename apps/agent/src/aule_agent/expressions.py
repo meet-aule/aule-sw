@@ -1,0 +1,537 @@
+"""Expressions with a letter, such as "4n + 2", and which one a turn gives.
+
+One reader for the key of a question, its options and what is said: typed
+("4n+2"), as the hearing writes it («cuatro ene más dos», "4 n plus 2") or with
+its terms the other way round ("2 + 4n"). Two are the same when they have the
+same terms and factors, in any order (``form``). One that only comes to the
+same, such as "2(2n + 1)", is told by its ``worth`` and is neither right nor
+wrong here: the question may be about how it is written.
+
+Pure: no IO, and nothing here logs.
+"""
+
+import re
+from collections.abc import Collection, Sequence, Set
+from dataclasses import dataclass, replace
+from fractions import Fraction
+from functools import lru_cache
+from itertools import pairwise
+
+from . import answers
+from .closing import plain
+
+# How it is made, whatever its order: ("letter", "n"), ("number", 4), or
+# ("sum", ...) and ("product", ...) of others.
+Form = tuple[object, ...]
+# A sign and the factors it goes with.
+Term = tuple[int, tuple[Form, ...]]
+Worth = tuple[Fraction, ...]
+
+# --- the text, with its signs as signs ---------------------------------------------
+
+# How the letters are said. Only one that the question uses is read.
+_NAMES = {
+    **{"ene": "n", "enes": "n", "equis": "x", "ex": "x", "ye": "y", "zeta": "z"},
+    **{"ka": "k", "eme": "m", "pe": "p", "be": "b", "ce": "c", "pi": "π"},
+}
+# Of a text that ``plain`` has read: «²» and «º» are no letters.
+_WORD = re.compile(r"[a-zπ]+")
+_SIGNS = tuple(
+    (re.compile(pattern), sign)
+    for pattern, sign in (
+        # Soles, the time and a function's name have no letter that is a number.
+        (r"\bs/\.? ?(?=\d)|(?<=\d) ?[ap]\. ?m\b\.?|\b[fghp] ?\( ?[a-z] ?\) ?(?==)", " "),
+        # «Más o menos 4n» takes nothing away, and «¿por qué?» multiplies nothing.
+        (r"\bmas o menos\b|\bni mas ni menos\b", " , "),
+        (r"\bpor que\b", " why "),
+        (r"\bpor (?=(?:lo|eso|favor|fin|ejemplo)\b)", " "),
+        (r"\bi griega\b", " y "),
+        (r"\b(?:dividid[oa] (?:entre|por|para)|divided by|sobre|over|entre)\b|÷", " / "),
+        (r"\b(?:multiplicad[oa] por|multiplied by|veces|por|times)\b|[×*·]", " × "),
+        (r"\b(?:mas|plus)\b", " + "),
+        (r"\b(?:menos|minus)\b", " − "),
+        (r"\b(?:elevad[oa] )?al cuadrado\b|\b(?:cuadrad[oa]|squared)\b", " ² "),
+        (r"\b(?:elevad[oa] )?al cubo\b|\bcubed\b", " ³ "),
+        (r"\b(?:es |is )?(?:mayor o igual (?:que|a)|greater than or equal to)\b|>=", " ≥ "),
+        (r"\b(?:es |is )?(?:menor o igual (?:que|a)|less than or equal to)\b|<=", " ≤ "),
+        (r"\b(?:es |is )?(?:mayor que|greater than)\b", " > "),
+        (r"\b(?:es |is )?(?:menor que|less than)\b", " < "),
+        (r"\b(?:es |is )?(?:igual(?: a)?|equals?(?: to)?)\b", " = "),
+        # «3/4 de n»
+        (r"(?<=/\d) (?:de|of) (?=[a-z]\b)", " "),
+        (r"\babr[eo] (?:el )?parentesis\b", " ( "),
+        (r"\bcierr[ao] (?:el )?parentesis\b", " ) "),
+    )
+)
+_ONE = re.compile(
+    r"\b((?:mas|menos|por|entre|plus|minus|times) )(?:uno|one)\b"
+    r"|\b(?:uno|one)( (?:mas|menos|plus|minus)\b)"
+)
+_BRACKET = re.compile(r"\b(?:el )?parentesis\b|[().,;:?!]|$")
+_TOKEN = re.compile(r"\d+(?:[.,]\d+)?|[a-zπ]+|[^\sa-zπ\d]")
+# What stands for a number to find: «5 x □» is no "5x".
+_BLANKS = frozenset("□▢☐◻_")
+
+_ADDS = frozenset("+−")
+_TAKES_ANOTHER = _ADDS | frozenset("×/")
+_RELATIONS = frozenset("=<>≤≥")
+_POWERS = {"²": 2, "³": 3}
+# What a letter has beside it, and no word: after it, and before it.
+_AFTER = _TAKES_ANOTHER | _RELATIONS | frozenset("^²³)")
+_BEFORE = _TAKES_ANOTHER | _RELATIONS | {"("}
+# Letters that are words too: numbers only beside a sign, or stuck to a number.
+_WORDS_TOO = frozenset("ay")
+
+
+@dataclass(frozen=True)
+class _Token:
+    text: str
+    start: int
+    end: int
+
+
+def with_letters(text: str, letters: Set[str]) -> str:
+    """A ``plain`` text with the names of its letters as letters: «4 ene» is
+    "4 n"."""
+
+    def letter(word: re.Match[str]) -> str:
+        named = _NAMES.get(word.group(), "")
+        return named if named in letters else word.group()
+
+    return _WORD.sub(letter, text) if letters else text
+
+
+def _prepared(text: str, letters: Set[str], language: str) -> str:
+    # «Más uno» is one, which alone may be a pronoun.
+    line = _ONE.sub(lambda one: f"{one[1] or ''}1{one[2] or ''}", plain(text))
+    line = with_letters(answers.in_digits(line, language)[0], letters)
+    for pattern, sign in _SIGNS:
+        line = pattern.sub(sign, line)
+    if "parentesis" not in line:
+        return line
+    # «4 por paréntesis n más 2»: it closes where it is said again, or at a mark.
+    written, at, still = "", 0, False
+    for found in _BRACKET.finditer(line):
+        mark = found.group()
+        written += line[at : found.start()]
+        at = found.end()
+        if mark.endswith("parentesis"):
+            written += " ) " if still else " ( "
+            still = not still
+        else:
+            written += f" ) {mark}" if still and mark != ")" else mark
+            still = False
+    return written
+
+
+def _tokens(text: str, letters: Set[str]) -> list[_Token]:
+    """Its numbers, signs and letters. Whatever else it has is a token too,
+    which no expression goes through."""
+    tokens: list[_Token] = []
+    for found in _TOKEN.finditer(text):
+        word, start = found.group(), found.start()
+        stuck = start > 0 and text[start - 1].isdecimal()
+        if len(word) > 1 and letters.issuperset(word) and (stuck or len({*word}) == len(word)):
+            tokens += (_Token(one, start + at, start + at + 1) for at, one in enumerate(word))
+        else:
+            tokens.append(_Token(word, start, found.end()))
+    return [replace(token, text=_meant(tokens, at, letters)) for at, token in enumerate(tokens)]
+
+
+def _meant(tokens: Sequence[_Token], at: int, letters: Set[str]) -> str:
+    """What a token is, by those beside it: an "x" may be a sign, «y» and «a»
+    are words, and a dash may only part two of them."""
+    token = tokens[at]
+    word = token.text
+    if word != "x" and word not in _WORDS_TOO and word not in "-–—":
+        return word
+    before = tokens[at - 1] if at else None
+    after = tokens[at + 1] if at + 1 < len(tokens) else None
+    last, following = before.text if before else "", after.text if after else ""
+    ends = last[:1].isdecimal() or last in letters or last in _POWERS or last == ")"
+    begins = following[:1].isdecimal() or following in letters or following == "("
+    apart_before = before is None or before.end < token.start
+    apart_after = after is None or after.start > token.end
+    if word == "x":
+        digits = last[:1].isdecimal() and following[:1].isdecimal()
+        times = digits or (ends and begins and apart_before and apart_after)
+        times = times or following in _BLANKS or last in _BLANKS
+        return "×" if times or "x" not in letters else word
+    if word in _WORDS_TOO:
+        beside = following in _AFTER or (last in _BEFORE and not begins)
+        stuck = (ends and not apart_before) or (begins and not apart_after)
+        return word if word not in letters or beside or stuck else "?"
+    # «La B - 4n + 2» takes nothing away.
+    return "−" if ends or last in _BEFORE or not apart_after else "?"
+
+
+# --- reading one ------------------------------------------------------------------
+
+# What a letter is given, to tell whether two come to the same.
+_POINTS = 2
+_MAX_DEPTH = 5
+_MAX_POWER = 6
+_MAX_DIGITS = 9
+
+
+def _given_to(letter: str) -> Worth:
+    code = ord(letter)
+    return Fraction(code * 3 + 1, 7), Fraction(code * code + 2, 11)
+
+
+@dataclass(frozen=True)
+class Expression:
+    """One as read: how it is made, what it comes to (nothing for an equation,
+    whose two ``sides`` do) and where it is in the text."""
+
+    form: Form
+    worth: Worth = ()
+    letters: frozenset[str] = frozenset()
+    sides: tuple["Expression", ...] = ()
+    start: int = 0
+    end: int = 0
+    # More of it was said, in words that are not read: «canicas más 4n».
+    cut: bool = False
+
+    @property
+    def bare(self) -> bool:
+        """Whether it is only a number, a letter or what a letter is worth, as
+        in «probé con n = 3»."""
+        if self.sides:
+            return self.form[0] == "=" and all(side.bare for side in self.sides)
+        return not self.letters or self.form[0] == "letter"
+
+    def part_of(self, other: "Expression") -> bool:
+        """Whether it is a step of the other: a side of it, some of its terms
+        or a factor."""
+        if other.sides:
+            return any(self.form == side.form or self.part_of(side) for side in other.sides)
+        if other.form[0] == "product":
+            return self.form in other.form
+        mine = set(self.form[1:]) if self.form[0] == "sum" else {_as_term(self.form)}
+        return other.form[0] == "sum" and mine < set(other.form[1:])
+
+    def comes_to(self, other: "Expression") -> bool:
+        return bool(self.worth) and self.worth == other.worth
+
+
+def _as_term(form: Form) -> Term:
+    if form[0] == "product":
+        _, sign, *factors = form
+        return sign, tuple(factors)
+    return 1, (form,)
+
+
+def _made_of(terms: Sequence[Term]) -> Form:
+    """The one way to write a sum, whatever the order of its terms."""
+    flat: list[Term] = []
+    for sign, factors in terms:
+        inner = factors[0] if len(factors) == 1 else ()
+        flat += inner[1:] if sign > 0 and inner[:1] == ("sum",) else ((sign, factors),)
+    if len(flat) > 1:
+        return ("sum", *sorted(flat, key=repr))
+    sign, factors = flat[0]
+    return factors[0] if sign > 0 and len(factors) == 1 else ("product", sign, *factors)
+
+
+@dataclass(frozen=True)
+class _Piece:
+    """What was read from a token up to ``end``, the one after it."""
+
+    terms: tuple[Term, ...]
+    worth: Worth
+    end: int
+
+
+class _Reader:
+    """The longest expression from a token on."""
+
+    def __init__(self, tokens: Sequence[_Token], letters: Set[str]) -> None:
+        self._tokens = [token.text for token in tokens]
+        # «Sección A (12)» multiplies nothing, and "4 (n + 2)" does.
+        self._aside = {
+            at
+            for at, (one, other) in enumerate(pairwise(tokens), 1)
+            if other.text == "(" and one.end < other.start and one.text in letters
+        }
+        self._letters = letters
+
+    def at(self, at: int) -> str:
+        return self._tokens[at] if 0 <= at < len(self._tokens) else ""
+
+    def sum(self, at: int, depth: int = 0) -> _Piece | None:
+        terms: list[Term] = []
+        worth: Worth = (Fraction(0),) * _POINTS
+        sign, end = (-1, at + 1) if self.at(at) == "−" else (1, at)
+        while (read := self._product(end, depth)) is not None:
+            ((own, factors),) = read.terms
+            terms.append((sign * own, factors))
+            worth = tuple(a + sign * b for a, b in zip(worth, read.worth, strict=True))
+            at = read.end
+            if self.at(at) not in _ADDS:
+                break
+            sign, end = 1 if self.at(at) == "+" else -1, at + 1
+        return _Piece(tuple(terms), worth, at) if terms else None
+
+    def _product(self, at: int, depth: int) -> _Piece | None:
+        first = self._factor(at, depth)
+        if first is None:
+            return None
+        ((sign, factors),), worth, at = first.terms, first.worth, first.end
+        while True:
+            written = self.at(at)
+            beside = (written == "(" and at not in self._aside) or written in self._letters
+            if not beside and written not in ("×", "/"):
+                break
+            read = self._factor(at if beside else at + 1, depth)
+            if read is None or (written == "/" and 0 in read.worth):
+                break
+            ((own, more),), others = read.terms, read.worth
+            if written == "/":
+                more, others = tuple(map(_under, more)), tuple(1 / other for other in others)
+            sign, factors, at = sign * own, factors + more, read.end
+            worth = tuple(a * b for a, b in zip(worth, others, strict=True))
+        kept = [factor for factor in factors if factor != ("number", Fraction(1))]
+        in_order = tuple(sorted(kept, key=repr)) or factors[:1]
+        return _Piece(((sign, in_order),), worth, at)
+
+    def _factor(self, at: int, depth: int) -> _Piece | None:
+        token = self.at(at)
+        if token[:1].isdecimal() and len(token) <= _MAX_DIGITS:
+            number = Fraction(token.replace(",", "."))
+            read = _Piece(((1, (("number", number),)),), (number,) * _POINTS, at + 1)
+        elif token in self._letters:
+            read = _Piece(((1, (("letter", token),)),), _given_to(token), at + 1)
+        elif token == "(" and depth < _MAX_DEPTH:
+            inside = self.sum(at + 1, depth + 1)
+            if inside is None or self.at(inside.end) != ")":
+                return None
+            term = _as_term(_made_of(inside.terms))
+            read = _Piece((term,), inside.worth, inside.end + 1)
+        else:
+            return None
+        power, end = _POWERS.get(self.at(read.end), 0), read.end + 1
+        if self.at(read.end) == "^" and self.at(end).isdecimal() and len(self.at(end)) == 1:
+            power, end = int(self.at(end)), end + 1
+        if not 1 < power <= _MAX_POWER:
+            return read
+        raised: Form = ("power", _made_of(read.terms), power)
+        return _Piece(((1, (raised,)),), tuple(one**power for one in read.worth), end)
+
+
+def _under(factor: Form) -> Form:
+    """A factor that divides: n/2 is half of n."""
+    if factor[0] == "number" and isinstance(factor[1], Fraction):
+        return "number", 1 / factor[1]
+    return "under", factor
+
+
+@dataclass(frozen=True)
+class Said:
+    """A text with its signs as signs, and the expressions it has, in order."""
+
+    text: str
+    found: tuple[Expression, ...]
+
+
+def read(text: str, letters: Set[str], language: str) -> Said:
+    """Every expression of a text with those ``letters``, plain numbers too."""
+    line = _prepared(text, letters, language)
+    tokens = _tokens(line, letters)
+    reader = _Reader(tokens, letters)
+    found: list[Expression] = []
+
+    def one(at: int) -> tuple[Expression, int] | None:
+        piece = reader.sum(at)
+        if piece is None:
+            return None
+        used = {reader.at(i) for i in range(at, piece.end)} & set(letters)
+        form = _made_of(piece.terms)
+        begin, end = tokens[at].start, tokens[piece.end - 1].end
+        return Expression(form, piece.worth, frozenset(used), start=begin, end=end), piece.end
+
+    at = 0
+    while at < len(tokens):
+        first = one(at)
+        if first is None:
+            at += 1
+            continue
+        expression, end = first
+        sign = reader.at(end)
+        if sign in _RELATIONS and (second := one(end + 1)) is not None:
+            other, end = second
+            expression = _related(expression, sign, other)
+        # «4 n 2» lost its sign, and «canicas más 4n» has more before it.
+        following = reader.at(end)
+        dropped = following[:1].isdecimal() and reader.at(end - 1) in letters
+        chained = bool(expression.sides) and following in _RELATIONS
+        cut = {reader.at(at - 1), following} & _TAKES_ANOTHER or dropped or chained
+        found.append(replace(expression, cut=bool(cut)))
+        at = end
+    return Said(line, tuple(found))
+
+
+def _related(one: Expression, sign: str, other: Expression) -> Expression:
+    """An equation, whichever side is said first, or an inequality."""
+    if sign in ">≥":
+        form: Form = ("<" if sign == ">" else "≤", other.form, one.form)
+    else:
+        forms = one.form, other.form
+        form = (sign, *(sorted(forms, key=repr) if sign == "=" else forms))
+    letters = one.letters | other.letters
+    return Expression(form, (), letters, (one, other), one.start, other.end)
+
+
+# --- the key of a question ----------------------------------------------------------
+
+_UNITS = frozenset("mglshct")
+# Two letters that are no product of them, as "ab" is.
+_NO_PAIR = frozenset("cm mm dm hm km kg mg gr ml cl dl hr am pm la ya al by my".split())
+# Names of letters that are no other word, or that a number tells from it.
+_NAMED = re.compile(r"\b(?:enes?|equis|zeta)\b|(?<=\d )(?:ye|ka|eme|pe|be|ce)\b")
+# «e», «o» and «u» join words, and "i" is one.
+_NEVER = frozenset("eiou")
+
+
+@lru_cache(maxsize=256)
+def key(text: str, asked: str = "") -> Expression | None:
+    """The expression that a key or an option is, or None when it is something
+    else: a number, a name, a measure («5 m») or what a letter is worth ("x = 5").
+    ``asked``, the question, tells a letter from a unit: «hay m bolsas»."""
+    line = _NAMED.sub(lambda name: _NAMES[name.group()], plain(text))
+    letters = {
+        letter
+        for word in _WORD.findall(line)
+        if len(word) == 1
+        or (
+            len(word) == 2
+            and word not in _NO_PAIR
+            and re.search(rf"\d{word}\b|\b{word} ?[+^²]", line)
+        )
+        for letter in {*word} - _NEVER
+    }
+    if not letters:
+        return None
+    found = [
+        one for whole in read(line, letters, "es").found for one in _sides(whole) if not one.bare
+    ]
+    if len(found) != 1 or found[0].cut or _is_measure(found[0], plain(asked)):
+        return None
+    return found[0]
+
+
+def _sides(one: Expression) -> tuple[Expression, ...]:
+    """One in words such as «T = 4n + 2», which says no more than its side."""
+    named = [side for side in one.sides if side.form[0] == "letter"]
+    if one.form[0] == "=" and named and not all(side.bare for side in one.sides):
+        return tuple(replace(side, cut=one.cut) for side in one.sides if side not in named)
+    return (one,)
+
+
+def _is_measure(one: Expression, asked: str) -> bool:
+    """Whether its letters are units: "4m + 2" is none, with a number alone."""
+    terms = one.form[1:] if one.form[0] == "sum" else (_as_term(one.form),)
+    return (
+        not one.sides
+        and one.letters <= _UNITS
+        and all(len({factor[0] == "number" for factor in factors}) == 2 for _, factors in terms)
+        and not any(
+            # «Hay m bolsas», and not «¿cuántos m mide?».
+            re.search(rf"(?<!\d )(?<!cuantos )\b{letter} (?:=|[a-z]{{3,}}s\b)", asked)
+            for letter in one.letters
+        )
+    )
+
+
+# --- which one a turn gives --------------------------------------------------------
+
+
+def forms(said: Said) -> frozenset[Form]:
+    """How every one in it is made, and each side of an equation."""
+    return frozenset(one.form for whole in said.found for one in (whole, *whole.sides))
+
+
+def comes_to(said: Said, whole: Expression) -> bool:
+    """Whether it has one that comes to the same, however it is written."""
+    return any(one.comes_to(whole) for read in said.found for one in (read, *read.sides))
+
+
+_MARK = re.compile(r"[.,;:?!¿¡()…\n]")
+# What turns a clause: the no before it is of another one. "Es" does it too, but
+# not that of the no itself: «no es la B, es…», and not «no sé si es…».
+_TURNS = re.compile(r"\b(?:sino|entonces|pero|but|so|then|asi que|o ?sea|mejor)\b")
+_IT_IS = re.compile(r"^(?!.*\b(?:si|que|if|that|whether)\b).*\w.*\b(?:es|son|is)\b")
+# Before one that is not theirs to give: denied, asked about or left behind.
+_NOT_THIS = re.compile(
+    r"\b(?:no|ni|nunca|tampoco|not|nor|never|(?:is|do|does|was)n['’ ]?t|"
+    r"cuant[oa]s?|cual(?:es)?|como|what|how|why|which|dime si|"
+    r"antes|primero|al principio|habia|before|first|used to|had|"
+    r"me equivoque (?:con|en|al|por)|(?:error|mistake)(?: \w+)?(?: \w+)? (?:fue|era|was|is))\b"
+    r"|^\W*(?:y )?que (?:es|significa)\b"
+)
+# And after one: «el 6n fue error mío», «6n no era».
+_WAS_WRONG = re.compile(
+    r"\b(?:error|mal|equivo\w+|incorrect\w*|falso|wrong|mistake|"
+    r"no (?:lo |la )?(?:es|era|fue|sale|salio|da|puede|va|cuadra|se)|"
+    r"(?:is|was|does)(?: no|n['’ ]?)t)\b"
+)
+_ERROR_IS_NEXT = re.compile(r"\b(?:error|mistake)(?: \w+)? (?:fue|era|was|is)(?: \w+)?\s*$")
+_FILLS = r"(?: (?:el|la|lo|los|de|del|the|a|ya|creo que|seria|es|is|it|that|= ?))*\s*$"
+_ENDS_ON = re.compile(
+    r"\b(?:entonces|asi que|o ?sea|pero|mejor|mas bien|al final|ahora|digo|perdon|no|"
+    r"so|then|but|actually|i mean|now|sorry)\b[\s.,;:¿¡]*" + _FILLS
+)
+_SO_IT_IS = re.compile(
+    r"\b(?:es|son|era|seria|sale|salio|da|dio|queda|quedaria|respuesta|total|is|gives|answer)\b"
+    + _FILLS
+)
+_OR = re.compile(r"\b(?:o|or)\b(?! ?sea\b)" + _FILLS)
+_REASON = re.compile(r"\b(?:porque|ya que|pues|because|since)\b")
+
+
+def given(said: Said, whole: Expression, not_theirs: Collection[Form] = ()) -> Expression | None:
+    """The expression that a turn gives as the answer: the only one it has, or
+    the one it ends on («primero 4n, o sea 4n + 2»). Not one it denies, asks
+    about or calls a mistake, nor one of ``not_theirs``, which the question
+    gives. None when it has two and nothing tells which is theirs. ``whole`` is
+    the key or an option: an equation is read as one only beside another."""
+    found = [
+        replace(one, start=read.start, end=read.end)
+        for read in said.found
+        for one in ((read,) if whole.sides else read.sides or (read,))
+    ]
+    text = said.text
+    answer: Expression | None = None
+    sure, end = True, 0
+    for at, one in enumerate(found):
+        if one.bare or one.form in not_theirs:
+            continue
+        before = text[found[at - 1].end if at else 0 : one.start]
+        following = next((other for other in found[at + 1 :] if other.start >= one.end), None)
+        after = text[one.end : following.start if following else len(text)]
+        if _is_out(before, after, followed=following is not None):
+            continue
+        between, was, end = text[end : one.start], answer, one.end
+        if was is None or (was.form == one.form and not was.cut):
+            answer = one
+            continue
+        reason = _REASON.search(between)
+        if reason is not None and not _ENDS_ON.search(between, reason.end()):
+            continue
+        either = _OR.search(between) is not None
+        ends = _ENDS_ON.search(between) or _SO_IT_IS.search(between) or was.part_of(one)
+        answer, sure = one, bool(ends) and not either
+    return answer if answer is not None and sure and not answer.cut else None
+
+
+def _is_out(before: str, after: str, *, followed: bool) -> bool:
+    """Whether the words beside one, in its clause, say that it is not it."""
+    clause = _MARK.split(before)[-1]
+    if denied := _NOT_THIS.search(clause):
+        rest = clause[denied.end() :]
+        if not (_TURNS.search(rest) or _IT_IS.search(rest)):
+            return True
+    rest = _MARK.split(after)[0]
+    if followed and rest == after and _ERROR_IS_NEXT.search(rest):
+        return False
+    return _WAS_WRONG.search(rest) is not None

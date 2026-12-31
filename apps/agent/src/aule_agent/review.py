@@ -40,7 +40,7 @@ from fractions import Fraction
 from itertools import pairwise
 from typing import Literal
 
-from . import answers, bars, claims, visuals
+from . import answers, bars, claims, expressions, visuals
 from . import written as texts
 from .asking import asks
 from .closing import SENTENCE, plain
@@ -82,6 +82,20 @@ class Question:
         """What there is to choose from, as far as it says: its options, its
         key and the bars of its chart."""
         return (*self.options, *self.keys, *(bar.label for bar in bars.of(self.show)))
+
+    @property
+    def expression(self) -> expressions.Expression | None:
+        """Its right answer, when it is one with a letter, "4n + 2"."""
+        return self.as_expression(self.right)
+
+    def as_expression(self, answer: str) -> expressions.Expression | None:
+        return expressions.key(answer, self.text)
+
+    def expressions_in(self, said: str, language: str) -> expressions.Said:
+        """Those of a text, with the letters of its key and its options."""
+        read = map(self.as_expression, (*self.keys, *self.options))
+        letters = frozenset[str]().union(*(one.letters for one in read if one is not None))
+        return expressions.read(said, letters, language)
 
 
 def questions_from(value: object) -> tuple[Question, ...]:
@@ -402,6 +416,15 @@ class Review:
             tokens = _untagged(tokens)
             said = " ".join(token for token in tokens if token not in _MARKS)
         read = texts.answer_to(said, tokens, mistake)
+        about = Question(0, "", teach.right, accepts=teach.accepts)
+        if given := _expression_given(words, about, language):
+            # Two of them may have the same numbers and letters: 4n + 2, 4(n + 2).
+            if given[0].form in {one.form for one in map(about.as_expression, rights) if one}:
+                read = "corrects"
+            elif given[0].form in expressions.forms(about.expressions_in(teach.says, language)):
+                read = "agrees"
+            elif read == "corrects":
+                read = "denies"
         return replace(now, tries=self.tries + 1, read=read)
 
     def follows(self, *, hurry: bool, stepping: bool = False) -> tuple["Review", str]:
@@ -532,6 +555,9 @@ class Review:
         ]
 
         def has(tokens: list[str], answer: str) -> bool:
+            if whole := question.as_expression(answer):
+                text = reply if tokens is said else question.text
+                return whole.form in expressions.forms(question.expressions_in(text, language))
             key = _tokens(answer, language)
             if numbers := _numbers(key):
                 return set(numbers) <= set(_numbers(tokens))
@@ -606,13 +632,16 @@ class Review:
         right answer, in a turn that code did not read."""
         if self.done or self.reached or self.news == "next":
             return self
+        # «La segunda»: only the tutor can tell that it is the expression it says.
+        chosen = self.tried and self.asked.expression is not None
         told = _confirmed(reply, self.asked, language) or (
-            self.named
+            (self.named or chosen)
             and (
                 _takes_it(reply, self.asked, language)
                 # Told to say only that, it may not say the answer again.
                 or (
-                    self._goes_on_in_code
+                    self.named
+                    and self._goes_on_in_code
                     and (
                         _only_praises(reply, language) or self._leaves_it_as_right(reply, language)
                     )
@@ -722,6 +751,7 @@ class Review:
         worked = answers.value(expression)
         return (
             worked is not None
+            and self.asked.expression is None
             and len(numbers) == 1
             and answers.value(numbers[0].replace(" ", "+")) == worked
         )
@@ -1052,6 +1082,8 @@ def _words(tokens: list[str]) -> set[str]:
 
 # --- whether a turn gives the right answer -----------------------------------------
 
+# However it is typed.
+_MINUS = frozenset("-−–")
 # What may be said with an answer, besides the words of the question and of the
 # answer itself. Any other word leaves the turn to the tutor.
 _WITH_AN_ANSWER = _ARTICLES | frozenset(
@@ -1233,12 +1265,33 @@ def says(words: str, question: Question, language: str) -> bool:
     return any(_says(words, key, question, language) for key in question.keys)
 
 
+def _expression_given(
+    words: str, question: Question, language: str
+) -> tuple[expressions.Expression, str] | None:
+    """The expression that the words give as the answer, and the text with no
+    more than it cut out. The question's own are not theirs to give, but for
+    its options."""
+    whole = question.expression
+    if whole is None:
+        return None
+    ways = map(question.as_expression, (*question.keys, *question.options))
+    of_it = {way.form for way in ways if way is not None}
+    asked = expressions.forms(question.expressions_in(question.text, language)) - of_it
+    said = question.expressions_in(words, language)
+    given = expressions.given(said, whole, asked)
+    return given and (given, f"{said.text[: given.start]} {said.text[given.end :]}")
+
+
 def _says(words: str, right: str, question: Question, language: str) -> bool:
     """Whether they give this answer: its numbers, in digits or in words, or
     the text of its option. False when that is not plain, which says nothing
     against them."""
+    if whole := question.as_expression(right):
+        # No turn has one by chance: what else it says is left alone.
+        given = _expression_given(words, replace(question, right=right), language)
+        return given is not None and given[0].form == whole.form
     key = _tokens(right, language)
-    if "-" in right or {"menos", "minus"}.intersection(key):
+    if not _MINUS.isdisjoint(right) or {"menos", "minus"}.intersection(key):
         # A sign, which the hearing writes in many ways or not at all.
         return False
     said = _answering(_lettered(words, question.names, language), _numbers(key), language)
@@ -1286,7 +1339,10 @@ def _says(words: str, right: str, question: Question, language: str) -> bool:
 
 
 def _works_on(words: str, question: Question, language: str) -> bool:
-    """Whether a turn has a number of the question besides its answer."""
+    """Whether a turn has a number of the question besides its answer, or its
+    answer could be to nothing else."""
+    if question.expression is not None:
+        return True
     its_own = _digits(question.text, language) - _digits(question.right, language)
     return not its_own.isdisjoint(_digits(words, language))
 
@@ -1306,7 +1362,10 @@ def _has_the_key(words: str, question: Question, language: str) -> bool:
     """Whether the key is anywhere in the words, as an answer or not."""
     said = _tokens(_lettered(words, question.names, language), language)
     for right in question.keys:
-        if numbers := _numbers(_tokens(right, language)):
+        if whole := question.as_expression(right):
+            if whole.form in expressions.forms(question.expressions_in(words, language)):
+                return True
+        elif numbers := _numbers(_tokens(right, language)):
             if set(numbers) <= set(_numbers(said + _answering(words, numbers, language))):
                 return True
         elif (name := _name_of(right, question.names, language)) and _within(name, said):
@@ -1314,6 +1373,11 @@ def _has_the_key(words: str, question: Question, language: str) -> bool:
     return False
 
 
+_BY_ITS_PLACE = re.compile(
+    r"\b(?:la|el|opcion|letra|alternativa|the|option|letter) "
+    r"(?:[a-e]|primer[ao]?|segund[ao]|tercer[ao]?|cuart[ao]|ultim[ao]|first|second|third|fourth"
+    r"|last)\b"
+)
 _AMOUNT = re.compile(r"\b(?:docena|decena|centena|mitad|medi[oa]|doble|triple)s?\b")
 
 
@@ -1322,6 +1386,11 @@ def _may_answer(words: str, question: Question, language: str) -> bool:
     it has an amount («dos docenas»), or numbers that make it up («veinte y
     cuatro»), and for an answer in words, words of its own. Any other number
     answers something else, as a step of it."""
+    if question.expression is not None:
+        # Where an option is among them, only the tutor knows.
+        return _BY_ITS_PLACE.search(_bare(words)) is not None or _means_the_key(
+            words, question, language
+        )
     said = _tokens(_lettered(words, question.names, language), language)
     key = _numbers(_tokens(question.right, language))
     if not key:
@@ -1338,6 +1407,8 @@ def _worth(number: str) -> Fraction | None:
 
 def _means_the_key(words: str, question: Question, language: str) -> bool:
     """Whether a number of the words is worth the key's: 2/4 for 1/2."""
+    if whole := question.expression:
+        return expressions.comes_to(question.expressions_in(words, language), whole)
     key = _numbers(_tokens(question.right, language))
     worth = _worth(key[0]) if len(key) == 1 else None
     said = _tokens(words, language) + _answering(words, key, language)
@@ -1346,7 +1417,13 @@ def _means_the_key(words: str, question: Question, language: str) -> bool:
 
 def _another_value(words: str, question: Question, language: str) -> str:
     """The number the words give as the answer, strictly read, when it is
-    neither right nor one that the question gives. "" for none."""
+    neither right nor one that the question gives. "" for none. An expression
+    that is a part of the key is a step."""
+    if whole := question.expression:
+        given = _expression_given(words, question, language)
+        other = given[0] if given is not None else whole
+        near = other.form == whole.form or other.comes_to(whole) or other.part_of(whole)
+        return "" if near or other.sides or whole.sides else words
     if not _numbers(_tokens(question.right, language)):
         return ""
     said = _numbers(_answering(words, _numbers(_tokens(question.right, language)), language))
@@ -1370,7 +1447,9 @@ def _asks_a_step(since: str, question: Question, language: str) -> bool | None:
     tokens = _tokens(asked[-1], language)
     if sum_of_it := answers.asked_computation(asked[-1], language):
         key = _numbers(_tokens(question.right, language))
-        return len(key) != 1 or answers.value(sum_of_it) != _worth(key[0])
+        if question.expression is not None or len(key) != 1:
+            return True
+        return answers.value(sum_of_it) != _worth(key[0])
     if _HOW_MANY.isdisjoint(tokens):
         return None
     own, numbers = _digits(question.text, language), _digits(asked[-1], language)
@@ -1400,8 +1479,17 @@ def _only_praises(reply: str, language: str) -> bool:
 def _confirmed(since: str, question: Question, language: str) -> bool:
     """Whether the tutor itself told the student that they had the right
     answer («¡Exacto! Son 24.»): it judged words that code did not read."""
+
+    def only_says_it(sentence: str) -> bool:
+        if not says(sentence, question, language):
+            return False
+        if (given := _expression_given(sentence, question, language)) is None:
+            return True
+        words = {word for word in _words(_tokens(given[1], language)) if len(word) > 1}
+        return _known(words, _WITH_AN_ANSWER, _words(_tokens(question.text, language)))
+
     return _PRAISE.search(_bare(since)) is not None and any(
-        "?" not in sentence and says(_PRAISE.sub(" ", plain(sentence)), question, language)
+        "?" not in sentence and only_says_it(_PRAISE.sub(" ", plain(sentence)))
         for sentence in re.split(r"(?<=[.!?])\s+", since)
     )
 
@@ -1446,6 +1534,12 @@ def _takes_it(reply: str, question: Question, language: str) -> bool:
     «¿y cuál es la moda?»."""
     if claims.refuses(reply) or not claims.takes(reply, question.right, language):
         return False
+    if question.expression is not None:
+        # It is no number of a step: said as right, it is the answer.
+        return any(
+            "?" not in sentence and says(sentence, question, language)
+            for sentence in SENTENCE.findall(reply)
+        )
     given, key = _tokens(question.text, language), _tokens(question.right, language)
     name, numbers = _name_of(question.right, question.names, language), set(_numbers(key))
     if set(name) <= _YES_OR_NO or not numbers.isdisjoint(given):
@@ -1606,6 +1700,7 @@ _SIGNS = str.maketrans(
     {"+": " mas ", "−": " menos ", "×": " por ", "*": " por ", "·": " por ", "÷": " entre "}
 )
 _TIMES = re.compile(r"(?<=\d) ?x ?(?=\d)", re.IGNORECASE)
+_EQUALS = re.compile(r"=|\b(?:es )?igual a\b", re.IGNORECASE)
 _SIGNS_SAID = {
     **dict.fromkeys(("mas", "plus"), "+"),
     **dict.fromkeys(("menos", "minus"), "-"),
@@ -1616,7 +1711,7 @@ _SIGNS_SAID = {
 
 def _signs_said(text: str) -> str:
     """What is typed as it is said: «10 por 3 es 30» for "10x3 = 30"."""
-    return _TIMES.sub(" por ", text).translate(_SIGNS).replace("=", " es ")
+    return _EQUALS.sub(" es ", _TIMES.sub(" por ", text).translate(_SIGNS))
 
 
 def _sums(text: str, language: str) -> set[tuple[str, str, str]]:

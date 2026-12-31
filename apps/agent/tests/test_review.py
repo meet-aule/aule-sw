@@ -69,6 +69,12 @@ SHAPE = Question(
 PRICE = Question(11, "¿Cuánto cuesta el cuaderno?", "S/ 12,50", ("S/ 12,50", "S/ 12,05"))
 HALF = Question(12, "Which one is bigger, 1/2 or 1/3?", "1/2", ("1/2", "1/3"))
 SHARED = Question(13, "Sam shares 24 stickers among 4 friends. How many does each get?", "6")
+MARBLES = Question(
+    14,
+    "Hay n bolsas con 4 canicas y 2 sueltas. ¿Qué expresión da el total?",
+    "4n + 2",
+    ("n + 4", "4n + 2", "6n", "4(n + 2)"),
+)
 MISSING = Question(
     8,
     "Rosa tiene 27 figuritas y quiere llegar a 45. ¿Cuántas le faltan?",
@@ -304,6 +310,70 @@ def test_what_is_not_plainly_the_right_answer_is_left_to_the_tutor(question, lan
     # And nothing is told of it: never that it was wrong.
     now = Review((question,)).heard(words, "", language)
     assert now.line == AT_HAND.format(question.number)
+
+
+# Regression: #954. An answer with a letter was never read: its numbers are in the
+# question, and its letter was no word of it.
+@pytest.mark.parametrize("options", [MARBLES.options, ()])
+def test_an_answer_with_a_letter_is_read_as_an_expression(options):
+    asked = replace(MARBLES, options=options)
+    for said in (
+        "la B, 4n + 2",
+        "es 4n + 2 y ya",
+        "4n + 2 jeje, probé con n = 3: 12 + 2 = 14",
+        "4 ene más 2",
+        "cuatro ene más dos",
+        "2 + 4n",
+        "4n + 2, el 6n fue error mío",
+    ):
+        assert says(said, asked, "es"), said
+    # Signs and brackets were dropped, and these counted.
+    for said in ("4n - 2", "4(n + 2)", "4n", "n + 4", "6n", "42", "4n + 2 o 6n", "la B"):
+        assert not says(said, asked, "es"), said
+    assert says("four n plus two", asked, "en") and says("B, 4 n plus 2", asked, "en")
+
+
+@pytest.mark.parametrize("right", ["4n − 1", "4n - 1", "4n – 1"])
+def test_a_sign_inside_an_expression_is_read(right):
+    rule = Question(3, "¿Qué regla da el término n?", right, ("4n + 1", right, "n − 4"))
+    for said in ("4n - 1", "4n−1", "cuatro ene menos uno", "es 4n menos 1"):
+        assert says(said, rule, "es"), said
+    for said in ("4n + 1", "4n 1", "n menos 4", "1 - 4n", "4n"):
+        assert not says(said, rule, "es"), said
+
+
+# Regression: #954. The other minus sign was no sign, and a plain 6 was right for −6.
+@pytest.mark.parametrize("right", ["-6", "−6", "–6"])
+def test_a_key_with_a_sign_is_no_plain_number(right):
+    assert not says("6", Question(3, "¿Qué temperatura hizo?", right), "es")
+
+
+# «La B» may be the second one the student saw or the tutor named: only the reply that
+# takes it closes the question. No turn of theirs named it in the others.
+@pytest.mark.parametrize(
+    ("said", "reply", "closes"),
+    [
+        ("la B", "¡Exacto, 4n + 2! Son 4 por cada bolsa.", True),
+        ("la segunda", "¡Sí, 4n + 2!", True),
+        ("4n + 2 o 6n", "¡Sí, 4n + 2! ¿Y con n = 3?", True),
+        ("4n + 2 o 6n", "¡Muy bien, cuatro ene más dos!", True),
+        ("la B", "¡Muy bien, la B! ¿Cómo la pensaste?", False),
+        ("4n + 2 o 6n", "Prueba las dos con n = 3: 4n + 2 y 6n.", False),
+        ("4n + 2 o 6n", "Casi: 4n + 2 no es.", False),
+        ("4n", "¡Muy bien! Te faltan las 2 sueltas.", False),
+        ("cuatro por cada una", "¡Exacto! Ahora compara 4n + 2 con 6n.", False),
+    ],
+)
+def test_a_reply_that_takes_the_expression_closes_it(said, reply, closes):
+    review = Review((MARBLES,)).heard(said, "¿Cómo la pensaste?", "es")
+    assert review.confirmed_by(reply, "es").reached is closes
+
+
+def test_a_sum_that_comes_to_its_number_is_no_answer_with_a_letter():
+    plain = Question(3, "Hay n bolsas con 4 canicas. ¿Cuántas hay?", "4n")
+    review = Review((plain,)).heard("2 más 2 son 4", "¿Cómo la pensaste?", "es")
+    assert not review.verified([claims.Fact("2 + 2", "4", True)], "", "es").reached
+    assert says("cuatro ene", plain, "es") and not says("4", plain, "es")
 
 
 # --- what moves the session on -----------------------------------------------------

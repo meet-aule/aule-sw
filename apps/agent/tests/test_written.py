@@ -19,6 +19,7 @@ from test_review import (
     BOXES,
     CAKE,
     GAP,
+    MARBLES,
     MISSING,
     NEXT,
     TRIED,
@@ -230,6 +231,98 @@ def test_nor_does_it_have_the_answer_of_the_one_like_it():
 def test_a_value_the_question_gives_is_not_given_away():
     same = Question(4, "Ana tiene 9 y Luis 5. ¿Quién tiene más, y cuántos?", "9", written=WORDS)
     assert not Review((same,)).gives_away("Ana tiene 9.", "es")
+
+
+# --- an answer with a letter ----------------------------------------------------------
+
+CASES = Written(
+    {"6n": "¿Las 2 sueltas están en cada bolsa?"},
+    "¿Cuántas canicas hay solo en las n bolsas?",
+    Alike(
+        "Hay n estuches con 5 lápices y 3 sueltos. ¿Qué expresión da el total?",
+        "5 ene más 3",
+        "¿Cuántos lápices hay solo en los n estuches?",
+        ("5n más 3", "5n + 3"),
+        shows("n estuches con 5 lápices y 3 sueltos."),
+    ),
+    Teach(
+        "Yo digo que n estuches con 5 lápices y 3 sueltos son 8n lápices.",
+        "¿Los 3 sueltos están en cada estuche?",
+        "Son 5n + 3: 5 por cada estuche y los 3 sueltos.",
+        "5n + 3",
+        show=shows("Aule lo intenta: ¿está bien?", "8n"),
+        show_truth=shows("5n + 3"),
+    ),
+)
+SACKS = replace(MARBLES, written=CASES)
+
+
+# Regression: #954. No right answer with a letter was read, turn after turn.
+@pytest.mark.parametrize(
+    "turns",
+    [
+        ("la B, 4n + 2", "la B, 5n + 3", "no, son 5n + 3"),
+        ("4n + 2 jeje, probé con n = 3: 12 + 2 = 14", "5n + 3", "está mal, es cinco ene más tres"),
+        ("cuatro ene más dos", "3 + 5n", "5n + 3"),
+    ],
+)
+def test_an_answer_with_a_letter_goes_through_every_step(turns):
+    alike, teach = CASES.alike, CASES.teach
+    review, heard = follow(Review((SACKS, CAKE)), *turns)
+    assert heard == [
+        f"{RIGHT[0]} {ANOTHER[0]} {alike.text}",
+        f"{RIGHT[1]} {TEACH_ME[1]} {teach.says}",
+        f"{THANKS[0]} {teach.truth} {GO_ON.format(5)}",
+    ]
+
+
+def test_another_expression_gets_its_hint_and_a_part_of_it_none():
+    for said, hint in (
+        ("6n", CASES.hints["6n"]),
+        ("la C, seis ene", CASES.hints["6n"]),
+        ("4(n + 2)", CASES.hint),
+        ("4n menos 2", CASES.hint),
+        ("4n + 2, no, 6n", CASES.hints["6n"]),
+        # A step of it, one that comes to the same, a check or its place in the list.
+        ("4n", ""),
+        ("2(2n + 1)", ""),
+        ("con n = 3 da 14", ""),
+        ("la B", ""),
+    ):
+        assert follow(Review((SACKS, CAKE)), said)[1] == [hint], said
+
+
+@pytest.mark.parametrize(
+    ("said", "read"),
+    [
+        ("No, son cinco ene más tres.", "corrects"),
+        # The same numbers and letter, in another one.
+        ("No, son 5(n + 3).", "denies"),
+        ("Sí, 8n.", "agrees"),
+        ("8 ene", "agrees"),
+    ],
+)
+def test_the_mistake_is_corrected_with_the_expression_and_no_other(said, read):
+    review, _ = follow(Review((SACKS, CAKE)), "4n + 2", "5n + 3")
+    assert review.heard(said, CASES.teach.says, "es").read == read
+
+
+@pytest.mark.parametrize(
+    ("said", "reply", "given"),
+    [
+        ("mmm", "Entonces es 4n + 2, ¿ves?", True),
+        ("mmm", "Piensa: cuatro ene más dos.", True),
+        ("6n", "Casi. ¿Es 4n + 2 o 6n?", True),
+        ("mmm", "Son 4 en cada bolsa, o sea 4n. ¿Y las sueltas?", False),
+        ("mmm", "¿Es n + 4, 4n + 2, 6n o 4(n + 2)?", False),
+        ("4n + 2 o 6n", "Prueba 4n + 2 con n = 3.", False),
+        # They may have chosen it: the tutor knows.
+        ("la B", "¡Exacto, 4n + 2!", False),
+    ],
+)
+def test_a_reply_that_has_the_expression_before_they_say_it(said, reply, given):
+    review = Review((SACKS,)).heard(said, PUT, "es")
+    assert review.gives_away(reply, "es") is given
 
 
 # --- one more like it, and the mistake -----------------------------------------------
@@ -784,6 +877,22 @@ async def test_an_answer_worked_out_aloud_goes_on_with_what_is_written(key):
     assert await hears(tutor, TRIED) == FIRST
     assert page.drawn == [ALIKE.show] and len(marked) == 1
     assert await hears(tutor, "15") == SECOND
+
+
+# Regression: #954. The third question of a review was never reached.
+@pytest.mark.parametrize("key", [None, "clarify"])
+async def test_an_answer_with_a_letter_goes_on_with_what_is_written(key):
+    page = Page()
+    tutor, _, marked = reviewing(SACKS, CAKE, board_exchange=page.exchange)
+    if key:
+        await after_a_line(tutor, key)
+
+    first = f"{RIGHT[0]} {ANOTHER[0]} {CASES.alike.text}"
+    assert await hears(tutor, "la B, 4n + 2") == first
+    assert page.drawn == [CASES.alike.show] and len(marked) == 1
+    # Chosen by its place, it is the tutor that takes it.
+    second = f"{RIGHT[1]} {TEACH_ME[1]} {CASES.teach.says}"
+    assert await hears(tutor, "la segunda", "¡Sí, 5n + 3! ¿Cómo la pensaste?") == second
 
 
 @pytest.mark.parametrize(
