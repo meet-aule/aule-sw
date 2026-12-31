@@ -251,6 +251,51 @@ p[tabindex="-1"]:focus {
   position: absolute;
 }
 
+/* ---- Before the first screen (components/Opening, FIGMA.md D96) ----------- */
+
+/* It fades in after a quarter of a second, so a page that opens at once does not flash it. */
+.opening {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-4);
+  min-height: 80vh;
+  padding: var(--space-6);
+  text-align: center;
+  animation: opening 200ms ease-out 250ms backwards;
+}
+
+.opening .small {
+  text-decoration: none;
+}
+
+/* What to do, once it has taken six seconds or has failed. */
+.opening-late {
+  visibility: hidden;
+  animation: opening-late 1ms 6s forwards;
+}
+
+.opening.failed .opening-late {
+  visibility: visible;
+  animation: none;
+}
+
+.opening.failed .opening-slow {
+  display: none;
+}
+
+@keyframes opening {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes opening-late {
+  to {
+    visibility: visible;
+  }
+}
+
 /* ---- Screens and their motion -------------------------------------------- */
 
 /* Paper screens come up from below as the Figma's phone prototype moves in

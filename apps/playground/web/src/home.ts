@@ -7,7 +7,7 @@
 import type { Account, Student } from "./account.ts";
 import type { Experiment, SessionFacts } from "./contracts/student.ts";
 import type { TeachingResource } from "./teaching-resources.ts";
-import { SUBJECTS, call, clearEditor, gradeName, editingStudent, openEditor, sessionClosed } from "./students.ts";
+import { SUBJECTS, call, clearEditor, gradeName, editingStudent, openEditor, say, sessionClosed } from "./students.ts";
 import { OWN_SUBJECT, canStart, objectiveFor, sessionZero, startOf } from "./steps.ts";
 import { back, current, getAccount, go, landing, need, onAccount, onHide, onShow, readdress, sessionNamed, setAccount } from "./screens.ts";
 import { languageOf } from "./first-steps.ts";
@@ -45,6 +45,8 @@ let hadAccount = false;
 // another from there has no purpose yet, so SE00 asks it then (purposeAsked).
 let resumable: string | null = null;
 let recovery: Promise<void>;
+// How long a tap on a student waits for that answer: past it A05 finds the open session by itself.
+const RECOVERY_WAIT_MS = 5000;
 // A family can decline all choices. Remember that decision only for this visit.
 const askedAbout = new Set<string>();
 // Whether a first session was started in this visit, for a child just made or
@@ -53,10 +55,25 @@ let confirmed = false;
 // The session the page's address named as it loaded (FIGMA.md D41), until the
 // home has asked whether this family can carry it on; null then, or with none.
 let opened = sessionNamed(location.pathname);
+// Opened at such an address, the page asks as it loads, while its account is still being read.
+let askedAtLoad = opened ? call("api/session/recovery") : null;
+askedAtLoad?.catch(() => {}); // What a failure means is findResumable's to say.
+// The open session found that way, for A05 to offer as soon as it shows (foundAtLoad).
+let found: { session_id: string; student_id: string } | null = null;
 
 /** The session the home is asking about for the page's address, or null; meanwhile the address stays. */
 export function openedSession() {
   return opened;
+}
+
+/**
+ * The student's session a reload left open, once: this page has started none of its own yet that
+ * could still be closing. From then on, or for another student, A05 asks before it offers one.
+ */
+export function foundAtLoad(student: string | undefined) {
+  const offer = found?.student_id === student ? found : null;
+  found = null;
+  return offer ?? undefined;
 }
 
 need("student", () => chosen !== null);
@@ -209,10 +226,13 @@ async function findResumable() {
   const choice = studyChoice;
   resumable = null;
   const named = opened;
+  const asked = askedAtLoad ?? call("api/session/recovery");
+  askedAtLoad = null;
   try {
-    const answer = await call("api/session/recovery");
+    const answer = await asked;
     if (visit !== homeVisit || current() !== "home") return;
     if (answer.available) resumable = answer.student_id;
+    if (answer.available && named) found = answer;
     // Opened at the address of this family's open session: straight to A05 to
     // carry it on, as choosing its student after a reload does (D22).
     if (named && answer.available && answer.session_id === named && choice === studyChoice) study(answer.student_id);
@@ -258,16 +278,17 @@ export async function startStudy(id: string) {
   const student = getAccount().students?.find(one => one.id === id);
   if (!student || current() !== "home" || !canStart(getAccount().plan, student)) return;
   const choice = ++studyChoice;
-  if (needsQuestions(student)) {
-    prepareQuestions();
-    const visit = homeVisit;
-    await recovery;
-    if (choice !== studyChoice || visit !== homeVisit || current() !== "home") return;
-    // The home refresh can finish while recovery is being checked.
-    const latest = getAccount().students?.find(one => one.id === id);
-    if (!latest || !canStart(getAccount().plan, latest)) return;
-    if (needsQuestions(latest)) return askFamily(latest, () => study(id, choice));
-  }
+  const visit = homeVisit;
+  if (needsQuestions(student)) prepareQuestions();
+  // Whether a reload left their session open comes first: they go back to it, asked nothing.
+  say(t("opening.wait"), "info");
+  await Promise.race([recovery, new Promise((resolve) => setTimeout(resolve, RECOVERY_WAIT_MS))]);
+  if (choice !== studyChoice || visit !== homeVisit || current() !== "home") return;
+  say("");
+  // The home refresh can finish while recovery is being checked.
+  const latest = getAccount().students?.find(one => one.id === id);
+  if (!latest || !canStart(getAccount().plan, latest)) return;
+  if (needsQuestions(latest)) return askFamily(latest, () => study(id, choice));
   return study(id, choice);
 }
 
@@ -479,6 +500,8 @@ onAccount((account) => {
   resumable = null;
   confirmed = false;
   opened = null;
+  askedAtLoad = null;
+  found = null;
   askedAbout.clear();
   sessionsOf.clear();
   homeVisit++;

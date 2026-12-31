@@ -240,6 +240,7 @@ test("A05's web-only state is named again to a screen reader: the open session i
       order.push(`fetch ${url}`);
       return { ok: true, json: async () => answer };
     },
+    foundAtLoad: () => undefined,
     write() {}, recoveryText: (key: string) => recoveryMessage(key, "es"),
   };
   const { offerRecovery } = runInNewContext(`${functionSource(app, "offerRecovery")}\n({ offerRecovery })`, state);
@@ -1066,7 +1067,7 @@ test("late account, sign-out and recovery responses cannot change a newer visit 
     const events: string[] = [];
     const reply = Promise.withResolvers<void>();
     const state = {
-      homeVisit: 1, studyChoice: 0, resumable: null as string | null, opened: "old-link",
+      homeVisit: 1, studyChoice: 0, resumable: null as string | null, opened: "old-link", askedAtLoad: null, found: null,
       getAccount: () => ({ signed_in: true, name: "New" }), current: () => "home",
       call: async (path: string) => {
         await reply.promise;
@@ -1090,6 +1091,7 @@ test("late account, sign-out and recovery responses cannot change a newer visit 
     assert.equal(await refresh, false);
     assert.equal(state.opened, "new-link");
     assert.equal(state.resumable, "next");
+    assert.equal(state.found, null);
     assert.deepEqual(events, []);
   }
 });

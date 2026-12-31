@@ -4,6 +4,7 @@ import { LANGUAGES, SOURCE, type Language } from "../i18n.ts";
 import { SCREENS } from "../steps.ts";
 import { components } from "./screen-components.ts";
 import { FamilySidebar } from "../components/FamilySidebar/FamilySidebar.tsx";
+import { Opening } from "../components/Opening/Opening.tsx";
 import { Metadata, BuildMetadata, Footer, comment } from "./Document.tsx";
 
 export function Playground({ language = SOURCE }: { language?: Language }) {
@@ -42,6 +43,7 @@ export function Playground({ language = SOURCE }: { language?: Language }) {
       <body>
         <FamilySidebar />
         <main>
+          <Opening language={language} />
           {Object.entries(SCREENS).map(([id, screen]) => {
             const Screen = components[id];
             const entry = id === "p01" || id === "p03";

@@ -15,6 +15,7 @@ import { noTeacher, functionSource, functionsSource, pageScript, statementSource
 import { FAMILY_ANSWERS } from "../web/src/contracts/family-words.ts";
 import { beginInterview, finishInterview, interview } from "../web/src/interview.ts";
 import { canStart } from "../web/src/steps.ts";
+import { t } from "../web/src/i18n.ts";
 
 const app = await pageScript("app.ts");
 const home = await pageScript("home.ts");
@@ -324,6 +325,12 @@ function family() {
     went: [] as [string, unknown][],
     audio: [] as string[],
     prepareQuestions: () => state.audio.push("prepare"),
+    recovery: Promise.resolve(),
+    RECOVERY_WAIT_MS: 20,
+    setTimeout,
+    said: [] as string[],
+    say: (text: string) => state.said.push(text),
+    t,
     playClip: (key: string) => state.audio.push(key),
     stopClip: () => state.audio.push("stop"),
     onHide() {},
@@ -335,7 +342,7 @@ function family() {
   };
   const startStudy = runInNewContext([
     withoutImports(onboarding),
-    "const askedAbout = new Set(), recovery = Promise.resolve(), homeVisit = 1, resumable = null;",
+    "const askedAbout = new Set(), homeVisit = 1, resumable = null;",
     "let studyChoice = 0;",
     'const current = () => "home";',
     functionsSource(home, ["startStudy", "needsQuestions", "askFamily"]),
@@ -399,6 +406,28 @@ test("a pending interview follows the last student picked on the home screen", a
     assert.equal(interview.get().current?.id, note ? undefined : "s2");
     assert.deepEqual(page.state.studied, note ? ["s2"] : []);
   }
+});
+
+// Regression: 2026-12-30. On a slow connection a tap came before the answer, and SE00 asked again what an open session was for.
+test("a tap on a student waits to know whether their session is still open, and says so, but not for ever", async () => {
+  const page = family();
+  page.state.getAccount().students[0].note = "Demo.";
+  const answer = Promise.withResolvers<void>();
+  Object.assign(page.state, { recovery: answer.promise, RECOVERY_WAIT_MS: 60_000, setTimeout: () => 0 });
+  const starting = page.startStudy("s1");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(page.state.studied, []);
+  assert.deepEqual(page.state.said, ["Un momento…"]);
+  answer.resolve();
+  await starting;
+  assert.deepEqual(page.state.studied, ["s1"]);
+  assert.deepEqual(page.state.said, ["Un momento…", ""]);
+  // With no answer the student goes on, and A05 looks for the open session itself.
+  const late = family();
+  late.state.getAccount().students[0].note = "Demo.";
+  Object.assign(late.state, { recovery: new Promise(() => {}) });
+  await late.startStudy("s1");
+  assert.deepEqual(late.state.studied, ["s1"]);
 });
 
 test("a plan that ran out during the home refresh cannot start an interview", async () => {
