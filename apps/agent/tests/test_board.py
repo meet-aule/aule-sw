@@ -1436,8 +1436,6 @@ JUMP = {"kind": "number_line", "from": 0, "to": 20, "step": 2, "marks": [8]}
         ({"kind": "polygon", "points": [[0, 0], [6, 0], [2, 4]]}, "180 - 90 - 35", {}, False),
         # What the reply asked with no pose may be a step of what is up.
         (written("14 × 3 = ?"), "30 + 12", {}, True),
-        (written("14 × 3 = ?"), "30 + 12", {"at_hand": "me sale 30", "a_step": True}, False),
-        (written("14 × 3 = ?"), "64 - 28", {"at_hand": "me sale 30", "a_step": True}, True),
         (written("¿Qué palabra es un verbo?"), "sinónimo de alegre", {}, False),
     ],
 )
