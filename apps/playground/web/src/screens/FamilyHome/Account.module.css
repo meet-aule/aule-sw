@@ -530,7 +530,7 @@ html[data-family] .add-row input:placeholder-shown { text-overflow: ellipsis; }
   html[data-family] .site-footer { gap: 0 16px; padding-block: 6px 16px; }
 }
 
-/* Billing and account settings each have their own page in the sidebar. */
+/* Billing opens from the account settings. */
 html[data-screen="billing"] .frame { width: min(100%, 880px); }
 #billing-panel { gap: 20px; }
 /* What the family has now: a card of its own, and nothing at all when there is nothing to say. */
@@ -631,8 +631,8 @@ html[data-screen="account"] .frame { max-width: 600px; }
   border-radius: var(--radius-card);
   background: var(--surface);
 }
-#account > [role="group"] > details { border-top: 1px solid var(--line); }
-#account summary,
+#account > [role="group"] > * + * { border-top: 1px solid var(--line); }
+#account :is(summary, [data-family-page]),
 .editor-part > summary {
   display: flex;
   align-items: center;
@@ -647,8 +647,8 @@ html[data-screen="account"] .frame { max-width: 600px; }
 }
 #account summary::-webkit-details-marker,
 .editor-part > summary::-webkit-details-marker { display: none; }
-#account summary svg { flex: none; }
-#account summary::after,
+#account :is(summary, [data-family-page]) svg { flex: none; }
+#account :is(summary, [data-family-page])::after,
 .editor-part > summary::after {
   content: "";
   flex: none;
@@ -659,10 +659,12 @@ html[data-screen="account"] .frame { max-width: 600px; }
   border-width: 0 1.5px 1.5px 0;
   transform: rotate(45deg);
 }
+#account [data-family-page] { color: inherit; }
+#account [data-family-page]::after { margin-bottom: 0; transform: rotate(-45deg); }
 #account details[open] > summary::after,
 .editor-part[open] > summary::after { margin-block: 4px 0; transform: rotate(225deg); }
 @media (hover: hover) {
-  #account summary:hover span:first-of-type { text-decoration: underline; text-underline-offset: 3px; }
+  #account :is(summary, [data-family-page]):hover span:first-of-type { text-decoration: underline; text-underline-offset: 3px; }
 }
 #account .language summary span:last-child {
   margin-inline-start: auto;
@@ -690,7 +692,7 @@ html[data-screen="account"] .frame { max-width: 600px; }
 }
 .erase .field { min-width: 0; }
 @media (max-width: 719px) {
-  #account summary { min-height: 60px; font-size: 15px; }
+  #account :is(summary, [data-family-page]) { min-height: 60px; font-size: 15px; }
   html[data-screen="account"] .screen-body { gap: 20px; }
 }
 

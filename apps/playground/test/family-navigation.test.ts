@@ -7,15 +7,19 @@ import { runInNewContext } from "node:vm";
 
 import { testWindow } from "./support/dom.ts";
 import { pageScript, pageSource, withoutImports } from "./support/page-code.ts";
+import { SCREENS } from "../web/src/steps.ts";
 import type { Account } from "../web/src/account.ts";
 
-const markup = (await pageSource("index.html")).match(/<aside [^>]*id="family-sidebar"[\s\S]*?<\/aside>/)?.[0];
-assert.ok(markup, "the page has the family's sidebar");
+const html = await pageSource("index.html");
+const sidebarMarkup = html.match(/<aside [^>]*id="family-sidebar"[\s\S]*?<\/aside>/)?.[0];
+const accountMarkup = html.match(/<section [^>]*data-screen="account"[\s\S]*?<\/section>/)?.[0];
+assert.ok(sidebarMarkup && accountMarkup, "the page has the family's sidebar and account settings");
+const markup = sidebarMarkup + accountMarkup;
 const script = withoutImports(await pageScript("family-navigation.ts"));
 
 function family({ team = false, language = "es" } = {}) {
   const { document, MouseEvent } = testWindow();
-  document.body.innerHTML = markup!;
+  document.body.innerHTML = markup;
   const sidebar = document.getElementById("family-sidebar")!;
   const shown = new Map<string, () => void>();
   const hidden = new Map<string, () => void>();
@@ -25,7 +29,7 @@ function family({ team = false, language = "es" } = {}) {
   let accountChanged: (account: Account) => void = () => assert.fail("the sidebar does not watch the account");
   let languageChanged: () => void = () => assert.fail("the sidebar does not watch the language");
   runInNewContext(script, {
-    document, window: document.defaultView,
+    SCREENS, document, window: document.defaultView,
     $: (id: string) => document.getElementById(id),
     current: () => showing,
     getAccount: () => account,
@@ -38,7 +42,7 @@ function family({ team = false, language = "es" } = {}) {
     // The router's addresses, in short: the home's is the page's own.
     sessionAddress: (_id: null, screen: string) => (screen === "home" ? "/session/" : `/session/?page=${screen}`),
   });
-  const link = (page: string) => sidebar.querySelector(`a[data-family-page="${page}"]`)!;
+  const link = (page: string) => document.querySelector(`a[data-family-page="${page}"]`)!;
   return {
     sidebar, went, root: document.documentElement,
     screens: () => [[...shown.keys()].sort(), [...hidden.keys()].sort()],
@@ -77,12 +81,12 @@ test("the sidebar shows beside the family's students, its two pages, a student's
   assert.equal(page.root.hasAttribute("data-family"), false);
 });
 
-test("the link of the page that shows says so, and a student's settings and summaries are under «Inicio»", () => {
+test("the sidebar highlights «Cuenta» for billing and «Inicio» for student settings and summaries", () => {
   const page = family();
   page.show("home");
   assert.deepEqual(page.current(), { home: "page", billing: null, account: null });
   page.show("billing");
-  assert.deepEqual(page.current(), { home: null, billing: "page", account: null });
+  assert.deepEqual(page.current(), { home: null, billing: "page", account: "location" });
   page.show("account");
   assert.deepEqual(page.current(), { home: null, billing: null, account: "page" });
   for (const under of ["editor", "summaries"]) {
@@ -93,8 +97,10 @@ test("the link of the page that shows says so, and a student's settings and summ
 
 test("each link holds the address the router gives its page, and a plain click changes the screen in place", () => {
   const page = family();
-  page.show("home");
+  page.show("account");
   assert.deepEqual(["home", "billing", "account"].map(page.href), ["/session/", "/session/?page=billing", "/session/?page=account"]);
+  assert.equal(page.click("billing", { metaKey: true }), true, "the browser can open billing in a new tab");
+  assert.deepEqual(page.went, []);
   assert.equal(page.click("billing"), false, "the page does not load again");
   assert.deepEqual(page.went, ["billing"]);
   page.show("billing");

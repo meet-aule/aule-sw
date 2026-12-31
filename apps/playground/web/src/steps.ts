@@ -62,8 +62,8 @@ export const SCREENS: Readonly<Record<string, Screen>> = {
   p14: { code: "L04", name: "Revisa tu correo", nodes: ["160:1688", "160:1948"], surface: "paper", auth: "out", progress: null, back: "p03", needs: "email" },
   p15: { code: "", name: "Escríbenos", nodes: ["161:2101", "160:1392"], surface: "paper", auth: "out", progress: null, back: "p14" },
   home: { code: "", name: "Tus alumnos", nodes: ["161:2101", "161:2110", "161:2104", "161:2096"], surface: "paper", auth: "in", progress: null, back: null },
-  // The family's pages beside its students, each a link of the sidebar with an address of its own (screens.js familyPage).
-  billing: { code: "", name: "Pagos", nodes: ["161:2101", "160:1392"], surface: "paper", auth: "in", progress: null, back: "home" },
+  // Account and billing each have a shareable address (screens.ts familyPage).
+  billing: { code: "", name: "Pagos", nodes: ["161:2101", "160:1392"], surface: "paper", auth: "in", progress: null, back: "account" },
   account: { code: "", name: "Cuenta", nodes: ["161:2101", "160:1392"], surface: "paper", auth: "in", progress: null, back: "home" },
   summaries: { code: "", name: "Resúmenes", nodes: ["161:2101", "161:2096"], surface: "paper", auth: "in", progress: null, back: "home", needs: "summaries" },
   // The diagnosis as an exam on the screen, and what it says (D86).

@@ -1,15 +1,15 @@
-// The family's sidebar (components/FamilySidebar) beside its students, its billing and its
-// account. Each link has an address of its own (?page=billing), so it opens in a new tab as
-// any link does; a plain click changes the screen in place.
+// The sidebar and the billing link in the account settings share the same navigation.
+// Each link keeps its own address for new tabs and changes the screen in place on a plain click.
 
 import { language, onLanguage } from "./i18n.ts";
 import { current, getAccount, go, onAccount, onHide, onShow, sessionAddress } from "./screens.ts";
+import { SCREENS } from "./steps.ts";
 import { $ } from "./students.ts";
 
 const sidebar = $("family-sidebar");
-const links = [...sidebar.querySelectorAll<HTMLAnchorElement>("a[data-family-page]")];
-// A student's settings and summaries open from the family's students: the sidebar stays, at «Inicio».
-const UNDER_HOME = ["editor", "summaries"];
+const links = document.querySelectorAll<HTMLAnchorElement>("a[data-family-page]");
+// On these screens the sidebar highlights the same section the Back action returns to.
+const subpages = ["editor", "summaries", "billing"];
 
 const phone = window.matchMedia("(max-width: 719px)");
 const toggle = $("family-toggle");
@@ -98,11 +98,12 @@ document.defaultView?.addEventListener("resize", dismiss);
 
 function draw() {
   const showing = current();
+  const section = showing && subpages.includes(showing) ? SCREENS[showing].back : null;
   for (const link of links) {
     const page = link.dataset.familyPage!;
     link.href = sessionAddress(null, page);
     if (page === showing) link.setAttribute("aria-current", "page");
-    else if (page === "home" && showing !== null && UNDER_HOME.includes(showing)) link.setAttribute("aria-current", "location");
+    else if (page === section) link.setAttribute("aria-current", "location");
     else link.removeAttribute("aria-current");
   }
   // The guides' index opens in the language the page shows.
@@ -111,7 +112,7 @@ function draw() {
   label();
 }
 
-for (const screen of [...links.map((link) => link.dataset.familyPage!), ...UNDER_HOME]) {
+for (const screen of ["home", "account", ...subpages]) {
   onShow(screen, () => {
     sidebar.hidden = false;
     // The page's columns make room for it (Account.module.css).
@@ -127,7 +128,6 @@ for (const screen of [...links.map((link) => link.dataset.familyPage!), ...UNDER
 }
 
 sidebar.addEventListener("click", dismiss);
-// The home balance is also a link to billing.
 document.addEventListener("click", (event) => {
   const link = (event.target as Element | null)?.closest?.<HTMLAnchorElement>("a[data-family-page]");
   // A new tab or a new window is the browser's to open, at the link's own address.

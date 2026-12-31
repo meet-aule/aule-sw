@@ -106,6 +106,7 @@ function page(address: string, recovery: Error | { available: boolean; [key: str
     onShow("a05", () => offerRecovery());
     ({
       go,
+      back,
       current,
       restep,
       setAccount,
@@ -332,6 +333,10 @@ test("a payment's return and a notice's link open billing, and its address then 
   browser.go(browser.familyPage(), { fresh: true });
   assert.equal(browser.current(), "billing");
   assert.equal(browser.address(), "/session/?src=feria&page=billing", "a reload does not ask the provider again");
+  assert.equal(browser.entries(), 1);
+  // With no earlier screen in this visit, Aule's Back action returns to the account settings.
+  browser.back();
+  assert.deepEqual([browser.current(), browser.address()], ["account", "/session/?src=feria&page=account"]);
   assert.equal(browser.entries(), 1);
   // Only what the page knows is a page: anything else in its place is the family's students.
   for (const query of ["?page=admin", "?page=home", "?page=session", "?page=", "?billing=1", ""]) {

@@ -21,10 +21,6 @@ export function FamilySidebar() {
               <Icon><path d="M3.5 10.5a2 2 0 0 1 .74-1.55l6.5-5.3a2 2 0 0 1 2.52 0l6.5 5.3a2 2 0 0 1 .74 1.55v8a2 2 0 0 1-2 2h-4v-6a1 1 0 0 0-1-1h-3a1 1 0 0 0-1 1v6h-4a2 2 0 0 1-2-2z" /></Icon>
               <span className="sr-only" data-i18n="nav.home">{say("nav.home")}</span>
             </a>
-            <a data-family-page="billing" href="?page=billing">
-              <Icon><rect x="2.5" y="5" width="19" height="14" rx="2.5" /><path d="M3 10h18m-14 5h4" /></Icon>
-              <span className="sr-only" data-i18n="nav.billing">{say("nav.billing")}</span>
-            </a>
             <a id="home-docs" href="docs" target="_blank" rel="noopener noreferrer">
               <Icon><circle cx="12" cy="12" r="9.5" /><path d="M9.3 9a2.75 2.75 0 1 1 4.15 2.45C12.44 12 12 12.45 12 13.5m0 3v.1" /></Icon>
               <span className="sr-only" data-i18n="home.docs">{say("home.docs")}</span>

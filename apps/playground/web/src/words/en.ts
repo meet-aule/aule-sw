@@ -2,6 +2,8 @@
 // which says what each is for. It says what the Spanish says, no more and no
 // less, in British spelling.
 
+const billingLink = "“Billing” in “Account”";
+
 export default {
   docs: {
     search: "Search the docs",
@@ -534,20 +536,20 @@ export default {
     left_other: "{n} of {allowed} sessions left\nPlan valid until {date}.",
     used_one: "You’ve used {n} session. It becomes available again 7 days after use.\nPlan valid until {date}.",
     used_other: "You’ve used all {n} sessions. Each becomes available again 7 days after use.\nPlan valid until {date}.",
-    over: "Your free trial has ended. The Aule plan costs S/{price} a month and includes {includes}. Open “Billing” to see your options.",
+    over: `Your free trial has ended. The Aule plan costs S/{price} a month and includes {includes}. Open ${billingLink}.`,
     over_app: "Your free trial has ended.",
-    over_diagnosis: "Your free trial has ended. Each child's first check-in is still free. For other sessions, see the plans in Billing.",
+    over_diagnosis: `Your free trial has ended. Each child's first check-in is still free. For other sessions, open ${billingLink}.`,
     over_diagnosis_app: "Your free trial has ended. Each child's first check-in is still free.",
-    charge_waiting: "We could not charge your card yet. Sessions wait until the charge goes through. See it in Billing.",
+    charge_waiting: `We could not charge your card yet. Sessions wait until the charge goes through. Check ${billingLink}.`,
     charge_waiting_app: "Your monthly plan is not up to date yet. Sessions wait until it is.",
-    limit_trial_used: "You've used your free sessions. See “Billing”.",
+    limit_trial_used: `You've used your free sessions. Open ${billingLink}.`,
     limit_trial_used_app: "You've used your free sessions.",
     limit_day_used: "Your family has used all of today's sessions. Aule will be here tomorrow.",
     limit_free_today_full: "There are no free sessions left today. Aule will be here tomorrow.",
     limit_week_used: "You have used the Aule plan's sessions for these 7 days. Each one comes back 7 days after you use it.",
-    limit_trial_over: "Your trial has ended. See “Billing”.",
+    limit_trial_over: `Your trial has ended. Open ${billingLink}.`,
     limit_trial_over_app: "Your trial has ended.",
-    limit_card_needed: "The free first check-in is over. To go on, start your free days in Billing.",
+    limit_card_needed: `The free first check-in is over. To start your free days, open ${billingLink}.`,
     limit_card_needed_app: "The free first check-in is over.",
     minutes_left_one: "The Aule plan until {date}: you have {n} minute left of {allowed} in these 30 days.",
     minutes_left_other: "The Aule plan until {date}: you have {n} minutes left of {allowed} in these 30 days.",

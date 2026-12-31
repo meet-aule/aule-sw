@@ -425,7 +425,7 @@ test("the guide sends to the pricing page for the plan, and says the child's nee
     "El plan Aule",
     "El precio y lo que incluye el plan están en meetaule.com/pricing",
     "Puede haber un máximo de sesiones al día por familia",
-    "abre «Pagos» para ver tus opciones",
+    "En «Cuenta», abre «Pagos» para ver tus opciones",
     "Si aparece «Continuar a Mercado Pago»",
     "un lugar tranquilo",
     "Los audífonos son opcionales",
@@ -437,7 +437,7 @@ test("the guide sends to the pricing page for the plan, and says the child's nee
     "The Aule plan",
     "The price and what the plan includes are at meetaule.com/en/pricing",
     "There may be a daily limit on the number of sessions your family can start",
-    "open “Billing” to see your options",
+    "Under “Account”, open “Billing” to see your options",
     "If you see “Continue to Mercado Pago”",
     "a quiet place",
     "Headphones are optional",
@@ -504,8 +504,11 @@ test("Aule's free minutes of the day used up is said as the plan's limits are: w
 
 test("the page's words for an ended trial and a used week are the plan's, and the cookie notice names the link's cookie", () => {
   for (const words of [es, en]) {
-    // They send the family to the sidebar's link by the name it shows.
-    for (const line of [words.plan.over, words.plan.limit_trial_used, words.plan.limit_trial_over]) assert.ok(line.includes(words.nav.billing), line);
+    // Name both steps so a family can find billing after the payment link leaves the sidebar.
+    const plan = words.plan;
+    for (const line of [plan.over, plan.over_diagnosis, plan.charge_waiting, plan.limit_trial_used, plan.limit_trial_over, plan.limit_card_needed]) {
+      assert.ok(line.includes(words.nav.account) && line.includes(words.nav.billing), line);
+    }
     assert.ok(words.billing.unavailable.includes(words.docs.families));
     assert.ok(words.billing.unavailable.includes(words.home.docs));
   }
@@ -749,9 +752,10 @@ test("the family's pages share one sidebar of links, written once outside the sc
   assert.ok(html.indexOf(aside) < html.indexOf("<main>"), "before the screens, so it comes first for a keyboard");
   assert.match(nav, /<nav id="family-links" aria-label="Familia" data-i18n-attr="aria-label:nav.label">/);
   // Each page is a link with an address of its own: it opens in a new tab, and works as a link before any script runs.
-  for (const [page, href, words] of [["home", "./", es.nav.home], ["billing", "?page=billing", es.nav.billing], ["account", "?page=account", es.nav.account]]) {
+  for (const [page, href, words] of [["home", "./", es.nav.home], ["account", "?page=account", es.nav.account]]) {
     assert.match(nav, new RegExp(`<a data-family-page="${page}" href="${href.replace("?", "\\?")}">\\s*<svg[^>]+aria-hidden="true"[^>]*>[\\s\\S]*?</svg>\\s*<span class="sr-only" data-i18n="nav.${page}">${words}</span>\\s*</a>`), page);
   }
+  assert.doesNotMatch(nav, /data-family-page="billing"/);
   assert.deepEqual([es.nav.home, es.nav.billing, es.nav.account], ["Inicio", "Pagos", "Cuenta"]);
   assert.deepEqual([en.nav.home, en.nav.billing, en.nav.account], ["Home", "Billing", "Account"]);
   assert.doesNotMatch(nav, /href="resources["?#]/);
@@ -762,7 +766,7 @@ test("the family's pages share one sidebar of links, written once outside the sc
   assert.match(nav, /<button [^>]*id="sign-out"/);
   assert.equal(html.split('id="sign-out"').length - 1, 1);
   const screen = (id: string) => html.match(new RegExp(`<section [^>]*data-screen="${id}"[^>]*>[\\s\\S]*?</section>`))?.[0] ?? "";
-  for (const [id, items] of [["billing", ['id="billing-panel"', 'id="billing-cancel"']], ["account", ['id="account"', 'id="erase"', "data-language"]]] as const) {
+  for (const [id, items] of [["billing", ['id="billing-panel"', 'id="billing-cancel"']], ["account", ['id="account"', 'data-family-page="billing" href="?page=billing"', 'id="erase"', "data-language"]]] as const) {
     for (const item of items) {
       assert.ok(screen(id).includes(item), `${id}: ${item}`);
       assert.equal(html.split(item).length - 1, item === "data-language" ? 2 : 1, `${item}: the entry's picker apart, once`);
