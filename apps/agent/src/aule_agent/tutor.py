@@ -67,6 +67,7 @@ from . import (
     depiction,
     drill,
     farewell,
+    granted,
     groups,
     homework_math,
     homework_sheet,
@@ -388,6 +389,9 @@ class _Turn:
     # The days or months its words ask a chart for (``groups``). A chart with only one
     # of them is refused in the same way, and by the same once.
     groups: tuple[tuple[str, ...], ...] = ()
+    # The bars of the chart up that its words misread (``granted``), which its reply
+    # does not say are so.
+    misread: granted.Misread | None = None
     board_legacy: bool = False
     board_interrupted: bool = False
     board_used: bool = False
@@ -471,7 +475,8 @@ _ANSWERING: contextvars.ContextVar[tuple[object, _Turn] | None] = contextvars.Co
 
 # The fixed lines that are not part of the work: a gate's reply, the clock, a
 # break, the pace of the session. "No sé" after one of them answers that line.
-_NOT_THE_WORK = tuple(key for key in REPLIES if key not in (*MEANWHILE, "look_at_screen"))
+_OF_THE_WORK = (*MEANWHILE, "look_at_screen", "look_at_that_bar")
+_NOT_THE_WORK = tuple(key for key in REPLIES if key not in _OF_THE_WORK)
 # The clock's lines that say the end is near (``pace``). Once one was said, the
 # tutor may sum up the work and say goodbye.
 _END_NEAR = ("primary_wrap_up", "primary_finish_exercise", "five_minutes_left", "two_minutes_left")
@@ -2529,20 +2534,25 @@ class Tutor(Agent):
 
     def _put_again(self, turn: _Turn, drawn: Mapping[str, object]) -> str:
         """The tool's answer to a drawing that is a question of the exam already
-        behind (``Review.put_again``): refused as any drawing not asked for is
-        (``_not_asked``), and by the same once. "" to draw it."""
+        behind (``Review.put_again``), or that stands for the one still open with
+        other numbers (``Review.other_numbers``): refused as any drawing not asked
+        for is (``_not_asked``), and by the same once. "" to draw it."""
         review = turn.review or self._review
         if turn is not self._turn or turn.wanted_refused or review is None:
             return ""
         try:
-            refused = review.put_again(drawn, turn.heard, self._language)
+            over = review.put_again(drawn, turn.heard, self._language)
+            refused = over or review.other_numbers(drawn, turn.heard, self._language)
         except Exception as error:
             logger.warning("drawing not read", extra={"error": type(error).__name__})
             return ""
         if refused:
             turn.wanted_refused = True
             # That it happened only: never the question nor what was asked.
-            logger.info("drawing of an exam question already over refused")
+            why = (
+                "of an exam question already over" if over else "with other numbers than the exam's"
+            )
+            logger.info("drawing %s refused", why)
         return refused
 
     async def _read_board(self, turn: _Turn) -> None:
@@ -2668,7 +2678,9 @@ class Tutor(Agent):
         empty board stays the model's to draw on. Never raises."""
         turn = self._turn_answered()
         try:
-            changed = not self._board_is_kept(turn) and self._goes_with(turn, said)
+            changed = self._goes_back_to_the_exam(turn, said) or (
+                not self._board_is_kept(turn) and self._goes_with(turn, said)
+            )
         except Exception as error:
             logger.warning("reply not read for the board", extra={"error": type(error).__name__})
             return
@@ -2694,6 +2706,31 @@ class Tutor(Agent):
             )
         )
 
+    def _goes_back_to_the_exam(self, turn: _Turn, said: str) -> bool:
+        """Owes the board the drawing of the question still open, when a solved
+        one they asked to see is up, or on its way, and the reply ``said`` goes
+        on with the open one (``Review.back_from``). Whether it does."""
+        owed, review = self._owed, self._review
+        if (
+            review is None
+            or self._board is None
+            or self._engine is not None
+            or turn.board_legacy
+            or turn.board_used
+            or turn is not self._turn
+            or turn.board_interrupted
+            or (owed is not None and owed.step)
+        ):
+            return False
+        show = review.back_from(owed.drawn if owed else self._drawn, said, self._language)
+        if show is None:
+            return False
+        turn.board_used = True
+        self._owes_the_board(turn, {"replace": dict(show)}, dict(show), waits=True)
+        # That it happened only: never the question nor what was said.
+        logger.info("board back on the exam question still open")
+        return True
+
     def _goes_with(self, turn: _Turn, said: str) -> bool:
         """Owes the board what goes with ``said``, if what is up, or on its way
         there, does not. Whether anything changes. It waits for the student to
@@ -2706,10 +2743,11 @@ class Tutor(Agent):
                 return False
         up = self._drawn if owed is None else owed.drawn
         if up is not None:
-            since = [words for _, words in self._said_over_it(self.chat_ctx)]
+            over = self._said_over_it(self.chat_ctx)
             if not answers.names_other_numbers(said, turn.words, self._language):
                 # They told it themselves: its numbers are not said of what is up.
-                since = [words for words in since if words != turn.words]
+                over = [one for one in over if one[1] != turn.words]
+            since = board_refresh.said_of(up, over, self._language)
             if not board_refresh.asks_another(up, said, self._language, since=since):
                 return False
         put, kind = self._laid_by_for(said), "the one before"
@@ -3031,10 +3069,18 @@ class Tutor(Agent):
                 exercise=exercise.expression if exercise is not None and not exercise.aside else "",
                 fresh=sent is not None and sent.turn is turn,
             )
-        if sent is not None and self._review is not None and self._review.its_own(sent.up):
-            # Written for the step of the exam at hand: a smaller sum the tutor
-            # asks, or the next question it offers, leaves it up.
-            shows = "yes"
+        review = self._review
+        if sent is not None and review is not None:
+            if (back := review.back_from(sent.up, said, self._language)) is not None:
+                # The tutor is on the question still open, over a solved one.
+                self._sent = sent = board_refresh.Sent({"replace": dict(back)}, dict(back), turn)
+                shows = "yes"
+            elif review.its_own(sent.up) or (
+                review.goes_on_with_it(said, self._language) and sent.up == review.show
+            ):
+                # Written for the step of the exam at hand: a smaller sum the tutor
+                # asks, or the next question it offers, leaves it up.
+                shows = "yes"
         if sent is not None and sent.revision != held and shows != "no":
             return ("sent" if await self._sends_again(sent) else "unavailable"), "last"
         if not settled or self._given_up:
@@ -3536,6 +3582,7 @@ class Tutor(Agent):
         opened = self._checker is not None and self._checker.exercise is not None
         if not read or (opened and any(len(one.bars) > 1 for one in read)):
             return ""
+        turn.misread = granted.misread(words, read, drawn, self._language, asked)
         if all(one.right for one in read):
             turn.to_tell = read[-1].said
         # Counts only: never the words, the bars or their numbers.
@@ -3543,7 +3590,7 @@ class Tutor(Agent):
             "bars read by the student",
             extra={"bars": len(read), "right": sum(one.right for one in read)},
         )
-        return bars.verdict(read)
+        return bars.verdict(read, more=bars.says_more(words, read, drawn, self._language))
 
     def _asked_of_a_bar(self, turn: _Turn, words: str) -> claims.Checked:
         """The student's answer to a sum the tutor asked over a bar of the
@@ -5806,6 +5853,7 @@ class Tutor(Agent):
                 and not turn.board_interrupted
             )
             showing, drawn = self._up(turn)
+            said_over_it = self._said_over_it(chat_ctx)
             state = backing.State(
                 showing=showing,
                 drawn=drawn,
@@ -5824,10 +5872,12 @@ class Tutor(Agent):
                 pictures=bool(turn.view and turn.view.counter_icons),
                 wanted=turn.wanted,
                 before=_last_exchange(chat_ctx),
-                as_drawn=bars.as_drawn(self._said_over_it(chat_ctx), drawn, self._language),
+                as_drawn=bars.as_drawn(said_over_it, drawn, self._language),
+                over=tuple(said_over_it),
                 drew=self._drew,
                 cleared=turn.cleared,
                 slips=self._slips_at_hand(turn, chat_ctx),
+                misread=turn.misread,
             )
         try:
             while True:
@@ -6036,7 +6086,8 @@ class Tutor(Agent):
         (``backing``), said short when it is long (``_short``). Raises
         ``AskAgain`` for a reply to ask again, once a turn; one that was
         nothing but unbacked sentences gives way to the line that takes the
-        work back up, or after a drawing to the line that points to it.
+        work back up, after a drawing to the line that points to it, or, when it
+        only granted a bar they misread, to the one that looks at that bar.
 
         What code verified of the turn still stands (``_stands_by_the_check``),
         and is read in all the session backs, before any of it is left out:
@@ -6058,6 +6109,9 @@ class Tutor(Agent):
             stood = self._stands_by_the_check(written)
             if stood is not written:
                 return stood
+        if turn.review is not None:
+            question = turn.review.on_its_card(written, self._language, state.drawn)
+            state = replace(state, question=question)
         said = backing.resolve(written, state, asked_again=turn.asked_again)
         if isinstance(said, backing.Again):
             turn.asked_again = True
@@ -6089,6 +6143,9 @@ class Tutor(Agent):
                 raise AskAgain(held)
         if not said and leaving and (asks := self._asks_to_stop_instead(turn)):
             return asks
+        if not said and backing.only_grants(written, state):
+            # The chart they misread is still up: the talk stays on that bar.
+            return reply("look_at_that_bar", self._language)
         if not said:
             # After a drawing, the line that points to it, as for an empty step.
             return reply("look_at_screen" if self._drew else "declined", self._language)

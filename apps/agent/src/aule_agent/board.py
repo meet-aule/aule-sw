@@ -890,14 +890,29 @@ def _said_by(drawing: object, key: str = "") -> Iterator[str]:
                 yield from _said_by(item, name)
 
 
+def in_digits(text: str, language: str) -> str:
+    """A text with its numbers in digits, each as one: "12 500" is 12500."""
+    return _GROUPED.sub("", answers.in_digits(text, language)[0])
+
+
 def numbers_in(text: str, language: str) -> set[str]:
     """The numbers of a text, in digits as they stand."""
-    return set(_RUN.findall(_GROUPED.sub("", answers.in_digits(text, language)[0])))
+    return set(_RUN.findall(in_digits(text, language)))
+
+
+def texts_up(drawing: Mapping[str, Any], language: str) -> list[str]:
+    """What a drawing says and draws, each in plain words and digits."""
+    return [in_digits(plain(text), language) for text in _said_by(drawing)]
 
 
 def numbers_up(drawing: Mapping[str, Any], language: str) -> set[str]:
     """The numbers a drawing says or draws."""
     return {number for text in _said_by(drawing) for number in numbers_in(text, language)}
+
+
+def fractions_up(drawing: Mapping[str, Any], language: str) -> set[Fraction]:
+    """The fractions a drawing writes or draws."""
+    return _fractions(drawing, texts_up(drawing, language))
 
 
 def _fractions(drawing: Mapping[str, Any], texts: Iterable[str]) -> set[Fraction]:
@@ -924,7 +939,6 @@ def gives_way(
     language: str,
     *,
     at_hand: str = "",
-    a_step: bool = False,
 ) -> bool:
     """Whether the drawing up is of another exercise than the one just posed, so
     that left there the student would take it for this one's.
@@ -933,8 +947,7 @@ def gives_way(
     tell in words what is posed, or be posed in part. With the same numbers, it is
     when both are computations and not the same. A figure can serve the next
     question too: it stays while that question has only its numbers and those said
-    of it (``at_hand``), or one of the fractions it draws. ``a_step`` says that what
-    was asked may be a step of what is up: one number known is then enough to stay.
+    of it (``at_hand``), or one of the fractions it draws.
 
     Digits are compared as they stand, never what they mean. False when either has
     no number to go by."""
@@ -945,8 +958,6 @@ def gives_way(
     if not new:
         return False
     known = up | numbers_in(at_hand, language)
-    if a_step and new & known:
-        return False
     if drawing.get("kind") in WRITTEN:
         if not up:
             return not _AMOUNT_TOLD.search(plain(" ".join(texts)))

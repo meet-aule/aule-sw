@@ -164,6 +164,10 @@ PUT_AGAIN = (
     "comes now, and an exercise of your own has other numbers. Only if they asked to see that "
     "one again, send it again as it is."
 )
+OTHER_NUMBERS = (
+    "Not drawn: exam question {} is still open, and these are not its numbers. Send it as it is "
+    "in the exam. Only if this is an example of your own, send it again and say that it is one."
+)
 # Said before asking whether to stop when the last one was just solved: what the
 # model writes beside its call to end_session is never said.
 SOLVED = {"es": "¡Muy bien, es correcto!", "en": "Well done, that is right!"}
@@ -364,7 +368,9 @@ class Review:
         named = not now.reached and _has_the_key(words, question, language)
         # «Ya te dije que 5 × 6 es 30, entonces…»: they tell it again to go on with it.
         tells = not now.reached and _TOLD_ALREADY.search(said) and not _wants_another(said)
-        if asks_to_go_on(said) and not (tells and (named or _sums(words, language))):
+        if asks_to_go_on(said, asking="?" in words) and not (
+            tells and (named or _sums(words, language))
+        ):
             # Not past the one they were just asked whether to go to.
             return replace(now, news="next") if now.at > self.at else now._next()
         if now.reached and now._goes_on_in_code and not to_a_line and _refuses(said):
@@ -743,6 +749,75 @@ class Review:
                 return ""
             return PUT_AGAIN.format(question.number)
         return ""
+
+    def other_numbers(self, drawn: Mapping[str, object], words: str, language: str) -> str:
+        """The note that answers a card of the model's which stands for the question
+        still open with other numbers: told in its words, and called by its number or
+        drawn when the turn (``words``) asks for the question. "" for any other: one
+        made easier is as good a help."""
+        question = self._open
+        if question is None or self.step != "question" or drawn.get("kind") != "exercise":
+            return ""
+        text = visuals.text_of(dict(drawn))
+        tokens, own = _tokens(text, language), _digits(question.text, language)
+        found = _digits(text, language) - {str(question.number)}
+        if not own or own <= found or not found - own - question.numbers:
+            return ""
+        story = _of_its_own(_tokens(question.text, language))
+        if len(story) < 2 or len(story & _words(tokens)) / len(story) < 0.6:
+            return ""
+        said = _bare(words)
+        asks_for_it = _WANTS_THE_QUESTION.search(said) and not _WANTS_ONE_LIKE_IT.search(said)
+        if not asks_for_it and not _names(tokens, question.number, next_one=False):
+            return ""
+        return OTHER_NUMBERS.format(question.number)
+
+    @property
+    def _open(self) -> Question | None:
+        """What is still to be answered and has a drawing of its own. Any step after the
+        question has no number: that one is of the question, already behind."""
+        if self._past or self.step == "truth" or (self.reached and self.step != "teach"):
+            return None
+        says = self._teach.says if self.step == "teach" and self._teach else self.asked.text
+        number = self.asked.number if self.step == "question" else 0
+        return replace(self.asked, number=number, text=says, show=self.show) if self.show else None
+
+    def goes_on_with_it(
+        self, said: str, language: str, over: Mapping[str, object] | None = None
+    ) -> bool:
+        """Whether the reply ``said`` is on what is still open: it names it, asks it, or
+        says that it is on the screen. With a question already behind up, ``over``, one
+        that still talks about that one is not, nor one that only offers to go back."""
+        question = self._open
+        if question is None:
+            return False
+        past, follows = Question(0, "", ""), False
+        for at, other in enumerate(self.questions[: self.at + (self.step != "question")]):
+            if over is not None and _is_put_by(over, other, language):
+                past, follows = other, self.step == "question" and at + 1 == self.at
+        return _goes_back_to(said, question, past, language, next_one=follows)
+
+    def back_from(
+        self, drawn: Mapping[str, object] | None, said: str, language: str
+    ) -> Mapping[str, object] | None:
+        """The drawing of what is still open, when ``drawn``, the one up, is a question
+        already behind and the reply ``said`` goes on with the open one."""
+        question = self._open
+        if question is None or drawn is None or _is_put_by(drawn, question, language):
+            return None
+        behind = self.questions[: self.at + (self.step != "question")]
+        if not any(_is_put_by(drawn, other, language) for other in behind):
+            return None
+        return self.show if self.goes_on_with_it(said, language, drawn) else None
+
+    def on_its_card(self, said: str, language: str, drawn: Mapping[str, object] | None) -> str:
+        """The words of what is still open, when the reply ``said`` is on it and its card
+        is the drawing up, or comes back with the reply (``back_from``). "" otherwise."""
+        question = self._open
+        if question is None or drawn is None:
+            return ""
+        up = _is_put_by(drawn, question, language) and self.goes_on_with_it(said, language)
+        return question.text if up or self.back_from(drawn, said, language) else ""
 
     @property
     def go_on(self) -> str:
@@ -1351,13 +1426,16 @@ def _held_now(said: list[str], key: list[str]) -> list[str]:
 
 
 _LAUGHS = re.compile(r"\b(?:a?(?:j[aei]+){2,}j?|j[aei]|(?:ha){2,}h?|x+d+|lol)\b", re.IGNORECASE)
-_BECAUSE_TYPED = re.compile(r"\b(?:x|p|por)q\b", re.IGNORECASE)
+# "Por que" without its accent, and not one that asks: «¿por que 24?».
+_BECAUSE_TYPED = re.compile(
+    r"\b(?:x|p|por)q\b|\bya que\b|(?<!¿)\bpor que\b(?![^.!]*\?)|\bsince\b", re.IGNORECASE
+)
 _THAT_TYPED = re.compile(r"\bq\b", re.IGNORECASE)
 
 
 def _typed(words: str) -> str:
-    """What is typed in short as it is said, less its laughs: «así q es 24
-    jaja»."""
+    """What is typed in short as it is said, less its laughs, and one way for
+    every because: «así q es 24 jaja»."""
     return _THAT_TYPED.sub("que", _BECAUSE_TYPED.sub("porque", _LAUGHS.sub(" ", words)))
 
 
@@ -1384,7 +1462,7 @@ def _in_one(line: str, key: list[str], question: Question) -> list[str]:
 # What a turn that tries one value and another ends with: «¿4 de 9?? o sea 4/9».
 _AT_LAST = re.compile(
     r"(?:^| )(?:o ?sea|entonces|asi que|por eso|total|mejor|digo|then|so|i mean"
-    r"|[?.,;] no [.,;])(?= )"
+    r"|no(?: ,)? (?:espera|perdon|wait|sorry)(?: ,)?|[?.,;] no [.,;])(?= )"
 )
 
 
@@ -1575,9 +1653,144 @@ def _without_its_sign(words: str, question: Question, language: str) -> str:
 
 # A number typed with its sign, and not one taken from another.
 _BELOW_ZERO = re.compile(r"(?<![\w)])(?<![\d)] )(?<!\b[a-zA-Z] )[-−–](\d+(?:[.,]\d+)?(?:/\d+)?)")
+_ITS_REASON = re.compile(r"(?<=\w)\W+(?:porque|because)\b.*", re.IGNORECASE | re.DOTALL)
 
 
 def _says(words: str, right: str, question: Question, language: str) -> bool:
+    """Whether they give this answer, alone or inside a sentence."""
+    words = _after_a_but(_typed(words), question, language)
+    alone = _without_what_follows(words, question, language)
+    if _ASKS_WHAT_IT_IS.search(alone):
+        return False
+    ways = [words, alone, _CHOOSES.sub("", alone)]
+    if question.as_expression(right) or not _numbers(_tokens(right, language)):
+        # A plain number has its own way to tell it (``_concludes``).
+        ways.append(_CHOOSES.sub("", _settled(alone)))
+    return any(_gives(way, right, question, language) for way in dict.fromkeys(ways) if way)
+
+
+# «−4? No sé», and not «−4, no sé por qué».
+_DOUBTED = re.compile(
+    r"\b(?:no (?:lo )?se|no estoy segur[oa]|not sure|don ?t know)\b"
+    r"(?! (?:(?:muy )?bien )?(?:por que|porque|como|explicar\w*|why|how)\b)"
+)
+# «¿Qué es obtuso?», and not «creo que es obtuso».
+_ASKS_WHAT_IT_IS = re.compile(
+    r"\bqué (?:es|son|significa)\b"
+    r"|(?:^|[¿.,;!?])\s*(?:y |pero )?que (?:es|son|significa)\b[^.!?]*\?",
+    re.IGNORECASE,
+)
+# An option chosen: «ya cambio a la B», «me quedo con la B». Not «¿y si cambio a la B?».
+_CHOOSES = re.compile(
+    r"(?<!\bsi )(?<!\bif )(?:\bno, )?\b(?:me (?:quedo con|voy (?:con|por|a))|voy con"
+    r"|cambio (?:(?:de )?(?:la|el|mi) \w+ )?(?:al?|por)|elijo|escojo|prefiero"
+    r"|(?:i(?:['’](?:ll|m|d)| will| am| would)? )?(?:now )?"
+    r"(?:(?:chang|switch|go|stick|stay)(?:e|ing)? (?:to|with|for)|pick|choose))\b"
+    r"(?![^.!?]*\?)",
+    re.IGNORECASE,
+)
+# What a student who thinks aloud settles on comes after one of these.
+_SETTLES = re.compile(
+    r"\b(?:o ?sea|entonces|as[ií] que|por eso|(?<!no )digo|m[aá]s bien|then|so|i mean|actually"
+    r"|no,? (?:espera|perd[oó]n|wait|sorry)|mentira)\b"
+    r"|(?:^|[.,;:!?…]\s*|\bya,? )mejor\b(?! que\b)",
+    re.IGNORECASE,
+)
+_SUPPOSES = re.compile(r"\b(?:si|if)\b", re.IGNORECASE)
+
+
+def _settled(words: str) -> str:
+    """What comes after the last word that draws the answer from the rest: «la
+    grande… ah, no espera, entonces es la chica». Nothing after an if."""
+    last = max((found.end() for found in _SETTLES.finditer(words)), default=0)
+    return "" if _SUPPOSES.search(words[:last]) else words[last:].lstrip(" .,;:…")
+
+
+_MAY_BE = re.compile(
+    r"\b(?:no se si|no estoy segur[oa] si|puede ser|podria ser|tal vez|quizas?|capaz|de repente"
+    r"|maybe|might be|i don t know if|i m not sure if)\b"
+)
+
+
+def _after_a_but(words: str, question: Question, language: str) -> str:
+    """A turn from its «pero», when nothing but another answer comes after it:
+    «dije la chica, pero es la grande», «24, porque… no, 18»."""
+    names = [_name_of(name, question.names, language) for name in question.names]
+    if any(not _ENDS_IT.isdisjoint(name) for name in names):
+        return words
+    for but in _BUT.finditer(words):
+        after = words[but.end() :]
+        maybe = _lettered(_MAY_BE.sub(" ", _bare(after)), question.names, language)
+        left = [token for token in _named(_tokens(maybe, language)) if token not in _WITH_AN_ANSWER]
+        if left and _bare(words[: but.start()]) and (left in names or left == _numbers(left)[:1]):
+            return after
+    return words
+
+
+_BUT = re.compile(r"\b(?:pero|but)\b|(?<=[.,;:?!…] )(?:entonces |ah )?no,", re.IGNORECASE)
+# Few type the mark: «24 dale la siguiente».
+_NEW_SENTENCE = re.compile(
+    r"(?<=[.!?…,;])\s+(?=\S)|\s*(?=¿)|\s+(?=(?:dale|siguiente|listo|vamos|next)\b)", re.IGNORECASE
+)
+_SENTENCES = re.compile(r"(?<=[.!?…])\s+(?=\S)|\s*(?=¿)")
+_BEGINS = r"(?:(?:y|pero|ah|oye|ok|ya|ahora|entonces|aule|profe|and|but|so|now|hey) )*"
+# A question of theirs about something else than which one is the answer.
+_ASKS_MORE = re.compile(
+    _BEGINS + r"(?:por que|para que|como|donde|que (?:significa|quiere decir|hago|sigue|es eso)"
+    r"|me (?:lo |la )?(?:explicas|dices|cuentas)|why|how|where"
+    r"|what (?:does|do i|now|next|s next))\b"
+)
+_ASKS_LEAVE = re.compile(
+    _BEGINS
+    + r"(?:(?:l[oa]s?|me) )?(?:(?:puedo|podemos|debo|tengo que)|(?:can|should|do|may) (?:i|we)"
+    r"|(?<=l[oa] )(?!cambio)\w+o)\b"
+)
+# What does not go with either: a doubt, or which one it is.
+_STILL_IN_DOUBT = _DENIES | frozenset(
+    "o u or mal wrong error mejor cambiar change cual cuales which cuanto cuanta cuantos cuantas "
+    "many much".split()
+)
+_GOING_ON = frozenset(
+    "siguiente proxima pregunta listo lista dale venga vamos sigamos seguimos sigue seguir "
+    "continua continuemos pasa pasar pasemos pasamos dame ponme quiero gracias facil next ready "
+    "done let go move give another question easy thanks".split()
+)
+_GOES_WITH_IT = frozenset(
+    "la una otra a con de y ya ok ahora mas por favor porfa aule profe esta puedo podemos ir the "
+    "one on to me s i we can want now please and".split()
+)
+
+
+def _without_what_follows(words: str, question: Question, language: str) -> str:
+    """A turn without what comes after its answer when that takes nothing of it
+    back: another question asked for, or one of their own. «Obtuso. Dale la
+    siguiente», «¡24! ¿Y lo escribo?», and not «¿24? No sé» nor «24. No, 18»."""
+    asked = _tokens(question.text, language)
+    its_own = _digits(question.text, language) - _digits(" ; ".join(question.names), language)
+    names = [_name_of(name, question.names, language) for name in question.names]
+
+    def harmless(sentence: str, doubted: bool) -> bool:
+        said, told = _bare(sentence).split(), _tokens(sentence, language)
+        if not {*said} - _GOES_WITH_IT - _GOING_ON and not _GOING_ON.isdisjoint(said):
+            # With two to choose from, «la otra» may be the other one.
+            return len(question.options) != 2 or "la otra" not in " ".join(said)
+        if "?" not in sentence or not _STILL_IN_DOUBT.isdisjoint(said):
+            return False
+        if _ASKS_LEAVE.match(" ".join(said)) is None and (
+            doubted or _ASKS_MORE.match(" ".join(said)) is None or _words(told) <= _words(asked)
+        ):
+            return False
+        named = any(name and _within(name, _named(told)) for name in names)
+        return not named and _digits(sentence, language) <= its_own
+
+    for at in (found.end() for found in _NEW_SENTENCE.finditer(words)):
+        answer, rest = words[:at], _SENTENCES.split(words[at:])
+        if _bare(answer) and all(harmless(one, "?" in answer) for one in rest if _bare(one)):
+            return answer.strip() if any(map(_bare, rest)) else words
+    return words
+
+
+def _gives(words: str, right: str, question: Question, language: str) -> bool:
     """Whether they give this answer: its numbers, in digits or in words, or
     the text of its option. False when that is not plain, which says nothing
     against them."""
@@ -1590,6 +1803,8 @@ def _says(words: str, right: str, question: Question, language: str) -> bool:
         rivals = [question.as_expression(option) for option in question.options if option != right]
         ordered = any(rival is not None and rival.form == whole.form for rival in rivals)
         if whole.kind in ("number", "numbers"):
+            if _DOUBTED.search(_bare(said.text[given[0].end :])):
+                return False
             # And the numbers of the question, to be put in order.
             there = expressions.forms(question.expressions_in(question.text, language))
             ordered = ordered or (whole.kind == "numbers" and there.issuperset(whole.in_order))
@@ -1611,7 +1826,8 @@ def _says(words: str, right: str, question: Question, language: str) -> bool:
     may_say = _may_say(right, question) - _DENIES
     others = [_tokens(option, language) for option in question.options if option != right]
     numbers = _numbers(key)
-    if any(_written(below[1]) in numbers for below in _BELOW_ZERO.finditer(words)):
+    answer = _ITS_REASON.sub("", words)
+    if any(_written(below[1]) in numbers for below in _BELOW_ZERO.finditer(answer)):
         # "-6" is no 6, though no option has a sign.
         return False
     if numbers and all(_numbers(other) != numbers for other in others):
@@ -2080,6 +2296,97 @@ def _goes_to(
     return not any("?" in sentence for sentence in before)
 
 
+# «La pregunta de las cajas», «volvamos a la torta»: a question by what it is about.
+_GOES_BACK = (
+    r"(?:(?:volv|regres|sig|segu|continu|retom)\w+(?: a| con)?|vamos (?:a|con)|ahora si,?"
+    r"|(?:back|go|move|return)(?: on)? (?:to|with)|on with|now,?)"
+)
+_BY_ITS_STORY = re.compile(
+    r"\b(?:la|el|the)(?: (?:pregunta|ejercicio|problema|question|problem|exercise|one))?"
+    r" (?:del?|sobre|about|with|of) (?:(?:la|las|el|los|the) )?(?P<about>[a-z]{3,})\b"
+)
+_BACK_TO_ITS_STORY = re.compile(
+    rf"\b(?P<goes>{_GOES_BACK}) (?:(?:la|las|el|los|the|your) )?(?P<about>[a-z]{{3,}})\b"
+)
+# «Volvamos a la pregunta», «la pregunta ya está en la pantalla»: the one to answer.
+_THE_SCREEN = r"(?:pantalla|pizarra|screen|board)"
+_THE_QUESTION = (
+    r"(?:la|tu|nuestra|esta|the|your|our|this) (?:pregunta|question)\b"
+    r"(?! (?:\d|number|numero|del?|of|about|anterior|pasada|que ya))"
+)
+_THE_OPEN_ONE = re.compile(
+    rf"\b(?P<goes>{_GOES_BACK}) {_THE_QUESTION}"
+    rf"|\b{_THE_QUESTION}(?= (?:\w+ ){{0,3}}(?:en|on) \w+ {_THE_SCREEN}\b)"
+)
+_ON_THE_SCREEN = re.compile(rf"\b(?:en|on) \w+ {_THE_SCREEN}\b")
+_NOT_YET = re.compile(
+    r"\b(?:despues|luego|cuando|mas tarde|al terminar|later|after|then|when|whenever)\b"
+)
+# An offer to go back, and not the question itself: «¿qué te parece si volvemos a la torta?».
+_OFFERS_IT = re.compile(
+    r"\b(?:volvemos|regresamos|vamos|pasamos|seguimos|continuamos|quieres|te parece|list[oa]"
+    r"|shall we|should we|want to|would you|ready)\b"
+)
+
+
+def _goes_back_to(
+    said: str, question: Question, past: Question, language: str, *, next_one: bool
+) -> bool:
+    """Whether a reply goes on with ``question``, with ``past`` on the board. The last of
+    the two it speaks of counts: «la primera eran 24. Ahora sí, la de la torta»."""
+
+    def stems(text: str) -> set[str]:
+        return {answers.stem(word) for word in _of_its_own(_tokens(text, language))}
+
+    own, other = stems(question.text), stems(past.text)
+    name = f"la pregunta {question.number}" if language == "es" else f"question {question.number}"
+
+    def by_its_number(found: re.Match[str]) -> str:
+        parts = found.groupdict()
+        if "about" in parts and answers.stem(parts["about"]) not in own - other:
+            return found[0]
+        return f"{parts.get('goes') or ''} {name}"
+
+    text = plain(said)
+    for names_it in (_BY_ITS_STORY, _BACK_TO_ITS_STORY, _THE_OPEN_ONE):
+        text = names_it.sub(by_its_number, text)
+    sentences = SENTENCE.findall(text)
+    for at in range(len(sentences) - 1, -1, -1):
+        sentence, tokens = sentences[at], _tokens(sentences[at], language)
+        words = {answers.stem(word) for word in _of_its_own(tokens)} - _OF_A_REPLY
+        rest = "".join(sentences[at:])
+        if "?" in sentence and _OFFERS_IT.search(sentence.rsplit("¿", 1)[-1]):
+            return False
+        if _names(tokens, question.number, next_one=next_one):
+            last = max(at for at, token in enumerate(tokens) if token in _QUESTION)
+            if any(answers.stem(token) in other - own for token in tokens[last:]):
+                # «La 5 es de una torta, pero en la primera, ¿cuántas cajas hay?»
+                return False
+            if _ON_THE_SCREEN.search(sentence):
+                return True
+            goes = _goes_to(rest, question, past, language, next_one=next_one, proposed=False)
+            return goes and not _NOT_YET.search(sentence)
+        if past.number and (_names(tokens, past.number, next_one=False) or words & (other - own)):
+            return False
+        numbers = _digits(sentence, language)
+        if "?" in sentence and words & (own - other):
+            # «¿Qué parte de la torta se comió?», in its words and with no other number.
+            return len(words & own) / len(words) > 0.6 and numbers <= question.numbers | {"1"}
+        if past.number and "?" in sentence and numbers and numbers <= past.numbers:
+            return False
+    return False
+
+
+# What a reply says of any question.
+_OF_A_REPLY = frozenset(
+    map(
+        answers.stem,
+        "ahora entonces crees piensas dirias dice pregunta mira esta aqui think now then says "
+        "question look here would".split(),
+    )
+)
+
+
 def _puts(since: str, said: list[str], question: Question, here: float, language: str) -> bool:
     """Whether the tutor has said the question itself (``said``, the words of
     ``since``), and more of it than of the one at hand (``here``): most of it,
@@ -2237,10 +2544,58 @@ _NOT_ANOTHER = re.compile(
 )
 
 
-def asks_to_go_on(said: str) -> bool:
+# «¿Me muestras otra vez esa pregunta?», «repíteme lo que me acabas de preguntar»: they
+# ask for the question at hand again, and do not say that it was asked already. «No quiero
+# ver…» and «¿por qué me muestras…?» do.
+_SHOW_IT = r"(?:mostrar|ensenar|poner|repetir|leer|decir|explicar|ver|escuchar|oir)(?:me|nos)?"
+_ASKS_FOR_IT = re.compile(
+    r"(?<!no )(?<!por que )\b(?:"
+    r"(?P<told>(?:me|nos) (?:la |lo )?(?:muestras|ensenas|pones|repites|lees|dices|explicas))"
+    r"|(?:muestra|ensena|pon|repite|lee|di|explica)(?:me|nos)(?:la|lo)?|(?:repite|muestra)(?:la|lo)"
+    r"|(?:puedes|podrias|puede|puedo|podemos|quiero|queremos|quisiera|necesito|dejame|me dejas)"
+    rf" (?:volver a )?(?:me |nos )?{_SHOW_IT}(?:la|lo)?)"
+    r"(?: (?:la|lo|el|esa|pregunta|ejercicio|problema|por favor|porfa))*"
+    r" (?:(?:otra vez|de nuevo) (?:lo mismo|la misma|(?P<that>esa pregunta)|esa misma)"
+    r"|que (?:ya )?(?:me |nos |la |lo )*(?:acabas de preguntar|preguntaste|hicimos|vimos))\b"
+    r"|(?:\b(?:can|could|will|would) you (?:please )?(?:show|repeat|read|say|tell|explain|put)"
+    r"|\b(?:can|could|may) (?:i|we) (?:please )?(?:see|hear|read)"
+    r"|\b(?:i (?:want|need) to|i d like to|let (?:me|us)) (?:see|hear|read)"
+    r"|(?:^|\bplease )(?:show|repeat|read|say|tell|explain|put))"
+    r"(?: (?:me|us|to|it|the|that|this|exact|question|problem|one|what))*"
+    r" (?:same (?:question|thing) again|you(?: have| ve)? (?:already|just) asked"
+    r"|we(?: have| ve)? already (?:did|done|saw))\b"
+)
+
+
+# «No escuché lo que me acabas de preguntar», «¿qué me acabas de preguntar?»: it did not
+# reach them, and they do not say that it was asked already either.
+_DID_NOT_REACH = re.compile(
+    r"\bno (?:(?:te|lo|la|se|me) )*(?:(?:alcance|llegue) a |pude |puedo )?"
+    r"(?:(?P<heard>escuch\w+|oi\w*|oye\w*)|entend\w+|entiendo|vi|veo|ver|leer|acuerdo|recuerdo)"
+    r"(?: (?:bien|nada|de|la|lo|el|esa|pregunta|perdon|aule|profe))*"
+    r" (?:que me (?:acabas de preguntar|preguntaste)"
+    r"|(?(heard)(?:otra vez|de nuevo) (?:lo mismo|la misma|esa pregunta|esa misma)|(?!)))\b"
+    r"|^(?:(?:perdon|como|a ver|y|aule|profe) )*que (?:es lo que )?me acabas de preguntar\b"
+    r"|\b(?:(?:did ?n ?t|did not|could ?n ?t|could not|can ?t|cannot|don ?t|do not) (?:quite )?"
+    r"(?:hear|catch|understand|get|see|read|remember)|missed|forgot)"
+    r"(?: (?:it|the|that|question|what|sorry))* you just asked\b"
+)
+
+
+def asks_to_go_on(said: str, *, asking: bool = False) -> bool:
     """Whether the student says the question was asked already, or asks for
-    another one. ``said`` has no accents or marks (``_bare``)."""
-    return _wants_another(said) or bool(_ASKED_ALREADY.search(said) and not _BEFORE.search(said))
+    another one. ``said`` has no accents or marks (``_bare``), and ``asking``
+    says that it had a question mark: without one «me muestras otra vez la
+    misma» is a complaint."""
+
+    def left(found: re.Match[str]) -> str:
+        complains = found["told"] and not (asking or found["that"])
+        return found[0] if complains else " ; "
+
+    if _wants_another(said):
+        return True
+    rest = _DID_NOT_REACH.sub(" ; ", _ASKS_FOR_IT.sub(left, said))
+    return bool(_ASKED_ALREADY.search(rest) and not _BEFORE.search(said))
 
 
 # Said alone, or with the few words that go with it, besides what an exercise
@@ -2281,6 +2636,17 @@ def _asks_which(words: str, number: int, language: str) -> bool:
     )
 
 
+# «No veo la pregunta», «esa no es la pregunta», «show me the question»: what they want on
+# the board is the one still open. Not «no entiendo la pregunta», nor one like it.
+_WANTS_THE_QUESTION = re.compile(
+    r"\b(?:no (?:(?:la|lo|me|se) )?(?:veo|encuentro|sale|aparece|esta)|es[aeo] no es"
+    r"|m(?:ue|o)str\w+|ensen\w+|pon\w*|(?:quiero|dejame|puedo) ver|isn t|not|show|see|put)"
+    r"(?: (?!how|why|como|por)\w+){0,4} (?:pregunta|question)\b"
+    r"|\b(?:pregunta|question) (?:no|isn t|is not)\b"
+)
+_WANTS_ONE_LIKE_IT = re.compile(
+    r"\b(?:otr[ao]s?|ejemplos?|parecid[ao]s?|facil(?:es)?|another|examples?|easier|like)\b"
+)
 # What asks to see something, or to go back to it.
 _SEES = re.compile(
     r"\b(?:muestr\w+|mostra\w+|ensen\w+|ver(?:la|lo|las)?|veamos|pon(?:es|la|lo|me|mela|er\w*)?"

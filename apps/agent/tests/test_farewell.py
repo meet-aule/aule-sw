@@ -144,6 +144,8 @@ def test_a_goodbye_inside_a_longer_turn_is_read_as_leaving(said, leaving):
         ("stop", "¿Ya puedo salir a jugar?"),
         ("stop", "¿Ya nos vamos?"),
         ("stop", "¿Podemos parar aquí? Mañana sigo con la 7."),
+        ("stop", "¿Podemos parar acá? Mañana sigo con la 7."),
+        ("stop", "¿Podemos dejarlo ahí?"),
         ("stop", "Can we stop here? I'll do number 7 tomorrow."),
         ("stop", "Ya porfa, estoy cansada."),
         ("stop", "Ya quiero descansar."),
@@ -313,6 +315,12 @@ def test_what_they_answer_to_whether_to_stop(answer, said):
     ("line", "said", "stops"),
     [
         ("¡Muy bien! ¿Seguimos o paramos aquí?", "bueno paramos aquí, gracias", True),
+        # «Acá» was not «aquí», and who said it with a headache was asked to jump.
+        ("¿Quieres seguir con más, o paramos aquí?", "sí, paremos acá. me duele la cabeza", True),
+        ("¿Quieres seguir con más, o paramos aquí?", "paremos ahí nomás", True),
+        ("¿Quieres seguir con más, o paramos aquí?", "hasta ahí nomás, ya me cansé", True),
+        ("¿Quieres seguir con más, o paramos aquí?", "la barra llega hasta ahí", False),
+        ("¿Quieres seguir con más, o paramos aquí?", "no paremos acá", False),
         ("¿Seguimos o paramos aquí?", "parar porfa", True),
         ("¿Paramos aquí o hacemos una más?", "Sí, paramos.", True),
         ("¿Quieres seguir, o lo dejamos por hoy? Tú decides.", "¿Paramos?", True),

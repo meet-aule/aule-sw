@@ -1390,11 +1390,13 @@ VERDICTS = {
     # example and an idle check-in. All 36 prior lines and care sets are unchanged.
     # Changed on purpose: two lines said when the talk button was held and no
     # word was made out ("not_heard", "not_heard_again"); no other line changed.
+    # Changed on purpose: a line that looks at a bar the student misread, when the
+    # reply only granted it ("look_at_that_bar"); no other line changed.
     # Changed on purpose: the line said in place of a reply of the tutor's own that
     # moderation held ("redirect") takes the tangle on itself, and no longer says
     # that it cannot talk about what the student said; no other line changed.
     "replies": (
-        "39483a110e426106f98f4960416f5fb43bb9e2f13c394475a1348caf3449de44",
+        "ae8887fb55b2c1d4cec22956ab9bd0af30c20a362fdf60021fc8c9f7bfabbc04",
         lambda: [
             replies.REPLIES,
             replies.ADULT_HELP_SEQUENCE,
