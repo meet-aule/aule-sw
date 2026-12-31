@@ -647,7 +647,21 @@ def test_a_look_the_drawing_has_or_nobody_claims_is_said_as_written(said, drawn)
 
 
 # Regression: over a bar chart, which writes each number at its bar's end, the tutor
-# sent the student to a scale on the left where each line counted one.
+# sent the student to a scale on the left where each line counted one, and then asked
+# what a step of it was worth.
+STEPS = (
+    "¿Cuánto vale un paso de la escala?",
+    "¿Cuánto vale cada paso de la escala en este nuevo gráfico?",
+    "Si la escala salta de 2 en 2, ¿cuánto lee la azul?",
+    "¿De cuánto en cuánto va la escala?",
+    "¿Y cuánto vale cada raya?",
+    "How much is each step of the scale?",
+    "What is one jump on the scale worth?",
+    "If the scale goes up by twos, how tall is the blue bar?",
+    "So how much is each line worth?",
+)
+
+
 @pytest.mark.parametrize(
     "said",
     [
@@ -668,6 +682,7 @@ def test_a_look_the_drawing_has_or_nobody_claims_is_said_as_written(said, drawn)
         "Use the scale to read the blue bar.",
         "Which line does the blue bar reach?",
         "The scale goes up by twos.",
+        *STEPS,
     ],
 )
 def test_a_scale_the_chart_does_not_have_is_asked_again_with_where_its_numbers_are(said):
@@ -704,6 +719,9 @@ def test_a_scale_the_chart_does_not_have_is_asked_again_with_where_its_numbers_a
         "Si cada raya vale dos, ¿cuánto valen tres rayas?",
         "On a graph, each line can count two.",
         "The scale tells you how much each line is worth.",
+        "¿Qué es un paso en una escala?",
+        "Cuando los números son grandes, la escala salta de diez en diez.",
+        "On a graph, a step of the scale can be ten.",
         # A graph of the student's own, and what follows it in the reply.
         "Dibújalo en tu cuaderno. Cada raya vale uno.",
         "Haz un gráfico con una escala a la izquierda. ¿Cada línea cuenta uno?",
@@ -720,6 +738,11 @@ def test_a_scale_that_is_not_told_of_the_chart_is_said_as_written(said):
     state = State(showing="bar_chart", drawn=SERIES, screen=True, tools=frozenset({"show"}))
 
     assert resolve(said, state, asked_again=False) is said
+
+
+@pytest.mark.parametrize("said", STEPS)
+def test_a_step_of_the_scale_asked_before_a_chart_is_drawn_is_said_as_written(said):
+    assert resolve(said, State(screen=True, tools=frozenset({"show"})), asked_again=False) is said
 
 
 def test_lines_that_are_the_charts_own_words_are_said_as_written():

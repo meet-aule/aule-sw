@@ -494,7 +494,7 @@
       "maxItems": 2,
       "uniqueItems": true,
       "items": { "type": "string", "minLength": 1, "maxLength": 16 },
-      "description": "bar_chart: two groups compared, such as Girls and Boys. Each bar (at most 5) then takes values, one for each, in place of value."
+      "description": "bar_chart: two groups compared, such as Girls and Boys. Each bar (2 to 5) is a day, month or the like, not a group, with values, one for each, not value."
     },
     "model": {
       "enum": ["part_whole", "comparison"],

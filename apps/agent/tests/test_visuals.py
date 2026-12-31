@@ -304,6 +304,49 @@ def test_values_without_the_names_of_their_series_ask_for_them():
     )
 
 
+# Regression: asked to compare two classrooms, the tutor drew each classroom's name
+# under the bars as well as in the legend: a bar of the first over the second's name.
+@pytest.mark.parametrize(
+    ("series", "labels", "refused"),
+    [
+        (["Salón A", "Salón B"], ["Salón A", "Salón B"], "bars[0].label: 'Salón A'"),
+        (["Salón A", "Salón B"], ["Lunes", "SALON  B"], "bars[1].label: 'SALON  B'"),
+        (["Class A", "Class B"], ["Monday", "classb"], "bars[1].label: 'classb'"),
+    ],
+)
+async def test_a_bar_named_as_one_of_the_two_series_is_refused_with_what_to_do(
+    series, labels, refused
+):
+    gate, screen = Gate(), Screen()
+    bars = [{"label": label, "values": [4, 6]} for label in labels]
+
+    told = await present({"kind": "bar_chart", "series": series, "bars": bars}, gate, screen)
+
+    assert told == (
+        f"Not shown: {refused} is already a series; label each bar by what both groups have, "
+        "such as a day or a month. With a single number for each group, leave series out."
+    )
+    assert screen.shown == [] and gate.asked == []
+
+
+@pytest.mark.parametrize(
+    "chart",
+    [
+        # What the refusal asks for: named by what both have, or one series.
+        {
+            "series": ["Salón A", "Salón B"],
+            "bars": [{"label": "Lunes", "values": [4, 6]}, {"label": "Martes", "values": [5, 3]}],
+        },
+        {"bars": [{"label": "Salón A", "value": 9}, {"label": "Salón B", "value": 9}]},
+        # One day is all the student may have, and a name may hold a series' name.
+        {"series": ["Class A", "Class B"], "bars": [{"label": "Monday", "values": [4, 6]}]},
+        {"series": ["A", "B"], "bars": [{"label": "Abril", "values": [4, 6]}]},
+    ],
+)
+def test_bars_named_by_what_both_groups_have_are_drawn(chart):
+    assert visuals.problems({"kind": "bar_chart", **chart}) == []
+
+
 async def test_text_the_gate_stops_never_reaches_the_screen():
     gate, screen = Gate(allowed=False), Screen()
 
