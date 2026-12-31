@@ -81,8 +81,8 @@ export function sessionNamed(path: string) {
 }
 
 // The family's pages that an address names with ?page=; its students' is the session page's own.
-// The days of class are one student's, whom the address names too (?page=days&student=).
-const FAMILY_PAGES = ["billing", "account", "days"];
+// The days of class and the learning plan are one student's, whom the address names too (?page=days&student=).
+const FAMILY_PAGES = ["billing", "account", "days", "plan"];
 
 /**
  * The family page the address names, or null. A payment that comes back from the provider and
@@ -95,9 +95,9 @@ export function familyPage() {
   return page !== null && FAMILY_PAGES.includes(page) ? page : null;
 }
 
-/** The student whose days of class the address names, by id, or null. */
-export function addressedStudent() {
-  const id = familyPage() === "days" ? new URL(location.href).searchParams.get("student") : null;
+/** The student whose `page` the address names, by id, or null. */
+export function addressedStudent(page: "days" | "plan") {
+  const id = familyPage() === page ? new URL(location.href).searchParams.get("student") : null;
   return id !== null && SESSION_ID.test(id) ? id : null;
 }
 

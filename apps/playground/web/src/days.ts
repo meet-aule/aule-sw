@@ -24,10 +24,13 @@ function choose({ id, name, mascot, classPlan }: Student) {
   return true;
 }
 
-/** «Elegir días de clase», or the student's week on their card. */
+/** «Elegir días de clase», or the student's week on their card or with their plan. */
 export function openDays(id: string) {
   const student = getAccount().students?.find((one) => one.id === id);
-  if (student && choose(student)) go("days");
+  if (!student || !choose(student)) return;
+  const from = current();
+  classDays.set({ from: from === "plan" || from === "exam-result" ? from : "home" });
+  go("days");
 }
 
 export function toggleDay(day: number) {
@@ -45,7 +48,8 @@ function keep(id: string, classPlan: ClassPlan | null, reminders = getAccount().
   classDays.set({ plan: classPlan });
 }
 
-const home = () => go("home", { replace: true, fresh: true, direction: "back" });
+/** Back to where the days were opened from. */
+const leave = () => go(classDays.get().from, { replace: true, fresh: true, direction: "back" });
 
 /**
  * One request at a time from the screen showing. What comes back is for `then` while that screen still
@@ -64,7 +68,7 @@ async function send(path: "api/student/days" | "api/student/days/sign", more: ob
   } catch (error) {
     if (!here()) return;
     // The days were removed from another screen: the home reads the account again.
-    if ((error as Error).message === "no_days") return home();
+    if ((error as Error).message === "no_days") return go("home", { replace: true, fresh: true, direction: "back" });
     say(t("common.save_failed"));
   } finally {
     if (classDays.get().student === student) classDays.set({ busy: false });
@@ -85,7 +89,7 @@ export async function saveDays() {
     keep(id, kept, reminders);
     if (!here) return;
     if (kept && !kept.signedOn) openPromise(true);
-    else home();
+    else leave();
   });
 }
 
@@ -109,10 +113,10 @@ export async function sign() {
 }
 
 /** «Ahora no» and «Listo». */
-export const leavePromise = home;
+export const leavePromise = leave;
 
 // The student named by the address the page was opened at, as an email's «Cambiar los días» does (?page=days&student=).
-let addressed = addressedStudent();
+let addressed = addressedStudent("days");
 let hadAccount = false;
 onAccount((account) => {
   if (account.signed_in !== true) {

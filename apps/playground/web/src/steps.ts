@@ -69,6 +69,8 @@ export const SCREENS: Readonly<Record<string, Screen>> = {
   // The diagnosis as an exam on the screen, and what it says (D86).
   exam: { code: "", name: "Diagnóstico", nodes: ["161:2101", "190:806", "160:1392"], surface: "paper", auth: "in", progress: null, back: "home", needs: "exam" },
   "exam-result": { code: "", name: "Resultado", nodes: ["161:2101", "160:1392", "161:2096"], surface: "paper", auth: "in", progress: null, back: "home", needs: "exam-result" },
+  // What their classes work on after it, at an address of its own (D97).
+  plan: { code: "", name: "Plan de aprendizaje", nodes: ["161:2101", "160:1392", "161:2096"], surface: "paper", auth: "in", progress: null, back: "home", needs: "plan" },
   // The days a student has class, and the promise they sign (D95).
   days: { code: "", name: "Días de clase", nodes: ["161:2101", "161:2104", "160:1392"], surface: "paper", auth: "in", progress: null, back: "home", needs: "days" },
   "days-sign": { code: "", name: "Mi compromiso", nodes: ["161:2101", "160:1392", "161:2096"], surface: "paper", auth: "in", progress: null, back: "home", needs: "days-sign" },
@@ -281,6 +283,12 @@ export function startOf(plan: Plan | null | undefined, student: Pick<Student, "f
   if (student.freeDiagnosis) return "diagnosis";
   if (app || plan.renews) return "closed";
   return plan.card_trial_days ? "trial" : "plans";
+}
+
+/** What the button of a student who needs a plan to start says, which goes to «Pagos»; null for any other. */
+export function payWords(plan: Plan | null | undefined, start: ReturnType<typeof startOf>, lang: string = SOURCE) {
+  if (start === "trial") return countIn(lang, "home.start_trial", plan?.card_trial_days ?? 0);
+  return start === "plans" ? (wordsIn(lang, "home.see_plans") as string) : null;
 }
 
 /** Whether the student may start now: a session, or their free diagnosis alone. */

@@ -14,7 +14,11 @@ const MATEO = "00000000-0000-4000-8000-00000000000b";
 const PLAN: ClassPlan = { days: [1, 3, 5], time: "17:00", studied: ["2026-12-28"], signedOn: null };
 const RESULT = {
   id: "00000000-0000-4000-8000-0000000000e1", grade: "P4", right: 12, total: 20, level: 0, levels: [{ es: "En inicio", en: "En inicio" }],
-  areas: [], reinforce: [], review: null, againAt: null, before: null,
+  areas: [], review: null, againAt: null, before: null,
+  plan: [
+    { name: "Dividir en partes iguales", learned: true }, { name: "Comparar fracciones con el mismo denominador", learned: false },
+    { name: "Medir con regla", learned: false }, { name: "Leer un gráfico de barras", learned: false },
+  ],
 };
 
 type Plans = { lucia?: ClassPlan | null; mateo?: ClassPlan | null; reminders?: boolean };
@@ -289,19 +293,53 @@ test("an email's link opens the student's days, and one for nobody of the family
   await expect(page).toHaveURL(/\?lang=es$/);
 });
 
-test("the exam's result offers the days to a student with none", async ({ page }) => {
-  await family(page, { lucia: null, mateo: PLAN });
-  const result = (id: string) => card(page, id).locator(".student-exam").click();
-  await result(MATEO);
+test("the exam's email opens the student's plan: its topics, their week, and a class that follows it (D97)", async ({ page }, info) => {
+  await family(page, { lucia: null, mateo: PLAN }, `./?lang=es&page=plan&student=${MATEO}`);
+  await expect(page.getByRole("heading", { name: "Plan de aprendizaje de Mateo" })).toBeVisible();
+  const plan = page.locator('section[data-screen="plan"]');
+  await expect(plan.locator(".plan-topics li")).toHaveText([/^Dividir en partes iguales: ya lo aprendió$/, ...RESULT.plan.slice(1).map(({ name }) => name)]);
+  // The next one alone is marked as such.
+  await expect(plan.locator('[aria-current="step"]')).toHaveText("Comparar fracciones con el mismo denominador");
+  expect(await plan.locator(".plan-topics li").evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset.mark))).toEqual(["done", "plan", "rest", "rest"]);
+  await expect(plan.locator(".week-next")).toHaveText("Hoy, 5:00 p. m.");
+  await expect(page.locator('a[data-family-page="home"]').first()).toHaveAttribute("aria-current", "location");
+  expect(await fits(page)).toBe(true);
+  await picture(page, info, "plan");
+
+  // Its result has the plan too, and Back comes from it to the plan.
+  await plan.getByRole("button", { name: "Ver el diagnóstico" }).click();
   await expect(page.locator("#exam-result-title")).toBeFocused();
-  await expect(page.locator(".exam-note")).toBeVisible();
-  await expect(page.locator("#exam-days")).toHaveCount(0);
-  await page.locator("#exam-home").click();
-  await result(LUCIA);
-  await page.getByRole("button", { name: "Elegir días de clase" }).click();
-  await expect(page.getByRole("heading", { name: "¿Qué días estudia Lucía con Aule?" })).toBeFocused();
+  const result = page.locator('section[data-screen="exam-result"]');
+  await expect(result.locator(".plan-topics li")).toHaveCount(4);
+  await expect(result.locator(".week-next")).toHaveText("Hoy, 5:00 p. m.");
+  expect(await fits(page)).toBe(true);
+  await result.locator(".exam-plan").scrollIntoViewIfNeeded();
+  await picture(page, info, "plan-on-result");
   await page.goBack();
-  await expect(page.locator("#exam-days")).toBeVisible();
+  // The class is asked nothing: what comes next is the plan's to say.
+  await plan.getByRole("button", { name: "Empezar" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-screen", "a05");
+});
+
+test("a student with no class days chooses them from their plan, and goes back to it", async ({ page }) => {
+  await family(page, { lucia: null, mateo: PLAN });
+  await card(page).getByRole("button", { name: "Plan de aprendizaje de Lucía" }).click();
+  await expect(page.locator("#plan-title")).toBeFocused();
+  await expect(page).toHaveURL(new RegExp(`\\?lang=es&page=plan&student=${LUCIA}$`));
+  const plan = page.locator('section[data-screen="plan"]');
+  await plan.getByRole("button", { name: "Elegir días de clase para Lucía" }).click();
+  await day(page, "jueves").click();
+  await page.getByRole("button", { name: "Guardar" }).click();
+  await page.getByRole("button", { name: "Ahora no" }).click();
+  await expect(plan.locator(".week-next")).toHaveText("Jueves, 5:00 p. m.");
+  await page.getByRole("button", { name: "Volver" }).first().click();
+  await expect(card(page)).toBeVisible();
+});
+
+test("an address of a plan for nobody of the family opens the home", async ({ page }) => {
+  await family(page, { lucia: PLAN, mateo: PLAN }, "./?lang=es&page=plan&student=00000000-0000-4000-8000-0000000000ff");
+  await expect(card(page)).toBeVisible();
+  await expect(page).toHaveURL(/\?lang=es$/);
 });
 
 test("a platform that keeps no class days shows the home as it was", async ({ page }) => {
@@ -309,8 +347,8 @@ test("a platform that keeps no class days shows the home as it was", async ({ pa
   await expect(card(page).locator(".student-sessions li")).toHaveCount(1);
   await expect(page.locator(".week, .week-choose")).toHaveCount(0);
   await card(page).locator(".student-exam").click();
-  await expect(page.locator(".exam-note")).toBeVisible();
-  await expect(page.locator("#exam-days")).toHaveCount(0);
+  await expect(page.locator('section[data-screen="plan"] .plan-topics')).toBeVisible();
+  await expect(page.locator(".week, .week-choose")).toHaveCount(0);
 });
 
 const FINISHED = { signed_in: true, students: [{ id: "synthetic", name: "Lucía", language: "es", mascot: "rex", classPlan: { ...PLAN, studied: ["2026-12-28", "2026-12-30"] } }] };

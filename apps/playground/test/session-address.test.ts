@@ -104,6 +104,8 @@ function page(address: string, recovery: Error | { available: boolean; [key: str
     need("consent", () => true);
     const classDays = { get: () => ({ student: { id: "${OTHER}" } }) };
     need("days", () => true);
+    const exam = classDays;
+    need("plan", () => true);
     onShow("home", () => findResumable());
     onShow("a05", () => offerRecovery());
     ({
@@ -353,7 +355,7 @@ test("a payment's return and a notice's link open billing, and its address then 
 
 test("a student's days of class have their address, which an email's link opens, and no other page keeps the student (D95)", () => {
   const browser = page(`https://playground.meetaule.com/session/?page=days&student=${OTHER}&src=correo`);
-  assert.deepEqual([browser.familyPage(), browser.addressedStudent()], ["days", OTHER]);
+  assert.deepEqual([browser.familyPage(), browser.addressedStudent("days"), browser.addressedStudent("plan")], ["days", OTHER, null]);
   browser.setAccount({ signed_in: true });
   browser.go("days", { replace: true });
   assert.equal(browser.address(), `/session/?page=days&student=${OTHER}&src=correo`, "as it was written");
@@ -365,8 +367,18 @@ test("a student's days of class have their address, which an email's link opens,
   assert.equal(browser.address(), "/session/?src=correo&page=billing");
   // Only a student's id is read, and only on the page that is a student's.
   for (const query of ["?page=days", "?page=days&student=", "?page=days&student=../x", `?student=${OTHER}`, `?page=billing&student=${OTHER}`]) {
-    assert.equal(page(`https://playground.meetaule.com/session/${query}`).addressedStudent(), null, query);
+    assert.equal(page(`https://playground.meetaule.com/session/${query}`).addressedStudent("days"), null, query);
   }
+});
+
+test("a student's learning plan has its address, which the exam's email opens (D97)", () => {
+  const browser = page(`https://playground.meetaule.com/session/?page=plan&student=${OTHER}`);
+  assert.deepEqual([browser.familyPage(), browser.addressedStudent("plan"), browser.addressedStudent("days")], ["plan", OTHER, null]);
+  browser.setAccount({ signed_in: true });
+  browser.go("plan", { replace: true });
+  assert.equal(browser.address(), `/session/?page=plan&student=${OTHER}`);
+  browser.go("exam-result");
+  assert.equal(browser.address(), "/session/");
 });
 
 test("signed out, a link to a family page keeps its name through the sign-in and shows nothing of the family (D56)", () => {

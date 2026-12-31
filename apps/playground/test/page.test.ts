@@ -842,7 +842,7 @@ test("the wordmark is Aule's logo: one image named «Aule» at the head of every
   assert.deepEqual(starts.map(([, id]) => id), Object.keys(SCREENS));
   starts.forEach(({ 1: id, 2: surface, index }, at) => {
     const screen = html.slice(index, starts[at + 1]?.index ?? html.indexOf("</main>"));
-    if (["home", "billing", "account", "editor", "summaries", "exam", "days", "days-sign"].includes(id)) return assert.equal(wordmarks(screen).length, 0, id);
+    if (["home", "billing", "account", "editor", "summaries", "exam", "plan", "days", "days-sign"].includes(id)) return assert.equal(wordmarks(screen).length, 0, id);
     assert.equal(wordmarks(screen).length, surface === "paper" || ["a04", "a04-details", "a05"].includes(id) ? 1 : 0, id);
     if (surface === "paper") assert.match(screen, /<header class="screen-head">\s*<div class="head-row">\s*<p class="wordmark">/, `${id}: first in its header's row`);
   });

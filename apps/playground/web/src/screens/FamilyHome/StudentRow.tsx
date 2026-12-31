@@ -2,12 +2,11 @@ import styles from "../../Playground.module.css";
 import { WeekStrip } from "../ClassDays/WeekStrip.tsx";
 import { StudentSketch } from "../../components/StudentSketch.tsx";
 import { FamilyIcon as Icon } from "../../components/FamilyIcon.tsx";
-import { openResult, startExam } from "../../exam.ts";
+import { openPlan, openResult, startExam } from "../../exam.ts";
 import { edit, gradeName, openSummaries, startStudy } from "../../home.ts";
 import { useLanguage, useT } from "../../hooks.ts";
-import { countIn } from "../../i18n.ts";
 import { go } from "../../screens.ts";
-import { startOf } from "../../steps.ts";
+import { payWords, startOf } from "../../steps.ts";
 import { firstMeetingLine, sessionLine } from "../../summaries.ts";
 import type { SessionFacts } from "../../contracts/student.ts";
 import type { Plan, Student } from "../../account.ts";
@@ -31,7 +30,7 @@ export function StudentRow({ student, index, plan, planDescription, sessions }: 
   // The card's days are the whole family's, so what leads to «Pagos» is named alike in every row.
   // With class days, the week takes the sessions' place; they stay in «Ver resúmenes».
   const recent = student.classPlan ? [] : sessions;
-  const pays = start === "trial" ? countIn(language, "home.start_trial", plan?.card_trial_days ?? 0) : start === "plans" ? t("home.see_plans") : null;
+  const pays = payWords(plan, start, language);
   return (
     <li className={styles.studentRow} data-student={student.id}>
       <StudentSketch index={index} interest={student.remembers ? student.sketch : undefined} />
@@ -68,8 +67,8 @@ export function StudentRow({ student, index, plan, planDescription, sessions }: 
             <Icon><path d="M4 12h16m-6-6 6 6-6 6" /></Icon>
           </button>}
           {(offered || (result && start !== "diagnosis")) && <button type="button" className="student-more student-exam"
-            aria-label={t(result ? "exam.see_of" : paused ? "exam.continue_of" : "exam.start_of", named)} onClick={() => void (result ? openResult(student) : startExam(student))}>
-            {t("exam.exam")}
+            aria-label={t(result ? "learning.of" : paused ? "exam.continue_of" : "exam.start_of", named)} onClick={() => void (result ? openPlan(student) : startExam(student))}>
+            {t(result ? "learning.short" : "exam.exam")}
           </button>}
         </div>
         <div className="student-links">
