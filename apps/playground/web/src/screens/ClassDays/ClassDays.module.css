@@ -1,6 +1,6 @@
 /* ---- The days a student has class (FIGMA.md D95) -------------------------------------------
-   Web-only, on the family's paper: the week on the student's card, the days to choose, and the
-   promise the student signs on a ruled sheet. */
+   Web-only, on the family's paper: the week on the student's card and the family's, the days to
+   choose, and the promise the student signs on a ruled sheet. */
 
 /* The week on the card: a day studied is filled with a check, one to come is a ring, and any other
    is a plain dot, a class day that went by among them. */
@@ -22,6 +22,99 @@ h3 + .student-sessions + :is(.week, .week-choose) { margin-top: 40px; }
 .week-choose span { text-decoration: underline; text-underline-offset: 4px; }
 @media (hover: hover) {
   .week:hover .week-next { color: var(--pen); text-decoration: underline; text-underline-offset: 4px; }
+}
+
+/* The family's week (FIGMA.md D95): a planner's page with a column for each day, and a note for each
+   class in its student's colours (Account.module.css has the other three). */
+[data-place] { --pen: #924820; --wash: #ffb24c; --cover: var(--tone-orange-tint); --binding: var(--tone-orange); }
+html[data-screen="schedule"] .frame { width: min(100%, 1120px); }
+.schedule-next { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px 32px; }
+.schedule-next > div { min-width: 0; }
+.schedule-next p { margin: 0 0 4px; color: var(--copper); font: 600 26px/1.2 var(--hand); }
+.schedule-next .copper-go { display: inline-flex; align-items: center; justify-content: center; gap: 10px; padding-inline: 26px; background: #9d5f33; }
+:local(.planner), :local(.planner) ul, .schedule-without { margin: 0; padding: 0; list-style: none; }
+:local(.planner) {
+  position: relative;
+  display: grid;
+  margin-top: 36px;
+  border: 1px solid #dccfb9;
+  border-radius: 8px 8px 20px 20px;
+  background: var(--surface);
+  box-shadow: 0 4px 0 -1px var(--surface), 0 5px 0 -1px #d9d1c4, 0 14px 26px rgb(71 51 27 / 0.09);
+}
+/* The rings that hold the page. */
+:local(.planner)::before {
+  content: "";
+  position: absolute;
+  inset: -15px 22px auto;
+  height: 30px;
+  background: repeating-linear-gradient(90deg, transparent 0 13px, #b9966f 13px 17px, transparent 17px 30px);
+  pointer-events: none;
+}
+:local(.planner) > li { display: grid; grid-template-columns: 62px minmax(0, 1fr); align-items: center; gap: 14px; padding: 13px 16px 13px 10px; border-top: 1px solid #ece3d3; }
+:local(.planner) > li:first-child { padding-top: 28px; border: 0; }
+:local(.planner) > li[aria-current] { background: #f8f4ea; }
+:local(.planner) p { display: grid; justify-items: center; gap: 2px; margin: 0; color: var(--muted); font: 500 13px/1 var(--serif); }
+:local(.planner) p b { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; color: var(--ink); font: 600 22px/1 var(--serif); }
+:local(.planner) [aria-current] p { color: var(--copper); font-weight: 700; }
+:local(.planner) [aria-current] p b { background: #9d5f33; color: var(--surface); }
+:local(.planner) ul { display: grid; gap: 12px; }
+.note {
+  position: relative;
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 9px 16px 9px 12px;
+  border: 0;
+  border-radius: 4px 4px 16px 4px;
+  background: var(--cover);
+  box-shadow: 0 1px 0 var(--binding), 0 7px 12px -4px rgb(71 51 27 / 0.22);
+  color: var(--pen);
+  font: 600 16px/1.2 var(--serif);
+  text-align: start;
+}
+[data-place] .student-sketch { width: 42px; height: auto; color: var(--pen); }
+.note b { overflow: hidden; font: 700 31px/1.15 var(--hand); text-overflow: ellipsis; white-space: nowrap; }
+.note i { position: absolute; top: -8px; right: -7px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: #2f7d57; box-shadow: 0 0 0 3px var(--surface); color: var(--surface); }
+.note svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
+[aria-current] .note { box-shadow: 0 0 0 2px var(--pen); }
+.schedule-without { display: grid; justify-items: start; gap: 8px; margin-top: 30px; }
+.schedule-without button { display: flex; align-items: center; gap: 16px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--pen); font: 500 17px/1.3 var(--serif); text-align: start; overflow-wrap: anywhere; }
+.schedule-without span { text-decoration: underline; text-underline-offset: 4px; }
+.schedule-next + .schedule-without { margin-top: 12px; }
+@media (max-width: 719px) {
+  .schedule-next .copper-go { width: 100%; }
+}
+/* A day with no class takes a thin row, with its date on the line of its name. */
+@media (max-width: 959px) {
+  :local(.planner) > [data-free] { grid-template-columns: 1fr; min-height: 44px; padding-block: 0; }
+  :local(.planner) > [data-free]:first-child { padding-block: 22px 4px; }
+  :local(.planner) [data-free]:not([aria-current]) p { display: flex; align-items: center; gap: 8px; padding-inline-start: 12px; }
+  :local(.planner) [data-free]:not([aria-current]) p b { width: auto; height: auto; color: var(--muted); font-size: 18px; }
+  :local(.planner) [data-free][aria-current] { justify-items: start; padding-block: 10px; }
+  :local(.planner) [data-free][aria-current] p { width: 62px; }
+}
+@media (min-width: 960px) {
+  :local(.planner) { grid-template-columns: repeat(7, minmax(0, 1fr)); margin-top: 46px; }
+  :local(.planner) > li, :local(.planner) > li:first-child { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; align-items: start; gap: 16px; min-height: 300px; padding: 30px 9px 24px; border: 0; }
+  :local(.planner) > li + li { border-inline-start: 1px solid #ece3d3; }
+  :local(.planner) p { gap: 6px; font-size: 14px; }
+  :local(.planner) p b { width: 44px; height: 44px; font-size: 25px; }
+  :local(.planner) ul { gap: 20px; }
+  .note { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 2px; padding: 14px 6px 13px; font-size: 14px; text-align: center; rotate: -1.4deg; }
+  :local(.planner) > :nth-child(even) .note { rotate: 1.3deg; }
+  /* The tape that holds it. */
+  .note::before { content: ""; position: absolute; top: -8px; left: calc(50% - 22px); width: 44px; height: 15px; background: rgb(217 200 165 / 0.75); rotate: -2deg; }
+  .note .student-sketch { width: 54px; }
+  .note b { max-width: 100%; }
+  .note i { inset: auto -5px -7px auto; }
+  [aria-current] .note { box-shadow: 0 0 0 2px var(--pen), 0 9px 16px -4px rgb(71 51 27 / 0.32); }
+}
+@media (hover: hover) {
+  .note:hover b, .schedule-without button:hover span { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
 }
 
 /* What a finger drew, in the ink of a pen, as thick at any size; or a name in the page's hand. */
@@ -139,7 +232,8 @@ html:is([data-screen="days"], [data-screen="days-sign"]) .frame { width: min(100
 }
 
 @media (forced-colors: active) {
-  .week-days [data-mark="done"] i, .week-days [data-mark="rest"] i::before { forced-color-adjust: none; background: CanvasText; color: Canvas; }
+  .note { border: 1px solid ButtonText; }
+  .note i, .week-days [data-mark="done"] i, .week-days [data-mark="rest"] i::before { forced-color-adjust: none; background: CanvasText; color: Canvas; }
   .days-week span, #days-remind, .pad { border: 2px solid ButtonText; }
   .days-week [aria-pressed="true"] span, #days-remind:checked { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
   #days-remind::before { inset: 1px auto auto 1px; background: ButtonText; }

@@ -1,6 +1,7 @@
 // The sidebar and the billing link in the account settings share the same navigation.
 // Each link keeps its own address for new tabs and changes the screen in place on a plain click.
 
+import { hasClassDays } from "./class-days.ts";
 import { language, onLanguage } from "./i18n.ts";
 import { current, getAccount, go, onAccount, onHide, onShow, sessionAddress } from "./screens.ts";
 import { SCREENS } from "./steps.ts";
@@ -9,7 +10,7 @@ import { $ } from "./students.ts";
 const sidebar = $("family-sidebar");
 const links = document.querySelectorAll<HTMLAnchorElement>("a[data-family-page]");
 // On these screens the sidebar highlights the same section the Back action returns to.
-const subpages = ["editor", "summaries", "days", "days-sign", "billing"];
+const subpages = ["editor", "summaries", "schedule", "days", "days-sign", "billing"];
 
 const phone = window.matchMedia("(max-width: 719px)");
 const toggle = $("family-toggle");
@@ -109,6 +110,7 @@ function draw() {
   // The guides' index opens in the language the page shows.
   $("home-docs").setAttribute("href", `docs?lang=${language()}`);
   $("team-panel").hidden = getAccount().team !== true;
+  $("family-schedule").hidden = !hasClassDays(getAccount().students);
   label();
 }
 

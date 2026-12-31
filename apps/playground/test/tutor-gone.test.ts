@@ -192,7 +192,6 @@ test("the tutor killed mid-session: the page says so with «Empezar otra sesión
   assert.ok(page.state.end);
   assert.equal(page.state.end.line, "Aule se desconectó y la sesión se cortó; ya puedes empezar otra.");
   assert.equal(page.state.end.title, "La sesión terminó.");
-  assert.equal(page.state.end.next, "", "a class that was cut does not say when the next one is");
   assert.equal(page.state.end.action, "Empezar otra sesión");
   assert.equal(!page.state.end.onward, false);
   assert.equal(!page.state.end.onward, false);

@@ -304,10 +304,78 @@ test("the exam's result offers the days to a student with none", async ({ page }
   await expect(page.locator("#exam-days")).toBeVisible();
 });
 
+const schedule = (page: Page) => page.locator("#family-schedule");
+/** What each day of the planner has: its date and, for each class, the student, the hour and whether it was had. */
+const planner = (page: Page) => page.locator('[data-screen="schedule"] ol > li').evaluateAll((days) => days.map((day) =>
+  [day.querySelector("p b")!.textContent, ...[...day.querySelectorAll(".note")].map((note) => note.textContent!.replace(/\s/g, " "))].join(" · ")));
+
+test("the sidebar leads to the family's week, whose classes open their days and come back to it", async ({ page }) => {
+  await family(page, { lucia: PLAN, mateo: { ...PLAN, days: [2, 3], time: "16:00", studied: ["2026-12-29"] } });
+  if (page.viewportSize()!.width < 720) await page.locator("#family-toggle").click();
+  await schedule(page).click();
+  await expect(page).toHaveURL(/\?lang=es&page=schedule$/);
+  await expect(schedule(page)).toHaveAttribute("aria-current", "page");
+  // Mateo's is earlier today, and it can start.
+  await expect(page.getByRole("heading", { name: "Le toca a Mateo" })).toBeFocused();
+  await expect(page.locator("#schedule-when")).toHaveText("Hoy, 4:00 p. m.");
+  await expect(page.getByRole("button", { name: "Empezar con Mateo" })).toBeVisible();
+  expect(await planner(page)).toEqual([
+    "28 · Lucía5:00 p. m.Ya estudió", "29 · Mateo4:00 p. m.Ya estudió", "30 · Mateo4:00 p. m. · Lucía5:00 p. m.", "31", "1 · Lucía5:00 p. m.", "2", "3",
+  ]);
+  await expect(page.locator('[data-screen="schedule"] [aria-current="date"] p')).toContainText("Hoy, miércoles");
+
+  // One of Lucía's classes opens her days, and saving them comes back here with the week as it is now.
+  await page.locator(".note", { hasText: "Lucía" }).last().click();
+  await expect(page.getByRole("heading", { name: "¿Qué días estudia Lucía con Aule?" })).toBeFocused();
+  await day(page, "viernes").click();
+  await day(page, "sábado").click();
+  await page.getByRole("button", { name: "Guardar" }).click();
+  await page.getByRole("button", { name: "Ahora no" }).click();
+  await expect(page.getByRole("heading", { name: "Le toca a Mateo" })).toBeFocused();
+  expect((await planner(page)).slice(4)).toEqual(["1", "2 · Lucía5:00 p. m.", "3"]);
+  // The address opens it, and Back leaves it for the home.
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Le toca a Mateo" })).toBeVisible();
+});
+
+test("today's class starts from the schedule", async ({ page }) => {
+  await family(page, { lucia: PLAN, mateo: null }, "./?lang=es&page=schedule");
+  await page.getByRole("button", { name: "Empezar con Lucía" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-screen", /^(family-about|a04|a05)$/);
+});
+
+test("a class another day waits, and a student with no days is offered them", async ({ page }) => {
+  await family(page, { lucia: { ...PLAN, studied: ["2026-12-28", "2026-12-30"] }, mateo: null }, "./?lang=es&page=schedule");
+  await expect(page.getByRole("heading", { name: "Le toca a Lucía" })).toBeVisible();
+  await expect(page.locator("#schedule-when")).toHaveText("Viernes, 5:00 p. m.");
+  await expect(page.locator("#schedule-start")).toHaveCount(0);
+  await page.getByRole("button", { name: "Elegir los días de Mateo" }).click();
+  await expect(page.getByRole("heading", { name: "¿Qué días estudia Mateo con Aule?" })).toBeFocused();
+  await page.getByRole("button", { name: "Volver" }).first().click();
+  await expect(page.getByRole("heading", { name: "Le toca a Lucía" })).toBeFocused();
+});
+
+test("with no days chosen the schedule is where to choose them, and the page fits a narrow phone", async ({ page }) => {
+  await family(page, { lucia: null, mateo: null }, "./?lang=es&page=schedule");
+  await expect(page.getByRole("heading", { name: "Horario" })).toBeVisible();
+  await expect(page.locator('[data-screen="schedule"] ol')).toHaveCount(0);
+  await expect(page.locator(".schedule-without button")).toHaveText(["Elegir los días de Lucía", "Elegir los días de Mateo"]);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await family(page, { lucia: PLAN, mateo: { ...PLAN, days: [1, 2, 3, 4, 5, 6, 7] } }, "./?lang=es&page=schedule");
+  await expect(page.locator(".note").first()).toBeVisible();
+  for (const width of [320, 390, 720, 960, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(await fits(page), `${width} px`).toBe(true);
+    // The hour is always whole.
+    expect(await page.locator(".note > span:not(.sr-only)").evaluateAll((hours) => hours.every((hour) => hour.scrollWidth <= hour.clientWidth + 1 && hour.getClientRects().length > 0)), `${width} px`).toBe(true);
+  }
+});
+
 test("a platform that keeps no class days shows the home as it was", async ({ page }) => {
   await family(page, {}, `./?lang=es&page=days&student=${LUCIA}`);
   await expect(card(page).locator(".student-sessions li")).toHaveCount(1);
   await expect(page.locator(".week, .week-choose")).toHaveCount(0);
+  await expect(schedule(page)).toBeHidden();
   await card(page).locator(".student-exam").click();
   await expect(page.locator(".exam-note")).toBeVisible();
   await expect(page.locator("#exam-days")).toHaveCount(0);
@@ -325,9 +393,7 @@ async function finish(page: Page, size: { width: number; height: number }) {
 
 test("a class that ended says when the next one is", async ({ page }) => {
   await finish(page, { width: 390, height: 844 });
-  await expect(page.locator("#ended-next")).toHaveText("Nos vemos el viernes a las 5:00 p. m.");
-  // Under the title, before anything else that is said.
-  await expect(page.locator("#ended-title + #ended-next")).toBeVisible();
+  await expect(page.locator("#ended-text")).toHaveText("Nos vemos el viernes a las 5:00 p. m.");
 });
 
 test("seven days fit in a row that a finger can use, from 320 px wide", async ({ page }) => {
@@ -410,9 +476,12 @@ test.describe("captures", () => {
       await expect(card(page).locator(".week svg.signature")).toBeVisible();
       await shot("7-card-signed");
       expect(kept.sent).toHaveLength(1);
+      await page.evaluate(() => document.querySelector<HTMLElement>("#family-schedule")!.click());
+      await expect(page.locator(".note canvas").first()).toBeVisible();
+      await shot("9-schedule");
       await page.unrouteAll({ behavior: "ignoreErrors" });
       await finish(page, size);
-      await expect(page.locator("#ended-next")).toBeVisible();
+      await expect(page.locator("#ended-text")).toContainText("Nos vemos el viernes");
       await page.waitForTimeout(3000);
       await shot("8-farewell");
     });

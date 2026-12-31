@@ -1,5 +1,3 @@
-import { useEffect, useReducer } from "preact/hooks";
-
 import type { Student } from "../../account.ts";
 import { FamilyIcon as Icon } from "../../components/FamilyIcon.tsx";
 import { nextLine, weekOf, weekWords } from "../../class-days.ts";
@@ -7,17 +5,13 @@ import { openDays } from "../../days.ts";
 import { useLanguage, useT } from "../../hooks.ts";
 import { signatureOf } from "../../signature.ts";
 import { Signature } from "./Signature.tsx";
+import { useNow } from "./now.ts";
 
 /** The student's week on their card, or the way to choose its days; nothing where the platform keeps none. */
 export function WeekStrip({ student }: { student: Student }) {
   const t = useT();
   const language = useLanguage();
-  // A page left open overnight comes back on another day.
-  const [, look] = useReducer((looks: number) => looks + 1, 0);
-  useEffect(() => {
-    document.addEventListener("visibilitychange", look);
-    return () => document.removeEventListener("visibilitychange", look);
-  }, []);
+  const now = useNow();
   const { id, name, classPlan: plan } = student;
   if (plan === undefined) return null;
   if (plan === null) {
@@ -28,7 +22,6 @@ export function WeekStrip({ student }: { student: Student }) {
       </button>
     );
   }
-  const now = new Date();
   const signature = signatureOf(id, plan.signedOn);
   return (
     <button type="button" className="week" aria-label={weekWords(name, plan, now, language)} onClick={() => openDays(id)}>

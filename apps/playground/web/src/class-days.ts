@@ -39,6 +39,44 @@ export function nextClass(plan: ClassPlan, now: Date, later = plan.studied.inclu
   return null;
 }
 
+/** Whether the platform keeps class days: a student has them, or has chosen none yet. */
+export const hasClassDays = (students: readonly { classPlan?: ClassPlan | null }[] | undefined) =>
+  students?.some((student) => student.classPlan !== undefined) === true;
+
+/** A student's class on a day of the schedule. `place` is the student's among the family's, for their card's colours. */
+export type Class<S> = { student: S; place: number; time: string | null; had: boolean };
+
+/**
+ * The week `now` is in, with each day's date and its classes by the hour. A class had on a day that was
+ * not chosen is there with no hour; one that was missed is as it was planned, and nothing says it.
+ */
+export function scheduleOf<S extends { classPlan?: ClassPlan | null }>(students: readonly S[], now: Date) {
+  const today = weekdayOf(now);
+  const weeks = students.flatMap((student, place) => (student.classPlan ? [{ student, place, plan: student.classPlan, week: weekOf(student.classPlan, now) }] : []));
+  return WEEKDAYS.map((day) => ({
+    day,
+    today: day === today,
+    // At noon, a change of clocks does not take it to another day.
+    date: new Date(now.getFullYear(), now.getMonth(), now.getDate() + day - today, 12),
+    classes: weeks.flatMap(({ student, place, plan, week }): Class<S>[] => {
+      const planned = plan.days.includes(day);
+      const had = week[day - 1].mark === "done";
+      return planned || had ? [{ student, place, time: planned ? plan.time : null, had }] : [];
+    }).sort((one, other) => (one.time ?? LATER).localeCompare(other.time ?? LATER)),
+  }));
+}
+/** After every hour a class can be at. */
+const LATER = "99";
+
+/** Whose class comes next in the family, with the class's day as `nextClass` gives it. */
+export function nextInFamily<S extends { classPlan?: ClassPlan | null }>(students: readonly S[], now: Date) {
+  const coming = students.flatMap((student) => {
+    const next = student.classPlan && nextClass(student.classPlan, now);
+    return next ? [{ student, plan: student.classPlan!, ...next }] : [];
+  });
+  return coming.sort((one, other) => one.away - other.away || one.plan.time.localeCompare(other.plan.time)).at(0) ?? null;
+}
+
 /** `17:00` as a person reads it, «5:00 p. m.», with no line break inside. */
 export function clock(time: string, language: unknown) {
   const hour = Number(time.slice(0, 2));

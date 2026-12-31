@@ -761,6 +761,8 @@ test("the family's pages share one sidebar of links, written once outside the sc
   for (const [page, href, words] of [["home", "./", es.nav.home], ["account", "?page=account", es.nav.account]]) {
     assert.match(nav, new RegExp(`<a data-family-page="${page}" href="${href.replace("?", "\\?")}">\\s*<svg[^>]+aria-hidden="true"[^>]*>[\\s\\S]*?</svg>\\s*<span class="sr-only" data-i18n="nav.${page}">${words}</span>\\s*</a>`), page);
   }
+  // Hidden as written: family-navigation.ts shows it where the platform keeps class days (D95).
+  assert.match(nav, new RegExp(`<a id="family-schedule" data-family-page="schedule" href="\\?page=schedule" hidden>\\s*<svg[\\s\\S]*?</svg>\\s*<span class="sr-only" data-i18n="nav.schedule">${es.nav.schedule}</span>\\s*</a>`));
   assert.doesNotMatch(nav, /data-family-page="billing"/);
   assert.deepEqual([es.nav.home, es.nav.billing, es.nav.account], ["Inicio", "Pagos", "Cuenta"]);
   assert.deepEqual([en.nav.home, en.nav.billing, en.nav.account], ["Home", "Billing", "Account"]);
@@ -842,7 +844,7 @@ test("the wordmark is Aule's logo: one image named «Aule» at the head of every
   assert.deepEqual(starts.map(([, id]) => id), Object.keys(SCREENS));
   starts.forEach(({ 1: id, 2: surface, index }, at) => {
     const screen = html.slice(index, starts[at + 1]?.index ?? html.indexOf("</main>"));
-    if (["home", "billing", "account", "editor", "summaries", "exam", "days", "days-sign"].includes(id)) return assert.equal(wordmarks(screen).length, 0, id);
+    if (["home", "billing", "account", "editor", "summaries", "exam", "schedule", "days", "days-sign"].includes(id)) return assert.equal(wordmarks(screen).length, 0, id);
     assert.equal(wordmarks(screen).length, surface === "paper" || ["a04", "a04-details", "a05"].includes(id) ? 1 : 0, id);
     if (surface === "paper") assert.match(screen, /<header class="screen-head">\s*<div class="head-row">\s*<p class="wordmark">/, `${id}: first in its header's row`);
   });
