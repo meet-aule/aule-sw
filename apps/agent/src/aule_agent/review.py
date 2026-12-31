@@ -77,6 +77,12 @@ class Question:
     def keys(self) -> tuple[str, ...]:
         return self.right, *self.accepts
 
+    @property
+    def names(self) -> tuple[str, ...]:
+        """What there is to choose from, as far as it says: its options, its
+        key and the bars of its chart."""
+        return (*self.options, *self.keys, *(bar.label for bar in bars.of(self.show)))
+
 
 def questions_from(value: object) -> tuple[Question, ...]:
     """The questions the platform sent, in order. None at all when one of them
@@ -506,7 +512,10 @@ class Review:
         if self.tried and not self.read and self.confirmed_by(reply, language) is not self:
             return False
         question = self.asked
-        tokens, given = _tokens(reply, language), _tokens(question.text, language)
+        tokens, given = (
+            _tokens(_lettered(text, question, language), language)
+            for text in (reply, question.text)
+        )
         said = [
             token
             for at, token in enumerate(tokens)
@@ -517,7 +526,7 @@ class Review:
             key = _tokens(answer, language)
             if numbers := _numbers(key):
                 return set(numbers) <= set(_numbers(tokens))
-            name = _named(key)
+            name = _name_of(answer, question, language)
             return bool(name) and _within(name, _named(tokens))
 
         return any(has(said, key) and not has(given, key) for key in question.keys) and not (
@@ -963,6 +972,50 @@ def _digits(text: str, language: str) -> frozenset[str]:
     return frozenset(re.findall(r"\d+", " ".join(_numbers(_tokens(text, language)))))
 
 
+# «Bolsa A»: the letter of an option, written as no word is, since «a» is one too.
+_LETTER_A = "α"
+_AN_A = re.compile(r"(?<!\w)a(?!\w)", re.IGNORECASE)
+_NEXT_TO_IT = re.compile(r"\w+|[^\w\s]")
+_CALLS_A_LETTER = frozenset("el la the opcion letra alternativa option letter".split())
+
+
+def _lettered(text: str, question: Question, language: str) -> str:
+    """A text with every «a» that names an option of the question as a letter:
+    after an article or what the option is called («la A», «la bolsa a»), as a
+    capital inside a sentence («es A»), before another one («a o b»), or as
+    all that is said. Any other is the word: «va a la B», «a ver», «a...»."""
+    names = [_tokens(name, language) for name in question.names]
+    called = {tuple(name[-2:-1]) for name in names if name[-1:] == ["a"] and not _numbers(name)}
+    if not called:
+        return text
+    calls = _CALLS_A_LETTER.union(*called)
+
+    def read(found: re.Match[str]) -> str:
+        before = _NEXT_TO_IT.findall(plain(text[: found.start()]))
+        after = _NEXT_TO_IT.findall(plain(text[found.end() :]))
+        last, following = "".join(before[-1:]), "".join(after[:1])
+        inside = found.group() == "A" and (last == "," or last.isalnum())
+        names_it = (last in calls or inside) and following not in _ARTICLES | {"ver"}
+        alone = after[:2] != [".", "."] and not any(map(str.isalnum, (*before, *after)))
+        return _LETTER_A if names_it or alone or following in ("o", "y", "or", "and") else "a"
+
+    return _AN_A.sub(read, text)
+
+
+def _name_of(answer: str, question: Question, language: str) -> list[str]:
+    """The words an answer goes by: all of it but its articles, or its letter
+    alone when it ends in one that no other option has, «la B» for «Bolsa B»."""
+
+    def named(text: str) -> list[str]:
+        return _named(_tokens(_lettered(text, question, language), language))
+
+    name = named(answer)
+    if not name or _numbers(name) or len(name[-1]) > 1:
+        return name
+    others = [other for other in map(named, question.names) if other != name]
+    return name if any(other[-1:] == name[-1:] for other in others) else name[-1:]
+
+
 def _numbers(tokens: list[str]) -> list[str]:
     return [token for token in tokens if token[0].isdigit()]
 
@@ -1132,6 +1185,10 @@ _MOST = frozenset(
 )
 
 
+# How a letter is chosen: «voy a la B», «la opción A».
+_PICKS_A_LETTER = _CALLS_A_LETTER | frozenset("va voy vamos elijo marco pick choose go".split())
+
+
 def _known(words: set[str], may_say: Set[str], asked: Set[str]) -> bool:
     """Whether they are only words that go with the answer, whatever way they
     write a unit the question names: «lata» for "latas", "cm" for
@@ -1158,7 +1215,7 @@ def _says(words: str, right: str, question: Question, language: str) -> bool:
     if "-" in right or {"menos", "minus"}.intersection(key):
         # A sign, which the hearing writes in many ways or not at all.
         return False
-    said = _answering(words, _numbers(key), language)
+    said = _answering(_lettered(words, question, language), _numbers(key), language)
     asks_first = not _ASKS.isdisjoint(said)
     asked = _tokens(question.text, language)
     may_say = (_WITH_AN_ANSWER | set(key) | _words(asked)) - _DENIES
@@ -1182,13 +1239,16 @@ def _says(words: str, right: str, question: Question, language: str) -> bool:
             for span in spans
         )
 
-    name, told = _named(key), _named(said)
+    name, told = _name_of(right, question, language), _named(said)
     if asks_first or not name or set(name) <= _YES_OR_NO or not _within(name, told):
         return False
-    for other in map(_named, others):
+    for option in question.options:
+        other = _name_of(option, question, language) if option != right else []
         if other == name or (other and _within(other, told) and not _within(other, name)):
             return False
     may_say |= set(_numbers(asked))
+    if len(name[-1]) == 1:
+        may_say |= _PICKS_A_LETTER | {*name}
     if set(told) <= may_say:
         return True
     # «Creo que rojo, el 8 es el más grande»: the answer, and why beside it.
@@ -1211,12 +1271,12 @@ def _parts(said: list[str]) -> list[list[str]]:
 
 def _has_the_key(words: str, question: Question, language: str) -> bool:
     """Whether the key is anywhere in the words, as an answer or not."""
-    said = _tokens(words, language)
-    for key in (_tokens(right, language) for right in question.keys):
-        if numbers := _numbers(key):
+    said = _tokens(_lettered(words, question, language), language)
+    for right in question.keys:
+        if numbers := _numbers(_tokens(right, language)):
             if set(numbers) <= set(_numbers(said + _answering(words, numbers, language))):
                 return True
-        elif (name := _named(key)) and _within(name, said):
+        elif (name := _name_of(right, question, language)) and _within(name, said):
             return True
     return False
 
@@ -1229,7 +1289,8 @@ def _may_answer(words: str, question: Question, language: str) -> bool:
     it has an amount («dos docenas»), or numbers that make it up («veinte y
     cuatro»), and for an answer in words, words of its own. Any other number
     answers something else, as a step of it."""
-    said, key = _tokens(words, language), _numbers(_tokens(question.right, language))
+    said = _tokens(_lettered(words, question, language), language)
+    key = _numbers(_tokens(question.right, language))
     if not key:
         return bool(_words(said) - _WITH_AN_ANSWER)
     parts = [worth for number in _numbers(said) if (worth := _worth(number)) is not None]
@@ -1353,7 +1414,7 @@ def _takes_it(reply: str, question: Question, language: str) -> bool:
     if claims.refuses(reply) or not claims.takes(reply, question.right, language):
         return False
     given, key = _tokens(question.text, language), _tokens(question.right, language)
-    name, numbers = _named(key), set(_numbers(key))
+    name, numbers = _name_of(question.right, question, language), set(_numbers(key))
     if set(name) <= _YES_OR_NO or not numbers.isdisjoint(given):
         return False
     its_words = {word for word in _words(given) if len(word) > 3} - _ASKS
@@ -1373,10 +1434,9 @@ def _takes_it(reply: str, question: Question, language: str) -> bool:
     of_it = _THE_MOST if the_most else _of_its_own(given) - _MOST
     if numbers:
         of_it |= set(_numbers(given))
-    others = (*question.options, *(bar.label for bar in bars.of(question.show)))
-    besides = [_named(_tokens(one, language)) for one in others]
+    besides = [_name_of(one, question, language) for one in question.names]
     for sentence in sentences:
-        said = _tokens(sentence, language)
+        said = _tokens(_lettered(sentence, question, language), language)
         told, line = _named(said), " ".join(said)
         if (
             (numbers <= set(told) if numbers else _within(name, told))

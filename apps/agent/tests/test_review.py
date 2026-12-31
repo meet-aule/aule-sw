@@ -4,6 +4,7 @@ line the model reads of it. Every question, answer and sentence is invented.
 """
 
 import asyncio
+from dataclasses import replace
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -41,6 +42,7 @@ from aule_agent.review import (
 )
 from aule_agent.script import Reviewed
 from aule_agent.tutor import SESSION_CLOSING, SHOWN, STOP_ASKED, OpenExercise, Tutor
+from aule_agent.written import Written
 
 
 def written(*lines):
@@ -425,8 +427,8 @@ def test_the_question_a_reply_goes_on_to_is_read_of_the_reply_itself(language, r
     assert Review((BOXES, CAKE, SHAPE), reached=True).taken_up(reply, language).at == at
 
 
-# Regression: a step of the question at hand asked for a number, with those of the
-# next one, and the session went on to it with this one unsolved.
+# Regression: #949. A step of the question at hand asked for a number, with those of
+# the next one, and the session went on to it with this one unsolved.
 @pytest.mark.parametrize(
     ("question", "language", "reply", "goes"),
     [
@@ -456,7 +458,7 @@ def test_a_step_with_the_numbers_of_the_next_question_does_not_put_it(
     assert review.heard("a ver", reply, language).at == int(goes)
 
 
-# Regression: code left to the tutor an answer said with a doubt, did not read
+# Regression: #949. Code left to the tutor an answer said with a doubt, did not read
 # that it took it, and two turns later the same question was asked again.
 @pytest.mark.parametrize(
     ("question", "language", "said", "reply"),
@@ -793,7 +795,84 @@ async def test_the_board_goes_with_the_question_the_tutor_goes_on_to_by_itself(
     assert page.drawn == [second.show] and page.cleared == 0 and sent == []
 
 
-# Regression: the same, with what the tutor says and the student's next turn.
+# Regression: #949. «a» is an article in English, so «Bolsa A» was read as «bolsa»: any
+# bag was that option, right when it was the key, and neither «la A» nor «la B» was one.
+BAGS = Question(
+    27,
+    "¿Qué bolsa tiene más probabilidad de dar una canica roja?",
+    "Bolsa A",
+    ("Bolsa A", "Bolsa B", "Las dos igual"),
+    written=Written({"Bolsa A": "Cuenta la A.", "Bolsa B": "Cuenta la B."}, "Cuenta las rojas."),
+)
+BAGS_EN = Question(27, "Which bag has more red ones?", "Bag A", ("Bag A", "Bag B"))
+LETTERS = Question(28, "¿Cuál es la figura más grande?", "A", ("A", "B", "C"))
+JOINED = Question(29, "¿Cuáles tienen canicas?", "Bolsa A", ("Bolsa A", "Bolsa B", "Bolsas A y B"))
+BAGS_AND_BOXES = Question(30, "¿Cuál pesa más?", "Bolsa A", ("Bolsa A", "Caja A", "Caja B"))
+
+
+@pytest.mark.parametrize(
+    ("question", "language", "said", "option"),
+    [
+        *(
+            (BAGS, "es", said, "Bolsa A")
+            for said in (
+                *("la A", "la bolsa a", "es la A", "A", "Creo que la a.", "la opción A", "¿la A?"),
+                *("la A, ¿no?", "es A", "la bolsa A, porque hay más rojas"),
+            )
+        ),
+        *(
+            (BAGS, "es", said, "Bolsa B")
+            for said in ("la B", "la bolsa b", "es la B", "va a la B", "voy a la bolsa B")
+        ),
+        (BAGS, "es", "las dos igual", "Las dos igual"),
+        # Any other «a» is the word, and a bag is not one of them.
+        *(
+            (BAGS, "es", said, "")
+            for said in (
+                *("la bolsa", "¿qué bolsa?", "una bolsa", "a ver", "a...", "va a la bolsa"),
+                *("la bolsa a la derecha", "la A o la B", "a o b", "no es la A"),
+                "la bolsa B le gana a la A",
+            )
+        ),
+        (BAGS_EN, "en", "It's A", "Bag A"),
+        (BAGS_EN, "en", "bag a", "Bag A"),
+        (BAGS_EN, "en", "I pick bag B", "Bag B"),
+        (BAGS_EN, "en", "a bag", ""),
+        (LETTERS, "es", "la a", "A"),
+        (LETTERS, "es", "VOY A LA B", "B"),
+        # A letter that two of them have is not enough to tell which.
+        (JOINED, "es", "las bolsas A y B", "Bolsas A y B"),
+        (JOINED, "es", "la bolsa A", "Bolsa A"),
+        (BAGS_AND_BOXES, "es", "la A", ""),
+        (BAGS_AND_BOXES, "es", "la caja a", "Caja A"),
+        (BAGS_AND_BOXES, "es", "la B", "Caja B"),
+    ],
+)
+def test_an_option_that_is_a_letter_is_read_by_it(question, language, said, option):
+    for key in question.options:
+        asked = replace(question, right=key, written=BAGS.written)
+        now = Review((asked, CAKE)).heard(said, "", language)
+
+        assert now.reached is (option == key)
+        assert now.option == ("" if option == key else option)
+
+
+def test_the_letter_of_an_option_is_neither_said_for_another_nor_given_away():
+    review = Review((BAGS, CAKE))
+    praise = "¡Muy bien!"
+    # Told that they do well, the other bag was taken for the right one.
+    other = review.heard("mmm no sé, la bolsa b tiene más", "", "es")
+    assert not other.named and other.confirmed_by(praise, "es") is other
+    assert review.heard("mmm no sé, la A tiene más", "", "es").named
+
+    assert review.gives_away("Es la bolsa A.", "es") and review.gives_away("Es la A.", "es")
+    for reply in ("¿Y en la bolsa B?", "Vamos a la bolsa.", "¿La A, la B o las dos igual?"):
+        assert not review.gives_away(reply, "es")
+    hint = review.heard("la B", "", "es").follows(hurry=False)[1]
+    assert hint == "Cuenta la B."
+
+
+# Regression: #949, with what the tutor says and the student's next turn.
 async def test_a_step_of_the_question_at_hand_leaves_it_there_with_its_board():
     page = Page()
     tutor, sent, _ = reviewing(DOUBLES, GAP, board_exchange=page.exchange)
