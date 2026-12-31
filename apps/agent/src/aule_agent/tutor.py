@@ -67,6 +67,7 @@ from . import (
     depiction,
     drill,
     farewell,
+    groups,
     homework_math,
     homework_sheet,
     interview,
@@ -384,6 +385,9 @@ class _Turn:
     # refused: once a turn, so the model's second call goes through.
     wanted: depiction.Wanted | None = None
     wanted_refused: bool = False
+    # The days or months its words ask a chart for (``groups``). A chart with only one
+    # of them is refused in the same way, and by the same once.
+    groups: tuple[tuple[str, ...], ...] = ()
     board_legacy: bool = False
     board_interrupted: bool = False
     board_used: bool = False
@@ -2437,23 +2441,23 @@ class Tutor(Agent):
 
     def _not_asked(self, turn: _Turn, kind: object, drawn: Mapping[str, object]) -> str:
         """The tool's answer to a drawing that does not show what the
-        student's turn asks to see (``depiction.wanted``): once a turn, so the
+        student's turn asks to see (``depiction.wanted``), or to a chart with
+        one of the days or months it asks for (``groups``): once a turn, so the
         model's second call goes through. "" to draw it."""
-        wanted = turn.wanted
-        if (
-            turn is not self._turn
-            or wanted is None
-            or turn.wanted_refused
-            or not isinstance(kind, str)
-            or depiction.shows(kind, drawn, wanted, self._language)
-        ):
+        if turn is not self._turn or turn.wanted_refused or not isinstance(kind, str):
             return ""
-        turn.wanted_refused = True
-        # The kind of drawing only: never what was asked or drawn.
-        logger.info("drawing refused for the request", extra={"kind": _logged_kind(kind)})
-        return depiction.refusal(
-            wanted, depiction.drawn_as(wanted, turn.example, self._up(turn)[0])
-        )
+        wanted = turn.wanted
+        if wanted is None or depiction.shows(kind, drawn, wanted, self._language):
+            refused = groups.refusal(turn.groups, drawn, self._language)
+        else:
+            refused = depiction.refusal(
+                wanted, depiction.drawn_as(wanted, turn.example, self._up(turn)[0])
+            )
+        if refused:
+            turn.wanted_refused = True
+            # The kind of drawing only: never what was asked or drawn.
+            logger.info("drawing refused for the request", extra={"kind": _logged_kind(kind)})
+        return refused
 
     async def _read_board(self, turn: _Turn) -> None:
         if self._board and turn is self._turn and not turn.board_interrupted:
@@ -3016,6 +3020,7 @@ class Tutor(Agent):
             answers_a_line = turn.after_a_stop or self._after_a_fixed_line()
             previous = "" if answers_a_line else self._said_since_the_student()
             turn.example = depiction.example(words, previous, self._language)
+            turn.groups = groups.asked(words)
             if not answers_a_line and (self._checker is None or self._checker.exercise is None):
                 # What they ask to see, drawn before it is spoken of (AUL-52):
                 # «¿y si nos comemos dos tercios?» over a third.

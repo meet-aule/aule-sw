@@ -297,6 +297,13 @@ the amount its own way. A reply that speaks of it while the turn can still draw
 is asked again once, with a note before the language rule, and is never cut for
 it. No sentence of the policy was added.
 
+A chart is held to the days or months its request names in the same way
+([groups.py](src/aule_agent/groups.py)): asked for «de lunes a viernes», "from January to
+April" or «lunes, martes y jueves», one with a single name under it is refused with a tool
+output that names them, by the same once a turn, and the next one goes up as it is. Only a
+request for a chart is read, and nothing in doubt: a day named apart, one or another, the
+total of them all, or a week told of something else.
+
 A student ends a session by asking. A goodbye or a request to stop that is all
 of a turn is read by rule ([farewell.py](src/aule_agent/farewell.py)) and
 answered with the fixed farewell, with no model. Inside a longer turn it goes
@@ -378,6 +385,8 @@ the student's goodbye and of the clock still play.
 [test_depiction.py](tests/test_depiction.py) checks what the student asks to see: the
 requests and the answers that are none, the first step asked with `show` chosen, a drawing
 refused once a turn, and nothing read with an exercise open, after a stop or with the engine.
+[test_groups_asked_for.py](tests/test_groups_asked_for.py) checks the days and months read in
+a request, the words that ask for none, and a chart with one of them refused once a turn.
 [test_end_session.py](tests/test_end_session.py) checks `end_session` alone and on whole
 sessions through the worker: words that say goodbye close the session with the farewell and
 nothing else heard, any other call asks and closes nothing, only a yes to that question
