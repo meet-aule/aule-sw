@@ -169,6 +169,10 @@ News = Literal["", "reached", "next", "aside", "greeting"]
 # Where a question is: itself, the one more like it, the mistake the student is
 # to correct, and what is right, already said.
 Step = Literal["question", "alike", "teach", "truth"]
+# What the sheet says of its right answer when the model has it checked: they end on it,
+# whatever they worked out before («right»); they say it with another option in play, or
+# deny it («either»); or neither is plain, and the checker may only confirm it («unsure»).
+Passed = Literal["right", "either", "unsure"]
 
 GREETED = (
     "They only greeted you: greet them in a word and ask again just what you asked last, "
@@ -798,25 +802,21 @@ class Review:
         said = _digits(" ; ".join(_numbers(asked)), language) - self.strays
         return self.asked.numbers | self.derived | said
 
-    def passed(self, said: str, words: str, language: str) -> "Review | None":
-        """With the question answered when what the model has checked as their
-        answer, ``said``, is its right one: the checker judges it against the
-        exercise that is open, and called it wrong. None when their ``words``
-        have it with another one, or deny it, and nothing should judge them."""
+    def passed(self, said: str, words: str, language: str, exercise: str = "") -> Passed | None:
+        """What the sheet says of ``said``, which the model has checked as their
+        answer, when it is the question's right one: the checker judges it
+        against the ``exercise`` that is open, and called it wrong. None for any
+        other answer, or one to an exercise with no number of the question."""
         if self.done or self.reached or self.news or not self.named:
-            return self
-        if not says(said, self.asked, language):
-            return self
-        others = [option for option in self.asked.options if option not in self.asked.keys]
-        rival = any(
-            _has_the_key(words, replace(self.asked, right=other, accepts=()), language)
-            for other in others
-        )
-        known = self.asked.numbers | _digits(" ; ".join(self.asked.keys), language)
-        pieces = {piece for number in known for piece in number.split("/")}
-        if rival or _digits(words, language) - known - pieces or _IS_NOT.search(_bare(words)):
             return None
-        return replace(self, reached=True, news="reached")
+        its_own = self.asked.numbers | self.derived
+        its_own |= {piece for number in its_own for piece in number.split("/")}
+        asked = _digits(exercise, language)
+        if asked and asked.isdisjoint(its_own) and not self.settled_by(exercise):
+            return None
+        if not says(said, self.asked, language):
+            return None
+        return _as_passed(words, self.asked, language)
 
     def _stray(self, other: str, since: str, language: str) -> bool:
         """Whether a sum or a problem has no number of the question at hand.
@@ -1602,7 +1602,10 @@ def _answering(words: str, key: list[str], question: Question, language: str) ->
     fraction as one, when the answer is one."""
     said = _answer_part(_held_now(_tokens(_typed(words), language), key))
     # A number may have a space of its own: 1 1/2.
-    line = _RULED_OUT.sub("", " ".join(token.replace(" ", "_") for token in said))
+    line = " ".join(token.replace(" ", "_") for token in said)
+    out = _RULED_OUT.search(line)
+    if out and {*key}.isdisjoint(token.replace("_", " ") for token in out[0].split()):
+        line = line[: out.start()]
     if wins := _wins(question):
         if wins is IS_LESS:
             line = _MORE_OF_LESS.sub("", line)
@@ -2208,6 +2211,7 @@ _REASONS = re.compile(r"(?<!\S)(?:porque|entonces|asi que|por eso|because|then|s
 _DO_NOT = re.compile(r"\bno se (?=\w+n\b)")
 _IS_NOT = re.compile(r"\bno (?:es|son|creo|puede|sea|sean)\b|\b(?:not|isn t|aren t)\b")
 _ENDS_IN_NO = re.compile(r"(?:^| )no(?: (?:creo|es)(?: (?:asi|eso))?)?$")
+_ENDS_DENYING = re.compile(r"\b(?:no (?:es|son|creo|seria)|not|isn['’]?t|aren['’]?t)$")
 
 
 def _beside_its_pieces(words: str, numbers: list[str], question: Question, language: str) -> bool:
@@ -2243,6 +2247,121 @@ def _beside_its_pieces(words: str, numbers: list[str], question: Question, langu
         else of_its_pieces(part)
         for part in said
         if part
+    )
+
+
+# Where the end of a turn is read alone: at its marks, and at what draws it from the rest.
+_DRAWN = (
+    r"\b(?:entonces|o ?sea|as[ií] que|por eso|es decir|digo|mejor|marco|elijo|so|then|i mean)\b"
+)
+_CUTS = re.compile(
+    rf"(?:[.,](?!\d)|[;:?!…¿¡]|(?P<draws>=|{_DRAWN})"
+    r"|\b(?:y|and)(?= (?:es|son|da|dan|sale|creo|me|la|el|queda\w*|it|is|i)\b))\s*",
+    re.IGNORECASE,
+)
+# And where one thing offered as the answer ends, and another begins.
+_OFFERED = re.compile(
+    rf"(?:[.,](?!\d)|[;:!…¿¡]|(?<=\?)(?!\?)|\b(?:y|porque|and|because)\b|{_DRAWN})\s*",
+    re.IGNORECASE,
+)
+_ENDS_AT = re.compile(r"\b(?:porque|because|pero|but)\b", re.IGNORECASE)
+# What puts another one beside it.
+_OR = re.compile(r"\b(?:o|u|or|tambi[eé]n|too|also)\b", re.IGNORECASE)
+_COUNTED = re.compile(r"\d+(?:\s*,\s+\d+){2,}")
+_UNSAID = re.compile(
+    r"\b(?:al reves|other way|(?:me|estoy) (?:equivo|confund)\w+|mentira|esta\w* mal|wrong|mistake"
+    r"|wait)\b"
+)
+
+
+def _as_passed(words: str, question: Question, language: str) -> Passed:
+    """How they say the right answer that the model has checked."""
+    reasoned = _reasoned(words, question, language)
+    if reasoned and (reasoned.option not in ("", *question.keys) or not reasoned.leaves(question)):
+        return "either"
+    known = _digits(" ; ".join((*question.keys, *question.options)), language)
+
+    def last_of_a_count(found: re.Match[str]) -> str:
+        """«6, 12, 18, 24» says none but the last, unless all of them are options."""
+        options = _digits(found[0], language) <= known
+        return found[0] if options else f", {found[0].rsplit(',', 1)[1]}"
+
+    words = _COUNTED.sub(last_of_a_count, words)
+    for cut in [*reversed([*_CUTS.finditer(words)]), None]:
+        before, end = (words[: cut.end()], words[cut.end() :]) if cut else ("", words)
+        if not (_bare(end) and says(end, question, language)):
+            continue
+        # What comes after a «porque» or a «pero» is not read there.
+        after = [part for part in _ENDS_AT.split(end, maxsplit=1)[1:] if _bare(part)]
+        if any(_in_doubt(part, question, language) for part in after):
+            return "either"
+        if cut and cut["draws"]:
+            denied = _ENDS_DENYING.search(plain(words[: cut.start()]).rstrip())
+            return "either" if denied else "right"
+        # Another option just before, no more decided than this one: «¿12? ¿15?», «12, 15»,
+        # and not «puse 12. Son 15».
+        part, right = next(reversed(_offered(before, question, language)), ("", True))
+        alone = all(len(_bare(one).split()) == 1 for one in (part, end))
+        return "either" if not right and (alone or "?" in part and "?" in end) else "right"
+    names_it = _wins(question) and any(
+        _has_the_key(words, other, language) for other in _others(question)
+    )
+    if names_it or _in_doubt(words, question, language):
+        return "either"
+    last = [part for part in _OFFERED.split(words) if _bare(part)][-1]
+    return "right" if _lands_on(last, question, language) else "unsure"
+
+
+def _others(question: Question) -> list[Question]:
+    """The question as if each of its other options were the right one."""
+    options = [option for option in question.options if option not in question.keys]
+    return [replace(question, right=option, accepts=()) for option in options]
+
+
+def _offered(text: str, question: Question, language: str) -> list[tuple[str, bool]]:
+    """What each part of a text gives as the answer, and whether it is the right
+    one. «50 menos 10 es 40» gives none: what it comes to may be a step."""
+    return [
+        (part, one is question)
+        for part in _OFFERED.split(text)
+        if _bare(part)
+        for one in (question, *_others(question))
+        if says(part, one, language)
+        and _digits(part, language) <= _digits(" ; ".join(one.keys), language)
+    ]
+
+
+def _in_doubt(text: str, question: Question, language: str) -> bool:
+    """Whether a text offers another option, denies the answer or takes it back."""
+    parts = [part for part in _OFFERED.split(text) if _bare(part)]
+    named = [at for at, part in enumerate(parts) if _has_the_key(part, question, language)]
+    after = _bare(" ".join(parts[max(named, default=0) :]))
+    return (
+        any(_IS_NOT.search(_bare(parts[at])) for at in named)
+        or _ENDS_IN_NO.search(after) is not None
+        or _UNSAID.search(after) is not None
+        or not all(right for _, right in _offered(text, question, language))
+        or any(
+            _OR.search(part) and _has_the_key(part, other, language)
+            for part in parts
+            for other in _others(question)
+        )
+    )
+
+
+def _lands_on(end: str, question: Question, language: str) -> bool:
+    """Whether the last a turn says is the number of the answer, with a unit of
+    their own or words the question has not: «me salen 40 soles»."""
+    said = _tokens(_typed(end), language)
+    numbers = _numbers(said)
+    if not numbers or all(numbers != _numbers(_tokens(key, language)) for key in question.keys):
+        return False
+    after = said[len(said) - 1 - said[::-1].index(numbers[-1]) :]
+    return (
+        len(_words(after)) <= 2
+        and _words(said).isdisjoint(_STILL_IN_DOUBT | _ASKS)
+        and not _NOT_QUITE.search(" ".join(said))
+        and not TAKES_IT_BACK.search(_bare(end))
     )
 
 

@@ -135,7 +135,8 @@ in order, are:
 8. In a session over the student's exam, one line of where it is (`review.Review.line`):
    the question at hand, whether its right answer has been said, the next one, or that
    none is left. Code follows it: it reads the student's words against the sheet's key,
-   and so what the model has checked as their answer, before the checker judges it,
+   and so what the model has checked as their answer, before the checker, which calls no
+   answer of the sheet wrong (`Review.passed`),
    takes the checker's word for the one more like it, and goes on when they ask for
    another question or say it was asked already. An exercise that the tutor sets by itself
    once the question is answered comes first: what is written waits until it says that they

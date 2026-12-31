@@ -71,33 +71,126 @@ def test_nor_is_one_that_is_not_theirs_or_that_they_ask_about():
         assert heard(said).news != "reached", said
 
 
+def test_what_they_rule_out_is_not_the_answer_itself():
+    assert heard("5/7, no 5/14").news == "reached"
+    for said in ("5/7? no es 5/7", "5/7, no es 5/7"):
+        assert heard(said).news != "reached", said
+
+
 # --- what the model has checked ------------------------------------------------------
 
+POINTS = Question(
+    4,
+    "Estos son los puntos: 12, 15, 12, 9, 12. ¿Cuál es la moda?",
+    "12",
+    ("9", "12", "15", "3"),
+)
+BOXES = Question(4, "Hay 4 cajas con 6 lápices cada una. ¿Cuántos lápices hay?", "24", ("18", "24"))
+BAG = Question(4, "Un bolso de S/ 50 tiene 20% de descuento. ¿Cuánto cuesta?", "S/ 40")
+BAGS = Question(
+    4,
+    "2 bolsas iguales y una pesa de 4 kilos equilibran 20 kilos. ¿Cuánto pesa cada bolsa?",
+    "8",
+    ("8", "12", "16"),
+)
+WHICH = Question(4, "¿Qué fracción es mayor, 2/5 o 3/4?", "3/4", ("2/5", "3/4"))
+THREES = Question(4, "Estas edades hay: 3, 5, 3, 14, 3. ¿Cuál es la moda?", "3", ("3", "5", "14"))
 
-async def has_checked(said, passed):
-    """What the model reads when it has ``passed`` checked, of a turn that code leaves
-    to it, with a step of the question open in the checker: it calls 5/7 wrong."""
-    checker = ScriptedChecker(judged="Incorrect. Give one hint.", exercise=OpenExercise(4, "3 + 2"))
-    checker.wrong = True
-    tutor, _, marked = reviewing(PIE, CAKE, checker=checker)
+
+def passed(said, question, exercise=""):
+    """What the sheet says of its right answer, passed by the model after this turn;
+    "read" when code had read it already."""
+    now = heard(said, question, since="¿Cómo la pensaste?")
+    return "read" if now.reached else now.passed(question.right, said, "es", exercise)
+
+
+# Regression: #992. Their sums have numbers that the question has not, and nobody told
+# them that they were right.
+@pytest.mark.parametrize(
+    ("question", "said"),
+    [
+        (
+            POINTS,
+            "la moda es el que más se repite, el 12 sale 3 veces y el 15 una vez, "
+            "entonces la moda es 12 puntos",
+        ),
+        (BOXES, "6, 12, 18, 24... ¿son 24 lápices?"),
+        (BOXES, "junté de 6 en 6, 12, 18, 24"),
+        (BOXES, "primero puse 18 pero son 4 cajas, me salen 24 pues"),
+        (BAG, "20% de 50 es 10 y 50-10 = 40 creo. marco 40"),
+        (BAG, "le quito 10 a los 50 y me quedan 40 solcitos"),
+        (
+            BAGS,
+            "pq la balanza tiene 20 de un lado y 4 kilos de un lado también. 20 - 4 = 16 y "
+            "16 / 2 = 8?? creo que cada bolsa pesa 8",
+        ),
+        (WHICH, "2/5 tiene 5 pedazos y son chicos... ¿son 3/4?"),
+    ],
+)
+def test_the_answer_they_end_on_is_right_whatever_they_worked_out_before(question, said):
+    assert passed(said, question) in ("right", "read")
+
+
+@pytest.mark.parametrize(
+    ("question", "said"),
+    [
+        (WHICH, "creo que 2/5? ¿o 3/4? no sé"),
+        (WHICH, "3/4 sería 15/20 y 2/5 sería 8/20? ¿o al revés?"),
+        (WHICH, "¿2/5? ¿3/4?"),
+        (POINTS, "12 o 15"),
+        (POINTS, "conté y ¿15? ¿12?"),
+        (POINTS, "9, 12"),
+        (POINTS, "conté y no creo que sea 12"),
+        (BOXES, "18, 24"),
+        (BOXES, "conté 24, me equivoqué"),
+        (THREES, "es 14, sale 3 veces"),
+        (THREES, "entonces es 14, sale 3 veces"),
+    ],
+)
+def test_with_another_in_play_or_denied_nobody_judges_it(question, said):
+    assert passed(said, question) == "either"
+
+
+def test_with_neither_the_checker_may_only_confirm_it():
+    assert passed("me sale 24 y no entiendo", BOXES) == "unsure"
+    assert passed("24? no sé", BOXES) == "unsure"
+    # Another exercise, that may well come to the same.
+    assert passed("yo conté 24 nomás", BOXES, "5 + 7") is None
+    assert passed("yo conté 24 nomás", BOXES, "4 × 6") == "right"
+
+
+async def has_checked(said, answer, question=PIE, *, right=False):
+    """What the model reads when it has ``answer`` checked, of a turn that code leaves
+    to it, with a step of the question open in the checker."""
+    told = "Correct." if right else "Incorrect. Give one hint."
+    checker = ScriptedChecker(judged=told, exercise=OpenExercise(4, "3/7 + 1/7"), right=right)
+    checker.wrong = not right
+    tutor, _, marked = reviewing(question, CAKE, checker=checker)
     await spoken(tutor, Session(), said)
     assert not tutor._review.reached
-    told = await tool(tutor, "check_answer")({"said": passed})
-    return told, tutor._review.reached, len(marked), checker.calls
+    told = await tool(tutor, "check_answer")({"said": answer})
+    return told, tutor._review.reached, len(marked), len(checker.calls)
 
 
 # Regression: #992. The checker compared 5/7 with the 5 of the step that was open.
 async def test_the_right_answer_of_the_question_is_not_the_checkers_to_judge():
-    said = "a ver, 5/7, así como con las manzanas de la otra vez"
-    assert await has_checked(said, "5/7") == (RIGHT_IN_THE_EXAM, True, 1, [])
+    said = "le puse así a las 7 tajadas de mi primo... 5/7 pues"
+    assert await has_checked(said, "5/7") == (RIGHT_IN_THE_EXAM, True, 1, 0)
 
 
-async def test_with_another_beside_it_nobody_judges_it():
+async def test_with_another_beside_it_the_checker_is_not_asked():
     for said in ("tal vez 5/7 o tal vez 5/14", "no es 5/7, no me sale"):
-        assert await has_checked(said, "5/7") == (UNCHECKED, False, 0, []), said
+        assert await has_checked(said, "5/7") == (UNCHECKED, False, 0, 0), said
+
+
+async def test_in_doubt_the_checker_may_call_it_right_and_not_wrong():
+    said = "a ver, 5/7, así como con las manzanas de la otra vez"
+    assert await has_checked(said, "5/7") == (UNCHECKED, False, 0, 1)
+    told, _, marked, calls = await has_checked(said, "5/7", right=True)
+    assert told.startswith("Correct.") and (marked, calls) == (1, 1)
 
 
 async def test_any_other_answer_is_the_checkers():
     told, reached, marked, calls = await has_checked("a ver, 5/14, como la otra vez", "5/14")
-    assert told.startswith("Incorrect.") and calls[-1] == ("answer", "5/14")
+    assert told.startswith("Incorrect.") and calls == 1
     assert not reached and marked == 0
