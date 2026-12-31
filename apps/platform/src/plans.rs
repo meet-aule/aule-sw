@@ -1452,8 +1452,8 @@ pub enum Admission {
 
 /// Whether a session of the child may start now, and which. A refusal says
 /// which limit.
-pub async fn admit(state: &AppState, child: &Child) -> ApiResult<Admission> {
-    let standing = standing(state, child.family_id, crate::when::now()).await?;
+pub async fn admit(state: &AppState, child: &Child, now: OffsetDateTime) -> ApiResult<Admission> {
+    let standing = standing(state, child.family_id, now).await?;
     let Some(reason) = standing.limit() else { return Ok(Admission::Any) };
     if standing.free_diagnosis {
         let meeting = crate::engine::first::diagnosis(state, child).await?;
@@ -1471,7 +1471,7 @@ pub async fn admit(state: &AppState, child: &Child) -> ApiResult<Admission> {
 pub async fn admit_on_device(state: &AppState, child: &Child) -> ApiResult<Admission> {
     let asks = family_limits::read(&state.db).await?.card_trial().is_some();
     if asks && cardless_trial(state, child.family_id).await?.is_none() {
-        return admit(state, child).await;
+        return admit(state, child, crate::when::now()).await;
     }
     Ok(Admission::Any)
 }

@@ -9,6 +9,7 @@ pub mod billing_checkout;
 pub mod billing_payment;
 pub mod child;
 pub mod child_statistics;
+pub mod class_plan;
 pub mod complaint;
 pub mod complaint_year;
 pub mod consent_record;
@@ -59,6 +60,7 @@ pub fn schema() -> sea_orm::SchemaBuilder {
         .register(guardian::Entity)
         .register(child::Entity)
         .register(child_statistics::Entity)
+        .register(class_plan::Entity)
         .register(statistics_consent::Entity)
         .register(improvement_consent::Entity)
         .register(guardian_child::Entity)

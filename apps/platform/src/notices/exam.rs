@@ -17,6 +17,7 @@ use crate::engine::first::sheets;
 use crate::entity::{child, exam};
 use crate::signin::given_name;
 use crate::state::AppState;
+use crate::unsubscribe::Purpose;
 
 /// The mail's subject and what it says under the greeting, in the words of
 /// the screen that shows the result (the page's `exam.right` and `exam.note`).
@@ -71,7 +72,7 @@ pub(super) async fn tell(state: &AppState, data: &Value) -> Result<(), DbErr> {
     if taken.rows_affected == 0 {
         return Ok(());
     }
-    for recipient in recipients(state, family_id).await? {
+    for recipient in recipients(state, Purpose::EmailNotices, family_id).await? {
         let language = &recipient.language;
         let (title, body) = text(language, &nickname, outcome.right, outcome.total, outcome.level(language));
         let body = greeted(language, given_name(&recipient.name, &recipient.email), &body);

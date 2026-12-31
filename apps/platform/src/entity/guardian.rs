@@ -19,6 +19,10 @@ pub struct Model {
     pub language: String,
     pub notices_by_email: bool,
     pub notices_by_push: bool,
+    /// The email on the day of a class (`notices::class_day`), whatever
+    /// `notices_by_email` says: the guardian has a switch for each.
+    #[sea_orm(default_value = true)]
+    pub class_reminders: bool,
     #[sea_orm(belongs_to, from = "family_id", to = "id", on_delete = "Cascade")]
     pub family: BelongsTo<super::family::Entity>,
 }

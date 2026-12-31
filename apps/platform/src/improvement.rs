@@ -17,8 +17,9 @@ use uuid::Uuid;
 
 use crate::auth::{Guardian, Input};
 use crate::config::Config;
-use crate::entity::{child, improvement_consent, session};
+use crate::entity::{improvement_consent, session};
 use crate::error::{ApiError, ApiResult};
+use crate::families::own_child;
 use crate::state::AppState;
 
 const VERSION: &str = "playground-improvement-v1";
@@ -34,10 +35,6 @@ pub(crate) struct Choice {
     granted: bool,
     policy_version: String,
     locale: String,
-}
-
-fn own_child(guardian: &Guardian, id: Uuid) -> sea_orm::Select<child::Entity> {
-    child::Entity::find_by_id(id).filter(child::Column::FamilyId.eq(guardian.family_id))
 }
 
 /// The guardian's last answer for this child, none while never asked.
