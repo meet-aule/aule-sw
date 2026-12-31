@@ -1,9 +1,9 @@
 // The real end-of-session path, with a synthetic account, room and exercise count.
-import { expect, test, type Page } from "@playwright/test";
-import { capture } from "./captures.ts";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { capture, waitForMotion } from "./captures.ts";
 import { session } from "./live-session.ts";
 
-// How long a session screen that just showed takes no press (web/src/screens.ts INK_SETTLE_MS), and a little more.
+// How long a new student screen ignores presses (screens.ts, D20), plus a small margin.
 const SETTLE_MS = 350;
 
 test.describe.configure({ timeout: 90_000 });
@@ -13,6 +13,8 @@ async function finish(page: Page) {
   await page.locator('#tools [data-tool="exit"]').click();
   await page.locator("#end-yes").click();
   await expect(page.locator("#ended-home")).toBeVisible();
+  // D20 ignores presses for 300 ms even when reduced motion skips the entrance.
+  await Promise.all([waitForMotion(page), page.waitForTimeout(SETTLE_MS)]);
 }
 
 test("a completed session brings in the painting, the chosen mascot and one way home", async ({ page, browserName }, info) => {
@@ -49,24 +51,57 @@ test("a completed session brings in the painting, the chosen mascot and one way 
   expect(art).toHaveLength(1);
   await expect(home).toHaveAccessibleName("Back");
   await expect(home).toHaveCSS("background-color", "rgb(154, 91, 46)");
-  // Drawn in pixels, as the mascot in front of it, with an edge of its own: nothing fades into the card, which has its sky.
-  expect(await card.evaluate(element => {
-    const { imageRendering, maskImage, backgroundImage } = getComputedStyle(element, "::before");
-    return [imageRendering, maskImage, backgroundImage.includes("gradient")];
-  })).toEqual(["pixelated", "none", false]);
+  const picture = card.locator(".farewell-painting");
+  await expect(picture).toHaveCSS("background-image", /goya-gallina-ciega\.webp/);
+  // The animated layer keeps the clean edge and the sky from #940.
+  await expect(picture).toHaveCSS("image-rendering", "pixelated");
+  await expect(picture).toHaveCSS("mask-image", "none");
+  await expect(picture).not.toHaveCSS("background-image", /gradient/);
   await expect(card).toHaveCSS("background-color", "rgb(197, 221, 226)");
-  expect(await card.locator("svg:has(#farewell-sprig)").evaluate(element => getComputedStyle(element).animationName)).toBe("none");
+  await expect(card.locator("svg:has(#farewell-sprig)")).toHaveCSS("animation-name", "none");
+  expect(await motion(picture)).toEqual([]);
   await page.evaluate(() => document.fonts.ready);
-  for (const width of [375, 768, 1024, 1280, 1440]) {
-    await page.setViewportSize({ width, height: width === 375 ? 812 : 860 });
+  for (const [width, height] of [
+    [375, 812], [480, 320], [568, 320], [695, 530], [740, 360],
+    [768, 860], [1024, 860], [1280, 860], [1440, 860],
+  ]) {
+    await page.setViewportSize({ width, height });
     await expect(home).toBeInViewport({ ratio: 1 });
     expect(await card.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     if (browserName === "chromium") await capture(page, info, `farewell-${width}`);
   }
-  await page.waitForTimeout(SETTLE_MS);
   await home.press("Enter");
   await expect(page.locator("#home-title")).toBeVisible();
+});
+
+function motion(scene: Locator) {
+  return scene.evaluate(svg => [...new Set(svg.getAnimations({ subtree: true }).map(a => a.playState))]);
+}
+
+test("pausing a landscape also pauses the next one and the farewell, without stopping the lesson", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.addInitScript(() => localStorage.setItem("aule.language", "es"));
+  await session(page, { language: "en", typing: true });
+  const scene = page.locator(".tutor-landscape");
+  const pause = page.getByRole("button", { name: "Pause background animation" });
+  const resume = page.getByRole("button", { name: "Resume background animation" });
+  await expect.poll(() => motion(scene)).toEqual(["running"]);
+  await pause.press("Space");
+  await expect.poll(() => motion(scene)).toEqual(["paused"]);
+  await page.locator("#avatar-card").evaluate(card => card.dataset.landscape = "river");
+  await expect(page.locator(".tutor-river")).toBeVisible();
+  await expect.poll(() => motion(scene)).toEqual(["paused"]);
+  await page.route("**/api/session/end", route => route.fulfill({ json: { ended: true } }));
+  await finish(page);
+  const painting = page.locator(".farewell-painting");
+  await expect.poll(() => motion(painting)).toEqual(["paused"]);
+  await resume.press("Enter");
+  await expect.poll(() => motion(painting)).toEqual(["running"]);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(pause).toBeHidden();
+  await expect.poll(() => motion(painting)).toEqual([]);
+  await expect(page.locator("#ended-home")).toBeVisible();
 });
 
 // Regression from #762. A failed close replaced the message but kept the celebration.
@@ -75,7 +110,7 @@ test("a close that failed leaves a quiet explanation and the way home", async ({
   await page.route("**/api/session/end", route => route.fulfill({ status: 503, json: { error: "failed" } }));
   await finish(page);
   await expect(page.locator("#ended-text")).toContainText("se cerrará sola");
-  await expect(page.locator("#ended-face[state=celebrating], #ended-practised, #farewell-sprig")).toHaveCount(0);
+  await expect(page.locator("#ended-face[state=celebrating], #ended-practised, #farewell-sprig, .farewell-painting")).toHaveCount(0);
   await expect(page.locator(".farewell")).not.toHaveAttribute("data-done");
   await page.setViewportSize({ width: 320, height: 640 });
   await expect(page.locator("#ended-home")).toBeInViewport({ ratio: 1 });

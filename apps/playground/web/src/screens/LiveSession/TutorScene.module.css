@@ -36,8 +36,8 @@
 
 /* Where room is short (one column, and a phone on its side) the card is a small landscape, as a
    watch's face is, and Aule is in it: it strolls while the turn is the student's and while it
-   thinks, and stands to listen and to talk. Over the scene there are only the clock and the (i),
-   on one row, in squares of the scene's own size. Nothing else is written on it: whose turn it is
+   thinks, and stands to listen and to talk. The clock, (i) and scenery control are drawn
+   in squares of the scene's own size. Nothing else is written on it: whose turn it is
    shows on the bar to talk, which glows, and so does where Aule is while the bar cannot be
    pressed. The words of each state stay in the card for a screen reader.
    When Aule does not arrive, the card says so under the scene; with a docent in, it is theirs. */
@@ -86,6 +86,10 @@
   .tutor-moon {
     transform: translate(-24px, var(--rise));
   }
+
+  /* The open sky between the peaks, away from the start of Aule's walk. */
+  .tutor-sky { transform: translate(32px, var(--rise)); }
+  .tutor-mountains .tutor-sky { transform: translate(32px, calc(var(--rise) - 3px)); }
 
   /* What Aule walks along: as long as the way there is from the card's side to the clock, so that
      its own length is the walk's, whatever the card's width. */
@@ -303,6 +307,7 @@
     --face: 66px;
     --rise: 26px;
   }
+  .tutor-walk { width: calc(100% - var(--face) - 150px); }
 }
 
 /* While the board shows what was read of a homework's photo, a long sheet, the scene is as low on a
@@ -315,14 +320,30 @@
   }
 }
 
-/* A tablet held upright: the landscape is twice as large, and so is what is left of its foot. */
+/* A tablet held upright. */
 @media (min-width: 560px) and (max-width: 900px) and (min-height: 701px) {
   .avatar-card:not([data-teacher]) {
     --scene: 126px;
     --face: 120px;
-    --drop: 106px;
+  }
+}
+
+/* In one column, anchor the top near y=26. From there to the foot is 54/180
+   of the card's width. A phone on its side can have a narrower chat column. */
+@media (min-width: 410px) and (max-width: 559px), (min-width: 560px) and (max-width: 900px) and (min-height: 640px) {
+  .avatar-card:not([data-teacher]) {
+    --drop: max(44px, (100vw - 20px) * .3 - var(--scene));
     --rise: 27px;
   }
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  .river-fall { animation: river-fall 1.2s steps(10) infinite; }
+  .tutor-night .scenery-motes .scenery-sparks { animation-delay: -2s; }
+}
+@keyframes river-fall {
+  from { transform: translateY(0); }
+  to { transform: translateY(10px); }
 }
 
 /* The walk's length is its own: there and back, with a rest at each end. */

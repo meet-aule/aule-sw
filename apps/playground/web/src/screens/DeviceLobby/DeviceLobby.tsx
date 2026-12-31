@@ -1,4 +1,5 @@
 import styles from "../../Playground.module.css";
+import { Birds, Scenery } from "../../components/Scenery/Scenery.tsx";
 import { MascotChoices } from "./MascotChoices.tsx";
 
 // A05 in two steps, one decision each (FIGMA.md D61, D64): how Aule looks, then the microphone, whose step
@@ -15,8 +16,12 @@ export function DeviceLobby() {
         <div className="ink-body">
           {/* Step 2 (AUL-59, D66): how to talk with Aule. The chosen face stays mounted while permission changes. */}
           <div className="lobby-scene">
-            <div className="mic-check" id="mic-check" aria-hidden="true">
-              <div className="mic-portrait">
+            <div className="mic-check" id="mic-check">
+              <Scenery className="meadow-sky" viewBox="0 0 280 94" align="xMidYMin">
+                <g transform="translate(79 12)" fill="#568599"><Birds /></g>
+                <path className="scenery-motes" fill="#fff7b0" d="M58 64h2v2h-2zM88 77h1v1h-1zM200 62h2v2h-2zM224 72h1v1h-1z" />
+              </Scenery>
+              <div className="mic-portrait" aria-hidden="true">
                 <div className="orb" />
                 <div className="check-face face-box">
                   <wobnimo-mascot id="check-face" character="mochi" state="idle" floor="0" aria-hidden="true" />

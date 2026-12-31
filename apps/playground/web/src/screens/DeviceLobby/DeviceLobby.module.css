@@ -132,6 +132,7 @@
   corner-shape: var(--corner-shape);
   background: #c2ebff url("microphone-meadow.svg") center bottom / cover;
 }
+.meadow-sky { position: absolute; inset: 0; width: 100%; height: 100%; }
 #mic-check .mic-portrait {
   display: grid;
   position: absolute;

@@ -10,6 +10,17 @@ import type { Locator, Page, TestInfo } from "@playwright/test";
 
 const CAPTURES = new URL("../../test-results/captures/", import.meta.url);
 
+/** Wait for a screen's entrance, leaving any looping scenery and mascots alone. */
+export async function waitForMotion(page: Page) {
+  await page.evaluate(() => Promise.allSettled(document.getAnimations()
+    .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity).map((animation) => animation.finished)));
+}
+
+export async function picture(page: Page, info: TestInfo, name: string) {
+  await waitForMotion(page);
+  await capture(page, info, name);
+}
+
 export async function capture(shown: Page | Locator, info: TestInfo, name: string): Promise<void> {
   const body = await shown.screenshot();
   await mkdir(CAPTURES, { recursive: true });

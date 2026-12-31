@@ -1,0 +1,83 @@
+/* Only the scenery moves here. The drawing and its controls never compete for a tap. */
+:local(.sceneryMotion) {
+  display: none;
+  position: absolute;
+  z-index: 1;
+  top: 6px;
+  right: 6px;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  padding: 0;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: #324641;
+}
+:local(.sceneryMotion) > svg { filter: drop-shadow(0 2px 0 #36240e52); }
+:local(.sceneryMotion):hover { color: var(--copper); }
+html[data-surface="ink"] :local(.sceneryMotion):focus-visible {
+  outline: 2px solid var(--device-ink);
+  outline-offset: -5px;
+}
+[data-scenery-control] { display: contents; }
+[data-scenery-control] + svg { pointer-events: none; }
+html[data-still-scenery] [data-scenery-control] + svg * { animation-play-state: paused; }
+
+#mic-check :local(.sceneryMotion) { right: auto; left: 6px; }
+.tutor :local(.sceneryMotion) { top: 32px; right: calc(4px - var(--card)); }
+@media (max-width: 900px), (max-height: 500px) {
+  .tutor :local(.sceneryMotion) { top: calc(var(--scene) - 44px); right: 1px; }
+  .avatar-card[data-info] .tutor :local(.sceneryMotion) { right: 46px; }
+  .tutor :local(.sceneryMotion) > svg { width: 22px; height: 22px; }
+}
+/* In the shortest strip the clock and the button cannot stack. */
+@media (max-width: 559px) and (max-height: 620px), (max-height: 500px) {
+  .tutor :local(.sceneryMotion) { right: 80px; }
+  .avatar-card[data-info] .tutor :local(.sceneryMotion) { right: 110px; }
+}
+
+.scenery-bird path:last-child { opacity: 0; }
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  :local(.sceneryMotion) { display: grid; }
+  .scenery-flock { animation: scenery-glide 10s steps(14) infinite alternate; }
+  .scenery-bird path { animation: scenery-wings 2.8s step-end infinite; }
+  .scenery-bird path:last-child { animation-name: scenery-downbeat; }
+  .scenery-flock > g + g path { animation-delay: -.6s; }
+  .scenery-clouds { animation: scenery-clouds 15s steps(18) infinite alternate; }
+  .scenery-current { animation: scenery-current 4s steps(8) infinite alternate; }
+  .scenery-sparks { animation: scenery-light 3.8s ease-in-out infinite alternate; }
+  .scenery-motes { animation: scenery-float 6.5s steps(8) infinite alternate; }
+}
+@keyframes scenery-glide {
+  0% { transform: translate(-6px, 2px); }
+  50% { transform: translate(5px, -2px); }
+  100% { transform: translate(16px, 1px); }
+}
+@keyframes scenery-wings {
+  0%, 12%, 34%, 55% { opacity: 1; }
+  5%, 27%, 48% { opacity: 0; }
+}
+@keyframes scenery-downbeat {
+  0%, 12%, 34%, 55% { opacity: 0; }
+  5%, 27%, 48% { opacity: 1; }
+}
+@keyframes scenery-clouds {
+  from { transform: translateX(-6px); }
+  to { transform: translateX(12px); }
+}
+@keyframes scenery-current {
+  from { transform: translateX(-4px); }
+  to { transform: translateX(4px); }
+}
+@keyframes scenery-light { to { opacity: .32; } }
+@keyframes scenery-float {
+  0% { transform: translate(0, 2px); }
+  50% { transform: translate(3px, -3px); }
+  100% { transform: translate(-2px, -6px); }
+}
+@media (forced-colors: active), (prefers-contrast: more), print {
+  :local(.sceneryMotion) { display: none; }
+  [data-scenery-control] + svg * { animation: none; }
+}
