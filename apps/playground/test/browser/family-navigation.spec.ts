@@ -232,7 +232,7 @@ test("the sidebar names each icon on hover or keyboard focus and Escape dismisse
   await page.goto("./?lang=es&page=account");
   const rail = page.locator("#family-sidebar");
   const hint = rail.locator("#family-hint");
-  const items = rail.locator("nav a, #sign-out");
+  const items = rail.locator("nav a:not([hidden]), #sign-out");
   const labels = ["Inicio", "Ayuda", "Panel del equipo", "Cuenta", "Salir de la cuenta"];
   await expect(items).toHaveCount(labels.length);
   await expect(hint).toBeHidden();

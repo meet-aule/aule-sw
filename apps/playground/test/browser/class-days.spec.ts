@@ -306,7 +306,7 @@ test("the exam's result offers the days to a student with none", async ({ page }
 
 const schedule = (page: Page) => page.locator("#family-schedule");
 /** What each day of the planner has: its date and, for each class, the student, the hour and whether it was had. */
-const planner = (page: Page) => page.locator('[data-screen="schedule"] ol > li').evaluateAll((days) => days.map((day) =>
+const planner = (page: Page) => page.locator('section[data-screen="schedule"] ol > li').evaluateAll((days) => days.map((day) =>
   [day.querySelector("p b")!.textContent, ...[...day.querySelectorAll(".note")].map((note) => note.textContent!.replace(/\s/g, " "))].join(" · ")));
 
 test("the sidebar leads to the family's week, whose classes open their days and come back to it", async ({ page }) => {
@@ -322,7 +322,7 @@ test("the sidebar leads to the family's week, whose classes open their days and 
   expect(await planner(page)).toEqual([
     "28 · Lucía5:00 p. m.Ya estudió", "29 · Mateo4:00 p. m.Ya estudió", "30 · Mateo4:00 p. m. · Lucía5:00 p. m.", "31", "1 · Lucía5:00 p. m.", "2", "3",
   ]);
-  await expect(page.locator('[data-screen="schedule"] [aria-current="date"] p')).toContainText("Hoy, miércoles");
+  await expect(page.locator('section[data-screen="schedule"] [aria-current="date"] p')).toContainText("Hoy, miércoles");
 
   // One of Lucía's classes opens her days, and saving them comes back here with the week as it is now.
   await page.locator(".note", { hasText: "Lucía" }).last().click();
@@ -358,7 +358,7 @@ test("a class another day waits, and a student with no days is offered them", as
 test("with no days chosen the schedule is where to choose them, and the page fits a narrow phone", async ({ page }) => {
   await family(page, { lucia: null, mateo: null }, "./?lang=es&page=schedule");
   await expect(page.getByRole("heading", { name: "Horario" })).toBeVisible();
-  await expect(page.locator('[data-screen="schedule"] ol')).toHaveCount(0);
+  await expect(page.locator('section[data-screen="schedule"] ol')).toHaveCount(0);
   await expect(page.locator(".schedule-without button")).toHaveText(["Elegir los días de Lucía", "Elegir los días de Mateo"]);
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await family(page, { lucia: PLAN, mateo: { ...PLAN, days: [1, 2, 3, 4, 5, 6, 7] } }, "./?lang=es&page=schedule");
@@ -404,7 +404,8 @@ test("seven days fit in a row that a finger can use, from 320 px wide", async ({
     expect(await fits(page), `the card at ${width}`).toBe(true);
     await card(page).locator(".week").click();
     const boxes = await page.locator(".days-week button").evaluateAll((all) => all.map((one) => one.getBoundingClientRect()).map(({ top, width, height }) => ({ top, width, height })));
-    expect(new Set(boxes.map(({ top }) => top)).size, String(width)).toBe(1);
+    // In whole pixels: while the screen moves in, WebKit gives the tops of a row a fraction apart.
+    expect(new Set(boxes.map(({ top }) => Math.round(top))).size, String(width)).toBe(1);
     for (const box of boxes) expect(Math.min(box.width, box.height), String(width)).toBeGreaterThanOrEqual(44);
     expect(await fits(page), String(width)).toBe(true);
     await page.locator("#days-unsigned").click();
