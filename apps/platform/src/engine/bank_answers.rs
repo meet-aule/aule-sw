@@ -58,7 +58,7 @@ fn session_grade(key: &Clave, said: &str, typed: bool, read: Option<Intencion>) 
     if (!typed && intent == Intencion::EstoyCansado) || texto::problema_de_audio_o_imagen(said) {
         return None;
     }
-    match first_answer(key, said, typed, intent) {
+    match first_answer(key, said, typed, intent, read) {
         First::Answer(answer) => Some(grade(key, answer, typed).veredicto),
         First::Asks | First::NoAnswer => None,
     }
@@ -441,6 +441,42 @@ fn no_reading_takes_an_answer_away() {
     let gives_up = "No sé.";
     let read = Some(Intencion::PedirAyuda);
     assert_eq!(wanted(&three_quarters, gives_up, read), conversacion::clasificar(gives_up));
+}
+
+// A question with a number in it is a request when Jev reads one, and an answer when
+// Jev reads that, when it says the amount alone, and when only the list read it.
+#[test]
+fn a_question_with_a_number_in_it_is_an_answer_unless_jev_reads_a_request() {
+    let three_quarters = Clave { respuesta: "3/4", opciones: &[], forma: Forma::Cualquiera };
+    let requests =
+        [Intencion::Charla, Intencion::NoEntiendoNada, Intencion::PedirAyuda, Intencion::PedirRespuesta];
+    let answer = Some(Intencion::RespuestaAlEjercicio);
+    for said in ["¿Me pones otro dibujo, con dos quintos?", "¿Y si los dos quintos fueran de otra pizza?"] {
+        for read in requests {
+            assert_eq!(session_grade(&three_quarters, said, false, Some(read)), None, "«{said}» as {read:?}");
+        }
+    }
+    for said in ["Tres cuartos, ¿está bien?", "¿Puede ser que sean tres cuartos?"] {
+        for read in [answer, None] {
+            assert_eq!(
+                session_grade(&three_quarters, said, false, read),
+                Some(Veredicto::Correcta),
+                "{said}"
+            );
+        }
+    }
+    for said in ["¿Tres cuartos?", "¿Es tres cuartos?"] {
+        for read in requests.map(Some).into_iter().chain([answer, None]) {
+            assert_eq!(
+                session_grade(&three_quarters, said, false, read),
+                Some(Veredicto::Correcta),
+                "«{said}» read as {read:?}"
+            );
+        }
+    }
+    // What is typed in the answer box is an answer.
+    let typed = session_grade(&three_quarters, "¿serán 3/4, no?", true, Some(Intencion::Charla));
+    assert_eq!(typed, Some(Veredicto::Correcta));
 }
 
 /// The pieces the test builds its answers from.
