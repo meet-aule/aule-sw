@@ -4,6 +4,7 @@ gate, before the model is asked, and the model's own check_answer."""
 import asyncio
 import json
 import logging
+from dataclasses import replace
 from unittest.mock import ANY, PropertyMock, patch
 
 import pytest
@@ -492,6 +493,133 @@ async def test_only_what_the_tutor_said_since_the_childs_last_message_counts():
     await spoken(tutor, Session(), "Me salió 31")
 
     assert checker.calls == [("answer", "Me salió 31")]
+
+
+# The units the tutor named of the exercise since it posed it: a number of one of
+# them is an answer, and a number of anything else is no try.
+
+APPLES = "Ana tiene 34 manzanas y le dan 12 más. ¿Cuántas manzanas tiene?"
+AGES = "Ana tiene 34 años. ¿Cuántos años tendrá cuando pasen 12?"
+AGAIN = ("45", "Casi, inténtalo otra vez.")
+
+
+async def it_went_on(tutor, *exchanges):
+    """What the student and then the tutor said, in turns that are over."""
+    context = tutor.chat_ctx.copy()
+    for student, line in exchanges:
+        context.add_message(role="user", content=[student])
+        context.add_message(role="assistant", content=[line])
+    await tutor.update_chat_ctx(context)
+
+
+@pytest.mark.parametrize(
+    ("language", "question", "since", "words", "goes"),
+    [
+        # A second try: the unit is in the question, not in the last line.
+        ("es", APPLES, [AGAIN], "46 manzanas", True),
+        ("es", APPLES, [AGAIN, AGAIN], "son 46 manzanas", True),
+        ("es", AGES, [], "46 años", True),
+        ("es", AGES, [AGAIN], "46 años", True),
+        ("es", APPLES, [], "5 figuritas", False),
+        ("es", APPLES, [AGAIN], "5 figuritas", False),
+        ("es", AGES, [AGAIN], "Tengo 8 años", False),
+        # A question of its own in the middle is no part of the exercise, which
+        # the student may still answer.
+        ("es", APPLES, [AGAIN, ("ya", "¿Cuántos años tienes?")], "8 años", False),
+        ("es", APPLES, [("ya", "¿Cuántos hermanos tienes?")], "5 hermanos", False),
+        ("es", APPLES, [("ya", "¿Cuántos hermanos tienes?")], "46 manzanas", True),
+        # The exercise told another way is: it says the same numbers.
+        (
+            "es",
+            "¿Cuánto es 34 + 12?",
+            [("no entiendo", "Imagina 34 caramelos y te dan 12 más."), AGAIN],
+            "46 caramelos",
+            True,
+        ),
+        # An example with other numbers is not.
+        (
+            "es",
+            APPLES,
+            [("no entiendo", "Imagina 4 perros y llegan 3."), ("7", "¡Eso! Ahora el tuyo.")],
+            "46 perros",
+            False,
+        ),
+        (
+            "en",
+            "Ana has 34 apples and gets 12 more. How many apples does she have?",
+            [("45", "Almost, try again.")],
+            "46 apples",
+            True,
+        ),
+        (
+            "en",
+            "Ana has 34 apples and gets 12 more. How many apples does she have?",
+            [("45", "Almost, try again.")],
+            "5 stickers",
+            False,
+        ),
+        (
+            "en",
+            "Ana has 34 apples and gets 12 more. How many apples does she have?",
+            [("ok", "How many years old are you?")],
+            "8 years",
+            False,
+        ),
+    ],
+)
+async def test_a_number_with_a_unit_is_checked_when_the_exercise_named_that_unit(
+    language, question, since, words, goes
+):
+    checker = ScriptedChecker(posed="Ask it.", judged="Told.")
+    tutor = Tutor(language=language, gates=ScriptedGates(ALLOW), checker=checker)
+    await it_went_on(tutor, ("8 años", "Primero, 5 minutos de repaso."), ("listo", ""))
+    await tool(tutor, "pose_exercise")({"expression": "34 + 12"})
+    await the_tutor_said(tutor, question)
+    await it_went_on(tutor, *since)
+
+    await spoken(tutor, Session(), words)
+
+    assert checker.calls[1:] == ([("answer", words)] if goes else [])
+    assert tutor.turn_check.kind == ("answer" if goes else "left")
+
+
+async def test_the_units_are_those_of_the_first_pose_when_the_exercise_is_posed_again():
+    checker = ScriptedChecker(posed="Ask it.", judged="Told.")
+    tutor = Tutor(language="es", gates=ScriptedGates(ALLOW), checker=checker)
+    await tool(tutor, "pose_exercise")({"expression": "34 + 12"})
+    await the_tutor_said(tutor, APPLES)
+    await it_went_on(tutor, AGAIN)
+    await tool(tutor, "pose_exercise")({"expression": "34 + 12"})
+
+    await spoken(tutor, Session(), "46 manzanas")
+
+    assert checker.calls[-1] == ("answer", "46 manzanas")
+
+
+async def test_the_units_of_a_question_posed_in_code_are_known_though_it_was_asked_before():
+    checker = ScriptedChecker(posed="Ask it.", judged="Told.")
+    tutor = Tutor(language="es", gates=ScriptedGates(ALLOW, ALLOW), checker=checker)
+    question = "Cuenta las manzanas. ¿Cuánto es 34 más 12?"
+    await it_went_on(tutor, ("listo", question))
+    await tutor._pose_what_was_asked(question)
+    assert checker.exercise is not None
+
+    await spoken(tutor, Session(), "5 figuritas")
+    assert tutor.turn_check.kind == "left"
+    await spoken(tutor, Session(), "46 manzanas")
+
+    assert [call for call in checker.calls if call[0] == "answer"] == [("answer", "46 manzanas")]
+
+
+async def test_with_no_pose_at_hand_or_a_problem_of_their_own_a_unit_is_no_reason_to_hold_it():
+    for exercise in (ORDER, replace(ORDER, brought=True)):
+        checker = ScriptedChecker(judged="Told.", exercise=exercise)
+        tutor = Tutor(language="es", gates=ScriptedGates(ALLOW), checker=checker)
+        await the_tutor_said(tutor, "¿Cuánto te da?")
+
+        await spoken(tutor, Session(), "31 manzanas")
+
+        assert checker.calls == [("answer", "31 manzanas")]
 
 
 async def test_while_a_worked_example_comes_first_answers_are_left_to_the_model():
@@ -1181,6 +1309,33 @@ async def test_in_a_session_the_model_reads_the_turn_then_its_check_and_its_own_
     # What the worker reports of the conversation are its messages: a check is never one.
     assert reported.count("message") >= 2
     assert "function_call" not in reported and "function_call_output" not in reported
+
+
+async def test_in_a_session_a_second_try_is_known_by_the_unit_of_the_question():
+    checker = ScriptedChecker(posed="Ask it and wait.", judged="Incorrect. Give one hint.")
+    tutor = Tutor(language="es", gates=ScriptedGates(*[ALLOW] * 20), checker=checker)
+    model = ScriptedModel(
+        calls("pose_exercise", {"expression": "34 + 12"}),
+        said(APPLES),
+        said("¿Qué sumas primero?"),
+        said("¡Qué bonito! Sigamos."),
+        said("¿Y ahora qué falta?"),
+    )
+
+    async with AgentSession(llm=model, user_away_timeout=None) as session:
+        await session.start(agent=tutor, session_host=False)
+        kinds = []
+        for words in ("Estoy listo", "45 manzanas", "tengo 5 figuritas", "47 manzanas"):
+            handle = await tutor.typed(words)
+            await handle
+            assert handle.exception() is None
+            kinds.append(tutor.turn_check and tutor.turn_check.kind)
+
+    assert kinds == [None, "answer", "left", "answer"]
+    assert [call for call in checker.calls if call[0] == "answer"] == [
+        ("answer", "45 manzanas"),
+        ("answer", "47 manzanas"),
+    ]
 
 
 async def test_a_computation_a_reply_asked_is_posed_in_code_when_nothing_is_open():

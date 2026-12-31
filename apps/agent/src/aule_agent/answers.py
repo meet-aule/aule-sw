@@ -166,7 +166,8 @@ _WITH_ANSWER = {
 _AFTER_DIGITS = _WITH_ANSWER["es"].union(
     _WITH_ANSWER["en"],
     "y o no con por como mas sin fue exacto gracias verdad entero enteros and or like my was "
-    "please thanks miss whole wholes esta".split(),
+    "please thanks miss whole wholes esta aule maestra maestro senorita supongo seguro puede "
+    "left maybe guess sure".split(),
 )
 # "No, son cuarenta y seis": a no to what was said before.
 _NO_FIRST = re.compile(r"^no\s*[,.;]\s*(?=\S)")
@@ -319,8 +320,8 @@ def _amount_kind(text: str) -> Kind | None:
 def to_check(words: str, expression: str, language: str, asked: str | None = None) -> Reading:
     """What of ``words``, a turn that passed every input gate, goes to the
     checker while ``expression`` is the exercise open. ``asked`` is what the
-    tutor said since the turn before, None when it is not at hand: a number
-    with a unit that is not in it stays with the model."""
+    tutor said of that exercise, None when it is not at hand: a number with a
+    unit that is not in it stays with the model."""
     exercise = _exercise(expression)
     rest, restated = words, False
     if exercise is not None and (found := exercise.search(words)) is not None:
@@ -705,6 +706,19 @@ _SELDOM_AN_ANSWER = _AGE.union(
 )
 
 
+# "What is 3 times 4?" asks for no time.
+_TIMES_A_SIGN = re.compile(r"(?<!\bmany )\btimes\b")
+# How the stem of a measure begins, in either language, and its short form.
+_MEASURES = {"centim": "cm", "kilom": "km", "kil": "kg", "met": "m", "gram": "g", "lit": "l"}
+
+
+def _unit(word: str) -> str:
+    """The unit ``word`` names, the same one for "canica" and "canicas" and for
+    "centímetros" and "cm"."""
+    unit = stem(word)
+    return next((short for start, short in _MEASURES.items() if unit.startswith(start)), unit)
+
+
 def _of_something_else(number: re.Match[str], end: int, asked: str | None, restated: bool) -> bool:
     """Whether a ``number`` in a turn, up to ``end``, is of something other than
     the exercise: "tengo 8 años", "espera 5 minutos", "vivo en el piso 3", "me
@@ -713,7 +727,7 @@ def _of_something_else(number: re.Match[str], end: int, asked: str | None, resta
     seldom an answer counts, so "son 46 manzanas" is one."""
     before, written = number.string[: number.start()], number.group()
     after = (number["thing"] or "") + number.string[end:]
-    named = {stem(word) for word in _WORD.findall(_plain(asked or ""))}
+    named = {_unit(word) for word in _WORD.findall(_TIMES_A_SIGN.sub(" ", _plain(asked or "")))}
     if _ON_THE_PAGE.search(before) or _I_AM.search(before) or _ORDINAL.match(after):
         return True
     # "The point is at 3/4" is no hour.
@@ -721,12 +735,12 @@ def _of_something_else(number: re.Match[str], end: int, asked: str | None, resta
     if at_an_hour or _THE_BEFORE.search(before) or _HOUR_AFTER.match(after):
         return named.isdisjoint(_TIME)
     which = _WHICH_BEFORE.search(before)
-    if which is not None and stem(which[1]) not in named:
+    if which is not None and _unit(which[1]) not in named:
         return True
     found = _UNIT.match(after)
     if found is None or found[1] in _AFTER_DIGITS:
         return False
-    unit, mine = stem(found[1]), _MINE.search(before) is not None
+    unit, mine = _unit(found[1]), _MINE.search(before) is not None
     if unit in named:
         # The tutor may ask of Ana's age, and the child tell their own.
         return mine and unit in _AGE
