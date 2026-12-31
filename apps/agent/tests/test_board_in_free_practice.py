@@ -34,6 +34,12 @@ EN_PENCILS = written("Ana has 47 boxes with 36 pencils each.", "How many pencils
 TIMES = written("47 × 36 = ?")
 PATTERN = written("3, 7, 11, ?")
 EIGHTHS = written("3/4 + 1/8 = ?")
+THIRDS = written("1/3 + 1/6 = ?")
+TENTHS = written("2,5 + 1,3 = ?")
+CHANGE = written("S/ 10,00 − S/ 3,40 = ?")
+# Solved, with nothing left to find on them.
+SIX_FOURS = written("6 × 4 = 24")
+CHANGED = written("S/ 10,00 − S/ 3,40 = S/ 6,60")
 LINE = {"kind": "number_line", "from": 0, "to": 20, "step": 2, "marks": [8]}
 CLOCK = {"kind": "clock", "title": "¿Qué hora es?", "hour": 3}
 TEAMS = {
@@ -51,6 +57,16 @@ EQUALITY = "¿Qué número falta en esta igualdad: 12 + 8 = ? + 5?"
 SHARING = "Repartes 48 canicas entre 6 amigos. ¿Cuántas le tocan a cada uno?"
 SQUARE = "Un cuadrado tiene 9 cm de lado. ¿Cuál es su perímetro?"
 WEIGHTS = "Una bolsa pesa 3 kilos y otra 12. ¿Cuánto pesan juntas?"
+PRICES = (
+    "Un cuaderno cuesta S/ 3,40 y pagas con S/ 10,00. ¿Cuánto te deben devolver? "
+    "¿Qué cuentas primero, los soles o los céntimos?"
+)
+EN_PRICES = (
+    "A notebook costs $3.40 and you pay with $10.00. How much change do you get? "
+    "What do you count first, the dollars or the cents?"
+)
+LAST = "Una última: 4 × 9, ¿cuánto da?"
+EN_LAST = "One last one: 4 × 9, what is it?"
 
 
 def rectangle(width, height, unit=None):
@@ -59,10 +75,10 @@ def rectangle(width, height, unit=None):
     )
 
 
-async def practising(page, drawn, *, gates=None, checker=None):
+async def practising(page, drawn, *, gates=None, checker=None, language="es"):
     """A tutor in free practice, with this drawing of its own on the board."""
     tutor = Tutor(
-        language="es",
+        language=language,
         gates=gates or ScriptedGates(*[ALLOW] * 40),
         show=AsyncMock(),
         board_exchange=page.exchange,
@@ -134,6 +150,35 @@ async def test_the_board_follows_the_exercise_made_up_aloud(drawn, asked):
         for pair in zip([reply for reply, _ in asked], follow_ups, strict=True)
         for line in pair
     ]
+
+
+# Regression: #958. The card of two fractions stayed for three turns under a problem about
+# prices, and the one just solved to the end, under the last exercise.
+@pytest.mark.parametrize(
+    ("language", "drawn", "asked", "up"),
+    [
+        ("es", THIRDS, "Muy bien, 1/2 es correcto. " + PRICES, None),
+        ("en", THIRDS, "Well done, 1/2 is right. " + EN_PRICES, None),
+        ("es", SIX_FOURS, LAST, written("4 × 9 = ?")),
+        ("en", SIX_FOURS, EN_LAST, written("4 × 9 = ?")),
+    ],
+)
+async def test_a_number_in_common_by_chance_does_not_hold_the_card(language, drawn, asked, up):
+    page = Page()
+    tutor = await practising(page, drawn, language=language)
+    assert await goes_on(tutor, "Ok.", asked) == asked
+    assert page.up == up and tutor._drawn == up
+
+
+@pytest.mark.parametrize(
+    ("language", "asked"),
+    [("es", "24 entre 4, ¿cuánto da?"), ("en", "And 24 plus 6?")],
+)
+async def test_a_solved_card_stays_for_a_step_with_its_result(language, asked):
+    page = Page()
+    tutor = await practising(page, SIX_FOURS, language=language)
+    assert await goes_on(tutor, "Ok.", asked) == asked
+    assert page.up == SIX_FOURS and page.cleared == 0
 
 
 # Regression: #952. With an exercise left open behind it, nothing asked aloud was read.
@@ -275,6 +320,28 @@ STAYS = [
     ("es", SOLVED, "¿Quieres otro problema?"),
     ("es", FIELD, "Casi: no son 12. ¿Cómo lo pensaste?"),
     ("en", SOLVED, "Great job! Shall we try another one?"),
+    # A step with the amounts or the fractions of what is up, or worked out of them.
+    ("es", TENTHS, "Bien, 3,8. Ahora le quitas 0,5. ¿Cuánto queda?"),
+    ("es", TENTHS, "Primero los décimos: ¿cuánto es 0,5 más 0,3?"),
+    ("en", written("2.5 + 1.3 = ?"), "First the tenths: what is 0.5 plus 0.3?"),
+    ("es", CHANGE, "De S/ 3,40 a S/ 4,00 van 60 céntimos. ¿Cuánto falta para S/ 10,00?"),
+    ("es", CHANGE, "Primero los soles: ¿cuánto es 10 menos 3?"),
+    ("es", THIRDS, "Pasa 1/3 a sextos: 2/6. ¿Cuánto es 2/6 más 1/6?"),
+    ("en", THIRDS, "Turn 1/3 into sixths: 2/6. What is 2/6 plus 1/6?"),
+    ("es", THIRDS, "Imagina una torta en 6 tajadas y te comes 2. ¿Cuántas quedan?"),
+    # Solved, and what is asked goes on from its result, checks it or is it again.
+    ("es", SIX_FOURS, "24 entre 4, ¿cuánto da?"),
+    ("es", SIX_FOURS, "¿Y 24 más 6?"),
+    ("en", SIX_FOURS, "What is 24 divided by 4?"),
+    ("en", SIX_FOURS, "And 24 plus 6?"),
+    ("es", SIX_FOURS, "Compruébalo al revés: ¿cuánto es 4 por 6?"),
+    ("es", SIX_FOURS, "Compruébalo con dobles: ¿cuánto es 12 más 12?"),
+    ("es", SIX_FOURS, "¡Eso es! ¿Cómo lo pensaste?"),
+    ("es", CHANGED, "¿Y si a S/ 6,60 le sumas S/ 3,40?"),
+    # With something left to find, or a result that is not right.
+    ("es", written("25 × 4", "20 × 4 = 80"), "¿Cuánto es 5 por 4?"),
+    ("es", written("6 × 4 = 24", "24 + 6 = ?"), "¿Cuánto es 4 más 6?"),
+    ("es", written("6 × 4 = 20"), "¿Cuánto es 6 por 2?"),
 ]
 GOES = [
     ("es", SOLVED, NINE_BY_FOUR),
@@ -307,6 +374,33 @@ GOES = [
     ("es", TEAMS, "Repartes 48 canicas entre 6 amigos. ¿Cuántas le tocan a cada uno?"),
     ("es", KITES, "Ana tiene 12 figuritas y compra 5 más. ¿Cuántas tiene ahora?"),
     ("es", DOTS, "Un tren sale a las 9 y llega a las 11. ¿Cuántas horas viajó?"),
+    # Regression: #958. The 3 of «S/ 3,40» was taken for the one of 1/3: an amount with
+    # decimals is one number, and so is a fraction.
+    ("es", THIRDS, PRICES),
+    ("en", THIRDS, EN_PRICES),
+    ("es", EIGHTHS, PRICES),
+    ("es", TENTHS, PRICES),
+    ("es", THIRDS, "Un cuaderno cuesta 3 soles con 40 céntimos y pagas con 10 soles. ¿Cuánto es?"),
+    (
+        "en",
+        THIRDS,
+        "A pen costs 3 dollars and 40 cents and you pay with 10 dollars. How much is it?",
+    ),
+    ("es", THIRDS, "¿Cuánto es 1/5 más 2/5?"),
+    ("en", THIRDS, "What is 1/5 plus 2/5?"),
+    # Regression: #958. After the praise, the problem was not seen to begin with things of
+    # its own, whatever its numbers.
+    ("es", THIRDS, "Muy bien, 1/2 es correcto. " + PRICES.replace("3,40", "7,40")),
+    ("en", THIRDS, "Well done, 1/2 is right. " + EN_PRICES.replace("3.40", "7.40")),
+    # Regression: #958. A card already solved stayed for a number in common.
+    ("es", SIX_FOURS, LAST),
+    ("en", SIX_FOURS, EN_LAST),
+    ("es", SIX_FOURS, "¡Eso es, 24! " + LAST),
+    ("es", SIX_FOURS, "¿Cuánto es 6 más 4?"),
+    ("es", written("6 × 4 = 24 lápices"), LAST),
+    ("es", written("6 × 4 = 24", "24 + 6 = 30"), LAST),
+    ("es", written("1/3 + 1/6 = 1/2"), "¿Cuánto es 1/3 más 1/4?"),
+    ("es", CHANGED, "¿Cuánto es 10 menos 4?"),
 ]
 
 
