@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { clock, nextClass, nextLine, promise, seeYou, weekOf, weekWords } from "../web/src/class-days.ts";
+import { clock, hasClassDays, nextClass, nextInFamily, nextLine, promise, scheduleOf, seeYou, weekOf, weekWords } from "../web/src/class-days.ts";
 import { inHours, type ClassPlan } from "../web/src/contracts/class-plan.ts";
 
 const plan = (more: Partial<ClassPlan> = {}): ClassPlan => ({ days: [1, 3, 5], time: "17:00", studied: [], signedOn: null, ...more });
@@ -85,4 +85,44 @@ test("the promise names the days as a person does", () => {
 test("a class is between five in the morning and ten at night", () => {
   for (const time of ["05:00", "17:00", "22:00"]) assert.ok(inHours(time), time);
   for (const time of ["04:59", "22:01", "24:00", "5:00", "17:60", "", "17:00:00"]) assert.ok(!inHours(time), time);
+});
+
+test("the family's week has each day's date and its classes by the hour, and says nothing of one that was missed", () => {
+  const family = [
+    { name: "Lucía", classPlan: plan({ studied: ["2026-12-28", "2026-12-29"] }) },
+    { name: "Mateo", classPlan: plan({ days: [1, 3], time: "16:00" }) },
+    { name: "Valentina", classPlan: null },
+    { name: "Inés" },
+  ];
+  const week = scheduleOf(family, on(30));
+  assert.deepEqual(week.map(({ date }) => date.getDate()), [28, 29, 30, 31, 1, 2, 3], "a week across two years");
+  assert.deepEqual(week.filter(({ today }) => today).map(({ day }) => day), [3]);
+  const said = week.map(({ classes }) => classes.map(({ student, place, time, had }) => `${place}:${student.name} ${time}${had ? " x" : ""}`));
+  assert.deepEqual(said, [
+    ["1:Mateo 16:00", "0:Lucía 17:00 x"],
+    ["0:Lucía null x"], // Had on a day that was not chosen.
+    ["1:Mateo 16:00", "0:Lucía 17:00"],
+    [], ["0:Lucía 17:00"], [], [],
+  ]);
+  // On Sunday it is still the week that began on Monday.
+  assert.deepEqual(scheduleOf(family, new Date(2027, 0, 3, 23)).map(({ date }) => date.getDate()), [28, 29, 30, 31, 1, 2, 3]);
+});
+
+test("the next class in the family is the earliest of all, and once it was had it is another student's", () => {
+  const lucia = (studied: string[] = []) => ({ name: "Lucía", classPlan: plan({ studied }) });
+  const mateo = { name: "Mateo", classPlan: plan({ days: [3, 4], time: "18:00" }) };
+  const next = (family: { name: string; classPlan?: ClassPlan | null }[], day = 30) => {
+    const found = nextInFamily(family, on(day));
+    return found && [found.student.name, found.away];
+  };
+  assert.deepEqual(next([mateo, lucia()]), ["Lucía", 0], "the same day, by the hour");
+  assert.deepEqual(next([mateo, lucia(["2026-12-30"])]), ["Mateo", 0]);
+  assert.deepEqual(next([mateo, lucia()], 31), ["Mateo", 0]);
+  assert.equal(next([{ name: "Valentina", classPlan: null }, { name: "Inés" }]), null);
+});
+
+test("the schedule is there while the platform keeps class days, chosen or not", () => {
+  assert.equal(hasClassDays([{ classPlan: null }]), true);
+  assert.equal(hasClassDays([{}, { classPlan: plan() }]), true);
+  for (const none of [undefined, [], [{}]]) assert.equal(hasClassDays(none), false);
 });

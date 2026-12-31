@@ -110,7 +110,6 @@ html[data-screen="session-end"] .screen[data-screen="session-end"]:not([hidden])
 }
 .farewell[data-done] .ink-body { align-items: center; padding-inline: 20px; min-width: 0; gap: 10px; }
 .farewell[data-done] .ink-text { font-size: clamp(1.125rem, 1.65vw, 1.25rem); text-wrap: balance; }
-.farewell #ended-next { color: #7c4422; font-weight: 600; }
 .farewell #ended-practised { font-size: 1rem; }
 .farewell[data-done] .ink-foot { justify-content: center; margin-top: 8px; }
 @media (max-width: 720px) {

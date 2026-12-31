@@ -65,7 +65,7 @@ test("a close that failed leaves a quiet explanation and the way home", async ({
   await page.route("**/api/session/end", route => route.fulfill({ status: 503, json: { error: "failed" } }));
   await finish(page);
   await expect(page.locator("#ended-text")).toContainText("se cerrará sola");
-  await expect(page.locator("#ended-face[state=celebrating], #ended-next, #ended-practised, #farewell-sprig")).toHaveCount(0);
+  await expect(page.locator("#ended-face[state=celebrating], #ended-practised, #farewell-sprig")).toHaveCount(0);
   await expect(page.locator(".farewell")).not.toHaveAttribute("data-done");
   await page.setViewportSize({ width: 320, height: 640 });
   await expect(page.locator("#ended-home")).toBeInViewport({ ratio: 1 });

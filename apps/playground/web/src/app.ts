@@ -426,7 +426,7 @@ function screenAddress(screen: string | null) {
   if (screen === "a05") return recoverable === undefined ? undefined : sessionAddress(recoverable?.session_id);
   if (screen === "home" && openedSession()) return undefined;
   // The family's students and its pages beside them: the address names the page (?page=billing), or none.
-  if (screen === "home" || screen === "billing" || screen === "account") return sessionAddress(null, screen);
+  if (screen === "home" || screen === "billing" || screen === "account" || screen === "schedule") return sessionAddress(null, screen);
   if (screen === "days") return sessionAddress(null, screen, classDays.get().student?.id);
   return sessionAddress(null);
 }
@@ -484,7 +484,7 @@ async function sayGoodbye(language: string, closing: Promise<unknown> = Promise.
   const next = seeYou(getAccount().students?.find(({ id }) => id === student)?.classPlan, new Date(), language);
   const say = (line: string, practised = "") => {
     ended = { resumable: false, restart: false };
-    farewell.set({ title, next, line, practised, done: true, language, onward: false, action: "" });
+    farewell.set({ title, line: next || line, practised, done: true, language, onward: false, action: "" });
     return ended;
   };
   const mine = say("");
