@@ -135,14 +135,20 @@ in order, are:
 8. In a session over the student's exam, one line of where it is (`review.Review.line`):
    the question at hand, whether its right answer has been said, the next one, or that
    none is left. Code follows it: it reads the student's words against the sheet's key,
+   and so what the model has checked as their answer, before the checker, which calls no
+   answer of the sheet wrong (`Review.passed`),
    takes the checker's word for the one more like it, and goes on when they ask for
-   another question or say it was asked already. A reply that asks about another question
+   another question or say it was asked already. An exercise that the tutor sets by itself
+   once the question is answered comes first: what is written waits until it says that they
+   have it, or offers to go on. A reply that asks about another question
    by itself takes it there too (`Review.taken_up`): one made of numbers has them in its own
    operation or order, since a step of the one at hand may have the same. An answer said with
-   a doubt counts once the reply takes it and says it of what was asked, or says that they are
-   right and puts a later question, which then gives way to what comes next. Worked out aloud,
-   it is the last value they try and confirm, after a fixed line too. Before any reply is said the board has
-   the question at hand, or no drawing when it has none to send. A sum or a problem with no
+   a doubt counts once the reply takes it («sí, la moda es 14») and says it of what was asked,
+   not of a step of it, or says that they are right and puts a later question, which then gives
+   way to what comes next. Of two sums with neither chosen code asks which one, and decides
+   nothing. Worked out aloud, it is the last value they try and confirm, after a fixed line too.
+   Before any reply is said the board has the question at hand, or no drawing when it has none to
+   send. A sum or a problem with no
    number of the question is another one's: the line says so and asks the question again in
    that reply. When a right answer is what moves it on, the line asks first for a sentence
    that says so. Words it does not read are never called wrong: an option that ends in a

@@ -101,10 +101,11 @@ from .providers import (
     Prompt,
 )
 from .replies import ADULT_HELP_SEQUENCE, ANSWERABLE, CARING, MEANWHILE, REPLIES, reply
-from .review import SETTLED, SOLVED, Review, is_lost
+from .review import SETTLED, SOLVED, Passed, Review, is_lost
 from .safety import AFTER_A_CARING_LINE, MAX_TUTOR_LINE_CHARS, Gates
 from .script import Awaits, Engine, Line, Reply, Reviewed
 from .timing import Timing
+from .unsaid import without_our_checks
 from .written import IN_PARTS
 
 logger = logging.getLogger("aule.agent.tutor")
@@ -290,6 +291,8 @@ UNCHECKED = (
     "Not verifiable: nothing could check this, so it is no verdict. Never tell them it is "
     'wrong or "not yet" unless you have worked it through with them step by step.'
 )
+RIGHT_IN_THE_EXAM = "Right: that is the answer of the exam question."
+RIGHT_OF_ONE_LIKE_IT = "Right: that is the answer of the one more like the exam question."
 # What the model reads of its end_session, kept in the conversation with no
 # reply asked for it: the fixed line that follows is all the student hears.
 SESSION_CLOSING = "The session is closing: the goodbye is said for you."
@@ -2290,6 +2293,7 @@ class Tutor(Agent):
                 to_a_line=turn.after_a_stop
                 or (self._after_a_fixed_line() and not (turn.to_the_work or a_clue)),
                 problem=told.problem if told is not None else "",
+                posed=self._posed_since_the_student(),
             )
         except Exception as error:
             logger.warning("turn of a review not read", extra={"error": type(error).__name__})
@@ -2314,9 +2318,7 @@ class Tutor(Agent):
             if review.settled_by(exercise.expression):
                 async with self._checking:
                     await self._told(checker, words[: answers.MAX_SAID_CHARS], turn)
-        told = "Right: that is the answer of the exam question."
-        if review.step == "alike":
-            told = "Right: that is the answer of the one more like the exam question."
+        told = RIGHT_OF_ONE_LIKE_IT if review.step == "alike" else RIGHT_IN_THE_EXAM
         turn.check = TurnCheck("answer", self._a_step, told, ("code",))
         checked = _check_pair(words[: answers.MAX_SAID_CHARS], told)
         context = self.chat_ctx.copy()
@@ -2333,7 +2335,7 @@ class Tutor(Agent):
             return
         since = self._said_since_the_student()
         now = turn.review.verified(turn.verified.facts, since, self._language)
-        if now.news == "aside":
+        if now.news == "aside" or now.torn:
             turn.verified = replace(turn.verified, direct=False, awaited=())
         elif now.news == "reached" and turn.review.news != "reached":
             await self._found_right(turn, "exam")
@@ -3507,8 +3509,10 @@ class Tutor(Agent):
                 if exercise is not None and reading.said is not None:
                     said = reading.said
                     started = time.monotonic()
-                    told = await self._told(self._checker, said, turn)
-                    told += self._slips_told(turn, words, exercise, told)
+                    told = await self._answers_the_exam(turn, said)
+                    if told is None:
+                        told = await self._told(self._checker, said, turn)
+                        told += self._slips_told(turn, words, exercise, told)
                     turn.check = replace(check, told=told, by=("code",))
                     # Kinds and time only: never the words, nor what the checker said.
                     logger.info(
@@ -4181,12 +4185,23 @@ class Tutor(Agent):
         and its question is still the one it was first posed with."""
         if exercise is None or (self._posed_after and self._posed_after[0] == exercise.id):
             return
+        self._posed_after = exercise.id, self._their_last_message()
+
+    def _their_last_message(self) -> str | None:
         theirs = (
             item.id
             for item in reversed(self.chat_ctx.items)
             if item.type == "message" and item.role == "user"
         )
-        self._posed_after = exercise.id, next(theirs, None)
+        return next(theirs, None)
+
+    def _posed_since_the_student(self) -> bool:
+        """Whether the exercise open was posed in reply to their last message."""
+        exercise = self._checker.exercise if self._checker is not None else None
+        return exercise is not None and self._posed_after == (
+            exercise.id,
+            self._their_last_message(),
+        )
 
     def _answer_in(self, words: str, exercise: OpenExercise) -> answers.Reading:
         """What of a turn goes to the platform as its answer to ``exercise``: what is
@@ -4375,6 +4390,9 @@ class Tutor(Agent):
             if done is not None and done.told is not None and open_now in (done.exercise, None):
                 turn.check = replace(done, by=(*done.by, "reused"))
                 return done.told
+            if (told := await self._answers_the_exam(turn, said)) is not None:
+                turn.check = TurnCheck("answer", open_now, told, ("model",))
+                return told
             of_it = exercise is not None and self._answers_the_open_one(turn, exercise, said)
             if not of_it and turn.verified.facts:
                 return self._facts_told(turn)
@@ -4399,6 +4417,29 @@ class Tutor(Agent):
             kind = done.kind if done is not None else None
             turn.check = TurnCheck(kind=kind, exercise=open_now, told=told, by=("model",))
             return told
+
+    async def _answers_the_exam(self, turn: _Turn, said: str) -> str | None:
+        """What the model reads when what it has checked is the right answer of
+        the exam's question at hand: the sheet's word, before the checker's,
+        whose exercise may be a step of it (``Review.passed``). None when it is
+        the checker's to judge."""
+        exercise = self._checker.exercise if self._checker is not None else None
+        passed = self._passed_in_the_exam(turn, said, exercise)
+        if passed == "either":
+            return UNCHECKED
+        if passed != "right" or turn.review is None:
+            return None
+        self._moves_the_review(turn, replace(turn.review, reached=True, news="reached"))
+        await self._found_right(turn, "exam")
+        return RIGHT_OF_ONE_LIKE_IT if turn.review.step == "alike" else RIGHT_IN_THE_EXAM
+
+    def _passed_in_the_exam(
+        self, turn: _Turn, said: str, exercise: OpenExercise | None
+    ) -> Passed | None:
+        if turn.review is None:
+            return None
+        open_now = exercise.expression if exercise is not None else ""
+        return turn.review.passed(said, turn.heard, self._language, open_now)
 
     def _answers_the_open_one(self, turn: _Turn, exercise: OpenExercise, said: str) -> bool:
         """Whether what the model has checked goes to the platform, which judges
@@ -4485,6 +4526,9 @@ class Tutor(Agent):
             if turn.review is not None and exercise is not None:
                 told = turn.review.told(told)
         elif getattr(checker, "wrong", False) is True:
+            if self._passed_in_the_exam(turn, said, exercise) == "unsure":
+                # The sheet's right answer, judged against a step of its question.
+                return UNCHECKED
             if exercise is not None:
                 with contextlib.suppress(Exception):
                     turn.judged_wrong = claims.slip_of(said, exercise.expression, self._language)
@@ -6489,7 +6533,7 @@ class Tutor(Agent):
         if stood is not said:
             turn.to_tell = None
             return stood
-        return self._says_it_is_right(turn, self._short(said))
+        return self._says_it_is_right(turn, self._short(without_our_checks(said)))
 
     def _says_it_is_right(self, turn: _Turn, said: str) -> str:
         """The reply to a turn whose answer code found right, which has to say
