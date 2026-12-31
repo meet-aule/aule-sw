@@ -77,7 +77,7 @@ from .script import Reply
 from .teacher import RPC as TEACHER_RPC
 from .teacher import TeacherHandoff
 from .timing import Timing
-from .tutor import Persona, Tutor, persona_from
+from .tutor import UNCUT_WAIT_SECONDS, Persona, Tutor, cut_short, persona_from
 from .usage import Usage
 
 logger = logging.getLogger("aule.agent")
@@ -935,7 +935,7 @@ async def entrypoint(ctx: JobContext) -> None:
             platform.end_reason = "not_working"
             # The reply to the turn that ended it is not said first: the
             # session closes now, not after one more friendly sentence.
-            await session.interrupt()
+            await cut_short(session, wait=UNCUT_WAIT_SECONDS)
             await session.say(
                 reply("not_working_end", language), allow_interruptions=False, add_to_chat_ctx=False
             )
