@@ -240,6 +240,9 @@ SOLVED_NEXT = JUST_SOLVED + NEXT.replace("Go to", "Then, in this same reply, go 
         (COLORS, "es", "Rojo, tiene 8."),
         # A question at the end that only asks whether it is right (#910).
         (CANS, "es", "7 más 5 es 12, entonces hay 12 no??"),
+        # Regression: #981. It tells what it gives, with a doubt.
+        (CANS, "es", "7 más 5 es 12?? jaja"),
+        (BEADS, "en", "5 plus 7 is 12??"),
         (CANS, "es", "12, ¿verdad?!"),
         (CANS, "es", "Hay 12, ¿sí? jeje"),
         (CANS, "es", "12, ¿no es cierto?"),
