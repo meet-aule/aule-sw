@@ -174,7 +174,7 @@ async def has_checked(said, answer, question=PIE, *, right=False):
 
 # Regression: #992. The checker compared 5/7 with the 5 of the step that was open.
 async def test_the_right_answer_of_the_question_is_not_the_checkers_to_judge():
-    said = "le puse así a las 7 tajadas de mi primo... 5/7 pues"
+    said = "a ver, eso ya lo hice con 14 manzanas la otra vez, dibujé 5/7 nomás"
     assert await has_checked(said, "5/7") == (RIGHT_IN_THE_EXAM, True, 1, 0)
 
 
