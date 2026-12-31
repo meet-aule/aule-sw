@@ -4180,6 +4180,14 @@ class Tutor(Agent):
                 tutors += [question.text, f"exam question {question.number}"]
         return theirs[::-1], tutors[::-1]
 
+    def _words_answered(self, chat_ctx: llm.ChatContext) -> str:
+        """The student's words that a reply asked with ``chat_ctx`` answers, "" when it
+        answers a page of exercises as a model copied it."""
+        for item in reversed(chat_ctx.items):
+            if item.type == "message" and item.role == "user":
+                return "" if item.id in self._homework else item.text_content or ""
+        return ""
+
     def _slips_at_hand(
         self, turn: _Turn, chat_ctx: llm.ChatContext, words: str = ""
     ) -> tuple[claims.Slip, ...]:
@@ -6101,7 +6109,7 @@ class Tutor(Agent):
                 cleared=turn.cleared,
                 slips=self._slips_at_hand(turn, chat_ctx),
                 misread=turn.misread,
-                words=turn.heard,
+                words=self._words_answered(chat_ctx),
             )
         try:
             while True:
