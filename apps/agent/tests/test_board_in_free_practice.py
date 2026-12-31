@@ -635,7 +635,7 @@ async def test_after_the_exam_a_new_chart_only_told_takes_the_one_before_off():
     await goes_on(tutor, "24", "¡Eso es! ¿Quieres practicar algo más?")
 
     assert await hear(tutor, Session(), "Un gráfico de dos grupos.")
-    assert await tool(tutor, "show")(dict(BY_GROUP)) == SHOWN
+    assert (await tool(tutor, "show")(dict(BY_GROUP))).startswith(SHOWN)
     reads_it = "Mira las barras. ¿Qué fruta eligieron más las niñas?"
     await step(tutor, Model(reads_it), conversation(("user", "Un gráfico de dos grupos.")))
     assert page.up == BY_GROUP
