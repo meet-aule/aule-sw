@@ -1787,6 +1787,12 @@ async def test_a_screen_with_no_board_of_steps_is_left_alone(asks_the_screen_oft
     show.assert_awaited_once_with(BEFORE)
 
 
+async def returned(tutor, session=None):
+    """The student's page is back in the room, as the worker tells the tutor."""
+    with patch.object(Tutor, "session", PropertyMock(return_value=session or Session())):
+        await asyncio.wait_for(tutor.page_returned(), 2)
+
+
 # Regression: #936, the board lives in the page: loaded again it was empty, and the tutor
 # went on asking about its drawing.
 @pytest.mark.parametrize("hidden", [False, True])
@@ -1795,11 +1801,14 @@ async def test_a_page_loaded_again_gets_the_last_drawing_back(asks_the_screen_of
     tutor = await with_the_exercise_before(page)
     page.load_again()
     page.hidden = hidden
-    back = asyncio.create_task(tutor.page_returned())
+    turn, session = tutor._turn, Session()
+    back = asyncio.create_task(returned(tutor, session))
     await asyncio.sleep(0.03)
     page.hidden = False
-    await asyncio.wait_for(back, 2)
+    await back
     assert page.up == BEFORE and page.drawn == [BEFORE, BEFORE]
+    # Nothing is said, and it is no turn of theirs.
+    assert tutor._turn is turn and (session.said, session.order) == ([], [])
 
 
 async def test_a_page_loaded_again_twice_gets_it_once(asks_the_screen_often):
@@ -1813,7 +1822,8 @@ async def test_a_page_loaded_again_twice_gets_it_once(asks_the_screen_often):
 
     tutor._board = slowly
     page.load_again()
-    await asyncio.gather(tutor.page_returned(), tutor.page_returned())
+    with patch.object(Tutor, "session", PropertyMock(return_value=Session())):
+        await asyncio.gather(tutor.page_returned(), tutor.page_returned())
     assert page.up == BEFORE and page.drawn == [BEFORE, BEFORE]
 
 
@@ -1835,7 +1845,7 @@ async def test_a_page_that_returns_is_sent_nothing_it_does_not_lack(asks_the_scr
     else:
         page.load_again()
     page.away = False
-    await asyncio.wait_for(tutor.page_returned(), 2)
+    await returned(tutor)
     assert page.drawn == [BEFORE]
 
 
@@ -1843,5 +1853,5 @@ async def test_a_page_that_returns_before_any_drawing_is_left_alone(asks_the_scr
     page = Page()
     tutor = teaching(page)
     assert await hear(tutor, Session(), "Empecemos.")
-    await asyncio.wait_for(tutor.page_returned(), 2)
+    await returned(tutor)
     assert (page.drawn, page.cleared) == ([], 0)

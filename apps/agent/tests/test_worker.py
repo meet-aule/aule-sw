@@ -779,6 +779,9 @@ async def test_a_student_whose_page_comes_back_empty_sees_the_last_drawing_again
     monkeypatch.setattr(worker, "build_llm", lambda settings: provider)
     monkeypatch.setattr(worker, "build_tts", lambda settings, language: provider)
     monkeypatch.setattr("aule_agent.tutor.BOARD_OWED_SECONDS", 0.01)
+    counted = []
+    monkeypatch.setattr(worker.Pace, "student_is_there", lambda self: counted.append("there"))
+    monkeypatch.setattr(worker.Pace, "student_spoke", lambda self: counted.append("spoke"))
     page, room = Page(), Room()
 
     async def perform_rpc(*, destination_identity, method, payload, response_timeout):
@@ -798,6 +801,8 @@ async def test_a_student_whose_page_comes_back_empty_sees_the_last_drawing_again
     try:
         (session,) = sessions
         session.interrupt = session.clear_user_turn = lambda: None
+        session.current_speech = None
+        monkeypatch.setattr(Tutor, "session", PropertyMock(return_value=session))
         student = SimpleNamespace(
             identity="synthetic-child",
             sid="PA_synthetic",
@@ -810,7 +815,7 @@ async def test_a_student_whose_page_comes_back_empty_sees_the_last_drawing_again
             for told in handlers[event]:
                 told(student)
         await until(lambda: page.up == BEFORE)
-        assert page.drawn == [BEFORE]
+        assert page.drawn == [BEFORE] and counted == []
     finally:
         for cleanup in shutdown:
             await cleanup()
