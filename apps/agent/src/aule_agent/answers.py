@@ -195,8 +195,7 @@ _SAID_OR_SIGN = re.compile(r"[^\W\d_]+|[^\w\s]")
 _SAID = re.compile(r"[^\W\d_]+|[.,;:!?¡¿…\n]")
 _MARKS = frozenset(".,;:!?¡¿…\n")
 _NEGATIVE = re.compile(r"(?:-|\bmenos|\bminus)\s*$")
-# A number below zero as the judge reads it. "- 5" and "5 negativo" are 5 to it,
-# and "al menos 5" is -5.
+# A number below zero as the judge reads it. "- 5" is 5 to it.
 _BELOW_ZERO = re.compile(r"(?:(?<![^\s=])-|(?<!\bal )(?<!\bo )\b(?:menos|minus)\s+)$")
 _CALLED_NEGATIVE = re.compile(r"\bnegativ(?:o|a|e)\b")
 # A number that is not quite the one said: «casi 32», «32 y algo», «32 or so»,
@@ -211,7 +210,8 @@ _NEAR_IT = re.compile(
 _AND_SOME = re.compile(
     rf"(?<![0-9])(?<![0-9][.,/])(?P<number>{_WRITTEN})(?:"
     r"(?:\s+[^\W\d_]+)?\s+(?:y\s+(?:algo|pico|piquito|tant[oa]s?|un\s+(?:poc|poq|pel)\w*)"
-    r"|and\s+(?:some|something|a\s+(?:bit|little))|or\s+so|mas\s+o\s+menos"
+    r"|and\s+(?:some|something|a\s+(?:bit|little))|or\s+(?:so|more|less)"
+    r"|o\s+(?:asi|mas|menos)|mas\s+o\s+menos"
     r"|(?:y|con|and|with)\s+(?:(?:me|nos)\s+)?(?:sobran?|resto|remainder)\s+(?:de\s+)?"
     r"(?:[1-9]|un[oa]?\b|one\b)"
     r"|and\s+(?:[1-9][0-9]*|one)\s+left(?:\s+over)?"
@@ -219,6 +219,15 @@ _AND_SOME = re.compile(
     r"|(?:y|and)\s+[1-9][0-9]*(?:\s+[^\W\d_]+)?\s+(?:mas|more)\W*$"
     r"|(?:o|or)\s+[0-9]+(?:\s+[^\W\d_]+)?\W*$)"
     r"|\s+(?:something|remainder\s+[1-9]|negativ[oae])|\s?-?ish)\b"
+)
+# The same after a pause, where it ends what they say: «32, y algo», «32... o 33».
+# «32, y 4 más son 36» and «32, y algo no entiendo» go on.
+_PAUSED = re.compile(
+    r"\s*(?:[,;…]|\.{2,})\s*(?=(?:(?:y\s+(?:algo|pico|piquito|tant[oa]s?|medi[oa]|un\s+(?:poc|poq|pel)\w*)"
+    r"|and\s+(?:some|something|a\s+(?:bit|little|half)))(?:\s+(?:mas|more))?"
+    r"|(?:y|and)\s+(?:[0-9]+/[0-9]+|[1-9][0-9]*(?:\s+[^\W\d_]+)?\s+(?:mas|more))"
+    r"|mas\s+o\s+menos|or\s+so|(?:o|or)\s+(?:asi|mas|menos|more|less|[0-9]+(?:\s+[^\W\d_]+)?))"
+    r"\s*(?:[.,;:!?…]|$))"
 )
 _PERCENT = re.compile(r"\s*%|\s+(?:por\s+ciento|per\s?cent)\b")
 _OF_PERCENTS = re.compile(r"%|\bpor\s+ciento\b|\bporcentaje|\bper\s?cent")
@@ -372,6 +381,7 @@ def to_check(
 def _not_quite(plain: str) -> set[Fraction]:
     """The numbers that ``plain`` says with a word that makes them another one."""
     numbers: set[Fraction] = set()
+    plain = _PAUSED.sub(" ", plain)
     for pattern in (_NEAR_IT, _AND_SOME):
         for found in pattern.finditer(plain):
             written = re.sub(r"\s", "", found["number"])
@@ -385,7 +395,8 @@ def not_exactly(words: str, language: str) -> set[Fraction]:
     """The numbers in ``words`` that are not what they say: 32 in «32 y algo» and
     «casi 32», and in «32 y medio» and «32 over 2», which are another number."""
     plain = _plain(in_digits(words, language)[0])
-    longer = [found for found in _LONGER.finditer(plain) if not found["grouped"]]
+    said = _PAUSED.sub(" ", plain)
+    longer = [found for found in _LONGER.finditer(said) if not found["grouped"]]
     longer = [found["whole"] or found["halved"] or found["top"] for found in longer]
     return _not_quite(plain) | {Fraction(int(whole)) for whole in longer}
 
