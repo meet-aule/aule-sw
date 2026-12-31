@@ -108,7 +108,20 @@ UNTITLED = {
     "kind": "bar_chart",
     "bars": [{"label": "Ana", "value": 3}, {"label": "Luis", "value": 5}],
 }
-IN_ENGLISH = (CLASSES, WEEKDAYS, SOLD_EN)
+BY_DAY = {
+    "kind": "bar_chart",
+    "title": "Libros leídos",
+    "series": ["Niños", "Niñas"],
+    "bars": [{"label": "Lunes", "values": [4, 3]}, {"label": "Martes", "values": [6, 5]}],
+}
+BY_DAY_EN = {
+    "kind": "bar_chart",
+    "title": "Books read",
+    "series": ["Boys", "Girls"],
+    "bars": [{"label": "Monday", "values": [4, 3]}, {"label": "Tuesday", "values": [6, 5]}],
+}
+NO_TITLE = {key: value for key, value in BY_DAY.items() if key != "title"}
+IN_ENGLISH = (CLASSES, WEEKDAYS, SOLD_EN, BY_DAY_EN)
 
 
 def wrong(said, drawn, language=None):
@@ -455,6 +468,67 @@ def test_what_several_bars_add_up_to_is_said_of_them(drawn, said):
     assert wrong(said, drawn) == []
 
 
+# Regression: over the bars of «Niños» and «Niñas», what each child read was
+# taken for a bar.
+@pytest.mark.parametrize(
+    ("drawn", "said"),
+    [
+        (BY_DAY, "Cada niño leyó dos libros."),
+        (BY_DAY, "Si cada niña leyó 1 libro, fueron 3 niñas."),
+        (BY_DAY, "Si cada niña leyó un libro, fueron 3 niñas."),
+        (BY_DAY, "Cada uno de los niños leyó 2 libros."),
+        (BY_DAY, "Cada niña con 2 libros."),
+        (BY_DAY, "Los niños leyeron 2 libros cada uno."),
+        (BY_DAY, "Los niños leyeron 2 cada uno."),
+        (BY_DAY, "Un niño leyó 2 libros."),
+        (BY_DAY, "Una niña leyó 2 libros."),
+        (BY_DAY, "El niño que más leyó tiene 2 libros."),
+        (BY_DAY, "Algunos niños leyeron 2 libros."),
+        (BY_DAY, "2 niños leyeron 2 libros."),
+        (BY_DAY, "Dos niñas leyeron 2 libros cada una."),
+        (BY_DAY, "A cada niño le tocan 2 libros."),
+        (BY_DAY, "Los lunes, cada niño leyó 2 libros."),
+        (BY_DAY_EN, "Each boy read two books."),
+        (BY_DAY_EN, "Every girl read 2 books."),
+        (BY_DAY_EN, "If each girl read 1 book, there were 3 girls."),
+        (BY_DAY_EN, "The boys read 2 books each."),
+        (BY_DAY_EN, "One boy read 2 books."),
+        (BY_DAY_EN, "A girl read 2 books."),
+        (BY_DAY_EN, "Each of the boys read 2 books."),
+        (BY_DAY_EN, "Some boys read 2 books."),
+        (NO_TITLE, "Cada niño leyó dos libros."),
+        (BY_DAY, "Los niños leyeron 4 el lunes."),
+        (BY_DAY, "Los niños leyeron 10 en total."),
+        (WEEK, "Cada salón leyó 5 libros."),
+        (WEEK, "En promedio, cada alumno del Salón A leyó 2 libros."),
+        (WEEKDAYS, "Each student in Class A read 2 books."),
+        (BY_DAY, "Cada barra naranja es de los niños."),
+    ],
+)
+def test_what_each_one_of_a_group_did_is_not_its_bar(drawn, said):
+    assert wrong(said, drawn) == []
+
+
+@pytest.mark.parametrize(
+    ("drawn", "said"),
+    [
+        (BY_DAY, "Los niños leyeron 9 el lunes."),
+        (BY_DAY_EN, "The boys read 9 on Monday."),
+        (BY_DAY, "Los niños leyeron 9 libros."),
+        (BY_DAY, "Las niñas con 9 libros el martes."),
+        (BY_DAY_EN, "Girls read 9 books on Tuesday."),
+        (BY_DAY, "El lunes, los niños leyeron 9 libros."),
+        (BY_DAY, "La barra de los niños llega a 9."),
+        (BY_DAY, "Cada día leyeron distinto: el lunes los niños leyeron 9."),
+        (BY_DAY, "Sí, 9 niños el lunes."),
+        (WEEKDAYS, "The orange one shows 7 on Monday."),
+        (WEEKDAYS, "Yes, the blue one goes up to 7 on Monday."),
+    ],
+)
+def test_the_whole_group_is_its_bar(drawn, said):
+    assert wrong(said, drawn)
+
+
 def test_a_name_that_may_be_two_bars_is_wrong_only_with_a_number_neither_has():
     def read(said):
         return [(len(reading.bars), reading.right) for reading in bars.readings(said, MONTHS, "es")]
@@ -649,3 +723,12 @@ def test_the_model_reads_each_bar_with_its_own_number():
         "Checked against the chart on the screen. Right: Libros: Salón A (orange) 4. "
         "Tell them it is right."
     )
+
+
+def test_what_the_student_says_of_each_one_is_no_reading_of_the_bar():
+    asked = "¿Cuántos libros leyó cada niño?"
+
+    assert verdicts(BY_DAY, asked, "2") == []
+    assert verdicts(BY_DAY, asked, "cada niño leyó 2") == []
+    assert verdicts(BY_DAY, "¿Cuántos libros leyeron los niños el lunes?", "2") == [("2", False)]
+    assert verdicts(WEEK, "", "la naranja marca 7 el lunes") == [("7", False)]
