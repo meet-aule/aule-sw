@@ -59,7 +59,7 @@ async def test_nor_is_their_sum_told_to_answer(language, line):
     assert "Right: 9 + 2 = 11." in check and ONLY_THE_SUM in check
 
 
-# It goes on from the sum before it: Friday alone is not what is asked.
+# It goes on from the sum before it: Monday alone is not what is asked.
 @pytest.mark.parametrize(
     ("language", "lines", "turn"),
     [
@@ -68,9 +68,9 @@ async def test_nor_is_their_sum_told_to_answer(language, line):
             (
                 "¿Cuántas latas juntaron los dos equipos el jueves?",
                 ">15",
-                "Ahora junta el viernes. ¿Cuántas van?",
+                "Ahora junta el lunes. ¿Cuántas van?",
             ),
-            "8",
+            "9",
         ),
         (
             "es",
