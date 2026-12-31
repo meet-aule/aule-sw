@@ -5,6 +5,7 @@
 import type { Student } from "./account.ts";
 import { call, say } from "./api.ts";
 import { clock } from "./class-days.ts";
+import { canNotify, notified, notify, stopNotifying } from "./class-notices.ts";
 import { EARLIEST, LATEST, inHours, type ClassPlan } from "./contracts/class-plan.ts";
 import { language, t } from "./i18n.ts";
 import { addressedStudent, current, getAccount, go, need, onAccount, setAccount } from "./screens.ts";
@@ -20,8 +21,32 @@ function choose({ id, name, mascot, classPlan }: Student) {
   classDays.set({
     ...classDays.initial, student: { id, name, mascot }, plan: classPlan,
     days: classPlan?.days ?? [], time: classPlan?.time ?? USUAL_TIME, reminders: getAccount().class_reminders,
+    notify: canNotify() ? false : undefined,
   });
+  if (canNotify()) void notified().catch(() => false).then((on) => on && classDays.get().student?.id === id && classDays.set({ notify: true }));
   return true;
+}
+
+// One turn of the switch at a time: turned back while the browser still asks, it ends as it was left.
+let turning = Promise.resolve();
+
+/** «Avisarme en este navegador»: the browser asks the guardian then and there. */
+export function switchNotices(on: boolean) {
+  const { student } = classDays.get();
+  const show = (notify: boolean, message = "") => {
+    if (classDays.get().student !== student) return;
+    classDays.set({ notify });
+    say(message);
+  };
+  show(on);
+  turning = turning.then(async () => {
+    try {
+      if (!on) await stopNotifying();
+      else if (!await notify()) show(false, t("days.blocked"));
+    } catch {
+      show(!on, t("common.save_failed"));
+    }
+  });
 }
 
 /** «Elegir días de clase», or the student's week on their card. */

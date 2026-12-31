@@ -68,6 +68,9 @@ pub struct Config {
     pub events_webhook: Option<EventsWebhook>,
     /// Path of the Firebase service account key, for push notifications.
     pub fcm_service_account: Option<String>,
+    /// The key that signs the pushes to browsers (`push::browsers`): without
+    /// one, the page offers no reminder in the browser.
+    pub web_push_key: Option<String>,
     /// The Google client that guardians' sign-ins must have been issued for.
     /// Without one, the emailed code is the only way in.
     pub google_client_id: Option<String>,
@@ -793,6 +796,7 @@ impl Config {
             mail,
             events_webhook,
             fcm_service_account: get("AULE_FCM_SERVICE_ACCOUNT").map(str::to_string),
+            web_push_key: get("AULE_WEB_PUSH_KEY").map(str::to_string),
             google_client_id,
             admin_emails,
             teacher_emails,

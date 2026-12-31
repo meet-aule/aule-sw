@@ -632,5 +632,10 @@ A student's `class_plan` comes with their profile, so the home asks for nothing
 more. `POST /api/student/days` saves the days, the hour and the browser's offset
 from UTC, or removes them with no days; `reminders` changes the guardian's
 `class_reminders`. `POST /api/student/days/sign` records that the student signed.
+Where the account carries a `web_push_key`, the days have a switch for this
+browser: `web/src/class-notices.ts` subscribes it, `POST /api/account/browser`
+gives the platform its address or takes it back, and `web/public/push.js`, the
+page's service worker, says that a class is near. Signing out turns it off.
+Safari on an iPhone or an iPad has it only for a page added to the home screen.
 The drawing of the signature is in no request: it stays in this browser's
 `localStorage` (`aule.signatures`), and `web/src/signature.ts` says when it goes.

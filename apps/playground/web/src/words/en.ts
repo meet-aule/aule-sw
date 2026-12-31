@@ -497,6 +497,8 @@ export default {
     hour: "Time",
     hours: "Choose a time between {from} and {to}",
     remind: "Remind me by email",
+    notify: "Remind me in this browser",
+    blocked: "Your browser does not let Aule remind you. You can allow it in its settings.",
     mine: "My promise",
     promise: "I will study with Aule on {days}.",
     clear: "Clear",

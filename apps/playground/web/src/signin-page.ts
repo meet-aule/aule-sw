@@ -4,6 +4,7 @@
 // starts. The server keeps the authenticated session in a cookie it alone reads.
 
 import type { Account } from "./account.ts";
+import { stopNotifying } from "./class-notices.ts";
 import { language, t } from "./i18n.ts";
 import { familyPage, go, landing, need, onHide, onShow, sessionAddress, setAccount } from "./screens.ts";
 import { RETURNING, createSignIn, type Field } from "./signin.ts";
@@ -114,6 +115,8 @@ async function signedOut(message: string) {
 }
 
 $("sign-out").addEventListener("click", async () => {
+  // While the guardian is still signed in, for the platform to forget this browser.
+  await stopNotifying().catch(() => undefined);
   await call("api/signout", {}).catch(() => undefined);
   await signedOut("");
 });
@@ -133,6 +136,7 @@ $("erase").addEventListener("submit", async (event: SubmitEvent) => {
   } catch (error) {
     return eraseError(t((error as Error)?.message === "wrong_email" ? "account.erase_wrong" : "account.erase_failed"));
   }
+  await stopNotifying().catch(() => undefined);
   $<HTMLInputElement>("erase-email").value = "";
   // The account is gone: this browser no longer greets it as coming back.
   forget(RETURNING);

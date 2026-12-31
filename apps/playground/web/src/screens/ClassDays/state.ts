@@ -16,10 +16,12 @@ type Days = {
   time: string;
   /** Whether the guardian is written to on those days; absent where the platform does not say. */
   reminders?: boolean;
+  /** Whether this browser says when a class is about to start; absent where it cannot. Kept at once, without «Guardar». */
+  notify?: boolean;
   /** What is on the promise's line, until «Firmar» and after it. */
   signature: Signature;
   signed: boolean;
   /** A save or a signature is on its way. */
   busy: boolean;
 };
-export const classDays = store<Days>({ student: null, plan: null, days: [], time: USUAL_TIME, reminders: undefined, signature: UNSIGNED, signed: false, busy: false });
+export const classDays = store<Days>({ student: null, plan: null, days: [], time: USUAL_TIME, reminders: undefined, notify: undefined, signature: UNSIGNED, signed: false, busy: false });

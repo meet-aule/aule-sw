@@ -17,7 +17,7 @@ const RESULT = {
   areas: [], reinforce: [], review: null, againAt: null, before: null,
 };
 
-type Plans = { lucia?: ClassPlan | null; mateo?: ClassPlan | null; reminders?: boolean };
+type Plans = { lucia?: ClassPlan | null; mateo?: ClassPlan | null; reminders?: boolean; pushKey?: string };
 /** A family with two students and the platform's side of their days, kept in memory. */
 async function family(page: Page, plans: Plans = {}, address = "./?lang=es") {
   const kept = { reminders: true, ...plans, out: false, fail: false, sent: [] as { path: string; body: unknown }[], bodies: [] as string[] };
@@ -31,11 +31,17 @@ async function family(page: Page, plans: Plans = {}, address = "./?lang=es") {
   await page.route("**/api/account", (route) => route.fulfill({ json: kept.out ? { signed_in: false, google_client_id: null, providers: ["email"] } : {
     signed_in: true, name: "Rosa", plan: { plan: "trial", used: 1, left: null, allowed: null },
     ...(plans.lucia === undefined ? {} : { class_reminders: kept.reminders }),
+    ...(plans.pushKey ? { web_push_key: plans.pushKey } : {}),
     students: [student(LUCIA, "Lucía", kept.lucia), student(MATEO, "Mateo", kept.mateo)],
   } }));
   await page.route("**/api/signout", (route) => {
     kept.out = true;
     return route.fulfill({ json: {} });
+  });
+  await page.route("**/api/account/browser", (route) => {
+    const body = route.request().postDataJSON();
+    kept.sent.push({ path: "account/browser", body });
+    return kept.fail ? route.fulfill({ status: 502, json: { error: "platform_failed" } }) : route.fulfill({ json: { on: body.on } });
   });
   await page.route("**/api/student/sessions", (route) => route.fulfill({ json: { sessions: [
     { day: "2026-12-28T22:10:00Z", minutes: 12, kind: null, subject: null, skills: ["Sumar"], tried: 4, breaks: 0, ending: "child_ended" },
@@ -207,6 +213,78 @@ test("nobody has to sign: «Ahora no» goes home with the days kept", async ({ p
   // The guardian's reminders are the same for every student.
   await card(page, MATEO).locator(".week-choose").click();
   await expect(page.getByRole("switch", { name: "Avisarme por correo" })).not.toBeChecked();
+});
+
+/** The browser's side of its notices, which no test browser has whole: `answer` is what the guardian says when asked. */
+const notices = (page: Page, answer: "granted" | "denied") => page.addInitScript((says) => {
+  const address = "https://web.push.apple.com/synthetic";
+  const made = () => (localStorage.getItem("test.subscribed") ? { endpoint: address, unsubscribe: async () => (localStorage.removeItem("test.subscribed"), true) } : null);
+  const registration = { pushManager: {
+    getSubscription: async () => made(),
+    subscribe: async (options: PushSubscriptionOptionsInit) => {
+      localStorage.setItem("test.subscribed", String(options.applicationServerKey));
+      return made();
+    },
+  } };
+  const workers = { ready: Promise.resolve(registration), getRegistration: async () => registration, register: async (url: string) => {
+    localStorage.setItem("test.worker", url);
+    return registration;
+  } };
+  const permission = () => localStorage.getItem("test.permission") ?? "default";
+  const Notification = { get permission() { return permission(); }, requestPermission: async () => (localStorage.setItem("test.permission", says), says) };
+  Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: workers });
+  Object.defineProperty(window, "PushManager", { configurable: true, value: class {} });
+  Object.defineProperty(window, "Notification", { configurable: true, value: Notification });
+}, answer);
+const HERE = "https://web.push.apple.com/synthetic";
+const here = (page: Page) => page.getByRole("switch", { name: "Avisarme en este navegador" });
+const item = (page: Page, key: string) => page.evaluate((name) => localStorage.getItem(name), key);
+
+test("a browser is told of the classes from its own switch, until the guardian signs out", async ({ page }, info) => {
+  await notices(page, "granted");
+  const kept = await family(page, { lucia: { ...PLAN, signedOn: "2026-12-29" }, mateo: null, pushKey: "synthetic-public-key" });
+  await card(page).locator(".week").click();
+  await expect(here(page)).not.toBeChecked();
+  await here(page).click();
+  await expect(here(page)).toBeChecked();
+  await expect.poll(() => kept.sent).toEqual([{ path: "account/browser", body: { endpoint: HERE, on: true } }]);
+  expect([await item(page, "test.worker"), await item(page, "test.subscribed")]).toEqual(["push.js?lang=es", "synthetic-public-key"]);
+  await capture(page, info, "class-notices");
+  expect(await fits(page)).toBe(true);
+  // It is this browser's, for every student, and its address is given again.
+  await page.goto("./?lang=es");
+  await card(page, MATEO).locator(".week-choose").click();
+  await expect(here(page)).toBeChecked();
+  await expect.poll(() => kept.sent.length).toBe(2);
+  // Off and on again, and gone with the guardian.
+  await here(page).click();
+  await expect.poll(() => kept.sent.at(-1)).toEqual({ path: "account/browser", body: { endpoint: HERE, on: false } });
+  expect(await item(page, "test.subscribed")).toBeNull();
+  await here(page).click();
+  await expect.poll(() => kept.sent.at(-1)).toEqual({ path: "account/browser", body: { endpoint: HERE, on: true } });
+  await page.goto("./?lang=es&page=account");
+  await page.locator("#sign-out").click();
+  await expect.poll(() => kept.out).toBe(true);
+  expect(kept.sent.at(-1)).toEqual({ path: "account/browser", body: { endpoint: HERE, on: false } });
+  expect(await item(page, "test.subscribed")).toBeNull();
+});
+
+test("a browser that says no is left off, and says where to change it", async ({ page }) => {
+  await notices(page, "denied");
+  const kept = await family(page, { lucia: PLAN, mateo: null, pushKey: "synthetic-public-key" });
+  await card(page).locator(".week").click();
+  await here(page).click();
+  await expect(page.locator("#message")).toHaveText("Tu navegador no deja que Aule te avise. Puedes permitirlo en sus ajustes.");
+  await expect(here(page)).not.toBeChecked();
+  expect(kept.sent).toEqual([]);
+});
+
+test("a platform with no key offers no notice in the browser", async ({ page }) => {
+  await notices(page, "granted");
+  await family(page, { lucia: PLAN, mateo: null });
+  await card(page).locator(".week").click();
+  await expect(page.getByRole("switch", { name: "Avisarme por correo" })).toBeVisible();
+  await expect(here(page)).toHaveCount(0);
 });
 
 test("with no day marked the days are removed, and the drawing goes with them", async ({ page }) => {

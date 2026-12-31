@@ -535,6 +535,8 @@ export default {
     hour: "Hora",
     hours: "Elige una hora entre las {from} y las {to}",
     remind: "Avisarme por correo",
+    notify: "Avisarme en este navegador",
+    blocked: "Tu navegador no deja que Aule te avise. Puedes permitirlo en sus ajustes.",
     // The promise, on the student's sheet.
     mine: "Mi compromiso",
     promise: "Voy a estudiar con Aule los {days}.",

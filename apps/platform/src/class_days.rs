@@ -171,6 +171,14 @@ pub(crate) struct Reminder {
     in_a_row: i16,
 }
 
+impl Reminder {
+    /// How long until the class starts.
+    pub fn starts_in(&self, now: OffsetDateTime) -> std::time::Duration {
+        let now = local(now, self.plan.utc_offset_minutes);
+        (now.replace_time(self.plan.time) - now).try_into().unwrap_or_default()
+    }
+}
+
 /// The reminders that are due, of students with no class yet today, in the
 /// order they were added. Who reads them, and whether the family may start a
 /// class, is for `notices::class_day` to see.

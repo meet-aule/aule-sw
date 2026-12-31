@@ -1,6 +1,7 @@
-//! Remind a family by email, half an hour before, that a student has class
-//! today (`class_days`): once for each class, with the students of one hour
-//! together. It is a mail and no row of `notices`: once the class starts there
+//! Remind a family, half an hour before, that a student has class today
+//! (`class_days`): once for each class, with the students of one hour
+//! together, by email and in the browsers a guardian asked for it in
+//! (`push::browsers`). It is no row of `notices`: once the class starts there
 //! is nothing left to tell.
 
 use std::collections::BTreeMap;
@@ -17,6 +18,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::families::{Child, find_child};
 use crate::mail::{Button, Link, Mailer, NoticeLinks};
 use crate::plans;
+use crate::push::browsers;
 use crate::signin::given_name;
 use crate::state::AppState;
 use crate::unsubscribe::Purpose;
@@ -54,7 +56,12 @@ async fn remind(
     now: OffsetDateTime,
 ) -> ApiResult<()> {
     let recipients = recipients(state, Purpose::ClassReminders, family_id).await?;
-    if recipients.is_empty() {
+    // A browser's switch is its own: it does not turn off with the mail's.
+    let addresses = match &state.browsers {
+        Some(_) => browsers::of_family(&state.db, family_id).await?,
+        None => Vec::new(),
+    };
+    if recipients.is_empty() && addresses.is_empty() {
         return Ok(());
     }
     let mut ready = Vec::new();
@@ -70,9 +77,11 @@ async fn remind(
     // them all taken, so the family's one mail is not split in two.
     let txn = state.db.begin().await?;
     let mut students = Vec::new();
+    let mut starts_in = std::time::Duration::ZERO;
     for (reminder, child) in ready {
         if class_days::claim(&txn, &reminder, now).await? {
             students.push(child);
+            starts_in = reminder.starts_in(now);
         }
     }
     txn.commit().await?;
@@ -88,6 +97,9 @@ async fn remind(
         if let Err(error) = mailer.send_notice(&recipient.email, &title, &body, &links).await {
             tracing::warn!(%family_id, %error, "a class day reminder was not emailed");
         }
+    }
+    if let Some(browsers) = &state.browsers {
+        browsers::wake_all(&state.db, browsers.as_ref(), &addresses, starts_in).await?;
     }
     Ok(())
 }
