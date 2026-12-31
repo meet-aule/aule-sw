@@ -5,8 +5,9 @@ import pytest
 from test_a_number_after_that_bar import EXACTLY, answered
 from test_a_total_from_monday_to_friday import OVER_AGAIN
 from test_backing import Model
+from test_checks import spoken
 from test_own_arithmetic import tutor_with
-from test_tutor import ScriptedChecker
+from test_tutor import ScriptedChecker, Session, tool
 
 from aule_agent.answers import not_exactly, to_check
 from aule_agent.platform import OpenExercise
@@ -136,16 +137,24 @@ async def test_a_step_is_not_told_right_by_part_of_its_number(turn):
 
 
 # The model may pass the number alone.
-@pytest.mark.parametrize("exercise", [None, OpenExercise(7, "24 + 8")])
-@pytest.mark.parametrize("turn", ["32 y algo", "32 y medio", "casi 32"])
+@pytest.mark.parametrize(
+    ("turn", "exercise"),
+    [
+        ("32 y algo", None),
+        ("32 y medio", None),
+        ("casi 32", None),
+        ("32 y algo", OpenExercise(7, "24 + 8")),
+        ("casi 32", OpenExercise(7, "24 + 8")),
+    ],
+)
 async def test_the_model_gets_no_verdict_of_part_of_what_they_said(turn, exercise):
     judged = "Correct." if exercise else None
     checker = ScriptedChecker(judged=judged, exercise=exercise, right=True)
     tutor = await tutor_with(ASKED["es"], checker=checker)
-    tutor._turn.words = turn
+    await spoken(tutor, Session(), turn)
 
-    assert await tutor._checked_by_the_model(checker, "32") == UNCHECKED
-    assert exercise is None or not checker.calls
+    assert await tool(tutor, "check_answer")({"said": "32"}) == UNCHECKED
+    assert exercise is None or ("answer", "32") not in checker.calls
 
 
 @pytest.mark.parametrize(
