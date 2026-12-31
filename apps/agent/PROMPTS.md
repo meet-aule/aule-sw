@@ -230,7 +230,11 @@ that asks for anything else than a bar's value, until a question names the bar
 again. The number they answer with is read however they say it («ah, 7», «llega al 7
 jaja»), and it is of the bar asked for: a name after it, in a sentence or a question of
 its own, opens the next one («7. ¿y el miércoles?»). «El miércoles 7» and «7 el
-miércoles» are Wednesday's. Neither is done while the screen has yet to take a drawing
+miércoles» are Wednesday's. A bar told whole, by its day, its group and its number, is
+read after any question about it («¿qué día es esa barra y cuánto marca?», «¿cómo lo
+sabes?»), and the group may be the one the tutor just named; not after a story, nor when
+another amount was asked («¿cuántas conserva?»). A number alone after «esa barra» is of
+no bar. Neither is done while the screen has yet to take a drawing
 or to clear one: the question may be about the next chart. No sentence of the policy was
 added.
 
@@ -480,6 +484,9 @@ a request, the words that ask for none, and a chart with one of them refused onc
 [test_a_misread_bar_is_not_granted.py](tests/test_a_misread_bar_is_not_granted.py) checks
 which replies grant a bar the student misread, the doubts in which none is held, and that
 the tutor asks such a reply again once and then leaves that sentence out.
+[test_a_bar_told_whole.py](tests/test_a_bar_told_whole.py) checks a bar told by its day, its
+group and its number after questions that ask for more than its value, and the stories, the
+other amounts and the doubts in which none is read.
 [test_end_session.py](tests/test_end_session.py) checks `end_session` alone and on whole
 sessions through the worker: words that say goodbye close the session with the farewell and
 nothing else heard, any other call asks and closes nothing, only a yes to that question
