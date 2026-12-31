@@ -69,7 +69,12 @@ async function family(page: Page, plans: Plans = {}, address = "./?lang=es") {
 }
 
 const card = (page: Page, id = LUCIA) => page.locator(`[data-student="${id}"]`);
-const marks = (page: Page, id = LUCIA) => card(page, id).locator(".week-days > span").evaluateAll((days) => days.map((day) => (day as HTMLElement).dataset.mark).join(" "));
+/** The week on a student's card, once it is there: the page draws it after it has read the account. */
+async function marks(page: Page, id = LUCIA) {
+  const week = card(page, id).locator(".week-days > span");
+  await week.first().waitFor({ state: "attached" });
+  return week.evaluateAll((days) => days.map((day) => (day as HTMLElement).dataset.mark).join(" "));
+}
 const day = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 const stored = (page: Page) => page.evaluate(() => localStorage.getItem("aule.signatures"));
