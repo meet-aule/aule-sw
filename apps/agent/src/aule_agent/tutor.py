@@ -3688,6 +3688,11 @@ class Tutor(Agent):
         asked = self._said_since_the_student(shown=False)
         sought = bars.asked_computation(asked, drawn, self._language)
         if sought is None:
+            # A sum they state is held to the question by its own numbers
+            # (``claims.held``): it may be wrong and come to the right total.
+            stated = claims.check(words, [], [], self._language)
+            if stated.facts or stated.unsure:
+                return claims.Checked()
             return self._total_of_bars(turn, words)
         if not bars.as_drawn(over, drawn, self._language):
             # A story before the question had already changed the bar.

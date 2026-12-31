@@ -233,6 +233,23 @@ async def test_nor_when_the_question_may_ask_for_something_else(line, turn):
     assert (said, times) == (OVER_AGAIN["es"], 1) and "Right" not in check
 
 
+# A sum they state is read by its own numbers: a wrong one may come to the total.
+@pytest.mark.parametrize(
+    ("turn", "told", "direct"),
+    [
+        ("5 más 3 más 9 más 8 más 7 son 32", "Right: 5 + 3 + 9 + 8 + 7 = 32.", True),
+        ("El Equipo A juntó 32: 5 más 3 más 9 más 8 más 7 son 32", "Right: 5 + 3", True),
+        ("17 más 15 son 32", "Right: 17 + 15 = 32.", False),
+        ("5 más 3 más 9 más 8 son 32", "Wrong: 5 + 3 + 9 + 8 = 32.", False),
+    ],
+)
+async def test_a_sum_they_state_is_still_held_to_its_numbers(turn, told, direct):
+    line = "¿Cuántas latas juntó el Equipo A de lunes a viernes?"
+    _, check, _ = await turn_over(TEAMS["es"], "es", line, turn)
+
+    assert told in check and (ONLY_THE_SUM not in check and "Wrong" not in check) is direct
+
+
 # --- a range with two readings -----------------------------------------------------
 
 
