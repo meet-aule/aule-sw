@@ -466,8 +466,7 @@
       "items": {
         "type": "object",
         "required": [
-          "label",
-          "value"
+          "label"
         ],
         "additionalProperties": false,
         "properties": {
@@ -479,9 +478,23 @@
           "value": {
             "type": "number",
             "minimum": 0
+          },
+          "values": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": { "type": "number", "minimum": 0 }
           }
         }
       }
+    },
+    "series": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 16 },
+      "description": "bar_chart: two groups compared, such as Girls and Boys. Each bar (at most 5) then takes values, one for each, in place of value."
     },
     "model": {
       "enum": ["part_whole", "comparison"],
@@ -1430,6 +1443,26 @@
           "bars"
         ]
       }
+    },
+    {
+      "if": {
+        "required": ["bars"],
+        "properties": { "bars": { "contains": { "type": "object", "required": ["values"] } } }
+      },
+      "then": { "required": ["series"] }
+    },
+    {
+      "if": { "required": ["series"] },
+      "then": {
+        "properties": {
+          "kind": { "const": "bar_chart" },
+          "bars": {
+            "maxItems": 5,
+            "items": { "required": ["values"], "propertyNames": { "enum": ["label", "values"] } }
+          }
+        }
+      },
+      "else": { "properties": { "bars": { "items": { "required": ["value"] } } } }
     },
     {
       "if": {

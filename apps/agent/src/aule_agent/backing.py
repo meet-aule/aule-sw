@@ -57,6 +57,7 @@ verified it, beyond the screen's own mark, ``right_answer``) or that something
 is being shown (``show`` was called this turn).
 """
 
+import json
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -735,6 +736,45 @@ def _draw_asked(said: tuple[str, ...], state: State) -> str:
     return depiction.asked_note(state.wanted, kind)
 
 
+# Bars told apart by a look: «la barra blanca», «las que tienen rayas», "the
+# shaded ones". A chart on the board draws every bar solid, in its colour.
+_BAR_LOOKS = tuple(
+    re.compile(pattern)
+    for pattern in (
+        r"\b(?:(?:barra|columna)s?(?: \w+){0,3}?|las?(?: de color| que (?:es|son|esta|estan))?)"
+        r" (?P<look>(?:blanc|sombread|rayad|puntead)[oa]s?)\b",
+        r"\b(?:(?:barra|columna)s?(?: \w+){0,2}?|las?) (?:(?:que )?tienen?|con|de|a)"
+        r" (?P<look>rayas|puntitos)\b",
+        r"\b(?P<look>white|shaded|striped|dotted)(?: \w+)? (?:bar|column|one)s?\b",
+        r"\b(?:(?:bar|column)s?(?: \w+){0,3}?|ones?(?: (?:that|which|is|are|has|have|with|the))+)"
+        r" (?P<look>white|shaded|striped|dotted|stripes|dots)\b",
+    )
+)
+
+
+def _bar_looks(sentence: str) -> list[str]:
+    """The looks the sentence tells bars apart by: not one said not to be so,
+    nor of bars that are the student's own (``_ELSEWHERE``)."""
+    read = plain(sentence)
+    if _ELSEWHERE.search(read) is not None:
+        return []
+    return [
+        found["look"]
+        for pattern in _BAR_LOOKS
+        for found in pattern.finditer(read)
+        if re.search(_DENIED, read[: found.start("look")]) is None
+    ]
+
+
+def _bars_look_so(sentences: tuple[str, ...], state: State) -> bool:
+    """Whether the bars up may look as told: it is no chart of bars, or the
+    look is a word of the chart's own (shirts sold, «blancas» and «negras»)."""
+    if not state.screen or not depiction.bars(state.drawn):
+        return True
+    words = plain(json.dumps(state.drawn, ensure_ascii=False))
+    return all(look[:4] in words for sentence in sentences for look in _bar_looks(sentence))
+
+
 CLAIMS = (
     # First so a look can be reworded when this turn has already drawn.
     Claim(
@@ -773,6 +813,17 @@ CLAIMS = (
         backed=lambda said, state: not state.screen or _disagrees(said, state) is None,
         note=_redraw,
         tool="show",
+    ),
+    # Bars told apart by a look: the chart's bars have it.
+    Claim(
+        name="bars",
+        says=lambda sentence: bool(_bar_looks(sentence)),
+        backed=_bars_look_so,
+        note=lambda said, state: (
+            "Your reply names bars by a look they do not have on the screen. "
+            f"{depiction.bars(state.drawn)}"
+        ),
+        each=True,
     ),
     # A goodbye, the day summed up or the session said to be over (``closing``):
     # the session is closing.

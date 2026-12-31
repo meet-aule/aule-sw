@@ -264,6 +264,46 @@ async def test_a_visual_that_cannot_be_drawn_is_not_shown_and_the_model_is_told_
     assert screen.shown == [] and gate.asked == [], "nothing is checked or sent"
 
 
+SERIES = {
+    "kind": "bar_chart",
+    "series": ["Girls", "Boys"],
+    "bars": [{"label": "May", "values": [12, 9]}, {"label": "June", "values": [7, 10]}],
+}
+
+
+@pytest.mark.parametrize(
+    ("june", "told"),
+    [
+        ({"values": [7]}, "Not shown: bars[1].values: [7] is too short; give exactly 2"),
+        (
+            {"values": [7, 10, 3]},
+            "Not shown: bars[1].values: [7, 10, 3] is too long; give exactly 2",
+        ),
+        ({"value": 7}, "Not shown: bars[1]: 'values' is a required property"),
+        (
+            {"value": 7, "values": [7, 10]},
+            "Not shown: bars[1]: 'value' is not one of ['label', 'values']",
+        ),
+    ],
+)
+async def test_a_chart_of_two_series_with_a_missing_or_extra_value_says_which_bar(june, told):
+    screen = Screen()
+    chart = {**SERIES, "bars": [SERIES["bars"][0], {"label": "June", **june}]}
+
+    assert await present(chart, Gate(), screen) == told
+    assert screen.shown == []
+
+
+def test_values_without_the_names_of_their_series_ask_for_them():
+    without = {key: value for key, value in SERIES.items() if key != "series"}
+
+    assert visuals.problems(without)[0] == "'series' is a required property"
+    assert (
+        "bar_chart needs bars, and series to compare two groups"
+        in visuals.tool_schema()["description"]
+    )
+
+
 async def test_text_the_gate_stops_never_reaches_the_screen():
     gate, screen = Gate(allowed=False), Screen()
 

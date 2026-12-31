@@ -34,7 +34,8 @@ DESCRIPTION = (
     "fraction_bars and fraction_circle need fractions; number_line needs from, to and step "
     "(marks and jumps optional); dot_array needs rows and columns; for comparisons, counters "
     "needs groups (count and fill, solid or open); "
-    "table needs headers and cells; bar_chart needs bars; plot needs chart, categories and "
+    "table needs headers and cells; bar_chart needs bars, and series to compare two groups; "
+    "plot needs chart, categories and "
     "values, and pic a picture; rectangle needs width and height; "
     "polygon needs exactly one of regular (number of equal sides, side is their length), "
     "sides (triangle lengths: base, left, right) or points (corners in order). "
@@ -325,11 +326,17 @@ def problems(visual: object) -> list[str]:
 
 
 def _located(error: ValidationError) -> str:
-    """The contract's message after the field it is about: «hour: 13 is greater…»."""
+    """The contract's message after the field it is about: «hour: 13 is greater…».
+    A list too short or too long is also told how many items it takes."""
     where = "".join(
         f"[{key}]" if isinstance(key, int) else f".{key}" for key in error.absolute_path
     )
-    return f"{where.removeprefix('.')}: {error.message}" if where else error.message
+    message = error.message
+    if error.validator in ("minItems", "maxItems"):
+        exact = error.schema.get("minItems") == error.schema.get("maxItems")
+        bound = "exactly" if exact else "at least" if error.validator == "minItems" else "at most"
+        message += f"; give {bound} {error.validator_value}"
+    return f"{where.removeprefix('.')}: {message}" if where else message
 
 
 def _drawing_problems(visual: dict[str, Any]) -> list[str]:

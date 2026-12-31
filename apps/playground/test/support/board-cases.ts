@@ -298,6 +298,13 @@ export function blanksExercise(r: Random, { gaps, lines: most, line }: { gaps: n
   };
 }
 
+/** Two groups compared: up to five names, each with a bar of either. */
+function twoSeries(r: Random, heading: { title?: string }, name: () => string, value: () => number): Visual<"bar_chart"> {
+  const [first, second] = distinct(r, 2, 2, name);
+  const pair = (): [number, number] => [value(), value()];
+  return { kind: "bar_chart", ...heading, series: [first, second], bars: list(r, 1, 5, () => ({ label: name(), values: pair() })) };
+}
+
 export const drawings = {
   "exercise.blanks": (r) => blanksExercise(r, { gaps: 6, lines: 6, line: 60 }),
   ...arrangeDrawings,
@@ -337,6 +344,7 @@ export const drawings = {
       r.int(0, 20), r.int(0, 1000), r.int(0, 1_000_000), r.int(0, 1000) / 4, r.int(0, 10 ** 6) / 10 ** 4,
       r.int(1, 10 ** 9) / 10 ** 6, r.int(1, 9) / 3,
     ]));
+    if (r.chance(0.4)) return twoSeries(r, title(r), () => words(r, 16), () => r.pick(values));
     return { kind: "bar_chart", ...title(r), bars: list(r, 1, 8, () => ({ label: words(r, 16), value: r.pick(values) })) };
   },
   plot: (r) => plotCase(r),
@@ -517,7 +525,11 @@ export const readable: Record<string, (r: Random) => Visual> = {
     const columns = r.int(1, 4);
     return { kind: "table", ...shortTitle(r), headers: list(r, columns, columns, () => short(r)), cells: list(r, 1, 4, () => list(r, columns, columns, () => short(r))) };
   },
-  bar_chart: (r) => ({ kind: "bar_chart", ...shortTitle(r), bars: list(r, 1, 8, () => ({ label: short(r), value: r.pick([r.int(0, 20), r.int(0, 100000)]) })) }),
+  bar_chart: (r) => {
+    const value = () => r.pick([r.int(0, 20), r.int(0, 100000)]);
+    if (r.chance(0.4)) return twoSeries(r, shortTitle(r), () => short(r), value);
+    return { kind: "bar_chart", ...shortTitle(r), bars: list(r, 1, 8, () => ({ label: short(r), value: value() })) };
+  },
   bar_model: (r) => {
     const model = r.pick(["part_whole", "comparison"] as const);
     return { kind: "bar_model", model, bars: list(r, 2, model === "comparison" ? 2 : 3, () => ({ label: short(r), value: r.int(1, 50) })), relationLabel: short(r) };

@@ -225,6 +225,24 @@ def counted_note(other: Counted, seen: Counted, *, draws: bool) -> str:
     return f"{told} Describe what is already drawn, using its objects and numbers."
 
 
+def bars(drawn: Mapping[str, object] | None) -> str:
+    """How the student tells the bars of the chart up apart, for the tutor to
+    name them so: two series by the page's colours for them, one by the bars'
+    own names. "" for any other drawing. No bar has a pattern or a shade."""
+    kind = drawn.get("kind") if drawn else None
+    if drawn is None or not (kind == "bar_chart" or (kind, drawn.get("chart")) == ("plot", "bar")):
+        return ""
+    if isinstance(series := drawn.get("series"), list):
+        return (
+            f"The student sees {series[0]} in orange, {series[1]} in blue: name a bar by its "
+            "group and colour, never by a pattern or shade."
+        )
+    return (
+        "The student sees each bar in one solid colour with its name by it: call it by its "
+        "name, never by a pattern or shade."
+    )
+
+
 def rows(drawn: Mapping[str, object] | None) -> tuple[tuple[int, int], ...]:
     """The fractions a drawing shows, as drawn (2/6 stays 2 over 6): a
     visual's fractions or a board's rows. Nothing for any other drawing."""

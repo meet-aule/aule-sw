@@ -32,7 +32,7 @@ from aule_agent.tutor import Tutor
 # was there; 322 characters more in all, and the rule for a greeting, which no
 # model writes, left.
 INSTRUCTIONS_BUDGET = 5_200
-# Characters of the tools' JSON: 16,501. Raised on purpose from 9,000
+# Characters of the tools' JSON: 16,923. Raised on purpose from 9,000
 # (8,971 then) for offer_choices, the answers a student can tap under a
 # question, whose description the owner approved; from 9,600 for the
 # contracts of pose_exercise and check_answer (when to call each, what each
@@ -40,11 +40,13 @@ INSTRUCTIONS_BUDGET = 5_200
 # skill_id and form undescribed; from 11,000 (10,978 then) for two
 # drawings every screen can show, from Khan Academy's Perseus: the plot (its
 # chart, categories, values and scale, about 1,410 characters) and the
-# coordinate plane with its fixed figures (about 3,760); and from 16,200 for
-# end_session (350 characters, #577), how a session ends when its student asks.
+# coordinate plane with its fixed figures (about 3,760); from 16,200 for
+# end_session (350 characters, #577), how a session ends when its student asks;
+# and from 16,550 for a bar chart of two series (about 420): with one bar for
+# each name the tutor spoke of white and shaded bars that were not on the screen.
 # What only a board draws, and every answer on it, is offered by the board's
 # tool alone (below). No sentence of the prompt was added for the drawings.
-TOOLS_BUDGET = 16_550
+TOOLS_BUDGET = 16_950
 # Characters of the board's show tool, which a screen that takes the board gets
 # in place of the plain one: 39,656 with every family of the Perseus program
 # (number line, choices and gaps, arranging cards, plots, the coordinate plane

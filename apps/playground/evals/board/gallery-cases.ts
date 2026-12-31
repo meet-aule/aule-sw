@@ -76,6 +76,8 @@ export const CASES = [
   C('bar_chart', 'goles', { title: 'Goles por partido', bars: [{ label: 'Lun', value: 2 }, { label: 'Mié', value: 5 }, { label: 'Vie', value: 3 }] }),
   C('bar_chart', 'ocho-barras', { title: 'Ventas de la semana', bars: ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo', 'Feriado'].map((label, i) => ({ label, value: [1250, 980, 15000, 4300, 2210, 120000, 75, 9999][i] })) }),
   C('bar_chart', 'ocho-barras-en', { title: 'Sales this week', bars: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday', 'Holiday'].map((label, i) => ({ label, value: [1250, 980, 15000, 4300, 2210, 120000, 75, 9999][i] })) }, 'en'),
+  C('bar_chart', 'dos-series', { title: 'Libros leídos', series: ['Niñas', 'Niños'], bars: [{ label: 'Abril', values: [12, 9] }, { label: 'Mayo', values: [7, 10] }, { label: 'Junio', values: [14, 14] }] }),
+  C('bar_chart', 'dos-series-cinco-grupos', { title: 'Kilos de fruta vendidos', series: ['Semana pasada', 'Esta semana'], bars: ['Plátano de seda', 'Manzana', 'Mandarina', 'Uva', 'Papaya'].map((label, i) => ({ label, values: [[1250, 980], [640, 1100], [875, 875], [310, 420], [1500, 1325]][i] as [number, number] })) }),
 
   // rectangle
   C('rectangle', 'perimetro', { title: '¿Cuál es el perímetro?', width: 8, height: 3, unit: 'cm' }),

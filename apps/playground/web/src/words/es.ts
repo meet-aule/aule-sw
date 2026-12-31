@@ -1115,6 +1115,7 @@ export default {
     board_plot_picture: "Cada dibujo vale {step}",
     board_plot_range: "de {from} a {to}",
     board_plot_scale: "Escala de 0 a {top}, con una línea cada {step}",
+    board_bar_series: "Dos barras por grupo: {series}",
     board_number_labels: "Recta numérica con etiquetas {labels}",
     board_clock_focus: "Reloj. {hand} resaltada.",
     board_clock_hour: "Manecilla corta de las horas",

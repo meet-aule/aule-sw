@@ -202,7 +202,9 @@ first alone when it says it is not shaded; an object counted, in
 a question of how many there are, are seen or are counted («¿cuántas pelotas
 hay?», never a word problem's «¿cuántas necesitas?») or a sentence that tells
 the screen, on a screen that pictures objects needs counters that picture it, or
-plain ones; a goodbye, the day summed
+plain ones; a bar told apart by a look («la barra blanca», "the shaded ones") needs a
+chart whose bars have it, and none on the board does: the `show` tool's result says how
+they are told apart (`depiction.bars`); a goodbye, the day summed
 up or the session said to be over needs the clock to have said the end is near.
 The checks stay on after the tutor's own line said while a tool works ("Let me
 see.") and when the student asks or says what something looks like: neither
