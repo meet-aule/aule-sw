@@ -40,10 +40,11 @@ from fractions import Fraction
 from itertools import chain, pairwise
 from typing import Literal
 
-from . import answers, bars, claims, expressions, visuals
+from . import answers, bars, claims, expressions, greater, visuals
 from . import written as texts
 from .asking import asks
 from .closing import SENTENCE, plain
+from .greater import IS_LESS, IS_MORE
 from .written import Written, written_from
 
 # The most questions the platform puts in a session, with room to grow.
@@ -463,6 +464,8 @@ class Review:
         doubts = _WONDERS.search(said) is not None
         now = replace(now, wonders=doubts, doubts=doubts)
         given = any(says(one, question, language) for one in (words, _signs_said(words)))
+        if not now.reached and (reasoned := _reasoned(words, question, language)):
+            given = reasoned.option in question.keys or (given and reasoned.leaves(question))
         if not now.reached and given and (not to_a_line or _works_on(words, question, language)):
             return replace(now, reached=True, news="reached")
         named = not now.reached and _has_the_key(words, question, language)
@@ -507,13 +510,22 @@ class Review:
         if step:
             return self
         unsigned = _without_its_sign(words, question, language)
+        reasoned = _reasoned(words, question, language)
         for option in question.options:
             wrong = replace(question, right=option, accepts=())
-            if option not in question.keys and says(words, wrong, language):
+            if option in question.keys or not says(words, wrong, language):
+                continue
+            if reasoned is None or reasoned.leaves(wrong):
                 return replace(self, read="wrong", option=option, unsigned=unsigned)
+        if reasoned and reasoned.concludes and reasoned.option not in question.keys:
+            chosen = reasoned.option if reasoned.option in question.options else ""
+            return replace(self, read="wrong", option=chosen)
         if unsigned:
             return replace(self, read="wrong", unsigned=unsigned)
-        value = _another_value(words, question, language)
+        # Of two to compare, another number that wins is of the reason: «el 15 gana».
+        said = _tokens(words, language)
+        reasons = reasoned is not None and not (IS_MORE | IS_LESS).isdisjoint(said)
+        value = "" if reasons else _another_value(words, question, language)
         if value and (self.fresh or step is False):
             return replace(self, read="wrong")
         return self
@@ -1522,10 +1534,11 @@ _BY = re.compile(r"^(?:es |seria )?(?:por|by) (?=\S+$)")
 _MONEY = re.compile(
     r"\bs/|\$|\b(?:sol(?:es)?|centimos?|monedas?|dollars?|cents?|cuestan?|costs?)\b"
 )
-# «Es el 3 y no el 2 ni el 4»: at the end, the numbers that it is not.
+# «Es el 3 y no el 2 ni el 4»: at the end, the numbers that it is not. «Ah no, es
+# el 4» may have lost its comma.
 _IT_IS = r"(?: (?:es|son|is|are|el|la|los|las|the|un|una))*"
 _RULED_OUT = re.compile(
-    rf"(?<=\S)(?: [.,;])*(?: (?:y|and))? (?:no|ni|not|nor){_IT_IS} \d\S*"
+    rf"(?<=\S)(?<! [aou][hy])(?: [.,;])*(?: (?:y|and))? (?:no|ni|not|nor){_IT_IS} \d\S*"
     rf"(?:(?: ,)?(?: (?:y|and))? (?:no|ni|o|not|nor|or){_IT_IS} \d\S*)*(?: [.!?])*$"
 )
 
@@ -1538,7 +1551,7 @@ def _answering(words: str, key: list[str], question: Question, language: str) ->
     # A number may have a space of its own: 1 1/2.
     line = _RULED_OUT.sub("", " ".join(token.replace(" ", "_") for token in said))
     if wins := _wins(question):
-        if wins is _IS_LESS:
+        if wins is IS_LESS:
             line = _MORE_OF_LESS.sub("", line)
         than = _THAN.search(line)
         if than and not wins.isdisjoint(than[1].split()):
@@ -1547,21 +1560,10 @@ def _answering(words: str, key: list[str], question: Question, language: str) ->
     return _in_one(line, key, question)
 
 
-# What the one that wins a comparison is, by what the question asks for: «¿cuál es
-# mayor?», «3/5 es más grande».
-_IS_MORE = frozenset(
-    "mas mayor mayores grande grandes alto alta largo larga ancho ancha pesado pesada caro cara "
-    "gana gano more most bigger biggest larger largest greater greatest higher highest longer "
-    "longest taller tallest heavier heaviest wins won".split()
-)
-_IS_LESS = frozenset(
-    "menos menor menores chico chica chicos chicas pequeno pequena bajo baja corto corta liviano "
-    "liviana ligero ligera barato barata less least fewer fewest smaller smallest lower lowest "
-    "shorter shortest lighter lightest cheaper cheapest".split()
-)
-# And what either may have beside it.
+# What the one that wins a comparison may have beside it.
 _COMPARED = frozenset("pesa pesan mide miden hay tiene tienen cabe vale weighs has there".split())
-_MORE_OF_LESS = re.compile(rf"(?<!\S)mas (?=(?:{'|'.join(_IS_LESS)})(?!\S))")
+_LACKS = frozenset("falta faltan necesita necesitan need needs".split())
+_MORE_OF_LESS = re.compile(rf"(?<!\S)mas (?=(?:{'|'.join(IS_LESS)})(?!\S))")
 _THAN = re.compile(r"(?<!\S)((?:(?:mas|menos|more|less|fewer) )?[^\W\d]+) (?:que|than)(?!\S)")
 # «Más de 24» is no 24.
 _NOT_QUITE = re.compile(
@@ -1580,8 +1582,8 @@ def _wins(question: Question) -> frozenset[str]:
     if beside or not _HOW_MANY.isdisjoint(asked):
         return frozenset()
     alone = _MORE_OF_LESS.sub("", line).split()
-    more, less = (not wins.isdisjoint(alone) for wins in (_IS_MORE, _IS_LESS))
-    return frozenset() if more == less else _IS_MORE if more else _IS_LESS
+    more, less = (not wins.isdisjoint(alone) for wins in (IS_MORE, IS_LESS))
+    return frozenset() if more == less else IS_MORE if more else IS_LESS
 
 
 _BELIEVED = frozenset("pense crei creia pensaba parecia thought".split())
@@ -1777,6 +1779,84 @@ def says(words: str, question: Question, language: str) -> bool:
     """Whether the student's words give the question's right answer, in any of
     the ways it may be said, and nothing else."""
     return any(_says(words, key, question, language) for key in question.keys)
+
+
+# Their «sí», which is no if once its accent is gone.
+_A_YES = re.compile(r"\bsí\b|\bsi\b(?= *[,.;!])", re.IGNORECASE)
+_MORE_SIGN = re.compile(r"(?<![-=<>])>(?![>=])")
+_LESS_SIGN = re.compile(r"(?<![<=>])<(?![-<=>])")
+
+
+@dataclass(frozen=True)
+class _Reasoned:
+    """The option that a turn says is the greater one, or the lesser if that is
+    asked, whether as what it concludes, and those it does not end on: «3/4 es
+    mayor… no, 2/5»."""
+
+    option: str
+    concludes: bool
+    left: frozenset[str]
+
+    def leaves(self, question: Question) -> bool:
+        return question.right not in self.left
+
+
+def _reasoned(words: str, question: Question, language: str) -> _Reasoned | None:
+    """A turn about a question that asks which is greater (``greater``). None
+    when the question asks something else, or its options are not told apart."""
+    asked, names = _which(question), _rivals(question, language)
+    # An option that is an expression has its own way to be read.
+    if not asked or any(map(question.as_expression, (*question.options, question.right))):
+        return None
+    if len(names) < 2 or any(not name or len(_numbers([*name])) > 1 for name in names):
+        return None
+    places = {name: f"@{at}" for at, name in enumerate(names)}
+
+    def placed(text: str) -> list[str]:
+        tokens = _tokens(_lettered(text, question.names, language), language)
+        rest = [_LEFT.get(token, token) for token in tokens if token not in _ARTICLES]
+        read: list[str] = []
+        while rest:
+            here = (name for name in places if tuple(rest[: len(name)]) == name)
+            name = max(here, key=len, default=None)
+            read.append(places[name] if name else rest[0].replace(" ", "_"))
+            rest = rest[len(name or "1") :]
+        return read
+
+    less = _wins(replace(question, text=asked)) is IS_LESS
+    about = greater.asked(placed(asked), less=less, many=len(names))
+    if about is None:
+        return None
+    said = _LESS_SIGN.sub(" es menor que ", _MORE_SIGN.sub(" es mayor que ", _typed(words)))
+    turn = greater.Turn(placed(_A_YES.sub(" ", said)), about)
+    one, concludes = turn.wins() or ("", False)
+    option = next((names[name] for name, place in places.items() if place == one), "")
+    left = (names[name] for name, place in places.items() if place != one)
+    if not one:
+        left = (names[name] for name, place in places.items() if not turn.leaves(place))
+    return _Reasoned(option, concludes, frozenset(left))
+
+
+def _rivals(question: Question, language: str) -> dict[tuple[str, ...], str]:
+    """The options that a question compares, each by its number or its name.
+    With no options, the numbers it asks about: «¿qué es mayor, 3/4 o 2/5?»."""
+    numbers = tuple(dict.fromkeys(_numbers(_tokens(_which(question), language))))
+    options = question.options or (numbers if question.right in numbers else ())
+    names: dict[tuple[str, ...], str] = {}
+    for option in options:
+        tokens = _tokens(option, language)
+        if greater.OF_NO_ONE.isdisjoint(tokens):
+            name = _numbers(tokens) or _name_of(option, question.names, language)
+            names[tuple(name)] = option
+    return names
+
+
+def _which(question: Question) -> str:
+    """The sentence of a question that asks which one is more, or less."""
+    sentences = [one[one.rfind("¿") + 1 :] for one in SENTENCE.findall(question.text)]
+    asking = [one for one in sentences if "?" in one] or sentences
+    ways = {one: ways for one in asking if (ways := _wins(replace(question, text=one)))}
+    return next(iter(ways)) if len(set(ways.values())) == 1 else ""
 
 
 def _expression_given(
@@ -2020,7 +2100,7 @@ def _gives(words: str, right: str, question: Question, language: str) -> bool:
         if len(rest) > 1 and its_own and others_own and its_own.isdisjoint(others_own):
             return False
         near = _NOT_QUITE.search(" ".join(said))
-        if near and near[1] in numbers and _IS_MORE.isdisjoint(key) and _IS_LESS.isdisjoint(key):
+        if near and near[1] in numbers and IS_MORE.isdisjoint(key) and IS_LESS.isdisjoint(key):
             return False
         # «Faltan 5 para llegar a 12»: what comes after says what it is for.
         aim = next((i for i, t in enumerate(said) if t in _FOR and _numbers(said[:i])), len(said))
@@ -2077,7 +2157,10 @@ def _may_say(right: str, question: Question) -> frozenset[str]:
     words |= {name for name, letter in expressions.NAMES.items() if letter in asked}
     if _MONEY.search(plain(right)):
         words |= {"sol", "soles"}
-    return (words - {"mas", "more"} if wins is _IS_LESS else words) | set(_tokens(right, "es"))
+    if wins:
+        # The one that lacks more is the lesser.
+        words -= _LACKS - asked
+    return (words - {"mas", "more"} if wins is IS_LESS else words) | set(_tokens(right, "es"))
 
 
 def _with_its_but(

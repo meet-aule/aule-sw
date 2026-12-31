@@ -34,12 +34,12 @@ Pure: no IO, and nothing here logs.
 """
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from itertools import combinations, islice, pairwise, takewhile
 
-from . import answers, equal_groups
+from . import answers, equal_groups, praise
 from .answers import stem
 from .closing import SENTENCE, plain
 
@@ -291,6 +291,8 @@ _GOES_OVER = re.compile(
     r"(?:add|count|look)|let['’]?s\s+(?:go\s+over|look\s+at)|slowly|carefully|calmly)\b",
     re.IGNORECASE,
 )
+# Not «very good question», which is not about the answer.
+_VERY_GOOD = r"very\s+good(?!\s+(?:try|attempt|idea|question|thinking|start|point|guess)\b)"
 # One that takes the answer; one that goes on to something new; and one that
 # asks a step, whose result is no answer even when it is their number.
 _TAKES_IT = re.compile(
@@ -300,7 +302,7 @@ _TAKES_IT = re.compile(
     r"genial|excelente|s[uú]per|incre[ií]ble|fant[aá]stic[oa]|correct[oa]?|cierto|acertaste|"
     r"lograste|bravo|buen\s+trabajo|tienes\s+raz[oó]n|eso\s+mismo|eso(?=\s*!)|aj[aá]|buen[ií]sim[oa]|"
     r"bien\s+pensado|spot\s+on|that['’]s\s+it|yes|yep|right|exactly|great|got\s+it|well\s+done|"
-    r"good\s+(?:job|work)|nice|excellent|awesome|amazing|wow)\b",
+    rf"good\s+(?:job|work)|nice|excellent|awesome|amazing|wow|{_VERY_GOOD})\b",
     re.IGNORECASE,
 )
 _MOVES_ON = re.compile(
@@ -1589,7 +1591,8 @@ _SOUND = re.compile(
     r"exact(?:[oa]s?|amente|ly)|as[ií]\s+es|eso\s+es|(?:es|son)\s+ciert[oa]s?|tienes\s+raz[oó]n|"
     r"acertaste|perfect(?:[oa]s?|ly)?|muy\s+bien|bien\s+(?:hech|sumad|calculad)[oa]s?|"
     r"(?:sum|rest|multiplic|calcul)aste\s+(?:muy\s+)?bien|dividiste\s+(?:muy\s+)?bien|"
-    r"lo\s+tienes|right|spot\s+on|that['’]s\s+it|well\s+done|good\s+(?:job|work))\b",
+    r"lo\s+tienes|right|spot\s+on|that['’]s\s+it|well\s+done|good\s+(?:job|work)|"
+    rf"{_VERY_GOOD})\b",
     re.IGNORECASE,
 )
 # A sentence with nothing else in it: «¡Exacto!», «Sí, está bien.», "Yes, that's right!".
@@ -1748,6 +1751,8 @@ def slips(said: Sequence[tuple[bool, str]], language: str) -> tuple[Slip, ...]:
             product = equal_groups.asked_still(asked, product, language)
         held = [replace(one, now=False) for one in held]
         checked = check(words, theirs, tutors, language) if numbers else Checked()
+        if not (checked.facts or checked.unsure):
+            checked = replace(checked, facts=_beside_its_result(words, language))
         right = [fact for fact in checked.facts if fact.right]
         results = {answers.value(fact.said) for fact in right}
         kinds = {_kind(fact.expression) for fact in right}
@@ -1780,6 +1785,25 @@ def slips(said: Sequence[tuple[bool, str]], language: str) -> tuple[Slip, ...]:
     return tuple(held)
 
 
+_BESIDE_IT = re.compile(
+    r"\W*(?:(?:primero|luego|despu[eé]s|entonces|ahora|y|hice|first|then|next|now|so|and|i\s+did)"
+    rf"\W+)*(?P<operation>{_OPERATION})\s*[,:;.…]+\s+(?P<number>{_NUMBER})"
+    # What it is a number of, never a word that takes it back or goes on.
+    r"(?:\s+(?!(?:no|not|mal|wrong|o|or|y|e|and|m[aá]s|menos|por|entre|plus|minus|times|veces|"
+    r"divided|dividido)\b)[^\W\d_]+)?\W*",
+    re.IGNORECASE,
+)
+
+
+def _beside_its_result(words: str, language: str) -> tuple[Fact, ...]:
+    """The operation and the number that are all of a turn: «32 menos 9, 21», «primero 25
+    entre 5, 4 cajas»."""
+    text = answers.in_digits(words, language)[0].strip()
+    both = _BESIDE_IT.fullmatch(text)
+    asked = both and _ITEM.fullmatch(both["operation"])
+    return answered(both["number"], both["operation"]).facts if both and asked else ()
+
+
 def _kind(expression: str) -> str:
     """The sign of an operation that has only one, "" for any other."""
     signs = {sign for sign, shown in _SHOWN.items() if f" {shown} " in expression}
@@ -1804,6 +1828,8 @@ def approves(sentence: str, reply: str, slips: Sequence[Slip], language: str) ->
     for one in slips:
         if one.now and only_says_yes(told, reply):
             return one
+        if one.now and praise.is_all(told) and not _corrects(reply, [one], "", language):
+            return one
         said = _A_YES_AND_IT.fullmatch(answers.in_digits(told, language)[0]) if one.now else None
         if said is not None and answers.value(said["number"]) == answers.value(one.said):
             return one
@@ -1816,6 +1842,145 @@ def only_says_yes(told: str, reply: str) -> bool:
     """Whether a sentence is nothing but a yes («¡Exacto!», "Yes, that's right!"),
     in a reply that does not send them back to what they did."""
     return _ONLY_A_YES.fullmatch(told) is not None and not _goes_back(reply)
+
+
+# What has them tell how they got there: «¿cómo lo hiciste?».
+_ASKS_HOW = re.compile(
+    r"\b(?:c[oó]mo\s+(?:l[oa]\s+|te\s+)?(?:hiciste|sacaste|llegaste|sali[oó]|calculaste|restaste|"
+    r"sumaste)|de\s+d[oó]nde\s+(?:sale|sali[oó])|how\s+(?:did\s+you|you\s+got)|where\s+does)\b",
+    re.IGNORECASE,
+)
+# The learner says that a number is wrong; not «no sé, 21» nor «21, ¿no?».
+_CALLS_IT_WRONG = re.compile(r"\b(?:mal|wrong|incorrect[oa]?|tampoco)\b", re.IGNORECASE)
+_THEY_DENY = re.compile(
+    r"(?:\b(?:no|not)\b|n['’]t\b)(?!\s+(?:s[eé]|estoy|know|sure)\b)[^\d,.;:?!¿¡]*"
+    r"(\d+(?:[.,/]\d+)?)",
+    re.IGNORECASE,
+)
+# What they did, told to them: «separaste las decenas», "you started with the tens".
+_WHAT_THEY_DID = re.compile(r"\W*(?:\w+(?:aste|iste)|you)\b", re.IGNORECASE)
+
+
+def without_praise(
+    reply: str, slips: Sequence[Slip], words: str, language: str, *, misread: bool = False
+) -> str:
+    """``reply`` without the plain praise it opens with, when it goes on to correct the
+    result that the learner just gave in ``words``: «Muy bien, Sara: 32 menos 9 es 23, no 21»
+    is said as «Sara, 32 menos 9 es 23, no 21». The reply itself when nothing tells that the
+    result is wrong, when praise is all it has (``approves``), or when it praises something of
+    its own, as a result of theirs that is right. ``misread``: code found that the number
+    they gave to a bar is not its own."""
+    opens = praise.opening(reply)
+    if opens is None or not opens.rest.strip():
+        return reply
+    turn = answers.in_digits(words, language)[0]
+    given = _numbers(turn)
+    wrong = [one for one in slips if one.now]
+    if wrong or misread:
+        corrected = _corrects(opens.rest, wrong, turn, language)
+    else:
+        # With nothing found, a number they deny is not theirs: «está mal, no es 21».
+        corrected = _says_which(opens.rest, turn, language, but=_they_deny(turn))
+    if not corrected:
+        return reply
+    first = SENTENCE.findall(opens.rest)[0]
+    not_so = {answers.value(one.said) for one in wrong}
+    if any(
+        result.value not in not_so and _gave(turn, operation)
+        for operation, result in _true_of(first, language)
+    ):
+        return reply
+    numbers = _numbers(answers.in_digits(first, language)[0])
+    theirs = given.difference(*(one.numbers for one in wrong))
+    if wrong and numbers and numbers <= theirs and not _goes_back(first):
+        return reply
+    if opens.joined and not praise.starts_with_but(opens.rest):
+        clause = next(iter(praise.clauses(opens.rest)), "")
+        text = answers.in_digits(clause, language)[0]
+        new = (
+            _numbers(text) - given
+            or _denied(text) & given
+            or any(not _gave(turn, operation) for operation, _ in _true_of(clause, language))
+        )
+        if _WHAT_THEY_DID.match(clause) or not (
+            new or _goes_back(clause) or _ASKS_HOW.search(clause)
+        ):
+            return reply
+    return praise.without(opens)
+
+
+def _corrects(rest: str, wrong: Sequence[Slip], turn: str, language: str) -> bool:
+    """Whether what a reply says corrects the ``wrong`` results they just gave in ``turn``,
+    in digits: it sends them back, asks how they got there, denies the number or tells the
+    right one."""
+    if _goes_back(rest) or _ASKS_HOW.search(rest):
+        return True
+    text = answers.in_digits(rest, language)[0]
+    denied = _denied(text)
+    if not denied.isdisjoint(_numbers(turn)):
+        return True
+    told = {answers.value(number) for number in _COMES_TO.findall(text)}
+    return any(
+        answers.value(one.said) in denied or answers.value(one.expression) in told for one in wrong
+    )
+
+
+_COMES_TO = re.compile(
+    r"(?:=|\b(?:es|son|da|dan|hay|is|are|makes?|gives?))\s+(\d+(?:[.,/]\d+)?)", re.IGNORECASE
+)
+_NOT_THAT = re.compile(
+    r"\b(?:no|not|isn['’]t|aren['’]t)\s+(?:(?:a|al|el|es|son|da|dan|is|are|the)\s+)*"
+    r"(\d+(?:[.,/]\d+)?)",
+    re.IGNORECASE,
+)
+
+
+def _they_deny(words: str) -> set[Fraction]:
+    """The numbers that the learner says are wrong: all of them in «21 está mal»."""
+    if _CALLS_IT_WRONG.search(words):
+        return _numbers(words)
+    return {answers.value(number) for number in _THEY_DENY.findall(words)} - {None}
+
+
+def _denied(text: str) -> set[Fraction]:
+    """The numbers that ``text``, in digits, says it is not: «es 23, no 21»."""
+    return {answers.value(number) for number in _NOT_THAT.findall(text)} - {None}
+
+
+def _says_which(rest: str, turn: str, language: str, *, but: Set[Fraction]) -> bool:
+    """Whether a reply tells by itself that a number of ``turn``, in digits, is wrong: it
+    works an operation out to a result that they did not give, and says that it is not
+    theirs. ``but``: the numbers that they said were wrong themselves."""
+    denied = _denied(answers.in_digits(rest, language)[0])
+    return not denied.isdisjoint(_numbers(turn) - but) and any(
+        not _gave(turn, operation) for operation, _ in _true_of(rest, language)
+    )
+
+
+def _true_of(text: str, language: str) -> list[tuple[_Item, _Item]]:
+    """The operations that ``text`` tells with what they do come to."""
+    return [
+        (operation, result)
+        for operation, result in _read(text, language).given
+        if operation.value == result.value
+    ]
+
+
+def _gave(turn: str, operation: _Item) -> bool:
+    """Whether ``turn``, in digits, gives what ``operation`` comes to as a result, and not
+    only as one of its numbers: the 5 of «25 entre 5, 4 cajas» is what it is shared by."""
+    parts = [answers.value(number) for number in _NUMBERS.findall(operation.shown)]
+    said = [
+        answers.value("".join(found["number"].split()))
+        for found in _ITEM.finditer(turn)
+        # «25/5» is the operation written.
+        if found["number"] and [*map(answers.value, found["number"].split("/"))] != parts
+    ]
+    # Told another way, as «reparto 25 en 5», its numbers stand alone.
+    if all(said.count(part) >= parts.count(part) for part in parts):
+        for part in parts:
+            said.remove(part)
+    return operation.value in said
 
 
 def _goes_back(reply: str) -> bool:
@@ -1892,6 +2057,16 @@ def answered(said: str, expression: str) -> Checked:
     operation, given = _item(asked), "".join(numbers[0].split())
     fact = Fact(operation.shown, given, answers.value(given) == operation.value)
     return Checked((fact,), whole=True, direct=True, awaited=(fact,) if fact.right else ())
+
+
+def slip_of(said: str, expression: str, language: str) -> Slip | None:
+    """The wrong result that ``said`` gives to the exercise ``expression``, None when it is
+    not one number, or the exercise is no operation. ``known``, as nobody looked whether
+    that number is one of the problem's too."""
+    facts = answered(answers.in_digits(said, language)[0], expression).facts
+    if not facts or facts[0].right:
+        return None
+    return Slip(facts[0].expression, facts[0].said, known=True)
 
 
 def confirmation(facts: Sequence[Fact], language: str) -> str:
