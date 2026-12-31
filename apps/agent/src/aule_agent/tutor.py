@@ -2447,8 +2447,11 @@ class Tutor(Agent):
             return
         if follows is not None:
             # Code's own words: where they leave it is known.
+            none_left, self._still_on = bool(review.none_left), None
             self._moves_the_review(turn, follows)
             await self._puts_up_the_next(turn, ours=True)
+            if none_left:
+                self._in_background(self._takes_the_solved_one_off(turn))
             return
         drawn = self._drawn if self._drew else None
         shown = visuals.lines_of(dict(drawn)) if drawn else []
@@ -2462,6 +2465,24 @@ class Tutor(Agent):
             if self._drew:
                 self._board_at = now.shown
         await self._puts_up_the_next(turn)
+
+    async def _takes_the_solved_one_off(self, turn: _Turn) -> None:
+        """Takes the drawing of a question already solved off the board when code
+        says that none is left: only what the model says is read for the board
+        (``_brings_the_board``). Any other drawing stays. Never raises."""
+        owed, review = self._owed, self._review
+        up = self._drawn if owed is None else owed.drawn
+        try:
+            behind = review is not None and up is not None and review.is_behind(up, self._language)
+        except Exception as error:
+            logger.warning("drawing not read", extra={"error": type(error).__name__})
+            return
+        if behind and self._board is not None and not turn.board_legacy and turn is self._turn:
+            gone = _Owed(turn, {"clear": True}, waits=True)
+            self._owed = gone if self._drawn is not None else None
+            # That it happened only: never the question.
+            logger.info("solved question off the board, with none left")
+            await self._catches_up(turn)
 
     async def _session_choice(self, text: str) -> bool:
         if self._goodbye(text):
