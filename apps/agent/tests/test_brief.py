@@ -17,6 +17,7 @@ from test_tutor import ALLOW, ScriptedGates
 
 from aule_agent import brief, claims
 from aule_agent.closing import SENTENCE
+from aule_agent.next_step import LINES
 from aule_agent.script import Reply
 from aule_agent.tutor import _ANSWERING, Tutor
 
@@ -317,7 +318,7 @@ async def test_a_refusal_in_a_sentence_that_would_not_be_said_still_gets_the_fix
         await (await tutor.typed(INSISTS))
 
     # The fixed line, whole.
-    confirmed = "Sí, está bien: 47 por 36 es 1692."
+    confirmed = f"Sí, está bien: 47 por 36 es 1692. {LINES['es']['unsure'][0]}"
     assert shown(tutor.chat_ctx)[-1] == ("assistant", confirmed)
     assert gates.spoken_texts[-1] == confirmed
 

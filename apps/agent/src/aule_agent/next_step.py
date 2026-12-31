@@ -104,7 +104,7 @@ _LEADS = (
 # «Mira, 4/5 es mayor» and «piensa que 4/5 es mayor» only tell them so, and «sigue
 # así» is praise.
 _NOT_ES = r"(?! (?:que|es|son|era|eran|fue|fueron|de|del|asi|siendo)\b)"
-_NOT_EN = r"(?! (?:that|is|are|was|were|of|you|it up|at you|your time)\b)"
+_NOT_EN = r"(?! (?:that(?! one\b)|is|are|was|were|of|you|it up|at you|your time)\b)"
 # «Imagina una torta» is to do. «¡Imagínate!» and «imagina que tienes 3» are not yet.
 _IMAGINE = (
     r"(?:(?:imagina(?:te)?|imagine|picture)(?= (?:\d|una?\b|un[oa]s\b|dos|tres|cuatro|cinco|seis"

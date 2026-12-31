@@ -365,7 +365,7 @@ async def test_a_right_sum_is_approved_at_the_first_go():
     model = Model("¡Exacto! Tu suma de 42 está bien, y dividir entre 2 también.")
 
     said = words(await asked(tutor, Session(), model, well))
-    assert said == "¡Exacto! Tu suma de 42 está bien, y dividir entre 2 también."
+    assert said.startswith("¡Exacto! Tu suma de 42 está bien, y dividir entre 2 también.")
     assert len(model.asked) == 1
 
 

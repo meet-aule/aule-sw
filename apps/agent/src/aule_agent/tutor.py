@@ -6583,7 +6583,8 @@ class Tutor(Agent):
         if review is not None and not review.done:
             return review.comes_next
         if self._checker is not None and (exercise := self._checker.exercise) is not None:
-            return ("unsure" if self._asked_something_else(exercise) else "open"), 0
+            still = not (turn.right_told or self._asked_something_else(exercise))
+            return ("open" if still else "unsure"), 0
         return ("over" if review is not None or turn.right_told else "unsure"), 0
 
     def _says_it_is_right(self, turn: _Turn, said: str) -> str:

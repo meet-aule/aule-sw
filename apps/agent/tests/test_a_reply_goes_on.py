@@ -110,9 +110,10 @@ async def test_the_offer_to_stop_waits_some_turns_and_no_line_is_said_twice_runn
     lines = []
     for turn in range(1, 2 * TURNS_BEFORE_THE_OFFER + 1):
         checker.exercise = OpenExercise(turn, "7 × 4")
-        lines.append((await hears(tutor, "28", "Muy bien, 28.")).removeprefix("Muy bien, 28."))
+        said = await hears(tutor, "28", SOLVED["es"])
+        lines.append(said.removeprefix(SOLVED["es"]).strip())
 
-    offered = [turn for turn, line in enumerate(lines, 1) if line.strip() == STOP]
+    offered = [turn for turn, line in enumerate(lines, 1) if line == STOP]
     assert offered == [TURNS_BEFORE_THE_OFFER, 2 * TURNS_BEFORE_THE_OFFER]
     assert all(lines) and all(one != other for one, other in itertools.pairwise(lines))
     assert len(marked) == len(lines)

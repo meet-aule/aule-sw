@@ -23,6 +23,7 @@ from test_tutor import (
 from aule_agent import depiction, visuals
 from aule_agent.backing import Again, State, resolve
 from aule_agent.depiction import COUNTED, Wanted, counted, pictured
+from aule_agent.next_step import LINES
 from aule_agent.script import Line, Reply
 from aule_agent.tutor import SHOWN, OpenExercise, Tutor
 
@@ -1275,7 +1276,7 @@ async def test_an_amount_asked_for_over_counters_is_drawn_before_the_reply_speak
     # The circle goes up, and the reply about it is said.
     assert await tool(tutor, "show")(circle) == SHOWN
     said = await step(tutor, Model(told), conversation(("user", asked)))
-    assert words(said) == told
+    assert words(said) == f"{told} {LINES['es']['unsure'][0]}"
 
 
 # Regression: once the two thirds asked for were drawn, the reply that said what is

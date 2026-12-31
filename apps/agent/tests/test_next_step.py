@@ -53,6 +53,7 @@ NOTHING_EN = (
         "First, split the cake into four.",
         "Imagine three cakes and cut each in two.",
         "Have a go.",
+        "That is 5, not 4. Check that one.",
         "Avísame cuando termines.",
     ],
 )
@@ -82,6 +83,7 @@ def test_a_request_needs_no_question_mark(sentence):
         "Lo hiciste con calma.",
         "Look, 4/5 is bigger.",
         "Look at you!",
+        "Say that 4/5 is bigger.",
         "Keep it up!",
         "The count is right.",
         "When you add 3 and 4 you get 7.",

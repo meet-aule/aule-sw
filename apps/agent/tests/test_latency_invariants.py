@@ -578,7 +578,7 @@ def test_what_the_voice_made_of_a_reply_the_output_gate_stops_is_never_heard(mod
         run = runs[name]
         result = run.results[-1]
         reply = SESSIONS[name][-1].reply
-        (decided_at,) = [at for at, said, allowed in run.world.judged if said == reply]
+        (decided_at,) = [at for at, said, _ in run.world.judged if said.startswith(reply)]
         made = [at for at, sentence in run.world.made if sentence == reply]
 
         assert heard(result.played) == spoken(REPLIES[REPLY_STOPPED[name][0]]["es"]), mode
