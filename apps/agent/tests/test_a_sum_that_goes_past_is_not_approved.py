@@ -18,6 +18,10 @@ ANOTHER = {
     "es": "Otro: 5 filas de 12 sillas. ¿Cuántas son en total?",
     "en": "Another one: 5 rows of 12 chairs. How many are there in all?",
 }
+DOLPHINS = {
+    "es": "¡Correcto! Los delfines duermen con medio cerebro despierto. ",
+    "en": "Right! Dolphins sleep with half of their brain awake. ",
+}
 ONE_TOO_MANY = {
     "es": "12+12=24, 24+12=36, 36+12=48, 48+12=60 y 60+12=72",
     "en": "12+12=24, 24+12=36, 36+12=48, 48+12=60 and 60+12=72",
@@ -107,6 +111,15 @@ async def test_nor_in_the_words_children_use(question, said, language):
     told = told_in((await spoken(tutor, Session(), right))[0])
     assert "tell them now that it is right" in told
     assert tutor._turn.verified.right and tutor._turn.verified.direct
+
+
+# The tutor answers something they asked, and then poses it.
+@pytest.mark.parametrize("language", ["es", "en"])
+async def test_nor_after_the_tutor_answered_something_else(language):
+    tutor = await tutor_with(DOLPHINS[language] + ANOTHER[language], language=language)
+    model = Model(APPROVED[language], GOES_OVER[language])
+    said = words(await asked(tutor, Session(), model, ONE_TOO_MANY[language]))
+    assert said == GOES_OVER[language]
 
 
 async def test_nor_is_it_approved_in_the_turn_after():
@@ -240,6 +253,47 @@ def test_unless_it_changes_how_many_there_are(said, language):
 )
 def test_nor_what_they_change_among_their_sums(said):
     assert wrong(ANOTHER["es"], said) == []
+
+
+@pytest.mark.parametrize(
+    ("before", "language"),
+    [
+        (DOLPHINS["es"] + "Otro: {}", "es"),
+        (DOLPHINS["es"] + "Va otro: {}", "es"),
+        (DOLPHINS["es"] + "Siguiente: {}", "es"),
+        (DOLPHINS["es"] + "Volvamos a las sillas: {}", "es"),
+        ("Los pulpos tienen 3 corazones. Otro: {}", "es"),
+        ("¡Eso! 4 filas de 7 son 28. Otro: {}", "es"),
+        ("¡Correcto, son 28 sillas! Otro: {}", "es"),
+        (DOLPHINS["en"] + "One more: {}", "en"),
+        (DOLPHINS["en"] + "Let's go back to the chairs: {}", "en"),
+        ("Yes! 4 rows of 7 make 28. Another one: {}", "en"),
+    ],
+)
+def test_what_the_tutor_says_before_it_begins_is_left_out(before, language):
+    exercise = ANOTHER[language].split(": ", 1)[1]
+    assert equal_groups.asked(before.format(exercise), language) == (5, 12)
+
+
+# A story may tell more of the same: 72 is right for the first.
+@pytest.mark.parametrize(
+    ("line", "language"),
+    [
+        (
+            "Rosa tiene una caja de 12 lápices. Compra 5 cajas de 12 lápices. "
+            "¿Cuántos lápices tiene en total?",
+            "es",
+        ),
+        ("Una caja tiene 12 lápices. Otra: 5 filas de 12 lápices. ¿Cuántos hay en total?", "es"),
+        ("Compró una caja. Otro día: 5 cajas de 12 lápices. ¿Cuántos lápices hay?", "es"),
+        ("Una tienda vende 12. Otra tienda: 5 cajas de 12 lápices. ¿Cuántos lápices hay?", "es"),
+        ("Otro: Rosa tiene una docena. Compra 5 cajas de 12 lápices. ¿Cuántos tiene?", "es"),
+        ("One tray has 12 cookies. Another one: 5 rows of 12 cookies. How many are there?", "en"),
+        ("Another day: 5 boxes of 12 pencils. How many pencils are there in all?", "en"),
+    ],
+)
+def test_unless_it_tells_more_of_the_same(line, language):
+    assert equal_groups.asked(line, language) is None
 
 
 def test_it_is_of_the_question_asked_last():

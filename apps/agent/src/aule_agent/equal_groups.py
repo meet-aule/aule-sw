@@ -69,12 +69,30 @@ _ANOTHER = re.compile(
     r"\b(?:va|vamos con|ahora|y|prueba|probemos|intenta|hagamos|now|try|here is|here's|let's do|"
     r"let's try) (?:otr[oa]|another)\b"
 )
-# The same alone before what it announces, with one word at most for what it is: «Otro: 5
-# filas de 12», «Otro rectángulo: …», "One more: …". Not «Otra fila más: …», which is one more.
-_ANNOUNCES = re.compile(
-    r"(?:^|[.!?:;] *)(?:otr[oa]|another|one more)(?: (?P<what>(?!mas\b|one\b)[a-z]+)| mas| one)?"
-    r" *(?=[.:])"
+# The same alone before what it announces, or with a word for an exercise: «Otro: 5 filas de
+# 12», «Otro rectángulo: …», "One more: …". Not «Otra fila: …» nor «Otro día: …», which add.
+_EXERCISE = (
+    r"(?:ejercicio|problema|reto|desafio|ejemplo|acertijo|rectangulo|dibujo|figura|exercise|"
+    r"problem|challenge|example|puzzle|rectangle|drawing|picture|figure)"
 )
+_STARTS = r"(?:^|(?<=[.!?:;¡\n])) *"
+_ANNOUNCES = re.compile(
+    rf"{_STARTS}(?:otr[oa]|another|one more)(?: mas| one| {_EXERCISE})? *(?=[.:])"
+)
+# What begins one, whatever was said before it: that, «Siguiente: …», and back to the work
+# after something else, «Volvamos a las sillas: …».
+_BEGINS = re.compile(
+    rf"{_ANNOUNCES.pattern}|{_ANOTHER.pattern}(?: mas| one| {_EXERCISE})? *(?=[.:])|"
+    rf"{_STARTS}(?:(?:el|la|the) )?(?:siguiente|next)(?: one| {_EXERCISE})? *(?=[.:])|"
+    rf"{_STARTS}(?:ahora |now )?(?:volvamos|volviendo|regresemos|sigamos|seguimos|back to|"
+    r"let's (?:go|get) (?:back|on))(?: [a-z]+){0,4} *(?=:)"
+)
+# A group told before it, with no result: «Una bandeja tiene 10. Otra: 5 filas de 12».
+_HOLDS = re.compile(
+    r"\b(?:tienen?|traen?|llevan?|caben|contienen?|has|have|holds?|contains?|"
+    r"\d+ [a-z]+ (?:de|con|of|with) \d+)\b"
+)
+_COMES_TO = re.compile(r"(?:=|\b(?:son|es|hay|hacen|dan|da|are|is|makes?|gives?)) \d")
 # With one of these, what is asked may not be all of them.
 _CHANGES = re.compile(
     r"\b(?:mas(?! \d)|menos|extra|agreg\w+|anad\w+|nuev[oa]s?|otr[oa]s?|ademas|excepto|salvo|casi|"
@@ -111,7 +129,7 @@ def asked(text: str, language: str) -> tuple[int, int] | None:
         product = re.fullmatch(r"(\d+) × (\d+)", computation)
         return (int(product[1]), int(product[2])) if product else None
     said = " ".join(answers.in_digits(plain(text), language)[0].split())
-    said = said[: said.rfind("?") + 1].replace("¿", "")
+    said = _from_its_start(said[: said.rfind("?") + 1].replace("¿", ""), language)
     question = list(_ASKS[language].finditer(said))
     if not question or question[-1].end() + 1 != len(said):
         return None
@@ -174,18 +192,31 @@ def says(text: str, product: str, result: str) -> bool:
     )
 
 
+def _from_its_start(said: str, language: str) -> str:
+    """What the tutor ``said`` from where the exercise begins (``_BEGINS``): what comes before,
+    as the answer to something the student asked, is another matter. All of it with no such
+    start, for a story may tell more («Tiene una caja de 12. Compra 5 cajas de 12»), or when
+    a group of the same things was told before."""
+    starts = list(_BEGINS.finditer(said))
+    if not starts:
+        return said
+    before, rest = said[: starts[-1].start()], said[starts[-1].start() :]
+    its_own = {answers.stem(word) for word in re.findall(r"[a-z]{4,}", rest)}
+    for sentence in re.split(r"[.!?]", before):
+        words = {answers.stem(word) for word in re.findall(r"[a-z]{4,}", sentence)}
+        if (
+            words & its_own
+            and answers.mentions_quantity(sentence, language)
+            and _HOLDS.search(sentence)
+            and not _COMES_TO.search(sentence)
+        ):
+            return said
+    return rest.strip()
+
+
 def changes(said: str) -> bool:
     """Whether what the tutor said, in ``plain`` letters, may change how many there are."""
-
-    def announced(found: re.Match[str]) -> str:
-        what = found["what"] or ""
-        rest = said[found.end() :]
-        of_them = re.fullmatch(f"{_GROUP['es']}|{_GROUP['en']}", what) or (
-            what and answers.stem(what) in map(answers.stem, re.findall(r"[a-z]+", rest))
-        )
-        return found[0] if of_them else " "
-
-    return _CHANGES.search(_ANNOUNCES.sub(announced, _ANOTHER.sub(" ", said))) is not None
+    return _CHANGES.search(_ANNOUNCES.sub(" ", _ANOTHER.sub(" ", said))) is not None
 
 
 # What the student may say beside their sums that makes them of another number of things:
