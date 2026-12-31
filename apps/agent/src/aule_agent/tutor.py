@@ -60,6 +60,7 @@ from . import (
     board_choices,
     board_refresh,
     brief,
+    chart_tables,
     choices,
     claims,
     closing,
@@ -390,6 +391,9 @@ class _Turn:
     # The days or months its words ask a chart for (``groups``). A chart with only one
     # of them is refused in the same way, and by the same once.
     groups: tuple[tuple[str, ...], ...] = ()
+    # Whether the student wants a table (``chart_tables``); None when it was not read. One
+    # they do not want, of the chart's own numbers, is refused in the same way too.
+    wants_table: bool | None = None
     # The bars of the chart up that its words misread (``granted``), which its reply
     # does not say are so.
     misread: granted.Misread | None = None
@@ -2572,14 +2576,17 @@ class Tutor(Agent):
 
     def _not_asked(self, turn: _Turn, kind: object, drawn: Mapping[str, object]) -> str:
         """The tool's answer to a drawing that does not show what the
-        student's turn asks to see (``depiction.wanted``), or to a chart with
-        one of the days or months it asks for (``groups``): once a turn, so the
+        student's turn asks to see (``depiction.wanted``), to a chart with
+        one of the days or months it asks for (``groups``), or to a table that
+        only tells the chart up (``chart_tables``): once a turn, so the
         model's second call goes through. "" to draw it."""
         if turn is not self._turn or turn.wanted_refused or not isinstance(kind, str):
             return ""
         wanted = turn.wanted
         if wanted is None or depiction.shows(kind, drawn, wanted, self._language):
             refused = groups.refusal(turn.groups, drawn, self._language)
+            if not refused and turn.wants_table is False:
+                refused = chart_tables.refusal(drawn, self._up(turn)[1])
         else:
             refused = depiction.refusal(
                 wanted, depiction.drawn_as(wanted, turn.example, self._up(turn)[0])
@@ -3357,6 +3364,7 @@ class Tutor(Agent):
             previous = "" if answers_a_line else self._said_since_the_student()
             turn.example = depiction.example(words, previous, self._language)
             turn.groups = groups.asked(words)
+            turn.wants_table = chart_tables.wanted(self._said_over_it(self.chat_ctx), words)
             if not answers_a_line and (self._checker is None or self._checker.exercise is None):
                 # What they ask to see, drawn before it is spoken of (AUL-52):
                 # «¿y si nos comemos dos tercios?» over a third.

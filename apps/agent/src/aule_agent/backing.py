@@ -87,7 +87,7 @@ from fractions import Fraction
 from itertools import pairwise
 from math import inf
 
-from . import bars, claims, depiction, granted, sharing
+from . import bars, chart_tables, claims, depiction, granted, sharing
 from .answers import Said, fractions_said, number_words, stem
 from .asking import asks
 from .closing import SENTENCE, closes, plain
@@ -324,20 +324,31 @@ def _unseen(sentences: tuple[str, ...], state: State) -> tuple[str, str] | None:
     """What the looks ask for that the screen does not show: the kind of drawing
     and its name ("" and "something" when they name none), or None when it
     shows it. A diagram drawn by parts may show anything, and what the exam's
-    question names is on its card: «volvamos a la pregunta de la torta»."""
+    question names is on its card: «volvamos a la pregunta de la torta». Over a chart of
+    bars, so is what it counts («las pizzas del lunes»), and «la tabla» is the chart, but
+    for a student who wants a table (``chart_tables``)."""
     showing = state.showing
     if showing == "diagram":
         return None
     read = [plain(sentence) for sentence in sentences]
     on_its_card = {stem(word) for word in re.findall(r"\w+", plain(state.question))}
+    on_the_chart = chart_tables.words_of(state.drawn)
+    if on_the_chart and not chart_tables.wanted(state.over, state.words):
+        read = [
+            chart_tables.without_it(sentence)
+            if chart_tables.is_the_chart(sentence, state.drawn, state.language or "es")
+            else plain(sentence)
+            for sentence in sentences
+        ]
 
-    def of_the_question(found: re.Match[str]) -> str:
-        there = {stem(word) for word in found[0].split()} <= on_its_card
+    def in_words(found: re.Match[str]) -> str:
+        said = {stem(word) for word in found[0].split()}
+        there = said <= on_its_card or (found[0].endswith("s") and said <= on_the_chart)
         return "" if there and not _JUST_DRAWN.search(found.string[: found.start()]) else found[0]
 
     for kind, words, name, shown_by in _SUBJECTS:
-        if on_its_card:
-            read = [words.sub(of_the_question, sentence) for sentence in read]
+        if on_its_card or on_the_chart:
+            read = [words.sub(in_words, sentence) for sentence in read]
         if any(words.search(sentence) for sentence in read):
             return None if showing in shown_by else (kind, name)
     return None if showing else ("", "something")
