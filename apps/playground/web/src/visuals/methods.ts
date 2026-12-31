@@ -1,6 +1,7 @@
 // Each diagram exposes precisely the work already completed, including in its accessible name.
 import type { Visual } from "../board-types.ts";
 import { wordsIn } from "../i18n.ts";
+import { barColours } from "./bar-colours.ts";
 import { fitLines, H, W, line, numericLabel, rect, SPACE, text, TYPE } from "./design.ts";
 import type { Frame } from "./types.ts";
 
@@ -13,6 +14,7 @@ export function barModel(v: Visual<"bar_model">, { top, language }: Frame) {
     throw new Error("Invalid bar model");
   }
   const labels = bars.map(b => numericLabel(b.label, language));
+  const colours = barColours(labels);
   const relation = numericLabel(v.relationLabel, language);
   let description = wordsIn(language, comparing ? "session.board_comparison" : "session.board_part_whole", {
     parts: labels.join("; "), relation,
@@ -29,14 +31,14 @@ export function barModel(v: Visual<"bar_model">, { top, language }: Frame) {
     bars.forEach((_, i) => {
       const y = middle - 110 + i * 108;
       body += text(left, y - 12, labels[i], { size: 36, anchor: "start", room: width });
-      body += rect(left, y, lengths[i], 42, "none", i);
+      body += rect(left, y, lengths[i], 42, "none", colours[i]);
     });
     bracketStart += Math.min(...lengths);
   } else {
     let x = left;
     lengths.forEach((length, i) => {
       const labelX = left + (i + 0.5) * width / bars.length;
-      body += rect(x, middle - 15, length, 54, "none", i);
+      body += rect(x, middle - 15, length, 54, "none", colours[i]);
       body += line(x + length / 2, middle - 16, labelX, middle - 55);
       // A label longer than its part's share of the width takes two lines, the
       // second where one would stand, and the first above it.
