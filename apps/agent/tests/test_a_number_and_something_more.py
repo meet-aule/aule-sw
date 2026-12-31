@@ -8,7 +8,9 @@ from test_backing import Model
 from test_own_arithmetic import tutor_with
 from test_tutor import ScriptedChecker
 
+from aule_agent.answers import not_exactly, to_check
 from aule_agent.platform import OpenExercise
+from aule_agent.tutor import UNCHECKED
 
 ASKED = {"es": "¿Cuánto es 24 más 8?", "en": "What is 24 plus 8?"}
 # The number is another one, or none in particular.
@@ -68,13 +70,13 @@ STILL_IT = {
 }
 # With nothing open these were read too, and with an exercise open the model passes them.
 WITH_MORE = {"es": ["32 latas", "32 jaja"], "en": ["32 cans", "32 haha"]}
-# The platform reads these as the number they are, and says that they are wrong.
+# The platform reads these as the number they are, which is not the answer.
 READ_WHOLE = {
     "32 y medio",
     "32,5",
     "32/2",
-    "32 por ciento",
     "32 and a half",
+    "32 over 2",
 }
 
 
@@ -121,3 +123,58 @@ async def test_the_number_with_a_remark_is_sent(language, turn):
     said, _, _ = await heard(turn, language, checker)
 
     assert [name for name, _ in checker.calls] == ["answer"] and said == EXACTLY[language]
+
+
+# «6 y medio» to a step of the exercise open went by its 6 alone.
+@pytest.mark.parametrize("turn", ["6 y medio", "6 y algo", "casi 6"])
+async def test_a_step_is_not_told_right_by_part_of_its_number(turn):
+    checker = ScriptedChecker(judged="Not yet.", exercise=OpenExercise(7, "25 + 3 x 2"))
+    tutor = await tutor_with("¿Cuánto es 3 por 2?", checker=checker)
+    _, check = await answered(tutor, Model(OVER_AGAIN["es"], EXACTLY["es"]), turn)
+
+    assert "Right" not in check
+
+
+# The model may pass the number alone.
+@pytest.mark.parametrize("exercise", [None, OpenExercise(7, "24 + 8")])
+@pytest.mark.parametrize("turn", ["32 y algo", "32 y medio", "casi 32"])
+async def test_the_model_gets_no_verdict_of_part_of_what_they_said(turn, exercise):
+    judged = "Correct." if exercise else None
+    checker = ScriptedChecker(judged=judged, exercise=exercise, right=True)
+    tutor = await tutor_with(ASKED["es"], checker=checker)
+    tutor._turn.words = turn
+
+    assert await tutor._checked_by_the_model(checker, "32") == UNCHECKED
+    assert exercise is None or not checker.calls
+
+
+@pytest.mark.parametrize(
+    ("turn", "language", "loose"),
+    [
+        ("24 más 8 es 32 y 4 más son 36", "es", set()),
+        ("casi me equivoco, 32", "es", set()),
+        ("ya casi... 32", "es", set()),
+        ("8 más de 24 son 32", "es", set()),
+        ("40 menos 8 son 32", "es", set()),
+        ("me quedan 32 y sobran 0", "es", set()),
+        ("32, o sea treinta y dos", "es", set()),
+        ("como 32", "es", set()),
+        ("32 latas y algo", "es", {32}),
+        ("casi son 32 latas", "es", {32}),
+        ("1 200 y pico", "es", {1200}),
+        ("almost there, 32", "en", set()),
+        ("it's about 32 cans", "en", {32}),
+        ("32 cans or so", "en", {32}),
+    ],
+)
+def test_only_the_number_that_is_not_quite_said_is_left(turn, language, loose):
+    assert not_exactly(turn, language) == loose
+
+
+# «32 por ciento» is 32 to the judge: right only of a question about percents.
+@pytest.mark.parametrize("turn", ["35%", "35 por ciento"])
+def test_a_percent_answers_a_question_about_percents(turn):
+    asked = "¿Qué porcentaje de los 20 es 7?"
+
+    assert to_check(turn, "7 / 20 * 100", "es", asked).kind == "answer"
+    assert to_check(turn, "30 + 5", "es", "¿Cuánto es 30 más 5?").kind == "left"
