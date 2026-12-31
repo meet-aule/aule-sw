@@ -16,6 +16,7 @@ from test_tutor import ScriptedChecker, Session
 
 from aule_agent import backing, bars, claims, granted
 from aule_agent.moderation import Action, Decision
+from aule_agent.review import Question, Review
 from aule_agent.tutor import OpenExercise, VoiceAhead, checked
 
 ASKED = {"es": "¿Cuánto es 32 menos 9?", "en": "How much is 32 minus 9?"}
@@ -180,6 +181,33 @@ def test_very_good_approves_a_wrong_result_as_muy_bien_does(reply, language):
 )
 def test_very_good_tells_that_an_answer_is_right(reply, right):
     assert claims.takes(reply, "23", "en") is right
+
+
+STICKERS = Question(8, "Rosa has 27 stickers and wants to reach 45. How many more?", "18")
+SHARED_OUT = Question(7, "Which one is bigger, 1/2 or 1/3?", "1/2", ("1/2", "1/3"))
+PENCILS = Question(9, "There are 4 boxes with 6 pencils. How many pencils are there?", "24")
+
+
+@pytest.mark.parametrize(
+    ("question", "said", "reply", "right"),
+    [
+        (STICKERS, "maybe 18 or so", "Very good, Sara! With 18 stickers she reaches 45.", True),
+        (PENCILS, "do I multiply? 24", "Very good! There are 24 pencils in the 4 boxes.", True),
+        # A wrong answer, whatever the reply says of it, and a right one still looked at.
+        (STICKERS, "maybe 20 or so", "Very good, Sara! With 20 stickers she reaches 45.", False),
+        (STICKERS, "maybe 20 or so", "Very good, Sara!", False),
+        (PENCILS, "do I add? 10", "Very good! There are 10 pencils in the 4 boxes.", False),
+        (STICKERS, "maybe 18 or so", "Very good, Sara! But look at 18 again.", False),
+    ],
+)
+def test_the_review_of_an_exam_takes_very_good_as_a_yes_to_a_right_answer(
+    question, said, reply, right
+):
+    review = Review((question, SHARED_OUT)).heard(f"not sure, {said}", "", "en")
+
+    assert not review.reached
+    assert review.confirmed_by(reply, "en").reached is right
+    assert review.heard("ok", reply, "en").reached is right
 
 
 async def test_the_voice_is_given_the_reply_without_it():
