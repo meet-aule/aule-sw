@@ -694,9 +694,28 @@ SEE_IT_AGAIN = [
     ("en", "Can you repeat the question you just asked?"),
     ("en", "Could you read me what you just asked?"),
 ]
+# Nor did it reach them: «no escuché lo que me acabas de preguntar» lost it the same way.
+DID_NOT_REACH = [
+    ("es", "No escuché lo que me acabas de preguntar."),
+    ("es", "no escuche lo que me preguntaste antes"),
+    ("es", "No te oí."),
+    ("es", "No oí bien la pregunta que me acabas de preguntar."),
+    ("es", "No alcancé a oír lo que me acabas de preguntar."),
+    ("es", "No escuché, otra vez la misma, por favor."),
+    ("es", "No entendí lo que me preguntaste."),
+    ("es", "No entendí lo que me acabas de preguntar."),
+    ("es", "No me acuerdo de lo que me acabas de preguntar."),
+    ("es", "Perdón, ¿qué me acabas de preguntar?"),
+    ("en", "I didn't hear the question."),
+    ("en", "I didn't hear what you just asked."),
+    ("en", "I couldn't hear what you just asked me."),
+    ("en", "Sorry, I didn't catch the question you just asked."),
+    ("en", "I didn't understand what you just asked."),
+    ("en", "I missed what you just asked."),
+]
 
 
-@pytest.mark.parametrize(("language", "said"), SEE_IT_AGAIN)
+@pytest.mark.parametrize(("language", "said"), SEE_IT_AGAIN + DID_NOT_REACH)
 def test_asking_to_see_the_question_again_stays_on_it(language, said):
     review = Review((BOXES, CAKE)).heard(said, "", language)
     assert review.asked == BOXES and not review.reached
@@ -715,6 +734,12 @@ def test_asking_to_see_the_question_again_stays_on_it(language, said):
         ("es", "No me muestres otra vez esa pregunta."),
         ("es", "Ya me la preguntaste. ¿Me muestras la que sigue?"),
         ("es", "Muéstrame otra, me acabas de preguntar lo mismo."),
+        ("es", "No escuché mal: ya me la preguntaste."),
+        ("es", "No entiendo por qué me preguntas otra vez lo mismo."),
+        ("es", "No, me acabas de preguntar eso."),
+        ("es", "Eso es lo que me acabas de preguntar."),
+        ("en", "I don't get why it's the same question again."),
+        ("en", "No, you just asked me that."),
         ("en", "You already asked me that."),
         ("en", "It's the same question again."),
         ("en", "You are showing me the same question again."),

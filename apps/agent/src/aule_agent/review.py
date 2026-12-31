@@ -2262,6 +2262,21 @@ _ASKS_FOR_IT = re.compile(
 )
 
 
+# «No escuché lo que me acabas de preguntar», «¿qué me acabas de preguntar?»: it did not
+# reach them, and they do not say that it was asked already either.
+_DID_NOT_REACH = re.compile(
+    r"\bno (?:(?:te|lo|la|se|me) )*(?:(?:alcance|llegue) a |pude |puedo )?"
+    r"(?:(?P<heard>escuch\w+|oi\w*|oye\w*)|entend\w+|entiendo|vi|veo|ver|leer|acuerdo|recuerdo)"
+    r"(?: (?:bien|nada|de|la|lo|el|esa|pregunta|perdon|aule|profe))*"
+    r" (?:que me (?:acabas de preguntar|preguntaste)"
+    r"|(?(heard)(?:otra vez|de nuevo) (?:lo mismo|la misma|esa pregunta|esa misma)|(?!)))\b"
+    r"|^(?:(?:perdon|como|a ver|y|aule|profe) )*que (?:es lo que )?me acabas de preguntar\b"
+    r"|\b(?:(?:did ?n ?t|did not|could ?n ?t|could not|can ?t|cannot|don ?t|do not) (?:quite )?"
+    r"(?:hear|catch|understand|get|see|read|remember)|missed|forgot)"
+    r"(?: (?:it|the|that|question|what|sorry))* you just asked\b"
+)
+
+
 def asks_to_go_on(said: str, *, asking: bool = False) -> bool:
     """Whether the student says the question was asked already, or asks for
     another one. ``said`` has no accents or marks (``_bare``), and ``asking``
@@ -2274,7 +2289,8 @@ def asks_to_go_on(said: str, *, asking: bool = False) -> bool:
 
     if _wants_another(said):
         return True
-    return bool(_ASKED_ALREADY.search(_ASKS_FOR_IT.sub(left, said)) and not _BEFORE.search(said))
+    rest = _DID_NOT_REACH.sub(" ; ", _ASKS_FOR_IT.sub(left, said))
+    return bool(_ASKED_ALREADY.search(rest) and not _BEFORE.search(said))
 
 
 # Said alone, or with the few words that go with it, besides what an exercise
