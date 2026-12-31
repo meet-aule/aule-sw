@@ -132,6 +132,7 @@ const STATIC: Record<string, AssetSource> = {
   "/style.css": { file: new URL("style.css", publicDir), type: "text/css; charset=utf-8" },
   // Aule's logo at the head of the paper screens: its letters in brown and, for the entry's near-dark, in cream.
   "/open-book.svg": { file: new URL("open-book.svg", publicDir), type: "image/svg+xml" },
+  "/goya-gallina-ciega.webp": { file: new URL("goya-gallina-ciega.webp", publicDir), type: "image/webp" },
   "/cuy-read.png": { file: new URL("cuy-read.png", publicDir), type: "image/png" },
   "/microphone-meadow.svg": { file: new URL("microphone-meadow.svg", publicDir), type: "image/svg+xml" },
   "/notebook.svg": { file: new URL("notebook.svg", publicDir), type: "image/svg+xml" },
