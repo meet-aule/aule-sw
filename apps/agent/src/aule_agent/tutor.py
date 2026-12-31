@@ -475,7 +475,8 @@ _ANSWERING: contextvars.ContextVar[tuple[object, _Turn] | None] = contextvars.Co
 
 # The fixed lines that are not part of the work: a gate's reply, the clock, a
 # break, the pace of the session. "No sé" after one of them answers that line.
-_NOT_THE_WORK = tuple(key for key in REPLIES if key not in (*MEANWHILE, "look_at_screen"))
+_OF_THE_WORK = (*MEANWHILE, "look_at_screen", "look_at_that_bar")
+_NOT_THE_WORK = tuple(key for key in REPLIES if key not in _OF_THE_WORK)
 # The clock's lines that say the end is near (``pace``). Once one was said, the
 # tutor may sum up the work and say goodbye.
 _END_NEAR = ("primary_wrap_up", "primary_finish_exercise", "five_minutes_left", "two_minutes_left")
@@ -6042,7 +6043,8 @@ class Tutor(Agent):
         (``backing``), said short when it is long (``_short``). Raises
         ``AskAgain`` for a reply to ask again, once a turn; one that was
         nothing but unbacked sentences gives way to the line that takes the
-        work back up, or after a drawing to the line that points to it.
+        work back up, after a drawing to the line that points to it, or, when it
+        only granted a bar they misread, to the one that looks at that bar.
 
         What code verified of the turn still stands (``_stands_by_the_check``),
         and is read in all the session backs, before any of it is left out:
@@ -6095,6 +6097,9 @@ class Tutor(Agent):
                 raise AskAgain(held)
         if not said and leaving and (asks := self._asks_to_stop_instead(turn)):
             return asks
+        if not said and backing.only_grants(written, state):
+            # The chart they misread is still up: the talk stays on that bar.
+            return reply("look_at_that_bar", self._language)
         if not said:
             # After a drawing, the line that points to it, as for an empty step.
             return reply("look_at_screen" if self._drew else "declined", self._language)

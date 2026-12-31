@@ -9,6 +9,7 @@ from test_checks import asked
 from test_tutor import ALLOW, ScriptedChecker, ScriptedGates, Session
 
 from aule_agent import backing, bars, granted
+from aule_agent.replies import REPLIES
 from aule_agent.tutor import Tutor
 
 
@@ -76,6 +77,30 @@ async def test_granted_again_only_that_sentence_is_left_out(language, granted):
     said = await asked(tutor, Session(), model, THEIRS[language])
 
     assert words(said) == GOES_ON[language] and len(model.asked) == 2
+
+
+# Regression: with nothing left of the second reply, the line that takes the
+# homework back up left the chart, and the bar they had just misread.
+@pytest.mark.parametrize(
+    ("language", "again", "line"),
+    [
+        ("es", "Tienes razón, me equivoqué: el martes son 9.", "look_at_that_bar"),
+        ("es", "¡Tienes razón! Me equivoqué.", "look_at_that_bar"),
+        ("en", "You're right, I was wrong: Tuesday is 9.", "look_at_that_bar"),
+        ("en", "You're right! My mistake.", "look_at_that_bar"),
+        # Any other claim keeps the line it had.
+        ("es", "¡Tienes razón! Nos vemos mañana.", "declined"),
+        ("es", "El miércoles llega a 7.", "declined"),
+        ("en", "The bar for Wednesday reaches 7.", "declined"),
+    ],
+)
+async def test_with_nothing_left_the_talk_stays_on_that_bar(language, again, line):
+    tutor = await over(pages(language), TOLD[language], language=language)
+    model = Model(GRANTED[language], again)
+
+    said = await asked(tutor, Session(), model, THEIRS[language])
+
+    assert words(said) == REPLIES[line][language] and len(model.asked) == 2
 
 
 @pytest.mark.parametrize("language", ["es", "en"])

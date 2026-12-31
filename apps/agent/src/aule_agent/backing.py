@@ -1311,6 +1311,14 @@ def unbacked(reply: str, state: State) -> list[tuple[Claim, tuple[str, ...]]]:
     return found
 
 
+def only_grants(reply: str, state: State) -> bool:
+    """Whether a reply is nothing but sentences that grant the student the bar
+    they misread (``granted``)."""
+    said = {sentence for sentence in SENTENCE.findall(reply) if re.search(r"\w", sentence)}
+    held = (given for claim, given in unbacked(reply, state) if claim.name == "granted")
+    return bool(said) and said.issubset(next(held, ()))
+
+
 def resolve(reply: str, state: State, *, asked_again: bool) -> str | Again:
     """What is said of the reply: itself when the state backs all it says, or
     without the sentences of its unbacked claims ("" when it was nothing else);

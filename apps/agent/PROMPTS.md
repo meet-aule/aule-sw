@@ -210,7 +210,8 @@ Nor is a bar they misread granted ([granted.py](src/aule_agent/granted.py),
 `backing`'s `granted`): told that the 9 is Wednesday's, they say «no, el 9 es del
 martes», and a reply with «tienes razón, me equivoqué» is asked again once, with
 what the chart has under that name, to look at that bar together and not to answer
-a plain no. Given again, only that sentence is left out. In doubt it is said: they
+a plain no. Given again, only that sentence is left out, and when nothing is left a fixed
+line (`look_at_that_bar`) asks what number that bar reaches. In doubt it is said: they
 were right, they do not see all of the chart, the name or the number may have been
 heard wrong, one bar of the pair has it, or it is about something else.
 

@@ -224,6 +224,12 @@ REPLIES: dict[str, dict[str, str]] = {
         "es": "Mira la pantalla y cuéntame qué ves.",
         "en": "Look at the screen and tell me what you see.",
     },
+    # Said when nothing is left of a reply that granted the student a bar they
+    # misread (``granted``), with the chart still up.
+    "look_at_that_bar": {
+        "es": "Miremos juntos esa barra. ¿Hasta qué número llega?",
+        "en": "Let's look at that bar together. What number does it reach?",
+    },
     # Said when the engine could not be told what a photo of the homework
     # showed: the platform did not take it. The student may show it again.
     "homework_unreachable": {
