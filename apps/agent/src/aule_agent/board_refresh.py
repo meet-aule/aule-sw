@@ -10,17 +10,22 @@ What the tutor said is compared with its last drawing by their numbers and words
 (``shows``). A board that is behind and is told to be right is the very thing the
 student complains of, so what code cannot tell is "unsure", for the model to look at.
 
+With no tap, each reply is read too: one that asks another exercise than the one up
+takes that drawing off (``asks_another``), though the model neither posed nor drew it.
+There what code cannot tell stays, as it may be a step of what the student is looking at.
+
 Pure: no IO, and nothing here logs.
 """
 
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
+from itertools import combinations
 from typing import Any, Literal
 
-from . import answers, asking, backing, board, visuals
-from .closing import plain
+from . import answers, asking, backing, board, claims, visuals
+from .closing import SENTENCE, plain
 
 # The page's call when the student taps the button (worker.py).
 RPC = "board_refresh"
@@ -76,11 +81,267 @@ def reply(state: State) -> str:
     return json.dumps({"board": state})
 
 
-def card(said: str, language: str) -> dict[str, Any] | None:
-    """The computation the tutor asked, written as an exercise. None for
-    anything else: a story's computation is for the student to find."""
+def card(
+    said: str, language: str, *, over: Mapping[str, Any] | None = None
+) -> dict[str, Any] | None:
+    """What the tutor asked, as code can draw it: a rectangle whose two sides it
+    told, or a computation, written as an exercise. None for anything else: how to
+    work out a story, or an area, is for the student to find. ``over`` is the
+    drawing up: after a rectangle, «ahora uno de 8 por 2» is another."""
+    text = _exercise(said, language)[0]
+    if figure := _rectangle(text, over):
+        return figure
     asked = answers.asked_computation(said, language)
-    return {"kind": "exercise", "lines": [f"{asked} = ?"]} if asked else None
+    if not asked or _A_MEASURE.search(text):
+        return None
+    return {"kind": "exercise", "lines": [f"{asked} = ?"]}
+
+
+_LENGTH = r"(\d+(?:[.,]\d+)?)\s*(?:(cm|m|km|centimetros?|metros?|centimeters?|meters?)\b\s*)?"
+_SIDE = r"(?:(?:de\s+)?(largo|ancho|alto|altura|base|long|wide|high|tall)\b\s*)?"
+_SIDES = re.compile(rf"{_LENGTH}{_SIDE}(por|x|×|by|y|and)\s+{_LENGTH}{_SIDE}")
+_UPRIGHT = frozenset("alto altura high tall".split())
+_ACROSS = frozenset("largo long base".split())
+_UNITS = {"centimetro": "cm", "centimeter": "cm", "metro": "m", "meter": "m"}
+_A_MEASURE = re.compile(r"\b(?:area|perimetro|borde|contorno|superficie|perimeter|border)\b")
+
+
+def _rectangle(text: str, over: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """The rectangle told in ``text``, when its two sides are all the numbers it has."""
+    another = over is not None and over.get("kind") == "rectangle" and _ANOTHER_OF_IT.search(text)
+    sides = _SIDES.search(text)
+    if not sides or not (another or "rectang" in text) or len(_AMOUNT.findall(text)) != 2:
+        return None
+    one, unit, name, joins, two, other_unit, other = sides.groups()
+    if joins in ("y", "and") and not (name and other):
+        return None
+    units = {_UNITS.get(each.rstrip("s"), each) for each in (unit, other_unit) if each}
+    if len(units) > 1:
+        return None
+    if name in _UPRIGHT or (name in ("ancho", "wide") and other in _ACROSS):
+        one, two = two, one
+    width, height = (float(side.replace(",", ".")) for side in (one, two))
+    drawn = {
+        "kind": "rectangle",
+        "width": int(width) if width.is_integer() else width,
+        "height": int(height) if height.is_integer() else height,
+        **({"unit": units.pop()} if units else {}),
+    }
+    return None if visuals.problems(drawn) else drawn
+
+
+# --- an exercise asked aloud, neither posed nor drawn --------------------------------
+
+_PROBLEM = (
+    r"(?:problema|ejercicio|reto|desafio|acertijo|situacion|historia|secuencia|sucesion|serie|"
+    r"patron|igualdad|ecuacion|problem|exercise|challenge|puzzle|story|sequence|pattern|equation)"
+)
+_FIGURE = r"(?:rectangulo|cuadrado|triangulo|terreno|jardin|rectangle|square|triangle|garden)"
+_AT_FIRST = {
+    "es": r"(?:(?:^|[.!?¡¿:;,])\s*(?:y\s+)?|\b(?:ahora|con|va|imagina|prueba|hagamos|resuelve)\s+)",
+    "en": r"(?:(?:^|[.!?:;,])\s*(?:and\s+)?|\b(?:now|with|try|imagine|do|solve)\s+)",
+}
+# «Ahora uno de 8 por 2», «otro:», «una más, parecida»: one like the one before.
+_ONE_MORE = {
+    "es": rf"{_AT_FIRST['es']}(?:(?:un[oa]|otr[oa])\s+(?:(?:de|con)\s+\d|parecid[oa]\b|"
+    r"mas\b(?=\s*(?:[:.,!]|antes|como|con|para)))|(?:otr[oa]|(?:el|la) siguiente)\s*[:.,!])",
+    "en": rf"{_AT_FIRST['en']}(?:one\s+(?:of|with|that is)\s+\d|another one\b|another\s*[:.,!]|"
+    r"one more\b(?=\s*(?:[:.,!]|before|like|with))|the next one\b)",
+}
+_ANOTHER_OF_IT = re.compile("|".join(_ONE_MORE.values()))
+# The words that begin another exercise, and those that tell of another figure.
+_BEGINS = {
+    "es": re.compile(
+        rf"\b(?:otr[oa]|un[oa]?|nuev[oa]|siguiente|proxim[oa])\s+(?:\w+\s+)?{_PROBLEM}\b"
+        rf"|\best[ae]\s+{_PROBLEM}\s*:|\bahora\s+est[ae]\s*:|\botra cosa\b|{_ONE_MORE['es']}"
+    ),
+    "en": re.compile(
+        rf"\b(?:another|an?|the next|one more)\s+(?:\w+\s+)?{_PROBLEM}\b"
+        rf"|\bthis\s+{_PROBLEM}\s*:|\bnow\s+this(?:\s+one)?\s*:|\bsomething else\b"
+        rf"|{_ONE_MORE['en']}"
+    ),
+}
+_NEW_FIGURE = {
+    "es": re.compile(
+        rf"\botr[oa]\s+{_FIGURE}\s*:|\b(?:otr[oa]?|una?)\s+{_FIGURE}\s+(?:\w+\s+){{0,3}}?"
+        rf"(?:de|con|tiene|mide)\s+(?:\w+\s+){{0,2}}?\d"
+    ),
+    "en": re.compile(
+        rf"\banother\s+{_FIGURE}\s*:"
+        rf"|\b(?:another|an?)\s+(?:\w+\s+)?{_FIGURE}\s+(?:\w+\s+){{0,4}}?\d"
+    ),
+}
+# Something done to what is up: «le quitas 2», «dentro hay un cuadrado de 2 por 2».
+_DONE_TO_IT = (
+    r"\b(?:(?:quit|agreg|sac|borr|tach)(?:as?|an|amos|al[eo]s?)|(?:cort|separ)as|divides|"
+    r"(?:anad|pon)(?:es?|en|emos|imos|el[eo]s?|l[eo]s?)|l[eo]s?\s+(?:suma|resta|junta|dobla)s?|"
+    r"dentro|adentro|encima|takes?|adds?|removes?|puts?|inside)\b"
+)
+_ON_IT = re.compile(_DONE_TO_IT)
+# The first number told is one of those, or of «esas cajas», or an amount more: there was
+# one before.
+_STARTS_FROM_IT = re.compile(
+    rf"^[^\d]*(?:(?:{_DONE_TO_IT}|\b(?:es[ae]|es[ao]s|those)\s+[a-z]{{3,}})[^\d]*\d|\d+\s+(?:[a-z]+\s+)?(?:mas|menos|more|fewer|less)\b(?!\s*\d))"
+)
+# Tells whether they were right, and with which number: no given of what comes next.
+_TELLS_IT = re.compile(r"^\W*(?:no|si|casi|son|es|da|dan|yes|it is|that is)\b")
+_NOW = re.compile(r"\b(?:ahora|now)\b")
+_LABEL = re.compile(
+    r"\b(?:pregunta|ejercicio|problema|paso|question|exercise|problem|step)\s+(?:numero\s+)?\d+\b"
+)
+# The board itself, and the parts of a figure.
+_THE_BOARD = re.compile(
+    r"\b(?:el|la|del|est[ea]|the|this)\s+(?:mism[oa]\s+|same\s+)?(?:figura|dibujo|grafico|tabla|"
+    r"imagen|pizarra|figure|drawing|picture|chart|graph|table|board)\b"
+)
+_ITS_PARTS = re.compile(
+    r"\b(?:figura|dibujo|barras?|grafico|tabla|recta|eje|lados?|filas?|columnas?|cuadradit[oa]s?|"
+    r"cuadrit[oa]s?|bordes?|saltos?|salta[sr]?|figure|drawing|bars?|chart|graph|axis|sides?|rows?|"
+    r"columns?|edges?|jumps?)\b"
+)
+# «48 canicas», «3 kilos»: what a problem counts, and not «6 veces» or «3 octavos».
+_COUNTED = re.compile(r"\d\s+(?:de\s+|of\s+)?([a-z]{4,})")
+_NOT_THINGS = frozenset(
+    "cada entre menos mas veces vez partes lugares pasos unidades decenas centenas iguales igual "
+    "cuando desde hasta para como sobre medios tercios cuartos quintos sextos septimos octavos "
+    "novenos decimos times minus plus more less from each with into than then equals divided "
+    "multiplied places parts steps units tens ones hundreds halves thirds quarters fourths fifths "
+    "sixths sevenths eighths ninths tenths".split()
+)
+# «Un tren sale a las 9», «3, 7, 11», «12 + 8 = ? + 5»: a problem of its own too.
+_ITS_OWN = re.compile(
+    r"(?:^|[.!?¡¿:]\s*)(?:un|una|unos|unas|an?)\s+[a-z]{3,}|\d\s*,\s*\d+\s*(?:,|y|and)\s*\d|"
+    r"\d\s*=|=\s*\d"
+)
+# Words of any exercise: with them alone, nothing of a drawing is named.
+_NAMES_NOTHING = frozenset(
+    "las los una uno unos unas del con por que son hay mas fue sus tus mis hoy asi muy sin "
+    "ese esa eso les nos dan das van ver era ser han has tienes tenia ahora total suma sumas "
+    "resta restas calcula resuelve observa completa encuentra escribe numero numeros "
+    "resultado respuesta operacion problema ejercicio reto secuencia igualdad sigue falta "
+    "faltan queda quedan luego tambien primero despues antes otro otra otros otras parecida "
+    "parecido junta juntas juntos area perimetro largo ancho cuesta cuestan pesa pesan mide "
+    "miden compra compras vende venden gana ganas pierde pierdes reparte repartes regala "
+    "regalas come comen toca tocan paga pagas lleva llevan trae traen hace hacen metro metros "
+    "centimetro centimetros kilometros kilo kilos gramos litro litros soles centimos hora "
+    "horas minuto minutos dia dias semana semanas mes meses ano anos vez veces parte partes "
+    "the and for had how are was were per its get gets got all more than number numbers sum "
+    "answer result problem exercise sequence next missing left first then after before "
+    "another cost costs weigh weighs pay pays buy buys share shares perimeter long wide meter "
+    "meters metre metres centimeters kilometers grams liters hour hours minute minutes day "
+    "days week weeks month months year years time times part parts one two".split()
+)
+_OF_A_FIGURE = frozenset(
+    "rectangulo rectangulos cuadrado cuadrados triangulo triangulos lado lados alto altura base "
+    "rectangle rectangles square squares triangle triangles side sides high tall height".split()
+)
+_AMOUNT = re.compile(r"\d+(?:[.,]\d+)?")
+
+
+Begins = Literal["", "another", "figure"]
+
+
+def _things(text: str, *, but: Set[str] = frozenset()) -> frozenset[str]:
+    """What a text names, a chart's shortest labels too («Sol»)."""
+    words = set(re.findall(r"[a-z]{3,}", plain(text))) - _NAMES_NOTHING - but
+    return frozenset(map(answers.stem, words)) - _OF_ANY_QUESTION
+
+
+def _exercise(said: str, language: str) -> tuple[str, Begins]:
+    """The exercise a reply asks, in plain words and digits: its last question with
+    what is told for it, and whether it says that this is another one, or tells of
+    another figure. "" when it asks nothing."""
+    text = answers.in_digits(plain(said), language)[0]
+    text = _LABEL.sub(" ", text)
+    sentences = SENTENCE.findall(text)
+    asking_at = [at for at, sentence in enumerate(sentences) if asking.asks(sentence)]
+    if not asking_at:
+        return "", ""
+    begun: list[tuple[int, Begins]] = [
+        *((found.start(), "another") for found in _BEGINS[language].finditer(text)),
+        *((found.start(), "figure") for found in _NEW_FIGURE[language].finditer(text)),
+    ]
+    for start, begins in sorted(begun, reverse=True):
+        # «Le quitas un cuadrado de 2 por 2», «en la misma figura, otro»: not another one.
+        lead = re.split(r"[.!?]", text[:start])[-1]
+        if not (_ON_IT.search(lead) or _THE_BOARD.search(lead)):
+            return text[start:], begins
+    first = asking_at[-1]
+    while first and first - 1 in asking_at:
+        first -= 1
+    while first and first - 1 not in asking_at:
+        before = sentences[first - 1]
+        if _TELLS_IT.search(before) or claims.tells(before, "", language):
+            # «Muy bien, son 15, ahora 5 cajas con 7 lápices.»
+            _, *rest = _NOW.split(before, maxsplit=1)
+            return "".join((*rest, *sentences[first:])), ""
+        first -= 1
+    return "".join(sentences[first:]), ""
+
+
+def _worked_out(up: Set[str]) -> set[str]:
+    """What a step of a drawing's numbers may have, though nobody said it yet: the
+    tens and the ones of each, its double, and what two of them come to."""
+    whole = sorted(int(number) for number in up)[:6] if len(up) > 1 else []
+    parts = {int(d) * 10**at for n in whole if n > 9 for at, d in enumerate(reversed(str(n)))}
+    parts |= {2, *(2 * number for number in whole)} if whole else set()
+    for one, two in combinations(whole, 2):
+        parts |= {one + two, two - one, one * two, 2 * (one + two)}
+        parts |= {two // one} if one and two % one == 0 else set()
+    return {str(number) for number in parts}
+
+
+def asks_another(
+    drawing: Mapping[str, Any], said: str, language: str, *, since: Sequence[str] = ()
+) -> bool:
+    """Whether the reply ``said`` asks another exercise than the one of ``drawing``,
+    so that left there the student would look at one and hear the other. ``since`` is
+    what was said over the drawing.
+
+    Only an exercise whole in itself is: a computation, or a problem told with its
+    own numbers that names none of the drawing's things, unless it is announced as
+    another one and has no number of the drawing. A smaller step, a story that
+    starts from the drawing and any doubt leave it up: a board that goes blank under a
+    question it did help with is worse than an old drawing left for a turn."""
+    text, begins = _exercise(said, language)
+    computation = answers.asked_computation(said, language)
+    told = _numbers(f"{text} ; {computation or ''}", language)
+    up = board.numbers_up(drawing, language)
+    if not told or told <= up or (len(up) > 1 and up <= told):
+        return False
+    but = _OF_A_FIGURE if begins == "figure" else frozenset()
+    shown = _things(visuals.text_of(dict(drawing)), but=but)
+    if _THE_BOARD.search(text) or _STARTS_FROM_IT.search(text):
+        return False
+    announced = begins == "another" and len(told) > 1 and told.isdisjoint(up)
+    if not (announced or shown.isdisjoint(_things(text, but=but))):
+        return False
+    if begins:
+        return begins == "figure" or computation is not None or len(told) > 1
+    figure = drawing.get("kind") not in board.WRITTEN
+    if figure and _ITS_PARTS.search(text):
+        return False
+    of_it = up | _numbers(" ; ".join(since), language)
+    if computation:
+        if not told.isdisjoint(of_it) or told <= _worked_out(up):
+            return False
+        return (figure and not up) or board.gives_way(drawing, computation, language, a_step=True)
+    counted = not _NOT_THINGS.issuperset(_COUNTED.findall(text))
+    if len(told) < 2 or not (counted or _ITS_OWN.search(text)):
+        return False
+    # A digit of the talk is there by chance; one of the drawing may not be.
+    return told.isdisjoint(up) and not any(len(number) > 1 for number in told & of_it)
+
+
+def comes_back_to(drawing: Mapping[str, Any], said: str, language: str) -> bool:
+    """Whether the reply asks again about the exercise of ``drawing``, which another
+    one took off the board: by its own numbers, and in its words."""
+    text = _exercise(said, language)[0]
+    told = _numbers(text, language)
+    if len(told) < 2 or not told <= board.numbers_up(drawing, language):
+        return False
+    shown = _words(visuals.text_of(dict(drawing)))
+    return not shown or not shown.isdisjoint(_words(text))
 
 
 def shows(
@@ -152,7 +413,7 @@ _OPERATION = re.compile(r"\d\s*[-−+×x*·÷:]\s*\d|\d\s+/\s+\d")
 
 
 def _numbers(text: str, language: str) -> frozenset[str]:
-    return frozenset(re.findall(r"\d+", answers.in_digits(text, language)[0]))
+    return frozenset(board.numbers_in(text, language))
 
 
 # Long words any question may have, whatever it is about.
