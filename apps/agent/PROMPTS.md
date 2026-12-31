@@ -259,7 +259,10 @@ naranjas, de lunes a viernes?», «son treinta y dos»), by the bars the questio
 alone): a number that is one of those totals is told with the numbers it adds up, as a
 right sum that may not answer, and the model knows which it meant. A number that is no
 such total is left to the model, and so is a question that asks how much they rose, or
-about some of the bars without saying which.
+about some of the bars without saying which. One that names two sides («¿por cuánto ganó
+el Equipo A al Equipo B?», "how much taller is the orange bar than the blue one?")
+compares them and is worth no total, whatever its verb. When no group is named, every
+word has to be known: «¿cuántas juntó el ganador el jueves?» is of one of them.
 
 An answer that code found right has to be told right. Outside a session over
 the exam, which has its own rule, a reply that does not say so

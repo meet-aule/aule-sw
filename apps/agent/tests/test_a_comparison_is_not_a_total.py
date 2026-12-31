@@ -1,6 +1,6 @@
-"""A question that compares two bars does not ask what they come to: with 9 and
-2, «¿por cuántas ganó?» is 7, and a student who adds them says 11. That was told
-right, as a total is. Every chart and turn here is invented."""
+"""A question that compares two bars, or is about one of them, does not ask what
+they come to: with 9 and 2, «¿por cuántas ganó?» is 7, and a student who adds
+them says 11. That was told right, as a total is. All here is invented."""
 
 import pytest
 from test_a_misread_bar_is_not_granted import over
@@ -26,6 +26,10 @@ COMPARED = {
         "¿Por cuántas latas ganaron el miércoles?",
         "El miércoles el Equipo A juntó 9 y el Equipo B juntó 2. ¿Por cuántas ganó?",
         "El miércoles el Equipo A juntó 9 y el Equipo B juntó 2. ¿Cuánto le sacó?",
+        # Of one of them, whichever it is, or of each.
+        "¿Cuántas latas juntó el ganador el miércoles?",
+        "¿Cuántas latas juntó el equipo que ganó el miércoles?",
+        "¿Hasta qué número llegan las barras del miércoles?",
     ],
     "en": [
         "How much taller is the orange bar than the blue one on Wednesday?",
@@ -33,6 +37,7 @@ COMPARED = {
         "By how many cans did Team A beat Team B on Wednesday?",
         "How many cans does Team B need to catch up with Team A on Wednesday?",
         "How much do the orange bar and the blue bar of Wednesday differ by?",
+        "How many cans did the winner collect on Wednesday?",
     ],
 }
 LINES = [(language, line) for language in COMPARED for line in COMPARED[language]]
@@ -101,7 +106,8 @@ async def test_nor_is_a_part_of_a_sum_that_goes_on(language, lines, turn):
     [
         ("es", "¿Cuántas latas juntaron el Equipo A y el Equipo B el miércoles?"),
         ("es", "¿Cuánto suman la barra naranja y la barra azul el miércoles?"),
-        ("es", "El miércoles el Equipo A juntó 9 y el Equipo B juntó 2. ¿Cuántas son en total?"),
+        ("es", "¿Cuántas latas juntaron el miércoles?"),
+        ("es", "¿Cuánto miden juntas las dos barras del miércoles?"),
         ("en", "How much do the orange bar and the blue bar of Wednesday add up to?"),
     ],
 )

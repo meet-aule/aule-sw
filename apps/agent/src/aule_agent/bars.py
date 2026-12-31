@@ -34,7 +34,7 @@ import re
 from collections.abc import Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from itertools import combinations, dropwhile
+from itertools import combinations, dropwhile, pairwise
 
 from . import answers, asking, colours
 from .closing import SENTENCE, plain
@@ -976,15 +976,31 @@ _NO_TOTAL = _set(
     "promedio media average mean sube suben subio subieron baja bajan bajo bajaron crece crecio "
     "crecieron aumento aumentaron disminuyo disminuyeron cambia cambio cambiaron vario variaron "
     "rise rises rose fall falls fell grow grows grew increase increased decrease decreased drop "
-    "dropped change changes changed"
+    "dropped change changes changed "
+    # What one has over the other, or lacks.
+    "le les separa separan supera superan supero necesita necesitan igualar alcanzar need "
+    "needs beat beats apart van vas vamos llevas llevamos tambien ademas also too"
 )
+_BY_HOW_MANY = re.compile(r"\b(?:(?:por|en) cuant[oa]s?|by how|se llevan|difer\w+|differ\w*)\b")
 # «Las tres primeras»: some of them, and not told which.
 _SOME_OF_THEM = re.compile(
     r"\b(?:los|las|the|\d+)(?: \d+)? (?:primer[oa]s|ultim[oa]s|first|last)\b"
     r"|\b(?:primer[oa]s|ultim[oa]s|first|last) \d+\b"
 )
+# «¿Hasta qué número llegan las barras del jueves?»: each of them.
+_EACH_HEIGHT = re.compile(
+    r"\b(?:lleg\w+|mid\w+|alcanz\w+|valen|marcan|reach\w*|measur\w*|how (?:high|tall))\b"
+)
+# «Ahora junta el viernes»: with what they had added before.
+_AND_THEN = _set("ahora luego despues ya mas tambien ademas now then more also too")
 # «Suma las barras naranjas», and what the tutor does with them itself.
 _ADDS = re.compile(r"\b(?:suma|sumas|sumar|sumemos|sumamos|junta|juntas|juntar|juntemos|add)\b")
+_SAYS_ALL = _set("son es da dan hay is are")
+_ALL_OF_THEM = _SAYS_ALL | _set(
+    "se suma suman sumas sumar total todo toda todos todas junta juntan juntas juntos juntar dos "
+    "semana dia dias grupo grupos equipos do did does was were add up sum all altogether together "
+    "combined two week day days groups teams they that what it me dime dices crees llevan llevaron"
+)
 _THE = _set("el la los las the")
 _THOSE = _set("los las estos estas esos esas sus the these those its their all")
 _AMONG, _FROM = _set("entre between"), _set("de del desde from")
@@ -1089,13 +1105,18 @@ def sought(
         about = tuple(bar for bar in bars if any((bar,) == one.bars for one in read))
         if len(about) < 2 or len(about) != len(read):
             return None
-        sums = [about]
+        # «… ¿Cuánto le sacó?» names none, and may ask anything of them.
+        sums = [about] if _TOGETHER.search(question) or not _SAYS_ALL.isdisjoint(words) else []
     sums = [way for way in sums if all(_so_many(way, *count) for count in counts)]
     worth, totals = None, ()
     if not numbers and {"o", "or"}.isdisjoint(words):
         if _MORE_THAN.search(question):
             worth = abs(about[0].value - about[1].value) if len(about) == 2 else None
-        elif _asks_the_total(words, question):
+        elif (
+            _asks_the_total(words, question)
+            and _named_together(words, names)
+            and (groups or _of_every_group(chart, words, names))
+        ):
             totals = tuple(
                 " + ".join(_written(bar.value) for bar in way) for way in sums if len(way) > 1
             )
@@ -1119,9 +1140,12 @@ def _goes_with(chart: _Chart, before: str, asks: str) -> bool:
     )
     if not any(named.values()) or any(named[kind] and too[kind] for kind in named):
         return False
+    adds = _ADDS.search(plain(before)) is not None
+    if adds and not _AND_THEN.isdisjoint(_words(before)):
+        return False
     if before.rstrip().endswith(","):
         return not too["label"]
-    return not any(too.values()) and _ADDS.search(plain(before)) is not None
+    return not any(too.values()) and adds
 
 
 def _from_end_to_end(chart: _Chart, words: list[str], names: list[_Name]) -> tuple[int, int] | None:
@@ -1206,9 +1230,46 @@ def _asks_the_total(words: list[str], question: str) -> bool:
     """Whether a question of several bars asks what they come to, and not how
     much they rose or how many days there are."""
     counted = re.search(r"\b(?:cuant[oa]s|how many) ([^\W\d_]+)", question)
-    return (_NOT_ITS_OWN | _NO_TOTAL).isdisjoint(set(words) - _AMONG) and (
-        counted is None or counted[1] not in _NOT_THAT
+    return (
+        (_NOT_ITS_OWN | _NO_TOTAL).isdisjoint(set(words) - _AMONG)
+        and _BY_HOW_MANY.search(question) is None
+        and (_EACH_HEIGHT.search(question) is None or _TOGETHER.search(question) is not None)
+        and (counted is None or counted[1] not in _NOT_THAT)
     )
+
+
+def _of_every_group(chart: _Chart, words: list[str], names: list[_Name]) -> bool:
+    """Whether a question that names no group is of them all, as «¿cuántas
+    juntaron el jueves?». With any other word, «el ganador», «el equipo que
+    juntó más», it may ask for one."""
+    inside = {at for name in names for at in range(name.start, name.end)}
+    one = set.intersection(*(set(_words(bar.series)) for bar in chart.bars))
+    return all(
+        word in _ASKING | _TO | _FROM | _AMONG | _THOSE | _ALL_OF_THEM
+        or word[0].isdigit()
+        or _one(word) in chart.title
+        or (word not in one and _one(word) in one)
+        or (word not in one and _counts(chart, word))
+        for at, word in enumerate(words)
+        if at not in inside
+    )
+
+
+def _named_together(words: list[str], names: list[_Name]) -> bool:
+    """Whether a question names its groups, and its days, one and another: «el
+    Equipo Sol y el Equipo Luna». With two sides it compares them, whatever its
+    verb: «¿cuánto supera el Equipo Sol al Equipo Luna?», "taller than the
+    blue one". A range of days has its own reading (``_ways``)."""
+    for kind in ("series",) if _spans(words, names) else ("series", "label"):
+        for one, other in pairwise(name for name in names if kind in name.kinds):
+            gap = set(words[one.end : other.start])
+            if one.bars == other.bars:
+                continue
+            # «La naranja y la barra azul»: the «y» may be in the first name.
+            joined = gap or set(words[one.start : one.end])
+            if joined.isdisjoint(_AND) or not gap <= _AND | _ON | _BAR:
+                return False
+    return True
 
 
 def said_of_them(
