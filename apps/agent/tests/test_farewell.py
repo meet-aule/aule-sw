@@ -1,6 +1,11 @@
 import pytest
 
-from aule_agent.farewell import mentions_leaving, said_goodbye
+from aule_agent.farewell import (
+    answer_to_stopping,
+    mentions_leaving,
+    said_goodbye,
+    speaks_of_stopping,
+)
 
 
 @pytest.mark.parametrize(
@@ -103,3 +108,76 @@ def test_a_goodbye_inside_a_longer_turn_is_read_as_leaving(said, leaving):
     assert mentions_leaving(said) is leaving
     # None of them is a goodbye on its own: the model answers the turn.
     assert not said_goodbye(said)
+
+
+# Regression: #910. Asked whether they wanted to stop, a student said «no, sigamos»
+# and the session closed: any answer to that question backed the model's end.
+@pytest.mark.parametrize(
+    ("answer", "said"),
+    [
+        ("no", "No."),
+        ("no", "nop"),
+        ("no", "¿No?"),
+        ("no", "Todavía no."),
+        ("no", "no porfa, sigamos"),
+        ("no", "no sigamos"),
+        ("no", "¿Sigamos?"),
+        ("no", "Quiero seguir."),
+        ("no", "Una más, ¿sí?"),
+        ("no", "No, una más y me voy."),
+        ("no", "Sí, sigamos."),
+        ("no", "No quiero parar todavía."),
+        ("no", "Todavía no me voy."),
+        ("no", "No, son 24."),
+        ("no", "Not yet."),
+        ("no", "No, let's keep going."),
+        ("no", "One more, please?"),
+        ("no", "I don't want to stop."),
+        ("yes", "Sí."),
+        ("yes", "ya"),
+        ("yes", "Ok, paremos."),
+        ("yes", "Sí, ya me voy."),
+        ("yes", "No, ya me voy."),
+        ("yes", "no ya me voy"),
+        ("yes", "No, mejor paremos."),
+        ("yes", "Sí, estoy cansada."),
+        ("yes", "Ya no quiero más."),
+        ("yes", "Sigamos mañana."),
+        ("yes", "Yes, please."),
+        ("yes", "No, I have to go."),
+        ("yes", "Okay, let's stop."),
+        ("", "mmm"),
+        ("", "24"),
+        ("", "5 por 4 son 20."),
+        ("maybe", "Sí, son 24."),
+        ("maybe", "¿Ya?"),
+        ("", "No sé."),
+        ("maybe", "Sí, pero primero dime si está bien."),
+        # A lost comma may turn it round: it closes nothing.
+        ("", "no quiero seguir"),
+        ("", "I don't get it."),
+        ("", ""),
+    ],
+)
+def test_what_they_answer_to_whether_to_stop(answer, said):
+    assert answer_to_stopping(said) == answer
+
+
+@pytest.mark.parametrize(
+    ("said", "speaks"),
+    [
+        ("Ya no quiero más.", True),
+        ("Quiero parar.", True),
+        ("no quiero seguir", True),
+        ("Me tengo que ir.", True),
+        ("Can we stop?", True),
+        ("Estoy cansada de las fracciones.", False),
+        ("Quiero terminar esta pregunta.", False),
+        ("¿Podemos parar un rato?", False),
+        ("No, sigamos.", False),
+        ("Son 24.", False),
+        ("I'm tired of fractions.", False),
+    ],
+)
+def test_whether_they_bring_up_stopping(said, speaks):
+    assert speaks_of_stopping(said) is speaks

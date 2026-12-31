@@ -294,8 +294,13 @@ STOP_ASKED = (
 )
 # And when it ends nothing: no session to close here, or already answered this turn.
 SESSION_GOES_ON = "The session goes on: carry on with the work."
+# To one that nothing in their words backs, when asking whether to stop is out of place.
+NOT_ENDED = (
+    "Not ended, the session goes on: without this tool, answer what they have just said and "
+    "carry on with the work."
+)
 # What the model reads, among the notes of that turn alone, when the student's
-# words may say they are leaving or answer whether to stop: in a pilot session
+# words may say they are leaving or yes to whether to stop: in a pilot session
 # such a turn was answered with understanding, and the session stayed open.
 MAY_BE_LEAVING = (
     "The student's last words may say they are leaving or want to stop. If they do, call "
@@ -383,9 +388,13 @@ class _Turn:
     not_yet_told: bool = False
     # Whether a reply to it was asked again (``Tutor._backed``): once a turn.
     asked_again: bool = False
-    # Whether its words say goodbye or ask to end the session, or answer the
-    # tutor's question whether to stop: the model may then end the session.
+    # Whether its words say goodbye or ask to end the session, or say yes to
+    # the tutor's question whether to stop: the model may then end the session.
     leaving: bool = False
+    # Whether they bring up stopping at all: they may then be asked about it.
+    may_stop: bool = False
+    # Whether it answers the work and not the tutor's question whether to stop.
+    to_the_work: bool = False
     # Whether the model's end_session was answered in it: once a turn.
     end_asked: bool = False
     # Its reply before it was said short (``Tutor._short``): what is left out
@@ -1595,6 +1604,8 @@ class Tutor(Agent):
         self._a_step: int | None = None
         # The greeting said, when it asks about the student's day.
         self._asked_their_day = ""
+        # Whether the student was asked whether to stop, and said no.
+        self._stays = False
         # The holds in a row no word was made out of (``not_heard``).
         self._unheard = 0
         # What closes the session when the student says goodbye, and when the
@@ -1926,16 +1937,17 @@ class Tutor(Agent):
 
     def _end_asked(self) -> ToolResult | str:
         """The model's end_session: the session closes with the fixed farewell
-        when the student's own words back it, and otherwise they are asked
-        once, with a fixed line, whether they want to stop.
+        when the student's own words back it, and otherwise they are asked,
+        with a fixed line, whether they want to stop, where that is in place
+        (``_still_to_do``).
 
         The model never ends a session by itself: in a pilot session it signed
         off minutes into a long one (``backing``). What backs an end is read in
         code from the student's turn (``_Turn.leaving``): words that say
-        goodbye or ask to stop (``farewell.mentions_leaving``), or their answer
-        to that question, which the model reads as a yes before it calls this
-        again. Either way the fixed line is all that is said: the call's
-        result joins the conversation and asks for no reply.
+        goodbye or ask to stop (``farewell.mentions_leaving``), or a yes to
+        that question (``farewell.answer_to_stopping``). Either way the fixed
+        line is all that is said: the call's result joins the conversation and
+        asks for no reply.
 
         In a session the engine runs nothing is asked: only the engine asks
         there, and it reads every answer as one to its own question."""
@@ -1944,6 +1956,8 @@ class Tutor(Agent):
             return SESSION_GOES_ON
         if (held := self._one_more_due(turn)) is not None:
             return held
+        if (due := self._still_to_do(turn)) is not None:
+            return due
         turn.end_asked = True
         # Whether their words backed it only: never what they said.
         logger.info("the model asked to end the session", extra={"backed": turn.leaving})
@@ -1983,6 +1997,21 @@ class Tutor(Agent):
         turn.held_to_it = True
         return review.go_on
 
+    def _still_to_do(self, turn: _Turn) -> str | None:
+        """What the model reads when it ends a session that the turn says
+        nothing of leaving, with questions of the exam left or once they said
+        that they do not want to stop, unless the clock said the end is near.
+        None when they may be asked: asked in any other case, the question took
+        the place of the answer they were owed, again and again."""
+        if turn.leaving or turn.may_stop or self._engine is not None:
+            return None
+        due = turn.review.still_due if turn.review is not None else ""
+        if not due and (not self._stays or self._closing(self.chat_ctx)):
+            return None
+        # That it happened only: never the question nor what was said.
+        logger.info("an end nothing backed goes on", extra={"exam": bool(due)})
+        return due or NOT_ENDED
+
     async def _says(self, line: str) -> None:
         """A fixed line about their answer. Never raises: what follows it does
         not depend on it."""
@@ -2011,7 +2040,7 @@ class Tutor(Agent):
                 "the question whether to stop was not said", extra={"error": type(error).__name__}
             )
 
-    def _answers_whether_to_stop(self) -> bool:
+    def _asked_whether_to_stop(self) -> bool:
         """Whether the tutor's last line asked the student whether to stop."""
         asked = reply("stop_for_today", self._language)
         for item in reversed(self.chat_ctx.items):
@@ -2024,7 +2053,15 @@ class Tutor(Agent):
         leaving, for the model's own end_session should it call it: before a
         reply is asked while the gates judge the turn (``_ask_early``), so
         that request and the one after the gates carry the same notes."""
-        turn.leaving = farewell.mentions_leaving(text) or self._answers_whether_to_stop()
+        turn.may_stop = farewell.speaks_of_stopping(text)
+        if not self._asked_whether_to_stop():
+            turn.leaving = farewell.mentions_leaving(text)
+            return
+        answer = farewell.answer_to_stopping(text)
+        lost = answers.to_check(text, "", self._language).kind == "help"
+        turn.leaving, turn.may_stop = answer == "yes", turn.may_stop or answer == "maybe"
+        turn.to_the_work = answer in ("", "maybe") and not lost
+        self._stays = self._stays or answer == "no"
 
     def _reads_review(self, turn: _Turn, text: str) -> None:
         """Reads, as the turn begins too, what its words change of where the
@@ -2044,7 +2081,8 @@ class Tutor(Agent):
                 self._said_since_the_student(),
                 self._language,
                 drawn=self._drawn,
-                to_a_line=turn.after_a_stop or self._after_a_fixed_line(),
+                to_a_line=turn.after_a_stop
+                or (self._after_a_fixed_line() and not turn.to_the_work),
                 problem=told.problem if told is not None else "",
             )
         except Exception as error:

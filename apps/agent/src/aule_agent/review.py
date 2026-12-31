@@ -307,7 +307,7 @@ class Review:
         if asks_to_go_on(said):
             # Not past the one they were just asked whether to go to.
             return replace(now, news="next") if now.at > self.at else now._next()
-        if now.reached and now._goes_on_in_code and _refuses(said):
+        if now.reached and now._goes_on_in_code and not to_a_line and _refuses(said):
             # They were asked whether they want one more like it.
             return now._next()
         named = not now.reached and _has_the_key(words, question, language)
@@ -623,11 +623,20 @@ class Review:
         over = whole and not self._goes_on_in_code
         return replace(self._next(), right=True) if over else self
 
+    @property
+    def still_due(self) -> str:
+        """The note an end that nothing backed is answered with while questions
+        are left, the one at hand too. "" when none is."""
+        if self.done or (self.reached and self.at + 1 >= len(self.questions)):
+            return ""
+        if not (self.reached or self.news):
+            return self.go_on
+        return f"The session goes on: without that tool, answer them. {self.line}"
+
     def asked_to_stop(self) -> "Review":
-        """After the model asked to end the session. On the last question it
-        found it finished, though code may not have: if the student wants to
-        go on, it is with something else."""
-        return replace(self, closed=True) if self.at + 1 >= len(self.questions) else self
+        """After they are asked whether to stop. With no question left, if they
+        want to go on it is with something else."""
+        return self if self.still_due else replace(self, closed=True)
 
     def settled_by(self, expression: str) -> bool:
         """Whether a computation is the one of the question at hand: it comes
@@ -948,6 +957,32 @@ def _answer_part(said: list[str]) -> list[str]:
     return said
 
 
+# «3 de 7», «3 pedazos de los 7», "3 out of 7": a fraction said as its pieces.
+_PIECE = r"(?: (?:partes?|pedazos?|trozos?|tajadas?|porcion(?:es)?|parts?|pieces?|slices?))?"
+_IN_PIECES = re.compile(
+    rf"(?<![/\d])(\d+){_PIECE} (?:de(?: (?:los|las|cada|un total de))?"
+    rf"|(?:out )?of(?: (?:the|every|a total of))?) (\d+)(?![/\d]){_PIECE}"
+)
+# «Es el 3 y no el 2 ni el 4»: at the end, the numbers that it is not.
+_IT_IS = r"(?: (?:es|son|is|are|el|la|los|las|the|un|una))*"
+_RULED_OUT = re.compile(
+    rf"(?<=\S)(?: [.,;])*(?: (?:y|and))? (?:no|ni|not|nor){_IT_IS} \d\S*"
+    rf"(?:(?: ,)?(?: (?:y|and))? (?:no|ni|o|not|nor|or){_IT_IS} \d\S*)*(?: [.!?])*$"
+)
+
+
+def _answering(words: str, key: list[str], language: str) -> list[str]:
+    """What a turn says of the answer, whose numbers are ``key``: up to its
+    reason, less the numbers it rules out after it, and with the pieces of a
+    fraction as one, when the answer is one."""
+    said = _answer_part(_tokens(words, language))
+    # A number may have a space of its own: 1 1/2.
+    line = _RULED_OUT.sub("", " ".join(token.replace(" ", "_") for token in said))
+    if len(key) == 1 and re.fullmatch(r"\d+/\d+", key[0]):
+        line = _IN_PIECES.sub(r"\1/\2", line)
+    return [token.replace("_", " ") for token in line.split()]
+
+
 def _given(said: list[str]) -> list[str]:
     """What stands after the last word that gives a result («me salió»),
     unless its clause denies it. After a question it takes numbers of its own
@@ -1003,7 +1038,8 @@ def _ends_on(said: list[str], numbers: list[str]) -> list[str]:
         worked or not (_MARKS | _GIVES | _THEN).isdisjoint(between)
     ):
         return []
-    if "?" in tail[first:] or not _ASKS.isdisjoint(tail):
+    doubts = "?" in tail[first:] and _THEN.isdisjoint(between)
+    if doubts or not _ASKS.isdisjoint(tail):
         return []
     # Said twice, it is one answer.
     return [t for at, t in enumerate(tail) if t not in numbers or t not in tail[:at]]
@@ -1018,6 +1054,15 @@ _MEASURES = {
     "gram": "g",
     "litr": "l",
 }
+
+
+# What a chart is read with, to say why an answer is a name of it.
+_MOST = frozenset(
+    "grande mayor alto alta largo larga menor chico chica pequeno pequena bajo baja menos menor "
+    "barra columna fila numero tiene tienen tuvo hay gana gano llega hasta que todos todas demas "
+    "biggest highest tallest longest largest greatest most smallest lowest shortest least fewest "
+    "bar column row number has have there got wins won than all others".split()
+)
 
 
 def _known(words: set[str], may_say: Set[str], asked: Set[str]) -> bool:
@@ -1046,7 +1091,7 @@ def _says(words: str, right: str, question: Question, language: str) -> bool:
     if "-" in right or {"menos", "minus"}.intersection(key):
         # A sign, which the hearing writes in many ways or not at all.
         return False
-    said = _answer_part(_tokens(words, language))
+    said = _answering(words, _numbers(key), language)
     asks_first = not _ASKS.isdisjoint(said)
     asked = _tokens(question.text, language)
     may_say = (_WITH_AN_ANSWER | set(key) | _words(asked)) - _DENIES
@@ -1076,7 +1121,25 @@ def _says(words: str, right: str, question: Question, language: str) -> bool:
     for other in map(_named, others):
         if other == name or (other and _within(other, told) and not _within(other, name)):
             return False
-    return set(told) <= may_say | set(_numbers(asked))
+    may_say |= set(_numbers(asked))
+    if set(told) <= may_say:
+        return True
+    # «Creo que rojo, el 8 es el más grande»: the answer, and why beside it.
+    why = may_say | _MOST | question.numbers
+    parts = [_named(part) for part in _parts(said)]
+    names = [part for part in parts if _within(name, part)]
+    return bool(names) and all(set(part) <= (may_say if part in names else why) for part in parts)
+
+
+def _parts(said: list[str]) -> list[list[str]]:
+    """A turn at its marks: «creo que rojo? el 8…» is two."""
+    parts: list[list[str]] = [[]]
+    for token in said:
+        if token in _MARKS:
+            parts.append([])
+        else:
+            parts[-1].append(token)
+    return parts
 
 
 def _has_the_key(words: str, question: Question, language: str) -> bool:
@@ -1084,7 +1147,7 @@ def _has_the_key(words: str, question: Question, language: str) -> bool:
     said = _tokens(words, language)
     for key in (_tokens(right, language) for right in question.keys):
         if numbers := _numbers(key):
-            if set(numbers) <= set(_numbers(said)):
+            if set(numbers) <= set(_numbers(said + _answering(words, numbers, language))):
                 return True
         elif (name := _named(key)) and _within(name, said):
             return True
@@ -1116,9 +1179,8 @@ def _means_the_key(words: str, question: Question, language: str) -> bool:
     """Whether a number of the words is worth the key's: 2/4 for 1/2."""
     key = _numbers(_tokens(question.right, language))
     worth = _worth(key[0]) if len(key) == 1 else None
-    return worth is not None and any(
-        _worth(number) == worth for number in _numbers(_tokens(words, language))
-    )
+    said = _tokens(words, language) + _answering(words, key, language)
+    return worth is not None and any(_worth(number) == worth for number in _numbers(said))
 
 
 def _another_value(words: str, question: Question, language: str) -> str:
@@ -1126,7 +1188,7 @@ def _another_value(words: str, question: Question, language: str) -> str:
     neither right nor one that the question gives. "" for none."""
     if not _numbers(_tokens(question.right, language)):
         return ""
-    said = _numbers(_answer_part(_tokens(words, language)))
+    said = _numbers(_answering(words, _numbers(_tokens(question.right, language)), language))
     given = _numbers(_tokens(question.text, language))
     if not said or said[-1] in given or _means_the_key(words, question, language):
         return ""

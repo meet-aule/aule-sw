@@ -561,6 +561,15 @@ async def test_the_model_does_not_end_the_session_while_the_mistake_stands():
     assert "Exam question 3 is over." in await reads(tutor)
 
 
+# Regression: #910. A no to whether to stop is none to the one more like it.
+def test_a_no_to_a_fixed_line_leaves_the_one_like_it_to_come():
+    solved = Review((CRATES, CAKE), reached=True)
+
+    assert solved.heard("No.", "", "es").at == 1
+    now = solved.heard("No.", "", "es", to_a_line=True)
+    assert now.at == 0 and now.reached
+
+
 async def test_a_question_with_nothing_written_goes_as_before():
     page = Page()
     tutor, _, _ = reviewing(BOXES, CAKE, board_exchange=page.exchange)

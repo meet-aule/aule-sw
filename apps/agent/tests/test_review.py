@@ -7,7 +7,7 @@ import asyncio
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from livekit.agents import Agent, ModelSettings, ToolResult
+from livekit.agents import Agent, ModelSettings, ToolResult, llm
 from test_backing import Model, conversation, step
 from test_backing import words as voiced
 from test_board import Page, Screen
@@ -93,6 +93,22 @@ BEADS = Question(
 )
 CANS = Question(15, "Hay 7 latas y traen 5 más. ¿Cuántas latas hay?", "12", ("2", "12", "13"))
 RIBBON = Question(16, "Una cinta mide 7 cm y otra 5 cm. ¿Cuántos centímetros miden juntas?", "12")
+# A number to find, a fraction of pieces and a name of a chart.
+FACTOR = Question(17, "5 por 6 es igual a 10 por el número que falta. ¿Cuál es?", "3")
+FACTOR_EN = Question(17, "5 times 6 is 10 times the missing number. What is it?", "3")
+PIE = Question(18, "Un queque tiene 7 partes y se comen 3. ¿Qué fracción es?", "3/7")
+PIE_EN = Question(18, "A cake has 7 parts and 3 are eaten. What fraction is that?", "3/7")
+LEFT = Question(18, "Un queque tiene 7 partes y se comen 3. ¿Cuántas quedan?", "4")
+COLORS = Question(
+    19,
+    "¿Qué color eligieron más niños?",
+    "rojo",
+    show={
+        "kind": "bar_chart",
+        "title": "Colores",
+        "bars": [{"label": "rojo", "value": 8}, {"label": "azul", "value": 5}],
+    },
+)
 
 AT_HAND = (
     "The one at hand is exam question {}: if they speak of another problem, it does not answer "
@@ -166,6 +182,22 @@ SOLVED_NEXT = JUST_SOLVED + NEXT.replace("Go to", "Then, in this same reply, go 
         (RIBBON, "es", "7 más 5, 12 cm"),
         (RIBBON, "es", "7 más 5 son 12, 12 centímetros."),
         (MISSING, "es", "27 más 10 son 37, más 8 son 45, entonces 18."),
+        # What they conclude at the end, and what they say that it is not.
+        (FACTOR, "es", "5 x 6 es 30 jaja. entonces 10 x 2 es 20, 10 x 3 es 30?? entonces es el 3"),
+        (FACTOR, "es", "10 x 3 es 30, entonces es el 3 y no el 2 ni el 4"),
+        (FACTOR, "es", "10 por 2 es 20, no llega. Sería el 3."),
+        (FACTOR, "es", "10 por 3 es 30, ¿entonces es el 3?"),
+        (FACTOR, "es", "Es el 3, no el 2."),
+        (FACTOR_EN, "en", "10 times 3 is 30, so it is 3 and not 2 or 4"),
+        # A fraction said as its pieces.
+        (PIE, "es", "3 de 7?"),
+        (PIE, "es", "Tres de los siete."),
+        (PIE, "es", "3 de cada 7"),
+        (PIE_EN, "en", "3 out of 7?"),
+        # A name, and the number that says why.
+        (COLORS, "es", "creo que rojo? el 8 es el más grande"),
+        (COLORS, "es", "El 8 es el más alto, entonces el rojo."),
+        (COLORS, "es", "Rojo, tiene 8."),
     ],
 )
 def test_the_right_answer_is_read_in_digits_in_words_and_by_its_text(question, language, words):
@@ -206,6 +238,17 @@ def test_the_right_answer_is_read_in_digits_in_words_and_by_its_text(question, l
         (CANS, "es", "cuánto es 7 más 5, 12?"),
         (BOXES, "es", "12 más 12 son 24"),
         (MISSING, "es", "27 más 18 son 45"),
+        (FACTOR, "es", "10 por 3 es 30, entonces no es el 3"),
+        (FACTOR, "es", "10 por 3 es 30"),
+        (FACTOR, "es", "Es el 3 o el 4."),
+        (FACTOR, "es", "Es el 2 y no el 3."),
+        (PIE, "es", "7 de 3"),
+        (PIE, "es", "No es 3 de 7."),
+        # Not of a fraction.
+        (LEFT, "es", "4 de 7"),
+        (COLORS, "es", "El rojo tiene 8."),
+        (COLORS, "es", "Rojo, no, el 8 no es."),
+        (COLORS, "es", "¿Rojo? El azul es el más grande."),
     ],
 )
 def test_what_is_not_plainly_the_right_answer_is_left_to_the_tutor(question, language, words):
@@ -813,15 +856,70 @@ async def test_a_student_who_answers_right_and_asks_to_stop_hears_both():
 
 
 # Code did not read it as the answer, though it has it: the model judges it.
-async def test_an_end_with_the_answer_in_their_words_is_asked_for_twice():
+async def test_an_end_with_the_answer_in_their_words_goes_on_with_the_question():
     tutor, _, _ = reviewing(MISSING)
     tutor.on_goodbye = lambda: None
     await spoken(tutor, Session(), "27 más 18 es 45")
     session = Session()
 
-    assert "exam question 8 is still open" in await end_session(tutor, session)
-    assert await end_session(tutor, session) == ToolResult(STOP_ASKED, reply_required=False)
-    assert [line for line, *_ in session.said] == [REPLIES["stop_for_today"]["es"]]
+    for _ in range(2):
+        assert "exam question 8 is still open" in await end_session(tutor, session)
+    assert session.said == []
+
+
+# Regression: #910. While they answered, they were asked whether they wanted to stop
+# in place of being told that they were right.
+@pytest.mark.parametrize(
+    ("turns", "due"),
+    [
+        (["Estoy cansado de esto."], "exam question 3 is still open"),
+        (["dos docenas"], "exam question 3 is still open"),
+        (["24", "35"], "once that is solved, say so and go to question 5"),
+        (["Otra pregunta."], "Go to exam question 5 now"),
+        (["Otra pregunta.", "un medio"], "exam question 5 is still open"),
+    ],
+)
+async def test_with_questions_left_an_end_nothing_backs_goes_on_with_the_one_due(turns, due):
+    tutor, _, _ = reviewing(BOXES, CAKE)
+    closed = []
+    tutor.on_goodbye = lambda: closed.append("closed")
+    for said in turns:
+        await spoken(tutor, Session(), said)
+    session = Session()
+
+    told = [await end_session(tutor, session) for _ in range(2)]
+
+    # A note, which asks for a reply: they hear one to what they said.
+    assert all(isinstance(note, str) and due in note for note in told)
+    assert closed == [] and session.said == []
+
+
+# A yes with something else beside it closes nothing, and they are asked again.
+async def test_a_yes_that_is_not_plain_is_asked_about_again_with_questions_left():
+    tutor, _, _ = reviewing(BOXES, CAKE)
+    closed = []
+    tutor.on_goodbye = lambda: closed.append("closed")
+    context = llm.ChatContext.empty()
+    context.add_message(role="assistant", content=REPLIES["stop_for_today"]["es"])
+    await tutor.update_chat_ctx(context)
+    await spoken(tutor, Session(), "Sí, pero primero dime una cosa.")
+
+    assert await end_session(tutor, Session()) == ToolResult(STOP_ASKED, reply_required=False)
+    assert closed == []
+
+
+# Regression: #910. After a fixed line no answer is read, and this one is no answer to it.
+@pytest.mark.parametrize(("said", "reached"), [("Son 24.", True), ("Mmm.", False), ("No.", False)])
+async def test_an_answer_after_whether_to_stop_is_one_to_the_question(said, reached):
+    tutor, _, marked = reviewing(BOXES, CAKE)
+    context = llm.ChatContext.empty()
+    context.add_message(role="assistant", content=REPLIES["stop_for_today"]["es"])
+    await tutor.update_chat_ctx(context)
+
+    await spoken(tutor, Session(), said)
+
+    assert (len(marked) == 1) is reached
+    assert (REACHED.format(3) in await reads(tutor)) is reached
 
 
 # Regression: #893. The right answer came inside how they thought of it: code did
@@ -1072,10 +1170,11 @@ async def test_once_they_are_asked_whether_to_stop_the_exam_is_behind(turns, lin
     assert OVER not in told and "exam question" not in told
 
 
-async def test_asked_to_stop_halfway_the_questions_left_are_still_to_do():
-    tutor, _, _ = reviewing(BOXES, CAKE)
+@pytest.mark.parametrize("questions", [(BOXES, CAKE), (BOXES,)])
+async def test_asked_to_stop_halfway_the_questions_left_are_still_to_do(questions):
+    tutor, _, _ = reviewing(*questions)
     tutor.on_goodbye = lambda: None
-    await spoken(tutor, Session(), "Estoy cansado de esto.")
+    await spoken(tutor, Session(), "Ya no quiero más.")
 
     assert await end_session(tutor, Session()) == ToolResult(STOP_ASKED, reply_required=False)
     await spoken(tutor, Session(), "No, sigamos con el examen.")
