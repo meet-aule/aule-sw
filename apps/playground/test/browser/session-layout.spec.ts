@@ -46,6 +46,7 @@ async function box(page: Page, selector: string): Promise<Box> {
 
 const bottom = (one: Box) => one.y + one.height;
 const right = (one: Box) => one.x + one.width;
+const apart = (one: Box, other: Box) => right(one) <= other.x || right(other) <= one.x || bottom(one) <= other.y || bottom(other) <= one.y;
 
 /**
  * The card's (i) as card-info.ts shows it once the card has words about Aule (FIGMA.md D84). The
@@ -436,6 +437,8 @@ test("on a wide screen the clock is the scene's own, straight on the sky by day 
   test.skip(isMobile === true, "on a phone the card is a scene, measured above");
   await openSession(page);
   const card = page.locator("#avatar-card"), clock = page.locator("#clock");
+  // The character's place, whether or not this browser can draw one.
+  await page.evaluate(() => document.getElementById("tutor")!.classList.add("has-mascot"));
   const drawn = () => clock.evaluate((one) => {
     const { fontSize, fontFamily, color, backgroundColor, textShadow } = getComputedStyle(one);
     return { fontSize, pixel: fontFamily.includes("Aule Pixel"), color, backgroundColor, halo: textShadow.match(/rgb\([^)]*\)/)?.[0], icon: getComputedStyle(one, "::before").display !== "none" };
@@ -458,6 +461,14 @@ test("on a wide screen the clock is the scene's own, straight on the sky by day 
       const before = words_.length ? await box(page, "#card-info") : said;
       expect(right(before) + 3, name).toBeLessThanOrEqual(time.x);
       expect(Math.abs(said.y + said.height / 2 - (time.y + time.height / 2)), name).toBeLessThan(1.5);
+      // The scenery's pause (D90) is under the clock and its outline, and on nothing else of the card's.
+      const pause = await box(page, "#tutor [data-scenery-control] button");
+      expect([pause.width, pause.height], name).toEqual([44, 44]);
+      expect(pause.y, name).toBeGreaterThanOrEqual(bottom(time) + 3);
+      expect(right(pause), name).toBeLessThanOrEqual(right(whole));
+      for (const part of ["#session-title", ".tutor-walk > .mascot", "#tutor-state", ...(words_.length ? ["#card-info"] : [])]) {
+        expect(apart(pause, await box(page, part)), `${name}: the pause and ${part}`).toBe(true);
+      }
       expect(await drawn(), name).toEqual({ ...sky, color: "rgb(23, 58, 68)", halo: "rgb(255, 255, 255)" });
       await capture(card, info, `clock-${width}-${words_.length ? "first-run" : "day"}`);
     }
