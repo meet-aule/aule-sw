@@ -1046,7 +1046,11 @@ _ONLY_GOES_ON = re.compile(
     r"(?:on|to|at|from)\s+the\s+right)\b",
     re.IGNORECASE,
 )
-_ALMOST = re.compile(r"\b(?:casi|almost|so\s+close)\b", re.IGNORECASE)
+_ALMOST = re.compile(
+    r"^\W*no\s*,|\b(?:casi|almost|so\s+close|(?:no|not)\s+(?:(?:es|est[aá]|son|fue|del|todo|tan)\s+)*"
+    r"(?:exact|correct|perfect|right|really|bien)\w*)\b",
+    re.IGNORECASE,
+)
 _BEGINS_TO_ASK = re.compile(
     r"(?:^|[,;:])\s*(?:(?:and|so|now|but|then)\s+)*(?:what|how|which|where|who|why|can|could|do|"
     r"does|did|is|are|shall|would|will)\b",
@@ -1081,6 +1085,11 @@ def takes(reply: str, said: str, language: str) -> bool:
 def refuses(reply: str) -> bool:
     """Whether ``reply`` says that the answer is not right, or almost is."""
     return any(pattern.search(reply) for pattern in (_DENIES, _ALMOST))
+
+
+def tells(sentence: str, said: str, language: str) -> bool:
+    """Whether a sentence says if what the learner ``said`` is right or not."""
+    return takes(sentence, said, language) or refuses(sentence)
 
 
 def answered(said: str, expression: str) -> Checked:

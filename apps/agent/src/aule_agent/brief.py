@@ -13,7 +13,9 @@ right before it (the exercise it asks about, the step it names, the reason
 it follows from). More of what leads to it is said while it fits, and then
 the reply's first sentence, which answers what the student said; it is always said
 when they had something to be answered (``opening``: what they told of their
-day, or an answer that was right). The rest is
+day). And the sentence that says whether they were right (``tells``) is said
+wherever it stands and whatever else goes: a child who was right heard only
+the next task. The rest is
 not said, and is not kept in the conversation either: the model reads what
 the student heard, and says the rest in a later turn if it still matters. By
 rule, like the goodbyes (``closing``): what is left out must not depend on
@@ -22,6 +24,7 @@ longer.
 """
 
 import re
+from collections.abc import Callable
 
 from .asking import asks
 from .closing import SENTENCE, closes
@@ -46,7 +49,9 @@ def _words(text: str) -> int:
 FEW_WORDS = 3
 
 
-def short(reply: str, *, opening: bool = False) -> str:
+def short(
+    reply: str, *, opening: bool = False, tells: Callable[[str], bool] = lambda sentence: False
+) -> str:
     """What is said of a reply the model wrote: itself, when it has at most
     two sentences or at most twenty-five words. Of a longer one, its last
     sentence that asks the student for something (``asking.asks``) and the
@@ -54,7 +59,8 @@ def short(reply: str, *, opening: bool = False) -> str:
     words, and then its first sentence if it fits too; or its first two
     sentences when none asks. With ``opening``, how the reply begins is said
     whether it fits or not: its first sentence, and the second after one of
-    very few words.
+    very few words. So is the first sentence that ``tells`` them whether they
+    were right, unless it comes after the request.
 
     Said whole too: a reply that closes the session (``closing.closes``),
     which is the tutor's goodbye where one is allowed, and one with a point
@@ -67,7 +73,8 @@ def short(reply: str, *, opening: bool = False) -> str:
         return reply
     last = next((at for at in reversed(range(len(sentences))) if asks(sentences[at])), None)
     if last is None:
-        return "".join(sentences[:MAX_SENTENCES]).strip()
+        said = {*range(MAX_SENTENCES), *_verdict(sentences, tells)}
+        return "".join(sentences[at] for at in sorted(said)).strip()
     first, words = last, _words(sentences[last])
     while first > 0 and (
         last - first + 1 < MAX_SENTENCES or words + _words(sentences[first - 1]) <= MAX_WORDS
@@ -79,4 +86,14 @@ def short(reply: str, *, opening: bool = False) -> str:
         begins = 2 if _words(sentences[0]) <= FEW_WORDS else 1
     elif words + _words(sentences[0]) <= MAX_WORDS:
         begins = 1
-    return "".join(sentences[: min(begins, first)] + sentences[first : last + 1]).strip()
+    said = {
+        *range(min(begins, first)),
+        *_verdict(sentences[:first], tells),
+        *range(first, last + 1),
+    }
+    return "".join(sentences[at] for at in sorted(said)).strip()
+
+
+def _verdict(sentences: list[str], tells: Callable[[str], bool]) -> list[int]:
+    """Where the first sentence that says whether they were right stands."""
+    return [at for at, sentence in enumerate(sentences) if tells(sentence)][:1]

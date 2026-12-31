@@ -184,7 +184,8 @@ An answer that code found right has to be told right. Outside a session over
 the exam, which has its own rule, a reply that does not say so
 (`claims.takes`) is asked again once, with one note before the language rule
 (`tutor.SAY_IT_IS_RIGHT`); if the second does not either, a fixed line says it.
-A long reply said short keeps how it begins in these turns. No sentence of the
+A long reply said short (`brief`) keeps the sentence that says whether they were
+right, wherever it stands and whoever judged the answer. No sentence of the
 policy was added.
 
 An answer the student gives on the board (`board_answers`), sent with

@@ -5031,17 +5031,15 @@ class Tutor(Agent):
     def _short(self, said: str) -> str:
         """What is said of the model's own words when they are a long reply
         (``brief``): its last request and what leads to it, and always how it
-        begins when that answers what they told of their day, when code found
-        their answer or their sums right, or in a session over their exam: it
-        says there whether they were right. Never given a fixed line, a line
-        of the engine's or what a tool says."""
+        begins when that answers what they told of their day, or in a session
+        over their exam, where it says whether they were right. In any other,
+        the sentence that says so is kept (``claims.tells``). Never given a
+        fixed line, a line of the engine's or what a tool says."""
         turn = self._turn_answered()
         short = brief.short(
             said,
-            opening=turn.tells_their_day
-            or turn.review is not None
-            or turn.to_tell is not None
-            or turn.verified.right,
+            opening=turn.tells_their_day or turn.review is not None,
+            tells=lambda one: claims.tells(one, turn.to_tell or "", self._language),
         )
         turn.wrote = said
         if short != said:
