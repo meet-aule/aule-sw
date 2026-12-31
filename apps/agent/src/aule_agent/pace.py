@@ -47,11 +47,12 @@ _LAST_LINES = ("goodbye", "farewell", "idle_goodbye")
 # What says the student is tired or sleepy, in their words without accents:
 # "estoy cansada", "ya me cansé", "tengo sueño", "I'm so tired". A dream ("tuve
 # un sueño") is not sleepiness, and boredom is not tiredness: a break that
-# wakes them up suits it.
+# wakes them up suits it. One whose head hurts is not asked to jump either.
 _TIRED = re.compile(
     r"\b(cans[aeio]\w*|descans\w*|agotad[oa]s?|no puedo mas|"
     r"(tengo|da|dio|de|con|que|mucho|muchisimo) sueno|(quiero|ganas de) dormir|"
-    r"tired|sleepy|exhausted|worn out|(want|wanna) (to )?sleep)\b"
+    r"me (duele|esta doliendo)|dolor de|"
+    r"tired|sleepy|exhausted|worn out|(want|wanna) (to )?sleep|headache|hurts)\b"
 )
 
 
@@ -117,7 +118,7 @@ def warning(max_minutes: int) -> tuple[int, str] | None:
 
 
 def says_tired(text: str) -> bool:
-    """Whether the student says they are tired or sleepy. Their words are read
+    """Whether the student says they are tired, sleepy or in pain. Their words are read
     for this alone and kept nowhere; a wrong yes only makes the next break a
     calm one."""
     unaccented = unicodedata.normalize("NFKD", text.lower())
