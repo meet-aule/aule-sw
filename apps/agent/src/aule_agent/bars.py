@@ -11,8 +11,10 @@ más que», «quita 2», «casi 7»), and one that counts what the chart does no
 («el Salón A tiene 25 alumnos»).
 
 A false alarm costs the student seconds, so a doubt is no reading: a name that
-may be several bars is wrong only with a number none of them has, nor two of
-them together, nor all.
+may be several bars is wrong only with a number none of them has, nor all of
+them together. What follows the number tells them apart («llega a 7 el lunes»),
+and «en total», «juntos» or «del lunes al martes» open it to what some of them
+add up to.
 
 What the student reads is held to the bars too (``heard``): the number they
 give to a bar they name, or alone when the tutor just asked for one bar's.
@@ -127,6 +129,7 @@ _CALENDAR = _set(
 # Between two names of one bar («la barra naranja del Salón A»), and of two.
 _OF = _set("de del la el las los en of for in the color colour s")
 _AND = _set("y e and o or , &")
+_ON = _OF | _set("on at during durante")
 _WHICH_IS = _set(", que es that which is")
 # Between a name and its number: these as many times as they come, and one verb
 # of what the chart counts («leyó», "sold", or one of its title's own words).
@@ -139,6 +142,8 @@ _SMALL = _HEIGHT | _set(
     "tambien also ya numero number vale valen marca marcan muestra muestran tiene tienen tuvo "
     "tuvieron hay es son fue fueron esta estan shows show has have had is are was"
 )
+# Between a bar's number and the next one: «4 el lunes y 6 el martes».
+_THEN = _AND | _SMALL | _set("juntos juntas together")
 _COUNTS = _set(
     "lee leen leyo leyeron read reads vende venden vendio vendieron sold sells sell voto votaron "
     "votan voted vote eligio eligieron eligen chose choose chosen prefieren prefirieron prefer "
@@ -149,6 +154,8 @@ _COUNTS = _set(
 )
 # After a number that is no reading: compared, worked with, or a count of the
 # drawing's own parts.
+# «Se comieron 3 uvas» tells a story, and of fewer than the chart counts.
+_EATS = _set("comio comieron ate")
 _SIGNS_AFTER = _set(
     "mas menos more less fewer veces times por entre between o or a to + - − – × x * / ÷ % °"
 )
@@ -163,9 +170,9 @@ _NOT_THAT = _SIGNS_AFTER | _set(
 _OVER = _set("mas menos more less fewer extra ventaja diferencia ahead behind")
 # After one that is, when they count nothing.
 _GOES_ON = _set(
-    "y e en de del pero porque asi entonces como que cuando mientras para con and in of but so "
-    "then because while when for with on at that which aqui alli here there exactamente exactly "
-    "justo tambien too also ya si no segun verdad right ok esta es is libre"
+    "y e en el durante de del pero porque asi entonces como que cuando mientras para con and in "
+    "of but so then because while when for with on at that which aqui alli here there exactamente "
+    "exactly justo tambien too also ya si no segun verdad right ok esta es is libre"
 )
 # A chart of what each one likes best counts these, and its title does not say so.
 _VOTES = _set("voto votos vote votes")
@@ -178,9 +185,14 @@ _EQUALS = _set("son es is are = da")
 _SIGNS = _set("mas menos plus minus and por times + - − – × x * ÷ /")
 _JOINS = _set("de del en para of in for from")
 _TOGETHER = re.compile(
-    r"\b(?:total|junt[oa]s|suman?|sumar|sumamos|diferencia|ambos|ambas|together|altogether|sum"
-    r"|difference|both|in all)\b"
+    r"\b(?:total|junt(?:[oa]s|amos|ar|ando)|sum(?:an?|as|ar|amos|ando)|diferencia|ambos|ambas|together|altogether|sum"
+    r"|difference|both|in all|primer[oa]s|ultim[oa]s|(?:first|last) \d+"
+    r"|\d+ (?:dias|days|semanas|weeks|meses|months|anos|years))\b"
 )
+# From one label to another, or up to one: «del lunes al martes».
+_TO = _set("a al hasta to through thru until till")
+_UP_TO = _set("hasta through thru until till")
+_WHY = _set("porque asi entonces que because so that then")
 
 # A yes, which goes on from what was just read.
 _YES = _set("si exacto exactamente correcto claro bien perfecto yes right correct exactly")
@@ -536,9 +548,12 @@ def _read(chart: _Chart, written: list[str]) -> Iterator[Reading]:
     words = [re.sub(r"['’]s$", "", plain(word)) for word in written]
     names = chart.find(words, written)
     inside = {at for name in names for at in range(name.start, name.end)}
-    for at, word in enumerate(words):
-        if not word[0].isdigit() or at in inside:
-            continue
+    numbers = [at for at, word in enumerate(words) if word[0].isdigit() and at not in inside]
+    span = _spans(words, names)
+    # The bars the number before this one was given to, before what follows it
+    # told them apart, and where that ends: «leyó 4 el lunes y 6 el martes».
+    last: tuple[frozenset[int], int] | None = None
+    for n, at in enumerate(numbers):
         before = next((name for name in reversed(names) if name.end <= at), None)
         after = next((name for name in names if name.start > at), None)
         found = []
@@ -550,28 +565,85 @@ def _read(chart: _Chart, written: list[str]) -> Iterator[Reading]:
                 found.append(after)
         if not found and _agreed(words, at) and not _unsaid(raw, words, at, at, at):
             found.append(_Name(at, at, frozenset(range(len(chart.bars))), True, frozenset(), False))
-        if len(found) == 2 and found[0].kinds.isdisjoint(found[1].kinds):
+        narrows = after is not None and _narrows(chart, words, at, after)
+        if not found and narrows and last and _THEN.issuperset(words[last[1] : at]):
+            if _counts_it(chart, words, at, False) and not _unsaid(raw, words, at, at, at):
+                found.append(_Name(at, at, last[0], False, frozenset({"series"}), False))
+        if not found:
+            last = None
+            continue
+        named, end = found[0].bars, at + 1
+        if after is not None and (narrows or len(found) == 2):
             # «La naranja llega a 12 en mayo»: the orange one of May.
-            both = found[0].bars & found[1].bars
-            if both:
-                found = [_Name(at, at, both, True, frozenset(), False)]
-        if found:
-            together = _TOGETHER.search(" ".join(words)) is not None
-            right = any(_so(chart, name.bars, word, together=together) for name in found)
-            bars = tuple(chart.bars[one] for one in sorted(found[0].bars))
-            yield Reading(bars, word, right)
+            both = named & after.bars
+            if both and found[0].kinds.isdisjoint(after.kinds):
+                named, end, found = both, after.end, found[:1]
+        last = found[0].bars, end
+        if span:
+            # «Del lunes al martes»: some of the bars of that series.
+            series = {chart.bars[one].series for one in named}
+            named = frozenset(one for one, bar in enumerate(chart.bars) if bar.series in series)
+        near = words[
+            numbers[n - 1] + 1 if n else 0 : numbers[n + 1] if n + 1 < len(numbers) else None
+        ]
+        together = span or any(
+            _TOGETHER.search(" ".join(part)) is not None
+            for part in ((words, near) if len(named) > 1 else (near,))
+        )
+        right = any(
+            _so(chart, bars, words[at], together=together)
+            for bars in (named, *(name.bars for name in found[1:]))
+        )
+        yield Reading(tuple(chart.bars[one] for one in sorted(named)), words[at], right)
+
+
+def _spans(words: list[str], names: list[_Name]) -> bool:
+    """Whether the sentence goes over several labels: «del lunes al martes»,
+    «hasta el martes»."""
+    labels = [name for name in names if "label" in name.kinds]
+    return any(
+        not _UP_TO.isdisjoint(words[max(0, name.start - 2) : name.start])
+        or any(
+            words[name.end : name.end + 1] and words[name.end] in _TO
+            for other in labels
+            if 0 < other.start - name.end < 4
+        )
+        for name in labels
+    )
+
+
+def _narrows(chart: _Chart, words: list[str], at: int, after: _Name) -> bool:
+    """Whether the name after a number says which bar it is of, with nothing
+    between but what is counted: «llega a 7 el lunes», «7 libros en mayo»."""
+    gap = words[at + 1 : after.start]
+    if gap and (_one(gap[0]) in chart.title or gap[0] in _VOTES):
+        gap = gap[1:]
+    return _ON.issuperset(gap)
 
 
 def _so(chart: _Chart, named: frozenset[int], number: str, *, together: bool) -> bool:
-    """Whether a bar a name may be has that number, or several of them give it."""
+    """Whether a bar a name may be has that number, or all of them add up to
+    it; ``together``, also what the chart gives by adding some of them, or by
+    comparing two bars or two totals."""
     values = [chart.bars[at].value for at in named]
-    allowed = set(values)
+    allowed = {*values, sum(values, Fraction(0))}
     if together:
-        # «Juntos», «en total», «la diferencia»: whatever the chart gives.
-        values = [bar.value for bar in chart.bars]
-        allowed |= {abs(one - other) for one, other in combinations(values, 2)}
-    if together or len(values) > 1:
-        allowed |= {one + other for one, other in combinations(values, 2)} | {sum(values)}
+        some = {Fraction(0)}
+        for value in values:
+            some |= {one + value for one in some}
+        allowed |= some - {Fraction(0)}
+        groups = [
+            [
+                [bar.value for bar in chart.bars if getattr(bar, kind) == name]
+                for name in dict.fromkeys(getattr(bar, kind) for bar in chart.bars)
+            ]
+            for kind in ("label", "series")
+        ]
+        for alike in groups:
+            pairs = [pair for group in alike for pair in combinations(group, 2)]
+            totals = [sum(group, Fraction(0)) for group in alike]
+            allowed |= {one + other for one, other in pairs} | {*totals, sum(totals, Fraction(0))}
+            allowed |= {abs(one - other) for one, other in (*pairs, *combinations(totals, 2))}
     # A sentence is cut at the point of its number: «llega a 2.» of 2.5 or 2.000.
     allowed |= {Fraction(value // 1) for value in allowed} | {
         Fraction(value // 1000) for value in allowed if value >= 1000
@@ -590,7 +662,7 @@ def _counts_it(chart: _Chart, words: list[str], at: int, drawn: bool) -> bool:
     for word in words[at + 1 : at + 6]:
         if word in _OVER:
             return False
-        if word in _BREAKS or word in _AND or word in ("que", "that"):
+        if word in _BREAKS or word in _AND or word in _WHY:
             break
     if after in ("y", "and") and words[at + 2 : at + 3] in (["medio"], ["media"], ["1"]):
         return False
@@ -609,7 +681,7 @@ def _counts_it(chart: _Chart, words: list[str], at: int, drawn: bool) -> bool:
 def _of_something_else(chart: _Chart, word: str) -> bool:
     known = _GOES_ON | _SIGNS_AFTER | _AND | _VOTES | _COUNTS | _SMALL | _JOINS
     return (
-        bool(chart.title)
+        (bool(chart.title) or word in _NOT_THAT)
         and word[0].isalpha()
         and word not in known
         and _one(word) not in chart.title
@@ -620,9 +692,11 @@ def _of_something_else(chart: _Chart, word: str) -> bool:
 def _counts(chart: _Chart, word: str) -> bool:
     """Whether a verb is of what the chart counts: «leyó», or «compró» under
     «Panes comprados»."""
-    return word in _COUNTS or (
-        len(word) > 3 and any(word[:4] == of_it[:4] for of_it in chart.title if len(of_it) > 3)
-    )
+    return word in _COUNTS or _titled(chart, word)
+
+
+def _titled(chart: _Chart, verb: str) -> bool:
+    return len(verb) > 3 and any(verb[:4] == word[:4] for word in chart.title if len(word) > 3)
 
 
 def _leads_to(chart: _Chart, words: list[str], name: _Name, at: int) -> str:
@@ -649,6 +723,19 @@ def _leads_to(chart: _Chart, words: list[str], name: _Name, at: int) -> str:
         return ""
     if not _counts_it(chart, words, at, name.drawn or not _HEIGHT.isdisjoint(gap)):
         return ""
+    # «Ana tiene 8 canicas», over a chart that does not say what it counts, may
+    # be a problem about somebody else.
+    noun = "".join(words[at + 1 : at + 2])
+    theirs = {_one(part) for of_it in chart.names for part in of_it}
+    if (
+        not chart.title
+        and name.kinds == {"label"}
+        and name.end - name.start == 1
+        and noun.isalpha()
+        and noun not in _GOES_ON | _VOTES
+        and _one(noun) not in theirs
+    ):
+        return ""
     # «El Salón A leyó el 7 de abril» is a date.
     if words[at - 1] == "el" and words[at + 1 : at + 2] == ["de"]:
         return ""
@@ -662,6 +749,14 @@ def _belongs_to(chart: _Chart, words: list[str], at: int, name: _Name) -> str:
     if not gap and name.kinds == {"label", "series"}:
         # «12 niñas en abril».
         return "" if not _BEFORE_A_COUNT.isdisjoint(before) else "some"
+    if not gap and name.kinds == {"label"}:
+        # «Se vendieron 14 uvas», and not «tienes 3 uvas».
+        verb, ends = "".join(before), words[name.end : name.end + 1]
+        told = _titled(chart, verb) or (
+            words[max(0, at - 2) : at - 1] == ["se"] and verb in _COUNTS - _EATS
+        )
+        whole = not ends or ends[0] in _BREAKS | _AND
+        return "some" if told and whole and _counts_it(chart, words, at, True) else ""
     if not _BEFORE_A_COUNT.isdisjoint(before) or words[max(0, at - 2) : at] in (
         ["a", "las"],
         ["mas", "de"],

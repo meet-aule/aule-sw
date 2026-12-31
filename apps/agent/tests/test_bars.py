@@ -70,10 +70,50 @@ PETS = {
     "bars": [{"label": "3.er grado", "values": [5, 3]}, {"label": "4.º grado", "values": [6, 8]}],
 }
 
+WEEK = {
+    "kind": "bar_chart",
+    "title": "Libros leídos",
+    "series": ["Salón A", "Salón B"],
+    "bars": [
+        {"label": "Lunes", "values": [4, 2]},
+        {"label": "Martes", "values": [6, 5]},
+        {"label": "Miércoles", "values": [3, 8]},
+    ],
+}
+WEEKDAYS = {
+    "kind": "bar_chart",
+    "title": "Books read",
+    "series": ["Class A", "Class B"],
+    "bars": [
+        {"label": "Monday", "values": [4, 2]},
+        {"label": "Tuesday", "values": [6, 5]},
+        {"label": "Wednesday", "values": [3, 8]},
+    ],
+}
+SOLD = {
+    "kind": "bar_chart",
+    "title": "Frutas",
+    "bars": [
+        {"label": "Uvas", "value": 15},
+        {"label": "Peras", "value": 9},
+        {"label": "Kiwis", "value": 4},
+    ],
+}
+SOLD_EN = {
+    "kind": "bar_chart",
+    "title": "Fruit sold",
+    "bars": [{"label": "Grapes", "value": 15}, {"label": "Pears", "value": 9}],
+}
+UNTITLED = {
+    "kind": "bar_chart",
+    "bars": [{"label": "Ana", "value": 3}, {"label": "Luis", "value": 5}],
+}
+IN_ENGLISH = (CLASSES, WEEKDAYS, SOLD_EN)
+
 
 def wrong(said, drawn, language=None):
     """The numbers the reply gives to bars that do not have them."""
-    language = language or ("en" if drawn is CLASSES else "es")
+    language = language or ("en" if drawn in IN_ENGLISH else "es")
     return [
         reading.said
         for sentence in SENTENCE.findall(said)
@@ -329,6 +369,92 @@ def test_a_true_reading_and_a_number_that_is_no_reading_are_left_alone(drawn, sa
     assert wrong(said, drawn) == []
 
 
+# Regression: with three days on the chart, «7 el lunes» passed as Monday's 4 and
+# Wednesday's 3, and the three days of room B, 15 in all, were called wrong.
+@pytest.mark.parametrize(
+    ("drawn", "said"),
+    [
+        (WEEK, "Sí, la barra naranja del Salón A llega a 7 el lunes, así que es la más alta."),
+        (WEEK, "La gráfica muestra el Salón A con 7 libros el lunes."),
+        (WEEK, "El Salón A leyó 7."),
+        (WEEK, "El Salón A leyó 6 libros el lunes."),
+        (WEEK, "La azul llega a 5 el lunes."),
+        (WEEK, "El Salón B leyó 14 en total."),
+        (WEEK, "El Salón A leyó 7 libros el lunes y 6 el martes."),
+        (WEEK, "El lunes el Salón A leyó 7."),
+        (WEEKDAYS, "Class A read 7 on Monday, so it is the tallest."),
+        (WEEKDAYS, "The orange bar goes up to 7 on Monday."),
+        (WEEKDAYS, "Class B read 14 in total."),
+        (WEEKDAYS, "Class A has 6 books on Monday."),
+        (SOLD, "Se vendieron 14 uvas."),
+        (SOLD, "Sí, se vendieron 14 uvas y 9 peras."),
+        (SOLD_EN, "They sold 14 grapes."),
+        (WEEK, "El Salón A leyó 4 el lunes y 7 el martes."),
+        (WEEKDAYS, "Class A read 4 on Monday and 7 on Tuesday."),
+        (WEEK, "El Salón A leyó 7 el lunes y 13 en total."),
+        (WEEK, "El Salón A leyó 8 en total."),
+        (WEEK, "Los 7 libros del Salón A el lunes."),
+        (UNTITLED, "Ana tiene 8."),
+        (UNTITLED, "La barra de Ana llega a 8."),
+    ],
+)
+def test_what_follows_the_number_says_which_bar_it_is_of(drawn, said):
+    assert wrong(said, drawn)
+
+
+@pytest.mark.parametrize(
+    ("drawn", "said"),
+    [
+        (UNTITLED, "Ana tiene 8 canicas y regala 3."),
+        (UNTITLED, "Ana tarda 26 horas y Luis 20."),
+        (UNTITLED, "Ana tiene 3 y Luis 5."),
+        (WEEK, "El Salón A leyó 4 el lunes."),
+        (WEEK, "El Salón B leyó 15 en total."),
+        (WEEK, "El Salón A leyó 13 en total."),
+        (WEEK, "El Salón A leyó 13 del lunes al miércoles."),
+        (WEEK, "Del lunes al martes el Salón A leyó 10."),
+        (WEEK, "El Salón A leyó 10 entre el lunes y el martes."),
+        (WEEK, "El Salón A leyó 10 el lunes y el martes."),
+        (WEEK, "El lunes y el martes, el Salón A leyó 10."),
+        (WEEK, "El Salón A leyó 10 en los dos primeros días."),
+        (WEEK, "En total el Salón B leyó 2 más que el Salón A."),
+        (WEEK, "La diferencia entre los totales del Salón B y el Salón A es 2."),
+        (WEEK, "El Salón A leyó 4 libros el lunes y 6 el martes."),
+        (WEEK, "El Salón A llega a 6 el martes, 2 más que el lunes."),
+        (WEEK, "El Salón A leyó 4 el lunes, 6 el martes y 3 el miércoles: 13 en total."),
+        (WEEK, "El lunes leyeron 6 entre los dos salones."),
+        (WEEK, "El martes leyeron 11 en total."),
+        (WEEK, "Los dos salones leyeron 28 libros en total."),
+        (WEEK, "Si sumas los 3 días, el Salón B leyó 15."),
+        (WEEK, "El Salón B leyó 7 libros el lunes y el martes juntos."),
+        (WEEK, "El Salón A leyó 9 si juntamos martes y miércoles."),
+        (WEEKDAYS, "Class B read 15 in total."),
+        (WEEKDAYS, "Class A read 13 from Monday to Wednesday."),
+        (WEEKDAYS, "Class A read 10 on Monday and Tuesday."),
+        (WEEKDAYS, "Class A read 4 on Monday and 6 on Tuesday."),
+        (WEEKDAYS, "Over the 3 days Class B read 15."),
+        (WEEKDAYS, "Class A read 10 in the first 2 days."),
+        (WEEKDAYS, "Class A read 10 through Tuesday."),
+        (WEEK, "Hasta el martes, el Salón A leyó 10."),
+        (WEEK, "El Salón A leyó 10 hasta el martes."),
+        (SOLD, "Se vendieron 15 uvas."),
+        (SOLD, "Se vendieron 6 uvas más que peras."),
+        (SOLD, "Tienes 3 uvas y te comes 2."),
+        (SOLD, "Se comieron 3 uvas, ¿cuántas quedan?"),
+        (SOLD, "¿Se vendieron 14 uvas?"),
+        (SOLD, "No se vendieron 14 uvas."),
+        (SOLD, "Si se vendieran 14 uvas, serían menos."),
+        (SOLD, "Ana comió 3 uvas."),
+        (SOLD_EN, "They sold 15 grapes."),
+        (SOLD_EN, "They sold 6 more grapes than pears."),
+        (SOLD_EN, "I have 3 grapes."),
+        (SOLD, "Dibuja 14 uvas."),
+    ],
+)
+def test_what_several_bars_add_up_to_is_said_of_them(drawn, said):
+    assert wrong(said, drawn) == []
+
+
 def test_a_name_that_may_be_two_bars_is_wrong_only_with_a_number_neither_has():
     def read(said):
         return [(len(reading.bars), reading.right) for reading in bars.readings(said, MONTHS, "es")]
@@ -389,7 +515,7 @@ def test_what_is_supposed_first_is_about_other_bars(before, language, supposed):
 
 
 def verdicts(drawn, asked, words, earlier=""):
-    language = "en" if drawn is CLASSES else "es"
+    language = "en" if drawn in IN_ENGLISH else "es"
     read = bars.heard(words, asked, drawn, language, earlier=earlier)
     return [(reading.said, reading.right) for reading in read]
 
