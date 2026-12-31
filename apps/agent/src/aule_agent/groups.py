@@ -2,9 +2,10 @@
 
 Asked for «un gráfico de barras dobles de lunes a viernes», the tutor once drew
 a single pair, «Día 1», and stayed with it. What the model reads after a chart
-goes up speaks of the next one (``depiction.one_pair``), and there was none. So
-a chart is held to the request before it goes up, once a turn, as any drawing
-asked for is (``Tutor._not_asked``).
+goes up speaks of the next one (``depiction.one_pair``), and there was none. Or
+it draws the first few and leaves out the rest. So a chart is held to the
+request before it goes up, once a turn, as any drawing asked for is
+(``Tutor._not_asked``).
 
 Days and months are a closed list in a known order, so code can tell the ones a
 range or a list names («de enero a abril», «lunes, martes y jueves»). Only a
@@ -146,36 +147,86 @@ def _named(text: str) -> tuple[tuple[str, ...], ...]:
 
 
 def refusal(asked_for: Sequence[Sequence[str]], drawn: Mapping[str, object], language: str) -> str:
-    """The tool's answer to a chart with a single name under it when several
-    were asked for. "" to draw it: one with more of them, or that tells two of
-    them apart as its groups or in that name («Lunes a viernes»)."""
+    """The tool's answer to a chart short of what was asked for: with a single
+    name under it when several were, or with some of the days and not the rest
+    (``_left_out``). "" to draw it: one with all of them, or that tells two of
+    them apart as its groups or in its one name («Lunes a viernes»)."""
     labels = _labels(drawn)
-    if len(labels) != 1:
-        return ""
     series = drawn.get("series")
     groups = series if isinstance(series, list) else []
+    # What the contract lets a chart have (contracts/visuals).
+    most = 5 if groups else 8
+    if len(labels) > 1:
+        run, left_out = _left_out(asked_for, labels, most)
+        lacks = f"leaves out {_listed(left_out, language)}"
+    else:
+        run = _alone(asked_for, labels, groups)
+        lacks = "has a single name under it"
+    if not run:
+        return ""
+    at_most = f", {most} at most" if len(run) > most else ""
+    return (
+        f"Not drawn: the student's turn names {_listed(run, language)}, and this "
+        f"chart {lacks}. If they asked for a chart of those, draw it with one "
+        f"for each{at_most}; otherwise send it again as it is."
+    )
+
+
+def _alone(
+    asked_for: Sequence[Sequence[str]], labels: Sequence[object], groups: Sequence[object]
+) -> Sequence[str]:
+    """What was asked for that the one name under a chart does not cover; none
+    when it does, or there is no chart."""
+    if not labels:
+        return ()
     # «Lun» under a bar is Monday too. A group has the whole name: the «Sun team» is no Sunday.
     under = [word for word in _words(labels) if len(word) > 2]
     as_groups = {_NAMES.get(word) for word in _words(groups)}
 
     def shows(name: str) -> bool:
-        return name in as_groups or any(
-            word.startswith(start) for word, one in _NAMES.items() if one == name for start in under
-        )
+        return name in as_groups or any(_begins(name, start) for start in under)
 
-    short = next((run for run in asked_for if sum(map(shows, run)) < 2), None)
-    if short is None:
-        return ""
-    # In the student's language, as they go under the bars.
-    *first, last = (_IN_SPANISH[name] if language == "es" else name for name in short)
-    # What the contract lets a chart have (contracts/visuals).
-    most = 5 if groups else 8
-    at_most = f", {most} at most" if len(short) > most else ""
-    return (
-        f"Not drawn: the student's turn names {', '.join(first)} and {last}, and this "
-        f"chart has a single name under it. If they asked for a chart of those, draw it with one "
-        f"for each{at_most}; otherwise send it again as it is."
+    return next((run for run in asked_for if sum(map(shows, run)) < 2), ())
+
+
+def _left_out(
+    asked_for: Sequence[Sequence[str]], labels: Sequence[object], most: int
+) -> tuple[Sequence[str], Sequence[str]]:
+    """The range or list a chart of several names has only a part of, and what
+    it leaves out: «de lunes a viernes» drawn from Monday to Wednesday. None in
+    doubt: a chart with none of them is of something else, one with as many
+    names tells them its own way, and so does a name for two of them («Lunes a
+    miércoles»). Nor when a chart cannot hold them all, or when the turn names
+    some of them again, as it may be to leave them out («sin el martes y el
+    jueves») or for another chart."""
+    for run in asked_for:
+        again = {name for other in asked_for if other != run for name in other}
+        if not len(labels) < len(run) <= most or again.intersection(run):
+            continue
+        shown = [[name for name in run if _is_under(name, label)] for label in labels]
+        there = {name for names in shown for name in names}
+        if there and all(len(names) < 2 for names in shown):
+            return run, [name for name in run if name not in there]
+    return (), ()
+
+
+def _is_under(name: str, label: object) -> bool:
+    """Whether a label names the day or month: whole among other words, or cut
+    short when it is all the label says («Mar» may be Tuesday, «Equipo Mar» not)."""
+    words = _words([label])
+    return name in map(_NAMES.get, words) or (
+        len(words) == 1 and len(words[0]) > 2 and _begins(name, words[0])
     )
+
+
+def _begins(name: str, start: str) -> bool:
+    return any(word.startswith(start) for word, one in _NAMES.items() if one == name)
+
+
+def _listed(names: Sequence[str], language: str) -> str:
+    """The names in the student's language, as they go under the bars."""
+    told = [_IN_SPANISH[name] if language == "es" else name for name in names]
+    return " and ".join(filter(None, (", ".join(told[:-1]), *told[-1:])))
 
 
 def _labels(drawn: Mapping[str, object]) -> list[object]:

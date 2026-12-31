@@ -387,7 +387,7 @@ class _Turn:
     # of the exam already behind (``Review.put_again``) is refused by that same once.
     wanted: depiction.Wanted | None = None
     wanted_refused: bool = False
-    # The days or months its words ask a chart for (``groups``). A chart with only one
+    # The days or months its words ask a chart for (``groups``). A chart short
     # of them is refused in the same way, and by the same once.
     groups: tuple[tuple[str, ...], ...] = ()
     # The bars of the chart up that its words misread (``granted``), which its reply
@@ -2558,8 +2558,8 @@ class Tutor(Agent):
 
     def _not_asked(self, turn: _Turn, kind: object, drawn: Mapping[str, object]) -> str:
         """The tool's answer to a drawing that does not show what the
-        student's turn asks to see (``depiction.wanted``), or to a chart with
-        one of the days or months it asks for (``groups``): once a turn, so the
+        student's turn asks to see (``depiction.wanted``), or to a chart short
+        of the days or months it asks for (``groups``): once a turn, so the
         model's second call goes through. "" to draw it."""
         if turn is not self._turn or turn.wanted_refused or not isinstance(kind, str):
             return ""
