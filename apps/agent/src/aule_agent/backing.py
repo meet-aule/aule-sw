@@ -111,6 +111,10 @@ class State:
     # What was said just before the reply: the tutor's last words and the
     # student's. A sentence judged on its own has the reply up to it here too.
     before: str = ""
+    # The reply up to the sentence judged, and whether what is spoken of when it
+    # begins is still the chart as drawn (``bars.as_drawn``).
+    told: str = ""
+    as_drawn: bool = True
     # Whether this turn has drawn: the drawing up is then the tutor's answer to
     # the turn, and may show what is wanted its own way. Otherwise it is the one
     # the request was read over, which shows an amount only by its value.
@@ -958,13 +962,17 @@ def _has_a_scale(drawn: Mapping[str, object] | None) -> bool:
 def _bars_have_it(sentences: tuple[str, ...], state: State) -> bool:
     """Whether each number a sentence gives to a bar is one the bar up has, or
     is of other bars, supposed or told just before."""
-    if state.photo or not bars.of(state.drawn):
+    if state.photo or not state.as_drawn or not bars.of(state.drawn):
         return True
-    return all(
-        reading.right
-        for sentence in sentences
-        for reading in bars.readings(sentence, state.drawn, state.language)
-    ) or bars.supposes(state.before, state.language)
+    return (
+        all(
+            reading.right
+            for sentence in sentences
+            for reading in bars.readings(sentence, state.drawn, state.language)
+        )
+        or bars.supposes(state.before, state.language)
+        or bars.goes_on(f"{state.told} {' '.join(sentences)}", state.drawn, state.language)
+    )
 
 
 CLAIMS = (
@@ -1069,7 +1077,12 @@ def unbacked(reply: str, state: State) -> list[tuple[Claim, tuple[str, ...]]]:
                 for at, sentence in enumerate(sentences[:off])
                 if claim.says(sentence)
                 and not claim.backed(
-                    (sentence,), replace(state, before=" ".join((state.before, *sentences[:at])))
+                    (sentence,),
+                    replace(
+                        state,
+                        before=" ".join((state.before, *sentences[:at])),
+                        told="".join(sentences[:at]),
+                    ),
                 )
             )
             if said:

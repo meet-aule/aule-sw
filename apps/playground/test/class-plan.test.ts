@@ -21,6 +21,7 @@ const seen: { method: string; path: string; body: unknown }[] = [];
 // What the platform has: undefined for one that keeps no class days.
 let plan: unknown;
 let reminders: boolean | undefined;
+let pushKey: string | null | undefined;
 const platform = createServer(async (request, response) => {
   const chunks: Buffer[] = [];
   for await (const chunk of request) chunks.push(chunk as Buffer);
@@ -32,8 +33,9 @@ const platform = createServer(async (request, response) => {
     response.end(value === undefined ? undefined : JSON.stringify(value));
   };
   if (path === "/v1/me" && method === "PUT") return answer(204);
+  if (path === "/v1/push/tokens") return answer(body.token.startsWith("https://web.push.apple.com/") ? 204 : 400, body.token.startsWith("https://web.push.apple.com/") ? undefined : { error: { code: "bad_request", message: "the platform's own words" } });
   if (path === "/v1/me") {
-    return answer(200, { guardian: { name: "Rosa", ...(reminders === undefined ? {} : { class_reminders: reminders }) }, family_id: "fam-1", children: [{ id: ANA, nickname: "Ana" }] });
+    return answer(200, { guardian: { name: "Rosa", ...(reminders === undefined ? {} : { class_reminders: reminders }) }, family_id: "fam-1", web_push_key: pushKey, children: [{ id: ANA, nickname: "Ana" }] });
   }
   if (path === `/v1/children/${ANA}`) {
     return answer(200, { child: { id: ANA, nickname: "Ana", ...(plan === undefined ? {} : { class_plan: plan }) }, consent: {} });
@@ -61,6 +63,7 @@ beforeEach(() => {
   seen.length = 0;
   plan = PLAN;
   reminders = true;
+  pushKey = undefined;
 });
 
 const post = (path: string, body: object, cookie = COOKIE) =>
@@ -131,4 +134,31 @@ test("what cannot be is refused before the platform is asked, and its refusals h
   const none = await post("days/sign", {});
   assert.equal(none.status, 409);
   assert.deepEqual(await none.json(), { error: "no_days" });
+});
+
+test("a browser is told of the classes by its address alone, for whoever is signed in", async () => {
+  assert.ok(!("web_push_key" in (await account())));
+  // A platform with no key to sign with offers none.
+  pushKey = null;
+  assert.ok(!("web_push_key" in (await account())));
+  pushKey = "synthetic-public-key";
+  assert.equal((await account()).web_push_key, pushKey);
+
+  const endpoint = "https://web.push.apple.com/synthetic";
+  const browser = (body: object, cookie = COOKIE) =>
+    fetch(`${base}/api/account/browser`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify(body) });
+  seen.length = 0;
+  for (const on of [true, false]) assert.deepEqual(await (await browser({ endpoint, on, name: "Rosa" })).json(), { on });
+  assert.deepEqual(seen, [
+    { method: "PUT", path: "/v1/push/tokens", body: { token: endpoint, platform: "web" } },
+    { method: "DELETE", path: "/v1/push/tokens", body: { token: endpoint } },
+  ]);
+  seen.length = 0;
+  for (const body of [{}, { endpoint }, { endpoint: "", on: true }, { endpoint: 3, on: true }, { endpoint, on: "yes" }]) {
+    assert.equal((await browser(body)).status, 400, JSON.stringify(body));
+  }
+  assert.equal((await browser({ endpoint, on: true }, "")).status, 401);
+  assert.deepEqual(seen, []);
+  // An address the platform does not take is not said to be kept.
+  assert.ok(!(await browser({ endpoint: "https://example.org/synthetic", on: true })).ok);
 });

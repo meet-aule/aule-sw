@@ -1,4 +1,5 @@
-//! Push notifications to guardians' phones, through Firebase Cloud Messaging.
+//! Push notifications to guardians' phones, through Firebase Cloud Messaging,
+//! and the reminders of a class in their browsers (`browsers`).
 //!
 //! A push can be read on a locked screen by anyone holding the phone, so it
 //! only says that there is something to read: the notice itself, with the
@@ -24,6 +25,8 @@ use crate::auth::{Guardian, Input};
 use crate::entity::push_token;
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
+
+pub mod browsers;
 
 pub const PLATFORMS: [&str; 3] = ["android", "ios", "web"];
 const SCOPE: &str = "https://www.googleapis.com/auth/firebase.messaging";
@@ -214,8 +217,9 @@ pub async fn announce(
             DbBackend::Postgres,
             "select push_tokens.token, guardians.language from push_tokens
              join guardians on guardians.id = push_tokens.guardian_id
-             where guardians.family_id = $1 and guardians.notices_by_push",
-            [family_id.into()],
+             where guardians.family_id = $1 and guardians.notices_by_push
+               and push_tokens.platform <> $2",
+            [family_id.into(), browsers::PLATFORM.into()],
         ))
         .await?;
     let mut reached = false;
@@ -243,8 +247,9 @@ pub struct TokenInput {
     platform: Option<String>,
 }
 
-/// The app registers this phone, each time it starts. A token that was
-/// another guardian's (someone else signed in on this phone before) moves.
+/// The app registers this phone, each time it starts, and the page the browser
+/// a guardian asked to be reminded in. A token that was another guardian's
+/// (someone else signed in on this phone before) moves.
 pub async fn register(
     guardian: Guardian,
     State(state): State<AppState>,
@@ -254,6 +259,9 @@ pub async fn register(
     let platform = body.platform.as_deref().unwrap_or_default();
     if !(20..=4096).contains(&token.len()) || !PLATFORMS.contains(&platform) {
         return Err(ApiError::bad_request("a push token and a platform (android, ios or web) are needed"));
+    }
+    if platform == browsers::PLATFORM && browsers::address(token).is_none() {
+        return Err(ApiError::bad_request("a browser's token is the address its push service gave it"));
     }
     push_token::Entity::insert(push_token::ActiveModel {
         token: Set(token.to_string()),

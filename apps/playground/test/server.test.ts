@@ -167,6 +167,14 @@ test("the pictures of the old Andean page are gone, and the icons stay", async (
   }
 });
 
+test("the page's service worker is served beside it, and asked for again each time", async () => {
+  const response = await fetch(`${base}/push.js?lang=en`);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-type") ?? "", /^text\/javascript/);
+  assert.doesNotMatch(response.headers.get("cache-control") ?? "", /max-age=[1-9]/);
+  await response.arrayBuffer();
+});
+
 test("Aule's logo is served, for paper and for the entry's near-dark, under the page's own policy", async () => {
   for (const name of ["aule-logo.svg", "aule-logo-dark.svg", "icon.svg"]) {
     const response = await fetch(`${base}/${name}`);

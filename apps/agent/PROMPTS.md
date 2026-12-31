@@ -178,7 +178,10 @@ A number the student reads off a chart of bars on the board
 just asked about, joins the conversation as the same `check_answer` pair:
 right or wrong, and the bar's own number. It is no try at an exercise that is
 open. A reply that gives a bar a number it does not have is asked again
-(`backing`, `bar_values`). No sentence of the policy was added.
+(`backing`, `bar_values`). Neither is done once the talk leaves the chart as
+drawn (`bars.as_drawn`): after an amount the bars do not explain, or a question
+that asks for anything else than a bar's value, until a question names the bar
+again. No sentence of the policy was added.
 
 An answer the student gives on the board (`board_answers`), sent with
 «Listo» or read with the board at a turn, is checked in code the same way

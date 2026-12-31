@@ -223,6 +223,8 @@ export type Account = {
   schoolMethods: MethodChoices[];
   /** Whether the guardian is written to on a day of class; absent from a platform that keeps no class days. */
   classReminders?: boolean;
+  /** What a browser subscribes with to be told of a class; absent where the platform tells none. */
+  webPushKey?: string;
 };
 
 /** An id as the platform writes a subject's and a method's: short, lower case. */
@@ -251,6 +253,7 @@ export async function account(settings: Settings, token: string): Promise<Accoun
     children?: { id?: unknown; nickname?: unknown }[];
     subjects?: unknown;
     school_methods?: unknown;
+    web_push_key?: unknown;
   };
   if (typeof answer.family_id !== "string") throw new PlatformError("the platform sent no family");
   // An account made without a name is named after its address, which nobody
@@ -269,6 +272,7 @@ export async function account(settings: Settings, token: string): Promise<Accoun
       : null,
     schoolMethods: methodChoices(answer.school_methods),
     ...(typeof answer.guardian?.class_reminders === "boolean" ? { classReminders: answer.guardian.class_reminders } : {}),
+    ...(typeof answer.web_push_key === "string" ? { webPushKey: answer.web_push_key } : {}),
   };
 }
 

@@ -256,13 +256,15 @@ function needsQuestions(student: Student) {
 
 export async function startStudy(id: string) {
   const student = getAccount().students?.find(one => one.id === id);
-  if (!student || current() !== "home" || !canStart(getAccount().plan, student)) return;
+  // From the student's card, or from today's class on the schedule.
+  const from = current();
+  if (!student || (from !== "home" && from !== "schedule") || !canStart(getAccount().plan, student)) return;
   const choice = ++studyChoice;
   if (needsQuestions(student)) {
     prepareQuestions();
     const visit = homeVisit;
     await recovery;
-    if (choice !== studyChoice || visit !== homeVisit || current() !== "home") return;
+    if (choice !== studyChoice || visit !== homeVisit || current() !== from) return;
     // The home refresh can finish while recovery is being checked.
     const latest = getAccount().students?.find(one => one.id === id);
     if (!latest || !canStart(getAccount().plan, latest)) return;
@@ -316,37 +318,40 @@ async function study(id: string, choice = ++studyChoice, rapport = false) {
   go("a04");
 }
 
-/**
- * One of the team's experiments with a student of theirs: straight to A05, with
- * nothing asked of what it is for. An open session is offered there first, as ever.
- */
-export function startExperiment(id: string, experiment: Experiment) {
-  const student = getAccount().students?.find(one => one.id === id);
-  if (!student || current() !== "home") return;
+/** Straight to A05, with nothing asked of what the session is for. An open session is offered there first, as ever. */
+function straightTo(student: Student, next: SessionRequest) {
   ++studyChoice;
   chosen = student;
   offeredSheet = null;
   usingSheet = false;
   kind = "";
-  request = { student_id: student.id, language: "es", experiment };
+  request = next;
   go("a05");
 }
 
+/** One of the team's experiments with a student of theirs. */
+export function startExperiment(id: string, experiment: Experiment) {
+  const student = getAccount().students?.find(one => one.id === id);
+  if (student && current() === "home") straightTo(student, { student_id: student.id, language: "es", experiment });
+}
+
 /**
- * A session that goes over the question the student's diagnosis chose (exam.ts): straight to A05,
- * with nothing asked of what it is for.
+ * A class of the student's plan (FIGMA.md D97). It is asked for nothing, and the platform goes on
+ * with the plan's next topic: there is nothing for SE00 to ask.
  */
+export function startPlanned() {
+  const student = getAccount().students?.find(one => one.id === exam.get().student?.id);
+  if (student && current() === "plan" && canStart(getAccount().plan, student)) {
+    straightTo(student, { student_id: student.id, language: student.language ?? "es" });
+  }
+}
+
+/** A session that goes over the question the student's diagnosis chose (exam.ts). */
 export function reviewExam() {
   const { student: who, result } = exam.get();
   const student = getAccount().students?.find(one => one.id === who?.id);
-  if (!student || !result?.review || current() !== "exam-result") return;
-  ++studyChoice;
-  chosen = student;
-  offeredSheet = null;
-  usingSheet = false;
-  kind = "";
-  request = { student_id: student.id, language: student.language ?? "es", exam_question: { exam: result.id, question: result.review } };
-  go("a05");
+  if (!student || !result?.review || !["exam-result", "plan"].includes(current() ?? "")) return;
+  straightTo(student, { student_id: student.id, language: student.language ?? "es", exam_question: { exam: result.id, question: result.review } });
 }
 
 // --- A first session, straight from the steps that made the student -----------------------

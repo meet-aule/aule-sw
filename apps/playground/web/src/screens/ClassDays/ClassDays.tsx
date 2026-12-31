@@ -1,6 +1,6 @@
 import { dayName } from "../../class-days.ts";
 import { EARLIEST, LATEST, WEEKDAYS } from "../../contracts/class-plan.ts";
-import { openPromise, saveDays, toggleDay } from "../../days.ts";
+import { openPromise, saveDays, switchNotices, toggleDay } from "../../days.ts";
 import { useLanguage, useT } from "../../hooks.ts";
 import { useStore } from "../../store.ts";
 import { classDays } from "./state.ts";
@@ -9,7 +9,7 @@ import { classDays } from "./state.ts";
 export function ClassDays() {
   const t = useT();
   const language = useLanguage();
-  const { student, plan, days, time, reminders, busy } = useStore(classDays);
+  const { student, plan, days, time, reminders, notify, busy } = useStore(classDays);
   const asChosen = plan !== null && plan.time === time && plan.days.join() === days.join();
   return (
     <form className="frame class-days" noValidate autoComplete="off" onSubmit={(event) => {
@@ -38,6 +38,11 @@ export function ClassDays() {
             <span>{t("days.remind")}</span>
             <input type="checkbox" role="switch" id="days-remind" checked={reminders}
               onChange={(event) => classDays.set({ reminders: event.currentTarget.checked })} />
+          </label>}
+          {notify !== undefined && <label>
+            <span>{t("days.notify")}</span>
+            <input type="checkbox" role="switch" id="days-notify" checked={notify}
+              onChange={(event) => switchNotices(event.currentTarget.checked)} />
           </label>}
         </div>
       </div>

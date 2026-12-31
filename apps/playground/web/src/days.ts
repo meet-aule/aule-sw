@@ -4,13 +4,15 @@
 
 import type { Student } from "./account.ts";
 import { call, say } from "./api.ts";
-import { clock } from "./class-days.ts";
+import { clock, hasClassDays } from "./class-days.ts";
+import { canNotify, notified, notify, stopNotifying } from "./class-notices.ts";
 import { EARLIEST, LATEST, inHours, type ClassPlan } from "./contracts/class-plan.ts";
 import { language, t } from "./i18n.ts";
 import { addressedStudent, current, getAccount, go, need, onAccount, setAccount } from "./screens.ts";
 import { USUAL_TIME, classDays } from "./screens/ClassDays/state.ts";
 import { UNSIGNED, forgetSignatures, isSigned, keepSignature, type Signature } from "./signature.ts";
 
+need("schedule", () => hasClassDays(getAccount().students));
 need("days", () => classDays.get().student !== null);
 need("days-sign", () => classDays.get().plan !== null);
 
@@ -20,14 +22,41 @@ function choose({ id, name, mascot, classPlan }: Student) {
   classDays.set({
     ...classDays.initial, student: { id, name, mascot }, plan: classPlan,
     days: classPlan?.days ?? [], time: classPlan?.time ?? USUAL_TIME, reminders: getAccount().class_reminders,
+    notify: canNotify() ? false : undefined,
   });
+  if (canNotify()) void notified().catch(() => false).then((on) => on && classDays.get().student?.id === id && classDays.set({ notify: true }));
   return true;
 }
 
-/** «Elegir días de clase», or the student's week on their card. */
+// One turn of the switch at a time: turned back while the browser still asks, it ends as it was left.
+let turning = Promise.resolve();
+
+/** «Avisarme en este navegador»: the browser asks the guardian then and there. */
+export function switchNotices(on: boolean) {
+  const { student } = classDays.get();
+  const show = (notify: boolean, message = "") => {
+    if (classDays.get().student !== student) return;
+    classDays.set({ notify });
+    if (current() === "days") say(message);
+  };
+  show(on);
+  turning = turning.then(async () => {
+    try {
+      if (!on) await stopNotifying();
+      else if (!await notify()) show(false, t("days.blocked"));
+    } catch {
+      show(!on, t("common.save_failed"));
+    }
+  });
+}
+
+/** «Elegir días de clase», the student's week on their card or with their plan, or one of their classes on the schedule. */
 export function openDays(id: string) {
   const student = getAccount().students?.find((one) => one.id === id);
-  if (student && choose(student)) go("days");
+  if (!student || !choose(student)) return;
+  const from = current();
+  classDays.set({ from: from === "schedule" || from === "plan" || from === "exam-result" ? from : "home" });
+  go("days");
 }
 
 export function toggleDay(day: number) {
@@ -45,7 +74,8 @@ function keep(id: string, classPlan: ClassPlan | null, reminders = getAccount().
   classDays.set({ plan: classPlan });
 }
 
-const home = () => go("home", { replace: true, fresh: true, direction: "back" });
+/** Back to where the days were opened from. */
+const leave = () => go(classDays.get().from, { replace: true, fresh: true, direction: "back" });
 
 /**
  * One request at a time from the screen showing. What comes back is for `then` while that screen still
@@ -64,7 +94,7 @@ async function send(path: "api/student/days" | "api/student/days/sign", more: ob
   } catch (error) {
     if (!here()) return;
     // The days were removed from another screen: the home reads the account again.
-    if ((error as Error).message === "no_days") return home();
+    if ((error as Error).message === "no_days") return go("home", { replace: true, fresh: true, direction: "back" });
     say(t("common.save_failed"));
   } finally {
     if (classDays.get().student === student) classDays.set({ busy: false });
@@ -85,7 +115,7 @@ export async function saveDays() {
     keep(id, kept, reminders);
     if (!here) return;
     if (kept && !kept.signedOn) openPromise(true);
-    else home();
+    else leave();
   });
 }
 
@@ -109,10 +139,10 @@ export async function sign() {
 }
 
 /** «Ahora no» and «Listo». */
-export const leavePromise = home;
+export const leavePromise = leave;
 
 // The student named by the address the page was opened at, as an email's «Cambiar los días» does (?page=days&student=).
-let addressed = addressedStudent();
+let addressed = addressedStudent("days");
 let hadAccount = false;
 onAccount((account) => {
   if (account.signed_in !== true) {

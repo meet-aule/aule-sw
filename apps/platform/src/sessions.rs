@@ -716,8 +716,19 @@ async fn planning_for(
     let beyond_catalog = objective.as_ref().is_some_and(|objective| {
         learning::beyond_catalog(objective["subject"].as_str().unwrap_or_default(), &candidates, &catalog)
     });
+    // With nothing asked for, the class goes on with the plan the family is
+    // shown: its next topics take the place of the ones the learner model would
+    // go on with or start. What is about to be forgotten is still refreshed.
+    if objective.is_none() {
+        let next = engine::first::next_topics(state, &state.db, child.id, &trace.skills, &catalog).await?;
+        candidates = learning::of_plan(&trace.skills, &next);
+    }
+    let planned = objective.is_none() && !candidates.is_empty();
     if !beyond_catalog {
         for candidate in learning::candidates(&trace.skills, &catalog, child.grade.as_deref(), now) {
+            if planned && candidate.reason != learning::Reason::ReviewDue {
+                continue;
+            }
             if candidates.iter().all(|asked| asked.skill_id != candidate.skill_id) {
                 candidates.push(candidate);
             }

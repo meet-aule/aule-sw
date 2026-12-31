@@ -278,7 +278,7 @@ which takes a guardian's bearer only.
 | `DELETE /v1/me` | Erases the family and everything derived from it, the events written about it and its pending sign-in codes included. Needs the email typed again. Two things stay, on purpose: the consent records, as proof of what was agreed (below), and the accounting records of what was paid ([BILLING.md](BILLING.md)) |
 | `GET /v1/me/plan` | The family's plan and what is left of it: `plan` (`trial`, `paid`, `granted`, `none`, `team`, `free`, `waitlist`, and, under the [trial with a card](#api), `diagnosis` or `card_trial`), when it ends (`ends_at`; for `card_trial`, the day of the charge), whether its renewal will charge (`renews`, false once cancelled; true with `none` when what the card pays for is over and the charge has not gone through), whether a child without a diagnosis has it free (`free_diagnosis`), the free days it would have by giving a card (`card_trial_days`, null when it is offered none), the sessions `used`, `allowed` and `left` in its `period` (`trial`, the whole trial, or `week`, any seven days; `allowed` and `left` null when nothing caps them), the price, its `tier` (or, without a plan, the one it would buy), the minutes of its sessions in the last 30 days `minutes_used`, and `minutes_allowed` and `minutes_left` under a tier with hours (null otherwise), `waitlist`: whether it waits for the closed beta, and `team`: whether the signed-in person is on Aule's team |
 | `GET /v1/notices`, `POST /v1/notices/{id}/read` | What the family has been told |
-| `PUT`, `DELETE /v1/push/tokens` | The app registers this phone for pushes each time it starts, and forgets it on sign-out. Body: `{"token", "platform"}` with `android`, `ios` or `web` |
+| `PUT`, `DELETE /v1/push/tokens` | The app registers this phone for pushes each time it starts, and forgets it on sign-out. Body: `{"token", "platform"}` with `android`, `ios` or `web`; a browser's token is the address its push service gave it ([class days](#class-days)) |
 
 After erasure, the [learning statistics](#learning-statistics) permission
 history also survives without the answer. For tutoring, `consent_records` holds
@@ -426,6 +426,16 @@ start one (`plans::admit`), or after three reminders in a row with no class sinc
 the first of them, until the student has one or the family saves the plan again.
 Each is claimed in `class_plans.reminded_on` before it is sent, once for each
 plan and date: a mail that fails is not sent again.
+
+With `AULE_WEB_PUSH_KEY`, the same reminder also wakes the browsers in which a
+guardian turned it on ([`push/browsers.rs`](src/push/browsers.rs)), by Web Push
+and with no service in between. It is a switch of each browser's, whatever
+`class_reminders` says. The page subscribes with `web_push_key` from `/v1/me`,
+which is `null` without the setting, and registers the address it is given with
+`PUT /v1/push/tokens` as `web`. Only the push services of Chrome, Firefox, Safari
+and Edge are taken as addresses. The push is empty, so nothing of the family goes
+through them, and it is dropped if the browser is not reached before the class.
+An address its service no longer knows is deleted.
 
 ### Learning statistics
 
@@ -714,13 +724,22 @@ grade and form ([`engine/first/exam.rs`](src/engine/first/exam.rs)).
   has them too. The agent says them in code, and the model speaks where code
   cannot read the student. A mistake said on purpose is marked in what the
   supervisor reads of the conversation: it is no evidence.
+- **The plan it leaves.** `plan` in a finished sheet: up to six topics, by the
+  catalog's names, each `{name, learned}`. They are the skills of the questions
+  not right, those answered "No lo sé" among them, the weakest area first and each after those
+  it builds on. `learned` once the child came to master it, and it stays when
+  the skill fades. A class with nothing asked for goes on with it
+  (`sheets::next_topics`): the next two topics take the place of what the
+  learner model would go on with or start, beside what is to be refreshed, and
+  guided practice opens only on the next one. Homework, an evaluation or a
+  topic of the family's comes before the plan.
 - **Again.** The other form, 21 days after the first was handed in.
 - **Telling the family.** Handing a sheet in writes `exam.finished.v1` with it,
   ids alone. From it the worker mails each guardian who takes notices by email,
   in their language ([`notices/exam.rs`](src/notices/exam.rs)): how many were
   right, the level by the package's name for it, that it is Aule's estimate and
-  not an official result, and a button to the family's home, where the result
-  is. Nothing of what was asked or answered. A sheet is told of once, however
+  not an official result, and a button to the student's plan on the page
+  (`?page=plan&student=`), which leads to the result. Nothing of what was asked or answered. A sheet is told of once, however
   often it is handed in or its event delivered: `exams.told_at` is set before
   the mail goes, and a mail that could not be sent is not sent again. That
   column comes from [schema sync](#changing-the-schema). It is a mail alone: no

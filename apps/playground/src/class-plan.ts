@@ -56,6 +56,12 @@ export async function savePlan(settings: Settings, token: string, id: string, ch
   return kept;
 }
 
+/** Whether the platform wakes this browser of the guardian's on a day of class (web/src/class-notices.ts). */
+export async function tellBrowser(settings: Settings, token: string, endpoint: string, on: boolean) {
+  await platform(settings, "/v1/push/tokens", on ? { token: endpoint, platform: "web" } : { token: endpoint }, token, on ? "PUT" : "DELETE");
+  return { on };
+}
+
 /** The student signed the days they have now: the platform keeps the date, and is sent nothing else. */
 export async function signPlan(settings: Settings, token: string, id: string) {
   return confirmed(await platform(settings, `${pathOf(id)}/signature`, {}, token, "PUT"));

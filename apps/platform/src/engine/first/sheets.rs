@@ -27,6 +27,7 @@ use crate::config::ExamFor;
 use crate::entity::{child, exam, guardian, session};
 use crate::error::{ApiError, ApiResult};
 use crate::families::{Child, child_for};
+use crate::learning::{Skill, skill_model::SkillTrace};
 use crate::state::AppState;
 use crate::supervisor::Turn;
 use crate::{events, learning, when};
@@ -36,6 +37,11 @@ use crate::{events, learning, when};
 const REVIEWED_AT_ONCE: usize = 3;
 /// A session the student said less in than this did not get to a question.
 const REVIEW_BEGUN_TURNS: i32 = 3;
+/// How many topics a plan has at most.
+const PLAN_TOPICS: usize = 6;
+/// How many of them a class is planned with: the next one, and the one after
+/// it for a student who gets through the first.
+const TOPICS_A_CLASS: usize = 2;
 /// How many times a student speaks, about, over each question gone over.
 const TURNS_A_QUESTION: usize = 8;
 /// And how many more where they then correct a mistake of the tutor's: two at
@@ -95,6 +101,46 @@ fn score_of(row: &exam::Model) -> ApiResult<Option<Score>> {
 /// When the sheet of the other form may be taken after a finished one.
 fn again_at(row: &exam::Model) -> Option<time::OffsetDateTime> {
     Some(row.finished_at? + Duration::days(SECOND_READING_DAYS))
+}
+
+/// The skills of the plan a finished sheet leaves (`exam::to_learn`), each
+/// after those it builds on, and whether the child has learned it since.
+fn plan<'a>(
+    row: &exam::Model,
+    score: &Score,
+    trace: &[SkillTrace],
+    catalog: &'a [Skill],
+) -> ApiResult<Vec<(&'a Skill, bool)>> {
+    let questions: Vec<Question> = kept(&row.questions)?;
+    let answers: Answers = kept(&row.answers)?;
+    let skills = super::exam::to_learn(&score.areas, &questions, &answers)
+        .into_iter()
+        .filter_map(|id| catalog.iter().find(|skill| skill.id == id))
+        .take(PLAN_TOPICS)
+        .collect();
+    let learned = |skill: &Skill| trace.iter().any(|known| known.skill_id == skill.id && known.learned);
+    Ok(learning::after_prerequisites(skills).into_iter().map(|skill| (skill, learned(skill))).collect())
+}
+
+/// What a class with nothing asked for goes on with: the next topics of the
+/// plan the family is shown. None without an exam handed in, and once the
+/// child has learned them all.
+pub(crate) async fn next_topics<'a>(
+    state: &AppState,
+    db: &impl ConnectionTrait,
+    child_id: Uuid,
+    trace: &[SkillTrace],
+    catalog: &'a [Skill],
+) -> ApiResult<Vec<&'a Skill>> {
+    if offered(state).is_none() {
+        return Ok(Vec::new());
+    }
+    let rows = taken(db, child_id).await?;
+    let Some(row) = rows.iter().find(|row| row.finished_at.is_some()) else { return Ok(Vec::new()) };
+    let Some(score) = score_of(row)? else { return Ok(Vec::new()) };
+    let topics = plan(row, &score, trace, catalog)?;
+    let open = topics.into_iter().filter(|(_, learned)| !learned);
+    Ok(open.map(|(skill, _)| skill).take(TOPICS_A_CLASS).collect())
 }
 
 /// How the child's exam stands, for the family's page; null when their
@@ -220,6 +266,11 @@ async fn view(state: &AppState, row: &exam::Model, rows: &[exam::Model]) -> ApiR
         .filter_map(|id| catalog.iter().find(|skill| &skill.id == id))
         .map(|skill| skill.name.trim())
         .collect();
+    let trace = learning::trace_child(&state.db, row.child_id, when::now()).await?;
+    let plan: Vec<Value> = plan(row, &score, &trace.skills, &catalog)?
+        .into_iter()
+        .map(|(skill, learned)| json!({ "name": skill.name.trim(), "learned": learned }))
+        .collect();
     // The finished one before it, to see what changed.
     let before = rows
         .iter()
@@ -247,6 +298,7 @@ async fn view(state: &AppState, row: &exam::Model, rows: &[exam::Model]) -> ApiR
             "levels": exam.niveles.iter().map(|level| &level.nombre).collect::<Vec<_>>(),
             "areas": areas,
             "reinforce": reinforce,
+            "plan": plan,
             "review": review,
             "before": before,
         }),

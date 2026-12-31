@@ -1,15 +1,17 @@
 // The sidebar and the billing link in the account settings share the same navigation.
 // Each link keeps its own address for new tabs and changes the screen in place on a plain click.
 
+import { hasClassDays } from "./class-days.ts";
 import { language, onLanguage } from "./i18n.ts";
 import { current, getAccount, go, onAccount, onHide, onShow, sessionAddress } from "./screens.ts";
+import { classDays } from "./screens/ClassDays/state.ts";
 import { SCREENS } from "./steps.ts";
 import { $ } from "./students.ts";
 
 const sidebar = $("family-sidebar");
 const links = document.querySelectorAll<HTMLAnchorElement>("a[data-family-page]");
 // On these screens the sidebar highlights the same section the Back action returns to.
-const subpages = ["editor", "summaries", "days", "days-sign", "billing"];
+const subpages = ["editor", "summaries", "plan", "days", "days-sign", "billing"];
 
 const phone = window.matchMedia("(max-width: 719px)");
 const toggle = $("family-toggle");
@@ -98,7 +100,9 @@ document.defaultView?.addEventListener("resize", dismiss);
 
 function draw() {
   const showing = current();
-  const section = showing && subpages.includes(showing) ? SCREENS[showing].back : null;
+  // A student's days go back to the schedule when they were opened from it (days.ts).
+  const section = !showing || !subpages.includes(showing) ? null
+    : showing === "days" || showing === "days-sign" ? classDays.get().from : SCREENS[showing].back;
   for (const link of links) {
     const page = link.dataset.familyPage!;
     link.href = sessionAddress(null, page);
@@ -109,10 +113,11 @@ function draw() {
   // The guides' index opens in the language the page shows.
   $("home-docs").setAttribute("href", `docs?lang=${language()}`);
   $("team-panel").hidden = getAccount().team !== true;
+  $("family-schedule").hidden = !hasClassDays(getAccount().students);
   label();
 }
 
-for (const screen of ["home", "account", ...subpages]) {
+for (const screen of ["home", "schedule", "account", ...subpages]) {
   onShow(screen, () => {
     sidebar.hidden = false;
     // The page's columns make room for it (Account.module.css).

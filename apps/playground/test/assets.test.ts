@@ -84,7 +84,7 @@ test("the page points at fingerprinted files, and those are kept for a year", as
   const text = await style.text();
 
   // Fonts and artwork in the stylesheet are versioned with their contents.
-  for (const name of ["fonts/serif.woff2", "fonts/serif-italic.woff2", "fonts/caveat-semibold-latin.woff2", "fonts/aule-pixel.woff2"]) {
+  for (const name of ["fonts/serif.woff2", "fonts/serif-italic.woff2", "fonts/caveat-semibold-latin.woff2", "fonts/aule-pixel.woff2", "goya-gallina-ciega.webp"]) {
     const version = versionOf(text, name);
     assert.ok(version, `${name} is fingerprinted in the stylesheet`);
     const file = await fetch(`${base}/${name}?v=${version}`);

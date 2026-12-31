@@ -26,7 +26,7 @@ const RESULT: ExamResult = {
   id: EXAM, grade: "P4", right: 12, total: 20, level: 2,
   levels: ["Previo al inicio", "En inicio", "En proceso", "Satisfactorio"].map(same),
   areas: [["Cantidad", 3], ["Regularidad", 4], ["Forma", 2], ["Datos", 3]].map(([name, right]) => ({ name: same(name as string), right: right as number, total: 5 })),
-  reinforce: ["Comparar fracciones", "Medir con regla"], review: 2, againAt: null, before: null,
+  plan: [{ name: "Comparar fracciones", learned: false }, { name: "Medir con regla", learned: false }], review: 2, againAt: null, before: null,
 };
 
 type Standing = { status: string; due: boolean; result: boolean };
@@ -159,7 +159,7 @@ test("a sheet is marked, typed and handed in, and says its result to the family"
   // What to do comes before the detail, and is on the first screen of a phone without scrolling.
   await expect(page.locator("#exam-review")).toBeInViewport({ ratio: 1 });
   expect(await page.locator("#exam-review").evaluate((go) => go.compareDocumentPosition(document.querySelector(".exam-areas")!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
-  await expect(page.locator(".exam-reinforce li")).toHaveText(RESULT.reinforce);
+  await expect(says.locator(".plan-topics li")).toHaveText(RESULT.plan.map(({ name }) => name));
   await expect(says).toContainText("no un resultado oficial");
   expect(await fits(page)).toBe(true);
   await picture(page, info, "exam-result");
@@ -168,7 +168,9 @@ test("a sheet is marked, typed and handed in, and says its result to the family"
   await page.locator("#exam-home").click();
   await expect(page.locator("#home-title")).toBeVisible();
   await expect(page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Diagnóstico de Prueba: ver el resultado" }).click();
+  await page.getByRole("button", { name: "Plan de aprendizaje de Prueba" }).click();
+  await expect(page.locator("#plan-title")).toBeFocused();
+  await page.getByRole("button", { name: "Ver el diagnóstico" }).click();
   await expect(page.getByRole("heading", { name: "Prueba está en proceso" })).toBeVisible();
 });
 
