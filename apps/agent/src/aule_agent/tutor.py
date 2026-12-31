@@ -3725,26 +3725,28 @@ class Tutor(Agent):
         return found
 
     def _total_of_bars(self, turn: _Turn, words: str) -> claims.Checked:
-        """A right total, «son 32», of the bars the tutor's last question names
-        (``bars.sought``). With a range that has more readings than one, it is
-        told as a right sum that may not answer (``direct``). Nothing is said
-        of a number that none of them comes to."""
+        """A right total, «son 32», or a right difference, «siete latas más», of
+        the bars the tutor's last question names (``bars.sought``). With a range
+        that has more readings than one, it is told as a right sum that may not
+        answer (``direct``). Nothing is said of a number that none of them comes
+        to."""
         drawn, over = self._up(turn)[1], self._said_over_it(self.chat_ctx)
         while over and over[-1][0]:
             # The student's turn may be in the conversation already.
             over.pop()
         of_it = bars.sought(over, drawn, self._language)
-        said = of_it and bars.said_of_them(words, of_it.bars, drawn, self._language)
-        if of_it is None or drawn is None or not said:
+        if of_it is None or drawn is None:
             return claims.Checked()
         asked = self._said_since_the_student(shown=False)
+        said, alone = bars.comes_to(words, asked, of_it, drawn, self._language)
         # «32 latas» is of what the chart counts, though the question does not say it.
         counted = f"{asked} {drawn.get('title') or ''}"
-        for total in of_it.totals:
+        for total in of_it.worked:
             reading = answers.to_check(said, total, self._language, counted, asked)
-            if reading.kind != "answer" or reading.said is None:
+            given = alone or (reading.said if reading.kind == "answer" else None)
+            if given is None:
                 continue
-            found = claims.answered(reading.said, total)
+            found = claims.answered(given, total)
             if found.right:
                 plain = of_it.worth is not None
                 return found if plain else replace(found, direct=False, awaited=())

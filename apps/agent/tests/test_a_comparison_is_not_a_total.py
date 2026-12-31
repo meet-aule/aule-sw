@@ -121,4 +121,4 @@ async def test_the_total_of_two_named_together_is_told_right(language, line):
 def test_a_comparison_is_worth_no_total(language, line):
     sought = bars.sought([(False, line)], TEAMS[language], language)
 
-    assert sought is None or (sought.worth != 11 and "9 + 2" not in sought.totals)
+    assert sought is None or (sought.worth != 11 and "9 + 2" not in sought.worked)

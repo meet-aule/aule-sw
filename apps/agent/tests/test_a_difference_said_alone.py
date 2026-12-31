@@ -11,6 +11,8 @@ from test_a_total_from_monday_to_friday import (
     turn_over,
 )
 
+from aule_agent import bars
+
 # On Wednesday the orange bar has 9, and the blue one 2.
 MORE = {
     "es": [
@@ -54,6 +56,8 @@ SEVEN = {
         "el Equipo A juntó 7 latas más que el Equipo B",
         "la diferencia es 7",
         "7 jaja",
+        "7 más, ¿no?",
+        "7 latas de diferencia",
         "7 más. ¿y el viernes?",
     ],
     "en": [
@@ -80,17 +84,17 @@ def each(of):
 async def test_the_number_alone_is_told_right(language, line):
     turn = {"es": "siete", "en": "seven"}[language]
 
-    await is_told_right(TEAMS[language], language, line, turn, "9 - 2 = 7")
+    await is_told_right(TEAMS[language], language, line, turn, "9 − 2 = 7")
 
 
 @pytest.mark.parametrize(("language", "turn"), each(SEVEN))
 async def test_so_it_is_however_they_say_it(language, turn):
-    await is_told_right(TEAMS[language], language, MORE[language][0], turn, "9 - 2 = 7")
+    await is_told_right(TEAMS[language], language, MORE[language][0], turn, "9 − 2 = 7")
 
 
 @pytest.mark.parametrize(("language", "turn"), each(SEVEN_FEWER))
 async def test_so_are_those_that_are_fewer(language, turn):
-    await is_told_right(TEAMS[language], language, FEWER[language][0], turn, "9 - 2 = 7")
+    await is_told_right(TEAMS[language], language, FEWER[language][0], turn, "9 − 2 = 7")
 
 
 @pytest.mark.parametrize(
@@ -101,36 +105,36 @@ async def test_so_are_those_that_are_fewer(language, turn):
             "es",
             "¿Cuántas latas más juntó el Equipo A el miércoles que el martes?",
             "seis latas más",
-            "9 - 3 = 6",
+            "9 − 3 = 6",
         ),
         (
             TEAMS["es"],
             "es",
             "¿Cuál es la diferencia entre el miércoles y el martes del Equipo A?",
             "seis",
-            "9 - 3 = 6",
+            "9 − 3 = 6",
         ),
         (
             ONE_TEAM["es"],
             "es",
             "¿Cuántas latas menos se juntaron el martes que el miércoles?",
             "6 menos",
-            "9 - 3 = 6",
+            "9 − 3 = 6",
         ),
         (
             ONE_TEAM["en"],
             "en",
             "How many more cans were collected on Wednesday than on Tuesday?",
             "six more",
-            "9 - 3 = 6",
+            "9 − 3 = 6",
         ),
-        # The blue bar is the taller one on Tuesday.
+        # The blue bar is the taller one on Tuesday, and has twice as many.
         (
             TEAMS["es"],
             "es",
             "¿Cuántas latas más juntó el Equipo B que el Equipo A el martes?",
             "tres más",
-            "6 - 3 = 3",
+            "6 − 3 = 3",
         ),
     ],
 )
@@ -160,6 +164,10 @@ async def test_so_is_that_of_two_days(chart, language, line, turn, told):
         ("es", "7 más o menos"),
         ("es", "7, no, 6"),
         ("es", "7 más 2"),
+        ("es", "más de 7"),
+        ("es", "7 y medio"),
+        ("es", "el Equipo B, 7 más"),
+        ("es", "¿y el viernes? 7"),
         ("es", "tengo 7 años"),
         ("en", "six"),
         ("en", "11 more"),
@@ -187,6 +195,13 @@ async def test_nothing_is_told_of_any_other_turn(language, turn):
         ("¿Cuántas latas más juntó el Equipo A que el Equipo B de lunes a viernes?", "7"),
         # Not how many more.
         ("¿Cuántas veces más juntó el Equipo A que el Equipo B el miércoles?", "7"),
+        (
+            "¿Cuántas latas más necesita el Equipo B que el Equipo A para tener el doble "
+            "el miércoles?",
+            "7",
+        ),
+        ("Mira el miércoles. ¿En cuántos días juntó más el Equipo A que el Equipo B?", "7"),
+        ("El miércoles juntaron más. ¿Cuál es la diferencia con el martes?", "3"),
         ("¿Qué día juntó más latas el Equipo A que el Equipo B?", "7"),
         # A story that changes a bar.
         (
@@ -206,12 +221,58 @@ async def test_nor_when_the_question_may_ask_for_something_else(line, turn):
 @pytest.mark.parametrize(
     ("turn", "told"),
     [
-        ("9 menos 2 son 7", "Right: 9 - 2 = 7."),
-        ("9 menos 2 son 6", "Wrong: 9 - 2 = 6."),
-        ("8 menos 1 son 7", "Right: 8 - 1 = 7."),
+        ("9 menos 2 son 7", "Right: 9 − 2 = 7."),
+        ("9 menos 2 son 6", "Wrong: 9 − 2 = 6."),
+        ("8 menos 1 son 7", "Right: 8 − 1 = 7."),
     ],
 )
 async def test_one_they_state_is_still_held_to_its_numbers(turn, told):
     _, check, _ = await turn_over(TEAMS["es"], "es", MORE["es"][0], turn)
 
     assert told in check
+
+
+# --- what the question asks --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("line", "found"),
+    [
+        *((line, (7, ("9 - 2",), "more")) for line in MORE["es"][:5]),
+        (MORE["es"][5], (7, ("9 - 2",), "either")),
+        *((line, (7, ("9 - 2",), "fewer")) for line in FEWER["es"]),
+        (
+            "¿Cuánto más baja es la barra azul que la naranja el miércoles?",
+            (7, ("9 - 2",), "fewer"),
+        ),
+        ("¿Cuántas latas más que el B juntó el A el miércoles?", (7, ("9 - 2",), "more")),
+        ("¿Cuántas latas más juntó el B que el A el miércoles?", (None, (), "")),
+        ("¿Cuántas latas más juntó el A que el B?", (None, (), "")),
+        ("¿Cuántas veces más juntó el A que el B el miércoles?", (None, (), "")),
+        ("¿Cuántas latas más o menos juntó el A que el B el miércoles?", (None, (), "")),
+    ],
+)
+def test_what_a_question_of_two_bars_comes_to(line, found):
+    sought = bars.sought([(False, line)], TEAMS["es"], "es")
+
+    assert sought and (sought.worth, sought.worked, sought.compares) == found
+
+
+@pytest.mark.parametrize(
+    ("turn", "said"),
+    [
+        ("7 más", ("7", "7")),
+        ("el Equipo A juntó 7 más", ("juntó 7", "7")),
+        ("la diferencia es 7", ("la diferencia es 7", "")),
+        # What they go on to say of another bar is not in the answer.
+        ("7 más. ¿y el viernes?", ("", "7")),
+        ("el Equipo B juntó 7 más", ("", "")),
+        ("el Equipo A juntó 7", ("", "")),
+        ("7 menos", ("", "")),
+    ],
+)
+def test_what_a_turn_answers_to_it(turn, said):
+    line = MORE["es"][0]
+    sought = bars.sought([(False, line)], TEAMS["es"], "es")
+
+    assert bars.comes_to(turn, line, sought, TEAMS["es"], "es") == said
