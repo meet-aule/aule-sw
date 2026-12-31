@@ -346,6 +346,7 @@ class _Chart:
 
     def __init__(self, bars: tuple[Bar, ...], title: str, language: str) -> None:
         self.bars, self.language = bars, language
+        self.order = list(dict.fromkeys(bar.label for bar in bars))
         self.names: dict[tuple[str, ...], tuple[str, frozenset[int]]] = {}
         labels = {bar.label for bar in bars}
         series = list(dict.fromkeys(bar.series for bar in bars if bar.series))
@@ -966,15 +967,41 @@ _MORE_THAN = re.compile(
 )
 
 
+_ASKS_THE_TOTAL = re.compile(
+    r"\bwhat (?:do|does)\b.*\badd up to\b"
+    r"|\b(?:cual|what) (?:es|fue|is|was) (?:el|la|the) (?:total|suma|sum)\b"
+)
+# What a question asks of several bars that is not what they come to.
+_NO_TOTAL = _set(
+    "promedio media average mean sube suben subio subieron baja bajan bajo bajaron crece crecio "
+    "crecieron aumento aumentaron disminuyo disminuyeron cambia cambio cambiaron vario variaron "
+    "rise rises rose fall falls fell grow grows grew increase increased decrease decreased drop "
+    "dropped change changes changed"
+)
+# «Las tres primeras»: some of them, and not told which.
+_SOME_OF_THEM = re.compile(
+    r"\b(?:los|las|the|\d+)(?: \d+)? (?:primer[oa]s|ultim[oa]s|first|last)\b"
+    r"|\b(?:primer[oa]s|ultim[oa]s|first|last) \d+\b"
+)
+# «Suma las barras naranjas», and what the tutor does with them itself.
+_ADDS = re.compile(r"\b(?:suma|sumas|sumar|sumemos|sumamos|junta|juntas|juntar|juntemos|add)\b")
+_THE = _set("el la los las the")
+_THOSE = _set("los las estos estas esos esas sus the these those its their all")
+_AMONG, _FROM = _set("entre between"), _set("de del desde from")
+
+
 @dataclass(frozen=True)
 class Sought:
     """The bars the tutor's last question is about, and what else it may be
     worked out from: their totals and the numbers it says. ``worth`` is their
-    total or their difference, None when it is not plain which it asks."""
+    total or their difference, None when it is not plain which it asks.
+    ``totals`` are the sums it may ask for, «5 + 3 + 9»: several when it is not
+    plain which bars it adds up."""
 
     bars: tuple[Bar, ...]
     numbers: frozenset[Fraction]
     worth: Fraction | None
+    totals: tuple[str, ...] = ()
 
 
 def sought(
@@ -999,63 +1026,217 @@ def sought(
     chart = _Chart(bars, str(drawn.get("title") or ""), language or "es")
     pieces = _pieces(asked)
     last = next((n for n in range(len(pieces) - 1, -1, -1) if asking.asks(pieces[n])), None)
-    if not chart.readable or last is None or re.match(r"\W*(?:y|and)\b", pieces[last], re.I):
+    if not chart.readable or last is None:
         return None
-    written = _TOKEN.findall(answers.in_digits(pieces[last], chart.language)[0])
+    before, asks = pieces[last - 1] if last else "", pieces[last]
+    near, goes_on_from = _said_of(chart, before, "label"), re.match(r"\W*(?:y|and)\b", asks, re.I)
+    in_digits = plain(answers.in_digits(before, chart.language)[0])
+    if re.search(r"\d", re.sub(r"\b(?:los|las|the) \d+ ", "", in_digits)):
+        # The amounts of its bars, and not «las 5 barras».
+        near = set()
+    elif _goes_with(chart, before, asks):
+        before, asks, near = "", f"{before} {asks}", set()
+    written = _TOKEN.findall(answers.in_digits(asks, chart.language)[0])
     words = _words(" ".join(written))
     names = chart.find(words, written)
+    inside = {at for name in names for at in range(name.start, name.end)}
+    for at in range(1, len(words)):
+        # «Las cinco» is left as said, as it may be the hour.
+        if at not in inside and words[at - 1] in _THOSE and words[at] not in ("one", "una"):
+            words[at] = answers.in_digits(words[at], chart.language)[0]
     question = " ".join(words)
+    span = _from_end_to_end(chart, words, names)
     if (
-        _ASKS_FOR_IT.search(question) is None
-        or _ANOTHER.search(question.replace("los 2", ""))
-        or not _BEYOND.isdisjoint(words)
+        (_ASKS_FOR_IT.search(question) or _ASKS_THE_TOTAL.search(question)) is None
+        # «Los dos equipos», «las dos barras del jueves» are the ones it names.
+        or _ANOTHER.search(re.sub(r"\b(?:los|las|the) 2\b", "", question))
+        or _SOME_OF_THEM.search(question)
+        or not _BEYOND.isdisjoint([*words[: span[0]], *words[span[1] :]] if span else words)
     ):
         return None
-    before = pieces[last - 1] if last else ""
-    labels, groups = (_said_of(chart, pieces[last], kind) for kind in ("label", "series"))
-    between = False
-    if labels and (_spans(words, names) or not {"entre", "between"}.isdisjoint(words)):
-        # «Del lunes al jueves»: the days between them may count too.
-        order = list(dict.fromkeys(bar.label for bar in bars))
-        ends = sorted(order.index(label) for label in labels)
-        if len(ends) < 2:
+    numbers, counts = set(), []
+    for at, word in enumerate(words):
+        if at in inside or not re.fullmatch(r"\d+(?:[.,]\d+)?", word):
+            continue
+        if word.isdigit() and at and words[at - 1] in _THOSE:
+            counts.append((int(word), _counted(chart, words[at + 1 :])))
+        else:
+            numbers.add(Fraction(word.replace(",", ".")))
+    labels, groups = (_said_of(chart, asks, kind) for kind in ("label", "series"))
+    if goes_on_from:
+        # «¿Y cuántas juntó el Equipo Luna?» may be of the day asked before.
+        whole = labels or _IN_ALL.search(question)
+        if not whole or not (groups or len({bar.series for bar in bars}) == 1):
             return None
-        between = len(ends) <= ends[-1] - ends[0]
-        labels = set(order[ends[0] : ends[-1] + 1])
     if labels or groups:
         groups = groups or _said_of(chart, before, "series")
-        about = [
-            bar
-            for bar in bars
-            if (not labels or bar.label in labels) and (not groups or bar.series in groups)
-        ]
+        ways = _ways(chart, words, names, labels, plainly=span is not None)
+        if not ways:
+            return None
+        sums = [_those(chart, way, groups) for way in ways]
+        about = sums[0]
+        if near and not labels and (len(near) > 1 or not _IN_ALL.search(question)):
+            # «Mira el lunes y el martes. ¿Cuántas juntó el Equipo Sol?»
+            sums = []
+    elif any(noun in _BAR for _, noun in counts):
+        # «Mira el jueves. ¿Cuánto suman las dos barras?»
+        about = _those(chart, near, _said_of(chart, before, "series"))
+        if not all(_so_many(about, *count) for count in counts):
+            return None
+        sums = [about]
     else:
         read = readings(before, drawn, language)
-        about = [bar for bar in bars if any((bar,) == one.bars for one in read)]
+        about = tuple(bar for bar in bars if any((bar,) == one.bars for one in read))
         if len(about) < 2 or len(about) != len(read):
             return None
-    inside = {at for name in names for at in range(name.start, name.end)}
-    numbers = {
-        Fraction(word.replace(",", "."))
-        for at, word in enumerate(words)
-        if re.fullmatch(r"\d+(?:[.,]\d+)?", word)
-        and at not in inside
-        # «Los dos equipos» are the ones it names.
-        and words[max(0, at - 1) : at] not in (["los"], ["las"], ["the"])
-    }
-    values = [bar.value for bar in about]
-    worth = None
-    if len(about) > 1 and not between and not numbers and {"o", "or"}.isdisjoint(words):
+        sums = [about]
+    sums = [way for way in sums if all(_so_many(way, *count) for count in counts)]
+    worth, totals = None, ()
+    if not numbers and {"o", "or"}.isdisjoint(words):
         if _MORE_THAN.search(question):
-            worth = abs(values[0] - values[1]) if len(about) == 2 else None
-        elif _NOT_ITS_OWN.isdisjoint(set(words) - {"entre", "between"}):
-            worth = sum(values, Fraction(0))
-    totals = {
+            worth = abs(about[0].value - about[1].value) if len(about) == 2 else None
+        elif _asks_the_total(words, question):
+            totals = tuple(
+                " + ".join(_written(bar.value) for bar in way) for way in sums if len(way) > 1
+            )
+            if len(sums) == 1 and totals:
+                worth = sum((bar.value for bar in sums[0]), Fraction(0))
+    also = {
         sum((bar.value for bar in about if getattr(bar, kind) == name), Fraction(0))
         for kind in ("label", "series")
         for name in {getattr(bar, kind) for bar in about}
     }
-    return Sought(tuple(about), frozenset({*numbers, *totals}), worth)
+    return Sought(about, frozenset({*numbers, *also}), worth, totals)
+
+
+def _goes_with(chart: _Chart, before: str, asks: str) -> bool:
+    """Whether what is said before a question names its bars for it: «De lunes
+    a jueves, ¿cuántas juntó el Equipo Sol?», «Suma las barras naranjas.
+    ¿Cuánto te da?»."""
+    named, too = (
+        {kind: _said_of(chart, text, kind) for kind in ("label", "series")}
+        for text in (before, asks)
+    )
+    if not any(named.values()) or any(named[kind] and too[kind] for kind in named):
+        return False
+    if before.rstrip().endswith(","):
+        return not too["label"]
+    return not any(too.values()) and _ADDS.search(plain(before)) is not None
+
+
+def _from_end_to_end(chart: _Chart, words: list[str], names: list[_Name]) -> tuple[int, int] | None:
+    """Where a question says «desde el lunes hasta el jueves», in the order of
+    the chart: both ends and all between. Not «entre el lunes y el jueves»."""
+    ends = [name for name in names if "label" in name.kinds]
+    if len(ends) != 2:
+        return None
+    first, last = ends
+    at = [{chart.order.index(chart.bars[bar].label) for bar in name.bars} for name in ends]
+    gap = set(words[first.end : last.start])
+    if max(map(len, at)) > 1 or max(at[0]) >= min(at[1]):
+        return None
+    if gap.isdisjoint(_TO) or not gap <= _TO | _THE:
+        return None
+    start = first.start
+    while start and words[start - 1] in _THE:
+        start -= 1
+    if start and words[start - 1] in _AMONG:
+        return None
+    if start and words[start - 1] in ("desde", "from"):
+        start -= 1
+    return start, last.end
+
+
+def _ways(
+    chart: _Chart, words: list[str], names: list[_Name], labels: set[str], *, plainly: bool
+) -> list[Set[str]]:
+    """The labels a question may mean by those it names. One way when it is
+    plain: those it names, all from one end to the other, and all there are,
+    for «entre» the first and the last. Else without the ends too, or the ends
+    alone. None at all when it cannot be told."""
+    spans, among = _spans(words, names), False
+    for name in names:
+        at = name.start
+        while at and words[at - 1] in _THE:
+            at -= 1
+        # Not «entre los dos equipos», which is what they have together.
+        among |= "label" in name.kinds and at > 0 and words[at - 1] in _AMONG
+    if not labels or not (spans or among):
+        return [labels]
+    ends = sorted(chart.order.index(label) for label in labels)
+    every = chart.order[ends[0] : ends[-1] + 1]
+    if len(ends) < 2:
+        return []
+    if plainly or len(every) == len(ends) or (not spans and len(every) == len(chart.order)):
+        return [set(every)]
+    if len(ends) > 2:
+        return []
+    return [set(every), set(every[1:-1]), labels]
+
+
+def _those(chart: _Chart, labels: Set[str], groups: Set[str]) -> tuple[Bar, ...]:
+    """The bars of those labels and groups: of all of them when none is named."""
+    return tuple(
+        bar
+        for bar in chart.bars
+        if (not labels or bar.label in labels) and (not groups or bar.series in groups)
+    )
+
+
+def _so_many(about: Sequence[Bar], count: int, noun: str) -> bool:
+    """Whether the bars are as many as a question says: «las cinco barras»,
+    «los dos equipos», «los cinco días»."""
+    if noun in _BAR:
+        return count == len(about)
+    return count in (
+        len(about),
+        len({bar.label for bar in about}),
+        len({bar.series for bar in about}),
+    )
+
+
+def _counted(chart: _Chart, after: Sequence[str]) -> str:
+    """What a number counts, by the words after it: the bars, in «5 barras
+    naranjas» and in "5 orange bars"."""
+    known = (one for one in after if one not in chart.colours and (one,) not in chart.names)
+    return next(known, "")
+
+
+def _asks_the_total(words: list[str], question: str) -> bool:
+    """Whether a question of several bars asks what they come to, and not how
+    much they rose or how many days there are."""
+    counted = re.search(r"\b(?:cuant[oa]s|how many) ([^\W\d_]+)", question)
+    return (_NOT_ITS_OWN | _NO_TOTAL).isdisjoint(set(words) - _AMONG) and (
+        counted is None or counted[1] not in _NOT_THAT
+    )
+
+
+def said_of_them(
+    words: str, about: Sequence[Bar], drawn: Mapping[str, object] | None, language: str | None
+) -> str | None:
+    """What the student says of those bars, without their names: «el Equipo Sol
+    juntó 20» is «juntó 20». None when it names another group, or one day of
+    the several."""
+    chart = _chart_of(drawn, language)
+    if chart is None:
+        return None
+    labels, groups = (_said_of(chart, words, kind) for kind in ("label", "series"))
+    order = list(dict.fromkeys(bar.label for bar in about))
+    if groups and groups != {bar.series for bar in about}:
+        return None
+    if labels and not {order[0], order[-1]} <= labels <= set(order):
+        return None
+    if not labels and not groups:
+        return words
+    written = _TOKEN.findall(answers.in_digits(words, chart.language)[0])
+    said = _words(" ".join(written))
+    apart = set()
+    for name in chart.find(said, written):
+        start = name.start
+        while start and said[start - 1] in _THE | _TO | _FROM:
+            start -= 1
+        apart |= set(range(start, name.end))
+    return " ".join(word for at, word in enumerate(written) if at not in apart)
 
 
 def last_line(said: Sequence[tuple[bool, str]]) -> Sequence[tuple[bool, str]]:
@@ -1739,7 +1920,7 @@ def _goes_on(chart: _Chart, text: str, given: Set[str] = frozenset()) -> bool:
                 for n in range(len(after) - 1)
             )
             ordered = words[at - 1 : at] and words[at - 1] in _IN_ORDER
-            if not compared and not ordered and _PARTS.isdisjoint(after[:1]):
+            if not compared and not ordered and _counted(chart, after) not in _PARTS:
                 return True
     return False
 
@@ -1752,11 +1933,18 @@ def _of_all_of_it(chart: _Chart, words: list[str], inside: Set[int]) -> set[str]
     one («4 + 7 + 9»), their total («en total son 20») and how many bars it has
     («son 3 páginas»)."""
     values = [_written(bar.value) for bar in chart.bars]
+    of_one = [
+        sorted(_written(bar.value) for bar in chart.bars if bar.series == series)
+        for series in {bar.series for bar in chart.bars}
+    ]
     total = _written(sum((bar.value for bar in chart.bars), Fraction(0)))
     said = [word for at, word in enumerate(words) if word[0].isdigit() and at not in inside]
     found = set()
     if len(values) > 2 and sorted(word for word in said if word != total) == sorted(values):
         found |= {*values, total}
+    elif len(said) > 2 and sorted(said) in of_one:
+        # Those of one group: «el Equipo Sol juntó 4, 7 y 9».
+        found |= set(said)
     elif _TOGETHER.search(" ".join(words)):
         found.add(total)
     for kind in ("label", "series"):

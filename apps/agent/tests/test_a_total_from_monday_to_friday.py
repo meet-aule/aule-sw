@@ -59,6 +59,12 @@ ALL_WEEK = {
         "¿Cuánto suman las barras naranjas?",
         "¿Cuántas latas juntó el Equipo A en total?",
         "Mira el Equipo A. ¿Cuánto suman las cinco barras?",
+        # What names them stands before the question, or goes on from another.
+        "Suma las cinco barras naranjas. ¿Cuánto te da?",
+        "Suma las 5 barras naranjas. ¿Cuánto te da?",
+        "Si juntas las cinco barras naranjas, ¿cuántas latas son?",
+        "El Equipo A juntó 5, 3, 9, 8 y 7. ¿Cuánto suman las cinco barras naranjas?",
+        "¿Y cuántas latas juntó el Equipo A de lunes a viernes?",
     ],
     "en": [
         "How much do the five orange bars add up to, from Monday to Friday?",
@@ -67,11 +73,26 @@ ALL_WEEK = {
         "How many cans did Team A collect Monday through Friday?",
         "How many cans did Team A collect between Monday and Friday?",
         "How many cans did Team A collect in all?",
+        "Add the five orange bars. How much is that?",
+        "And how many cans did Team A collect from Monday to Friday?",
     ],
 }
 IN_ALL = {
-    "es": ["Son treinta y dos en total", "32", "treinta y dos latas", "creo que son 32"],
-    "en": ["It's thirty-two in all", "32", "thirty-two cans", "I think it's 32"],
+    "es": [
+        "Son treinta y dos en total",
+        "32",
+        "treinta y dos latas",
+        "creo que son 32",
+        "las naranjas suman 32",
+        "son 32 latas de lunes a viernes",
+    ],
+    "en": [
+        "It's thirty-two in all",
+        "32",
+        "thirty-two cans",
+        "I think it's 32",
+        "it's 32 cans from Monday to Friday",
+    ],
 }
 ASKED = [(language, line) for language in ALL_WEEK for line in ALL_WEEK[language]]
 SAID = [(language, turn) for language in IN_ALL for turn in IN_ALL[language]]
@@ -124,6 +145,13 @@ async def test_so_it_is_however_they_say_it(language, turn):
             "15",
             "6 + 2 + 7 = 15",
         ),
+        # Said with the group's name, it was told wrong: that is not all of its week.
+        (
+            "es",
+            "¿Cuántas latas juntó el Equipo A de lunes a jueves?",
+            "El Equipo A juntó 25",
+            "5 + 3 + 9 + 8 = 25",
+        ),
         # As many as they say: with the ends.
         (
             "es",
@@ -133,6 +161,7 @@ async def test_so_it_is_however_they_say_it(language, turn):
         ),
         # The two of one day.
         ("es", "¿Cuánto suman las dos barras del jueves?", "15", "8 + 7 = 15"),
+        ("es", "¿Cuántas latas juntaron entre los dos equipos el jueves?", "15", "8 + 7 = 15"),
         ("en", "How much do the two bars of Thursday add up to?", "15", "8 + 7 = 15"),
     ],
 )
@@ -191,6 +220,9 @@ async def test_nothing_is_told_of_any_other_turn(language, turn):
         ("Mira el lunes y el martes. ¿Cuántas latas juntó el Equipo A?", "32"),
         ("¿Cuántas latas juntó el Equipo A de lunes a viernes sin el jueves?", "32"),
         ("¿Cuántas latas juntó el Equipo A de lunes a miércoles y el viernes?", "32"),
+        ("Suma las barras naranjas. ¿Cuánto mide la más alta?", "32"),
+        # It may be of the day that was asked before.
+        ("¿Y cuántas latas juntó el Equipo B?", "20"),
         # A story that changes a bar.
         ("El Equipo A regaló 2 latas. ¿Cuántas latas juntó de lunes a viernes?", "32"),
     ],
@@ -248,7 +280,6 @@ async def test_a_number_that_none_of_them_comes_to_is_left_to_the_model():
         ("¿Cuánto suman las dos barras del jueves?", 15),
         ("¿Cuántas latas juntó el Equipo A entre el lunes y el jueves?", None),
         ("¿Cuántas latas juntó el Equipo A de viernes a lunes?", None),
-        ("¿Cuántas latas juntó el Equipo A de lunes a miércoles y el viernes?", None),
         ("¿Cuánto suman las tres barras naranjas de lunes a viernes?", None),
         ("¿Cuánto suman las cuatro barras naranjas?", None),
         ("¿Cuánto subió el Equipo A de lunes a viernes?", None),
@@ -268,6 +299,7 @@ def test_what_a_question_of_many_bars_comes_to(line, worth):
         "¿Cuánto suman las tres primeras barras naranjas?",
         "¿Cuántas latas juntó el Equipo A desde el jueves?",
         "¿Cuántas latas juntó el Equipo A de lunes a viernes sin el jueves?",
+        "¿Cuántas latas juntó el Equipo A de lunes a miércoles y el viernes?",
         "¿Cuánto suman las tres barras?",
     ],
 )
