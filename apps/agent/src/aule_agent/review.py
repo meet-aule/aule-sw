@@ -164,6 +164,10 @@ PUT_AGAIN = (
     "comes now, and an exercise of your own has other numbers. Only if they asked to see that "
     "one again, send it again as it is."
 )
+OTHER_NUMBERS = (
+    "Not drawn: exam question {} is still open, and these are not its numbers. Send it as it is "
+    "in the exam. Only if this is an example of your own, send it again and say that it is one."
+)
 # Said before asking whether to stop when the last one was just solved: what the
 # model writes beside its call to end_session is never said.
 SOLVED = {"es": "¡Muy bien, es correcto!", "en": "Well done, that is right!"}
@@ -745,6 +749,66 @@ class Review:
                 return ""
             return PUT_AGAIN.format(question.number)
         return ""
+
+    def other_numbers(self, drawn: Mapping[str, object], words: str, language: str) -> str:
+        """The note that answers a card of the model's which stands for the question
+        still open with other numbers: told in its words, and called by its number or
+        drawn when the turn (``words``) asks for the question. "" for any other: one
+        made easier is as good a help."""
+        question = self._open
+        if question is None or self.step != "question" or drawn.get("kind") != "exercise":
+            return ""
+        text = visuals.text_of(dict(drawn))
+        tokens, own = _tokens(text, language), _digits(question.text, language)
+        found = _digits(text, language) - {str(question.number)}
+        if not own or own <= found or not found - own - question.numbers:
+            return ""
+        story = _of_its_own(_tokens(question.text, language))
+        if len(story) < 2 or len(story & _words(tokens)) / len(story) < 0.6:
+            return ""
+        said = _bare(words)
+        asks_for_it = _WANTS_THE_QUESTION.search(said) and not _WANTS_ONE_LIKE_IT.search(said)
+        if not asks_for_it and not _names(tokens, question.number, next_one=False):
+            return ""
+        return OTHER_NUMBERS.format(question.number)
+
+    @property
+    def _open(self) -> Question | None:
+        """What is still to be answered and has a drawing of its own. Any step after the
+        question has no number: that one is of the question, already behind."""
+        if self._past or self.step == "truth" or (self.reached and self.step != "teach"):
+            return None
+        says = self._teach.says if self.step == "teach" and self._teach else self.asked.text
+        number = self.asked.number if self.step == "question" else 0
+        return replace(self.asked, number=number, text=says, show=self.show) if self.show else None
+
+    def goes_on_with_it(
+        self, said: str, language: str, over: Mapping[str, object] | None = None
+    ) -> bool:
+        """Whether the reply ``said`` is on what is still open: it names it, asks it, or
+        says that it is on the screen. With a question already behind up, ``over``, one
+        that still talks about that one is not, nor one that only offers to go back."""
+        question = self._open
+        if question is None:
+            return False
+        past, follows = Question(0, "", ""), False
+        for at, other in enumerate(self.questions[: self.at + (self.step != "question")]):
+            if over is not None and _is_put_by(over, other, language):
+                past, follows = other, self.step == "question" and at + 1 == self.at
+        return _goes_back_to(said, question, past, language, next_one=follows)
+
+    def back_from(
+        self, drawn: Mapping[str, object] | None, said: str, language: str
+    ) -> Mapping[str, object] | None:
+        """The drawing of what is still open, when ``drawn``, the one up, is a question
+        already behind and the reply ``said`` goes on with the open one."""
+        question = self._open
+        if question is None or drawn is None or _is_put_by(drawn, question, language):
+            return None
+        behind = self.questions[: self.at + (self.step != "question")]
+        if not any(_is_put_by(drawn, other, language) for other in behind):
+            return None
+        return self.show if self.goes_on_with_it(said, language, drawn) else None
 
     @property
     def go_on(self) -> str:
@@ -2082,6 +2146,97 @@ def _goes_to(
     return not any("?" in sentence for sentence in before)
 
 
+# «La pregunta de las cajas», «volvamos a la torta»: a question by what it is about.
+_GOES_BACK = (
+    r"(?:(?:volv|regres|sig|segu|continu|retom)\w+(?: a| con)?|vamos (?:a|con)|ahora si,?"
+    r"|(?:back|go|move|return)(?: on)? (?:to|with)|on with|now,?)"
+)
+_BY_ITS_STORY = re.compile(
+    r"\b(?:la|el|the)(?: (?:pregunta|ejercicio|problema|question|problem|exercise|one))?"
+    r" (?:del?|sobre|about|with|of) (?:(?:la|las|el|los|the) )?(?P<about>[a-z]{3,})\b"
+)
+_BACK_TO_ITS_STORY = re.compile(
+    rf"\b(?P<goes>{_GOES_BACK}) (?:(?:la|las|el|los|the|your) )?(?P<about>[a-z]{{3,}})\b"
+)
+# «Volvamos a la pregunta», «la pregunta ya está en la pantalla»: the one to answer.
+_THE_SCREEN = r"(?:pantalla|pizarra|screen|board)"
+_THE_QUESTION = (
+    r"(?:la|tu|nuestra|esta|the|your|our|this) (?:pregunta|question)\b"
+    r"(?! (?:\d|number|numero|del?|of|about|anterior|pasada|que ya))"
+)
+_THE_OPEN_ONE = re.compile(
+    rf"\b(?P<goes>{_GOES_BACK}) {_THE_QUESTION}"
+    rf"|\b{_THE_QUESTION}(?= (?:\w+ ){{0,3}}(?:en|on) \w+ {_THE_SCREEN}\b)"
+)
+_ON_THE_SCREEN = re.compile(rf"\b(?:en|on) \w+ {_THE_SCREEN}\b")
+_NOT_YET = re.compile(
+    r"\b(?:despues|luego|cuando|mas tarde|al terminar|later|after|then|when|whenever)\b"
+)
+# An offer to go back, and not the question itself: «¿qué te parece si volvemos a la torta?».
+_OFFERS_IT = re.compile(
+    r"\b(?:volvemos|regresamos|vamos|pasamos|seguimos|continuamos|quieres|te parece|list[oa]"
+    r"|shall we|should we|want to|would you|ready)\b"
+)
+
+
+def _goes_back_to(
+    said: str, question: Question, past: Question, language: str, *, next_one: bool
+) -> bool:
+    """Whether a reply goes on with ``question``, with ``past`` on the board. The last of
+    the two it speaks of counts: «la primera eran 24. Ahora sí, la de la torta»."""
+
+    def stems(text: str) -> set[str]:
+        return {answers.stem(word) for word in _of_its_own(_tokens(text, language))}
+
+    own, other = stems(question.text), stems(past.text)
+    name = f"la pregunta {question.number}" if language == "es" else f"question {question.number}"
+
+    def by_its_number(found: re.Match[str]) -> str:
+        parts = found.groupdict()
+        if "about" in parts and answers.stem(parts["about"]) not in own - other:
+            return found[0]
+        return f"{parts.get('goes') or ''} {name}"
+
+    text = plain(said)
+    for names_it in (_BY_ITS_STORY, _BACK_TO_ITS_STORY, _THE_OPEN_ONE):
+        text = names_it.sub(by_its_number, text)
+    sentences = SENTENCE.findall(text)
+    for at in range(len(sentences) - 1, -1, -1):
+        sentence, tokens = sentences[at], _tokens(sentences[at], language)
+        words = {answers.stem(word) for word in _of_its_own(tokens)} - _OF_A_REPLY
+        rest = "".join(sentences[at:])
+        if "?" in sentence and _OFFERS_IT.search(sentence.rsplit("¿", 1)[-1]):
+            return False
+        if _names(tokens, question.number, next_one=next_one):
+            last = max(at for at, token in enumerate(tokens) if token in _QUESTION)
+            if any(answers.stem(token) in other - own for token in tokens[last:]):
+                # «La 5 es de una torta, pero en la primera, ¿cuántas cajas hay?»
+                return False
+            if _ON_THE_SCREEN.search(sentence):
+                return True
+            goes = _goes_to(rest, question, past, language, next_one=next_one, proposed=False)
+            return goes and not _NOT_YET.search(sentence)
+        if past.number and (_names(tokens, past.number, next_one=False) or words & (other - own)):
+            return False
+        numbers = _digits(sentence, language)
+        if "?" in sentence and words & (own - other):
+            # «¿Qué parte de la torta se comió?», in its words and with no other number.
+            return len(words & own) / len(words) > 0.6 and numbers <= question.numbers | {"1"}
+        if past.number and "?" in sentence and numbers and numbers <= past.numbers:
+            return False
+    return False
+
+
+# What a reply says of any question.
+_OF_A_REPLY = frozenset(
+    map(
+        answers.stem,
+        "ahora entonces crees piensas dirias dice pregunta mira esta aqui think now then says "
+        "question look here would".split(),
+    )
+)
+
+
 def _puts(since: str, said: list[str], question: Question, here: float, language: str) -> bool:
     """Whether the tutor has said the question itself (``said``, the words of
     ``since``), and more of it than of the one at hand (``here``): most of it,
@@ -2331,6 +2486,17 @@ def _asks_which(words: str, number: int, language: str) -> bool:
     )
 
 
+# «No veo la pregunta», «esa no es la pregunta», «show me the question»: what they want on
+# the board is the one still open. Not «no entiendo la pregunta», nor one like it.
+_WANTS_THE_QUESTION = re.compile(
+    r"\b(?:no (?:(?:la|lo|me|se) )?(?:veo|encuentro|sale|aparece|esta)|es[aeo] no es"
+    r"|m(?:ue|o)str\w+|ensen\w+|pon\w*|(?:quiero|dejame|puedo) ver|isn t|not|show|see|put)"
+    r"(?: (?!how|why|como|por)\w+){0,4} (?:pregunta|question)\b"
+    r"|\b(?:pregunta|question) (?:no|isn t|is not)\b"
+)
+_WANTS_ONE_LIKE_IT = re.compile(
+    r"\b(?:otr[ao]s?|ejemplos?|parecid[ao]s?|facil(?:es)?|another|examples?|easier|like)\b"
+)
 # What asks to see something, or to go back to it.
 _SEES = re.compile(
     r"\b(?:muestr\w+|mostra\w+|ensen\w+|ver(?:la|lo|las)?|veamos|pon(?:es|la|lo|me|mela|er\w*)?"

@@ -2529,20 +2529,25 @@ class Tutor(Agent):
 
     def _put_again(self, turn: _Turn, drawn: Mapping[str, object]) -> str:
         """The tool's answer to a drawing that is a question of the exam already
-        behind (``Review.put_again``): refused as any drawing not asked for is
-        (``_not_asked``), and by the same once. "" to draw it."""
+        behind (``Review.put_again``), or that stands for the one still open with
+        other numbers (``Review.other_numbers``): refused as any drawing not asked
+        for is (``_not_asked``), and by the same once. "" to draw it."""
         review = turn.review or self._review
         if turn is not self._turn or turn.wanted_refused or review is None:
             return ""
         try:
-            refused = review.put_again(drawn, turn.heard, self._language)
+            over = review.put_again(drawn, turn.heard, self._language)
+            refused = over or review.other_numbers(drawn, turn.heard, self._language)
         except Exception as error:
             logger.warning("drawing not read", extra={"error": type(error).__name__})
             return ""
         if refused:
             turn.wanted_refused = True
             # That it happened only: never the question nor what was asked.
-            logger.info("drawing of an exam question already over refused")
+            why = (
+                "of an exam question already over" if over else "with other numbers than the exam's"
+            )
+            logger.info("drawing %s refused", why)
         return refused
 
     async def _read_board(self, turn: _Turn) -> None:
@@ -2668,7 +2673,9 @@ class Tutor(Agent):
         empty board stays the model's to draw on. Never raises."""
         turn = self._turn_answered()
         try:
-            changed = not self._board_is_kept(turn) and self._goes_with(turn, said)
+            changed = self._goes_back_to_the_exam(turn, said) or (
+                not self._board_is_kept(turn) and self._goes_with(turn, said)
+            )
         except Exception as error:
             logger.warning("reply not read for the board", extra={"error": type(error).__name__})
             return
@@ -2693,6 +2700,31 @@ class Tutor(Agent):
                 and (not review.reached or review.its_own(self._drawn))
             )
         )
+
+    def _goes_back_to_the_exam(self, turn: _Turn, said: str) -> bool:
+        """Owes the board the drawing of the question still open, when a solved
+        one they asked to see is up, or on its way, and the reply ``said`` goes
+        on with the open one (``Review.back_from``). Whether it does."""
+        owed, review = self._owed, self._review
+        if (
+            review is None
+            or self._board is None
+            or self._engine is not None
+            or turn.board_legacy
+            or turn.board_used
+            or turn is not self._turn
+            or turn.board_interrupted
+            or (owed is not None and owed.step)
+        ):
+            return False
+        show = review.back_from(owed.drawn if owed else self._drawn, said, self._language)
+        if show is None:
+            return False
+        turn.board_used = True
+        self._owes_the_board(turn, {"replace": dict(show)}, dict(show), waits=True)
+        # That it happened only: never the question nor what was said.
+        logger.info("board back on the exam question still open")
+        return True
 
     def _goes_with(self, turn: _Turn, said: str) -> bool:
         """Owes the board what goes with ``said``, if what is up, or on its way
@@ -3032,10 +3064,18 @@ class Tutor(Agent):
                 exercise=exercise.expression if exercise is not None and not exercise.aside else "",
                 fresh=sent is not None and sent.turn is turn,
             )
-        if sent is not None and self._review is not None and self._review.its_own(sent.up):
-            # Written for the step of the exam at hand: a smaller sum the tutor
-            # asks, or the next question it offers, leaves it up.
-            shows = "yes"
+        review = self._review
+        if sent is not None and review is not None:
+            if (back := review.back_from(sent.up, said, self._language)) is not None:
+                # The tutor is on the question still open, over a solved one.
+                self._sent = sent = board_refresh.Sent({"replace": dict(back)}, dict(back), turn)
+                shows = "yes"
+            elif review.its_own(sent.up) or (
+                review.goes_on_with_it(said, self._language) and sent.up == review.show
+            ):
+                # Written for the step of the exam at hand: a smaller sum the tutor
+                # asks, or the next question it offers, leaves it up.
+                shows = "yes"
         if sent is not None and sent.revision != held and shows != "no":
             return ("sent" if await self._sends_again(sent) else "unavailable"), "last"
         if not settled or self._given_up:
