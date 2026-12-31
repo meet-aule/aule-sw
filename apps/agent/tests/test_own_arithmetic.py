@@ -165,7 +165,7 @@ async def test_a_check_that_could_not_run_is_told_as_no_verdict(judged):
     told = await tool(tutor, "check_answer")({"said": "5"})
 
     assert told == UNCHECKED
-    assert told.startswith("Not verifiable") and "no verdict" in told
+    assert told.startswith("No verdict: nothing could check this.")
     assert 'wrong or "not yet"' in told
 
 

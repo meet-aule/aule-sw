@@ -251,8 +251,8 @@ CHECK_ANSWER: dict[str, Any] = {
         "with exact arithmetic. Use it each time they answer that exercise, unless a "
         "check_answer result for that answer is already in the conversation. Not for an "
         "answer to a smaller step you asked. Returns the verdict (right, not yet, right amount "
-        "in the wrong form, or not an answer to this exercise) and what to do next. A result "
-        "that says it is not verifiable is no verdict. Never returns the exercise's answer."
+        "in the wrong form, or not an answer to this exercise) and what to do next. No "
+        "verdict means neither right nor wrong. Never returns the exercise's answer."
     ),
     "parameters": {
         "type": "object",
@@ -286,8 +286,8 @@ END_SESSION: dict[str, Any] = {
 # 2026-11-30 "Not checked: carry on by yourself." was carried on as "not yet"
 # to a right answer.
 UNCHECKED = (
-    "Not verifiable: nothing could check this, so it is no verdict. Never tell them it is "
-    'wrong or "not yet" unless you have worked it through with them step by step.'
+    "No verdict: nothing could check this. Never tell them it is wrong or "
+    '"not yet" unless you have worked it through with them step by step.'
 )
 # What the model reads of its end_session, kept in the conversation with no
 # reply asked for it: the fixed line that follows is all the student hears.
