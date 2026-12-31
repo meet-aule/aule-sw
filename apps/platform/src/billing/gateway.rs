@@ -332,9 +332,10 @@ impl Gateway for MercadoPago {
         read("/preapproval", self.request(Method::POST, "/preapproval", Some(body), Some(id), &[]).await?)
     }
     async fn find_agreement(&self, id: Uuid) -> Result<Option<Agreement>> {
-        // The provider does not list this filter among the ones it takes, so the
-        // answer may be every agreement of the account: ours is the one that
-        // says so. A search may also leave fields out, so it is read whole.
+        // The provider ignores this filter (seen on the live API on 2026-12-30:
+        // a made-up reference answered every agreement of the account). Ours is
+        // the one that says so. A search may also leave fields out, so it is
+        // read whole.
         let path = "/preapproval/search";
         let ours = reference(id);
         let mut rows: Vec<Value> = self.search(path, ("external_reference", ours.clone())).await?;
