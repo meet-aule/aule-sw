@@ -10,6 +10,8 @@ from test_own_arithmetic import told_in, tutor_with
 from test_right_answer import own_work
 from test_tutor import Session
 
+from aule_agent import claims, equal_groups
+
 ROWS = {"es": "5 filas de 12, ¿cuántos hay?", "en": "5 rows of 12. How many are there?"}
 PRODUCT = {"es": "¿Cuánto es 5 × 12?", "en": "What is 5 times 12?"}
 ONE_TOO_MANY = {
@@ -185,3 +187,59 @@ def test_what_approves_it(reply, language):
 )
 def test_its_sums_may_be_told_to_be_right(reply):
     assert approved(reply, ROWS["es"], ONE_TOO_MANY["es"]) == []
+
+
+# --- the product asked -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("question", "language"),
+    [
+        *((question[language], language) for question in (ROWS, PRODUCT) for language in question),
+        ("cinco filas de doce, ¿cuántos asientos hay?", "es"),
+        ("Hay 5 filas de 12 sillas en el salón. ¿Cuántas sillas hay?", "es"),
+        ("Luis tiene 5 cajas con 12 lápices cada una. ¿Cuántos lápices tiene en total?", "es"),
+        ("Luis tiene 5 cajas y cada una tiene 12 lápices. ¿Cuántos lápices tiene?", "es"),
+        ("¡Muy bien! Ahora otra: 5 bolsas de 12 canicas. ¿Cuántas canicas son en total?", "es"),
+        ("Sam has 5 boxes with 12 pencils each. How many pencils does he have?", "en"),
+        ("Each bag has 12 marbles. There are 5 bags. How many marbles are there?", "en"),
+    ],
+)
+def test_a_product_and_equal_groups_are_read(question, language):
+    assert equal_groups.asked(question, language) == (5, 12)
+
+
+@pytest.mark.parametrize(
+    ("question", "language"),
+    [
+        # Not of all of them.
+        ("5 filas de 12, ¿cuántas filas hay?", "es"),
+        ("5 cajas con 12 lápices cada una. ¿Cuántos hay en cada una?", "es"),
+        ("5 filas de 12 sillas. ¿Cuántas sillas hay en 2 filas?", "es"),
+        ("5 filas de 12. ¿Cuántas sumas son?", "es"),
+        ("5 rows of 12 chairs. How many are in each row?", "en"),
+        # Something changes, or is not known.
+        ("5 filas de 12 sillas y 3 están vacías. ¿Cuántas hay?", "es"),
+        ("5 cajas de 12 lápices. ¿Cuántos faltan para 100?", "es"),
+        ("5 cajas de 12 lápices y otra de 12. ¿Cuántos lápices hay?", "es"),
+        ("5 filas de 12 sillas. ¿Cuántas sillas están ocupadas?", "es"),
+        ("5 boxes of 12 pencils. He lost a box. How many are left?", "en"),
+        # 12 may be in the 5 boxes together.
+        ("5 cajas con 12 lápices. ¿Cuántos lápices hay?", "es"),
+        ("5 boxes with 12 pencils. How many are there?", "en"),
+        # Another operation.
+        ("60 lápices en 5 cajas. ¿Cuántos hay en cada caja?", "es"),
+        ("¿Cuánto es 5 × 12 + 3?", "es"),
+        ("¿Cuánto es 5 + 12?", "es"),
+    ],
+)
+def test_and_no_other_question_is(question, language):
+    assert equal_groups.asked(question, language) is None
+
+
+def test_the_answer_to_equal_groups_is_known_to_be_one():
+    said, asked_for = WELL["es"], ROWS["es"]
+    checked = claims.check(said, [], [asked_for], "es", last=asked_for)
+    assert not checked.direct
+    held = claims.of_a_product(checked, said, asked_for, (5, 12), "es")
+    assert held.direct and held.awaited == (claims.Fact("48 + 12", "60", True),)
