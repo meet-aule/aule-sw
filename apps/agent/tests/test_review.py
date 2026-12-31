@@ -367,19 +367,66 @@ def test_a_number_with_a_sign_is_read_with_it(right, options):
 
 def test_a_number_without_a_sign_beside_one_that_has_it():
     warm = Question(3, "¿Cuál es mayor?", "6", ("6", "−6"))
-    assert says("el 6", warm, "es")
+    for said in ("el 6", "6 positivo", "+6", "6 porque es la distancia al cero"):
+        assert says(said, warm, "es"), said
     assert not says("-6", warm, "es") and not says("menos 6", warm, "es")
 
 
+# Regression: #954. "-6" counted for 6 when no option had a sign.
+@pytest.mark.parametrize("options", [("6", "8", "22"), ()])
+def test_a_number_below_zero_is_not_the_one_above_it(options):
+    left = Question(3, "Resuelve x + 8 = 14.", "6", options)
+    for said in ("6", "14-8 es 6", "14 - 8 es 6"):
+        assert says(said, left, "es"), said
+    for said in ("-6", "−6", "x = -6", "es -6", "menos 6"):
+        assert not says(said, left, "es"), said
+
+
+def test_a_fraction_and_its_sign():
+    share = Question(3, "¿Cuánto es 3 ÷ (−21)?", "−1/7", ("1/7", "−1/7", "−7", "7"))
+    for said in ("-1/7", "−1/7", "menos un séptimo", "menos uno sobre siete", "1/7 negativo"):
+        assert says(said, share, "es"), said
+    for said in ("1/7", "un séptimo", "uno sobre siete", "-7", "menos siete", "7"):
+        assert not says(said, share, "es"), said
+
+
 def test_two_numbers_count_only_when_both_are_said():
-    roots = Question(3, "¿Qué números por sí mismos dan 144?", "−12 y 12", ("12", "−12 y 12"))
-    for said in ("12 y menos 12", "menos doce y doce", "más menos 12", "±12", "12, -12"):
+    options = ("12", "−12 y 12", "12 y 24", "−24 y 24")
+    roots = Question(3, "¿Qué números por sí mismos dan 144?", "−12 y 12", options)
+    for said in ("12 y menos 12", "menos doce y doce", "más menos 12", "±12", "+-12", "12, -12"):
         assert says(said, roots, "es"), said
-    for said in ("12", "menos 12", "12 y 12", "12 y menos 10"):
+    for said in ("12", "menos 12", "12 y 12", "12 y menos 10", "12 y 24", "menos 24 y 24"):
         assert not says(said, roots, "es"), said
 
 
-# Its options have the same numbers, and only the sign tells them apart.
+# Whichever is the key, each of the others is itself and not it.
+@pytest.mark.parametrize("right", range(4))
+@pytest.mark.parametrize(
+    "options",
+    [
+        ("−3 y 8", "3 y −8", "3 y 8", "−3 y −8"),
+        ("−8, −3, 2", "2, −3, −8", "−3, −8, 2", "2, −8, −3"),
+        ("n − 4", "4 − n", "−4n", "4n"),
+        ("−6", "6", "−16", "16"),
+    ],
+)
+def test_options_that_only_their_signs_or_their_order_tell_apart(options, right):
+    question = Question(3, "¿Cuál es la respuesta?", options[right], options)
+    for option in options:
+        typed = option.replace("−", "-")
+        said = typed.replace(" - ", " menos ").replace("-", "menos ")
+        for words in (option, typed, said, f"es {typed}"):
+            assert says(words, question, "es") == (option == options[right]), words
+
+
+def test_the_numbers_of_the_question_put_in_order_are_an_answer():
+    question = Question(
+        3, "Ordena de menor a mayor: 2, −8, −3.", "−8, −3, 2", ("2, −3, −8", "−8, −3, 2")
+    )
+    assert says("menos 8, menos 3 y 2", question, "es")
+    assert not says("2, -8, -3", question, "es") and not says("2, -3, -8", question, "es")
+
+
 # Regression: #954. The digits of "7²" are read as a number, and its exponent, a digit
 # too, raised at every turn: the model led that question, and the one before it.
 def test_an_exponent_in_a_question_does_not_stop_the_reading():
@@ -400,6 +447,7 @@ def test_an_exponent_in_a_question_does_not_stop_the_reading():
     assert before.reached and before.skips_ahead(f"Vamos con la pregunta 4: {asked}", "es")
 
 
+# Its options have the same numbers, and only the sign tells them apart.
 def test_a_sum_to_do_is_an_answer_too():
     crates = Question(
         3, "Hay 12 cajas con 5 lápices. ¿Qué operación da el total?", "12 × 5", ("12 + 5", "12 × 5")
@@ -444,6 +492,29 @@ def test_an_answer_that_is_a_no_is_read(asked, right, options, language, said):
     if options:
         other = replace(question, right=options[0])
         assert not says(said, other, language)
+
+
+# Regression: #954. It was cut at its «pero», and counted for the option that it begins with.
+def test_an_option_with_a_but_of_its_own_is_read_whole():
+    options = ("barato", "barato pero no nuevo", "caro pero nuevo")
+    whole = Question(3, "Un auto no es caro, y es usado. ¿Cómo es?", options[1], options)
+    for said in (
+        "barato pero no nuevo",
+        "Es barato, pero no nuevo.",
+        "creo que barato pero no nuevo, ¿no?",
+        "barato pero no nuevo porque es usado",
+    ):
+        assert says(said, whole, "es"), said
+        assert not says(said, replace(whole, right=options[0]), "es"), said
+    for said in (
+        "barato",
+        "el barato",
+        "caro pero nuevo",
+        "no es barato pero no nuevo",
+        "barato pero no nuevo o caro pero nuevo",
+    ):
+        assert not says(said, whole, "es"), said
+    assert says("barato, pero no sé por qué", replace(whole, right=options[0]), "es")
 
 
 def test_what_denies_it_or_names_two_is_no_such_answer():

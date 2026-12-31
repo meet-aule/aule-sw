@@ -38,7 +38,7 @@ _NAMES = {
 }
 # Of a text that ``plain`` has read: «²» and «º» are no letters.
 _WORD = re.compile(r"[a-zπ]+")
-_NUMBER = r"\d+(?:[.,]\d+)?(?: ?/ ?\d+)?"
+_NUMBER = r"\d+(?:[.,]\d+)?(?: */ *\d+)?"
 _SIGNS = tuple(
     (re.compile(pattern), sign)
     for pattern, sign in (
@@ -46,7 +46,7 @@ _SIGNS = tuple(
         (r"\bs/\.? ?(?=[-−–]? ?\d)|(?<=\d) ?[ap]\. ?m\b\.?|\b[fghp] ?\( ?[a-z] ?\) ?(?==)", " "),
         # «Más o menos 4n» takes nothing away, and «¿por qué?» multiplies nothing.
         (r"\bni mas ni menos\b", " , "),
-        (r"\bmas (?:o )?menos\b", " ± "),
+        (r"\bmas (?:o )?menos\b|(?<![\d)])(?<![\d)] )(?<!\b[a-z] )\+ ?/? ?[-−–](?= ?\d)", " ± "),
         (r"\bpor que\b", " why "),
         (r"\bpor (?=(?:lo|eso|favor|fin|ejemplo)\b)", " "),
         (r"\bi griega\b", " y "),
@@ -75,6 +75,11 @@ _SIGNS = tuple(
             r" −\2\3",
         ),
         (r"\b(?:negativ[oa]|negative|bajo (?:0|cero)) (?=\d)", " −"),
+        (rf"\b({_NUMBER}) positiv[oae]\b|\bpositive (?=\d)", r"\1 "),
+        (
+            rf"(^|[.,;:¿¡(]|\b(?:es|son|is)) *\+ *(?={_NUMBER}(?! *(?:[-+−×÷/^²³(]|[a-zπ]\b|\d)))",
+            r"\1 ",
+        ),
         (rf"± *({_NUMBER})(?!\d| *(?:[+−×÷/^²³(]|[a-zπ]\b))", r"\1 y −\1"),
         ("±", " , "),
     )
@@ -100,6 +105,7 @@ _AFTER = _TAKES_ANOTHER | _RELATIONS | frozenset("^²³)")
 _BEFORE = _TAKES_ANOTHER | _RELATIONS | {"("}
 # Letters that are words too: numbers only beside a sign, or stuck to a number.
 _WORDS_TOO = frozenset("ay")
+_DASHES = frozenset("-–—−")
 
 
 @dataclass(frozen=True)
@@ -178,6 +184,11 @@ def _meant(tokens: Sequence[_Token], at: int, letters: Set[str]) -> str:
         times = times or following in _BLANKS or last in _BLANKS
         return "×" if times or "x" not in letters else word
     if word in _WORDS_TOO:
+        other = tokens[at + 2] if at + 2 < len(tokens) else None
+        if following in _DASHES and apart_before and apart_after and after and other:
+            if after.end == other.start:
+                # «3 y −8» are two numbers.
+                return "?"
         beside = following in _AFTER or (last in _BEFORE and not begins)
         stuck = (ends and not apart_before) or (begins and not apart_after)
         return word if word not in letters or beside or stuck else "?"
@@ -217,6 +228,8 @@ class Expression:
     end: int = 0
     # More of it was said, in words that are not read: «canicas más 4n».
     cut: bool = False
+    # Those of "−21 y 21", as they were said.
+    in_order: tuple[Form, ...] = ()
 
     @property
     def kind(self) -> "Kind":
@@ -425,6 +438,8 @@ def _related(one: Expression, sign: str, other: Expression) -> Expression:
 _UNITS = frozenset("mglshct")
 # Two letters that are no product of them, as "ab" is.
 _NO_PAIR = frozenset("cm mm dm hm km kg mg gr ml cl dl hr am pm la ya al by my".split())
+# «3 y 8», and nothing else.
+_PAIR = re.compile(rf"{_NUMBER}(?:(?: ?[,;]| y| and) {_NUMBER})+")
 # «De 10-12 años» takes nothing away.
 _RANGE = re.compile(r"\bde \d+[-–]\d+\b|\b\d+[-–]\d+ [a-z]{3,}")
 # Names of letters that are no other word, or that a number tells from it.
@@ -456,10 +471,13 @@ def key(text: str, asked: str = "", *, signed: bool = False) -> Expression | Non
         found = [one for whole in said.found for one in _sides(whole) if one.kind == "expression"]
         if len(found) == 1 and not found[0].cut and not _is_measure(found[0], plain(asked)):
             return found[0]
-    return None if _RANGE.search(line) else _of_numbers(read(line, frozenset(), "es").found, signed)
+    if _RANGE.search(line):
+        return None
+    numbers = read(line, frozenset(), "es").found
+    return _of_numbers(numbers, signed, pair=_PAIR.fullmatch(line) is not None)
 
 
-def _of_numbers(found: Sequence[Expression], signed: bool) -> Expression | None:
+def _of_numbers(found: Sequence[Expression], signed: bool, *, pair: bool) -> Expression | None:
     """The sum to do that a key is, or its number or numbers with a sign."""
     if len(found) == 1 and found[0].kind == "operation" and not found[0].sides:
         return None if found[0].cut else found[0]
@@ -469,12 +487,14 @@ def _of_numbers(found: Sequence[Expression], signed: bool) -> Expression | None:
     below = any(one.worth[0] < 0 for one in numbers)
     if len(numbers) == 1 and (below or signed):
         return numbers[0]
-    return _both(numbers) if below and len({one.form for one in numbers}) > 1 else None
+    two = len({one.form for one in numbers}) > 1
+    return _both(numbers) if two and (below or (signed and pair)) else None
 
 
 def _both(numbers: Sequence[Expression]) -> Expression:
-    in_order = sorted({one.form for one in numbers}, key=repr)
-    return Expression(("both", *in_order), start=numbers[0].start, end=numbers[-1].end)
+    said = tuple(dict.fromkeys(one.form for one in numbers))
+    form = ("both", *sorted(said, key=repr))
+    return Expression(form, start=numbers[0].start, end=numbers[-1].end, in_order=said)
 
 
 def _sides(one: Expression) -> tuple[Expression, ...]:

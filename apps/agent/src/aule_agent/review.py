@@ -1130,7 +1130,7 @@ _WITH_AN_ANSWER = _ARTICLES | frozenset(
 )
 # And with one that has a sign.
 _WITH_A_SIGN = frozenset(
-    "grado grados centigrados celsius degree degrees numero x n equis ene igual a".split()
+    "grado grados centigrados celsius c degree degrees numero x n equis ene igual a".split()
 )
 _GIVES = frozenset(
     "es son era eran seria serian sera seran da dan daria dio sale salen salio queda quedan igual "
@@ -1365,7 +1365,7 @@ def _expression_given(
     if whole is None:
         return None
     ways = map(question.as_expression, (*question.keys, *question.options))
-    of_it = {way.form for way in ways if way is not None}
+    of_it = {form for way in ways if way is not None for form in (way.form, *way.in_order)}
     asked = expressions.forms(question.expressions_in(question.text, language)) - of_it
     said = question.expressions_in(words, language)
     given = expressions.given(said, whole, asked)
@@ -1392,6 +1392,10 @@ def _without_its_sign(words: str, question: Question, language: str) -> str:
     return said.text[given.start : given.end].strip()
 
 
+# A number typed with its sign, and not one taken from another.
+_BELOW_ZERO = re.compile(r"(?<![\w)])(?<![\d)] )(?<!\b[a-zA-Z] )[-−–](\d+(?:[.,]\d+)?(?:/\d+)?)")
+
+
 def _says(words: str, right: str, question: Question, language: str) -> bool:
     """Whether they give this answer: its numbers, in digits or in words, or
     the text of its option. False when that is not plain, which says nothing
@@ -1401,12 +1405,18 @@ def _says(words: str, right: str, question: Question, language: str) -> bool:
         if given is None or given[0].form != whole.form:
             return False
         said = question.expressions_in(words, language)
+        # "3 × 4" beside "4 × 3": only the order tells them apart.
+        rivals = [question.as_expression(option) for option in question.options if option != right]
+        ordered = any(rival is not None and rival.form == whole.form for rival in rivals)
         if whole.kind in ("number", "numbers"):
+            # And the numbers of the question, to be put in order.
+            there = expressions.forms(question.expressions_in(question.text, language))
+            ordered = ordered or (whole.kind == "numbers" and there.issuperset(whole.in_order))
+            if ordered and given[0].in_order != whole.in_order:
+                return False
             # Nobody says a sum by chance, whatever else the turn has. A number may be.
             return _only_with(expressions.beside(said, given[0]), question, language)
-        others = [question.as_expression(option) for option in question.options if option != right]
-        if any(other is not None and other.form == whole.form for other in others):
-            # "3 × 4" beside "4 × 3": only the order tells them apart.
+        if ordered:
             itself = said.text[given[0].start : given[0].end]
             return _numbers(_tokens(itself, "es")) == _numbers(_tokens(right, "es"))
         return True
@@ -1420,6 +1430,9 @@ def _says(words: str, right: str, question: Question, language: str) -> bool:
     may_say = (_WITH_AN_ANSWER | set(key) | _words(asked)) - _DENIES
     others = [_tokens(option, language) for option in question.options if option != right]
     numbers = _numbers(key)
+    if any(_written(below[1]) in numbers for below in _BELOW_ZERO.finditer(words)):
+        # "-6" is no 6, though no option has a sign.
+        return False
     if numbers and all(_numbers(other) != numbers for other in others):
         # «12 más 12 son 24» may be of another problem that comes to the same.
         rest = [number for number in _numbers(said) if number not in numbers]
@@ -1441,6 +1454,9 @@ def _says(words: str, right: str, question: Question, language: str) -> bool:
         )
 
     name = _name_of(right, question.names, language)
+    if (all_of_it := _with_its_but(words, question, language)) is not None:
+        told, beside = all_of_it
+        return told == name and set(beside) <= may_say
     if none := {_NONE[word] for word in name if word in _NONE}:
         name, said = [_NONE.get(word, word) for word in name], _none(said)
         may_say |= none | _GO_WITH_NONE
@@ -1464,6 +1480,22 @@ def _says(words: str, right: str, question: Question, language: str) -> bool:
     parts = [_named(part) for part in _parts(said)]
     names = [part for part in parts if _within(name, part)]
     return bool(names) and all(set(part) <= (may_say if part in names else why) for part in parts)
+
+
+def _with_its_but(
+    words: str, question: Question, language: str
+) -> tuple[list[str], list[str]] | None:
+    """The option with a «pero» of its own that a turn has word for word, and
+    what is beside it: «es barato pero no nuevo», which is not «es barato».
+    None when it has none, and no option when it has two."""
+    names = [_name_of(option, question.names, language) for option in question.options]
+    said = _tokens(_lettered(_typed(words), question.names, language), language)
+    turn = _named(_untagged(said))
+    told = [name for name in names if not _ENDS_IT.isdisjoint(name) and _within(name, turn)]
+    if len(told) != 1:
+        return ([], []) if told else None
+    at = next(at for at in range(len(turn)) if turn[at : at + len(told[0])] == told[0])
+    return told[0], turn[:at] + _answer_part(["", *turn[at + len(told[0]) :]])
 
 
 def _works_on(words: str, question: Question, language: str) -> bool:
