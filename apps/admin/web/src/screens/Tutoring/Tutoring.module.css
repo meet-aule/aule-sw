@@ -10,6 +10,7 @@
   padding: .45rem .65rem;
   border: 1.5px solid var(--ink);
   border-radius: var(--radius);
+  corner-shape: var(--corner-shape);
   background: var(--surface);
 }
 .settings button:disabled { opacity: .55; }
@@ -25,4 +26,5 @@
   background: var(--surface);
   border: 1.5px solid var(--ink);
   border-radius: var(--radius);
+  corner-shape: var(--corner-shape);
 }

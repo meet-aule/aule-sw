@@ -23,6 +23,7 @@ html[data-screen="session-end"] .screen[data-screen="session-end"]:not([hidden])
   padding: clamp(20px, 4vw, 32px);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
+  corner-shape: var(--corner-shape);
   background: var(--surface);
 }
 .farewell .ink-body { grid-area: copy; gap: 12px; }
@@ -61,6 +62,7 @@ html[data-screen="session-end"] .screen[data-screen="session-end"]:not([hidden])
   align-self: stretch;
   min-height: 240px;
   border-radius: var(--radius);
+  corner-shape: var(--corner-shape);
   background: var(--picked) url("open-book.svg") center / auto 85% no-repeat;
 }
 .ended-face {

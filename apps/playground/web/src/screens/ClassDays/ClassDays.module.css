@@ -11,10 +11,10 @@ h3 + .student-sessions + :is(.week, .week-choose) { margin-top: 40px; }
 .week-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; max-width: 320px; }
 .week-days > span { display: grid; justify-items: center; gap: 5px; color: var(--muted); font: 500 13px/1 var(--serif); }
 .week-days > [data-today] { color: var(--ink); font-weight: 700; }
-:is(.week-days, .plan-topics) i { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; }
+:is(.week-days, .plan-topics) i { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; corner-shape: round; }
 :is(.week-days, .plan-topics) [data-mark="done"] i { background: #2f7d57; color: var(--surface); }
 :is(.week-days, .plan-topics) [data-mark="plan"] i { border: 2px solid var(--pen); background: var(--surface); }
-:is(.week-days, .plan-topics) [data-mark="rest"] i::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--binding, var(--line)); }
+:is(.week-days, .plan-topics) [data-mark="rest"] i::before { content: ""; width: 6px; height: 6px; border-radius: 50%; corner-shape: round; background: var(--binding, var(--line)); }
 :is(.week-days, .plan-topics) svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .week-next { display: flex; align-items: center; gap: 14px; min-height: 26px; }
 .week-choose { display: inline-flex; align-items: center; align-self: flex-start; gap: 8px; min-height: 44px; color: var(--pen); }
@@ -37,7 +37,8 @@ html[data-screen="schedule"] .frame { width: min(100%, 1120px); }
   display: grid;
   margin-top: 36px;
   border: 1px solid #dccfb9;
-  border-radius: 8px 8px 20px 20px;
+  border-radius: calc(8px * var(--corner)) calc(8px * var(--corner)) calc(20px * var(--corner)) calc(20px * var(--corner));
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   box-shadow: 0 4px 0 -1px var(--surface), 0 5px 0 -1px #d9d1c4, 0 14px 26px rgb(71 51 27 / 0.09);
 }
@@ -54,7 +55,7 @@ html[data-screen="schedule"] .frame { width: min(100%, 1120px); }
 :local(.planner) > li:first-child { padding-top: 28px; border: 0; }
 :local(.planner) > li[aria-current] { background: #f8f4ea; }
 :local(.planner) p { display: grid; justify-items: center; gap: 2px; margin: 0; color: var(--muted); font: 500 13px/1 var(--serif); }
-:local(.planner) p b { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; color: var(--ink); font: 600 22px/1 var(--serif); }
+:local(.planner) p b { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; corner-shape: round; color: var(--ink); font: 600 22px/1 var(--serif); }
 :local(.planner) [aria-current] p { color: var(--copper); font-weight: 700; }
 :local(.planner) [aria-current] p b { background: #9d5f33; color: var(--surface); }
 :local(.planner) ul { display: grid; gap: 12px; }
@@ -68,7 +69,8 @@ html[data-screen="schedule"] .frame { width: min(100%, 1120px); }
   min-height: 60px;
   padding: 9px 16px 9px 12px;
   border: 0;
-  border-radius: 4px 4px 16px 4px;
+  border-radius: calc(4px * var(--corner)) calc(4px * var(--corner)) calc(16px * var(--corner)) calc(4px * var(--corner));
+  corner-shape: var(--corner-shape);
   background: var(--cover);
   box-shadow: 0 1px 0 var(--binding), 0 7px 12px -4px rgb(71 51 27 / 0.22);
   color: var(--pen);
@@ -80,7 +82,7 @@ html[data-screen="schedule"] .frame { width: min(100%, 1120px); }
 .note-says { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: 12px; min-width: 0; }
 /* Two lines of a name at most; the hand leans past its last letter, which the room at its end keeps whole. */
 .note b { display: -webkit-box; overflow: hidden; max-width: 100%; padding-inline: 1px 5px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font: 700 31px/1.05 var(--hand); overflow-wrap: anywhere; }
-.note i { position: absolute; top: -11px; right: -10px; display: grid; place-items: center; width: 34px; height: 34px; border: 3px solid var(--surface); border-radius: 50%; background: #2f7d57; color: var(--surface); }
+.note i { position: absolute; top: -11px; right: -10px; display: grid; place-items: center; width: 34px; height: 34px; border: 3px solid var(--surface); border-radius: 50%; corner-shape: round; background: #2f7d57; color: var(--surface); }
 .note svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
 [aria-current] .note { box-shadow: 0 0 0 2px var(--pen); }
 .schedule-without { display: grid; justify-items: start; gap: 8px; margin-top: 30px; }
@@ -133,12 +135,13 @@ html:is([data-screen="days"], [data-screen="days-sign"]) .frame { width: min(100
 /* Seven in a row at any width. Each target is its whole column, past the edge of the text on the
    narrowest phone, and the tile inside it leaves the gap between one and the next. */
 .days-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin-inline: min(-3.5px, (100% - 308px) / 2); }
-.days-week button { min-width: 0; min-height: 44px; padding: 0 3.5px; border: 0; border-radius: 16px; background: none; -webkit-tap-highlight-color: transparent; }
+.days-week button { min-width: 0; min-height: 44px; padding: 0 3.5px; border: 0; border-radius: calc(16px * var(--corner)); corner-shape: var(--corner-shape); background: none; -webkit-tap-highlight-color: transparent; }
 .days-week span {
   display: grid;
   place-items: center;
   aspect-ratio: 1 / 1.12;
-  border-radius: 14px;
+  border-radius: calc(14px * var(--corner));
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   box-shadow: 0 4px 0 #d9d3c4, inset 0 0 0 1px #d9d3c4;
   color: var(--ink);
@@ -158,7 +161,8 @@ html:is([data-screen="days"], [data-screen="days-sign"]) .frame { width: min(100
   margin: 0;
   padding: 4px 14px;
   border: 1px solid var(--muted);
-  border-radius: 12px;
+  border-radius: calc(12px * var(--corner));
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   color: var(--ink);
   font: 600 18px/1.3 var(--serif);
@@ -173,6 +177,7 @@ html:is([data-screen="days"], [data-screen="days-sign"]) .frame { width: min(100
   height: 32px;
   margin: 0;
   border-radius: 16px;
+  corner-shape: round;
   background: #8c8376;
   cursor: pointer;
   transition: background-color 120ms ease-out;
@@ -184,6 +189,7 @@ html:is([data-screen="days"], [data-screen="days-sign"]) .frame { width: min(100
   width: 26px;
   height: 26px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--surface);
   transition: transform 120ms ease-out;
 }
@@ -199,7 +205,8 @@ html:is([data-screen="days"], [data-screen="days-sign"]) .frame { width: min(100
 :local(.promiseSheet) {
   padding: 38px 26px 24px 46px;
   border: 1px solid #e1cfb6;
-  border-radius: 6px 22px 22px 6px;
+  border-radius: calc(6px * var(--corner)) calc(22px * var(--corner)) calc(22px * var(--corner)) calc(6px * var(--corner));
+  corner-shape: var(--corner-shape);
   background:
     linear-gradient(90deg, transparent 29px, #e8a88c 29px 30px, transparent 30px),
     repeating-linear-gradient(#fffdf6 0 37px, #e9e3d5 37px 38px);
@@ -209,9 +216,9 @@ html:is([data-screen="days"], [data-screen="days-sign"]) .frame { width: min(100
 :local(.promiseSheet) > h3 { top: 4px; margin-bottom: 38px; color: #924820; font-size: 40px; }
 :local(.promiseSheet) > p { top: 8px; text-wrap: pretty; }
 :local(.promiseSheet) small { color: var(--muted); font: 500 14px/1 var(--serif); }
-.pad { position: relative; height: 150px; margin-top: 14px; border-radius: 14px; background: var(--surface); box-shadow: inset 0 0 0 1.5px #cbb898; }
+.pad { position: relative; height: 150px; margin-top: 14px; border-radius: calc(14px * var(--corner)); corner-shape: var(--corner-shape); background: var(--surface); box-shadow: inset 0 0 0 1.5px #cbb898; }
 .pad::before { content: ""; position: absolute; inset: auto 18px 36px; border-top: 1.5px dashed #b8a689; }
-.pad-ink { position: absolute; inset: 0; border-radius: inherit; cursor: crosshair; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.pad-ink { position: absolute; inset: 0; border-radius: inherit; corner-shape: inherit; cursor: crosshair; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 .pad-ink svg { display: block; width: 100%; height: 100%; fill: none; stroke: #2d4a7a; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
 .pad-typed { position: absolute; inset: auto 20px 30px; overflow: hidden; font-size: 52px; line-height: 1.2; text-overflow: ellipsis; pointer-events: none; }
 .pad small { position: absolute; inset: auto 20px 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }

@@ -158,7 +158,8 @@
     width: auto;
     height: 24px;
     padding: 0 9px;
-    border-radius: 6px;
+    border-radius: calc(6px * var(--corner));
+    corner-shape: var(--corner-shape);
     background: #fff;
     clip: auto;
     color: #173a44;
