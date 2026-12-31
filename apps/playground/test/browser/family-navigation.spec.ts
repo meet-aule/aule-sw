@@ -384,6 +384,27 @@ test("a student's settings stay under «Inicio», and starting to study hides th
   await expect(page.locator("html")).not.toHaveAttribute("data-family");
 });
 
+// Safari shows the canvas behind the page past its ends, beside it on a phone held sideways and in
+// its own bars, where a white one was a white band around the student's screens.
+test("the canvas behind the page and the browser's bars take the colour of the screen showing", async ({ page }) => {
+  await signedIn(page);
+  await page.goto("./");
+  const colours = () => page.evaluate(() => {
+    const swatch = document.createElement("i");
+    swatch.style.color = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content;
+    document.body.append(swatch);
+    const bars = getComputedStyle(swatch).color;
+    swatch.remove();
+    return { canvas: getComputedStyle(document.documentElement).backgroundColor, paper: getComputedStyle(document.body).backgroundColor, bars };
+  });
+  const all = (colour: string) => ({ canvas: colour, paper: colour, bars: colour });
+  await expect(page.locator("#home-title")).toBeVisible();
+  await expect.poll(colours).toEqual(all("rgb(252, 250, 245)"));
+  await page.locator(".student-go").click();
+  await expect(page.locator("html")).toHaveAttribute("data-surface", "ink");
+  await expect.poll(colours).toEqual(all("rgb(245, 242, 234)"));
+});
+
 // The phone keeps the full width for the family and its cards.
 test("the phone menu gives the page its full width and keeps every control within reach", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 });

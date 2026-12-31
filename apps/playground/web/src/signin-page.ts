@@ -7,6 +7,7 @@ import type { Account } from "./account.ts";
 import { language, t } from "./i18n.ts";
 import { familyPage, go, landing, need, onHide, onShow, sessionAddress, setAccount } from "./screens.ts";
 import { RETURNING, createSignIn, type Field } from "./signin.ts";
+import { SCREENS } from "./steps.ts";
 import { call as request, say as sayLine } from "./students.ts";
 import { clean } from "./typed.ts";
 
@@ -70,8 +71,8 @@ export const signIn = createSignIn({
 need("email", () => Boolean(signIn.state.get().email));
 
 // The entry and its code step have a palette of their own, which style.css
-// switches (FIGMA.md D45). The browser's own bars follow the screen showing:
-// the entry's background, and the paper's again on every other screen.
+// switches (FIGMA.md D45), and the family's pages another. The browser's own
+// bars take the background of the screen showing, on every screen.
 const barColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
 
 function tintBars() {
@@ -79,11 +80,8 @@ function tintBars() {
   if (background && barColor) barColor.content = background;
 }
 
-for (const id of ["p01", "p03"]) {
-  onShow(id, tintBars);
-  // Read once the next screen shows: until then the page still has this one's palette.
-  onHide(id, () => queueMicrotask(tintBars));
-}
+// Read once every handler of the screen has run: the family's palette is set by one of them.
+for (const id of Object.keys(SCREENS)) onShow(id, () => queueMicrotask(tintBars));
 
 // The system changed between light and dark with the page open.
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", tintBars);
