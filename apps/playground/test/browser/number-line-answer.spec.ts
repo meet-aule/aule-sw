@@ -9,7 +9,7 @@
 import { readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./playwright.ts";
 
 import type { Page } from "@playwright/test";
 

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./playwright.ts";
 
 test("summaries show the family's review as plain text and forget it when the family leaves", async ({ page }) => {
   const sample = "<b>Example</b>";
