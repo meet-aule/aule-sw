@@ -57,7 +57,7 @@ def test_a_key_with_a_letter_is_an_expression(text):
     "text",
     [
         # Numbers, names and what a letter is worth.
-        *("24", "3/4", "−6", "5 x 3 = 15", "5 x (3 + 2)", "5 x □ = 30", "n", "x = 5"),
+        *("24", "3/4", "5 x 3 = 15", "5 x □ = 30", "n", "x = 5", "de 10-12 años"),
         *("Bolsa A", "A y B", "A: 3, B: 5", "A = 3 y B = 5", "Sección A (12)", "de 3 a 5"),
         # Measures, money, hours.
         *("5 m", "15 m²", "4 m × 3 m", "1 m 20 cm", "60 km/h", "25 °C", "3 c/u", "S/ 12,50"),
@@ -68,6 +68,30 @@ def test_a_key_with_a_letter_is_an_expression(text):
 )
 def test_any_other_key_is_none(text):
     assert key(text) is None
+
+
+def test_a_sum_to_do_and_a_number_with_a_sign_are_two():
+    assert {key(text).kind for text in ("12 × 5", "5 x (3 + 2)", "2³")} == {"operation"}
+    assert {key(text).kind for text in ("−6", "-6", "x = −5", "−2,5 °C", "−3/4")} == {"number"}
+    assert {key(text).kind for text in ("−12 y 12", "x = −2, x = 3", "±12", "entre −3 y 5")} == {
+        "numbers"
+    }
+    assert key("6") is None and key("6", signed=True).kind == "number"
+    assert key("−6,0").form == key("−6").form
+    assert key("−6/8").form != key("−3/4").form
+
+
+@pytest.mark.parametrize(
+    ("said", "worth"),
+    [
+        *(("menos seis", -6), ("-6", -6), ("negativo 6", -6), ("6 negativo", -6), ("- 6", -6)),
+        *(("6 grados bajo cero", -6), ("menos 6 bajo cero", -6), ("menos dos coma cinco", -2.5)),
+        *(("menos 2 y medio", -2.5), ("6", 6), ("la B - 6", 6)),
+    ],
+)
+def test_a_number_and_its_sign(said, worth):
+    (one,) = read(said, frozenset(), "es").found
+    assert one.kind == "number" and one.worth[0] == worth
 
 
 def test_the_question_tells_a_letter_from_a_unit():

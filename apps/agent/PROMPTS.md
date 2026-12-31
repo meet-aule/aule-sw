@@ -146,10 +146,14 @@ in order, are:
    number of the question is another one's: the line says so and asks the question again in
    that reply. When a right answer is what moves it on, the line asks first for a sentence
    that says so. Words it does not read are never called wrong: an option that ends in a
-   letter is read by it («la A»), and any other «a» is the word. An answer with a letter,
-   "4n + 2", is read whole ([expressions.py](src/aule_agent/expressions.py)), typed or said
-   («cuatro ene más dos»): one that only comes to the same, or an option chosen by its place
-   («la B»), is left to the tutor. The line never has the
+   letter is read by it («la A»), and any other «a» is the word. An answer such as
+   "4n + 2", "4 × 6" or "−6" is read whole ([expressions.py](src/aule_agent/expressions.py)),
+   typed or said («cuatro ene más dos», «menos seis»): one that only comes to the same, or an
+   option chosen by its place («la B»), is left to the tutor. The number of the key without its
+   sign is asked about once («¿6 o menos 6?»). «Nunca», «ninguno» and «nada» are answers when
+   they are the key or an option. Of a turn that tries several values, the last one counts.
+   Once the questions are over, or they were asked whether to stop, the line says never to ask
+   them again. The line never has the
    key of a question of the sheet. The tutor cannot put a later question, in words or drawn, in the turn that answers
    the one at hand (`Review.skips_ahead`), nor end the session in it unless they asked to
    stop; with that one still open it is told so once in the turn. A reply that goes on about

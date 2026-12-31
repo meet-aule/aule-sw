@@ -29,6 +29,7 @@ from test_tutor import (
 from aule_agent import claims
 from aule_agent.replies import REPLIES
 from aule_agent.review import (
+    BEHIND,
     GREETED,
     JUST_SOLVED,
     OVER,
@@ -343,9 +344,147 @@ def test_a_sign_inside_an_expression_is_read(right):
 
 
 # Regression: #954. The other minus sign was no sign, and a plain 6 was right for −6.
-@pytest.mark.parametrize("right", ["-6", "−6", "–6"])
-def test_a_key_with_a_sign_is_no_plain_number(right):
-    assert not says("6", Question(3, "¿Qué temperatura hizo?", right), "es")
+@pytest.mark.parametrize("options", [("6", "−6", "14"), ()])
+@pytest.mark.parametrize("right", ["-6", "−6", "–6", "−6 °C"])
+def test_a_number_with_a_sign_is_read_with_it(right, options):
+    cold = Question(3, "Había 4 grados y bajó 10. ¿Qué temperatura hizo?", right, options)
+    for said in (
+        "-6",
+        "−6",
+        "es - 6",
+        "menos seis",
+        "menos 6 grados",
+        "negativo 6",
+        "seis grados bajo cero",
+        "4 menos 10 es menos 6",
+        "son 6, digo menos 6",
+        "ahh 4 menos 10, o sea menos 6 jaja",
+    ):
+        assert says(said, cold, "es"), said
+    for said in ("6", "seis", "6 o menos 6", "no es menos 6", "-10", "4 menos 10", "menos 6 y 6"):
+        assert not says(said, cold, "es"), said
+    assert says("minus six", cold, "en") and says("6 below zero", cold, "en")
+
+
+def test_a_number_without_a_sign_beside_one_that_has_it():
+    warm = Question(3, "¿Cuál es mayor?", "6", ("6", "−6"))
+    assert says("el 6", warm, "es")
+    assert not says("-6", warm, "es") and not says("menos 6", warm, "es")
+
+
+def test_two_numbers_count_only_when_both_are_said():
+    roots = Question(3, "¿Qué números por sí mismos dan 144?", "−12 y 12", ("12", "−12 y 12"))
+    for said in ("12 y menos 12", "menos doce y doce", "más menos 12", "±12", "12, -12"):
+        assert says(said, roots, "es"), said
+    for said in ("12", "menos 12", "12 y 12", "12 y menos 10"):
+        assert not says(said, roots, "es"), said
+
+
+# Its options have the same numbers, and only the sign tells them apart.
+def test_a_sum_to_do_is_an_answer_too():
+    crates = Question(
+        3, "Hay 12 cajas con 5 lápices. ¿Qué operación da el total?", "12 × 5", ("12 + 5", "12 × 5")
+    )
+    for said in ("12 x 5", "la B, doce por cinco", "5 por 12", "12 por 5 que da 60"):
+        assert says(said, crates, "es"), said
+    for said in ("12 + 5", "doce más cinco", "12 entre 5", "60", "12 y 5"):
+        assert not says(said, crates, "es"), said
+
+
+def test_the_order_tells_two_options_apart_when_only_that_does():
+    rows = Question(3, "¿Qué muestra el dibujo?", "3 × 4", ("3 × 4", "4 × 3"))
+    assert says("3 por 4", rows, "es") and not says("4 por 3", rows, "es")
+
+
+# Regression: #954. «Nunca» was taken for a no to something else.
+@pytest.mark.parametrize(
+    ("asked", "right", "options", "language", "said"),
+    [
+        *(
+            ("¿Cuándo sale un 9 en un dado?", "nunca", ("siempre", "a veces", "nunca"), "es", said)
+            for said in ("Nunca.", "no sale nunca", "no, nunca", "nunca sale un 9")
+        ),
+        *(
+            ("¿Cuántos son pares?", "Ninguno", ("Uno", "Dos", "Ninguno"), "es", said)
+            for said in ("ninguno", "no hay ninguno", "ninguna")
+        ),
+        *(("¿Cuánto queda?", "Nada", (), "es", said) for said in ("nada", "no queda nada")),
+        *(
+            ("When do you roll a 9?", "never", ("always", "never"), "en", said)
+            for said in ("never", "I think never", "it never happens")
+        ),
+        *(("How many are even?", "none", (), "en", said) for said in ("none", "there are none")),
+        ("¿Se puede sacar un 9?", "No es posible", ("Es posible", "No es posible"), "es",
+         "no es posible"),
+    ],
+)  # fmt: skip
+def test_an_answer_that_is_a_no_is_read(asked, right, options, language, said):
+    question = Question(3, asked, right, options)
+    assert says(said, question, language)
+    # And as the option it is, when it is wrong.
+    if options:
+        other = replace(question, right=options[0])
+        assert not says(said, other, language)
+
+
+def test_what_denies_it_or_names_two_is_no_such_answer():
+    question = Question(3, "¿Cuándo sale un 9?", "nunca", ("siempre", "a veces", "nunca"))
+    for said in ("no es nunca", "nunca o a veces", "no sale siempre", "a veces", "no", "no sé"):
+        assert not says(said, question, "es"), said
+    # The reply that takes it has the same words.
+    review = Review((question,)).heard("mmm, nunca creo, o casi", "¿Cómo la pensaste?", "es")
+    for reply in ("¡Exacto, nunca!", "¡Así es, no sale nunca!"):
+        assert review.confirmed_by(reply, "es").reached, reply
+
+
+# Regression: #954. A turn that tried one value and another was read by what it tried,
+# and «pero» cut it before its answer.
+ALOUD = Question(4, "5 × 6 = 10 × □", "3")
+ODDS = Question(6, "Hay 4 lápices y 5 plumones. ¿Cuál es la probabilidad de sacar un lápiz?", "4/9")
+
+
+@pytest.mark.parametrize(
+    ("question", "said"),
+    [
+        (
+            ALOUD,
+            "ya te dije q 5 x 6 da 30 jaja 😅 entonces 10 x □ tiene q dar 30. probé 10 x 2 = 20 y "
+            "eso es poquito, 10 x 3 = 30?? 10+10+10 = 30 🤔 así q será el 3??",
+        ),
+        (
+            ODDS,
+            "ahh lápices son 4 y plumones 5... osea 4 de 5?? pero hay más cosas jaja. probé con 5 "
+            "pero eso es solo plumones. entonces total 4+5 = 9. así que 4 de 9?? o sea 4/9",
+        ),
+        (ODDS, "el total es 9 y lápices son 4 entonces sería 4 de 9?? o sea 4/9"),
+        (ODDS, "4 de 5? no, 4 de 9"),
+        (BOXES, "23, digo 24 jaja"),
+    ],
+)
+def test_the_last_value_of_a_turn_worked_aloud_is_its_answer(question, said):
+    assert says(said, question, "es")
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["o sea 4/9 pero creo que 4/5", "así que 4 de 5?", "4/9, digo 4/5", "entonces ¿cuánto es 4/9?"],
+)
+def test_nor_is_it_when_another_comes_after_or_they_ask(said):
+    assert not says(said, ODDS, "es")
+
+
+@pytest.mark.parametrize(
+    ("reply", "closes"),
+    [
+        ("¡Sí, 4/9! Lo tienes bien. ¿Y si hubiera 6 lápices?", True),
+        ("¡Así es, 4/9! ¿Cómo supiste que eran 9?", True),
+        ("Sí, 4/9 es menor que 1. ¿Qué cuenta el 9?", False),
+        ("¿4/9? Mira otra vez.", False),
+    ],
+)
+def test_a_reply_that_says_only_the_number_as_right_closes_it(reply, closes):
+    review = Review((ODDS,)).heard("creo 4 de 9 de todos los que vi", "¿Cómo la pensaste?", "es")
+    assert review.confirmed_by(reply, "es").reached is closes
 
 
 # «La B» may be the second one the student saw or the tutor named: only the reply that
@@ -1507,8 +1646,9 @@ async def test_once_they_are_asked_whether_to_stop_the_exam_is_behind(turns, lin
     assert await end_session(tutor, Session()) == ToolResult(STOP_ASKED, reply_required=False)
     await spoken(tutor, Session(), "Quiero practicar divisiones.")
 
+    # Regression: #954. With nothing told, the first question was put again, solved as it was.
     told = await reads(tutor)
-    assert OVER not in told and "exam question" not in told
+    assert BEHIND in told and OVER not in told and "one at hand" not in told
 
 
 @pytest.mark.parametrize("questions", [(BOXES, CAKE), (BOXES,)])

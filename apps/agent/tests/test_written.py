@@ -31,7 +31,7 @@ from test_review import written as shows
 from test_tutor import ALLOW, HAZARD, ScriptedChecker, ScriptedGates, Session, tool
 
 from aule_agent.replies import REPLIES
-from aule_agent.review import SETTLED, SOLVED, Question, Review, questions_from
+from aule_agent.review import BEHIND, SETTLED, SOLVED, Question, Review, questions_from
 from aule_agent.tutor import SESSION_CLOSING, SHOWN, OpenExercise, Tutor
 from aule_agent.written import (
     ANOTHER,
@@ -228,6 +228,11 @@ def test_nor_does_it_have_the_answer_of_the_one_like_it():
         assert not review.gives_away(reply, "es"), reply
 
 
+def test_a_number_and_a_half_is_given_away_as_one():
+    half = Question(4, "¿Cuánto mide la cinta?", "1 1/2", written=WORDS)
+    assert Review((half,)).gives_away("Mide 1 1/2 metros.", "es")
+
+
 def test_a_value_the_question_gives_is_not_given_away():
     same = Question(4, "Ana tiene 9 y Luis 5. ¿Quién tiene más, y cuántos?", "9", written=WORDS)
     assert not Review((same,)).gives_away("Ana tiene 9.", "es")
@@ -323,6 +328,42 @@ def test_the_mistake_is_corrected_with_the_expression_and_no_other(said, read):
 def test_a_reply_that_has_the_expression_before_they_say_it(said, reply, given):
     review = Review((SACKS,)).heard(said, PUT, "es")
     assert review.gives_away(reply, "es") is given
+
+
+# --- a number with a sign ---------------------------------------------------------------
+
+COLD = Question(
+    6,
+    "Había 4 grados y bajó 10. ¿Qué temperatura hizo?",
+    "−6",
+    ("6", "−6", "14"),
+    written=Written({"6": "¿Está arriba o abajo del 0?"}, GENERAL, ALIKE, TEACH),
+)
+
+
+# Regression: #954. The hearing may lose the sign: it is asked once, and never again.
+def test_the_number_without_its_sign_is_asked_about_once():
+    review, heard = follow(Review((COLD, CAKE)), "6", "seis", "6", "menos seis")
+    asked, hint, model, right = heard
+    assert asked == "¿6 o menos 6?" and hint == COLD.written.hints["6"] and model == ""
+    assert right.startswith(RIGHT[0]) and review.step == "alike"
+    # With no option of its own, the general hint comes next.
+    plain = replace(COLD, options=())
+    assert follow(Review((plain,)), "6 grados", "6")[1] == ["¿6 o menos 6?", GENERAL]
+    # Any other number is wrong, and has nothing to be asked.
+    assert follow(Review((plain,)), "menos 14")[1] == [GENERAL]
+    assert follow(Review((plain,)), "menos seis", "15")[1] == [FIRST, SECOND]
+
+
+def test_a_reply_may_have_the_number_without_its_sign():
+    review = Review((COLD,)).heard("mmm", PUT, "es")
+    assert review.gives_away("Son menos 6 grados.", "es")
+    assert review.gives_away("Llega a 6 bajo cero.", "es")
+    assert not review.gives_away("Baja 4 y llega a 0: faltan 6.", "es")
+    # They name the sign alone, and the tutor takes it.
+    named = Review((COLD,)).heard("sí, con menos", "¿6 o menos 6?", "es")
+    assert not named.gives_away("¡Exacto, menos 6!", "es")
+    assert named.confirmed_by("¡Exacto, menos 6!", "es").reached
 
 
 # --- one more like it, and the mistake -----------------------------------------------
@@ -877,6 +918,15 @@ async def test_an_answer_worked_out_aloud_goes_on_with_what_is_written(key):
     assert await hears(tutor, TRIED) == FIRST
     assert page.drawn == [ALIKE.show] and len(marked) == 1
     assert await hears(tutor, "15") == SECOND
+
+
+def test_after_the_last_question_the_model_reads_that_all_are_over():
+    review, _ = follow(Review((CRATES,)), "24", "15", "son 15")
+    assert review.step == "truth"
+    told = review.heard("¿Y por qué?", TEACH.truth, "es").line
+    assert told.startswith("Exam question 3 is over. It was the last: never ask any of them again.")
+    # Nor is it unsaid once they were asked whether to stop, and want to go on.
+    assert review.asked_to_stop().line == BEHIND
 
 
 # Regression: #954. The third question of a review was never reached.
