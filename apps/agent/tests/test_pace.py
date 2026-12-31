@@ -495,6 +495,22 @@ async def test_no_break_is_offered_once_the_session_is_closing():
     assert session.said == [] and later.breaks_taken == 0
 
 
+# Regression: #950. The break came right after the question whether to stop.
+async def test_no_break_is_offered_until_they_answer_whether_to_stop():
+    made, session, _ = pace()
+    asked = True
+    made.asked_to_stop = lambda: asked
+
+    await made.take_a_break()
+    assert session.said == [] and made.breaks_taken == 0
+
+    # They go on, and the platform offers it again.
+    asked = False
+    await made.take_a_break()
+    made.close()
+    assert [said[1] for said in session.said] == [line(BREAKS[0])]
+
+
 async def test_farewell_still_closes_when_the_voice_fails(monkeypatch):
     made, session, _ = pace()
 

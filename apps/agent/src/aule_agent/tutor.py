@@ -414,6 +414,8 @@ class _Turn:
     to_the_work: bool = False
     # Whether the model's end_session was answered in it: once a turn.
     end_asked: bool = False
+    # And whether it ends with the fixed question whether they want to stop.
+    asked_to_stop: bool = False
     # Its reply before it was said short (``Tutor._short``): what is left out
     # may be what names the exam's question it asks about.
     wrote: str = ""
@@ -2054,6 +2056,7 @@ class Tutor(Agent):
             return SESSION_GOES_ON
         if self._review is not None:
             self._review = turn.review = self._review.asked_to_stop()
+        turn.asked_to_stop = True
         self._in_background(self._ask_whether_to_stop(due))
         return ToolResult(STOP_ASKED, reply_required=False)
 
@@ -2122,6 +2125,11 @@ class Tutor(Agent):
             logger.warning(
                 "the question whether to stop was not said", extra={"error": type(error).__name__}
             )
+
+    @property
+    def asked_to_stop(self) -> bool:
+        """Whether the student is still to answer whether they want to stop."""
+        return self._turn.asked_to_stop
 
     def _asked_whether_to_stop(self) -> bool:
         """Whether the tutor's last line asked the student whether to stop."""

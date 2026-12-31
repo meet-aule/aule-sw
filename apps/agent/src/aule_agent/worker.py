@@ -872,6 +872,7 @@ async def entrypoint(ctx: JobContext) -> None:
         # tutor says it back once it is quiet.
         aside(pace.farewell())
 
+    pace.asked_to_stop = lambda: tutor.asked_to_stop
     tutor.on_goodbye = goodbye
     tutor.on_closing = pace.closes
     tutor.accept_extension = pace.accept_extension

@@ -472,6 +472,23 @@ def test_in_a_session_no_break_is_offered_to_a_student_who_has_said_goodbye():
     assert left.world.session.shutdown_asked and left.end_reason() == "child_ended"
 
 
+# Regression: #950. A yes with its reason was asked about again, and a break offered
+# right after the question.
+def test_in_a_session_a_yes_with_its_reason_ends_it_and_no_break_is_offered():
+    tired = "estoy cansada de las fracciones"
+    ended = run(
+        (tired, ENDS), ("ya porfa, estoy cansada jaja", ENDS), alone=True, break_after=tired
+    )
+
+    asked, yes = ended.results
+    assert ended.world.platform._break_due
+    assert heard(asked.played) == spoken("stop_for_today")
+    assert heard(yes.played) == spoken("farewell")
+    everything = heard(ended.world.played)
+    assert not [key for key in (*BREAKS, *RESTS) if spoken(key) in everything]
+    assert ended.world.session.shutdown_asked and ended.end_reason() == "child_ended"
+
+
 # Regression: #910.
 def test_in_a_session_a_no_keeps_it_open_and_they_hear_a_reply(stayed):
     asked, no, work = stayed.results
