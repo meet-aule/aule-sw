@@ -1,14 +1,18 @@
 """A table and the chart of bars the student reads, taken one for the other
 (``chart_tables``). Every case here is invented."""
 
+from unittest.mock import PropertyMock, patch
+
 import pytest
-from test_backing import Model, calls, conversation, step, words
+from test_backing import PLOT, Model, calls, conversation, step, words
 from test_board import Page
 from test_board_in_free_practice import goes_on, practising
+from test_homework_accepted import PAGE, accept
 from test_tutor import Session, hear, tool
 
 from aule_agent.backing import Again, State, resolve
-from aule_agent.tutor import SHOWN
+from aule_agent.homework_sheet import turn_of
+from aule_agent.tutor import SHOWN, SHOWN_WORK, WORK_AT_HAND_MESSAGES, Tutor
 
 DAYS = {
     "es": ("Lunes", "Martes", "Miércoles", "Jueves", "Viernes"),
@@ -94,6 +98,58 @@ async def test_a_table_of_the_same_numbers_does_not_take_the_charts_place(langua
     # As any drawing refused for what was asked, the same one sent again goes up.
     assert (await show(same(language))).startswith(SHOWN)
     assert page.up == same(language)
+
+
+# Regression: #993. Refused, the table left the reply that spoke of it to be held again and
+# the table to be drawn after all, or with nothing said of it but the line that offers help
+# with their homework. It is refused once, and what the tutor has to say is said.
+@pytest.mark.parametrize("sent_first", [False, True])
+@pytest.mark.parametrize(
+    ("language", "read", "reply", "then"),
+    [
+        (
+            "es",
+            "Siete.",
+            "¡Muy bien! Aquí tienes la tabla: ¿cuántas tapas juntó el Grupo Sol el jueves?",
+            "Cuatro.",
+        ),
+        (
+            "es",
+            "Siete.",
+            "¡Muy bien! Te puse una tabla, mírala: ¿cuántas tapas juntó el Grupo Sol el jueves?",
+            "Cuatro.",
+        ),
+        (
+            "en",
+            "Seven.",
+            "Very good! Here is the table: how many caps did the Sun group collect on Thursday?",
+            "Four.",
+        ),
+    ],
+)
+async def test_a_refused_table_costs_no_turn(language, read, reply, then, sent_first):
+    page, up = Page(), chart(language)
+    tutor = await practising(page, up, language=language)
+    assert await hear(tutor, Session(), read)
+
+    # The model sends the table with no word, or is made to when it speaks of it.
+    model = Model(*([] if sent_first else [reply]), same(language), reply)
+    first = await step(tutor, model, conversation(("user", read)))
+    assert calls(first) == ["show"] and reply not in words(first)
+    assert (await tool(tutor, "show")(same(language))).startswith("Not drawn")
+    second = await step(tutor, model, conversation(("user", read)))
+
+    # Two requests, or three when the reply was held: never one more.
+    assert words(second) == reply and calls(second) == []
+    assert model.steps == [] and len(model.asked) == (2 if sent_first else 3)
+    assert page.up == up and page.drawn == []
+
+    context = tutor.chat_ctx.copy()
+    context.add_message(role="user", content=read)
+    context.add_message(role="assistant", content=reply)
+    await tutor.update_chat_ctx(context)
+    assert await hear(tutor, Session(), then)
+    assert tutor.turn_check is not None and tutor.turn_check.by == ("code",)
 
 
 @pytest.mark.parametrize(
@@ -185,6 +241,86 @@ async def test_a_table_asked_for_and_only_spoken_of_is_drawn_first():
     assert page.up == same()
 
 
+SHEET = {
+    "revision": 1,
+    "photo": {"source": "phone", "width": 768, "height": 1024},
+    "title": "Tapas juntadas",
+    "items": [
+        {"label": "1", "read": "clear", "text": "Según la tabla, ¿qué día juntó más el Grupo Sol?"}
+    ],
+}
+TYPED = (
+    "La tabla muestra las tapas de cada grupo: lunes 3 y 5, martes 6 y 2, miércoles 7 y 4, "
+    "jueves 4 y 9, viernes 8 y 6."
+)
+
+
+async def answered(tutor, said, *steps):
+    """The tutor's reply to a turn it has heard, asked with the whole conversation, which
+    keeps both; and how many times the model was asked."""
+    context, model = tutor.chat_ctx.copy(), Model(*steps)
+    if said is not None:
+        context.add_message(role="user", content=said)
+    chunks = await step(tutor, model, context.copy())
+    assert model.steps == []
+    context.add_message(role="assistant", content=words(chunks))
+    await tutor.update_chat_ctx(context)
+    return chunks, len(model.asked)
+
+
+async def bring(tutor, how):
+    """The student brings a problem: a sheet they accept, a photo, or its words."""
+    said = None
+    if how == "sheet":
+        assert (await accept(tutor, Session(), SHEET, None)).allowed
+        assert tutor.chat_ctx.items[-1].text_content == turn_of(SHEET, "es")
+    elif how == "photo":
+        said = SHOWN_WORK["es"]
+        with patch.object(Tutor, "session", new_callable=PropertyMock, return_value=Session()):
+            assert await tutor.show_work(PAGE)
+    else:
+        said = TYPED
+        assert await hear(tutor, Session(), said)
+    await answered(tutor, said, "Muy bien. ¿Empezamos?")
+
+
+# Regression: #993. «La tabla» may be the one on the page the chart was drawn from: the
+# reply and the drawing go on as they did.
+@pytest.mark.parametrize(
+    ("how", "ago", "theirs"),
+    [
+        ("sheet", 0, True),
+        ("photo", 0, True),
+        ("words", 0, True),
+        # Homework is theirs for all of the session; the rest, while it is at hand.
+        ("sheet", WORK_AT_HAND_MESSAGES, True),
+        ("photo", WORK_AT_HAND_MESSAGES, False),
+        ("words", WORK_AT_HAND_MESSAGES, False),
+    ],
+)
+async def test_over_a_chart_of_a_page_of_theirs_a_table_is_what_it_was(how, ago, theirs):
+    page = Page()
+    tutor = await practising(page, {"kind": "clock", "hour": 3})
+    await bring(tutor, how)
+    context = tutor.chat_ctx.copy()
+    for at in range(ago):
+        context.add_message(role="assistant" if at % 2 else "user", content="Sigamos.")
+    await tutor.update_chat_ctx(context)
+
+    assert await hear(tutor, Session(), "Sí.")
+    assert (await tool(tutor, "show")(chart())).startswith(SHOWN)
+    asks = "¿Cuántas tapas juntó el Grupo Sol el miércoles?"
+    assert words((await answered(tutor, "Sí.", asks))[0]) == asks
+
+    assert await hear(tutor, Session(), "Siete.")
+    reply = "¡Muy bien! Mira la tabla. ¿Cuántas tapas juntó el Grupo Sol el jueves?"
+    chunks, asked = await answered(tutor, "Siete.", reply, *([same()] if theirs else []))
+    assert (calls(chunks), asked) == ((["show"], 2) if theirs else ([], 1))
+    told = await tool(tutor, "show")(same())
+    assert told.startswith(SHOWN if theirs else "Not drawn")
+    assert page.up == (same() if theirs else chart())
+
+
 def held(said, drawn, language="es", **more):
     state = State(
         showing=drawn["kind"],
@@ -213,6 +349,63 @@ def test_a_reply_that_holds_with_the_chart_up_is_said(said, drawn):
     assert not held(said, drawn)
 
 
+# Regression: #993. What a chart counts was held for a drawing of it, and one of them still
+# was: «la pizza del lunes».
+@pytest.mark.parametrize(
+    ("language", "title", "said"),
+    [
+        ("es", "Pizzas vendidas", "Mira la pizza del lunes. ¿Cuántas fueron?"),
+        ("es", "Pizzas vendidas", "La pizza se vendió más el viernes. ¿Cuántas fueron?"),
+        ("en", "Pizzas sold", "Look at the pizzas for Monday. How many were there?"),
+        ("en", "Pizzas sold", "The pizza sold best on Friday. How many were there?"),
+        ("en", "Counters collected", "Look at the counters for the Sun group. Which day had more?"),
+        ("es", "Porciones de pizza", "El lunes fueron tres porciones de la pizza. ¿Y el martes?"),
+    ],
+)
+def test_what_the_chart_counts_is_no_drawing_to_look_for(language, title, said):
+    assert not held(said, chart(language, title), language)
+
+
+# Regression: #993. And with that, one said to be drawn, or cut in parts, went unseen.
+@pytest.mark.parametrize(
+    ("language", "title", "said"),
+    [
+        ("es", "Pizzas vendidas", "Te dibujo unas pizzas. ¿Cuántas ves?"),
+        ("es", "Pizzas vendidas", "Te dibujé tres pizzas. ¿Cuántas ves?"),
+        ("es", "Pizzas vendidas", "Mira las pizzas que dibujé. ¿Cuántas ves?"),
+        ("es", "Pizzas vendidas", "La pizza está partida en ocho partes."),
+        ("es", "Pizzas vendidas", "Mira la pizza: tiene ocho porciones."),
+        ("es", "Pizzas vendidas", "¿Qué parte de la pizza está pintada?"),
+        ("en", "Pizzas sold", "I drew some pizzas. How many can you see?"),
+        ("en", "Pizzas sold", "I drew a pizza. How many can you see?"),
+        ("en", "Pizzas sold", "Look at the pizzas I drew. How many can you see?"),
+        ("en", "Pizzas sold", "The pizza is cut into eight slices."),
+        ("en", "Counters collected", "I drew three counters. How many are blue?"),
+    ],
+)
+def test_what_the_chart_counts_said_to_be_drawn_is_still_a_drawing_missing(language, title, said):
+    assert held(said, chart(language, title), language)
+
+
+# A bar of a chart is that bar: no fraction bars are asked for.
+@pytest.mark.parametrize(
+    ("language", "said"),
+    [
+        ("es", "Mira la barra del jueves. ¿Hasta dónde llega?"),
+        ("es", "Fíjate en esta barra. ¿Qué día es?"),
+        ("es", "La barra es más alta que las demás. ¿Qué día es?"),
+        ("es", "Aquí tienes las barras. ¿Cuál es la más alta?"),
+        ("es", "Mira la barra en la tabla. ¿Qué día es?"),
+        ("en", "Look at this bar. Which day is it?"),
+        ("en", "The bar is taller than the others. Which day is it?"),
+        ("en", "Here are the bars. Which one is the tallest?"),
+    ],
+)
+def test_a_bar_of_a_chart_asks_for_no_fraction_bars(language, said):
+    for drawn in (chart(language), PLOT):
+        assert not held(said, drawn, language)
+
+
 @pytest.mark.parametrize(
     ("said", "drawn"),
     [
@@ -221,9 +414,8 @@ def test_a_reply_that_holds_with_the_chart_up_is_said(said, drawn):
         ("Mira la fila del jueves en la tabla.", chart()),
         ("En la tabla de precios, ¿cuánto cuesta el pan?", chart()),
         ("Mira la tabla: 20, 30 y 40. ¿Qué número sigue?", chart()),
-        # What the chart does not count, or one of it cut in parts.
+        # What the chart does not count.
         ("Las pizzas del miércoles son siete.", chart()),
-        ("La pizza está partida en ocho partes.", chart(title="Pizzas vendidas")),
         # Over any other drawing, a table is a table.
         ("Mira la tabla. ¿Qué dice?", {"kind": "clock", "hour": 3}),
     ],
