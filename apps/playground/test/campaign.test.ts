@@ -28,7 +28,7 @@ const { entryOpened }: { entryOpened(opened: Opened, language?: string): string 
 const opened = (as: Partial<Opened>): Opened => ({ ...AS_WRITTEN, ...as });
 
 test("a campaign's code is two letters for the channel and two digits, and nothing else", () => {
-  for (const code of ["fb01", "fb21", "wa07", "fb99", "ig01", "st01"]) {
+  for (const code of ["fb01", "fb21", "wa07", "fb99", "ig01", "tt01", "st01"]) {
     assert.equal(campaignFrom(`?src=${code}`), true, code);
     // Each is a code the server keeps for the sign-up.
     assert.equal(sourceCode(code), code, code);
@@ -41,12 +41,16 @@ test("a campaign's code is two letters for the channel and two digits, and nothi
   assert.equal(campaignFrom("?lang=en&src=wa03"), true);
 });
 
-test("Facebook's and Instagram's browsers are told apart by their user agent, and no other browser is", () => {
+test("Facebook's, Instagram's and TikTok's browsers are told apart by their user agent, and no other browser is", () => {
   const social = [
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [FBAN/FBIOS;FBAV/490.0.0.38.109;FBBV/671234567;FBDV/iPhone15,2;FBMD/iPhone;FBSN/iOS;FBSV/18.1;FBSS/3;FBID/phone;FBLC/es_LA;FBOP/5]",
     "Mozilla/5.0 (Linux; Android 14; SM-A546E Build/UP1A.231005.007; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.39 Mobile Safari/537.36 [FB_IAB/FB4A;FBAV/490.0.0.48.82;]",
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 357.0.0.25.101 (iPhone15,2; iOS 18_1; es_PE; es; scale=3.00; 1179x2556; 659893442)",
     "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A.240905.003; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.39 Mobile Safari/537.36 Instagram 357.0.0.25.101 Android",
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 musical_ly_37.0.0 JsSdk/2.0 NetType/WIFI Channel/App Store ByteLocale/es Region/PE BytedanceWebview/d8a21c6",
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A.240905.003; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.39 Mobile Safari/537.36 trill_370005 JsSdk/1.0 NetType/WIFI AppName/trill ByteLocale/es",
+    // TikTok Lite names neither.
+    "Mozilla/5.0 (Linux; Android 14; SM-A546E Build/UP1A.231005.007; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.39 Mobile Safari/537.36 AppName/ultralite BytedanceWebview/d8a21c6",
   ];
   const browsers = [
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1",
