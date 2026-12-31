@@ -736,18 +736,36 @@ def _draw_asked(said: tuple[str, ...], state: State) -> str:
     return depiction.asked_note(state.wanted, kind)
 
 
-# Bars told apart by a look: «la barra blanca», «las que tienen rayas», "the
-# shaded ones". A chart on the board draws every bar solid, in its colour.
+# Bars told apart by a look: «la barra blanca», «la que tiene raya», "the shaded
+# ones". A chart on the board draws every bar solid, in its colour.
+_BAR = r"(?:barra|columna)s?"
 _BAR_LOOKS = tuple(
     re.compile(pattern)
     for pattern in (
-        r"\b(?:(?:barra|columna)s?(?: \w+){0,3}?|las?(?: de color| que (?:es|son|esta|estan))?)"
+        rf"\b(?:{_BAR}(?: \w+){{0,3}}?|las?(?: de color)?|(?:las?|los|el) que (?:es|son|estan?))"
         r" (?P<look>(?:blanc|sombread|rayad|puntead)[oa]s?)\b",
-        r"\b(?:(?:barra|columna)s?(?: \w+){0,2}?|las?) (?:(?:que )?tienen?|con|de|a)"
-        r" (?P<look>rayas|puntitos)\b",
-        r"\b(?P<look>white|shaded|striped|dotted)(?: \w+)? (?:bar|column|one)s?\b",
-        r"\b(?:(?:bar|column)s?(?: \w+){0,3}?|ones?(?: (?:that|which|is|are|has|have|with|the))+)"
-        r" (?P<look>white|shaded|striped|dotted|stripes|dots)\b",
+        rf"\b(?:{_BAR}(?: \w+){{0,2}}? (?:tienen?|con)|(?:las?|los|el) (?:que tienen?|con))"
+        r"(?: unas?)? (?P<look>rayas?|punt(?:it)?os)\b",
+        rf"\b(?:{_BAR}(?: \w+){{0,2}}?|las?|los|el) (?:de|a) (?P<look>rayas?|punt(?:it)?os)\b",
+        r"\b(?P<look>white|shaded|striped|dotted|plain)(?: \w+)? (?:bar|column|one)s?\b"
+        r"(?! (?:chart|graph|model)s?\b)",
+        r"\b(?:(?:bar|column)s?(?: \w+){0,3}?"
+        r"|ones?(?: (?:that|which|is|are|has|have|with|without|the|an?|any))+)"
+        r" (?P<look>white|shaded|striped|dotted|stripes?|dots)\b",
+    )
+)
+# Or by one they lack: «las sin raya», «la que no está sombreada», "the ones
+# that have no stripes". Here the «no» picks bars out, and denies nothing.
+_BARS_WITHOUT = tuple(
+    re.compile(pattern)
+    for pattern in (
+        rf"\b(?:{_BAR}(?: \w+){{0,2}}?|las?|los|el) sin (?:una )?"
+        r"(?P<look>rayas?|punt(?:it)?os|sombrear)\b",
+        rf"\b(?:{_BAR}(?: \w+)?|las?|los|el) que no (?:tienen?(?: una)?|es|son|estan?)"
+        r" (?P<look>rayas?|punt(?:it)?os|(?:blanc|sombread|rayad|puntead)[oa]s?)\b",
+        rf"\b(?:{_BAR}|las?) (?P<look>lisas?)\b",
+        r"\b(?:bar|column|one)s? (?:that|which) (?:(?:is|are) not|(?:is|are)n['’]t|(?:has|have) no"
+        r"|do(?:es)?n['’]t have)(?: an?y?)? (?P<look>white|shaded|striped|dotted|stripes?|dots)\b",
     )
 )
 
@@ -760,9 +778,10 @@ def _bar_looks(sentence: str) -> list[str]:
         return []
     return [
         found["look"]
-        for pattern in _BAR_LOOKS
+        for patterns, denied_before in ((_BAR_LOOKS, "look"), (_BARS_WITHOUT, 0))
+        for pattern in patterns
         for found in pattern.finditer(read)
-        if re.search(_DENIED, read[: found.start("look")]) is None
+        if re.search(_DENIED, read[: found.start(denied_before)]) is None
     ]
 
 
