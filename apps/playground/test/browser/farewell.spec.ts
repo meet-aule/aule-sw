@@ -1,5 +1,5 @@
 // The real end-of-session path, with a synthetic account, room and exercise count.
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./playwright.ts";
 import { capture, waitForMotion } from "./captures.ts";
 import { session } from "./live-session.ts";
 

@@ -7,7 +7,7 @@
 import { readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./playwright.ts";
 import { toTheStart } from "./lobby.ts";
 
 const SESSION = "00000000-0000-4000-8000-0000000000a1";
