@@ -43,6 +43,15 @@ ANOTHER = {
         "menos de 32",
         "treinta y dos y algo",
         "treinta y dos y pico",
+        "32 o así",
+        # A pause changes nothing.
+        "32, y algo",
+        "32... y pico",
+        "32, y un poquito más",
+        "32, y medio",
+        "32, y 4 más",
+        "32, o 33",
+        "32, más o menos",
     ],
     "en": [
         "32 and a half",
@@ -63,6 +72,9 @@ ANOTHER = {
         "almost 32",
         "more than 32",
         "less than 32",
+        "32, and a bit",
+        "32, and a half",
+        "32, or so",
     ],
 }
 STILL_IT = {
@@ -161,6 +173,9 @@ async def test_the_model_gets_no_verdict_of_part_of_what_they_said(turn, exercis
     ("turn", "language", "loose"),
     [
         ("24 más 8 es 32 y 4 más son 36", "es", set()),
+        ("24 más 8 es 32, y 4 más son 36", "es", set()),
+        ("32, y algo no entiendo", "es", set()),
+        ("32. ¿Y algo más?", "es", set()),
         ("casi me equivoco, 32", "es", set()),
         ("ya casi... 32", "es", set()),
         ("8 más de 24 son 32", "es", set()),
