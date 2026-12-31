@@ -351,8 +351,9 @@ for (const [name, subjects] of [["straight to A05", undefined], ["through SE00",
         if (first) await new Promise((done) => setTimeout(done, 500));
         await route.fulfill({ json: { sessions } }).catch(() => undefined);
       });
-      await page.goto("./");
+      await page.goto("./?lang=es");
       await page.locator(".student-go").first().click();
+      await expect(page.locator("#message")).toHaveText("Un momento…");
       await page.waitForTimeout(300);
       await expect(page.locator('section[data-screen="home"]')).toBeVisible();
       tapped.resolve();
@@ -365,6 +366,7 @@ for (const [name, subjects] of [["straight to A05", undefined], ["through SE00",
       await expect(page.locator("#a05-title")).toHaveText(sessions.length ? "¿Hablamos?" : "Antes de empezar");
       await expect(page.locator("#pets")).toBeVisible({ visible: !sessions.length });
       await expect(page.locator('#pets input[value="rex"]')).toBeChecked();
+      await expect(page.locator("#message")).toBeHidden();
       expect(asks).toBe(1);
       await page.unrouteAll({ behavior: "ignoreErrors" });
     }
@@ -377,7 +379,7 @@ test("a student whose sessions cannot be read starts at the microphone, with the
   } }));
   await page.route("**/api/session/recovery", (route) => route.fulfill({ json: { available: false } }));
   await page.route("**/api/student/sessions", (route) => route.fulfill({ status: 502, json: { error: "platform" } }));
-  await page.goto("./");
+  await page.goto("./?lang=es");
   await page.locator(".student-go").first().click();
   await expect(page.locator('section[data-screen="a05"]')).toBeVisible();
   await expect(page.locator("#a05-title")).toHaveText("¿Hablamos?");
@@ -385,4 +387,23 @@ test("a student whose sessions cannot be read starts at the microphone, with the
   await page.waitForTimeout(1300);
   await page.locator("#lobby-change").click();
   await expect(page.locator("#pets")).toBeVisible();
+});
+
+test("a start with no answer at all waits once, five seconds, and says so meanwhile", async ({ page }) => {
+  const students = Array.from({ length: 8 }, (_, n) => ({ id: `synthetic-${n}`, name: `Demo ${n}`, language: "es", mascot: "rex", interests: ["dinosaurios"] }));
+  await page.route("**/api/account", (route) => route.fulfill({ json: { signed_in: true, students } }));
+  // Whether a session is open, and which they had: neither comes.
+  await page.route("**/api/session/recovery", () => undefined);
+  await page.route("**/api/student/sessions", () => undefined);
+  await page.goto("./?lang=es");
+  // The last of the page, far below the line.
+  await page.locator(".student-go").last().click();
+  await expect(page.locator("#message")).toHaveText("Un momento…");
+  await expect(page.locator("#message")).toBeInViewport({ ratio: 1 });
+  await page.waitForTimeout(3000);
+  await expect(page.locator("#message")).toBeVisible();
+  // One wait after the other would take ten.
+  await expect(page.locator('section[data-screen="a05"]')).toBeVisible({ timeout: 5000 });
+  await expect(page.locator("#a05-title")).toHaveText("¿Hablamos?");
+  await expect(page.locator("#message")).toBeHidden();
 });

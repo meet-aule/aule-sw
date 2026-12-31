@@ -650,6 +650,30 @@ test("the result leads to a session about the question it chose, also with no pl
   await expect(page.locator("html")).toHaveAttribute("data-screen", "a05");
 });
 
+for (const [from, plan, start] of [
+  ["the review", { plan: "none", left: 0, allowed: 0, free_diagnosis: true }, "#exam-review"],
+  ["a class of the plan", { plan: "paid", left: 3, allowed: 3 }, "#plan-go"],
+] as const) {
+  test(`${from} started before the student's sessions are read says it waits, and asks who had one for no face again`, async ({ page }) => {
+    await family(page, { status: "finished", due: false, result: true }, { plan });
+    const read = Promise.withResolvers<void>();
+    await page.route("**/api/student/sessions", async (route) => {
+      await read.promise;
+      await route.fulfill({ json: { sessions: [{ day: "2026-12-06", minutes: 10 }] } }).catch(() => undefined);
+    });
+    await page.reload();
+    if (start === "#plan-go") await page.getByRole("button", { name: "Plan de aprendizaje de Prueba" }).click();
+    else await page.getByRole("button", { name: /^Repasar con Aule/ }).click();
+    await page.locator(start).click();
+    await expect(page.locator("#message")).toHaveText("Un momento…");
+    await expect(page.locator("#message")).toBeInViewport();
+    read.resolve();
+    await expect(page.locator('section[data-screen="a05"]')).toBeVisible();
+    await expect(page.locator("#a05-title")).toHaveText("¿Hablamos?");
+    await expect(page.locator("#pets")).toBeHidden();
+  });
+}
+
 test("a student who has had sessions leads with one, and is offered the exam too", async ({ page }, info) => {
   await family(page, { status: "not_started", due: false, result: false });
   await expect(page.locator(".student-go")).toHaveText("Empezar");

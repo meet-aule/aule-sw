@@ -45,8 +45,9 @@ let hadAccount = false;
 // another from there has no purpose yet, so SE00 asks it then (purposeAsked).
 let resumable: string | null = null;
 let recovery: Promise<void>;
-// How long a tap on a student waits for that answer: past it A05 finds the open session by itself.
-const RECOVERY_WAIT_MS = 5000;
+// How long a tap on a student waits for that answer and for their sessions, both together. Past it A05 finds
+// the open session by itself, and asks for no face (hasStudied).
+const START_WAIT_MS = 5000;
 // A family can decline all choices. Remember that decision only for this visit.
 const askedAbout = new Set<string>();
 // Whether a first session was started in this visit, for a child just made or
@@ -131,8 +132,6 @@ const reading = new Map<string, Promise<SessionFacts[] | null>>();
 // Who had a session begin that the list may lack, since it holds only those that ended: one on this page, one
 // left open, or a first meeting cut short.
 const began = new Set<string>();
-// How long a start waits for one.
-const SESSIONS_WAIT_MS = 5000;
 
 /**
  * Whether A05 takes the student as one who comes back: they chose Aule's face then (FIGMA.md D77). Only a
@@ -176,6 +175,10 @@ onShow("session", () => {
 let homeVisit = 0;
 // A tap can wait for recovery, an interview or recent sessions. A later tap wins at every step.
 let studyChoice = 0;
+// What that tap waits for: its limit, and the student's latest sessions, null when they cannot be read by then.
+let limit: Promise<null>;
+let past: Promise<SessionFacts[] | null>;
+
 function drawSessions() {
   const visit = homeVisit;
   // A few at a time, in the order of the rows: an account can hold hundreds of students.
@@ -282,14 +285,27 @@ async function findResumable() {
 /**
  * A student's latest sessions: as the home read them when it has seen one,
  * else asked now, since «none» may have changed on another device; null when
- * they cannot be read, or not soon enough.
+ * they cannot be read.
  */
 async function latestOf(id: string): Promise<SessionFacts[] | null> {
   const seen = sessionsOf.get(id);
   if (seen?.length) return seen;
   const read = readSessions(id);
   sessionsOf.delete(id);
-  return Promise.race([read, new Promise<null>((resolve) => setTimeout(resolve, SESSIONS_WAIT_MS, null))]);
+  return read;
+}
+
+/** Says that a start waits, in sight of a tap far down the page; the next screen clears the line. */
+function sayWait() {
+  say(t("opening.wait"), "info");
+  document.getElementById("message")?.scrollIntoView({ block: "nearest" });
+}
+
+/** A start for a student: the latest one wins. It asks for their sessions at once, whatever else it waits for first. */
+function begin(id: string) {
+  limit = new Promise((resolve) => setTimeout(resolve, START_WAIT_MS, null));
+  past = Promise.race([latestOf(id), limit]);
+  return ++studyChoice;
 }
 
 /**
@@ -300,7 +316,8 @@ async function toLobby(student: Student) {
   const choice = studyChoice, from = current();
   if (student.id === resumable || student.firstMeeting === "in_progress") began.add(student.id);
   if (!began.has(student.id)) {
-    await latestOf(student.id);
+    sayWait();
+    await past;
     if (chosen !== student || choice !== studyChoice || current() !== from) return;
   }
   go("a05");
@@ -326,17 +343,16 @@ export async function startStudy(id: string) {
   // From the student's card, or from today's class on the schedule.
   const from = current();
   if (!student || (from !== "home" && from !== "schedule") || !canStart(getAccount().plan, student)) return;
-  const choice = ++studyChoice;
+  const choice = begin(id);
   const visit = homeVisit;
   if (needsQuestions(student)) prepareQuestions();
   // Whether a reload left their session open comes first: they go back to it, asked nothing.
-  say(t("opening.wait"), "info");
-  await Promise.race([recovery, new Promise((resolve) => setTimeout(resolve, RECOVERY_WAIT_MS))]);
+  sayWait();
+  await Promise.race([recovery, limit]);
   if (choice !== studyChoice || visit !== homeVisit || current() !== from) return;
-  say("");
   // The home refresh can finish while recovery is being checked.
   const latest = getAccount().students?.find(one => one.id === id);
-  if (!latest || !canStart(getAccount().plan, latest)) return;
+  if (!latest || !canStart(getAccount().plan, latest)) return say("");
   if (needsQuestions(latest)) return askFamily(latest, () => study(id, choice));
   return study(id, choice);
 }
@@ -351,7 +367,7 @@ export async function startStudy(id: string) {
  * session, whatever that session would be asked for. Nor does one not started
  * while the plan allows only the free diagnosis: that is what starts.
  */
-async function study(id: string, choice = ++studyChoice, rapport = false) {
+async function study(id: string, choice = begin(id), rapport = false) {
   if (choice !== studyChoice) return;
   const student = (getAccount().students ?? []).find((one) => one.id === id);
   if (!student) return;
@@ -376,7 +392,8 @@ async function study(id: string, choice = ++studyChoice, rapport = false) {
     return toLobby(student);
   }
   const from = current();
-  const zero = !offeredSheet && sessionZero(await latestOf(id));
+  sayWait();
+  const zero = !offeredSheet && sessionZero(await past);
   // The family can open summaries or make another choice, even for the same student.
   if (chosen !== student || choice !== studyChoice || current() !== from) return;
   if (zero) {
@@ -388,7 +405,7 @@ async function study(id: string, choice = ++studyChoice, rapport = false) {
 
 /** Straight to A05, with nothing asked of what the session is for. An open session is offered there first, as ever. */
 function straightTo(student: Student, next: SessionRequest) {
-  ++studyChoice;
+  begin(student.id);
   chosen = student;
   offeredSheet = null;
   usingSheet = false;
@@ -473,7 +490,7 @@ async function firstSession(id: string, rapport = false) {
   // Where the diagnosis is an exam, it is what they do first.
   if (student.exam?.due && !rapport) return startExam(student);
   confirmed = true;
-  const choice = ++studyChoice;
+  const choice = begin(student.id);
   await study(student.id, choice, rapport);
   if (choice === studyChoice && current() === from) failed();
 }
