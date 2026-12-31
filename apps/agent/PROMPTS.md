@@ -155,7 +155,9 @@ in order, are:
    So are other words for the same: «3/5 es más grande» where the question asks which is
    greater, «cuatro y medio», «10 mil 500», or «una de cada 5» and «4 a 5» for a fraction.
    Inside a sentence it counts too: with its reason, before a question of theirs or a
-   «dale la siguiente», or chosen, «ya cambio a la B». A
+   «dale la siguiente», or chosen, «ya cambio a la B». Where the question asks which is
+   greater, a long reason is read in clauses ([greater.py](src/aule_agent/greater.py)): the
+   option that it says wins is the answer, unless it says so of two or takes it back. A
    value that the clue before it asked for is no wrong answer to the question.
    The line never has the
    key of a question of the sheet. The tutor cannot put a later question, in words or drawn, in the turn that answers
