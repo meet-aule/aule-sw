@@ -334,6 +334,52 @@ def test_a_right_value_that_the_mistake_gives_too_corrects_it_only_when_affirmed
         assert review.heard(said, "Ahora enséñame tú.", "es").read == read, said
 
 
+# Regression: #950. Of two things called by a letter, the one alone was not read, and
+# «la B pesa más» was taken as agreeing with the mistake when B was right.
+def mistaken(right, wrong, called, first):
+    given = f"La {called}{right} tiene 3 canicas y la {called}{wrong} tiene 2. " if first else ""
+    teach = Teach(
+        f"{given}Yo digo que la {called}{wrong} pesa más.",
+        "¿Cuántas canicas tiene cada una?",
+        f"La {called}{right} pesa más: tiene 3 canicas.",
+        f"{called}{right}".capitalize(),
+    )
+    asked = replace(CRATES, written=replace(WORDS, teach=teach))
+    return follow(Review((asked,)), "24", "15")[0]
+
+
+@pytest.mark.parametrize("first", [False, True])
+@pytest.mark.parametrize(("right", "wrong"), [("A", "B"), ("B", "A")])
+@pytest.mark.parametrize(
+    ("read", "said"),
+    [
+        *(
+            ("corrects", said)
+            for said in (
+                *("La {0}.", "No, la {0}.", "Es la {0}.", "No, es la bolsa {0}.", "¿La {0}?"),
+                *("La {0} pesa más.", "No es la {1}, es la {0}.", "La {0}, no la {1}."),
+                *("Sí, la {0}.", "No, la {0}, porque tiene más canicas.", "va a la {0}"),
+            )
+        ),
+        *(
+            ("agrees", said)
+            for said in ("La {1}.", "Sí, la {1}.", "La bolsa {1}.", "La {1} pesa más.", "Sí.")
+        ),
+        *(("denies", said) for said in ("No.", "No, la {1}.", "No es la {1}.")),
+        ("", "a ver"),
+    ],
+)
+def test_the_mistake_is_corrected_by_a_letter_as_by_a_word(right, wrong, first, read, said):
+    letters = mistaken(right, wrong, "bolsa ", first)
+    words = mistaken("roja", "azul", "", first)
+    assert letters.step == words.step == "teach"
+
+    for heard in (said.format(right, wrong), said.format(right, wrong).lower()):
+        assert letters.heard(heard, "Ahora enséñame tú.", "es").read == read
+    by_word = said.replace("bolsa ", "").format("roja", "azul")
+    assert words.heard(by_word, "Ahora enséñame tú.", "es").read == read
+
+
 PENCILS = replace(
     CRATES,
     written=replace(
