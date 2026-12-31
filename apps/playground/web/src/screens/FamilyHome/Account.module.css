@@ -66,9 +66,11 @@ html[data-family] [data-screen="home"] .frame {
   box-shadow: inset 7px 0 var(--veil), inset 7px 0 var(--binding), 0 3px 0 -1px var(--surface), 0 4px 0 -1px #d9d1c4, 0 6px 12px rgb(71 51 27 / 4%);
   overflow-wrap: anywhere;
 }
-:local(.studentRow):nth-child(4n + 2) { --pen: #2d567a; --wash: #81c5fc; --cover: var(--tone-blue-tint); --binding: var(--tone-blue); }
-:local(.studentRow):nth-child(4n + 3) { --pen: #335f49; --wash: #a1da72; --cover: var(--tone-green-tint); --binding: var(--tone-green); }
-:local(.studentRow):nth-child(4n + 4) { --pen: #82435d; --wash: #ff9db5; --cover: var(--tone-pink-tint); --binding: var(--tone-pink); }
+/* The same colours for a student away from their notebook, by their place in the family (D95). */
+[data-place] { --pen: #924820; --wash: #ffb24c; --cover: var(--tone-orange-tint); --binding: var(--tone-orange); }
+:local(.studentRow):nth-child(4n + 2), [data-place="1"] { --pen: #2d567a; --wash: #81c5fc; --cover: var(--tone-blue-tint); --binding: var(--tone-blue); }
+:local(.studentRow):nth-child(4n + 3), [data-place="2"] { --pen: #335f49; --wash: #a1da72; --cover: var(--tone-green-tint); --binding: var(--tone-green); }
+:local(.studentRow):nth-child(4n + 4), [data-place="3"] { --pen: #82435d; --wash: #ff9db5; --cover: var(--tone-pink-tint); --binding: var(--tone-pink); }
 :local(.studentRow)::before {
   content: "";
   position: absolute;

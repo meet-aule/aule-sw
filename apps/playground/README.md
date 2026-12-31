@@ -639,3 +639,6 @@ page's service worker, says that a class is near. Signing out turns it off.
 Safari on an iPhone or an iPad has it only for a page added to the home screen.
 The drawing of the signature is in no request: it stays in this browser's
 `localStorage` (`aule.signatures`), and `web/src/signature.ts` says when it goes.
+
+The family's week (`?page=schedule`) is drawn from the same profiles, and its link in
+the sidebar shows while the platform sends `class_plan`.

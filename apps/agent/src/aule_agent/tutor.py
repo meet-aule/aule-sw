@@ -1509,7 +1509,9 @@ class Tutor(Agent):
         # kind of drawing the tutor last put there with what it holds (``backing``).
         self._drew = False
         self._showing: str | None = None
-        self._drawn: dict[str, object] | None = None
+        self._drawing: dict[str, object] | None = None
+        # The last message before it was drawn: what follows is said over it.
+        self._drawn_after: str | None = None
         # The drawing up that takes an answer on the board, with its answer.
         self._open_answer: board_answers.Open | None = None
         self._end_near = frozenset(reply(key, language) for key in _END_NEAR)
@@ -2208,6 +2210,30 @@ class Tutor(Agent):
             return answering[1]
         return _Turn(passed=True)
 
+    @property
+    def _drawn(self) -> dict[str, object] | None:
+        """What the tutor last put on the screen, as it was drawn."""
+        return self._drawing
+
+    @_drawn.setter
+    def _drawn(self, drawn: dict[str, object] | None) -> None:
+        if drawn != self._drawing:
+            items = self.chat_ctx.items
+            self._drawn_after = items[-1].id if items else None
+        self._drawing = drawn
+
+    def _said_over_it(self, chat_ctx: llm.ChatContext) -> list[tuple[bool, str]]:
+        """What was said since the drawing up was put there, or in all that is
+        at hand when that is not known: whether the student said it, and the
+        words."""
+        items = chat_ctx.items
+        since = next((at + 1 for at, one in enumerate(items) if one.id == self._drawn_after), 0)
+        return [
+            (item.role == "user", item.text_content or "")
+            for item in items[since:]
+            if item.type == "message" and item.role in ("user", "assistant")
+        ]
+
     def _up(self, turn: _Turn) -> tuple[str | None, Mapping[str, object] | None]:
         """The drawing up: the board's acknowledged scene, else the visual the
         tutor last put on the screen, with what it holds."""
@@ -2678,7 +2704,8 @@ class Tutor(Agent):
                     break
                 said.append("")
         asked, earlier = said[0], said[1] if len(said) > 1 else ""
-        read = bars.heard(words, asked, drawn, self._language, earlier=earlier)
+        said_over_it = self._said_over_it(self.chat_ctx)
+        read = bars.heard(words, asked, drawn, self._language, earlier=earlier, said=said_over_it)
         opened = self._checker is not None and self._checker.exercise is not None
         if not read or (opened and any(len(one.bars) > 1 for one in read)):
             return ""
@@ -4821,6 +4848,7 @@ class Tutor(Agent):
                 pictures=bool(turn.view and turn.view.counter_icons),
                 wanted=turn.wanted,
                 before=_last_exchange(chat_ctx),
+                as_drawn=bars.as_drawn(self._said_over_it(chat_ctx), drawn, self._language),
                 drew=self._drew,
             )
         try:
