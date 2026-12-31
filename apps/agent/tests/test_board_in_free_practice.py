@@ -381,6 +381,19 @@ async def test_nothing_moves_while_they_look_at_an_old_step(monkeypatch, reply, 
     assert page.up == then
 
 
+async def test_a_drawing_asked_about_again_before_it_was_gone_stays(monkeypatch):
+    monkeypatch.setattr("aule_agent.tutor.BOARD_OWED_TRIES", 0)
+    page = Page()
+    tutor = await practising(page, FIELD)
+    assert await hear(tutor, Session(), "Listo.")
+    page.reading = page.asked = True
+    await step(tutor, Model(SHARING), conversation(("user", "Listo.")))
+    await goes_on(tutor, "8.", "¡Eso! Volvamos al rectángulo de 5 por 3. ¿Cuál es su área?")
+    page.reading = False
+    await goes_on(tutor, "15.", "¡Muy bien!")
+    assert page.up == FIELD and page.cleared == 0
+
+
 @pytest.mark.parametrize("sent", [False, True])
 async def test_nothing_moves_while_they_answer_on_the_board(monkeypatch, sent):
     monkeypatch.setattr("aule_agent.tutor.BOARD_OWED_TRIES", 0)

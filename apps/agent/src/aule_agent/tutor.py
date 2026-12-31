@@ -440,12 +440,14 @@ class _Turn:
 class _Owed:
     """A change the student's board has yet to take, from ``turn``: as it is
     sent, and the drawing it leaves up, None when it only takes one off.
-    ``step`` says that the exam went on to a step with no drawing."""
+    ``step`` says that the exam went on to a step with no drawing, and ``waits``
+    that it goes only once the student leaves the board alone."""
 
     turn: _Turn
     change: dict[str, Any]
     drawn: dict[str, object] | None = None
     step: bool = False
+    waits: bool = False
 
 
 # The student's turn that the reply running now answers, with the tutor it
@@ -2609,8 +2611,14 @@ class Tutor(Agent):
 
     def _goes_with(self, turn: _Turn, said: str) -> bool:
         """Owes the board what goes with ``said``, if what is up, or on its way
-        there, does not. Whether anything changes."""
+        there, does not. Whether anything changes. It waits for the student to
+        leave the board alone (``_is_left_alone``)."""
         owed = self._owed
+        if owed is not None and owed.waits and self._drawn is not None:
+            if board_refresh.comes_back_to(self._drawn, said, self._language):
+                # Asked again before it was gone.
+                self._owed = None
+                return False
         up = self._drawn if owed is None else owed.drawn
         if up is not None:
             since = [words for _, words in self._said_over_it(self.chat_ctx)]
@@ -2635,10 +2643,10 @@ class Tutor(Agent):
                 self._laid_by = exercise.id, sent
         if put is not None and turn is self._turn and not turn.board_interrupted:
             turn.board_used = True
-            self._owes_the_board(turn, put.change, put.drawn)
+            self._owes_the_board(turn, put.change, put.drawn, waits=True)
         else:
-            kind = "none"
-            self._owed = _Owed(turn, {"clear": True}) if self._drawn is not None else None
+            kind, gone = "none", self._drawn is not None
+            self._owed = _Owed(turn, {"clear": True}, waits=True) if gone else None
         # The kind only: never what was asked or drawn.
         logger.info("board brought to the question", extra={"kind": kind})
         return True
@@ -2653,13 +2661,18 @@ class Tutor(Agent):
         return sent if board_refresh.comes_back_to(sent.drawn, said, self._language) else None
 
     def _owes_the_board(
-        self, turn: _Turn, change: dict[str, Any], drawn: dict[str, object]
+        self,
+        turn: _Turn,
+        change: dict[str, Any],
+        drawn: dict[str, object],
+        *,
+        waits: bool = False,
     ) -> None:
         """A drawing the screen did not take, being hidden, reconnecting or on
         an earlier step, goes up when it can. Not one whose turn is over: the
         student did not hear what goes with it."""
         if turn is self._turn and not turn.board_interrupted:
-            self._owed = _Owed(turn, change, dict(drawn))
+            self._owed = _Owed(turn, change, dict(drawn), waits=waits)
             if self._sent is None or self._sent.drawn != drawn:
                 # The screen did not even answer the read, so it was sent nothing yet.
                 self._sent = board_refresh.Sent(change, dict(drawn), turn)
@@ -2678,8 +2691,26 @@ class Tutor(Agent):
         async with self._delivering:
             await self._settles(turn)
 
+    async def _is_left_alone(self, turn: _Turn, owed: _Owed) -> bool:
+        """Whether the student is not using the board, read just now: they have
+        not touched it since it was last read, they are not on an old step, and
+        they have no answer on it begun and not sent."""
+        if self._board is None or turn.view is None:
+            return False
+        before = turn.view.revision
+        result = await board.exchange(self._board, {"read": True})
+        if self._owed is not owed:
+            return False
+        turn.view = view = board.View.acknowledged(result, labels=self._diagram_labels)
+        opened = self._open_answer
+        answer = view.answer if view is not None and opened and not opened.closed else None
+        begun = isinstance(answer, dict) and answer.get("submitted") is False
+        return view is not None and view.revision == before and not (view.reviewing or begun)
+
     async def _settles(self, turn: _Turn) -> None:
         owed = self._owed
+        if owed is not None and owed.waits and not await self._is_left_alone(turn, owed):
+            return
         for _ in range(board.TRIES):
             if (
                 owed is None
@@ -2698,7 +2729,7 @@ class Tutor(Agent):
             turn.view = board.View.acknowledged(result, labels=self._diagram_labels)
             if turn.view is not None and result.get("applied") is True:
                 break
-            if turn.view is None or turn.view.revision == revision:
+            if turn.view is None or turn.view.revision == revision or owed.waits:
                 return
         else:
             return
@@ -2741,6 +2772,10 @@ class Tutor(Agent):
                     return
                 if turn is not self._turn or turn.board_interrupted:
                     return
+                if owed.waits and turn.view is not None:
+                    # It reads the board itself, to tell a touch since the last look.
+                    await self._settle_the_board(turn)
+                    continue
                 result = await board.exchange(self._board, {"read": True})
                 if self._owed is owed:
                     turn.view = board.View.acknowledged(result, labels=self._diagram_labels)
