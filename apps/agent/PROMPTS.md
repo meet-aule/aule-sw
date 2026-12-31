@@ -155,7 +155,9 @@ in order, are:
    So are other words for the same: «3/5 es más grande» where the question asks which is
    greater, «cuatro y medio», «10 mil 500», or «una de cada 5» and «4 a 5» for a fraction.
    Inside a sentence it counts too: with its reason, before a question of theirs or a
-   «dale la siguiente», or chosen, «ya cambio a la B». A
+   «dale la siguiente», or chosen, «ya cambio a la B». Where the question asks which is
+   greater, a long reason is read in clauses ([greater.py](src/aule_agent/greater.py)): the
+   option that it says wins is the answer, unless it says so of two or takes it back. A
    value that the clue before it asked for is no wrong answer to the question.
    The line never has the
    key of a question of the sheet. The tutor cannot put a later question, in words or drawn, in the turn that answers
@@ -264,9 +266,17 @@ alone): a number that is one of those totals is told with the numbers it adds up
 right sum that may not answer, and the model knows which it meant. A number that is no
 such total is left to the model, and so is a question that asks how much they rose, or
 about some of the bars without saying which. One that names two sides («¿por cuánto ganó
-el Equipo A al Equipo B?», "how much taller is the orange bar than the blue one?")
-compares them and is worth no total, whatever its verb. When no group is named, every
-word has to be known: «¿cuántas juntó el ganador el jueves?» is of one of them.
+el Equipo A al Equipo B?») compares them and is worth no total, whatever its verb. When
+no group is named, every word has to be known: «¿cuántas juntó el ganador el jueves?» is
+of one of them. «Sumando los dos grupos» and "if you add both groups" are known, and add
+them all.
+
+And so does the right difference between two bars («¿cuántas latas más juntó el Equipo A
+que el Equipo B el jueves?», «siete latas más»), when the question says «más», «menos» or
+«la diferencia» and it is plain which two they are. What they say has to agree with it:
+«el Equipo B juntó 7 más» is left to the model, and so is a question that says that the
+lower bar has more. Around a total or a difference they may say what they may around the
+number of one bar (`bars.comes_to`): «32 jaja», «32. ¿y el otro equipo?».
 
 An answer that code found right has to be told right. Outside a session over
 the exam, which has its own rule, a reply that does not say so
@@ -330,7 +340,12 @@ numbers that do;
 a result of the student's that code found wrong (`claims.slips`), as the first step of «sumé
 7+9+12+14 y me salió 34, y 34 entre 2 es 17», is not told to be right in that turn nor while
 that work is at hand, by its number, as their sum or with a yes alone, and its note names the
-step and never what it comes to. «Menos 6» told after their 6 is another number;
+step and never what it comes to. «Menos 6» told after their 6 is another number. Nor is
+plain praise said in front of its correction ([praise.py](src/aule_agent/praise.py)): «Muy
+bien, Sara: 32 menos 9 es 23, no 21» is said as «Sara, 32 menos 9 es 23, no 21», with no
+other request, when code, the platform or the reply itself tells that the number they just
+gave is wrong. Praise of something of its own stays («muy bien pensado lo de restar
+primero»), and praise with no correction after it is asked again like that yes alone;
 a goodbye, the day summed
 up or the session said to be over needs the clock to have said the end is near.
 The checks stay on after the tutor's own line said while a tool works ("Let me
