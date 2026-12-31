@@ -214,21 +214,21 @@ _ITS_OWN = re.compile(
 )
 # Words of any exercise: with them alone, nothing of a drawing is named.
 _NAMES_NOTHING = frozenset(
-    "las los una uno unos unas del con por que son hay mas fue sus tus mis hoy asi muy sin ese esa "
-    "eso les nos dan das van ver era ser han has tienes tenia ahora total suma sumas resta restas "
-    "calcula resuelve observa completa encuentra escribe numero numeros resultado respuesta "
-    "operacion problema ejercicio reto secuencia igualdad sigue falta faltan queda quedan luego "
-    "tambien primero despues antes otro otra otros otras parecida parecido junta juntas juntos "
-    "area perimetro largo ancho cuesta cuestan pesa pesan mide miden compra compras vende venden "
-    "gana ganas pierde pierdes reparte repartes regala regalas come comen toca tocan paga pagas "
-    "lleva llevan trae traen hace hacen metro metros centimetro centimetros kilometros kilo kilos "
-    "gramos litro litros soles centimos hora horas minuto minutos dia dias semana semanas mes "
-    "meses ano anos vez veces parte partes the and for has had how are was were per its get gets got "
-    "all more than number numbers sum answer result problem exercise sequence next missing left first "
-    "then after before another cost costs weigh weighs pay pays buy buys share shares area "
-    "perimeter long wide meter meters metre metres centimeters kilometers grams liters hour hours "
-    "minute minutes day days week weeks month months year years time times part parts one "
-    "two".split()
+    "las los una uno unos unas del con por que son hay mas fue sus tus mis hoy asi muy sin "
+    "ese esa eso les nos dan das van ver era ser han has tienes tenia ahora total suma sumas "
+    "resta restas calcula resuelve observa completa encuentra escribe numero numeros "
+    "resultado respuesta operacion problema ejercicio reto secuencia igualdad sigue falta "
+    "faltan queda quedan luego tambien primero despues antes otro otra otros otras parecida "
+    "parecido junta juntas juntos area perimetro largo ancho cuesta cuestan pesa pesan mide "
+    "miden compra compras vende venden gana ganas pierde pierdes reparte repartes regala "
+    "regalas come comen toca tocan paga pagas lleva llevan trae traen hace hacen metro metros "
+    "centimetro centimetros kilometros kilo kilos gramos litro litros soles centimos hora "
+    "horas minuto minutos dia dias semana semanas mes meses ano anos vez veces parte partes "
+    "the and for had how are was were per its get gets got all more than number numbers sum "
+    "answer result problem exercise sequence next missing left first then after before "
+    "another cost costs weigh weighs pay pays buy buys share shares perimeter long wide meter "
+    "meters metre metres centimeters kilometers grams liters hour hours minute minutes day "
+    "days week weeks month months year years time times part parts one two".split()
 )
 _OF_A_FIGURE = frozenset(
     "rectangulo rectangulos cuadrado cuadrados triangulo triangulos lado lados alto altura base "
