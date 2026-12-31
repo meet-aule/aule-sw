@@ -3,6 +3,7 @@
 // signed out leads to its page after the sign-in, and a 360 px phone keeps the page's width.
 // Every account, plan and student here is made up.
 import { expect, test, type Page } from "@playwright/test";
+import { capture } from "./captures.ts";
 
 const family = { signed_in: true, name: "Familia de prueba", students: [{ id: "synthetic", name: "Alex", language: "es" }] };
 const plans = { available: true, tiers: [
@@ -67,6 +68,25 @@ test("billing opens from the account and keeps the keyboard's focus and browser 
   await nav.getByRole("link", { name: "Inicio", exact: true }).click();
   await expect(page.locator("#home-title")).toBeFocused();
   await expect(page).toHaveURL(/\?lang=es$/);
+});
+
+test("the billing link fits the account rows at every review width", async ({ page, browserName, isMobile }, info) => {
+  test.skip(browserName !== "chromium" || isMobile, "capture each width once");
+  await signedIn(page);
+  await page.goto("./?lang=es&page=account");
+  const billing = page.locator("#account").getByRole("link", { name: "Pagos", exact: true });
+  await expect(billing).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [375, 768, 1024, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    const data = (await page.locator("#account-data summary").boundingBox())!;
+    const row = (await billing.boundingBox())!;
+    expect([row.x, row.width, row.height]).toEqual([data.x, data.width, data.height]);
+    expect(row.height).toBeGreaterThanOrEqual(44);
+    expect(await billing.evaluate(link => link.scrollWidth <= link.clientWidth)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await capture(page, info, `family-account-${width}`);
+  }
 });
 
 test("the home reads every student's sessions, a few at a time", async ({ page }) => {
