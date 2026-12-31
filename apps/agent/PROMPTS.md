@@ -209,6 +209,10 @@ tutor asked a plain product or equal groups that code can read
 ([equal_groups.py](src/aule_agent/equal_groups.py)), the same pair says that the last result
 is not what that comes to, without the right one, and no reply may approve it.
 
+Steps joined with one equals sign after another ("6 x 13 = 6 x 10 = 60 y 6 x 3 = 18, 60 + 18
+= 78") are read as steps: the first link is never told as a false sum. When they stop before
+the result of the whole, the pair says that the last one is not it yet.
+
 A number the student reads off a chart of bars on the board
 ([bars.py](src/aule_agent/bars.py)), for a bar they name or the one the tutor
 just asked about, joins the conversation as the same `check_answer` pair:

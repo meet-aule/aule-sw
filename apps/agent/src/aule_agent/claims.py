@@ -988,9 +988,19 @@ def check(
             comes_to.add(sum(filter(None, numbers), Fraction(0)))
     # An operation written without a result states nothing to verify.
     verified = {item.start for item in read.asked}
+    # What they wrote in steps, and each of those they did not finish.
+    steps, unfinished = _in_steps(read), []
     for operation, result in read.given:
         if operation.value == left_out:
             continue
+        if operation.start in steps:
+            if steps[operation.start]:
+                verified.add(operation.start)
+            else:
+                unfinished.append(operation)
+            continue
+        if any(steps.values()) and (step := _step_after(operation, result)):
+            operation = step
         said, right = result.shown, operation.value == result.value
         if not right and result.operation and answers.value(result.first) == operation.value:
             # The result, written on into the next step: "5 x 3 = 15 + 2".
@@ -1093,9 +1103,108 @@ def check(
             item.value in just_told for item in asked_last
         ):
             offered = read.alone[0].shown
+    aside = ""
+    if unfinished:
+        direct, awaited = False, []
+    if unfinished and worked and all(fact.right for fact in facts):
+        aside = (
+            f"{worked[-1][0].said} is not what {unfinished[-1].shown} comes to, and a part of it "
+            "may still be to do"
+        )
     return Checked(
-        tuple(facts[-MAX_FACTS:]), whole, direct, tuple(awaited), offered, unsure=tuple(unsure)
+        tuple(facts[-MAX_FACTS:]),
+        whole,
+        direct,
+        tuple(awaited),
+        offered,
+        aside=aside,
+        unsure=tuple(unsure),
     )
+
+
+def _in_steps(read: _Read) -> dict[int, bool]:
+    """Where the operations start that are written out in steps with a loose
+    equals sign, "6 x 13 = 6 x 10 = 60 y 6 x 3 = 18, 60 + 18 = 78", and whether
+    each came to its result in the end. "6 x 13 = 6 x 10" is no claim there that
+    they are the same: it is how a child goes on to the first step. With no
+    result after it, or with another operation, it is a claim like any other:
+    "3 + 4 = 8 + 1"."""
+    worked = {operation.start for operation, _ in read.given}
+    steps: dict[int, bool] = {}
+    for whole, step in read.given:
+        if not step.operation or step.start not in worked or whole.value == step.value:
+            continue
+        ends = any(
+            item.start > step.start and not item.operation and item.value == whole.value
+            for item in read.items
+        )
+        if _starts_it(whole, step) or (ends and _starts_near(whole, step)):
+            steps[whole.start] = ends
+    return steps
+
+
+def _step_after(operation: _Item, result: _Item) -> _Item | None:
+    """The step of ``operation`` that ``result`` is of, when it is written on
+    from the one before: 6 × 3 in "= 60 + 6 x 3 = 18"."""
+    first = re.match(rf"{_NUMBER}[-+](?=.*[-+*:])", operation.key)
+    if first is None or operation.value == result.value:
+        return None
+    key = operation.key[first.end() :]
+    if answers.value(key) != result.value:
+        return None
+    shown = re.split(r" [−+] ", operation.shown, maxsplit=1)[1]
+    return replace(operation, key=key, shown=shown, value=result.value)
+
+
+def _terms(operation: _Item, sign: str) -> list[Fraction]:
+    """The numbers of an operation of one sign, none when any is not read."""
+    numbers = [answers.value(number) for number in operation.key.split(sign)]
+    return [] if None in numbers else [number for number in numbers if number is not None]
+
+
+def _starts_it(whole: _Item, step: _Item) -> bool:
+    """Whether ``step`` is a part of ``whole``: one of its numbers split (6 × 10
+    for 6 × 13, 52 − 10 for 52 − 17), some of them left for later (15 + 8 for
+    15 + 8 + 7), or, in a sum, each one split (30 + 20 for 38 + 25)."""
+    sign = _kind(whole.shown)
+    if not sign or _kind(step.shown) != sign:
+        return False
+    all_of_it, part = _terms(whole, sign), _terms(step, sign)
+    if not part or min(all_of_it + part, default=0) <= 0 or len(part) > len(all_of_it):
+        return False
+    if sign == "+":
+        pairs = zip(sorted(all_of_it, reverse=True), sorted(part, reverse=True), strict=False)
+        return all(one >= other for one, other in pairs)
+    left, new = _changed(all_of_it, part, sign)
+    return not new or (len(left) == len(new) == 1 and new[0] < left[0])
+
+
+def _starts_near(whole: _Item, step: _Item) -> bool:
+    """Whether ``step`` has one number of ``whole`` rounded up, to take off later
+    what it is over: 40 + 25 for 38 + 25."""
+    sign = _kind(whole.shown)
+    if not sign or _kind(step.shown) != sign:
+        return False
+    left, new = _changed(_terms(whole, sign), _terms(step, sign), sign)
+    return len(left) == len(new) == 1
+
+
+def _changed(
+    whole: Sequence[Fraction], step: Sequence[Fraction], sign: str
+) -> tuple[list[Fraction], list[Fraction]]:
+    """The numbers of ``whole`` that ``step`` has not, and those it has instead:
+    in any order where that changes nothing."""
+    if sign in "-:":
+        differ = [pair for pair in zip(whole, step, strict=False) if pair[0] != pair[1]]
+        left = [one for one, _ in differ] + list(whole[len(step) :])
+        return left, [other for _, other in differ]
+    left, new = list(whole), []
+    for number in step:
+        if number in left:
+            left.remove(number)
+        else:
+            new.append(number)
+    return left, new
 
 
 def asked_in_all(asked: str, language: str) -> Asked | None:
@@ -1212,7 +1321,11 @@ def of_a_product(
         return replace(checked, direct=False, awaited=(), aside=aside)
     results = [answers.value(fact.said) for fact in checked.facts]
     taken = {number for fact in checked.facts for number in _numbers(fact.expression)}
-    if results[-1] == product[0] * product[1] and taken - set(results[:-1]) <= set(product):
+    if results[-1] == product[0] * product[1] and (
+        taken - set(results[:-1]) <= set(product)
+        # The product itself, worked out in parts.
+        or says_again(words, f"{product[0]} × {product[1]}", language)
+    ):
         return replace(checked, direct=True, awaited=checked.facts[-1:], aside="")
     return checked
 
@@ -1755,8 +1868,11 @@ def says_again(words: str, expression: str, language: str) -> bool:
     ways = (expression.strip(), re.sub(r"\s*/\s*", " ÷ ", expression.strip()))
     asked = [_item(way) for way in map(_ITEM.fullmatch, ways) if way is not None]
     checked = check(words, [], [], language)
-    given = [_ITEM.fullmatch(fact.expression) for fact in (*checked.facts, *checked.unsure)]
-    return any(_same(one, _item(way)) for one in asked for way in given if way is not None)
+    told = [_ITEM.fullmatch(fact.expression) for fact in (*checked.facts, *checked.unsure)]
+    given = [_item(one) for one in told if one is not None]
+    # Written out in steps it is in no fact (``_in_steps``).
+    given += [operation for operation, _ in _read(words, language).given]
+    return any(_same(one, other) for one in asked for other in given)
 
 
 def reported(facts: Sequence[Fact]) -> list[dict[str, object]]:
