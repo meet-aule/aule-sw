@@ -331,7 +331,7 @@ def to_check(words: str, expression: str, language: str, asked: str | None = Non
         if kind := _amount_kind(rest):
             return Reading(rest if kind == "answer" else None, kind, restated)
     if not _NUMBER.search(rest):
-        if _asks_for_help(rest):
+        if asks_for_help(rest):
             return Reading(HELP_SENT[language], "help", restated)
         alone = _said_alone(rest, expression, language) if exercise is not None else None
         return Reading(alone, "answer" if alone else "left", restated)
@@ -435,7 +435,7 @@ def _is_digits(piece: str) -> bool:
     return piece[0] in "0123456789"
 
 
-def _asks_for_help(text: str) -> bool:
+def asks_for_help(text: str) -> bool:
     """Whether ``text``, which holds no digit, plainly asks for help with the
     exercise: it says a help phrase, and nothing it says besides goes beyond
     the words that may go with one."""
@@ -712,7 +712,7 @@ _TIMES_A_SIGN = re.compile(r"(?<!\bmany )\btimes\b")
 _MEASURES = {"centim": "cm", "kilom": "km", "kil": "kg", "met": "m", "gram": "g", "lit": "l"}
 
 
-def _unit(word: str) -> str:
+def unit_of(word: str) -> str:
     """The unit ``word`` names, the same one for "canica" and "canicas" and for
     "centímetros" and "cm"."""
     unit = stem(word)
@@ -727,7 +727,7 @@ def _of_something_else(number: re.Match[str], end: int, asked: str | None, resta
     seldom an answer counts, so "son 46 manzanas" is one."""
     before, written = number.string[: number.start()], number.group()
     after = (number["thing"] or "") + number.string[end:]
-    named = {_unit(word) for word in _WORD.findall(_TIMES_A_SIGN.sub(" ", _plain(asked or "")))}
+    named = {unit_of(word) for word in _WORD.findall(_TIMES_A_SIGN.sub(" ", _plain(asked or "")))}
     if _ON_THE_PAGE.search(before) or _I_AM.search(before) or _ORDINAL.match(after):
         return True
     # "The point is at 3/4" is no hour.
@@ -735,12 +735,12 @@ def _of_something_else(number: re.Match[str], end: int, asked: str | None, resta
     if at_an_hour or _THE_BEFORE.search(before) or _HOUR_AFTER.match(after):
         return named.isdisjoint(_TIME)
     which = _WHICH_BEFORE.search(before)
-    if which is not None and _unit(which[1]) not in named:
+    if which is not None and unit_of(which[1]) not in named:
         return True
     found = _UNIT.match(after)
     if found is None or found[1] in _AFTER_DIGITS:
         return False
-    unit, mine = _unit(found[1]), _MINE.search(before) is not None
+    unit, mine = unit_of(found[1]), _MINE.search(before) is not None
     if unit in named:
         # The tutor may ask of Ana's age, and the child tell their own.
         return mine and unit in _AGE
