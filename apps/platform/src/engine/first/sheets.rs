@@ -665,7 +665,8 @@ pub(crate) fn is_review(objective: Option<&Value>) -> bool {
 /// the words to read when no drawing has them, and whether the student answered
 /// it. With it, every question of the session with its drawing and its key, for
 /// the agent alone: it follows in code which one is at hand and whether it was
-/// answered right, and says what is `written` for it.
+/// answered right, and says what is `written` for it. Each one too says whether
+/// the student `answered` it.
 pub(crate) fn review_opening(state: &AppState, objective: Option<&Value>) -> Option<Value> {
     opening(offered(state).map(|(program, _)| program), objective)
 }
@@ -690,6 +691,7 @@ fn opening(program: Option<&Program>, objective: Option<&Value>) -> Option<Value
                 "show": show(question),
                 "options": question["options"],
                 "right": question["right"],
+                "answered": question["answered"].is_string(),
             });
             if let Some(written) = program.and_then(|program| still_on_sheet(program, question)?.written()) {
                 sent["written"] = written;

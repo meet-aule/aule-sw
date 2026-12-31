@@ -153,8 +153,10 @@ in order, are:
    more like it; after that one, unless the end is near, a mistake for the student to
    correct, and what is right in two of their turns at most. The board has each step before
    its first word. The mistake is wrong on purpose: no check reads it or their answer to it.
+   The next question is asked by code too, once they agree to it or ask which it is.
    The line then says only that what comes next is said for the tutor, and has the hints
-   given, the one more like it with its answer, or the mistake. A reply with a right answer
+   given, the one more like it with its answer, or the mistake, and the drawing code put up
+   with it, as the platform's notes have those of the sheet. A reply with a right answer
    they have not said gives way to the hint (`Review.gives_away`), or is asked again once,
    and then a fixed line is said.
 9. One final output-language rule, on creation and after every update.

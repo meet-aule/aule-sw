@@ -2064,7 +2064,9 @@ class Tutor(Agent):
         turn.may_stop = farewell.speaks_of_stopping(text)
         half_agreed, self._half_agreed = self._half_agreed, False
         if not self._asked_whether_to_stop():
-            turn.leaving = farewell.mentions_leaving(text)
+            turn.leaving = farewell.mentions_leaving(text) or farewell.takes_the_offer_to_stop(
+                self._last_line(), text
+            )
             return
         answer = farewell.answer_to_stopping(text)
         if answer == "maybe" and half_agreed:
@@ -2193,7 +2195,7 @@ class Tutor(Agent):
             review is None
             or turn.leaving
             or turn.board_reply
-            or turn.request_display
+            or (turn.request_display and not review.put)
             or turn.homework_proposal
             or (turn.check is not None and turn.check.kind == "unclear_amount")
         ):

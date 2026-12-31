@@ -64,6 +64,8 @@ class Question:
     accepts: tuple[str, ...] = ()
     # What is written for going over it, if anything is.
     written: Written | None = None
+    # Whether they answered it in the exam, or said they did not know it.
+    answered: bool = True
 
     @property
     def numbers(self) -> frozenset[str]:
@@ -107,6 +109,7 @@ def questions_from(value: object) -> tuple[Question, ...]:
                 tuple(options),
                 drawn,
                 written=written_from(item.get("written")),
+                answered=item.get("answered") is not False,
             )
         )
     return tuple(read)
@@ -157,6 +160,8 @@ class Review:
     right: bool = False
     # The next question was put on the board by code, as the turn asks for it.
     up: bool = False
+    # And code asks it too: it comes after a mistake that code said.
+    put: bool = False
     # The student was asked whether to stop: what follows is no longer this.
     closed: bool = False
     # The turn at hand asks something, or for help: what answers it may be said.
@@ -250,6 +255,7 @@ class Review:
             news="",
             right=False,
             up=False,
+            put=False,
             wonders=False,
             named=False,
             tried=False,
@@ -353,11 +359,14 @@ class Review:
         if teach is None or _GREETING.fullmatch(said):
             return replace(now, news="greeting")
         now = replace(now, wonders="?" in words or _WONDERS.search(said) is not None)
+        after = replace(now._next(), put=True, before=replace(self, before=None))
         if _wants_another(said):
-            return replace(now._next(), owed=teach.truth if self.step == "teach" else "")
+            return replace(after, owed=teach.truth if self.step == "teach" else "")
         if self.step == "truth":
             # Whatever they say to «¿vamos con la pregunta 5?», but a no or a doubt.
-            return now if to_a_line or now.wonders or not agreed else now._next()
+            goes = agreed and not now.wonders
+            goes = goes or (not after.done and _asks_which(words, after.asked.number, language))
+            return after if goes and not to_a_line else now
         if to_a_line:
             return now
         mistake = texts.Mistake.of(
@@ -365,7 +374,12 @@ class Review:
             _tokens(teach.truth, language),
             [_tokens(right, language) for right in (teach.right, *teach.accepts)],
         )
-        read = texts.answer_to(said, _tokens(words, language), mistake)
+        tokens = _tokens(words, language)
+        if (tag := _TAG.search(" ".join(tokens))) and re.search(r"\bno\b", tag["tag"]):
+            # «Sí, está bien, ¿no?» denies nothing.
+            tokens = _untagged(tokens)
+            said = " ".join(token for token in tokens if token not in _MARKS)
+        read = texts.answer_to(said, tokens, mistake)
         return replace(now, tries=self.tries + 1, read=read)
 
     def follows(self, *, hurry: bool, stepping: bool = False) -> tuple["Review", str]:
@@ -374,6 +388,9 @@ class Review:
         model. ``hurry``: little time is left, and no mistake is begun.
         ``stepping``: the turn answers a step that the tutor asked."""
         alike, teach = self._alike, self._teach
+        if self.put and not self.done:
+            # Worded by the model it came late, in other words, or not that day.
+            return replace(self._after_code(self), before=self.before), self._puts_it
         if self.done or self._written is None or self.step == "truth":
             return self, ""
         if self.step == "teach":
@@ -418,6 +435,17 @@ class Review:
         if self.read in ("agrees", "unknown"):
             return self._after_code(self), f"{texts.DOUBT} {teach.asks}"
         return self, ""
+
+    @property
+    def _puts_it(self) -> str:
+        """The question at hand as code asks it: like the greeting the first
+        one, with its words read when the board does not have them."""
+        question = self.asked
+        board = _bare(visuals.text_of(dict(question.show))) if question.show else ""
+        look = texts.LOOK if question.show else texts.NOW
+        read = "" if _bare(question.text) in board else question.text.strip()
+        ask = texts.THOUGHT if question.answered else texts.START
+        return " ".join(filter(None, (self.owed, look.format(question.number), read, ask)))
 
     def _varied(self, ways: tuple[str, ...]) -> str:
         """One of the ways to say it, another at the next step and question."""
@@ -712,7 +740,7 @@ class Review:
                 "before it, nor ask them which one they mean."
             )
         if self._written is not None and (self._goes_on_in_code or self.step == "truth"):
-            return self._line_beside_code(here)
+            return self._line_beside_code(here) + self._drawing
         if self.news == "reached":
             return (
                 f"They have just said the right answer of {here}: say so in one short sentence "
@@ -747,6 +775,18 @@ class Review:
         if not self.given:
             return ""
         return " You gave them this hint: " + " ".join(f'"{hint}"' for hint in self.given)
+
+    @property
+    def _drawing(self) -> str:
+        """What code put on the board at this step, as the platform tells the
+        drawing of a question of the sheet. The model did not draw it: to a
+        student who read the wrong bar it said that there was no board."""
+        show = None if self.step == "question" else self.show
+        if show is None:
+            return ""
+        return (
+            f" The board has this drawing, put up with it: {json.dumps(show, ensure_ascii=False)}."
+        )
 
     def _line_beside_code(self, here: str) -> str:
         """The line of a turn that code does not answer, where it says what
@@ -783,8 +823,8 @@ class Review:
         if self.step == "alike":
             question = self.asked
             its = (
-                f', on the board: "{question.text}" Its right answer is "{question.right}": never '
-                "say it before they do"
+                f': "{question.text}" Its right answer is "{question.right}": never say it before '
+                "they do"
             )
         return (
             f"The one at hand is {here}{its}. If they speak of another problem, it does not "
@@ -941,7 +981,13 @@ _ASKS = frozenset(
 # What comes after one of these explains the answer, or doubts it.
 _ENDS_IT = frozenset("porque pero because but".split())
 _FOR = ("para", "to")
-_TAGS = (["esta", "bien"], ["is", "it"], *([tag] for tag in "no verdad cierto si right ok".split()))
+# A question at the end that only asks whether it is right: «24, ¿no?», "24, right?!".
+_TAG = re.compile(
+    r"(?: [.,;:!])* (?P<tag>(?:o )?no(?: (?:es (?:cierto|verdad|asi|correcto)|crees))?"
+    r"|(?:es )?(?:verdad|cierto|correcto|asi)|si(?: o no)?|(?:esta|estoy|voy) bien"
+    r"|(?:is|isn t|aren t) (?:it|they)|(?:is (?:it|that) )?(?:right|correct)|ok|okay|yes)"
+    r"(?:(?: ,)? (?:aule|profe))?(?: [.!])* \?(?: [.!?])*(?: (?:j[aeij]+|(?:ha)+|aule|profe))?$"
+)
 _YES_OR_NO = frozenset("si no yes s".split())
 _MARKS = frozenset("?.,;:!")
 
@@ -950,12 +996,13 @@ def _answer_part(said: list[str]) -> list[str]:
     """A turn up to its reason, without the question that only asks whether it
     is right: «24, ¿no?»."""
     end = next((at for at, token in enumerate(said) if at and token in _ENDS_IT), len(said))
-    said = said[:end]
-    if said[-1:] == ["?"]:
-        for tag in _TAGS:
-            if len(said) > len(tag) + 1 and said[-1 - len(tag) : -1] == tag:
-                return said[: -1 - len(tag)]
-    return said
+    return _untagged(said[:end])
+
+
+def _untagged(said: list[str]) -> list[str]:
+    # A number may have a space of its own: 1 1/2.
+    line = " ".join(token.replace(" ", "_") for token in said)
+    return [token.replace("_", " ") for token in _TAG.sub("", line).split()]
 
 
 # «3 de 7», «3 pedazos de los 7», "3 out of 7": a fraction said as its pieces.
@@ -1452,8 +1499,32 @@ _AT_A_LOSS = re.compile(
 )
 
 
+# Of the question they were just asked whether to go to.
+_FORGOT = re.compile(r"\bno (?:(?:me|la|lo) )?(?:acuerdo|recuerdo|se)\b ?")
+_NOT_OF_IT = re.compile(r"\b(?:no|ni|antes|despues|luego|por que)\b")
+_THAT_ONE = re.compile(r"\b(?:cual|esa|la (?:que sigue|siguiente|proxima|otra))\b")
+_OF_IT = re.compile(
+    r"(?:(?:ok|si|ya|y|pero|a ver|cual|que|de|es|era|dice|decia|trata|trataba|pregunta|aule|profe"
+    r"|esa|la (?:que sigue|siguiente|proxima|otra))(?: |$))*"
+)
+
+
 def _refuses(said: str) -> bool:
     return said in ("no", "no gracias", "no thanks") or _NOT_ANOTHER.search(said) is not None
+
+
+def _asks_which(words: str, number: int, language: str) -> bool:
+    """Whether they ask about the question they were just asked whether to go
+    to, or do not remember it: «ok, y la 5 qué es?», «no me acuerdo de esa»."""
+    tokens = _untagged(_tokens(words, language))
+    said, forgot = _FORGOT.subn("", " ".join(token for token in tokens if token not in _MARKS))
+    if _NOT_OF_IT.search(said):
+        return False
+    if re.search(rf"\b(?:la|pregunta)(?: (?:pregunta|numero))* {number}(?= |$)", said):
+        return True
+    return _OF_IT.fullmatch(said) is not None and (
+        forgot > 0 and "no se" not in _bare(words) or _THAT_ONE.search(said) is not None
+    )
 
 
 def _wants_another(said: str) -> bool:

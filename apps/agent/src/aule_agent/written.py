@@ -113,6 +113,11 @@ THANKS = ("¡Gracias, me ayudaste!", "¡Gracias por corregirme!", "¡Gracias, ah
 # To a student who did not see the mistake: it was the tutor's, not theirs.
 MINE = "Ya lo vi: me equivoqué yo."
 GO_ON = "¿Vamos con la pregunta {}?"
+# The next one of the sheet: with its drawing up, or with nothing to look at.
+LOOK = "Mira la pregunta {}."
+NOW = "Vamos con la pregunta {}."
+THOUGHT = "¿Cómo la pensaste?"
+START = "¿Por dónde empezarías?"
 CLEAR = "¿Quedó claro?"
 # In place of a reply that gave the answer away twice, with no hint left.
 IN_PARTS = "Vamos por partes: ¿qué te dice la pregunta, y qué te pide?"

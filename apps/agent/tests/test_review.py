@@ -198,6 +198,15 @@ SOLVED_NEXT = JUST_SOLVED + NEXT.replace("Go to", "Then, in this same reply, go 
         (COLORS, "es", "creo que rojo? el 8 es el más grande"),
         (COLORS, "es", "El 8 es el más alto, entonces el rojo."),
         (COLORS, "es", "Rojo, tiene 8."),
+        # A question at the end that only asks whether it is right (#910).
+        (CANS, "es", "7 más 5 es 12, entonces hay 12 no??"),
+        (CANS, "es", "12, ¿verdad?!"),
+        (CANS, "es", "Hay 12, ¿sí? jeje"),
+        (CANS, "es", "12, ¿no es cierto?"),
+        (COLORS, "es", "rojo no??"),
+        (BEADS, "en", "5 plus 7 is 12, so there are 12, right??"),
+        (BEADS, "en", "12, no??"),
+        (BEADS, "en", "12, isn't it?"),
     ],
 )
 def test_the_right_answer_is_read_in_digits_in_words_and_by_its_text(question, language, words):
@@ -249,6 +258,13 @@ def test_the_right_answer_is_read_in_digits_in_words_and_by_its_text(question, l
         (COLORS, "es", "El rojo tiene 8."),
         (COLORS, "es", "Rojo, no, el 8 no es."),
         (COLORS, "es", "¿Rojo? El azul es el más grande."),
+        # A no that is no such question.
+        (CANS, "es", "12 no"),
+        (CANS, "es", "no, 12"),
+        (CANS, "es", "No hay 12, ¿no?"),
+        (COLORS, "es", "rojo no"),
+        (BEADS, "en", "12 no"),
+        (BEADS, "en", "Not 12, right?"),
     ],
 )
 def test_what_is_not_plainly_the_right_answer_is_left_to_the_tutor(question, language, words):

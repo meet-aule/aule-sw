@@ -166,6 +166,31 @@ def speaks_of_stopping(text: str) -> bool:
     )
 
 
+# The tutor's own question whether to go on or stop: «¿seguimos o paramos aquí?».
+OFFERS = re.compile(
+    r"\b(?:paramos|paremos|parar|terminamos|terminemos|terminar|acabamos|acabar|lo dejamos"
+    r"|dejarlo|stop|finish|end here|call it a day)\b"
+    r"(?= (?:o|aqui|hoy|por hoy|por ahora|ya|ahora|aule|or|here|now|today|for (?:now|today))\b|$)"
+)
+# What answers it, besides the words that ask to stop after any other line.
+STOP_IT = re.compile(
+    r"\b(?:parar|terminar|acabar|dejarlo|lo dejamos)"
+    r"(?= (?:aqui|hoy|por hoy|ya|ahora|nomas|por favor|porfa|gracias|aule|profe)\b|$)"
+)
+
+
+def takes_the_offer_to_stop(line: str, text: str) -> bool:
+    """Whether the tutor's last ``line`` asked in its own words if they go on
+    or stop, and ``text`` answers with words that ask to stop. A bare yes does
+    not say which of the two."""
+    asked = re.findall(r"[^.!?\n]*\?", _plain(line))
+    if not asked or OFFERS.search(_words(asked[-1])) is None:
+        return False
+    clauses = [LED_BY_NO.sub("", _words(clause)) for clause in CLAUSE.split(_plain(text))]
+    asks = any(_stands(stop.search(words), words) for words in clauses for stop in (STOPS, STOP_IT))
+    return asks and answer_to_stopping(text) != "no"
+
+
 def answer_to_stopping(text: str) -> Literal["yes", "no", "maybe", ""]:
     """What they answer to «¿Quieres que paremos por hoy?»: "maybe" is a yes with
     a doubt or something else beside it, and "" no answer that is plain. A

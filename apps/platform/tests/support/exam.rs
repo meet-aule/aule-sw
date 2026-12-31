@@ -588,6 +588,7 @@ async fn a_question_of_the_exam_is_gone_over_with_the_tutor(pool: PgPool) {
                 "show": { "kind": "exercise", "lines": ["A P4 blue nucleo 0?"] },
                 "options": ["7", "8", "9"],
                 "right": "8",
+                "answered": true,
             }],
         })
     );

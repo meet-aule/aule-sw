@@ -235,6 +235,29 @@ async def test_the_same_question_is_never_asked_twice_running(language, first, s
     assert closed == ["closed"]
 
 
+# Regression: #910. Offered to stop in the model's own words, they took it, and the
+# fixed question was asked all the same.
+@pytest.mark.parametrize(
+    ("language", "offer", "stops", "yes"),
+    [
+        ("es", "¿Seguimos o paramos aquí?", "Bueno, paramos aquí, gracias.", "Sí."),
+        ("en", "Shall we keep going or stop here?", "Okay, we can stop here, that was fun.", "Yes."),
+    ],
+)
+async def test_who_takes_the_tutors_offer_to_stop_is_not_asked_again(language, offer, stops, yes):
+    for said, ended in ((stops, SESSION_CLOSING), (yes, STOP_ASKED)):
+        tutor, closed = closing_tutor(language, ALLOW)
+        session = Session()
+        talk = llm.ChatContext.empty()
+        talk.add_message(role="assistant", content=offer)
+        await tutor.update_chat_ctx(talk)
+
+        assert await hear(tutor, session, said)
+
+        assert await end_session(tutor, session) == ToolResult(ended, reply_required=False)
+        assert closed == (["closed"] if said == stops else [])
+
+
 @pytest.mark.parametrize("language", ["es", "en"])
 async def test_a_turn_that_may_be_leaving_tells_the_model_so_in_that_turns_notes_alone(language):
     tutor, _ = closing_tutor(language, ALLOW, ALLOW)

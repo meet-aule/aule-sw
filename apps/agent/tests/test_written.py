@@ -4,6 +4,7 @@ the board. Every question, answer and sentence is invented.
 """
 
 import asyncio
+import json
 from dataclasses import replace
 from unittest.mock import PropertyMock, patch
 
@@ -26,10 +27,14 @@ from aule_agent.written import (
     DOUBT,
     GO_ON,
     IN_PARTS,
+    LOOK,
     MINE,
+    NOW,
     RIGHT,
+    START,
     TEACH_ME,
     THANKS,
+    THOUGHT,
     WHY,
     Alike,
     Teach,
@@ -59,6 +64,8 @@ WORDS = Written({"10": ADDED}, GENERAL, ALIKE, TEACH)
 CRATES = replace(BOXES, written=WORDS)
 HINTED = replace(BOXES, written=Written({"10": ADDED}, GENERAL))
 PUT = "Mira esta pregunta de tu examen. ¿Cómo la pensaste?"
+
+NEXT_ONE = f"{LOOK.format(5)} {THOUGHT}"
 
 FIRST = f"{RIGHT[0]} {ANOTHER[0]} {ALIKE.text}"
 SECOND = f"{RIGHT[1]} {TEACH_ME[1]} {TEACH.says}"
@@ -350,6 +357,8 @@ PENCILS = replace(
         ("agrees", ["2 más 3 son 5. sí está bien?", "2 más 3 son 5 sí está bien?"]),
         ("agrees", ["porque 2 más 3 da 5 entonces sí sale", "dos más tres son cinco, entonces sí"]),
         ("agrees", ["Porque sí.", "No, sí está bien.", "1 más 4 son 5, sí es correcto"]),
+        ("agrees", ["Sí, ¿no?", "Está bien, no??", "Son 5, ¿no?"]),
+        ("denies", ["Está mal, ¿no?", "¿No?"]),
         ("unknown", ["ah no sé... ¿sí?", "no sé, ¿3 soles es cada uno?", "no sé, ¿5?"]),
         ("unknown", ["no sé 3 soles es cada uno", "No lo sé, creo que sí."]),
         ("denies", ["no", "No está bien.", "no, está mal", "Entonces no.", "7, ¿sí?"]),
@@ -400,11 +409,123 @@ def test_with_the_mistake_up_the_model_keeps_it_and_never_says_what_is_right():
     assert TEACH.says in review.line and TEACH.truth not in review.line
     assert "Never defend it" in review.line
     # Asked for the next one, they are told what is right on the way.
-    review = follow(Review((CRATES, CAKE)), "24", "15", "La siguiente, por favor.")[0]
-    assert review.line.startswith(f'First say this, word for word: "{TEACH.truth}"')
+    review, heard = follow(Review((CRATES, CAKE)), "24", "15", "La siguiente, por favor.")
+    assert heard[-1] == f"{TEACH.truth} {NEXT_ONE}"
     assert review.at == 1
     # The last question has no other to go to.
     assert follow(Review((CRATES,)), "24", "15", "15")[1][-1].endswith(CLEAR)
+
+
+CHART = {
+    "kind": "bar_chart",
+    "title": "Libros leídos",
+    "bars": [
+        {"label": "Ana", "value": 7},
+        {"label": "Luis", "value": 4},
+        {"label": "Eva", "value": 9},
+    ],
+}
+CLOCK = {"kind": "clock", "hour": 3, "minute": 0}
+
+
+# Regression: #910. The model did not know what was in a drawing that code had put
+# up: to a student who read the wrong bar it said that there was no board.
+@pytest.mark.parametrize(
+    ("text", "right", "drawing", "said"),
+    [
+        ("¿Cuántos libros leyó Eva?", "9", CHART, "¿Dice Ana 4?"),
+        ("¿Qué hora es?", "las tres", CLOCK, "¿La aguja chica está en el 12?"),
+    ],
+)
+async def test_the_model_knows_what_is_in_a_drawing_that_code_put_up(text, right, drawing, said):
+    alike = Alike(text, right, "Mira otra vez el dibujo.", show=drawing)
+    asked = replace(CRATES, written=replace(WORDS, alike=alike))
+    page = Page()
+    tutor, _, _ = reviewing(asked, CAKE, board_exchange=page.exchange)
+    await hears(tutor, "24")
+    assert page.drawn == [drawing]
+
+    await spoken(tutor, Session(), said)
+
+    told = await reads(tutor)
+    assert json.dumps(drawing, ensure_ascii=False) in told and f'"{text}"' in told
+    assert f'Its right answer is "{right}": never say it before they do' in told
+
+
+def test_so_it_does_with_the_mistake_and_with_what_is_right():
+    review = follow(Review((CRATES, CAKE)), "24")[0]
+    assert json.dumps(ALIKE.show, ensure_ascii=False) in review.line
+    review = follow(review, "15")[0]
+    assert json.dumps(TEACH.show, ensure_ascii=False) in review.line
+    review = follow(review, "15", "¿Los gatos duermen de día?")[0]
+    assert json.dumps(TEACH.show_truth, ensure_ascii=False) in review.line
+    # The platform's notes have those of the sheet.
+    assert "drawing" not in follow(Review((CRATES, CAKE)), "a ver")[0].line
+
+
+# Regression: #910. The next question was worded by the model: late, in other
+# words, and once left for another day.
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Sí.",
+        "dale",
+        "ok, y la 5 qué es?",
+        "cuál es la 5?",
+        "¿Y la cinco?",
+        "¿Cuál era?",
+        "no me acuerdo de esa",
+        "No me acuerdo.",
+        "no sé cuál es la 5",
+        "La siguiente, por favor.",
+    ],
+)
+def test_the_next_question_is_asked_by_code(said):
+    review = follow(Review((CRATES, CAKE)), "24", "15", "15")[0]
+    after, words = review.heard(said, TRUTH, "es").follows(hurry=False)
+    assert words == NEXT_ONE
+    assert (after.at, after.step, after.news) == (1, "question", "")
+    # Cut before a word of it was heard, it is still to be asked.
+    assert after.heard("Sí.", "", "es").follows(hurry=False)[1] == NEXT_ONE
+    assert after.heard("2/4", words, "es").news == "reached"
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "¿Los gatos duermen de día?",
+        "Sí, ¿los gatos duermen de día?",
+        "No.",
+        "No sé.",
+        "No, la 5 no.",
+        "no quiero la 5",
+        "¿Puedo tomar agua antes de la 5?",
+        "¿De dónde sale el 5?",
+        "¿Y la 3?",
+    ],
+)
+def test_any_other_question_of_theirs_is_the_models_and_the_next_one_waits(said):
+    review = follow(Review((CRATES, CAKE)), "24", "15", "15")[0]
+    now, words = review.heard(said, TRUTH, "es").follows(hurry=False)
+    assert words == "" and now.step == "truth"
+    assert "ask whether to go to question 5" in now.line
+    # And once they have been answered.
+    then = "Sí, duermen de día. ¿Vamos con la pregunta 5?"
+    assert now.heard("Sí.", then, "es").follows(hurry=False)[1] == NEXT_ONE
+
+
+@pytest.mark.parametrize(
+    ("question", "words"),
+    [
+        # Its words are read when the board does not have them.
+        (replace(CAKE, show=CLOCK), f"{LOOK.format(5)} {CAKE.text} {THOUGHT}"),
+        (replace(CAKE, show=None), f"{NOW.format(5)} {CAKE.text} {THOUGHT}"),
+        # Nobody thought of an answer they did not give.
+        (replace(CAKE, answered=False), f"{LOOK.format(5)} {START}"),
+    ],
+)
+def test_the_next_question_is_asked_as_the_first_one_is(question, words):
+    assert follow(Review((CRATES, question)), "24", "15", "15", "Sí.")[1][-1] == words
 
 
 def test_words_that_were_never_said_are_said_at_the_next_turn():
@@ -465,8 +586,7 @@ async def test_a_question_is_gone_over_with_what_is_written_and_the_board_follow
     assert await hears(tutor, "No, son 15.") == f"{THANKS[0]} {TRUTH}"
     assert page.drawn == [ALIKE.show, TEACH.show, TEACH.show_truth] and len(marked) == 2
 
-    await spoken(tutor, Session(), "Sí.")
-    assert NEXT.format(5, "it is on the board") in await reads(tutor)
+    assert await hears(tutor, "Sí, ¿cuál es la 5?") == NEXT_ONE
     assert page.drawn[3:] == [CAKE.show] and page.cleared == 0 and sent == []
 
 
