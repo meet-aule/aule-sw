@@ -51,9 +51,14 @@ async function open(page: Page, address: string, closedBeta = false): Promise<Op
   });
   await page.goto(address);
   await page.locator('section[data-screen="p01"]').waitFor();
+  const seen = () => page.evaluate(() => [...(window as unknown as { entryFrames: string[] }).entryFrames]);
   return {
     google,
-    frames: () => page.evaluate(() => [...(window as unknown as { entryFrames: string[] }).entryFrames]),
+    // The page can have its words before the browser paints it: with no frame yet there is nothing to look at.
+    frames: async () => {
+      await expect.poll(async () => (await seen()).length, "frames the entry was painted in").toBeGreaterThan(0);
+      return seen();
+    },
   };
 }
 
@@ -75,7 +80,6 @@ test("a campaign's link opens D01: its title, how it works, Google and the email
   await expect.poll(() => opened.google.length).toBeGreaterThan(0);
   // No frame showed the plain entry first.
   const frames = await opened.frames();
-  expect(frames.length).toBeGreaterThan(0);
   expect(frames.filter((frame) => !frame.endsWith(CAMPAIGN_TITLE))).toEqual([]);
 });
 
@@ -100,7 +104,6 @@ test("with the beta closed, nothing on a campaign's entry says the session is fr
   await expect(page.locator('section[data-screen="p01"] .entry-free')).toHaveCount(0);
   await expect(page.locator('section[data-screen="p01"]')).not.toContainText(/gratu|gratis/i);
   const frames = await opened.frames();
-  expect(frames.length).toBeGreaterThan(0);
   expect(frames.filter((frame) => /gratu|gratis/i.test(frame))).toEqual([]);
 });
 
