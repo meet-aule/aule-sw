@@ -75,8 +75,9 @@ html[data-screen="session-end"] .screen[data-screen="session-end"]:not([hidden])
 }
 .ended-face.ready { display: grid; }
 
-/* The painting is decorative. Fetch it only on a happy ending, and keep all
-   text on the paper even at large type sizes or if the image cannot load. */
+/* The painting is decorative, drawn in pixels as the mascots are: 150 × 120, which
+   the card's widest size shows at four times. Fetch it only on a happy ending, and keep
+   all text beside it even at large type sizes or if the image cannot load. */
 .screen .farewell[data-done] {
   width: min(100%, 1100px);
   min-height: clamp(410px, 41vw, 480px);
@@ -85,17 +86,16 @@ html[data-screen="session-end"] .screen[data-screen="session-end"]:not([hidden])
   justify-items: center;
   gap: 20px;
   padding: clamp(24px, 4vw, 52px) 0;
+  background: #c5dde2; /* The painting's sky, lighter. */
   text-align: center;
 }
 .farewell[data-done]::before {
   content: "";
   position: absolute;
   z-index: -1;
-  inset: 0 0 0 40%;
-  background: url("goya-gallina-ciega.webp") 55% 62% / cover no-repeat, linear-gradient(#c8dbde, #f6dfbb 58%, #968552);
-  --wash: linear-gradient(to right, transparent 0%, #0003 8%, #000d 24%, black 34%);
-  -webkit-mask-image: var(--wash);
-  mask-image: var(--wash);
+  inset: 0 0 0 46%;
+  background: #cbbaa5 url("goya-gallina-ciega.webp") 55% 62% / cover no-repeat;
+  image-rendering: pixelated;
 }
 .farewell[data-done] :local(.farewellArt) {
   width: 222px;
@@ -133,20 +133,17 @@ html[data-screen="session-end"] .screen[data-screen="session-end"]:not([hidden])
     inset: 0 0 auto;
     height: var(--scene);
     background-position: center 65%;
-    --wash: linear-gradient(to bottom, black 58%, #000d 72%, transparent 100%);
   }
   .farewell[data-done] :local(.farewellArt) { width: 192px; }
   .farewell[data-done] .ink-body { padding: 0; }
 }
 @media screen and (prefers-reduced-motion: no-preference) {
-  .farewell[data-done]::before { animation: farewell-view 4.8s ease-out; }
   .farewell[data-done] :local(.farewellArt) svg { animation: farewell-bloom .85s ease-out; }
-  @keyframes farewell-view { from { transform: scale(1.045); } }
   @keyframes farewell-bloom { from { opacity: 0; transform: scale(.84); } }
 }
 @media (forced-colors: active), (prefers-contrast: more), print {
   .farewell[data-done]::before, .farewell[data-done] :local(.farewellArt) svg { display: none; }
-  .screen .farewell[data-done] { grid-template-columns: minmax(0, 1fr); width: min(100%, 40rem); padding: 24px; }
+  .screen .farewell[data-done] { grid-template-columns: minmax(0, 1fr); width: min(100%, 40rem); padding: 24px; background: var(--surface); }
   .farewell .ink-foot .primary { border: 2px solid ButtonText; }
 }
 

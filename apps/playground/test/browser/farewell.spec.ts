@@ -3,6 +3,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { capture } from "./captures.ts";
 import { session } from "./live-session.ts";
 
+// How long a session screen that just showed takes no press (web/src/screens.ts INK_SETTLE_MS), and a little more.
+const SETTLE_MS = 350;
+
 test.describe.configure({ timeout: 90_000 });
 
 async function finish(page: Page) {
@@ -46,7 +49,13 @@ test("a completed session brings in the painting, the chosen mascot and one way 
   expect(art).toHaveLength(1);
   await expect(home).toHaveAccessibleName("Back");
   await expect(home).toHaveCSS("background-color", "rgb(154, 91, 46)");
-  expect(await card.evaluate(element => getComputedStyle(element, "::before").animationName)).toBe("none");
+  // Drawn in pixels, as the mascot in front of it, with an edge of its own: nothing fades into the card, which has its sky.
+  expect(await card.evaluate(element => {
+    const { imageRendering, maskImage, backgroundImage } = getComputedStyle(element, "::before");
+    return [imageRendering, maskImage, backgroundImage.includes("gradient")];
+  })).toEqual(["pixelated", "none", false]);
+  await expect(card).toHaveCSS("background-color", "rgb(197, 221, 226)");
+  expect(await card.locator("svg:has(#farewell-sprig)").evaluate(element => getComputedStyle(element).animationName)).toBe("none");
   await page.evaluate(() => document.fonts.ready);
   for (const width of [375, 768, 1024, 1280, 1440]) {
     await page.setViewportSize({ width, height: width === 375 ? 812 : 860 });
@@ -55,6 +64,7 @@ test("a completed session brings in the painting, the chosen mascot and one way 
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     if (browserName === "chromium") await capture(page, info, `farewell-${width}`);
   }
+  await page.waitForTimeout(SETTLE_MS);
   await home.press("Enter");
   await expect(page.locator("#home-title")).toBeVisible();
 });
