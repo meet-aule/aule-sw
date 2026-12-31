@@ -8,6 +8,7 @@ student who comes three times a week does not hear the same one for a month.
 
 import random
 
+from . import written
 from .script import Reviewed
 
 _HELLO = {"es": ("¡Hola!", "¡Hola, {name}!"), "en": ("Hi!", "Hi, {name}!")}
@@ -63,7 +64,7 @@ _SESSION_ZERO = {
 # A session that goes over a question of the student's exam opens on it, with
 # the question on the board: asked how their day went, they told of the exam.
 _EXAM_REVIEW = {
-    "es": ("Mira esta pregunta de tu examen.", "¿Cómo la pensaste?", "¿Por dónde empezarías?"),
+    "es": ("Mira esta pregunta de tu examen.", written.THOUGHT, written.START),
     "en": (
         "Look at this question of your test.",
         "How did you work it out?",

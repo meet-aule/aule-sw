@@ -1215,6 +1215,59 @@ async def test_a_break_is_handed_over_each_time_the_platform_offers_one():
     assert [body["breaks_taken"] for _, _, body in send.calls] == [0, 1, 1]
 
 
+# Regression: #910. A break was offered after the farewell. No word of the platform
+# is for a student who has left: what they had deleted is still forgotten.
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"guidance": [{"id": 1, "instructions": "Slow down."}]},
+        {"plan": "Plan: fractions."},
+        {"stop": "warn"},
+        {"stop": "end"},
+        {"pause": "offer"},
+        {"script": {"lines": [{"say": "Hola."}], "closed": False}},
+    ],
+)
+async def test_nothing_is_handed_over_once_the_session_is_closing(answer):
+    shelf = Shelf(answers=[answer, {**answer, "memory_revision": 1}])
+    platform = Platform(SESSION, shelf)
+    closing, told = [], []
+
+    def hears(name):
+        async def hear(*_):
+            told.append(name)
+
+        return hear
+
+    running = asyncio.create_task(
+        platform.run(
+            hears("guidance"),
+            hears("plan"),
+            hears("stop"),
+            pause=hears("pause"),
+            written=hears("script"),
+            forget=hears("forget"),
+            closing=lambda: bool(closing),
+        )
+    )
+    try:
+        platform.heard("user", "one")
+        await shelf.holds("one")
+        await asyncio.sleep(0.01)
+        # Handed over as ever while the session goes on.
+        assert len(told) == 1
+        told.clear()
+        closing.append(True)
+        platform.heard("user", "bye")
+        await shelf.holds("one", "bye")
+        await asyncio.sleep(0.01)
+    finally:
+        running.cancel()
+        await asyncio.gather(running, return_exceptions=True)
+
+    assert told == ["forget"]
+
+
 async def test_the_end_carries_the_numbers_of_the_session():
     send = Recorder()
     platform = Platform(SESSION, send)

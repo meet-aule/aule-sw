@@ -9,9 +9,12 @@ mod dialogue;
 mod exam;
 pub(crate) mod sheets;
 mod store;
+mod written;
 
 pub use content::Program;
-pub(crate) use sheets::{diagnosis, is_review, next_topics, review_notes, review_objective, review_opening};
+pub(crate) use sheets::{
+    diagnosis, is_review, mark_mistakes, next_topics, review_notes, review_objective, review_opening,
+};
 pub(crate) use store::{
     Worker, care, conclude, finished_in, forget_kept, levels, open, pick, said, status, step,
 };

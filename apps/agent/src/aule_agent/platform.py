@@ -866,6 +866,7 @@ class Platform:
         pause: Callable[[], Awaitable[None]] | None = None,
         written: Callable[[Reply], Awaitable[None]] | None = None,
         forget: Callable[[], Awaitable[None]] | None = None,
+        closing: Callable[[], bool] | None = None,
     ) -> None:
         """Reports turns as they come and hands the plan, once, and guidance to
         the tutor; a warning or the end, once each, when the platform asks for
@@ -873,7 +874,13 @@ class Platform:
         the platform refuses the session: then it says so, once, and stops.
 
         The tutor is told in a task of its own. What it does with it can last
-        as long as a line it says, or fail, and the turns are stored meanwhile."""
+        as long as a line it says, or fail, and the turns are stored meanwhile.
+
+        Once the session is ``closing`` nothing is handed over but what is to
+        be forgotten: a break was offered after the farewell. Neither stop is
+        needed then: both are for a student who is not working, and the family
+        is told of the end by the platform itself. What a gate stops for
+        safety does not come through here (``flag``)."""
 
         async def tell() -> None:
             while True:
@@ -886,6 +893,8 @@ class Platform:
                         self._forget_plan = False
                         if forget:
                             await self._hand("forget", forget())
+                    elif closing and closing():
+                        break
                     elif plan and self._late_plan and not self._plan_given:
                         # Before the guidance of the same answer, which builds on it.
                         self._plan_given = True
