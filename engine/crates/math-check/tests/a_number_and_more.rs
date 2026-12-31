@@ -132,7 +132,11 @@ fn a_mixed_number_keeps_its_value() {
             ("en", "32.5"),
         ],
     );
-    all_are(Verdict::Unreadable, "65/2", &[("es", "32 y medio más o menos"), ("es", "casi 32 y medio")]);
+    all_are(
+        Verdict::Unreadable,
+        "65/2",
+        &[("es", "32 y medio más o menos"), ("es", "casi 32 y medio")],
+    );
 }
 
 #[test]
