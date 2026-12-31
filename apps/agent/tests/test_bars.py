@@ -383,3 +383,143 @@ def test_the_bars_are_told_with_their_colours_and_values():
 )
 def test_what_is_supposed_first_is_about_other_bars(before, language, supposed):
     assert bars.supposes(before, language) is supposed
+
+
+# --- what the student reads ----------------------------------------------------
+
+
+def verdicts(drawn, asked, words, earlier=""):
+    language = "en" if drawn is CLASSES else "es"
+    read = bars.heard(words, asked, drawn, language, earlier=earlier)
+    return [(reading.said, reading.right) for reading in read]
+
+
+@pytest.mark.parametrize(
+    ("drawn", "asked", "words", "read"),
+    [
+        (ROOMS, "¿Hasta qué número llega la barra naranja?", "7", [("7", False)]),
+        (ROOMS, "¿Hasta qué número llega la barra naranja?", "Siete.", [("7", False)]),
+        (ROOMS, "¿Hasta qué número llega la barra naranja?", "cuatro", [("4", True)]),
+        (ROOMS, "¿Hasta qué número llega la barra naranja?", "Creo que llega a 7", [("7", False)]),
+        (ROOMS, "¿Hasta qué número llega la barra naranja?", "son 4 libros", [("4", True)]),
+        (ROOMS, "¿Hasta qué número llega la barra naranja?", "¿7?", [("7", False)]),
+        (
+            ROOMS,
+            "¿Hasta qué número llega la barra naranja?",
+            "la naranja llega a 7",
+            [("7", False)],
+        ),
+        (ROOMS, "¿Hasta qué número llega la barra naranja?", "la azul llega a 2", [("2", True)]),
+        (
+            ROOMS,
+            "¿Hasta qué número llega la barra naranja?",
+            "la naranja 7 y la azul 2",
+            [("7", False), ("2", True)],
+        ),
+        (ROOMS, "¿Hasta qué número llega la barra naranja?", "la naranja, 7", [("7", False)]),
+        (ROOMS, "¿Hasta qué número llega la barra naranja?", "7, y la azul 2", []),
+        (ROOMS, "¿Hasta qué número llega la barra naranja?", "no sé", []),
+        (ROOMS, "¿Hasta qué número llega la barra naranja?", "no llega a 7", []),
+        (ROOMS, "¿Hasta qué número llega la barra naranja?", "4 o 7", []),
+        (ROOMS, "¿Hasta qué número llega la barra naranja?", "tengo 7 años", []),
+        (ROOMS, "Mira la barra naranja. ¿Hasta qué número llega?", "7", [("7", False)]),
+        (ROOMS, "¿Cuántos libros leyó el Salón A?", "7", [("7", False)]),
+        (ROOMS, "¿Cuántos libros leyó el Salón A?", "leyó 7", [("7", False)]),
+        (ROOMS, "¿Cuántos libros más leyó el Salón A que el Salón B?", "3", []),
+        (ROOMS, "¿Cuántos leyeron en total?", "7", []),
+        (ROOMS, "¿Cuántos libros leyeron el Salón A y el Salón B juntos?", "7", []),
+        (ROOMS, "¿Cuántos alumnos tiene el Salón A?", "25", []),
+        (ROOMS, "¿Qué salón leyó más?", "el Salón A", []),
+        (ROOMS, "¿Cuántos años tienes?", "7", []),
+        (ROOMS, "¿Y la azul?", "2", []),
+        (ROOMS, "Imagina que el Salón A lee 3 más. ¿Cuántos libros tiene el Salón A?", "7", []),
+        (ROOMS, "La naranja llega a 4. ¿Cuánto es 4 más 2?", "7", []),
+        (ROOMS, "", "la barra naranja llega a 7", [("7", False)]),
+        (ROOMS, "", "leyeron 6 juntos el Salón A y el Salón B", []),
+        (ROOMS, "¿Hasta qué número llega la barra naranja?", "4 más 2 es 6", []),
+        (ROOMS, "¿Cuánto le falta al Salón B para alcanzar al Salón A?", "3", []),
+        (MONTHS, "¿Cuántos libros leyó el Salón A en mayo?", "4", [("4", False)]),
+        (MONTHS, "¿Cuántos libros leyó el Salón A en mayo?", "6", [("6", True)]),
+        (MONTHS, "¿Cuántos libros leyó el Salón A?", "6", []),
+        (MONTHS, "¿Cuántos libros leyó el Salón A?", "9", [("9", False)]),
+        (
+            MONTHS,
+            "¿Cuántos libros leyó el Salón A en mayo?",
+            "la naranja llega a 4",
+            [("4", False)],
+        ),
+        (GIRLS, "¿Cuántas niñas hay en abril?", "9", [("9", False)]),
+        (GIRLS, "En abril, ¿cuántos niños hay?", "9", [("9", True)]),
+        (CLASSES, "How many books did Class A read in April?", "seven", [("7", False)]),
+        (CLASSES, "How many books did Class A read in April?", "I think it's 4", [("4", True)]),
+        (CLASSES, "What number does the orange bar reach in May?", "it's 6 books", [("6", True)]),
+        (CLASSES, "How many more books did Class A read?", "2", []),
+        (CLASSES, "Which class read more?", "Class A read 7 in April", [("7", False)]),
+        (CLASSES, "How tall is the blue bar in April?", "It goes up to 2", [("2", True)]),
+        (CLASSES, "How old are you?", "9", []),
+        (FRUIT, "¿Cuántos votos tiene la pera?", "5", [("5", False)]),
+        (FRUIT, "¿Cuántos niños eligieron pera?", "3 niños", [("3", True)]),
+        (FRUIT, "¿Cuál es la fruta con más votos?", "8", []),
+        (FRUIT, "¿Cuánto vale la barra de la uva?", "5", [("5", True)]),
+        (GOALS, "¿Cuántos goles metió Ana?", "4 goles", [("4", False)]),
+        (GOALS, "¿Cuántos goles metieron Ana y Luis?", "8", []),
+        (WATER, "¿Cuántos litros hubo el lunes?", "2.5", [("2.5", True)]),
+        (WATER, "¿Cuántos litros hubo el lunes?", "3", [("3", False)]),
+    ],
+)
+def test_a_number_the_student_gives_to_a_bar_is_right_or_wrong_and_any_other_is_left(
+    drawn, asked, words, read
+):
+    assert verdicts(drawn, asked, words) == read
+
+
+@pytest.mark.parametrize(
+    ("drawn", "earlier", "asked", "words", "read"),
+    [
+        (
+            ROOMS,
+            "¿Hasta qué número llega la barra naranja?",
+            "¡Muy bien! ¿Y la azul?",
+            "7",
+            [("7", False)],
+        ),
+        (ROOMS, "¿Hasta qué número llega la barra naranja?", "¿Y la azul?", "2", [("2", True)]),
+        (ROOMS, "¿Cuántos más leyó el Salón A?", "¿Y la azul?", "2", []),
+        (MONTHS, "¿Cuántos leyó el Salón A en abril?", "Bien. ¿Y en mayo?", "5", [("5", False)]),
+        (MONTHS, "¿Cuántos leyó el Salón A en abril?", "Bien. ¿Y en mayo?", "6", [("6", True)]),
+        (MONTHS, "¿Cuántos leyó el Salón A en mayo?", "Bien. ¿Y el Salón B?", "2", [("2", False)]),
+        (FRUIT, "¿Cuántos votos tiene la pera?", "¿Y la uva?", "5", [("5", True)]),
+        (FRUIT, "¿Cuántos votos más tiene la pera?", "¿Y la uva?", "2", []),
+        (
+            CLASSES,
+            "How many books did Class A read in April?",
+            "Yes! And Class B?",
+            "two",
+            [("2", True)],
+        ),
+        (
+            CLASSES,
+            "How many books did Class A read in April?",
+            "And what about the blue bar?",
+            "7",
+            [("7", False)],
+        ),
+    ],
+)
+def test_a_question_that_goes_on_from_another_asks_for_the_same_of_its_bar(
+    drawn, earlier, asked, words, read
+):
+    assert verdicts(drawn, asked, words, earlier) == read
+
+
+def test_the_model_reads_each_bar_with_its_own_number():
+    asked = "¿Hasta qué número llega la barra naranja?"
+
+    assert bars.verdict(bars.heard("siete", asked, ROOMS, "es")) == (
+        "Checked against the chart on the screen. Wrong: they read 7, and it is Libros: "
+        "Salón A (orange) 4. Do not confirm the wrong one: have them look at that bar again."
+    )
+    assert bars.verdict(bars.heard("cuatro", asked, ROOMS, "es")) == (
+        "Checked against the chart on the screen. Right: Libros: Salón A (orange) 4. "
+        "Tell them it is right."
+    )
