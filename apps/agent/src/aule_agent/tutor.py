@@ -2560,6 +2560,7 @@ class Tutor(Agent):
                             exercise.expression,
                             self._language,
                             self._said_of_the_exercise(exercise),
+                            self._said_since_the_student(),
                         )
                     )
                     check = TurnCheck(kind=reading.kind, exercise=exercise.id)

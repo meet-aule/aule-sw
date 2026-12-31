@@ -761,6 +761,39 @@ async def test_two_answers_typed_back_to_back_are_each_checked_once_and_both_kep
     assert tutor.turn_check == TurnCheck("answer", 7, "Incorrect.", ("code",))
 
 
+# Regression: in a test session the student worked out aloud a length posed in
+# metres and centimetres, ended on the right number, and was asked the same sum
+# again. The metres of the question had been read as another exercise's number.
+@pytest.mark.parametrize(
+    ("words", "calls"),
+    [
+        ("3 metros son 300 y con los 48 son 348", [("answer", "348")]),
+        ("Son trescientos cuarenta y ocho centímetros", [("answer", "348")]),
+        # A wrong end costs no try, and neither does the question said again.
+        ("3 metros son 300 y con los 48 son 384", []),
+        ("Son 3 metros y 48 centímetros", []),
+    ],
+)
+async def test_an_answer_worked_out_aloud_to_a_question_in_two_units_is_checked(words, calls):
+    checker = ScriptedChecker(judged="Correct.", exercise=OpenExercise(9, "300 + 48"))
+    tutor = Tutor(language="es", gates=ScriptedGates(*[ALLOW] * 3), checker=checker)
+    await the_tutor_said(tutor, "¿Cuántos centímetros son 3 metros y 48 centímetros?")
+
+    await spoken(tutor, Session(), words)
+
+    assert checker.calls == calls
+
+
+async def test_a_result_the_tutor_has_just_said_is_not_taken_as_worked_out():
+    checker = ScriptedChecker(judged="Correct.", exercise=OpenExercise(9, "300 + 48"))
+    tutor = Tutor(language="es", gates=ScriptedGates(*[ALLOW] * 3), checker=checker)
+    await the_tutor_said(tutor, "300 más 48 son 348. ¿Me lo explicas tú?")
+
+    await spoken(tutor, Session(), "300 más 48 son 348")
+
+    assert checker.calls == []
+
+
 async def spoken_then_its_reply(tutor, words, name, arguments, go_on):
     """A spoken turn as LiveKit runs it: the hook, then its reply, made in the
     task that awaited the hook, so that the tasks of the reply's tools start

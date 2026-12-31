@@ -592,6 +592,119 @@ def test_any_input_is_read_without_raising(words):
             assert (reading.said is None) == (reading.kind == "left")
 
 
+# A child who works it out aloud and ends on the exercise's own result. In a test
+# session such a turn was not taken, and the tutor asked the same sum again.
+LENGTH, IN_CENTIMETRES = "300 + 48", "¿Cuántos centímetros son 3 metros y 48 centímetros?"
+MARBLES, CANICAS = "27 + 15", "Tienes 27 canicas y te regalan 15. ¿Cuántas canicas tienes?"
+IN_MARBLES = "You have 27 marbles and get 15 more. How many marbles do you have?"
+
+
+@pytest.mark.parametrize(
+    ("expression", "language", "asked", "words", "said"),
+    [
+        (LENGTH, "es", IN_CENTIMETRES, "3 metros son 300 y con los 48 son 348", "348"),
+        (LENGTH, "es", IN_CENTIMETRES, "3 metros son 300, entonces es 348", "348"),
+        (LENGTH, "es", IN_CENTIMETRES, "300 más 48 es 348", "348"),
+        (
+            LENGTH,
+            "es",
+            IN_CENTIMETRES,
+            "Tres metros son trescientos, más cuarenta y ocho, son trescientos cuarenta y ocho",
+            "348",
+        ),
+        (LENGTH, "es", IN_CENTIMETRES, "Son trescientos cuarenta y ocho centímetros", "348"),
+        (LENGTH, "es", IN_CENTIMETRES, "trescientos cuarenta y ocho centímetros", "348"),
+        (LENGTH, "es", IN_CENTIMETRES, "Son trescientos ochenta y cuatro centímetros", "384"),
+        (MARBLES, "es", CANICAS, "27 más 15 son 42", "42"),
+        (MARBLES, "es", CANICAS, "veintisiete más quince son cuarenta y dos", "42"),
+        (
+            MARBLES,
+            "es",
+            CANICAS,
+            "veinte y diez son 30, 7 y 5 son 12, entonces 30 más 12 son 42 canicas",
+            "42",
+        ),
+        (
+            MARBLES,
+            "es",
+            CANICAS,
+            "primero sumé 27 y 10 que es 37 y después 5 más y me salió 42",
+            "42",
+        ),
+        (MARBLES, "es", CANICAS, "27 + 15 me da un total de 42", "42"),
+        (MARBLES, "es", CANICAS, "No, espera, 27 más 15 son 42", "42"),
+        (MARBLES, "es", CANICAS, "27 más 13 es 40 y 2 más es 42, ¿no?", "42"),
+        (MARBLES, "es", None, "27 más 15 son 42", "42"),
+        (MARBLES, "en", IN_MARBLES, "27 plus 15 is 42", "42"),
+        (MARBLES, "en", IN_MARBLES, "twenty-seven plus fifteen makes forty-two marbles", "42"),
+        (MARBLES, "en", IN_MARBLES, "20 and 10 is 30, 7 and 5 is 12, so it's 42", "42"),
+        (MARBLES, "en", IN_MARBLES, "forty-two marbles", "42"),
+        (
+            "1/4 + 2/4",
+            "es",
+            "¿Cuánto es 1/4 más 2/4?",
+            "un cuarto más dos cuartos son tres cuartos",
+            "3/4",
+        ),
+        ("6 × 8", "es", "¿Cuánto es 6 por 8?", "6 por 8 es 48", "48"),
+        ("6 × 8", "es", "¿Cuánto es 6 por 8?", "5 por 8 son 40 y 8 más son 48", "48"),
+        ("25 + 3 * 2", "es", "", "3 por 2 es 6, más 25 son 31", "31"),
+    ],
+)
+def test_an_answer_worked_out_aloud_is_sent_as_its_result(expression, language, asked, words, said):
+    reading = to_check(words, expression, language, asked)
+    assert (reading.said, reading.kind) == (said, "answer")
+
+
+# It ends on another number, or on one that is not the child's own answer: the
+# question said again, a result the tutor had said, a doubt, somebody else's.
+@pytest.mark.parametrize(
+    ("expression", "language", "asked", "last", "words"),
+    [
+        (LENGTH, "es", IN_CENTIMETRES, "", IN_CENTIMETRES),
+        (LENGTH, "es", IN_CENTIMETRES, "", "3 metros y 48 centímetros"),
+        (LENGTH, "es", IN_CENTIMETRES, "", "3 metros son 300 y con los 48 son 384"),
+        (LENGTH, "es", IN_CENTIMETRES, "", "300 más 48 es 338"),
+        (LENGTH, "es", IN_CENTIMETRES, "", "3 metros son 300"),
+        (LENGTH, "es", IN_CENTIMETRES, "", "300 más 48"),
+        (
+            LENGTH,
+            "es",
+            IN_CENTIMETRES,
+            "Muy cerca: son 348 centímetros. ¿Cómo lo sumaste?",
+            "300 más 48 son 348",
+        ),
+        (LENGTH, "es", IN_CENTIMETRES, "", "¿300 más 48 es 348?"),
+        (LENGTH, "es", IN_CENTIMETRES, "", "300 más 48 no es 348"),
+        (LENGTH, "es", IN_CENTIMETRES, "", "300 más 48 es 348, no, 358"),
+        (LENGTH, "es", IN_CENTIMETRES, "", "300 más 48 es 348, no, me equivoqué"),
+        (LENGTH, "es", IN_CENTIMETRES, "", "300 más 48 es 348 o 358"),
+        (LENGTH, "es", IN_CENTIMETRES, "", "mi hermano dice que 300 más 48 son 348"),
+        (LENGTH, "es", IN_CENTIMETRES, "", "300 más 48 es casi 348"),
+        (MARBLES, "es", CANICAS, "", "tengo 3 hermanos y mi casa es 42"),
+        (MARBLES, "es", CANICAS, "", "27 más 15 son 42 soles"),
+        (MARBLES, "es", CANICAS, "", "son 42 años"),
+        (MARBLES, "es", CANICAS, "", "27 más 15 son 52"),
+        (MARBLES, "es", CANICAS, "", "veintisiete más quince son cincuenta y dos"),
+        (MARBLES, "es", CANICAS, "", "27 más 15 es 42 menos 2"),
+        (MARBLES, "es", CANICAS, "¿Te da cuarenta y dos o cincuenta y dos?", "27 más 15 son 42"),
+        (MARBLES, "en", IN_MARBLES, "", "27 plus 15 is 52"),
+        (MARBLES, "en", IN_MARBLES, "", "my dad said 27 plus 15 is 42"),
+        (MARBLES, "en", IN_MARBLES, "", "is 27 plus 15 42?"),
+        (MARBLES, "en", IN_MARBLES, "", "27 plus 15 isn't 42"),
+        (MARBLES, "en", IN_MARBLES, "You got 42 last time.", "27 plus 15 is 42"),
+        ("8 - 4", "es", "", "", "8 menos 4 es 4"),
+        ("2x + 3 = 11", "es", "", "", "2 por 4 más 3 es 11"),
+        (MARBLES, "es", CANICAS, "", "veintisiete canicas"),
+        (LENGTH, "es", IN_CENTIMETRES, "", "trescientos cuarenta"),
+    ],
+)
+def test_a_reasoning_that_gives_no_right_answer_of_theirs_stays_with_the_model(
+    expression, language, asked, last, words
+):
+    assert to_check(words, expression, language, asked, last).said is None
+
+
 # What the tutor said last: about the exercise, or about other numbers.
 
 
@@ -870,3 +983,24 @@ def test_a_fraction_is_found_as_said_and_where(text, said):
 )
 def test_the_values_named_are_those_said(text, values):
     assert fractions_named(text) == values
+
+
+@pytest.mark.parametrize(
+    ("said", "expression", "language", "other"),
+    [
+        # The exercise's own number in another unit is not another number.
+        (IN_CENTIMETRES, LENGTH, "es", False),
+        ("¿Cuántos centímetros son tres metros y 48 centímetros?", LENGTH, "es", False),
+        ("¿Cuántos minutos son 2 horas y 25 minutos?", "120 + 25", "es", False),
+        ("¿Cuántos gramos son 3 kg y 48 g?", "3000 + 48", "es", False),
+        ("¿Cuántos metros son 500 centímetros y 2 metros?", "5 + 2", "es", False),
+        ("How many inches are 4 feet and 7 inches?", "48 + 7", "en", False),
+        ("How many days are 2 weeks and 3 days?", "14 + 3", "en", False),
+        ("¿Cuántos centímetros son 5 metros?", LENGTH, "es", True),
+        ("¿Cuántos centímetros son 3 metros y 20 centímetros?", LENGTH, "es", True),
+        ("Tienes 3 perros y 48 gatos.", LENGTH, "es", True),
+        ("¿Cuánto es 3 más 48?", LENGTH, "es", True),
+    ],
+)
+def test_the_exercises_numbers_in_another_unit_are_its_own(said, expression, language, other):
+    assert names_other_numbers(said, expression, language) is other
