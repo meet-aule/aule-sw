@@ -483,9 +483,9 @@ test("seven days fit in a row that a finger can use, from 320 px wide", async ({
     expect(await fits(page), `the card at ${width}`).toBe(true);
     await card(page).locator(".week").click();
     const boxes = await page.locator(".days-week button").evaluateAll((all) => all.map((one) => one.getBoundingClientRect()).map(({ top, width, height }) => ({ top, width, height })));
-    // In whole pixels: while the screen moves in, WebKit gives the tops of a row a fraction apart.
+    // While the screen moves in, WebKit gives the tops of a row a fraction apart, and a size of 44 as 43.99998.
     expect(new Set(boxes.map(({ top }) => Math.round(top))).size, String(width)).toBe(1);
-    for (const box of boxes) expect(Math.min(box.width, box.height), String(width)).toBeGreaterThanOrEqual(44);
+    for (const box of boxes) expect(Math.round(Math.min(box.width, box.height) * 100) / 100, String(width)).toBeGreaterThanOrEqual(44);
     expect(await fits(page), String(width)).toBe(true);
     await page.locator("#days-unsigned").click();
     await expect(page.locator("#sign-pad")).toBeVisible();
