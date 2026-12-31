@@ -2435,10 +2435,14 @@ def _puts(since: str, said: list[str], question: Question, here: float, language
     return len(_of_its_own(asked)) >= len(numbers) or _as_it_has_them(since, question, language)
 
 
+# What anything may be said to do with a number: «¿cuántos tiene en 3 años?».
+_HAVING = frozenset(map(answers.stem, "tiene tienen have".split()))
+
+
 def _asks_in_short(since: str, question: Question, here: str, language: str) -> bool:
     """Whether the last thing the tutor asks is the question in fewer words than it
     has: all its numbers and no other, some of them not of the one at hand (``here``),
-    and a word of its own that ``here`` has not."""
+    and mostly its words or its options', one of them at least not of ``here``."""
 
     def stems(text: str) -> set[str]:
         return {answers.stem(word) for word in _of_its_own(_tokens(text, language))}
@@ -2452,7 +2456,9 @@ def _asks_in_short(since: str, question: Question, here: str, language: str) -> 
     for first in (asked[-1], max(asked[-1] - 1, 0)):
         text = "".join(sentences[first : asked[-1] + 1])
         if found := _digits(text, language) - ({str(question.number), "1"} - own):
-            return found == own and bool(stems(text) & (stems(question.text) - stems(here)))
+            words = stems(text) - _OF_A_REPLY - _HAVING
+            its_own = words & stems(" ; ".join((question.text, *question.options)))
+            return found == own and bool(its_own - stems(here)) and 2 * len(its_own) >= len(words)
     return False
 
 

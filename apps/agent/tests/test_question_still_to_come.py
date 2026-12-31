@@ -21,7 +21,7 @@ from test_review_card_behind import EN_ALIKE, EN_MARBLES
 from test_tutor import Session, tool
 from test_written import ALIKE, hears, no_wait  # noqa: F401
 
-from aule_agent.review import Question
+from aule_agent.review import Question, Review
 from aule_agent.tutor import SHOWN
 from aule_agent.written import Written
 
@@ -39,6 +39,7 @@ EN_ANGLE = Question(
     "Obtuse",
     ("Acute", "Right", "Obtuse"),
 )
+SIDES = Question(9, "¿Qué figura tiene 3 lados?", "El triángulo", ("El triángulo", "El cuadrado"))
 ALIKES = {
     "es": (replace(BOXES, written=Written({}, "", ALIKE, None)), ANGLE, ALIKE, "24", "15"),
     "en": (replace(SHARED, written=Written({}, "", EN_ALIKE, None)), EN_ANGLE, EN_ALIKE, "6", "5"),
@@ -111,6 +112,36 @@ async def test_a_step_of_the_one_more_like_it_leaves_it_up(language, asked):
     assert await says(tutor, "Mmm.", asked) == asked
     assert tutor._review.step == "alike"
     assert page.up == ALIKES[language][2].show
+
+
+@pytest.mark.parametrize(
+    ("language", "to_come", "said", "goes"),
+    [
+        *(
+            (language, ANGLE if language == "es" else EN_ANGLE, said, True)
+            for language, said in SHORT
+        ),
+        ("es", ANGLE, "¡Eso es, son 24! ¿Qué ángulo es el de 110 grados?", True),
+        ("es", SIDES, "¿Cuál tiene 3 lados?", True),
+        # Its number by chance, in a problem of something else, or with others.
+        (
+            "es",
+            SIDES,
+            "Un club tiene 90 socios y entran 12 cada año. ¿Cuántos tiene en 3 años?",
+            False,
+        ),
+        ("es", SIDES, "Si Ana lee 3 libros más, ¿cuántos tiene?", False),
+        ("es", ANGLE, "¿Cuánto es 110 más 20?", False),
+        ("es", ANGLE, "¿Y un ángulo de 40 grados?", False),
+        ("es", ANGLE, "Luego veremos un ángulo de 110 grados.", False),
+        ("en", EN_ANGLE, "There are 110 books. How many are there in 2 shelves?", False),
+    ],
+)
+def test_a_question_asked_in_short_is_told_by_its_numbers_and_its_words(
+    language, to_come, said, goes
+):
+    first = BOXES if language == "es" else SHARED
+    assert (Review((first, to_come)).taken_up(said, language).at == 1) is goes
 
 
 SHEET = {"es": "¿Me muestras toda mi hoja?", "en": "Can you show me my whole sheet?"}
