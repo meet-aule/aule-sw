@@ -308,8 +308,8 @@ def test_anything_else_stays_with_the_model(words, expression):
         assert reading.said is None and reading.kind == "left", words
 
 
-# The recognizer writes "46" or "cuarenta y seis" for the same answer, and the
-# platform reads the second as 40: it goes as the number alone, in digits.
+# The recognizer writes "46" or "cuarenta y seis" for the same answer. The second
+# goes as the number alone, in digits: what is judged is the number read here.
 @pytest.mark.parametrize(
     ("words", "expression", "language", "said"),
     [
