@@ -66,6 +66,7 @@ from . import (
     comparison,
     depiction,
     drill,
+    equal_groups,
     farewell,
     granted,
     groups,
@@ -433,6 +434,9 @@ class _Turn:
     review: Review | None = None
     # Its words, to know whether they ask for a question of the exam already behind.
     heard: str = ""
+    # The exercise open that it does not answer: the tutor had asked another since
+    # (``board_refresh.left_behind``), and the platform's verdict is of that one.
+    left_behind: int | None = None
     # Whether it answers the greeting, which asks about their day.
     tells_their_day: bool = False
     # Whether the tutor was held to the exam's question in it (``_skips_ahead``).
@@ -1316,6 +1320,13 @@ def _shown_lines(arguments: str) -> list[str]:
         if isinstance(visual, dict):
             return visuals.lines_of(visual)
     return []
+
+
+def _posed_in(arguments: str) -> str:
+    """The expression of a pose_exercise call."""
+    with contextlib.suppress(ValueError, AttributeError):
+        return str(json.loads(arguments).get("expression", ""))
+    return ""
 
 
 def _check_pair(said: str, told: str) -> list[llm.ChatItem]:
@@ -3372,10 +3383,19 @@ class Tutor(Agent):
         try:
             async with self._checking:
                 exercise = self._checker.exercise
+                if exercise is not None and self._is_left_behind(exercise, words):
+                    turn.left_behind = exercise.id
+                step = claims.Checked()
+                if exercise is not None and not answers_a_line:
+                    step = self._answers_a_step(words, exercise)
                 off_it = (
                     exercise is not None
                     and not answers_a_line
-                    and self._asked_something_else(exercise)
+                    and (
+                        turn.left_behind is not None
+                        or bool(step.facts)
+                        or self._asked_something_else(exercise)
+                    )
                 )
                 if exercise is not None:
                     reading = (
@@ -3426,12 +3446,15 @@ class Tutor(Agent):
                     # that line.
                     brought = exercise is not None and exercise.brought
                     posed = exercise.expression if exercise is not None and not brought else None
+                    if turn.left_behind is not None:
+                        # Another exercise may well come to the same.
+                        posed = None
                     theirs, tutors = ([], []) if answers_a_line else self._work_at_hand()
                     # With nothing open, a number alone may answer a question
                     # that named none: only the reply can prove it right.
                     alone = exercise is None and not answers_a_line
-                    verified = claims.Checked()
-                    if exercise is None or (off_it and not brought):
+                    verified = step
+                    if not step.facts and (exercise is None or (off_it and not brought)):
                         verified = self._asked_of_a_bar(turn, words)
                     if not verified.facts:
                         verified = claims.check(
@@ -3448,7 +3471,7 @@ class Tutor(Agent):
                         # may be a wrong answer to it.
                         verified = replace(verified, direct=False, awaited=())
                     else:
-                        verified = self._held_to_the_question(turn, verified)
+                        verified = self._held_to_the_question(turn, verified, words)
                     turn.verified = verified
                     if not verified.facts:
                         return []
@@ -3488,19 +3511,35 @@ class Tutor(Agent):
             )
             return []
 
-    def _held_to_the_question(self, turn: _Turn, verified: claims.Checked) -> claims.Checked:
-        """``verified`` against what the tutor asked last (``claims.held``): by
-        the bars its question names in the chart up, and by the numbers it told
-        before it. "10 más 6 son 16" is right and answers nothing when the
-        question is about 8 and 6. As it was with an operation asked, which
-        already says what answers it, and in the exam, which reads its own."""
-        if not verified.facts or verified.direct or turn.review is not None:
+    def _held_to_the_question(
+        self, turn: _Turn, verified: claims.Checked, words: str
+    ) -> claims.Checked:
+        """``verified``, what ``words`` state, against what the tutor asked
+        last. Of a product, the last of their right sums may not be the result
+        (``claims.of_a_product``): 72, for 5 rows of 12. Of anything else, by
+        the bars its question names in the chart up and by the numbers it told
+        before it (``claims.held``). "10 más 6 son 16" is right and answers
+        nothing when the question is about 8 and 6. As it was with an operation
+        asked, which already says what answers it, and in the exam, which reads
+        its own."""
+        if not verified.facts:
             return verified
         said = [
             (item.role == "user", item.text_content or "")
             for item in self.chat_ctx.items
             if item.type == "message" and item.role in ("user", "assistant")
         ]
+        recent = said[-WORK_AT_HAND_MESSAGES:]
+        while recent and recent[-1][0]:
+            recent.pop()
+        told, product = equal_groups.last_asked(recent, self._language)
+        answer = claims.of_a_product(verified, words, told, product, self._language)
+        if answer.aside:
+            return answer
+        if verified.direct or turn.review is not None:
+            return verified
+        if answer.direct:
+            return answer
         over = self._said_over_it(self.chat_ctx)
         for lines in (said, over):
             # The student's turn may be in the conversation already.
@@ -3894,7 +3933,7 @@ class Tutor(Agent):
         the student's last message names numbers other than the exercise's
         own and its steps' (``answers.names_other_numbers``). The student's
         reply answers that, and is left to the model, whose own check still
-        works."""
+        reaches the platform when it may be a step (``_is_left_behind``)."""
         return (
             exercise.aside
             or exercise.id == self._posed_elsewhere
@@ -3902,6 +3941,73 @@ class Tutor(Agent):
                 self._said_since_the_student(), exercise.expression, self._language
             )
         )
+
+    def _is_left_behind(self, exercise: OpenExercise, words: str) -> bool:
+        """Whether the tutor has asked another exercise since ``exercise`` was
+        posed (``board_refresh.left_behind``), which it may do without posing
+        it: ``exercise`` is still open, and ``words`` answer the other one,
+        unless they say this one again. Never raises: in doubt, they answer the
+        one open."""
+        try:
+            if claims.says_again(words, exercise.expression, self._language):
+                return False
+            posed, *since = self._said_since_it_was_posed(exercise)
+            return board_refresh.left_behind(
+                exercise.expression,
+                since,
+                self._language,
+                posed=posed[1],
+                elsewhere=exercise.aside or exercise.id == self._posed_elsewhere,
+            )
+        except Exception as error:
+            logger.warning("exercise asked not read", extra={"error": type(error).__name__})
+            return False
+
+    def _said_since_it_was_posed(self, exercise: OpenExercise) -> list[tuple[bool, str]]:
+        """What was said and shown since ``exercise`` was posed, whether the
+        student said it and in order: first the reply that posed it, whole, ""
+        when that is not known. It counts as asked where it is posed again."""
+        known = self._posed_after is not None and self._posed_after[0] == exercise.id
+        lines: list[tuple[bool, str]] = []
+        for item in reversed(self.chat_ctx.items):
+            if item.type == "message" and item.role == "user":
+                if known and item.id == self._posed_after[1]:
+                    break
+                lines.append((True, item.text_content or ""))
+                continue
+            if item.type == "message" and item.role == "assistant":
+                line = item.text_content or ""
+            elif item.type == "function_call" and item.name == "show":
+                line = "\n".join(_shown_lines(item.arguments))
+            elif item.type == "function_call" and item.name == "pose_exercise":
+                line = _posed_in(item.arguments)
+            else:
+                continue
+            if lines and not lines[-1][0]:
+                lines[-1] = False, f"{line}\n{lines[-1][1]}"
+            else:
+                lines.append((False, line))
+        lines.reverse()
+        if known and lines and not lines[0][0]:
+            return lines
+        return [(False, ""), *lines]
+
+    def _answers_a_step(self, words: str, exercise: OpenExercise) -> claims.Checked:
+        """The right result of a step of ``exercise`` that the tutor had just
+        asked, as "6" to «¿cuánto es 3 × 2?» with 25 + 3 × 2 open: the platform
+        would call it a wrong answer. Nothing for any other turn, and a wrong
+        one stays with the platform as ever, as does what finds the level."""
+        if exercise.probe or self._engine is not None:
+            return claims.Checked()
+        last = self._said_since_the_student(shown=False)
+        asked = answers.asked_computation(last, self._language)
+        if asked is None or answers.value(asked) == answers.value(exercise.expression):
+            return claims.Checked()
+        reading = answers.to_check(words, asked, self._language, last, last)
+        if reading.kind != "answer" or reading.said is None:
+            return claims.Checked()
+        found = claims.answered(answers.in_digits(reading.said, self._language)[0], asked)
+        return found if found.right else claims.Checked()
 
     def _note_the_pose(self, exercise: OpenExercise | None) -> None:
         """Keeps where ``exercise`` was posed. Posed again it is the same one,
@@ -4059,10 +4165,12 @@ class Tutor(Agent):
         one has begun: already checked against the exercise open now, or
         against the one its check closed, it gets the same answer back.
 
-        With no exercise open the platform can only refuse. A turn verified
-        in code after the gates gets that verdict back; otherwise what the
-        model passes is verified here against the operations at hand, and
-        only when that tells nothing is it told that nothing could."""
+        With no exercise open the platform can only refuse, and with one that
+        the turn does not answer (``_answers_the_open_one``) its verdict would
+        be of another question: a right answer was told to be wrong. A turn
+        verified in code after the gates gets that verdict back; otherwise
+        what the model passes is verified here against the operations at hand,
+        and only when that tells nothing is it told that nothing could."""
         async with self._checking:
             exercise = checker.exercise
             open_now = exercise.id if exercise is not None else None
@@ -4074,21 +4182,41 @@ class Tutor(Agent):
             if done is not None and done.told is not None and open_now in (done.exercise, None):
                 turn.check = replace(done, by=(*done.by, "reused"))
                 return done.told
-            if exercise is None and turn.verified.facts:
+            of_it = exercise is not None and self._answers_the_open_one(turn, exercise, said)
+            if not of_it and turn.verified.facts:
                 return self._facts_told(turn)
-            told = await self._told(checker, said, turn)
-            if exercise is not None and not turn.after_a_stop:
+            told = UNCHECKED
+            if of_it or exercise is None:
+                told = await self._told(checker, said, turn)
+            if of_it and not turn.after_a_stop:
                 told += self._slips_told(turn, turn.words, exercise, told)
-            if told == UNCHECKED and exercise is None and not turn.after_a_stop:
+            if told == UNCHECKED and not of_it and not turn.after_a_stop:
                 with contextlib.suppress(Exception):
                     verified = claims.check(said, *self._work_at_hand(), self._language)
                     if verified.facts:
-                        turn.verified = self._held_to_the_question(turn, verified)
+                        turn.verified = self._held_to_the_question(turn, verified, said)
                         await self._verified_in_the_exam(turn)
                         told = self._facts_told(turn)
             kind = done.kind if done is not None else None
             turn.check = TurnCheck(kind=kind, exercise=open_now, told=told, by=("model",))
             return told
+
+    def _answers_the_open_one(self, turn: _Turn, exercise: OpenExercise, said: str) -> bool:
+        """Whether what the model has checked goes to the platform, which judges
+        it against ``exercise``. Not once the tutor asked another exercise, nor
+        when it is the right result, verified in code, of the step that the
+        tutor had just asked. In doubt it does."""
+        if turn.left_behind == exercise.id:
+            # That it happened only: never the exercise nor the answer.
+            logger.info("answer to another exercise than the one open")
+            return False
+        facts = turn.verified.facts
+        if exercise.probe or not turn.verified.direct or not all(fact.right for fact in facts):
+            return True
+        results = claims.numbers_said([fact.said for fact in facts], self._language)
+        of_them = claims.numbers_said([fact.expression for fact in facts], self._language)
+        passed = claims.numbers_said([said], self._language)
+        return passed.isdisjoint(results) or not passed <= results | of_them
 
     async def _checked_after_a_pose(
         self, checker: Checker, before: OpenExercise | None, told: str
