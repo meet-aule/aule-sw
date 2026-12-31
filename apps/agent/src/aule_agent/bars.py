@@ -34,7 +34,7 @@ import re
 from collections.abc import Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from itertools import combinations, pairwise
+from itertools import combinations
 
 from . import answers, asking, colours
 from .closing import SENTENCE, plain
@@ -1548,6 +1548,9 @@ def _goes_on(chart: _Chart, text: str, given: Set[str] = frozenset()) -> bool:
     return False
 
 
+_SO_MANY = _THERE_ARE | _set("los las estos estas esos esas the these those all")
+
+
 def _of_all_of_it(chart: _Chart, words: list[str], inside: Set[int]) -> set[str]:
     """The numbers of a sentence that are of the whole chart: its values one by
     one («4 + 7 + 9»), their total («en total son 20») and how many bars it has
@@ -1562,9 +1565,14 @@ def _of_all_of_it(chart: _Chart, words: list[str], inside: Set[int]) -> set[str]
         found.add(total)
     for kind in ("label", "series"):
         names = {tuple(_words(getattr(bar, kind))) for bar in chart.bars}
-        shared = set.intersection(*(set(map(_one, name)) for name in names))
+        shared = set.intersection(*map(set, names))
+        many = {f"{noun}{ending}" for noun in shared for ending in ("s", "es")}
         count = str(len(names))
-        if any(word == count and _one(after) in shared for word, after in pairwise(words)):
+        # Told as how many there are, and never as what was done: «donó 1 libro».
+        if len(names) > 1 and any(
+            before in _SO_MANY and word == count and after in many
+            for before, word, after in zip(words, words[1:], words[2:], strict=False)
+        ):
             found.add(count)
     return found
 
