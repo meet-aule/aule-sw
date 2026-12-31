@@ -3,7 +3,10 @@
 // Reclamaciones, and under a finger each of their links on a line of its own is a target of 44 px (D21).
 import { expect, test, type Page } from "@playwright/test";
 
+import { firstPageComes } from "./first-page.ts";
+
 test.use({ locale: "es-PE" });
+test.beforeEach(({ page }) => firstPageComes(page));
 
 // Regressions from the guide (#195) and activity library (fb08a86b). A shared link
 // must keep its language even if the browser remembers the other one.

@@ -13,6 +13,8 @@ import { existsSync } from "node:fs";
 
 import { chromium, firefox, webkit, type FullConfig } from "@playwright/test";
 
+import { firstPageComes } from "./first-page.ts";
+
 export default async function warmUp(config: FullConfig): Promise<void> {
   const entry = config.projects[0]?.use.baseURL;
   if (!entry) throw new Error("the browsers' base URL is not set");
@@ -21,6 +23,7 @@ export default async function warmUp(config: FullConfig): Promise<void> {
     const browser = await kind.launch();
     try {
       const page = await browser.newPage();
+      await firstPageComes(page);
       await page.goto(entry, { waitUntil: "load", timeout: 120_000 });
     } finally {
       await browser.close();
