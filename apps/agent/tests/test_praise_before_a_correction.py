@@ -14,7 +14,7 @@ from test_not_yet import wrong_checker
 from test_own_arithmetic import tutor_with
 from test_tutor import ScriptedChecker, Session
 
-from aule_agent import backing, bars, claims, granted, praise
+from aule_agent import backing, bars, claims, granted
 from aule_agent.moderation import Action, Decision
 from aule_agent.tutor import OpenExercise, VoiceAhead, checked
 
@@ -225,6 +225,8 @@ def test_the_result_that_the_platform_found_wrong(said, expression, slip):
 
 
 def test_what_is_plain_praise():
+    from aule_agent import praise
+
     for sentence in ("¡Muy bien!", "¡Muy bien, Sara!", "¡Sí, exacto!", "Correcto.", "Well done!"):
         assert praise.is_all(sentence)
     for sentence in ("¡Genial!", "Muy bien pensado.", "Buen intento.", "Bien, sigamos.", "Sara."):
