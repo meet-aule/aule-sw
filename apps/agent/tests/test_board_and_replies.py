@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, PropertyMock, patch
 
 import pytest
 from test_backing import Model, conversation, step, words
-from test_board import Page, Screen
+from test_board import Page, Screen, returned
 from test_board_refresh import TIMES, Room, quick, tap  # noqa: F401
 from test_checks import CHART, ORANGE, asked, calls_in, spoken, the_tutor_said
 from test_review import CAKE, reads, replying, reviewing
@@ -19,6 +19,8 @@ from test_written import (  # noqa: F401
     ALIKE,
     CRATES,
     FIRST,
+    SECOND,
+    TEACH,
     WORDS,
     hears,
     no_wait,
@@ -589,6 +591,44 @@ async def test_nor_is_it_told_of_one_that_the_step_has_to_take_off(looks_only_wh
     assert await draws(tutor, HELP) == SHOWN
     await spoken(tutor, Session(), "a ver")
     assert page.up == HELP and page.cleared == 1
+
+
+# Regression: #936 met #944. What the board is set for became a question and its step, and
+# was compared with the question alone: over the exam no drawing came back.
+@pytest.mark.parametrize(
+    ("turns", "up"),
+    [
+        ((("24", FIRST),), ALIKE.show),
+        ((("24", FIRST), ("5 por 3, 15 lápices", SECOND)), TEACH.show),
+    ],
+)
+async def test_a_page_loaded_again_gets_the_drawing_of_the_step_at_hand(turns, up):
+    page = Page()
+    tutor, _, _ = reviewing(CRATES, CAKE, board_exchange=page.exchange)
+    for said, reply in turns:
+        assert await hears(tutor, said) == reply
+    before = list(page.drawn)
+    assert page.up == up and tutor._review.at == 0
+
+    page.load_again()
+    await returned(tutor)
+    # That one alone, and not the question's nor the step's before it.
+    assert page.up == up and page.drawn == [*before, up]
+
+
+async def test_nor_does_one_come_back_that_the_step_has_to_take_off():
+    bare = replace(CRATES, written=replace(WORDS, alike=replace(ALIKE, show=None)))
+    page = Page()
+    tutor, _, _ = reviewing(bare, CAKE, board_exchange=page.exchange)
+    await spoken(tutor, Session(), "a ver")
+    assert await draws(tutor, HELP) == SHOWN
+    page.reading = True
+    assert await hears(tutor, "24") == FIRST
+    assert tutor._owed.step and tutor._owed.drawn is None and tutor._sent.drawn == HELP
+
+    page.load_again()
+    await returned(tutor)
+    assert page.up is None and page.drawn == [HELP]
 
 
 # A right answer is told right once: in a session over the exam by the review's own line,

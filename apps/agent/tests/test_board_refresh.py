@@ -537,13 +537,16 @@ async def test_a_page_loaded_again_with_the_talk_button_held_gets_its_drawing(of
     assert page.drawn == [TIMES, TIMES]
 
 
-@pytest.mark.parametrize(("at", "expected"), [(0, [BOXES.show]), (1, [])])
-async def test_the_card_of_an_exam_question_left_behind_is_not_put_back(often, at, expected):
+@pytest.mark.parametrize(
+    ("at", "at_step", "expected"),
+    [(0, "question", [BOXES.show]), (0, "alike", []), (0, "teach", []), (1, "question", [])],
+)
+async def test_the_card_of_an_exam_step_left_behind_is_not_put_back(often, at, at_step, expected):
     page = Page()
     tutor, _, _ = reviewing(BOXES, CAKE, board_exchange=page.exchange)
     await hear(tutor, Session(), "Hola.")
     tutor._sent = board_refresh.Sent({"replace": BOXES.show}, dict(BOXES.show), tutor._turn)
-    # The next question's own goes up with the next turn (``_puts_up_the_next``).
-    tutor._review = replace(tutor._review, at=at)
+    # The next one's own goes up with the next turn (``_puts_up_the_next``).
+    tutor._review = replace(tutor._review, at=at, step=at_step)
     await returned(tutor)
     assert page.drawn == expected

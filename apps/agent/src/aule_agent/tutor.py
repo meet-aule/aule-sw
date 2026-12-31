@@ -2874,8 +2874,9 @@ class Tutor(Agent):
                     or last is None
                     # It was to be taken off the board, and it is.
                     or (owed is not None and owed.drawn is None)
-                    # The exam's next card goes up with the next turn (``_puts_up_the_next``).
-                    or (review is not None and not review.done and review.at != self._board_at)
+                    # The card of the exam's next step goes up with the next turn
+                    # (``_puts_up_the_next``).
+                    or (review is not None and not review.done and review.shown != self._board_at)
                 ):
                     return
                 # With the board taken in this turn, one newer than the last is on its way.
