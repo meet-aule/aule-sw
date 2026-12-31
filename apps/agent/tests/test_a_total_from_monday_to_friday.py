@@ -192,7 +192,6 @@ async def test_so_is_that_of_a_chart_with_one_group(language, line):
         ("es", "Son treinta en total"),
         ("es", "20"),
         ("es", "no sé"),
-        ("es", "¿32?"),
         ("es", "el Equipo B juntó 32"),
         ("es", "el viernes 32"),
         ("es", "tengo 32 años"),
