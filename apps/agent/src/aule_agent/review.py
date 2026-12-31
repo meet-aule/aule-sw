@@ -92,11 +92,17 @@ GREETED = (
     "They only greeted you: greet them in a word and ask again just what you asked last, "
     "nothing from before it."
 )
+JUST_SOLVED = (
+    "They have just solved the one more like it: first say in one short sentence that it is right. "
+)
 OVER = (
     "The exam questions of this session are over, and any other they missed comes in another "
     "one: never ask which it was, nor ask these again. Unless they want something else, say in "
     "one short line what they can do now and call end_session."
 )
+# Said before asking whether to stop when the last one was just solved: what the
+# model writes beside its call to end_session is never said.
+SOLVED = {"es": "¡Muy bien, es correcto!", "en": "Well done, that is right!"}
 # Said in place of a reply that went over an answered question twice.
 SETTLED = {
     "es": "¡Eso es, esa es la respuesta correcta! ¿Vamos con una parecida?",
@@ -113,6 +119,8 @@ class Review:
     at: int = 0
     reached: bool = False
     news: News = ""
+    # What moved it on was an answer found right, which is still to be said.
+    right: bool = False
     # The next question was put on the board by code, as the turn asks for it.
     up: bool = False
     # The student was asked whether to stop: what follows is no longer this.
@@ -130,7 +138,7 @@ class Review:
 
     def again(self) -> "Review":
         """As a new turn finds it."""
-        return replace(self, news="", up=False, wonders=False)
+        return replace(self, news="", right=False, up=False, wonders=False)
 
     def heard(
         self,
@@ -149,11 +157,13 @@ class Review:
         ``problem``: one the turn tells whole."""
         said = _bare(words)
         agreed = not said.startswith("no ") and said != "no" and not _NOT_ANOTHER.search(said)
-        now = self.again().taken_up(since, language, drawn, agreed=agreed)
+        now = self.again().taken_up(since, language, drawn, proposed=agreed)
         if now.done:
             return now
         question = now.questions[now.at]
-        if not now.reached and _confirmed(since, question, language):
+        # What the tutor praised as it put this question was the answer before it.
+        just_put = self.news == "next" or now.at != self.at
+        if not (now.reached or just_put) and _confirmed(since, question, language):
             now = replace(now, reached=True)
         if _GREETING.fullmatch(said):
             return replace(now, news="greeting")
@@ -222,7 +232,7 @@ class Review:
         """What the model reads of a sum found right (``told``), which says to
         tell them so: with the question still open, a sum of another problem
         was told as its answer."""
-        if self.done or self.reached:
+        if self.done or self.reached or self.news == "next":
             return told
         here = f"exam question {self.questions[self.at].number}"
         if self.news == "aside":
@@ -240,23 +250,45 @@ class Review:
     def goes_over(self, reply: str, language: str) -> bool:
         """Whether the reply to the turn that gave the right answer goes on
         about the question: it refuses the answer, asks for it again, or asks
-        why or about the same numbers. Not when the turn asks something, which
-        the reply may be answering."""
+        why or about the same numbers. So does one that skips to a later
+        question. Not when the turn asks something, which the reply may be
+        answering."""
         if self.done or self.news != "reached" or self.wonders:
             return False
         question = self.questions[self.at]
         right = (claims.Fact("", question.right, True),)
         settled = claims.Checked(right, whole=True, direct=True, awaited=right)
         refused = claims.contradicts(reply, settled, language)
-        return bool(refused) or _of_the_same(reply, question, language)
+        return (
+            bool(refused)
+            or _of_the_same(reply, question, language)
+            or self.skips_ahead(reply, language)
+        )
+
+    def skips_ahead(
+        self, said: str, language: str, drawn: Mapping[str, object] | None = None
+    ) -> bool:
+        """Whether the tutor puts a later question, in words or drawn, in the
+        turn that answers the one at hand or with it still open."""
+        if self.done or self.news == "next" or (self.reached and self.news != "reached"):
+            return False
+        return self.taken_up(said, language, drawn, proposed=True).at != self.at
 
     @property
     def go_on(self) -> str:
-        """The note with which a reply that ``goes_over`` it is asked again."""
+        """The note with which a reply that ``goes_over`` it, or what
+        ``skips_ahead`` of it, is asked again."""
+        here = f"exam question {self.questions[self.at].number}"
+        if self.reached:
+            return (
+                f"That was not said nor drawn: they have just answered {here} right. Say so in "
+                "one short sentence and give one more like it, with other numbers, before any "
+                "other question."
+            )
         return (
-            "Your reply was not said, because it went on about exam question "
-            f"{self.questions[self.at].number}, which they have answered right. Say so in one "
-            "short sentence and give one more like it, with other numbers."
+            f"That was not said nor drawn: {here} is still open. If they have just said its right "
+            "answer, say so first and give one more like it, with other numbers. Leave it only if "
+            "they asked to, or have already solved one more like it."
         )
 
     def solved(self, expression: str, *, whole: bool) -> "Review":
@@ -269,7 +301,7 @@ class Review:
         if not self.reached:
             settled = self.settled_by(expression)
             return replace(self, reached=True, news="reached") if settled else self
-        return self._next() if whole else self
+        return replace(self._next(), right=True) if whole else self
 
     def asked_to_stop(self) -> "Review":
         """After the model asked to end the session. On the last question it
@@ -308,12 +340,12 @@ class Review:
         language: str,
         drawn: Mapping[str, object] | None = None,
         *,
-        agreed: bool = False,
+        proposed: bool = False,
     ) -> "Review":
         """On a later question when the tutor has put it in ``since``, its
         reply or all it said after the student's turn: it judged by itself
-        what code did not read. ``agreed``: they did not refuse to go on, so
-        one it only proposed to go to is the one at hand."""
+        what code did not read. ``proposed``: one it only asked whether to go
+        to counts too, as it does once they have agreed."""
         if self.done:
             return self
         said, now = _tokens(since, language), self.questions[self.at]
@@ -322,7 +354,7 @@ class Review:
             question = self.questions[at]
             next_one = self.reached and at == self.at + 1
             if (
-                _goes_to(since, question, now, language, next_one=next_one, agreed=agreed)
+                _goes_to(since, question, now, language, next_one=next_one, proposed=proposed)
                 or _puts(said, question, here, language)
                 or (_draws(drawn, question) and not _draws(drawn, now))
             ):
@@ -334,16 +366,18 @@ class Review:
         """What the model is told of it now, and only that. "" when nothing."""
         if self.closed or not self.questions:
             return ""
+        solved = JUST_SOLVED if self.right else ""
         if self.done:
-            return OVER
+            return solved + OVER
         if self.news == "greeting":
             return GREETED
         here = f"exam question {self.questions[self.at].number}"
         if self.news == "next":
             board = "it is on the board" if self.up else "put it on the board"
+            go = "Then, in this same reply, go" if self.right else "Go"
             return (
-                f"Go to {here} now: {board}. Ask about it, never go back to the ones before it, "
-                "nor ask them which one they mean."
+                f"{solved}{go} to {here} now: {board}. Ask about it, never go back to the ones "
+                "before it, nor ask them which one they mean."
             )
         if self.news == "reached":
             return (
@@ -366,12 +400,12 @@ class Review:
             )
             return (
                 f"The right answer of {here} has been said: ask nothing more about it. Give just "
-                f"one more like it, and once that is solved, {then}."
+                f"one more like it, and once that is solved, say so and {then}."
             )
         return (
             f"The one at hand is {here}: if they speak of another problem, it does not answer "
-            "this one, so come back to it in the same reply. Once its right answer has been "
-            "said, do not ask it again."
+            "this one, so come back to it in the same reply. Once they say its right answer, say "
+            "so first, do not ask it again, and give one more like it before any other question."
         )
 
 
@@ -500,16 +534,17 @@ def _words(tokens: list[str]) -> set[str]:
 # answer itself. Any other word leaves the turn to the tutor.
 _WITH_AN_ANSWER = _ARTICLES | frozenset(
     "es son era eran seria serian sera seran da dan daria dio sale salen salio queda quedan "
-    "quedaria me te lo respuesta resultado correcta correcto total en de creo que pienso digo dije "
+    "quedaria falta faltan mas le les "
+    "me te lo respuesta resultado correcta correcto total en de creo que pienso digo dije "
     "yo pues ah eh oh mmm bueno ya entonces si seguro ahora aule profe ver "
-    "cuesta cuestan vale costs gets "
+    "cuesta cuestan vale costs gets need needs more "
     "is are it its s was be would answer result i think got get that so um uh yes ok okay then "
     "of sure in you told said already".split()
 )
 _GIVES = frozenset(
     "es son era eran seria serian sera seran da dan daria dio sale salen salio queda quedan igual "
-    "respuesta resultado cuesta cuestan vale costs is are was equals makes get gets got "
-    "answer".split()
+    "falta faltan respuesta resultado cuesta cuestan vale costs is are was equals makes get gets "
+    "got answer".split()
 )
 _DENIES = frozenset(
     "no not nunca tampoco ni never don doesn didn isn aren wasn dont isnt arent wasnt".split()
@@ -538,11 +573,23 @@ def _answer_part(said: list[str]) -> list[str]:
 
 def _given(said: list[str]) -> list[str]:
     """What stands after the last word that gives a result («me salió»),
-    unless its clause denies it."""
+    unless its clause denies it. After a question it takes numbers of its own
+    for that to be its answer: «cuánto le falta a 7 para 12, que es 5», and
+    not «cuánto es 5»."""
     for at in range(len(said) - 1, -1, -1):
         if said[at] in _GIVES and _numbers(said[at:]):
             start = next((i + 1 for i in range(at - 1, -1, -1) if said[i] in _MARKS), 0)
-            return [] if _DENIES.intersection(said[start:at]) else said[at:]
+            # «From 7 to 12, which is 5» asks nothing.
+            tells = at > 0 and said[at - 1] == "which" and _numbers(said[:at])
+            before = said[: at - 1] if tells else said[:at]
+            asked = next((i for i, token in enumerate(before) if token in _ASKS), None)
+            if (
+                _DENIES.intersection(said[start:at])
+                or _ASKS.intersection(said[at:])
+                or (asked is not None and not _numbers(before[asked:]))
+            ):
+                return []
+            return said[at:]
     return []
 
 
@@ -559,8 +606,7 @@ def says(words: str, question: Question, language: str) -> bool:
         # A sign, which the hearing writes in many ways or not at all.
         return False
     said = _answer_part(_tokens(words, language))
-    if _ASKS.intersection(said):
-        return False
+    asks_first = not _ASKS.isdisjoint(said)
     asked = _tokens(question.text, language)
     may_say = (_WITH_AN_ANSWER | set(key) | _words(asked)) - _DENIES
     others = [_tokens(option, language) for option in question.options if option != question.right]
@@ -571,7 +617,7 @@ def says(words: str, question: Question, language: str) -> bool:
         its_own = question.numbers.difference(_digits(question.right, language))
         if len(rest) > 1 and its_own and its_own.isdisjoint(_digits(" ; ".join(rest), language)):
             return False
-        spans = [said]
+        spans = [] if asks_first else [said]
         if "?" not in said and not set(numbers) & set(_numbers(asked)):
             # Not of a number the question gives, nor of one they ask about.
             spans.append(_given(said))
@@ -581,7 +627,7 @@ def says(words: str, question: Question, language: str) -> bool:
         return [token for token in tokens if token not in _ARTICLES | _MARKS]
 
     name, told = bare(key), bare(said)
-    if not name or set(name) <= _YES_OR_NO or not _within(name, told):
+    if asks_first or not name or set(name) <= _YES_OR_NO or not _within(name, told):
         return False
     for other in map(bare, others):
         if other == name or (other and _within(other, told) and not _within(other, name)):
@@ -674,13 +720,13 @@ def _goes_to(
     language: str,
     *,
     next_one: bool,
-    agreed: bool,
+    proposed: bool,
 ) -> bool:
     """Whether the tutor goes to the question it names, and does not only say
     that it comes later: what it asks then has other numbers («una más antes
     de la pregunta cinco: 5 cajas con 7 lápices»), is of the one at hand
-    (``now``), was asked before the name, or is just whether to go («¿pasamos
-    a la pregunta cinco?»), not yet ``agreed``."""
+    (``now``), was asked before the name, or, unless ``proposed`` counts, is
+    just whether to go («¿pasamos a la pregunta cinco?»)."""
     sentences = SENTENCE.findall(since)
     named = [
         at
@@ -698,7 +744,7 @@ def _goes_to(
         asked = [token for token in _tokens("".join(after), language) if token not in _ASKS]
         return _share(asked, now, language) <= _share(asked, question, language)
     if "?" in name:
-        return agreed or _ASKS_ABOUT.search(plain(name)) is not None
+        return proposed or _ASKS_ABOUT.search(plain(name)) is not None
     return not any("?" in sentence for sentence in before)
 
 

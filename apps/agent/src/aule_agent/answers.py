@@ -315,12 +315,13 @@ def to_check(words: str, expression: str, language: str) -> Reading:
 
 def _said_alone(text: str, expression: str, language: str) -> str | None:
     """The answer that ``text``, which holds no digit, says in words, in
-    digits: "Creo que son cuarenta y seis" is 46. The platform would read it
-    as 40, and a wrong answer counts as a try, so only a number with nothing
-    beside it but what goes with an answer (``_WITH_ANSWER``). None for a
-    question, a number denied, two of them or one of the exercise's own; and
-    for one that may be the beginning of the right one, cut by a pause that
-    ended the turn: "cuarenta" and then "y seis", "siete" and "octavos"."""
+    digits: "Creo que son cuarenta y seis" is 46. The platform reads the words
+    too; the number goes alone so that it judges the one read here. A wrong
+    answer counts as a try, so only a number with nothing beside it but what
+    goes with an answer (``_WITH_ANSWER``). None for a question, a number
+    denied, two of them or one of the exercise's own; and for one that may be
+    the beginning of the right one, cut by a pause that ended the turn:
+    "cuarenta" and then "y seis", "siete" and "octavos"."""
     core = _TAG.sub("", _REASON.sub(" ", _TAG.sub("", _plain(text)))).strip()
     said = _NO_FIRST.sub("", in_digits(core, language)[0])
     numbers = list(_NUMBER.finditer(said))

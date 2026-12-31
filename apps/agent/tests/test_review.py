@@ -26,10 +26,13 @@ from test_tutor import (
 )
 
 from aule_agent import claims
+from aule_agent.replies import REPLIES
 from aule_agent.review import (
     GREETED,
+    JUST_SOLVED,
     OVER,
     SETTLED,
+    SOLVED,
     Question,
     Review,
     asks_to_go_on,
@@ -64,6 +67,14 @@ SHAPE = Question(
 PRICE = Question(11, "¿Cuánto cuesta el cuaderno?", "S/ 12,50", ("S/ 12,50", "S/ 12,05"))
 HALF = Question(12, "Which one is bigger, 1/2 or 1/3?", "1/2", ("1/2", "1/3"))
 SHARED = Question(13, "Sam shares 24 stickers among 4 friends. How many does each get?", "6")
+MISSING = Question(
+    8,
+    "Rosa tiene 27 figuritas y quiere llegar a 45. ¿Cuántas le faltan?",
+    "18",
+    ("18", "22", "72"),
+    written("Rosa tiene 27 figuritas y quiere llegar a 45.", "¿Cuántas le faltan?"),
+)
+NEEDED = Question(8, "Rosa has 27 stickers and wants to reach 45. How many more?", "18")
 # Long enough for a reply that puts it to be said short.
 FAIR = Question(
     7,
@@ -83,8 +94,8 @@ BEADS = Question(
 
 AT_HAND = (
     "The one at hand is exam question {}: if they speak of another problem, it does not answer "
-    "this one, so come back to it in the same reply. Once its right answer has been said, do not "
-    "ask it again."
+    "this one, so come back to it in the same reply. Once they say its right answer, say so "
+    "first, do not ask it again, and give one more like it before any other question."
 )
 REACHED = (
     "They have just said the right answer of exam question {}: say so in one short sentence and "
@@ -98,12 +109,13 @@ ASIDE = (
 )
 SAID = (
     "The right answer of exam question {} has been said: ask nothing more about it. Give just one "
-    "more like it, and once that is solved, {}."
+    "more like it, and once that is solved, say so and {}."
 )
 NEXT = (
     "Go to exam question {} now: {}. Ask about it, never go back to the ones before it, nor ask "
     "them which one they mean."
 )
+SOLVED_NEXT = JUST_SOLVED + NEXT.replace("Go to", "Then, in this same reply, go to")
 
 
 # --- what gives the right answer ---------------------------------------------------
@@ -127,6 +139,12 @@ NEXT = (
         (HALF, "en", "I think it's one half."),
         (HALF, "en", "One half, because the pieces are bigger."),
         (SHARED, "en", "Each friend gets six."),
+        # How they thought of it, and then the answer.
+        (MISSING, "es", "Pienso cuánto le falta a 27 para llegar a 45, que es 18."),
+        (MISSING, "es", "Pienso cuánto le falta a veintisiete para llegar a 45 que es dieciocho"),
+        (MISSING, "es", "Le falta dieciocho."),
+        (NEEDED, "en", "I think how much 27 needs to get to 45, which is 18."),
+        (NEEDED, "en", "I count from 27 up to 45, which is 18."),
         (SHARED, "en", "24 shared among 4 is 6."),
     ],
 )
@@ -146,6 +164,10 @@ def test_the_right_answer_is_read_in_digits_in_words_and_by_its_text(question, l
         # The same amount in another form is for the tutor to judge.
         (CAKE, "es", "un medio"),
         (CAKE, "es", "cuatro medios"),
+        (MISSING, "es", "cuánto es 18"),
+        (MISSING, "es", "Pienso cuánto le falta a 27 para llegar a 45, que es 22."),
+        (MISSING, "es", "Pienso cuánto le falta a 27 para llegar a 45, que no es 18."),
+        (NEEDED, "en", "how much is 18"),
         (SHAPE, "es", "El cuadrado."),
         (SHAPE, "es", "El triángulo no."),
         (PRICE, "es", "Doce soles con cinco."),
@@ -220,7 +242,7 @@ def test_a_session_goes_question_by_question_and_each_turn_reads_one_line():
     review = review.heard("Ya.", "¿Y si hay 5 cajas con 7?", "es")
     assert review.line == SAID.format(3, "go to question 5, if you have not yet")
     review = review.solved("5 × 7", whole=True)
-    assert review.line == NEXT.format(5, "put it on the board")
+    assert review.line == SOLVED_NEXT.format(5, "put it on the board")
     review = review.heard("mmm", "¿Cómo la pensaste?", "es")
     assert review.line == AT_HAND.format(5)
     review = review.heard("dos cuartos", "", "es").heard("ya", "", "es")
@@ -228,7 +250,8 @@ def test_a_session_goes_question_by_question_and_each_turn_reads_one_line():
         5, "say in one short line what they can do now and call end_session"
     )
     review = review.solved("1/4 + 2/4", whole=True)
-    assert review.done and review.line == OVER
+    assert review.done and review.line == JUST_SOLVED + OVER
+    assert review.heard("ya", "", "es").line == OVER
 
 
 def test_a_step_solved_is_not_the_one_more_like_it():
@@ -329,6 +352,7 @@ def test_what_they_worked_out_of_the_question_is_of_it_and_the_rest_is_not():
         (BOXES, "es", "24", "¡Eso es! ¿Cómo lo supiste?", True),
         (BOXES, "es", "24", "¡Muy bien! ¿Cuántos lápices hay en total?", True),
         (BOXES, "es", "24", "Casi, todavía no. Mira bien las cajas.", True),
+        (BOXES, "es", "24", "Ahora pasemos a la pregunta 5.", True),
         (SHAPE, "es", "el triángulo", "¡Eso es! ¿Y por qué no el cuadrado?", True),
         (SHARED, "en", "six", "Yes! And why not 20, which would be taking away?", True),
         (SHARED, "en", "six", "Not quite, look again.", True),
@@ -350,6 +374,29 @@ def test_a_reply_that_goes_on_about_an_answered_question(
     review = Review((question, CAKE)).heard(answer, "", language)
 
     assert review.goes_over(reply, language) is goes_over
+
+
+# The one more like it came to 18 too, and its praise was said with the question.
+def test_praise_said_as_a_question_is_put_is_not_for_that_question():
+    moved = Review((BOXES, MISSING), reached=True).solved("9 × 2", whole=True)
+    since = f"¡Muy bien! Son 18. Ahora la pregunta 8. {MISSING.text}"
+    by_itself = Review((BOXES, MISSING), reached=True)
+
+    assert not moved.heard("a ver", since, "es").reached
+    later = by_itself.heard("a ver", since, "es")
+    assert later.at == 1 and not later.reached
+
+
+def test_only_a_question_still_open_or_just_answered_holds_the_tutor():
+    since = "Ahora pasemos a la pregunta 5."
+    open_yet = Review((BOXES, CAKE))
+    assert open_yet.skips_ahead(since, "es")
+    assert open_yet.skips_ahead("", "es", CAKE.show)
+    assert open_yet.heard("24", "", "es").skips_ahead(since, "es")
+    # Answered before, the one more may be solved in words that code did not read.
+    assert not open_yet.heard("24", "", "es").heard("eso", "", "es").skips_ahead(since, "es")
+    assert not open_yet.heard("la siguiente", "", "es").skips_ahead(since, "es")
+    assert not open_yet.skips_ahead("Si son 5 cajas con 7 lápices, ¿cuántos hay?", "es")
 
 
 def test_an_answer_to_a_fixed_line_is_no_answer_to_the_question():
@@ -504,8 +551,13 @@ async def replying(tutor, model, said):
     [
         ("es", BOXES, ("24", "35"), CAKE, "¡Eso es! Ahora la pregunta 5. ¿Cómo la pensaste?"),
         ("es", BOXES, ("24", "35"), CAKE, f"¡Eso es! {CAKE.text}"),
-        # Said short, it does not say which question it is.
-        ("es", BOXES, ("24", "35"), FAIR, f"¡Eso es! Ahora vamos a la pregunta 7. {FAIR.text}"),
+        (
+            "es",
+            BOXES,
+            ("24", "35"),
+            FAIR,
+            f"¡Muy bien, es correcto! Ahora la pregunta 7. {FAIR.text}",
+        ),
         ("en", SHARED, ("6", "7"), BEADS, f"Yes! The next question. {BEADS.text}"),
     ],
 )
@@ -521,13 +573,17 @@ async def test_the_board_goes_with_the_question_the_tutor_goes_on_to_by_itself(
         await spoken(tutor, Session(), said)
     assert page.drawn == []
 
+    chunks = []
     with patch.object(Agent.default, "llm_node", side_effect=Model(reply)):
-        async for _ in tutor.llm_node(
-            conversation(("user", answers[-1])), tutor.tools, ModelSettings()
-        ):
+        asked = conversation(("user", answers[-1]))
+        async for chunk in tutor.llm_node(asked, tutor.tools, ModelSettings()):
             # Up before the first word of it is said.
             assert page.drawn == [second.show]
+            chunks.append(chunk)
     await asyncio.gather(*list(tutor._watches))
+    # The long one is said short, without the words that name the question.
+    assert ("pregunta 7" in voiced(chunks)) is False
+    assert (voiced(chunks) == reply) is (second is not FAIR)
 
     # Its answer is read at the next turn, and nothing goes up again.
     await spoken(tutor, Session(), "no sé")
@@ -610,17 +666,81 @@ async def test_a_question_only_proposed_goes_up_once_they_agree(monkeypatch, sai
     assert page.drawn == drawn and page.cleared == 0
 
 
-async def test_one_more_like_it_solved_takes_the_session_to_the_next_question():
+async def test_one_more_like_it_solved_takes_the_session_to_the_next_question(monkeypatch):
+    monkeypatch.setattr("aule_agent.tutor.NO_REPLY_SECONDS", 0)
     checker = ScriptedChecker(judged="Correct. Say so.", closes=True, right=True)
     tutor, drawn, marked = reviewing(BOXES, CAKE, checker=checker)
     await spoken(tutor, Session(), "24")
     checker.exercise = OpenExercise(8, "5 × 7")
 
-    await spoken(tutor, Session(), "35")
+    turn_ctx, _ = await spoken(tutor, Session(), "35")
 
     assert checker.calls == [("answer", "35")]
     assert drawn == [CAKE.show] and len(marked) == 2
-    assert NEXT.format(5, "it is on the board") in await reads(tutor)
+    # Regression: #893, going on, the tutor never said that it was right: neither
+    # the line nor the check may leave that out, or speak of the next question.
+    assert calls_in(turn_ctx)[-1].output == "Correct. Say so."
+    assert SOLVED_NEXT.format(5, "it is on the board") in await reads(tutor)
+    praise = "Muy bien, siete por cinco son treinta y cinco y lo hiciste sin ayuda."
+    goes_on = f"{praise} Vamos a la pregunta 5. {CAKE.text}"
+    chunks = await step(tutor, Model(goes_on), conversation(("user", "35")))
+    assert voiced(chunks).startswith(praise) and voiced(chunks).endswith("¿Qué parte se comió?")
+
+
+# Regression: #893. What the model writes beside end_session is never said.
+@pytest.mark.parametrize("language", ["es", "en"])
+async def test_the_last_one_solved_is_said_to_be_right_before_asking_whether_to_stop(language):
+    checker = ScriptedChecker(judged="Correct. Say so.", closes=True, right=True)
+    tutor, _, _ = reviewing(BOXES, checker=checker, language=language)
+    tutor.on_goodbye = lambda: None
+    await spoken(tutor, Session(), "24")
+    checker.exercise = OpenExercise(8, "5 × 7")
+    await spoken(tutor, Session(), "35")
+    assert JUST_SOLVED + OVER in await reads(tutor)
+    session = Session()
+
+    assert await end_session(tutor, session) == ToolResult(STOP_ASKED, reply_required=False)
+
+    assert [said for said, *_ in session.said] == [
+        SOLVED[language],
+        REPLIES["stop_for_today"][language],
+    ]
+
+
+# Regression: #893. The right answer came inside how they thought of it: code did
+# not read it, and the tutor went to the next question with no word of it.
+async def test_an_answer_inside_a_sentence_is_one_answer_and_the_next_question_waits(monkeypatch):
+    monkeypatch.setattr("aule_agent.tutor.NO_REPLY_SECONDS", 0)
+    said = "Pienso cuánto le falta a 27 para llegar a 45, que es 18."
+    checker = ScriptedChecker(
+        judged="Correct. Say so.", closes=True, right=True, exercise=OpenExercise(7, "45 - 27")
+    )
+    tutor, drawn, marked = reviewing(MISSING, CAKE, checker=checker)
+
+    await spoken(tutor, Session(), said)
+
+    # Its own exercise, closed with it, is not the one more like it.
+    assert len(marked) == 1 and drawn == []
+    assert REACHED.format(8) in await reads(tutor)
+    # The tutor cannot put the next one yet, drawn or said.
+    for _ in range(2):
+        assert "before any other question" in await tool(tutor, "show")(CAKE.show)
+    assert drawn == []
+    one_more = "¡Eso es! Si tiene 16 y quiere llegar a 40, ¿cuántas le faltan?"
+    model = Model("Ahora pasemos a la pregunta 5.", one_more)
+    assert voiced(await step(tutor, model, conversation(("user", said)))) == one_more
+
+
+# With nothing read in their words, the tutor is told once and then may go on:
+# they may have asked to leave it, or be done with it.
+async def test_a_question_still_open_holds_the_tutor_once_a_turn():
+    tutor, drawn, _ = reviewing(BOXES, CAKE)
+    await spoken(tutor, Session(), "esta no me gusta")
+
+    assert "exam question 3 is still open" in await tool(tutor, "show")(CAKE.show)
+    assert drawn == []
+    assert await tool(tutor, "show")(CAKE.show) == SHOWN
+    assert drawn == [CAKE.show]
 
 
 # Regression: #885, b. After a stray «hola» the tutor went back to an earlier step.
@@ -752,7 +872,7 @@ async def test_a_reply_that_goes_on_about_the_answer_is_asked_again(
 
         assert voiced(chunks) == heard and model.steps == []
         for asked, (prompt, _) in enumerate(model.asked):
-            assert ("Your reply was not said" in prompt.notes) is (asked > 0)
+            assert ("That was not said nor drawn" in prompt.notes) is (asked > 0)
 
 
 # Regression: #885, a. A right answer that code did not read is known by what
