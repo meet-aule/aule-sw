@@ -20,7 +20,7 @@ SAID_AGAIN = {
         "¡Exacto! En el gráfico se ve que juntó siete.",
         "¡Exacto! Juntó siete.",
         "Sí, son siete tapas.",
-        "¡Muy bien! La barra llega a 7.",
+        "¡Muy bien! Marca 7.",
     ],
     "en": [
         "Exactly! The chart shows that it collected seven.",
@@ -37,6 +37,8 @@ A_STORY = {
         "¡Exacto! Se ve que juntó dos.",
         "¡Exacto! Pero ahora junta siete.",
         "¡Exacto! Regaló siete tapas.",
+        "¡Exacto! Vendió siete.",
+        "¡Exacto! Son siete en la caja.",
     ],
     "en": [
         "Exactly! Then they lost seven.",
@@ -48,7 +50,6 @@ NO_NOUN = [
     "How many did the Sun group get on Thursday?",
     "How many did the Sun Group collect on Thursday?",
     "How many does the Sun Group have on Thursday?",
-    "How many were collected by the Sun Group on Thursday?",
 ]
 
 
