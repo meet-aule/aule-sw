@@ -184,7 +184,9 @@ student states of their own arithmetic is verified in code the same way
 ([claims.py](src/aule_agent/claims.py)) and joins the conversation as the same
 `check_answer` pair: which of their results are right and which are wrong,
 never a result they did not give, and never one they put right in the same
-turn ("son 54, no, 56"). A check that could not be made says so, and
+turn ("son 54, no, 56"). With the exercise open, a wrong step of theirs joins
+the same way, beside the platform's verdict when there is one: the verdict is of
+the answer alone. A check that could not be made says so, and
 that it is no verdict. No sentence of the policy was added for either.
 
 A number the student reads off a chart of bars on the board
@@ -264,6 +266,10 @@ says they are not there, tells what a scale is or speaks of a graph of the stude
 a division told whole in one sentence, with what each one gets, what was shared out and what
 is left over, has to add up ([sharing.py](src/aule_agent/sharing.py)), and its note gives the
 numbers that do;
+a result of the student's that code found wrong (`claims.slips`), as the first step of «sumé
+7+9+12+14 y me salió 34, y 34 entre 2 es 17», is not told to be right in that turn nor while
+that work is at hand, by its number, as their sum or with a yes alone, and its note names the
+step and never what it comes to;
 a goodbye, the day summed
 up or the session said to be over needs the clock to have said the end is near.
 The checks stay on after the tutor's own line said while a tool works ("Let me

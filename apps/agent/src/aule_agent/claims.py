@@ -83,7 +83,10 @@ class Checked:
     at hand verifies it, and the reply that refuses it may (``_proved``).
 
     ``aside`` says, for the model, why its sums do not answer the question,
-    when code is sure of it (``held``); "" when it is not."""
+    when code is sure of it (``held``); "" when it is not.
+
+    ``unsure`` are results that do not come out as they were heard, and may
+    have been heard wrong: nobody calls them wrong, nor right (``slips``)."""
 
     facts: tuple[Fact, ...] = ()
     whole: bool = False
@@ -91,6 +94,7 @@ class Checked:
     awaited: tuple[Fact, ...] = ()
     offered: str = ""
     aside: str = ""
+    unsure: tuple[Fact, ...] = ()
 
     @property
     def right(self) -> bool:
@@ -157,7 +161,30 @@ _GIVING = (
     r"(?:=|\b(?:(?:me|nos|te|le)\s+)?(?:es\s+igual\s+a|igual\s+a|es|son|da|dan|dio|sale|"
     r"sali[oó]|is|equals|makes|gives))"
 )
-_GIVES = re.compile(rf"\s*{_GIVING}\s*", re.IGNORECASE)
+# The same result told as what they got: «sumé 7+9+12+14 y me salió 34», "and got 34".
+_GOT = (
+    r"\s*,?\s*(?:(?:y|and)\s+)?(?:al\s+final\s+|en\s+total\s+)?"
+    r"(?:(?:me|nos)\s+(?:sali[oó]|sale|dio|da|qued[oó])|obtuve|obtuvimos|saqu[eé]|"
+    r"(?:i\s+|we\s+)?got|it\s+gave\s+me)\s+"
+)
+_GIVES = re.compile(rf"\s*{_GIVING}\s*|(?P<got>{_GOT})", re.IGNORECASE)
+# What comes before an exercise they bring: «estoy haciendo 3/4 + 1/8 y me da 5»
+# waits for it to be posed too.
+_BRINGS = re.compile(
+    r"\b(?:haciendo|resolviendo|hago|ejercicio|tarea|doing|solving|working\s+on|exercise|"
+    r"homework)\b[^.!?;]*$",
+    re.IGNORECASE,
+)
+# Numbers they say they added, with no sign between them: «sumé 7, 9, 12 y 14 y
+# me salió 34». Not «le sumé 12 y 14», which goes on from another number.
+_ADDED = re.compile(
+    r"(?<!\ble\s)(?<!\bles\s)\b(?:sum[eé]|sumamos|sumando|junt[eé]|la\s+suma\s+de|added|adding|"
+    r"the\s+sum\s+of)\s+(?P<list>\d+(?:[.,]\d+)?"
+    r"(?:(?:\s*,\s+(?:(?:y|and)\s+)?|\s+(?:y|and)\s+|\s*\+\s*|\s+(?:m[aá]s|plus)\s+)"
+    rf"\d+(?:[.,]\d+)?)+)(?=\s*{_GIVING}\s*\d|{_GOT}\d)",
+    re.IGNORECASE,
+)
+_BETWEEN_ADDED = re.compile(r"(?<=\d)(?:,\s|\s)[^\d]*(?=\d)")
 # A line that starts with a number, after a mark of a list or not, says something
 # of its own, but for a result under its "=" ("7 x 8 =", "54, creo", and not "2)
 # 40 x 36" nor "2. Suma") and the second half of an operation cut in two.
@@ -560,6 +587,18 @@ def _lines_apart(text: str) -> str:
     return apart[1:]
 
 
+def _with_signs(text: str) -> str:
+    """``text``, as long as it was, with a sign between the numbers they say
+    they added (``_ADDED``)."""
+
+    def signed(added: re.Match[str]) -> str:
+        start = added.start("list") - added.start()
+        numbers = _BETWEEN_ADDED.sub(lambda gap: "+".ljust(len(gap[0])), added[0][start:])
+        return added[0][:start] + numbers
+
+    return _ADDED.sub(signed, text)
+
+
 def _same(one: _Item, other: _Item) -> bool:
     """Whether two operations are one, with its numbers in any order."""
     return one.value == other.value and (
@@ -690,7 +729,7 @@ def _just_told(text: str, asks: re.Match[str], before: Sequence[_Item]) -> bool:
 
 def _read(text: str, language: str, at_hand: Sequence[_Item] = ()) -> _Read:
     text, spelled = answers.in_digits(text, language)
-    text = _lines_apart(text)
+    text = _with_signs(_lines_apart(text))
     items = tuple(_known(_item(found), text, language) for found in _ITEM.finditer(text))
     # Two numbers that answer two operations are two answers: "56. Espera, 12".
     asked_for = {item.value for item in (*at_hand, *items) if item.operation}
@@ -709,7 +748,8 @@ def _read(text: str, language: str, at_hand: Sequence[_Item] = ()) -> _Read:
     given: list[tuple[_Item, _Item]] = []
     stated: set[int] = set()
     for left, right in pairwise(items):
-        if not left.operation or not _GIVES.fullmatch(text, left.end, right.start):
+        gives = _GIVES.fullmatch(text, left.end, right.start) if left.operation else None
+        if gives is None or (gives["got"] and _BRINGS.search(text[: left.start])):
             continue
         stated.update((left.start, right.start))
         if left.value is None:
@@ -818,6 +858,44 @@ def _another_perhaps(read: _Read, operation: _Item, result: _Item) -> bool:
     return len(parts) < len(numbers) and any(part.start() in read.spelled for part in parts)
 
 
+def _runs_on(read: _Read, operation: _Item, result: _Item) -> str:
+    """The result of an operation said on into the next step with no pause,
+    when it is not the operation's: 34 in "7 más 9 es 34 entre 2 es 17". "" for
+    any other: "40 menos 28 es 10 más 2"."""
+    first = answers.value(result.first) if result.operation else None
+    if (
+        first is None
+        or first == operation.value
+        or result.start not in {step.start for step, _ in read.given}
+        or _unjudged(operation, replace(result, key=result.first, value=first, operation=False))
+    ):
+        return ""
+    return result.first
+
+
+def _goes_on_from_another(read: _Read, operation: _Item, result: _Item) -> bool:
+    """Whether a result that differs is a sum's that goes on from what they had:
+    "7 más 9 es 16, sumé 12 y 14 y me salió 42"."""
+    assert operation.value is not None and result.value is not None
+    before = [item.value for item in read.items if item.start < operation.start]
+    return set(re.findall(r"[-+*:/]", operation.key)) == {"+"} and (
+        result.value - operation.value in before
+    )
+
+
+def _heard_wrong(operation: _Item, said: Fraction, told: set[Fraction]) -> bool:
+    """Whether the result would be right with one of its numbers changed for one
+    the tutor ``told``: "7 más 19 son 16" over 7, 9 and 12."""
+    return any(
+        answers.value(operation.key[: number.start()] + str(other) + operation.key[number.end() :])
+        == said
+        for number in _NUMBERS.finditer(operation.key)
+        if answers.value(number.group()) not in told
+        for other in told
+        if other.denominator == 1
+    )
+
+
 def _may_answer(text: str, number: _Item, counted: set[str]) -> bool:
     """Whether a number said in words, on its own in a turn, may answer what
     was asked: "Es cuarenta y seis", "veinte, creo", or with what the lines at
@@ -888,8 +966,9 @@ def check(
     judges. ``asked`` is what the tutor said aloud last, whose last question
     they answer; None when their turn may answer something else, an open
     exercise included."""
-    asked_last = _read(last, language).asked
-    left_open = [*asked_last, *(item for line in tutors for item in _read(line, language).asked)]
+    lines = [_read(line, language) for line in (last, *tutors)]
+    asked_last = lines[0].asked
+    left_open = [item for line in lines for item in line.asked]
     said_before = [_read(line, language) for line in theirs]
     # The operations a lone number may be the result of, the learner's own last.
     before = [*left_open, *(item for line in said_before for item in line.items if item.operation)]
@@ -898,6 +977,15 @@ def check(
     left_out = answers.value(leave) if leave else None
     found: list[tuple[int, Fact]] = []
     worked: list[tuple[Fact, Fraction]] = []
+    unsure: list[Fact] = []
+    # The numbers the tutor told, and what its lines come to: a result that is
+    # one of these answers it, however the operation was heard.
+    named = {number for line in lines for number in _numbers(line.text)}
+    comes_to = {left_out, *(item.value for line in lines for item in line.items if item.operation)}
+    for line in lines:
+        numbers = [answers.value(number) for number in _NUMBERS.findall(line.text)]
+        if len(numbers) > 1:
+            comes_to.add(sum(filter(None, numbers), Fraction(0)))
     # An operation written without a result states nothing to verify.
     verified = {item.start for item in read.asked}
     for operation, result in read.given:
@@ -907,18 +995,29 @@ def check(
         if not right and result.operation and answers.value(result.first) == operation.value:
             # The result, written on into the next step: "5 x 3 = 15 + 2".
             said, right = result.first, True
+        if not right and (
+            result.value in comes_to or _goes_on_from_another(read, operation, result)
+        ):
+            continue
         if right or (
             not _unjudged(operation, result)
             and not _cut(words, operation, read)
             and (_ends_there(words, result.end) or _slip(words, operation, result))
-            and not _another_perhaps(read, operation, result)
-            and not _changed_in_words(words, result.end, language)
         ):
             fact = Fact(operation.shown, said, right)
+            if not right and (
+                _another_perhaps(read, operation, result)
+                or _changed_in_words(words, result.end, language)
+                or _heard_wrong(operation, result.value, named)
+            ):
+                unsure.append(fact)
+                continue
             found.append((result.start, fact))
             verified.update((operation.start, result.start))
             if right and operation.value is not None:
                 worked.append((fact, operation.value))
+        elif first := _runs_on(read, operation, result):
+            unsure.append(Fact(operation.shown, first, False))
     seen = {(fact.expression, fact.said) for _, fact in found}
     waiting = _waiting(left_open, said_before, read)
     results = [value for _, value in worked]
@@ -994,7 +1093,9 @@ def check(
             item.value in just_told for item in asked_last
         ):
             offered = read.alone[0].shown
-    return Checked(tuple(facts[-MAX_FACTS:]), whole, direct, tuple(awaited), offered)
+    return Checked(
+        tuple(facts[-MAX_FACTS:]), whole, direct, tuple(awaited), offered, unsure=tuple(unsure)
+    )
 
 
 def asked_in_all(asked: str, language: str) -> Asked | None:
@@ -1231,6 +1332,88 @@ _SUPPOSED = re.compile(
 )
 
 
+# What says that a result is right, and not only that they did well to try.
+_SOUND = re.compile(
+    r"\b(?:est[aá]n?\s+(?:muy\s+|s[uú]per\s+)?bien|correct(?:[oa]s?|amente|ly)?|"
+    r"exact(?:[oa]s?|amente|ly)|as[ií]\s+es|eso\s+es|(?:es|son)\s+ciert[oa]s?|tienes\s+raz[oó]n|"
+    r"acertaste|perfect(?:[oa]s?|ly)?|muy\s+bien|bien\s+(?:hech|sumad|calculad)[oa]s?|"
+    r"(?:sum|rest|multiplic|calcul)aste\s+(?:muy\s+)?bien|dividiste\s+(?:muy\s+)?bien|"
+    r"lo\s+tienes|right|spot\s+on|that['’]s\s+it|well\s+done|good\s+(?:job|work))\b",
+    re.IGNORECASE,
+)
+# A sentence with nothing else in it: «¡Exacto!», «Sí, está bien.», "Yes, that's right!".
+_ONLY_A_YES = re.compile(
+    r"\W*(?:(?:(?:s[ií]|yes|yep)\W+)?(?:muy\s+bien\W+)?(?:exacto|exactamente|(?:es\s+)?correcto|"
+    r"perfecto|as[ií]\s+es|eso\s+es|es\s+cierto|tienes\s+(?:toda\s+la\s+)?raz[oó]n|acertaste|"
+    r"(?:that['’]s|you['’]re|it['’]s)\s+(?:exactly\s+)?right|"
+    r"(?:(?:that['’]s|you['’]re|it['’]s)\s+)?correct|exactly|perfect|"
+    r"spot\s+on|that['’]s\s+it)|(?:s[ií]|yes|yep)\W+(?:(?:todo\s+)?est[aá]\s+(?:muy\s+)?bien|"
+    r"muy\s+bien|(?:it\s+is|that\s+is|you\s+are)\s+(?:right|correct)))"
+    # Said to them by their name.
+    r"(?:\W+(?-i:[A-ZÁÉÍÓÚÑ])\w+)?\W*",
+    re.IGNORECASE,
+)
+_JOINT = re.compile(
+    r"(?P<but>;|,?\s+(?:pero|aunque|but|though)\b)|,?\s+(?:y|e|and|so|entonces)\b(?!\s*\d)|"
+    r"(?P<mark>[:,](?!\s*\d))",
+    re.IGNORECASE,
+)
+# Denied or only supposed; told back as theirs; and the plan, not its result.
+_NOT_SAID_SO = re.compile(
+    r"\b(?:no|not|nunca|never|tampoco|sin|si|if|whether|cuando|when|until|hasta|ser[ií]an?|"
+    r"estar[ií]an?|would|could|might|cre[eo]s?|think|revis\w+|repas\w+|comprob\w+|check\w*)\b"
+    r"|n['’]t\b",
+    re.IGNORECASE,
+)
+_TOLD_BACK = re.compile(
+    r"\b(?:t[uú]s?|te|\w+(?:aste|iste)|seg[uú]n|your?|dij\w+|dices?|said|says?)\b", re.IGNORECASE
+)
+_ITS_WAY = re.compile(
+    r"\b(?:idea|plan(?:tead[oa]|teo)?|pensad[oa]|elegid[oa]|elegiste|camino|manera|forma|m[eé]todo|"
+    r"pasos?|operaci[oó]n(?:es)?|(?:n[uú]meros|barras)\s+correct[oa]s|"
+    r"(?:right|correct)\s+(?:numbers|bars)|way|method|steps?|choice|chose|operations?|set\s+up|intento|try)\b",
+    re.IGNORECASE,
+)
+# What asks them to do or to tell something, after a word of cheer: «muy bien,
+# ahora explícame la suma».
+_A_REQUEST = re.compile(
+    r"\b(?:dime|cu[eé]nta(?:me|nos)|expl[ií]ca\w*|mira(?!\s*,)|m[ií]ral[oa]s?|f[ií]jate|"
+    r"ens[eé][ñn]a\w*|piensa|busca|tell|show|look|explain|think|find)\b",
+    re.IGNORECASE,
+)
+# The name of an operation's result, by its sign: not «sumar» nor «ahora suma»,
+# which say what to do and may be right with a wrong sum.
+_THE = r"(?:tus?|las?|el|es[ae]|est[ae]|your|the|that|this)\s+(?:\w+\s+)?"
+_WELL = r"\b[^,;:]*\b(?:bien|correct\w*|perfect\w*|right|well)"
+_ITS_NAME = {
+    sign: re.compile(
+        rf"\b(?:{_THE}(?:{nouns})|(?<!c[oó]mo\s)(?<!how\s)(?:{verbs}){_WELL})\b", re.IGNORECASE
+    )
+    for sign, nouns, verbs in (
+        ("+", r"sumas?|total|sum|addition", r"sumaste|you\s+added"),
+        ("-", r"restas?|diferencia|subtraction|difference", r"restaste|you\s+subtracted"),
+        (
+            "*",
+            r"multiplicaci[oó]n(?:es)?|producto|multiplication|product",
+            r"multiplicaste|you\s+multiplied",
+        ),
+        (":", r"divisi[oó]n(?:es)?|cociente|division|quotient", r"dividiste|you\s+divided"),
+    )
+}
+# Any word of an operation: a sentence with one of another is not of this.
+_ITS_WORDS = {
+    "+": re.compile(r"\b(?:sum(?:a|as|ar|aste|ando)?|add\w*)\b", re.IGNORECASE),
+    "-": re.compile(r"\b(?:rest(?:a|as|ar|aste|ando)|subtract\w*)\b", re.IGNORECASE),
+    "*": re.compile(r"\b(?:multipli\w+)\b", re.IGNORECASE),
+    ":": re.compile(r"\b(?:divid\w+|divisi[oó]n\w*|repart\w+|shar(?:e|ing))\b", re.IGNORECASE),
+}
+_ALL_OF_IT = re.compile(
+    r"\b(?:(?:tus?|las|todas\s+las)\s+(?:cuentas?|c[aá]lculos?|n[uú]meros)|"
+    r"(?:your|the|all\s+your)\s+(?:math|numbers|calculations?))\b",
+    re.IGNORECASE,
+)
+
+
 def takes(reply: str, said: str, language: str) -> bool:
     """Whether ``reply`` tells the learner that what they ``said`` is right: in
     words («¡Eso es!», «ya te dije que está bien»), or by opening with it as
@@ -1255,6 +1438,147 @@ def takes(reply: str, said: str, language: str) -> bool:
 def refuses(reply: str) -> bool:
     """Whether ``reply`` says that the answer is not right, or almost is."""
     return any(pattern.search(reply) for pattern in (_DENIES, _ALMOST))
+
+
+@dataclass(frozen=True)
+class Slip:
+    """A result the learner told that is not what its operation comes to, while
+    that work is at hand: no reply may say that it is right (``approves``)."""
+
+    expression: str
+    said: str
+    # Whether they surely said so: heard wrong perhaps, it is not called wrong.
+    sure: bool = True
+    # Whether the turn answered told it, and whether what was said before did.
+    now: bool = True
+    known: bool = False
+    # Whether no right result of theirs is of the same operation: «tu suma» can
+    # only be this one.
+    only: bool = True
+
+    @property
+    def numbers(self) -> set[Fraction]:
+        """Its numbers, what they say it comes to and what it does."""
+        worth = answers.value(self.expression)
+        found = _numbers(self.expression) | _numbers(self.said)
+        return found if worth is None else {*found, worth}
+
+
+def slips(said: Sequence[tuple[bool, str]], language: str) -> tuple[Slip, ...]:
+    """The wrong results at hand in ``said``, the last of the conversation in
+    order: whether the learner said it, and what was said, posed or drawn.
+
+    One is at hand until they tell the right one, the same number is right by
+    another operation of theirs, or the tutor asks about other numbers."""
+    held: list[Slip] = []
+    theirs: list[str] = []
+    tutors: list[str] = []
+    for own, words in said:
+        numbers = _numbers(answers.in_digits(words, language)[0])
+        if not own:
+            if len(numbers) > 1 and ("?" in words or _ITEM.fullmatch(words.strip())):
+                held = [one for one in held if not numbers.isdisjoint(one.numbers)]
+            tutors.append(words)
+            continue
+        held = [replace(one, now=False) for one in held]
+        checked = check(words, theirs, tutors, language) if numbers else Checked()
+        right = [fact for fact in checked.facts if fact.right]
+        results = {answers.value(fact.said) for fact in right}
+        kinds = {_kind(fact.expression) for fact in right}
+        known = numbers_said(tutors, language)
+        for fact in (*checked.facts, *checked.unsure):
+            if not fact.right:
+                # "16 + 2" is a result written on into the next step.
+                number = _NUMBERS.search(fact.said)
+                result = "".join(number.group().split()) if number else fact.said
+                held = [one for one in held if one.expression != fact.expression]
+                held.append(
+                    Slip(
+                        fact.expression,
+                        result,
+                        sure=fact not in checked.unsure,
+                        known=answers.value(result) in known,
+                    )
+                )
+        held = [
+            replace(one, only=one.only and _kind(one.expression) not in kinds)
+            for one in held
+            if results.isdisjoint({answers.value(one.said), answers.value(one.expression)})
+        ]
+        theirs.append(words)
+    return tuple(held)
+
+
+def _kind(expression: str) -> str:
+    """The sign of an operation that has only one, "" for any other."""
+    signs = {sign for sign, shown in _SHOWN.items() if f" {shown} " in expression}
+    return signs.pop() if len(signs) == 1 else ""
+
+
+def approves(sentence: str, reply: str, slips: Sequence[Slip], language: str) -> Slip | None:
+    """The wrong result that a sentence of ``reply`` tells the learner is
+    right: by its number («tu suma de 34 está bien», «sí, 34»), as the only
+    one of its kind («tu suma está bien»), said back as so («7 más 9 son 14»),
+    or with nothing but a yes to the turn that told it («¡Exacto!»). None when
+    it asks, denies or supposes, or is about another step, as the division of
+    a wrong sum may well be right."""
+    told = sentence
+    if "?" in sentence:
+        asks = re.search("¿", sentence) or _BEGINS_TO_ASK.search(sentence)
+        told = sentence[: asks.start()] if asks else ""
+    told = _ONLY_GOES_ON.sub(" ", told)
+    if not _WORDS.search(told):
+        return None
+    for one in slips:
+        if one.now and _ONLY_A_YES.fullmatch(told) and not _goes_back(reply):
+            return one
+        if any(_approved_in(part, one, language) for part in _parts(told)):
+            return one
+    return None
+
+
+def _goes_back(reply: str) -> bool:
+    """Whether a reply sends them back to what they did, or says it is not so."""
+    return refuses(reply) or any(goes.search(reply) for goes in (_REFUSES, _GOES_OVER))
+
+
+def _parts(told: str) -> list[str]:
+    """What a sentence tells, each with its own verdict: «tu suma de 34 está
+    bien» and «dividir entre 2 es correcto», but «tu 34 y tu 17 están bien»."""
+    parts, start = [], 0
+    for joint in _JOINT.finditer(told):
+        before = told[start : joint.start()]
+        names = re.search(r"\d", before) or any(one.search(before) for one in _ITS_NAME.values())
+        if joint["but"] or (names if joint["mark"] else _SOUND.search(before)):
+            parts.append(before)
+            start = joint.end()
+    return [*parts, told[start:]]
+
+
+def _approved_in(part: str, slip: Slip, language: str) -> bool:
+    if _NOT_SAID_SO.search(part) or _ALMOST.search(part) or _DENIES.search(part):
+        return False
+    read = _read(part, language)
+    wrong, worth = answers.value(slip.said), answers.value(slip.expression)
+    sound = _SOUND.search(part) is not None
+    for operation, result in read.given:
+        if operation.value == worth and result.value == wrong:
+            return sound or _TOLD_BACK.search(part) is None
+    kind = _kind(slip.expression)
+    others = [other for sign, other in _ITS_WORDS.items() if sign != kind] if kind else []
+    if (
+        not sound
+        or any(item.operation for item in read.items)
+        or any(other.search(part) for other in others)
+        or _ITS_WAY.search(part)
+        or _A_REQUEST.search(part)
+        or _goes_back(part)
+    ):
+        return False
+    named = bool(kind) and _ITS_NAME[kind].search(part) is not None
+    if read.items:
+        return wrong in {item.value for item in read.alone} and (named or not slip.known)
+    return (named and slip.only) or _ALL_OF_IT.search(part) is not None
 
 
 def tells(sentence: str, said: str, language: str) -> bool:

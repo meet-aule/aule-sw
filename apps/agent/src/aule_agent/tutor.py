@@ -3279,6 +3279,8 @@ class Tutor(Agent):
                     said = reading.said
                     started = time.monotonic()
                     told = await self._told(self._checker, said, turn)
+                    if told != UNCHECKED:
+                        told = f"{told} {self._slips_told(turn, words, exercise)}".strip()
                     turn.check = replace(check, told=told, by=("code",))
                     # Kinds and time only: never the words, nor what the checker said.
                     logger.info(
@@ -3350,10 +3352,12 @@ class Tutor(Agent):
                     if brought:
                         told = await self._result_told(exercise, verified.facts, check, turn, told)
                 elif exercise is not None and not answers_a_line:
-                    # No answer to it, and maybe a right sum of other numbers:
-                    # told so, and the exercise stays the platform's to judge.
+                    # No answer to it, and maybe a right sum of other numbers
+                    # or a wrong step of it: told so, and the exercise stays
+                    # the platform's to judge.
                     said = words[: answers.MAX_SAID_CHARS]
                     told = self._beside_the_exercise(turn, words, exercise)
+                    told = told or self._slips_told(turn, words, exercise)
                     if not told:
                         return []
                 else:
@@ -3863,6 +3867,66 @@ class Tutor(Agent):
                 question = self._review.asked
                 tutors += [question.text, f"exam question {question.number}"]
         return theirs[::-1], tutors[::-1]
+
+    def _slips_at_hand(
+        self, turn: _Turn, chat_ctx: llm.ChatContext, words: str = ""
+    ) -> tuple[claims.Slip, ...]:
+        """The wrong results the student told in the last messages, the turn
+        answered included (``claims.slips``); with ``words``, those of a turn
+        that is not in the conversation yet. Never raises: a reply is not lost
+        to it."""
+        said: list[tuple[bool, str]] = []
+        for item in chat_ctx.items:
+            if item.type == "message" and item.id in self._homework:
+                # A page of exercises as a model copied it, not what they say.
+                continue
+            if item.type == "message" and item.role in ("user", "assistant"):
+                said.append((item.role == "user", item.text_content or ""))
+            elif item.type == "function_call" and item.name == "show":
+                said.append((False, "\n".join(_shown_lines(item.arguments))))
+            elif item.type == "function_call" and item.name == "pose_exercise":
+                with contextlib.suppress(ValueError, AttributeError):
+                    said.append((False, str(json.loads(item.arguments).get("expression", ""))))
+        said = [*said[-WORK_AT_HAND_MESSAGES:], *([(True, words)] if words else [])]
+        # What the problem at hand has: the drawing up and the exam's question.
+        given = [(False, claims.numbers_in(self._up(turn)[1]))]
+        if turn.review is not None:
+            # A mistake said on purpose is no number of the problem.
+            said = [
+                (own, line if own else turn.review.without_mistakes(line)) for own, line in said
+            ]
+            if not (turn.review.done or turn.review.reached):
+                given.append((False, turn.review.asked.text))
+        try:
+            found = claims.slips([*given, *said], self._language)
+        except Exception as error:
+            logger.warning("slips not read", extra={"error": type(error).__name__})
+            return ()
+        exercise = self._checker.exercise if self._checker is not None else None
+        probing = exercise is not None and exercise.probe
+        # A question that finds the level says nothing of right or wrong, and a
+        # yes to a turn whose answer was right is about that answer.
+        answered = turn.right_told or turn.to_tell is not None
+        return tuple(
+            replace(one, sure=one.sure and not probing, now=one.now and not answered)
+            for one in found
+        )
+
+    def _slips_told(self, turn: _Turn, words: str, exercise: OpenExercise) -> str:
+        """What the model reads, with an exercise open, of a step of theirs that
+        came out wrong, beside the platform's verdict when there is one: told
+        only that the answer is not right, it approved the wrong sum that led
+        to it. "" when there is none, and for a question that finds the level."""
+        if exercise.probe or turn.right_told or turn.board_reply or self._engine is not None:
+            return ""
+        whole = answers.value(exercise.expression)
+        wrong = [
+            claims.Fact(one.expression, one.said, False)
+            for one in self._slips_at_hand(turn, self.chat_ctx, words)
+            # The exercise's own result is the platform's to judge.
+            if one.sure and one.now and answers.value(one.expression) != whole
+        ]
+        return claims.told(wrong) if wrong else ""
 
     async def _checked_by_the_model(self, checker: Checker, said: str) -> str:
         """The model's own check_answer: one call to the checker per turn and
@@ -5680,6 +5744,7 @@ class Tutor(Agent):
                 as_drawn=bars.as_drawn(self._said_over_it(chat_ctx), drawn, self._language),
                 drew=self._drew,
                 cleared=turn.cleared,
+                slips=self._slips_at_hand(turn, chat_ctx),
             )
         try:
             while True:
