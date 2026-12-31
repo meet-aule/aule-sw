@@ -109,6 +109,8 @@ in the buyer's consent (`buyer.trial_days`). The code is `src/billing/trial.rs`.
   the provider and another is made. The provider is asked first: one the family
   has just authorized stays.
 - A creation the provider refuses (4xx) is closed, so the family can try again.
+  It is still looked for during the 90 days, and not being there is no failure.
+  If it is there after all, it is ended and what it charged is given back.
   After a timeout or a 5xx the agreement may exist: it is looked for and never
   made twice, as always.
 - The first time it is seen `authorized`, in that transaction, the days begin:
@@ -399,14 +401,24 @@ The worker rotates through due checkouts every minute (up to 20), checking each
 at most every 15 minutes. Recent device orders and active subscriptions recover
 missed events; cancelled subscriptions remain polled for 90 days. Signed events
 still cover older receipts. Logs contain identifiers and safe error categories,
-not provider bodies, buyer details or credentials.
+not provider bodies, buyer details or credentials. An answer that does not fit
+is told by its path and field (`/preapproval: auto_recurring.currency_id`).
 
 A checkout's payments are all gone through before the first error is said, so one
 that cannot be kept does not hide the next. A payment of another amount gives
 nothing.
 
 After an ambiguous creation timeout, retry searches by the original reference;
-it never blindly creates another subscription. An unresolved `creating` checkout
+it never blindly creates another subscription. `/preapproval/search` ignores
+`external_reference`: on 2026-12-30 a made-up one answered 200 with every
+agreement of the account. The platform goes through the pages, keeps the one with
+the checkout's reference and reads it by its id. It reads 100 pages of 100 at
+most, so past 10,000 agreements, cancelled ones included, a search fails ("more
+than 100 pages"). Long before that it is slow: one request for each 100. Of the
+filters Mercado Pago documents, `payer_email` is the one that could narrow it:
+the checkout keeps the address the agreement was made with, until the account is
+erased. Try first that it is applied. `status` would hide an agreement that
+changed, and there is no filter by date. An unresolved `creating` checkout
 needs provider reconciliation/support before clearing it. Email jobs retry on
 SMTP failure and track delivery state in the ledger. A process crash after SMTP
 acceptance but before commit can repeat an email; it cannot duplicate access.
