@@ -11,7 +11,7 @@ import { farewell } from "./screens/Farewell/state.ts";
 import { mountConversation } from "./screens/LiveSession/hydrate.tsx";
 import { mountMascotChoices } from "./screens/DeviceLobby/hydrate.tsx";
 import { LobbyEntry, connectFromLobby } from "./lobby-entry.ts";
-import { firstRun, hasStudied, openedSession, purposeAsked, sessionRequest } from "./home.ts";
+import { firstRun, foundAtLoad, hasStudied, openedSession, purposeAsked, sessionRequest } from "./home.ts";
 import { addressFor, back, current, getAccount, go, goStep, leaveScreen, need, onAccount, onHide, onShow, onStep, readdress, sessionAddress } from "./screens.ts";
 import { TOPIC as VISUAL_TOPIC, renderVisual, selectVisualPart } from "./visuals.ts";
 import { loadMaps } from "./visuals/maps.ts";
@@ -385,7 +385,8 @@ async function offerRecovery() {
   const visit = lobbyShown;
   // A second visit may still be waiting for its first resume to settle. Keep
   // the action the student chose; resume itself rechecks the session on the server.
-  const known = recoverable?.student_id === student ? recoverable : undefined;
+  // After a reload, the home has just found theirs open.
+  const known = recoverable?.student_id === student ? recoverable : foundAtLoad(student);
   showRecoverable(known);
   // An answer for another student, or one that comes after A05 was left, is not shown.
   const stale = () => visit !== lobbyShown || student !== sessionRequest()?.student_id || room || joiningLobby || current() !== "a05";

@@ -157,6 +157,13 @@ export default {
     session_closed: "Your session has ended. Sign in again.",
   },
 
+  opening: {
+    wait: "One moment…",
+    slow: "This is taking longer than usual. Check your internet connection.",
+    failed: "The page couldn't load.",
+    reload: "Load it again",
+  },
+
   progress: {
     label: "Progress",
     account: "Your account",

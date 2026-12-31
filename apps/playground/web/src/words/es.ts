@@ -169,6 +169,14 @@ export default {
     session_closed: "Tu sesión se cerró. Vuelve a entrar.",
   },
 
+  // Before the first screen, while the page asks who is signed in (components/Opening).
+  opening: {
+    wait: "Un momento…",
+    slow: "Está tardando más de lo normal. Revisa tu conexión a internet.",
+    failed: "No se pudo cargar la página.",
+    reload: "Cargar otra vez",
+  },
+
   // The progress header of the onboarding (steps.js SEGMENTS), and what a screen reader hears of the part in hand.
   progress: {
     label: "Avance",
