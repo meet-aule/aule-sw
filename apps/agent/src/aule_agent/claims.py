@@ -1530,11 +1530,17 @@ def approves(sentence: str, reply: str, slips: Sequence[Slip], language: str) ->
     if not _WORDS.search(told):
         return None
     for one in slips:
-        if one.now and _ONLY_A_YES.fullmatch(told) and not _goes_back(reply):
+        if one.now and only_says_yes(told, reply):
             return one
         if any(_approved_in(part, one, language) for part in _parts(told)):
             return one
     return None
+
+
+def only_says_yes(told: str, reply: str) -> bool:
+    """Whether a sentence is nothing but a yes («¡Exacto!», "Yes, that's right!"),
+    in a reply that does not send them back to what they did."""
+    return _ONLY_A_YES.fullmatch(told) is not None and not _goes_back(reply)
 
 
 def _goes_back(reply: str) -> bool:

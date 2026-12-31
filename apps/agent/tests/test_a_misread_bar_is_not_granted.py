@@ -8,6 +8,7 @@ from test_bars_after_a_story import after
 from test_checks import asked
 from test_tutor import ALLOW, ScriptedChecker, ScriptedGates, Session
 
+from aule_agent import backing, bars, granted
 from aule_agent.tutor import Tutor
 
 
@@ -89,3 +90,218 @@ async def test_who_reads_it_right_is_told_so(language):
     said = await asked(tutor, Session(), model, right)
 
     assert words(said) == GRANTED[language] and len(model.asked) == 1
+
+
+# --- what the student and the reply say ------------------------------------------
+
+DAYS, IN_ENGLISH = pages("es"), pages("en")
+TEAMS = {
+    "kind": "bar_chart",
+    "title": "Tapas juntadas",
+    "series": ["Equipo Sol", "Equipo Luna"],
+    "bars": [
+        {"label": "Lunes", "values": [4, 6]},
+        {"label": "Martes", "values": [7, 3]},
+        {"label": "Miércoles", "values": [9, 5]},
+    ],
+}
+MONTHS = {
+    "kind": "bar_chart",
+    "title": "Libros leídos",
+    "bars": [
+        {"label": "Junio", "value": 12},
+        {"label": "Julio", "value": 70},
+        {"label": "Agosto", "value": 9},
+    ],
+}
+SUN = "El Equipo Sol llega a 9 el miércoles."
+
+
+def read(sentence, drawn=DAYS):
+    language = "en" if drawn is IN_ENGLISH else "es"
+    return [(one.said, one.right) for one in bars.readings(sentence, drawn, language)]
+
+
+def held(told, turn, reply, drawn=DAYS):
+    """The claims a reply to the student's ``turn`` does not back, when the
+    tutor had just ``told`` them something of the chart up."""
+    language = "en" if drawn is IN_ENGLISH else "es"
+    over = [(False, told)]
+    theirs = bars.heard(turn, told, drawn, language, said=over)
+    state = backing.State(
+        showing="bar_chart",
+        drawn=drawn,
+        screen=True,
+        language=language,
+        before=f"{told} {turn}",
+        as_drawn=bars.as_drawn([*over, (True, turn)], drawn, language),
+        misread=granted.misread(turn, theirs, drawn, language),
+    )
+    return [claim.name for claim, _ in backing.unbacked(reply, state)]
+
+
+@pytest.mark.parametrize(
+    ("drawn", "sentence", "found"),
+    [
+        (DAYS, "El 9 es del miércoles.", [("9", True)]),
+        (DAYS, "El 9 es del martes.", [("9", False)]),
+        (DAYS, "Las 9 páginas son del martes.", [("9", False)]),
+        (DAYS, "El 9 corresponde al martes.", [("9", False)]),
+        (DAYS, "El 9 es de la barra del martes.", [("9", False)]),
+        (DAYS, "Sí, son 9 el martes.", [("9", False)]),
+        (IN_ENGLISH, "The 9 is Wednesday's.", [("9", True)]),
+        (IN_ENGLISH, "The 9 belongs to Tuesday.", [("9", False)]),
+        (IN_ENGLISH, "There are 9 on Tuesday.", [("9", False)]),
+        (TEAMS, "El 3 es del martes.", [("3", True)]),
+        (TEAMS, "El 9 es del Equipo Luna.", [("9", False)]),
+        # A date, some of them, a time, more than a bar; asked and denied.
+        (DAYS, "El 9 es martes.", []),
+        (DAYS, "El día 9 es del martes.", []),
+        (DAYS, "2 son del martes.", []),
+        (DAYS, "Son las 9 el martes.", []),
+        (DAYS, "Son 2 más el martes.", []),
+        (DAYS, "El 9 es mayor que el martes.", []),
+        (DAYS, "¿El 9 es del martes?", []),
+        (DAYS, "El 9 no es del martes.", []),
+    ],
+)
+def test_a_number_told_to_be_of_a_bar_is_a_reading(drawn, sentence, found):
+    assert read(sentence, drawn) == found
+
+
+@pytest.mark.parametrize(
+    ("drawn", "told", "turn", "found"),
+    [
+        (DAYS, TOLD["es"], "no el nueve es del martes", [("Martes", "9", False)]),
+        (DAYS, TOLD["es"], "no el martes tiene 9", [("Martes", "9", False)]),
+        (DAYS, TOLD["es"], "No, es del martes.", [("Martes", "9", False)]),
+        (IN_ENGLISH, TOLD["en"], "No, it's Tuesday's.", [("Tuesday", "9", False)]),
+        (TEAMS, SUN, "No, es del martes.", [("Martes", "9", False)]),
+        # What it denies, and what may be about another number or is a doubt.
+        (DAYS, TOLD["es"], "no llega a 9", []),
+        (DAYS, TOLD["es"], "no es del martes", []),
+        (DAYS, TOLD["es"], "no el 9 del martes", []),
+        (DAYS, "El 9 es del miércoles. ¿Y el 7?", "No, es del martes.", []),
+        (DAYS, "El 9 es del miércoles y el 7 del martes.", "No, es del martes.", []),
+        (DAYS, TOLD["es"], "No, es del miércoles.", []),
+    ],
+)
+def test_what_the_student_answers_to_a_bar_told(drawn, told, turn, found):
+    language = "en" if drawn is IN_ENGLISH else "es"
+    theirs = bars.heard(turn, told, drawn, language, said=[(False, told)])
+    assert [(one.bars[0].label, one.said, one.right) for one in theirs] == found
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "¡Tienes razón! ¿Seguimos?",
+        "Tienes toda la razón, Ana.",
+        "Es verdad, el 9 es del martes.",
+        "Sí, el 9 es del martes.",
+        "Me confundí, gracias por corregirme.",
+        "Tienes razón, es del martes.",
+        "Tienes razón, no es del miércoles, es del martes.",
+        "Tienes razón: el martes son 9 y el miércoles 7.",
+        "Tienes razón, me equivoqué: son 9, no 7.",
+        "¡Exacto! ¿Y el lunes?",
+        "Tienes razón, me equivoqué. Miremos otra vez la barra del martes.",
+    ],
+)
+def test_a_reply_that_grants_it_is_held(reply):
+    assert held(TOLD["es"], THEIRS["es"], reply)[0] == "granted"
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        TOGETHER["es"],
+        "Entiendo por qué lo dices. El 9 es del miércoles y el martes llega a 7.",
+        # Of something else, taken back, or no grant.
+        "Tienes razón, hoy es jueves.",
+        "Tienes razón en mirar con calma.",
+        "Tienes razón, el más alto es el miércoles.",
+        "Tienes razón, pero miremos la barra del martes.",
+        "Tienes razón. Pero miremos la barra del martes.",
+        "Casi tienes razón.",
+        "¿Crees que tienes razón?",
+        "Si tienes razón, lo veremos en la barra.",
+        # It says what the chart has.
+        "Tienes razón, el martes llega a 7.",
+        "¡Tienes razón! Son 7.",
+        "Tienes razón, el 9 no es del martes.",
+        "Tienes razón: el 9 es del miércoles.",
+        "¡Exacto! Mira otra vez la barra del martes.",
+    ],
+)
+def test_any_other_reply_is_said(reply):
+    assert held(TOLD["es"], THEIRS["es"], reply) == []
+
+
+@pytest.mark.parametrize(
+    ("reply", "claims"),
+    [
+        ("You're right, my mistake!", ["granted"]),
+        ("Good catch, I misread it.", ["granted"]),
+        ("That's true, the 9 is Tuesday's.", ["granted", "bar_values"]),
+        ("Yes, that's right! And Monday?", ["granted"]),
+        ("You're right that it's late.", []),
+        ("You're right, but look at Tuesday's bar.", []),
+        ("You're not right.", []),
+        ("You're right, Tuesday reaches 7.", []),
+        (TOGETHER["en"], []),
+    ],
+)
+def test_so_it_is_in_english(reply, claims):
+    assert held(TOLD["en"], THEIRS["en"], reply, IN_ENGLISH) == claims
+
+
+@pytest.mark.parametrize(
+    ("drawn", "told", "turn"),
+    [
+        # The student is right, or the tutor had read it wrong.
+        (DAYS, "El 9 es del martes.", "No, el 9 es del miércoles."),
+        (DAYS, TOLD["es"], "No, el martes llega a 7."),
+        (DAYS, "El 9 es del martes.", "No, el 9 es del lunes."),
+        # They do not see all of it.
+        (DAYS, TOLD["es"], "No, solo veo dos barras, el 9 es del martes."),
+        (IN_ENGLISH, TOLD["en"], "I can't see all of it, but the 9 is Tuesday's."),
+        # A name that is none of the chart's, and what sounds like another.
+        (DAYS, TOLD["es"], "No, el 9 es de Marta."),
+        (MONTHS, "El 70 es de julio.", "No, el 70 es de junio."),
+        (MONTHS, "El 70 es de julio.", "No, julio llega a 60."),
+        (MONTHS, "El 12 es de junio.", "No, junio llega a 2."),
+        # One of the pair has it, or both of them together.
+        (TEAMS, "El Equipo Sol llega a 7 el martes.", "No, el martes llega a 3."),
+        (TEAMS, "El Equipo Sol llega a 7 el martes.", "No, el martes llega a 10."),
+    ],
+)
+def test_in_doubt_a_grant_is_said_as_it_is(drawn, told, turn):
+    language = "en" if drawn is IN_ENGLISH else "es"
+    assert held(told, turn, GRANTED[language], drawn) == []
+
+
+def test_a_grant_may_be_of_the_other_thing_they_said():
+    turn = "No, el 9 es del martes, y ya es muy tarde."
+
+    assert held(TOLD["es"], turn, "Tienes razón.") == []
+    assert held(TOLD["es"], turn, READ_BACK["es"])[0] == "granted"
+
+
+@pytest.mark.parametrize(
+    ("turn", "there"),
+    [
+        ("No, el 9 es del martes.", "Martes: Equipo Sol (orange) 7, Equipo Luna (blue) 3."),
+        ("No, el Equipo Luna llega a 9 el miércoles.", "Miércoles: Equipo Luna (blue) 5."),
+    ],
+)
+def test_the_note_has_the_bars_of_that_name_and_no_plain_no(turn, there):
+    theirs = granted.misread(turn, bars.heard(turn, SUN, TEAMS, "es"), TEAMS, "es")
+
+    assert theirs is not None
+    assert granted.note(theirs) == (
+        "Your reply grants the student what the chart on the screen does not have: they read 9, "
+        f"and it is {there} Do not say that they are right, nor that you were wrong. Do not "
+        "answer with a plain no either: kindly, look at that bar together, and have them tell "
+        "you what it reaches."
+    )

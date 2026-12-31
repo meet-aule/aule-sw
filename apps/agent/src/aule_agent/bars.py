@@ -201,6 +201,13 @@ _BEFORE_A_COUNT = _set(
 _EQUALS = _set("son es is are = da")
 _SIGNS = _set("mas menos plus minus and por times + - − – × x * ÷ /")
 _JOINS = _set("de del en para of in for from")
+# «El 9 es del martes», «las 9 páginas son del martes», «son 9 el martes».
+_GOES_WITH = _set("corresponde pertenece va belongs goes corresponden pertenecen van belong go")
+_IS_OF = _set("es era fue esta corresponde pertenece va is was belongs goes")
+_ARE_OF = _set("son eran fueron estan corresponden pertenecen van are were belong go")
+_THERE_ARE = _set("son eran fueron hay hubo habia are were")
+_THE_NUMBER = _set("el los las the ese esos esas este estos estas that those this these")
+_OPENS_IT = _set("no si y que and")
 _TOGETHER = re.compile(
     r"\b(?:total|junt(?:[oa]s|amos|ar|ando)|sum(?:an?|as|ar|amos|ando)|diferencia|ambos|ambas|together|altogether|sum"
     r"|difference|both|in all|primer[oa]s|ultim[oa]s|(?:first|last) \d+"
@@ -544,12 +551,15 @@ def heard(
         return []
     bars = chart.bars
     of_it, noun = _asked_for(chart, asked, earlier)
+    objection, words = words, _after_a_no(words)
     # «¿La naranja llega a 7?» is their reading too.
     written = _TOKEN.findall(answers.in_digits(re.sub("[¿?]", " ", words), chart.language)[0])
     marks = _words(" ".join(written))
     names = chart.find(marks, written)
     inside = {at for name in names for at in range(name.start, name.end)}
     numbers = [at for at, word in enumerate(marks) if word[0].isdigit() and at not in inside]
+    if not numbers and words != objection:
+        return _of_another(chart, asked, marks, names)
     read = [(one.bars, one.said) for one in _read(chart, written)]
     if not read and len(numbers) == 1:
         # The number and nothing else but the name of a bar: «la naranja, 7».
@@ -572,6 +582,45 @@ def heard(
     return found if len(found) == len(numbers) else [one for one in found if not one.right]
 
 
+def _after_a_no(words: str) -> str:
+    """What the student says after the «no» that answers the tutor: «no, el 9 es
+    del martes». The comma may not be heard: «no el martes tiene 9» can only be
+    told, and «no llega a 9» denies it."""
+    said = re.sub(r"^\W*(?:no\s*[,.;:!]+\s*)+", "", words, flags=re.IGNORECASE)
+    if said != words or not re.match(r"\W*no\s+(?:el|la|los|las|the)\s", words, re.IGNORECASE):
+        return said
+    rest = re.sub(r"^\W*no\s+", "", words, flags=re.IGNORECASE)
+    told = set(_words(rest))
+    if told.isdisjoint(_IS_OF | _ARE_OF | _HEIGHT | _COUNTS | _set("tiene tuvo hay has had")):
+        return words
+    return rest if told.isdisjoint(_set("no ni not sino pero but o or")) else words
+
+
+def _of_another(chart: _Chart, asked: str, marks: list[str], names: list[_Name]) -> list[Reading]:
+    """The reading of a student who only says that the number the tutor just read
+    is of another bar: «el 9 es del miércoles», «no, es del martes». None unless
+    that number was all the tutor told, right, and nothing was asked."""
+    inside = {at for name in names for at in range(name.start, name.end)}
+    rest = {word for at, word in enumerate(marks) if at not in inside}
+    said = _TOKEN.findall(answers.in_digits(asked, chart.language)[0])
+    read = list(_read(chart, said))
+    if (
+        len(names) != 1
+        or not (_IS_OF | _OF | _BREAKS | {"it"}).issuperset(rest)
+        or "?" in asked
+        or sum(word[0].isdigit() for word in said) != 1
+        or [(one.right, len(one.bars)) for one in read] != [(True, 1)]
+    ):
+        return []
+    (theirs,), number = read[0].bars, read[0].said
+    named = [chart.bars[at] for at in sorted(names[0].bars)]
+    alike = [bar for bar in named if (bar.label == theirs.label) != (bar.series == theirs.series)]
+    about = tuple(alike if theirs.series else named)
+    if not about or theirs in named or any(_written(bar.value) == number for bar in about):
+        return []
+    return [Reading(about, number, False)]
+
+
 def verdict(read: list[Reading]) -> str:
     """What the model reads of the numbers the student gave to bars."""
     parts = ["Checked against the chart on the screen."]
@@ -584,6 +633,33 @@ def verdict(read: list[Reading]) -> str:
     else:
         parts.append("Do not confirm the wrong one: have them look at that bar again.")
     return " ".join(parts)
+
+
+def about(
+    text: str,
+    drawn: Mapping[str, object] | None,
+    language: str | None,
+    *,
+    beside: Set[str] = frozenset(),
+) -> tuple[Bar, ...] | None:
+    """The bars that a text names, () when it names none, and None when it speaks
+    of something else than the chart up: it has a word that is of none of it, nor
+    one of ``beside``, nor who is spoken to («tienes razón, Ana»)."""
+    chart = _chart_of(drawn, language)
+    if chart is None:
+        return None
+    written = _TOKEN.findall(answers.in_digits(text, chart.language)[0])
+    words = _words(" ".join(written))
+    names = chart.find(words, written)
+    inside = {at for name in names for at in range(name.start, name.end)}
+    known = _SMALL | _COUNTS | _VOTES | _ON | _AND | _BAR | _GRAPH | _IS_OF | _ARE_OF | beside
+    for at, word in enumerate(words):
+        if at in inside or not word[0].isalpha() or word in known or _one(word) in chart.title:
+            continue
+        near = [*words[max(0, at - 1) : at], *words[at + 1 : at + 2]]
+        if not written[at][0].isupper() or any(other[0].isalnum() for other in near):
+            return None
+    return tuple(chart.bars[at] for at in sorted(frozenset().union(*(n.bars for n in names))))
 
 
 # What the bars of a question are not all named by: «desde el lunes», «los demás».
@@ -1074,6 +1150,8 @@ def _belongs_to(chart: _Chart, words: list[str], at: int, name: _Name) -> str:
         )
         whole = not ends or ends[0] in _BREAKS | _AND
         return "some" if told and whole and _counts_it(chart, words, at, True) else ""
+    if _is_the_one_of(chart, words, at, name):
+        return "some"
     if not _BEFORE_A_COUNT.isdisjoint(before) or words[max(0, at - 2) : at] in (
         ["a", "las"],
         ["mas", "de"],
@@ -1103,6 +1181,29 @@ def _belongs_to(chart: _Chart, words: list[str], at: int, name: _Name) -> str:
         # «Los 7 que leyó el Salón A».
         return "the"
     return ""
+
+
+def _is_the_one_of(chart: _Chart, words: list[str], at: int, name: _Name) -> bool:
+    """Whether a number is told to be of the bar after it, or there to be so many
+    in it: «el 9 es del martes», "the 9 is Tuesday's", «son 9 el martes». Not «el
+    9 es martes», which may be a date, nor «2 son del Salón A», some of them."""
+    before, gap = words[_clause(words, at) : at], words[at + 1 : name.start]
+    if not _counts_it(chart, words, at, True) or _is_some(chart, words, name):
+        return False
+    noun = bool(gap) and (_one(gap[0]) in chart.title or gap[0] in _VOTES)
+    if before and before[-1] in _THERE_ARE and (_YES | {"there"}).issuperset(before[:-1]):
+        return "label" in name.kinds and bool(gap[noun:]) and _ON.issuperset(gap[noun:])
+    if before and before[-1] not in _THE_NUMBER | _OPENS_IT:
+        return False
+    verb, rest = gap[noun : noun + 1], gap[noun + 1 :]
+    if rest and verb[0] in _GOES_WITH and rest[0] in ("a", "al", "to", "with"):
+        rest = rest[1:] or ["del"]
+    if not _ON.issuperset(rest) or (not rest and name.calendar and chart.language != "en"):
+        return False
+    the = bool(before) and before[-1] in _THE_NUMBER
+    if verb and verb[0] in _IS_OF:
+        return not noun and (the or words[at] != "1")
+    return bool(verb) and verb[0] in _ARE_OF and the
 
 
 def _agreed(words: list[str], at: int) -> bool:

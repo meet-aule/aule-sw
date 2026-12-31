@@ -67,6 +67,7 @@ from . import (
     depiction,
     drill,
     farewell,
+    granted,
     groups,
     homework_math,
     homework_sheet,
@@ -388,6 +389,9 @@ class _Turn:
     # The days or months its words ask a chart for (``groups``). A chart with only one
     # of them is refused in the same way, and by the same once.
     groups: tuple[tuple[str, ...], ...] = ()
+    # The bars of the chart up that its words misread (``granted``), which its reply
+    # does not say are so.
+    misread: granted.Misread | None = None
     board_legacy: bool = False
     board_interrupted: bool = False
     board_used: bool = False
@@ -3536,6 +3540,7 @@ class Tutor(Agent):
         opened = self._checker is not None and self._checker.exercise is not None
         if not read or (opened and any(len(one.bars) > 1 for one in read)):
             return ""
+        turn.misread = granted.misread(words, read, drawn, self._language)
         if all(one.right for one in read):
             turn.to_tell = read[-1].said
         # Counts only: never the words, the bars or their numbers.
@@ -5828,6 +5833,7 @@ class Tutor(Agent):
                 drew=self._drew,
                 cleared=turn.cleared,
                 slips=self._slips_at_hand(turn, chat_ctx),
+                misread=turn.misread,
             )
         try:
             while True:

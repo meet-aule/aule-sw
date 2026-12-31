@@ -58,6 +58,10 @@ reply is asked again with the bars' values, and what still gives the wrong one
 is left out. What was supposed before it («imagina que lee 3 más») is about
 other bars (``State.before``).
 
+Nor is one the student misread granted (``State.misread``, ``granted``): told
+that the 9 was Wednesday's, they said «no, el 9 es del martes» and heard «tienes
+razón, me equivoqué». Asked again, the reply looks at that bar with them.
+
 A division the reply tells whole in one sentence, with what each one gets, what
 was shared out and what is left over, has to add up (``sharing``): «31 entre 4
 son 7 en cada bolsa, con 24 repartidas y 3 sobrantes» does not. It is asked
@@ -83,7 +87,7 @@ from fractions import Fraction
 from itertools import pairwise
 from math import inf
 
-from . import bars, claims, depiction, sharing
+from . import bars, claims, depiction, granted, sharing
 from .answers import Said, fractions_said, number_words
 from .asking import asks
 from .closing import SENTENCE, closes, plain
@@ -139,6 +143,9 @@ class State:
     # The results of the student's own that code worked out to be wrong, while
     # that work is at hand (``claims.slips``).
     slips: tuple[claims.Slip, ...] = ()
+    # The bars of the chart up that the student's turn gave a number they do not
+    # have (``granted.misread``), None when it did not or on any doubt.
+    misread: granted.Misread | None = None
 
 
 @dataclass(frozen=True)
@@ -1096,6 +1103,28 @@ def _bars_have_it(sentences: tuple[str, ...], state: State) -> bool:
     )
 
 
+def _nothing_granted(sentences: tuple[str, ...], state: State) -> bool:
+    """Whether no sentence tells the student that the bar they misread is as
+    they said (``granted``): in words («tienes razón»), or read back as theirs."""
+    theirs = state.misread
+    if theirs is None or state.photo or state.drew:
+        return True
+    given = {one.said for one in theirs.readings}
+    return not any(
+        granted.grants(
+            sentence, f"{state.told}{sentence}{state.after}", theirs, state.drawn, state.language
+        )
+        or (
+            not _bars_have_it((sentence,), state)
+            and any(
+                one.said in given and not one.right
+                for one in bars.readings(sentence, state.drawn, state.language, told=state.told)
+            )
+        )
+        for sentence in sentences
+    )
+
+
 def _not_adding_up(sentences: tuple[str, ...], state: State) -> list[sharing.Shared]:
     """The divisions a sentence tells whose numbers do not fit (``sharing``).
     None over a picture of the student's work: it may be theirs, read back."""
@@ -1202,6 +1231,14 @@ CLAIMS = (
         ),
         each=True,
         leaves=lambda sentence: _THEIR_GRAPH.search(plain(sentence)) is not None,
+    ),
+    # What the student misread of a bar: it is not told to be so (``granted``).
+    Claim(
+        name="granted",
+        says=lambda sentence: re.search(r"\w", sentence) is not None,
+        backed=_nothing_granted,
+        note=lambda said, state: granted.note(state.misread) if state.misread else "",
+        each=True,
     ),
     # A number given to a bar: the bar has it (``bars``).
     Claim(
