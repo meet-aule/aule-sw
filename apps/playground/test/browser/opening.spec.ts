@@ -1,9 +1,7 @@
 // What the page shows before its first screen (FIGMA.md D96), and a reload in the middle of a session
 // (D22, D41), on a connection where the server's answers take their time. In each browser of
 // playwright.config.ts; every account and session here is made up, and the platform is stood in for by routes.
-import { expect, test, type Page } from "@playwright/test";
-
-import { firstPageComes } from "./first-page.ts";
+import { expect, test, type Page } from "./playwright.ts";
 
 test.use({ locale: "es-PE" });
 
@@ -79,7 +77,6 @@ test("a tap on a student before the page knows of their open session waits for i
 test.describe("before any script", () => {
   test.use({ javaScriptEnabled: false });
   test("the document as served says to wait, and offers to load it again", async ({ page }) => {
-    await firstPageComes(page);
     await page.goto("./");
     await expect(opening(page)).toContainText("Un momento…");
     await expect(again(page)).toBeVisible({ timeout: 10_000 });

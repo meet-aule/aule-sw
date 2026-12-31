@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "./playwright.ts";
 
 test.use({ locale: "es-PE" });
 

@@ -1,9 +1,8 @@
 // The days a student has class (FIGMA.md D95): the family chooses them, the student signs them, and the
 // card, the exam's result and the farewell say them. The family, its students and the strokes are invented.
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./playwright.ts";
 
 import { capture, picture, waitForMotion } from "./captures.ts";
-import { firstPageComes } from "./first-page.ts";
 import { session } from "./live-session.ts";
 import type { ClassPlan } from "../../web/src/contracts/class-plan.ts";
 
@@ -567,7 +566,6 @@ test("a drawing keeps its place when the phone turns", async ({ page }) => {
 });
 
 test("a class reminder's way out speaks of class reminders", async ({ page }) => {
-  await firstPageComes(page);
   await page.goto(`./unsubscribe?token=${"a".repeat(32)}.1800000000.es.${"b".repeat(64)}&for=classes`);
   await expect(page.getByRole("heading", { name: "Recordatorios de clase" })).toBeVisible();
   await expect(page.getByRole("button")).toHaveCount(1);
