@@ -136,15 +136,17 @@ in order, are:
    the question at hand, whether its right answer has been said, the next one, or that
    none is left. Code follows it: it reads the student's words against the sheet's key,
    takes the checker's word for the one more like it, and goes on when they ask for
-   another question or say it was asked already. A sum or a problem with no number of the
-   question is another one's: the line says so and asks the question again in that reply.
-   When a right answer is what moves it on, the line asks first for a sentence that says so.
-   Words it does not read are never called wrong, and the line never has the key. The tutor
-   cannot put a later question, in words or drawn, in the turn that answers the one at hand
-   (`Review.skips_ahead`), nor end the session in it unless they asked to stop; with that one
-   still open it is told so once in the turn. A reply
-   that goes on about a question just answered is not said (`Review.goes_over`): it is asked
-   again once with `Review.go_on` among its notes, and then a fixed line is said.
+   another question or say it was asked already. A reply that asks about another question
+   by itself takes it there too (`Review.taken_up`). Before any reply is said the board has
+   the question at hand, or no drawing when it has none to send. A sum or a problem with no
+   number of the question is another one's: the line says so and asks the question again in
+   that reply. When a right answer is what moves it on, the line asks first for a sentence
+   that says so. Words it does not read are never called wrong, and the line never has the
+   key. The tutor cannot put a later question, in words or drawn, in the turn that answers
+   the one at hand (`Review.skips_ahead`), nor end the session in it unless they asked to
+   stop; with that one still open it is told so once in the turn. A reply that goes on about
+   a question just answered is not said (`Review.goes_over`): it is asked again once with
+   `Review.go_on` among its notes, and then a fixed line is said.
 9. One final output-language rule, on creation and after every update.
 
 An answer the student gives to an open exercise is checked in code once their
