@@ -128,6 +128,9 @@ class Claim:
     # Whether it only asks a reply again, once: after that its sentences are
     # said as written, never left out.
     once: bool = False
+    # Whether a sentence takes the reply off the screen: neither it nor what
+    # follows it in the reply is the claim's.
+    leaves: Callable[[str], bool] = lambda sentence: False
 
 
 @dataclass(frozen=True)
@@ -794,6 +797,99 @@ def _bars_look_so(sentences: tuple[str, ...], state: State) -> bool:
     return all(look[:4] in words for sentence in sentences for look in _bar_looks(sentence))
 
 
+# A scale, its marks or grid lines to read a chart by. A bar chart on the board
+# has none, and a plot does (``depiction.bars``). Read in three ways: said to be
+# on the left, looked at, and used or told what each line counts.
+_LINES = r"(?:(?:ray(?:it)?|line(?:it)?|marc(?:it)?)as|divisiones)"
+_ONE_LINE = r"(?:ray(?:it)?a|line(?:it)?a|marc(?:it)?a|division|cuadr(?:it|adit)o)"
+_NUMBER = r"(?:\d|(?:una?|" + "|".join(number_words("es", 99) + number_words("en", 99)) + r")\b)"
+_ON_THE_LEFT = re.compile(
+    rf"\b(?:escala|eje|numeros|{_LINES})(?: (?:que|de|a|en|al|del|esta|estan|hay|ves))+"
+    r" (?:la izquierda|costado|lado izquierdo)\b(?! no\b)"
+    r"|\b(?:scale|axis|numbers|marks|lines)(?: (?:that|is|are|you|see|running|going))*"
+    r" (?:on|at|to|along|down|up) (?:the|its) (?:left|side)\b(?! (?:is not|isn)\b)"
+)
+_SCALE = (
+    rf"(?:\b(?:(?:la|esta) (?:escala|cuadricula)|(?:las|estas) {_LINES} (?:del eje|del fondo"
+    r"|horizontales|de la (?:escala|cuadricula))|eje (?:vertical|y)"
+    r"|(?:the|this) (?:scale|grid(?: ?lines?)?|tick marks|horizontal lines|vertical axis"
+    r"|y[- ]axis)|the (?:marks|lines|numbers) (?:on the (?:scale|axis|grid)|behind))\b)"
+)
+_LOOKED_AT = re.compile(_SCALE)
+_USED = re.compile(
+    r"\b(?:usa|usemos|usar|lee|leer|busca|revisa|ayudate|sigue|sube|subir|ve|marca|mide|llega"
+    r"|segun|use|read|follow|go|climb|trace|reach|reaches|find|check)(?: \w+){0,5}? " + _SCALE + "|"
+    rf"\b(?:cuenta|contar|contemos|count)(?: \w+){{0,2}} (?:{_LINES}|lines|marks|ticks)\b"
+    rf"|\b(?:hasta|a|en) que {_ONE_LINE}(?: \w+){{0,4}}? (?:llega|sube|termina|acaba)\b"
+    r"|\b(?:which|what) (?:line|mark)(?: \w+){0,5}? (?:reach|touch|stop|end)\b"
+    rf"|\bcada {_ONE_LINE}(?! (?:del|de la) (?!eje|escala|cuadr|grafico))"
+    r"(?: \w+){0,3}? (?:cuenta|vale|representa|marca|sube|suma|va|es|son)"
+    rf"(?: \w+)? {_NUMBER}"
+    r"|\b(?:each|every)(?: \w+)? (?:line|gridline|mark|tick|square)"
+    r"(?! (?:of|in) the (?!scale|grid|graph|chart|axis))(?: \w+){0,3}?"
+    rf" (?:counts?|is|stands|means|goes|adds|shows|equals)(?: \w+){{0,2}}? {_NUMBER}"
+    rf"|\b(?:(?:la|esta) (?:escala|cuadricula)|(?:las|estas) {_LINES})(?: \w+){{0,3}}?"
+    r" (?:van?|cuentan?|suben?|valen?|empieza)\b"
+    r"|\bthe (?:scale|grid|lines|marks)(?: \w+){0,3}? (?:go(?:es)?|counts?|starts?)\b"
+)
+# Said not to be there, in the same clause; or only supposed.
+_NO_SCALE = re.compile(
+    r"\b(?:no|ni|not|never|nunca|sin|without|instead of|en vez de|en lugar de|\w+n['’]t)\b"
+    r"[^,;:.]*$"
+)
+_SUPPOSED = re.compile(r"\b(?:si|if|cuando|when)\b(?!\u0301)")
+# Any chart, for the student to learn what a scale is; or what else has one.
+_NOT_THE_CHART = re.compile(
+    r"\b(?:en|de|leer|hacer|muchos|algun[oa]s) (?:(?:un|una|los|las|otr[oa]s?|cualquier"
+    r"|much[oa]s|algun[oa]s) )?grafic[oa]s?\b"
+    r"|\b(?:in|on|of|read|reading|some|many|most) (?:(?:a|any|some|many|most|other|another) )?"
+    r"(?:bar )?(?:chart|graph)s?\b"
+    r"|\b(?:suelen?|siempre|a veces|pueden? (?:tener|llevar)|usually|often|always|sometimes"
+    r"|can have)\b"
+    r"|\b(?:(?:la|una) recta|regla|reloj|termometro|mapa|balanza|number line|ruler|clock"
+    r"|thermometer|map)\b"
+    r"|\b(?:conteo|palitos?|palotes?|tall(?:y|ies)|un voto|(?:a|one) vote)\b"
+)
+# A graph of the student's own, to draw or in their notebook.
+_THEIR_GRAPH = re.compile(
+    r"\b(?:cuadernos?|hojas?|papel|notebook|paper|homework|tu (?:tarea|libro|foto)"
+    r"|your (?:book|photo))\b"
+    r"|\b(?:tu|your)(?: \w+)? (?:grafic[oa]|dibujo|escala|cuadricula|ejes?|graph|chart|drawing"
+    r"|scale|grid|axis)\b"
+    r"|\b(?:dibuj(?:a|as|es|alo|ala|emos|aste)|(?<!voy a )dibujar|traz(?:a|as|ar|alo)|haz|hagas"
+    r"|hiciste|constru(?:ye|yas|ir)|pon(?:le|er|gas)? (?:una?|la|los|las|numeros))\b"
+    r"|(?<!let me )(?<!i'll )(?<!i’ll )\b(?:draw|sketch)\b|\byou (?:drew|made)\b"
+    rf"|\bmake (?:a|your)\b|{_IMAGINED}"
+)
+
+
+def _reads_a_scale(sentence: str) -> bool:
+    """Whether the sentence sends the student to a scale, its marks or grid
+    lines on the screen, or says what each counts there: not one said not to
+    be there, nor what a scale is on any chart."""
+    read = plain(sentence)
+    if _NOT_THE_CHART.search(read) is not None:
+        return False
+    looks = _LOOKS.search(read) is not None
+    return any(
+        _NO_SCALE.search(read[: found.end()]) is None
+        and (pattern is not _USED or _SUPPOSED.search(sentence[: found.start()].lower()) is None)
+        for pattern in (_ON_THE_LEFT, *((_LOOKED_AT,) if looks else ()), _USED)
+        for found in pattern.finditer(read)
+    )
+
+
+# The chart's own words name lines or marks («Línea 1», for buses).
+_OWN_LINES = re.compile(r"\b(?:raya|linea|marca|escala|cuadr|line|mark|scale|grid|square)")
+
+
+def _has_a_scale(drawn: Mapping[str, object] | None) -> bool:
+    """Whether what is up may have the scale told of: anything but a bar chart."""
+    if drawn is None or drawn.get("kind") != "bar_chart":
+        return True
+    return _OWN_LINES.search(plain(json.dumps(drawn, ensure_ascii=False))) is not None
+
+
 CLAIMS = (
     # First so a look can be reworded when this turn has already drawn.
     Claim(
@@ -844,6 +940,19 @@ CLAIMS = (
         ),
         each=True,
     ),
+    # A chart read by its scale or grid lines: it has them.
+    Claim(
+        name="scale",
+        says=_reads_a_scale,
+        backed=lambda said, state: not state.screen or _has_a_scale(state.drawn),
+        note=lambda said, state: (
+            "Your reply sends the student to a scale or grid lines, which the chart on their "
+            f"screen does not have. {depiction.bars(state.drawn)} If you mean a graph of their "
+            "own, say so."
+        ),
+        each=True,
+        leaves=lambda sentence: _THEIR_GRAPH.search(plain(sentence)) is not None,
+    ),
     # A goodbye, the day summed up or the session said to be over (``closing``):
     # the session is closing.
     Claim(
@@ -862,7 +971,8 @@ def unbacked(reply: str, state: State) -> list[tuple[Claim, tuple[str, ...]]]:
     sentences = SENTENCE.findall(reply)
     found = []
     for claim in CLAIMS:
-        said = tuple(sentence for sentence in sentences if claim.says(sentence))
+        off = next((at for at, sentence in enumerate(sentences) if claim.leaves(sentence)), None)
+        said = tuple(sentence for sentence in sentences[:off] if claim.says(sentence))
         if claim.each:
             said = tuple(sentence for sentence in said if not claim.backed((sentence,), state))
             if said:
