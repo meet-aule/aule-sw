@@ -523,12 +523,12 @@ test("seven days fit in a row that a finger can use, from 320 px wide", async ({
     await expect(card(page).locator(".week")).toBeVisible();
     expect(await fits(page), `the card at ${width}`).toBe(true);
     await card(page).locator(".week").click();
-    // As in #704, a moving 44 px target measured 43.99998 px on WebKit (#931).
     await waitForMotion(page);
     const boxes = await page.locator(".days-week button").evaluateAll((all) => all.map((one) => one.getBoundingClientRect()).map(({ top, width, height }) => ({ top, width, height })));
-    // Compare row positions in whole pixels, and keep the full 44 px minimum for every target.
+    // Compare row positions in whole pixels, and keep the full 44 px minimum for every target: as in
+    // #704, WebKit measured one at 43.99998 px (#931), and again on a tablet, so in hundredths.
     expect(new Set(boxes.map(({ top }) => Math.round(top))).size, String(width)).toBe(1);
-    for (const box of boxes) expect(Math.min(box.width, box.height), String(width)).toBeGreaterThanOrEqual(44);
+    for (const box of boxes) expect(Math.round(Math.min(box.width, box.height) * 100) / 100, String(width)).toBeGreaterThanOrEqual(44);
     expect(await fits(page), String(width)).toBe(true);
     await page.locator("#days-unsigned").click();
     await expect(page.locator("#sign-pad")).toBeVisible();
@@ -549,6 +549,8 @@ test("a drawing keeps its place when the phone turns", async ({ page }) => {
   });
   expect(await inside()).toBe(true);
   await page.setViewportSize({ width: 844, height: 390 });
+  // The sheet is measured once it has stopped: a box taken on its way is not where the finger draws.
+  await waitForMotion(page);
   expect(await inside()).toBe(true);
   // What is drawn after goes where the finger is.
   const box = (await page.locator("#sign-pad").boundingBox())!;
