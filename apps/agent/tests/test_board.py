@@ -1408,7 +1408,7 @@ JUMP = {"kind": "number_line", "from": 0, "to": 20, "step": 2, "marks": [8]}
         (written("2 + 3 × 4 = ?"), "3 × 4", {}, False),
         (written("? + 3 = 5"), "5 - 3", {}, False),
         (written("Una docena de huevos, y se rompe la mitad."), "12 ÷ 2", {}, False),
-        # Regression: an exercise with no number stayed under any computation, and so did
+        # Regression: #922, an exercise with no number stayed under any computation, and so did
         # one with the same numbers in another operation.
         (written("¿Cuál es mayor?"), "64 - 28", {}, True),
         (written("2 + 3 = ?"), "2 × 3", {}, True),
@@ -1487,8 +1487,9 @@ async def with_the_exercise_before(page, **more):
     [
         (BEFORE, "64 - 28", True),
         (NEXT_EXERCISE, "64 - 28", False),
-        # Regression: these two stayed under the exercise asked next.
+        # Regression: #922, these three stayed under the exercise asked next.
         (written("¿Cuál es mayor?"), "64 - 28", True),
+        (written("2 + 3 = ?"), "2 × 3", True),
         (RECTANGLE, "64 - 28", True),
         # A picture can serve the next question too.
         (RECTANGLE, "8.5 × 3", False),
@@ -1508,7 +1509,7 @@ async def test_a_new_exercise_clears_the_one_before_it(drawn, posed, cleared):
     assert page.cleared == int(cleared), "a drawing of this very turn stays"
 
 
-# Regression: a clear was sent once, and never again. A tap under it, a page that was
+# Regression: #922, a clear was sent once, and never again. A tap under it, a page that was
 # hidden or reconnecting, or an earlier step in front of the student left the exercise
 # before on the board while the tutor asked the next.
 @pytest.mark.parametrize("then", ["same turn", "next turn"])
@@ -1540,7 +1541,7 @@ async def test_the_exercise_before_goes_though_the_student_touched_the_board():
     assert page.up is None
 
 
-# Regression: cut between the pose and the board, the exercise open was the new one and
+# Regression: #922, cut between the pose and the board, the exercise open was the new one and
 # the board kept the one before for the rest of the exercise.
 async def test_the_exercise_before_goes_at_the_next_turn_when_the_student_cut_in():
     page = Page()
@@ -1560,7 +1561,8 @@ async def test_the_exercise_before_goes_at_the_next_turn_when_the_student_cut_in
     assert page.up is None
 
 
-# Regression: an exercise the reply asked without pose_exercise, posed in code, cleared nothing.
+# Regression: #922, an exercise the reply asked without pose_exercise is posed in code, and
+# that cleared nothing.
 @pytest.mark.parametrize(
     "said,left",
     [
@@ -1578,7 +1580,7 @@ async def test_an_exercise_only_asked_aloud_clears_the_one_before_it(said, left)
     assert page.up == left
 
 
-# Regression: a drawing the screen could not take when it was sent was lost for good, and
+# Regression: #922, a drawing the screen could not take when it was sent was lost for good, and
 # the student went on with the one before it.
 @pytest.mark.parametrize("then", ["same turn", "next turn"])
 @pytest.mark.parametrize("why", ["hidden", "away", "reading"])
@@ -1662,7 +1664,7 @@ async def test_a_drawing_sent_again_takes_its_answer_on_the_board(asks_the_scree
     assert tutor._open_answer.revision == page.revision
 
 
-# Regression: bars asked for whole go up as a step, and were lost in the same way.
+# Regression: #922, bars asked for whole go up as a step, and were lost in the same way.
 async def test_bars_the_screen_could_not_take_go_up_when_it_can(asks_the_screen_often):
     screen, busy = Screen(), True
 
@@ -1692,7 +1694,7 @@ async def test_bars_the_screen_could_not_take_go_up_when_it_can(asks_the_screen_
     assert "mark" not in screen.scene
 
 
-# Regression: with the board used in a turn for the exercise before, the drawing of the
+# Regression: #922, with the board used in a turn for the exercise before, the drawing of the
 # one posed next was refused, and the board stayed behind.
 @pytest.mark.parametrize("beside", [False, True])
 async def test_an_exercise_posed_after_the_drawing_of_a_turn_may_have_its_own(beside):

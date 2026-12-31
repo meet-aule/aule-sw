@@ -374,6 +374,13 @@ class _Turn:
     board_legacy: bool = False
     board_interrupted: bool = False
     board_used: bool = False
+    # The exercise posed after this turn's drawing: when it is another one it
+    # may have a drawing too (``Tutor._drawn_already``).
+    posed_over: str = ""
+    # Whether the board is being asked when it can take what it is owed (``_Owed``).
+    board_watched: bool = False
+    # The drawing taken off in it, as another exercise was asked (``backing``).
+    cleared: Mapping[str, object] | None = None
     request_display: bool = False
     written_rectangle: tuple[int, int, str] | None = None
     # Whether the screen was told this turn's answer was found right: once a turn.
@@ -398,6 +405,16 @@ class _Turn:
     tells_their_day: bool = False
     # Whether the tutor was held to the exam's question in it (``_skips_ahead``).
     held_to_it: bool = False
+
+
+@dataclass(frozen=True, eq=False)
+class _Owed:
+    """A change the student's board has yet to take, from ``turn``: as it is
+    sent, and the drawing it leaves up, None when it only takes one off."""
+
+    turn: _Turn
+    change: dict[str, Any]
+    drawn: dict[str, object] | None = None
 
 
 # The student's turn that the reply running now answers, with the tutor it
@@ -439,6 +456,12 @@ RAPPORT_BRIDGE_SECONDS = 2.5
 # Failed steps in a row that end the session: the first is tried once more,
 # after a fixed line, and there is no third try.
 MODEL_FAILURES_TO_END = 2
+
+# How often the screen is asked again whether it can take what the board is
+# owed, and how many times in one turn of the student: a minute in all. The
+# next turn asks once more.
+BOARD_OWED_SECONDS = 2.0
+BOARD_OWED_TRIES = 30
 
 # Why no request to the model can succeed for the rest of the session: its
 # provider refuses the key, the account has no credit left or may not use the
@@ -1514,6 +1537,9 @@ class Tutor(Agent):
         self._drawn_after: str | None = None
         # The drawing up that takes an answer on the board, with its answer.
         self._open_answer: board_answers.Open | None = None
+        # What the screen could not take when it was sent, until it does or a
+        # newer drawing goes up.
+        self._owed: _Owed | None = None
         self._end_near = frozenset(reply(key, language) for key in _END_NEAR)
         # The frame taken when the student pressed the button, until it is used.
         self._shown: rtc.VideoFrame | None = None
@@ -1688,7 +1714,15 @@ class Tutor(Agent):
                         takes = turn.view.answers
                     if raw_arguments.get("kind") == "board_step":
                         return await self._board_step(turn, raw_arguments)
-                    if turn.board_interrupted or turn.board_used or turn is not self._turn:
+                    if turn.board_used and self._checking.locked():
+                        # An exercise is being posed beside it, which may be another one.
+                        async with self._checking:
+                            pass
+                    if (
+                        turn.board_interrupted
+                        or self._drawn_already(turn)
+                        or turn is not self._turn
+                    ):
                         return "Keep the visible drawing and wait for the learner."
                     if (
                         self._engine is None
@@ -1763,11 +1797,12 @@ class Tutor(Agent):
                             if counting:
                                 turn.board_reply = visuals.COUNT_WITHOUT_SCREEN[self._language]
                             return False
-                        if turn.board_used:
+                        if self._drawn_already(turn):
                             return False
                         if turn.view:
                             # Validation and the output gate succeeded. Reserve before sending.
-                            turn.board_used = True
+                            turn.board_used, turn.posed_over = True, ""
+                            owed, self._owed = self._owed, None
                             before = turn.view.revision
                             applied = await self._replace_board(turn, visual)
                             if counting:
@@ -1786,8 +1821,12 @@ class Tutor(Agent):
                                 return (
                                     confirmed and turn is self._turn and not turn.board_interrupted
                                 )
+                            if not applied:
+                                self._owed = owed
+                                self._owes_the_board(turn, {"replace": visual}, raw_arguments)
                             return applied
                         if not turn.board_legacy:
+                            self._owes_the_board(turn, {"replace": visual}, raw_arguments)
                             return False
                         return await show(visual)
 
@@ -1863,8 +1902,9 @@ class Tutor(Agent):
                         before.id if told is None and before is not None else None
                     )
                     self._note_the_pose(checker.exercise)
+                    self._makes_way(expression)
                     answer = await self._checked_after_a_pose(checker, before, told or UNCHECKED)
-                await self._clear_the_exercise_before(expression)
+                await self._catches_up(self._turn_answered())
                 return answer
 
             @function_tool(raw_schema=CHECK_ANSWER)
@@ -1891,7 +1931,7 @@ class Tutor(Agent):
             if contour is not None and expected is not None and show is not None:
                 await show(drill.visual(contour, expected, language))
                 self._showing, self._drawn = "contour", None
-                self._open_answer = None
+                self._open_answer = self._owed = None
             return said
 
         tools.extend((pose_phrase, check_phrase))
@@ -2141,7 +2181,7 @@ class Tutor(Agent):
         except Exception as error:
             logger.warning("exam question not drawn", extra={"error": type(error).__name__})
             return
-        self._board_at, self._open_answer = review.at, None
+        self._board_at, self._open_answer, self._owed = review.at, None, None
         if visual is None:
             self._showing = self._drawn = None
             return
@@ -2298,7 +2338,7 @@ class Tutor(Agent):
                 break
         if applied:
             # Whatever was up is gone, and with it any answer to it.
-            self._open_answer = None
+            self._open_answer = self._owed = None
         if code:
             applied = applied and turn.view is not None and turn.view.revision != revision
             logger.info(
@@ -2306,37 +2346,152 @@ class Tutor(Agent):
             )
         return applied
 
-    async def _clear_the_exercise_before(self, posed: str) -> None:
-        """Takes a written exercise off the board when the one just posed is
-        another, so the student does not read one question and hear the next.
-        A picture stays: the next question may be about it too. So does an
-        exercise with the numbers of the one posed: it is that one."""
-        turn, drawn = self._turn_answered(), self._drawn
+    def _of_another(self, posed: str, *, by_code: bool = False) -> Callable[..., bool]:
+        """Whether a drawing is of another exercise than ``posed``, with what
+        was said lately (``board.gives_way``). ``by_code`` says that the model
+        did not pose it, so it may be a step of what is up. Over an exam code
+        puts each question up (``_puts_up_the_next``): only an exercise with
+        numbers of its own is told apart from it."""
+        exam = self._review is not None and not self._review.done
+        said = " ".join(itertools.chain(*self._work_at_hand()))
+        words = self._turn_answered().words
+        if not by_code and not answers.names_other_numbers(posed, words, self._language):
+            # The student dictated it: its numbers are not said of what is up.
+            said = ""
+
+        def another(drawn: Mapping[str, object] | None) -> bool:
+            if drawn is None:
+                return False
+            if exam and (
+                by_code
+                or drawn["kind"] != "exercise"
+                or not re.search(r"\d", visuals.text_of(dict(drawn)))
+            ):
+                return False
+            return board.gives_way(drawn, posed, self._language, at_hand=said, a_step=by_code)
+
+        return another
+
+    def _drawn_already(self, turn: _Turn) -> bool:
+        """Whether the turn had its one drawing. An exercise posed after it that
+        is another than the one drawn may have its own, or the board would
+        show one and the tutor ask the next."""
+        if not turn.board_used:
+            return False
+        if not turn.posed_over or not self._drew:
+            return True
+        try:
+            return not self._of_another(turn.posed_over)(self._drawn)
+        except Exception as error:
+            logger.warning("drawing not read", extra={"error": type(error).__name__})
+            return True
+
+    def _makes_way(self, posed: str, *, by_code: bool = False) -> None:
+        """When the exercise just asked is another than the one on the board,
+        that drawing is owed to be taken off, so the student does not read one
+        question and hear the next. What went up in this very turn stays: it may
+        be an example for the exercise. Never raises."""
+        turn, owed = self._turn_answered(), self._owed
+        if self._board is None:
+            return
+        if turn.board_used:
+            turn.posed_over = posed
+            return
+        if self._turn.board_used:
+            return
+        try:
+            another = self._of_another(posed, by_code=by_code)
+            if owed is not None and owed.drawn is not None:
+                if owed.turn is turn or not another(owed.drawn):
+                    # On its way for this very exercise, as far as code can tell.
+                    return
+            self._owed = _Owed(turn, {"clear": True}) if another(self._drawn) else None
+        except Exception as error:
+            logger.warning("drawing not read", extra={"error": type(error).__name__})
+
+    def _owes_the_board(
+        self, turn: _Turn, change: dict[str, Any], drawn: dict[str, object]
+    ) -> None:
+        """A drawing the screen did not take, being hidden, reconnecting or on
+        an earlier step, goes up when it can. Not one whose turn is over: the
+        student did not hear what goes with it."""
+        if turn is self._turn and not turn.board_interrupted:
+            self._owed = _Owed(turn, change, dict(drawn))
+            self._watch_the_board(turn)
+
+    async def _catches_up(self, turn: _Turn) -> None:
+        """Brings the board to what it is owed, now or while ``turn`` lasts."""
+        await self._settle_the_board(turn)
+        self._watch_the_board(turn)
+
+    async def _settle_the_board(self, turn: _Turn) -> None:
+        """Sends what the board is owed, if the screen can take it, and again
+        when only the revision moved, as any whole drawing (``_replace_board``).
+        What an earlier turn left waits while the student has an old step in
+        front of them: they may be asking about it."""
+        owed = self._owed
+        for _ in range(board.TRIES):
+            if (
+                owed is None
+                or self._board is None
+                or turn.view is None
+                or (turn.view.reviewing and owed.turn is not turn)
+                or turn is not self._turn
+                or turn.board_interrupted
+            ):
+                return
+            revision = turn.view.revision
+            result = await board.exchange(self._board, {"expect": revision, **owed.change})
+            if self._owed is not owed:
+                # A newer drawing went up meanwhile, with a view of its own.
+                return
+            turn.view = board.View.acknowledged(result, labels=self._diagram_labels)
+            if turn.view is not None and result.get("applied") is True:
+                break
+            if turn.view is None or turn.view.revision == revision:
+                return
+        else:
+            return
+        self._owed = None
+        if owed.drawn is None:
+            turn.cleared = self._drawn
+        self._drawn = drawn = owed.drawn
+        self._showing = None if drawn is None else str(drawn["kind"])
+        # Its answer is read against the revision it went up at, when the screen takes it.
+        takes = drawn is not None and "respond" in owed.change.get("replace", ())
+        self._open_answer = (
+            board_answers.Open(dict(drawn), turn.view.revision) if drawn and takes else None
+        )
+        logger.info("board caught up", extra={"cleared": drawn is None})
+
+    def _watch_the_board(self, turn: _Turn) -> None:
         if (
-            self._board is None
-            or turn.view is None
-            or turn is not self._turn
-            or turn.board_used
-            or turn.board_interrupted
-            or drawn is None
-            or self._showing != "exercise"
+            self._owed is not None
+            and turn is self._turn
+            and not turn.board_interrupted
+            and not turn.board_legacy
+            and not turn.board_watched
         ):
-            return
-        up, new = (set(re.findall(r"\d+", text)) for text in (visuals.text_of(dict(drawn)), posed))
-        if up <= new or new <= up:
-            return
-        opened = self._open_answer
-        result = await board.exchange(self._board, {"expect": turn.view.revision, "clear": True})
-        view = board.View.acknowledged(result, labels=self._diagram_labels)
-        if view is None or turn.board_used:
-            # Nothing told, or a drawing of this turn went up meanwhile, with a view of its own.
-            return
-        turn.view = view
-        if result.get("applied") is True:
-            self._showing = self._drawn = None
-            if self._open_answer is opened:
-                self._open_answer = None
-            logger.info("exercise before cleared from the board")
+            turn.board_watched = True
+            self._in_background(self._wait_for_the_board(turn))
+
+    async def _wait_for_the_board(self, turn: _Turn) -> None:
+        """Asks the screen now and then whether it can take what the board is
+        owed, until it does, a newer drawing goes up or the student speaks."""
+        try:
+            for _ in range(BOARD_OWED_TRIES):
+                await asyncio.sleep(BOARD_OWED_SECONDS)
+                owed = self._owed
+                if owed is None or self._board is None:
+                    return
+                if turn is not self._turn or turn.board_interrupted:
+                    return
+                result = await board.exchange(self._board, {"read": True})
+                if self._owed is owed:
+                    turn.view = board.View.acknowledged(result, labels=self._diagram_labels)
+                    await self._settle_the_board(turn)
+        finally:
+            turn.board_watched = False
 
     async def _board_step(
         self,
@@ -2347,7 +2502,8 @@ class Tutor(Agent):
         labelled: bool = False,
     ) -> str:
         wait = "Keep the visible drawing. Ask one question and wait for the learner."
-        if turn is not self._turn or turn.board_interrupted or turn.board_used or not turn.passed:
+        used = self._drawn_already(turn)
+        if turn is not self._turn or turn.board_interrupted or used or not turn.passed:
             return wait
         if turn.board_help != "explain":
             return "Keep the current drawing. The session engine owns this activity and its hints."
@@ -2380,7 +2536,7 @@ class Tutor(Agent):
         if refused := self._not_asked(turn, scene["kind"], scene):
             return refused
         # Reserve before yielding: LiveKit can run two tool calls concurrently.
-        turn.board_used = True
+        turn.board_used, turn.posed_over = True, ""
         visible = board.View(view.revision, scene, None).note
         if scene["kind"] == "diagram":
             visible += "\n" + "\n".join(
@@ -2411,6 +2567,8 @@ class Tutor(Agent):
             view = turn.view
         if turn is not self._turn or turn.board_interrupted:
             return wait
+        if asked_whole and result.get("applied") is not True:
+            self._owes_the_board(turn, change, scene)
         if not turn.view:
             return "Drawing unconfirmed. Continue by voice without assuming it appeared."
         if (
@@ -2431,7 +2589,7 @@ class Tutor(Agent):
             turn.view = replace(turn.view, confirmed_labels=self._diagram_labels)
         self._drew = True
         self._showing, self._drawn = scene["kind"], scene
-        self._open_answer = None
+        self._open_answer = self._owed = None
         return f"{turn.view.note} {wait}"
 
     def _last_line(self) -> str:
@@ -2516,7 +2674,10 @@ class Tutor(Agent):
                     if turn is not self._turn or turn.board_interrupted or turn.board_used:
                         return False
                     turn.board_used = True
-                    return await self._replace_board(turn, visual)
+                    shown = await self._replace_board(turn, visual)
+                    if not shown:
+                        self._owes_the_board(turn, {"replace": visual}, visual)
+                    return shown
 
                 if await present(givens, self._gates, display) in (SHOWN, ANSWER_BY_VOICE):
                     self._showing, self._drawn = "exercise", givens
@@ -2908,6 +3069,7 @@ class Tutor(Agent):
                 opened = checker.exercise
                 self._a_step = opened.id if opened is not None else None
                 self._note_the_pose(opened)
+            self._makes_way(expression, by_code=True)
             posed = _pose_pair(expression, told or UNCHECKED)
             context = self.chat_ctx.copy()
             context.insert(posed)
@@ -2919,6 +3081,7 @@ class Tutor(Agent):
             return
         # Whether the checker took it: never the computation.
         logger.info("exercise posed in code", extra={"taken": told is not None})
+        await self._catches_up(turn)
 
     def _stated(self, message: llm.ChatMessage) -> str:
         """A message of the student's as the homework verifier reads it, for
@@ -3519,6 +3682,7 @@ class Tutor(Agent):
                 break
             if line.show is not None and self._show is not None:
                 learner = self._turn
+                self._owed = None
                 if self._board:
                     await self._read_board(learner)
                     if turn != self._script_turn or learner.board_interrupted:
@@ -3782,6 +3946,7 @@ class Tutor(Agent):
             checked = await self._check_after_the_gates(turn, words)
         checked += await self._answered_on_the_board(turn)
         await self._puts_up_the_next(turn)
+        await self._catches_up(turn)
         if not checked and not scripted:
             await self._read_practice_help(turn)
         return checked
@@ -4092,6 +4257,7 @@ class Tutor(Agent):
     async def _reply_to_the_board(self, turn: _Turn, message: llm.ChatMessage) -> None:
         # The board is read for the reply, which may draw the next exercise.
         await self._read_board(turn)
+        await self._catches_up(turn)
         self.session.generate_reply(user_input=message)
 
     async def _answered_on_the_board(self, turn: _Turn) -> list[llm.ChatItem]:
@@ -4295,6 +4461,7 @@ class Tutor(Agent):
         self._homework[message.id] = homework_sheet.exercises_of(sheet)
         # The board is read for the reply, which may draw the first exercise.
         await self._read_board(turn)
+        await self._catches_up(turn)
         if photo is not None:
             self._shown = photo
         self.session.generate_reply(user_input=message)
@@ -4826,7 +4993,7 @@ class Tutor(Agent):
             draws = (
                 any(tool.id == "show" for tool in tools)
                 and (model_settings is None or model_settings.tool_choice in (NOT_GIVEN, "auto"))
-                and not turn.board_used
+                and not self._drawn_already(turn)
                 and not turn.board_interrupted
             )
             showing, drawn = self._up(turn)
@@ -4850,6 +5017,7 @@ class Tutor(Agent):
                 before=_last_exchange(chat_ctx),
                 as_drawn=bars.as_drawn(self._said_over_it(chat_ctx), drawn, self._language),
                 drew=self._drew,
+                cleared=turn.cleared,
             )
         try:
             while True:

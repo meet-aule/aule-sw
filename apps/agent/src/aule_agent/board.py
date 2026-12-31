@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 import textwrap
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import cache
@@ -500,6 +500,8 @@ class View:
     counter_icons: bool = False
     method_visuals: bool = False
     maps: bool = False
+    # Whether the student has an earlier step in front of them, not the live drawing.
+    reviewing: bool = False
     # The families of answers on the board the screen takes («number_line.point»),
     # and what the student has answered on the drawing up, as the screen sent it:
     # read against that drawing only (``board_answers.Open.read``).
@@ -518,6 +520,7 @@ class View:
             counter_icons=result.get("counterIcons") is True,
             method_visuals=result.get("methodVisuals") is True,
             maps=result.get("maps") is True,
+            reviewing=result.get("reviewing") is True,
             answers=frozenset(name for name in taken if isinstance(name, str) and len(name) <= 64),
             labels=labels,
         )
@@ -533,6 +536,7 @@ class View:
         counter_icons: bool = False,
         method_visuals: bool = False,
         maps: bool = False,
+        reviewing: bool = False,
         answers: frozenset[str] = frozenset(),
         labels: tuple[tuple[str, str], ...] = (),
     ) -> View | None:
@@ -575,6 +579,7 @@ class View:
             counter_icons,
             method_visuals,
             maps,
+            reviewing,
             answers,
             answer,
         )
@@ -837,6 +842,122 @@ def writes_its_fraction(visual: dict) -> bool:
     hides it (``labelled: false``) when the fraction is what the student has to find."""
     return visual["kind"] == "fraction_bars" and all(
         fraction.get("labelled") is not False for fraction in visual["fractions"]
+    )
+
+
+# Drawings that are an exercise in writing, or its answers to choose, order or fill in:
+# with another one asked aloud, the student reads one question and hears the next.
+WRITTEN = frozenset(
+    "exercise numeric_input expression matrix graded_group categorizer matcher orderer sorter "
+    "column_operation long_division".split()
+)
+# What the tutor goes on working over: one number of theirs in the next exercise is enough.
+_GROUND = frozenset({"number_line", "coordinate_plane", "clock"})
+# The numbers a drawing says without words. Any other says where a thing is drawn.
+_AMOUNTS = frozenset(
+    "numerator denominator rows columns marks value values count dividend divisor width height "
+    "hour minute from to side regular".split()
+)
+_NOT_READ = frozenset({"kind", "mark", "part", "respond", "icon", "fill", "style"})
+# What a question about a figure brings of its own: twice, half, a percentage, a turn.
+_OF_ANY_FIGURE = frozenset("2 60 90 100 180 360".split())
+_RUN = re.compile(r"\d+")
+_FRACTION = re.compile(r"(\d+)\s*/\s*(\d+)")
+_OPERATION = re.compile(r"\d\s*[-−+×x*·÷:]\s*\d|\d\s+/\s+\d")
+_SIGNS = str.maketrans({"×": "*", "x": "*", "·": "*", "÷": "/", ":": "/", "−": "-", " ": None})
+# An amount told without its number: "una docena" is the 12 of the exercise posed.
+_AMOUNT_TOLD = re.compile(
+    r"\b(?:docenas?|decenas?|centenas?|mitad|doble|triple|tercio|tercera|cuarta|par(?:es)?|"
+    r"dozens?|tens|hundreds|half|halves|double|twice|triple|thirds?|quarters?|pairs?)\b"
+)
+
+
+def _said_by(drawing: object, key: str = "") -> Iterator[str]:
+    """What a drawing says: its texts, and the numbers of what it draws."""
+    if isinstance(drawing, str):
+        yield drawing
+    elif isinstance(drawing, int | float) and not isinstance(drawing, bool):
+        if key in _AMOUNTS:
+            yield str(drawing)
+    elif isinstance(drawing, list | tuple):
+        for item in drawing:
+            yield from _said_by(item, key)
+    elif isinstance(drawing, Mapping):
+        for name, item in drawing.items():
+            if name not in _NOT_READ:
+                yield from _said_by(item, name)
+
+
+def _fractions(drawing: Mapping[str, Any], texts: Iterable[str]) -> set[Fraction]:
+    pairs = [pair for text in texts for pair in _FRACTION.findall(text)]
+    pairs += [(f["numerator"], f["denominator"]) for f in drawing.get("fractions", ())]
+    if drawing.get("kind") in ("bars", "circles"):
+        pairs += drawing["rows"]
+    return {Fraction(int(top), int(bottom)) for top, bottom in pairs if int(bottom)}
+
+
+def _written_operations(drawing: Mapping[str, Any]) -> list[str]:
+    """The computations a written exercise asks, each as it stands."""
+    lines = [str(drawing.get("title", "")), *map(str, drawing.get("lines", ()))]
+    if drawing.get("kind") == "column_operation":
+        lines.append(f" {drawing['operator']} ".join(drawing["operands"]))
+    elif drawing.get("kind") == "long_division":
+        lines.append(f"{drawing['dividend']} ÷ {drawing['divisor']}")
+    return [line for line in lines if _OPERATION.search(line)]
+
+
+def gives_way(
+    drawing: Mapping[str, Any],
+    posed: str,
+    language: str,
+    *,
+    at_hand: str = "",
+    a_step: bool = False,
+) -> bool:
+    """Whether the drawing up is of another exercise than the one just posed, so
+    that left there the student would take it for this one's.
+
+    An exercise in writing is, unless one has all the numbers of the other: it may
+    tell in words what is posed, or be posed in part. With the same numbers, it is
+    when both are computations and not the same. A figure can serve the next
+    question too: it stays while that question has only its numbers and those said
+    of it (``at_hand``), or one of the fractions it draws. ``a_step`` says that what
+    was asked may be a step of what is up: one number known is then enough to stay.
+
+    Digits are compared as they stand, never what they mean. False when either has
+    no number to go by."""
+    texts = [answers.in_digits(text, language)[0] for text in _said_by(drawing)]
+    up = set(_RUN.findall(" ".join(texts)))
+    now = answers.in_digits(posed, language)[0]
+    new = set(_RUN.findall(now))
+    if not new:
+        return False
+    known = up | set(_RUN.findall(answers.in_digits(at_hand, language)[0]))
+    if a_step and new & known:
+        return False
+    if drawing.get("kind") in WRITTEN:
+        if not up:
+            return not _AMOUNT_TOLD.search(plain(" ".join(texts)))
+        if not (up <= new or new <= up):
+            return True
+        result = answers.value(posed)
+        asked = _written_operations(drawing)
+        return (
+            result is not None
+            and bool(asked)
+            and all(
+                answers.value(line) not in (None, result)
+                and posed.translate(_SIGNS) not in line.translate(_SIGNS)
+                for line in asked
+            )
+        )
+    if not up or new - _OF_ANY_FIGURE <= known:
+        return False
+    if drawing.get("kind") in _GROUND and new & up:
+        return False
+    return not (
+        _fractions(drawing, texts)
+        & {Fraction(int(top), int(bottom)) for top, bottom in _FRACTION.findall(now) if int(bottom)}
     )
 
 
