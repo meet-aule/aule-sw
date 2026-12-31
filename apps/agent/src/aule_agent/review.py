@@ -798,8 +798,11 @@ class Review:
         """What the model is told of ``drawn``, the drawing up, at a step that
         code gave: as the platform tells those of the sheet. The model did not
         draw the step's own: to a student who read the wrong bar it said that
-        there was no board. One that went up since is told in its place."""
+        there was no board. One that went up since is told in its place. Not to
+        a greeting, which only asks the same again."""
         if drawn is None or self.closed or self.done or self.step == "question":
+            return ""
+        if self.news == "greeting":
             return ""
         own = ", put up with it" if self.its_own(drawn) else ""
         return f" The board has this drawing{own}: {json.dumps(drawn, ensure_ascii=False)}."

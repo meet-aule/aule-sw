@@ -466,6 +466,10 @@ def test_so_it_does_with_the_mistake_and_with_what_is_right():
         other = review.beside(CLOCK)
         assert json.dumps(CLOCK) in other and told not in other and "with it" not in other
         assert review.beside(None) == ""
+        # Only greeted, the tutor asks the same again: nothing of it is new.
+        greeted = review.heard("hola", "Mira el dibujo.", "es")
+        assert greeted.news == "greeting" and greeted.beside(drawing) == ""
+        assert greeted.again().beside(drawing)
     # The platform's notes have those of the sheet.
     assert follow(Review((CRATES, CAKE)), "a ver")[0].beside(CRATES.show) == ""
 
