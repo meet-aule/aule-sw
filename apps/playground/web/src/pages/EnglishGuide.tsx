@@ -73,7 +73,7 @@ export function EnglishGuide() {
         <h2 id="continue-title"><span className={styles.guideNumber}>5</span>Where to check your payments</h2>
         <p>
           {comment("web-payments")}
-          In the menu, open “Billing” to see your options.
+          Under “Account”, open “Billing” to see your options.
           {" "}{comment("free-access")}
           You won’t be charged during free access. Monthly renewal requires your authorisation.
           {" "}{comment("/access")}
