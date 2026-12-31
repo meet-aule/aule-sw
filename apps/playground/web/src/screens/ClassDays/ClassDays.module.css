@@ -14,7 +14,7 @@ h3 + .student-sessions + :is(.week, .week-choose) { margin-top: 40px; }
 :is(.week-days, .plan-topics) i { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; }
 :is(.week-days, .plan-topics) [data-mark="done"] i { background: #2f7d57; color: var(--surface); }
 :is(.week-days, .plan-topics) [data-mark="plan"] i { border: 2px solid var(--pen); background: var(--surface); }
-:is(.week-days, .plan-topics) [data-mark="rest"] i::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--binding); }
+:is(.week-days, .plan-topics) [data-mark="rest"] i::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--binding, var(--line)); }
 :is(.week-days, .plan-topics) svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .week-next { display: flex; align-items: center; gap: 14px; min-height: 26px; }
 .week-choose { display: inline-flex; align-items: center; align-self: flex-start; gap: 8px; min-height: 44px; color: var(--pen); }
