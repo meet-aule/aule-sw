@@ -2831,6 +2831,10 @@ class Tutor(Agent):
                 exercise=exercise.expression if exercise is not None and not exercise.aside else "",
                 fresh=sent is not None and sent.turn is turn,
             )
+        if sent is not None and self._review is not None and self._review.its_own(sent.up):
+            # Written for the step of the exam at hand: a smaller sum the tutor
+            # asks, or the next question it offers, leaves it up.
+            shows = "yes"
         if sent is not None and sent.revision != held and shows != "no":
             return ("sent" if await self._sends_again(sent) else "unavailable"), "last"
         if not settled or self._given_up:

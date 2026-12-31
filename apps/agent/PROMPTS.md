@@ -161,7 +161,8 @@ in order, are:
    The next question is asked by code too, once they agree to it or ask which it is.
    The line then says only that what comes next is said for the tutor, and has the hints
    given, the one more like it with its answer, or the mistake, and the drawing that is up
-   (`Review.beside`), as the platform's notes have those of the sheet. A reply with a right answer
+   (`Review.beside`), as the platform's notes have those of the sheet. A tap on «Actualizar
+   pizarra» leaves the drawing of the step. A reply with a right answer
    they have not said gives way to the hint (`Review.gives_away`), or is asked again once,
    and then a fixed line is said.
 9. In the reply asked for by «Actualizar pizarra», one note (`board_refresh.NOTE`): put what

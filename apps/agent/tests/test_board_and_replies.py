@@ -11,7 +11,7 @@ from test_backing import Model, conversation, step, words
 from test_board import Page, Screen, returned
 from test_board_refresh import TIMES, Room, quick, tap  # noqa: F401
 from test_checks import CHART, ORANGE, asked, calls_in, spoken, the_tutor_said
-from test_review import CAKE, reads, replying, reviewing
+from test_review import CAKE, MISSING, reads, replying, reviewing
 from test_told_right import notes_of
 from test_tutor import ALLOW, ScriptedChecker, ScriptedGates, Session, hear, tool
 from test_written import (  # noqa: F401
@@ -591,6 +591,35 @@ async def test_nor_is_it_told_of_one_that_the_step_has_to_take_off(looks_only_wh
     assert await draws(tutor, HELP) == SHOWN
     await spoken(tutor, Session(), "a ver")
     assert page.up == HELP and page.cleared == 1
+
+
+# Regression: #950. A tap on «Actualizar pizarra» put a card of what the tutor asked last
+# over the drawing of the exam's step.
+@pytest.mark.parametrize(
+    ("answers", "said", "asks", "own"),
+    [
+        (["24"], "a ver", "Vamos por partes. ¿Cuánto es 2 por 3?", ALIKE.show),
+        (["24", "15"], "a ver", "¿Cuánto es 2 por 3?", TEACH.show),
+        # The number of the next question is not one of the drawing's.
+        (["24", "15", "15"], "No.", "Bueno. ¿Vamos con la pregunta 8?", TEACH.show_truth),
+    ],
+)
+async def test_the_button_leaves_the_drawing_of_the_exams_step(answers, said, asks, own):
+    page, room = Page(), Room()
+    tutor, _, _ = reviewing(CRATES, MISSING, board_exchange=page.exchange)
+    for answer in answers:
+        await hears(tutor, answer)
+    await spoken(tutor, Session(), said)
+    await tutor.update_chat_ctx(conversation(("user", said), ("assistant", asks)))
+    drawn = list(page.drawn)
+    assert page.up == own
+
+    assert await tap(tutor, room, page.revision) == "current"
+    assert page.up == own and page.drawn == drawn
+    # A page that lost it gets that one back.
+    page.load_again()
+    assert await tap(tutor, room) == "sent"
+    assert page.up == own and page.drawn == [*drawn, own] and room.asked == 0
 
 
 # Regression: #936 met #944. What the board is set for became a question and its step, and
