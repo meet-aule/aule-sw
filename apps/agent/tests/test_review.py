@@ -129,6 +129,8 @@ SOLVED_NEXT = JUST_SOLVED + NEXT.replace("Go to", "Then, in this same reply, go 
         (MISSING, "es", "Le falta dieciocho."),
         (MISSING, "es", "Le faltan 18, porque 27 más 18 es 45."),
         (MISSING, "es", "Le faltan 18 para llegar a 45."),
+        (MISSING, "es", "Ella necesita 18."),
+        (NEEDED, "en", "She needs 18, because 27 plus 18 is 45."),
         (NEEDED, "en", "18 more to get to 45."),
         (NEEDED, "en", "I think how much 27 needs to get to 45, which is 18."),
         (NEEDED, "en", "I count from 27 up to 45, which is 18."),

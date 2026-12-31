@@ -524,7 +524,7 @@ _WITH_AN_ANSWER = _ARTICLES | frozenset(
     "quedaria falta faltan mas le les "
     "me te lo respuesta resultado correcta correcto total en de creo que pienso digo dije "
     "yo pues ah eh oh mmm bueno ya entonces si seguro ahora aule profe ver "
-    "cuesta cuestan vale costs gets need needs more "
+    "cuesta cuestan vale costs gets need needs more necesita necesitan ella she he they "
     "is are it its s was be would answer result i think got get that so um uh yes ok okay then "
     "of sure in you told said already".split()
 )
