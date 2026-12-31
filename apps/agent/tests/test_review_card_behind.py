@@ -1,5 +1,5 @@
 """A drawing the exam put up goes off the board once its step is behind and the reply
-goes on to something else, whatever its numbers (``Tutor._is_left_behind``): a question
+goes on to something else, whatever its numbers (``Tutor._leaves_the_exams_drawing``): a question
 already solved, and what is right of the tutor's mistake. Every case is invented."""
 
 from dataclasses import replace
