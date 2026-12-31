@@ -107,6 +107,43 @@ test("the page's fonts are its own: Source Serif 4 from fonts/, nothing from els
   assert.doesNotMatch(css, /"Inter"|--sans/);
 });
 
+test("every radius says its corner's shape with it: continuous and 1.6 times as long, or round (D99)", async () => {
+  // Source check kept: a browser draws the shape without the longer radius, or the reverse, with no error, and
+  // only the newest draw either. The page an email opens has its own styles and none of the theme (Unsubscribe).
+  const sheets = (await readdir(src, { recursive: true })).filter((name) => name.endsWith(".css") && !name.endsWith("Unsubscribe.module.css"));
+  const scaled = /calc\((?:[\d.]+px|\(var\(--[\w-]+\) \+ [\d.]+px\)) \* var\(--corner\)\)|var\(--[\w-]*radius[\w-]*\)/g;
+  const zero = (value: string) => /^[\s0]*$/.test(value);
+  let read = 0;
+  for (const sheet of sheets) {
+    const text = (await readFile(new URL(sheet, src), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const [, value] of text.matchAll(/--[\w-]*radius[\w-]*:\s*([^;}]+)/g)) assert.ok(zero(value.replace(scaled, "")), `${sheet}: a token of ${value}`);
+    for (const [, body] of text.matchAll(/\{([^{}]*)\}/g)) {
+      const said = (property: string) => [...body.matchAll(new RegExp(`(?:^|[;\\s])${property}:\\s*([^;]+)`, "g"))].map(([, value]) => value.trim());
+      for (const radius of said("border-(?:[a-z-]+-)?radius")) {
+        read += 1;
+        if (zero(radius)) continue;
+        const where = `${sheet}: border-radius: ${radius}`;
+        const [shape] = said("corner-shape");
+        if (radius === "inherit") assert.equal(shape, "inherit", where);
+        // A circle, a capsule or a thin bar keeps its shape, and its radius as it is.
+        else if (shape === "round") assert.doesNotMatch(radius, /var\(--(?:corner|[\w-]*radius)/, where);
+        else {
+          assert.equal(shape, "var(--corner-shape)", `${where} goes with corner-shape: var(--corner-shape), or round`);
+          assert.ok(zero(radius.replace(scaled, "")), `${where} is a token, or calc(…px * var(--corner))`);
+        }
+      }
+    }
+  }
+  assert.ok(read > 100, `${read} radii read`);
+  // Without corner-shape nothing changes: the radius is itself and the corner round.
+  assert.match(css, /--corner: 1;\s*--corner-shape: round;/);
+  const [supported] = blocks(css, "@supports (corner-shape: superellipse(1.78))");
+  const [, reach, bend] = supported.match(/--corner: ([\d.]+);\s*--corner-shape: superellipse\(([\d.]+)\);/) ?? [];
+  // Its middle is where the round corner's is: the curve is longer, and the corner no sharper.
+  const middle = (length: number, k: number) => length * (1 - 0.5 ** (1 / 2 ** k));
+  assert.ok(Math.abs(middle(Number(reach), Number(bend)) - middle(1, 1)) < 0.001);
+});
+
 test("motion stops for those who ask for less: the screens change without moving", () => {
   const reduced = blocks(css, "@media (prefers-reduced-motion: reduce)").join("\n");
   assert.match(reduced, /\.screen\.arrive/);
@@ -975,9 +1012,9 @@ test("every way in is a row of one size, and Google's is ours with Google's own 
   const rule = (selector: string) => rules(css).find(([found]) => found.split("\n").at(-1)?.trim() === selector)?.[1] ?? "";
   // One rule gives every row its box: Google's row carries the same class as GitHub's, Apple's and Facebook's.
   assert.match(rule(".provider"), /width: 100%;\s*min-height: 54px;/);
-  assert.match(rule(".provider"), /border-radius: 12px;/);
-  assert.match(rule(".entry-card .field input"), /height: 54px;[^}]*border-radius: 12px;/);
-  assert.match(rule(".entry-card .primary"), /min-height: 54px;\s*border-radius: 12px;/);
+  assert.match(rule(".provider"), /border-radius: calc\(12px \* var\(--corner\)\);/);
+  assert.match(rule(".entry-card .field input"), /height: 54px;[^}]*border-radius: calc\(12px \* var\(--corner\)\);/);
+  assert.match(rule(".entry-card .primary"), /min-height: 54px;\s*border-radius: calc\(12px \* var\(--corner\)\);/);
   assert.equal(entry.match(/class="provider(?: google-row)?"/g)?.length, 1, "the others wait for the server");
   // Google's row: the mark in Google's four colours and the words, hidden from a screen reader, which is left
   // with the one button Google's script draws in the slot.
@@ -1068,9 +1105,9 @@ test("the student's screens before and after the session are the session's flat 
     assert.match(body(card), /background: var\(--surface\);/, String(card));
     assert.doesNotMatch(body(card), /box-shadow|border-top/, String(card));
   }
-  assert.match(css, /--radius-card: 16px;/);
+  assert.match(css, /--radius-card: calc\(16px \* var\(--corner\)\);/);
   // The choices are the family's Opción/Grande, and the main action its Botón/Principal.
-  assert.match(body(/purposePage[\w-]* \.choice$/), /border: 1\.5px solid var\(--ink\);\s*border-radius: var\(--radius\);\s*background: transparent;\s*color: var\(--ink\);/);
+  assert.match(body(/purposePage[\w-]* \.choice$/), /border: 1\.5px solid var\(--ink\);\s*border-radius: var\(--radius\);\s*corner-shape: var\(--corner-shape\);\s*background: transparent;\s*color: var\(--ink\);/);
   for (const id of ["lobby-next", "join", "resume", "ended-resume", "ended-home"]) {
     assert.match(html, new RegExp(`<button type="button" class="primary" id="${id}"`), id);
   }
@@ -1276,12 +1313,12 @@ test("the card's (i) and its panel are drawn flat, in the card's own colours and
   // A round button of 26 px with no edge of its own, in the title's ink, and an icon of 19 px; the cursor says it explains.
   const button = look(".avatar-card > .card-info");
   assert.match(button, /width: 26px;\s*height: 26px;/);
-  assert.match(button, /border: 0;\s*border-radius: 50%;\s*background: transparent;\s*color: var\(--ink\);\s*cursor: help;/);
+  assert.match(button, /border: 0;\s*border-radius: 50%;\s*corner-shape: round;\s*background: transparent;\s*color: var\(--ink\);\s*cursor: help;/);
   assert.match(look(".card-info svg"), /width: 19px;\s*height: 19px;\s*fill: none;\s*stroke: currentColor;/);
   // Its panel is over the page, not in it: the card's surface and line, 14 px type, and no shadow.
   const panel = look(".card-info-panel"), words = look(".card-info-words");
   assert.match(panel, /position: fixed;/);
-  assert.match(words, /border: 1px solid var\(--line\);\s*border-radius: 12px;\s*background: var\(--surface\);\s*color: var\(--ink\);/);
+  assert.match(words, /border: 1px solid var\(--line\);\s*border-radius: calc\(12px \* var\(--corner\)\);\s*corner-shape: var\(--corner-shape\);\s*background: var\(--surface\);\s*color: var\(--ink\);/);
   assert.match(words, /font: 400 var\(--text-small\)\/1\.45 var\(--serif\);\s*text-align: left;/);
   assert.doesNotMatch(panel + words + button, /shadow/);
   assert.match(look(".card-info-words strong"), /font-weight: 650;/);
@@ -1308,7 +1345,7 @@ test("on two columns the conversation's three states are a badge whose words are
   // nothing hides the element, and no type is set to nothing.
   const badge = look(sheet, CONVERSATION);
   assert.match(badge, /overflow: hidden;\s*width: 36px;\s*height: 36px;/);
-  assert.match(badge, /border-radius: 50%;\s*white-space: nowrap;/);
+  assert.match(badge, /border-radius: 50%;\s*corner-shape: round;\s*white-space: nowrap;/);
   assert.doesNotMatch(badge, /display: none|visibility|font-size|clip|opacity/);
   assert.match(look(sheet, `${CONVERSATION}::before`), /width: 19px;\s*height: 19px;/);
   assert.match(look(sheet, `${CONVERSATION}::after`), /display: none;/);

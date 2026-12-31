@@ -12,6 +12,7 @@ import { createRequire } from "node:module";
 import { expect, test, type Page } from "@playwright/test";
 
 import { capture } from "./captures.ts";
+import { radius } from "./corners.ts";
 
 const { words } = createRequire(import.meta.url)("../../web/src/first-steps.ts") as typeof import("../../web/src/first-steps.ts");
 const { layoutOf } = createRequire(import.meta.url)("../../web/src/choices.ts") as typeof import("../../web/src/choices.ts");
@@ -838,6 +839,7 @@ test("the conversation's answers are tiles in two equal columns, each its place'
     expect([near(tiles[0].y, tiles[1].y), near(tiles[2].y, tiles[3].y), near(tiles[0].x, tiles[2].x), near(tiles[1].x, tiles[3].x)], `${name}: two by two`).toEqual([true, true, true, true]);
     // Under 320 px, a laptop's side column, a tile is a point tighter.
     const narrow = column.width < 320;
+    const corner = await radius(page, 14);
     for (const [place, tile] of tiles.entries()) {
       const what = `${name}: answer ${place + 1}`;
       // Every answer the same size, a finger's height and more, with its words whole inside it.
@@ -846,7 +848,7 @@ test("the conversation's answers are tiles in two equal columns, each its place'
       expect(tile.width, what).toBeGreaterThanOrEqual(44);
       expect([tile.lines, tile.spills], what).toEqual([1, false]);
       // Its place's fill, no border, the edge under it and the light line inside its top.
-      expect([tile.fill, tile.line, tile.radius, tile.moved], what).toEqual([PLACES[place].fill, 0, "14px", "none"]);
+      expect([tile.fill, tile.line, tile.radius, tile.moved], what).toEqual([PLACES[place].fill, 0, corner, "none"]);
       expect(tile.shadow, what).toContain(`${PLACES[place].edge} 0px 4px 0px 0px`);
       expect(tile.shadow, what).toMatch(/rgba\(255, 255, 255, 0\.45\) 0px 1px 0px 0px inset/);
       // Its words in the page's ink, 17 px or 16, never under 14; and its place's shape before them, in the same ink.
