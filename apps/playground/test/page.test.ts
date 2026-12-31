@@ -179,12 +179,12 @@ test("the page's own modules import each other without a cycle, and only i18n.js
   for (const name of Object.keys(graph)) walk(name, []);
 });
 
-test("storage is limited to sign-in, language, a public activity and a signed-out registration in this tab", () => {
+test("storage is limited to sign-in, language, a public activity, a signed-out registration in this tab and the signature a student drew", () => {
   // The only draft allowed in storage is a registration before sign-in (FIGMA.md D34).
   // Storage can be reached from any script and
   // any branch, so where it is reached, and how many writes there are, is bounded here.
   for (const [name, text] of Object.entries(scripts)) {
-    if (!["signin-page.ts", "language.ts", "practice-intent.ts", "child-draft.ts"].includes(name)) assert.doesNotMatch(text, /localStorage|sessionStorage/, name);
+    if (!["signin-page.ts", "language.ts", "practice-intent.ts", "child-draft.ts", "signature.ts"].includes(name)) assert.doesNotMatch(text, /localStorage|sessionStorage/, name);
   }
   // A public activity, for this tab only (practice-intent.test.ts runs what it keeps).
   const practice = scripts["practice-intent.ts"];
@@ -196,6 +196,12 @@ test("storage is limited to sign-in, language, a public activity and a signed-ou
   assert.doesNotMatch(draft, /localStorage|document\.cookie|fetch\(|sendBeacon/);
   for (const use of [/\.getItem\(/g, /\.setItem\(/g, /\.removeItem\(/g]) assert.equal(draft.match(use)?.length, 1, String(use));
   for (const use of [".getItem(KEY)", ".setItem(KEY, ", ".removeItem(KEY)"]) assert.ok(draft.includes(use), use);
+  // A student's signature (D95): this browser's alone, one key read, written and erased in one place each, and
+  // sent nowhere (signature.test.ts runs what it keeps and when it goes).
+  const signature = scripts["signature.ts"];
+  assert.doesNotMatch(signature, /sessionStorage|document\.cookie|fetch\(|sendBeacon|call\(/);
+  for (const use of [/\.getItem\(/g, /\.setItem\(/g, /\.removeItem\(/g]) assert.equal(signature.match(use)?.length, 1, String(use));
+  for (const use of [".getItem(KEY)", ".setItem(KEY, ", ".removeItem(KEY)"]) assert.ok(signature.includes(use), use);
   // The language a person chose is the one other thing kept, under a key of its own, and never removed
   // or sent. Nothing about who they are goes with it.
   const picker = scripts["language.ts"];
@@ -1050,8 +1056,9 @@ test("the student's screens before and after the session are the session's flat 
   assert.match(page, /--device-ink: var\(--ink\);\s*--device-paper: var\(--surface\);[\s\S]*background: var\(--bg\);/);
   // The canvas behind them is the same paper: a white one was a band around the page in Safari.
   assert.match(css, /html\[data-surface="ink"\],\s*html\[data-surface="ink"\] body \{\s*background: var\(--bg\);/);
-  // No page is ruled: the family's fibres are the only pattern left on a paper.
-  assert.deepEqual([...css.matchAll(/repeating-linear-gradient\([^;]*;/g)].map(([found]) => found).filter((found) => !found.includes("--fibre")), []);
+  // No page is ruled: the family's fibres are the only pattern left on a paper. The sheet a student signs is (D95).
+  assert.equal([...css.matchAll(/repeating-linear-gradient\([^;]*;/g)].filter(([found]) => !found.includes("--fibre")).length, 1);
+  assert.match(body(/promiseSheet[\w-]*$/), /repeating-linear-gradient\(/);
   // One card, the session's: no band over it and no relief under it.
   for (const card of [/purposeSheet[\w-]*$/, /^\.screen\[data-screen="a05"\] \.ink-frame$/, /^\.screen \.farewell$/]) {
     assert.match(body(card), /border: 1px solid var\(--line\);\s*border-radius: var\(--radius-card\);/, String(card));
