@@ -254,7 +254,7 @@ async def test_the_card_of_a_solved_question_stays_while_they_are_on_it(
 # Someone who did not get it is taken through it in smaller steps, with numbers that the
 # card does not have: it goes once those are done.
 @pytest.mark.parametrize(
-    ("language", "question", "turns", "practice"),
+    ("language", "question", "turns", "practice", "up"),
     [
         (
             "es",
@@ -265,6 +265,22 @@ async def test_the_card_of_a_solved_question_stays_while_they_are_on_it(
                 ("Cinco.", "Eso es. ¿Quieres practicar algo más?"),
             ],
             ("Sí, por favor.", "¿Cuánto es 14 × 3?"),
+            written("14 × 3 = ?"),
+        ),
+        # Right after a step, with numbers that may come of the card's: 7 is 21 less 14.
+        (
+            "es",
+            MARBLES,
+            [("No entiendo.", "Vamos por partes. ¿Cuánto es 10 más 20?")],
+            ("Treinta.", "¡Muy bien! Hay 4 cajas con 7 lápices. ¿Cuántos lápices hay?"),
+            None,
+        ),
+        (
+            "es",
+            MARBLES,
+            [("No entiendo.", "Vamos por partes. ¿Cuánto es 10 más 20?")],
+            ("Treinta.", "¡Muy bien! Ahora otra: ¿cuánto es 4 × 7?"),
+            written("4 × 7 = ?"),
         ),
         (
             "en",
@@ -275,17 +291,25 @@ async def test_the_card_of_a_solved_question_stays_while_they_are_on_it(
                 ("Five.", "That's it. Do you want to practice something else?"),
             ],
             ("Yes, please.", "What is 14 × 3?"),
+            written("14 × 3 = ?"),
+        ),
+        (
+            "en",
+            EN_MARBLES,
+            [("I don't understand.", "Let's go by parts. What is 10 plus 20?")],
+            ("Thirty.", "Very good! There are 4 boxes with 7 pencils. How many pencils are there?"),
+            None,
         ),
     ],
 )
-async def test_smaller_steps_of_it_leave_it_up(language, question, turns, practice):
+async def test_smaller_steps_of_it_leave_it_up(language, question, turns, practice, up):
     tutor, page = await solved(language, question, over=True)
     for said, reply in turns:
         assert await goes_on(tutor, said, reply) == reply
         assert page.up == question.show
 
     assert await goes_on(tutor, *practice) == practice[1]
-    assert page.up == written("14 × 3 = ?")
+    assert page.up == up == tutor._drawn
 
 
 # Taken off, it is still theirs to see, and it stays while they look at it.

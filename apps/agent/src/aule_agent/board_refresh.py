@@ -428,21 +428,26 @@ def heads(
     Nothing is left to find there, so what ``asks_another`` keeps in doubt goes: a
     number in common is there by chance, and so is one of its things in a problem with
     its own numbers. ``on_it``: the student did not get it, and is taken through it in
-    smaller steps, which may have any number that comes of its own."""
-    text = _exercise(said, language)[0]
+    smaller steps, which may have any number that comes of its own. A problem of other
+    things, or one announced as another, is no step."""
+    text, begins = _exercise(said, language)
     if not text:
         text = _LABEL.sub(" ", answers.in_digits(plain(said), language)[0])
         if not _THE_BOARD.search(text):
             return ""
-    up = amounts.up(drawing, language)
-    told = up.told(text, language, as_written=not on_it)
-    others = told.new - _worked_out(up.digits) if on_it else told.new
     # «Un lápiz» and «2 lápices» are the same thing.
     own, shown = (
         {thing.replace("z", "c") for thing in _things(each) - _NO_STORY}
         for each in (text, visuals.text_of(dict(drawing)))
     )
     its = own & shown
+    counted = not _NOT_THINGS.issuperset(_COUNTED.findall(text))
+    of_others = counted and len(_numbers(text, language)) > 1
+    if not its and (begins == "another" or of_others):
+        on_it = False
+    up = amounts.up(drawing, language)
+    told = up.told(text, language, as_written=not on_it)
+    others = told.new - _worked_out(up.digits) if on_it else told.new
     if not others:
         return "on it" if its or told.known or told.new else ""
     few = bool(told.known) or len(others) == 1
