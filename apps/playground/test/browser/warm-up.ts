@@ -11,7 +11,7 @@
 // is not told which projects were asked for. One that is missing still fails its own tests.
 import { existsSync } from "node:fs";
 
-import { chromium, firefox, webkit, type FullConfig } from "@playwright/test";
+import { chromium, firefox, newContext, webkit, type FullConfig } from "./playwright.ts";
 
 export default async function warmUp(config: FullConfig): Promise<void> {
   const entry = config.projects[0]?.use.baseURL;
@@ -20,7 +20,7 @@ export default async function warmUp(config: FullConfig): Promise<void> {
     if (!existsSync(kind.executablePath())) continue;
     const browser = await kind.launch();
     try {
-      const page = await browser.newPage();
+      const page = await (await newContext(browser)).newPage();
       await page.goto(entry, { waitUntil: "load", timeout: 120_000 });
     } finally {
       await browser.close();

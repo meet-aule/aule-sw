@@ -6,7 +6,7 @@
 // the eval's stand-in (evals/board/stand-in-room.ts), moved by hand, and the account, the
 // session and the drawings are invented. Once, in Chromium: the layout in every browser is
 // session-layout.spec.ts.
-import { expect, test, type Page } from "@playwright/test";
+import { expect, newContext, test, type Page } from "./playwright.ts";
 import { capture } from "./captures.ts";
 import { session } from "./live-session.ts";
 
@@ -745,7 +745,7 @@ test("on a phone: Aule's card, the board, the conversation with the box to type 
 
 test("on a phone's empty board the tools open whole, and under a finger each target is 44 px or more", async ({ browser }, info) => {
   // A phone as a phone is: a finger for a pointer, which the page's style sheet asks about.
-  const context = await browser.newContext({ baseURL: info.project.use.baseURL, viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
+  const context = await newContext(browser, { baseURL: info.project.use.baseURL, viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();
   await session(page, { width: 360, height: 740 });
   expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
@@ -792,7 +792,7 @@ test("on a phone's empty board the tools open whole, and under a finger each tar
 // the camera: the board grew some 80 px, the tab went from under the finger, and a second tap fell
 // on «Subir una foto». The board stays as it is there, and its two rows of tiles share its height.
 test("on a short phone and on a phone on its side the tools open whole on the board as it is, and the tab stays under the finger", async ({ browser }, info) => {
-  const context = await browser.newContext({ baseURL: info.project.use.baseURL, viewport: { width: 360, height: 584 }, hasTouch: true, isMobile: true });
+  const context = await newContext(browser, { baseURL: info.project.use.baseURL, viewport: { width: 360, height: 584 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();
   await session(page, { width: 360, height: 584 });
   await shows(page, CIRCLE);
@@ -830,7 +830,7 @@ test("on a short phone and on a phone on its side the tools open whole on the bo
 // conversation was a strip of 40 px that cut its last line in half. At its least it is its box to
 // type in alone, and its list comes back at its newest words; with room to spare it stays as it is.
 test("on a phone the conversation at its least is its box to type in alone, and its list comes back at its newest words", async ({ browser }, info) => {
-  const context = await browser.newContext({ baseURL: info.project.use.baseURL, viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
+  const context = await newContext(browser, { baseURL: info.project.use.baseURL, viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();
   await session(page, { width: 375, height: 812 });
   for (const line of ["Uno.", "Dos.", "Tres.", "Cuatro.", "Cinco.", "Y esta es la última línea."]) await page.evaluate((text) => window.standIn.says(text), line);

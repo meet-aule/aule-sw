@@ -1,6 +1,6 @@
 // The days a student has class (FIGMA.md D95): the family chooses them, the student signs them, and the
 // card, the exam's result and the farewell say them. The family, its students and the strokes are invented.
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./playwright.ts";
 
 import { capture, picture, waitForMotion } from "./captures.ts";
 import { session } from "./live-session.ts";

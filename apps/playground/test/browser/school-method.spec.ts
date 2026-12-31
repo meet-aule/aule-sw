@@ -5,7 +5,7 @@
 // to write in: the school's name is not asked. In Spanish and in English. The
 // platform is stood in for by routes, as a signed-in family sees it, with invented
 // methods.
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./playwright.ts";
 
 const METHODS = [
   {

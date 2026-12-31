@@ -199,6 +199,30 @@ _NEGATIVE = re.compile(r"(?:-|\bmenos|\bminus)\s*$")
 # and "al menos 5" is -5.
 _BELOW_ZERO = re.compile(r"(?:(?<![^\s=])-|(?<!\bal )(?<!\bo )\b(?:menos|minus)\s+)$")
 _CALLED_NEGATIVE = re.compile(r"\bnegativ(?:o|a|e)\b")
+# A number that is not quite the one said: «casi 32», «32 y algo», «32 or so»,
+# «32 y 4 más», «32 negativo» (``not_exactly``). The judge keeps the 32 of most.
+_WRITTEN = r"[1-9][0-9]{0,2}(?:\s[0-9]{3})+(?![0-9])|[0-9]+(?:[.,/][0-9]+)*"
+_NEAR_IT = re.compile(
+    r"(?:\b(?:casi|almost|nearly)(?:\s+(?:son|es|da|dan|it.?s|is))?"
+    r"|(?<![0-9]\s)\b(?:(?:mas|menos)\s+de|(?:more|less|fewer)\s+than|menos|minus|negative)"
+    r"|\b(?:cerca|alrededor)\s+de|\b(?:unos|unas|aproximadamente|under|about|around|roughly|"
+    rf"approximately|close\s+to))\s+(?P<number>{_WRITTEN})"
+)
+_AND_SOME = re.compile(
+    rf"(?<![0-9])(?<![0-9][.,/])(?P<number>{_WRITTEN})(?:"
+    r"(?:\s+[^\W\d_]+)?\s+(?:y\s+(?:algo|pico|piquito|tant[oa]s?|un\s+(?:poc|poq|pel)\w*)"
+    r"|and\s+(?:some|something|a\s+(?:bit|little))|or\s+so|mas\s+o\s+menos"
+    r"|(?:y|con|and|with)\s+(?:(?:me|nos)\s+)?(?:sobran?|resto|remainder)\s+(?:de\s+)?"
+    r"(?:[1-9]|un[oa]?\b|one\b)"
+    r"|and\s+(?:[1-9][0-9]*|one)\s+left(?:\s+over)?"
+    # Only where the turn ends: «32 y 4 más son 36» goes on.
+    r"|(?:y|and)\s+[1-9][0-9]*(?:\s+[^\W\d_]+)?\s+(?:mas|more)\W*$"
+    r"|(?:o|or)\s+[0-9]+(?:\s+[^\W\d_]+)?\W*$)"
+    r"|\s+(?:something|remainder\s+[1-9]|negativ[oae])|\s?-?ish)\b"
+)
+_PERCENT = re.compile(r"\s*%|\s+(?:por\s+ciento|per\s?cent)\b")
+_OF_PERCENTS = re.compile(r"%|\bpor\s+ciento\b|\bporcentaje|\bper\s?cent")
+
 # What a number is of, when it is no answer (``_of_something_else``): the hour or
 # a place on the page ("son las 7", "vamos a la 5"), a floor or a grade, an age.
 _THE_BEFORE = re.compile(r"\blas?\s+$")
@@ -332,8 +356,38 @@ def to_check(
     if reading.kind == "left":
         told = f"{asked or ''} {last}"
         if (said := _worked_out(words, expression, language, asked, told)) is not None:
-            return replace(reading, said=said, kind="answer")
+            reading = replace(reading, said=said, kind="answer")
+    if reading.kind == "answer":
+        number, plain = value(expression), _plain(in_digits(words, language)[0])
+        percent = not _OF_PERCENTS.search(_plain(f"{asked or ''} {expression}")) and any(
+            _said_value(found)[0] == number and _PERCENT.match(plain, found.end())
+            for found in _ANSWER.finditer(plain)
+        )
+        if percent or number in _not_quite(plain):
+            # The judge would take «32 y algo» for 32.
+            return replace(reading, said=None, kind="left")
     return reading
+
+
+def _not_quite(plain: str) -> set[Fraction]:
+    """The numbers that ``plain`` says with a word that makes them another one."""
+    numbers: set[Fraction] = set()
+    for pattern in (_NEAR_IT, _AND_SOME):
+        for found in pattern.finditer(plain):
+            written = re.sub(r"\s", "", found["number"])
+            thousands = _THOUSANDS.fullmatch(written)
+            numbers.add(value(written))
+            numbers.add(Fraction(int(thousands[1] + thousands[2])) if thousands else None)
+    return numbers - {None}
+
+
+def not_exactly(words: str, language: str) -> set[Fraction]:
+    """The numbers in ``words`` that are not what they say: 32 in «32 y algo» and
+    «casi 32», and in «32 y medio» and «32 over 2», which are another number."""
+    plain = _plain(in_digits(words, language)[0])
+    longer = [found for found in _LONGER.finditer(plain) if not found["grouped"]]
+    longer = [found["whole"] or found["halved"] or found["top"] for found in longer]
+    return _not_quite(plain) | {Fraction(int(whole)) for whole in longer}
 
 
 def _offered(words: str, expression: str, language: str, asked: str | None) -> Reading:

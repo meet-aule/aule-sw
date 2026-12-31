@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./playwright.ts";
 import { createRequire } from "node:module";
 import { toTheStart } from "./lobby.ts";
 
