@@ -14,6 +14,12 @@ from aule_agent.backing import Again, State, resolve
 from aule_agent.homework_sheet import turn_of
 from aule_agent.tutor import SHOWN, SHOWN_WORK, WORK_AT_HAND_MESSAGES, Tutor
 
+
+@pytest.fixture(autouse=True)
+def no_waiting_for_a_missing_reply(monkeypatch):
+    monkeypatch.setattr("aule_agent.tutor.NO_REPLY_SECONDS", 0)
+
+
 DAYS = {
     "es": ("Lunes", "Martes", "Miércoles", "Jueves", "Viernes"),
     "en": ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday"),
