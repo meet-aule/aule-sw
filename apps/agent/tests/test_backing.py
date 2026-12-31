@@ -541,6 +541,7 @@ SEEN = (
     "never by a pattern or shade."
 )
 SHIRTS = [{"label": "Blancas", "value": 6}, {"label": "Rayadas", "value": 4}]
+POLOS = {**SERIES, "series": ["Con raya", "Sin raya"]}
 
 
 async def test_after_a_chart_is_drawn_the_model_reads_how_its_bars_are_told_apart():
@@ -573,6 +574,20 @@ async def test_after_a_chart_is_drawn_the_model_reads_how_its_bars_are_told_apar
         "How tall is the white bar in April?",
         "Now look at the shaded ones.",
         "The bars with stripes are the boys'.",
+        # Regression: #900, one stripe, or the bars told by having none.
+        "Las barras con raya son de los niños.",
+        "¿Cuánto suman las sin raya?",
+        "Mira la que tiene raya.",
+        "Compara la barra con una raya y la azul.",
+        "¿Y las barras con puntos?",
+        "Ahora suma los que no tienen raya.",
+        "¿Cuál es la barra que no está sombreada?",
+        "Las lisas son de las niñas.",
+        "How tall is the bar with a stripe?",
+        "Now look at the one with a stripe.",
+        "Add up the plain ones.",
+        "What do the ones without stripes say?",
+        "The ones that don't have stripes are the girls'.",
     ],
 )
 def test_bars_named_by_a_look_they_do_not_have_are_asked_again_by_series_and_colour(said):
@@ -593,12 +608,23 @@ def test_bars_named_by_a_look_they_do_not_have_are_asked_again_by_series_and_col
         ("How tall is the blue bar in May?", SERIES),
         ("No hay barras blancas: son naranjas y azules.", SERIES),
         ("The bars are not striped.", SERIES),
+        ("Las barras no tienen raya: son naranjas y azules.", SERIES),
+        ("No hay barras sin raya ni con raya.", SERIES),
+        ("The bars don't have stripes.", SERIES),
+        # A stripe that is no bar's look.
+        ("Dibuja una raya donde termina la barra.", SERIES),
+        ("¿Hasta dónde llega la barra desde la raya del eje?", SERIES),
+        ("La barra de abril llega a la raya del eje.", SERIES),
+        ("¿Qué grupo tiene más puntos en mayo?", SERIES),
+        ("This is a plain bar chart.", SERIES),
         ("¿Cómo son las barras sombreadas de tu cuaderno?", SERIES),
         # The chart's own words: shirts by their look.
         (
             "¿Cuánto mide la barra de las blancas? ¿Y la de rayas?",
             {"kind": "bar_chart", "bars": SHIRTS},
         ),
+        ("¿Cuántos polos con raya hay? ¿Y cuánto mide la barra sin raya?", POLOS),
+        ("La que no tiene raya es más alta. ¿Cuánto mide la que tiene raya?", POLOS),
         # A bar of fractions does have shaded parts.
         (
             "La barra sombreada muestra un medio.",
