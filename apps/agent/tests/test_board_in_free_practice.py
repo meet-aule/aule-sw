@@ -40,6 +40,13 @@ CHANGE = written("S/ 10,00 − S/ 3,40 = ?")
 # Solved, with nothing left to find on them.
 SIX_FOURS = written("6 × 4 = 24")
 CHANGED = written("S/ 10,00 − S/ 3,40 = S/ 6,60")
+ONE_THIRD = {"kind": "fraction_bars", "fractions": [{"numerator": 1, "denominator": 3}]}
+ONE_FOURTH = {"kind": "fraction_bars", "fractions": [{"numerator": 1, "denominator": 4}]}
+TERMS = {
+    "kind": "table",
+    "headers": ["Término", "1", "2", "3", "4"],
+    "cells": [["Valor", "3", "6", "9", "12"]],
+}
 LINE = {"kind": "number_line", "from": 0, "to": 20, "step": 2, "marks": [8]}
 CLOCK = {"kind": "clock", "title": "¿Qué hora es?", "hour": 3}
 TEAMS = {
@@ -65,6 +72,8 @@ EN_PRICES = (
     "A notebook costs $3.40 and you pay with $10.00. How much change do you get? "
     "What do you count first, the dollars or the cents?"
 )
+TENTH_TERM = "Mira esta sucesión: 5, 9, 13, 17. ¿Cuál es el término 10?"
+EN_TENTH_TERM = "Look at this sequence: 5, 9, 13, 17. What is the 10th term?"
 LAST = "Una última: 4 × 9, ¿cuánto da?"
 EN_LAST = "One last one: 4 × 9, what is it?"
 
@@ -168,6 +177,81 @@ async def test_a_number_in_common_by_chance_does_not_hold_the_card(language, dra
     tutor = await practising(page, drawn, language=language)
     assert await goes_on(tutor, "Ok.", asked) == asked
     assert page.up == up and tutor._drawn == up
+
+
+# Regression: #958. A bar of one third stayed for 27 turns: the 1 is in every fraction there
+# is, and what was said for the exercises it outlived was taken for its own.
+@pytest.mark.parametrize(
+    ("language", "asked", "up"),
+    [
+        ("es", "¿Cuánto es 2/5 + 1/5?", written("2/5 + 1/5 = ?")),
+        ("en", "What is 1/2 + 1/6?", written("1/2 + 1/6 = ?")),
+        ("es", "¿Cuánto es 1/4 + 1/8?", written("1/4 + 1/8 = ?")),
+        ("es", TENTH_TERM, None),
+        ("en", EN_TENTH_TERM, None),
+    ],
+)
+async def test_a_bar_goes_at_the_first_exercise_that_is_not_its_own(language, asked, up):
+    page = Page()
+    tutor = await practising(page, ONE_THIRD, language=language)
+    assert await goes_on(tutor, "Ok.", asked) == asked
+    assert page.up == up and tutor._drawn == up
+
+
+async def was_said(tutor, *lines):
+    """Joins to the conversation what was said over the drawing up, the tutor first."""
+    context = tutor.chat_ctx.copy()
+    for at, line in enumerate(lines):
+        context.add_message(role="user" if at % 2 else "assistant", content=line)
+    await tutor.update_chat_ctx(context)
+
+
+# Regression: #958. The same bar, once it had outlived an exercise that was not its own.
+@pytest.mark.parametrize(
+    ("language", "over", "asked", "up"),
+    [
+        (
+            "es",
+            ("¿Cuánto es 2/5 + 1/5?", "3/5", "¡Eso es! ¿Cuánto es 1/2 + 1/6?", "Sale 4/6."),
+            "¿Cuánto es 1/2 + 1/3?",
+            written("1/2 + 1/3 = ?"),
+        ),
+        (
+            "en",
+            ("What is 1/2 + 1/6?", "It is 4/6.", "Great! What is 1/5 + 3/5?", "4/5"),
+            "What is 2/5 + 1/5?",
+            written("2/5 + 1/5 = ?"),
+        ),
+        # Said of its own exercise, it still counts.
+        ("es", ("¿Cuánto es 1/4 + 1/4?", "Sale 1/2."), "¿Y cuánto es 1/2 + 1/8?", ONE_FOURTH),
+        (
+            "es",
+            (
+                "¿Cuánto es 2/5 + 1/5?",
+                "3/5",
+                "Volvamos a 1/4. ¿Cuánto es 1/4 + 1/4?",
+                "Sale 1/2.",
+            ),
+            "¿Y cuánto es 1/2 + 1/8?",
+            ONE_FOURTH,
+        ),
+    ],
+)
+async def test_what_was_said_for_another_exercise_is_not_of_the_drawing(language, over, asked, up):
+    page = Page()
+    tutor = await practising(page, ONE_FOURTH, language=language)
+    await was_said(tutor, *over)
+    assert await goes_on(tutor, "Ok.", asked) == asked
+    assert page.up == up
+
+
+# «64 más 20» is a step of theirs: only the tutor asks another exercise.
+async def test_a_step_the_student_says_does_not_begin_another_exercise():
+    page = Page()
+    tutor = await practising(page, TIMES)
+    await was_said(tutor, "¿Cómo lo partirías?", "¿64 más 20?", "Sigue.", "Mmm.")
+    assert await goes_on(tutor, "Ok.", "¿Cuánto es 64 más 20?")
+    assert page.up == TIMES
 
 
 @pytest.mark.parametrize(
@@ -343,6 +427,20 @@ STAYS = [
     ("es", written("6 × 4 = 24", "24 + 6 = ?"), "¿Cuánto es 4 más 6?"),
     ("es", written("6 × 4 = 20"), "¿Cuánto es 6 por 2?"),
     ("es", written("¿Cuántos quedan si comes 5?", "6 × 4 = 24"), "¿Cuánto es 4 más 6?"),
+    # A problem in words that tells what is solved, or starts from its result.
+    ("es", SIX_FOURS, "Ana tiene 6 cajas con 4 lápices. ¿Cuántos lápices tiene?"),
+    ("es", SIX_FOURS, "Tienes 24 lápices para 3 amigos. ¿Cuántos le tocan a cada uno?"),
+    ("en", SIX_FOURS, "You share 24 pencils among 3 friends. How many does each one get?"),
+    # A fraction of the drawing, or the sequence drawn.
+    ("es", ONE_THIRD, "¿Cuánto es 1/3 + 1/6?"),
+    ("es", ONE_THIRD, "¿Y cuánto es 1/3 en sextos?"),
+    ("en", ONE_THIRD, "And how much is 1/3 in sixths?"),
+    ("es", ONE_THIRD, "¿Qué parte de la barra está pintada?"),
+    ("es", TERMS, "La sucesión es 3, 6, 9, 12. ¿Cuál es el término 10?"),
+    ("en", TERMS, "The sequence is 3, 6, 9, 12. What is the 10th term?"),
+    ("es", TERMS, "Sigue: 6, 9, 12, 15. ¿Qué número viene después?"),
+    ("es", PATTERN, "Escucha: 3, 7, 11, 15. ¿Qué número sigue?"),
+    ("es", LINE, "Escucha: 2, 4, 6, 8. ¿Qué número sigue?"),
 ]
 GOES = [
     ("es", SOLVED, NINE_BY_FOUR),
@@ -409,6 +507,15 @@ GOES = [
         written("6 × 4 = 24 lápices"),
         "Otro problema: 5 cajas con 7 lápices. ¿Cuánto es 5 por 7?",
     ),
+    ("es", SIX_FOURS, "Ana tiene 6 cajas con 10 lápices. ¿Cuántos lápices tiene?"),
+    ("en", SIX_FOURS, "Ana has 6 boxes with 10 pencils. How many pencils does she have?"),
+    # Regression: #958. A table stayed under two sequences for a number in common, or for the
+    # words that any sequence has.
+    ("es", TERMS, TENTH_TERM),
+    ("en", TERMS, EN_TENTH_TERM),
+    ("es", TERMS, "2, 5, 8, 11, ¿qué número sigue?"),
+    ("es", TERMS, "Observa: 1/2, 1/4, 1/8. ¿Cuál es el siguiente término?"),
+    ("es", PATTERN, "Escucha: 5, 7, 9, 11. ¿Qué número sigue?"),
 ]
 
 
