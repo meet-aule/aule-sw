@@ -360,6 +360,96 @@ def test_anything_else_stays_with_the_model(words, expression):
         assert reading.said is None and reading.kind == "left", words
 
 
+APPLES = "34 + 12"
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "Tengo 8 años",
+        "tengo 8 años y medio",
+        "I'm 8",
+        "I am 8 years old",
+        "Espera 5 minutos",
+        "wait 5 minutes",
+        "Vivo en el piso 3",
+        "I live on floor 3",
+        "estoy en 5to grado",
+        "Me faltan 3 tareas",
+        "tengo 3 hermanos",
+        "I have 3 brothers",
+        "Son las 7",
+        "son las 7 y media",
+        "7 p. m.",
+        "it's 7 o'clock",
+        "it's at 7",
+        "voy en el ejercicio 5",
+        "I am on question 5",
+    ],
+)
+def test_a_number_of_something_else_stays_with_the_model(words):
+    for language in ("es", "en"):
+        for asked in (None, "¿Cuántas manzanas hay?", "How many apples are there?"):
+            assert to_check(words, APPLES, language, asked) == Reading(None, "left", False), asked
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "46",
+        "Son 46, profe",
+        "46 profe",
+        "46 en total",
+        "46 está bien",
+        "tengo 46",
+        "me faltan 46",
+        "es el 46",
+        "2 enteros y 1/4",
+        "1½",
+        "I have 46",
+        "46 I think",
+        "46 is my answer",
+        "the point is at 3/4",
+    ],
+)
+def test_a_number_with_no_unit_is_an_answer_whatever_was_asked(words):
+    for language in ("es", "en"):
+        for asked in (None, "", "¿Cuántas manzanas hay?"):
+            assert to_check(words, APPLES, language, asked).said == words, asked
+
+
+@pytest.mark.parametrize(
+    ("words", "asked", "goes"),
+    [
+        # What was asked for is an answer, whatever it is.
+        ("8 años", "¿Cuántos años tiene Ana?", True),
+        ("5 minutos", "¿Cuántos minutos tarda?", True),
+        ("en el piso 8", "¿En qué piso vive Ana?", True),
+        ("son las 7", "¿A qué hora termina?", True),
+        ("it's 7 o'clock", "What time does it end?", True),
+        ("46 manzanas", "¿Cuántas manzanas hay?", True),
+        ("tengo 46 manzanas", "Tienes 34 manzanas y te dan 12. ¿Cuántas tienes?", True),
+        ("46 apples", "How many apples are there?", True),
+        # The child's own age, when the tutor asks for another's.
+        ("Tengo 8 años", "¿Cuántos años tiene Ana?", False),
+        # Any other unit, once what was asked is at hand.
+        ("5 figuritas", "¿Cuántas manzanas hay?", False),
+        ("mi mamá me dio 5 soles", "¿Cuántas manzanas hay?", False),
+        ("5 stickers", "How many apples are there?", False),
+        # The exercise said again tells what the number is of.
+        ("34 + 12 = 46 manzanas", "Inténtalo otra vez.", True),
+        # Not at hand: only a unit that is seldom an answer stays.
+        ("46 manzanas", None, True),
+        ("son 46 centímetros", None, True),
+        ("5 minutos", None, False),
+    ],
+)
+def test_a_number_with_a_unit_is_an_answer_when_that_unit_was_asked_for(words, asked, goes):
+    for language in ("es", "en"):
+        reading = to_check(words, APPLES, language, asked)
+        assert (reading.said is not None) is goes, language
+
+
 # The recognizer writes "46" or "cuarenta y seis" for the same answer. The second
 # goes as the number alone, in digits: what is judged is the number read here.
 @pytest.mark.parametrize(
