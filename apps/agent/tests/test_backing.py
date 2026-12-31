@@ -538,8 +538,10 @@ SERIES = {
 }
 SEEN = (
     "The student sees Niñas in orange, Niños in blue: name a bar by its group and colour, "
-    "never by a pattern or shade."
+    "never by a pattern or shade. Each bar's number is written at its end; there is no scale or "
+    "grid."
 )
+PLOT = {"kind": "plot", "chart": "bar", "categories": ["Lun", "Mar"], "values": [2, 3]}
 SHIRTS = [{"label": "Blancas", "value": 6}, {"label": "Rayadas", "value": 4}]
 POLOS = {**SERIES, "series": ["Con raya", "Sin raya"]}
 
@@ -556,11 +558,15 @@ async def test_after_a_chart_is_drawn_the_model_reads_how_its_bars_are_told_apar
         f"{SHOWN} The student sees each bar in one solid colour with its name by it: call it by "
         "its name, never by a pattern or shade."
     )
-    assert await told({"kind": "bar_chart", "bars": SHIRTS}) == by_name
-    plot = {"kind": "plot", "chart": "bar", "categories": ["Lun", "Mar"], "values": [2, 3]}
-    assert await told(plot) == by_name
+    at_its_end = "Each bar's number is written at its end; there is no scale or grid."
+    assert await told({"kind": "bar_chart", "bars": SHIRTS}) == f"{by_name} {at_its_end}"
+    # A plot is read on its scale, with the lines the screen gives it.
+    on_a_scale = "No bar has its number on it: the scale on the left has a line every"
+    assert await told(PLOT) == f"{by_name} {on_a_scale} 1."
+    assert await told({**PLOT, "values": [12, 48]}) == f"{by_name} {on_a_scale} 5."
+    assert await told({**PLOT, "maxY": 5, "scaleY": 2.5}) == f"{by_name} {on_a_scale} 2.5."
     # A line has no bars, and neither has a clock.
-    assert await told({**plot, "chart": "line"}) == SHOWN
+    assert await told({**PLOT, "chart": "line"}) == SHOWN
     assert await told(CLOCK) == SHOWN
 
 
@@ -638,6 +644,186 @@ def test_a_look_the_drawing_has_or_nobody_claims_is_said_as_written(said, drawn)
     )
 
     assert resolve(said, state, asked_again=False) is said
+
+
+# Regression: over a bar chart, which writes each number at its bar's end, the tutor
+# sent the student to a scale on the left where each line counted one.
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Mira la escala: ¿hasta dónde llega la azul?",
+        "¿Qué número marca la barra naranja en la escala?",
+        "¿Ves los números del lado izquierdo?",
+        "Si miras la escala de la izquierda, ¿qué número toca?",
+        "Sí, cada raya cuenta de uno en uno.",
+        "Cada línea es un libro.",
+        "Las líneas van de dos en dos.",
+        "Sube por la cuadrícula hasta donde termina la barra.",
+        "Cuenta las rayas hasta donde llega la barra.",
+        "¿Hasta qué línea llega la barra azul de mayo?",
+        "Look at the scale on the left, where each line counts one.",
+        "Each line counts one.",
+        "Every grid line stands for two.",
+        "Go up the grid until you reach the top of the bar.",
+        "Use the scale to read the blue bar.",
+        "Which line does the blue bar reach?",
+        "The scale goes up by twos.",
+    ],
+)
+def test_a_scale_the_chart_does_not_have_is_asked_again_with_where_its_numbers_are(said):
+    state = State(showing="bar_chart", drawn=SERIES, screen=True, tools=frozenset({"show"}))
+
+    again = resolve(said, state, asked_again=False)
+
+    assert again == Again(
+        "scale",
+        "Your reply sends the student to a scale or grid lines, which the chart on their screen "
+        f"does not have. {SEEN} If you mean a graph of their own, say so.",
+        None,
+    )
+    # Said again all the same, it is left out; and a plot does have a scale.
+    kept = "¿Cuánto mide la barra azul?"
+    assert resolve(f"{said} {kept}", state, asked_again=True) == kept
+    assert resolve(said, replace(state, showing="plot", drawn=PLOT), asked_again=False) is said
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "El número está escrito al final de cada barra. ¿Cuánto dice la naranja?",
+        "¿Hasta dónde llega la barra desde la raya del eje?",
+        "Look at the bars on the left.",
+        # Said not to be there.
+        "Este gráfico no tiene escala: mira el número de cada barra.",
+        "Mira el número de la barra, no la escala.",
+        "You don't need the scale: the number is on the bar.",
+        # What a scale is, on any chart.
+        "La escala es la fila de números que dice cuánto vale cada línea.",
+        "Muchos gráficos tienen una escala a la izquierda.",
+        "En otros gráficos, cada línea vale cinco.",
+        "Si cada raya vale dos, ¿cuánto valen tres rayas?",
+        "On a graph, each line can count two.",
+        "The scale tells you how much each line is worth.",
+        # A graph of the student's own, and what follows it in the reply.
+        "Dibújalo en tu cuaderno. Cada raya vale uno.",
+        "Haz un gráfico con una escala a la izquierda. ¿Cada línea cuenta uno?",
+        "En tu gráfico, cada raya vale dos.",
+        "Draw it in your notebook. Each line counts one.",
+        "Look at the graph you drew: each line counts one.",
+        # Lines and marks of something else.
+        "En una regla, cada raya es un milímetro.",
+        "Cada línea del problema es una pista.",
+        "En el conteo, cada rayita vale uno.",
+    ],
+)
+def test_a_scale_that_is_not_told_of_the_chart_is_said_as_written(said):
+    state = State(showing="bar_chart", drawn=SERIES, screen=True, tools=frozenset({"show"}))
+
+    assert resolve(said, state, asked_again=False) is said
+
+
+def test_lines_that_are_the_charts_own_words_are_said_as_written():
+    buses = {**SERIES, "bars": [{"label": "Línea 1", "values": [4, 6]}]}
+    state = State(showing="bar_chart", drawn=buses, screen=True, tools=frozenset({"show"}))
+    said = "¿Hasta qué línea llega la barra más alta?"
+
+    assert resolve(said, state, asked_again=False) is said
+
+
+# Regression: in a test session the student read a bar of 4 as 7, twice, and the
+# tutor said that yes, it reached 7, and went on from there.
+READ = {
+    "kind": "bar_chart",
+    "title": "Libros leídos",
+    "series": ["Salón A", "Salón B"],
+    "bars": [{"label": "Libros", "values": [4, 2]}],
+}
+TRUE_VALUES = (
+    "Your reply gives a bar a number it does not have. The bars on the screen: "
+    "Libros: Salón A (orange) 4, Salón B (blue) 2. If the student read another number, do not "
+    "confirm it: have them look at that bar again."
+)
+MISREAD = "Sí, la barra naranja del Salón A llega a 7. ¿Y la azul?"
+READING = State(
+    showing="bar_chart", drawn=READ, screen=True, tools=frozenset({"show"}), language="es"
+)
+
+
+def test_a_bar_given_a_value_it_does_not_have_is_asked_again_with_the_bars_true_ones():
+    assert resolve(MISREAD, READING, asked_again=False) == Again("bar_values", TRUE_VALUES, None)
+    # Written again, it is not said, and the rest of the reply is.
+    assert resolve(MISREAD, READING, asked_again=True) == "¿Y la azul?"
+
+
+@pytest.mark.parametrize(
+    ("said", "state"),
+    [
+        ("Sí, la barra naranja del Salón A llega a 4. ¿Y la azul?", READING),
+        ("Dijiste 7, pero mira otra vez la barra naranja.", READING),
+        ("Juntos suman 6: el Salón A leyó 2 más que el Salón B.", READING),
+        # What the reply, the tutor or the student supposed first.
+        ("Imagina que leen 3 libros más. Ahora el Salón A llega a 7.", READING),
+        ("Exacto, el Salón A llega a 7.", replace(READING, before="¿Y si el Salón A lee más?")),
+        # The student shows a chart of their own.
+        (MISREAD, replace(READING, screen=False, photo=True)),
+    ],
+)
+def test_a_bar_given_its_value_or_supposed_another_is_said_as_written(said, state):
+    assert resolve(said, state, asked_again=False) is said
+
+
+def test_what_is_supposed_after_a_wrong_value_does_not_excuse_it():
+    said = "El Salón A llega a 7. Ahora imagina que leen 3 libros más."
+
+    again = resolve(said, READING, asked_again=False)
+
+    assert isinstance(again, Again) and again.claim == "bar_values"
+
+
+@pytest.mark.parametrize(
+    ("language", "asked", "heard", "told", "kept"),
+    [
+        (
+            "es",
+            "¿Hasta qué número llega la barra naranja?",
+            "Siete.",
+            "Sí, la barra naranja llega a siete. ¿Y la azul?",
+            "Mira otra vez el número sobre la barra naranja. ¿Cuál es?",
+        ),
+        (
+            # Said with no camera on: it is the board they look at.
+            "es",
+            "¿Hasta qué número llega la barra naranja?",
+            "Mira, llega a siete.",
+            "Exacto, el Salón A leyó 7 libros. ¿Y el Salón B?",
+            "Casi. ¿Qué número está escrito sobre la barra naranja?",
+        ),
+        (
+            "en",
+            "What number does the orange bar reach?",
+            "Seven.",
+            "Yes, the orange bar reaches seven. And the blue one?",
+            "Look again at the number on top of the orange bar. What is it?",
+        ),
+    ],
+)
+async def test_a_wrong_reading_the_model_confirms_is_not_said_and_it_is_asked_again(
+    language, asked, heard, told, kept
+):
+    gates = ScriptedGates(*[ALLOW] * 6)
+    tutor = Tutor(language=language, gates=gates, show=AsyncMock(return_value=None))
+    assert await hear(tutor, Session(), "¿Quién leyó más?")
+    assert (await tool(tutor, "show")(READ)).startswith(SHOWN)
+    assert await hear(tutor, Session(), heard)
+    model = Model(told, kept)
+
+    said = await step(tutor, model, conversation(("assistant", asked), ("user", heard)))
+
+    assert words(said) == kept and told not in gates.spoken_texts
+    (before, _), (again, chosen) = model.asked
+    # The same drawing: only the words change.
+    assert chosen is NOT_GIVEN
+    assert TRUE_VALUES not in before.notes and TRUE_VALUES in again.notes
 
 
 def test_a_value_the_drawing_does_not_show_is_named_as_said():
