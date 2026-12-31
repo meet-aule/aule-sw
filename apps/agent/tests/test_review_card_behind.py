@@ -12,7 +12,8 @@ from test_review import BOXES, MISSING, NEEDED, SHARED, reviewing
 from test_tutor import tool
 from test_written import ALIKE, hears, no_wait  # noqa: F401
 
-from aule_agent.review import Question
+from aule_agent import board_refresh
+from aule_agent.review import Question, Review, is_lost
 from aule_agent.tutor import SHOWN
 from aule_agent.written import Alike, Teach, Written
 
@@ -107,7 +108,7 @@ async def solved(language, question, *, over):
     return tutor, page
 
 
-# Regression: #963. The card of what is right stayed for eleven turns under other
+# Regression: #973. The card of what is right stayed for eleven turns under other
 # exercises: it had no number to compare, or the exam was not over and it was its own.
 @pytest.mark.parametrize("over", [True, False])
 @pytest.mark.parametrize(
@@ -152,7 +153,7 @@ async def test_the_card_of_what_is_right_goes_off(language, card, said, up, over
     assert said not in caplog.text and card["lines"][0] not in caplog.text
 
 
-# Regression: #963. The card of a question already solved stayed for the practice after it,
+# Regression: #973. The card of a question already solved stayed for the practice after it,
 # and the student answered it again.
 @pytest.mark.parametrize("over", [True, False])
 @pytest.mark.parametrize(
@@ -191,7 +192,7 @@ async def test_the_card_of_a_solved_question_goes_off(language, question, said, 
     assert page.up == up == tutor._drawn
 
 
-# Regression: #963. Over a solved question they had asked to see, with another one still
+# Regression: #973. Over a solved question they had asked to see, with another one still
 # open, an exercise of neither left the solved one there.
 @pytest.mark.parametrize(
     ("language", "said"),
@@ -330,3 +331,80 @@ async def test_so_does_the_card_of_what_is_right():
     await hears(tutor, "¿Me muestras otra vez la de los centavos?", "Claro.")
     assert await tool(tutor, "show")(dict(CENTS)) == SHOWN
     assert page.up == CENTS
+
+
+PRICES = written("Un lápiz cuesta S/ 1,50 y un borrador S/ 0,80.", "¿Cuánto pagas por los dos?")
+FIELD = {"kind": "rectangle", "width": 5, "height": 3, "unit": "cm"}
+
+
+@pytest.mark.parametrize(
+    ("language", "drawn", "said", "goes"),
+    [
+        # An example of its own numbers, and one that shares some by chance.
+        ("es", PRICES, "Un cuaderno cuesta S/ 4,20 y pagas con S/ 10. ¿Cuánto te dan?", "away"),
+        ("es", PRICES, "¿Cuánto es 1,50 + 2,25?", "away"),
+        ("es", PRICES, "¿Cuál es el doble de 35?", "away"),
+        ("es", PRICES, "¿Y si compras 2 lápices?", "on it"),
+        ("es", PRICES, "¿Cuánto es S/ 1,50 más S/ 0,80?", "on it"),
+        ("es", FIELD, "¿Cuánto es 5 por 3?", "on it"),
+        ("es", FIELD, "Hay 6 filas de 7 sillas. ¿Cuántas sillas hay?", "away"),
+        # Told to look at another drawing, with nothing asked.
+        ("es", CENTS, "Mira el dibujo de 10 filas de 11.", "away"),
+        ("es", CENTS, "Mira la pizarra con calma.", ""),
+        # The number of a question, or of how many, is no exercise.
+        ("es", WINNER, "¿Vamos con la 5?", ""),
+        ("es", WINNER, "¿Hacemos 3 más?", ""),
+        ("es", WINNER, "¿Por qué pusiste 9?", ""),
+        ("en", EN_WINNER, "Shall we do 3 more?", ""),
+        ("en", EN_CENTS, "Look at the drawing of 10 rows of 11.", "away"),
+    ],
+)
+def test_where_a_reply_goes_from_a_step_that_is_over(language, drawn, said, goes):
+    assert board_refresh.heads(drawn, said, language) == goes
+
+
+WORDED = replace(BOXES, written=Written({}, "", ALIKE, replace(MISTAKE["es"], show_truth=WINNER)))
+ONE = (WORDED,)
+TWO = (WORDED, MISSING)
+
+
+@pytest.mark.parametrize(
+    ("review", "drawn", "behind"),
+    [
+        (Review(TWO), BOXES.show, False),
+        (Review(TWO, step="alike"), BOXES.show, True),
+        (Review(TWO, step="alike"), ALIKE.show, False),
+        (Review(TWO, reached=True, step="teach"), ALIKE.show, True),
+        (Review(TWO, reached=True, step="teach"), MISTAKE["es"].show, False),
+        (Review(TWO, reached=True, step="truth"), MISTAKE["es"].show, True),
+        (Review(TWO, reached=True, step="truth"), WINNER, True),
+        # Still to come, or over with the exam, and one that is not the exam's.
+        (Review(TWO, reached=True, step="truth"), MISSING.show, False),
+        (Review(TWO, 1), MISSING.show, False),
+        (Review(TWO, 2), MISSING.show, True),
+        (Review(ONE, 1), WINNER, True),
+        (Review(ONE, 1), written("7 × 9 = ?"), False),
+        # Without anything written, it is over as soon as it is answered.
+        (Review((BOXES,)), BOXES.show, False),
+        (Review((BOXES,), reached=True), BOXES.show, True),
+    ],
+)
+def test_which_drawings_of_the_exam_are_behind(review, drawn, behind):
+    assert review.is_behind(drawn, "es") is behind
+
+
+@pytest.mark.parametrize(
+    ("language", "words", "lost"),
+    [
+        ("es", "No.", True),
+        ("es", "Más o menos.", True),
+        ("es", "No entiendo por qué.", True),
+        ("en", "Not really.", True),
+        ("en", "I don't get it.", True),
+        ("es", "Sí, clarísimo.", False),
+        ("es", "No, quiero practicar otra cosa.", False),
+        ("en", "No, thanks.", False),
+    ],
+)
+def test_who_did_not_get_it_is_told_from_who_wants_something_else(language, words, lost):
+    assert is_lost(words, language) is lost
