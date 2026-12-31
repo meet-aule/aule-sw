@@ -140,6 +140,11 @@ OVER = (
     "one: never ask which it was, nor ask these again. Unless they want something else, say in "
     "one short line what they can do now and call end_session."
 )
+PUT_AGAIN = (
+    "Not drawn: this is exam question {}, which is over. Do not ask it again: go on with what "
+    "comes now, and an exercise of your own has other numbers. Only if they asked to see that "
+    "one again, send it again as it is."
+)
 # Said before asking whether to stop when the last one was just solved: what the
 # model writes beside its call to end_session is never said.
 SOLVED = {"es": "¡Muy bien, es correcto!", "en": "Well done, that is right!"}
@@ -663,6 +668,28 @@ class Review:
         if self.done or self.news == "next" or over:
             return False
         return self.taken_up(said, language, drawn, proposed=True).at != self.at
+
+    def put_again(self, drawn: Mapping[str, object], words: str, language: str) -> str:
+        """The note that answers a drawing of the model's which is a question
+        already behind, or the one at hand once answered. "" for any other, and
+        when the turn (``words``) asks for it or wonders about the one at hand."""
+        behind = len(self.questions)
+        if not self._past:
+            behind = self.at + (self.reached or self.step != "question")
+        due = self.questions[behind:]
+        if not self._past and self.step != "question":
+            due = (replace(self.asked, show=self.show), *due)
+        for at, question in enumerate(self.questions[:behind]):
+            if not _is_put_by(drawn, question, language):
+                continue
+            if (
+                (at == self.at and self.doubts)
+                or any(_is_put_by(drawn, other, language) for other in due)
+                or _asks_back(words, question, language)
+            ):
+                return ""
+            return PUT_AGAIN.format(question.number)
+        return ""
 
     @property
     def go_on(self) -> str:
@@ -1668,6 +1695,28 @@ def _draws(drawn: Mapping[str, object] | None, question: Question) -> bool:
     )
 
 
+def _is_put_by(drawn: Mapping[str, object], question: Question, language: str) -> bool:
+    """Whether a drawing puts the question: its own one, or a card that has it."""
+    own = question.show or {}
+    # One of words alone, as a map or some code, is its own only with those same words.
+    figures = any(not isinstance(value, str) for value in own.values())
+    if _draws(drawn, question) and (figures or all(drawn.get(key) == own[key] for key in own)):
+        return True
+    card = drawn.get("kind") == "exercise"
+    return card and _is_told_in(visuals.text_of(dict(drawn)), question, language)
+
+
+def _is_told_in(text: str, question: Question, language: str) -> bool:
+    """Whether a text is the question, in more or less its words, with its
+    numbers as it has them and no other. Without any, one more like it is not
+    told apart."""
+    own, found = _digits(question.text, language), _digits(text, language)
+    others = found - own - question.numbers - {str(question.number), "1"}
+    if not own or not own <= found or others or not _as_it_has_them(text, question, language):
+        return False
+    return _share(_tokens(text, language), question, language) > 0.5
+
+
 _GREETING = re.compile(
     r"(?:(?:hola|holi|holis|alo|buenas|buenos dias|buenas (?:tardes|noches)|hello|hi|hey|oye"
     r"|estas ahi|me (?:escuchas|oyes)|are you there|can you hear me|aule)(?: |$))+"
@@ -1773,6 +1822,55 @@ def _asks_which(words: str, number: int, language: str) -> bool:
     return _OF_IT.fullmatch(said) is not None and (
         forgot > 0 and "no se" not in _bare(words) or _THAT_ONE.search(said) is not None
     )
+
+
+# What asks to see something, or to go back to it.
+_SEES = re.compile(
+    r"\b(?:muestr\w+|mostra\w+|ensen\w+|ver(?:la|lo|las)?|veamos|pon(?:es|la|lo|me|mela|er\w*)?"
+    r"|repit\w+|repet\w+|repas\w+|volv\w+|vuelv\w+|regres\w+|dibuj\w+"
+    r"|show|see|look|put|bring|draw|repeat|go back|review)\b"
+)
+_AGAIN = re.compile(r"\b(?:otra vez|de nuevo|nuevamente|again|once more|1 more time)\b")
+# Or to know what it was: «¿cómo era la primera?», «no me acuerdo de la segunda».
+_WHAT_WAS = re.compile(
+    r"\b(?:como|cual|que|what|which) (?:era|fue|decia|was|did)\b|\bi (?:forgot|don ?t remember)\b"
+)
+_ONE_BEFORE = re.compile(
+    r"\b(?:la|el|las) (?:(?:pregunta|ejercicio|problema) )?(?:numero )?"
+    r"(?:primera?(?! vez)|segund[ao]|tercer[ao]?|cuart[ao]|anterior(?:es)?|ultim[ao]|de antes"
+    r"|\d+)\b"
+    r"|\b(?:question|problem|exercise) (?:number )?\d+\b"
+    r"|\bthe (?:first|second|third|fourth|last|previous)(?! time)\b"
+)
+_ONE_ABOUT = re.compile(
+    r"\b(?:la|el|esa|ese|the 1|the question|the problem) (?:pregunta |ejercicio |problema )?"
+    r"(?:del?|con|sobre|about|with|of) (?:(?:la|las|el|los|the) )?([^\W\d_]+)\b"
+)
+# They do not want it, or it is another they want, or why it is put again.
+_NOT_BACK = re.compile(
+    r"\bno (?:me |nos |la |lo )*(?:quiero|queremos|muestres|ensenes|pongas|repitas|vuelvas"
+    r"|necesito|hace falta)\b|\bdon ?t (?:want|show|put|bring|repeat|go)\b"
+    r"|\botr[ao]s?\b(?! vez)|\b(?:siguientes?|proxim[ao]s?|(?<!de )nuev[ao]s?|parecid[ao]s?|next"
+    r"|new|another)\b|\bpor que (?:me |nos |la |lo )*(?:muestras|ensenas|pones|preguntas|repites"
+    r"|vuelves)\b|\bwhy (?:are|do|did) (?:you|we)\b"
+)
+
+
+def _asks_back(words: str, question: Question, language: str) -> bool:
+    """Whether the student asks for a question that is behind: to see it or
+    something again («¿me muestras otra vez la primera?»), about one of them
+    («no entendí la de las cajas»), or by telling it whole themselves."""
+    if _is_told_in(words, question, language):
+        return True
+    said = " ".join(token for token in _tokens(words, language) if token not in _MARKS)
+    if _NOT_BACK.search(said):
+        return False
+    about = _ONE_ABOUT.findall(said)
+    names = _ONE_BEFORE.search(said) or _words(_tokens(question.text, language)) & set(about)
+    if _SEES.search(said):
+        return bool(names or _AGAIN.search(said))
+    asks_it = (_WONDERS, _WHAT_WAS, _FORGOT)
+    return bool(names) and any(form.search(said) for form in asks_it)
 
 
 def _wants_another(said: str) -> bool:

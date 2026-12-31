@@ -382,7 +382,8 @@ class _Turn:
     example: depiction.Thing | None = None
     # What its words ask to see that the drawing up does not show
     # (``depiction.wanted``), and whether a drawing that does not show it was
-    # refused: once a turn, so the model's second call goes through.
+    # refused: once a turn, so the model's second call goes through. One of a question
+    # of the exam already behind (``Review.put_again``) is refused by that same once.
     wanted: depiction.Wanted | None = None
     wanted_refused: bool = False
     # The days or months its words ask a chart for (``groups``). A chart with only one
@@ -427,6 +428,8 @@ class _Turn:
     # Read before the gates, so that a reply asked meanwhile has the same notes;
     # it is the session's only once the turn passes them.
     review: Review | None = None
+    # Its words, to know whether they ask for a question of the exam already behind.
+    heard: str = ""
     # Whether it answers the greeting, which asks about their day.
     tells_their_day: bool = False
     # Whether the tutor was held to the exam's question in it (``_skips_ahead``).
@@ -1762,6 +1765,8 @@ class Tutor(Agent):
                     turn = self._turn_answered()
                     if not turn.view or f"{kind}.arrange" not in turn.view.answers:
                         return "This screen cannot draw cards to arrange. Use a written exercise."
+                if refused := self._put_again(self._turn_answered(), raw_arguments):
+                    return refused
                 if raw_arguments.get("kind") == "code":
                     logger.info("code board requested", extra={"turn": TURN.get()})
                 if self._board:
@@ -2181,6 +2186,7 @@ class Tutor(Agent):
         )
         if self._review is None:
             return
+        turn.heard = text
         # The clue offered to who is quiet for a while: they answer the question.
         a_clue = last == reply("practice_check_in", self._language)
         try:
@@ -2472,6 +2478,24 @@ class Tutor(Agent):
             turn.wanted_refused = True
             # The kind of drawing only: never what was asked or drawn.
             logger.info("drawing refused for the request", extra={"kind": _logged_kind(kind)})
+        return refused
+
+    def _put_again(self, turn: _Turn, drawn: Mapping[str, object]) -> str:
+        """The tool's answer to a drawing that is a question of the exam already
+        behind (``Review.put_again``): refused as any drawing not asked for is
+        (``_not_asked``), and by the same once. "" to draw it."""
+        review = turn.review or self._review
+        if turn is not self._turn or turn.wanted_refused or review is None:
+            return ""
+        try:
+            refused = review.put_again(drawn, turn.heard, self._language)
+        except Exception as error:
+            logger.warning("drawing not read", extra={"error": type(error).__name__})
+            return ""
+        if refused:
+            turn.wanted_refused = True
+            # That it happened only: never the question nor what was asked.
+            logger.info("drawing of an exam question already over refused")
         return refused
 
     async def _read_board(self, turn: _Turn) -> None:

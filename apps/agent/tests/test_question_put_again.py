@@ -47,7 +47,7 @@ async def gone_over(language, **options):
     return tutor, drawn
 
 
-# Regression: #956. With the questions of the exam over, the model put the first
+# Regression: #955. With the questions of the exam over, the model put the first
 # one up again, already solved, and asked it as new.
 @pytest.mark.parametrize(
     ("language", "card"),
