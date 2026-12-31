@@ -647,16 +647,16 @@ async def test_a_new_chart_only_told_is_not_asked_over_the_one_before(
             BY_GROUP,
             TEAMS,
             "Otro gráfico.",
-            "Ahora otro gráfico: mira las barras de los equipos. Cada raya vale 2 y hay 7 rayas. "
-            "¿Quién va ganando?",
+            "Ahora otro gráfico: mira las barras de los equipos. Las juntaron 2 salones en 5 "
+            "días. ¿Quién va ganando?",
         ),
         (
             "en",
             EN_BY_GROUP,
             TEAMS,
             "Another chart.",
-            "Now another chart: look at the bars of the teams. Each line is worth 2 and there "
-            "are 7 lines. Who is winning?",
+            "Now another chart: look at the bars of the teams. It took 2 classes and 5 "
+            "days. Who is winning?",
         ),
     ],
 )
