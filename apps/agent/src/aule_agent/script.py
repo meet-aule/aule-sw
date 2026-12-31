@@ -13,7 +13,7 @@ from typing import Any, Literal, Protocol
 from . import choices, visuals
 from .homework import Reading
 from .practice_help import Guidance
-from .review import Question, questions_from
+from .review import Question, Rest, questions_from, rest_from
 
 # The longest line that is said. A line of the script is a sentence or two.
 MAX_LINE_CHARS = 1200
@@ -99,12 +99,13 @@ class Reviewed:
     when it has one, the words to read with it when the drawing does not have
     them, and whether the student answered it or said they did not know it.
     With it, every question the session goes over (``review``), from a platform
-    that sends them."""
+    that sends them, and the numbers of the ``rest`` of the sheet."""
 
     show: dict[str, Any] | None
     reads: str = ""
     answered: bool = True
     questions: tuple[Question, ...] = ()
+    rest: Rest = Rest()
 
 
 def reviewed_from(value: object) -> Reviewed | None:
@@ -121,6 +122,7 @@ def reviewed_from(value: object) -> Reviewed | None:
         reads=reads.strip() if readable else "",
         answered=value.get("answered") is not False,
         questions=questions_from(value.get("questions")),
+        rest=rest_from(value.get("rest")),
     )
 
 

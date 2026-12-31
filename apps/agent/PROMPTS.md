@@ -177,7 +177,11 @@ in order, are:
    (`Review.beside`), as the platform's notes have those of the sheet. A tap on «Actualizar
    pizarra» leaves the drawing of the step. A reply with a right answer
    they have not said gives way to the hint (`Review.gives_away`), or is asked again once,
-   and then a fixed line is said.
+   and then a fixed line is said. When they name a question that the session has not got
+   («me falta la 9»), and only in that turn, the line says whether they had it right in the
+   exam (`review.NOT_IN_IT`). Asked for those they missed with none left, in this session or
+   for another, code says so with their numbers (`review.NONE_LEFT`). A card that says it is a
+   question of the exam, and is none of the session's, is not drawn (`Review.made_up`).
 9. In the reply asked for by «Actualizar pizarra», one note (`board_refresh.NOTE`): put what
    was asked last on the board, or leave it if it is there, and ask the same question again.
    It is asked only when code could not put it up, at most once every 12 seconds, with no
