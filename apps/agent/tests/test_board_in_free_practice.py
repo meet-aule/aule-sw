@@ -494,6 +494,13 @@ STAYS = [
     ("en", EN_BY_GROUP, "Another chart: mango has 6 and grape 11. Which one won?"),
     ("es", TEAMS, "Compara este gráfico con otro gráfico: Rayos 19 y Brisas 13. ¿Cuál gana?"),
     ("es", FIELD, "Dentro hay otra figura de 2 por 1. ¿Cuántos cuadraditos quedan?"),
+    # Another one with no problem yet, only what they want it to be.
+    ("es", BY_GROUP, "Vamos con otro gráfico. ¿De qué lo quieres?"),
+    ("es", BY_GROUP, "Muy bien, ganó por 6. Vamos con otro gráfico. ¿De qué lo quieres?"),
+    ("es", BY_GROUP, "Vamos con otro gráfico. ¿Lo quieres de 3 barras o de 4?"),
+    ("es", FIELD, "Hagamos una figura nueva. ¿La hacemos de 4 lados o de 6?"),
+    ("en", EN_BY_GROUP, "Let's do another chart. What would you like it to be about?"),
+    ("en", EN_BY_GROUP, "Let's do another chart. Do you want 3 bars or 4?"),
 ]
 GOES = [
     ("es", SOLVED, NINE_BY_FOUR),
@@ -579,6 +586,11 @@ GOES = [
     ("es", TEAMS, "Otro gráfico: el Equipo Sol juntó 19 latas y Luna 7. ¿Cuántas más juntó Sol?"),
     ("en", EN_BY_GROUP, "Sure! Another bar chart: Rays 19, Breeze 13. By how many did Rays win?"),
     ("en", EN_BY_GROUP, "A different graph: 30 storybooks and 14 magazines. How many more books?"),
+    ("es", TERMS, "Ahora otra tabla: Rayos hizo 19 puntos y Brisas 13. ¿Por cuánto ganó Rayos?"),
+    ("es", DOTS, "Ahora otro dibujo: 3 filas de 7 puntos. ¿Cuántos puntos hay?"),
+    ("es", FIELD, "Vamos con una figura nueva: 9 cm de largo y 4 de ancho. ¿Cuál es su área?"),
+    ("en", DOTS, "Now another drawing: 3 rows of 7 dots. How many dots are there?"),
+    ("en", FIELD, "Let's try a new figure: 9 cm long and 4 cm wide. What is its area?"),
 ]
 
 
@@ -624,6 +636,39 @@ async def test_a_new_chart_only_told_is_not_asked_over_the_one_before(
 
     assert await goes_on(tutor, wants, asked) == asked
     assert page.up is None and tutor._drawn is None and page.drawn == []
+
+
+# The new chart drawn for that same reply is the one asked about, whatever is told of it.
+@pytest.mark.parametrize(
+    ("language", "before", "after", "wants", "asked"),
+    [
+        (
+            "es",
+            BY_GROUP,
+            TEAMS,
+            "Otro gráfico.",
+            "Ahora otro gráfico: mira las barras de los equipos. Cada raya vale 2 y hay 7 rayas. "
+            "¿Quién va ganando?",
+        ),
+        (
+            "en",
+            EN_BY_GROUP,
+            TEAMS,
+            "Another chart.",
+            "Now another chart: look at the bars of the teams. Each line is worth 2 and there "
+            "are 7 lines. Who is winning?",
+        ),
+    ],
+)
+async def test_a_new_chart_drawn_for_that_reply_stays(language, before, after, wants, asked):
+    # By its words alone, it would be another one than what is up.
+    assert board_refresh.asks_another(after, asked, language)
+    page = Page()
+    tutor = await practising(page, before, language=language)
+    assert await hear(tutor, Session(), wants)
+    assert (await tool(tutor, "show")(dict(after))).startswith(SHOWN)
+    await step(tutor, Model(asked), conversation(("user", wants)))
+    assert page.up == after and page.cleared == 0
 
 
 # Regression: #987. The same once the exam is over, over a chart the tutor drew after it.
