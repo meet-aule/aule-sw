@@ -862,6 +862,8 @@ _NOT_READ = frozenset({"kind", "mark", "part", "respond", "icon", "fill", "style
 # What a question about a figure brings of its own: twice, half, a percentage, a turn.
 _OF_ANY_FIGURE = frozenset("2 60 90 100 180 360".split())
 _RUN = re.compile(r"\d+")
+# "12 500" is one number, as it is written on a board.
+_GROUPED = re.compile(r"(?<=\d)[ \u00a0\u202f](?=\d{3}(?!\d))")
 _FRACTION = re.compile(r"(\d+)\s*/\s*(\d+)")
 _OPERATION = re.compile(r"\d\s*[-−+×x*·÷:]\s*\d|\d\s+/\s+\d")
 _SIGNS = str.maketrans({"×": "*", "x": "*", "·": "*", "÷": "/", ":": "/", "−": "-", " ": None})
@@ -886,6 +888,16 @@ def _said_by(drawing: object, key: str = "") -> Iterator[str]:
         for name, item in drawing.items():
             if name not in _NOT_READ:
                 yield from _said_by(item, name)
+
+
+def numbers_in(text: str, language: str) -> set[str]:
+    """The numbers of a text, in digits as they stand."""
+    return set(_RUN.findall(_GROUPED.sub("", answers.in_digits(text, language)[0])))
+
+
+def numbers_up(drawing: Mapping[str, Any], language: str) -> set[str]:
+    """The numbers a drawing says or draws."""
+    return {number for text in _said_by(drawing) for number in numbers_in(text, language)}
 
 
 def _fractions(drawing: Mapping[str, Any], texts: Iterable[str]) -> set[Fraction]:
@@ -927,12 +939,12 @@ def gives_way(
     Digits are compared as they stand, never what they mean. False when either has
     no number to go by."""
     texts = [answers.in_digits(text, language)[0] for text in _said_by(drawing)]
-    up = set(_RUN.findall(" ".join(texts)))
+    up = numbers_up(drawing, language)
     now = answers.in_digits(posed, language)[0]
-    new = set(_RUN.findall(now))
+    new = numbers_in(posed, language)
     if not new:
         return False
-    known = up | set(_RUN.findall(answers.in_digits(at_hand, language)[0]))
+    known = up | numbers_in(at_hand, language)
     if a_step and new & known:
         return False
     if drawing.get("kind") in WRITTEN:

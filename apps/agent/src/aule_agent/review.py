@@ -233,6 +233,15 @@ class Review:
 
     @property
     def done(self) -> bool:
+        """Whether nothing of the exam is still to come: past its last question, or
+        after the turn that gave its right answer with nothing written to follow. The
+        one more like it is then the tutor's own, as any other practice is."""
+        last = self.reached and self.step == "question" and self.at + 1 == len(self.questions)
+        return self._past or (last and self.news != "reached" and not self._goes_on_in_code)
+
+    @property
+    def _past(self) -> bool:
+        """Past the last question, with nothing more to tell the model of it."""
         return self.closed or self.at >= len(self.questions)
 
     @property
@@ -260,7 +269,7 @@ class Review:
 
     @property
     def _written(self) -> Written | None:
-        return None if self.done else self.questions[self.at].written
+        return None if self._past else self.questions[self.at].written
 
     @property
     def _alike(self) -> texts.Alike | None:
@@ -329,7 +338,7 @@ class Review:
         now = self.again()
         if not self.coded:
             now = now.taken_up(since, language, drawn, proposed=agreed)
-        if now.done:
+        if now._past:
             return now
         question = now.asked
         # What the tutor praised as it put this question was the answer before it.
@@ -731,7 +740,7 @@ class Review:
         registered the exercise itself, so it is one, and not a step of one.
         The question's own computation gives its right answer; any other one
         solved after that is the one more like it."""
-        if self.done or self.news in ("reached", "next"):
+        if self._past or self.news in ("reached", "next"):
             return self
         if not self.reached:
             settled = self.settled_by(expression)
@@ -758,7 +767,7 @@ class Review:
         """Whether a computation is the one of the question at hand: it comes
         to its right answer, when that is one number, with a number of its
         own. 12 + 12 is another problem that comes to 24."""
-        if self.done or not self._comes_to_the_answer(expression):
+        if self._past or not self._comes_to_the_answer(expression):
             return False
         given = _digits(self.asked.text, "es")
         return not given or not (given | self.derived).isdisjoint(_digits(expression, "es"))
@@ -816,7 +825,7 @@ class Review:
         first = JUST_SOLVED if self.right else ""
         if self.owed:
             first = f'First say this, word for word: "{self.owed}" '
-        if self.done:
+        if self._past:
             return first + OVER
         if self.news == "greeting":
             return GREETED

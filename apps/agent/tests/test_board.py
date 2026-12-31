@@ -1413,6 +1413,8 @@ JUMP = {"kind": "number_line", "from": 0, "to": 20, "step": 2, "marks": [8]}
         (written("Ana tiene 64 fichas y da veintiocho."), "64 - 28", {}, False),
         (written("2 + 3 × 4 = ?"), "3 × 4", {}, False),
         (written("? + 3 = 5"), "5 - 3", {}, False),
+        # Regression: #952, a thousand written apart was two numbers, and its own card went.
+        (written("1 250 + 375 = ?"), "1250 + 375", {}, False),
         (written("Una docena de huevos, y se rompe la mitad."), "12 ÷ 2", {}, False),
         # Regression: #922, an exercise with no number stayed under any computation, and so did
         # one with the same numbers in another operation.
@@ -1579,11 +1581,11 @@ async def test_the_exercise_before_goes_at_the_next_turn_when_the_student_cut_in
 
 
 # Regression: #922, an exercise the reply asked without pose_exercise is posed in code, and
-# that cleared nothing.
+# that cleared nothing. It is written now in place of the one before.
 @pytest.mark.parametrize(
     "said,left",
     [
-        ("¡Muy bien! ¿Cuánto es sesenta y cuatro menos veintiocho?", None),
+        ("¡Muy bien! ¿Cuánto es sesenta y cuatro menos veintiocho?", NEXT_EXERCISE),
         # A step of what is on the board, which has to stay in sight.
         ("Vamos por partes. ¿Cuánto es veinte más diecisiete?", BEFORE),
     ],
@@ -1592,6 +1594,7 @@ async def test_an_exercise_only_asked_aloud_clears_the_one_before_it(said, left)
     page = Page()
     tutor = await with_the_exercise_before(page)
     assert await hear(tutor, Session(), "Ya entendí.")
+    await tutor._brings_the_board(said)
     await tutor._pose_what_was_asked(said)
     assert tutor._checker.exercise is not None
     assert page.up == left

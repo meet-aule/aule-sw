@@ -1373,6 +1373,8 @@ _ASKED_PIECE = re.compile(
     r"[0-9]+\s*/\s*[0-9]+|[0-9]+|[+\-*()%]|(?<=[0-9)]):(?=[0-9(])(?![0-9]{2}(?![0-9]))|"
     r"(?<=[0-9)]\s):(?=\s[0-9(])|[^\W\d_]+"
 )
+# "¿Qué número va en 15 + ? = 20 + 4?": what is on one side is not what is asked.
+_IS_AN_EQUALITY = re.compile(r"^\s*=|=\s*[^\s?¿_…]")
 _LEADS_TO_A_QUESTION = re.compile(r".*(?:¿|(?<=\S):\s)", re.DOTALL)
 _POINT_WITHIN = re.compile(r"(?<=[0-9])\.(?=[0-9])")
 _DOTS_BEFORE_THE_MARK = re.compile(r"\.{2,}(?=\s*\?)")
@@ -1405,6 +1407,8 @@ _HOW_MANY = frozenset("cuantos cuantas many".split())
 _ASIDE = frozenset("si if cuando when usando using contando counting sabiendo knowing".split())
 _ON_ITS_RESULT = frozenset("eso esto lo le resultado it that this result".split())
 _MORE = frozenset("+ - more less fewer".split())
+# "Un rectángulo de 8 por 2, ¿su perímetro?": that "por" tells the sides.
+_AROUND = frozenset("perimetro borde contorno perimeter border".split())
 # "Dividido entre", "multiplied by": the second word adds nothing.
 _SECOND_WORD = frozenset({"entre", "por", "by"})
 
@@ -1431,6 +1435,8 @@ def asked_computation(reply: str, language: str) -> str | None:
     sentence = question.group()
     leads = _LEADS_TO_A_QUESTION.match(sentence)
     lead = leads.group() if leads else ""
+    if _IS_AN_EQUALITY.search(sentence[len(lead) :]):
+        return None
     led = _asked_pieces(lead, language)
     asks = _asked_pieces(sentence[len(lead) :], language)
     # Every word of the question counts, before a colon too: "¿Probamos con
@@ -1461,6 +1467,8 @@ def asked_computation(reply: str, language: str) -> str | None:
             said = [n for n in all_said if isinstance(n, Fraction)]
             for operand in operands:
                 said.remove(operand)
+            if "×" in expression and not _AROUND.isdisjoint((*earlier, *led, *asks)):
+                return None
             return None if value(expression) in (*said, *after) else expression
         if _operates(pieces) or (pieces is asks and _compares(asks)):
             return None
