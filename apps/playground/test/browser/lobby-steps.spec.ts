@@ -5,6 +5,7 @@
 // by a refusal. That a repeat tap is not taken by the next step is test/session-address.test.ts's:
 // here it hangs on how long the test browsers take to draw the check's face.
 import { expect, test, type Page } from "@playwright/test";
+import { radius } from "./corners.ts";
 
 async function openLobby(page: Page, microphone: "granted" | "refused" | "voice", open = false, sessions: object[] = []) {
   await page.addInitScript((microphone) => {
@@ -119,7 +120,7 @@ test("A05 asks one thing a step, and the microphone only on its own step", async
   const enable = page.getByRole("button", { name: "Activar micrófono" });
   await expect(enable).toHaveCSS("background-color", primary.backgroundColor);
   await expect(enable).toHaveCSS("color", primary.color);
-  await expect(enable).toHaveCSS("border-radius", "16px");
+  await expect(enable).toHaveCSS("border-radius", await radius(page, 16));
   await expect(page.locator("#join")).toHaveText("Empezar escribiendo");
   await enable.press("Enter");
   await expect(enable).toBeHidden();

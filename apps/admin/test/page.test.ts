@@ -445,3 +445,22 @@ test("«Planes» labels every field above it, and says a plan is turned off, nev
   assert.match(lead, /las familias\s+que ya lo tienen lo conservan/);
   assert.doesNotMatch(code["screens/Plans/Plans.tsx"], /"DELETE"|\/delete/);
 });
+
+test("every radius is the theme's, with its corner's shape beside it", () => {
+  // Source check kept: a browser draws one without the other with no error. The playground's Theme.module.css says how they go together.
+  let read = 0;
+  for (const [name, text] of Object.entries(styles)) {
+    for (const [, body] of text.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/\{([^{}]*)\}/g)) {
+      for (const [, radius] of body.matchAll(/border-(?:[a-z-]+-)?radius:\s*([^;]+)/g)) {
+        read += 1;
+        if (radius === "0") continue;
+        assert.equal(radius, "var(--radius)", name);
+        assert.match(body, /corner-shape: var\(--corner-shape\);/, name);
+      }
+    }
+  }
+  assert.ok(read > 10, `${read} radii read`);
+  // The build keeps both sides: the round corner, and the continuous one where a browser draws it.
+  assert.match(css, /--corner:\s*1;\s*--corner-shape:\s*round/);
+  assert.match(css, /@supports \(corner-shape:\s*superellipse\(1\.78\)\)\s*\{\s*:root\s*\{\s*--corner:\s*1\.6;\s*--corner-shape:\s*superellipse\(1\.78\)/);
+});

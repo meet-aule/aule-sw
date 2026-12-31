@@ -1,4 +1,4 @@
-"""Draws Aule Pixel, the digits of the session's clock on one column (FIGMA.md D90): squares of the scene's grid,
+"""Draws Aule Pixel, the digits of the session's clock (FIGMA.md D90, D100): squares of the scene's grid,
 8 to an em, each digit 5 by 7. Run it again after changing a drawing:
 
   uvx --from "fonttools[woff]==4.60.1" --with brotli python scripts/pixel-font.py web/public/fonts/aule-pixel.woff2
@@ -31,7 +31,9 @@ empty = TTGlyphPen(None).glyph()
 f = FontBuilder(8 * S, isTTF=True); names = [".notdef", "space", *G]
 f.setupGlyphOrder(names); f.setupCharacterMap({32: "space", **{ord(c): n for n, (c, _) in G.items()}})
 f.setupGlyf({".notdef": empty, "space": empty, **{n: draw(r) for n, (_, r) in G.items()}})
-f.setupHorizontalMetrics({".notdef": (6 * S, 0), "space": (3 * S, 0), **{n: ((len(r.split()[0]) + 1) * S, 0) for n, (_, r) in G.items()}})
+# A browser draws a glyph's first square at its left bearing: 0 for the 1, whose first column is empty, put it a square to the left.
+left = lambda r: min(row.index("1") for row in r.split() if "1" in row)
+f.setupHorizontalMetrics({".notdef": (6 * S, 0), "space": (3 * S, 0), **{n: ((len(r.split()[0]) + 1) * S, left(r) * S) for n, (_, r) in G.items()}})
 f.setupHorizontalHeader(ascent=7 * S, descent=-S)
 f.setupNameTable({"familyName": "Aule Pixel", "styleName": "Regular", "copyright": "Aule"})
 f.setupOS2(sTypoAscender=7 * S, sTypoDescender=-S, sTypoLineGap=0, usWinAscent=7 * S, usWinDescent=S); f.setupPost()

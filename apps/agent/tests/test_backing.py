@@ -11,9 +11,9 @@ from uuid import uuid4
 import pytest
 from livekit.agents import Agent, ModelSettings, llm
 from livekit.agents.types import NOT_GIVEN
-from test_board import Screen, counter_view
+from test_board import Page, Screen, counter_view
 from test_pace import pace
-from test_tutor import ALLOW, ScriptedGates, Session, hear, tool
+from test_tutor import ALLOW, ScriptedChecker, ScriptedGates, Session, hear, tool
 
 from aule_agent import backing, depiction
 from aule_agent.backing import STILL_OPEN, Again, State, resolve
@@ -620,6 +620,50 @@ async def test_a_new_partition_is_drawn_before_the_question_reaches_the_student(
     assert words(await step(tutor, Model(question), conversation(("user", asked)))) == question
 
 
+# Regression: #922, once the exercise posed takes the bars before it off the board (#923
+# compares a bar told of with the bars up), the next bar is drawn all the same.
+@pytest.mark.parametrize(
+    "before",
+    [
+        # Improper, so that it goes up whole and not as a step.
+        {"kind": "fraction_bars", "fractions": [{"numerator": 7, "denominator": 5}]},
+        {"kind": "fraction_circle", "fractions": [{"numerator": 7, "denominator": 5}]},
+        {"kind": "exercise", "lines": ["9 + 5 = ?"]},
+    ],
+)
+async def test_a_bar_told_of_is_drawn_on_the_board_its_exercise_cleared(before):
+    page = Page()
+    tutor = Tutor(
+        language="en",
+        gates=ScriptedGates(*[ALLOW] * 8),
+        show=AsyncMock(),
+        board_exchange=page.exchange,
+        checker=ScriptedChecker(posed="Exercise open."),
+    )
+    assert await hear(tutor, Session(), "Can we practise fractions?")
+    assert (await tool(tutor, "show")(before)).startswith(SHOWN)
+    asked = "Can I try a different one?"
+    assert await hear(tutor, Session(), asked)
+    await tool(tutor, "pose_exercise")({"expression": "3/8 + 4/8"})
+    assert page.up is None and tutor._showing is None
+    question = "In a bar cut into 8 equal parts, 3 are shaded. What fraction is that?"
+    fractions = [{"numerator": 3, "denominator": 8, "labelled": False}]
+    model = Model(question, {"kind": "fraction_bars", "fractions": fractions})
+    first = await step(tutor, model, conversation(("user", asked)))
+    assert calls(first) == ["show"] and "8 equal parts" not in words(first)
+    assert "3/8" in model.asked[1][0].notes
+
+
+def test_what_a_cleared_board_showed_is_compared_only_until_something_is_up():
+    old, new = ({"kind": "bars", "rows": [row]} for row in ([2, 3], [3, 8]))
+    told = "In a bar cut into 8 equal parts, 3 are shaded."
+    state = State(screen=True, tools=frozenset({"show"}), language="en")
+    assert resolve(told, state, asked_again=False) == told
+    assert isinstance(resolve(told, replace(state, cleared=old), asked_again=False), Again)
+    up = replace(state, cleared=old, showing="bars", drawn=new)
+    assert resolve(told, up, asked_again=False) == told
+
+
 # --- how a chart's bars look ---------------------------------------------------
 
 SERIES = {
@@ -645,12 +689,19 @@ async def test_after_a_chart_is_drawn_the_model_reads_how_its_bars_are_told_apar
         return await tool(tutor, "show")(visual)
 
     assert await told(SERIES) == f"{SHOWN} {SEEN}"
+    # One pair of bars is drawn as asked, and the next chart can have more.
+    one_pair = {**SERIES, "bars": SERIES["bars"][:1]}
+    assert await told(one_pair) == (
+        f"{SHOWN} {SEEN} It has one pair of bars: if you invented the numbers, the next chart "
+        "for practice can have 3 to 5 days or months."
+    )
     by_name = (
         f"{SHOWN} The student sees each bar in one solid colour with its name by it: call it by "
         "its name, never by a pattern or shade."
     )
     at_its_end = "Each bar's number is written at its end; there is no scale or grid."
     assert await told({"kind": "bar_chart", "bars": SHIRTS}) == f"{by_name} {at_its_end}"
+    assert await told({"kind": "bar_chart", "bars": SHIRTS[:1]}) == f"{by_name} {at_its_end}"
     # A plot is read on its scale, with the lines the screen gives it.
     on_a_scale = "No bar has its number on it: the scale on the left has a line every"
     assert await told(PLOT) == f"{by_name} {on_a_scale} 1."
@@ -751,6 +802,51 @@ STEPS = (
     "If the scale goes up by twos, how tall is the blue bar?",
     "So how much is each line worth?",
 )
+# Regression: over a chart with its numbers on its bars the tutor asked, before saying
+# whether the student was right, what one mark of the axis was worth.
+MARKS = (
+    "Antes de confirmarlo, dime: ¿cuánto vale una marca del eje en este gráfico?",
+    "¿Cuánto vale una rayita?",
+    "En este gráfico, ¿cuánto vale una línea?",
+    "¿Qué valor le das a cada marca?",
+    "¿Cuál es el valor de cada línea?",
+    "¿Cuánto vale cada una de las marcas?",
+    "¿Qué representa cada división del eje?",
+    "¿Cuántos libros representa cada línea?",
+    "¿Cuánto vale cada cuadradito de la cuadrícula?",
+    "Primero averigua cuánto vale cada rayita.",
+    "¿De cuánto en cuánto va?",
+    "¿De cuánto en cuánto van los números del eje?",
+    "Fíjate de cuánto en cuánto suben las marcas.",
+    "¿Cada cuánto van las marcas?",
+    "¿Cuánto hay entre una marca y la siguiente?",
+    "¿Cuántos libros hay entre dos rayitas?",
+    "Entre marca y marca hay 2 libros.",
+    "Una marca del eje vale 2 libros.",
+    "La rayita del eje vale 1.",
+    "Cada división vale 5 libros.",
+    "El eje va de 5 en 5.",
+    "El eje empieza en 0.",
+    "Las marcas del eje te ayudan a leerlo.",
+    "¿En qué marca del eje termina la azul?",
+    "Si una marca del eje vale 2, ¿cuánto lee la azul?",
+    "¿Cuál es la escala de este gráfico?",
+    "What does each line stand for?",
+    "What does one tick mark on the axis stand for?",
+    "How much is one mark on the axis worth?",
+    "What's each line worth?",
+    "What is the value of each line?",
+    "How many books does each line represent?",
+    "First, work out what each tick is worth.",
+    "What do the lines go up by?",
+    "What does it go up by?",
+    "How much is there between one tick and the next?",
+    "Each gridline is 5 books.",
+    "One square stands for 2 books.",
+    "A mark on the axis is worth 2.",
+    "The axis goes up by twos.",
+    "What is the scale on this chart?",
+)
 
 
 @pytest.mark.parametrize(
@@ -774,6 +870,7 @@ STEPS = (
         "Which line does the blue bar reach?",
         "The scale goes up by twos.",
         *STEPS,
+        *MARKS,
     ],
 )
 def test_a_scale_the_chart_does_not_have_is_asked_again_with_where_its_numbers_are(said):
@@ -823,12 +920,41 @@ def test_a_scale_the_chart_does_not_have_is_asked_again_with_where_its_numbers_a
         "En una regla, cada raya es un milímetro.",
         "Cada línea del problema es una pista.",
         "En el conteo, cada rayita vale uno.",
+        # Not there, or something else by the same word: an operation, a brand, the line
+        # the bars stand on, and what is written along it.
+        "En el eje no hay marcas: el número está sobre cada barra.",
+        "There are no marks on the axis.",
+        "¿Cuánto vale la división 12 entre 3?",
+        "La división de 12 entre 3 vale 4.",
+        "¿Cuánto vale la marca más vendida?",
+        "La barra azul marca 9 en abril.",
+        "¿Qué hay en el eje horizontal?",
+        "El eje de abajo muestra los meses.",
+        "¿Cuánto hay entre una barra y la otra?",
+        "¿Qué significa cada color?",
+        "What does each color stand for?",
+        "What does a line plot show?",
+        "Lee la primera línea del problema.",
+        # A row of numbers, said or named, and no chart.
+        "Escucha: 3, 6, 9. ¿De cuánto en cuánto va?",
+        "En esta secuencia, ¿de cuánto en cuánto vamos?",
+        "The numbers are 5, 10, 15. What do they go up by?",
     ],
 )
 def test_a_scale_that_is_not_told_of_the_chart_is_said_as_written(said):
     state = State(showing="bar_chart", drawn=SERIES, screen=True, tools=frozenset({"show"}))
 
     assert resolve(said, state, asked_again=False) is said
+
+
+def test_a_right_sum_is_still_told_when_only_the_scale_after_it_is_left_out():
+    state = State(showing="bar_chart", drawn=SERIES, screen=True, tools=frozenset({"show"}))
+    told = "Tu suma va bien: 6, 8, 5, 9 y 7 dan 35."
+
+    again = resolve(f"{told} {MARKS[0]}", state, asked_again=False)
+
+    assert isinstance(again, Again) and again.claim == "scale"
+    assert resolve(f"{told} {MARKS[0]}", state, asked_again=True) == told
 
 
 @pytest.mark.parametrize("said", STEPS)

@@ -15,7 +15,8 @@ from test_checks import ScriptedModel, said, shown
 from test_own_arithmetic import ADD_AGAIN, ASKED, AT_THE_SUM, FIXED, INSISTS, SLIPPED, tutor_with
 from test_tutor import ALLOW, ScriptedGates
 
-from aule_agent import brief
+from aule_agent import brief, claims
+from aule_agent.closing import SENTENCE
 from aule_agent.script import Reply
 from aule_agent.tutor import _ANSWERING, Tutor
 
@@ -165,6 +166,32 @@ def test_how_a_reply_begins_is_always_said_when_it_answers_what_they_told(writte
     assert brief.short(written, opening=True) == heard
 
 
+# Regression: a right answer was followed by a long reply, and what was said of
+# it left out that they were right: only the next task was heard.
+@pytest.mark.parametrize(
+    ("written", "heard", "language"),
+    [
+        (PRAISE_EN + RECAP_EN + NEXT_EN + ASK_EN, PRAISE_EN + NEXT_EN + ASK_EN, "en"),
+        # Wherever it stands, and also that it is not right yet.
+        ("Son ocho tajadas." + PRAISE_ES + RECAP_ES + NEXT_ES + ASK_ES, None, "es"),
+        ("Todavía no." + RECAP_ES + NEXT_ES + ASK_ES, None, "es"),
+        ("No exactamente." + RECAP_ES + NEXT_ES + ASK_ES, None, "es"),
+        # Nothing else of the reply is kept for it.
+        ("Contaste con calma cada una de ellas." + RECAP_ES + NEXT_ES + ASK_ES, "", "es"),
+        # With no request, it is said after how the reply begins.
+        (TOLD_ES[1] + TOLD_ES[2] + TOLD_ES[3] + " ¡Eso es!", None, "es"),
+    ],
+)
+def test_the_sentence_that_says_whether_they_were_right_is_always_said(written, heard, language):
+    said = brief.short(written, tells=lambda one: claims.tells(one, "", language))
+
+    if heard is None:
+        verdict = next(one for one in SENTENCE.findall(written) if claims.tells(one, "", language))
+        assert verdict in said and said != written
+    else:
+        assert said == (heard or (NEXT_ES + ASK_ES).strip())
+
+
 # --- the reply on its way to the voice ---------------------------------------------
 
 
@@ -174,7 +201,8 @@ def test_how_a_reply_begins_is_always_said_when_it_answers_what_they_told(writte
     ("language", "written", "heard"),
     [
         ("es", PRAISE_ES + RECAP_ES + NEXT_ES + ASK_ES, PRAISE_ES + NEXT_ES + ASK_ES),
-        ("en", PRAISE_EN + RECAP_EN + NEXT_EN + ASK_EN, (NEXT_EN + ASK_EN).strip()),
+        # That they were right is said, though it goes past the words.
+        ("en", PRAISE_EN + RECAP_EN + NEXT_EN + ASK_EN, PRAISE_EN + NEXT_EN + ASK_EN),
     ],
 )
 async def test_a_long_reply_is_judged_said_and_kept_short(language, written, heard, caplog):

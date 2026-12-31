@@ -152,14 +152,20 @@ in order, are:
    hint for a plainly wrong answer or for "no sé", once each; after the right answer, one
    more like it; after that one, unless the end is near, a mistake for the student to
    correct, and what is right in two of their turns at most. The board has each step before
-   its first word. The mistake is wrong on purpose: no check reads it or their answer to it.
+   its first word, and no drawing still owed for the one before goes up after it. A right
+   answer is told right once: code does not say it again when the tutor already has.
+   The mistake is wrong on purpose: no check reads it or their answer to it.
    The next question is asked by code too, once they agree to it or ask which it is.
    The line then says only that what comes next is said for the tutor, and has the hints
-   given, the one more like it with its answer, or the mistake, and the drawing code put up
-   with it, as the platform's notes have those of the sheet. A reply with a right answer
+   given, the one more like it with its answer, or the mistake, and the drawing that is up
+   (`Review.beside`), as the platform's notes have those of the sheet. A reply with a right answer
    they have not said gives way to the hint (`Review.gives_away`), or is asked again once,
    and then a fixed line is said.
-9. One final output-language rule, on creation and after every update.
+9. In the reply asked for by «Actualizar pizarra», one note (`board_refresh.NOTE`): put what
+   was asked last on the board, or leave it if it is there, and ask the same question again.
+   It is asked only when code could not put it up, at most once every 12 seconds, with no
+   message of the student's, and in it `check_answer` and `pose_exercise` do nothing.
+10. One final output-language rule, on creation and after every update.
 
 An answer the student gives to an open exercise is checked in code once their
 turn has passed every input gate. The check is not a block of the prompt: it
@@ -183,7 +189,23 @@ open. A reply that gives a bar a number it does not have is asked again
 (`backing`, `bar_values`). Neither is done once the talk leaves the chart as
 drawn (`bars.as_drawn`): after an amount the bars do not explain, or a question
 that asks for anything else than a bar's value, until a question names the bar
-again. No sentence of the policy was added.
+again. Nor while the screen has yet to take a drawing or to clear one: the question
+may be about the next chart. No sentence of the policy was added.
+
+When the tutor asks what a bar would come to with some more or less («si el
+Salón A leyera 2 libros más, ¿cuántos leería en total?»), one of the numbers is
+only on the board, so no exercise is registered. Code works the sum out from
+the bar (`bars.asked_computation`) and the answer joins the conversation as the
+same `check_answer` pair, as their own arithmetic does. A question that may ask
+for more than that bar is left to the model.
+
+An answer that code found right has to be told right. Outside a session over
+the exam, which has its own rule, a reply that does not say so
+(`claims.takes`) is asked again once, with one note before the language rule
+(`tutor.SAY_IT_IS_RIGHT`); if the second does not either, a fixed line says it.
+A long reply said short (`brief`) keeps the sentence that says whether they were
+right, wherever it stands and whoever judged the answer. No sentence of the
+policy was added.
 
 An answer the student gives on the board (`board_answers`), sent with
 «Listo» or read with the board at a turn, is checked in code the same way
@@ -226,8 +248,11 @@ hay?», never a word problem's «¿cuántas necesitas?») or a sentence that tel
 the screen, on a screen that pictures objects needs counters that picture it, or
 plain ones; a bar told apart by a look («la barra blanca», "the shaded ones") needs a
 chart whose bars have it, and none on the board does: the `show` tool's result says how
-they are told apart (`depiction.bars`); a scale, its marks or grid lines to read a chart
-by («mira la escala», "each line counts one") need a chart that has them, and a `bar_chart`
+they are told apart (`depiction.bars`), with the colour the page paints each group in
+([colours.py](src/aule_agent/colours.py): a group named after a colour has it, and no other
+does); a scale, its marks or grid lines to read a chart
+by, told of or asked about («mira la escala», «¿cuánto vale una marca del eje?», «¿de cuánto
+en cuánto va?», "each line counts one") need a chart that has them, and a `bar_chart`
 writes each number at its bar's end instead, which that result says too, unless the reply
 says they are not there, tells what a scale is or speaks of a graph of the student's own;
 a goodbye, the day summed

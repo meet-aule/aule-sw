@@ -14,7 +14,7 @@ use serde_json::Value;
 use time::{Date, Duration, OffsetDateTime};
 use uuid::Uuid;
 
-use super::gateway::{Agreement, Gateway};
+use super::gateway::{Agreement, reference};
 use super::{
     configured, current_renewal, day_words, end_renewal, family_lock, local_day, provider, read_renewal,
     record_payment, save_agreement, unfinished,
@@ -61,33 +61,26 @@ pub(super) fn agreed(row: &checkout::Model, value: &Agreement) -> bool {
             .is_some_and(|free| free.frequency == days && free.frequency_type == "days")
 }
 
-/// The agreement a checkout left at the provider, found by its reference. A
-/// search may leave out the free days, so one that has them is read whole.
-pub(super) async fn find_agreement(
-    gateway: &dyn Gateway,
-    row: &checkout::Model,
-) -> ApiResult<Option<Agreement>> {
-    match gateway.find_agreement(row.id).await.map_err(provider)? {
-        Some(found) if row.trial_days.is_some() => {
-            gateway.agreement(&found.id).await.map(Some).map_err(provider)
-        }
-        found => Ok(found),
-    }
-}
-
 /// Keeps an agreement just made, or found after its creation was not answered.
 /// One without the free days it was bought with would charge on the first day:
 /// it is ended before anybody is sent to it, and the next try makes another.
+/// So is one found after its checkout was closed as refused: nobody has it, and
+/// what it may have charged is then given back (`record_payment`).
 pub(super) async fn keep_agreement(
     state: &AppState,
     row: checkout::Model,
     value: Agreement,
 ) -> ApiResult<checkout::Model> {
     let (_, gateway) = configured(state)?;
-    let value = if agreed(&row, &value) {
+    // Before anything is ended: it could be another family's.
+    if value.external_reference != reference(row.id) {
+        return Err(ApiError::Unavailable("subscription verification failed"));
+    }
+    let closed = row.cancelled_at.is_some() && value.status != "cancelled";
+    let value = if agreed(&row, &value) && !closed {
         value
     } else {
-        tracing::error!(checkout = %row.id, "an agreement came without its free days: ended");
+        tracing::error!(checkout = %row.id, closed, "an agreement without its free days, or of a closed checkout: ended");
         gateway.cancel(&value.id).await.map_err(provider)?
     };
     save_agreement(state, row, value).await

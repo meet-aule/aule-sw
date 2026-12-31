@@ -12,7 +12,7 @@ import { mountConversation } from "./screens/LiveSession/hydrate.tsx";
 import { mountMascotChoices } from "./screens/DeviceLobby/hydrate.tsx";
 import { mountSceneryControls } from "./components/Scenery/Scenery.tsx";
 import { LobbyEntry, connectFromLobby } from "./lobby-entry.ts";
-import { firstRun, hasStudied, openedSession, purposeAsked, sessionRequest } from "./home.ts";
+import { firstRun, foundAtLoad, hasStudied, openedSession, purposeAsked, sessionRequest } from "./home.ts";
 import { addressFor, back, current, getAccount, go, goStep, leaveScreen, need, onAccount, onHide, onShow, onStep, readdress, sessionAddress } from "./screens.ts";
 import { TOPIC as VISUAL_TOPIC, renderVisual, selectVisualPart } from "./visuals.ts";
 import { loadMaps } from "./visuals/maps.ts";
@@ -25,6 +25,7 @@ import { Board } from "./board.ts";
 import { changedDiagramParts, perimeterWidths } from "./board-scene.ts";
 import { BOARD_RPC, registerBoard } from "./board-rpc.ts";
 import { BoardAnswers, RPC as ANSWER_RPC, replyOf } from "./board-answer.ts";
+import { REFRESH_LIMIT_MS, REFRESH_RPC, askForTheBoard } from "./board-refresh.ts";
 import { TOPIC as CHOICES_TOPIC, boardOfferKey, choicesItem, choicesOf, exerciseChoices, keyOf, restores } from "./choices.ts";
 import { hearRightAnswers } from "./right-answer.ts";
 import { hearNotYet } from "./not-yet.ts";
@@ -57,6 +58,7 @@ import type { WobnimoMascotElement } from "wobnimo/element";
 import type { Session } from "./contracts/session.ts";
 import type { SessionFacts } from "./contracts/student.ts";
 import { call } from "./api.ts";
+import type { Refreshed } from "./board-refresh.ts";
 import type { BoardFrame, RenderOptions, Visual } from "./board-types.ts";
 import type { Choices } from "./choices.ts";
 import type { Note } from "./answer-sounds.ts";
@@ -385,7 +387,8 @@ async function offerRecovery() {
   const visit = lobbyShown;
   // A second visit may still be waiting for its first resume to settle. Keep
   // the action the student chose; resume itself rechecks the session on the server.
-  const known = recoverable?.student_id === student ? recoverable : undefined;
+  // After a reload, the home has just found theirs open.
+  const known = recoverable?.student_id === student ? recoverable : foundAtLoad(student);
   showRecoverable(known);
   // An answer for another student, or one that comes after A05 was left, is not shown.
   const stale = () => visit !== lobbyShown || student !== sessionRequest()?.student_id || room || joiningLobby || current() !== "a05";
@@ -526,11 +529,11 @@ function showMessage(text: string, tone = "error", language?: string) {
 // For something that went wrong once and can be tried again: it does not stay
 // on the screen for the rest of the session.
 const PASSING_MS = 8000;
-function showPassingMessage(text: string, language?: string) {
-  showMessage(text, "error", language);
+function showPassingMessage(text: string, language?: string, tone = "error", shown = PASSING_MS) {
+  showMessage(text, tone, language);
   setTimeout(() => {
     if (message.textContent === text) showMessage("");
-  }, PASSING_MS);
+  }, shown);
 }
 
 /**
@@ -1883,26 +1886,31 @@ $("board-print").addEventListener("click", () => printBoardSteps(boardHistory.no
 $("board").addEventListener("click", event => selectVisualPart(event, progressiveBoard));
 $("board").addEventListener("keydown", event => selectVisualPart(event, progressiveBoard));
 
-// --- "Actualizar pizarra": a temporary patch ------------------------------------------
+// --- "Actualizar pizarra" -------------------------------------------------------------
 //
-// Sometimes the board does not follow the tutor to a new exercise by itself, and why is still
-// open. Until it is fixed the student can bring the board up to date from what this page holds or
-// can already ask for: the newest drawing it received, drawn again (out of a step it was going back
-// over, as "Volver al directo" does), and in a session the engine runs, the platform's step asked
-// for now, with its exercise put on the card even where the page did not hear Aule pose it
-// (posedCard). Nothing new is asked of the tutor. A reload that finds nothing, or fails, leaves the
-// board as it was and says nothing to the child. Remove this with the bug's fix.
+// Sometimes the board does not follow the tutor to a new exercise by itself, and the student can
+// bring it up to date. First with what this page holds, at once: the newest drawing it received,
+// drawn again (out of a step it was going back over, as "Volver al directo" does). Then by asking.
+// In a session the tutor runs, the tutor, which knows what it drew last and what it is asking
+// (board-refresh.ts). In one the engine runs, the platform for its step now, with its exercise put
+// on the card even where the page did not hear Aule pose it (posedCard). The child reads what came
+// of it on the board's notice.
 let reloading = false;
 // "Actualizando…" stays this long at the least, so a reload that is done at once is still seen.
 const RELOAD_SHOWN_MS = 800;
+// What came of it stays this long on the notice.
+const RELOADED_SHOWN_MS = 5000;
 // The first taps of a session go to the server's log as plain words (sendReport): how often the
 // board missed, and what the reload found. Nothing of the child's.
 const RELOADS_REPORTED = 3;
 let reloadsFor: string | null = null;
 let reloadsLeft = 0;
 
-/** Brings the board up to date (above); says what it found, in plain words for the log. */
-async function refreshBoard() {
+/**
+ * Brings the board up to date (above). Says what it found, in plain words for the log, and what
+ * became of the board, for the child: null when nobody could be asked.
+ */
+async function refreshBoard(): Promise<{ note: string; found: Refreshed | null }> {
   const reviewing = boardHistory.selected !== null;
   if (reviewing) boardHistory.follow();
   else if (boardHistory.live) {
@@ -1911,16 +1919,32 @@ async function refreshBoard() {
   }
   const note = `board reload; ${engineBoard ? "engine" : "tutor"}; reviewing ${reviewing ? "yes" : "no"}`;
   const id = sessionId;
-  if (!engineBoard || !id) return note;
+  if (!engineBoard) {
+    const tutor = room?.localParticipant;
+    if (!tutor || !tutorIdentity || !progressiveBoard) return { note, found: null };
+    const destinationIdentity = tutorIdentity;
+    const found = await askForTheBoard(payload => tutor.performRpc({
+      destinationIdentity, method: REFRESH_RPC, payload, responseTimeout: REFRESH_LIMIT_MS,
+    }), progressiveBoard.held);
+    return { note: `${note}; answer ${found ?? "none"}`, found };
+  }
+  if (!id) return { note, found: null };
   try {
     await showStep(id);
   } catch {
     // The platform did not answer: the card stays as it is, and the poll carries on.
-    return `${note}; step failed`;
+    return { note: `${note}; step failed`, found: "unavailable" };
   }
   const waited = id === sessionId && cardWaiting !== null;
   if (waited && cardWaiting) presentCard(cardWaiting);
-  return `${note}; card waited ${waited ? "yes" : "no"}`;
+  return { note: `${note}; card waited ${waited ? "yes" : "no"}`, found: waited ? "sent" : "current" };
+}
+
+/** Says it on the board's notice for a moment, unless something that went wrong is there. */
+function sayOfReload(key: string) {
+  if (!message.hidden && message.dataset.tone === "error") return;
+  const language = sessionLanguage();
+  showPassingMessage(wordsIn(language, `session.${key}`), language, "info", RELOADED_SHOWN_MS);
 }
 
 /** "Actualizar pizarra" in the session's language; "Actualizando…", and not to be pressed, while it works. */
@@ -1939,12 +1963,20 @@ $("board-reload").addEventListener("click", async () => {
   reloading = true;
   showReload();
   const started = performance.now();
-  let note: string;
+  const id = sessionId;
+  // On a phone the button is only its icon: while it takes long, the notice has its words.
+  const long = setTimeout(() => {
+    if (!$("board-reload-label").offsetWidth) sayOfReload("board_reloading");
+  }, RELOAD_SHOWN_MS);
+  let note = "board reload; error";
+  let found: Refreshed | null = "unavailable";
   try {
-    note = await refreshBoard();
+    ({ note, found } = await refreshBoard());
   } catch {
-    note = "board reload; error";
+    // Said below, as any other that could not be.
   }
+  clearTimeout(long);
+  if (found && id === sessionId && current() === "session") sayOfReload(`board_refresh_${found}`);
   if (reloadsFor !== sessionId) {
     reloadsFor = sessionId;
     reloadsLeft = RELOADS_REPORTED;

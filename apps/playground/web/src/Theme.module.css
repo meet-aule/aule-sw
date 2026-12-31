@@ -46,10 +46,17 @@
   --tone-pink-tint: #fcebec;
   --tone-pink-edge: #c67a8c;
   --tone-pink-outline: #ad5f72;
-  --radius: 10px; /* the parent's options, buttons, boxes and digits */
-  --radius-card: 16px; /* a card: the session's two, and the student's screens' (D63) */
-  --device-radius: 12px; /* radio/tecla VariableID:90:699 */
-  --device-card-radius: 20px; /* radio/cuadro VariableID:90:698 */
+  /* Corners of continuous curvature, the Figma's smoothing at 60 % (FIGMA.md D99): the curve takes
+     1.6 radii of each side and its middle is where the arc's was. A browser with no corner-shape
+     keeps the arc (the @supports below). A rule that sets a radius sets both, as
+     `calc(14px * var(--corner))` or a token, and `corner-shape: var(--corner-shape)`. A circle, a
+     capsule or a thin bar keeps its radius as it is and says `corner-shape: round`. */
+  --corner: 1;
+  --corner-shape: round;
+  --radius: calc(10px * var(--corner)); /* the parent's options, buttons, boxes and digits */
+  --radius-card: calc(16px * var(--corner)); /* a card: the session's two, and the student's screens' (D63) */
+  --device-radius: calc(12px * var(--corner)); /* radio/tecla VariableID:90:699 */
+  --device-card-radius: calc(20px * var(--corner)); /* radio/cuadro VariableID:90:698 */
   --serif: "Source Serif 4", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif;
   --hand: "Caveat", var(--serif); /* the brand site's handwriting, for the sign-in's eyebrow */
   /* The device's type is drawn for its 800 px screen; a phone gets four fifths of it. */
@@ -74,6 +81,13 @@
   --space-8: 32px;
   --space-12: 48px;
   color-scheme: light;
+}
+
+@supports (corner-shape: superellipse(1.78)) {
+  :root {
+    --corner: 1.6;
+    --corner-shape: superellipse(1.78);
+  }
 }
 
 @media (min-width: 800px) {
@@ -249,6 +263,51 @@ p[tabindex="-1"]:focus {
 
 :local(.filters) {
   position: absolute;
+}
+
+/* ---- Before the first screen (components/Opening, FIGMA.md D96) ----------- */
+
+/* It fades in after a quarter of a second, so a page that opens at once does not flash it. */
+.opening {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-4);
+  min-height: 80vh;
+  padding: var(--space-6);
+  text-align: center;
+  animation: opening 200ms ease-out 250ms backwards;
+}
+
+.opening .small {
+  text-decoration: none;
+}
+
+/* What to do, once it has taken six seconds or has failed. */
+.opening-late {
+  visibility: hidden;
+  animation: opening-late 1ms 6s forwards;
+}
+
+.opening.failed .opening-late {
+  visibility: visible;
+  animation: none;
+}
+
+.opening.failed .opening-slow {
+  display: none;
+}
+
+@keyframes opening {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes opening-late {
+  to {
+    visibility: visible;
+  }
 }
 
 /* ---- Screens and their motion -------------------------------------------- */

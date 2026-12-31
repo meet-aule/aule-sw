@@ -188,6 +188,7 @@ if (outcome) {
 }
 
 function start(now: Account) {
+  $("opening").hidden = true;
   setAccount(now);
   if (now.signed_in) {
     remember(RETURNING, "1");
@@ -200,6 +201,12 @@ function start(now: Account) {
   go(landing());
 }
 
-call("api/account")
-  .then(start)
-  .catch(() => start({ signed_in: false, google_client_id: null, providers: [] }));
+/** Nobody knows who is signed in, so no screen can show: the opening says so, with the way to try again. */
+function cannotStart() {
+  const line = $("opening-line");
+  line.dataset.i18n = "opening.failed";
+  line.textContent = t("opening.failed");
+  $("opening").classList.add("failed");
+}
+
+call("api/account").then(start, cannotStart);

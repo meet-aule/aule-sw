@@ -74,11 +74,36 @@ under them has not changed. A step the tutor wrote itself is not sent again: it 
 way to the part the student pointed at. A bar added by a step has its fraction written
 only with `labelled: true`, which the tutor sends unless the fraction is what it asks.
 `clear` takes the live drawing off the board and keeps it among the steps; it is sent
-again as a whole drawing is when it makes room for another question of the exam. While the
-student goes back over a step, changes are refused until they take a turn on it: the
-tutor's answer then returns the board to the live drawing. An interrupted turn keeps the
-drawing on the screen. Each new learner turn reads the screen again. All board state
-lives in the room and tab for the session's lifetime.
+again as a whole drawing is. While the student goes back over a step, changes are refused
+until they take a turn on it: the tutor's answer then returns the board to the live
+drawing. `reviewing` in every response says that such a step is in front of them. An
+interrupted turn keeps the drawing on the screen. Each new learner turn reads the screen
+again.
+
+A whole drawing the screen could not take, being hidden, reconnecting or on an earlier
+step, is owed: the tutor reads the screen every two seconds for a minute, and at the next
+turns, until it goes up or a newer drawing does. What an earlier turn left waits while
+`reviewing` is true. A drawing whose turn the student interrupted is not owed. An exercise
+posed with no drawing of its own takes off the board one that is another exercise's
+(`board.gives_way`), and that is owed in the same way. A step the tutor wrote on what was
+up never is. All board state lives in the room and tab for the session's lifetime.
+
+When the student taps «Actualizar pizarra», the screen asks the tutor with the RPC
+`board_refresh` ([refresh](board/refresh.v1.schema.json)), sending the revision its
+drawing went up with. The tutor sends its last drawing again if the screen has another
+one, which settles one that was owed, puts up what it is asking if the drawing is about
+something else, or answers that the board is right. A tap is no turn of the student's. A
+tutor from before this call does not know the method, and the screen then only draws
+again what it has.
+
+The board lives in the page: loaded again in the middle of a session, it comes back to the
+same tutor with none. `empty` in every response says that the page has no drawing. When the
+student's page comes back to the room, the tutor reads it every two seconds for a minute at
+most, until it answers, and sends its last drawing again if it is empty. A page that kept
+its board, as after a cut in the connection, is sent nothing, nor is one that does not say
+`empty`. A reply being made then draws first, and what was to leave the board, or was for
+an exam question already left behind, is not put back. In a session the engine runs, the
+page puts up the platform's step by itself.
 
 [Steps](board/step.v1.schema.json) and [acknowledged views](board/view.v1.schema.json)
 bound the data on this path. A bar can have up to twelve cells and a board
@@ -114,7 +139,9 @@ dimensions when the student asks a follow-up.
 
 `visuals/visual.v1.schema.json` describes what the tutor can put on the student's screen: the statement of an exercise, fraction bars, a number line, an array of dots, a table, a bar chart or a rectangle with its sides. It is a description, not a picture. The agent's `show` tool takes exactly this shape, checks it and sends it to the room on the text-stream topic `aule.visual`; each screen draws it itself, in black on white, so it costs nothing to render and works on e-ink. A bar or a circle has its fraction written next to it unless the fraction says `labelled: false`, for when the fraction is what the student has to find. A new kind needs its example here, a drawing in every screen that shows visuals, and a line in the tool's description.
 
-A `bar_chart` compares two groups with `series`, their two names: each bar then has two `values`, one for each in that order, in place of `value`, and there are at most five. A bar is named by what both groups have, such as a day or a month, never by one of them: a JSON Schema cannot compare the two, so the agent's code refuses it (`visuals.problems`). The two stand side by side, always the first in one colour and the second in another, with a legend over them. The agent tells the model those colours once the chart is up.
+A `bar_chart` compares two groups with `series`, their two names: each bar then has two `values`, one for each in that order, in place of `value`, and there are at most five. A bar is named by what both groups have, such as a day or a month, never by one of them: a JSON Schema cannot compare the two, so the agent's code refuses it (`visuals.problems`). The two stand side by side, each in its own colour over every name, with a legend over them. The agent tells the model those colours once the chart is up.
+
+The page tells bars apart by colour (`bar_chart`, a `plot` of bars, `bar_model`), and `visuals/bar-colours.json` says which one each has: by place, except that a bar or a group named after one of the page's colours has it («Equipo Azul» is blue) and no other bar does. The page and the agent each work it out, and the tests of both hold them to that table, so the tutor names the colour that is seen. A new word for a colour goes in the table and in the page's list.
 
 A `map` marks places by name on a map of Peru, South America or the world. The maps, the places' positions and the reviewed routes are content: `content/maps.v1.schema.json` describes the package's `maps/maps.json`, and `content/examples/` has an invented one for the tests. The agent refuses a place that is not there and a route nobody reviewed. When the package has `divisions`, the map of Peru also takes `divided` (its departments), `area` (one department with its provinces) and `divisions` (those to shade and number). When it has `physical`, it takes `relief` (altitudes in shades, with the rivers) and `rivers` (those to number).
 

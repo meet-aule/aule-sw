@@ -45,6 +45,7 @@ function lobby() {
     ParticipantKind: { AGENT: 4 }, tutorTimer: null, tutorCame: true,
     clearTimeout, tutorIdentity: null, BOARD_RPC: "board", progressiveBoard: null, AGENT_STATE: "state", SHOW_WORK: "photos", HOMEWORK_ATTRIBUTE: "aule.homework", homeworkReady: false, TURNS: "turns",
     manualTurns: false, tutorReady: false, talking: false, room: null,
+    foundAtLoad: (): Recovery | undefined => undefined,
     setTutorState() {}, usePhotos() {}, keepCard() {}, showTutorBuild() {}, showTalk() {}, syncMicrophone() {}, tutorGone: { back() {} },
   };
   const actions: LobbyActions = runInNewContext(

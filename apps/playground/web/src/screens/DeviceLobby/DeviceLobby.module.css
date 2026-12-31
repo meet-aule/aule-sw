@@ -12,6 +12,7 @@
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
+  corner-shape: var(--corner-shape);
 }
 @media (min-width: 768px) {
   .screen[data-screen="a05"] .ink-frame { --card-pad: var(--space-8); }
@@ -75,6 +76,7 @@
   height: 6px;
   margin-left: 32px;
   border-radius: 4px;
+  corner-shape: round;
   background: var(--voice);
   box-shadow: -32px 0 #a4c0ae;
 }
@@ -96,7 +98,8 @@
   width: min(100%, 552px);
   margin: auto;
   padding: 0 var(--pad) 24px;
-  border-radius: 30px;
+  border-radius: calc(30px * var(--corner));
+  corner-shape: var(--corner-shape);
   background: #fffefa;
   box-shadow: 0 0 0 1px #33220a16, 0 2px 5px #4c381306, 0 18px 60px -26px #5f491e37;
   text-align: center;
@@ -112,6 +115,7 @@
   padding: 0 16px;
   border: 0;
   border-radius: 22px;
+  corner-shape: round;
   background: #fffefa;
   color: var(--ink);
   font: 600 14px/1.2 var(--serif);
@@ -124,7 +128,8 @@
   flex: none;
   height: clamp(173px, 23.6vh, 205px);
   overflow: hidden;
-  border-radius: 30px 30px 0 0;
+  border-radius: calc(30px * var(--corner)) calc(30px * var(--corner)) 0 0;
+  corner-shape: var(--corner-shape);
   background: #c2ebff url("microphone-meadow.svg") center bottom / cover;
 }
 .meadow-sky { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -187,6 +192,7 @@
   height: .67em;
   border: 2px solid;
   border-radius: 3px;
+  corner-shape: round;
   vertical-align: .12em;
   position: relative;
 }
@@ -209,6 +215,7 @@
   width: 25px;
   height: 25px;
   border-radius: 50%;
+  corner-shape: round;
   font: 650 13px var(--serif);
   background: #f1ede2;
   color: #64563e;
@@ -227,7 +234,8 @@
   margin-top: 26px;
   padding: 12px;
   gap: 10px;
-  border-radius: 16px;
+  border-radius: calc(16px * var(--corner));
+  corner-shape: var(--corner-shape);
   font: 600 1.0625rem/1.25 var(--serif);
   letter-spacing: -.018em;
 }
@@ -265,10 +273,11 @@
   text-underline-offset: 4px;
 }
 @media (max-width: 730px) {
-  #device-lobby[data-step="mic"] .lobby-panel { padding-bottom: 18px; border-radius: 24px; }
+  #device-lobby[data-step="mic"] .lobby-panel { padding-bottom: 18px; border-radius: calc(24px * var(--corner)); corner-shape: var(--corner-shape); }
   #device-lobby[data-step="mic"] #mic-check {
     height: clamp(143px, 21.4vh, 180px);
-    border-radius: 24px 24px 0 0;
+    border-radius: calc(24px * var(--corner)) calc(24px * var(--corner)) 0 0;
+    corner-shape: var(--corner-shape);
     margin-bottom: 14px;
   }
   #mic-progress { font-size: 0; }
@@ -359,6 +368,7 @@
   /* Opción/Grande 160:1374 at rest, as a04's choices one screen before (D53, D63). */
   border: 1.5px solid var(--ink);
   border-radius: var(--radius);
+  corner-shape: var(--corner-shape);
   background: transparent;
   color: var(--ink);
   text-align: center;

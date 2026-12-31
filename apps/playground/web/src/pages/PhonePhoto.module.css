@@ -84,6 +84,7 @@
   margin: var(--space-6) auto 0;
   border: 1.5px solid var(--line);
   border-radius: var(--radius);
+  corner-shape: var(--corner-shape);
   background: var(--surface);
 }
 

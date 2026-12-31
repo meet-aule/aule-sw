@@ -20,8 +20,11 @@ const SESSION = "01a215c0-9f37-718e-b5cf-bb3c99184cdd";
 const OTHER = "01a215c0-9f37-718e-b5cf-bb3c99184cde";
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-/** The page loaded at `address`, with `recovery` as what api/session/recovery answers (an Error: it fails). */
-function page(address: string, recovery: Error | { available: boolean; [key: string]: unknown } = { available: false }) {
+/**
+ * The page loaded at `address`, with `recovery` as what api/session/recovery answers (an Error: it fails);
+ * `later`: A05 asks again and that answer never comes.
+ */
+function page(address: string, recovery: Error | { available: boolean; [key: string]: unknown } = { available: false }, { later = false } = {}) {
   const entries: { state: unknown; url: URL }[] = [{ state: null, url: new URL(address) }];
   let at = 0;
   type PopListener = (event: { state: unknown }) => void;
@@ -83,11 +86,12 @@ function page(address: string, recovery: Error | { available: boolean; [key: str
     return structuredClone(recovery);
   };
   const studied: string[] = [];
+  const asked: string[] = [];
   const browser = runInNewContext(
     `${screens}
     let sessionId = null, recoverable = null, room = null, resumable = null, joiningLobby = false, lobbyStep = "pet", returning = false, homeVisit = 1, studyChoice = 0;
-    ${home.match(/\nlet opened = [^\n]*\n/)?.[0]}
-    ${["openedSession", "findResumable"].map((name) => source(home, name)).join("\n")}
+    ${home.match(/\nlet opened = [\s\S]*?\nlet found [^\n]*\n/)?.[0]}
+    ${["openedSession", "foundAtLoad", "findResumable"].map((name) => source(home, name)).join("\n")}
     ${statementSource(app, "const STEP_TITLES ")}
     ${["showLobbyStep", "toLobbyReady", "showRecoverable", "offerRecovery", "screenAddress"].map((name) => source(app, name)).join("\n")}
     function askForMicrophone() {}
@@ -112,6 +116,7 @@ function page(address: string, recovery: Error | { available: boolean; [key: str
       go,
       back,
       current,
+      foundAtLoad,
       restep,
       setAccount,
       familyPage,
@@ -133,8 +138,11 @@ function page(address: string, recovery: Error | { available: boolean; [key: str
       SCREENS, progressAt, onLanguage, t, URL, performance: { now: () => now }, history, location, document, studied, HTMLInputElement: class {},
       addEventListener: (type: string, listener: PopListener) => type === "popstate" && popped.push(listener),
       window: { scrollTo() {} },
-      call: answer,
-      fetch: async () => ({ ok: true, json: answer }),
+      call(path: string) {
+        asked.push(path);
+        return answer();
+      },
+      fetch: async () => (later ? new Promise(() => {}) : { ok: true, json: answer }),
       closing: async () => undefined, lobbyShown: 1, lobbyEntry: { settled: Promise.resolve() },
       sessionRequest: () => ({ student_id: "k1" }),
       $: () => ({ dataset: {} }),
@@ -146,6 +154,7 @@ function page(address: string, recovery: Error | { available: boolean; [key: str
   return Object.assign(browser, {
     history,
     studied,
+    asked,
     click(id: string, time: number, clientX: number, clientY: number, detail = 1, pointerType = "mouse") {
       now = time;
       const event = {
@@ -272,6 +281,26 @@ test("reloaded at its address, the family's open session goes straight to A05 to
   assert.equal(browser.address(), `/session/${SESSION}`);
   browser.join(SESSION);
   assert.equal(browser.address(), `/session/${SESSION}`);
+});
+
+// Regression: 2026-12-30, on a slow connection a reload in the middle of a session showed the faces again.
+test("reloaded at its address, the page asks about the session while it reads the account, and A05 opens on it with no wait (D22)", async () => {
+  const open = { available: true, session_id: SESSION, student_id: "k1", remaining_seconds: 300 };
+  const browser = page(`https://playground.meetaule.com/session/${SESSION}`, open, { later: true });
+  assert.deepEqual(browser.asked, ["api/session/recovery"], "asked before the account is known");
+  browser.setAccount({ signed_in: true, students: [{ id: "k1" }] });
+  browser.go("home", { fresh: true });
+  await tick();
+  assert.equal(browser.current(), "a05");
+  assert.deepEqual(browser.asked, ["api/session/recovery"], "and once");
+  assert.equal(browser.offered()?.session_id, SESSION, "offered while A05 asks again");
+  // Only as the page loads: a session of this page's own may still be closing.
+  browser.end();
+  browser.go("home");
+  browser.go("a05");
+  assert.equal(browser.foundAtLoad("k1"), undefined);
+  // At the page's own address nothing is asked until the home shows.
+  assert.deepEqual(page("https://playground.meetaule.com/session/", open).asked, []);
 });
 
 test("at any other session's address, or a malformed one, the page is as at /session/ and puts that address back (D41)", async () => {

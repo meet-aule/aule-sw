@@ -70,7 +70,7 @@ function route(stops: { name: string; detail?: string; state: string }[]) {
 }
 
 const FIRST_SESSION = [
-  { name: "Tamizaje", detail: "5 preguntas", state: "done" },
+  { name: "Calentamiento", detail: "5 preguntas", state: "done" },
   { name: "Descubrimiento", detail: "Nivel 2", state: "done" },
   { name: "Refuerzo", detail: "Nivel 2", state: "current" },
   { name: "Descubrimiento", detail: "Nivel 3", state: "pending" },
@@ -89,11 +89,11 @@ test("the route shows only the stop in hand, after a dot for each stop done, and
 });
 
 test("the route's first stop has no dots, one stop done is said in the singular, and a stop without detail reads cleanly", () => {
-  const first = route([{ name: "Tamizaje", detail: "5 preguntas", state: "current" }, ...FIRST_SESSION.slice(3)]);
-  assert.equal(seen(first), "Tamizaje 5 preguntas");
+  const first = route([{ name: "Calentamiento", detail: "5 preguntas", state: "current" }, ...FIRST_SESSION.slice(3)]);
+  assert.equal(seen(first), "Calentamiento 5 preguntas");
   assert.equal(dots(first), 0);
-  assert.equal(said(first), "Ahora: Tamizaje 5 preguntas.");
-  const second = route([{ name: "Tamizaje", detail: "5 preguntas", state: "done" }, { name: "Descubrimiento", detail: "", state: "current" }]);
+  assert.equal(said(first), "Ahora: Calentamiento 5 preguntas.");
+  const second = route([{ name: "Calentamiento", detail: "5 preguntas", state: "done" }, { name: "Descubrimiento", detail: "", state: "current" }]);
   assert.equal(said(second), "Ahora: Descubrimiento. Ya hiciste 1 parte.");
 });
 
@@ -135,6 +135,8 @@ function cardPage() {
   const asked: string[] = [];
   const redrawn: unknown[] = [];
   const followed = { count: 0 };
+  // What the tutor was asked for the board, by the drawing the page said it has.
+  const askedTutor: string[] = [];
   const constant = (name: string) => {
     const found = app.match(new RegExp(`\\nconst ${name} = [^\\n]*;`))?.[0];
     assert.ok(found, name);
@@ -148,7 +150,8 @@ function cardPage() {
     say(text: string): void;
     reply(): void;
     resumed(): void;
-    reload(): Promise<string>;
+    reload(): Promise<{ note: string; found: string | null }>;
+    tutorAnswers(answer: string | null): void;
     next(card: typeof PIZZA | null, unanswered?: boolean): void;
     review(): void;
     live(visual: Visual): void;
@@ -156,7 +159,10 @@ function cardPage() {
   } = runInNewContext(
     `let stepOnCue, cardShown = "", cardOnScreen = null, cardWaiting = null, lately = [], trustCard = false;
     const boardHistory = { selected: null, live: null, record() {}, follow() { followed.count += 1; this.selected = null; } };
-    const progressiveBoard = { canApply: () => !student.speaking, reset() {} };
+    const progressiveBoard = { canApply: () => !student.speaking, reset() {}, held: "the last" };
+    const room = { localParticipant: {} }, tutorIdentity = "tutor";
+    let tutorSays = null;
+    const askForTheBoard = async (ask, held) => { askedTutor.push(held); return tutorSays; };
     let boardQuestion = null, boardShows = null, boardControls;
     const boardAnswers = { drawn() {} };
     let closingTurn = false, connectionLost = false;
@@ -187,12 +193,13 @@ function cardPage() {
       reply: () => { lately = []; },
       resumed: () => { trustCard = true; },
       reload: () => refreshBoard(),
+      tutorAnswers: (answer) => { tutorSays = answer; },
       next: (card, failing = false) => { step = card; unanswered = failing; },
       review: () => { boardHistory.selected = {}; },
       live: (visual) => { boardHistory.live = { visual }; },
       tutorSession: () => { engineBoard = false; },
     })`,
-    { $, drawn, student, toTheTop, asked, redrawn, followed },
+    { $, drawn, student, toTheTop, asked, redrawn, followed, askedTutor },
   );
   return {
     ...page,
@@ -209,6 +216,7 @@ function cardPage() {
       return JSON.parse(JSON.stringify(redrawn));
     },
     followed,
+    askedTutor,
   };
 }
 
@@ -503,7 +511,7 @@ test("the engine's next exercise is not on the card until Aule poses it, and the
 // AUL-9: keep the question on the board, without a second copy beside the form.
 test("a screening question with a form is drawn once above the boxes to answer it", async () => {
   const page = cardPage();
-  const screening = { ...PIZZA, mode: "tamizaje", title: "Tamizaje · Pregunta 1 de 5", asks_explanation: true };
+  const screening = { ...PIZZA, mode: "tamizaje", title: "Calentamiento · Pregunta 1 de 5", asks_explanation: true };
   page.showCard(screening);
   page.say(screening.statement);
   assert.equal(page.$("card").hidden, false);
@@ -598,8 +606,8 @@ test("a session carried on after a reload shows the card it is on, and the steps
   assert.equal(guided.statement(), null, "no card from the engine, no card on the screen");
 });
 
-// A temporary patch (app.ts, refreshBoard): sometimes the board does not follow the tutor to a new
-// exercise by itself. "Actualizar pizarra" brings it up to date from what the page holds or can ask for.
+// Sometimes the board does not follow the tutor to a new exercise by itself (app.ts, refreshBoard).
+// "Actualizar pizarra" brings it up to date from what the page holds, and by asking.
 test("Actualizar pizarra asks the engine for its step now and puts its exercise on the card, heard posed or not", async () => {
   const page = cardPage();
   page.showCard(PIZZA);
@@ -609,31 +617,37 @@ test("Actualizar pizarra asks the engine for its step now and puts its exercise 
   page.say("Vamos con otra de fracciones.");
   assert.equal(page.statement(), PIZZA.statement, "the board stays on the exercise before");
   page.next(CAKE);
-  assert.equal(await page.reload(), "board reload; engine; reviewing no; card waited yes");
+  const reload = async () => ({ ...await page.reload() });
+  assert.deepEqual(await reload(), { note: "board reload; engine; reviewing no; card waited yes", found: "sent" });
   assert.deepEqual(page.asked, ["s1"]);
   assert.equal(page.statement(), CAKE.statement);
   assert.equal(page.$("answer").hidden, false, "with its answer box, checked against the exercise shown");
   // With nothing waiting, the card stays as it is, a half-written answer too.
   page.$("answer-text").value = "1/3";
-  assert.equal(await page.reload(), "board reload; engine; reviewing no; card waited no");
+  assert.deepEqual(await reload(), { note: "board reload; engine; reviewing no; card waited no", found: "current" });
   assert.equal(page.statement(), CAKE.statement);
   assert.equal(page.$("answer-text").value, "1/3");
-  // The platform does not answer: the card stays, and nothing is said to the child.
+  // The platform does not answer: the card stays, and the child is told to try again.
   page.next(null, true);
-  assert.equal(await page.reload(), "board reload; engine; reviewing no; step failed");
+  assert.deepEqual(await reload(), { note: "board reload; engine; reviewing no; step failed", found: "unavailable" });
   assert.equal(page.statement(), CAKE.statement);
   assert.deepEqual(page.drawn, [], "no drawing is made up for the card");
+  assert.deepEqual(page.askedTutor, [], "the engine's exercise is the platform's to give");
 });
 
-test("Actualizar pizarra leaves a step being gone over for the newest drawing, draws the newest again otherwise, and asks the tutor nothing", async () => {
+test("Actualizar pizarra leaves a step being gone over for the newest drawing, draws the newest again otherwise, and then asks the tutor", async () => {
   const page = cardPage();
   page.tutorSession();
   page.review();
-  assert.equal(await page.reload(), "board reload; tutor; reviewing yes");
+  // A tutor that does not know the call: as before there was one, and nothing to tell the child.
+  const reload = async () => ({ ...await page.reload() });
+  assert.deepEqual(await reload(), { note: "board reload; tutor; reviewing yes; answer none", found: null });
   assert.equal(page.followed.count, 1, "as Volver al directo does");
   assert.deepEqual(page.redrawn, []);
   page.live(EXAMPLE);
-  assert.equal(await page.reload(), "board reload; tutor; reviewing no");
+  page.tutorAnswers("current");
+  assert.deepEqual(await reload(), { note: "board reload; tutor; reviewing no; answer current", found: "current" });
+  assert.deepEqual(page.askedTutor, ["the last", "the last"]);
   assert.deepEqual(page.redrawn, [EXAMPLE]);
   assert.equal(page.followed.count, 1);
   // A session the engine does not run has no step to ask for.

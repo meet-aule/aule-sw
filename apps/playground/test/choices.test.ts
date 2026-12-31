@@ -800,7 +800,7 @@ test("in the conversation the answers are a grid of two equal columns of tiles w
 
   const tile = bodies("#transcript .choice-option");
   for (const said of [
-    "min-height: 54px;", "min-width: 0;", "padding: 10px var(--tile-pad);", "border: 0;", "border-radius: 14px;",
+    "min-height: 54px;", "min-width: 0;", "padding: 10px var(--tile-pad);", "border: 0;", "border-radius: calc(14px * var(--corner));",
     "background: var(--tile-fill);", "color: var(--device-ink);", "font: inherit;", "text-align: start;",
     // Its body: the edge under it and the light line inside its top.
     "box-shadow: 0 4px 0 var(--tile-rim), var(--tile-light);", "--tile-light: inset 0 1px 0 rgb(255 255 255 / 0.45);", "--tile-rim: var(--tile-edge);",

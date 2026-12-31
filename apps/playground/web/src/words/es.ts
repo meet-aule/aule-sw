@@ -169,6 +169,14 @@ export default {
     session_closed: "Tu sesión se cerró. Vuelve a entrar.",
   },
 
+  // Before the first screen, while the page asks who is signed in (components/Opening).
+  opening: {
+    wait: "Un momento…",
+    slow: "Está tardando más de lo normal. Revisa tu conexión a internet.",
+    failed: "No se pudo cargar la página.",
+    reload: "Cargar otra vez",
+  },
+
   // The progress header of the onboarding (steps.js SEGMENTS), and what a screen reader hears of the part in hand.
   progress: {
     label: "Avance",
@@ -1246,10 +1254,15 @@ export default {
     board_expanded: "Pizarra ampliada",
     board_shrink: "Volver a la tutoría",
     board_notes: "Apuntes de la pizarra",
-    // The button under the board's left corner that brings it up to date, a temporary patch (app.ts,
-    // refreshBoard), and its words while it works.
+    // The button under the board's left corner that brings it up to date (app.ts, refreshBoard), and
+    // its words while it works.
     board_reload: "Actualizar pizarra",
     board_reloading: "Actualizando…",
+    // What a tap on it did (board-refresh.ts), on the board's notice for a moment.
+    board_refresh_sent: "Listo, ya está en tu pizarra.",
+    board_refresh_asked: "Aule está revisando la pizarra.",
+    board_refresh_current: "La pizarra ya está al día.",
+    board_refresh_unavailable: "No se pudo actualizar. Toca otra vez en un momento.",
     // What the board's drawing is, as its accessible name says when it has no title (visuals/index.ts).
     board_kind_bar_chart: "Gráfico de barras",
     board_kind_bar_model: "Modelo de barras",

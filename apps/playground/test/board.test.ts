@@ -16,6 +16,7 @@ type Reply = {
   methodVisuals?: boolean;
   maps?: boolean;
   exerciseOptions?: boolean;
+  empty?: boolean;
 };
 const examples: Record<string, Step[]> = JSON.parse(
   readFileSync(new URL("../../../contracts/board/lesson.v1.example.json", import.meta.url), "utf8"),
@@ -80,6 +81,28 @@ test("the board advertises pictograms on its first read", async () => {
 test("the tutor sees whether this session can submit an exercise from the board", async () => {
   assert.equal((await tab("es", true).rpc({ read: true })).exerciseOptions, true);
   assert.equal((await tab("es", false).rpc({ read: true })).exerciseOptions, false);
+});
+
+test("the tutor is told when an earlier step is in front of the student", async () => {
+  let reviewed: BoardFrame | null = null;
+  const board = new Board({ display() {}, visible: () => true, canApply: () => true, language: () => "es", paint() {}, reviewed: () => reviewed });
+  let rpc!: () => Promise<{ reviewing?: boolean }>;
+  registerBoard({ localParticipant: { registerRpcMethod(_name, handler) {
+    rpc = async () => JSON.parse(await handler({ callerIdentity: "tutor", payload: '{"read":true}', requestId: "test", responseTimeout: 1000 }));
+  } } }, board, () => true, { exerciseOptions: true });
+  assert.equal((await rpc()).reviewing, false);
+  reviewed = { visual: { kind: "exercise", lines: ["7 + 5"] }, scene: null, point: null, options: undefined, editable: false } as unknown as BoardFrame;
+  assert.equal((await rpc()).reviewing, true);
+});
+
+// The board lives in the page: one loaded again has none, and the tutor puts its last drawing back (#936).
+test("the tutor is told when the page has no drawing", async () => {
+  const page = tab();
+  assert.equal((await page.rpc({ read: true })).empty, true);
+  assert.equal((await page.apply(examples.fraction[0])).empty, false);
+  assert.equal((await page.rpc({ read: true })).empty, false);
+  page.board.reset();
+  assert.equal((await page.rpc({ read: true })).empty, true);
 });
 
 test("an actual cell and side are selectable and labelled in either session language", async () => {

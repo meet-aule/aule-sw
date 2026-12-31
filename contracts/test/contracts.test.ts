@@ -462,6 +462,15 @@ test('an answer of another variant, with unknown fields, no revision or an unkno
   assert.equal(view({ ...seen, answer: { ...line, state: {} } }), false);
 });
 
+test('the refresh button asks with the drawing the screen has, and is answered what became of the board', () => {
+  const refresh = new Ajv2020({ allErrors: true, strict: true }).compile(schema('board/refresh.v1.schema.json'));
+  for (const example of schema('board/refresh.v1.schema.json').examples as unknown[]) assert.ok(refresh(example), JSON.stringify(example));
+  for (const bad of [
+    {}, { revision: null }, { revision: 'r1' }, { revision: '', said: 'ya' }, { board: 'done' }, { board: '' },
+    { revision: '', board: 'sent' },
+  ]) assert.equal(refresh(bad), false, JSON.stringify(bad));
+});
+
 test('a drawing takes answers only with both respond and answer, each of its own kind', () => {
   const line = { kind: 'number_line', from: 0, to: 1, step: 0.25 };
   const question = { kind: 'exercise', lines: ['¿Cuál es mayor?'], options: ['1/2', '1/3'] };
