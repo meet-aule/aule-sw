@@ -721,7 +721,7 @@ async def test_an_amount_asked_for_on_a_number_line_is_drawn_there_and_spoken_of
     told = "Aquí tienes la recta: tres cuartos está en la tercera marca."
     model = Model(told)
     said = await step(tutor, model, conversation(("user", asked)))
-    assert words(said) == told and len(model.asked) == 1
+    assert words(said) == f"{told} {LINES['es']['unsure'][0]}" and len(model.asked) == 1
 
 
 # Text the model wrote as a kind stays out of the log of a refusal.

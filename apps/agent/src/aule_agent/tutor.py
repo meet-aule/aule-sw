@@ -4823,7 +4823,9 @@ class Tutor(Agent):
         for it goes under it, if it asked something in words."""
         if not reply.strip():
             return
-        self._turn_answered().approved = reply
+        turn = self._turn_answered()
+        # What the model asks: the line after it is on nothing in particular.
+        turn.approved = reply.removesuffix(turn.then).rstrip()
         if self._asked is not None:
             self._asked.approved = True
 
@@ -6535,7 +6537,7 @@ class Tutor(Agent):
     def _with_what_comes_next(self, turn: _Turn, said: str) -> str:
         """The reply, with one short line of ours after it when it leaves the
         student nothing to do (``next_step``): the model is not asked again."""
-        where = self._where_it_is(turn)
+        where = self._where_it_is(turn, said)
         if where is None:
             return said
         at, number = where
@@ -6557,8 +6559,8 @@ class Tutor(Agent):
             self._moves_the_review(turn, turn.review.asked_to_stop())
         return f"{said.rstrip()} {line}"
 
-    def _where_it_is(self, turn: _Turn) -> tuple[next_step.At, int] | None:
-        """Where the session is, for the line after a reply that asks nothing,
+    def _where_it_is(self, turn: _Turn, said: str) -> tuple[next_step.At, int] | None:
+        """Where the session is, for the line after ``said``, a reply that asks nothing,
         with the number of the exam's question that comes next. None where no
         such line is said: they are leaving or the end is near, a fixed line
         about something else came before, there are answers to tap, or the turn
@@ -6581,7 +6583,7 @@ class Tutor(Agent):
             return None
         review = turn.review if turn.review is not None and not turn.review.closed else None
         if review is not None and not review.done:
-            return review.comes_next
+            return review.comes_next(said, self._language)
         if self._checker is not None and (exercise := self._checker.exercise) is not None:
             still = not (turn.right_told or self._asked_something_else(exercise))
             return ("open" if still else "unsure"), 0
@@ -6737,13 +6739,14 @@ class Tutor(Agent):
                 called += [call.name for call in _calls_of(chunk)]
                 yield chunk
         if tools and chars and not called:
+            # Of the model's words: the line after them asks for no drawing and no
+            # computation.
+            asked = "".join(said).removesuffix(self._turn_answered().then)
             # First, while the exercise open is still the one before.
-            self._in_background(self._brings_the_board("".join(said)))
+            self._in_background(self._brings_the_board(asked))
         if tools and chars and self._checker is not None and "pose_exercise" not in called:
             # Beside the voice, which it never holds back: the student's
             # answer comes later, and its check waits for the checker's lock.
-            # Of the model's words: the line after them asks no computation.
-            asked = "".join(said).removesuffix(self._turn_answered().then)
             self._in_background(self._pose_what_was_asked(asked))
         if not chars and not called and self._drew:
             # The model put its words in the steps that drew, which are not

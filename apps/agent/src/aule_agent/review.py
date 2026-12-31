@@ -734,11 +734,12 @@ class Review:
         then = texts.GO_ON.format(after[0].number) if after else texts.CLEAR
         return f"{self.owes} {then}" if self.owes else ""
 
-    @property
-    def comes_next(self) -> tuple[Literal["open", "alike", "next", "over"], int] | None:
-        """What follows a reply of the model's that asks nothing (``next_step``), with the
-        number of the question it goes to. None where code asked them something else, as
-        whether its mistake is right."""
+    def comes_next(
+        self, said: str, language: str
+    ) -> tuple[Literal["open", "alike", "next", "over"], int] | None:
+        """What follows ``said``, a reply of the model's that asks nothing (``next_step``),
+        with the number of the question it goes to. None where code asked them something
+        else, as whether its mistake is right."""
         if self.news == "greeting" or self.step == "teach":
             return None
         if self.step == "truth" and self.at + 1 < len(self.questions):
@@ -747,7 +748,9 @@ class Review:
             return "over", 0
         if self.reached:
             return "alike", 0
-        return ("next", self.questions[self.at].number) if self.news == "next" else ("open", 0)
+        if self.news == "next" and not self.goes_on_with_it(said, language):
+            return "next", self.questions[self.at].number
+        return "open", 0
 
     def without_mistakes(self, said: str) -> str:
         """A line of the tutor's, less the mistakes it said on purpose."""

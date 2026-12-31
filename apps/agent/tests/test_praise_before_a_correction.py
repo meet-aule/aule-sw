@@ -117,7 +117,7 @@ async def test_a_right_answer_is_praised_as_the_model_wrote_it(said, reply, lang
         tutor = await tutor_with(ASKED[language], checker=each, language=language)
         model = Model(reply)
         heard = words(await asked(tutor, Session(), model, said))
-        assert heard == f"{reply} {LINES[language]['unsure'][0]}"
+        assert heard == f"{reply} {LINES[language]['open' if each else 'unsure'][0]}"
         assert len(model.asked) == 1
 
 

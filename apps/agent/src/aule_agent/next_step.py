@@ -47,8 +47,9 @@ LINES: dict[str, dict[At, tuple[str, ...]]] = {
         "unsure": ("¿Seguimos con esto, o vamos con otro?", "¿Qué quieres hacer ahora?"),
     },
     "en": {
-        # Not «What would you do next?»: after «it is 6 × 7» it asks how much that is.
-        "open": ("Where would you go from here?", "Can you go on from there?"),
+        # Not «What would you do next?», which after «it is 6 × 7» asks how much that
+        # is, nor «Where would you go from here?», which offers to go to another one.
+        "open": ("Can you take it from here?", "Can you go on from there?"),
         "alike": ("Shall we do one more like it?",),
         "next": ("Shall we go to question {}?",),
         "over": (

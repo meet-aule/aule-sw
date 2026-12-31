@@ -146,9 +146,16 @@ async def test_with_the_exam_over_they_are_asked_what_to_do_next():
 
 def test_what_the_tutor_said_wrong_on_purpose_is_still_theirs_to_answer():
     review, _ = Review((CRATES, CAKE), reached=True, step="alike").follows(hurry=False)
-    assert review.step == "teach" and review.comes_next is None
+    assert review.step == "teach" and review.comes_next("Muy bien.", "es") is None
     assert review.owes_and_goes_on == f"{review.owes} {ES['next'][0].format(5)}"
-    assert review.ended_too_soon().comes_next == ("next", 5)
+    assert review.ended_too_soon().comes_next("Muy bien.", "es") == ("next", 5)
+
+
+# «La pregunta 5 está en la pantalla. ¿Vamos con la pregunta 5?»
+def test_a_question_that_the_reply_already_puts_is_not_offered_again():
+    review = Review((BOXES, CAKE)).heard("Otra pregunta.", "", "es")
+    assert review.comes_next("Muy bien.", "es") == ("next", 5)
+    assert review.comes_next("La pregunta 5 está en la pantalla.", "es") == ("open", 0)
 
 
 # --- whether to stop ------------------------------------------------------------------
