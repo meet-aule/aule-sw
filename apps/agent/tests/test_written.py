@@ -313,6 +313,97 @@ def test_the_mistake_is_corrected_with_the_expression_and_no_other(said, read):
     assert review.heard(said, CASES.teach.says, "es").read == read
 
 
+# Regression: #960. A mistake was corrected with its own number, −5 for 5, and with the
+# numbers of the right answer in any order.
+@pytest.mark.parametrize(
+    ("says", "right", "read", "turns"),
+    [
+        ("Yo digo que −4 + 9 es −5.", "5", "corrects", ["5", "no es menos 5, es 5"]),
+        ("Yo digo que −4 + 9 es −5.", "5", "agrees", ["-5", "menos 5", "es menos cinco"]),
+        ("Yo digo que 4 ÷ 8 es 2.", "1/2", "corrects", ["1/2", "un medio", "no, 1/2"]),
+        ("Yo digo que 4 ÷ 8 es 2.", "1/2", "denies", ["-1/2", "menos un medio"]),
+        ("Yo digo que 5 − 8 es 3.", "−3", "corrects", ["-3", "menos tres", "no es 3, es −3"]),
+        ("Yo digo que 5 − 8 es 3.", "−3", "agrees", ["3", "sí, 3"]),
+        ("Yo digo que x² = 81 solo da 9.", "−9 y 9", "corrects", ["9 y -9", "menos 9 y 9"]),
+        ("Yo digo que x² = 81 solo da 9.", "−9 y 9", "agrees", ["9", "sí"]),
+        ("Hay 5 rojos y 3 azules. Yo digo que hay 5 azules a 3 rojos.", "3 a 5", "corrects",
+         ["3 a 5", "no, 3 a 5", "es 3 a 5, no 5 a 3", "3 azules a 5 rojos"]),
+        ("Hay 5 rojos y 3 azules. Yo digo que hay 5 azules a 3 rojos.", "3 a 5", "agrees",
+         ["5 a 3", "sí, cinco a tres"]),
+        ("Yo digo que de menor a mayor es 5, 2, 8.", "2, 5, 8", "corrects",
+         ["2, 5, 8", "no, 2, 5 y 8"]),
+        ("Yo digo que de menor a mayor es 5, 2, 8.", "2, 5, 8", "agrees", ["5, 2, 8"]),
+    ],
+)  # fmt: skip
+def test_a_mistake_is_corrected_with_the_sign_and_the_order_of_what_is_right(
+    says, right, read, turns
+):
+    assert {answers_it(said, says, right) for said in turns} == {read}
+
+
+# Regression: #960. «Sí, porque no alcanza» was thanked as if it corrected the mistake,
+# and «una» or «2 de 11», which do, were not.
+@pytest.mark.parametrize(
+    ("says", "right", "accepts", "corrects", "agrees"),
+    [
+        (
+            "Ana tiene 50 soles y la mochila cuesta 45. Yo digo que no le alcanza.",
+            "sí alcanza",
+            ("le alcanza", "alcanza"),
+            ["sí alcanza", "sí, sí le alcanza", "no, sí alcanza", "le alcanza"],
+            ["sí, porque no alcanza", "sí, no le alcanza", "no alcanza"],
+        ),
+        (
+            "Yo digo que es imposible que mañana llueva.",
+            "es posible",
+            ("puede llover", "sí puede"),
+            ["sí, puede llover", "es posible", "no, es posible"],
+            ["sí, es imposible", "no puede llover"],
+        ),
+        (
+            "Reparto 7 galletas entre 2 niños. Yo digo que no sobra ninguna.",
+            "1",
+            ("una",),
+            ["una", "sobra una", "no, sobra una"],
+            ["no sobra ninguna", "sí"],
+        ),
+        (
+            "Hay 11 bolitas y 2 son azules. Yo digo que la probabilidad de azul es 2/9.",
+            "2/11",
+            (),
+            ["2 de 11", "2 sobre 11", "dos de once"],
+            ["2/9", "2 de 9", "2 sobre 9"],
+        ),
+        (
+            "Reparto 9 panes entre 2. Yo digo que a cada uno le tocan 4.",
+            "4,5",
+            (),
+            ["cuatro y medio", "no, 4 y medio"],
+            ["4", "son cuatro"],
+        ),
+        (
+            "Un camión lleva 100 sacos de 100 kilos. Yo digo que son 1000 kilos.",
+            "10 000",
+            (),
+            ["10 mil", "no, son 10 mil kilos"],
+            ["mil", "1000"],
+        ),
+    ],
+)
+def test_a_mistake_is_corrected_by_what_they_say_of_it(says, right, accepts, corrects, agrees):
+    assert {answers_it(said, says, right, accepts) for said in corrects} == {"corrects"}
+    assert {answers_it(said, says, right, accepts) for said in agrees} == {"agrees"}
+    assert answers_it("no", says, right, accepts) == "denies"
+
+
+def answers_it(said, says, right, accepts=()):
+    """How a turn answers a mistake that ``says`` this, whose right value is ``right``."""
+    teach = replace(CASES.teach, says=says, right=right, accepts=accepts, truth=f"Es {right}.")
+    asked = replace(SACKS, written=replace(CASES, teach=teach))
+    review, _ = follow(Review((asked, CAKE)), "4n + 2", "5n + 3")
+    return review.heard(said, says, "es").read
+
+
 @pytest.mark.parametrize(
     ("said", "reply", "given"),
     [
