@@ -119,6 +119,8 @@ NOW = "Vamos con la pregunta {}."
 THOUGHT = "¿Cómo la pensaste?"
 START = "¿Por dónde empezarías?"
 CLEAR = "¿Quedó claro?"
+# To the number of the answer with no sign, which the hearing may have lost.
+SIGN = "¿{0} o menos {0}?"
 # In place of a reply that gave the answer away twice, with no hint left.
 IN_PARTS = "Vamos por partes: ¿qué te dice la pregunta, y qué te pide?"
 
@@ -198,7 +200,7 @@ _COMPARES = _SMALL_KEYS | _keys(("hay", "tiene", "tienen", "que", "de"))
 
 
 def _numbers_of(keys: frozenset[str]) -> frozenset[str]:
-    return frozenset(key for key in keys if key[0].isdigit())
+    return frozenset(key for key in keys if key[0].isdecimal())
 
 
 def _parts(tokens: Sequence[str]) -> list[list[str]]:
