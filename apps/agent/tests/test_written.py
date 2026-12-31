@@ -396,7 +396,7 @@ def test_a_mistake_is_corrected_by_what_they_say_of_it(says, right, accepts, cor
     assert answers_it("no", says, right, accepts) == "denies"
 
 
-# «El promedio es eso, ¿no?» after a no was thanked as a correction of it.
+# Regression: #969. «El promedio es eso, ¿no?» after a no was thanked as a correction.
 @pytest.mark.parametrize(
     ("says", "right", "accepts", "agrees", "other"),
     [

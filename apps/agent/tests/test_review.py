@@ -781,7 +781,8 @@ def test_a_session_goes_question_by_question_and_each_turn_reads_one_line():
     assert review.heard("ya", "", "es").line == OVER
 
 
-# Asked for one they had right, the tutor made it up or asked them to read it.
+# Regression: #969. Asked for one they had right, the tutor made it up or asked them
+# to read it.
 @pytest.mark.parametrize(
     ("said", "number"),
     [
