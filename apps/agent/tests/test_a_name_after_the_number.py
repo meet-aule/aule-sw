@@ -186,6 +186,13 @@ def read(line, turn, chart, language="es"):
         ("¿y el miércoles? 7", []),
         ("casi 7. ¿y el miércoles?", []),
         ("7, digo, el miércoles 9", []),
+        ("9, jaja mentira", []),
+        ("9. ay no", []),
+        ("6 y un poquito", []),
+        ("6, un poco más", []),
+        ("4, más 3", []),
+        ("ya son las 9", []),
+        ("7. un poco más que el lunes", [("Martes", "7", True)]),
         ("1, 2, 3, 4, 5, 6, 7", []),
     ],
 )

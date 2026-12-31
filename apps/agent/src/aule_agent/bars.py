@@ -34,7 +34,7 @@ import re
 from collections.abc import Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from itertools import combinations
+from itertools import combinations, dropwhile
 
 from . import answers, asking, colours
 from .closing import SENTENCE, plain
@@ -732,11 +732,16 @@ _AROUND = _set(
 _AGAIN = re.compile(r"\b(?:otra vez|de nuevo)\b", re.IGNORECASE)
 _IS_IT_NOT = re.compile(r"\bno\s*$", re.IGNORECASE)
 _LAUGHS = re.compile(r"(?:j+[aeiou]+)+j*|(?:h+[aeiou]+){2,}h*")
-# What takes the number back, or makes it no exact one: «9, no, espera», «7 y medio».
+# What takes the number back, or makes it another or no exact one: «9, no, espera»,
+# «9, jaja mentira», «7 y medio», «6, un poco más», «4, más 3».
 _TAKES_BACK = re.compile(
-    r"no(?=\s+\d|$)|(?:digo|mentira|espera|perdon|sorry|wait|oops|ups|i mean|o|u|or)\b"
-    r"|(?:y|and) (?:a )?(?:medi[oa]|pico|algo|half|something|bit)\b"
+    r"no(?=\s+\d|$)|(?:digo|mentira|broma|era broma|espera|perdon|sorry|wait|oops|ups|i mean"
+    r"|(?:just )?kidding|o|u|or)\b"
+    r"|(?:y |and )?(?:un |a )?(?:poco|poquito|little|bit)(?: (?:mas|menos|more|less|over))?$"
+    r"|(?:y|and) (?:a )?(?:medi[oa]|pico|algo|half|something)\b"
+    r"|(?:mas|menos|plus|minus|por|entre|times|[+*/×÷-]) \d"
 )
+_OH = _set("ah aah ay oh uy eh ehh")
 
 
 def _answers(
@@ -771,7 +776,8 @@ def _answers(
         text = " ".join(marks)
         only = all(_only_around(chart, word) or word == noun for word in marks)
         before, joined, joint = f"{before} {piece}", joint, mark
-        if found and _TAKES_BACK.match(text):
+        after = dropwhile(lambda word: word in _OH or _LAUGHS.fullmatch(word), marks)
+        if found and _TAKES_BACK.match(" ".join(after)):
             return []
         named = frozenset.intersection(*(name.bars for name in names)) if names else frozenset()
         if names and not named:
