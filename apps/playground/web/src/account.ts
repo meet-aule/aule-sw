@@ -44,6 +44,8 @@ export type Account = {
   students?: Student[];
   subjects?: string[] | null;
   school_methods?: MethodChoices[];
+  /** Whether the guardian is written to on a day of class. Absent from a platform that keeps no class days. */
+  class_reminders?: boolean;
   plan?: Plan | null;
   team?: boolean;
 };

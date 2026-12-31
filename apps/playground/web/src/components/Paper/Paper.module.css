@@ -237,6 +237,28 @@
   cursor: pointer;
 }
 
+/* A web addition: the button a screen goes on with, with body, in copper, over an edge a press
+   pushes down. The exam's (FIGMA.md D86) and the class days' (D95). */
+.copper-go {
+  min-height: 56px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--copper);
+  box-shadow: 0 4px 0 #6c3d1c, inset 0 1px 0 rgb(255 255 255 / 0.26);
+  color: var(--surface);
+  font: 600 18px/1.25 var(--serif);
+  transition: transform 80ms ease-out, box-shadow 80ms ease-out;
+}
+.copper-go:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 #6c3d1c; }
+.copper-go:disabled { background: #ddd8cb; box-shadow: 0 4px 0 #c3bcab; color: #5c584e; }
+@media (forced-colors: active) {
+  .copper-go { border: 2px solid ButtonText; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .copper-go, .copper-go:active:not(:disabled) { transform: none; transition: none; }
+}
+
 #consent-providers a { color: var(--ink); text-underline-offset: 3px; }
 
 .link:disabled {

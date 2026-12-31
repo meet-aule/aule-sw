@@ -221,6 +221,8 @@ export type Account = {
   subjects: string[] | null;
   /** How a student's school may teach, by subject; none when the platform has no methods. */
   schoolMethods: MethodChoices[];
+  /** Whether the guardian is written to on a day of class; absent from a platform that keeps no class days. */
+  classReminders?: boolean;
 };
 
 /** An id as the platform writes a subject's and a method's: short, lower case. */
@@ -244,7 +246,7 @@ function methodChoices(sent: unknown): MethodChoices[] {
 /** Who is signed in and the students of their family. */
 export async function account(settings: Settings, token: string): Promise<Account> {
   const answer = (await platform(settings, "/v1/me", undefined, token)) as {
-    guardian?: { name?: unknown; name_given?: unknown };
+    guardian?: { name?: unknown; name_given?: unknown; class_reminders?: unknown };
     family_id?: unknown;
     children?: { id?: unknown; nickname?: unknown }[];
     subjects?: unknown;
@@ -266,6 +268,7 @@ export async function account(settings: Settings, token: string): Promise<Accoun
       ? answer.subjects.filter((subject): subject is string => typeof subject === "string")
       : null,
     schoolMethods: methodChoices(answer.school_methods),
+    ...(typeof answer.guardian?.class_reminders === "boolean" ? { classReminders: answer.guardian.class_reminders } : {}),
   };
 }
 

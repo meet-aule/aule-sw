@@ -53,6 +53,7 @@ import {
   statisticsFrom,
   startSession,
 } from "./students.ts";
+import { choiceFrom, savePlan, signPlan } from "./class-plan.ts";
 import { RECORDING_TYPE, answerExam, examRecording, finishExam, questionFrom, readExam, replyFrom, startExam } from "./exam.ts";
 import {
   appleName,
@@ -564,6 +565,8 @@ export function createPlayground(
         subjects: who.subjects,
         // The methods a student's school may teach with, where the platform has any.
         ...(who.schoolMethods.length ? { school_methods: who.schoolMethods } : {}),
+        // Whether they are written to on a day of class, where the platform keeps class days.
+        ...(who.classReminders === undefined ? {} : { class_reminders: who.classReminders }),
         plan: plan.standing,
         team: plan.team,
       });
@@ -749,6 +752,14 @@ export function createPlayground(
       }
       // The student's latest sessions as facts, for the home (never what was said).
       if (path === "/api/student/sessions") return json(response, 200, await latestSessions(settings, token, id));
+      // The days the student has class (class-plan.ts), and that they signed them: the date, never the drawing.
+      if (path === "/api/student/days") {
+        const choice = choiceFrom(body);
+        const { reminders } = body;
+        if (!choice || (reminders !== undefined && typeof reminders !== "boolean")) return json(response, 400, { error: "bad_request" });
+        return json(response, 200, await savePlan(settings, token, id, choice, reminders));
+      }
+      if (path === "/api/student/days/sign") return json(response, 200, await signPlan(settings, token, id));
       if (path === "/api/student/exam") return json(response, 200, await readExam(settings, token, id));
       if (path === "/api/student/exam/start") return json(response, 200, await startExam(settings, token, id));
       if (path === "/api/student/exam/answer" || path === "/api/student/exam/finish" || path === "/api/student/exam/audio") {
@@ -788,6 +799,10 @@ export function createPlayground(
         if (error.status === 400) return json(response, 422, { error: "unreadable" });
         if (error.status === 409) return json(response, 409, { error: "exam_moved" });
         if (error.status === 503) return json(response, 503, { error: "exam_unavailable" });
+      }
+      // The days were removed from another screen: there is nothing left to sign.
+      if (path === "/api/student/days/sign" && error instanceof PlatformError && error.status === 409) {
+        return json(response, 409, { error: "no_days" });
       }
       if (path === "/api/student/rapport" && error instanceof PlatformError) {
         if (error.code === "session_open") return json(response, 409, { error: "session_active" });
@@ -1200,6 +1215,8 @@ export function createPlayground(
         path === "/api/student/mascot" ||
         path === "/api/student/memories" ||
         path === "/api/student/sessions" ||
+        path === "/api/student/days" ||
+        path === "/api/student/days/sign" ||
         path === "/api/student/exam" ||
         path === "/api/student/exam/start" ||
         path === "/api/student/exam/answer" ||

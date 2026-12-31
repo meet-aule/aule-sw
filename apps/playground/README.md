@@ -622,3 +622,15 @@ notice-only capability to the platform; it never forwards cookies or the
 operator credential. The page is Spanish/English, works without JavaScript,
 and never caches or includes third-party assets. Deploy this route before the
 platform/worker release that puts it in notice emails.
+
+With `&for=classes` the page speaks of class reminders alone. What a link turns
+off is in the token's signature, which only the platform can check.
+
+### Class days
+
+A student's `class_plan` comes with their profile, so the home asks for nothing
+more. `POST /api/student/days` saves the days, the hour and the browser's offset
+from UTC, or removes them with no days; `reminders` changes the guardian's
+`class_reminders`. `POST /api/student/days/sign` records that the student signed.
+The drawing of the signature is in no request: it stays in this browser's
+`localStorage` (`aule.signatures`), and `web/src/signature.ts` says when it goes.

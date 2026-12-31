@@ -5,6 +5,7 @@
 // run): Aule's face on a stage, which a drawing or the camera takes while it
 // shows (D30, D31).
 
+import { classDays } from "./screens/ClassDays/state.ts";
 import { farewell } from "./screens/Farewell/state.ts";
 import { mountConversation } from "./screens/LiveSession/hydrate.tsx";
 import { mountMascotChoices } from "./screens/DeviceLobby/hydrate.tsx";
@@ -33,6 +34,7 @@ import { notYet, rightSound } from "./answer-sounds.ts";
 import { TutorGone } from "./tutor-gone.ts";
 import { setupHandoff, TEACHER } from "./teacher-handoff.ts";
 import { browserFamily, followLink } from "./link-stats.ts";
+import { seeYou } from "./class-days.ts";
 import { GOOD_ENDINGS, farewellLines, farewellTitle } from "./farewell-words.ts";
 import { endedMessage, languageOf, recoveryMessage, sessionClock } from "./session-messages.ts";
 import { BAR_MOVES, BAR_STILL_MS, COACH_HOLD_MS, HINTS_MS, VOICE, WINDOW_MS, cameraProblem, heard, isTap, levelOf, micProblem, words } from "./first-steps.ts";
@@ -174,7 +176,7 @@ function startError(body: SessionError) {
 }
 
 // These controls are mounted by the session and lobby page components.
-function $(id: "mascot" | "entry-face" | "ended-face" | "check-face" | `pet-${string}`): WobnimoMascotElement;
+function $(id: "mascot" | "entry-face" | "ended-face" | "check-face" | "sign-face" | `pet-${string}`): WobnimoMascotElement;
 function $(id: "answer-send" | "board-live" | "board-next" | "board-prev" | "board-toggle" | "cam" | "cam-cancel" | "cam-send" | "join" | "lobby-next" | "lobby-talk" | "mic-activate" | "mic-retry" | "mic" | "restart" | "resume" | "talk" | "type-send" | "upload"): HTMLButtonElement;
 function $(id: "answer-text" | "board-width" | "typed" | "upload-file"): HTMLInputElement;
 function $(id: "explanation-text"): HTMLTextAreaElement;
@@ -425,6 +427,7 @@ function screenAddress(screen: string | null) {
   if (screen === "home" && openedSession()) return undefined;
   // The family's students and its pages beside them: the address names the page (?page=billing), or none.
   if (screen === "home" || screen === "billing" || screen === "account") return sessionAddress(null, screen);
+  if (screen === "days") return sessionAddress(null, screen, classDays.get().student?.id);
   return sessionAddress(null);
 }
 addressFor(screenAddress);
@@ -472,15 +475,16 @@ function finishSession(line?: string) {
 }
 
 /**
- * A session that ended well (farewell-words.ts): Aule's title at once, and what they did once the platform has
- * closed it. The end screen may be gone, or say something else, by then.
+ * A session that ended well (farewell-words.ts): Aule's title and the student's next class (D95) at once, and
+ * what they did once the platform has closed it. The end screen may be gone, or say something else, by then.
  */
 async function sayGoodbye(language: string, closing: Promise<unknown> = Promise.resolve()) {
   const student = sessionRequest()?.student_id;
   const pick = Math.floor(Math.random() * 3);
+  const next = seeYou(getAccount().students?.find(({ id }) => id === student)?.classPlan, new Date(), language);
   const say = (line: string, practised = "") => {
     ended = { resumable: false, restart: false };
-    farewell.set({ title: farewellTitle(language, pick), line, practised, done: true, language, onward: false, action: "" });
+    farewell.set({ title: farewellTitle(language, pick), next, line, practised, done: true, language, onward: false, action: "" });
     return ended;
   };
   const mine = say("");
@@ -817,7 +821,7 @@ const MASCOT_STATE: Record<string, string> = {
 // Which faces are drawn (faces.js): each only while a screen it is on shows,
 // and of A05's tiles only the chosen mascot's moves, the others being stills.
 // The entry's face is beside two screens (index.html, style.css .entry-picture).
-const FACE_SCREENS = { "entry-face": ["p01", "p03"], "check-face": ["a05"], mascot: ["session"], "ended-face": ["session-end"] };
+const FACE_SCREENS = { "entry-face": ["p01", "p03"], "check-face": ["a05"], mascot: ["session"], "ended-face": ["session-end"], "sign-face": ["days-sign"] };
 const faces = new Faces({ screens: FACE_SCREENS, tiles: MASCOTS.map((id) => `pet-${id}`), tilesOn: "a05", find: $ });
 for (const screen of new Set(Object.values(FACE_SCREENS).flat())) {
   onShow(screen, () => faces.show(screen));
@@ -834,7 +838,7 @@ for (const screen of new Set(Object.values(FACE_SCREENS).flat())) {
 const drawPets = mountMascotChoices($("pets"), selectPet);
 if (canDrawFaces()) {
   customElements.whenDefined("wobnimo-mascot").then(() => {
-    for (const face of [$("mascot"), $("check-face"), $("ended-face"), $("entry-face")]) {
+    for (const face of [$("mascot"), $("check-face"), $("ended-face"), $("entry-face"), $("sign-face")]) {
       face.spec = aule;
       pixelate(face);
     }
@@ -849,9 +853,11 @@ if (canDrawFaces()) {
     $("pets").classList.add("has-mascot");
     // A05 may have shown before the engine was ready: the mascot chosen there is worn now.
     wear(worn);
+    dressPromise();
     $("tutor").classList.add("has-mascot");
     $("mic-check").classList.add("has-mascot");
     $("ended-face").parentElement?.classList.add("ready");
+    $("sign-face").parentElement?.classList.add("ready");
     // Beside the sign-in (FIGMA.md D45) the panel shows only once its cuy can be drawn.
     $("entry-face").parentElement?.classList.add("ready");
     // The engine builds every face moving: only those of the screen showing are drawn.
@@ -860,6 +866,12 @@ if (canDrawFaces()) {
 } else {
   leaveOut(document.querySelectorAll("wobnimo-mascot"));
 }
+
+/** The face beside a signed promise (FIGMA.md D95) is the mascot of the student who signed it. */
+function dressPromise() {
+  dress($("sign-face"), $(`pet-${offeredMascot(classDays.get().student, petsChosen)}`)?.spec);
+}
+onShow("days-sign", dressPromise);
 
 // --- A05's mascots (AUL-11, FIGMA.md D53) ---------------------------------------
 //
@@ -3863,7 +3875,7 @@ need("ended", () => ended !== null);
  */
 function tellEnded(title: string, line: string, { resumable = false, restart = false, language = sessionLanguage() }: EndOptions = {}) {
   ended = { resumable, restart };
-  farewell.set({ title, line, language, onward: resumable || restart, action: recoveryText(resumable ? "resume" : "restart", language) });
+  farewell.set({ title, next: "", line, language, onward: resumable || restart, action: recoveryText(resumable ? "resume" : "restart", language) });
 }
 
 // Reasons whose words say another session can start at once: the end screen

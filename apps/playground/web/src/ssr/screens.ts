@@ -12,6 +12,7 @@ export const setAccount = nothing;
 export const current = () => null;
 export const sessionAddress = () => "./";
 export const landing = () => null;
+export const addressedStudent = () => null;
 export const go = nothing;
 export const back = nothing;
 export const need = nothing;

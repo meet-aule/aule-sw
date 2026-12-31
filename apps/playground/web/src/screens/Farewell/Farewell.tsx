@@ -17,6 +17,7 @@ export function Farewell() {
       </div>
       <div className="ink-body">
         <h2 className="ink-title" id="ended-title" tabIndex={-1} lang={end.language}>{end.title || recoveryMessage("ended", "es")}</h2>
+        {end.next && <p className="ink-text" id="ended-next" lang={end.language}>{end.next}</p>}
         <p className="ink-text" id="ended-text" role="status" lang={end.language}>{end.line}</p>
         {end.practised && <p className="ink-text" id="ended-practised" lang={end.language}>{end.practised}</p>}
       </div>

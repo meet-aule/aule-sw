@@ -16,6 +16,8 @@ export async function unsubscribe(
 ): Promise<void> {
   const token = url.searchParams.get("token") ?? "";
   const language = TOKEN.exec(token)?.[1] === "en" ? "en" : "es";
+  // The token alone says what it turns off, and only the platform can read that: `for` has the page say so.
+  const classes = url.searchParams.get("for") === "classes";
   const send = (status: number, page: NoticePage) => {
     response.writeHead(status, {
       "Content-Type": "text/html; charset=utf-8",
@@ -29,7 +31,7 @@ export async function unsubscribe(
   };
   if (!TOKEN.test(token)) return send(400, "invalid");
   if (request.method === "GET" || request.method === "HEAD") {
-    return send(200, "confirm");
+    return send(200, classes ? "confirm_classes" : "confirm");
   }
   if (request.method !== "POST") return send(405, "method");
   let size = 0;
@@ -44,7 +46,7 @@ export async function unsubscribe(
       body: JSON.stringify({ token }), signal: AbortSignal.timeout(10_000), redirect: "error",
     });
     if (!result.ok) return send(result.status >= 500 ? 503 : 400, "rejected");
-    return send(200, "done");
+    return send(200, classes ? "done_classes" : "done");
   } catch {
     return send(503, "retry");
   }

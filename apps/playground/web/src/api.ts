@@ -1,4 +1,5 @@
 import type { Account, Tier } from "./account.ts";
+import type { ClassPlan } from "./contracts/class-plan.ts";
 import type { ExamPage, ExamResult, ExamSheet } from "./contracts/exam.ts";
 import type { Known, SessionFacts, Student, SummaryPage } from "./contracts/student.ts";
 
@@ -32,6 +33,8 @@ type Replies = {
   "api/student/known": Known;
   "api/student/memories": Pick<Known, "memories" | "memoryNext">;
   "api/student/sessions": { sessions: SessionFacts[] };
+  "api/student/days": { classPlan: ClassPlan | null };
+  "api/student/days/sign": { classPlan: ClassPlan | null };
   "api/student/exam": ExamPage;
   "api/student/exam/start": ExamSheet;
   "api/student/exam/finish": ExamResult;

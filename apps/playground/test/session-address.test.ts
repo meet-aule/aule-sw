@@ -102,6 +102,8 @@ function page(address: string, recovery: Error | { available: boolean; [key: str
     need("session", () => room !== null);
     need("ended", () => true);
     need("consent", () => true);
+    const classDays = { get: () => ({ student: { id: "${OTHER}" } }) };
+    need("days", () => true);
     onShow("home", () => findResumable());
     onShow("a05", () => offerRecovery());
     ({
@@ -111,6 +113,7 @@ function page(address: string, recovery: Error | { available: boolean; [key: str
       restep,
       setAccount,
       familyPage,
+      addressedStudent,
       offered: () => recoverable,
       // As app.js's join() and leave() do it.
       join(id) {
@@ -345,6 +348,24 @@ test("a payment's return and a notice's link open billing, and its address then 
     assert.equal(other.familyPage(), null, query);
     other.go("home", { fresh: true });
     assert.equal(other.address(), query.startsWith("?page") ? "/session/" : `/session/${query}`, query);
+  }
+});
+
+test("a student's days of class have their address, which an email's link opens, and no other page keeps the student (D95)", () => {
+  const browser = page(`https://playground.meetaule.com/session/?page=days&student=${OTHER}&src=correo`);
+  assert.deepEqual([browser.familyPage(), browser.addressedStudent()], ["days", OTHER]);
+  browser.setAccount({ signed_in: true });
+  browser.go("days", { replace: true });
+  assert.equal(browser.address(), `/session/?page=days&student=${OTHER}&src=correo`, "as it was written");
+  browser.go("home");
+  assert.equal(browser.address(), "/session/?src=correo");
+  browser.go("days");
+  assert.equal(browser.address(), `/session/?src=correo&page=days&student=${OTHER}`);
+  browser.go("billing");
+  assert.equal(browser.address(), "/session/?src=correo&page=billing");
+  // Only a student's id is read, and only on the page that is a student's.
+  for (const query of ["?page=days", "?page=days&student=", "?page=days&student=../x", `?student=${OTHER}`, `?page=billing&student=${OTHER}`]) {
+    assert.equal(page(`https://playground.meetaule.com/session/${query}`).addressedStudent(), null, query);
   }
 });
 
