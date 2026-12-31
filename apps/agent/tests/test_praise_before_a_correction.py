@@ -105,8 +105,8 @@ async def test_with_no_exercise_open_praise_alone_is_asked_again_too(said, langu
     [
         ("23", "¡Muy bien, Sara! 32 menos 9 es 23.", "es"),
         ("32 menos 9 es 21, no, 23", "¡Muy bien, Sara! 32 menos 9 es 23, no 21.", "es"),
-        ("23", "Exactly, Sara! 32 minus 9 is 23.", "en"),
-        ("32 minus 9 is 21, no, 23", "Exactly, Sara! 32 minus 9 is 23, not 21.", "en"),
+        ("23", "Very good, Sara! 32 minus 9 is 23.", "en"),
+        ("32 minus 9 is 21, no, 23", "Very good, Sara! 32 minus 9 is 23, not 21.", "en"),
     ],
 )
 async def test_a_right_answer_is_praised_as_the_model_wrote_it(said, reply, language):
@@ -116,6 +116,70 @@ async def test_a_right_answer_is_praised_as_the_model_wrote_it(said, reply, lang
         model = Model(reply)
         assert words(await asked(tutor, Session(), model, said)) == reply
         assert len(model.asked) == 1
+
+
+SHARED = {
+    "es": "Muy bien, Sara: 25 entre 5 da 5 cajas, no 4. Revisa la división.",
+    "en": "Very good, Sara: 25 divided by 5 is 5 boxes, not 4. Check that one.",
+}
+# The right result is one of the numbers of the operation, as in 12 − 6 and 9 ÷ 3.
+SHARED_WRONG = [
+    ("primero 25 entre 5, 4 cajas", "es"),
+    ("25 entre 5 es 4", "es"),
+    ("reparto 25 en 5, 4 cajas", "es"),
+    ("25/5, 4", "es"),
+    ("4 cajas", "es"),
+    ("first 25 divided by 5, 4 boxes", "en"),
+]
+SHARED_RIGHT = [
+    ("25 entre 5, 4, no, 5", "es"),
+    ("4, no, 5", "es"),
+    ("reparto 25 en 5, 5 cajas", "es"),
+    ("25 divided by 5, 4, no, 5", "en"),
+]
+
+
+@pytest.mark.parametrize(("said", "language"), SHARED_WRONG)
+async def test_the_right_result_may_be_a_number_of_the_operation(said, language):
+    ask = {"es": "¿Cómo empiezas?", "en": "How do you start?"}[language]
+    tutor = await tutor_with(ask, language=language)
+    model = Model(SHARED[language])
+    left = SHARED[language].partition(", ")[2].replace("Sara:", "Sara,")
+    assert words(await asked(tutor, Session(), model, said)) == left
+    assert len(model.asked) == 1
+
+
+@pytest.mark.parametrize(("said", "language"), SHARED_RIGHT)
+def test_and_they_may_have_given_it_all_the_same(said, language):
+    assert reads(SHARED[language], said, language) == SHARED[language]
+
+
+def test_so_it_is_in_a_subtraction():
+    reply = "¡Muy bien, Sara! 12 menos 6 es 6, no 8."
+    for said in ("12 menos 6, 8", "12 menos 6 es 8", "a 12 le quito 6, 8"):
+        assert reads(reply, said) == "12 menos 6 es 6, no 8."
+    assert reads(reply, "12 menos 6, 6") == reply
+
+
+@pytest.mark.parametrize(
+    ("reply", "language"),
+    [("Muy bien, 21. ¿Seguimos?", "es"), ("Very good, 21. Shall we go on?", "en")],
+)
+def test_very_good_approves_a_wrong_result_as_muy_bien_does(reply, language):
+    assert reads(reply, WRONG[language], language) is None
+
+
+@pytest.mark.parametrize(
+    ("reply", "right"),
+    [
+        ("Very good, Sara!", True),
+        ("Very good!", True),
+        ("Very good question!", False),
+        ("Very good try!", False),
+    ],
+)
+def test_very_good_tells_that_an_answer_is_right(reply, right):
+    assert claims.takes(reply, "23", "en") is right
 
 
 async def test_the_voice_is_given_the_reply_without_it():
@@ -252,6 +316,10 @@ def test_the_result_that_the_platform_found_wrong(said, expression, slip):
         ("32 menos 9,21", "es", []),
         ("32 menos 9", "es", []),
         ("300 más 1 000", "es", []),
+        ("primero 32 menos 9, 21 panes", "es", ["21"]),
+        ("first 32 minus 9, 21 rolls", "en", ["21"]),
+        ("32 menos 9, 21 no", "es", []),
+        ("32 menos 9, 21 menos", "es", []),
         # More than that is not all of the turn.
         ("32 menos 9, 21, no, 23", "es", []),
         ("32 menos 9, 21 menos 8", "es", []),
