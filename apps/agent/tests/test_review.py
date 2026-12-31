@@ -672,7 +672,7 @@ def test_words_that_ask_for_no_other_question_do_not(said):
     assert not asks_to_go_on(said)
 
 
-# Regression: #959. «¿Me muestras otra vez esa pregunta?» was read as «ya me la preguntaste»,
+# Regression: #961. «¿Me muestras otra vez esa pregunta?» was read as «ya me la preguntaste»,
 # and the student lost the question they asked to see.
 SEE_IT_AGAIN = [
     ("es", "¿Me muestras otra vez esa pregunta?"),

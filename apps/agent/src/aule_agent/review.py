@@ -359,7 +359,9 @@ class Review:
         named = not now.reached and _has_the_key(words, question, language)
         # «Ya te dije que 5 × 6 es 30, entonces…»: they tell it again to go on with it.
         tells = not now.reached and _TOLD_ALREADY.search(said) and not _wants_another(said)
-        if asks_to_go_on(said) and not (tells and (named or _sums(words, language))):
+        if asks_to_go_on(said, asking="?" in words) and not (
+            tells and (named or _sums(words, language))
+        ):
             # Not past the one they were just asked whether to go to.
             return replace(now, news="next") if now.at > self.at else now._next()
         if now.reached and now._goes_on_in_code and not to_a_line and _refuses(said):
@@ -2006,10 +2008,42 @@ _NOT_ANOTHER = re.compile(
 )
 
 
-def asks_to_go_on(said: str) -> bool:
+# «¿Me muestras otra vez esa pregunta?», «repíteme lo que me acabas de preguntar»: they
+# ask for the question at hand again, and do not say that it was asked already. «No quiero
+# ver…» and «¿por qué me muestras…?» do.
+_SHOW_IT = r"(?:mostrar|ensenar|poner|repetir|leer|decir|explicar|ver|escuchar|oir)(?:me|nos)?"
+_ASKS_FOR_IT = re.compile(
+    r"(?<!no )(?<!por que )\b(?:"
+    r"(?P<told>(?:me|nos) (?:la |lo )?(?:muestras|ensenas|pones|repites|lees|dices|explicas))"
+    r"|(?:muestra|ensena|pon|repite|lee|di|explica)(?:me|nos)(?:la|lo)?|(?:repite|muestra)(?:la|lo)"
+    r"|(?:puedes|podrias|puede|puedo|podemos|quiero|queremos|quisiera|necesito|dejame|me dejas)"
+    rf" (?:volver a )?(?:me |nos )?{_SHOW_IT}(?:la|lo)?)"
+    r"(?: (?:la|lo|el|esa|pregunta|ejercicio|problema|por favor|porfa))*"
+    r" (?:(?:otra vez|de nuevo) (?:lo mismo|la misma|(?P<that>esa pregunta)|esa misma)"
+    r"|que (?:ya )?(?:me |nos |la |lo )*(?:acabas de preguntar|preguntaste|hicimos|vimos))\b"
+    r"|(?:\b(?:can|could|will|would) you (?:please )?(?:show|repeat|read|say|tell|explain|put)"
+    r"|\b(?:can|could|may) (?:i|we) (?:please )?(?:see|hear|read)"
+    r"|\b(?:i (?:want|need) to|i d like to|let (?:me|us)) (?:see|hear|read)"
+    r"|(?:^|\bplease )(?:show|repeat|read|say|tell|explain|put))"
+    r"(?: (?:me|us|to|it|the|that|this|exact|question|problem|one|what))*"
+    r" (?:same (?:question|thing) again|you(?: have| ve)? (?:already|just) asked"
+    r"|we(?: have| ve)? already (?:did|done|saw))\b"
+)
+
+
+def asks_to_go_on(said: str, *, asking: bool = False) -> bool:
     """Whether the student says the question was asked already, or asks for
-    another one. ``said`` has no accents or marks (``_bare``)."""
-    return _wants_another(said) or bool(_ASKED_ALREADY.search(said) and not _BEFORE.search(said))
+    another one. ``said`` has no accents or marks (``_bare``), and ``asking``
+    says that it had a question mark: without one «me muestras otra vez la
+    misma» is a complaint."""
+
+    def left(found: re.Match[str]) -> str:
+        complains = found["told"] and not (asking or found["that"])
+        return found[0] if complains else " ; "
+
+    if _wants_another(said):
+        return True
+    return bool(_ASKED_ALREADY.search(_ASKS_FOR_IT.sub(left, said)) and not _BEFORE.search(said))
 
 
 # Said alone, or with the few words that go with it, besides what an exercise
