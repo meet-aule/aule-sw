@@ -13,22 +13,20 @@ import { exam } from "./state.ts";
 const long = (options: string[]) => options.some(option => option.length > 24 || option.split(/\s+/).some(word => word.length > 11));
 
 /** A question's drawing, from the board's renderer; one it cannot make is left out. */
-function Figure({ question }: { question: ExamQuestion }) {
-  const drawing = useMemo(() => {
-    try {
-      return question.figure ? renderVisual(question.figure, undefined, "es") : "";
-    } catch {
-      return "";
-    }
-  }, [question]);
-  return drawing ? <div className={styles.examFigure} dangerouslySetInnerHTML={{ __html: drawing }}></div> : null;
+function figureOf(question?: ExamQuestion) {
+  try {
+    return question?.figure ? renderVisual(question.figure, undefined, "es") : "";
+  } catch {
+    return "";
+  }
 }
 
-function Options({ question, reply, busy }: { question: ExamQuestion; reply?: ExamReply | null; busy: boolean }) {
+/** The answers to tap; `plain` beside bars that have the tiles' colours (D93). */
+function Options({ question, reply, busy, plain }: { question: ExamQuestion; reply?: ExamReply | null; busy: boolean; plain: boolean }) {
   const marked = reply?.choice !== undefined;
   return (
     <div className="exam-options" role="group" aria-labelledby="exam-title" lang="es"
-      data-marked={marked || undefined} data-long={long(question.options) || undefined}>
+      data-marked={marked || undefined} data-long={long(question.options) || undefined} data-plain={plain || undefined}>
       {question.options.map((option, index) => (
         <button type="button" className="exam-option" key={index} aria-pressed={reply?.choice === index}
           aria-disabled={busy || undefined} onClick={() => mark(index)}>
@@ -47,6 +45,7 @@ export function Exam() {
   const handover = phase === "handover";
   const question = handover ? undefined : sheet?.questions[at];
   const total = sheet?.questions.length ?? 0;
+  const figure = useMemo(() => figureOf(question), [question]);
   const reply = draft ?? (question ? sheet?.answers[question.n] : null);
   // «No lo sé» was kept: the question can be passed again without answering it.
   const passed = !draft && question !== undefined && question.n in (sheet?.answers ?? {});
@@ -120,9 +119,9 @@ export function Exam() {
           </button>
         )}
       </div>}
-      {question && <Figure question={question} />}
+      {figure && <div className={styles.examFigure} dangerouslySetInnerHTML={{ __html: figure }}></div>}
       {question && (question.options.length
-        ? <Options question={question} reply={reply} busy={busy} />
+        ? <Options question={question} reply={reply} busy={busy} plain={figure.includes(' data-tones="')} />
         : (
           <form className="exam-typed" onSubmit={event => { event.preventDefault(); if (ready) next(); }}>
             <label>

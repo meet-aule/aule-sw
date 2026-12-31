@@ -87,6 +87,39 @@ async function fits(page: Page, width: number, height: number, what: string): Pr
   await expect(page.locator("#type")).toBeInViewport({ ratio: 0.99 });
 }
 
+test("while the board's drawing has coloured bars the answers are white, and coloured again when it changes or goes (D93)", async ({ page }, info) => {
+  await session(page, { width: 375, height: 667 });
+  const fills = () => tiles(page).evaluateAll((all) => all.map((one) => getComputedStyle(one).backgroundColor));
+  const coloured = PLACES.map(({ fill }) => fill), white = Array(4).fill(PAPER);
+  const days = ["Lunes", "Martes", "Miércoles", "Jueves"];
+  const bars = { kind: "bar_chart" as const, bars: days.map((label, i) => ({ label, value: [12, 9, 15, 6][i] })) };
+  const shows = (visual: object) => page.evaluate((drawing) => window.standIn.shows(drawing as never), visual);
+  // The answers were there first: they follow each drawing that comes.
+  await asks(page, "¿Qué día se prestaron más libros?", days);
+  expect(await fills()).toEqual(coloured);
+  await shows(bars);
+  await expect.poll(fills).toEqual(white);
+  await shows({ kind: "number_line", from: 0, to: 14, step: 2, marks: [12] });
+  await expect.poll(fills).toEqual(coloured);
+  await shows(bars);
+  await expect.poll(fills).toEqual(white);
+  await capture(page, info, "options-session-bars");
+  // Chosen, and on its way: a copper ring, and the rest flat and quiet.
+  await holdsWhatIsSent(page);
+  await tiles(page).nth(2).click();
+  await expect(tiles(page).nth(2)).toHaveCSS("box-shadow", "rgb(154, 91, 46) 0px 4px 0px 0px, rgb(154, 91, 46) 0px 0px 0px 3px inset");
+  await expect.poll(fills).toEqual(["rgb(245, 242, 234)", "rgb(245, 242, 234)", PAPER, "rgb(245, 242, 234)"]);
+  await capture(page, info, "options-session-bars-chosen");
+  await delivered(page);
+  // The board is cleared: the next answers have their colours.
+  await page.evaluate(async () => {
+    const { view } = await window.standIn.board({ read: true });
+    return window.standIn.board({ expect: view?.revision, clear: true });
+  });
+  await asks(page, "¿Seguimos?", days);
+  expect(await fills()).toEqual(coloured);
+});
+
 const near = (a: number, b: number) => Math.abs(a - b) <= 0.6;
 
 // A phone's screen and a laptop's: the conversation under the board, 325 px wide, and beside it,

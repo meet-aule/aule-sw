@@ -331,6 +331,7 @@
   --tile-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3C/svg%3E");
   /* The edge's colour, which a higher contrast changes for every place at once. */
   --tile-rim: var(--tile-edge);
+  --tile-light: inset 0 1px 0 rgb(255 255 255 / 0.45);
   position: relative;
   display: flex;
   align-items: center;
@@ -342,7 +343,7 @@
   border-radius: 14px;
   background: var(--tile-fill);
   /* Its body: an edge 4 px deep under it, and a light line inside its top. */
-  box-shadow: 0 4px 0 var(--tile-rim), inset 0 1px 0 rgb(255 255 255 / 0.45);
+  box-shadow: 0 4px 0 var(--tile-rim), var(--tile-light);
   color: var(--device-ink);
   font: inherit;
   text-align: start;
@@ -373,6 +374,20 @@
   --tile-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 3 14.59 8.94 21.04 9.56 16.18 13.86 17.58 20.19 12 16.9 6.42 20.19 7.82 13.86 2.96 9.56 9.41 8.94z' stroke='black' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
+/* Beside a drawing whose bars have those colours (D93) a tile's would point at one of them: there
+   all are white with the edge and the line of the exam's «No lo sé», and what is chosen is ringed in
+   copper. `data-plain` follows the drawing: app.ts on the board, Exam.tsx on the exam's sheet. */
+#transcript[data-plain] .choice-option,
+.exam-options[data-plain] .exam-option {
+  --tile-fill: var(--surface);
+  --tile-tint: var(--bg);
+  --tile-edge: #d9d3c4;
+  --tile-faded: #e7e2d6;
+  --tile-light: inset 0 0 0 1px var(--tile-rim);
+}
+#transcript[data-plain] .choice-option[aria-pressed="true"],
+.exam-options[data-plain] .exam-option[aria-pressed="true"] { --tile-edge: var(--copper); }
+
 /* The shape, before the words and in their colour: a mask, kept where colours are forced. */
 #transcript .choice-option::before {
   content: "";
@@ -397,7 +412,7 @@
    while it is pressed: the rule for that, further down, would lose to this one's longer name. */
 @media (hover: hover) {
   #transcript .choice-option:hover:not(:active):not(:disabled):not([aria-pressed="true"]) {
-    box-shadow: 0 4px 0 var(--tile-rim), inset 0 1px 0 rgb(255 255 255 / 0.45), inset 0 0 0 99px rgb(255 255 255 / 0.16);
+    box-shadow: 0 4px 0 var(--tile-rim), var(--tile-light), inset 0 0 0 99px rgb(255 255 255 / 0.16);
   }
 }
 
@@ -419,6 +434,8 @@
   transform: translateY(3px);
   box-shadow: 0 1px 0 var(--tile-rim), inset 0 1px 0 rgb(255 255 255 / 0.3);
 }
+#transcript[data-plain] .choice-option:not(.choice-skip):active:not(:disabled),
+.exam-options[data-plain] .exam-option:active { box-shadow: 0 1px 0 var(--tile-rim), var(--tile-light); }
 
 /* Answered, or the conversation moved on: what was not chosen is its colour's tint with quiet
    words, flat, and cannot be pressed. It has no dashes (D14): it is no device button. */

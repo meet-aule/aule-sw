@@ -1955,6 +1955,8 @@ function showStage() {
   // records when a drawing comes without its controls. session-tools.ts reads the old value.
   $("stage").dataset.shows = !$("camera-view").hidden ? "camera" : !$("photo-choose").hidden ? "choose" :
     !$("board").hidden ? "drawing" : !$("card").hidden ? "card" : "face";
+  // Beside bars that have the page's four colours, the answers to tap have none (D93).
+  $("transcript").toggleAttribute("data-plain", $("board-drawing").querySelectorAll("svg[data-tones]").length > 0);
   if (coaching) showCoach();
   writeOnce();
 }

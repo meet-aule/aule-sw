@@ -803,7 +803,7 @@ test("in the conversation the answers are a grid of two equal columns of tiles w
     "min-height: 54px;", "min-width: 0;", "padding: 10px var(--tile-pad);", "border: 0;", "border-radius: 14px;",
     "background: var(--tile-fill);", "color: var(--device-ink);", "font: inherit;", "text-align: start;",
     // Its body: the edge under it and the light line inside its top.
-    "box-shadow: 0 4px 0 var(--tile-rim), inset 0 1px 0 rgb(255 255 255 / 0.45);", "--tile-rim: var(--tile-edge);",
+    "box-shadow: 0 4px 0 var(--tile-rim), var(--tile-light);", "--tile-light: inset 0 1px 0 rgb(255 255 255 / 0.45);", "--tile-rim: var(--tile-edge);",
   ]) assert.ok(tile.includes(said), said);
   // The edge and the 4 px a tile travels are its own to press.
   assert.match(bodies("#transcript .choice-option::after"), /position: absolute;\s*inset: -4px 0;/);
@@ -930,7 +930,7 @@ test("the tiles are the conversation's and the exam's: the board's answers and t
   const elsewhere = rulesIn(plain)
     .filter(({ body }) => /var\(--(?:tile|tone)-[a-z-]+\)/.test(body))
     .flatMap(({ selectors }) => selectors)
-    .filter((selector) => !selector.startsWith("#transcript ") && !selector.includes(".exam-option") && !selector.includes("studentRow") && !/^\[data-tone="[1-4]"\]$/.test(selector));
+    .filter((selector) => !/^#transcript(?:\[data-plain\])? /.test(selector) && !selector.includes(".exam-option") && !selector.includes("studentRow") && !/^\[data-tone="[1-4]"\]$/.test(selector));
   assert.deepEqual(elsewhere, []);
   // What the board's own rules say is as it was (D44), and nothing of the tiles reaches them.
   for (const selector of [".board-question .choices-options", ".board-question .choice-option"]) {
