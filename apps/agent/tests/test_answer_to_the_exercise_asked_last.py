@@ -166,6 +166,35 @@ async def test_a_step_with_a_number_of_its_own_is_none_either():
 
 
 @pytest.mark.parametrize(
+    ("language", "lines"),
+    [
+        (
+            "es",
+            (
+                "¿Cuánto es 47 × 36?",
+                "40 por 36 es 1440 y 7 por 36 es 252",
+                "¡Bien! ¿Y cuánto es 1440 + 252?",
+            ),
+        ),
+        (
+            "en",
+            (
+                "What is 47 × 36?",
+                "40 times 36 is 1440 and 7 times 36 is 252",
+                "Nice! And what is 1440 + 252?",
+            ),
+        ),
+    ],
+)
+async def test_the_step_that_ends_the_exercise_is_its_answer(language, lines):
+    whole = OpenExercise(7, "47 * 36")
+    _, _, asked = await checked(
+        "1692", *lines, language=language, exercise=whole, judged="Correct."
+    )
+    assert asked[0] == ("answer", "1692")
+
+
+@pytest.mark.parametrize(
     ("language", "lines", "said"),
     [
         ("es", (ASKED["es"],), "4"),
@@ -240,6 +269,51 @@ async def test_a_question_that_finds_the_level_is_not_answered_by_another():
         # They asked for it: its numbers are not said of the exercise.
         ("24 / 8", ASKED["es"], ("quiero 7 por 6", "Va. ¿Cuánto es 7 por 6?"), False, True),
         ("47 * 36", "¿Cuánto es 47 × 36?", ("50 por 36", "¿Cuánto es 50 por 36?"), False, False),
+        # What they worked out from it is said of the exercise, and so is the step that ends it.
+        (
+            "47 * 36",
+            "¿Cuánto es 47 × 36?",
+            ("40 por 36 es 1440 y 7 por 36 es 252", "¿Y cuánto es 1440 + 252?"),
+            False,
+            False,
+        ),
+        (
+            "47 * 36",
+            "¿Cuánto es 47 × 36?",
+            ("40 x 30 es 1200 y 40 x 6 es 240", "¿Y cuánto es 1200 + 240?"),
+            False,
+            False,
+        ),
+        ("47 * 36", "¿Cuánto es 47 × 36?", ("me salió 1440 y 252", "¿Y 1440 + 252?"), False, False),
+        # What was said of another exercise is not said of this one, once it is back.
+        (
+            "24 / 8",
+            ASKED["es"],
+            (
+                "3",
+                "Luis tiene 15 canicas y gana 40. ¿Cuántas canicas tiene ahora?",
+                "55",
+                "¡Bien! Volvamos: ¿cuánto es 24 entre 8?",
+                "mmm, 3",
+                "Ana tiene 40 stickers y compra 13. ¿Cuántos stickers tiene?",
+            ),
+            False,
+            True,
+        ),
+        (
+            "47 * 36",
+            "¿Cuánto es 47 × 36?",
+            (
+                "no sé",
+                "Luis tiene 15 canicas y gana 20. ¿Cuántas canicas tiene ahora?",
+                "35",
+                "¡Bien! Volvamos a la de antes. ¿Cómo la partirías?",
+                "40 por 36 es 1440 y 7 por 36 es 252",
+                "¿Y cuánto es 1440 + 252?",
+            ),
+            False,
+            False,
+        ),
         # It shares a number with the exercise: a doubt, unless the tutor was off it already.
         ("25 + 3 * 2", "", ("56", "Mira 4 + 2 × 5: ¿qué va primero?"), False, False),
         ("25 + 3 * 2", "", ("56", "Mira 4 + 2 × 5: ¿qué va primero?"), True, True),
