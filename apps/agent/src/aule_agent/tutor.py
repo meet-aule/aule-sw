@@ -3589,8 +3589,9 @@ class Tutor(Agent):
         opened = self._checker is not None and self._checker.exercise is not None
         if not read or (opened and any(len(one.bars) > 1 for one in read)):
             return ""
+        asked_it = bars.asks_for(asked, read, drawn, self._language, earlier=earlier)
         turn.misread = granted.misread(
-            words, read, drawn, self._language, asked, asked=that is not None
+            words, read, drawn, self._language, asked, asked=that is not None or asked_it
         )
         if all(one.right for one in read):
             turn.to_tell = read[-1].said

@@ -603,9 +603,9 @@ def heard(
     the one whose value the tutor just ``asked`` for. ``earlier`` is what the
     tutor said before that, which «¿y la azul?» goes on from, and ``said`` all
     that was said since the chart was drawn (``as_drawn``). A number that may
-    be of several bars is only told when it is of none. ``that`` is the bar the
-    tutor asks for again (``asks_again``): their answer is read however they say
-    it, «ah, 7» or «llega al 7 jaja»."""
+    be of several bars is only told when it is of none. Asked for a bar, their
+    answer is read however they say it (``_answers``). ``that`` is the one the
+    tutor asks for again (``asks_again``), as «esa barra»."""
     chart = _chart_of(drawn, language)
     if chart is None:
         return []
@@ -623,22 +623,11 @@ def heard(
     numbers = [at for at, word in enumerate(marks) if word[0].isdigit() and at not in inside]
     if not numbers and words != objection:
         return _of_another(chart, asked, marks, names) if still else []
-    if (
-        that in bars
-        and _asks_plainly(chart, asked)[0]
-        and not _goes_on(
-            chart, asked, set(_NOT_THAT_HIGH.findall(answers.in_digits(asked, chart.language)[0]))
-        )
-    ):
-        at = bars.index(that)
-        others = [name.start for name in names if at not in name.bars]
-        alone = _answer(chart, words, at)
-        if alone is not None and not others:
-            so = _so(chart, frozenset({at}), alone, together=False)
-            return [Reading((that,), alone, so)] if so or alone != "0" else []
-        if alone is not None and numbers and numbers[0] < min(others):
-            # «9. ¿y el miércoles?» does not say that the 9 is Wednesday's.
-            return []
+    up = as_drawn(over[:-1], drawn, language) and not supposes(asked, language)
+    if that in bars:
+        of_it = frozenset({bars.index(that)})
+        denied = _NOT_THAT_HIGH.findall(answers.in_digits(asked, chart.language)[0])
+        up = _asks_plainly(chart, asked)[0] is True and not _goes_on(chart, asked, set(denied))
     # Each sentence by itself: what they misread is not lost in the sums, the
     # divisor or the count that come after it.
     told, before = [], ""
@@ -652,25 +641,33 @@ def heard(
     read = [
         (one.bars, one.said) for one in told if still or of_the_chart(one, over, drawn, language)
     ]
-    if not read and still and len(numbers) == 1:
-        # The number and nothing else but the name of a bar: «la naranja, 7».
+    answer: list[tuple[frozenset[int], str]] = []
+    if up and of_it:
+        answer = _answers(chart, words, of_it, noun)
+    elif still and len(numbers) == 1:
+        # Nothing was asked: the number and nothing else but the name of a bar.
         rest = {word for at, word in enumerate(marks) if at not in inside and at != numbers[0]}
-        about = frozenset.intersection(*(name.bars for name in names)) if names else of_it
-        if about and all(
-            word in _SAYS_NOTHING or word == noun or _one(word) in chart.title for word in rest
-        ):
-            read = [(tuple(bars[at] for at in sorted(about)), marks[numbers[0]])]
+        if all(_says_nothing(chart, word, noun) for word in rest):
+            answer = _answers(chart, words, of_it, noun)
+    if len(answer) > len(read):
+        given = answer
+    else:
+        named = [(frozenset(bars.index(bar) for bar in whose), number) for whose, number in read]
+        given = [(about & of_it or about, number) for about, number in named]
+        if [number for _, number in answer] == [number for _, number in given]:
+            pairs = zip(given, answer, strict=True)
+            given = [(about & mine or about, number) for (about, number), (mine, _) in pairs]
     found = []
-    for named, said in read:
-        about = frozenset(at for at, bar in enumerate(bars) if bar in named)
-        about = about & of_it or about
-        so = _so(chart, about, said, together=False)
+    for about, number in given:
+        so = _so(chart, about, number, together=False)
         # Of several bars, or of what they add up to: not told apart. And none
         # left («los donó todos») is told by no number.
-        if (len(about) == 1 or not so) and (so or said != "0"):
-            found.append(Reading(tuple(bars[at] for at in sorted(about)), said, so))
-    # With a number nothing is known of, the turn is not told to be right.
-    return found if len(found) == len(numbers) else [one for one in found if not one.right]
+        if (len(about) == 1 or not so) and (so or number != "0"):
+            found.append(Reading(tuple(bars[at] for at in sorted(about)), number, so))
+    # With a number nothing is known of, the turn is not told to be right; but
+    # the one asked for again is, whatever else they say.
+    every = len(found) == len(numbers) or (that is not None and given is answer)
+    return list(dict.fromkeys(one for one in found if every or not one.right))
 
 
 # «Esa barra», of which the tutor asks with no name.
@@ -702,17 +699,35 @@ def asks_again(
     return that[0] if _asked_for(chart, asked, that=frozenset({at}))[0] == {at} else None
 
 
+def asks_for(
+    asked: str,
+    read: Sequence[Reading],
+    drawn: Mapping[str, object] | None,
+    language: str | None,
+    *,
+    earlier: str = "",
+) -> bool:
+    """Whether the numbers ``read`` are those that the tutor's last question
+    asked for, and of no other bar."""
+    chart = _chart_of(drawn, language)
+    if chart is None or not read:
+        return False
+    of_it = {chart.bars[at] for at in _asked_for(chart, asked, earlier)[0]}
+    return all(of_it.issuperset(one.bars) for one in read)
+
+
 # What parts the number they answer with from what they say after it, with its
 # marks or as it may be heard, with none: «7 oye y los caracoles duermen».
 _WHAT_FOLLOWS = re.compile(
-    r"((?:[;:!?¿¡…]|[.,](?!\d))+|\s(?=(?:oye|mira|profe\w*|aule|teacher|miss|hey|pero|porque|entonces|but"
-    r"|because|so|(?:y|e|and)(?!\s+\d))\b))",
+    r"((?:[;:!?¿¡…]|[.,](?!\d))+|\s(?=(?:oye|mira|profe\w*|aule|teacher|miss|hey|pero|porque|entonces"
+    r"|but|because|so|(?:what|how) about|(?:y|e|and)(?!\s+\d))\b))",
     re.IGNORECASE,
 )
 _AROUND = _set(
-    "ah aah ay oh uy eh ehh mmmm hm hmm hmmm bueno ok okay ya te dije es que entonces sigue siendo "
+    "pero but ah aah ay oh uy eh ehh mmmm hm hmm hmmm bueno ok okay ya te dije es que entonces "
+    "sigue siendo "
     "todavia barra bar columna column esa ese eso esta that this one oye mira aule profe verdad "
-    "profesor profesora teacher miss hey well so still again said says it's that's lol xd"
+    "profesor profesora teacher miss hey well so on still again said says it's that's lol xd"
 )
 _AGAIN = re.compile(r"\b(?:otra vez|de nuevo)\b", re.IGNORECASE)
 _IS_IT_NOT = re.compile(r"\bno\s*$", re.IGNORECASE)
@@ -724,48 +739,106 @@ _TAKES_BACK = re.compile(
 )
 
 
-def _answer(chart: _Chart, words: str, of_it: int) -> str | None:
-    """The number a turn answers with, to a question that asks for that of one
-    bar: said with nothing else but how it is said («ah, 7», «llega al 7 jaja»),
-    whatever comes after it. None when it is told in doubt, taken back or of
-    another bar, and when there are two."""
+def _answers(
+    chart: _Chart, words: str, of_it: frozenset[int], noun: str
+) -> list[tuple[frozenset[int], str]]:
+    """The numbers a turn answers with, each with the bars it may be of: those
+    asked for, or those it names with it («el miércoles 7», «7 los rojos»). A
+    name after the number, in a sentence or a question of its own, opens the next
+    one: «7. ¿y el miércoles?» says nothing of Wednesday's. A number is said with
+    nothing else but how it is said («ah, 7», «llega al 7 jaja»). None is told
+    when one is in doubt or taken back, nor two of the same bars."""
     pieces = _WHAT_FOLLOWS.split(answers.in_digits(words, chart.language)[0])
-    found: set[str] = set()
-    before = ""
+    found: list[tuple[frozenset[int], str]] = []
+    before, joint = "", ""
+    # The bar just named, whose number may come next: «el lunes, 4».
+    waits: frozenset[int] = frozenset()
+    # Whether they spoke of another bar: then a group alone is not of those asked.
+    elsewhere = False
+    # Whether the piece before told a number with its name.
+    beside = False
     for piece, mark in zip(pieces[::2], [*pieces[1::2], ""], strict=True):
         # «9, ¿no?» and «¿9 no?» ask whether it is, and take nothing back.
         piece = _AGAIN.sub(" ", _IS_IT_NOT.sub(" ", piece) if "?" in mark else piece)
         written = _TOKEN.findall(piece)
         marks = _words(" ".join(written))
-        # «La 2» is «Página 2».
+        # «La 2» is «Página 2», and «la barra» is any of them.
         names = chart.find(marks, written)
         inside = {at for name in names for at in range(name.start, name.end)}
+        names = [name for name in names if name.kinds or len(name.bars) < len(chart.bars)]
         marks = [word for at, word in enumerate(marks) if at not in inside]
         numbers = [word for word in marks if word[0].isdigit()]
         text = " ".join(marks)
-        before = f"{before} {piece}"
+        only = all(_only_around(chart, word) or word == noun for word in marks)
+        before, joined, joint = f"{before} {piece}", joint, mark
         if found and _TAKES_BACK.match(text):
-            return None
-        if any(of_it not in name.bars for name in names):
+            return []
+        named = frozenset.intersection(*(name.bars for name in names)) if names else frozenset()
+        if names and not named:
+            if numbers:
+                return []
             continue
-        if len(numbers) == 1 and all(_only_around(chart, word) for word in marks):
+        if len(numbers) == 1 and only:
             if supposes(before, chart.language) or f" las {numbers[0]}" in f" {text}":
                 # «A las 7» is a time.
-                return None
-            found.add(numbers[0])
-        elif numbers and _DENIED.search(text):
-            return None
-    return found.pop() if len(found) == 1 else None
+                return []
+            about = named & waits or named or waits
+            if about:
+                if not elsewhere and about.isdisjoint(of_it):
+                    # Of the reds on Tuesday, «los azules 9» is of the same day.
+                    about, elsewhere = _alike(chart, about, of_it) or about, True
+                elif not elsewhere:
+                    about = about & of_it
+            elif elsewhere:
+                return []
+            else:
+                about = of_it
+            if any(about == other and numbers[0] != number for other, number in found):
+                return []
+            if about:
+                found.append((about, numbers[0]))
+            waits = frozenset()
+        elif numbers:
+            if _DENIED.search(text):
+                return []
+            waits = frozenset()
+        elif named and only:
+            opens = _OPENS_THE_NEXT.match(text) or re.search(r"[.;:!?¿¡…]", joined) or "?" in mark
+            both = beside and "?" not in mark and not re.search(r"[.;:!?¿¡…]", joined)
+            if found and (both or not opens):
+                # «7, el miércoles» may be of either, and «7 el martes y el miércoles»
+                # is of both.
+                return []
+            if "?" in mark:
+                # What a question asks is not told by it, nor by what comes after it.
+                return found
+            waits = named
+        beside = bool(named and numbers)
+    return found
+
+
+def _alike(chart: _Chart, named: frozenset[int], of_it: frozenset[int]) -> frozenset[int]:
+    """Those named that share the label or the group of the only bar asked for."""
+    if len(of_it) != 1:
+        return frozenset()
+    (one,) = (chart.bars[at] for at in of_it)
+    return frozenset(
+        at
+        for at in named
+        if one.series
+        and (chart.bars[at].label == one.label) != (chart.bars[at].series == one.series)
+    )
+
+
+_OPENS_THE_NEXT = re.compile(r"(?:y|e|and|pero|but|what about|how about)\b")
 
 
 def _only_around(chart: _Chart, word: str) -> bool:
-    return (
-        word[0].isdigit()
-        or word in _SAYS_NOTHING | _AROUND
-        or _one(word) in chart.title
-        or _LAUGHS.fullmatch(word) is not None
-        or any(_one(word) == _one(part) for name in chart.names for part in name)
-    )
+    return word in _AROUND or _LAUGHS.fullmatch(word) is not None or _says_nothing(chart, word)
+
+
+def _says_nothing(chart: _Chart, word: str, noun: str = "") -> bool:
+    return word[0].isdigit() or word in _SAYS_NOTHING or word == noun or _one(word) in chart.title
 
 
 def says_more(
@@ -1016,13 +1089,7 @@ def _asked_for(
         before, noun = _asked_for(chart, earlier)
         if len(before) != 1:
             return nothing
-        (one,) = (chart.bars[at] for at in before)
-        alike = {
-            at
-            for at in named
-            if (chart.bars[at].label == one.label) != (chart.bars[at].series == one.series)
-        }
-        return (named & alike if one.series else named), noun
+        return (_alike(chart, named, before) if chart.bars[min(before)].series else named), noun
     question = " ".join(_words(sentences[last]))
     counted = re.search(r"\b(?:cuant[oa]s|how many) ([^\W\d_]+)", question)
     noun = counted[1] if counted else ""
@@ -1526,6 +1593,7 @@ _ASKING = (
     | _COUNTS
     | _VOTES
     | _YES
+    | _set("on they")
     | _set(
         "cuanto cuanta cuantos cuantas donde cual cuales numero numeros valor altura cantidad dice "
         "dicen marca marcan vale valen representa indica indican hubo habia aqui ahi alla esa "
