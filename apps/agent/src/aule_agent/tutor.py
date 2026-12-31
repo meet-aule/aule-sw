@@ -95,7 +95,7 @@ from .providers import (
     Prompt,
 )
 from .replies import ADULT_HELP_SEQUENCE, ANSWERABLE, CARING, MEANWHILE, REPLIES, reply
-from .review import SETTLED, Review
+from .review import SETTLED, SOLVED, Review
 from .safety import AFTER_A_CARING_LINE, MAX_TUTOR_LINE_CHARS, Gates
 from .script import Awaits, Engine, Line, Reply, Reviewed
 from .timing import Timing
@@ -392,6 +392,8 @@ class _Turn:
     review: Review | None = None
     # Whether it answers the greeting, which asks about their day.
     tells_their_day: bool = False
+    # Whether the tutor was held to the exam's question in it (``_skips_ahead``).
+    held_to_it: bool = False
 
 
 # The student's turn that the reply running now answers, with the tutor it
@@ -1748,6 +1750,9 @@ class Tutor(Agent):
                     self._turn_answered(), raw_arguments.get("kind"), raw_arguments
                 ):
                     return refused
+                written = " ".join(visuals.lines_of(raw_arguments))
+                if held := self._skips_ahead(self._turn_answered(), written, raw_arguments):
+                    return held
                 told = await present(
                     raw_arguments,
                     gates,
@@ -1878,11 +1883,16 @@ class Tutor(Agent):
             return SESSION_GOES_ON
         if self._review is not None:
             self._review = turn.review = self._review.asked_to_stop()
-        self._in_background(self._ask_whether_to_stop())
+        solved = turn.review is not None and turn.review.right
+        self._in_background(self._ask_whether_to_stop(solved=solved))
         return ToolResult(STOP_ASKED, reply_required=False)
 
-    async def _ask_whether_to_stop(self) -> None:
+    async def _ask_whether_to_stop(self, *, solved: bool = False) -> None:
         try:
+            if solved:
+                await self.session.say(
+                    SOLVED[self._language], add_to_chat_ctx=True, allow_interruptions=True
+                )
             await self.session.say(
                 reply("stop_for_today", self._language),
                 add_to_chat_ctx=True,
@@ -1982,6 +1992,25 @@ class Tutor(Agent):
         if self._review is turn.review:
             self._review = review
         turn.review = review
+
+    def _skips_ahead(
+        self, turn: _Turn, said: str, drawn: Mapping[str, object] | None = None
+    ) -> str:
+        """The note that holds the tutor to the exam's question when it puts a
+        later one by itself (``Review.skips_ahead``), "" when it does not.
+        Once a turn, unless this turn gave the right answer: code may not have
+        read that they were done with this one."""
+        review = turn.review
+        if (
+            review is None
+            or (turn.held_to_it and not review.reached)
+            or not review.skips_ahead(said, self._language, drawn)
+        ):
+            return ""
+        turn.held_to_it = True
+        # That it happened only: never the question nor what was said.
+        logger.info("the tutor skipped ahead in the exam", extra={"drawn": drawn is not None})
+        return review.go_on
 
     def _facts_told(self, turn: _Turn) -> str:
         """What the model reads of the sums code verified in the turn."""
@@ -4718,12 +4747,11 @@ class Tutor(Agent):
     def _short(self, said: str) -> str:
         """What is said of the model's own words when they are a long reply
         (``brief``): its last request and what leads to it, and always how it
-        begins when that answers what they told of their day, or an answer of
-        their exam that was right. Never given a
+        begins when that answers what they told of their day, or in a session
+        over their exam, where it says whether they were right. Never given a
         fixed line, a line of the engine's or what a tool says."""
         turn = self._turn_answered()
-        reached = turn.review is not None and turn.review.news in ("reached", "next")
-        short = brief.short(said, opening=turn.tells_their_day or reached)
+        short = brief.short(said, opening=turn.tells_their_day or turn.review is not None)
         if short != said:
             # Counts only: what was left out is never logged.
             logger.info("a long reply said short", extra={"chars": len(said) - len(short)})
@@ -4819,6 +4847,9 @@ class Tutor(Agent):
                     return SETTLED[self._language]
                 turn.asked_again = True
                 raise AskAgain(review.go_on)
+            if not turn.asked_again and (held := self._skips_ahead(turn, said)):
+                turn.asked_again = True
+                raise AskAgain(held)
         if not said:
             # After a drawing, the line that points to it, as for an empty step.
             return reply("look_at_screen" if self._drew else "declined", self._language)
