@@ -13,8 +13,9 @@ from unittest.mock import PropertyMock, patch
 import pytest
 from livekit import rtc
 from livekit.agents import AgentSession, llm
+from test_board import BEFORE, Page, until
 
-from aule_agent import homework_states, worker
+from aule_agent import board_refresh, homework_states, worker
 from aule_agent.config import Settings, build_commit
 from aule_agent.experiments import EXPERIMENTS
 from aule_agent.greetings import greeting
@@ -757,6 +758,59 @@ async def test_a_board_that_can_be_asked_for_answers_its_refresh_button(monkeypa
         )
         # The student is there, and has said nothing: no turn of theirs is counted.
         assert asked == [payload] and there == ["there"]
+    finally:
+        for cleanup in shutdown:
+            await cleanup()
+
+
+# Regression: #936, the tutor stays while a page is loaded again, and was never told that
+# the board came back empty.
+async def test_a_student_whose_page_comes_back_empty_sees_the_last_drawing_again(monkeypatch):
+    sessions, shutdown, handlers = [], [], {}
+    for name, value in {**ENV, "AULE_PROGRESSIVE_BOARD": "1"}.items():
+        monkeypatch.setenv(name, value)
+
+    async def admit(ctx, settings, who, language, platform, observer=None):
+        return Gates(), ""
+
+    provider = SimpleNamespace(on=lambda event, callback: None)
+    monkeypatch.setattr(worker, "admit", admit)
+    monkeypatch.setattr(worker, "AgentSession", started(sessions))
+    monkeypatch.setattr(worker, "build_llm", lambda settings: provider)
+    monkeypatch.setattr(worker, "build_tts", lambda settings, language: provider)
+    monkeypatch.setattr("aule_agent.tutor.BOARD_OWED_SECONDS", 0.01)
+    page, room = Page(), Room()
+
+    async def perform_rpc(*, destination_identity, method, payload, response_timeout):
+        assert (destination_identity, method) == ("synthetic-child", "aule.board.v1")
+        return await page.exchange(json.loads(payload))
+
+    room.on = lambda event, callback: handlers.setdefault(event, []).append(callback)
+    room.local_participant.perform_rpc = perform_rpc
+    ctx = SimpleNamespace(
+        job=SimpleNamespace(metadata='{"language": "es"}', room=SimpleNamespace(name=room.name)),
+        room=room,
+        proc=SimpleNamespace(userdata={"vad": "vad"}),
+        add_shutdown_callback=shutdown.append,
+    )
+
+    await worker.entrypoint(ctx)
+    try:
+        (session,) = sessions
+        session.interrupt = session.clear_user_turn = lambda: None
+        student = SimpleNamespace(
+            identity="synthetic-child",
+            sid="PA_synthetic",
+            kind=rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD,
+        )
+        session.room_io = SimpleNamespace(linked_participant=student)
+        tutor = session.start_options["agent"]
+        tutor._sent = board_refresh.Sent({"replace": BEFORE}, dict(BEFORE), tutor._turn)
+        for event in ("participant_disconnected", "participant_connected"):
+            for told in handlers[event]:
+                told(student)
+        await until(lambda: page.up == BEFORE)
+        assert page.drawn == [BEFORE]
     finally:
         for cleanup in shutdown:
             await cleanup()

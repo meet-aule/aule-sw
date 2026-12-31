@@ -1232,13 +1232,18 @@ class Page:
     taps before the next changes arrive: each moves the revision under them.
     ``reading`` an earlier step it takes none until they have ``asked`` about it;
     ``hidden`` it shows nothing, and ``away``, reconnecting, it does not answer.
-    ``up`` is what the student sees."""
+    ``up`` is what the student sees, and an ``older`` page does not say whether
+    that is nothing."""
 
-    def __init__(self, *, moves=0, reading=False, hidden=False, away=False):
+    def __init__(self, *, moves=0, reading=False, hidden=False, away=False, older=False):
         self.revision = str(uuid4())
         self.moves, self.reading, self.hidden = moves, reading, hidden
         self.away, self.asked = away, False
         self.drawn, self.cleared, self.up = [], 0, None
+        self.older = older
+
+    def load_again(self):
+        self.revision, self.up, self.reading = str(uuid4()), None, False
 
     async def exchange(self, request):
         if self.away:
@@ -1265,6 +1270,7 @@ class Page:
                 "reviewing": self.reading,
                 "exerciseOptions": True,
                 "answers": ["number_line.point"],
+                **({} if self.older else {"empty": self.up is None}),
             }
         )
 
@@ -1779,3 +1785,63 @@ async def test_a_screen_with_no_board_of_steps_is_left_alone(asks_the_screen_oft
     await asyncio.sleep(0.05)
     assert asked == [{"read": True}] * 2
     show.assert_awaited_once_with(BEFORE)
+
+
+# Regression: #936, the board lives in the page: loaded again it was empty, and the tutor
+# went on asking about its drawing.
+@pytest.mark.parametrize("hidden", [False, True])
+async def test_a_page_loaded_again_gets_the_last_drawing_back(asks_the_screen_often, hidden):
+    page = Page()
+    tutor = await with_the_exercise_before(page)
+    page.load_again()
+    page.hidden = hidden
+    back = asyncio.create_task(tutor.page_returned())
+    await asyncio.sleep(0.03)
+    page.hidden = False
+    await asyncio.wait_for(back, 2)
+    assert page.up == BEFORE and page.drawn == [BEFORE, BEFORE]
+
+
+async def test_a_page_loaded_again_twice_gets_it_once(asks_the_screen_often):
+    page = Page()
+    tutor = await with_the_exercise_before(page)
+    answer = page.exchange
+
+    async def slowly(request):
+        await asyncio.sleep(0)
+        return await answer(request)
+
+    tutor._board = slowly
+    page.load_again()
+    await asyncio.gather(tutor.page_returned(), tutor.page_returned())
+    assert page.up == BEFORE and page.drawn == [BEFORE, BEFORE]
+
+
+@pytest.mark.parametrize("why", ["still up", "older page", "cleared", "to be cleared", "engine"])
+async def test_a_page_that_returns_is_sent_nothing_it_does_not_lack(asks_the_screen_often, why):
+    page = Page(older=why == "older page")
+    tutor = await with_the_exercise_before(page)
+    if why in ("cleared", "to be cleared"):
+        page.away = why == "to be cleared"
+        assert await hear(tutor, Session(), "Ya entendí, otro.")
+        await tool(tutor, "pose_exercise")({"expression": "64 - 28"})
+        assert page.cleared == int(why == "cleared")
+    if why == "engine":
+        # The page asks the platform for its step, and draws it itself.
+        tutor._engine = object()
+    if why == "still up":
+        # Only the connection was lost.
+        page.revision = str(uuid4())
+    else:
+        page.load_again()
+    page.away = False
+    await asyncio.wait_for(tutor.page_returned(), 2)
+    assert page.drawn == [BEFORE]
+
+
+async def test_a_page_that_returns_before_any_drawing_is_left_alone(asks_the_screen_often):
+    page = Page()
+    tutor = teaching(page)
+    assert await hear(tutor, Session(), "Empecemos.")
+    await asyncio.wait_for(tutor.page_returned(), 2)
+    assert (page.drawn, page.cleared) == ([], 0)
