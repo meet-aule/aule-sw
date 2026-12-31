@@ -634,3 +634,6 @@ from UTC, or removes them with no days; `reminders` changes the guardian's
 `class_reminders`. `POST /api/student/days/sign` records that the student signed.
 The drawing of the signature is in no request: it stays in this browser's
 `localStorage` (`aule.signatures`), and `web/src/signature.ts` says when it goes.
+
+The family's week (`?page=schedule`) is drawn from the same profiles, and its link in
+the sidebar shows while the platform sends `class_plan`.

@@ -82,7 +82,7 @@ export function sessionNamed(path: string) {
 
 // The family's pages that an address names with ?page=; its students' is the session page's own.
 // The days of class are one student's, whom the address names too (?page=days&student=).
-const FAMILY_PAGES = ["billing", "account", "days"];
+const FAMILY_PAGES = ["billing", "account", "schedule", "days"];
 
 /**
  * The family page the address names, or null. A payment that comes back from the provider and

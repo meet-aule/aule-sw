@@ -392,6 +392,8 @@ test("a student's days of class have their address, which an email's link opens,
   assert.equal(browser.address(), `/session/?src=correo&page=days&student=${OTHER}`);
   browser.go("billing");
   assert.equal(browser.address(), "/session/?src=correo&page=billing");
+  // The family's week is a page of its own, for all of its students.
+  assert.equal(page("https://playground.meetaule.com/session/?page=schedule").familyPage(), "schedule");
   // Only a student's id is read, and only on the page that is a student's.
   for (const query of ["?page=days", "?page=days&student=", "?page=days&student=../x", `?student=${OTHER}`, `?page=billing&student=${OTHER}`]) {
     assert.equal(page(`https://playground.meetaule.com/session/${query}`).addressedStudent(), null, query);

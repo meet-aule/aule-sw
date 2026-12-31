@@ -276,14 +276,16 @@ function needsQuestions(student: Student) {
 
 export async function startStudy(id: string) {
   const student = getAccount().students?.find(one => one.id === id);
-  if (!student || current() !== "home" || !canStart(getAccount().plan, student)) return;
+  // From the student's card, or from today's class on the schedule.
+  const from = current();
+  if (!student || (from !== "home" && from !== "schedule") || !canStart(getAccount().plan, student)) return;
   const choice = ++studyChoice;
   const visit = homeVisit;
   if (needsQuestions(student)) prepareQuestions();
   // Whether a reload left their session open comes first: they go back to it, asked nothing.
   say(t("opening.wait"), "info");
   await Promise.race([recovery, new Promise((resolve) => setTimeout(resolve, RECOVERY_WAIT_MS))]);
-  if (choice !== studyChoice || visit !== homeVisit || current() !== "home") return;
+  if (choice !== studyChoice || visit !== homeVisit || current() !== from) return;
   say("");
   // The home refresh can finish while recovery is being checked.
   const latest = getAccount().students?.find(one => one.id === id);
