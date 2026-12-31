@@ -94,7 +94,7 @@ _BY_PLACE = re.compile(
     r"(?: 1\b)?"
 )
 # What takes back, or doubts, what they said before it.
-_TAKES_IT_BACK = re.compile(
+TAKES_IT_BACK = re.compile(
     r"\b(?:mentira|perdon|espera\w*|(?:me|estoy) (?:equivo|confund)\w+|al reves|mejor|mas bien"
     r"|digo(?! que)|quise decir|corrijo|pensandolo|falso|(?:esta\w*|es) mal"
     r"|eso (?:pens|cre|puse|marque)\w*|no (?:lo )?se(?! (?:bien )?(?:porque|por que|como|explicar))"
@@ -313,7 +313,7 @@ class Turn:
         """Whether a clause after ``since``, or any of the ``whole`` turn, says that
         another option wins, or that ``one`` does not."""
         clauses = self._clauses
-        if since >= 0 and _TAKES_IT_BACK.search(self._line[clauses[since].end :]):
+        if since >= 0 and TAKES_IT_BACK.search(self._line[clauses[since].end :]):
             return True
         for at, clause in enumerate(clauses):
             later = at > since >= 0

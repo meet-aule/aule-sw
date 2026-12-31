@@ -44,7 +44,7 @@ from . import answers, bars, claims, expressions, greater, visuals
 from . import written as texts
 from .asking import asks
 from .closing import SENTENCE, plain
-from .greater import IS_LESS, IS_MORE
+from .greater import IS_LESS, IS_MORE, TAKES_IT_BACK
 from .written import Written, written_from
 
 # The most questions the platform puts in a session, with room to grow.
@@ -797,6 +797,26 @@ class Review:
         ]
         said = _digits(" ; ".join(_numbers(asked)), language) - self.strays
         return self.asked.numbers | self.derived | said
+
+    def passed(self, said: str, words: str, language: str) -> "Review | None":
+        """With the question answered when what the model has checked as their
+        answer, ``said``, is its right one: the checker judges it against the
+        exercise that is open, and called it wrong. None when their ``words``
+        have it with another one, or deny it, and nothing should judge them."""
+        if self.done or self.reached or self.news or not self.named:
+            return self
+        if not says(said, self.asked, language):
+            return self
+        others = [option for option in self.asked.options if option not in self.asked.keys]
+        rival = any(
+            _has_the_key(words, replace(self.asked, right=other, accepts=()), language)
+            for other in others
+        )
+        known = self.asked.numbers | _digits(" ; ".join(self.asked.keys), language)
+        pieces = {piece for number in known for piece in number.split("/")}
+        if rival or _digits(words, language) - known - pieces or _IS_NOT.search(_bare(words)):
+            return None
+        return replace(self, reached=True, news="reached")
 
     def _stray(self, other: str, since: str, language: str) -> bool:
         """Whether a sum or a problem has no number of the question at hand.
@@ -2150,7 +2170,7 @@ def _gives(words: str, right: str, question: Question, language: str) -> bool:
         return any(
             _numbers(span) == numbers and _known(_words(span), may_say, _words(asked + key))
             for span in spans
-        )
+        ) or _beside_its_pieces(words, numbers, question, language)
 
     name = _name_of(right, question.names, language)
     if (all_of_it := _with_its_but(words, question, language)) is not None:
@@ -2180,6 +2200,50 @@ def _gives(words: str, right: str, question: Question, language: str) -> bool:
     parts = [_named(part) for part in _parts(said)]
     names = [part for part in parts if _within(name, part)]
     return bool(names) and all(set(part) <= (may_say if part in names else why) for part in parts)
+
+
+# What parts a turn that gives its reason: «los 7 no se suman entonces quedan igual».
+_REASONS = re.compile(r"(?<!\S)(?:porque|entonces|asi que|por eso|because|then|so)(?!\S)")
+# «Los 7 no se suman», which is no «no sé».
+_DO_NOT = re.compile(r"\bno se (?=\w+n\b)")
+_IS_NOT = re.compile(r"\bno (?:es|son|creo|puede|sea|sean)\b|\b(?:not|isn t|aren t)\b")
+_ENDS_IN_NO = re.compile(r"(?:^| )no(?: (?:creo|es)(?: (?:asi|eso))?)?$")
+
+
+def _beside_its_pieces(words: str, numbers: list[str], question: Question, language: str) -> bool:
+    """Whether they give a fraction in words of its own, and speak of its pieces
+    in the rest: «5/7?? los 7 no se suman entonces quedan igual, 5 séptimos
+    creo». Not with another number, nor with anything that takes it back."""
+    if len(numbers) != 1 or "/" not in numbers[0] or _wins(question):
+        return False
+    if TAKES_IT_BACK.search(_DO_NOT.sub("", _bare(words))):
+        return False
+    line = " ".join(token.replace(" ", "_") for token in _tokens(_typed(words), language))
+    said = _parts(_in_one(_REASONS.sub(" , ", line), numbers, question))
+    given = [part for part in said if numbers[0] in part]
+    there = {*question.numbers, *numbers}
+    pieces = {piece for one in there if "/" in one for piece in one.split("/")}
+    may_say = _may_say(numbers[0], question) - _DENIES
+    asked = _words(_tokens(f"{question.text} {numbers[0]}", language))
+
+    def of_its_pieces(part: list[str]) -> bool:
+        told = _words(part)
+        if _ENDS_IN_NO.search(" ".join(part)) or told & (_STILL_IN_DOUBT - _DENIES):
+            return False
+        if part[0] in ("si", "if", "pero", "but", "aunque") and len(part) > 1:
+            return False
+        about = any(len(word) > 3 for word in told - _WITH_AN_ANSWER)
+        return (
+            _ASKS.isdisjoint(told) and (not _numbers(part) or about) and {*_numbers(part)} <= pieces
+        )
+
+    return bool(given) and all(
+        {*_numbers(part)} == {*numbers} and _known(_words(part), may_say, asked)
+        if part in given
+        else of_its_pieces(part)
+        for part in said
+        if part
+    )
 
 
 def _may_say(right: str, question: Question) -> frozenset[str]:

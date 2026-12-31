@@ -289,6 +289,7 @@ UNCHECKED = (
     "Not verifiable: nothing could check this, so it is no verdict. Never tell them it is "
     'wrong or "not yet" unless you have worked it through with them step by step.'
 )
+RIGHT_IN_THE_EXAM = "Right: that is the answer of the exam question."
 # What the model reads of its end_session, kept in the conversation with no
 # reply asked for it: the fixed line that follows is all the student hears.
 SESSION_CLOSING = "The session is closing: the goodbye is said for you."
@@ -2297,7 +2298,7 @@ class Tutor(Agent):
             if review.settled_by(exercise.expression):
                 async with self._checking:
                     await self._told(checker, words[: answers.MAX_SAID_CHARS], turn)
-        told = "Right: that is the answer of the exam question."
+        told = RIGHT_IN_THE_EXAM
         if review.step == "alike":
             told = "Right: that is the answer of the one more like the exam question."
         turn.check = TurnCheck("answer", self._a_step, told, ("code",))
@@ -3490,8 +3491,10 @@ class Tutor(Agent):
                 if exercise is not None and reading.said is not None:
                     said = reading.said
                     started = time.monotonic()
-                    told = await self._told(self._checker, said, turn)
-                    told += self._slips_told(turn, words, exercise, told)
+                    told = await self._answers_the_exam(turn, said)
+                    if told is None:
+                        told = await self._told(self._checker, said, turn)
+                        told += self._slips_told(turn, words, exercise, told)
                     turn.check = replace(check, told=told, by=("code",))
                     # Kinds and time only: never the words, nor what the checker said.
                     logger.info(
@@ -4353,6 +4356,9 @@ class Tutor(Agent):
             if done is not None and done.told is not None and open_now in (done.exercise, None):
                 turn.check = replace(done, by=(*done.by, "reused"))
                 return done.told
+            if (told := await self._answers_the_exam(turn, said)) is not None:
+                turn.check = TurnCheck("answer", open_now, told, ("model",))
+                return told
             of_it = exercise is not None and self._answers_the_open_one(turn, exercise, said)
             if not of_it and turn.verified.facts:
                 return self._facts_told(turn)
@@ -4371,6 +4377,22 @@ class Tutor(Agent):
             kind = done.kind if done is not None else None
             turn.check = TurnCheck(kind=kind, exercise=open_now, told=told, by=("model",))
             return told
+
+    async def _answers_the_exam(self, turn: _Turn, said: str) -> str | None:
+        """What the model reads when what it has checked is the right answer of
+        the exam's question at hand: the sheet's word, before the checker's,
+        whose exercise may be a step of it (``Review.passed``). None for any
+        other, which the checker judges."""
+        if turn.review is None:
+            return None
+        now = turn.review.passed(said, turn.heard, self._language)
+        if now is turn.review:
+            return None
+        if now is None:
+            return UNCHECKED
+        self._moves_the_review(turn, now)
+        await self._found_right(turn, "exam")
+        return RIGHT_IN_THE_EXAM
 
     def _answers_the_open_one(self, turn: _Turn, exercise: OpenExercise, said: str) -> bool:
         """Whether what the model has checked goes to the platform, which judges
