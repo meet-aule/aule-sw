@@ -406,8 +406,10 @@ pub async fn subscribe(
             made => made.map_err(provider)?,
         }
     } else {
-        trial::find_agreement(gateway, &row)
-            .await?
+        gateway
+            .find_agreement(row.id)
+            .await
+            .map_err(provider)?
             .ok_or(ApiError::Unavailable("checkout is being confirmed; try again shortly"))?
     };
     let row = trial::keep_agreement(&state, row, value).await?;
@@ -548,9 +550,10 @@ pub async fn cancel_family(state: &AppState, family_id: Uuid) -> ApiResult<()> {
     let (_, gateway) = configured(state)?;
     for row in rows {
         let row = if row.provider_id.is_none() {
-            let found = trial::find_agreement(gateway, &row)
-                .await?
-                .ok_or(ApiError::Unavailable("the pending checkout must be reconciled before cancelling"))?;
+            let found =
+                gateway.find_agreement(row.id).await.map_err(provider)?.ok_or(ApiError::Unavailable(
+                    "the pending checkout must be reconciled before cancelling",
+                ))?;
             trial::keep_agreement(state, row, found).await?
         } else {
             row
@@ -836,7 +839,7 @@ async fn read_renewal(state: &AppState, row: checkout::Model) -> ApiResult<Optio
         let value = gateway.agreement(id).await.map_err(provider)?;
         return save_agreement(state, row, value).await.map(Some);
     }
-    match trial::find_agreement(gateway, &row).await? {
+    match gateway.find_agreement(row.id).await.map_err(provider)? {
         Some(value) => trial::keep_agreement(state, row, value).await.map(Some),
         None => Ok(None),
     }

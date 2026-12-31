@@ -46,6 +46,9 @@ impl Provider {
         payment.transaction_amount_refunded = payment.transaction_amount;
     }
 }
+fn unknown() -> GatewayError {
+    GatewayError::Invalid("unknown".into())
+}
 fn agreement(id: Uuid, amount_cents: i64) -> Agreement {
     Agreement {
         id: id.simple().to_string(),
@@ -91,24 +94,19 @@ impl Gateway for Provider {
         Ok(self.agreements.lock().unwrap().get(&id).cloned())
     }
     async fn agreement(&self, id: &str) -> Result<Agreement> {
-        self.agreements.lock().unwrap().values().find(|a| a.id == id).cloned().ok_or(GatewayError::Invalid)
+        self.agreements.lock().unwrap().values().find(|a| a.id == id).cloned().ok_or_else(unknown)
     }
     async fn cancel(&self, id: &str) -> Result<Agreement> {
         if self.cancel_down.load(Ordering::SeqCst) {
             return Err(GatewayError::Unavailable);
         }
         let mut rows = self.agreements.lock().unwrap();
-        let row = rows.values_mut().find(|a| a.id == id).ok_or(GatewayError::Invalid)?;
+        let row = rows.values_mut().find(|a| a.id == id).ok_or_else(unknown)?;
         row.status = "cancelled".into();
         Ok(row.clone())
     }
     async fn payment(&self, id: &str) -> Result<Payment> {
-        self.payments
-            .lock()
-            .unwrap()
-            .get(&id.parse().map_err(|_| GatewayError::Invalid)?)
-            .cloned()
-            .ok_or(GatewayError::Invalid)
+        self.payments.lock().unwrap().get(&id.parse().map_err(|_| unknown())?).cloned().ok_or_else(unknown)
     }
     async fn refund(&self, id: &str) -> Result<()> {
         self.refunds.fetch_add(1, Ordering::SeqCst);
@@ -116,15 +114,15 @@ impl Gateway for Provider {
             return Err(GatewayError::Rejected(400));
         }
         if !self.refund_waits.load(Ordering::SeqCst) {
-            self.gave_back(id.parse().map_err(|_| GatewayError::Invalid)?);
+            self.gave_back(id.parse().map_err(|_| unknown())?);
         }
         Ok(())
     }
     async fn invoice(&self, _: &str) -> Result<Invoice> {
-        Err(GatewayError::Invalid)
+        Err(unknown())
     }
     async fn invoices(&self, id: &str) -> Result<Vec<Invoice>> {
-        let order = Uuid::parse_str(id).map_err(|_| GatewayError::Invalid)?;
+        let order = Uuid::parse_str(id).map_err(|_| unknown())?;
         Ok(self
             .payments_of(order)
             .iter()
@@ -1609,6 +1607,25 @@ async fn a_creation_the_provider_refuses_leaves_the_family_free_to_try_again(poo
     let (status, answer) = subscribe_with(&app, &token, Some(7)).await;
     assert_eq!((status, &answer["status"]), (StatusCode::OK, &json!("pending")), "{answer}");
     assert_ne!(answer["id"], json!(refused.id));
+
+    // It goes on being looked for, and not being there is no failure.
+    billing::reconcile_checkout(&app.state, refused.id).await.unwrap();
+    // What a search answers of another family's is not touched.
+    let other = agreement(Uuid::new_v4(), refused.amount_cents);
+    provider.agreements.lock().unwrap().insert(refused.id, other);
+    assert!(billing::reconcile_checkout(&app.state, refused.id).await.is_err());
+    assert_eq!(provider.agreements.lock().unwrap()[&refused.id].status, "pending");
+    // There after all, and charged: it is ended and the money given back.
+    let mut made = agreement(refused.id, refused.amount_cents);
+    made.auto_recurring.free_trial = Some(FreeTrial { frequency: 7, frequency_type: "days".into() });
+    provider.agreements.lock().unwrap().insert(refused.id, made);
+    leaves_card(&provider, &refused, None);
+    provider.pay(approved(&refused, 720));
+    billing::reconcile_checkout(&app.state, refused.id).await.unwrap();
+    assert_eq!(provider.agreements.lock().unwrap()[&refused.id].status, "cancelled");
+    let charged = payment::Entity::find_by_id("720").one(&app.state.db).await.unwrap().unwrap();
+    assert_eq!((charged.status.as_str(), charged.access_id), ("refunded", None));
+    assert_eq!(subscription::Entity::find().count(&app.state.db).await.unwrap(), 0);
 }
 #[sqlx::test(migrations = false)]
 async fn a_month_is_given_back_in_its_days_and_only_once(pool: PgPool) {
