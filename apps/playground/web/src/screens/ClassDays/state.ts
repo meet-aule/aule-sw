@@ -12,7 +12,7 @@ type Days = {
   /** The days as the platform has them, or null for none. */
   plan: ClassPlan | null;
   /** The screen the days were opened from, which they go back to. */
-  from: "home" | "plan" | "exam-result";
+  from: "home" | "schedule" | "plan" | "exam-result";
   // What is on the days screen, until «Guardar».
   days: readonly number[];
   time: string;

@@ -4,13 +4,14 @@
 
 import type { Student } from "./account.ts";
 import { call, say } from "./api.ts";
-import { clock } from "./class-days.ts";
+import { clock, hasClassDays } from "./class-days.ts";
 import { EARLIEST, LATEST, inHours, type ClassPlan } from "./contracts/class-plan.ts";
 import { language, t } from "./i18n.ts";
 import { addressedStudent, current, getAccount, go, need, onAccount, setAccount } from "./screens.ts";
 import { USUAL_TIME, classDays } from "./screens/ClassDays/state.ts";
 import { UNSIGNED, forgetSignatures, isSigned, keepSignature, type Signature } from "./signature.ts";
 
+need("schedule", () => hasClassDays(getAccount().students));
 need("days", () => classDays.get().student !== null);
 need("days-sign", () => classDays.get().plan !== null);
 
@@ -24,12 +25,12 @@ function choose({ id, name, mascot, classPlan }: Student) {
   return true;
 }
 
-/** «Elegir días de clase», or the student's week on their card or with their plan. */
+/** «Elegir días de clase», the student's week on their card or with their plan, or one of their classes on the schedule. */
 export function openDays(id: string) {
   const student = getAccount().students?.find((one) => one.id === id);
   if (!student || !choose(student)) return;
   const from = current();
-  classDays.set({ from: from === "plan" || from === "exam-result" ? from : "home" });
+  classDays.set({ from: from === "schedule" || from === "plan" || from === "exam-result" ? from : "home" });
   go("days");
 }
 

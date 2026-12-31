@@ -197,6 +197,7 @@ export default {
     exam: "Diagnóstico",
     "exam-result": "Resultado",
     plan: "Plan de aprendizaje",
+    schedule: "Horario",
     days: "Días de clase",
     "days-sign": "Mi compromiso",
     editor: "Configurar",
@@ -427,6 +428,7 @@ export default {
     menu: "Menú de familia",
     label: "Familia",
     home: "Inicio",
+    schedule: "Horario",
     billing: "Pagos",
     account: "Cuenta",
   },
@@ -541,6 +543,12 @@ export default {
     of: "Días de clase de {name}.",
     studied: "Ya estudió: {days}.",
     coming: "Por venir: {days}.",
+    // The family's week, with every student's classes.
+    turn: "Le toca a {name}",
+    today_short: "hoy",
+    today_long: "Hoy, {date}",
+    had: "Ya estudió",
+    choose_of: "Elegir los días de {name}",
     // Choosing them.
     title: "¿Qué días estudia {name} con Aule?",
     hour: "Hora",

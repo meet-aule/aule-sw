@@ -761,6 +761,8 @@ test("the family's pages share one sidebar of links, written once outside the sc
   for (const [page, href, words] of [["home", "./", es.nav.home], ["account", "?page=account", es.nav.account]]) {
     assert.match(nav, new RegExp(`<a data-family-page="${page}" href="${href.replace("?", "\\?")}">\\s*<svg[^>]+aria-hidden="true"[^>]*>[\\s\\S]*?</svg>\\s*<span class="sr-only" data-i18n="nav.${page}">${words}</span>\\s*</a>`), page);
   }
+  // Hidden as written: family-navigation.ts shows it where the platform keeps class days (D95).
+  assert.match(nav, new RegExp(`<a id="family-schedule" data-family-page="schedule" href="\\?page=schedule" hidden>\\s*<svg[\\s\\S]*?</svg>\\s*<span class="sr-only" data-i18n="nav.schedule">${es.nav.schedule}</span>\\s*</a>`));
   assert.doesNotMatch(nav, /data-family-page="billing"/);
   assert.deepEqual([es.nav.home, es.nav.billing, es.nav.account], ["Inicio", "Pagos", "Cuenta"]);
   assert.deepEqual([en.nav.home, en.nav.billing, en.nav.account], ["Home", "Billing", "Account"]);
@@ -842,7 +844,7 @@ test("the wordmark is Aule's logo: one image named «Aule» at the head of every
   assert.deepEqual(starts.map(([, id]) => id), Object.keys(SCREENS));
   starts.forEach(({ 1: id, 2: surface, index }, at) => {
     const screen = html.slice(index, starts[at + 1]?.index ?? html.indexOf("</main>"));
-    if (["home", "billing", "account", "editor", "summaries", "exam", "plan", "days", "days-sign"].includes(id)) return assert.equal(wordmarks(screen).length, 0, id);
+    if (["home", "billing", "account", "editor", "summaries", "exam", "plan", "schedule", "days", "days-sign"].includes(id)) return assert.equal(wordmarks(screen).length, 0, id);
     assert.equal(wordmarks(screen).length, surface === "paper" || ["a04", "a04-details", "a05"].includes(id) ? 1 : 0, id);
     if (surface === "paper") assert.match(screen, /<header class="screen-head">\s*<div class="head-row">\s*<p class="wordmark">/, `${id}: first in its header's row`);
   });
@@ -1056,9 +1058,10 @@ test("the student's screens before and after the session are the session's flat 
   assert.match(page, /--device-ink: var\(--ink\);\s*--device-paper: var\(--surface\);[\s\S]*background: var\(--bg\);/);
   // The canvas behind them is the same paper: a white one was a band around the page in Safari.
   assert.match(css, /html\[data-surface="ink"\],\s*html\[data-surface="ink"\] body \{\s*background: var\(--bg\);/);
-  // No page is ruled: the family's fibres are the only pattern left on a paper. The sheet a student signs is (D95).
-  assert.equal([...css.matchAll(/repeating-linear-gradient\([^;]*;/g)].filter(([found]) => !found.includes("--fibre")).length, 1);
-  assert.match(body(/promiseSheet[\w-]*$/), /repeating-linear-gradient\(/);
+  // No page is ruled: the family's fibres are the only pattern left on a paper. The sheet a student signs is, and
+  // the rings of the family's planner are drawn as one (D95).
+  assert.equal([...css.matchAll(/repeating-linear-gradient\([^;]*;/g)].filter(([found]) => !found.includes("--fibre")).length, 2);
+  for (const ruled of [/promiseSheet[\w-]*$/, /planner[\w-]*:{1,2}before$/]) assert.match(body(ruled), /repeating-linear-gradient\(/);
   // One card, the session's: no band over it and no relief under it.
   for (const card of [/purposeSheet[\w-]*$/, /^\.screen\[data-screen="a05"\] \.ink-frame$/, /^\.screen \.farewell$/]) {
     assert.match(body(card), /border: 1px solid var\(--line\);\s*border-radius: var\(--radius-card\);/, String(card));

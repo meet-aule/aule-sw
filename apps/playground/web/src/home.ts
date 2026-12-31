@@ -256,13 +256,15 @@ function needsQuestions(student: Student) {
 
 export async function startStudy(id: string) {
   const student = getAccount().students?.find(one => one.id === id);
-  if (!student || current() !== "home" || !canStart(getAccount().plan, student)) return;
+  // From the student's card, or from today's class on the schedule.
+  const from = current();
+  if (!student || (from !== "home" && from !== "schedule") || !canStart(getAccount().plan, student)) return;
   const choice = ++studyChoice;
   if (needsQuestions(student)) {
     prepareQuestions();
     const visit = homeVisit;
     await recovery;
-    if (choice !== studyChoice || visit !== homeVisit || current() !== "home") return;
+    if (choice !== studyChoice || visit !== homeVisit || current() !== from) return;
     // The home refresh can finish while recovery is being checked.
     const latest = getAccount().students?.find(one => one.id === id);
     if (!latest || !canStart(getAccount().plan, latest)) return;

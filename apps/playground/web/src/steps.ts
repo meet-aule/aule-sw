@@ -71,7 +71,8 @@ export const SCREENS: Readonly<Record<string, Screen>> = {
   "exam-result": { code: "", name: "Resultado", nodes: ["161:2101", "160:1392", "161:2096"], surface: "paper", auth: "in", progress: null, back: "home", needs: "exam-result" },
   // What their classes work on after it, at an address of its own (D97).
   plan: { code: "", name: "Plan de aprendizaje", nodes: ["161:2101", "160:1392", "161:2096"], surface: "paper", auth: "in", progress: null, back: "home", needs: "plan" },
-  // The days a student has class, and the promise they sign (D95).
+  // The family's week of classes, the days a student has class, and the promise they sign (D95).
+  schedule: { code: "", name: "Horario", nodes: ["161:2101", "161:2104", "161:2096"], surface: "paper", auth: "in", progress: null, back: "home", needs: "schedule" },
   days: { code: "", name: "Días de clase", nodes: ["161:2101", "161:2104", "160:1392"], surface: "paper", auth: "in", progress: null, back: "home", needs: "days" },
   "days-sign": { code: "", name: "Mi compromiso", nodes: ["161:2101", "160:1392", "161:2096"], surface: "paper", auth: "in", progress: null, back: "home", needs: "days-sign" },
   editor: { code: "", name: "Configurar", nodes: ["161:2101", "160:1355", "160:1374", "160:1397", "160:1392", "161:2104"], surface: "paper", auth: "in", progress: null, back: "home", needs: "editing" },
