@@ -1504,6 +1504,8 @@ class Tutor(Agent):
         # What the board is owed goes up by one hand at a time: the tutor's own, in the
         # background or at a turn, or the button's.
         self._delivering = asyncio.Lock()
+        # How many times the student's page came back to the room (``page_returned``).
+        self._returns = 0
         self._putting_up: SpeechHandle | None = None
         self._asked_to_put_up = float("-inf")
         if show is not None:
@@ -2725,6 +2727,35 @@ class Tutor(Agent):
                 return False
             await asyncio.sleep(0.1)
         return not self._floor_taken
+
+    async def page_returned(self) -> None:
+        """The student's page is back in the room. Loaded again it has an empty
+        board, and says so (``empty``): the last drawing goes up again as soon as
+        the page can take it. After a cut in the connection it still has its own.
+        In a session the engine runs, the page puts up the platform's step by
+        itself. No turn of the student's. Never raises."""
+        self._returns += 1
+        this = self._returns
+        try:
+            for _ in range(BOARD_OWED_TRIES):
+                last, owed = self._sent, self._owed
+                if self._board is None or self._engine is not None or last is None:
+                    return
+                if owed is not None and owed.drawn is None:
+                    # It was to be taken off the board, and it is.
+                    return
+                result = await board.exchange(self._board, {"read": True})
+                if this != self._returns or result.get("unsupported") is True:
+                    return
+                if board.View.acknowledged(result, labels=self._diagram_labels) is not None:
+                    if result.get("empty") is not True:
+                        return
+                    if self._sent is last and await self._sends_again(last):
+                        logger.info("board put back on a page loaded again")
+                        return
+                await asyncio.sleep(BOARD_OWED_SECONDS)
+        except Exception as error:
+            logger.warning("board not put back", extra={"error": type(error).__name__})
 
     async def _sends_again(self, sent: board_refresh.Sent) -> bool:
         """Puts the last drawing up again, on whatever the screen has now, with

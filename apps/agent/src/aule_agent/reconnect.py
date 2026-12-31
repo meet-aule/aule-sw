@@ -6,6 +6,7 @@ it, which is no lost connection.
 """
 
 import asyncio
+from collections.abc import Callable
 
 from livekit import rtc
 from livekit.agents import AgentSession
@@ -14,9 +15,13 @@ GRACE_SECONDS = 120.0
 
 
 class ReconnectGrace:
-    def __init__(self, room: rtc.Room, session: AgentSession) -> None:
+    def __init__(
+        self, room: rtc.Room, session: AgentSession, *, back: Callable[[], None] | None = None
+    ) -> None:
         self.room = room
         self.session = session
+        # Told each time the person comes back in time.
+        self.back = back
         self.absent: str | None = None
         self.timer: asyncio.TimerHandle | None = None
         # Whether nobody came back in time, and why the tutor's own room went:
@@ -90,6 +95,8 @@ class ReconnectGrace:
         if self.timer:
             self.timer.cancel()
             self.timer = None
+        if self.back is not None:
+            self.back()
 
     def expired(self) -> None:
         self.timer = None

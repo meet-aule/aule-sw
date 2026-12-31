@@ -970,7 +970,13 @@ async def entrypoint(ctx: JobContext) -> None:
             )
         )
 
-    reconnect = ReconnectGrace(ctx.room, session) if audience == "child" else None
+    def page_returned() -> None:
+        if not teacher_leads():
+            aside(tutor.page_returned())
+
+    reconnect = (
+        ReconnectGrace(ctx.room, session, back=page_returned) if audience == "child" else None
+    )
     provider_failed = False
 
     session_closed = asyncio.Event()
