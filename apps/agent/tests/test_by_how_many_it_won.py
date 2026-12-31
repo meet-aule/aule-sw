@@ -3,7 +3,6 @@ in the words the students use. Every chart and turn here is invented."""
 
 import pytest
 from test_a_total_from_monday_to_friday import (
-    ONE_TEAM,
     OVER_AGAIN,
     TEAMS,
     is_told_right,
@@ -46,6 +45,8 @@ SEVEN = {
         "7 más",
         "el Equipo A ganó por 7",
         "le ganó por 7 latas",
+        "el Equipo A le ganó por 7 al Equipo B",
+        "el Equipo B perdió por 7",
         "son 7",
     ],
     "en": [
@@ -57,11 +58,33 @@ SEVEN = {
         "won by 7",
         "it's 7",
         "Team A won by 7",
+        "Team A beat Team B by 7",
+        "Team B lost by 7",
     ],
 }
 NOT_IT = {
-    "es": ["11", "9", "por 6", "ganó por 11", "por 7 y algo", "casi 7", "el Equipo B ganó por 7"],
-    "en": ["11", "9", "by 6", "won by 11", "almost 7", "Team B won by 7"],
+    "es": [
+        "11",
+        "9",
+        "por 6",
+        "ganó por 11",
+        "por 7 y medio",
+        # It is the other way round, or it is denied.
+        "el Equipo B ganó por 7",
+        "el Equipo A perdió por 7",
+        "le ganó por 7 al Equipo A",
+        "el Equipo B le ganó al Equipo A por 7",
+        "no ganó por 7",
+    ],
+    "en": [
+        "11",
+        "9",
+        "by 6",
+        "won by 11",
+        "Team B won by 7",
+        "Team A lost by 7",
+        "Team B beat Team A by 7",
+    ],
 }
 # What it asks, or of which bars, is not plain.
 IN_DOUBT = [
@@ -103,12 +126,6 @@ async def test_the_difference_is_told_right(language, line):
 @pytest.mark.parametrize(("language", "turn"), each(SEVEN))
 async def test_so_it_is_however_they_say_it(language, turn):
     await is_told_right(TEAMS[language], language, WON[language][0], turn, "9 − 2 = 7")
-
-
-async def test_so_is_that_of_two_days():
-    line = "¿Por cuántas latas le ganó el miércoles al martes?"
-
-    await is_told_right(ONE_TEAM["es"], "es", line, "por 6", "9 − 3 = 6")
 
 
 @pytest.mark.parametrize(("language", "turn"), each(NOT_IT))

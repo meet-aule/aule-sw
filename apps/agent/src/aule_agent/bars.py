@@ -1001,6 +1001,20 @@ _NO_TOTAL = _set(
     "needs beat beats apart van vas vamos llevas llevamos tambien ademas also too"
 )
 _BY_HOW_MANY = re.compile(r"\b(?:(?:por|en) cuant[oa]s?|by how|se llevan|difer\w+|differ\w*)\b")
+# «¿Por cuánto le ganó al Equipo B?», "by how many did Team A beat Team B?".
+_WINS = _set(
+    "gano gana ganaron ganan supero supera superaron superan vencio vence beat beats win wins won"
+)
+_LOSES = _set("perdio pierde perdieron pierden lose loses lost")
+_WON_BY = re.compile(
+    rf"\b(?:por cuant[oa]s?|by how (?:many|much))\b.*\b(?:{'|'.join(sorted(_WINS | _LOSES))})\b"
+)
+_NOT_A_WIN = _set("no not mas more menos less hubiera habria would could podria beaten").union(
+    # «Did Team B lose to Team A?»
+    _NOT_THE_DIFFERENCE - {"to"}
+)
+# What stands before the one that was beaten, or that beat it.
+_FACING = _set("al a contra ante beat beats against to over")
 # «Las tres primeras»: some of them, and not told which.
 _SOME_OF_THEM = re.compile(
     r"\b(?:los|las|the|\d+)(?: \d+)? (?:primer[oa]s|ultim[oa]s|first|last)\b"
@@ -1193,16 +1207,28 @@ def _compared(
     first, and how it says it: «¿cuántas más juntó el Equipo Sol que el Equipo
     Luna?». The day, or the group, may be named right before. None when it asks
     anything else of them, or when it is not plain which two they are."""
-    if not _MORE_THAN.search(" ".join(words)) or not _NOT_THE_DIFFERENCE.isdisjoint(words):
+    question = " ".join(words)
+    won = _WON_BY.search(question) is not None
+    if not (won or _MORE_THAN.search(question)):
+        return None
+    if not (_NOT_A_WIN if won else _NOT_THE_DIFFERENCE).isdisjoint(words):
+        return None
+    if won and _IN_ALL.search(question):
         return None
     if _spans(words, names) or not _asks_how_many(words):
         return None
     labels = labels or _said_of(chart, before, "label")
     groups = groups or _said_of(chart, before, "series")
+    if won and len(groups) == 1 and len(labels) == 1:
+        # «¿Por cuánto ganó el Equipo A el miércoles?», where there are two.
+        groups = {bar.series for bar in chart.bars}
     pair = _those(chart, labels, groups)
     if len(pair) != 2 or not labels:
         return None
     one, other = pair
+    if won:
+        of_it = _of_a_win(chart, words, names, pair)
+        return of_it and (of_it, other if of_it == one else one, _won(words)[0])
     if not _DIFFERENCE.isdisjoint(words):
         # Not «la diferencia con el martes», which leaves the other one unsaid.
         both = 2 in (len(labels), len(groups)) or _BETWEEN_THEM.search(" ".join(words))
@@ -1226,6 +1252,33 @@ def _difference(compared: tuple[Bar, Bar, str], words: list[str]) -> Sought:
         return Sought(about, also, None)
     worked = f"{_written(higher)} - {_written(lower)}"
     return Sought(about, also, higher - lower, (worked,), says)
+
+
+def _won(words: Sequence[str]) -> tuple[str, int]:
+    """Whether it says that one won, "more", or lost, "fewer", and where."""
+    at = next((n for n, word in enumerate(words) if word in _WINS | _LOSES), len(words))
+    return ("", at) if at == len(words) else ("more" if words[at] in _WINS else "fewer", at)
+
+
+def _of_a_win(
+    chart: _Chart, words: Sequence[str], names: Sequence[_Name], pair: Sequence[Bar]
+) -> Bar | None:
+    """The one of two bars that «ganó» or «perdió» is said of: the Team A of «le
+    ganó al Equipo B el Equipo A». None when it is not named, or in doubt."""
+    inside = {at for name in names for at in range(name.start, name.end)}
+    facing, of_it = 0, []
+    for name in names:
+        told = [bar for bar in pair if chart.bars.index(bar) in name.bars]
+        start = name.start
+        while start and words[start - 1] in _THE:
+            start -= 1
+        if len(told) == 1 and start and words[start - 1] in _FACING:
+            facing += 1
+        elif len(told) == 1:
+            of_it.append(told[0])
+    # Not «al Equipo C», which the chart does not have.
+    faces = sum(word in _FACING and at not in inside for at, word in enumerate(words))
+    return of_it[0] if len(of_it) == 1 and faces == facing <= 1 else None
 
 
 def _asks_how_many(words: list[str]) -> bool:
@@ -1501,7 +1554,17 @@ def _how_many_more(chart: _Chart, words: str, of_it: Sought) -> str:
     one = _which(chart, names, pair, 0, than)
     other = _which(chart, names, pair, than, len(said))
     higher = max(pair, key=lambda bar: bar.value)
-    if one or other:
+    won, at = _won(said)
+    if won and not says:
+        # «El Equipo A le ganó por 7 al Equipo B».
+        if not {"no", "not"}.isdisjoint(said[max(at - 2, 0) : at]):
+            return ""
+        of_them = _of_a_win(chart, said, names, pair)
+        if (one or other) and (of_them is None or (won == "more") != (of_them == higher)):
+            return ""
+        if not (one or other) and of_it.compares not in ("either", won):
+            return ""
+    elif one or other:
         first = one or next(bar for bar in pair if bar != other)
         if one == other or (says == "more") != (first == higher) or not says:
             return ""
@@ -1511,11 +1574,15 @@ def _how_many_more(chart: _Chart, words: str, of_it: Sought) -> str:
     if says:
         apart = {where, *(n for n in (where + 1,) if said[n : n + 1] and said[n] in _LOW | _TALL)}
         apart |= {than} & set(range(len(said)))
+    elif won:
+        apart = {at}
+    # «Por 7».
+    apart |= {n for n in range(len(said) - 1) if said[n] in ("por", "by") and said[n + 1].isdigit()}
     if said[-2:] in (["de", "diferencia"], ["of", "difference"]):
         apart |= {len(said) - 2, len(said) - 1}
     for name in names:
         start = name.start
-        while start and said[start - 1] in _THE | _ON:
+        while start and said[start - 1] in _THE | _ON | (_FACING if won else frozenset()):
             start -= 1
         apart |= set(range(start, name.end))
     return " ".join(word for n, word in enumerate(written) if n not in apart)
