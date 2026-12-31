@@ -32,13 +32,14 @@ test("only a signed-out draft with submitted permission survives a signed-out re
   const draft = load(page);
   assert.equal(entries.size, 0, "nothing is kept before anything is answered");
   draft.set({ permission: "accepted", locale: "en-GB", begunSignedOut: true });
-  draft.set({ keep: true });
+  draft.set({ keep: true, improve: true });
   draft.set({ name: "Mati_Luz", grade: "P3" });
   assert.equal(entries.size, 1, "one key");
   assert.deepEqual(load(page).get(), {
-    permission: "accepted", keep: null, locale: "en-GB", name: "Mati_Luz", grade: "P3", begunSignedOut: true,
+    permission: "accepted", keep: null, improve: false, locale: "en-GB", name: "Mati_Luz", grade: "P3", begunSignedOut: true,
   });
   assert.ok(!("keep" in JSON.parse([...entries.values()][0])), "optional memory choices never enter storage");
+  assert.ok(!("improve" in JSON.parse([...entries.values()][0])), "nor does the one on improving Aule");
   assert.deepEqual(load(page, true).get(), NO_DRAFT, "a signed-in load cannot inherit the answers");
   assert.equal(entries.size, 0);
 });
@@ -123,10 +124,10 @@ test("only an explicit signed-out permission and a known locale can restore any 
     assert.equal(draftFrom(JSON.stringify({ ...saved, ...invalid })), null);
   }
   assert.deepEqual(draftFrom(JSON.stringify({
-    ...saved, keep: true, name: "x".repeat(41), grade: "P3P3P3P3P3",
+    ...saved, keep: true, improve: true, name: "x".repeat(41), grade: "P3P3P3P3P3",
   })), { ...NO_DRAFT, permission: "accepted", locale: "es-PE", begunSignedOut: true });
   // What kept() writes, draftFrom() reads back as it was.
-  const draft: Draft = { permission: "accepted", keep: null, locale: "es-PE", name: "Ana Lucía", grade: "S5", begunSignedOut: true };
+  const draft: Draft = { permission: "accepted", keep: null, improve: false, locale: "es-PE", name: "Ana Lucía", grade: "S5", begunSignedOut: true };
   assert.deepEqual(draftFrom(kept(draft)), draft);
   assert.equal(kept(NO_DRAFT), null);
 });

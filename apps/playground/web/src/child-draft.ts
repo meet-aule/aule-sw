@@ -18,6 +18,8 @@ export type Draft = {
   permission: "unchecked" | "checked" | "accepted";
   /** p04-keep's answer on what is kept; null while it has not been asked. */
   keep: boolean | null;
+  /** p04-keep's box on keeping what is said 30 days to improve Aule; unticked unless the parent ticks it. */
+  improve: boolean;
   /** The locale of the language the consent was read in, kept as it is accepted. */
   locale: string | null;
   /** p10-name's field, as typed. */
@@ -29,7 +31,7 @@ export type Draft = {
 };
 
 /** No child being added: how the page starts, and what it comes back to once the child is made or dropped. */
-export const NO_DRAFT: Draft = { permission: "unchecked", keep: null, locale: null, name: "", grade: "", begunSignedOut: false };
+export const NO_DRAFT: Draft = { permission: "unchecked", keep: null, improve: false, locale: null, name: "", grade: "", begunSignedOut: false };
 
 /** What the draft needs of the browser: the tab's storage, which may be missing or refuse. */
 export type Tab = { readonly sessionStorage: Pick<Storage, "getItem" | "setItem" | "removeItem"> };
@@ -61,6 +63,7 @@ export function draftFrom(text: string | null): Draft | null {
   return {
     permission: "accepted",
     keep: null,
+    improve: false,
     locale,
     name: typeof name === "string" && name.length <= NICKNAME_MAX ? name : "",
     grade: GRADES.find((code) => code === grade) ?? "",

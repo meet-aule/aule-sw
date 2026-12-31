@@ -1,20 +1,22 @@
 import styles from "../../Playground.module.css";
-// One optional decision after the initial permission (D5, D61). Neither button is preselected.
+// One optional decision after the initial permission (D5, D61). Neither button is preselected, nor the box on improving Aule ticked.
 import { FamilyIcon } from "../../components/FamilyIcon.tsx";
 import { ScreenHead } from "../../components/ScreenHead/ScreenHead.tsx";
 import { consent } from "../../consent.ts";
 import { useT } from "../../hooks.ts";
 import { go } from "../../screens.ts";
+import { useStore } from "../../store.ts";
 
-/** Keeps the parent's answer for the profile the name screen creates, and goes on to it. */
+/** Keeps the parent's answer for the profile the name screen creates, and goes on to it. «Ahora no» is a no to all of it. */
 function answer(keep: boolean) {
   if (consent.get().permission !== "accepted") return;
-  consent.set({ keep });
+  consent.set(keep ? { keep } : { keep, improve: false });
   go("p10-name");
 }
 
 export function ConsentKeep() {
   const t = useT();
+  const { improve } = useStore(consent);
   return (
     <div className="frame keep-frame">
       <ScreenHead t={t} back progress="steps" />
@@ -31,6 +33,11 @@ export function ConsentKeep() {
           </p>
         </div>
         <div className="keep-note small-help">
+          <label className="check">
+            <input type="checkbox" id="keep-improve" checked={improve === true} onChange={(event) => consent.set({ improve: event.currentTarget.checked })} />
+            <span className="box" aria-hidden="true"></span>
+            <span data-i18n="consent.improve">{t("consent.improve")}</span>
+          </label>
           <p id="keep-settings" data-i18n="consent.keep_settings">{t("consent.keep_settings")}</p>
           <a className="link" href="https://meetaule.com/legal/privacy" target="_blank" rel="noopener" data-i18n="consent.privacy">{t("consent.privacy")}</a>
         </div>
