@@ -23,11 +23,12 @@ REPLIES: dict[str, dict[str, str]] = {
         "en": "We stop here for today. I'll let your family know so we can find another time. "
         "See you soon!",
     },
-    # A student who says something out of place is brought back to the work,
-    # with no other plan offered: a game here would reward it.
+    # Said in place of a reply of the tutor's own that moderation held, which may
+    # be a false alarm on a plain exercise: it takes the tangle on itself, since
+    # nothing the student said was out of place, and goes back to the work.
     "redirect": {
-        "es": "De eso no puedo hablar. Sigamos con lo nuestro.",
-        "en": "I can't talk about that. Let's get back to our work.",
+        "es": "Perdón, me enredé. Volvamos al ejercicio: ¿me dices otra vez en qué parte estás?",
+        "en": "Sorry, I got tangled up. Back to the exercise: can you tell me again where you are?",
     },
     # The two caring lines end on something the child can do alone: a free
     # national helpline in Peru, where the service runs. The numbers are the
