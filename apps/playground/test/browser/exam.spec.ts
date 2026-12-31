@@ -1,7 +1,7 @@
 // The diagnosis as an exam on the screen (FIGMA.md D86), with an invented student and invented questions.
 import { readFile } from "node:fs/promises";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./playwright.ts";
 
 import { picture } from "./captures.ts";
 import type { ExamReply, ExamResult, ExamSheet } from "../../web/src/contracts/exam.ts";

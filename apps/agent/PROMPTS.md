@@ -209,6 +209,9 @@ student states of their own arithmetic is verified in code the same way
 never a result they did not give, and never one they put right in the same
 turn ("son 54, no, 56"). With the exercise open, the platform's verdict is of the
 answer alone, and a wrong step of theirs is told after it, in the same output.
+Said with the exercise and its working («8 y 8 y 8, 24 fichas. es 3 x 8»), the one result
+they give goes to the platform alone, right or wrong (`claims.result_beside_its_working`);
+with two results, or a count that ends in another number, nothing is sent for them.
 That verdict counts only while the exercise open is the one the tutor asked last
 ([board_refresh.py](src/aule_agent/board_refresh.py), `left_behind`): once it has asked
 another aloud, without posing it, the model's own check reads what code verified of the turn,
@@ -236,7 +239,11 @@ that asks for anything else than a bar's value, until a question names the bar
 again. The number they answer with is read however they say it («ah, 7», «llega al 7
 jaja»), and it is of the bar asked for: a name after it, in a sentence or a question of
 its own, opens the next one («7. ¿y el miércoles?»). «El miércoles 7» and «7 el
-miércoles» are Wednesday's. Neither is done while the screen has yet to take a drawing
+miércoles» are Wednesday's. A bar told whole, by its day, its group and its number, is
+read after any question about it («¿qué día es esa barra y cuánto marca?», «¿cómo lo
+sabes?»), and the group may be the one the tutor just named; not after a story, nor when
+another amount was asked («¿cuántas conserva?»). A number alone after «esa barra» is of
+no bar. Neither is done while the screen has yet to take a drawing
 or to clear one: the question may be about the next chart. No sentence of the policy was
 added.
 
@@ -356,8 +363,10 @@ step and never what it comes to. «Menos 6» told after their 6 is another numbe
 plain praise said in front of its correction ([praise.py](src/aule_agent/praise.py)): «Muy
 bien, Sara: 32 menos 9 es 23, no 21» is said as «Sara, 32 menos 9 es 23, no 21», with no
 other request, when code, the platform or the reply itself tells that the number they just
-gave is wrong. Praise of something of its own stays («muy bien pensado lo de restar
-primero»), and praise with no correction after it is asked again like that yes alone;
+gave is wrong. So is a yes, «Sí, Sara, 2/3 es igual a 8/12, no 6/12» to who said 6/12,
+unless it may answer something else they asked. Praise of something of its own stays («muy
+bien pensado lo de restar primero»), and praise with no correction after it is asked again
+like that yes alone;
 a goodbye, the day summed
 up or the session said to be over needs the clock to have said the end is near.
 The checks stay on after the tutor's own line said while a tool works ("Let me
@@ -400,6 +409,13 @@ April" or «lunes, martes y jueves», one with a single name under it is refused
 output that names them, by the same once a turn, and the next one goes up as it is. Only a
 request for a chart is read, and nothing in doubt: a day named apart, one or another, the
 total of them all, or a week told of something else.
+
+A table does not take the place of the chart of bars that the student reads
+([chart_tables.py](src/aule_agent/chart_tables.py)). «La tabla», said over a chart, is the
+chart, and the reply is not asked again to draw one. A table with nothing but the chart's own
+numbers is refused, by the same once a turn, with a tool output that says why; it is drawn when
+the student asks for one or takes the tutor's offer, and so is one with a gap to fill or with
+anything that the chart does not have.
 
 A student ends a session by asking. A goodbye or a request to stop that is all
 of a turn is read by rule ([farewell.py](src/aule_agent/farewell.py)) and
@@ -493,6 +509,9 @@ a request, the words that ask for none, and a chart with one of them refused onc
 [test_a_misread_bar_is_not_granted.py](tests/test_a_misread_bar_is_not_granted.py) checks
 which replies grant a bar the student misread, the doubts in which none is held, and that
 the tutor asks such a reply again once and then leaves that sentence out.
+[test_a_bar_told_whole.py](tests/test_a_bar_told_whole.py) checks a bar told by its day, its
+group and its number after questions that ask for more than its value, and the stories, the
+other amounts and the doubts in which none is read.
 [test_end_session.py](tests/test_end_session.py) checks `end_session` alone and on whole
 sessions through the worker: words that say goodbye close the session with the farewell and
 nothing else heard, any other call asks and closes nothing, only a yes to that question

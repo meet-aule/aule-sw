@@ -7,7 +7,7 @@
 // clockwise and names a made-up camera. What is sent must be the right way up,
 // no side over 1024, with no APP1, and kept by the server's own check
 // (src/capture.ts photoProblem).
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./playwright.ts";
 
 import { photoProblem } from "../../src/capture.ts";
 import { MAX_PHOTO_SIDE, PHOTO_TYPE } from "../../web/src/contracts/capture.ts";

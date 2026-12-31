@@ -367,3 +367,90 @@ def test_what_is_plain_praise():
         assert praise.is_all(sentence)
     for sentence in ("¡Genial!", "Muy bien pensado.", "Buen intento.", "Bien, sigamos.", "Sara."):
         assert not praise.is_all(sentence)
+
+
+# --- a yes in front of it --------------------------------------------------------
+
+TWELFTHS = {
+    "es": "¿A cuántos doceavos es igual 2/3?",
+    "en": "How many twelfths is 2/3 equal to?",
+}
+AGREED = {
+    "es": "Sí, Sara, 2/3 es igual a 8/12, no 6/12.",
+    "en": "Yes, Sara, 2/3 is equal to 8/12, not 6/12.",
+}
+CORRECTED = {
+    "es": "Sara, 2/3 es igual a 8/12, no 6/12.",
+    "en": "Sara, 2/3 is equal to 8/12, not 6/12.",
+}
+
+
+@pytest.mark.parametrize(
+    ("said", "language"),
+    [
+        ("6/12", "es"),
+        ("seis doceavos", "es"),
+        ("2/3 es igual a 6/12", "es"),
+        ("creo que 6/12, ¿está bien?", "es"),
+        ("6/12", "en"),
+        ("2/3 is equal to 6/12, right?", "en"),
+    ],
+)
+async def test_a_yes_is_not_said_before_the_correction_of_their_number(said, language):
+    tutor = await tutor_with(TWELFTHS[language], language=language)
+    model = Model(AGREED[language])
+    assert words(await asked(tutor, Session(), model, said)) == CORRECTED[language]
+    assert len(model.asked) == 1
+
+
+@pytest.mark.parametrize(
+    ("said", "language"),
+    [
+        ("8/12", "es"),
+        ("es 8/12, no 6/12", "es"),
+        ("primero pensé 6/12 pero es 8/12", "es"),
+        ("8/12", "en"),
+    ],
+)
+async def test_it_is_said_to_who_was_right(said, language):
+    tutor = await tutor_with(TWELFTHS[language], language=language)
+    assert words(await asked(tutor, Session(), Model(AGREED[language]), said)) == AGREED[language]
+
+
+@pytest.mark.parametrize(
+    ("reply", "turn", "said"),
+    [
+        ("Sí, 32 menos 9 es 23, no 21.", "21", "32 menos 9 es 23, no 21."),
+        ("¡Sí! 32 menos 9 es 23, no 21.", "21, ¿no?", "32 menos 9 es 23, no 21."),
+        ("Sí, 32 menos 9 es 23.", "32 menos 9 es 21", "32 menos 9 es 23."),
+        ("Sí, pero es 23, no 21.", "21", "Es 23, no 21."),
+        ("Sí, el mayor es 16, no 15.", "15", "El mayor es 16, no 15."),
+        # The same with praise: two fractions that are equal are no operation.
+        ("Muy bien, Sara: 2/3 es igual a 8/12, no 6/12.", "6/12", CORRECTED["es"]),
+    ],
+)
+def test_the_correction_may_be_of_any_number_they_gave(reply, turn, said):
+    assert reads(reply, turn) == said
+
+
+@pytest.mark.parametrize(
+    ("reply", "turn"),
+    [
+        # What follows is right for them.
+        ("Sí, 16 es más que 15.", "16 es más que 15"),
+        ("Sí, 16, no 15.", "16 es más que 15"),
+        ("Sí, 32 menos 9 es 23.", "23"),
+        ("Sí, 32 menos 9 es 23, no 21.", "está mal, no es 21"),
+        ("Sí, 7 × 36 es 252. Pero 40 × 36 es 1440.", "40 x 36 es 1400 y 7 x 36 es 252"),
+        # It answers something else that they asked, or says yes to something else.
+        ("Sí, puedes usar fichas. 32 menos 9 es 23, no 21.", "21, ¿puedo usar fichas?"),
+        ("Sí, 32 menos 9 es 23, no 21.", "¿es 21?"),
+        ("Sí, hay que restar: 32 menos 9 es 23, no 21.", "hay que restar, me da 21"),
+        ("Sí. Hay que restar. 32 menos 9 es 23, no 21.", "restando me da 21"),
+        ("Sí que se puede: es 23, no 21.", "21"),
+        # And sending them back corrects no number.
+        ("Sí, revisa la resta.", "32 menos 9 es 21"),
+    ],
+)
+def test_any_other_yes_stays(reply, turn):
+    assert reads(reply, turn) == reply

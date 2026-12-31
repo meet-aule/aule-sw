@@ -4,7 +4,8 @@ What comes after it is right, and the praise is the first thing a child hears. W
 result they just gave is known to be wrong, a reply that opens with nothing but praise is
 said without it, if the rest corrects them; no model is asked for it, and a reply is known
 whole before any of it is voiced, so nothing waits. When praise is all that such a reply
-has, ``claims.approves`` holds it.
+has, ``claims.approves`` holds it. So it is with a yes: «Sí, Sara, 2/3 es igual a 8/12, no
+6/12» tells who said 6/12 that they were right.
 
 Praise with something of its own to praise stays: «Muy bien pensado lo de restar primero»,
 «Tu primer paso está muy bien», «Muy bien, separaste las decenas, pero…».
@@ -44,6 +45,11 @@ _OPENS = re.compile(
     rf"(?:,? +(?P<name>{_NAME})(?:, *(?i:{_PLAIN}))?)?"
     rf"(?:(?P<ends> *(?:[.!…]+[\"'”»]*\s*|$))|(?P<goes_on>(?: *[,:;—–]| -)\s*|\s+(?=(?i:{_BUT}))))"
 )
+# A yes and no more, before what it says yes to: «Sí, Sara, 32 menos 9 es 23».
+_AGREES = re.compile(
+    rf"[\s¡¿\"'“«]*(?i:s[ií]|yes|yep)(?:,? +(?P<name>{_NAME})(?= *[.,:;!…—–]))?"
+    r"(?:(?P<ends> *[.!…]+\s*)|(?P<goes_on>(?: *[,:;—–]| -)\s*))(?=\S)"
+)
 _ITS_BUT = re.compile(rf"\W*{_BUT}[\s,]*", re.IGNORECASE)
 
 
@@ -67,6 +73,15 @@ def opening(reply: str) -> Opening | None:
         if not rest:
             break
     return Opening(name, rest, False) if found else None
+
+
+def agreeing(reply: str) -> Opening | None:
+    """The yes that ``reply`` opens with, and nothing else before what follows it. None
+    when it opens with none, or with praise (``opening``)."""
+    opens = _AGREES.match(reply)
+    if opens is None or opening(reply) is not None:
+        return None
+    return Opening(opens["name"] or "", reply[opens.end() :], opens["goes_on"] is not None)
 
 
 def is_all(sentence: str) -> bool:

@@ -47,6 +47,8 @@ from .closing import SENTENCE, plain
 # lone number is shown to be the result of.
 MAX_FACTS = 6
 MAX_MATCHES = 2
+# The most groups that a student counts one by one.
+MAX_SAID_COUNT = 100
 # What the platform takes with a child's turn (``sessions.rs``): beyond these
 # it refuses the whole report, so a fact that does not fit is left out here.
 MAX_REPORTED = 8
@@ -1869,15 +1871,20 @@ def without_praise(
     is said as «Sara, 32 menos 9 es 23, no 21». The reply itself when nothing tells that the
     result is wrong, when praise is all it has (``approves``), or when it praises something of
     its own, as a result of theirs that is right. ``misread``: code found that the number
-    they gave to a bar is not its own."""
-    opens = praise.opening(reply)
+    they gave to a bar is not its own.
+
+    A yes is left out in the same way, when what it goes on to say is that correction: not
+    when it may answer something else they asked."""
+    opens, agrees = praise.opening(reply), praise.agreeing(reply)
+    if agrees is not None and not _ASKS_SOMETHING.search(_IS_IT_SO.sub(" ", words)):
+        opens = agrees
     if opens is None or not opens.rest.strip():
         return reply
     turn = answers.in_digits(words, language)[0]
     given = _numbers(turn)
     wrong = [one for one in slips if one.now]
     if wrong or misread:
-        corrected = _corrects(opens.rest, wrong, turn, language)
+        corrected = _corrects(opens.rest, wrong, turn, language, sent_back=opens is not agrees)
     else:
         # With nothing found, a number they deny is not theirs: «está mal, no es 21».
         corrected = _says_which(opens.rest, turn, language, but=_they_deny(turn))
@@ -1894,11 +1901,13 @@ def without_praise(
     theirs = given.difference(*(one.numbers for one in wrong))
     if wrong and numbers and numbers <= theirs and not _goes_back(first):
         return reply
-    if opens.joined and not praise.starts_with_but(opens.rest):
+    if (opens.joined or opens is agrees) and not praise.starts_with_but(opens.rest):
         clause = next(iter(praise.clauses(opens.rest)), "")
         text = answers.in_digits(clause, language)[0]
         new = (
             _numbers(text) - given
+            # 8/12 is new to who said «2/3 es igual a 6/12», though it comes to 2/3.
+            or set(_NUMBERS.findall(text)) - set(_NUMBERS.findall(turn))
             or _denied(text) & given
             or any(not _gave(turn, operation) for operation, _ in _true_of(clause, language))
         )
@@ -1909,11 +1918,20 @@ def without_praise(
     return praise.without(opens)
 
 
-def _corrects(rest: str, wrong: Sequence[Slip], turn: str, language: str) -> bool:
+# Said without its mark too: «puedo usar fichas».
+_ASKS_SOMETHING = re.compile(
+    r"[?¿]|\b(?:puedo|podemos|me\s+ayudas|(?:can|may|should|could|do)\s+(?:i|we)|can\s+you)\b",
+    re.IGNORECASE,
+)
+
+
+def _corrects(
+    rest: str, wrong: Sequence[Slip], turn: str, language: str, *, sent_back: bool = True
+) -> bool:
     """Whether what a reply says corrects the ``wrong`` results they just gave in ``turn``,
-    in digits: it sends them back, asks how they got there, denies the number or tells the
-    right one."""
-    if _goes_back(rest) or _ASKS_HOW.search(rest):
+    in digits: it denies the number or tells the right one or, with ``sent_back``, it sends
+    them back or asks how they got there."""
+    if sent_back and (_goes_back(rest) or _ASKS_HOW.search(rest)):
         return True
     text = answers.in_digits(rest, language)[0]
     denied = _denied(text)
@@ -1949,12 +1967,29 @@ def _denied(text: str) -> set[Fraction]:
 
 def _says_which(rest: str, turn: str, language: str, *, but: Set[Fraction]) -> bool:
     """Whether a reply tells by itself that a number of ``turn``, in digits, is wrong: it
-    works an operation out to a result that they did not give, and says that it is not
-    theirs. ``but``: the numbers that they said were wrong themselves."""
-    denied = _denied(answers.in_digits(rest, language)[0])
-    return not denied.isdisjoint(_numbers(turn) - but) and any(
-        not _gave(turn, operation) for operation, _ in _true_of(rest, language)
+    says that it is not that one, and works an operation out to a result that they did not
+    give or tells beside it a number that they did not («es igual a 8/12, no 6/12»).
+    ``but``: the numbers that they said were wrong themselves."""
+    text, theirs = answers.in_digits(rest, language)[0], _numbers(turn) - but
+    if _denied(text).isdisjoint(theirs):
+        return False
+    return any(not _gave(turn, operation) for operation, _ in _true_of(rest, language)) or any(
+        _told_instead(sentence, turn, theirs) for sentence in SENTENCE.findall(text)
     )
+
+
+def _told_instead(sentence: str, turn: str, theirs: Set[Fraction]) -> bool:
+    """Whether a sentence, in digits, says that one of ``theirs`` is not the number and,
+    right beside it, another one that they did not say, as it is written."""
+    numbers = list(_NUMBERS.finditer(sentence))
+    for denied in _NOT_THAT.finditer(sentence):
+        if answers.value(denied[1]) not in theirs:
+            continue
+        before = [one.group() for one in numbers if one.end() <= denied.start()]
+        after = [one.group() for one in numbers if one.start() >= denied.end()]
+        if (told := [*before[-1:], *after[:1]]) and told[0] not in _NUMBERS.findall(turn):
+            return True
+    return False
 
 
 def _true_of(text: str, language: str) -> list[tuple[_Item, _Item]]:
@@ -2100,6 +2135,143 @@ def answer_to(expression: str, checked: Checked) -> str | None:
         if posed.value is not None and given is not None and _same(posed, _item(given)):
             return fact.said
     return None
+
+
+# What may stand beside the result they give, in its own part of the sentence, besides what
+# it counts: «entonces son 24 fichas en total». With any other word it may be of something
+# else, or no result: «casi 24», «24 y algo», «mi hermano tiene 24».
+_BESIDE_A_RESULT = frozenset(
+    "son es hay da dan dio salen sale salio seria serian igual total respuesta resultado y e me "
+    "nos en la el los las de pues entonces luego ya asi creo que eh ah mmm si todo todos todas "
+    "is are makes make gives equals answer got and so then the i think that it s there in all "
+    "altogether um ok "
+    # «24 fichas y la multiplicación es 3 x 8».
+    "multiplicacion operacion cuenta suma resta division multiplication operation".split()
+)
+_IS_IT_SO = re.compile(
+    r"[\s,.;]*¿?\s*\b(?:(?:est[aá]\s+)?bien|no|verdad|cierto|s[ií]|correcto|right|correct|"
+    r"is\s+(?:that|it)\s+(?:right|correct))\s*\?",
+    re.IGNORECASE,
+)
+_NOT_IT = re.compile(
+    r"\b(?:no|not|ni|nor|nunca|tampoco|mas|menos|casi|more|less|almost|si|if|dicen?|dijo|dijiste|"
+    r"says?|said|told)\b"
+)
+_PART_ENDS = re.compile(r"[,.;:!¡…()\n=]")
+
+
+def result_beside_its_working(words: str, expression: str, told: str, language: str) -> str | None:
+    """The one result, right or wrong, that a turn gives to ``expression``, the exercise
+    open, when it says the exercise again and any other number is the working of it:
+    «8 y 8 y 8, 24 fichas. es 3 x 8» is 24, and «9, 18, 27, 36. son 36, es 3 x 9» is 36.
+    The working is the exercise's own numbers and, of a product, the count of one of them
+    up to that result.
+
+    It is for the platform to judge. Passed over on the way to 36, the 27 is right and is
+    not their answer: a number that only comes to the same (``check``) is none here. None on
+    any doubt: two results, a count that ends in another number, one they ask, deny, suppose
+    or change, or one beside a word that is not known here. ``told`` is what the tutor said
+    of the exercise, for what the result may count."""
+    found = _ITEM.fullmatch(re.sub(r"[\s=?]+$", "", expression.strip()))
+    if found is None:
+        return None
+    read = _read(_IS_IT_SO.sub(".", words), language)
+    posed, text = _item(found), plain(read.text)
+    operations = [item for item in read.items if item.operation]
+    numbers = [item for item in read.items if not item.operation]
+    beside = _outside(text, read.items)
+    if (
+        posed.value is None
+        or not any(_same(posed, item) for item in operations)
+        or "?" in text
+        or "¿" in text
+        or read.instead
+        or _NOT_IT.search(beside)
+        or equal_groups.of_others(beside)
+        or equal_groups.takes_back(beside)
+        or answers.mentions_quantity(beside, language)
+        or any(item.value is None or _joined_before(text, item.start, language) for item in numbers)
+    ):
+        return None
+    own = _numbers(posed.key)
+    steps = own if set(re.findall(r"[-+*:/]", posed.key)) == {"*"} else set()
+    if not all(
+        _same(posed, item) or (item.value is not None and _adds_groups(item, steps))
+        for item in operations
+    ):
+        return None
+    others = [item for item in numbers if item.value not in own]
+    if not others:
+        return None
+    result = others[-1]
+    worth = result.value
+    assert worth is not None
+    way = [item.value for item in others if item.value != worth]
+    counts = [step for step in steps if _counts_up(way, worth, step, own)]
+    known = {stem(word) for word in re.findall(r"[a-z]+", plain(told))}
+    if (way and not counts) or not all(
+        _given_as_it_is(text, item, read.items, known, language)
+        for item in others
+        if item.value == worth
+    ):
+        return None
+    before = [item for item in read.items if item.end <= result.start]
+    if worth != posed.value and before:
+        # A wrong answer costs a try, and a sum or a count may have been left half done:
+        # «8 + 8 = 16», «8, 16». Said again after it, «son 16», it is their answer.
+        last = before[-1]
+        if last.operation:
+            return result.shown if last.value == posed.value else None
+        if any(last.value == worth - step for step in steps):
+            return None
+    return result.shown
+
+
+def _outside(text: str, items: Sequence[_Item]) -> str:
+    """``text`` without its operations and its numbers."""
+    ends = [0, *(item.end for item in items)]
+    starts = [*(item.start for item in items), len(text)]
+    return " ; ".join(text[end:start] for end, start in zip(ends, starts, strict=True))
+
+
+def _adds_groups(operation: _Item, steps: Set[Fraction]) -> bool:
+    """Whether a sum adds up groups of a product: «8 + 8 + 8», «16 + 8»."""
+    numbers = _numbers(operation.key)
+    return set(re.findall(r"[-+*:/]", operation.key)) == {"+"} and any(
+        step in numbers and all(number % step == 0 for number in numbers) for step in steps if step
+    )
+
+
+def _counts_up(
+    way: Sequence[Fraction | None], worth: Fraction, step: Fraction, own: Set[Fraction]
+) -> bool:
+    """Whether ``way`` is what a count by ``step`` says before it comes to ``worth``, but for
+    the exercise's ``own`` numbers."""
+    if step <= 1 or worth % step or worth / step > MAX_SAID_COUNT:
+        return False
+    passed = [step * times for times in range(2, int(worth / step))]
+    return list(way) == [number for number in passed if number not in own]
+
+
+def _given_as_it_is(
+    text: str, number: _Item, items: Sequence[_Item], counted: Set[str], language: str
+) -> bool:
+    """Whether a number stands in its own part of the sentence alone, or with what it counts
+    and what gives a result."""
+    start = max((item.end for item in items if item.end <= number.start), default=0)
+    then = next((item for item in items if item.start >= number.end), None)
+    rest = text[number.end : then.start if then else len(text)]
+    if _goes_on(text, number, language) or (
+        then is not None and not then.operation and _PART_ENDS.search(rest) is None
+    ):
+        return False
+    before, after = (
+        _WORDS.findall(part)
+        for part in (_PART_ENDS.split(text[start : number.start])[-1], _PART_ENDS.split(rest)[0])
+    )
+    while after and after[0] not in _BESIDE_A_RESULT and stem(after[0]) in counted:
+        after.pop(0)
+    return _BESIDE_A_RESULT.issuperset((*before, *after))
 
 
 def says_again(words: str, expression: str, language: str) -> bool:

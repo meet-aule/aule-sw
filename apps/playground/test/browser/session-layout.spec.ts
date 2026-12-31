@@ -9,7 +9,7 @@
 // answer-tiles.spec.ts run a session against a stand-in room, in Chromium.
 import { createRequire } from "node:module";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./playwright.ts";
 
 import { capture } from "./captures.ts";
 import { radius } from "./corners.ts";
