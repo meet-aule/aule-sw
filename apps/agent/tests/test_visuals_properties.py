@@ -184,16 +184,25 @@ def table(rng: random.Random) -> Visual:
     return titled(rng, {"kind": "table", "headers": headers, "cells": cells})
 
 
+def other_than(rng: random.Random, series: list[str]) -> str:
+    """A bar's label that is neither series, as the agent compares them."""
+    names = {visuals._as_name(name) for name in series}
+    while visuals._as_name(label := text(rng, 1, 16)) in names:
+        pass
+    return label
+
+
 def bar_chart(rng: random.Random) -> Visual:
     if rng.random() < 0.4:
+        series = distinct(rng, 2, 2, 16)
         pairs = [
             {
-                "label": text(rng, 1, 16),
+                "label": other_than(rng, series),
                 "values": [amount(rng, 0, 1_000_000) for _ in range(2)],
             }
             for _ in range(size(rng, 1, 5))
         ]
-        return titled(rng, {"kind": "bar_chart", "series": distinct(rng, 2, 2, 16), "bars": pairs})
+        return titled(rng, {"kind": "bar_chart", "series": series, "bars": pairs})
     bars = [
         {"label": text(rng, 1, 16), "value": amount(rng, 0, 1_000_000)}
         for _ in range(size(rng, 1, 8))

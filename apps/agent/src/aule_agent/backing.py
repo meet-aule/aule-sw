@@ -810,8 +810,8 @@ def _bars_look_so(sentences: tuple[str, ...], state: State) -> bool:
 
 
 # A scale, its marks or grid lines to read a chart by. A bar chart on the board
-# has none, and a plot does (``depiction.bars``). Read in three ways: said to be
-# on the left, looked at, and used or told what each line counts.
+# has none, and a plot does (``depiction.bars``). Read in four ways: said to be on
+# the left, looked at, used or told what each line counts, and the scale's step.
 _LINES = r"(?:(?:ray(?:it)?|line(?:it)?|marc(?:it)?)as|divisiones)"
 _ONE_LINE = r"(?:ray(?:it)?a|line(?:it)?a|marc(?:it)?a|division|cuadr(?:it|adit)o)"
 _NUMBER = r"(?:\d|(?:una?|" + "|".join(number_words("es", 99) + number_words("en", 99)) + r")\b)"
@@ -840,16 +840,27 @@ _USED = re.compile(
     r"|\b(?:each|every)(?: \w+)? (?:line|gridline|mark|tick|square)"
     r"(?! (?:of|in) the (?!scale|grid|graph|chart|axis))(?: \w+){0,3}?"
     rf" (?:counts?|is|stands|means|goes|adds|shows|equals)(?: \w+){{0,2}}? {_NUMBER}"
-    rf"|\b(?:(?:la|esta) (?:escala|cuadricula)|(?:las|estas) {_LINES})(?: \w+){{0,3}}?"
+    rf"|\b(?:(?:la|esta) cuadricula|(?:las|estas) {_LINES})(?: \w+){{0,3}}?"
     r" (?:van?|cuentan?|suben?|valen?|empieza)\b"
-    r"|\bthe (?:scale|grid|lines|marks)(?: \w+){0,3}? (?:go(?:es)?|counts?|starts?)\b"
+    r"|\bthe (?:grid|lines|marks)(?: \w+){0,3}? (?:go(?:es)?|counts?|starts?)\b"
+    rf"|¿(?:\w+ )?cuanto (?:vale|cuenta|representa) cada {_ONE_LINE}\b"
+    r"|^\W*(?:(?:and|so|then),? )?how much (?:is|does) each (?:line|mark|tick)\b"
 )
-# Said not to be there, in the same clause; or only supposed.
+_ITS_STEP = re.compile(
+    r"\b(?:pasos?|saltos?) (?:de|en) (?:la|esta) escala\b"
+    r"|\b(?:la|esta) escala(?: \w+){0,3}? (?:va|cuenta|sube|salta|avanza|empieza)\b"
+    r"|\b(?:va|cuenta|sube|salta|avanza|empieza) (?:la|esta) escala\b"
+    r"|\b(?:steps?|jumps?) (?:of|on|in) (?:the|this) scale\b"
+    r"|\b(?:the|this) scale(?: \w+){0,3}? (?:go(?:es)?|counts?|starts?|jumps?)\b"
+)
+# Said not to be there, in the same clause; or only supposed. «Si la escala
+# salta de 2 en 2» still gives the chart one, and «cuando…» tells of any chart.
 _NO_SCALE = re.compile(
     r"\b(?:no|ni|not|never|nunca|sin|without|instead of|en vez de|en lugar de|\w+n['’]t)\b"
     r"[^,;:.]*$"
 )
 _SUPPOSED = re.compile(r"\b(?:si|if|cuando|when)\b(?!\u0301)")
+_WHENEVER = re.compile(r"\b(?:cuando|when)\b")
 # Any chart, for the student to learn what a scale is; or what else has one.
 _NOT_THE_CHART = re.compile(
     r"\b(?:en|de|leer|hacer|muchos|algun[oa]s) (?:(?:un|una|los|las|otr[oa]s?|cualquier"
@@ -885,8 +896,13 @@ def _reads_a_scale(sentence: str) -> bool:
     looks = _LOOKS.search(read) is not None
     return any(
         _NO_SCALE.search(read[: found.end()]) is None
-        and (pattern is not _USED or _SUPPOSED.search(sentence[: found.start()].lower()) is None)
-        for pattern in (_ON_THE_LEFT, *((_LOOKED_AT,) if looks else ()), _USED)
+        and (unless is None or unless.search(sentence[: found.start()].lower()) is None)
+        for pattern, unless in (
+            (_ON_THE_LEFT, None),
+            *(((_LOOKED_AT, None),) if looks else ()),
+            (_USED, _SUPPOSED),
+            (_ITS_STEP, _WHENEVER),
+        )
         for found in pattern.finditer(read)
     )
 
