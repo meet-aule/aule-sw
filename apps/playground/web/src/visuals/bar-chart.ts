@@ -34,7 +34,7 @@ function columns(bars: Bar[], slot: number, { top }: Frame) {
       const x = left + i * slot + slot * 0.2;
       const middle = x + slot * 0.3;
       return (
-        rect(x, base - height, slot * 0.6, height, INK) +
+        rect(x, base - height, slot * 0.6, height, INK, i) +
         text(middle, base - height - 10, bar.written, { size: LABEL, weight: 600, room: slot - 6 }) +
         labels[i].map((words, k) => text(middle, Math.round((base + 6 + 0.75 * LABEL + k * LABEL * SPACE.leading) * 10) / 10, words,
           { size: LABEL, room: slot - 6 })).join("")
@@ -58,7 +58,7 @@ function rows(bars: Bar[], { top }: Frame) {
     const middle = top + pitch * (i + 0.5);
     const length = (bar.value / largest) * longest;
     const baseline = Math.round((middle + 0.35 * size) * 10) / 10;
-    out += rect(axis, middle - thickness / 2, length, thickness, INK) +
+    out += rect(axis, middle - thickness / 2, length, thickness, INK, i) +
       text(axis - 12, baseline, bar.label, { size, anchor: "end", room: labelRoom }) +
       text(axis + length + 10, baseline, bar.written, { size, anchor: "start", weight: 600, room: valueRoom });
   });

@@ -33,6 +33,29 @@ test("the drawing uses black on white only", () => {
   }
 });
 
+test("bars to tell apart are marked by place, never two neighbours alike, and are still drawn in ink", () => {
+  const marks = (svg: string) => [...svg.matchAll(/<rect [^>]* data-tone="(\d)"\/>/g)].map(([, place]) => Number(place));
+  const bars = (length: number, label: string) => Array.from({ length }, (_, i) => ({ label, value: i + 1 }));
+  const charts: Visual[] = [];
+  // A short name leaves the bars upright; a long one lays them down.
+  for (let n = 1; n <= 8; n++) for (const label of ["A", "l".repeat(16)]) charts.push({ kind: "bar_chart", title: "T", bars: bars(n, label) });
+  for (let n = 1; n <= 12; n++) charts.push({ kind: "plot", chart: "bar", categories: Array(n).fill("A"), values: bars(n, "A").map((bar) => bar.value) });
+  for (let n = 2; n <= 4; n++) charts.push({ kind: "bar_model", model: "part_whole", bars: bars(n, "A"), relationLabel: "?" });
+  charts.push({ kind: "bar_model", model: "comparison", bars: bars(2, "A"), relationLabel: "?" });
+  for (const chart of charts) {
+    const svg = renderVisual(chart), places = marks(svg);
+    const count = chart.kind === "plot" ? chart.values.length : (chart as Visual<"bar_chart">).bars.length;
+    assert.deepEqual(places, Array.from({ length: count }, (_, i) => i % 4 + 1), JSON.stringify(chart));
+    assert.ok(places.every((place, i) => place !== places[i + 1]), JSON.stringify(chart));
+    assert.match(svg, /^<svg [^>]* data-tones="true">/);
+    for (const colour of svg.match(/#[0-9a-f]{3,6}\b/gi) ?? []) assert.ok(["#111", "#fff", "#8a8a8a"].includes(colour), colour);
+  }
+  // One series, or parts of a whole, stays in one colour.
+  for (const name of ["plot.histogram", "plot.dotplot", "plot.line", "plot.pic", "fraction_bars", "number_line"]) {
+    assert.doesNotMatch(renderVisual(example(name)), /data-tone/, name);
+  }
+});
+
 test("a fraction bar has one part per denominator and shades the numerator", () => {
   const svg = renderVisual({ kind: "fraction_bars", fractions: [{ numerator: 3, denominator: 8 }] });
 
