@@ -2,6 +2,9 @@ import pytest
 
 from aule_agent.farewell import (
     answer_to_stopping,
+    asks_to_leave,
+    besides_leaving,
+    keeps_them,
     mentions_leaving,
     said_goodbye,
     speaks_of_stopping,
@@ -109,6 +112,111 @@ def test_a_goodbye_inside_a_longer_turn_is_read_as_leaving(said, leaving):
     assert mentions_leaving(said) is leaving
     # None of them is a goodbye on its own: the model answers the turn.
     assert not said_goodbye(said)
+
+
+# Regression: #954. A tired student who asked whether they could leave was told that the
+# session went on: asked as a question, it was no goodbye.
+@pytest.mark.parametrize(
+    ("asks", "said"),
+    [
+        ("leave", "¿Ya puedo irme?"),
+        ("leave", "ya puedo irme"),
+        ("leave", "¿No puedo irme ya? porfa"),
+        ("leave", "¿No puedo irme ya, porfa?"),
+        ("leave", "¿Ya me puedo ir?"),
+        ("leave", "Ya me cansé mucho, ¿ya puedo irme?"),
+        ("leave", "¿Me puedo ir? Tengo sueño."),
+        ("leave", "¿Me puedo ir a dormir?"),
+        ("leave", "¿Ya me puedo retirar, profe?"),
+        ("leave", "quiero irme ya, porfa"),
+        ("leave", "Me quiero ir a mi casa."),
+        ("leave", "Can I go now?"),
+        ("leave", "I'm tired, can I leave please?"),
+        ("leave", "Can't I go now?"),
+        # With something else in it, or when, or why not: they are asked.
+        ("stop", "Son 24, ¿ya puedo irme?"),
+        ("stop", "¿Ya puedo irme o hago una más?"),
+        ("stop", "¿Cuándo me puedo ir?"),
+        ("stop", "¿Por qué no me puedo ir?"),
+        ("stop", "Why can't I go?"),
+        ("stop", "¿Puedo salir?"),
+        ("stop", "¿Puedo parar?"),
+        ("stop", "¿Ya puedo salir a jugar?"),
+        ("stop", "¿Ya nos vamos?"),
+        ("stop", "¿Podemos parar aquí? Mañana sigo con la 7."),
+        ("stop", "Can we stop here? I'll do number 7 tomorrow."),
+        ("stop", "Ya porfa, estoy cansada."),
+        ("stop", "Ya quiero descansar."),
+        ("stop", "no puedo irme ya porfa"),
+        # It may be of a story.
+        ("stop", "Ella dice: ¿puedo irme?"),
+        ("", "¿Cómo se escribe «¿puedo irme?»"),
+        ("", "No puedo irme todavía."),
+        ("", "Todavía no puedo irme, falta una."),
+        ("", "Ya no puedo irme."),
+        ("", "No me quiero ir."),
+        ("", "I can't go yet."),
+        ("", "¿Puedo salir a la pizarra?"),
+        ("", "¿Me puedo ir al baño?"),
+        ("", "¿Puedo irme a la siguiente?"),
+        ("", "Can I go to the next one?"),
+        ("", "Can I go first?"),
+        ("", "¿Podemos parar un rato?"),
+        ("", "¿Puedo terminar esta?"),
+        ("", "Ya quiero descansar un rato."),
+        ("", "Ya porfa, estoy cansada, dame otra."),
+        ("", "¿Hacemos una más y paramos?"),
+        ("", "Can we stop for a break?"),
+        ("", "Estoy cansada de las fracciones."),
+        ("", "Ya no quiero más."),
+        ("", "24"),
+    ],
+)
+def test_who_asks_whether_they_may_leave_asks_to(asks, said):
+    assert asks_to_leave(said) == asks
+    if asks:
+        assert speaks_of_stopping(said)
+    if asks == "leave":
+        assert mentions_leaving(said) and answer_to_stopping(said) == "yes"
+
+
+def test_what_else_they_say_is_read_without_what_asks_to_leave():
+    assert besides_leaving("Son 24. ¿Ya puedo irme? Tengo sueño.") == "Son 24. Tengo sueño."
+    assert besides_leaving("It's 24, can I stop now?") == "It's 24,"
+
+
+@pytest.mark.parametrize(
+    ("said", "speaks"),
+    [
+        ("Ya porfa, estoy cansada.", True),
+        ("Ya quiero descansar.", True),
+        ("no puedo irme ya porfa", True),
+        ("Ya quiero descansar un rato.", False),
+        ("Ya porfa, estoy cansada, dame otra.", False),
+        ("Ya, son 24.", False),
+        ("No puedo irme todavía.", False),
+    ],
+)
+def test_who_has_had_enough_brings_up_stopping(said, speaks):
+    assert speaks_of_stopping(said) is speaks
+
+
+@pytest.mark.parametrize(
+    ("keeps", "leaving", "reply"),
+    [
+        (True, False, "Todavía no puedes irte."),
+        (True, False, "You can't leave yet."),
+        (True, True, "Lo siento, la sesión sigue un momento más."),
+        (True, True, "The session isn't over."),
+        # Of a problem, when nobody asked to leave.
+        (False, False, "La clase sigue 20 minutos más. ¿A qué hora termina?"),
+        (False, True, "Claro, descansa. ¿Quieres que paremos por hoy?"),
+        (False, True, "¿Por qué no puedes salir?"),
+        (False, False, "No puedes ir del 3 al 7 con un solo salto."),
+    ],
+)
+def test_a_reply_that_keeps_who_wants_to_leave_is_told(keeps, leaving, reply):
+    assert keeps_them(reply, leaving=leaving) is keeps
 
 
 # Regression: #910. Asked whether they wanted to stop, a student said «no, sigamos»

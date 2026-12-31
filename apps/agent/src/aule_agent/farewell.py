@@ -21,7 +21,7 @@ GOODBYE = (
     r"|i (?:have|need) to go|i gotta go|(?:im|i am) (?:leaving|going now)"
 )
 SESSION_REQUEST_ES = (
-    r"(?:(?:quiero|quisiera|podemos|puedes) (?:terminar|acabar|cerrar)"
+    r"(?:(?:quiero|quisiera|puedo|podemos|puedes) (?:terminar|acabar|cerrar)"
     r"|terminemos|termina|cerremos|cierra)"
     r" (?:la|esta) (?:sesion|clase|tutoria)(?: ahora| por hoy)?"
     r"|(?:no quiero (?:seguir|continuar)|quiero (?:terminar|parar)|paremos|terminemos)"
@@ -37,17 +37,42 @@ SESSION_REQUEST_EN = (
     r"|i (?:dont|do not) want to (?:continue|keep going))"
     r" (?:here|today|for today)"
 )
-INTENT = rf"(?:{GOODBYE}|{SESSION_REQUEST_ES}|{SESSION_REQUEST_EN})"
+# To ask whether they may leave is to ask for it. Not «¿me puedo ir al baño?», nor «¿me
+# puedo ir a la siguiente?»: what comes after them is only when, where to sleep, or why.
+_TAIL_ES = (
+    r"(?: (?:ya|ahora|ahorita|hoy|por hoy|porfa(?:vor)?|nomas"
+    r"|a (?:dormir|comer|cenar|almorzar|descansar|jugar|mi casa)))*"
+    r"(?= (?:por favor|aule|profe|gracias|todavia|aun|porque|que|es que|pues|entonces|y|o)\b|$)"
+)
+_TAIL_EN = (
+    r"(?: (?:now|home|yet|today|please|to (?:bed|sleep)))*"
+    r"(?= (?:aule|thanks|thank|because|cause|and|or|then)\b|$)"
+)
+ASKS_TO_LEAVE = (
+    r"(?:(?:(?:me|nos) (?:puedo|podemos|podria|podriamos|dejas|quiero|quisiera)"
+    r" (?:ya )?(?:ir|retirar)"
+    r"|(?:puedo|podemos|podria|podriamos|quiero|quisiera) (?:ya )?(?:ir|retirar)(?:me|nos)"
+    r"|dejame ir(?:me)?)"
+    rf"{_TAIL_ES}"
+    r"|(?:(?:can|cant|may|could|couldnt) (?:i|we) (?:please |just )?|let me "
+    r"|i (?:want to|wanna) )(?:go|leave)"
+    rf"{_TAIL_EN})"
+)
+INTENT = rf"(?:{GOODBYE}|{SESSION_REQUEST_ES}|{SESSION_REQUEST_EN}|{ASKS_TO_LEAVE})"
 # A student can give their final answer and then sign off in the same turn.
 NUMERIC_ANSWER = r"(?:me salio|me dio|i got|my answer is) [0-9]+(?: [0-9]+)?"
 TURN = re.compile(rf"(?:{NUMERIC_ANSWER} )?(?:{COURTESY} )*{INTENT}(?: (?:{COURTESY}|{INTENT}))*")
 
 
 LEAVING = re.compile(rf"\b{INTENT}\b")
+LEAVING_ASKED = re.compile(rf"\b{ASKS_TO_LEAVE}")
 # What turns such words round when it comes just before them in the same
 # clause: «todavía no me voy», "I don't want to end the session".
 NEGATED = re.compile(r"\b(?:no|not|dont|doesnt|never|nunca|tampoco)(?: \w+){0,2} $")
 CLAUSE = re.compile(r"[,.;:!?¡¿\n]+")
+SAID = re.compile(r"(¿?)([^,.;:!?¡¿\n]+)([,.;:!?\n]*)")
+# «¿No puedo irme ya?» asks for it. «No puedo irme todavía» does not.
+_ASKS_WITH_A_NO = re.compile(r"\bno (?=(?:(?:me|nos) )?(?:puedo|podemos|podria|podriamos)\b)")
 
 
 def _plain(text: str) -> str:
@@ -58,6 +83,19 @@ def _words(text: str) -> str:
     decomposed = unicodedata.normalize("NFKD", text)
     plain = "".join(c for c in decomposed if not unicodedata.combining(c))
     return " ".join(re.findall(r"[^\W_]+", plain))
+
+
+def _clauses(text: str) -> list[tuple[str, str, bool]]:
+    """The words of each clause, its marks and whether it is asked, as in «¿me
+    puedo ir, porfa?». The no that a question only begins with is left out."""
+    found = [(opens, _words(said), marks) for opens, said, marks in SAID.findall(_plain(text))]
+    read: list[tuple[str, str, bool]] = []
+    follows = False
+    for opens, words, marks in reversed(found):
+        asked = bool(opens) or "?" in marks or (follows and "," in marks)
+        follows = asked and (follows or "?" in marks) and not BESIDE.sub(" ", words).strip()
+        read.append((_ASKS_WITH_A_NO.sub("", words) if asked else words, marks, asked))
+    return read[::-1]
 
 
 def said_goodbye(text: str) -> bool:
@@ -73,8 +111,7 @@ def mentions_leaving(text: str) -> bool:
     the session at once (``Tutor._end_asked``), which after any other turn it
     cannot do without asking them first. Not when the words just before it,
     in its clause, say the opposite: a session is never closed on a "no"."""
-    for clause in CLAUSE.split(_plain(text)):
-        words = _words(clause)
+    for words, _, _ in _clauses(text):
         for found in LEAVING.finditer(words):
             if NEGATED.search(words[: found.start()]) is None:
                 return True
@@ -86,12 +123,17 @@ def mentions_leaving(text: str) -> bool:
 # They ask to stop, in more words than a goodbye. Not «quiero terminar esta», nor
 # «¿podemos parar un rato?»: something else after them is another thing they want.
 STOPS = re.compile(
-    r"\b(?:(?:quiero|quisiera|podemos|prefiero|hay que|mejor) (?:parar|terminar|acabar|dejarlo)"
+    r"\b(?:(?:quiero|quisiera|puedo|podria|podemos|podriamos|prefiero|hay que|mejor)"
+    r" (?:parar|terminar|acabar|dejarlo)"
+    r"|(?:me |nos )?(?:puedo|podria|podemos|podriamos|dejas) salir(?:me|nos)?(?: a jugar)?"
+    r"|nos vamos|vamonos"
+    r"|ya (?:quiero|quisiera|necesito) (?:descansar|dormir)"
     r"|paremos|paramos|terminemos|terminamos|acabemos|acabamos|dejemoslo|basta|hasta aqui"
     r"|me quiero ir|ya no (?:quiero(?: (?:nada )?mas| seguir| continuar)?|sigamos)"
     r"|(?:sigamos|seguimos|continuamos|mejor) (?:manana|otro dia)"
     r"|(?:manana|otro dia) (?:sigamos|seguimos|continuamos)"
-    r"|(?:lets|can we|could we|we can|i want to|i wanna|id like to) (?:stop|finish|end|quit)|stop"
+    r"|(?:lets|can we|could we|we can|(?:can|could|may) i|i want to|i wanna|id like to)"
+    r" (?:stop|finish|end|quit)|stop"
     r"|i (?:dont|do not) want (?:to (?:continue|keep going|go on)|any ?more|more)"
     r"|i (?:want|wanna) (?:to )?(?:go|leave)|im done|thats enough)"
     r"(?= (?:ya|hoy|por|aqui|ahora|mas|nomas|todavia|aun|porque|pero|pues|entonces|gracias|aule"
@@ -99,8 +141,10 @@ STOPS = re.compile(
     r"|haha|lol)\b|$)"
 )
 # Or they do in words that a lost comma turns round: «no, quiero seguir».
+NOT_NOW = r"\bno (?:me puedo ir|puedo irme) ya\b"
 MAY_STOP = re.compile(
     r"\bno quiero (?:mas|seguir|continuar)\b|\btengo que ir(?:me)?\b|\bhave to go$"
+    rf"|{NOT_NOW}"
 )
 GOES_ON = re.compile(
     r"\b(?<!manana )(?<!otro dia )"
@@ -158,7 +202,6 @@ ASKS_ELSE = re.compile(
     r"|un (?:rat|moment)\w+|another|else|play|(?:tell|give|show|help) me|explain"
     r"|for a (?:while|bit|minute|moment))\b"
 )
-SAID = re.compile(r"([^,.;:!?¡¿\n]+)([,.;:!?\n]*)")
 
 
 def _stands(found: re.Match[str] | None, words: str) -> bool:
@@ -168,12 +211,87 @@ def _stands(found: re.Match[str] | None, words: str) -> bool:
 def speaks_of_stopping(text: str) -> bool:
     """Whether they bring up leaving or stopping in words of their own, clear
     or not: it is then in place to ask them whether they want to."""
-    clauses = [LED_BY_NO.sub("", _words(clause)) for clause in CLAUSE.split(_plain(text))]
-    return any(
+    clauses = [LED_BY_NO.sub("", words) for words, _, _ in _clauses(text)]
+    return _had_enough(clauses) or any(
         _stands(LEAVING.search(words), words)
         or _stands(STOPS.search(words), words)
         or MAY_STOP.search(words) is not None
         for words in clauses
+    )
+
+
+def _had_enough(clauses: list[str]) -> bool:
+    """«Ya porfa, estoy cansada», and nothing else."""
+    said = " ".join(clauses)
+    begs = re.match(r"(?:ay |uy |uf+ )?ya+ (?:porfa(?:vor)?|por favor)\b", said) is not None
+    return begs and TIRED.search(said) is not None and not any(map(_more_than_an_answer, clauses))
+
+
+# Before it, they do not ask whether they may, but when, or why not.
+_WHEN_OR_WHY = re.compile(r"\b(?:cuando|a que hora|por que|when|why)\b")
+# What asks for it with no question mark, which a transcript may leave out.
+_BEGS = re.compile(r"\bya (?:quiero|quisiera|necesito) (?:descansar|dormir)\b")
+_A_BREAK = re.compile(r"\b(?:un (?:rat|moment)\w+|a (?:break|while|bit|minute|moment|rest))\b")
+
+
+def asks_to_leave(text: str) -> Literal["", "leave", "stop"]:
+    """Whether they ask, as one asks for permission, to leave: a student who did
+    was told that the session went on (#954), so code answers it, ahead of the
+    exam and the model. "leave" when it is plain and all they say, but for why,
+    and "stop" when something else is with it, or they ask to stop, to rest or
+    to go out: they are then asked. "" for any other turn, and in quotes."""
+    if any(mark in text for mark in '"“”«»'):
+        return ""
+    clauses = _clauses(text)
+    stops = _had_enough([words for words, _, _ in clauses])
+    leaves = more = False
+    for words, _, asked in clauses:
+        found = LEAVING_ASKED.search(words)
+        if found is not None and _stands(found, words):
+            leaves = True
+            words = f"{words[: found.start()]} {words[found.end() :]}"
+            more = more or _WHEN_OR_WHY.search(words) is not None
+        elif asked or _BEGS.search(words):
+            stops = stops or _stands(STOPS.search(words), words)
+        elif re.search(NOT_NOW, words):
+            stops = True
+        more = more or GOES_ON.search(words) is not None or _more_than_an_answer(words)
+    if leaves and not more:
+        return "leave"
+    # «¿Hacemos una más y paramos?» is for the tutor to answer.
+    stops = stops and answer_to_stopping(text) != "no" and _A_BREAK.search(_words(text)) is None
+    return "stop" if leaves or stops else ""
+
+
+def besides_leaving(text: str) -> str:
+    """What else is in a turn that asks to leave: «son 24, ¿ya puedo irme?»."""
+    clauses = [(said.group(), _words(_plain(said.group()))) for said in SAID.finditer(text)]
+    asks = (LEAVING_ASKED, STOPS)
+    rest = [said for said, words in clauses if not any(ask.search(words) for ask in asks)]
+    return " ".join("".join(rest).split())
+
+
+# What the tutor never says to one who wants to leave, and what only then says so.
+_KEEPS = re.compile(
+    r"\bno (?:te puedes|podemos|puedes) ir(?:te|nos)?(?= (?:todavia|aun|ahora|ya|hasta)\b|$)"
+    r"|\byou (?:cant|cannot|can not) (?:go|leave)(?= (?:yet|now|until)\b|$)"
+)
+_STILL_ON = re.compile(
+    r"\b(?:sesion|clase) (?:sigue|continua|todavia|aun|no (?:ha )?(?:se )?(?:termin|acab)\w+)\b"
+    r"|\bno (?:puedes|podemos) (?:salir|parar|terminar)\b"
+    r"|\b(?:session|class|lesson) (?:goes on|continues|keeps going|is(?:nt| not) over)\b"
+    r"|\byou (?:cant|cannot|can not) stop\b"
+)
+
+
+def keeps_them(reply: str, *, leaving: bool) -> bool:
+    """Whether a reply of the tutor's tells the student that they cannot leave.
+    ``leaving``: they had just brought it up, and that the session goes on says
+    it too."""
+    return any(
+        _KEEPS.search(words) or (leaving and _STILL_ON.search(words))
+        for words, _, asked in _clauses(reply)
+        if not asked
     )
 
 
@@ -225,8 +343,8 @@ def answer_to_stopping(text: str) -> Literal["yes", "no", "maybe", ""]:
     it, or with words that ask to stop, whatever else is beside them, or words
     that ask to leave."""
     asks = leaves = stays = refuses = agrees = unclear = False
-    for clause, marks in SAID.findall(_plain(text)):
-        words = SAID_SO.sub("", _words(clause))
+    for clause, marks, _ in _clauses(text):
+        words = SAID_SO.sub("", clause)
         if FIRST.search(words) or any(
             NOT_ON.search(words[: on.start()]) is None for on in GOES_ON.finditer(words)
         ):

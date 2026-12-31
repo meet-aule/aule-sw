@@ -988,7 +988,9 @@ async def test_near_the_end_no_mistake_is_begun():
 
 
 # Nobody leaves with the mistake as the last word.
-@pytest.mark.parametrize("said", ["Chau, Aule.", "Eso no sé, ya quiero terminar la clase."])
+@pytest.mark.parametrize(
+    "said", ["Chau, Aule.", "Eso no sé, ya quiero terminar la clase.", "Uf, ¿ya puedo irme?"]
+)
 async def test_who_leaves_with_the_mistake_up_hears_what_is_right_first(said):
     tutor, _, _ = reviewing(CRATES, CAKE)
     session = Session()

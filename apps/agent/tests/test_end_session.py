@@ -32,6 +32,8 @@ from test_tutor import (
     tool,
 )
 
+from aule_agent.backing import State
+from aule_agent.moderation import Action, Decision
 from aule_agent.prompts import response_language
 from aule_agent.replies import BREAKS, MEANWHILE, REPLIES, RESTS
 from aule_agent.tutor import (
@@ -277,6 +279,85 @@ async def test_a_turn_that_may_be_leaving_tells_the_model_so_in_that_turns_notes
     assert MAY_BE_LEAVING not in tutor._prompt().text
     assert await hear(tutor, session, TIRED_OF_IT[language])
     assert MAY_BE_LEAVING not in tutor._prompt().text
+
+
+# Regression: #954. «¿Ya puedo irme?» went to the model, which said that the session went
+# on, even after an earlier no to whether to stop.
+@pytest.mark.parametrize(
+    ("language", "no", "asks"),
+    [
+        ("es", "No, quiero practicar más.", "Ya me cansé mucho, ¿ya puedo irme?"),
+        ("es", "No, sigamos.", "¿No puedo irme ya? porfa"),
+        ("en", "No, one more?", "I'm tired, can I go now?"),
+    ],
+)
+async def test_a_student_who_asks_whether_they_may_leave_is_let_go(language, no, asks):
+    tutor, closed = closing_tutor(language, ALLOW, ALLOW, ALLOW)
+    session = Session()
+    talk = await asked_whether_to_stop(tutor, session, language)
+    assert await hear(tutor, session, no)
+    talk.add_message(role="assistant", content=REPLY)
+    await tutor.update_chat_ctx(talk)
+
+    # The model is not asked, and the fixed farewell is all they hear.
+    assert not await hear(tutor, session, asks)
+    assert closed == ["closed"] and session.said == []
+
+
+@pytest.mark.parametrize(
+    ("language", "asks", "again"),
+    [
+        ("es", "¿Podemos parar aquí? Mañana sigo con la 7.", "¿Puedo parar ya?"),
+        ("en", "Can we stop here? I'll do number 7 tomorrow.", "Can I stop now?"),
+    ],
+)
+async def test_a_student_who_asks_to_stop_is_asked_at_once_with_the_fixed_line(
+    language, asks, again
+):
+    tutor, closed = closing_tutor(language, ALLOW, ALLOW)
+    session = Session()
+
+    assert not await hear(tutor, session, asks)
+
+    assert session.said == [(REPLIES["stop_for_today"][language], True, True)]
+    assert closed == [] and tutor.asked_to_stop
+    # What they said stays in the conversation.
+    kept = [item for item in tutor.chat_ctx.items if item.type == "message"]
+    assert [item.text_content for item in kept] == [asks]
+
+    # To ask for it again is to answer yes.
+    asked = llm.ChatContext.empty()
+    asked.add_message(role="assistant", content=REPLIES["stop_for_today"][language])
+    await tutor.update_chat_ctx(asked)
+    assert not await hear(tutor, session, again)
+    assert closed == ["closed"] and len(session.said) == 1
+
+
+async def test_a_turn_the_gates_stop_is_no_request_to_leave():
+    tutor, closed = closing_tutor("es", Decision(Action.REDIRECT, "clarify"))
+    session = Session()
+
+    assert not await hear(tutor, session, "¿Ya puedo irme?")
+
+    assert closed == [] and REPLIES["clarify"]["es"] in [line for line, *_ in session.said]
+    assert REPLIES["stop_for_today"]["es"] not in [line for line, *_ in session.said]
+
+
+# The model's words, or none, never send back to the work who wants to leave.
+@pytest.mark.parametrize("written", ["Lo siento, la sesión sigue un momento más.", ""])
+async def test_a_reply_that_keeps_them_gives_way_to_the_question(written):
+    tutor, closed = closing_tutor("es", ALLOW)
+    session = Session()
+    assert await hear(tutor, session, LEAVING["es"])
+    turn = tutor._turn
+
+    if written:
+        said = tutor._backed(turn, State(), written)
+    else:
+        said = tutor._unanswered(None, written, False)
+
+    assert said == REPLIES["stop_for_today"]["es"]
+    assert closed == [] and tutor.asked_to_stop
 
 
 async def test_a_second_call_in_a_turn_and_a_tutor_with_no_session_to_close_end_nothing():

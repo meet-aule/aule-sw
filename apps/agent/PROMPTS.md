@@ -315,7 +315,10 @@ total of them all, or a week told of something else.
 
 A student ends a session by asking. A goodbye or a request to stop that is all
 of a turn is read by rule ([farewell.py](src/aule_agent/farewell.py)) and
-answered with the fixed farewell, with no model. Inside a longer turn it goes
+answered with the fixed farewell, with no model. So is one that asks whether they
+may leave, «ya me cansé, ¿puedo irme?». With something else beside it, or when they
+ask whether they can stop, code asks at once whether they want to stop for today,
+before the exam and the model. Any other goodbye inside a longer turn goes
 to the model, which has `end_session` for it: a tool with no argument, since
 what backs an end is read in code from the student's turn, never told by the
 model. Their words say goodbye or ask to stop: the fixed farewell, and the
@@ -327,8 +330,9 @@ once more, never twice running, and no break is offered until they answer. Eithe
 and asks for no reply, so the fixed line is all that is heard, with no line
 said while the tool works, and nothing the platform sends is said after it. They are not asked while questions of their exam
 are left, nor once they said no, unless their own words bring it up or, with
-no question left, the clock said the end is near: the model reads that the
-session goes on, and what is due, and answers them. A goodbye the model writes instead, or an offer to end in words
+no question left, the clock said the end is near: the model reads what is
+due, and answers them. To a student who brings up leaving, a reply that says that
+they cannot, or none, gives way to that question. A goodbye the model writes instead, or an offer to end in words
 of its own, is an unbacked claim, asked again with a note that names the tool.
 One sentence of the policy says when to call it, the break rule no longer
 tells the tutor to answer a request to stop with understanding alone, and in

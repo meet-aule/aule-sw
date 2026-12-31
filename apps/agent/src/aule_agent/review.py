@@ -753,7 +753,7 @@ class Review:
             return ""
         if not (self.reached or self.news):
             return self.go_on
-        return f"The session goes on: without that tool, answer them. {self.line}"
+        return f"Without that tool, answer them. {self.line}"
 
     def asked_to_stop(self) -> "Review":
         """After they are asked whether to stop. With no question left, if they

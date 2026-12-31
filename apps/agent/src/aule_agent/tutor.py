@@ -295,11 +295,10 @@ STOP_ASKED = (
     "stop for today. If they answer yes, call end_session again; otherwise carry on."
 )
 # And when it ends nothing: no session to close here, or already answered this turn.
-SESSION_GOES_ON = "The session goes on: carry on with the work."
+SESSION_GOES_ON = "Nothing was closed: carry on with the work."
 # To one that nothing in their words backs, when asking whether to stop is out of place.
 NOT_ENDED = (
-    "Not ended, the session goes on: without this tool, answer what they have just said and "
-    "carry on with the work."
+    "Not ended: without this tool, answer what they have just said and carry on with the work."
 )
 # What the model reads, among the notes of that turn alone, when the student's
 # words may say they are leaving or yes to whether to stop: in a pilot session
@@ -2135,6 +2134,51 @@ class Tutor(Agent):
                 "the question whether to stop was not said", extra={"error": type(error).__name__}
             )
 
+    async def _lets_them_go(self, turn: _Turn, message: llm.ChatMessage) -> bool:
+        """Whether a turn that asks to leave (``farewell.asks_to_leave``) was
+        answered here, ahead of the exam and the model: told by either that the
+        session went on, a tired student could not leave it. It closes with
+        the fixed farewell, or they are asked, with the fixed line, whether
+        they want to stop. The engine asks in its own session, so there only
+        what is plain closes it."""
+        text = message.text_content or ""
+        asks = farewell.asks_to_leave(text)
+        if not asks or self.on_goodbye is None:
+            return False
+        # Asked already, that they ask for it is their answer: never the same twice running.
+        again = self._asked_whether_to_stop()
+        closes = asks == "leave"
+        if self._engine is None:
+            closes = closes or (again and farewell.answer_to_stopping(text) != "no")
+        if not closes and (again or self._engine is not None):
+            return False
+        # Whether it closed only: never what they said.
+        logger.info("a student asked to leave", extra={"closes": closes})
+        due = self._due_of_the_exam(turn)
+        if turn.review is not None and turn.review.news == "reached":
+            await self._found_right(turn, "exam")
+        if closes:
+            self._closes_after(due)
+            return True
+        await self._keep(message)
+        turn.passed = turn.asked_to_stop = True
+        # What else the turn says moves nothing, but for a right answer.
+        review = turn.review if due else self._review
+        self._review = turn.review = review and review.asked_to_stop()
+        await self._ask_whether_to_stop(due)
+        return True
+
+    def _asks_to_stop_instead(self, turn: _Turn) -> str:
+        """The fixed question whether to stop, in place of a reply that sent
+        back to the work a student who brought up leaving. "" where it is not
+        asked."""
+        if self.on_goodbye is None or self._engine is not None or turn.end_asked:
+            return ""
+        if turn.review is not None:
+            self._moves_the_review(turn, turn.review.asked_to_stop())
+        turn.asked_to_stop = True
+        return reply("stop_for_today", self._language)
+
     @property
     def asked_to_stop(self) -> bool:
         """Whether the student is still to answer whether they want to stop."""
@@ -2181,6 +2225,8 @@ class Tutor(Agent):
         )
         if self._review is None:
             return
+        if farewell.asks_to_leave(text):
+            text = farewell.besides_leaving(text)
         # The clue offered to who is quiet for a while: they answer the question.
         a_clue = last == reply("practice_check_in", self._language)
         try:
@@ -2290,6 +2336,7 @@ class Tutor(Agent):
         if (
             review is None
             or turn.leaving
+            or (turn.may_stop and not turn.to_the_work)
             or turn.board_reply
             or (turn.request_display and not review.put)
             or turn.homework_proposal
@@ -4563,7 +4610,7 @@ class Tutor(Agent):
     ) -> list[llm.ChatItem] | None:
         """Route a gated voice or text turn. None means the turn is complete."""
         words = message.text_content or ""
-        if await self._session_choice(words):
+        if await self._session_choice(words) or await self._lets_them_go(turn, message):
             return None
         if not self._first_session:
             await self._read_board(turn)
@@ -5232,8 +5279,11 @@ class Tutor(Agent):
         self._drop_early_reply()
         if not self._asks_early or self._engine is not None or self._given_up:
             return
-        # A clear exit needs only the input gates and the fixed farewell.
-        if self.on_goodbye is not None and farewell.said_goodbye(new_message.text_content or ""):
+        # A clear exit needs only the input gates and a fixed line.
+        text = new_message.text_content or ""
+        if self.on_goodbye is not None and (
+            farewell.said_goodbye(text) or farewell.asks_to_leave(text)
+        ):
             return
         if self._checker is not None and self._checker.exercise is not None:
             return
@@ -5899,6 +5949,13 @@ class Tutor(Agent):
         take it."""
         # A reply that was not said, as one the gate refused, moves nothing.
         turn.wrote = ""
+        leaving = turn.leaving or turn.may_stop
+        if farewell.keeps_them(written, leaving=leaving) and (
+            asks := self._asks_to_stop_instead(turn)
+        ):
+            # That it happened only: never what the reply said.
+            logger.warning("a reply kept a student who wants to leave")
+            return asks
         if turn.verified.offered:
             stood = self._stands_by_the_check(written)
             if stood is not written:
@@ -5932,6 +5989,8 @@ class Tutor(Agent):
             if not turn.asked_again and (held := self._skips_ahead(turn, said)):
                 turn.asked_again = True
                 raise AskAgain(held)
+        if not said and leaving and (asks := self._asks_to_stop_instead(turn)):
+            return asks
         if not said:
             # After a drawing, the line that points to it, as for an empty step.
             return reply("look_at_screen" if self._drew else "declined", self._language)
@@ -6017,7 +6076,9 @@ class Tutor(Agent):
                 "called": called,
             },
         )
-        return reply("declined", self._language)
+        turn = self._turn_answered()
+        instead = self._asks_to_stop_instead(turn) if turn.leaving or turn.may_stop else ""
+        return instead or reply("declined", self._language)
 
     async def _said(
         self,

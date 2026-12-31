@@ -1425,6 +1425,30 @@ async def test_a_student_who_answers_right_and_asks_to_stop_hears_both():
     assert [line for line, *_ in session.said] == ["closing", SOLVED["es"], "the farewell"]
 
 
+# Regression: #954. Asked whether they could stop there, the exam went on to the
+# question they had left for the next day.
+async def test_a_student_who_asks_to_stop_is_asked_and_the_exam_moves_nowhere():
+    tutor, _, marked = reviewing(BOXES, CAKE)
+    closed = []
+    tutor.on_goodbye = lambda: closed.append("closed")
+    session = Session()
+
+    heard, _ = await spoken(tutor, session, "¿Podemos parar aquí? Mañana sigo con la 5.")
+    assert heard is None
+    assert [line for line, *_ in session.said] == [REPLIES["stop_for_today"]["es"]]
+    assert tutor._review.asked == BOXES
+
+    # With the answer in it, they are told first that it is right.
+    session = Session()
+    heard, _ = await spoken(tutor, session, "Son 24, ¿ya puedo irme?")
+    assert heard is None
+    assert [line for line, *_ in session.said] == [SOLVED["es"], REPLIES["stop_for_today"]["es"]]
+    assert len(marked) == 1 and closed == []
+
+    await spoken(tutor, Session(), "¿No puedo irme ya? porfa")
+    assert closed == ["closed"]
+
+
 # Code did not read it as the answer, though it has it: the model judges it.
 async def test_an_end_with_the_answer_in_their_words_goes_on_with_the_question():
     tutor, _, _ = reviewing(MISSING)
