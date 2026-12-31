@@ -263,6 +263,7 @@ test("a browser is told of the classes from its own switch, until the guardian s
   await here(page).click();
   await expect.poll(() => kept.sent.at(-1)).toEqual({ path: "account/browser", body: { endpoint: HERE, on: true } });
   await page.goto("./?lang=es&page=account");
+  if (page.viewportSize()!.width < 720) await page.locator("#family-toggle").click();
   await page.locator("#sign-out").click();
   await expect.poll(() => kept.out).toBe(true);
   expect(kept.sent.at(-1)).toEqual({ path: "account/browser", body: { endpoint: HERE, on: false } });
