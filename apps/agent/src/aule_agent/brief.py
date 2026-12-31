@@ -10,7 +10,9 @@ So a reply that breaks both limits is not said whole. What is said ends on
 the last sentence that asks the student for something, which is what they
 answer next, with the sentence before it: a question is about what was said
 right before it (the exercise it asks about, the step it names, the reason
-it follows from). More of what leads to it is said while it fits, and then
+it follows from). When none is a question, what they are told to do is one too
+(``next_step.asks_for_something``): «prueba ahora con 4/5» was the sentence left
+out, and the student had nothing to do. More of what leads to it is said while it fits, and then
 the reply's first sentence, which answers what the student said; it is always said
 when they had something to be answered (``opening``: what they told of their
 day). And the sentence that says whether they were right (``tells``) is said
@@ -28,6 +30,7 @@ from collections.abc import Callable
 
 from .asking import asks
 from .closing import SENTENCE, closes
+from .next_step import asks_for_something
 
 # The two limits the model is given ("at most two short sentences per turn,
 # twenty-five words in all"). A reply within either is said whole. Of one
@@ -54,13 +57,14 @@ def short(
 ) -> str:
     """What is said of a reply the model wrote: itself, when it has at most
     two sentences or at most twenty-five words. Of a longer one, its last
-    sentence that asks the student for something (``asking.asks``) and the
-    one before it, the sentences before those while all fit in twenty-five
-    words, and then its first sentence if it fits too; or its first two
-    sentences when none asks. With ``opening``, how the reply begins is said
-    whether it fits or not: its first sentence, and the second after one of
-    very few words. So is the first sentence that ``tells`` them whether they
-    were right, unless it comes after the request.
+    sentence that asks the student for something (``asking.asks``, or else
+    ``next_step.asks_for_something``) and the one before it, the sentences
+    before those while all fit in twenty-five words, and then its first
+    sentence if it fits too; or its first two sentences when none asks. With
+    ``opening``, how the reply begins is said whether it fits or not: its
+    first sentence, and the second after one of very few words. So is
+    the first sentence that ``tells`` them whether they were right, unless it
+    comes after the request.
 
     Said whole too: a reply that closes the session (``closing.closes``),
     which is the tutor's goodbye where one is allowed, and one with a point
@@ -71,7 +75,9 @@ def short(
         return reply
     if _POINT_IN_A_NUMBER.search(reply) or any(map(closes, sentences)):
         return reply
-    last = next((at for at in reversed(range(len(sentences))) if asks(sentences[at])), None)
+    last = _last(sentences, asks)
+    if last is None:
+        last = _last(sentences, asks_for_something)
     if last is None:
         said = {*range(MAX_SENTENCES), *_verdict(sentences, tells)}
         return "".join(sentences[at] for at in sorted(said)).strip()
@@ -92,6 +98,10 @@ def short(
         *range(first, last + 1),
     }
     return "".join(sentences[at] for at in sorted(said)).strip()
+
+
+def _last(sentences: list[str], asked: Callable[[str], bool]) -> int | None:
+    return next((at for at in reversed(range(len(sentences))) if asked(sentences[at])), None)
 
 
 def _verdict(sentences: list[str], tells: Callable[[str], bool]) -> list[int]:
