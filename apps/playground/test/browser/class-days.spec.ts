@@ -112,7 +112,10 @@ test("a family chooses the days, the student signs them, and the card has both w
   await expect(day(page, "lunes")).toHaveAttribute("aria-pressed", "true");
   await expect(day(page, "martes")).toHaveAttribute("aria-pressed", "false");
   await save.click();
-  expect(kept.sent).toEqual([{ path: "student/days", body: { student_id: LUCIA, days: [1, 3, 5], time: "17:00", utc_offset_minutes: -300 } }]);
+  // The click is over before its request gets here.
+  await expect.poll(() => kept.sent.length, "requests after «Guardar»").toBeGreaterThan(0);
+  const days = { path: "student/days", body: { student_id: LUCIA, days: [1, 3, 5], time: "17:00", utc_offset_minutes: -300 } };
+  expect(kept.sent).toEqual([days]);
 
   await expect(page.locator("#days-sign-title")).toBeFocused();
   await expect(page.locator(".sheet-says")).toHaveText("Voy a estudiar con Aule los lunes, miércoles y viernes.");
@@ -143,7 +146,7 @@ test("a family chooses the days, the student signs them, and the card has both w
   await expect(page.locator("html")).toHaveAttribute("data-same-visit", "yes");
 
   // The signature went as a date alone: the strokes are in this browser, and in nothing it sent.
-  expect(kept.sent.at(-1)).toEqual({ path: "student/days/sign", body: { student_id: LUCIA } });
+  expect(kept.sent).toEqual([days, { path: "student/days/sign", body: { student_id: LUCIA } }]);
   const copy = JSON.parse((await stored(page))!);
   expect(Object.keys(copy)).toEqual([LUCIA]);
   expect(Object.keys(copy[LUCIA]).sort()).toEqual(["on", "strokes"]);

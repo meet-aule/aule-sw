@@ -190,6 +190,8 @@ test("while a photo is on its way the buttons take no press, and the keyboard ke
     page.getByRole("button", { name: "Tomar otra" }).evaluate((button: HTMLButtonElement) => button.click()),
   ]);
   expect(chooser).toBeNull();
+  // «Enviando la foto…» shows before the photo gets here.
+  await expect.poll(() => sent.length, "photos sent").toBeGreaterThan(0);
   expect(sent).toHaveLength(1);
   release();
   await expect(page.getByRole("status")).toHaveText("Listo. Mira la pantalla.");
