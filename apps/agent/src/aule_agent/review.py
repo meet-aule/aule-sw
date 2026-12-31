@@ -236,6 +236,8 @@ class Review:
     # The tutor's last words were code's, and how the session was before them.
     coded: bool = False
     before: "Review | None" = field(default=None, compare=False, repr=False)
+    # Where the tutor left a question still open to go ahead by itself: it may come back.
+    left: "Review | None" = field(default=None, compare=False, repr=False)
 
     @property
     def done(self) -> bool:
@@ -726,7 +728,7 @@ class Review:
         over = self.reached and self.news != "reached" and not self._goes_on_in_code
         if self.done or self.news == "next" or over:
             return False
-        return self.taken_up(said, language, drawn, proposed=True).at != self.at
+        return self.taken_up(said, language, drawn, proposed=True).at > self.at
 
     def put_again(self, drawn: Mapping[str, object], words: str, language: str) -> str:
         """The note that answers a drawing of the model's which is a question
@@ -741,6 +743,7 @@ class Review:
                 continue
             if (
                 (at == self.at and self.doubts)
+                or (self.left is not None and at == self.left.at)
                 or any(_is_put_by(drawn, other, language) for other in due)
                 or _asks_back(words, question, language)
             ):
@@ -933,10 +936,14 @@ class Review:
         """On a later question when the tutor has put it in ``since``, its
         reply or all it said after the student's turn: it judged by itself
         what code did not read. ``proposed``: one it only asked whether to go
-        to counts too, as it does once they have agreed."""
+        to counts too, as it does once they have agreed. Or back on the one it
+        ``left`` still open, when it goes back to it before this one is answered."""
         if self.done:
             return self
         said, now = _tokens(since, language), self.asked
+        left = None if self.reached else self.left
+        if left and _goes_back_to(since, left.asked, now, language, next_one=False):
+            return replace(left.again(), closed=self.closed)
         here = _share(said, now, language)
         for at in range(len(self.questions) - 1, self.at, -1):
             question = self.questions[at]
@@ -944,9 +951,13 @@ class Review:
             if (
                 _goes_to(since, question, now, language, next_one=next_one, proposed=proposed)
                 or _puts(since, said, question, here, language)
+                or _asks_in_short(
+                    since, question, f"{self.questions[self.at].text} {now.text}", language
+                )
                 or (_draws(drawn, question) and not _draws(drawn, now))
             ):
-                return self._at(at)
+                still_open = self.step == "question" and not self.reached
+                return replace(self._at(at), left=self if still_open else None)
         return self
 
     @property
@@ -2424,6 +2435,27 @@ def _puts(since: str, said: list[str], question: Question, here: float, language
     return len(_of_its_own(asked)) >= len(numbers) or _as_it_has_them(since, question, language)
 
 
+def _asks_in_short(since: str, question: Question, here: str, language: str) -> bool:
+    """Whether the last thing the tutor asks is the question in fewer words than it
+    has: all its numbers and no other, some of them not of the one at hand (``here``),
+    and a word of its own that ``here`` has not."""
+
+    def stems(text: str) -> set[str]:
+        return {answers.stem(word) for word in _of_its_own(_tokens(text, language))}
+
+    # «The one of 110 degrees», «una figura»: that 1 counts nothing.
+    sentences, own = SENTENCE.findall(since), _digits(question.text, language) - {"1"}
+    asked = [at for at, sentence in enumerate(sentences) if asks(sentence)]
+    if not asked or own <= _digits(here, language):
+        return False
+    # «Mira un ángulo de 110 grados. ¿Es agudo o recto?» tells it before it asks.
+    for first in (asked[-1], max(asked[-1] - 1, 0)):
+        text = "".join(sentences[first : asked[-1] + 1])
+        if found := _digits(text, language) - ({str(question.number), "1"} - own):
+            return found == own and bool(stems(text) & (stems(question.text) - stems(here)))
+    return False
+
+
 _SIGNS = str.maketrans(
     {"+": " mas ", "−": " menos ", "×": " por ", "*": " por ", "·": " por ", "÷": " entre "}
 )
@@ -2550,6 +2582,17 @@ _TOLD_ALREADY = re.compile(
 _MISSED = (
     r"(?:falle|me equivoque|tuve mal|hice mal|respondi mal|salieron mal|estaban mal"
     r"|no (?:supe|sabia|respondi))"
+)
+# «¿Me muestras toda mi hoja para ver las que fallé?» asks to see the sheet, and not for
+# another question.
+_SEES_THE_SHEET = re.compile(
+    r"\b(?:muestra\w*|mostrar\w*|ensena\w*|pon\w*|ver|mirar|revisar|show|see|look at)"
+    r"(?: (?:me|nos|tod[ao]|enter[ao]|mi|la|el|my|the|your|whole|entire|full|all|of))*"
+    r" (?:hoja|ficha|examen|prueba|sheet|worksheet|exam|test|quiz)\b"
+    r"(?:(?: (?!otr|siguient|proxim|demas|other|another|next|rest)\w+){0,6}?"
+    rf" (?:(?:las|los) que|cual(?:es)?) {_MISSED}\b"
+    r"|(?: (?!otr|siguient|proxim|demas|other|another|next|rest)\w+){0,6}?"
+    r" ones i (?:missed|got wrong|did ?n ?t know)\b)?"
 )
 _WANTS_ANOTHER = re.compile(
     "|".join(
@@ -2745,4 +2788,5 @@ def _asks_back(words: str, question: Question, language: str) -> bool:
 
 
 def _wants_another(said: str) -> bool:
+    said = _SEES_THE_SHEET.sub(" ; ", said)
     return _WANTS_ANOTHER.search(said) is not None and _NOT_ANOTHER.search(said) is None

@@ -63,9 +63,9 @@ async def one_more_like_it(language):
 
 SHORT = [
     ("es", "¿Qué ángulo es el de 110 grados?"),
-    ("es", "Ahora mira un ángulo de 110 grados. ¿Es agudo, recto u obtuso?"),
+    ("es", "Hay un ángulo de 110 grados. ¿Es agudo, recto u obtuso?"),
     ("en", "What angle is the one of 110 degrees?"),
-    ("en", "Now look at an angle of 110 degrees. Is it acute, right or obtuse?"),
+    ("en", "There is an angle of 110 degrees. Is it acute, right or obtuse?"),
 ]
 
 
@@ -79,7 +79,7 @@ async def test_the_one_more_like_it_goes_off_once_solved(language, asked):
     assert page.up is None and tutor._drawn is None
 
 
-# Regression: #980. Not solved, and the next question asked in fewer words than the sheet's,
+# Regression: #981. Not solved, and the next question asked in fewer words than the sheet's,
 # the one more like it stayed up for four turns, with that question already answered.
 @pytest.mark.parametrize("words", ["Mmm.", "Ya."])
 @pytest.mark.parametrize(("language", "asked"), SHORT)
@@ -145,7 +145,7 @@ async def drawn_before_its_time(language, still_open=None):
     return tutor, page, first, to_come
 
 
-# Regression: #980. The drawing of a question still to come stayed for four turns under the
+# Regression: #981. The drawing of a question still to come stayed for four turns under the
 # one still open, which the tutor had gone back to.
 @pytest.mark.parametrize(("language", "said"), AT_ONCE)
 async def test_the_open_question_comes_back_at_the_next_turn(language, said):
@@ -237,7 +237,7 @@ SEES_THE_SHEET = [
 ]
 
 
-# Regression: #980. «Las que fallé» was read as asking for another question, whatever they
+# Regression: #981. «Las que fallé» was read as asking for another question, whatever they
 # wanted to see: the one at hand was left with no answer.
 @pytest.mark.parametrize(("language", "said"), SEES_THE_SHEET)
 async def test_asking_to_see_the_sheet_leaves_the_question_at_hand(language, said):
