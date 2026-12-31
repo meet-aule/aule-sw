@@ -1351,13 +1351,16 @@ def _held_now(said: list[str], key: list[str]) -> list[str]:
 
 
 _LAUGHS = re.compile(r"\b(?:a?(?:j[aei]+){2,}j?|j[aei]|(?:ha){2,}h?|x+d+|lol)\b", re.IGNORECASE)
-_BECAUSE_TYPED = re.compile(r"\b(?:x|p|por)q\b", re.IGNORECASE)
+# "Por que" without its accent, and not one that asks: «¿por que 24?».
+_BECAUSE_TYPED = re.compile(
+    r"\b(?:x|p|por)q\b|\bya que\b|(?<!¿)\bpor que\b|\bsince\b", re.IGNORECASE
+)
 _THAT_TYPED = re.compile(r"\bq\b", re.IGNORECASE)
 
 
 def _typed(words: str) -> str:
-    """What is typed in short as it is said, less its laughs: «así q es 24
-    jaja»."""
+    """What is typed in short as it is said, less its laughs, and one way for
+    every because: «así q es 24 jaja»."""
     return _THAT_TYPED.sub("que", _BECAUSE_TYPED.sub("porque", _LAUGHS.sub(" ", words)))
 
 
@@ -1575,12 +1578,14 @@ def _without_its_sign(words: str, question: Question, language: str) -> str:
 
 # A number typed with its sign, and not one taken from another.
 _BELOW_ZERO = re.compile(r"(?<![\w)])(?<![\d)] )(?<!\b[a-zA-Z] )[-−–](\d+(?:[.,]\d+)?(?:/\d+)?)")
+_ITS_REASON = re.compile(r"(?<=\w)\W+(?:porque|because)\b.*", re.IGNORECASE | re.DOTALL)
 
 
 def _says(words: str, right: str, question: Question, language: str) -> bool:
     """Whether they give this answer: its numbers, in digits or in words, or
     the text of its option. False when that is not plain, which says nothing
     against them."""
+    words = _typed(words)
     if whole := question.as_expression(right):
         given = _expression_given(words, replace(question, right=right), language)
         if given is None or given[0].form != whole.form:
@@ -1611,7 +1616,8 @@ def _says(words: str, right: str, question: Question, language: str) -> bool:
     may_say = _may_say(right, question) - _DENIES
     others = [_tokens(option, language) for option in question.options if option != right]
     numbers = _numbers(key)
-    if any(_written(below[1]) in numbers for below in _BELOW_ZERO.finditer(words)):
+    answer = _ITS_REASON.sub("", words)
+    if any(_written(below[1]) in numbers for below in _BELOW_ZERO.finditer(answer)):
         # "-6" is no 6, though no option has a sign.
         return False
     if numbers and all(_numbers(other) != numbers for other in others):

@@ -576,8 +576,9 @@ def given(said: Said, whole: Expression, not_theirs: Collection[Form] = ()) -> E
     """The expression that a turn gives as the answer: the only one it has, or
     the one it ends on («primero 4n, o sea 4n + 2»). Not one it denies, asks
     about or calls a mistake, nor one of ``not_theirs``, which the question
-    gives. None when it has two and nothing tells which is theirs. ``whole`` is
-    the key or an option: an equation is read as one only beside another."""
+    gives, nor any of the reason that comes after it: «7, porque −2x + 9x = 7x».
+    None when it has two and nothing tells which is theirs. ``whole`` is the key
+    or an option: an equation is read as one only beside another."""
     found = [
         replace(one, start=read.start, end=read.end)
         for read in said.found
@@ -586,6 +587,7 @@ def given(said: Said, whole: Expression, not_theirs: Collection[Form] = ()) -> E
     text = said.text
     kind = "number" if whole.kind == "numbers" else whole.kind
     theirs: list[Expression] = []
+    why: list[Expression] = []
     answer: Expression | None = None
     sure, end = True, 0
     for at, one in enumerate(found):
@@ -596,19 +598,24 @@ def given(said: Said, whole: Expression, not_theirs: Collection[Form] = ()) -> E
         after = text[one.end : following.start if following else len(text)]
         if _is_out(before, after, followed=following is not None):
             continue
+        between, was = text[end : one.start], answer
+        reason = _REASON.search(between) if was is not None else None
+        if reason is not None and not _ENDS_ON.search(between, reason.end()):
+            why.append(one)
+            continue
         theirs.append(one)
-        between, was, end = text[end : one.start], answer, one.end
+        end = one.end
         if was is None or (was.form == one.form and not was.cut):
             answer = one
-            continue
-        reason = _REASON.search(between)
-        if reason is not None and not _ENDS_ON.search(between, reason.end()):
             continue
         either = _OR.search(between) is not None
         ends = _ENDS_ON.search(between) or _SO_IT_IS.search(between) or was.part_of(one)
         answer, sure = one, bool(ends) and not either
-    if whole.kind == "numbers" and len({one.form for one in theirs}) > 1:
-        return _both(theirs)
+    if whole.kind == "numbers":
+        # «21, porque al cuadrado es 441, y también −21»
+        both = theirs if len({one.form for one in theirs}) > 1 else theirs + why
+        if len({one.form for one in both}) > 1:
+            return _both(both)
     return answer if answer is not None and sure and not answer.cut else None
 
 

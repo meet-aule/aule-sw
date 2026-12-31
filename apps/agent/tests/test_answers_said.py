@@ -164,3 +164,52 @@ def test_a_value_that_answers_the_clue_is_no_wrong_answer(question, since, said,
     assert (review.heard(said, since, "es").read == "wrong") is wrong
     # The right one counts after any clue.
     assert review.heard(question.right, since, "es").reached
+
+
+# The reason after an answer has numbers of its own, and says the answer again.
+@pytest.mark.parametrize(
+    ("question", "right", "other"),
+    [
+        (
+            asks("−x + 6x = □x. ¿Qué número va en el cuadro?", "5", *options),
+            ["es 5", "5, porque menos x más 6x es 5x", "5 porque -x + 6x = 5x",
+             "cinco, porque menos equis más seis equis es cinco equis", "5 porque 6x - x = 5x",
+             "5 porque 6 menos 1 es 5", "5 porque -5x + 10x = 5x", "5, ya que 6 menos 1 es 5",
+             "5 xq 6-1=5", "5, por que 6 menos 1 es 5"],
+            ["7, porque 5 más 2 es 7", "7 porque 6x + x = 7x", "-5, porque x menos 6x es -5x",
+             "no es 5, porque x más 6x es 7x", "¿por qué 5?", "no sé por que 5",
+             "5 o 7, porque se suma"],
+        )
+        for options in ((), ("5", "7", "−7"), ("5", "−5", "7"), ("5x", "5", "−7"))
+    ]
+    + [
+        (
+            asks("¿A qué es igual −x + 6x?", "5", "5", "5x", "7x"),
+            ["5, porque menos x más 6x es 5x"],
+            ["5x, porque menos x más 6x es 5x", "5x"],
+        ),
+        (
+            asks("2x + 1 = −9. ¿Cuánto vale x?", "−5", "5", "−5", "−4"),
+            ["-5, porque 2x es -10", "menos 5, porque 2 por menos 5 es menos 10"],
+            ["5, porque 2x es 10", "-4, porque 2x es -8", "-4 porque -5 más 1 es -4"],
+        ),
+        (
+            asks("¿Qué números al cuadrado dan 81?", "9 y −9", "9", "9 y −9"),
+            ["9 y -9, porque 9 por 9 es 81", "9, porque 9 por 9 es 81, y también -9"],
+            ["9, porque 9 por 9 es 81"],
+        ),
+    ],
+)  # fmt: skip
+def test_the_reason_after_an_answer_is_no_other_answer(question, right, other):
+    for said in right:
+        assert counts(said, question), said
+    for said in other:
+        assert not counts(said, question), said
+
+
+def test_nor_is_it_in_english():
+    question = asks("What number goes with x in −x + 6x?", "5", "5", "−5", "7")
+    for said in ("5, because minus x plus 6x is 5x", "5 since 6 minus 1 is 5"):
+        assert counts(said, question, "en"), said
+    for said in ("7, because 5 plus 2 is 7", "-5 because x - 6x = -5x"):
+        assert not counts(said, question, "en"), said
