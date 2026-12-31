@@ -812,8 +812,8 @@ pub async fn sign_out(_: Guardian, State(state): State<AppState>, parts: Parts) 
 
 pub async fn me(guardian: Guardian, State(state): State<AppState>) -> ApiResult<Json<Value>> {
     let me = guardian::Entity::find_by_id(guardian.id).one(&state.db).await?.ok_or(ApiError::Unauthorized)?;
-    let (email, name, language, notices_by_email, notices_by_push) =
-        (me.email, me.name, me.language, me.notices_by_email, me.notices_by_push);
+    let (email, name, language, notices_by_email, notices_by_push, class_reminders) =
+        (me.email, me.name, me.language, me.notices_by_email, me.notices_by_push, me.class_reminders);
     // A name nobody gave is still sent, for an app that reads only `name`.
     let name_given = given_name(&name, &email).is_some();
     let children: Vec<(Uuid, String)> = child::Entity::find()
@@ -825,15 +825,17 @@ pub async fn me(guardian: Guardian, State(state): State<AppState>) -> ApiResult<
         .into_tuple()
         .all(&state.db)
         .await?;
+    let ids: Vec<Uuid> = children.iter().map(|(id, _)| *id).collect();
+    let class_plans = crate::class_days::plans(&state.db, &ids, crate::when::now()).await?;
     let unread = notice::Entity::find()
         .filter(notice::Column::FamilyId.eq(guardian.family_id))
         .filter(notice::Column::ReadAt.is_null())
         .count(&state.db)
         .await?;
     Ok(Json(json!({
-        "guardian": { "id": guardian.id, "email": email, "name": name, "name_given": name_given, "language": language, "notices_by_email": notices_by_email, "notices_by_push": notices_by_push },
+        "guardian": { "id": guardian.id, "email": email, "name": name, "name_given": name_given, "language": language, "notices_by_email": notices_by_email, "notices_by_push": notices_by_push, "class_reminders": class_reminders },
         "family_id": guardian.family_id,
-        "children": children.into_iter().map(|(id, nickname)| json!({ "id": id, "nickname": nickname })).collect::<Vec<_>>(),
+        "children": children.into_iter().map(|(id, nickname)| json!({ "id": id, "nickname": nickname, "class_plan": class_plans.get(&id) })).collect::<Vec<_>>(),
         "unread_notices": unread,
         // What a family can ask to reinforce: the page offers exactly these.
         "subjects": crate::families::SUBJECTS,
@@ -850,6 +852,8 @@ pub struct SettingsInput {
     notices_by_email: Option<bool>,
     #[serde(default)]
     notices_by_push: Option<bool>,
+    #[serde(default)]
+    class_reminders: Option<bool>,
 }
 
 pub async fn update_me(
@@ -873,6 +877,10 @@ pub async fn update_me(
     }
     if let Some(by_push) = body.notices_by_push {
         update = update.col_expr(guardian::Column::NoticesByPush, Expr::value(by_push));
+        changed = true;
+    }
+    if let Some(reminders) = body.class_reminders {
+        update = update.col_expr(guardian::Column::ClassReminders, Expr::value(reminders));
         changed = true;
     }
     if changed {

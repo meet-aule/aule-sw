@@ -274,7 +274,7 @@ which takes a guardian's bearer only.
 | `GET /v1/auth/google` | The Google client an app must ask credentials for. 503 when Google sign-in is not set up |
 | `POST /v1/auth/google` | Trades a Google ID token (`credential`) for a token. Same account as the emailed code for that address; a new address becomes a new family, named `name` when it is sent, else from the Google account, else after the address as by a code |
 | `POST /v1/auth/signout` | Ends this session |
-| `GET`, `PUT /v1/me` | The guardian, their children, unread notices; language and whether notices are emailed or pushed. `guardian.name_given` is false for an account named after its address: nothing greets the guardian by that name. `GET` also lists what a family's page offers: the `subjects` to reinforce, and `school_methods`, the [methods a child's school may teach with](#the-schools-method) by subject (`[{subject, family_subject, methods: [{id, name, for_families}]}]`, the national curriculum first; empty when the content package has none) |
+| `GET`, `PUT /v1/me` | The guardian, their children, unread notices; language, whether notices are emailed or pushed and whether the guardian is reminded of a [class day](#class-days) (`class_reminders`). `guardian.name_given` is false for an account named after its address: nothing greets the guardian by that name. `GET` also lists what a family's page offers: the `subjects` to reinforce, and `school_methods`, the [methods a child's school may teach with](#the-schools-method) by subject (`[{subject, family_subject, methods: [{id, name, for_families}]}]`, the national curriculum first; empty when the content package has none) |
 | `DELETE /v1/me` | Erases the family and everything derived from it, the events written about it and its pending sign-in codes included. Needs the email typed again. Two things stay, on purpose: the consent records, as proof of what was agreed (below), and the accounting records of what was paid ([BILLING.md](BILLING.md)) |
 | `GET /v1/me/plan` | The family's plan and what is left of it: `plan` (`trial`, `paid`, `granted`, `none`, `team`, `free`, `waitlist`, and, under the [trial with a card](#api), `diagnosis` or `card_trial`), when it ends (`ends_at`; for `card_trial`, the day of the charge), whether its renewal will charge (`renews`, false once cancelled; true with `none` when what the card pays for is over and the charge has not gone through), whether a child without a diagnosis has it free (`free_diagnosis`), the free days it would have by giving a card (`card_trial_days`, null when it is offered none), the sessions `used`, `allowed` and `left` in its `period` (`trial`, the whole trial, or `week`, any seven days; `allowed` and `left` null when nothing caps them), the price, its `tier` (or, without a plan, the one it would buy), the minutes of its sessions in the last 30 days `minutes_used`, and `minutes_allowed` and `minutes_left` under a tier with hours (null otherwise), `waitlist`: whether it waits for the closed beta, and `team`: whether the signed-in person is on Aule's team |
 | `GET /v1/notices`, `POST /v1/notices/{id}/read` | What the family has been told |
@@ -367,6 +367,8 @@ name_refused`, and one they could not read waits, `503`.
 | `POST /v1/children/{id}/consents` | Grant or take back `voice`, `transcripts` or `memory`: `{purpose, granted, policy_version, locale?}`. A guardian's yes names the text they read, and only one the platform knows: `POLICY_VERSIONS` in [`families.rs`](src/families.rs), the page's and the family app's; any other is 400, so a new text is added there before a client shows it. A no is not held to that list (any version of 1 to 40 characters): taking consent back never fails for the text a client names. The operator records an answer given some other way, with how (`source`, such as `paper-form`), the guardian who gave it if known (`guardian_id`) and the text's version in its own words (1 to 40 characters) |
 | `PUT /v1/children/{id}/tutor_mascot` | Saves the tutor's face and voice for future sessions. Accepts `{mascot}` with `cuy` (default), `rex`, `miso`, `hop`, `bao`, `axolotl`, `spinosaurus`, `velociraptor`, `hummingbird` or `platypus`. Other values return 400. The optional `tutor_mascot` on `POST /v1/sessions` takes precedence for that room alone. |
 | `POST /v1/children/{id}/rapport` | The student's guardian schedules a rapport-only meeting on the student's next session. Body `{"forget":false}`. With `forget:true`, erases preferences, saved conversations, memories and learning evidence while keeping the profile's identity, school grade, language, permissions and session accounting. An open session or unfinished review can return 409. Requires guided meetings and a Spanish profile with a supported grade. |
+| `PUT /v1/children/{id}/class_plan` | [The days a student has class](#class-days): `{days, time, utc_offset_minutes}`. Returns the plan, or `null` when `days` is `[]`, which removes it. A guardian of the family alone |
+| `PUT /v1/children/{id}/class_plan/signature` | The student signed those days today. Takes no fields; 409 without a plan |
 | `GET /v1/children/{id}/skills` | What the child knows now, what the model would work on next, and what to reinforce (`reinforce`: up to three names of the catalog's, the weakest first, of the skills the child got an answer wrong on and has not mastered; the first summary's email says the same of its session) |
 | `GET`, `POST /v1/children/{id}/exam` | [The diagnosis as an exam](#the-diagnosis-as-an-exam-on-the-screen). `GET` returns `{open, finished}`: the sheet the child has open and the latest one handed in, each `null` when there is none. `POST` hands them a sheet (201) or returns the open one (200); 409 when the other form is not to be taken yet |
 | `PUT /v1/exams/{id}/answers/{n}` | Keeps the answer to question `n`, from 1, in place of the one before: `{choice}`, an option from 0, `{typed}`, or `{}` for «No lo sé». One that cannot be read is 400 and is not kept. With any of them, `shown_ms` says how long the question was in front of the student since the page last said so, in whole milliseconds: the sheet [keeps their sum](#the-diagnosis-as-an-exam-on-the-screen). Anything else in its place is no time, and the answer is kept the same |
@@ -386,6 +388,41 @@ name_refused`, and one they could not read waits, `503`.
 | `GET /v1/sessions/{id}/step` | Where a session the engine runs is, for the student's screen. 409 when the engine does not run the session or it has ended |
 | `POST /v1/sessions/{id}/answers` | An answer typed on that screen: `{"answer", "explanation"?}`. Returns the new step; the tutor collects what to say about it with its next report of turns |
 | `GET /v1/skills` | The skill catalog |
+
+### Class days
+
+A guardian chooses the days and the hour a student has class
+([`class_days.rs`](src/class_days.rs)). A plan opens and closes nothing: a
+student starts a class whenever they like. `GET /v1/me` has it in each of its
+`children`, and `GET /v1/children/{id}` in its `child`, as `class_plan`: `null`,
+or
+
+```json
+{ "days": [1, 3, 5], "time": "17:00", "studied": ["2026-12-28"], "signed_on": "2026-12-27" }
+```
+
+- `days` are ISO weekdays, 1 Monday to 7 Sunday, in order and each once. `time`
+  is the family's own, from 05:00 to 22:00; `utc_offset_minutes` (-720 to 840)
+  is sent with it and says where that is.
+- `studied` are the dates of the family's current week, Monday to Sunday, on
+  which the student had a class: a session of their own in which they said,
+  wrote or tapped something, by the day it started, or an exam on the screen, by
+  the day they handed it in. The reminders go by the same definition.
+- `signed_on` is the date the student signed those days. Saving other days
+  clears it; another hour, or the same days, keeps it. Only the date is kept:
+  the drawing stays in the family's browser, and a body with any field is
+  refused.
+
+On the day of a class the worker emails each guardian who has both
+`class_reminders` (`/v1/me`, on by default) and `notices_by_email`, from half an
+hour before the class until it starts ([`notices/class_day.rs`](src/notices/class_day.rs)).
+It looks once a minute, and does not make up for a class whose time has passed.
+Students of one family with class at the same hour go in one mail. Nothing is
+sent when the student already had a class that day, when the family could not
+start one (`plans::admit`), or after three reminders in a row with no class since
+the first of them, until the student has one or the family saves the plan again.
+Each is claimed in `class_plans.reminded_on` before it is sent, once for each
+plan and date: a mail that fails is not sent again.
 
 ### Learning statistics
 
@@ -1455,6 +1492,12 @@ reaches `AULE_MAIL_PUBLIC_URL/unsubscribe` (default: the public session
 page). Deploy the playground route **before** the platform and worker start
 sending these links. A GET only shows confirmation; a POST validates a signed
 capability and turns off that guardian's existing `notices_by_email` preference.
+The reminder of a [class day](#class-days) has a button in copper and two links:
+one to change the days (`?page=days&student={id}`) and a way out of its own,
+`/unsubscribe?token=…&for=classes`, which turns off `class_reminders` alone. The
+two tokens look the same and are signed for one purpose each
+(`unsubscribe::Purpose`): neither works for the other, and `for` only tells the
+page what to say.
 Summaries and attention notices remain in the app, push preferences stay as
 configured, and sign-in/security codes keep working. Re-enabling is the existing
 authenticated `PUT /v1/me` setting, not an action available to the email token.

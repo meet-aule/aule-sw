@@ -11,6 +11,8 @@ mod authenticator;
 mod billing_cases;
 #[path = "support/card_trial.rs"]
 mod card_trial;
+#[path = "support/class_days.rs"]
+mod class_days;
 #[path = "support/exam.rs"]
 mod exam;
 #[path = "support/family_words.rs"]
@@ -58,6 +60,7 @@ use aule_platform::names::{NameCheck, Unavailable, Verdict};
 use aule_platform::oauth::CodeProvider;
 use aule_platform::push::{Delivery, Push, PushError, Pusher};
 use aule_platform::state::AppState;
+use aule_platform::unsubscribe::Purpose::EmailNotices;
 use aule_platform::{events, http, jobs};
 use authenticator::{Authenticator, BE, BS, UP, UV};
 use axum::Router;
@@ -10406,8 +10409,8 @@ async fn unsubscribing_needs_a_valid_capability_and_changes_only_its_guardian(po
     let second = app.sign_in("second@example.org", "Second").await;
     let me = app.call(Method::GET, "/v1/me", Some(&first), None).await.1;
     let id = me["guardian"]["id"].as_str().unwrap().parse().unwrap();
-    let token =
-        aule_platform::unsubscribe::token(ADMIN, id, "en", aule_platform::when::now().unix_timestamp());
+    let now = aule_platform::when::now().unix_timestamp();
+    let token = aule_platform::unsubscribe::token(ADMIN, EmailNotices, id, "en", now);
     let path = "/v1/notices/unsubscribe";
     assert_eq!(app.call(Method::GET, path, None, None).await.0, StatusCode::METHOD_NOT_ALLOWED);
     assert_eq!(

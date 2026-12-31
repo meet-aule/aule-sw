@@ -2,7 +2,8 @@
 //! session, and a short note when a safety gate saw something a guardian
 //! should know about. Notices are made from events, so they survive a crash
 //! and are never sent twice for the same session and the same thing. What an
-//! exam on the screen says is told by email alone, once for each one (`exam`).
+//! exam on the screen says is told by email alone, once for each one (`exam`),
+//! and so is a class today, half an hour before it (`class_day`).
 //!
 //! An attention note uses fixed text. It says that something came up, never
 //! what the child said. A session leaves at most one for each thing a gate
@@ -23,11 +24,15 @@ use crate::auth::Guardian;
 use crate::entity::{child, guardian, notice, session_review};
 use crate::error::{ApiError, ApiResult};
 use crate::events::{EXAM_FINISHED, SAFETY_FLAGGED, SESSION_REVIEWED, SESSION_STOPPED};
+use crate::mail::{Button, NoticeLinks};
 use crate::signin::given_name;
 use crate::state::AppState;
+use crate::unsubscribe::Purpose;
 
+mod class_day;
 mod exam;
 mod trial;
+pub use class_day::tell_class_days;
 pub use trial::tell_trials_over;
 
 /// The gates that listen to the child, and the outcomes a guardian is told about.
@@ -148,22 +153,32 @@ async fn recipients(state: &AppState, family_id: Uuid) -> Result<Vec<guardian::M
         .await
 }
 
-fn links(
+/// Where this guardian turns off, with no sign-in, the mails of `purpose`.
+fn way_out(
     state: &AppState,
+    purpose: Purpose,
     recipient: &guardian::Model,
     mail: &crate::config::Mail,
-) -> crate::mail::NoticeLinks {
+) -> String {
     let token = crate::unsubscribe::token(
         &state.config.admin_token,
+        purpose,
         recipient.id,
         &recipient.language,
         crate::when::now().unix_timestamp(),
     );
-    crate::mail::NoticeLinks {
+    purpose.page(&mail.public_url, &token)
+}
+
+fn links(state: &AppState, recipient: &guardian::Model, mail: &crate::config::Mail) -> NoticeLinks {
+    NoticeLinks {
         language: recipient.language.clone(),
         app: format!("{}/", mail.public_url),
         label: None,
-        unsubscribe: format!("{}/unsubscribe?token={token}", mail.public_url),
+        button: Button::INK,
+        also: None,
+        unsubscribe: way_out(state, Purpose::EmailNotices, recipient, mail),
+        unsubscribe_label: None,
     }
 }
 

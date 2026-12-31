@@ -1,5 +1,5 @@
 //! Render a synthetic notice without connecting to SMTP: cargo run --example mail-preview.
-use aule_platform::mail::{NoticeLinks, html};
+use aule_platform::mail::{Button, NoticeLinks, html};
 
 fn main() {
     let english = std::env::args().nth(1).as_deref() == Some("en");
@@ -7,7 +7,10 @@ fn main() {
         language: if english { "en" } else { "es" }.into(),
         app: "https://example.org/session/".into(),
         label: None,
+        button: Button::INK,
+        also: None,
         unsubscribe: "https://example.org/session/unsubscribe?token=preview".into(),
+        unsubscribe_label: None,
     };
     let (title, body) = if english {
         (

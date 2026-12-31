@@ -7,6 +7,7 @@ pub mod algebra;
 pub mod auth;
 pub mod billing;
 pub mod board;
+pub mod class_days;
 pub mod complaints;
 pub mod config;
 pub mod devices;

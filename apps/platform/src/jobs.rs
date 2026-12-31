@@ -310,11 +310,16 @@ pub async fn close_lost_agents(
 
 pub async fn run_worker(state: AppState) {
     // Slow SMTP must not delay session reviews, safety events or room checks.
-    tokio::join!(run_jobs(&state), trial_notices(&state));
+    tokio::join!(run_jobs(&state), timed_notices(&state));
 }
 
-async fn trial_notices(state: &AppState) {
+/// The mails that go at a time of their own, not when something happens.
+async fn timed_notices(state: &AppState) {
     loop {
+        // The class first: its reminder is of no use once it has started.
+        if let Err(error) = crate::notices::tell_class_days(state, crate::when::now()).await {
+            tracing::error!(%error, "class day reminders could not be processed");
+        }
         if let Err(error) = crate::notices::tell_trials_over(state).await {
             tracing::error!(%error, "trial end notices could not be processed");
         }

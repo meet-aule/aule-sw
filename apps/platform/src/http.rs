@@ -14,7 +14,9 @@ use crate::error::{ApiError, ApiResult};
 use crate::families::{self, child_for};
 use crate::learning::{self, NewAttempt, Skill, is_slug};
 use crate::state::AppState;
-use crate::{board, devices, engine, memory, notices, passkeys, practice, push, sessions, signin};
+use crate::{
+    board, class_days, devices, engine, memory, notices, passkeys, practice, push, sessions, signin,
+};
 
 pub fn router(state: AppState) -> Router {
     Router::new()
@@ -40,6 +42,11 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/v1/children/{child_id}/family_words",
             get(families::get_family_words).put(families::set_family_words),
+        )
+        .route("/v1/children/{child_id}/class_plan", put(class_days::save))
+        .route(
+            "/v1/children/{child_id}/class_plan/signature",
+            put(class_days::sign).layer(DefaultBodyLimit::max(class_days::SIGNATURE_BYTES)),
         )
         .route(
             "/v1/children/{child_id}/exam",

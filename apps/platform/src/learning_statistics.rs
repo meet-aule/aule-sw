@@ -4,17 +4,15 @@ use axum::Json;
 use axum::extract::{Path, State};
 use sea_orm::ActiveValue::Set;
 use sea_orm::sea_query::OnConflict;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, DatabaseTransaction, EntityTrait, QueryFilter, QuerySelect,
-    TransactionTrait,
-};
+use sea_orm::{ActiveModelTrait, DatabaseTransaction, EntityTrait, QuerySelect, TransactionTrait};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::auth::{Guardian, Input};
-use crate::entity::{child, child_statistics, statistics_consent};
+use crate::entity::{child_statistics, statistics_consent};
 use crate::error::{ApiError, ApiResult};
+use crate::families::own_child;
 use crate::state::AppState;
 
 const VERSION: &str = "playground-statistics-v1";
@@ -26,10 +24,6 @@ pub(crate) struct Choice {
     sex: Option<String>,
     policy_version: String,
     locale: String,
-}
-
-fn own_child(guardian: &Guardian, id: Uuid) -> sea_orm::Select<child::Entity> {
-    child::Entity::find_by_id(id).filter(child::Column::FamilyId.eq(guardian.family_id))
 }
 
 pub(crate) async fn read(
