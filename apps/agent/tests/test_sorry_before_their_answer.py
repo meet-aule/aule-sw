@@ -10,7 +10,7 @@ from test_an_answer_with_its_working import ROWS, sent_by
 from test_checks import spoken, the_tutor_said
 from test_tutor import ALLOW, ScriptedChecker, ScriptedGates, Session, tool
 
-from aule_agent import claims
+from aule_agent import answers, claims
 from aule_agent.tutor import Tutor
 
 CORRECTED = {
@@ -121,3 +121,40 @@ def test_a_sorry_changes_nothing_else_of_what_is_read():
     for words in ("mi hermano tiene 24, es 3 x 8", "24 y algo, es 3 x 8", "24 fichas. es 4 x 6"):
         assert claims.result_beside_its_working(words, "3 × 8", told, "es") is None
         assert claims.result_beside_its_working(f"perdón, {words}", "3 × 8", told, "es") is None
+
+
+# The tutor's «son 3 filas, no 4» names the 4 they had told, and asks for nothing else: with
+# it, not even «24» was read as the answer to 3 × 8.
+@pytest.mark.parametrize(
+    ("language", "line", "other"),
+    [
+        ("es", CORRECTED["es"], False),
+        ("en", CORRECTED["en"], False),
+        ("es", "Son 3 filas y no 4. ¿Cuántas fichas hay en total?", False),
+        ("es", "Son tres filas, no cuatro. ¿Cuánto da tres por ocho?", False),
+        ("en", "There are three rows, not four. What is three times eight?", False),
+        # It asks for another one, with that number or with a new one.
+        ("es", "Son 3 filas, no 4. Ahora dime, ¿cuánto es 4 por 8?", True),
+        ("es", "Tienes 3 cajas y no 5 bolsas de 7. ¿Cuánto es?", True),
+        ("es", "Con 3 no alcanza. ¿Cuánto es 5 por 8?", True),
+        ("en", "There are 3 rows, not 4. Now, what is 5 times 8?", True),
+        # Denied beside none of the exercise's own, as before.
+        ("es", "Son 5 y no 4. ¿Cuánto es?", True),
+        ("es", "No es 32. ¿Cuánto da 3 por 8?", True),
+    ],
+)
+def test_a_number_the_tutor_only_denies_asks_for_nothing_else(language, line, other):
+    said = answers.without_the_denied(line, "3 × 8", language)
+
+    assert answers.names_other_numbers(said, "3 × 8", language) is other
+
+
+async def test_what_answers_another_exercise_is_still_not_sent():
+    checker = ScriptedChecker(posed="Ask it.", judged="What the platform says.")
+    tutor = Tutor(language="es", gates=ScriptedGates(*[ALLOW] * 4), checker=checker)
+    await tool(tutor, "pose_exercise")({"expression": "3 × 8"})
+    await the_tutor_said(tutor, "Son 3 filas, no 4. Antes dime, ¿cuánto es 5 por 8?")
+
+    await spoken(tutor, Session(), "ah perdón, 40")
+
+    assert sent_by(checker) == []

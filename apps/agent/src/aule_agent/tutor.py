@@ -4098,7 +4098,11 @@ class Tutor(Agent):
             exercise.aside
             or exercise.id == self._posed_elsewhere
             or answers.names_other_numbers(
-                self._said_since_the_student(), exercise.expression, self._language
+                answers.without_the_denied(
+                    self._said_since_the_student(), exercise.expression, self._language
+                ),
+                exercise.expression,
+                self._language,
             )
         )
 

@@ -965,6 +965,24 @@ def names_other_numbers(said: str, expression: str, language: str) -> bool:
     return any(Fraction(value) not in own for value in _said_in_words(words, language))
 
 
+_DENIED = re.compile(
+    r"(?P<before>[^.;:!?¿¡\n]*)\b(?:no|not)\s+(?P<number>\d+(?![\d.,/]*\d)|[^\W\d_]+)"
+)
+
+
+def without_the_denied(said: str, expression: str, language: str) -> str:
+    """What the tutor said without a number that it only says is not so, next to one of
+    ``expression``'s own: the 4 of «son 3 filas, no 4» is what the student had told, and
+    asks for nothing else (``names_other_numbers``)."""
+    own = _own_numbers(expression)
+
+    def kept(found: re.Match[str]) -> str:
+        denies = _values(found["before"], language) & own and _values(found["number"], language)
+        return found["before"] if denies else found[0]
+
+    return _DENIED.sub(kept, _plain(said))
+
+
 def _counted(words: str, first: int, step: int = 1) -> dict[str, int]:
     return {word: first + step * index for index, word in enumerate(words.split())}
 
