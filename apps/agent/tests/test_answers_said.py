@@ -166,7 +166,8 @@ def test_a_value_that_answers_the_clue_is_no_wrong_answer(question, since, said,
     assert review.heard(question.right, since, "es").reached
 
 
-# The reason after an answer has numbers of its own, and says the answer again.
+# Regression: #966. The reason after an answer has numbers of its own, and says the
+# answer again.
 @pytest.mark.parametrize(
     ("question", "right", "other"),
     [
@@ -213,3 +214,118 @@ def test_nor_is_it_in_english():
         assert counts(said, question, "en"), said
     for said in ("7, because 5 plus 2 is 7", "-5 because x - 6x = -5x"):
         assert not counts(said, question, "en"), said
+
+
+OBTUSE = asks("Un ángulo mide 130°. ¿Cómo se llama?", "obtuso", "agudo", "recto", "obtuso")
+PENCILS = asks("Hay 4 cajas con 6 lápices. ¿Cuántos hay?", "24", "24", "10", "18")
+BELOW_ZERO = asks("Hay 2 grados y baja 6. ¿Cuánto marca?", "−4", "4", "−4", "8")
+BAG = asks("¿Qué bolsa conviene?", "B", "A", "B", "C")
+PIZZA = asks("¿Qué pizza conviene, la grande de 20 soles o la chica de 8?", "la chica",
+             "la grande", "la chica")  # fmt: skip
+
+
+# Regression: #966. An answer with another sentence after it, or chosen inside one,
+# left its question open.
+@pytest.mark.parametrize(
+    ("question", "right", "other"),
+    [
+        # Then they ask for the next one, or something else.
+        (
+            OBTUSE,
+            ["obtuso. dale la siguiente", "Obtuso, listo.", "obtuso. ¿ya puedo pasar a la otra?",
+             "¡obtuso! ¿y lo toco en la pantalla?", "obtuso?? pero ¿por qué se llama así?",
+             "obtuso, ¿qué significa eso?", "es obtuso. ¿me explicas por qué se llama así?",
+             "obtuso, pero no sé por qué"],
+            ["obtuso? no sé", "obtuso. no, agudo", "obtuso. o agudo", "obtuso. ¿cuál es?",
+             "obtuso. ¿cómo se llama?", "obtuso. ¿por qué no agudo?", "obtuso. ¿por qué está mal?",
+             "obtuso, no, espera", "¿qué es obtuso?", "no es obtuso. dale la siguiente",
+             "agudo. dale la siguiente", "obtuso o agudo. siguiente", "obtuso? ¿por qué?"],
+        ),
+        (
+            PENCILS,
+            ["24, porque sale más veces. ¿y por qué se hace así?", "24 dale la siguiente",
+             "24. ¿por qué se multiplica 4 por 6?", "24! ¿lo escribo?"],
+            ["24? no sé", "24. no, son 18", "24, ¿o era 18?", "24. ¿y si es 18?", "24 por qué?",
+             "24. ¿cuántos hay?", "24 por 2. siguiente", "24, porque 4 por 6 es... no, 18",
+             "10. dale la siguiente"],
+        ),
+        (
+            BELOW_ZERO,
+            ["-4. dale la siguiente", "menos cuatro, ¿y cómo se escribe?", "-4, no sé por qué"],
+            ["4. siguiente", "-4? no sé", "-4, no, 4"],
+        ),
+        # What they hold now is what comes after the «pero».
+        (
+            OBTUSE,
+            ["dije agudo pero es obtuso", "puse agudo, pero ahora creo que es obtuso"],
+            ["dije obtuso pero es agudo", "obtuso, pero creo que es agudo"],
+        ),
+        (
+            PENCILS,
+            ["dije 10 pero son 24"],
+            ["dije 24 pero es 18", "24? pero no sé si es 10"],
+        ),
+        # Chosen, or settled on after thinking aloud.
+        (
+            BAG,
+            ["ya cambio a la B", "así que la B conviene más", "me quedo con la B",
+             "no, me voy con la B", "cambio de la A a la B", "la A no, espera, mejor la B",
+             "la A es más cara, así que la B", "entonces la B, siguiente"],
+            ["la B no conviene", "¿y si cambio a la B?", "¿cambio a la B?", "antes dije la B",
+             "no cambio a la B", "si me voy por la B gano", "cambio la B por la A",
+             "la B conviene menos", "la B es más cara, así que la A", "entonces la B no",
+             "la A es mejor que la B", "la B no, espera, mejor la A", "mi amigo prefiere la B"],
+        ),
+        (
+            PIZZA,
+            ["la grande... ah no espera, sale a 2 cada tajada, entonces es la chica",
+             "la grande, no espera, la chica", "ya, mejor la chica", "la chica. siguiente"],
+            ["la chica... ah no espera, entonces es la grande", "antes dije la chica",
+             "la grande... entonces no es la chica", "si es así entonces la chica",
+             "dije la chica pero es la grande", "la chica. la otra"],
+        ),
+        (
+            PENCILS,
+            ["cambio a 24", "me quedo con 24", "10... ah no, espera, 24"],
+            ["cambio de 24 a 18", "no me quedo con 24", "¿cambio a 24?", "24, no espera, 18"],
+        ),
+        (
+            BELOW_ZERO,
+            ["ya cambio a -4", "4, no espera, menos 4", "dije 4 pero es -4"],
+            ["cambio a 4", "¿y si cambio a -4?", "dije -4 pero es 4"],
+        ),
+    ],
+)  # fmt: skip
+def test_an_answer_inside_a_sentence_counts_and_one_taken_back_does_not(question, right, other):
+    for said in right:
+        assert counts(said, question), said
+    for said in other:
+        assert not counts(said, question), said
+
+
+def test_one_inside_a_sentence_in_english():
+    angle = asks("An angle is 130 degrees. What is it?", "obtuse", "acute", "right", "obtuse")
+    for said in (
+        "obtuse. next one",
+        "Obtuse! How do I draw it?",
+        "I'll go with obtuse",
+        "acute, no wait, obtuse",
+        "I said acute but it's obtuse",
+    ):
+        assert counts(said, angle, "en"), said
+    for said in (
+        "obtuse? I don't know",
+        "obtuse. or acute?",
+        "what if I change to obtuse?",
+        "I won't go with obtuse",
+        "obtuse, no wait",
+        "I said obtuse but it's acute",
+        "what is obtuse?",
+    ):
+        assert not counts(said, angle, "en"), said
+
+
+def test_a_wrong_option_chosen_in_a_sentence_is_read_as_wrong():
+    review = Review((BAG,))
+    for said in ("ya cambio a la A", "la A. ¿y por qué conviene?", "la B no, espera, mejor la A"):
+        assert review.heard(said, "¿Cómo la pensaste?", "es").option == "A", said
