@@ -281,6 +281,9 @@ class Review:
     noticed: bool = False
     # What is right, for the tutor to say before anything else.
     owed: str = ""
+    # The tutor asked something of its own since the question was answered, and has
+    # not told them that they have it right: what is written waits.
+    own: bool = False
     # The questions of the sheet that are not here.
     rest: Rest = Rest()
     # The tutor's last words were code's, and how the session was before them.
@@ -379,10 +382,17 @@ class Review:
         drawn: Mapping[str, object] | None = None,
         to_a_line: bool = False,
         problem: str = "",
+        posed: bool = False,
     ) -> "Review":
         """After a turn of the student (``_heard``), with what it asks of the
-        questions that the session has not got."""
-        now = self._heard(words, since, language, drawn=drawn, to_a_line=to_a_line, problem=problem)
+        questions that the session has not got. ``posed``: the tutor registered
+        an exercise since their turn before."""
+        now = replace(self, own=self._asks_its_own(since, language, posed=posed))._heard(
+            words, since, language, drawn=drawn, to_a_line=to_a_line, problem=problem
+        )
+        if now.own and (not now.reached or now.news == "reached"):
+            # A step of the question, still open until this turn.
+            now = replace(now, own=False)
         if number := now._names_another(words, language):
             return replace(now, elsewhere=number)
         # Not over the last one, while it is not answered: that one is left.
@@ -390,6 +400,29 @@ class Review:
         if seen and now._no_other and asks_for_missed(words):
             return replace(now, none_left=now._all_seen(language))
         return now
+
+    def _asks_its_own(self, since: str, language: str, *, posed: bool) -> bool:
+        """Whether an exercise of the tutor's own still waits for its answer:
+        code went on to what is written over a wrong one, and even told it right.
+        It does until the tutor says that they have it, or offers to go on."""
+        if self.coded or self.step == "teach":
+            return False
+        asked = [sentence for sentence in SENTENCE.findall(since) if asks(sentence)]
+        after = self.questions[self.at + 1 :]
+        if asked and after:
+            if _names(_tokens(asked[-1], language), after[0].number, next_one=True):
+                return False
+        offers = [_OFFERS_TO_GO_ON.search(plain(sentence)) is not None for sentence in asked]
+        if posed or any(
+            _ASKS_ABOUT.search(plain(sentence)) and not _ASKS_WHY.search(_bare(sentence))
+            for sentence, offer in zip(asked, offers, strict=True)
+            if not offer
+        ):
+            return True
+        # «Vas bien, pero cuenta otra vez.»
+        but = claims.refuses(since) or not {"pero", "but"}.isdisjoint(_bare(since).split())
+        told = claims.takes(since, "", language) and not but
+        return self.own and not told and not any(offers[-1:])
 
     @property
     def _no_other(self) -> bool:
@@ -543,7 +576,7 @@ class Review:
             return replace(after, owed=teach.truth if self.step == "teach" else "")
         if self.step == "truth":
             # Whatever they say to «¿vamos con la pregunta 5?», but a no or a doubt.
-            goes = agreed and not now.wonders
+            goes = agreed and not now.wonders and (after.done or not self.own)
             goes = goes or (not after.done and _asks_which(words, after.asked.number, language))
             goes = goes and (after.done or not self._names_another(words, language))
             return after if goes and not to_a_line else now
@@ -602,7 +635,7 @@ class Review:
         if self.step == "teach":
             return self._corrected(teach) if teach is not None else (self, "")
         if self.reached:
-            if alike is None or self.doubts or self.news == "greeting":
+            if alike is None or self.doubts or self.own or self.news == "greeting":
                 return self, ""
             # Told once: a reply to a doubt, or a line of before, may have said it.
             right = () if self.praised else (self._varied(texts.RIGHT),)
@@ -2511,6 +2544,13 @@ _FOLLOWING = frozenset(("siguiente", "proxima", "next"))
 _ASKS_ABOUT = re.compile(
     r"¿ ?(?:y )?(?:por )?que\b"
     r"|\b(?:cuant[oa]s?|cual(?:es)?|como|donde|what|how|why|which|where)\b"
+)
+# Whether to go on, whatever comes next. Not «¿cuántos son si seguimos sumando 3?».
+_OFFERS_TO_GO_ON = re.compile(
+    r"^(?!.*\b(?:cuant[oa]s?|how (?:many|much))\b).*"
+    r"\b(?:segui(?:mos|r)|sigamos|continu(?:amos|ar|emos)|pas(?:amos|ar|emos)|list[oa]"
+    r"|lo (?:que (?:sigue|viene)|siguiente)|go on|move on|keep going|continue|ready)\b",
+    re.DOTALL,
 )
 # «una más antes de pasar a la pregunta cinco»
 _COMES_LATER = re.compile(r"\b(?:antes de|before)(?: \w+){0,5} (?:pregunta|question)\b")

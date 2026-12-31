@@ -2272,6 +2272,7 @@ class Tutor(Agent):
                 to_a_line=turn.after_a_stop
                 or (self._after_a_fixed_line() and not (turn.to_the_work or a_clue)),
                 problem=told.problem if told is not None else "",
+                posed=self._posed_since_the_student(),
             )
         except Exception as error:
             logger.warning("turn of a review not read", extra={"error": type(error).__name__})
@@ -4162,12 +4163,23 @@ class Tutor(Agent):
         and its question is still the one it was first posed with."""
         if exercise is None or (self._posed_after and self._posed_after[0] == exercise.id):
             return
+        self._posed_after = exercise.id, self._their_last_message()
+
+    def _their_last_message(self) -> str | None:
         theirs = (
             item.id
             for item in reversed(self.chat_ctx.items)
             if item.type == "message" and item.role == "user"
         )
-        self._posed_after = exercise.id, next(theirs, None)
+        return next(theirs, None)
+
+    def _posed_since_the_student(self) -> bool:
+        """Whether the exercise open was posed in reply to their last message."""
+        exercise = self._checker.exercise if self._checker is not None else None
+        return exercise is not None and self._posed_after == (
+            exercise.id,
+            self._their_last_message(),
+        )
 
     def _said_of_the_exercise(self, exercise: OpenExercise) -> str | None:
         """What the tutor said and showed of ``exercise`` since it was posed,
