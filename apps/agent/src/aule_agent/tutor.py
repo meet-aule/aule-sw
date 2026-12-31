@@ -66,6 +66,7 @@ from . import (
     comparison,
     depiction,
     drill,
+    equal_groups,
     farewell,
     granted,
     groups,
@@ -3470,7 +3471,7 @@ class Tutor(Agent):
                         # may be a wrong answer to it.
                         verified = replace(verified, direct=False, awaited=())
                     else:
-                        verified = self._held_to_the_question(turn, verified)
+                        verified = self._held_to_the_question(turn, verified, words)
                     turn.verified = verified
                     if not verified.facts:
                         return []
@@ -3510,19 +3511,35 @@ class Tutor(Agent):
             )
             return []
 
-    def _held_to_the_question(self, turn: _Turn, verified: claims.Checked) -> claims.Checked:
-        """``verified`` against what the tutor asked last (``claims.held``): by
-        the bars its question names in the chart up, and by the numbers it told
-        before it. "10 más 6 son 16" is right and answers nothing when the
-        question is about 8 and 6. As it was with an operation asked, which
-        already says what answers it, and in the exam, which reads its own."""
-        if not verified.facts or verified.direct or turn.review is not None:
+    def _held_to_the_question(
+        self, turn: _Turn, verified: claims.Checked, words: str
+    ) -> claims.Checked:
+        """``verified``, what ``words`` state, against what the tutor asked
+        last. Of a product, the last of their right sums may not be the result
+        (``claims.of_a_product``): 72, for 5 rows of 12. Of anything else, by
+        the bars its question names in the chart up and by the numbers it told
+        before it (``claims.held``). "10 más 6 son 16" is right and answers
+        nothing when the question is about 8 and 6. As it was with an operation
+        asked, which already says what answers it, and in the exam, which reads
+        its own."""
+        if not verified.facts:
             return verified
         said = [
             (item.role == "user", item.text_content or "")
             for item in self.chat_ctx.items
             if item.type == "message" and item.role in ("user", "assistant")
         ]
+        recent = said[-WORK_AT_HAND_MESSAGES:]
+        while recent and recent[-1][0]:
+            recent.pop()
+        told, product = equal_groups.last_asked(recent, self._language)
+        answer = claims.of_a_product(verified, words, told, product, self._language)
+        if answer.aside:
+            return answer
+        if verified.direct or turn.review is not None:
+            return verified
+        if answer.direct:
+            return answer
         over = self._said_over_it(self.chat_ctx)
         for lines in (said, over):
             # The student's turn may be in the conversation already.
@@ -4177,7 +4194,7 @@ class Tutor(Agent):
                 with contextlib.suppress(Exception):
                     verified = claims.check(said, *self._work_at_hand(), self._language)
                     if verified.facts:
-                        turn.verified = self._held_to_the_question(turn, verified)
+                        turn.verified = self._held_to_the_question(turn, verified, said)
                         await self._verified_in_the_exam(turn)
                         told = self._facts_told(turn)
             kind = done.kind if done is not None else None

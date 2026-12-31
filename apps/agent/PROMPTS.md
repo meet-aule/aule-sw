@@ -204,6 +204,11 @@ or that nothing could check it. Nor is the right result of a step it had just as
 an answer to the whole. A check that could not be made says so, and
 that it is no verdict. No sentence of the policy was added for either.
 
+Right sums can still end in a wrong answer: 12 added six times, for 5 rows of 12. When the
+tutor asked a plain product or equal groups that code can read
+([equal_groups.py](src/aule_agent/equal_groups.py)), the same pair says that the last result
+is not what that comes to, without the right one, and no reply may approve it.
+
 A number the student reads off a chart of bars on the board
 ([bars.py](src/aule_agent/bars.py)), for a bar they name or the one the tutor
 just asked about, joins the conversation as the same `check_answer` pair:
