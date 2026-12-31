@@ -2733,26 +2733,38 @@ class Tutor(Agent):
         board, and says so (``empty``): the last drawing goes up again as soon as
         the page can take it. After a cut in the connection it still has its own.
         In a session the engine runs, the page puts up the platform's step by
-        itself. No turn of the student's. Never raises."""
+        itself. No turn of the student's, and nothing is said. Never raises."""
         self._returns += 1
         this = self._returns
         try:
             for _ in range(BOARD_OWED_TRIES):
-                last, owed = self._sent, self._owed
-                if self._board is None or self._engine is not None or last is None:
-                    return
-                if owed is not None and owed.drawn is None:
+                # A reply being made may draw, on the board as it read it: that goes first.
+                # The page may have gone with the talk button held, which cut any reply and
+                # is never let go: it takes no drawing while the student does speak.
+                settled = await self._words_are_in() or self._floor_taken
+                last, owed, review, turn = self._sent, self._owed, self._review, self._turn
+                if (
+                    this != self._returns
+                    or self._board is None
+                    or self._engine is not None
+                    or last is None
                     # It was to be taken off the board, and it is.
+                    or (owed is not None and owed.drawn is None)
+                    # The exam's next card goes up with the next turn (``_puts_up_the_next``).
+                    or (review is not None and not review.done and review.at != self._board_at)
+                ):
                     return
-                result = await board.exchange(self._board, {"read": True})
-                if this != self._returns or result.get("unsupported") is True:
-                    return
-                if board.View.acknowledged(result, labels=self._diagram_labels) is not None:
-                    if result.get("empty") is not True:
+                # With the board taken in this turn, one newer than the last is on its way.
+                if settled and (last.turn is turn or not turn.board_used):
+                    result = await board.exchange(self._board, {"read": True})
+                    if this != self._returns or result.get("unsupported") is True:
                         return
-                    if self._sent is last and await self._sends_again(last):
-                        logger.info("board put back on a page loaded again")
-                        return
+                    if board.View.acknowledged(result, labels=self._diagram_labels) is not None:
+                        if result.get("empty") is not True:
+                            return
+                        if self._sent is last and await self._sends_again(last):
+                            logger.info("board put back on a page loaded again")
+                            return
                 await asyncio.sleep(BOARD_OWED_SECONDS)
         except Exception as error:
             logger.warning("board not put back", extra={"error": type(error).__name__})
