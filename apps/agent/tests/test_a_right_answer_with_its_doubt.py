@@ -105,6 +105,36 @@ def test_a_doubt_of_the_answer_does_not(said):
     assert not now.reached and now.named
 
 
+SHARE = Question(4, "Me tocan 3/8 de una torta. ¿Qué parte es?", "3/8", ("3/8", "3/16", "6/8"))
+ANGLE = Question(4, "¿Qué ángulo es el de 120 grados?", "obtuso", ("agudo", "recto", "obtuso"))
+
+
+# Regression: #992. What came after the «porque» was not read at all.
+@pytest.mark.parametrize(
+    ("question", "said", "right"),
+    [
+        (SHARE, "3/8, porque el 8 no cambia, digo 3/16", False),
+        (SHARE, "3/8 porque el 8 no cambia, no, es 3/16", False),
+        (SHARE, "3/8 porque el 8 no cambia. mejor 6/8", False),
+        (SHARE, "3/16 porque el 8 cambia, digo 3/8", True),
+        (ANGLE, "obtuso porque pasa de 90, digo recto", False),
+        (BOXES, "24, porque es 4 por 5, digo 6", True),
+        (SHARE, "3/8 porque el 8 no cambia y no es 3/16", True),
+        (SHARE, "3/8 porque el 8 no cambia, digo yo", True),
+        (ANGLE, "obtuso porque pasa de 90, no es recto", True),
+        (MODE, "14 porque sale 2 veces, digo 3 veces", True),
+    ],
+)
+def test_what_corrects_it_after_the_reason_is_what_they_say(question, said, right):
+    assert heard(said, question).reached is right
+
+
+def test_so_it_is_after_a_because():
+    share = Question(4, "I get 3/8 of a pie. How much is it?", "3/8")
+    assert heard("3/8 because the 8 stays the same", share, "en").reached
+    assert not heard("3/8 because the 8 stays, I mean 3/16", share, "en").reached
+
+
 def test_the_mean_is_their_total_shared_out():
     said, asked = "son 4 páginas?? entonces 36 entre 4... es 9??", "¿Qué haces con los 36?"
     now = heard(said, MEAN, since=asked)

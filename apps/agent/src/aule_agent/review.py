@@ -1871,9 +1871,33 @@ def _known(words: set[str], may_say: Set[str], asked: Set[str]) -> bool:
 def says(words: str, question: Question, language: str) -> bool:
     """Whether the student's words give the question's right answer, in any of
     the ways it may be said, and nothing else."""
+    words = _corrected(words, question, language)
     return not _with_another(words, question, language) and any(
         _says(words, key, question, language) for key in question.keys
     )
+
+
+# «3/8, porque el 8 no cambia, digo 3/16»: said over again after the reason.
+_CORRECTS = re.compile(
+    r"\b(?:porque|because)\b.*(?:\b(?:digo|quise decir|mejor|i mean|i meant)\b"
+    r"|[.,;:!…]\s*(?:(?:ah|uy|oh|ay),? )?no(?:,|,? (?:espera|perd[oó]n|wait|sorry)\b))"
+    r"[\s,:.…]*(?P<now>\w.*)",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _corrected(words: str, question: Question, language: str) -> str:
+    """A turn, or only what corrects it when that is no more than an answer: a
+    number, or one of the options."""
+    if (found := _CORRECTS.search(_typed(words))) is None:
+        return words
+    said = _tokens(_lettered(found["now"], question.names, language), language)
+    left = [token for token in _named(said) if token not in _WITH_AN_ANSWER]
+    # «24, porque 4 por 5, digo 6» corrects the reason.
+    options = [_tokens(option, language) for option in (*question.keys, *question.options)]
+    options += [_name_of(name, question.names, language) for name in question.names]
+    known = left in options or (left == _numbers(left)[:1] and not question.options)
+    return found["now"] if left and known else words
 
 
 def _gives_it(words: str, question: Question, language: str) -> bool:
