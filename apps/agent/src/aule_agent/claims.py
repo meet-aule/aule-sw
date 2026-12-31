@@ -945,6 +945,14 @@ def check(
     return Checked(tuple(facts[-MAX_FACTS:]), whole, direct, tuple(awaited), offered)
 
 
+def gives_its_numbers(said: str, language: str) -> bool:
+    """Whether what the tutor ``said`` last asks something with numbers of its
+    own: in its last question, or an operation it left open. Not those of a
+    result it only says back: "¡Muy bien, son 16! ¿Y entre lunes y martes?"."""
+    asks = _last_question(said)
+    return bool(_read(said, language).asked) or answers.mentions_quantity(asks, language)
+
+
 def told(facts: Sequence[Fact]) -> str:
     """What the model reads about the turn: which of the learner's results
     are right and which are wrong, said plainly, and what to do with that."""

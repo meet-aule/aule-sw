@@ -2,11 +2,13 @@
 ``claims.takes``), and the sum a question asks from a bar of the chart up is
 worked out in code (``Tutor._asked_of_a_bar``). Every case here is invented."""
 
+from unittest.mock import AsyncMock
+
 import pytest
 from test_backing import Model, words
 from test_bars_after_a_story import after
 from test_checks import asked, calls_in, over_the_chart, the_tutor_said
-from test_tutor import ALLOW, ScriptedChecker, ScriptedGates, Session
+from test_tutor import ALLOW, ScriptedChecker, ScriptedGates, Session, tool
 
 from aule_agent import claims
 from aule_agent.review import SETTLED, SOLVED
@@ -226,3 +228,112 @@ async def test_a_sum_asked_after_a_story_does_not_start_from_the_bar():
     await heard(tutor, Model(TO_A_BOOK), "Cinco")
 
     assert calls_in(tutor.chat_ctx)[before:] == []
+
+
+# --- a right sum over other bars -------------------------------------------------
+
+# Regression: with a chart up, the question named the bars and no number, so any
+# right sum was taken for its answer. The student added two other bars: the
+# screen marked it, a "Todavía no" gave way to "Sí, está bien", and the reply had
+# to say that it was right.
+DAYS = {
+    "kind": "bar_chart",
+    "title": "Jugos vendidos",
+    "bars": [
+        {"label": day, "value": value}
+        for day, value in (("Lunes", 7), ("Martes", 5), ("Miércoles", 9), ("Jueves", 4))
+    ],
+}
+TWO_DAYS = "¿Cuántos jugos se vendieron entre el miércoles y el jueves?"
+OTHER_BARS = "Siete más cinco son doce"
+ITS_NUMBERS = "¿Cuánto es 8 más 6?"
+NOT_YET = "Todavía no. Piénsalo otra vez."
+
+
+async def over_the_days(*lines, up=True):
+    """A tutor that then said ``lines``, with the chart of the days ``up`` or
+    with no drawing, and what the screen was told that is right."""
+    marks = AsyncMock()
+    tutor = Tutor(
+        language="es",
+        gates=ScriptedGates(*[ALLOW] * 6),
+        checker=ScriptedChecker(judged="Correct."),
+        show=AsyncMock(return_value=None),
+        right=marks,
+    )
+    if up:
+        await tool(tutor, "show")(DAYS)
+        assert tutor._drawn is not None
+    await the_tutor_said(tutor, *lines)
+    return tutor, marks
+
+
+@pytest.mark.parametrize(
+    ("lines", "turn"),
+    [
+        ([TWO_DAYS], OTHER_BARS),
+        ([TWO_DAYS], "Doce, porque siete más cinco son doce"),
+        # That sum was asked before, and its result is only said back.
+        (["¿Cuánto es 7 más 5?", ">Doce", f"¡Muy bien, son 12! Ahora, {TWO_DAYS}"], OTHER_BARS),
+        # The answer, and code cannot tell that either.
+        ([TWO_DAYS], "Nueve más cuatro son trece"),
+    ],
+)
+@pytest.mark.parametrize("reply", [NOT_YET, TO_A_BOOK])
+async def test_a_right_sum_over_a_chart_is_left_to_the_model(lines, turn, reply):
+    tutor, marks = await over_the_days()
+    await after(tutor, *lines)
+    model = Model(reply)
+
+    assert await heard(tutor, model, turn) == reply
+    assert notes_of(model) == [False]
+    marks.assert_not_awaited()
+    # The model still reads that the sum is right. Nor does it answer a reply that
+    # asks for another one with the same result: "Todavía no. ¿Cuánto es 9 más 3?".
+    assert "Right: " in calls_in(tutor.chat_ctx)[-1].output
+    assert (tutor._turn.verified.right, tutor._turn.verified.awaited) == (True, ())
+
+
+async def test_the_model_may_say_that_a_sum_over_a_chart_is_the_answer():
+    tutor, marks = await over_the_days(TWO_DAYS)
+
+    assert await heard(tutor, Model(AND_SAYS_IT), "Nueve más cuatro son trece") == AND_SAYS_IT
+    marks.assert_not_awaited()
+
+
+@pytest.mark.parametrize("up", [True, False])
+@pytest.mark.parametrize("turn", ["8 más 6 son 14", "Catorce"])
+async def test_a_question_with_its_own_numbers_is_answered_as_before(up, turn):
+    tutor, marks = await over_the_days(ITS_NUMBERS, up=up)
+    model = Model(TO_A_BOOK, AND_SAYS_IT)
+
+    assert await heard(tutor, model, turn) == AND_SAYS_IT
+    marks.assert_awaited_once()
+
+    tutor, marks = await over_the_days(ITS_NUMBERS, up=up)
+    assert await heard(tutor, Model(NOT_YET), turn) == "Sí, está bien: 8 más 6 es 14."
+
+
+async def test_with_no_chart_up_a_right_sum_is_all_there_is_to_answer():
+    tutor, marks = await over_the_days(TWO_DAYS, up=False)
+
+    assert await heard(tutor, Model(TO_A_BOOK, AND_SAYS_IT), OTHER_BARS) == AND_SAYS_IT
+    marks.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ("said", "language", "gives"),
+    [
+        (ITS_NUMBERS, "es", True),
+        ("¿Cuánto es ocho más seis? Piénsalo con calma, ¿sí?", "es", True),
+        ("Una mide 9 y la otra 11. ¿Cuánto suman?", "es", True),
+        ("What is 8 plus 6?", "en", True),
+        (TWO_DAYS, "es", False),
+        (f"¡Muy bien, 10 más 6 son 16! Ahora, {TWO_DAYS}", "es", False),
+        ("Mira las barras y suma esos días.", "es", False),
+        ("How many were sold from Wednesday to Thursday?", "en", False),
+        ("", "es", False),
+    ],
+)
+def test_whether_a_question_gives_its_own_numbers(said, language, gives):
+    assert claims.gives_its_numbers(said, language) is gives

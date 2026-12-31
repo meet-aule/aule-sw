@@ -3007,15 +3007,18 @@ class Tutor(Agent):
                     if exercise is None or (off_it and not brought):
                         verified = self._asked_of_a_bar(turn, words)
                     if not verified.facts:
+                        last = "" if answers_a_line else self._said_since_the_student("\n")
                         verified = claims.check(
                             words,
                             theirs,
                             tutors,
                             self._language,
                             leave=posed,
-                            last="" if answers_a_line else self._said_since_the_student("\n"),
+                            last=last,
                             asked=self._said_since_the_student(shown=False) if alone else None,
                         )
+                        if self._may_be_of_other_bars(turn, last):
+                            verified = replace(verified, direct=False, awaited=())
                     if answers_a_line:
                         # What was asked is not at hand either: a right sum
                         # may be a wrong answer to it.
@@ -3127,6 +3130,17 @@ class Tutor(Agent):
         if any(answers.value(fact.said) in sought.alike for fact in found.facts):
             return claims.Checked()
         return found
+
+    def _may_be_of_other_bars(self, turn: _Turn, last: str) -> bool:
+        """Whether a right sum may be no answer to what the tutor asked
+        ``last``: a chart of bars is up, or on its way to the screen, and the
+        question names no numbers. They are the chart's, which no line at hand
+        says, so code cannot tell which bars the student added: the model has
+        the sum, and judges."""
+        owed = self._owed.drawn if self._owed is not None else None
+        if not (bars.of(self._up(turn)[1]) or bars.of(owed)):
+            return False
+        return not claims.gives_its_numbers(last, self._language)
 
     async def _reads_the_bars(self, turn: _Turn, words: str) -> list[llm.ChatItem]:
         """The check of a number the student read off the chart up, as the model
