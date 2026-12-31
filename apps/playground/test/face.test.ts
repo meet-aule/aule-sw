@@ -16,7 +16,7 @@ import { aule, customCharacters } from "../web/src/characters/index.ts";
 import { cuy } from "../web/src/cuy.ts";
 import { DEFAULT_MASCOT, MASCOTS } from "../web/src/mascots.ts";
 import { levelOf } from "../web/src/first-steps.ts";
-import { SPRITE, canDrawFaces, drawWhole, leaveOut, pixelsFor } from "../web/src/pixels.ts";
+import { RESTORE_WAIT_MS, SPRITE, canDrawFaces, drawWhole, leaveOut, pixelsFor } from "../web/src/pixels.ts";
 import { functionSource, pageScript, statementSource } from "./support/page-code.ts";
 
 const html = await pageScript("index.html");
@@ -175,6 +175,55 @@ test("in pixels a face is drawn whole, however slowly the frames come", () => {
     ["cuy", 1 / 30, 3, 0.55],
   ]);
   // The page gives a face its character before its pixels, so the mascot that is kept whole is the cuy's: below.
+});
+
+test("a face is not drawn while the browser has taken its drawing away, and after a while the engine gets another", () => {
+  // The part of the engine that pixels.ts reads: the one context every face is drawn with.
+  const context = (lost: boolean) => ({ lost, isContextLost() { return this.lost; }, enable() {}, clearColor() {}, getExtension: () => null });
+  const given: ReturnType<typeof context>[] = [];
+  let gives = true;
+  const canvas = (): object => ({ ownerDocument: { createElement: canvas }, getContext: () => {
+    if (!gives) return null;
+    given.push(context(false));
+    return given.at(-1);
+  } });
+  const first = context(false);
+  const engine = { canvas: canvas(), gl: first, parallel: null, programs: new Map([["cuy", "ready"]]) };
+  let drawn = 0;
+  let now = 0;
+  const mascot = { renderer: { gpu: engine }, tick() { drawn += 1; } };
+  drawWhole(mascot, () => true, () => now);
+  const tick = (at: number) => {
+    now = at;
+    const before = drawn;
+    mascot.tick();
+    return drawn > before;
+  };
+  assert.ok(tick(0));
+  // Drawn now, the engine would copy an empty canvas over the face: it keeps its last picture instead.
+  first.lost = true;
+  assert.ok(!tick(100));
+  // Given back by the browser, it goes on with the same one.
+  first.lost = false;
+  assert.ok(tick(200));
+  assert.equal(engine.gl, first);
+  // Not given back: another, once the browser has had its time, with every shader still to make.
+  first.lost = true;
+  assert.ok(!tick(1000));
+  assert.ok(!tick(1000 + RESTORE_WAIT_MS - 1));
+  assert.ok(tick(1000 + RESTORE_WAIT_MS));
+  assert.equal(engine.gl, given[0]);
+  assert.equal(engine.programs.size, 0);
+  // The next time it waits twice as long, and a browser with none to give is asked again later.
+  given[0].lost = true;
+  gives = false;
+  assert.ok(!tick(10_000));
+  assert.ok(!tick(10_000 + RESTORE_WAIT_MS));
+  assert.ok(!tick(10_000 + 2 * RESTORE_WAIT_MS));
+  gives = true;
+  assert.ok(!tick(10_000 + 5 * RESTORE_WAIT_MS));
+  assert.ok(tick(10_000 + 6 * RESTORE_WAIT_MS));
+  assert.equal(engine.gl, given[1]);
 });
 
 /** app.ts's start for the faces, run once as the page loads, with WebGL2 or without it. */

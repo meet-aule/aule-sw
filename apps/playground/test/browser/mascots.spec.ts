@@ -213,6 +213,50 @@ test("on A05 only the chosen mascot's tile moves, the others are stills, and no 
   expect(seen.errors).toEqual([]);
 });
 
+// A phone short of memory takes a page's WebGL context away. The engine then drew nothing over the
+// face: in the middle of a session Aule was gone, with only its shadow left.
+test("a face keeps its picture when the browser takes its drawing away, moves again, and can be changed meanwhile", async ({ page }) => {
+  // Every shader is made twice, which takes a browser without a graphics chip most of this.
+  test.setTimeout(90_000);
+  await page.addInitScript(() => {
+    const contexts: WebGL2RenderingContext[] = [];
+    const getContext = HTMLCanvasElement.prototype.getContext as (...args: unknown[]) => unknown;
+    Object.defineProperty(HTMLCanvasElement.prototype, "getContext", { value(this: HTMLCanvasElement, kind: string, ...rest: unknown[]) {
+      const context = getContext.call(this, kind, ...rest);
+      if (kind === "webgl2" && context) contexts.push(context as WebGL2RenderingContext);
+      return context;
+    } });
+    Object.assign(window, { takeAway: () => {
+      for (const context of contexts.splice(0)) if (!context.isContextLost()) context.getExtension("WEBGL_lose_context")?.loseContext();
+    } });
+  });
+  const seen = await openLobby(page, "es", "velociraptor");
+  test.skip(!(await drawsFaces(page)), "no WebGL2 here: no face is drawn");
+  const takeAway = () => page.evaluate(() => (window as unknown as { takeAway: () => void }).takeAway());
+  const picture = (id: string) => page.evaluate((face) => {
+    const canvas = document.getElementById(face)!.shadowRoot!.querySelector("canvas")!;
+    const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+    return { painted: data.some((value, at) => at % 4 === 3 && value > 128), pixels: data.join() };
+  }, id);
+  // Every tile is drawn before, so that none is waiting for the engine.
+  await expect.poll(() => tiles(page), { timeout: ALL_DRAWN_MS }).toEqual(MASCOTS.map(id => id === "velociraptor" ? "moves" : "still"));
+  await takeAway();
+  await page.waitForTimeout(500);
+  const still = await picture("pet-velociraptor");
+  expect(still.painted).toBe(true);
+  // The browser does not give it back here: the page gets another, and the face moves again.
+  await expect.poll(async () => (await picture("pet-velociraptor")).pixels !== still.pixels, { timeout: ALL_DRAWN_MS }).toBe(true);
+  expect((await picture("pet-velociraptor")).painted).toBe(true);
+  // Another mascot, chosen with the drawing taken away again: it is built, and drawn.
+  await takeAway();
+  await page.locator("#pet-rex").click();
+  await expect(page.locator("#lobby-check")).toBeVisible();
+  expect(await sessionFace(page)).toBe("rex");
+  await page.locator("#check-face").scrollIntoViewIfNeeded();
+  await expect.poll(async () => (await picture("check-face")).painted, { timeout: ALL_DRAWN_MS }).toBe(true);
+  expect(seen.errors).toEqual([]);
+});
+
 test("with less motion asked for, A05's tiles are drawn and none goes on moving; a tap still chooses and hops", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const seen = await openLobby(page, "es", "cuy");
