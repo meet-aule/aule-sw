@@ -330,7 +330,7 @@ class Review:
         """With the wrong answer the turn plainly gives, or that it says they
         do not know. A number that answers a step the tutor asked is neither."""
         question = self.asked
-        lost = not re.search(r"\d", words) and answers.asks_for_help(words)
+        lost = answers.to_check(words, "", language).kind == "help"
         if lost or _AT_A_LOSS.fullmatch(_bare(words)):
             return replace(self, read="unknown")
         step = _asks_a_step(since, question, language)
@@ -360,11 +360,12 @@ class Review:
             return now if to_a_line or now.wonders or not agreed else now._next()
         if to_a_line:
             return now
-        mistake, right = (
-            frozenset(_tokens(text, language)) - _ARTICLES - _MARKS
-            for text in (teach.says, teach.right)
+        mistake = texts.Mistake.of(
+            _tokens(teach.says, language),
+            _tokens(teach.truth, language),
+            [_tokens(right, language) for right in (teach.right, *teach.accepts)],
         )
-        read = texts.answer_to(said, _tokens(words, language), mistake, right)
+        read = texts.answer_to(said, _tokens(words, language), mistake)
         return replace(now, tries=self.tries + 1, read=read)
 
     def follows(self, *, hurry: bool, stepping: bool = False) -> tuple["Review", str]:
@@ -1007,14 +1008,27 @@ def _ends_on(said: list[str], numbers: list[str]) -> list[str]:
     return [t for at, t in enumerate(tail) if t not in numbers or t not in tail[:at]]
 
 
-def _known(words: set[str], may_say: Set[str]) -> bool:
+_MEASURES = {
+    "centimetr": "cm",
+    "metr": "m",
+    "kilometr": "km",
+    "kil": "kg",
+    "kilogram": "kg",
+    "gram": "g",
+    "litr": "l",
+}
+
+
+def _known(words: set[str], may_say: Set[str], asked: Set[str]) -> bool:
     """Whether they are only words that go with the answer, whatever way they
-    write its unit: «canica» for "canicas", "cm" for «centímetros»."""
-    others = words - may_say
-    if not others:
-        return True
-    units = {answers.unit_of(word) for word in may_say}
-    return all(answers.unit_of(word) in units for word in others)
+    write a unit the question names: «lata» for "latas", "cm" for
+    «centímetros»."""
+
+    def unit(word: str) -> str:
+        return _MEASURES.get(answers.stem(word), answers.stem(word))
+
+    named = {unit(word) for word in asked if len(word) > 3 or word in _MEASURES.values()}
+    return all(unit(word) in named for word in words - may_say)
 
 
 def says(words: str, question: Question, language: str) -> bool:
@@ -1049,10 +1063,11 @@ def _says(words: str, right: str, question: Question, language: str) -> bool:
         if not set(numbers) & set(_numbers(asked)):
             # Not of a number the question gives, nor of one they ask about.
             spans += [_given(said)] if "?" not in said else []
-            aloud = _ends_on(said, numbers)
-            if _numbers(aloud) == numbers and _known(_words(aloud), may_say):
-                return True
-        return any(_numbers(span) == numbers and _words(span) <= may_say for span in spans)
+            spans.append(_ends_on(said, numbers))
+        return any(
+            _numbers(span) == numbers and _known(_words(span), may_say, _words(asked))
+            for span in spans
+        )
 
     name, told = _named(key), _named(said)
     if asks_first or not name or set(name) <= _YES_OR_NO or not _within(name, told):
@@ -1359,7 +1374,7 @@ def asks_to_go_on(said: str) -> bool:
 
 
 # Said alone, or with the few words that go with it, besides what an exercise
-# takes as a call for help (``answers.asks_for_help``). In Spanish, as the hints.
+# takes as a call for help (``answers.to_check``). In Spanish, as the hints.
 _AT_A_LOSS = re.compile(
     r"(?:(?:mm+|eh|ah|ay|uy|pues|aule|profe) )*"
     r"(?:no (?:(?:lo|la|me) )?(?:se|acuerdo|entiendo|sale)|no se me ocurre|no puedo|ayudame"

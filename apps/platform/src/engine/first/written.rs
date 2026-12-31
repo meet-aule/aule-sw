@@ -6,12 +6,15 @@
 use std::collections::BTreeSet;
 
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 use serde_json::{Value, json};
 
 use super::super::visuals;
 
-/// The most words of a hint, of the mistake and of the question that shows it.
+/// The most words of a hint and of the question that shows the mistake.
 const MAX_WORDS: usize = 25;
+/// The most words of the mistake, with what it says before it.
+const MAX_TRY_WORDS: usize = 32;
 /// The most words of the question like it, which is also read on the board.
 const MAX_ALIKE_WORDS: usize = 35;
 /// The most words of what is right, which closes the question.
@@ -33,7 +36,12 @@ pub(super) struct Alike {
     #[serde(default)]
     acepta: Vec<String>,
     figura: Option<Value>,
+    /// Its short writing for the board, where the spoken one reads badly.
+    en_pantalla: Option<String>,
     pista: String,
+    /// For the content's own checks.
+    #[serde(rename = "verificar")]
+    _verificar: Option<IgnoredAny>,
 }
 
 /// A mistake said for the student to correct.
@@ -45,8 +53,15 @@ pub(super) struct Teach {
     comprueba: String,
     /// What is right, said in the end whatever the student answers.
     verdad: String,
-    /// The right value a student may correct it with.
+    /// The right value a student may correct it with. The mistake may give it
+    /// too, as one of the values it compares.
     respuesta: String,
+    /// Other ways to say it.
+    #[serde(default)]
+    acepta: Vec<String>,
+    /// For the content's own checks.
+    #[serde(rename = "verificar")]
+    _verificar: Option<IgnoredAny>,
 }
 
 pub(super) fn is_hint(text: &str) -> bool {
@@ -69,6 +84,11 @@ fn is_key(text: &str) -> bool {
         && !["sí", "si", "no"].contains(&text.to_lowercase().as_str())
 }
 
+/// Whether an answer and the other ways to say it can all be read.
+fn are_keys(key: &str, others: &[String]) -> bool {
+    others.len() <= MAX_ACCEPTED && is_key(key) && others.iter().all(|other| is_key(other))
+}
+
 /// Whether a hint says the right number, when the question itself does not.
 pub(super) fn gives_away(hint: &str, key: &str, text: &str) -> bool {
     let key = numbers(key);
@@ -87,8 +107,8 @@ impl Alike {
     pub fn valid(&self) -> bool {
         is_said(&self.texto, MAX_ALIKE_WORDS)
             && self.show().is_some()
-            && self.acepta.len() <= MAX_ACCEPTED
-            && std::iter::once(&self.respuesta).chain(&self.acepta).all(|key| is_key(key))
+            && self.en_pantalla.as_ref().is_none_or(|shown| is_said(shown, MAX_ALIKE_WORDS))
+            && are_keys(&self.respuesta, &self.acepta)
             && is_hint(&self.pista)
             && !gives_away(&self.pista, &self.respuesta, &self.texto)
     }
@@ -97,9 +117,11 @@ impl Alike {
         self.figura.as_ref()
     }
 
-    /// Its drawing, else its words.
+    /// Its drawing, as a sheet's question has it, else its words as written for
+    /// the board.
     fn show(&self) -> Option<Value> {
-        self.figura.clone().or_else(|| visuals::statement(None, &self.texto))
+        let words = self.en_pantalla.as_ref().unwrap_or(&self.texto);
+        self.figura.clone().or_else(|| visuals::statement(None, words))
     }
 
     pub fn told(&self) -> Value {
@@ -115,10 +137,10 @@ impl Alike {
 
 impl Teach {
     pub fn valid(&self) -> bool {
-        is_said(&self.dice, MAX_WORDS)
+        is_said(&self.dice, MAX_TRY_WORDS)
             && is_said(&self.comprueba, MAX_WORDS)
             && is_said(&self.verdad, MAX_TRUTH_WORDS)
-            && is_key(&self.respuesta)
+            && are_keys(&self.respuesta, &self.acepta)
             && self.shows_try().is_some()
             && self.shows_truth().is_some()
     }
@@ -137,6 +159,7 @@ impl Teach {
             "asks": self.comprueba,
             "truth": self.verdad,
             "right": self.respuesta,
+            "accepts": self.acepta,
             "show": self.shows_try(),
             "show_truth": self.shows_truth(),
         })
@@ -172,17 +195,52 @@ mod tests {
         assert!(alike(|a| a["texto"] = json!(words(35))) && !alike(|a| a["texto"] = json!(words(36))));
         assert!(alike(|a| a["pista"] = json!(words(25))) && !alike(|a| a["pista"] = json!(words(26))));
         assert!(teach(|t| t["verdad"] = json!(words(40))) && !teach(|t| t["verdad"] = json!(words(41))));
-        for key in ["dice", "comprueba"] {
-            assert!(teach(|t| t[key] = json!(words(25))) && !teach(|t| t[key] = json!(words(26))), "{key}");
+        for (key, most) in [("dice", 32), ("comprueba", 25)] {
+            assert!(teach(|t| t[key] = json!(words(most))), "{key}");
+            assert!(!teach(|t| t[key] = json!(words(most + 1))), "{key}");
         }
         for bad in ["", " ", "?", "-24", "Sí", "no", "{n}"] {
             assert!(!alike(|a| a["respuesta"] = json!(bad)), "{bad}");
             assert!(!alike(|a| a["acepta"] = json!([bad])), "{bad}");
             assert!(!teach(|t| t["respuesta"] = json!(bad)), "{bad}");
+            assert!(!teach(|t| t["acepta"] = json!([bad])), "{bad}");
+        }
+        for good in ["5/7", "agudo", "2,5", "235 cm"] {
+            assert!(alike(|a| a["respuesta"] = json!(good)) && teach(|t| t["respuesta"] = json!(good)));
         }
         assert!(!alike(|a| a["acepta"] = json!(vec!["24"; 7])));
+        assert!(
+            teach(|t| t["acepta"] = json!(vec!["24"; 6])) && !teach(|t| t["acepta"] = json!(vec!["24"; 7]))
+        );
         // A misspelt key is no text left out in silence.
         assert!(!alike(|a| a["acepto"] = json!(["24"])) && !teach(|t| t["dise"] = json!("x")));
+    }
+
+    #[test]
+    fn the_board_has_its_drawing_or_its_short_writing_and_the_checks_stay_here() {
+        let told = |change: fn(&mut Value)| {
+            let mut alike = json!({
+                "texto": "2 por 9 es lo mismo que 6 por un número. ¿Cuál?", "respuesta": "3",
+                "pista": "¿Cuánto es 2 por 9?", "verificar": "2*9/6",
+            });
+            change(&mut alike);
+            let alike: Alike = serde_json::from_value(alike).unwrap();
+            assert!(alike.valid());
+            alike.told()
+        };
+        assert_eq!(told(|_| ())["show"]["lines"], json!(["2 por 9 es lo mismo que 6 por un número. ¿Cuál?"]));
+        let short = told(|a| a["en_pantalla"] = json!("2 × 9 = 6 × □"));
+        assert_eq!(short["show"], json!({ "kind": "exercise", "lines": ["2 × 9 = 6 × □"] }));
+        assert_eq!(short["text"], "2 por 9 es lo mismo que 6 por un número. ¿Cuál?");
+        let drawn = told(|a| {
+            a["en_pantalla"] = json!("2 × 9 = 6 × □");
+            a["figura"] = json!({ "kind": "circles", "rows": [[3, 9]] });
+        });
+        assert_eq!(drawn["show"]["kind"], "circles");
+        assert!(!alike(|a| a["en_pantalla"] = json!(" ")) && teach(|t| t["verificar"] = json!("6*4")));
+        for told in [short, drawn] {
+            assert!(!told.to_string().contains("verificar") && !told.to_string().contains("2*9"));
+        }
     }
 
     #[test]

@@ -600,16 +600,18 @@ grade and form ([`engine/first/exam.rs`](src/engine/first/exam.rs)).
   | `parecida.texto` | one more like it | 35 words |
   | `parecida.respuesta`, `acepta` | its answer, and up to six other ways to say it | 60 characters each |
   | `parecida.figura` | its drawing, as `figura`; without one, its words are drawn | |
+  | `parecida.en_pantalla` | how those words are written on the board, where the spoken ones read badly | 35 words |
   | `parecida.pista` | its hint | 25 words |
-  | `ensena.dice` | a mistake Aule says, for the student to correct | 25 words |
+  | `ensena.dice` | a mistake Aule says, for the student to correct | 32 words |
   | `ensena.comprueba` | the question that shows it is wrong | 25 words |
   | `ensena.verdad` | what is right | 40 words |
-  | `ensena.respuesta` | the value a student may correct it with | 60 characters |
+  | `ensena.respuesta`, `acepta` | the value a student may correct it with, which `dice` may give too as data, and up to six other ways to say it | 60 characters each |
 
   A text also has at most eight characters for each of those words, and no
   braces. A hint does not say the answer's number, unless the question does.
   An answer is a number or a name, with no minus sign and not a yes or a no.
-  `ensena` needs a `parecida`: it comes once that is solved.
+  `ensena` needs a `parecida`: it comes once that is solved. In either,
+  `verificar` is for the content's own checks: it is not read here or sent.
 - **Sheet.** Kept as it was handed out, with each answer as it is given: left
   halfway, it is taken up on any screen. It goes to the page without its key.
 - **Time.** Decided by the owner on 30 Dec 2026: how long each question was in

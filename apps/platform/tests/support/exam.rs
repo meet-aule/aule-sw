@@ -80,10 +80,12 @@ fn with_written(path: &str, doc: &mut Value) {
         sheet["parecida"] = json!({
             "texto": "There are 3 red boxes and 2 blue ones. How many boxes are there?",
             "respuesta": "5", "acepta": ["five"], "pista": "Count on from the red ones.",
+            "en_pantalla": "3 + 2 = ?", "verificar": "3+2",
         });
         sheet["ensena"] = json!({
             "dice": "I say 3 and 2 make 6.", "comprueba": "What comes two after 3?",
             "verdad": "3 and 2 make 5: 4 is one more and 5 is two more.", "respuesta": "5",
+            "acepta": ["five"], "verificar": "3+2",
         });
         if green {
             sheet["pregunta"] = json!("Another green question?");
@@ -682,9 +684,7 @@ async fn what_is_written_for_a_question_reaches_a_sheet_finished_before(pool: Pg
                 "text": "There are 3 red boxes and 2 blue ones. How many boxes are there?",
                 "right": "5",
                 "accepts": ["five"],
-                "show": { "kind": "exercise", "lines": [
-                    "There are 3 red boxes and 2 blue ones. How many boxes are", "there?",
-                ] },
+                "show": { "kind": "exercise", "lines": ["3 + 2 = ?"] },
                 "hint": "Count on from the red ones.",
             },
             "teach": {
@@ -692,6 +692,7 @@ async fn what_is_written_for_a_question_reaches_a_sheet_finished_before(pool: Pg
                 "asks": "What comes two after 3?",
                 "truth": "3 and 2 make 5: 4 is one more and 5 is two more.",
                 "right": "5",
+                "accepts": ["five"],
                 "show": {
                     "kind": "exercise",
                     "title": "Aule lo intenta: ¿está bien?",

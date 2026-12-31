@@ -11,23 +11,23 @@ In Spanish only, as the exam is. Pure: no IO, and nothing here logs.
 """
 
 import re
-from collections.abc import Mapping, Set
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
-from . import visuals
+from . import answers, visuals
 
 Drawing = Mapping[str, object] | None
 
 
 @dataclass(frozen=True)
 class Alike:
-    """One more like the question, with its own answer, drawing and hint."""
+    """One more like the question, with its own answer, the other ways to say
+    it, its drawing and its hint."""
 
     text: str
     right: str
     hint: str
-    # Other ways to say its answer.
     accepts: tuple[str, ...] = ()
     show: Drawing = None
 
@@ -41,6 +41,7 @@ class Teach:
     asks: str
     truth: str
     right: str
+    accepts: tuple[str, ...] = ()
     show: Drawing = None
     show_truth: Drawing = None
 
@@ -67,17 +68,15 @@ def written_from(value: object) -> Written | None:
     hint = value.get("hint")
     one_more = None
     if (texts := _texts(alike, "text", "right", "hint")) and isinstance(alike, dict):
-        accepts = alike.get("accepts") or []
-        ways = accepts if isinstance(accepts, list) else []
-        others = tuple(way for way in ways if isinstance(way, str) and way.strip())
-        one_more = Alike(*texts, others, _drawing(alike.get("show")))
+        one_more = Alike(*texts, _ways(alike.get("accepts")), _drawing(alike.get("show")))
     mistake = None
     if (
         one_more is not None
         and (texts := _texts(teach, "says", "asks", "truth", "right"))
         and isinstance(teach, dict)
     ):
-        mistake = Teach(*texts, _drawing(teach.get("show")), _drawing(teach.get("show_truth")))
+        shows = (_drawing(teach.get(key)) for key in ("show", "show_truth"))
+        mistake = Teach(*texts, _ways(teach.get("accepts")), *shows)
     return Written(
         hints={pair[0]: pair[1] for pair in hints if pair},
         hint=hint.strip() if isinstance(hint, str) else "",
@@ -91,6 +90,11 @@ def _texts(value: object, *keys: str) -> tuple[str, ...]:
     texts = [value.get(key) for key in keys] if isinstance(value, dict) else []
     found = tuple(text.strip() for text in texts if isinstance(text, str) and text.strip())
     return found if len(found) == len(keys) else ()
+
+
+def _ways(value: object) -> tuple[str, ...]:
+    ways = value if isinstance(value, list) else []
+    return tuple(way for way in ways if isinstance(way, str) and way.strip())
 
 
 def _drawing(value: object) -> Drawing:
@@ -152,33 +156,150 @@ _SMALL = frozenset(
 )
 
 
-def answer_to(said: str, tokens: list[str], mistake: Set[str], right: Set[str]) -> Answer:
+_MARK = re.compile(r"\W")
+_NO = frozenset("no ni tampoco nunca".split())
+_IS = frozenset("es son era eran sea sean seria serian hay tiene tienen esta estan".split())
+_JOIN = frozenset("sino porque pero y".split())
+# What opens the claim, after what the mistake gives as data.
+_CLAIMS = frozenset("digo creo pienso opino diria".split())
+_ARTICLES = frozenset("el la los las un una".split())
+
+
+def _key(token: str) -> str:
+    """A word less its gender and number, so that «rojos» is "rojo"."""
+    return answers.stem(token) if len(token) > 3 and token.isalpha() else token
+
+
+def _keys(tokens: Sequence[str]) -> frozenset[str]:
+    return frozenset(_key(t) for t in tokens if not _MARK.fullmatch(t) and t not in _ARTICLES)
+
+
+_SMALL_KEYS = _keys(tuple(_SMALL))
+# And what a comparison may have besides.
+_COMPARES = _SMALL_KEYS | _keys(("hay", "tiene", "tienen", "que", "de"))
+
+
+def _numbers_of(keys: frozenset[str]) -> frozenset[str]:
+    return frozenset(key for key in keys if key[0].isdigit())
+
+
+def _parts(tokens: Sequence[str]) -> list[list[str]]:
+    """The turn in parts that say one thing each, so that what a no denies is
+    told from what is affirmed: «no es azul | es rojo», «rojo | no azul»."""
+    parts: list[list[str]] = [[]]
+    for at, token in enumerate(tokens):
+        before = parts[-1][-1] if parts[-1] else ""
+        after = tokens[at + 1] if at + 1 < len(tokens) else "."
+        if _MARK.fullmatch(token) or token in _JOIN:
+            parts.append([])
+            continue
+        if (token in _IS and before not in _NO | {"lo", "que"}) or (
+            token == "no" and after not in _IS and not _MARK.fullmatch(after)
+        ):
+            parts.append([])
+        parts[-1].append(token)
+    return [part for part in parts if part]
+
+
+Affirms = Literal["", "right", "wrong", "neither", "unclear"]
+
+
+@dataclass(frozen=True)
+class Mistake:
+    """A mistake as the student's words are read against it: all it says, what
+    it claims, the ``value`` that is wrong in the claim, and the ways to say
+    the right one, which it may have too: «hay 5 rojos y 2 azules: yo digo que
+    el azul es el más común»."""
+
+    words: frozenset[str]
+    claim: frozenset[str]
+    value: frozenset[str]
+    rights: tuple[frozenset[str], ...]
+
+    @classmethod
+    def of(
+        cls, says: Sequence[str], truth: Sequence[str], rights: Sequence[Sequence[str]]
+    ) -> "Mistake":
+        """From the tokens of its texts."""
+        right = tuple(keys for keys in map(_keys, rights) if keys)
+        # After «yo digo que», else its last sentence.
+        opens = [at for at, token in enumerate(says) if token in _CLAIMS]
+        ends = [at for at, token in enumerate(says) if token in {".", "!", ":", ";"}]
+        for begins in (*(at + 1 for at in reversed(ends + opens)), 0):
+            claim, data = _keys(says[begins:]), _keys(says[:begins])
+            if own := claim - _SMALL_KEYS - frozenset().union(*right):
+                break
+        if any(map(_numbers_of, right)) and _numbers_of(own):
+            value = _numbers_of(own)
+        else:
+            shared = own & data
+            value = shared - _keys(truth) or shared or own - _keys(truth) or own
+        return cls(_keys(says), claim, value, right)
+
+    def affirms(self, tokens: Sequence[str]) -> Affirms:
+        """Which value a turn that has the right one says it is: the first, when
+        it compares the two in the claim's own words. "neither" when it only
+        denies them, "unclear" when it does not make it plain, and "" for a turn
+        without the right one."""
+        said, no = [], False
+        for part in _parts(tokens):
+            keys = _keys(part)
+            where = {
+                "right": [at for at, t in enumerate(part) for r in self.rights
+                          if r <= keys and _key(t) in r],
+                "wrong": [at for at, t in enumerate(part) if _key(t) in self.value],
+            }  # fmt: skip
+            if not _NO.isdisjoint(part):
+                no = no or bool(where["right"])
+                continue
+            said += sorted((name for name in where if where[name]), key=lambda name: where[name][0])
+        if "right" not in said:
+            return ("wrong" if said else "neither") if no else ""
+        if any(right <= self.words for right in self.rights):
+            # The mistake gives it too, so saying it back corrects nothing.
+            every, rights = _keys(tokens), frozenset().union(*self.rights)
+            frame = self.claim - _COMPARES - self.value - rights
+            compares = every <= self.claim | _COMPARES | self.value | rights
+            agrees = tokens[0] in ("si", "claro", "correcto", "aja")
+            if "wrong" in said and not (compares and (not frame or frame & every)):
+                return "unclear"
+            if said[0] == "wrong":
+                return "wrong"
+            if agrees and not compares:
+                return "unclear"
+        return "right"
+
+
+def answer_to(said: str, tokens: Sequence[str], mistake: Mistake) -> Answer:
     """How a turn answers the mistake. ``said`` is its words without accents or
-    marks, and ``tokens`` the same with its numbers in digits; ``mistake`` and
-    ``right``, the words and numbers of the mistake and of the right value. A
-    value that is neither only says that it is not the one of the mistake."""
-    denies = _WRONG.search(said) is not None
-    agrees = not denies and _AGREES.match(said) is not None
-    words = {token for token in tokens if token[0].isalpha()}
-    numbers = {token for token in tokens if token[0].isdigit()}
-    corrected = bool(right) and right <= words | numbers
-    if corrected and (denies or not right <= mistake):
+    marks, and ``tokens`` the same with its marks, and its numbers in digits.
+    A value that is neither the right one nor the mistake's only says that it
+    is not that."""
+    affirms = mistake.affirms(tokens)
+    if affirms == "right":
         return "corrects"
+    if affirms == "wrong":
+        return "agrees"
+    if affirms == "neither":
+        # «No son 15» of a 15 that nobody had said is «no, son 15».
+        given = any(right <= mistake.words for right in mistake.rights)
+        return "denies" if given else "corrects"
     if _UNSURE.search(said):
         return "unknown"
     if _OTHER_NO.search(said):
         return ""
-    others = words - _SMALL - mistake
-    if denies:
+    keys = _keys(tokens)
+    numbers = _numbers_of(keys)
+    others = keys - numbers - _SMALL_KEYS - mistake.words
+    if affirms == "unclear" and not _WRONG.search(said):
+        return ""
+    if _WRONG.search(said):
         if _BECAUSE.search(said) or (others and (_REASONS.search(said) or len(numbers) > 1)):
             return "corrects"
         return "" if others else "denies"
-    if agrees:
-        return "" if "pero" in words else "agrees"
-    if corrected:
-        # The mistake has it too: said with the rest of it, it may be either.
-        return "" if (words | numbers) & mistake - right - _SMALL else "corrects"
-    if others or not numbers:
+    if _AGREES.match(said):
+        return "" if "pero" in tokens else "agrees"
+    if others or not (numbers or keys & mistake.value):
         return ""
     # Only the mistake said again, or another value in its place.
-    return "agrees" if numbers <= mistake else "denies"
+    return "agrees" if numbers <= mistake.words else "denies"

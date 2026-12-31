@@ -48,6 +48,7 @@ TEACH = Teach(
     "¿Cuántos lápices hay solo en las 2 primeras cajas?",
     "Son 15: 5 veces 3, porque cada caja trae 3 lápices.",
     "15",
+    ("una docena y 3",),
     shows("Aule lo intenta: ¿está bien?", "5 cajas con 3 lápices son 8 lápices."),
     shows("Son 15: 5 veces 3."),
 )
@@ -91,6 +92,7 @@ def test_what_is_written_is_read_and_a_piece_that_cannot_be_is_left_out():
         "asks": TEACH.asks,
         "truth": TEACH.truth,
         "right": "15",
+        "accepts": ["una docena y 3"],
         "show": TEACH.show,
         "show_truth": TEACH.show_truth,
     }
@@ -243,6 +245,94 @@ def test_the_mistake_is_said_once_and_what_is_right_in_two_turns_at_most(turns, 
     # Then the next question, unless they do not want it yet.
     assert after.heard("Sí.", said[-1], "es").line == NEXT.format(5, "put it on the board")
     assert "Exam question 3 is over." in after.heard("No.", said[-1], "es").line
+
+
+# The mistake gives the right value too, as one of the two it compares.
+REDS = replace(
+    CRATES,
+    written=replace(
+        WORDS,
+        teach=Teach(
+            "Hay 5 botones rojos y 2 azules. Yo digo que el azul es el más común.",
+            "¿De qué color hay 5?",
+            "El rojo es el más común: hay 5, y solo 2 azules.",
+            "rojo",
+            ("los rojos",),
+        ),
+    ),
+)
+SLICES = replace(
+    CRATES,
+    written=replace(
+        WORDS,
+        teach=Teach(
+            "Una torta tiene 5/7 y otra 3/7. Yo digo que 3/7 es más grande.",
+            "¿Cuántas partes tiene cada una?",
+            "5/7 es más grande: 5 partes son más que 3.",
+            "5/7",
+            ("cinco de siete",),
+        ),
+    ),
+)
+
+
+@pytest.mark.parametrize(
+    ("question", "read", "turns"),
+    [
+        # Only the mistaken claim, or a yes to it.
+        (REDS, "agrees", ["Sí.", "El azul.", "Sí, el azul es el más común.", "Es azul, no rojo."]),
+        (REDS, "agrees", ["El azul es más común que el rojo."]),
+        (SLICES, "agrees", ["3/7", "Sí, tres séptimos.", "3/7 es más grande que 5/7."]),
+        # The right value, in any of its ways.
+        (REDS, "corrects", ["Rojo.", "Es el rojo.", "Los rojos.", "El rojo es el más común."]),
+        (REDS, "corrects", ["El rojo tiene más.", "El rojo es más común que el azul."]),
+        (SLICES, "corrects", ["Cinco séptimos.", "Cinco de siete.", "5/7 es más grande que 3/7."]),
+        # Both: what they affirm, however the hearing cuts it.
+        (REDS, "corrects", ["No es azul, es rojo.", "no es azul es rojo", "Rojo, no azul."]),
+        (SLICES, "corrects", ["No es 3/7 sino 5/7.", "No, cinco séptimos."]),
+        # Not plain, so the two turns decide it.
+        (REDS, "", ["Hay 5 rojos y 2 azules.", "Sí, hay 5 rojos.", "Hay menos rojos que azules."]),
+        (SLICES, "", ["5/7 es más chico que 3/7."]),
+        (REDS, "denies", ["No.", "No es azul.", "No, hay 5 rojos y 2 azules."]),
+    ],
+)
+def test_a_right_value_that_the_mistake_gives_too_corrects_it_only_when_affirmed(
+    question, read, turns
+):
+    review = follow(Review((question,)), "24", "15")[0]
+    assert review.step == "teach"
+    for said in turns:
+        assert review.heard(said, "Ahora enséñame tú.", "es").read == read, said
+
+
+# Regression: #910. The answer to the one more like it, worked out aloud.
+@pytest.mark.parametrize(
+    "said",
+    [
+        "2 metros son 200 y con los 35 son 235",
+        "son doscientos treinta y cinco centímetros",
+        "200 más 35, 235 cm",
+        "Doscientos treinta y cinco.",
+    ],
+)
+def test_the_one_like_it_is_read_against_its_own_answer(said):
+    text = "Una cinta mide 2 metros y 35 centímetros. ¿Cuántos centímetros mide?"
+    for right in ("235", "235 cm"):
+        ribbon = replace(CRATES, written=replace(WORDS, alike=Alike(text, right, ALIKE.hint)))
+        review = follow(Review((ribbon,)), "24", said)[0]
+        assert review.step == "teach", right
+    assert follow(Review((ribbon,)), "24", "Son 200 y 35.")[0].step == "alike"
+
+
+@pytest.mark.parametrize(
+    ("right", "said", "wrong"),
+    [("agudo", "Es agudo.", "Es obtuso."), ("5/7", "Quedan cinco séptimos.", "Quedan 2/7.")],
+)
+def test_its_answer_may_be_a_word_or_a_fraction(right, said, wrong):
+    alike = Alike("¿Cómo es este ángulo, y qué parte queda?", right, "Mira bien.")
+    question = replace(CRATES, written=replace(WORDS, alike=alike))
+    assert follow(Review((question,)), "24", said)[0].step == "teach"
+    assert follow(Review((question,)), "24", wrong)[0].step == "alike"
 
 
 def test_with_the_mistake_up_the_model_keeps_it_and_never_says_what_is_right():
