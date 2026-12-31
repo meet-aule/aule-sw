@@ -1,8 +1,8 @@
 // The days a student has class (FIGMA.md D95): the family chooses them, the student signs them, and the
 // card, the exam's result and the farewell say them. The family, its students and the strokes are invented.
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
-import { capture } from "./captures.ts";
+import { capture, picture, waitForMotion } from "./captures.ts";
 import { session } from "./live-session.ts";
 import type { ClassPlan } from "../../web/src/contracts/class-plan.ts";
 
@@ -84,15 +84,6 @@ async function draw(page: Page) {
     for (const [x, y] of stroke.slice(1)) await page.mouse.move(...at(x, y), { steps: 6 });
     await page.mouse.up();
   }
-}
-async function waitForMotion(page: Page) {
-  await page.evaluate(() => Promise.allSettled(document.getAnimations()
-    .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity).map((animation) => animation.finished)));
-}
-/** A picture once what moves has stopped. */
-async function picture(page: Page, info: TestInfo, name: string) {
-  await waitForMotion(page);
-  await capture(page, info, name);
 }
 
 test("a family chooses the days, the student signs them, and the card has both with no reload", async ({ page }) => {

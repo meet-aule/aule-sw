@@ -110,6 +110,12 @@ test("A05 asks one thing a step, and the microphone only on its own step", async
   await expect(landscape).toBeVisible();
   expect((await landscape.boundingBox())!.height).toBeGreaterThan(100);
   await expect(landscape.locator(".mic-portrait")).toBeInViewport();
+  const pause = landscape.getByRole("button", { name: "Pausar la animación del fondo" });
+  await pause.press("Enter");
+  await expect(landscape.locator(".scenery-flock")).toHaveCSS("animation-play-state", "paused");
+  await landscape.getByRole("button", { name: "Reanudar la animación del fondo" }).press("Enter");
+  await expect(landscape.locator(".scenery-flock")).toHaveCSS("animation-play-state", "running");
+  expect(await asks(page)).toBe(0);
   const enable = page.getByRole("button", { name: "Activar micrófono" });
   await expect(enable).toHaveCSS("background-color", primary.backgroundColor);
   await expect(enable).toHaveCSS("color", primary.color);

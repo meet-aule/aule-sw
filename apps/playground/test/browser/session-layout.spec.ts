@@ -209,6 +209,9 @@ test("on one column Aule's card is a scene with no words on it: the landscape fi
     expect(Math.abs(info.y + info.height / 2 - (clock.y + clock.height / 2)), name).toBeLessThan(1.5);
     expect(info.x, name).toBeGreaterThanOrEqual(right(clock) + 4);
     expect(right(info), name).toBeLessThanOrEqual(right(card) - 8);
+    const pause = await box(page, "#tutor [data-scenery-control] button");
+    expect([pause.width, pause.height], name).toEqual([44, 44]);
+    expect(pause.y >= bottom(clock) || right(pause) <= clock.x, name).toBe(true);
     // The (i) is 44 px under a finger, all of it inside the scene (whose corner is round).
     const answers = await page.evaluate(({ x, y }) =>
       [[-20, 0], [20, 0], [0, -20], [0, 20], [-20, 20], [20, 20]].map(([dx, dy]) => document.elementFromPoint(x + dx, y + dy)?.closest("#card-info") != null),
@@ -410,6 +413,7 @@ test("on a wide screen the (i) is after the card's title, on its row, and its wo
 });
 
 test("one landscape at a time fills the same space behind Aule", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await openSession(page);
   const card = page.locator("#avatar-card");
   const before = await card.boundingBox();
@@ -418,9 +422,19 @@ test("one landscape at a time fills the same space behind Aule", async ({ page }
       if (scene === "mountains") element.removeAttribute("data-landscape");
       else element.setAttribute("data-landscape", scene);
     }, name);
-    await expect(card.locator(".tutor-landscape > g:visible")).toHaveClass(`tutor-${name}`);
+    const visible = card.locator(".tutor-landscape > g:visible");
+    await expect(visible).toHaveClass(`tutor-${name}`);
+    expect(await visible.evaluate(g => g.getAnimations({ subtree: true }).length), name).toBeGreaterThan(0);
     expect(await card.boundingBox()).toEqual(before);
   }
+  // A wide strip used to crop the birds out of the picture, even while they were moving.
+  await card.evaluate(element => element.setAttribute("data-landscape", "dawn"));
+  for (const [width, height] of [[540, 660], [900, 640], [740, 360]]) {
+    await page.setViewportSize({ width, height });
+    await expect(card.locator(".tutor-dawn .scenery-flock")).toBeInViewport();
+  }
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  expect(await card.locator(".tutor-landscape").evaluate(svg => svg.getAnimations({ subtree: true }).length)).toBe(0);
 });
 
 test("a brief hint clears without moving the clock or the board, and reconnection stays visible", async ({ page }) => {
