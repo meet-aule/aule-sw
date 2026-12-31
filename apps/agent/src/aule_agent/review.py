@@ -1518,10 +1518,11 @@ _BY = re.compile(r"^(?:es |seria )?(?:por|by) (?=\S+$)")
 _MONEY = re.compile(
     r"\bs/|\$|\b(?:sol(?:es)?|centimos?|monedas?|dollars?|cents?|cuestan?|costs?)\b"
 )
-# «Es el 3 y no el 2 ni el 4»: at the end, the numbers that it is not.
+# «Es el 3 y no el 2 ni el 4»: at the end, the numbers that it is not. «Ah no, es
+# el 4» may have lost its comma.
 _IT_IS = r"(?: (?:es|son|is|are|el|la|los|las|the|un|una))*"
 _RULED_OUT = re.compile(
-    rf"(?<=\S)(?: [.,;])*(?: (?:y|and))? (?:no|ni|not|nor){_IT_IS} \d\S*"
+    rf"(?<=\S)(?<! [aou][hy])(?: [.,;])*(?: (?:y|and))? (?:no|ni|not|nor){_IT_IS} \d\S*"
     rf"(?:(?: ,)?(?: (?:y|and))? (?:no|ni|o|not|nor|or){_IT_IS} \d\S*)*(?: [.!?])*$"
 )
 
@@ -1545,6 +1546,7 @@ def _answering(words: str, key: list[str], question: Question, language: str) ->
 
 # What the one that wins a comparison may have beside it.
 _COMPARED = frozenset("pesa pesan mide miden hay tiene tienen cabe vale weighs has there".split())
+_LACKS = frozenset("falta faltan necesita necesitan need needs".split())
 _MORE_OF_LESS = re.compile(rf"(?<!\S)mas (?=(?:{'|'.join(IS_LESS)})(?!\S))")
 _THAN = re.compile(r"(?<!\S)((?:(?:mas|menos|more|less|fewer) )?[^\W\d]+) (?:que|than)(?!\S)")
 # «Más de 24» is no 24.
@@ -2125,6 +2127,9 @@ def _may_say(right: str, question: Question) -> frozenset[str]:
     words |= {name for name, letter in expressions.NAMES.items() if letter in asked}
     if _MONEY.search(plain(right)):
         words |= {"sol", "soles"}
+    if wins:
+        # The one that lacks more is the lesser.
+        words -= _LACKS - asked
     return (words - {"mas", "more"} if wins is IS_LESS else words) | set(_tokens(right, "es"))
 
 

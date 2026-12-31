@@ -151,6 +151,15 @@ def test_a_number_that_wins_in_the_reason_is_no_wrong_answer():
     assert read("15", GREATER) == "wrong"
 
 
+# Regression: #985. Two that were wrong and counted, long or short.
+def test_what_lacks_more_is_not_the_greater_one_and_a_no_may_have_lost_its_comma():
+    assert read("a 3/4 le falta más", GREATER) != "right"
+    assert read("a 2/5 le falta menos", LESSER) != "right"
+    pencils = asks("Hay 4 cajas con 6 lápices. ¿Cuántos hay?", "24", "24", "18")
+    assert read("24, ah no es 18", pencils) != "right"
+    assert read("24, y no 18", pencils) == read("24, no es 18", pencils) == "right"
+
+
 def test_so_it_is_in_english():
     question = asks("Which fraction is greater, 3/4 or 2/5?", "3/4", "3/4", "2/5")
     why = "3/4 needs 1/4 and 2/5 needs 3/5"
