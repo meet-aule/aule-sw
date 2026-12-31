@@ -190,6 +190,8 @@ class Review:
     # The hints said, and whether they have said the right answer, in any words.
     given: tuple[str, ...] = ()
     uttered: bool = False
+    # Whether the tutor has told them that it is right.
+    praised: bool = False
     # Their turns after the mistake, and whether one said that it is wrong.
     tries: int = 0
     noticed: bool = False
@@ -302,6 +304,8 @@ class Review:
         just_put = self.coded or self.news == "next" or now.at != self.at
         if not (now.reached or just_put) and _confirmed(since, question, language):
             now = replace(now, reached=True)
+        if now.reached and claims.takes(since, question.right, language):
+            now = replace(now, praised=True)
         put_again = self.news == "greeting" and self.fresh
         now = replace(now, fresh=just_put or not self.begun or put_again, begun=True)
         if _GREETING.fullmatch(said):
@@ -398,14 +402,15 @@ class Review:
         if self.reached:
             if alike is None or self.doubts or self.news == "greeting":
                 return self, ""
-            right = self._varied(texts.RIGHT)
+            # Told once: a reply to a doubt, or a line of before, may have said it.
+            right = () if self.praised else (self._varied(texts.RIGHT),)
             if self.step == "question":
                 another = self._varied(texts.ANOTHER)
-                return self._goes_to_step("alike"), f"{right} {another} {alike.text}"
+                return self._goes_to_step("alike"), " ".join((*right, another, alike.text))
             if teach is None or hurry:
-                return replace(self._next(), right=True), ""
+                return replace(self._next(), right=not self.praised), ""
             teach_me = self._varied(texts.TEACH_ME)
-            return self._goes_to_step("teach"), f"{right} {teach_me} {teach.says}"
+            return self._goes_to_step("teach"), " ".join((*right, teach_me, teach.says))
         return self.hinted() if self.read and (self.fresh or not stepping) else (self, "")
 
     def hinted(self) -> tuple["Review", str]:
@@ -740,7 +745,7 @@ class Review:
                 "before it, nor ask them which one they mean."
             )
         if self._written is not None and (self._goes_on_in_code or self.step == "truth"):
-            return self._line_beside_code(here) + self._drawing
+            return self._line_beside_code(here)
         if self.news == "reached":
             return (
                 f"They have just said the right answer of {here}: say so in one short sentence "
@@ -776,17 +781,21 @@ class Review:
             return ""
         return " You gave them this hint: " + " ".join(f'"{hint}"' for hint in self.given)
 
-    @property
-    def _drawing(self) -> str:
-        """What code put on the board at this step, as the platform tells the
-        drawing of a question of the sheet. The model did not draw it: to a
-        student who read the wrong bar it said that there was no board."""
-        show = None if self.step == "question" else self.show
-        if show is None:
+    def its_own(self, drawn: Mapping[str, object] | None) -> bool:
+        """Whether ``drawn`` is the drawing of the step at hand where code says
+        what comes next: a smaller step the tutor asks leaves it up."""
+        goes_on = not self.done and (self._goes_on_in_code or self.step == "truth")
+        return goes_on and drawn is not None and drawn == self.show
+
+    def beside(self, drawn: Mapping[str, object] | None) -> str:
+        """What the model is told of ``drawn``, the drawing up, at a step that
+        code gave: as the platform tells those of the sheet. The model did not
+        draw the step's own: to a student who read the wrong bar it said that
+        there was no board. One that went up since is told in its place."""
+        if drawn is None or self.closed or self.done or self.step == "question":
             return ""
-        return (
-            f" The board has this drawing, put up with it: {json.dumps(show, ensure_ascii=False)}."
-        )
+        own = ", put up with it" if self.its_own(drawn) else ""
+        return f" The board has this drawing{own}: {json.dumps(drawn, ensure_ascii=False)}."
 
     def _line_beside_code(self, here: str) -> str:
         """The line of a turn that code does not answer, where it says what

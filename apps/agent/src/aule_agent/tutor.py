@@ -439,11 +439,13 @@ class _Turn:
 @dataclass(frozen=True, eq=False)
 class _Owed:
     """A change the student's board has yet to take, from ``turn``: as it is
-    sent, and the drawing it leaves up, None when it only takes one off."""
+    sent, and the drawing it leaves up, None when it only takes one off.
+    ``step`` says that the exam went on to a step with no drawing."""
 
     turn: _Turn
     change: dict[str, Any]
     drawn: dict[str, object] | None = None
+    step: bool = False
 
 
 # The student's turn that the reply running now answers, with the tutor it
@@ -1848,7 +1850,7 @@ class Tutor(Agent):
                             # Validation and the output gate succeeded. Reserve before sending.
                             turn.board_used, turn.posed_over = True, ""
                             owed, self._owed = self._owed, None
-                            before = turn.view.revision
+                            at, before = self._board_at, turn.view.revision
                             applied = await self._replace_board(turn, visual, raw_arguments)
                             if counting:
                                 confirmed = bool(
@@ -1866,7 +1868,8 @@ class Tutor(Agent):
                                 return (
                                     confirmed and turn is self._turn and not turn.board_interrupted
                                 )
-                            if not applied:
+                            if not applied and at == self._board_at:
+                                # The exam did not go on to another step meanwhile.
                                 self._owed = owed
                                 self._owes_the_board(turn, {"replace": visual}, raw_arguments)
                             return applied
@@ -2291,7 +2294,8 @@ class Tutor(Agent):
         the greeting. The drawing is the sheet's, written by people. A question
         with none to send takes the one before it off the board, and is the
         model's to draw. What went up since for the question at hand stays:
-        under words that are ``ours`` it does not. Never raises."""
+        under words that are ``ours`` it does not. What was still owed of the
+        one before never goes up after it. Never raises."""
         review, show = turn.review, self._show
         if (
             review is None
@@ -2307,8 +2311,14 @@ class Tutor(Agent):
         visual = None if drawn is None else dict(drawn)
         try:
             if not (turn.view and await self._replace_board(turn, visual)):
-                if visual is None or turn is not self._turn or turn.board_interrupted:
+                if turn is not self._turn or turn.board_interrupted:
                     # Still to do, at the next turn.
+                    return
+                if visual is None:
+                    if self._board is not None and not turn.board_legacy:
+                        self._board_at = review.shown
+                        self._owed = _Owed(turn, {"clear": True}, step=True)
+                        self._watch_the_board(turn)
                     return
                 await show(visual)
         except Exception as error:
@@ -2511,6 +2521,7 @@ class Tutor(Agent):
                 return False
             if exam and (
                 by_code
+                or self._review.its_own(drawn)
                 or drawn["kind"] != "exercise"
                 or not re.search(r"\d", visuals.text_of(dict(drawn)))
             ):
@@ -2539,7 +2550,7 @@ class Tutor(Agent):
         question and hear the next. What went up in this very turn stays: it may
         be an example for the exercise. Never raises."""
         turn, owed = self._turn_answered(), self._owed
-        if self._board is None:
+        if self._board is None or (owed is not None and owed.step):
             return
         if turn.board_used:
             turn.posed_over = posed
@@ -3845,7 +3856,11 @@ class Tutor(Agent):
                 )
         # A reply asked for no turn finds the session where the last one left it.
         review = answered.review or self._review
-        exam = review.line if review is not None else ""
+        exam = ""
+        if review is not None:
+            # One on its way off the board is not the step's.
+            going = self._owed is not None and self._owed.step
+            exam = review.line + review.beside(None if going else self._drawn)
         return Prompt(
             rules=self._rules,
             student=_joined(self._context, self._tone),
@@ -4326,6 +4341,9 @@ class Tutor(Agent):
         checked += await self._answered_on_the_board(turn)
         self._says_what_is_written(turn)
         if turn.exam_reply:
+            if turn.follows is not None and turn.follows.shown == self._board_at:
+                # Another step brings its own drawing, in place of what is owed.
+                await self._catches_up(turn)
             return checked
         await self._puts_up_the_next(turn)
         await self._catches_up(turn)

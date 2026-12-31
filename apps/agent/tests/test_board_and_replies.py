@@ -3,18 +3,30 @@ be told right meet: each was made on its own. Every case here is invented."""
 
 import asyncio
 import json
+from dataclasses import replace
 from unittest.mock import AsyncMock, PropertyMock, patch
 
 import pytest
 from test_backing import Model, conversation, step, words
 from test_board import Page, Screen
 from test_board_refresh import TIMES, Room, quick, tap  # noqa: F401
-from test_checks import CHART, ORANGE, asked, calls_in, the_tutor_said
+from test_checks import CHART, ORANGE, asked, calls_in, spoken, the_tutor_said
+from test_review import CAKE, reads, replying, reviewing
 from test_told_right import notes_of
 from test_tutor import ALLOW, ScriptedChecker, ScriptedGates, Session, hear, tool
+from test_written import (  # noqa: F401
+    ADDED,
+    ALIKE,
+    CRATES,
+    FIRST,
+    WORDS,
+    hears,
+    no_wait,
+)
 
 from aule_agent.review import SOLVED
 from aule_agent.tutor import _ANSWERING, SHOWN, OpenExercise, Tutor, _Owed
+from aule_agent.written import ANOTHER
 
 SUM = {"kind": "exercise", "lines": ["48 + 13 = ?"]}
 NEXT = {"kind": "exercise", "lines": ["8 × 9 = ?"]}
@@ -384,3 +396,180 @@ async def test_a_reply_asked_again_to_tell_it_clears_once(up):
         await tutor._read_board(tutor._turn)
         await tutor._settle_the_board(tutor._turn)
     assert page.drawn == [SUM] and page.cleared == 1 and page.up is None
+
+
+# --- over the exam, where each step has its own drawing -----------------------------
+
+HELP = {"kind": "exercise", "lines": ["6 + 6 = ?"]}
+OTHER = {"kind": "exercise", "lines": ["12 + 12 = ?"]}
+
+
+@pytest.fixture
+def looks_only_when_told(monkeypatch):
+    monkeypatch.setattr("aule_agent.tutor.BOARD_OWED_SECONDS", 60)
+
+
+async def the_screen_is_back(page, tutor):
+    """The screen takes drawings again, and the tutor looks at it, twice."""
+    page.reading = False
+    for _ in range(2):
+        await tutor._read_board(tutor._turn)
+        await tutor._settle_the_board(tutor._turn)
+
+
+async def draws(tutor, drawing):
+    return await tool(tutor, "show")(dict(drawing))
+
+
+def as_told(drawing):
+    return json.dumps(drawing, ensure_ascii=False)
+
+
+# Regression: #944. A drawing of the tutor's that the screen could not take went up over
+# the next step of the exam, when that step has no drawing to take its place.
+@pytest.mark.parametrize("when", ["same turn", "next turn"])
+@pytest.mark.parametrize("busy", [False, True])
+@pytest.mark.parametrize("own", [ALIKE.show, None])
+async def test_a_drawing_still_owed_never_follows_the_one_of_the_next_step(
+    looks_only_when_told, own, busy, when
+):
+    question = replace(CRATES, written=replace(WORDS, alike=replace(ALIKE, show=own)))
+    page = Page(reading=True)
+    tutor, sent, _ = reviewing(question, CAKE, board_exchange=page.exchange)
+    await spoken(tutor, Session(), "dos docenas")
+    assert await draws(tutor, HELP) != SHOWN
+    assert tutor._owed.drawn == HELP
+
+    page.reading = busy
+    if when == "same turn":
+        assert await replying(tutor, Model("¡Eso es, son 24!"), "dos docenas") == FIRST
+    else:
+        assert await hears(tutor, "24") == FIRST
+    await the_screen_is_back(page, tutor)
+
+    # One that the screen does not take is sent the way that needs no answer.
+    assert page.drawn + sent == ([own] if own else [])
+    assert page.cleared == (0 if own else 1)
+    assert tutor._owed is None and tutor._drawn == own
+
+
+# Regression: #944. The reply of the turn before was still drawing: refused at last, it
+# left what was owed before it to go up again.
+async def test_nor_does_one_that_was_on_its_way_as_the_exam_went_on(looks_only_when_told):
+    page, on_its_way, lost = Page(reading=True), asyncio.Event(), asyncio.Event()
+
+    async def exchange(request):
+        if request.get("replace") == OTHER:
+            on_its_way.set()
+            await lost.wait()
+            raise TimeoutError
+        return await page.exchange(request)
+
+    tutor, _, _ = reviewing(CRATES, CAKE, board_exchange=exchange)
+    await spoken(tutor, Session(), "a ver")
+    assert await draws(tutor, HELP) != SHOWN
+    await spoken(tutor, Session(), "a ver")
+    late = asyncio.create_task(draws(tutor, OTHER))
+    await on_its_way.wait()
+    page.reading = False
+    assert await hears(tutor, "24") == FIRST
+    lost.set()
+    assert await late != SHOWN
+
+    await the_screen_is_back(page, tutor)
+    assert page.drawn == [ALIKE.show] and tutor._owed is None
+
+
+async def test_what_is_owed_for_the_same_question_goes_up_beside_its_hint(looks_only_when_told):
+    page = Page(reading=True)
+    tutor, _, _ = reviewing(CRATES, CAKE, board_exchange=page.exchange)
+    await spoken(tutor, Session(), "a ver")
+    assert await draws(tutor, HELP) != SHOWN
+
+    page.reading = False
+    assert await hears(tutor, "10") == ADDED
+    assert page.drawn == [HELP] and tutor._owed is None
+
+
+# Regression: #944. The tutor asked a smaller step of the one like it, whose text was taken
+# off the board as that of another exercise.
+async def test_a_smaller_step_leaves_the_drawing_of_the_one_at_hand():
+    page = Page()
+    checker = ScriptedChecker(posed="Exercise open.")
+    tutor, _, _ = reviewing(CRATES, CAKE, checker=checker, board_exchange=page.exchange)
+    assert await hears(tutor, "24") == FIRST
+    await spoken(tutor, Session(), "a ver")
+
+    with patch.object(Tutor, "session", new_callable=PropertyMock, return_value=Session()):
+        await tool(tutor, "pose_exercise")(
+            {"expression": "2 * 3", "skill_id": "x", "form": "number"}
+        )
+
+    assert checker.exercise.expression == "2 * 3"
+    assert page.up == ALIKE.show and page.cleared == 0 and tutor._owed is None
+
+
+async def test_the_model_is_told_of_the_drawing_that_is_up(looks_only_when_told):
+    page = Page()
+    tutor, _, _ = reviewing(CRATES, CAKE, board_exchange=page.exchange)
+    assert await hears(tutor, "24") == FIRST
+    page.reading = True
+    await spoken(tutor, Session(), "a ver")
+    assert await draws(tutor, HELP) != SHOWN
+
+    # Only owed, its drawing is not on the board: that of the step is.
+    told = await reads(tutor)
+    assert page.up == ALIKE.show
+    assert as_told(ALIKE.show) in told and as_told(HELP) not in told
+
+    await the_screen_is_back(page, tutor)
+    told = await reads(tutor)
+    assert page.up == HELP
+    assert as_told(HELP) in told and as_told(ALIKE.show) not in told
+
+
+async def test_nor_is_it_told_of_one_that_the_step_has_to_take_off(looks_only_when_told):
+    bare = replace(CRATES, written=replace(WORDS, alike=replace(ALIKE, show=None)))
+    page = Page()
+    tutor, _, _ = reviewing(bare, CAKE, board_exchange=page.exchange)
+    await spoken(tutor, Session(), "a ver")
+    assert await draws(tutor, OTHER) == SHOWN
+    page.reading = True
+    assert await hears(tutor, "24") == FIRST
+    await spoken(tutor, Session(), "a ver")
+
+    told = await reads(tutor)
+    assert page.up == OTHER
+    assert f'"{ALIKE.text}"' in told and "The board has this drawing" not in told
+
+    await the_screen_is_back(page, tutor)
+    assert page.up is None and page.cleared == 1
+    # Drawn for the step at hand, one of the tutor's is not taken off at the next turn.
+    assert await draws(tutor, HELP) == SHOWN
+    await spoken(tutor, Session(), "a ver")
+    assert page.up == HELP and page.cleared == 1
+
+
+# A right answer is told right once: in a session over the exam by the review's own line,
+# or by the tutor when it answers a doubt first, and never by the line of any other session.
+@pytest.mark.parametrize("said", ["24", "4 por 6 son 24."])
+async def test_a_right_answer_of_the_exam_is_told_by_its_own_line_alone(said):
+    tutor, _, marked = reviewing(CRATES, CAKE, checker=ScriptedChecker())
+    assert await hears(tutor, said) == FIRST
+    assert SOLVED["es"] not in FIRST and len(marked) == 1
+
+
+@pytest.mark.parametrize(
+    ("reply", "then"),
+    [
+        ("¡Eso es, son 24! Cada caja trae 6.", f"{ANOTHER[0]} {ALIKE.text}"),
+        # It is not asked again for not saying so: the line that comes next says it.
+        ("Porque cada caja trae 6 lápices.", FIRST),
+    ],
+)
+async def test_after_a_doubt_a_right_answer_of_the_exam_is_told_once(reply, then):
+    tutor, _, marked = reviewing(CRATES, CAKE, checker=ScriptedChecker())
+    assert await hears(tutor, "4 por 6 son 24, ¿por qué?", reply) == reply
+    assert tutor._turn.to_tell == "24" and len(marked) == 1
+    assert await hears(tutor, "ah, ya") == then
+    assert len(marked) == 1

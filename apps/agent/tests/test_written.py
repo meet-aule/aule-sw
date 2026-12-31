@@ -19,7 +19,7 @@ from test_review import written as shows
 from test_tutor import ALLOW, HAZARD, ScriptedChecker, ScriptedGates, Session, tool
 
 from aule_agent.replies import REPLIES
-from aule_agent.review import SOLVED, Question, Review, questions_from
+from aule_agent.review import SETTLED, SOLVED, Question, Review, questions_from
 from aule_agent.tutor import SESSION_CLOSING, SHOWN, OpenExercise, Tutor
 from aule_agent.written import (
     ANOTHER,
@@ -454,13 +454,59 @@ async def test_the_model_knows_what_is_in_a_drawing_that_code_put_up(text, right
 
 def test_so_it_does_with_the_mistake_and_with_what_is_right():
     review = follow(Review((CRATES, CAKE)), "24")[0]
-    assert json.dumps(ALIKE.show, ensure_ascii=False) in review.line
-    review = follow(review, "15")[0]
-    assert json.dumps(TEACH.show, ensure_ascii=False) in review.line
-    review = follow(review, "15", "¿Los gatos duermen de día?")[0]
-    assert json.dumps(TEACH.show_truth, ensure_ascii=False) in review.line
+    for drawing, *turns in (
+        (ALIKE.show,),
+        (TEACH.show, "15"),
+        (TEACH.show_truth, "15", "¿Los gatos duermen de día?"),
+    ):
+        review = follow(review, *turns)[0]
+        told = json.dumps(drawing, ensure_ascii=False)
+        assert review.beside(drawing) == f" The board has this drawing, put up with it: {told}."
+        # What went up since is told in its place, and nothing when there is none.
+        other = review.beside(CLOCK)
+        assert json.dumps(CLOCK) in other and told not in other and "with it" not in other
+        assert review.beside(None) == ""
     # The platform's notes have those of the sheet.
-    assert "drawing" not in follow(Review((CRATES, CAKE)), "a ver")[0].line
+    assert follow(Review((CRATES, CAKE)), "a ver")[0].beside(CRATES.show) == ""
+
+
+# A smaller step that the tutor asks has other numbers than the drawing of its step.
+def test_only_the_drawing_of_the_step_at_hand_is_its_own():
+    review = Review((CRATES, CAKE))
+    assert review.its_own(CRATES.show) and not review.its_own(ALIKE.show)
+    review = follow(review, "24")[0]
+    assert review.its_own(ALIKE.show) and not review.its_own(CRATES.show)
+    assert not review.its_own(None)
+    # With nothing written, the tutor gives the one more like it, on a board of its own.
+    assert not Review((BOXES,)).its_own(BOXES.show)
+
+
+# Regression: #944. Told that it was right by the tutor, or by the line before asking
+# whether to stop, they were told so again before the one more like it.
+@pytest.mark.parametrize(
+    "told", [SETTLED["es"], f"{SOLVED['es']} ¿Seguimos?", "¡Eso es, son 24! Hay 4 cajas de 6."]
+)
+def test_a_right_answer_is_told_right_once(told):
+    solved = Review((CRATES, CAKE), reached=True)
+    after, words = solved.heard("Sí.", told, "es").follows(hurry=False)
+    assert words == f"{ANOTHER[0]} {ALIKE.text}"
+    # Each answer has its own: the next one is told right.
+    assert follow(after, "15")[1] == [SECOND]
+
+    solved = replace(after, reached=True, coded=False)
+    told = told.replace("24", "15")
+    assert solved.heard("Sí.", told, "es").follows(hurry=False)[1] == (
+        f"{TEACH_ME[1]} {TEACH.says}"
+    )
+    # Near the end the model goes on to the next question, and does not say it either.
+    late, words = solved.heard("Sí.", told, "es").follows(hurry=True)
+    assert (late.at, late.right, words) == (1, False, "")
+
+
+@pytest.mark.parametrize("told", ["Porque hay 4 cajas de 6.", "¿Seguimos?", "Casi, mira otra vez."])
+def test_one_that_was_not_told_right_yet_is_told_so(told):
+    solved = Review((CRATES, CAKE), reached=True)
+    assert solved.heard("Sí.", told, "es").follows(hurry=False)[1] == FIRST
 
 
 # Regression: #910. The next question was worded by the model: late, in other
