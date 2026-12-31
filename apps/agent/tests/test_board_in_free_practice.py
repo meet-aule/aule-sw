@@ -2,14 +2,17 @@
 posed nor drew: what is up is of the question asked, or it is taken off, and code
 draws what it can (``Tutor._brings_the_board``). Every case here is invented."""
 
+import json
 from unittest.mock import AsyncMock
 
 import pytest
 from test_backing import Model, conversation, step, words
-from test_board import Page, written
-from test_review import BOXES, CAKE, reviewing
+from test_board import Page, until, written
+from test_board_answers import LINE as PLACE_IT
+from test_board_answers import answer_of
+from test_review import BOXES, CAKE, SAID, reads, reviewing, spoken
 from test_tutor import ALLOW, ScriptedChecker, ScriptedGates, Session, hear, tool
-from test_written import CRATES, FIRST, SECOND, TEACH, hears, no_wait  # noqa: F401
+from test_written import CRATES, FIRST, HINTED, SECOND, TEACH, hears, no_wait  # noqa: F401
 
 from aule_agent import answers, board_refresh
 from aule_agent.tutor import SHOWN, Tutor
@@ -26,11 +29,19 @@ GRID = {
     ],
 }
 PENCILS = written("Ana tiene 47 cajas con 36 lápices cada una.", "¿Cuántos lápices tiene?")
+EN_PENCILS = written("Ana has 47 boxes with 36 pencils each.", "How many pencils does she have?")
 TIMES = written("47 × 36 = ?")
 PATTERN = written("3, 7, 11, ?")
 EIGHTHS = written("3/4 + 1/8 = ?")
 LINE = {"kind": "number_line", "from": 0, "to": 20, "step": 2, "marks": [8]}
 CLOCK = {"kind": "clock", "title": "¿Qué hora es?", "hour": 3}
+TEAMS = {
+    "kind": "bar_chart",
+    "title": "Latas de la semana",
+    "bars": [{"label": "Equipo Sol", "value": 8}, {"label": "Equipo Luna", "value": 12}],
+}
+KITES = {"kind": "counters", "title": "Cometas", "groups": [{"count": 6, "label": "azules"}]}
+DOTS = {"kind": "dot_array", "rows": 4, "columns": 5}
 FRUIT = {"kind": "bar_chart", "categories": ["Peras", "Uvas"], "values": [8, 12]}
 
 NINE_BY_FOUR = "Ahora un rectángulo de 9 metros de largo y 4 de ancho. ¿Cuál es su área?"
@@ -135,7 +146,7 @@ async def test_an_exercise_left_open_does_not_hold_the_board():
 
 
 # Regression: #952. The last question of the exam left its card up for the practice after
-# it: with nothing written for it, it is never over, and with it, code went no further.
+# it: with nothing written for it, it was never over, and with it, code went no further.
 async def test_the_card_of_the_last_exam_question_goes_with_it():
     page = Page()
     tutor, _, _ = reviewing(BOXES, board_exchange=page.exchange)
@@ -146,11 +157,37 @@ async def test_the_card_of_the_last_exam_question_goes_with_it():
     assert await goes_on(tutor, "a ver", SHARING) == SHARING
     assert page.up == BOXES.show
     assert await goes_on(tutor, "24", f"¡Eso es! {NINE_BY_FOUR}")
-    assert tutor._review.reached and not tutor._review.done
     assert page.up == rectangle(9, 4, "m")
 
 
-async def test_one_more_like_the_question_takes_its_card_off_and_not_the_exam_on():
+# Regression: #952. With nothing written to come after its last question, the exam never
+# was over: the one more like it is the tutor's own, as any other practice is.
+@pytest.mark.parametrize("last", [BOXES, HINTED])
+async def test_the_exam_is_over_after_its_last_right_answer(last):
+    tutor, _, marked = reviewing(last)
+    await spoken(tutor, Session(), "a ver")
+    assert not tutor._review.done
+    await spoken(tutor, Session(), "24")
+    # The turn that gives it is still the exam's: the reply has to say that it is right.
+    assert len(marked) == 1 and not tutor._review.done
+    await spoken(tutor, Session(), "diez")
+    assert tutor._review.done
+    # The tutor is told the same as before: the one more is still to be solved.
+    ending = "say in one short line what they can do now and call end_session"
+    assert SAID.format(3, ending) in await reads(tutor)
+
+
+@pytest.mark.parametrize("questions", [(BOXES, CAKE), (CRATES,)])
+async def test_the_exam_goes_on_with_something_of_it_to_come(questions):
+    tutor, _, _ = reviewing(*questions)
+    await spoken(tutor, Session(), "24")
+    await spoken(tutor, Session(), "a ver")
+    assert tutor._review.reached or tutor._review.step == "alike"
+    assert not tutor._review.done
+
+
+# Its things are those of the card, which stays, as it does in any doubt.
+async def test_one_more_like_the_question_leaves_the_card_and_the_exam_there():
     page = Page()
     tutor, sent, _ = reviewing(BOXES, CAKE, board_exchange=page.exchange)
     page.up = BOXES.show
@@ -158,8 +195,7 @@ async def test_one_more_like_the_question_takes_its_card_off_and_not_the_exam_on
 
     one_more = "¡Eso es! Una más antes de la pregunta 5: 4 cajas con 2 lápices. ¿Cuántos hay?"
     assert await goes_on(tutor, "24", one_more) == one_more
-    # Its boxes had 6 pencils, and the next question waits for this one.
-    assert page.up is None and page.drawn == [] and sent == []
+    assert page.up == BOXES.show and page.drawn == [] and sent == []
 
 
 async def test_the_card_of_what_is_right_goes_once_the_exam_is_over():
@@ -203,6 +239,22 @@ STAYS = [
     ("es", FIELD, "Ahora un rectángulo de 5 cm de largo y 3 de ancho. ¿Cuál es su área?"),
     ("es", GRID, "El largo tiene 7 cuadraditos y el ancho 4. ¿Cuántos hay en total?"),
     ("es", GRID, "El largo mide 7 y el ancho 4. ¿Cuál es el área?"),
+    # A story that starts from the drawing, with numbers it does not have.
+    ("es", TEAMS, "El Equipo Sol junta 5 latas más después del martes. ¿Cuántas tiene ahora?"),
+    ("es", TEAMS, "El Equipo Sol junta 5 latas el martes y 3 el jueves. ¿Cuántas tiene ahora?"),
+    ("es", TEAMS, "Otro problema: Sol gana 5 puntos y pierde 3. ¿Con cuántos queda?"),
+    ("en", TEAMS, "Equipo Luna gets 5 more on Tuesday and 3 on Friday. How many is that?"),
+    ("es", KITES, "Imagina que le quitas 2. ¿Cuántas quedan?"),
+    ("es", KITES, "Imagina que le quitas 2 y después 1. ¿Cuántas quedan?"),
+    ("es", DOTS, "Imagina que le quitas 2 fichas y le pones 7 botones. ¿Cuántos hay?"),
+    ("es", DOTS, "Si llegan 3 fichas más y luego 7 fichas, ¿cuántas hay?"),
+    ("en", DOTS, "Imagine you take away 2 counters and put 7 buttons. How many are there?"),
+    # It may be another one, but it is not whole, or it shares something with the drawing.
+    ("es", FIELD, "Otro problema: ya quedan 7. ¿Cuántos había?"),
+    ("es", FIELD, "Tienes 5 caramelos y te dan 9. ¿Cuántos tienes?"),
+    ("es", CLOCK, "Compras 3 panes de 2 soles. ¿Cuánto pagas?"),
+    ("es", PENCILS, "Una más, parecida: 8 cajas con 36 lápices. ¿Cuántos lápices hay?"),
+    ("en", EN_PENCILS, "One more like it: 8 boxes with 25 pencils. How many pencils are there?"),
     # Nothing is asked, or only whether to go on, how they did it, or their day.
     ("es", SOLVED, "¡Muy bien, son 18 metros!"),
     ("es", SOLVED, "¿Quieres otro problema?"),
@@ -221,18 +273,19 @@ GOES = [
     ("es", GRID, SQUARE),
     ("es", GRID, WEIGHTS),
     ("es", PENCILS, "¡Eso es! Ahora, 5 bolsas con 7 caramelos. ¿Cuántos caramelos hay?"),
-    ("es", PENCILS, "Una más, parecida: 8 cajas con 36 lápices. ¿Cuántos lápices hay?"),
     ("es", FIELD, "Pasemos a otra cosa: ¿cuánto es 56 entre 8?"),
     ("es", PATTERN, "Muy bien, es 15. Ahora esta: 5, 10, 20. ¿Qué sigue?"),
-    # A number in common, or one that could be worked out of it, is there by chance.
-    ("es", FIELD, "Tienes 5 caramelos y te dan 9. ¿Cuántos tienes?"),
-    ("es", CLOCK, "Compras 3 panes de 2 soles. ¿Cuánto pagas?"),
+    # Its numbers could be worked out of the drawing's, and are there by chance.
     ("es", EIGHTHS, "Tienes 24 canicas y regalas 9. ¿Cuántas quedan?"),
     ("en", FIELD, "Great! Now a rectangle 9 cm long and 4 cm wide. What is its area?"),
     ("en", FIELD, "You share 48 marbles among 6 friends. How many does each one get?"),
     ("en", GRID, "A square has a side of 9 cm. What is its perimeter?"),
     ("en", SOLVED, "Listen to this sequence: 3, 7, 11. What number comes next?"),
-    ("en", PENCILS, "One more like it: 8 boxes with 36 pencils. How many pencils are there?"),
+    ("en", EN_PENCILS, "Let's do another problem: 9 tables with 4 chairs each. How many chairs?"),
+    # About other things, though the drawing has things of its own.
+    ("es", TEAMS, "Repartes 48 canicas entre 6 amigos. ¿Cuántas le tocan a cada uno?"),
+    ("es", KITES, "Ana tiene 12 figuritas y compra 5 más. ¿Cuántas tiene ahora?"),
+    ("es", DOTS, "Un tren sale a las 9 y llega a las 11. ¿Cuántas horas viajó?"),
 ]
 
 
@@ -293,6 +346,67 @@ async def test_what_the_screen_cannot_take_yet_goes_when_it_can(monkeypatch):
     page.hidden = False
     await goes_on(tutor, "Mmm.", "¿Qué harías primero?")
     assert page.up is None
+
+
+class Watched(Page):
+    """A screen that also tells what the student has answered on it so far."""
+
+    answer = None
+
+    async def exchange(self, request):
+        told = json.loads(await super().exchange(request))
+        if told["applied"]:
+            self.answer = None
+        if told["view"] and self.answer:
+            told["view"]["answer"] = {**self.answer, "revision": told["view"]["revision"]}
+        return json.dumps(told)
+
+
+# What the student has in front of them is not taken from them: it goes when they are back.
+@pytest.mark.parametrize(
+    ("reply", "then"),
+    [(SHARING, None), ("Ahora dime: ¿cuánto es 48 entre 6?", written("48 ÷ 6 = ?"))],
+)
+async def test_nothing_moves_while_they_look_at_an_old_step(monkeypatch, reply, then):
+    monkeypatch.setattr("aule_agent.tutor.BOARD_OWED_TRIES", 0)
+    page = Page()
+    tutor = await practising(page, FIELD)
+    assert await hear(tutor, Session(), "Listo.")
+    # They go back to it with the reply on its way, and the screen would take a drawing.
+    page.reading = page.asked = True
+    await step(tutor, Model(reply), conversation(("user", "Listo.")))
+    assert page.up == FIELD and page.drawn == [] and page.cleared == 0
+    page.reading = False
+    await goes_on(tutor, "Mmm.", "¿Qué harías primero?")
+    assert page.up == then
+
+
+@pytest.mark.parametrize("sent", [False, True])
+async def test_nothing_moves_while_they_answer_on_the_board(monkeypatch, sent):
+    monkeypatch.setattr("aule_agent.tutor.BOARD_OWED_TRIES", 0)
+    page = Watched()
+    tutor = await practising(page, FIELD)
+    assert await tool(tutor, "show")(dict(PLACE_IT)) == SHOWN
+    place = page.up
+    assert await hear(tutor, Session(), "Ya casi.")
+    page.answer = answer_of(PLACE_IT, page.revision, {"value": 0.25}, submitted=sent)
+    await step(tutor, Model(SHARING), conversation(("user", "Ya casi.")))
+    # One they have sent is no longer in their hands.
+    assert page.up == (None if sent else place)
+    page.answer = None
+    await goes_on(tutor, "Mmm.", "¿Qué harías primero?")
+    assert page.up is None
+
+
+async def test_a_board_they_are_touching_is_left_until_they_stop(monkeypatch):
+    monkeypatch.setattr("aule_agent.tutor.BOARD_OWED_SECONDS", 0.01)
+    page = Page()
+    tutor = await practising(page, FIELD)
+    assert await hear(tutor, Session(), "Listo.")
+    page.moves = 1
+    await step(tutor, Model(SHARING), conversation(("user", "Listo.")))
+    assert page.up == FIELD and page.moves == 0
+    await until(lambda: page.up is None)
 
 
 async def test_with_nothing_up_nothing_is_drawn():
