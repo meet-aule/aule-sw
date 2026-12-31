@@ -4,13 +4,13 @@ line the model reads of it. Every question, answer and sentence is invented.
 """
 
 import asyncio
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
-from livekit.agents import ToolResult
+from livekit.agents import Agent, ModelSettings, ToolResult
 from test_backing import Model, conversation, step
 from test_backing import words as voiced
-from test_board import Screen
+from test_board import Page, Screen
 from test_checks import calls_in, spoken
 from test_end_session import end_session
 from test_tutor import (
@@ -64,6 +64,22 @@ SHAPE = Question(
 PRICE = Question(11, "¿Cuánto cuesta el cuaderno?", "S/ 12,50", ("S/ 12,50", "S/ 12,05"))
 HALF = Question(12, "Which one is bigger, 1/2 or 1/3?", "1/2", ("1/2", "1/3"))
 SHARED = Question(13, "Sam shares 24 stickers among 4 friends. How many does each get?", "6")
+# Long enough for a reply that puts it to be said short.
+FAIR = Question(
+    7,
+    "En una feria escolar hay 3 mesas largas con 8 platos cada una. En cada plato ponen 2 panes. "
+    "¿Cuántos panes hay en total en la feria?",
+    "48",
+    (),
+    written("En una feria escolar hay 3 mesas largas con 8 platos."),
+)
+BEADS = Question(
+    14,
+    "A string has 5 red beads and 7 blue ones. How many beads are there?",
+    "12",
+    (),
+    written("A string has 5 red beads and 7 blue ones."),
+)
 
 AT_HAND = (
     "The one at hand is exam question {}: if they speak of another problem, it does not answer "
@@ -242,6 +258,30 @@ def test_what_the_tutor_did_by_itself_is_taken_up():
         ("Mira esta.", CAKE.show),
     ):
         assert review.heard("ya", since, "es", drawn=drawn).at == 1
+
+
+# Regression: #896. Read only when the student spoke again, the question the
+# tutor had gone on to by itself was asked over the drawing of the one before.
+@pytest.mark.parametrize(
+    ("language", "reply", "at"),
+    [
+        ("es", "¡Eso es! Ahora la pregunta 5. ¿Cómo la pensaste?", 1),
+        ("es", "¡Eso es! Vamos con la siguiente pregunta. ¿Cómo la pensaste?", 1),
+        ("es", "¿Qué hiciste en la pregunta número cinco?", 1),
+        ("es", "Una torta con 4 tajadas: se comieron 2. ¿Qué parte de la torta se comió?", 1),
+        ("es", "Pregunta 9: ¿qué figura tiene tres lados?", 2),
+        ("en", "Yes! Now question 5. How did you work it out?", 1),
+        # It says that it comes later, or asks whether to go to it.
+        ("es", "Una más antes de la pregunta 5: 5 cajas con 7 lápices. ¿Cuántos hay?", 0),
+        ("es", "Siguiente pregunta: 8 bolsas con 3 caramelos. ¿Cuántos caramelos son?", 0),
+        ("es", "5 cajas con 7 lápices. ¿Cuántos hay? Luego vamos a la pregunta 5.", 0),
+        ("es", "Luego veremos la pregunta 9. Ahora, ¿cuántas cajas hay?", 0),
+        ("es", "¿Pasamos a la pregunta 5?", 0),
+        ("en", "Shall we go on to the next question?", 0),
+    ],
+)
+def test_the_question_a_reply_goes_on_to_is_read_of_the_reply_itself(language, reply, at):
+    assert Review((BOXES, CAKE, SHAPE), reached=True).taken_up(reply, language).at == at
 
 
 def right(expression, said):
@@ -447,6 +487,127 @@ async def test_a_question_without_a_drawing_is_the_models_to_put_up():
 
     assert drawn == []
     assert NEXT.format(9, "put it on the board") in await reads(tutor)
+
+
+async def replying(tutor, model, said):
+    """The tutor's reply to a turn of the student, joined to the conversation."""
+    chunks = await step(tutor, model, conversation(("user", said)))
+    heard = voiced(chunks)
+    await tutor.update_chat_ctx(conversation(("user", said), ("assistant", heard)))
+    return heard
+
+
+# Regression: #896. The tutor asked about the second question and the third
+# with the first one's drawing still on the board.
+@pytest.mark.parametrize(
+    ("language", "first", "answers", "second", "reply"),
+    [
+        ("es", BOXES, ("24", "35"), CAKE, "¡Eso es! Ahora la pregunta 5. ¿Cómo la pensaste?"),
+        ("es", BOXES, ("24", "35"), CAKE, f"¡Eso es! {CAKE.text}"),
+        # Said short, it does not say which question it is.
+        ("es", BOXES, ("24", "35"), FAIR, f"¡Eso es! Ahora vamos a la pregunta 7. {FAIR.text}"),
+        ("en", SHARED, ("6", "7"), BEADS, f"Yes! The next question. {BEADS.text}"),
+    ],
+)
+async def test_the_board_goes_with_the_question_the_tutor_goes_on_to_by_itself(
+    monkeypatch, language, first, answers, second, reply
+):
+    monkeypatch.setattr("aule_agent.tutor.NO_REPLY_SECONDS", 0)
+    page = Page()
+    tutor, sent, _ = reviewing(
+        first, second, SHAPE, language=language, board_exchange=page.exchange
+    )
+    for said in answers:
+        await spoken(tutor, Session(), said)
+    assert page.drawn == []
+
+    with patch.object(Agent.default, "llm_node", side_effect=Model(reply)):
+        async for _ in tutor.llm_node(
+            conversation(("user", answers[-1])), tutor.tools, ModelSettings()
+        ):
+            # Up before the first word of it is said.
+            assert page.drawn == [second.show]
+    await asyncio.gather(*list(tutor._watches))
+
+    # Its answer is read at the next turn, and nothing goes up again.
+    await spoken(tutor, Session(), "no sé")
+    assert AT_HAND.format(second.number) in await reads(tutor)
+    assert page.drawn == [second.show] and page.cleared == 0 and sent == []
+
+
+# Regression: #896. Nothing took the drawing of the question before off.
+@pytest.mark.parametrize("by_itself", [True, False])
+async def test_a_question_that_cannot_be_shown_takes_the_one_before_off_the_board(
+    monkeypatch, by_itself
+):
+    monkeypatch.setattr("aule_agent.tutor.NO_REPLY_SECONDS", 0)
+    # The student touches the board meanwhile, and it goes all the same.
+    page = Page(moves=1)
+    tutor, sent, _ = reviewing(BOXES, SHAPE, board_exchange=page.exchange)
+    if by_itself:
+        await spoken(tutor, Session(), "24")
+        await spoken(tutor, Session(), "35")
+        assert page.cleared == 0
+        await replying(tutor, Model(f"¡Eso es! Pregunta 9: {SHAPE.text}"), "35")
+    else:
+        await spoken(tutor, Session(), "La siguiente, por favor.")
+        assert NEXT.format(9, "put it on the board") in await reads(tutor)
+    assert page.cleared == 1 and page.drawn == [] and sent == []
+
+    # What the tutor then draws for it stays.
+    await spoken(tutor, Session(), "no sé")
+    sides = written("Cuenta los lados de cada figura.")
+    assert await tool(tutor, "show")(sides) == SHOWN
+    await spoken(tutor, Session(), "a ver")
+    assert page.cleared == 1 and page.drawn == [sides]
+
+
+async def test_what_was_drawn_for_the_question_at_hand_is_left_on_the_board(monkeypatch):
+    monkeypatch.setattr("aule_agent.tutor.NO_REPLY_SECONDS", 0)
+    page = Page()
+    tutor, sent, _ = reviewing(BOXES, CAKE, board_exchange=page.exchange)
+    await spoken(tutor, Session(), "24")
+    await spoken(tutor, Session(), "35")
+    slices = written("La torta: 4 tajadas iguales.")
+
+    # The tutor draws the question it goes on to, in its own way, and asks about it.
+    assert await tool(tutor, "show")(slices) == SHOWN
+    await replying(tutor, Model("Ahora la pregunta 5. ¿Cómo la pensaste?"), "35")
+    await spoken(tutor, Session(), "no sé")
+    assert AT_HAND.format(5) in await reads(tutor)
+    assert page.drawn == [slices]
+
+    # And later, a step of it.
+    eaten = written("Se comen 2 de las 4 tajadas.")
+    assert await tool(tutor, "show")(eaten) == SHOWN
+    await replying(tutor, Model("¿Cuántas tajadas se comen?"), "no sé")
+    await spoken(tutor, Session(), "dos")
+    assert page.drawn == [slices, eaten] and page.cleared == 0 and sent == []
+
+
+# Asked only whether to go on, the student still has the question before in sight.
+@pytest.mark.parametrize(
+    ("said", "line", "drawn"),
+    [
+        ("Sí.", AT_HAND.format(5), [CAKE.show]),
+        # The one they were asked about, and not the one after it.
+        ("La siguiente, por favor.", NEXT.format(5, "it is on the board"), [CAKE.show]),
+        ("No.", SAID.format(3, "go to question 5, if you have not yet"), []),
+    ],
+)
+async def test_a_question_only_proposed_goes_up_once_they_agree(monkeypatch, said, line, drawn):
+    monkeypatch.setattr("aule_agent.tutor.NO_REPLY_SECONDS", 0)
+    page = Page()
+    tutor, _, _ = reviewing(BOXES, CAKE, SHAPE, board_exchange=page.exchange)
+    await spoken(tutor, Session(), "24")
+    await spoken(tutor, Session(), "35")
+    await replying(tutor, Model("¡Eso es! ¿Pasamos a la pregunta 5?"), "35")
+    assert page.drawn == []
+
+    await spoken(tutor, Session(), said)
+
+    assert line in await reads(tutor)
+    assert page.drawn == drawn and page.cleared == 0
 
 
 async def test_one_more_like_it_solved_takes_the_session_to_the_next_question():

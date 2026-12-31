@@ -73,7 +73,8 @@ the same with bars asked for whole, which go up as a step (`scene`), while the d
 under them has not changed. A step the tutor wrote itself is not sent again: it gives
 way to the part the student pointed at. A bar added by a step has its fraction written
 only with `labelled: true`, which the tutor sends unless the fraction is what it asks.
-`clear` takes the live drawing off the board and keeps it among the steps. While the
+`clear` takes the live drawing off the board and keeps it among the steps; it is sent
+again as a whole drawing is when it makes room for another question of the exam. While the
 student goes back over a step, changes are refused until they take a turn on it: the
 tutor's answer then returns the board to the live drawing. An interrupted turn keeps the
 drawing on the screen. Each new learner turn reads the screen again. All board state

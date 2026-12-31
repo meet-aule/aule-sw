@@ -386,6 +386,9 @@ class _Turn:
     leaving: bool = False
     # Whether the model's end_session was answered in it: once a turn.
     end_asked: bool = False
+    # Its reply before it was said short (``Tutor._short``): what is left out
+    # may be what names the exam's question it asks about.
+    wrote: str = ""
     # Where the session over their exam is with this turn read (``review``).
     # Read before the gates, so that a reply asked meanwhile has the same notes;
     # it is the session's only once the turn passes them.
@@ -1407,6 +1410,8 @@ class Tutor(Agent):
         # questions, when the platform sent them.
         self._reviewed = reviewed
         self._review = Review(reviewed.questions) if reviewed and reviewed.questions else None
+        # The question of the exam the board was last set for: the greeting puts the first up.
+        self._board_at = 0
         self._board = board_exchange
         self._diagram_labels: tuple[tuple[str, str], ...] = ()
         # The open exercise the tutor stepped off with a pose the checker did not
@@ -1995,17 +2000,17 @@ class Tutor(Agent):
             self._review = turn.review = self._review.solved(expression, whole=whole)
 
     async def _puts_up_the_next(self, turn: _Turn) -> None:
-        """When this turn takes the session to the exam's next question, code
-        puts it on the board before the reply asks about it, as it did the
-        first one with the greeting. The drawing is the sheet's, written by
-        people. Without one, or when it cannot be sent, the model is told to
-        draw it. Never raises."""
+        """When the session has gone on to another question of the exam than
+        the one the board was set for, however it did, code puts it up before
+        it is asked about, as it did the first one with the greeting. The
+        drawing is the sheet's, written by people. A question with none to
+        send takes the one before it off the board, and is the model's to
+        draw. What went up since for the question at hand stays. Never raises."""
         review, show = turn.review, self._show
         if (
             review is None
-            or review.news != "next"
             or review.done
-            or review.up
+            or review.at == self._board_at
             or show is None
             or turn is not self._turn
             or turn.board_interrupted
@@ -2013,18 +2018,46 @@ class Tutor(Agent):
         ):
             return
         drawn = review.questions[review.at].show
-        if drawn is None:
-            return
-        visual = dict(drawn)
+        visual = None if drawn is None else dict(drawn)
         try:
             if not (turn.view and await self._replace_board(turn, visual)):
+                if visual is None or turn is not self._turn or turn.board_interrupted:
+                    # Still to do, at the next turn.
+                    return
                 await show(visual)
         except Exception as error:
             logger.warning("exam question not drawn", extra={"error": type(error).__name__})
             return
-        turn.board_used, self._open_answer = True, None
+        self._board_at, self._open_answer = review.at, None
+        if visual is None:
+            self._showing = self._drawn = None
+            return
+        turn.board_used = True
         self._showing, self._drawn = str(visual["kind"]), visual
-        self._review = turn.review = replace(review, up=True)
+        self._moves_the_review(turn, replace(review, up=True))
+
+    async def _goes_on_with_the_reply(self, turn: _Turn, said: str) -> None:
+        """A reply that asks about another question of the exam takes the
+        session there before it is said, and the board with it. Read only when
+        the student spoke again (``Review.heard``), they heard one question
+        over the drawing of another. What the tutor drew in this same reply is
+        for the question it asks. Never raises."""
+        review = turn.review
+        said, turn.wrote = turn.wrote or said, ""
+        if review is None or turn is not self._turn:
+            return
+        drawn = self._drawn if self._drew else None
+        shown = visuals.lines_of(dict(drawn)) if drawn else []
+        try:
+            now = review.taken_up(" ".join((*shown, said)), self._language, drawn)
+        except Exception as error:
+            logger.warning("reply of a review not read", extra={"error": type(error).__name__})
+            return
+        if now is not review:
+            self._moves_the_review(turn, now)
+            if self._drew:
+                self._board_at = now.at
+        await self._puts_up_the_next(turn)
 
     async def _session_choice(self, text: str) -> bool:
         if self._goodbye(text):
@@ -2104,16 +2137,18 @@ class Tutor(Agent):
             self._turn.board_interrupted = True
             self._script_turn += 1
 
-    async def _replace_board(self, turn: _Turn, visual: dict) -> bool:
+    async def _replace_board(self, turn: _Turn, visual: dict | None) -> bool:
+        """Puts a whole drawing in place of the one up; None only takes that one off."""
         assert self._board and turn.view
-        code = visual.get("kind") == "code"
+        change: dict[str, object] = {"clear": True} if visual is None else {"replace": visual}
+        code = visual is not None and visual.get("kind") == "code"
         if code:
             logger.info("code board sent", extra={"turn": TURN.get()})
         # A whole drawing does not depend on what was up. One refused only because the
         # student touched the board after it was read goes again, on what it is now.
         for _ in range(board.TRIES):
             revision = turn.view.revision
-            result = await board.exchange(self._board, {"expect": revision, "replace": visual})
+            result = await board.exchange(self._board, {"expect": revision, **change})
             turn.view = board.View.acknowledged(result, labels=self._diagram_labels)
             applied = result.get("applied") is True and turn.view is not None
             if (
@@ -4724,6 +4759,7 @@ class Tutor(Agent):
         turn = self._turn_answered()
         reached = turn.review is not None and turn.review.news in ("reached", "next")
         short = brief.short(said, opening=turn.tells_their_day or reached)
+        turn.wrote = said
         if short != said:
             # Counts only: what was left out is never logged.
             logger.info("a long reply said short", extra={"chars": len(said) - len(short)})
@@ -4877,6 +4913,12 @@ class Tutor(Agent):
         elif unclosed is None and (verified.right or verified.offered):
             # What code verified of this turn is not for the model to refuse.
             unclosed = self._stands_by_the_check
+        passed: list[str] = []
+
+        def approved(reply: str) -> None:
+            self._question_approved(reply)
+            passed.append(reply)
+
         if tools or self._gates.checks_spoken or unclosed is not None:
             # Buffering costs the time to the first word, so it is only paid
             # when there is a gate to wait for or a tool whose step must be
@@ -4889,7 +4931,7 @@ class Tutor(Agent):
                 took=took,
                 ahead=self._ahead,
                 tool_began=tool_start.began if tool_start is not None else None,
-                approved=self._question_approved,
+                approved=approved,
                 kept=unclosed,
                 unanswered=partial(self._unanswered, tool_start),
             )
@@ -4897,6 +4939,9 @@ class Tutor(Agent):
         chars, called, said = 0, [], []
         async with contextlib.aclosing(stream):  # type: ignore[type-var]
             async for chunk in stream:
+                if passed:
+                    # Before its first word: the board goes with the question.
+                    await self._goes_on_with_the_reply(self._turn_answered(), passed.pop())
                 said.append(_text_of(chunk))
                 chars += len(said[-1])
                 called += [call.name for call in _calls_of(chunk)]

@@ -13,7 +13,9 @@ where the session is (``Review.line``). It moves on when the answer was
 reached and one more was solved, and when the student asks for another question
 or says it was asked before. A right sum of another problem is told as that,
 and never as the question's answer (``verified``, ``told``), and a reply that
-goes on about a question just answered is not said (``goes_over``).
+goes on about a question just answered is not said (``goes_over``). The tutor
+may go to another question by itself: its reply is read for that too
+(``taken_up``), so that the board goes with it.
 
 The right answer is read strictly (``says``): only from words that give it and
 say nothing else. A turn this does not read is no wrong answer: nothing is
@@ -26,6 +28,7 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
+from itertools import pairwise
 from typing import Literal
 
 from . import answers, claims, visuals
@@ -144,10 +147,11 @@ class Review:
         have gone on to the next question by itself. ``to_a_line``: the turn
         may answer a fixed line, so no answer to the question is read in it.
         ``problem``: one the turn tells whole."""
-        now = self.again()._taken_up(since, language, drawn)
+        said = _bare(words)
+        agreed = not said.startswith("no ") and said != "no" and not _NOT_ANOTHER.search(said)
+        now = self.again().taken_up(since, language, drawn, agreed=agreed)
         if now.done:
             return now
-        said = _bare(words)
         question = now.questions[now.at]
         if not now.reached and _confirmed(since, question, language):
             now = replace(now, reached=True)
@@ -157,7 +161,8 @@ class Review:
         if not now.reached and not to_a_line and says(words, question, language):
             return replace(now, reached=True, news="reached")
         if asks_to_go_on(said):
-            return now._next()
+            # Not past the one they were just asked whether to go to.
+            return replace(now, news="next") if now.at > self.at else now._next()
         now = replace(now, wonders=now.wonders or "?" in words)
         if not now.reached:
             for other in (problem, answers.asked_computation(words, language) or ""):
@@ -297,18 +302,28 @@ class Review:
         """At a question as it begins."""
         return Review(self.questions, at, closed=self.closed)
 
-    def _taken_up(self, since: str, language: str, drawn: Mapping[str, object] | None) -> "Review":
-        """On a later question when the tutor has put it since: it judged by
-        itself what code did not read."""
+    def taken_up(
+        self,
+        since: str,
+        language: str,
+        drawn: Mapping[str, object] | None = None,
+        *,
+        agreed: bool = False,
+    ) -> "Review":
+        """On a later question when the tutor has put it in ``since``, its
+        reply or all it said after the student's turn: it judged by itself
+        what code did not read. ``agreed``: they did not refuse to go on, so
+        one it only proposed to go to is the one at hand."""
         if self.done:
             return self
         said, now = _tokens(since, language), self.questions[self.at]
         here = _share(said, now, language)
         for at in range(len(self.questions) - 1, self.at, -1):
             question = self.questions[at]
+            next_one = self.reached and at == self.at + 1
             if (
-                _names(said, question.number)
-                or _share(said, question, language) > max(here, 0.7)
+                _goes_to(since, question, now, language, next_one=next_one, agreed=agreed)
+                or _puts(said, question, here, language)
                 or (_draws(drawn, question) and not _draws(drawn, now))
             ):
                 return self._at(at)
@@ -632,13 +647,67 @@ def _of_the_same(reply: str, question: Question, language: str) -> bool:
 # --- which question the tutor is on, and whether the student wants another ----------
 
 
-def _names(said: list[str], number: int) -> bool:
-    """Whether the tutor names a question by its number: «la pregunta cinco»."""
+_QUESTION = frozenset(("pregunta", "question"))
+_FOLLOWING = frozenset(("siguiente", "proxima", "next"))
+# Asks about the question it names, and not whether to go to it.
+_ASKS_ABOUT = re.compile(
+    r"¿ ?(?:y )?(?:por )?que\b"
+    r"|\b(?:cuant[oa]s?|cual(?:es)?|como|donde|what|how|why|which|where)\b"
+)
+
+
+def _names(said: list[str], number: int, *, next_one: bool) -> bool:
+    """Whether the tutor names a question: by its number, «la pregunta cinco»,
+    or the ``next_one`` as that, «la siguiente pregunta»."""
     said = [token for token in said if token not in ("numero", "number")]
     return any(
-        one in ("pregunta", "question") and said[at + 1 : at + 2] == [str(number)]
-        for at, one in enumerate(said)
+        (one in _QUESTION and two == str(number))
+        or (next_one and bool({one, two} & _QUESTION) and bool({one, two} & _FOLLOWING))
+        for one, two in pairwise(said)
     )
+
+
+def _goes_to(
+    since: str,
+    question: Question,
+    now: Question,
+    language: str,
+    *,
+    next_one: bool,
+    agreed: bool,
+) -> bool:
+    """Whether the tutor goes to the question it names, and does not only say
+    that it comes later: what it asks then has other numbers («una más antes
+    de la pregunta cinco: 5 cajas con 7 lápices»), is of the one at hand
+    (``now``), was asked before the name, or is just whether to go («¿pasamos
+    a la pregunta cinco?»), not yet ``agreed``."""
+    sentences = SENTENCE.findall(since)
+    named = [
+        at
+        for at, sentence in enumerate(sentences)
+        if _names(_tokens(sentence, language), question.number, next_one=next_one)
+    ]
+    if not named:
+        return False
+    before, name = sentences[: named[-1]], sentences[named[-1]]
+    after = sentences[named[-1] + 1 :]
+    others = _digits("".join((name, *after)), language) - question.numbers
+    if others - {str(question.number), "1"}:
+        return False
+    if any(asks(sentence) for sentence in after):
+        asked = [token for token in _tokens("".join(after), language) if token not in _ASKS]
+        return _share(asked, now, language) <= _share(asked, question, language)
+    if "?" in name:
+        return agreed or _ASKS_ABOUT.search(plain(name)) is not None
+    return not any("?" in sentence for sentence in before)
+
+
+def _puts(said: list[str], question: Question, here: float, language: str) -> bool:
+    """Whether the tutor has said the question itself, and more of it than of
+    the one at hand (``here``): most of it, or half with all its numbers."""
+    numbers = set(_numbers(_tokens(question.text, language)))
+    enough = 0.5 if numbers and numbers.issubset(said) else 0.7
+    return _share(said, question, language) > max(here, enough)
 
 
 def _share(said: list[str], question: Question, language: str) -> float:
