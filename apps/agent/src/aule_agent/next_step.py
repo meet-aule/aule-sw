@@ -76,7 +76,7 @@ _THEM_TOO_ES = (
 )
 # With whom or what it is for, in one word: «cuéntalas», «fíjate», «imagínatela».
 _WITH_ES = (
-    r"(?:fijate|animate|imaginatel[oa]s?|avisame|ayudame|dime\w*|dame\w*|ponle\w*"
+    r"(?:fijate|animate|imagina(?:te)?l[oa]s?|avisame|ayudame|dime\w*|dame\w*|ponle\w*"
     rf"|{_DO_ES}(?:me|te|le|nos)?(?:l[oa]s?|les?)?)"
 )
 _DO_EN = (
@@ -97,16 +97,28 @@ _LEADS = (
 # así» is praise.
 _NOT_ES = r"(?! (?:que|es|son|era|eran|fue|fueron|de|del|asi|siendo)\b)"
 _NOT_EN = r"(?! (?:that|is|are|was|were|of|you|it up|at you|your time)\b)"
-_ORDERS = re.compile(
-    rf"(?:^|[,;:.!?¡¿(—–-]) *{_LEADS}"
-    rf"(?:(?:{_WITH_ES}|{_THEM_TOO_ES}){_NOT_ES}|{_DO_EN}{_NOT_EN})(?= [\w¿\"“«]|[.!;]|$)"
+# «Imagina una torta» is to do. «¡Imagínate!» and «imagina que tienes 3» are not yet.
+_IMAGINE = (
+    r"(?:(?:imagina(?:te)?|imagine|picture)(?= (?:\d|una?\b|un[oa]s\b|dos|tres|cuatro|cinco|seis"
+    r"|siete|ocho|nueve|diez|el\b|l[ao]s?\b|tus?\b|otr[oa]|an?\b|the\b|your\b|two|three|four"
+    r"|five|six|seven|eight|nine|ten)))"
 )
+_ORDERS = re.compile(
+    rf"(?:^|[,;:.!?¡¿(—–-]) *{_LEADS}(?:{_IMAGINE}"
+    rf"|(?:(?:{_WITH_ES}|{_THEM_TOO_ES}){_NOT_ES}|{_DO_EN}{_NOT_EN})(?= [\w¿\"“«]|[.!;]|$))"
+)
+# Said to be so of anyone: «siempre puedes partirlo», «con esto puedes saber cuánto falta».
+_SO_ES = r"(?<!\bsiempre )(?<!\basi )(?<!\bcon est[oa] )(?<!\bcon es[oa] )(?<!\bpor eso )"
+_SO_EN = r"(?<!\bthis )(?<!\bthat )(?<!\bway )"
 # Asked for in other ways.
 _ASKS_OF_THEM = re.compile(
     r"\b(?:(?:tienes|tendrias) que|debes|deberias|necesito que|quiero que|me gustaria que"
     r"|te invito a|te propongo|te reto|te pido|falta que|ahora tu|sigues tu|es tu turno|ayudame"
-    r"|puedes (?!ver\b|notar\b|estar\b|sentir\w*)\w+(?:ar|er|ir)(?:l[oa]s?|le|te|me)?"
-    r"|you (?:have to|need to|should|could|can (?!see\b|tell\b|be\b)\w+)|i (?:want|need) you to"
+    # With them, no one else does it: «y súmales 2».
+    r"|y (?:agrega|divide|junta|multiplica|pon|quita|reparte|resta|suma)(?:l[oa]s?|les?)"
+    rf"|{_SO_ES}puedes (?!ver\b|notar\b|estar\b|sentir\w*)\w+(?:ar|er|ir)(?:l[oa]s?|le|te|me)?"
+    rf"|you (?:have to|need to|should|could)|{_SO_EN}you can (?!always\b|see\b|tell\b|be\b)\w+"
+    r"|i (?:want|need) you to"
     r"|i d like you to|over to you|your go|go ahead)\b"
 )
 # Left for them to finish: «entonces, tres cuartos es…», «6 × 7 =».
