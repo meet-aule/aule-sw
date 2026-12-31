@@ -889,7 +889,10 @@ fn what_is_not_an_answer_goes_where_the_engine_expects_it() {
     let turn = student.says("¿qué significa numerador?");
     assert!(turn.lines.is_empty(), "{turn:?}");
     let rules = turn.converse.unwrap();
-    assert!(rules.contains("screening") && rules.contains("Never give the current exercise"), "{rules}");
+    assert!(
+        rules.contains("This is calentamiento") && rules.contains("Never give the current exercise"),
+        "{rules}"
+    );
     assert!(rules.contains("do not judge it or say whether it is correct"), "{rules}");
     assert!(rules.contains("Set no task of your own"), "{rules}");
     assert!(rules.contains("The session is not over until the session engine ends it."), "{rules}");
@@ -1613,7 +1616,7 @@ fn in_a_break_the_model_is_told_nothing_that_returns_to_an_exercise() {
     assert!(rules.contains("active break"), "{rules}");
     assert!(rules.contains("never name, repeat or go back to an exercise or a question"), "{rules}");
     for phrase in
-        ["return to the exercise", "return naturally to it", "the current exercise", "This is screening"]
+        ["return to the exercise", "return naturally to it", "the current exercise", "This is calentamiento"]
     {
         assert!(!rules.contains(phrase), "{phrase}: {rules}");
     }

@@ -78,7 +78,7 @@ impl ContextoChat {
         }
         let mut r = vec![
             "Never give the current exercise's answer, its solution steps, or solve it yourself. Do not call pose_exercise or check_answer: the session engine owns this exercise.".to_string(),
-            "If asked what a word or concept means (such as simplify, numerator or equivalent), give a short explanation and an example with DIFFERENT numbers and a different result from the current exercise, then return naturally to it. This is not a hint and is always allowed, including during screening.".to_string(),
+            "If asked what a word or concept means (such as simplify, numerator or equivalent), give a short explanation and an example with DIFFERENT numbers and a different result from the current exercise, then return naturally to it. This is not a hint and is always allowed.".to_string(),
             "If they seem to give an exercise answer, do not judge it or say whether it is correct: naturally ask them to repeat it with their reasoning, or show their notebook.".to_string(),
             "Set no task of your own: never ask the student to count, compute or solve anything, and ask nothing that has a right answer; the session engine asks every such question. If the student answers something you asked, or something from an earlier step, do not judge it and do not return to it: the only step there is, is the current one.".to_string(),
             REGLA_CANSANCIO.to_string(),
@@ -88,8 +88,8 @@ impl ContextoChat {
         if self.sin_ayuda {
             r.push(format!(
                 "This is {}: no help with solving is allowed. If they ask for help or the answer, explain warmly that you want to see their own thinking{}, and offer to clarify any word in the statement.",
-                if self.en_tamizaje { "screening" } else { "a simulation" },
-                if self.en_tamizaje { "; remind them they may leave screening if overwhelmed" } else { "" }
+                if self.en_tamizaje { "calentamiento" } else { "a simulation" },
+                if self.en_tamizaje { "; remind them they may leave it if overwhelmed" } else { "" }
             ));
         } else if self.hay_pistas {
             r.push("If they ask for help solving or for the answer, respond with one brief, warm acknowledgement: the system supplies the hint immediately after your message; do not give it yourself.".into());
@@ -259,8 +259,10 @@ mod tests {
     fn instrucciones_del_modelo_por_etapa() {
         let screening = ctx(true);
         let rules = screening.reglas();
-        assert!(rules.contains("This is screening: no help with solving is allowed"));
-        assert!(rules.contains("may leave screening if overwhelmed"));
+        assert!(rules.contains("This is calentamiento: no help with solving is allowed"));
+        assert!(rules.contains("may leave it if overwhelmed"));
+        // El modelo repite lo que lee: solo la palabra que el Alumno ya oyó.
+        assert!(!rules.contains("screening"));
         assert!(rules.contains("Do not call pose_exercise or check_answer"));
         assert!(rules.contains("different result from the current exercise"));
         // The session is the engine's to end: the model never closes it.
@@ -280,7 +282,7 @@ mod tests {
         assert!(simulation
             .reglas()
             .contains("This is a simulation: no help"));
-        assert!(!simulation.reglas().contains("may leave screening"));
+        assert!(!simulation.reglas().contains("may leave it"));
         assert!(ctx(false).reglas().contains("the system supplies the hint"));
         let mut rest = ctx(false);
         rest.hay_pistas = false;
@@ -338,7 +340,7 @@ mod tests {
         // En el Tamizaje con pausa también mandan las de la pausa.
         let mut tamizaje = ctx(true);
         tamizaje.en_pausa = true;
-        assert!(!tamizaje.reglas().contains("This is screening"));
+        assert!(!tamizaje.reglas().contains("This is calentamiento"));
         assert!(tamizaje.reglas().contains("active break"));
     }
 
