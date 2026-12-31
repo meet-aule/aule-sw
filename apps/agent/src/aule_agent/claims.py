@@ -38,6 +38,7 @@ from itertools import islice, pairwise, takewhile
 
 from . import answers
 from .answers import stem
+from .closing import SENTENCE
 
 # How many facts one turn tells the model, and how many operations at hand a
 # lone number is shown to be the result of.
@@ -249,7 +250,8 @@ _TAKES_IT = re.compile(
     r"\b(?:muy\s+bien|qu[eé]\s+(?:bien|r[aá]pid[oa])|bien\s+hecho|vas\s+bien|est[aá]\s+bien|"
     r"eso\s+es|as[ií]\s+(?:es|me\s+gusta)|ya\s+l[oa]\s+tienes|exact(?:o|a|amente)|perfect[oa]?|"
     r"genial|excelente|s[uú]per|incre[ií]ble|fant[aá]stic[oa]|correct[oa]?|cierto|acertaste|"
-    r"lograste|bravo|buen\s+trabajo|yes|yep|right|exactly|great|got\s+it|well\s+done|"
+    r"lograste|bravo|buen\s+trabajo|tienes\s+raz[oó]n|eso\s+mismo|eso(?=\s*!)|aj[aá]|buen[ií]sim[oa]|"
+    r"bien\s+pensado|spot\s+on|that['’]s\s+it|yes|yep|right|exactly|great|got\s+it|well\s+done|"
     r"good\s+(?:job|work)|nice|excellent|awesome|amazing|wow)\b",
     re.IGNORECASE,
 )
@@ -1035,6 +1037,70 @@ def contradicts(reply: str, checked: Checked, language: str) -> tuple[Fact, ...]
         pattern.search(reply) for pattern in (_ASKS_AGAIN, _REFUSES, _GOES_OVER)
     )
     return checked.awaited if refuses and any(item.value in given for item in asked) else ()
+
+
+# Words of ``_TAKES_IT`` that say nothing of an answer, and what is no statement:
+# a question with no mark of where it begins, and what is only supposed.
+_ONLY_GOES_ON = re.compile(
+    r"\b(?:ok|okay|listo|vale|all\s+right|right\s+(?:now|away|here|there|side|bar|column)|"
+    r"(?:on|to|at|from)\s+the\s+right)\b",
+    re.IGNORECASE,
+)
+_ALMOST = re.compile(
+    r"^\W*no\s*,|\b(?:casi|almost|so\s+close|(?:no|not)\s+(?:(?:es|est[aá]|son|fue|del|todo|tan)\s+)*"
+    r"(?:exact|correct|perfect|right|really|bien)\w*)\b",
+    re.IGNORECASE,
+)
+_BEGINS_TO_ASK = re.compile(
+    r"(?:^|[,;:])\s*(?:(?:and|so|now|but|then)\s+)*(?:what|how|which|where|who|why|can|could|do|"
+    r"does|did|is|are|shall|would|will)\b",
+    re.IGNORECASE,
+)
+_SUPPOSED = re.compile(
+    r"^\W*(?:y\s+|and\s+)?(?:si|if|cuando|when|imagin\w*|sup[oó]n\w*|suppose)\b", re.I
+)
+
+
+def takes(reply: str, said: str, language: str) -> bool:
+    """Whether ``reply`` tells the learner that what they ``said`` is right: in
+    words («¡Eso es!», «ya te dije que está bien»), or by opening with it as
+    so («Ocho latas. Ahora mira la otra barra.»). Nothing it asks tells it,
+    nor a sentence that denies it or says that they almost have it."""
+    given = _numbers(answers.in_digits(said, language)[0])
+    for at, sentence in enumerate(SENTENCE.findall(reply)):
+        told = sentence
+        if "?" in sentence:
+            asks = re.search("¿", sentence) or _BEGINS_TO_ASK.search(sentence)
+            told = sentence[: asks.start()] if asks else ""
+        if _DENIES.search(told) or _ALMOST.search(told):
+            continue
+        if _TAKES_IT.search(_ONLY_GOES_ON.sub(" ", told)):
+            return True
+        if at == 0 and given and not _SUPPOSED.search(told):
+            if given <= _numbers(answers.in_digits(told, language)[0]):
+                return True
+    return False
+
+
+def refuses(reply: str) -> bool:
+    """Whether ``reply`` says that the answer is not right, or almost is."""
+    return any(pattern.search(reply) for pattern in (_DENIES, _ALMOST))
+
+
+def tells(sentence: str, said: str, language: str) -> bool:
+    """Whether a sentence says if what the learner ``said`` is right or not."""
+    return takes(sentence, said, language) or refuses(sentence)
+
+
+def answered(said: str, expression: str) -> Checked:
+    """The one number of ``said``, an answer to ``expression``, which is what
+    code worked out that the tutor asked. Nothing with no number or several."""
+    numbers, asked = _NUMBERS.findall(said), _ITEM.fullmatch(expression)
+    if len(numbers) != 1 or asked is None:
+        return Checked()
+    operation, given = _item(asked), "".join(numbers[0].split())
+    fact = Fact(operation.shown, given, answers.value(given) == operation.value)
+    return Checked((fact,), whole=True, direct=True, awaited=(fact,) if fact.right else ())
 
 
 def confirmation(facts: Sequence[Fact], language: str) -> str:

@@ -585,6 +585,64 @@ def test_what_is_supposed_first_is_about_other_bars(before, language, supposed):
     assert bars.supposes(before, language) is supposed
 
 
+def sought(asked, drawn, language="es"):
+    found = bars.asked_computation(asked, drawn, language)
+    return found and found.expression
+
+
+@pytest.mark.parametrize(
+    ("asked", "drawn", "language", "expression"),
+    [
+        ("Si el Salón A leyera 2 libros más, ¿cuántos leería en total?", ROOMS, "es", "4 + 2"),
+        ("Si el Salón A leyera dos más, ¿cuántos libros tendría?", ROOMS, "es", "4 + 2"),
+        ("¿Cuántos libros leería el Salón A si leyera 2 más?", ROOMS, "es", "4 + 2"),
+        ("Imagina que el Salón A lee 3 libros menos. ¿Cuántos tiene?", ROOMS, "es", "4 - 3"),
+        ("¡Eso es! El Salón A leyó 4. Si leyera 2 más, ¿cuántos leería?", ROOMS, "es", "4 + 2"),
+        ("Si en mayo el Salón B leyera 4 más, ¿cuántos leería?", MONTHS, "es", "5 + 4"),
+        ("If Class A read 2 more books in May, how many would it read?", CLASSES, "en", "6 + 2"),
+        ("How many would Class A have in April if it read 2 more?", CLASSES, "en", "4 + 2"),
+    ],
+)
+def test_the_sum_a_question_asks_from_a_bar_is_worked_out(asked, drawn, language, expression):
+    assert sought(asked, drawn, language) == expression
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        # It may be of every bar.
+        "Si el Salón A leyera 2 libros más, ¿cuántos libros habría en total?",
+        "Si el Salón A leyera 2 libros más, ¿cuántos leerían en total?",
+        "Si el Salón A leyera 2 libros más, ¿cuántos leerían entre los dos salones?",
+        # Told as so, it may compare two bars.
+        "El Salón A leyó 2 libros más. ¿Cuántos leyó el Salón A?",
+        "Si el Salón A leyera 2 libros más que el Salón B, ¿cuántos leería?",
+        # Something else is asked, or more is told.
+        "Si el Salón A leyera 2 libros más, ¿cuántos le faltarían para 10?",
+        "Si el Salón A leyera 2 libros más, ¿leería más que el B?",
+        "Si el Salón A leyera 2 libros más y luego 1 menos, ¿cuántos leería?",
+        "Si cada niño del Salón A leyera 2 libros más, ¿cuántos leería?",
+        "Si el Salón A tuviera 2 niños más, ¿cuántos libros leería?",
+        "Si el Salón A leyera 2 veces más libros, ¿cuántos leería?",
+        "Si el Salón A leyera el doble, ¿cuántos leería?",
+        "Si el Salón A leyera 2 libros más, ¿cuántos leería? ¿Y el B?",
+        "Si leyeran 2 libros más, ¿cuántos leerían?",
+        # It no longer starts from the bar.
+        "El Salón A donó 1 libro. Si leyera 2 más, ¿cuántos tendría?",
+        "¿Cuántos libros leyó el Salón A?",
+    ],
+)
+def test_a_question_that_may_ask_something_else_is_left_to_the_model(asked):
+    assert sought(asked, ROOMS) is None
+
+
+def test_what_a_question_comes_to_with_more_bars_is_known_too():
+    found = bars.asked_computation(
+        "Si el Salón A leyera 2 libros más, ¿cuántos leería en total?", ROOMS, "es"
+    )
+    assert found.alike == {8}
+
+
 # --- what the student reads ----------------------------------------------------
 
 

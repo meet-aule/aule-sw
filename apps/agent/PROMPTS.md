@@ -177,6 +177,21 @@ drawn (`bars.as_drawn`): after an amount the bars do not explain, or a question
 that asks for anything else than a bar's value, until a question names the bar
 again. No sentence of the policy was added.
 
+When the tutor asks what a bar would come to with some more or less («si el
+Salón A leyera 2 libros más, ¿cuántos leería en total?»), one of the numbers is
+only on the board, so no exercise is registered. Code works the sum out from
+the bar (`bars.asked_computation`) and the answer joins the conversation as the
+same `check_answer` pair, as their own arithmetic does. A question that may ask
+for more than that bar is left to the model.
+
+An answer that code found right has to be told right. Outside a session over
+the exam, which has its own rule, a reply that does not say so
+(`claims.takes`) is asked again once, with one note before the language rule
+(`tutor.SAY_IT_IS_RIGHT`); if the second does not either, a fixed line says it.
+A long reply said short (`brief`) keeps the sentence that says whether they were
+right, wherever it stands and whoever judged the answer. No sentence of the
+policy was added.
+
 An answer the student gives on the board (`board_answers`), sent with
 «Listo» or read with the board at a turn, is checked in code the same way
 and joins the conversation as the same `check_answer` pair: what they did

@@ -25,7 +25,8 @@ The bars are only what is spoken of while nobody goes on from them
 that is on no bar. That is not read from a list of what may happen in a story,
 which has no end: a question asks for a bar's value only when it says nothing
 else, and an amount the bars do not explain leaves them in doubt until a
-question names the bar again.
+question names the bar again. When it is plain what sum a question asks from
+a bar, code works it out (``asked_computation``).
 """
 
 import re
@@ -437,6 +438,15 @@ def supposes(before: str, language: str | None) -> bool:
     return _SUPPOSES.search(answers.in_digits(before, language or "es")[0].lower()) is not None
 
 
+def _chart_of(drawn: Mapping[str, object] | None, language: str | None) -> _Chart | None:
+    """The chart up, when it has bars and their names can be read."""
+    bars = of(drawn)
+    if not bars or drawn is None:
+        return None
+    chart = _Chart(bars, str(drawn.get("title") or ""), language or "es")
+    return chart if chart.readable else None
+
+
 def as_drawn(
     said: Sequence[tuple[bool, str]], drawn: Mapping[str, object] | None, language: str | None
 ) -> bool:
@@ -449,11 +459,8 @@ def as_drawn(
     conserva?»). The next question that names the bar as drawn («¿cuánto mide
     la barra azul?») goes back to them. A doubt is a no: a misreading left to
     the model costs less than a right answer called wrong."""
-    bars = of(drawn)
-    if not bars or drawn is None:
-        return True
-    chart = _Chart(bars, str(drawn.get("title") or ""), language or "es")
-    if not chart.readable:
+    chart = _chart_of(drawn, language)
+    if chart is None:
         return True
     lines: list[tuple[bool, str]] = []
     for theirs, words in said:
@@ -476,23 +483,17 @@ def as_drawn(
 def goes_on(told: str, drawn: Mapping[str, object] | None, language: str | None) -> bool:
     """Whether the tutor's own words, up to a number they give to a bar, make
     of the bars something else: «le regalan 2, así que ahora tiene 6»."""
-    bars = of(drawn)
-    if not bars or drawn is None:
-        return False
-    chart = _Chart(bars, str(drawn.get("title") or ""), language or "es")
     given = {reading.said for reading in readings(told, drawn, language)}
-    return chart.readable and _goes_on(chart, told, given)
+    chart = _chart_of(drawn, language)
+    return chart is not None and _goes_on(chart, told, given)
 
 
 def readings(
     sentence: str, drawn: Mapping[str, object] | None, language: str | None
 ) -> list[Reading]:
     """The numbers a sentence gives to bars of the chart up."""
-    bars = of(drawn)
-    if not bars or drawn is None:
-        return []
-    chart = _Chart(bars, str(drawn.get("title") or ""), language or "es")
-    if not chart.readable:
+    chart = _chart_of(drawn, language)
+    if chart is None:
         return []
     written = _TOKEN.findall(answers.in_digits(sentence, language or "es")[0])
     return list(_read(chart, written))
@@ -513,15 +514,13 @@ def heard(
     tutor said before that, which «¿y la azul?» goes on from, and ``said`` all
     that was said since the chart was drawn (``as_drawn``). A number that may
     be of several bars is only told when it is of none."""
-    bars = of(drawn)
-    if not bars or drawn is None or supposes(f"{asked} {words}", language):
+    chart = _chart_of(drawn, language)
+    if chart is None or supposes(f"{asked} {words}", language):
         return []
     over = said if said is not None else ((False, earlier), (True, ""), (False, asked))
     if not as_drawn((*over, (True, words)), drawn, language):
         return []
-    chart = _Chart(bars, str(drawn.get("title") or ""), language or "es")
-    if not chart.readable:
-        return []
+    bars = chart.bars
     of_it, noun = _asked_for(chart, asked, earlier)
     # «¿La naranja llega a 7?» is their reading too.
     written = _TOKEN.findall(answers.in_digits(re.sub("[¿?]", " ", words), chart.language)[0])
@@ -1062,7 +1061,8 @@ def _goes_on(chart: _Chart, text: str, given: frozenset[str] | set[str] = frozen
     return False
 
 
-_MORE_OR_LESS = _set("mas menos more less fewer extra")
+_MORE, _LESS = _set("mas more extra"), _set("menos less fewer")
+_MORE_OR_LESS = _MORE | _LESS
 
 
 def _only_works_out(chart: _Chart, words: list[str]) -> bool:
@@ -1115,3 +1115,194 @@ def _asks_plainly(chart: _Chart, text: str) -> tuple[bool | None, bool]:
                 plainly = False
     # «¿A cuánto baja la barra?» may be after what happened to it.
     return plainly, drawn and set(words).isdisjoint(("sube", "baja", "bajo", "sales"))
+
+
+# --- the sum a question asks from a bar -----------------------------------------------
+
+_ASKS_HOW_MANY = r"cu[aá]nt[oa]s?|how\s+(?:many|much)"
+# Where a question begins: at its mark, or after the comma that closes what is
+# supposed; and one that says first what it asks: «¿cuántos leería si…?».
+_BEGINS = re.compile(
+    rf"(?=¿)|(?<=,)\s+(?=(?:(?:y|a|entonces|then|so)\s+)?(?:{_ASKS_HOW_MANY})\b)", re.I
+)
+_ASKED_FIRST = re.compile(rf"(.*\b(?:{_ASKS_HOW_MANY})\b.*?)\s((?:si|if)\s.*)", re.I | re.S)
+_IMAGINED = re.compile(
+    r"\b(?:imag[ií]n\w*|sup[oó]n\w*|digamos|pongamos|suppose|pretend|let['’]?s say|what if|y si"
+    r"|qu[eé] pasa(?:r[ií]a)? si)\b"
+)
+# What would be: «leería», «tendrá». Read with its accents.
+_WOULD = re.compile(r"\b(?:\w{2,}r[ií]an?|\w{2,}r(?:á|án)|would|will)\b")
+# A total that may be of every bar, and what makes it so.
+_IN_ALL = re.compile(r"\b(?:total|in all|altogether)\b")
+_OF_MANY = re.compile(r"\b(?:\w{2,}(?:an|en)|son|es|seria|sera|be|is|are|they|we)\b")
+_OF_ALL = _set(
+    "juntos juntas todos todas ambos ambas both together entre between habria habra hay haya "
+    "there suman sumarian sumados combined cada each every apiece promedio average"
+)
+
+
+@dataclass(frozen=True)
+class Asked:
+    """What a question asks to work out from a bar: "4 + 2". ``alike`` is what
+    it comes to when it is taken to ask for more bars than that one."""
+
+    expression: str
+    alike: frozenset[Fraction]
+
+
+@dataclass(frozen=True)
+class _Story:
+    """A change told of a bar and the question that comes after it. ``sign``
+    is "" when what the change makes of the amount is not plain."""
+
+    bars: frozenset[int]
+    amount: str
+    sign: str
+    change: str
+    question: str
+    # What was said between them, before them and after them.
+    between: str
+    before: str
+    after: str
+
+
+def _told_first(text: str) -> list[str]:
+    """The sentences of a text, each question apart from what it supposes, and
+    after it: «¿cuántos leería si leyera 2 más?»."""
+    found: list[str] = []
+    for sentence in SENTENCE.findall(text):
+        for piece in filter(str.strip, _BEGINS.split(sentence)):
+            asked = _ASKED_FIRST.fullmatch(piece)
+            found += [asked[2].rstrip("? "), f"{asked[1]}?"] if asked else [piece]
+    return found
+
+
+def _story(chart: _Chart, text: str) -> _Story | None:
+    """The last question of an amount in the text, when a change of a bar was
+    told before it and it may be of that bar: «luego el Salón A leyó 2 más.
+    ¿Cuántos lleva?». Not «leyó 2 más que el B», which changes nothing, nor a
+    question of another bar."""
+    pieces = _told_first(text)
+    asked = [n for n, one in enumerate(pieces) if _ASKS_FOR_IT.search(" ".join(_words(one)))]
+    if not asked:
+        return None
+    last = asked[-1]
+    question = _named(chart, pieces[last])[0]
+    for n in range(last, -1, -1):
+        change = _change(chart, pieces[n])
+        if change is None:
+            continue
+        told = (_named(chart, pieces[at])[0] for at in range(n, -1, -1))
+        of_it = next(filter(None, told), frozenset())
+        if not of_it and {"si", "if"} & {word.lower() for word in _TOKEN.findall(pieces[n])}:
+            # «¿Cuántos leería el Salón A si leyera 2 más?»
+            of_it = question
+        if not of_it or (question and of_it.isdisjoint(question)):
+            return None
+        return _Story(
+            of_it,
+            *change,
+            pieces[n],
+            pieces[last],
+            " ".join(pieces[n + 1 : last]),
+            " ".join(pieces[:n]),
+            " ".join(pieces[last + 1 :]),
+        )
+    return None
+
+
+def _change(chart: _Chart, piece: str) -> tuple[str, str] | None:
+    """The number a piece of a story changes an amount by, and its sign."""
+    written = _TOKEN.findall(answers.in_digits(piece, chart.language)[0])
+    words = _words(" ".join(written))
+    names = chart.find(words, written)
+    inside = {at for name in names for at in range(name.start, name.end)}
+    numbers = [at for at, word in enumerate(words) if word[0].isdigit() and at not in inside]
+    for at in numbers:
+        rest = words[at + 1 : at + 6]
+        how = next((n for n, word in enumerate(rest[:4]) if word in _MORE_OR_LESS), None)
+        if how is None or not all(word.isalpha() for word in rest[:how]):
+            continue
+        if rest[how + 1 : how + 2] in (["que"], ["than"]):
+            continue
+        plain_one = len(numbers) == 1 and _NOT_THAT.isdisjoint(rest[:how])
+        return words[at], ("+" if rest[how] in _MORE else "-") if plain_one else ""
+    return None
+
+
+def asked_computation(
+    asked: str, drawn: Mapping[str, object] | None, language: str | None
+) -> Asked | None:
+    """What the tutor's last question asks to work out from one bar of the
+    chart up, supposed to have more or less: «si el Salón A leyera 2 libros
+    más, ¿cuántos leería en total?», over its 4, is "4 + 2".
+
+    None on any doubt: a change told as so may only compare («el A leyó 2
+    más»), and a total may be of every bar («¿cuántos habría en total?»)."""
+    chart = _chart_of(drawn, language)
+    story = _story(chart, asked) if chart is not None else None
+    if chart is None or story is None or not story.sign or story.between.strip():
+        return None
+    if asking.asks(story.after) or _goes_on(chart, story.before):
+        return None
+    text = f"{story.change} {story.question}"
+    bars, words = _named(chart, text)
+    if not bars:
+        # «El Salón A leyó 4. Si leyera 2 más, ¿cuántos leería?»
+        before = _told_first(story.before)[-1:]
+        bars, others = _named(chart, " ".join(before))
+        value = {_written(chart.bars[at].value) for at in bars}
+        if not {word for word in others if word[0].isdigit()} <= value:
+            return None
+    if len(bars) != 1 or [word for word in words if word[0].isdigit()] != [story.amount]:
+        return None
+    question = " ".join(_words(story.question))
+    supposed = _IMAGINED.search(text.lower()) or (
+        {"si", "if"} & {word.lower() for word in _TOKEN.findall(story.change)}
+        and _WOULD.search(story.question.lower())
+    )
+    if (
+        not supposed
+        or not _OF_ALL.isdisjoint(words)
+        or not (_NOT_ITS_OWN - _MORE_OR_LESS).isdisjoint(words)
+        or len([word for word in words if word in _MORE_OR_LESS]) != 1
+        or _DENIED.search(text.lower())
+        or _WORKS.search(question)
+        or (_IN_ALL.search(question) and _OF_MANY.search(question))
+        or not _same_count(chart, story)
+        or not re.fullmatch(r"\d{1,4}", story.amount)
+    ):
+        return None
+    (at,) = bars
+    one, by = chart.bars[at], int(story.amount) * (1 if story.sign == "+" else -1)
+    if one.value.denominator != 1 or one.value + by < 0:
+        return None
+    groups = (
+        [bar.value for bar in chart.bars if bar.label == one.label],
+        [bar.value for bar in chart.bars if bar.series == one.series],
+        [bar.value for bar in chart.bars],
+    )
+    alike = frozenset(sum(group, Fraction(0)) + by for group in groups) - {one.value + by}
+    return Asked(f"{one.value} {story.sign} {story.amount}", alike)
+
+
+def _same_count(chart: _Chart, story: _Story) -> bool:
+    """Whether the change and the question count what the chart does, or say
+    nothing of it: «2 libros más», «¿cuántos libros?», and not «2 niños más»."""
+    more = "|".join(sorted(_MORE_OR_LESS))
+    change, question = " ".join(_words(story.change)), " ".join(_words(story.question))
+    nouns = re.findall(rf"\b\d+ (?!(?:{more})\b)([^\W\d_]+)", _digits_in(chart, change))
+    nouns += re.findall(r"\b(?:cuant[oa]s|how many) ([^\W\d_]+)", question)
+    counted = [
+        noun for noun in nouns if not _WOULD.fullmatch(noun) and noun not in _SMALL | _COUNTS
+    ]
+    # A label that every bar has is what they count: «Libros».
+    apart = [name for name, (_, of_it) in chart.names.items() if len(of_it) < len(chart.bars)]
+    named = {_one(part) for name in apart for part in name}
+    return len({_one(noun) for noun in counted}) < 2 and not any(
+        _one(noun) in named or _of_something_else(chart, noun) for noun in counted
+    )
+
+
+def _digits_in(chart: _Chart, text: str) -> str:
+    return answers.in_digits(text, chart.language)[0]
