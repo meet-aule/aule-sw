@@ -337,11 +337,70 @@ def test_the_mistake_is_corrected_with_the_expression_and_no_other(said, read):
 def test_a_mistake_is_corrected_with_the_sign_and_the_order_of_what_is_right(
     says, right, read, turns
 ):
-    teach = replace(CASES.teach, says=says, right=right, accepts=(), truth=f"Es {right}.")
+    assert {answers_it(said, says, right) for said in turns} == {read}
+
+
+# Regression: #NNN. «Sí, porque no alcanza» was thanked as if it corrected the mistake,
+# and «una» or «2 de 11», which do, were not.
+@pytest.mark.parametrize(
+    ("says", "right", "accepts", "corrects", "agrees"),
+    [
+        (
+            "Ana tiene 50 soles y la mochila cuesta 45. Yo digo que no le alcanza.",
+            "sí alcanza",
+            ("le alcanza", "alcanza"),
+            ["sí alcanza", "sí, sí le alcanza", "no, sí alcanza", "le alcanza"],
+            ["sí, porque no alcanza", "sí, no le alcanza", "no alcanza"],
+        ),
+        (
+            "Yo digo que es imposible que mañana llueva.",
+            "es posible",
+            ("puede llover", "sí puede"),
+            ["sí, puede llover", "es posible", "no, es posible"],
+            ["sí, es imposible", "no puede llover"],
+        ),
+        (
+            "Reparto 7 galletas entre 2 niños. Yo digo que no sobra ninguna.",
+            "1",
+            ("una",),
+            ["una", "sobra una", "no, sobra una"],
+            ["no sobra ninguna", "sí"],
+        ),
+        (
+            "Hay 11 bolitas y 2 son azules. Yo digo que la probabilidad de azul es 2/9.",
+            "2/11",
+            (),
+            ["2 de 11", "2 sobre 11", "dos de once"],
+            ["2/9", "2 de 9", "2 sobre 9"],
+        ),
+        (
+            "Reparto 9 panes entre 2. Yo digo que a cada uno le tocan 4.",
+            "4,5",
+            (),
+            ["cuatro y medio", "no, 4 y medio"],
+            ["4", "son cuatro"],
+        ),
+        (
+            "Un camión lleva 100 sacos de 100 kilos. Yo digo que son 1000 kilos.",
+            "10 000",
+            (),
+            ["10 mil", "no, son 10 mil kilos"],
+            ["mil", "1000"],
+        ),
+    ],
+)
+def test_a_mistake_is_corrected_by_what_they_say_of_it(says, right, accepts, corrects, agrees):
+    assert {answers_it(said, says, right, accepts) for said in corrects} == {"corrects"}
+    assert {answers_it(said, says, right, accepts) for said in agrees} == {"agrees"}
+    assert answers_it("no", says, right, accepts) == "denies"
+
+
+def answers_it(said, says, right, accepts=()):
+    """How a turn answers a mistake that ``says`` this, whose right value is ``right``."""
+    teach = replace(CASES.teach, says=says, right=right, accepts=accepts, truth=f"Es {right}.")
     asked = replace(SACKS, written=replace(CASES, teach=teach))
     review, _ = follow(Review((asked, CAKE)), "4n + 2", "5n + 3")
-    for said in turns:
-        assert review.heard(said, says, "es").read == read, said
+    return review.heard(said, says, "es").read
 
 
 @pytest.mark.parametrize(

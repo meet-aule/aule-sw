@@ -221,6 +221,23 @@ def _parts(tokens: Sequence[str]) -> list[list[str]]:
     return [part for part in parts if part]
 
 
+# What stands between a no and its verb, or nowhere: «no le alcanza», «sí se puede».
+_CLITICS = frozenset("le les lo la los las se me te nos ya si a el un una".split())
+# «No es cierto que no alcanza» denies a no.
+_OF_A_CLAIM = re.compile(r"\b(?:cierto|verdad|creo|mentira|falso|dices|dijiste) que\b")
+
+
+def _affirmed(tokens: Sequence[str], name: Sequence[str]) -> list[bool]:
+    """Whether each time that ``tokens`` say a name they affirm it, or deny it."""
+    said = [_key(token) for token in tokens if token not in _CLITICS]
+    own = [_key(token) for token in name if token not in _CLITICS | _NO]
+    return [
+        not (at and said[at - 1] in _NO)
+        for at in range(len(said) - len(own) + 1)
+        if own and said[at : at + len(own)] == own
+    ]
+
+
 Affirms = Literal["", "right", "wrong", "neither", "unclear"]
 
 
@@ -235,6 +252,11 @@ class Mistake:
     claim: frozenset[str]
     value: frozenset[str]
     rights: tuple[frozenset[str], ...]
+    # The words of the right ones, whether each affirms, when all the mistake
+    # does is to say the contrary: «no le alcanza» of «sí alcanza».
+    contrary: tuple[tuple[tuple[str, ...], bool], ...] = ()
+    # Those with a word that parts a turn in two: «una docena y 3».
+    joined: tuple[tuple[str, ...], ...] = ()
 
     @classmethod
     def of(
@@ -254,7 +276,29 @@ class Mistake:
         else:
             shared = own & data
             value = shared - _keys(truth) or shared or own - _keys(truth) or own
-        return cls(_keys(says), claim, value, right)
+        ways = [(tuple(name), _NO.isdisjoint(name)) for name in rights]
+        contrary = tuple(way for way in ways if {*_affirmed(says, way[0])} == {not way[1]})
+        joined = tuple(tuple(name) for name in rights if not _JOIN.isdisjoint(name))
+        return cls(_keys(says), claim, value, right, contrary, joined)
+
+    def by_its_no(self, tokens: Sequence[str]) -> Answer:
+        """How a turn answers one that only says the contrary of what is right,
+        by the last time it says it: «sí, porque no alcanza» agrees."""
+        said = [
+            affirms == right
+            for name, right in self.contrary
+            for affirms in _affirmed(tokens, name)[-1:]
+        ]
+        if not said or _OF_A_CLAIM.search(" ".join(tokens)):
+            return ""
+        return "corrects" if all(said) else "agrees" if not any(said) else ""
+
+    def says_again(self, tokens: Sequence[str]) -> bool:
+        """Whether a turn only says the mistake back, with the no it has: «no
+        sobra ninguna»."""
+        keys = _keys(tokens)
+        again = not self.value.isdisjoint(keys) and keys <= self.claim | _SMALL_KEYS
+        return again and not _NO.isdisjoint(self.claim) and not _NO.isdisjoint(keys)
 
     def affirms(self, tokens: Sequence[str]) -> Affirms:
         """Which value a turn that has the right one says it is: the first, when
@@ -319,6 +363,13 @@ def answer_to(said: str, tokens: Sequence[str], mistake: Mistake) -> Answer:
     marks, and ``tokens`` the same with its marks, and its numbers in digits.
     A value that is neither the right one nor the mistake's only says that it
     is not that."""
+    if read := mistake.by_its_no(tokens):
+        return read
+    if mistake.says_again(tokens):
+        return "agrees"
+    words = tuple(token for token in tokens if token not in _ARTICLES)
+    if any(words[-len(name) :] == name for name in mistake.joined) and _NO.isdisjoint(words):
+        return "corrects"
     affirms = mistake.affirms(tokens)
     if affirms == "right":
         return "corrects"
@@ -327,9 +378,11 @@ def answer_to(said: str, tokens: Sequence[str], mistake: Mistake) -> Answer:
     if affirms == "wrong" or holds:
         return "agrees"
     if affirms == "neither":
-        # «No son 15» of a 15 that nobody had said is «no, son 15».
-        given = any(right <= mistake.words for right in mistake.rights)
-        return "denies" if given else "corrects"
+        # «No son 15» of a 15 that nobody had said is «no, son 15», and «no puede
+        # llover» is the mistake in other words.
+        if any(right <= mistake.words for right in mistake.rights):
+            return "denies"
+        return "corrects" if any(map(_numbers_of, mistake.rights)) else "agrees"
     if _UNSURE.search(said):
         return "unknown"
     if unsure := _UNSURE_OF.search(marked):
