@@ -418,6 +418,8 @@ class _Turn:
     to_the_work: bool = False
     # Whether the model's end_session was answered in it: once a turn.
     end_asked: bool = False
+    # And whether it ends with the fixed question whether they want to stop.
+    asked_to_stop: bool = False
     # Its reply before it was said short (``Tutor._short``): what is left out
     # may be what names the exam's question it asks about.
     wrote: str = ""
@@ -2058,6 +2060,7 @@ class Tutor(Agent):
             return SESSION_GOES_ON
         if self._review is not None:
             self._review = turn.review = self._review.asked_to_stop()
+        turn.asked_to_stop = True
         self._in_background(self._ask_whether_to_stop(due))
         return ToolResult(STOP_ASKED, reply_required=False)
 
@@ -2127,6 +2130,11 @@ class Tutor(Agent):
                 "the question whether to stop was not said", extra={"error": type(error).__name__}
             )
 
+    @property
+    def asked_to_stop(self) -> bool:
+        """Whether the student is still to answer whether they want to stop."""
+        return self._turn.asked_to_stop
+
     def _asked_whether_to_stop(self) -> bool:
         """Whether the tutor's last line asked the student whether to stop."""
         asked = reply("stop_for_today", self._language)
@@ -2168,6 +2176,8 @@ class Tutor(Agent):
         )
         if self._review is None:
             return
+        # The clue offered to who is quiet for a while: they answer the question.
+        a_clue = last == reply("practice_check_in", self._language)
         try:
             told = homework_math.proposal(text, [], self._language)
             turn.review = self._review.heard(
@@ -2176,7 +2186,7 @@ class Tutor(Agent):
                 self._language,
                 drawn=self._drawn,
                 to_a_line=turn.after_a_stop
-                or (self._after_a_fixed_line() and not turn.to_the_work),
+                or (self._after_a_fixed_line() and not (turn.to_the_work or a_clue)),
                 problem=told.problem if told is not None else "",
             )
         except Exception as error:
@@ -2835,6 +2845,10 @@ class Tutor(Agent):
                 exercise=exercise.expression if exercise is not None and not exercise.aside else "",
                 fresh=sent is not None and sent.turn is turn,
             )
+        if sent is not None and self._review is not None and self._review.its_own(sent.up):
+            # Written for the step of the exam at hand: a smaller sum the tutor
+            # asks, or the next question it offers, leaves it up.
+            shows = "yes"
         if sent is not None and sent.revision != held and shows != "no":
             return ("sent" if await self._sends_again(sent) else "unavailable"), "last"
         if not settled or self._given_up:

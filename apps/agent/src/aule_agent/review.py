@@ -289,7 +289,8 @@ class Review:
         """After a turn of the student. ``since`` is what the tutor said and
         showed after their turn before, and ``drawn`` the drawing up: it may
         have gone on to the next question by itself. ``to_a_line``: the turn
-        may answer a fixed line, so no answer to the question is read in it.
+        may answer a fixed line, so no answer to the question is read in it but
+        one worked out from its numbers.
         ``problem``: one the turn tells whole."""
         if self.before is not None and not since.strip():
             # They spoke before any of what code had to say: it is still to say.
@@ -321,15 +322,18 @@ class Review:
             return replace(now, news="greeting")
         doubts = _WONDERS.search(said) is not None
         now = replace(now, wonders=doubts, doubts=doubts)
-        if not now.reached and not to_a_line and says(words, question, language):
+        given = any(says(one, question, language) for one in (words, _signs_said(words)))
+        if not now.reached and given and (not to_a_line or _works_on(words, question, language)):
             return replace(now, reached=True, news="reached")
-        if asks_to_go_on(said):
+        named = not now.reached and _has_the_key(words, question, language)
+        # «Ya te dije que 5 × 6 es 30, entonces…»: they tell it again to go on with it.
+        tells = not now.reached and _TOLD_ALREADY.search(said) and not _wants_another(said)
+        if asks_to_go_on(said) and not (tells and (named or _sums(words, language))):
             # Not past the one they were just asked whether to go to.
             return replace(now, news="next") if now.at > self.at else now._next()
         if now.reached and now._goes_on_in_code and not to_a_line and _refuses(said):
             # They were asked whether they want one more like it.
             return now._next()
-        named = not now.reached and _has_the_key(words, question, language)
         now = replace(
             now,
             wonders=now.wonders or "?" in words,
@@ -382,12 +386,17 @@ class Review:
             return after if goes and not to_a_line else now
         if to_a_line:
             return now
-        mistake = texts.Mistake.of(
-            _tokens(teach.says, language),
-            _tokens(teach.truth, language),
-            [_tokens(right, language) for right in (teach.right, *teach.accepts)],
+        rights = (teach.right, *teach.accepts)
+        # The one it has wrong may be the letter: it is a capital where it is written.
+        capital = _CAPITAL_A.search(f"{teach.says} {teach.truth}")
+        names = (*rights, *(("A",) if capital else ()))
+        says, truth, tokens = (
+            _tokens(_lettered(text, names, language), language)
+            for text in (teach.says, teach.truth, words)
         )
-        tokens = _tokens(words, language)
+        mistake = texts.Mistake.of(
+            says, truth, [_name_of(right, rights, language) for right in rights]
+        )
         if (tag := _TAG.search(" ".join(tokens))) and re.search(r"\bno\b", tag["tag"]):
             # «Sí, está bien, ¿no?» denies nothing.
             tokens = _untagged(tokens)
@@ -513,7 +522,7 @@ class Review:
             return False
         question = self.asked
         tokens, given = (
-            _tokens(_lettered(text, question, language), language)
+            _tokens(_lettered(text, question.names, language), language)
             for text in (reply, question.text)
         )
         said = [
@@ -526,7 +535,7 @@ class Review:
             key = _tokens(answer, language)
             if numbers := _numbers(key):
                 return set(numbers) <= set(_numbers(tokens))
-            name = _name_of(answer, question, language)
+            name = _name_of(answer, question.names, language)
             return bool(name) and _within(name, _named(tokens))
 
         return any(has(said, key) and not has(given, key) for key in question.keys) and not (
@@ -602,10 +611,21 @@ class Review:
             and (
                 _takes_it(reply, self.asked, language)
                 # Told to say only that, it may not say the answer again.
-                or (self._goes_on_in_code and _only_praises(reply, language))
+                or (
+                    self._goes_on_in_code
+                    and (
+                        _only_praises(reply, language) or self._leaves_it_as_right(reply, language)
+                    )
+                )
             )
         )
         return replace(self, reached=True, news="reached") if told else self
+
+    def _leaves_it_as_right(self, reply: str, language: str) -> bool:
+        """Whether the reply says that they are right and goes by itself to a
+        later question: what comes next here is still to come."""
+        right = claims.takes(reply, self.asked.right, language) and not claims.refuses(reply)
+        return right and self.skips_ahead(reply, language)
 
     def goes_over(self, reply: str, language: str) -> bool:
         """Whether the reply to the turn that gave the right answer goes on
@@ -975,20 +995,25 @@ def _digits(text: str, language: str) -> frozenset[str]:
 # «Bolsa A»: the letter of an option, written as no word is, since «a» is one too.
 _LETTER_A = "α"
 _AN_A = re.compile(r"(?<!\w)a(?!\w)", re.IGNORECASE)
+_CAPITAL_A = re.compile(r"(?<=\w )A(?!\w)")
 _NEXT_TO_IT = re.compile(r"\w+|[^\w\s]")
 _CALLS_A_LETTER = frozenset("el la the opcion letra alternativa option letter".split())
 
 
-def _lettered(text: str, question: Question, language: str) -> str:
-    """A text with every «a» that names an option of the question as a letter:
-    after an article or what the option is called («la A», «la bolsa a»), as a
-    capital inside a sentence («es A»), before another one («a o b»), or as
-    all that is said. Any other is the word: «va a la B», «a ver», «a...»."""
-    names = [_tokens(name, language) for name in question.names]
-    called = {tuple(name[-2:-1]) for name in names if name[-1:] == ["a"] and not _numbers(name)}
-    if not called:
+def _lettered(text: str, names: Sequence[str], language: str) -> str:
+    """A text with every «a» that is one of ``names``, what there is to choose
+    from, as a letter: after an article or what the letters are called («la A»,
+    «la bolsa a»), as a capital inside a sentence («es A»), before another one
+    («a o b»), or as all that is said. Any other is the word: «va a la B»,
+    «a ver», «a...»."""
+    letters = [
+        name
+        for name in (_tokens(name, language) for name in names)
+        if name and len(name[-1]) == 1 and name[-1].isalpha() and not _numbers(name)
+    ]
+    if not any(name[-1] == "a" for name in letters):
         return text
-    calls = _CALLS_A_LETTER.union(*called)
+    calls = _CALLS_A_LETTER.union(*(name[-2:-1] for name in letters))
 
     def read(found: re.Match[str]) -> str:
         before = _NEXT_TO_IT.findall(plain(text[: found.start()]))
@@ -1002,17 +1027,18 @@ def _lettered(text: str, question: Question, language: str) -> str:
     return _AN_A.sub(read, text)
 
 
-def _name_of(answer: str, question: Question, language: str) -> list[str]:
-    """The words an answer goes by: all of it but its articles, or its letter
-    alone when it ends in one that no other option has, «la B» for «Bolsa B»."""
+def _name_of(answer: str, names: Sequence[str], language: str) -> list[str]:
+    """The words an answer goes by among ``names``: all of it but its articles,
+    or its letter alone when it ends in one that no other has, «la B» for
+    «Bolsa B»."""
 
     def named(text: str) -> list[str]:
-        return _named(_tokens(_lettered(text, question, language), language))
+        return _named(_tokens(_lettered(text, names, language), language))
 
     name = named(answer)
     if not name or _numbers(name) or len(name[-1]) > 1:
         return name
-    others = [other for other in map(named, question.names) if other != name]
+    others = [other for other in map(named, names) if other != name]
     return name if any(other[-1:] == name[-1:] for other in others) else name[-1:]
 
 
@@ -1215,7 +1241,7 @@ def _says(words: str, right: str, question: Question, language: str) -> bool:
     if "-" in right or {"menos", "minus"}.intersection(key):
         # A sign, which the hearing writes in many ways or not at all.
         return False
-    said = _answering(_lettered(words, question, language), _numbers(key), language)
+    said = _answering(_lettered(words, question.names, language), _numbers(key), language)
     asks_first = not _ASKS.isdisjoint(said)
     asked = _tokens(question.text, language)
     may_say = (_WITH_AN_ANSWER | set(key) | _words(asked)) - _DENIES
@@ -1232,18 +1258,19 @@ def _says(words: str, right: str, question: Question, language: str) -> bool:
         spans = [] if asks_first else [said, said[:aim]]
         if not set(numbers) & set(_numbers(asked)):
             # Not of a number the question gives, nor of one they ask about.
-            spans += [_given(said)] if "?" not in said else []
+            given = _given(said)
+            spans += [given] if "?" not in given else []
             spans.append(_ends_on(said, numbers))
         return any(
             _numbers(span) == numbers and _known(_words(span), may_say, _words(asked))
             for span in spans
         )
 
-    name, told = _name_of(right, question, language), _named(said)
+    name, told = _name_of(right, question.names, language), _named(said)
     if asks_first or not name or set(name) <= _YES_OR_NO or not _within(name, told):
         return False
     for option in question.options:
-        other = _name_of(option, question, language) if option != right else []
+        other = _name_of(option, question.names, language) if option != right else []
         if other == name or (other and _within(other, told) and not _within(other, name)):
             return False
     may_say |= set(_numbers(asked))
@@ -1256,6 +1283,12 @@ def _says(words: str, right: str, question: Question, language: str) -> bool:
     parts = [_named(part) for part in _parts(said)]
     names = [part for part in parts if _within(name, part)]
     return bool(names) and all(set(part) <= (may_say if part in names else why) for part in parts)
+
+
+def _works_on(words: str, question: Question, language: str) -> bool:
+    """Whether a turn has a number of the question besides its answer."""
+    its_own = _digits(question.text, language) - _digits(question.right, language)
+    return not its_own.isdisjoint(_digits(words, language))
 
 
 def _parts(said: list[str]) -> list[list[str]]:
@@ -1271,12 +1304,12 @@ def _parts(said: list[str]) -> list[list[str]]:
 
 def _has_the_key(words: str, question: Question, language: str) -> bool:
     """Whether the key is anywhere in the words, as an answer or not."""
-    said = _tokens(_lettered(words, question, language), language)
+    said = _tokens(_lettered(words, question.names, language), language)
     for right in question.keys:
         if numbers := _numbers(_tokens(right, language)):
             if set(numbers) <= set(_numbers(said + _answering(words, numbers, language))):
                 return True
-        elif (name := _name_of(right, question, language)) and _within(name, said):
+        elif (name := _name_of(right, question.names, language)) and _within(name, said):
             return True
     return False
 
@@ -1289,7 +1322,7 @@ def _may_answer(words: str, question: Question, language: str) -> bool:
     it has an amount («dos docenas»), or numbers that make it up («veinte y
     cuatro»), and for an answer in words, words of its own. Any other number
     answers something else, as a step of it."""
-    said = _tokens(_lettered(words, question, language), language)
+    said = _tokens(_lettered(words, question.names, language), language)
     key = _numbers(_tokens(question.right, language))
     if not key:
         return bool(_words(said) - _WITH_AN_ANSWER)
@@ -1414,7 +1447,7 @@ def _takes_it(reply: str, question: Question, language: str) -> bool:
     if claims.refuses(reply) or not claims.takes(reply, question.right, language):
         return False
     given, key = _tokens(question.text, language), _tokens(question.right, language)
-    name, numbers = _name_of(question.right, question, language), set(_numbers(key))
+    name, numbers = _name_of(question.right, question.names, language), set(_numbers(key))
     if set(name) <= _YES_OR_NO or not numbers.isdisjoint(given):
         return False
     its_words = {word for word in _words(given) if len(word) > 3} - _ASKS
@@ -1434,9 +1467,9 @@ def _takes_it(reply: str, question: Question, language: str) -> bool:
     of_it = _THE_MOST if the_most else _of_its_own(given) - _MOST
     if numbers:
         of_it |= set(_numbers(given))
-    besides = [_name_of(one, question, language) for one in question.names]
+    besides = [_name_of(one, question.names, language) for one in question.names]
     for sentence in sentences:
-        said = _tokens(_lettered(sentence, question, language), language)
+        said = _tokens(_lettered(sentence, question.names, language), language)
         told, line = _named(said), " ".join(said)
         if (
             (numbers <= set(told) if numbers else _within(name, told))
@@ -1572,12 +1605,18 @@ def _puts(since: str, said: list[str], question: Question, here: float, language
 _SIGNS = str.maketrans(
     {"+": " mas ", "−": " menos ", "×": " por ", "*": " por ", "·": " por ", "÷": " entre "}
 )
+_TIMES = re.compile(r"(?<=\d) ?x ?(?=\d)", re.IGNORECASE)
 _SIGNS_SAID = {
     **dict.fromkeys(("mas", "plus"), "+"),
     **dict.fromkeys(("menos", "minus"), "-"),
     **dict.fromkeys(("por", "times", "x"), "×"),
     **dict.fromkeys(("entre", "by"), "÷"),
 }
+
+
+def _signs_said(text: str) -> str:
+    """What is typed as it is said: «10 por 3 es 30» for "10x3 = 30"."""
+    return _TIMES.sub(" por ", text).translate(_SIGNS).replace("=", " es ")
 
 
 def _sums(text: str, language: str) -> set[tuple[str, str, str]]:
@@ -1647,6 +1686,10 @@ _ASKED_ALREADY = re.compile(
             r"\bsame (?:question|thing) again\b|\bit ?s the same question\b",
         )
     )
+)
+_TOLD_ALREADY = re.compile(
+    r"\bya (?:te )?(?:lo |la |eso )?(?:dije|respondi|conteste)\b"
+    r"|\bi(?: have| ve)? already (?:said|told|answered)\b"
 )
 _MISSED = (
     r"(?:falle|me equivoque|tuve mal|hice mal|respondi mal|salieron mal|estaban mal"

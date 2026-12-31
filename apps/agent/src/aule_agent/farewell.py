@@ -90,6 +90,7 @@ STOPS = re.compile(
     r"|paremos|paramos|terminemos|terminamos|acabemos|acabamos|dejemoslo|basta|hasta aqui"
     r"|me quiero ir|ya no (?:quiero(?: (?:nada )?mas| seguir| continuar)?|sigamos)"
     r"|(?:sigamos|seguimos|continuamos|mejor) (?:manana|otro dia)"
+    r"|(?:manana|otro dia) (?:sigamos|seguimos|continuamos)"
     r"|(?:lets|can we|could we|we can|i want to|i wanna|id like to) (?:stop|finish|end|quit)|stop"
     r"|i (?:dont|do not) want (?:to (?:continue|keep going|go on)|any ?more|more)"
     r"|i (?:want|wanna) (?:to )?(?:go|leave)|im done|thats enough)"
@@ -102,7 +103,8 @@ MAY_STOP = re.compile(
     r"\bno quiero (?:mas|seguir|continuar)\b|\btengo que ir(?:me)?\b|\bhave to go$"
 )
 GOES_ON = re.compile(
-    r"\b(?:sigamos|seguimos|seguir|sigue|sigo|continuemos|continuamos|continuar"
+    r"\b(?<!manana )(?<!otro dia )"
+    r"(?:sigamos|seguimos|seguir|sigue|sigo|continuemos|continuamos|continuar"
     r"|keep going|go on|carry on|continue"
     r"|(?:un|una|uno|unos|unas|otr[oa]s?|dos|tres|cinco|diez|\d+)(?: \w+)? mas"
     r"|(?:one|two|three|five|ten|a few|a little|\d+) more|another(?: one)?"
@@ -138,14 +140,23 @@ YES = re.compile(
 )
 # What goes with an answer and changes nothing of it.
 BESIDE = re.compile(
-    r"\b(?:aule|profe|gracias|por favor|porfa(?:vor)?|pues|quiero|que|mejor|hoy|por hoy|nomas"
-    r"|entonces|j[aeij]+|(?:ha)+|lol|mm+|eh|ah|ay|uy|uf+|listo|thanks|thank you|please|well|um|uh"
-    r"|oh|now|today|for today|then)\b"
+    r"\b(?:aule|profe|(?:muchas )?gracias(?: por (?:todo|(?:la|tu) ayuda))?|por favor"
+    r"|porf(?:a(?:vor)?|is)|pli+s|po|pe|pues|quiero|que|mejor|hoy|por hoy|nomas|entonces"
+    r"|j[aeij]+|(?:js)+j?|x+d+|(?:ha)+|(?:h[aei]){2,}|lol|mm+|eh|ah|ay|uy|uf+|listo"
+    r"|thanks(?: for (?:everything|(?:the|your) help))?|thank you(?: (?:so|very) much)?|please"
+    r"|pl[sz]|well|um|uh|oh|now|today|for today|then)\b"
 )
 # Why they want to.
 TIRED = re.compile(
-    r"\b(?:cansad[oa]|sueno|hambre|aburrid[oa]|tarde|mama|papa|cenar|comer|almorzar|dormir"
-    r"|tired|sleepy|hungry|bored|late|mom|dad|dinner|lunch|sleep|bed)\b"
+    r"\b(?:cans(?:ad\w+|e|o)|agotad[oa]|no (?:puedo|doy) mas|sueno|hambre|aburri(?:d[oa])?|duele"
+    r"|tarde|mama|papa|cenar|comer|almorzar|dormir|descansar"
+    r"|tired|sleepy|exhausted|hungry|bored|hurts?|headache|late|mom|dad|dinner|lunch|sleep|bed)\b"
+)
+# And what they may ask for in the same breath, or only a pause.
+ASKS_ELSE = re.compile(
+    r"\b(?:otr[oa]s?(?! dia)|cambi\w+|jug\w+|juego|hagamos|hazme|dame|dime|explica\w*|ayudame"
+    r"|un (?:rat|moment)\w+|another|else|play|(?:tell|give|show|help) me|explain"
+    r"|for a (?:while|bit|minute|moment))\b"
 )
 SAID = re.compile(r"([^,.;:!?¡¿\n]+)([,.;:!?\n]*)")
 
@@ -172,6 +183,17 @@ OFFERS = re.compile(
     r"|dejarlo|stop|finish|end here|call it a day)\b"
     r"(?= (?:o|aqui|hoy|por hoy|por ahora|ya|ahora|aule|or|here|now|today|for (?:now|today))\b|$)"
 )
+# One that asks nothing else, «¿quieres que paremos por hoy, Ana?»: a yes takes it.
+_WHEN = r"(?:aqui|hoy|por hoy|por ahora|ya|ahora|here|now|today|for (?:now|today))"
+ONLY_STOPS = re.compile(
+    r"(?:(?:entonces|bueno|ok(?:ay)?|y|so|well) )*"
+    r"(?:(?:quieres|prefieres|te parece)(?: que| si)? "
+    r"|(?:do you want|would you like) to |shall we )?"
+    r"(?:paramos|paremos|parar|terminamos|terminemos|terminar|acabamos|acabemos|acabar"
+    rf"|lo dejamos|dejarlo|stop|finish)(?: {_WHEN})*"
+    r"(?: (?:y|and) (?:seguimos|continuamos|continue) (?:manana|otro dia|tomorrow))?"
+)
+_TO_SOMEONE = re.compile(r", *\w+ *\?$")
 # What answers it, besides the words that ask to stop after any other line.
 STOP_IT = re.compile(
     r"\b(?:parar|terminar|acabar|dejarlo|lo dejamos)"
@@ -182,10 +204,13 @@ STOP_IT = re.compile(
 def takes_the_offer_to_stop(line: str, text: str) -> bool:
     """Whether the tutor's last ``line`` asked in its own words if they go on
     or stop, and ``text`` answers with words that ask to stop. A bare yes does
-    not say which of the two."""
+    not say which of the two, unless stopping was all it asked."""
     asked = re.findall(r"[^.!?\n]*\?", _plain(line))
     if not asked or OFFERS.search(_words(asked[-1])) is None:
         return False
+    alone = _words(_TO_SOMEONE.sub("?", asked[-1]))
+    if ONLY_STOPS.fullmatch(alone) and answer_to_stopping(text) == "yes":
+        return True
     clauses = [LED_BY_NO.sub("", _words(clause)) for clause in CLAUSE.split(_plain(text))]
     asks = any(_stands(stop.search(words), words) for words in clauses for stop in (STOPS, STOP_IT))
     return asks and answer_to_stopping(text) != "no"
@@ -237,4 +262,5 @@ def answer_to_stopping(text: str) -> Literal["yes", "no", "maybe", ""]:
 def _more_than_an_answer(words: str) -> bool:
     """Whether a clause says something else than yes, or why they want to stop."""
     rest = BESIDE.sub(" ", YES.sub(" ", words)).split()
-    return bool(rest) and (TIRED.search(words) is None or any(w[0].isdigit() for w in rest))
+    tired = TIRED.search(words) is not None and ASKS_ELSE.search(words) is None
+    return bool(rest) and (not tired or any(w[0].isdigit() for w in rest))

@@ -170,6 +170,8 @@ class Pace:
         self._heard_at = self._started
         self._asked_if_there = False
         self.practice_check_in: Callable[[], bool] | None = None
+        # Whether they are still to answer if they want to stop.
+        self.asked_to_stop: Callable[[], bool] | None = None
         self._offered_help = False
         self.closed_for_time = False
         self.closed_for_inactivity = False
@@ -253,7 +255,9 @@ class Pace:
         in turn. The tutor says nothing more until the student talks again or
         the break is over, whichever comes first. Asked for again while a
         break is on or just after one, or once the session is closing, it does
-        nothing.
+        nothing. Nor right after the question whether they want to stop, whose
+        yes would then answer the break: the platform offers it again if they
+        go on.
         """
         recent = (
             self._break_ended is not None
@@ -263,6 +267,9 @@ class Pace:
             return
         self._offering = True
         try:
+            await self._quiet()
+            if self.asked_to_stop is not None and self.asked_to_stop():
+                return
             line = next(self._rests if self._tired else self._breaks)
             self._tired = False
             self.breaks_taken += 1

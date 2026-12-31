@@ -139,7 +139,9 @@ in order, are:
    another question or say it was asked already. A reply that asks about another question
    by itself takes it there too (`Review.taken_up`): one made of numbers has them in its own
    operation or order, since a step of the one at hand may have the same. An answer said with
-   a doubt counts once the reply takes it and says it of what was asked. Before any reply is said the board has
+   a doubt counts once the reply takes it and says it of what was asked, or says that they are
+   right and puts a later question, which then gives way to what comes next. Worked out aloud,
+   it is the last value they try and confirm, after a fixed line too. Before any reply is said the board has
    the question at hand, or no drawing when it has none to send. A sum or a problem with no
    number of the question is another one's: the line says so and asks the question again in
    that reply. When a right answer is what moves it on, the line asks first for a sentence
@@ -161,7 +163,8 @@ in order, are:
    The next question is asked by code too, once they agree to it or ask which it is.
    The line then says only that what comes next is said for the tutor, and has the hints
    given, the one more like it with its answer, or the mistake, and the drawing that is up
-   (`Review.beside`), as the platform's notes have those of the sheet. A reply with a right answer
+   (`Review.beside`), as the platform's notes have those of the sheet. A tap on «Actualizar
+   pizarra» leaves the drawing of the step. A reply with a right answer
    they have not said gives way to the hint (`Review.gives_away`), or is asked again once,
    and then a fixed line is said.
 9. In the reply asked for by «Actualizar pizarra», one note (`board_refresh.NOTE`): put what
@@ -312,8 +315,9 @@ what backs an end is read in code from the student's turn, never told by the
 model. Their words say goodbye or ask to stop: the fixed farewell, and the
 session closes. They do not: nothing closes, and a fixed line asks
 whether they want to stop for today; a yes, read in code too, backs the next
-call and no later one. One that is not plain is asked about once more, never
-twice running. Either way the call's result joins the conversation
+call and no later one. One with why they want to is plain, and so is one to the
+model's own question when it asked only that. One that is not is asked about
+once more, never twice running, and no break is offered until they answer. Either way the call's result joins the conversation
 and asks for no reply, so the fixed line is all that is heard, with no line
 said while the tool works, and nothing the platform sends is said after it. They are not asked while questions of their exam
 are left, nor once they said no, unless their own words bring it up or, with
