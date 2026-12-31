@@ -2172,6 +2172,8 @@ class Tutor(Agent):
         )
         if self._review is None:
             return
+        # The clue offered to who is quiet for a while: they answer the question.
+        a_clue = last == reply("practice_check_in", self._language)
         try:
             told = homework_math.proposal(text, [], self._language)
             turn.review = self._review.heard(
@@ -2180,7 +2182,7 @@ class Tutor(Agent):
                 self._language,
                 drawn=self._drawn,
                 to_a_line=turn.after_a_stop
-                or (self._after_a_fixed_line() and not turn.to_the_work),
+                or (self._after_a_fixed_line() and not (turn.to_the_work or a_clue)),
                 problem=told.problem if told is not None else "",
             )
         except Exception as error:

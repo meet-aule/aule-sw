@@ -14,7 +14,18 @@ from test_backing import Model
 from test_board import Page
 from test_checks import calls_in, spoken
 from test_end_session import end_session
-from test_review import AT_HAND, BOXES, CAKE, MISSING, NEXT, reads, replying, reviewing
+from test_review import (
+    AT_HAND,
+    BOXES,
+    CAKE,
+    GAP,
+    MISSING,
+    NEXT,
+    TRIED,
+    reads,
+    replying,
+    reviewing,
+)
 from test_review import written as shows
 from test_tutor import ALLOW, HAZARD, ScriptedChecker, ScriptedGates, Session, tool
 
@@ -752,6 +763,64 @@ async def test_a_right_answer_that_only_the_model_saw_goes_to_the_one_like_it():
     assert await tool(tutor, "show")(dozens) == SHOWN
     assert await replying(tutor, Model("¡Eso es, son 24!"), "dos docenas") == FIRST
     assert page.drawn == [dozens, ALIKE.show]
+
+
+async def after_a_line(tutor, key):
+    """The tutor's last line is this fixed one."""
+    context = tutor.chat_ctx.copy()
+    context.add_message(role="assistant", content=REPLIES[key]["es"])
+    await tutor.update_chat_ctx(context)
+
+
+# Regression: #950. The right answer, worked out aloud, was praised and the next question
+# put, with no one more like it and no mistake to correct.
+@pytest.mark.parametrize("key", [None, "clarify", "practice_check_in"])
+async def test_an_answer_worked_out_aloud_goes_on_with_what_is_written(key):
+    page = Page()
+    tutor, _, marked = reviewing(replace(GAP, written=WORDS), CAKE, board_exchange=page.exchange)
+    if key:
+        await after_a_line(tutor, key)
+
+    assert await hears(tutor, TRIED) == FIRST
+    assert page.drawn == [ALIKE.show] and len(marked) == 1
+    assert await hears(tutor, "15") == SECOND
+
+
+@pytest.mark.parametrize(
+    "jump",
+    [
+        "¡Muy bien! Ahora la pregunta 5. ¿Cómo la pensaste?",
+        f"¡Eso es! {CAKE.text}",
+        "¡Muy bien! ¿Vamos con la pregunta 5?",
+    ],
+)
+async def test_a_jump_from_an_answer_that_code_did_not_read_gives_way_to_it_too(jump):
+    page = Page()
+    tutor, _, _ = reviewing(CRATES, CAKE, board_exchange=page.exchange)
+
+    assert await hears(tutor, "con 20 no llega, con 24 sí", jump) == FIRST
+    assert page.drawn == [ALIKE.show]
+    assert await hears(tutor, "15") == SECOND
+
+
+def test_a_jump_that_does_not_say_they_are_right_is_none():
+    for said, jump in (
+        ("con 20 no llega, con 24 sí", "Casi. Ahora la pregunta 5. ¿Cómo la pensaste?"),
+        ("con 20 no llega, con 24 sí", "Ahora la pregunta 5. ¿Cómo la pensaste?"),
+        ("con 20 no llega", "¡Muy bien! Ahora la pregunta 5. ¿Cómo la pensaste?"),
+    ):
+        review = Review((CRATES, CAKE)).heard(said, PUT, "es")
+        assert review.confirmed_by(jump, "es") is review
+
+
+# Regression: #950. After the clue offered to who is quiet for a while, no answer was read.
+@pytest.mark.parametrize(
+    ("said", "words"), [("24", FIRST), ("10", ADDED), ("Una pista.", GENERAL), ("No sé.", GENERAL)]
+)
+async def test_after_the_clue_they_are_offered_they_answer_the_question(said, words):
+    tutor, _, _ = reviewing(CRATES, CAKE)
+    await after_a_line(tutor, "practice_check_in")
+    assert await hears(tutor, said) == words
 
 
 async def test_near_the_end_no_mistake_is_begun():

@@ -289,7 +289,8 @@ class Review:
         """After a turn of the student. ``since`` is what the tutor said and
         showed after their turn before, and ``drawn`` the drawing up: it may
         have gone on to the next question by itself. ``to_a_line``: the turn
-        may answer a fixed line, so no answer to the question is read in it.
+        may answer a fixed line, so no answer to the question is read in it but
+        one worked out from its numbers.
         ``problem``: one the turn tells whole."""
         if self.before is not None and not since.strip():
             # They spoke before any of what code had to say: it is still to say.
@@ -321,15 +322,18 @@ class Review:
             return replace(now, news="greeting")
         doubts = _WONDERS.search(said) is not None
         now = replace(now, wonders=doubts, doubts=doubts)
-        if not now.reached and not to_a_line and says(words, question, language):
+        given = any(says(one, question, language) for one in (words, _signs_said(words)))
+        if not now.reached and given and (not to_a_line or _works_on(words, question, language)):
             return replace(now, reached=True, news="reached")
-        if asks_to_go_on(said):
+        named = not now.reached and _has_the_key(words, question, language)
+        # «Ya te dije que 5 × 6 es 30, entonces…»: they tell it again to go on with it.
+        tells = not now.reached and _TOLD_ALREADY.search(said) and not _wants_another(said)
+        if asks_to_go_on(said) and not (tells and (named or _sums(words, language))):
             # Not past the one they were just asked whether to go to.
             return replace(now, news="next") if now.at > self.at else now._next()
         if now.reached and now._goes_on_in_code and not to_a_line and _refuses(said):
             # They were asked whether they want one more like it.
             return now._next()
-        named = not now.reached and _has_the_key(words, question, language)
         now = replace(
             now,
             wonders=now.wonders or "?" in words,
@@ -607,10 +611,21 @@ class Review:
             and (
                 _takes_it(reply, self.asked, language)
                 # Told to say only that, it may not say the answer again.
-                or (self._goes_on_in_code and _only_praises(reply, language))
+                or (
+                    self._goes_on_in_code
+                    and (
+                        _only_praises(reply, language) or self._leaves_it_as_right(reply, language)
+                    )
+                )
             )
         )
         return replace(self, reached=True, news="reached") if told else self
+
+    def _leaves_it_as_right(self, reply: str, language: str) -> bool:
+        """Whether the reply says that they are right and goes by itself to a
+        later question: what comes next here is still to come."""
+        right = claims.takes(reply, self.asked.right, language) and not claims.refuses(reply)
+        return right and self.skips_ahead(reply, language)
 
     def goes_over(self, reply: str, language: str) -> bool:
         """Whether the reply to the turn that gave the right answer goes on
@@ -1243,7 +1258,8 @@ def _says(words: str, right: str, question: Question, language: str) -> bool:
         spans = [] if asks_first else [said, said[:aim]]
         if not set(numbers) & set(_numbers(asked)):
             # Not of a number the question gives, nor of one they ask about.
-            spans += [_given(said)] if "?" not in said else []
+            given = _given(said)
+            spans += [given] if "?" not in given else []
             spans.append(_ends_on(said, numbers))
         return any(
             _numbers(span) == numbers and _known(_words(span), may_say, _words(asked))
@@ -1267,6 +1283,12 @@ def _says(words: str, right: str, question: Question, language: str) -> bool:
     parts = [_named(part) for part in _parts(said)]
     names = [part for part in parts if _within(name, part)]
     return bool(names) and all(set(part) <= (may_say if part in names else why) for part in parts)
+
+
+def _works_on(words: str, question: Question, language: str) -> bool:
+    """Whether a turn has a number of the question besides its answer."""
+    its_own = _digits(question.text, language) - _digits(question.right, language)
+    return not its_own.isdisjoint(_digits(words, language))
 
 
 def _parts(said: list[str]) -> list[list[str]]:
@@ -1583,12 +1605,18 @@ def _puts(since: str, said: list[str], question: Question, here: float, language
 _SIGNS = str.maketrans(
     {"+": " mas ", "−": " menos ", "×": " por ", "*": " por ", "·": " por ", "÷": " entre "}
 )
+_TIMES = re.compile(r"(?<=\d) ?x ?(?=\d)", re.IGNORECASE)
 _SIGNS_SAID = {
     **dict.fromkeys(("mas", "plus"), "+"),
     **dict.fromkeys(("menos", "minus"), "-"),
     **dict.fromkeys(("por", "times", "x"), "×"),
     **dict.fromkeys(("entre", "by"), "÷"),
 }
+
+
+def _signs_said(text: str) -> str:
+    """What is typed as it is said: «10 por 3 es 30» for "10x3 = 30"."""
+    return _TIMES.sub(" por ", text).translate(_SIGNS).replace("=", " es ")
 
 
 def _sums(text: str, language: str) -> set[tuple[str, str, str]]:
@@ -1658,6 +1686,10 @@ _ASKED_ALREADY = re.compile(
             r"\bsame (?:question|thing) again\b|\bit ?s the same question\b",
         )
     )
+)
+_TOLD_ALREADY = re.compile(
+    r"\bya (?:te )?(?:lo |la |eso )?(?:dije|respondi|conteste)\b"
+    r"|\bi(?: have| ve)? already (?:said|told|answered)\b"
 )
 _MISSED = (
     r"(?:falle|me equivoque|tuve mal|hice mal|respondi mal|salieron mal|estaban mal"

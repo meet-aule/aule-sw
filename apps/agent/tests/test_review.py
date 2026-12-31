@@ -123,6 +123,10 @@ GAP_EN = Question(21, "5 × 6 = 3 × □. What number is missing?", "10")
 SPLIT = Question(22, "48 ÷ 6 = □. ¿Qué número falta?", "8")
 SERIES = Question(23, "¿Qué número sigue? 4, 8, 12", "16")
 A_STEP = "Sí, 5 más 1 es 6. Revisa: ¿qué número por 3 da 6?"
+TRIED = (
+    "ya te dije que 5 x 6 da 30 jaja, entonces 3 x □ tiene que dar 30. probé 3 x 9 = 27 y es "
+    "poquito, 3 x 10 = 30?? 10+10+10 = 30, es el 10"
+)
 
 
 def votes(*bars):
@@ -605,6 +609,43 @@ def test_only_a_question_still_open_or_just_answered_holds_the_tutor():
 
 def test_an_answer_to_a_fixed_line_is_no_answer_to_the_question():
     assert not Review((BOXES,)).heard("24", "", "es", to_a_line=True).reached
+
+
+# Regression: #950. Worked out aloud, it was not read after a fixed line or with marks of
+# doubt, and its «ya te dije» went on to the next question.
+@pytest.mark.parametrize("to_a_line", [False, True])
+@pytest.mark.parametrize(
+    ("question", "language", "said"),
+    [
+        (GAP, "es", TRIED),
+        (GAP, "es", "3 x 9 = 27?? no, 3 x 10 = 30, 10"),
+        (GAP, "es", "3x10 = 30?? sí, el 10"),
+        (GAP, "es", "¿Es 9? No, 3 por 10 es 30, es 10."),
+        (GAP_EN, "en", "I already told you 5 x 6 is 30. 3 x 9 = 27?? 3 x 10 = 30, it's 10"),
+    ],
+)
+def test_the_last_value_they_try_and_confirm_is_the_answer(question, language, said, to_a_line):
+    now = Review((question, CAKE)).heard(said, "", language, to_a_line=to_a_line)
+    assert (now.at, now.news) == (0, "reached")
+
+
+@pytest.mark.parametrize("to_a_line", [False, True])
+@pytest.mark.parametrize(
+    "said",
+    [
+        "3 x 10 = 30?? no, es el 9",
+        "probé 3 x 10 = 30 y es mucho, es el 9",
+        "es el 10?? no, 3 x 9 = 27, es el 9",
+        "3 x 10 = 30??",
+        "es el 10 o el 9",
+        # Told again to go on with it, and not to be asked another.
+        "ya te dije que 5 x 6 da 30",
+        "ya te dije que con 10 sale",
+    ],
+)
+def test_one_that_they_discard_or_only_try_is_not(said, to_a_line):
+    now = Review((GAP, CAKE)).heard(said, "", "es", to_a_line=to_a_line)
+    assert (now.at, now.reached) == (0, False)
 
 
 @pytest.mark.parametrize("language", ["es", "en"])
