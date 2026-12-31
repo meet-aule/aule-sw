@@ -18,6 +18,9 @@ STORIES = [
     ("Ahora el Salón A tiene más. ¿Cuántos libros tiene el Salón A?",),
     # Whatever happened, and however it is asked.
     ("El Salón A donó 2 libros. ¿Cuántos libros tiene el Salón A?",),
+    # A number that is also how many bars, or groups of them, there are.
+    ("El Salón A donó 1 libro. ¿Cuántos libros tiene el Salón A?",),
+    ("Vinieron 2 salones con regalos. ¿Cuántos libros tiene el Salón A?",),
     ("Se le mojaron 2 libros al Salón A. ¿Cuántos libros tiene el Salón A?",),
     ("El Salón A forró 3 libros y botó 1. ¿Cuántos libros tiene el Salón A?",),
     ("Una vecina llevó 5 libros al Salón A. ¿Cuántos libros tiene el Salón A?",),
@@ -45,6 +48,8 @@ AS_DRAWN = [
     # talk, another bar, a comparison and a sum worked out.
     ("Cada rayita vale 1. ¿Hasta qué número sube la barra naranja?",),
     ("Aquí hay 2 barras. ¿Cuánto mide la naranja?",),
+    ("Son 2 salones. ¿Cuántos libros leyó el Salón A?",),
+    ("Juntos suman 6. ¿Cuántos libros leyó el Salón A?",),
     ("Pregunta 3. ¿Cuántos libros leyó el Salón A?",),
     ("¡Muy bien! El Salón B leyó 2. ¿Y cuántos libros leyó el Salón A?",),
     ("El Salón A leyó 2 más que el B. ¿Cuántos libros leyó el Salón A?",),
