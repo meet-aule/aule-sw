@@ -312,6 +312,38 @@ def test_the_mistake_is_corrected_with_the_expression_and_no_other(said, read):
     assert review.heard(said, CASES.teach.says, "es").read == read
 
 
+# Regression: #954. A mistake was corrected with its own number, −5 for 5, and with the
+# numbers of the right answer in any order.
+@pytest.mark.parametrize(
+    ("says", "right", "read", "turns"),
+    [
+        ("Yo digo que −4 + 9 es −5.", "5", "corrects", ["5", "no es menos 5, es 5"]),
+        ("Yo digo que −4 + 9 es −5.", "5", "agrees", ["-5", "menos 5", "es menos cinco"]),
+        ("Yo digo que 4 ÷ 8 es 2.", "1/2", "corrects", ["1/2", "un medio", "no, 1/2"]),
+        ("Yo digo que 4 ÷ 8 es 2.", "1/2", "denies", ["-1/2", "menos un medio"]),
+        ("Yo digo que 5 − 8 es 3.", "−3", "corrects", ["-3", "menos tres", "no es 3, es −3"]),
+        ("Yo digo que 5 − 8 es 3.", "−3", "agrees", ["3", "sí, 3"]),
+        ("Yo digo que x² = 81 solo da 9.", "−9 y 9", "corrects", ["9 y -9", "menos 9 y 9"]),
+        ("Yo digo que x² = 81 solo da 9.", "−9 y 9", "agrees", ["9", "sí"]),
+        ("Hay 5 rojos y 3 azules. Yo digo que hay 5 azules a 3 rojos.", "3 a 5", "corrects",
+         ["3 a 5", "no, 3 a 5", "es 3 a 5, no 5 a 3", "3 azules a 5 rojos"]),
+        ("Hay 5 rojos y 3 azules. Yo digo que hay 5 azules a 3 rojos.", "3 a 5", "agrees",
+         ["5 a 3", "sí, cinco a tres"]),
+        ("Yo digo que de menor a mayor es 5, 2, 8.", "2, 5, 8", "corrects",
+         ["2, 5, 8", "no, 2, 5 y 8"]),
+        ("Yo digo que de menor a mayor es 5, 2, 8.", "2, 5, 8", "agrees", ["5, 2, 8"]),
+    ],
+)  # fmt: skip
+def test_a_mistake_is_corrected_with_the_sign_and_the_order_of_what_is_right(
+    says, right, read, turns
+):
+    teach = replace(CASES.teach, says=says, right=right, accepts=(), truth=f"Es {right}.")
+    asked = replace(SACKS, written=replace(CASES, teach=teach))
+    review, _ = follow(Review((asked, CAKE)), "4n + 2", "5n + 3")
+    for said in turns:
+        assert review.heard(said, says, "es").read == read, said
+
+
 @pytest.mark.parametrize(
     ("said", "reply", "given"),
     [

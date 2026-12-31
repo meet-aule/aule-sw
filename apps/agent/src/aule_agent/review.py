@@ -428,15 +428,20 @@ class Review:
             _tokens(_lettered(text, names, language), language)
             for text in (teach.says, teach.truth, words)
         )
-        mistake = texts.Mistake.of(
-            says, truth, [_name_of(right, rights, language) for right in rights]
-        )
+        named = [_name_of(right, rights, language) for right in rights]
+        mistake = texts.Mistake.of(says, truth, named)
         if (tag := _TAG.search(" ".join(tokens))) and re.search(r"\bno\b", tag["tag"]):
             # «Sí, está bien, ¿no?» denies nothing.
             tokens = _untagged(tokens)
             said = " ".join(token for token in tokens if token not in _MARKS)
-        read = texts.answer_to(said, tokens, mistake)
+        orders = [texts.by_its_order(tokens, says, right) for right in named]
+        orders = [order for order in orders if order is not None]
+        read = orders[0] if orders else texts.answer_to(said, tokens, mistake)
         about = Question(0, "", teach.right, (teach.says,), accepts=teach.accepts)
+        if read == "corrects" and (below := _only_below_zero(words, about, language)):
+            # «Menos 5» is no 5.
+            wrong = below <= _worths(teach.says, about, language)
+            read = "agrees" if wrong else "denies"
         if given := _expression_given(words, about, language):
             # Two of them may have the same numbers and letters: 4n + 2, 4(n + 2).
             if given[0].form in {one.form for one in map(about.as_expression, rights) if one}:
@@ -1370,6 +1375,23 @@ def _expression_given(
     said = question.expressions_in(words, language)
     given = expressions.given(said, whole, asked)
     return given and (given, f"{said.text[: given.start]} {said.text[given.end :]}")
+
+
+def _worths(text: str, question: Question, language: str) -> set[Fraction]:
+    """The numbers of a text, with their signs."""
+    found = question.expressions_in(text, language).found
+    sides = (side for one in found for side in one.sides or (one,))
+    return {side.worth[0] for side in sides if side.kind == "number"}
+
+
+def _only_below_zero(words: str, question: Question, language: str) -> set[Fraction]:
+    """The key's own number when they only say it with a minus that it has not."""
+    if any(map(question.as_expression, question.keys)):
+        return set()
+    keys = [_numbers(_tokens(key, language)) for key in question.keys]
+    values = {_worth(numbers[0]) for numbers in keys if len(numbers) == 1}
+    given = _worths(words, question, language)
+    return {-value for value in values if value and -value in given and value not in given}
 
 
 def _only_with(beside: str, question: Question, language: str) -> bool:

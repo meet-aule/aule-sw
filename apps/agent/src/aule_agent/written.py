@@ -290,6 +290,30 @@ class Mistake:
         return "right"
 
 
+def by_its_order(tokens: Sequence[str], says: Sequence[str], right: Sequence[str]) -> Answer | None:
+    """How a turn answers a mistake that has the numbers of the right one in
+    another order: «5 a 3» of «3 a 5». None when it has not, or when the turn
+    affirms neither."""
+    own = _in_a_row(right)
+
+    def orders(told: Sequence[str]) -> set[tuple[str, ...]]:
+        row, many = _in_a_row(told), len(own)
+        rows = (row[at : at + many] for at in range(len(row) - many + 1))
+        return {one for one in rows if sorted(one) == sorted(own)}
+
+    if len(own) < 2 or not orders(says) - {own}:
+        return None
+    kept = [token for part in _parts(tokens) if _NO.isdisjoint(part) for token in part]
+    given = orders(kept)
+    if own in given:
+        return "corrects" if len(given) == 1 else ""
+    return None if not given else "agrees" if _NO.isdisjoint(tokens) else "denies"
+
+
+def _in_a_row(tokens: Sequence[str]) -> tuple[str, ...]:
+    return tuple(token for token in tokens if token[0].isdecimal())
+
+
 def answer_to(said: str, tokens: Sequence[str], mistake: Mistake) -> Answer:
     """How a turn answers the mistake. ``said`` is its words without accents or
     marks, and ``tokens`` the same with its marks, and its numbers in digits.
