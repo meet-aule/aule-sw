@@ -43,7 +43,7 @@ from livekit.agents import (
     utils,
 )
 from livekit.agents.types import NOT_GIVEN, USERDATA_TIMED_TRANSCRIPT
-from livekit.agents.voice import SpeechHandle
+from livekit.agents.voice import AgentSession, SpeechHandle
 from livekit.agents.voice.generation import (
     INSTRUCTIONS_MESSAGE_ID,
     mark_instructions_cache_boundary,
@@ -1314,6 +1314,30 @@ async def present(
     if await show(screen) is False:
         return "Screen did not confirm the drawing. Continue from the last confirmed view."
     return ANSWER_BY_VOICE if "respond" in visual and "respond" not in screen else SHOWN
+
+
+async def cut_short(session: AgentSession, *, wait: float) -> None:
+    """Stops what the voice is saying, once it may be stopped.
+
+    A line said with ``allow_interruptions=False`` (a gate's reply,
+    "unavailable", pace's lines) cannot be cut: interrupting it raises, and
+    what asked for it would be lost: a message typed or work shown, though the
+    page already shows it as sent, or the end of a session. Such a line is
+    heard to its end first, and so is the next if it is another. The same
+    deadline covers the acknowledgement from an interruptible turn. A new reply
+    can be queued when playout stalls.
+    """
+    try:
+        async with asyncio.timeout(wait):
+            while (
+                (speech := session.current_speech) is not None
+                and not speech.done()
+                and not speech.allow_interruptions
+            ):
+                await speech.wait_for_playout()
+            await session.interrupt()
+    except TimeoutError:
+        return
 
 
 class Tutor(Agent):
@@ -4199,26 +4223,8 @@ class Tutor(Agent):
                 await told.wait()
 
     async def _interrupt(self, *, wait: float) -> None:
-        """Stops what the tutor is saying, once it may be stopped.
-
-        A line said with ``allow_interruptions=False`` (a gate's reply,
-        "unavailable", pace's lines) cannot be cut: interrupting it raises, and
-        the message typed or the work shown that asked for it would be lost,
-        though the page already shows it as sent. Such a line is heard to its
-        end first, and so is the next if it is another. The same deadline covers the acknowledgement
-        from an interruptible turn. A new reply can be queued when playout stalls.
-        """
-        try:
-            async with asyncio.timeout(wait):
-                while (
-                    (speech := self.session.current_speech) is not None
-                    and not speech.done()
-                    and not speech.allow_interruptions
-                ):
-                    await speech.wait_for_playout()
-                await self.session.interrupt()
-        except TimeoutError:
-            return
+        """Stops what the tutor is saying, once it may be stopped (``cut_short``)."""
+        await cut_short(self.session, wait=wait)
 
     def _frame_for(self, chat_ctx: llm.ChatContext) -> rtc.VideoFrame | None:
         """The image that goes with this turn, if any: what the student just

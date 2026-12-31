@@ -51,6 +51,17 @@ END_FLUSH_TIMEOUT_SECONDS = 5.0
 MAX_TURNS_PER_REPORT = 20
 # Turns kept while the platform is unreachable; older ones are dropped.
 MAX_PENDING_TURNS = 50
+# Turns that wait longer than this are tried one by one: one the platform
+# cannot store does not hold the rest. This many failures in a row are the
+# platform's trouble, not a turn's, and everything waits.
+ALONE_AFTER_SECONDS = 10.0
+FAILURES_IN_A_ROW = 3
+# What the platform answers to a turn it will never take. Any other failure
+# may pass, and the turn is kept.
+REFUSED_FOR_GOOD = {400, 413, 422}
+# A queue that does not move is said in the log, with how many turns wait.
+HELD_LOG_SECONDS = 30.0
+HELD_LOG_EVERY_SECONDS = 60.0
 ROLES = {"user": "child", "assistant": "tutor"}
 # What the platform may ask when a student is not working.
 STOPS = ("warn", "end")
@@ -213,6 +224,13 @@ class Platform:
         self._http_session: aiohttp.ClientSession | None = None
         self._pending: list[dict[str, Any]] = []
         self._next_seq = 0
+        # When each turn was queued, by its number; and when a queue that does
+        # not move was last said in the log.
+        self._heard_at: list[float] = []
+        self._held_logged: float | None = None
+        # What waits for the tutor, which is told by a task of its own (``run``).
+        self._told = asyncio.Event()
+        self._advice: str | None = None
         self._after_guidance = 0
         self._memory_revision = 0
         self._forget_plan = False
@@ -651,9 +669,31 @@ class Platform:
         if verified and ROLES[role] == "child":
             turn["verified"] = verified
         self._pending.append(turn)
+        self._heard_at.append(self._clock())
         self._next_seq += 1
-        del self._pending[:-MAX_PENDING_TURNS]
+        if (over := len(self._pending) - MAX_PENDING_TURNS) > 0:
+            del self._pending[:over]
+            logger.warning("turns dropped: too many waiting", extra={"turns": over})
+        self._say_if_held()
         self._wake.set()
+
+    def _held(self) -> float:
+        """How long the oldest turn not yet stored has waited."""
+        return self._clock() - self._heard_at[self._pending[0]["seq"]] if self._pending else 0.0
+
+    def _say_if_held(self) -> None:
+        """Logs a queue that does not move: how many turns and for how long,
+        never what was said. Read as a turn is queued and not where they are
+        sent, so that it is said whatever keeps them from being sent."""
+        now, held = self._clock(), self._held()
+        lately = self._held_logged is not None and now - self._held_logged < HELD_LOG_EVERY_SECONDS
+        if held < HELD_LOG_SECONDS or lately:
+            return
+        self._held_logged = now
+        logger.warning(
+            "turns waiting to be stored",
+            extra={"turns": len(self._pending), "seconds": round(held)},
+        )
 
     def flag(self, gate: str, action: str, categories: list[str]) -> None:
         """Queues the report of a turn a safety gate stopped. Never waits, never raises.
@@ -730,14 +770,25 @@ class Platform:
         return True
 
     async def report_once(self) -> str | None:
-        """Sends a snapshot in bounded batches and returns the newest guidance."""
+        """Sends a snapshot in bounded batches and returns the newest guidance.
+
+        A batch the platform refuses for good, or that fails once its turns
+        have waited, goes turn by turn: the one that fails stays behind and the
+        rest are stored. The platform keeps each by its number, so they are
+        read in order whenever they arrive, and one sent twice is kept once."""
         turns = list(self._pending)
         batches = [
             turns[start : start + MAX_TURNS_PER_REPORT]
             for start in range(0, len(turns), MAX_TURNS_PER_REPORT)
         ] or [[]]
         newest = None
-        for batch in batches:
+        alone, failures = False, 0
+        # Refused by themselves, and dropped only once another turn is taken:
+        # a platform that refuses everything loses none.
+        unwanted: set[int] = set()
+        while batches:
+            batch = batches.pop(0)
+            refusals: list[int] = []
             answer = await self._call(
                 "POST",
                 "/v1/agent/session/turns",
@@ -748,13 +799,33 @@ class Platform:
                 },
                 REPORT_TIMEOUT_SECONDS,
                 for_the_session=True,
+                refused=refusals.append,
             )
-            if answer is None:
+            if self.gone:
                 break
+            if answer is None:
+                for_good = not REFUSED_FOR_GOOD.isdisjoint(refusals)
+                if len(batch) > 1 and (for_good or self._held() >= ALONE_AFTER_SECONDS):
+                    alone = True
+                    batches[:0] = [[turn] for turn in batch]
+                    continue
+                failures += 1
+                if not alone or failures == FAILURES_IN_A_ROW:
+                    break
+                if for_good:
+                    unwanted.update(turn["seq"] for turn in batch)
+                continue
+            failures = 0
             # Keep unacknowledged turns in the queue, including if this task is
-            # cancelled during the request. New arrivals have larger seq values.
+            # cancelled during the request.
             if batch:
-                self._pending = [turn for turn in self._pending if turn["seq"] > batch[-1]["seq"]]
+                if unwanted:
+                    logger.warning(
+                        "turns dropped: the platform refuses them", extra={"turns": len(unwanted)}
+                    )
+                done = unwanted | {turn["seq"] for turn in batch}
+                self._pending = [turn for turn in self._pending if turn["seq"] not in done]
+                unwanted = set()
             stop = answer.get("stop")
             if stop in STOPS and self._stop != "end":
                 self._stop = stop
@@ -776,7 +847,7 @@ class Platform:
                 self._forget_plan = True
                 self._late_plan = None
                 self._plan_given = False
-                newest = None
+                self._advice = newest = None
             plan = answer.get("plan")
             if isinstance(plan, str) and plan.strip() and self._late_plan is None:
                 self._late_plan = plan
@@ -799,36 +870,79 @@ class Platform:
         """Reports turns as they come and hands the plan, once, and guidance to
         the tutor; a warning or the end, once each, when the platform asks for
         it; and a break each time it offers one. Runs until cancelled, or until
-        the platform refuses the session: then it says so, once, and stops."""
-        while True:
-            await self._wake.wait()
-            self._wake.clear()
-            guidance = await self.report_once()
-            if self.gone:
-                if gone:
-                    await gone()
-                return
-            if self._forget_plan:
-                if forget:
-                    await forget()
-                self._forget_plan = False
-            if plan and self._late_plan and not self._plan_given:
-                # Before the guidance of the same answer, which builds on it.
-                self._plan_given = True
-                await plan(self._late_plan)
-            if guidance:
-                await advise(guidance)
-            if stop and self._stop and self._stop not in self._stops_done:
-                self._stops_done.add(self._stop)
-                await stop(self._stop)
-            if pause and self._pause:
-                self._pause = False
-                await pause()
-            while written and self._written:
-                await written(self._written.pop(0))
-            if self._pending:
-                await asyncio.sleep(REPORT_RETRY_SECONDS)
-                self._wake.set()
+        the platform refuses the session: then it says so, once, and stops.
+
+        The tutor is told in a task of its own. What it does with it can last
+        as long as a line it says, or fail, and the turns are stored meanwhile."""
+
+        async def tell() -> None:
+            while True:
+                await self._told.wait()
+                self._told.clear()
+                # One thing at a time and the most pressing first, read again
+                # after each: more may have come while the tutor was at it.
+                while True:
+                    if self._forget_plan:
+                        self._forget_plan = False
+                        if forget:
+                            await self._hand("forget", forget())
+                    elif plan and self._late_plan and not self._plan_given:
+                        # Before the guidance of the same answer, which builds on it.
+                        self._plan_given = True
+                        await self._hand("plan", plan(self._late_plan))
+                    elif self._advice:
+                        guidance, self._advice = self._advice, None
+                        await self._hand("guidance", advise(guidance))
+                    elif stop and self._stop and self._stop not in self._stops_done:
+                        self._stops_done.add(self._stop)
+                        await self._hand("stop", stop(self._stop))
+                    elif pause and self._pause:
+                        self._pause = False
+                        await self._hand("pause", pause())
+                    elif written and self._written:
+                        await self._hand("script", written(self._written.pop(0)))
+                    else:
+                        break
+
+        telling = asyncio.create_task(tell())
+        try:
+            while True:
+                await self._wake.wait()
+                self._wake.clear()
+                try:
+                    self._advice = await self.report_once() or self._advice
+                except Exception as error:  # an answer that is not what it should be
+                    logger.warning(
+                        "platform answer not read", extra={"error": type(error).__name__}
+                    )
+                if self.gone:
+                    if gone:
+                        await self._hand("gone", gone())
+                    return
+                self._told.set()
+                if self._pending:
+                    await asyncio.sleep(REPORT_RETRY_SECONDS)
+                    self._wake.set()
+        finally:
+            telling.cancel()
+            await asyncio.gather(telling, return_exceptions=True)
+
+    async def _hand(self, what: str, done: Awaitable[None]) -> None:
+        """Waits for what the tutor does with something the platform sent. What
+        fails there is logged, by its type, and ends there."""
+        try:
+            await done
+        except asyncio.CancelledError:
+            task = asyncio.current_task()
+            if task is None or task.cancelling():
+                raise
+            # Something it waited for was cancelled, not this.
+            logger.warning("the platform's word was not taken", extra={"what": what})
+        except Exception as error:
+            logger.warning(
+                "the platform's word was not taken",
+                extra={"what": what, "error": type(error).__name__},
+            )
 
     async def end(self, measures: Mapping[str, float | str] | None = None) -> None:
         """Reports what is left and closes the session, with the agent's own

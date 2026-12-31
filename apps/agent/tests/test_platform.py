@@ -8,7 +8,10 @@ from aiohttp.test_utils import TestServer
 from aule_agent._version import __version__
 from aule_agent.homework import Course, Reading
 from aule_agent.platform import (
+    ALONE_AFTER_SECONDS,
+    FAILURES_IN_A_ROW,
     FLAG_COOLDOWN_SECONDS,
+    HELD_LOG_SECONDS,
     HOMEWORK_TIMEOUT_SECONDS,
     MAX_PENDING_TURNS,
     Platform,
@@ -377,6 +380,253 @@ async def test_a_failed_report_is_retried_without_waiting_for_another_turn(monke
     finally:
         worker.cancel()
         await asyncio.gather(worker, return_exceptions=True)
+
+
+class Shelf:
+    """Stands in for a platform that stores turns as the real one does: a batch
+    whole or not at all, and each turn once, by its number."""
+
+    def __init__(self, *, answers=(), refuses=None):
+        self.stored, self.ended_with, self.requests = {}, None, 0
+        self.answers = list(answers)
+        # What it does with a batch before it stores it: raises, or lets it be.
+        self.refuses = refuses or (lambda turns: None)
+
+    async def __call__(self, method, path, body, timeout):
+        if path.endswith("/end"):
+            self.ended_with = dict(self.stored)
+            return {}
+        self.requests += 1
+        self.refuses(body["turns"])
+        for turn in body["turns"]:
+            self.stored.setdefault(turn["seq"], turn["content"])
+        return self.answers.pop(0) if self.answers else {}
+
+    async def holds(self, *turns):
+        async with asyncio.timeout(1):
+            while [self.stored[seq] for seq in sorted(self.stored)] != list(turns):
+                await asyncio.sleep(0.005)
+
+
+async def fails():
+    raise RuntimeError("This generation handle does not allow interruptions")
+
+
+async def hangs():
+    await asyncio.Event().wait()
+
+
+async def waits_for_something_cancelled():
+    other = asyncio.get_running_loop().create_future()
+    other.cancel()
+    await other
+
+
+# Regression: #902, turns stored only when the session closed. What the tutor
+# did with a word of the platform ran in the task that sends the turns: one that
+# failed or never ended stopped the reports for the rest of the session, and
+# nothing in the log said so.
+@pytest.mark.parametrize("happens", [fails, hangs, waits_for_something_cancelled])
+@pytest.mark.parametrize(
+    ("what", "answer"),
+    [
+        ("guidance", {"guidance": [{"id": 1, "instructions": "Slow down."}]}),
+        ("plan", {"plan": "Plan: fractions."}),
+        ("stop", {"stop": "end"}),
+        ("pause", {"pause": "offer"}),
+        ("script", {"script": {"lines": [{"say": "Hola."}], "closed": False}}),
+        ("forget", {"memory_revision": 1}),
+    ],
+)
+async def test_turns_are_stored_whatever_the_tutor_does_with_the_platforms_word(
+    what, answer, happens, caplog
+):
+    shelf = Shelf(answers=[answer])
+    platform = Platform(SESSION, shelf)
+    asked = []
+
+    def told(name):
+        async def hear(*_):
+            asked.append(name)
+            await happens()
+
+        return hear
+
+    running = asyncio.create_task(
+        platform.run(
+            told("guidance"),
+            told("plan"),
+            told("stop"),
+            pause=told("pause"),
+            written=told("script"),
+            forget=told("forget"),
+        )
+    )
+    said = []
+    try:
+        for n in range(4):
+            said.append(f"words {n}")
+            platform.heard("user", said[-1])
+            # Each is stored as it is said, not when the session ends.
+            await shelf.holds(*said)
+        assert not running.done()
+    finally:
+        running.cancel()
+        await asyncio.gather(running, return_exceptions=True)
+    await platform.end()
+
+    assert asked == [what]
+    assert shelf.ended_with == dict(enumerate(said))
+    taken = [r.what for r in caplog.records if r.message == "the platform's word was not taken"]
+    assert taken == ([] if happens is hangs else [what])
+    assert "words" not in caplog.text
+
+
+async def test_guidance_that_waits_is_dropped_when_the_family_deletes_the_memory():
+    shelf = Shelf(
+        answers=[
+            {"plan": "Old plan", "guidance": [{"id": 1, "instructions": "Old hint"}]},
+            {"memory_revision": 1, "guidance": [{"id": 2, "instructions": "New hint"}]},
+        ]
+    )
+    platform = Platform(SESSION, shelf)
+    told, busy = [], asyncio.Event()
+
+    async def plan(text):
+        told.append(text)
+        await busy.wait()
+
+    async def advise(text):
+        told.append(text)
+
+    async def forget():
+        told.append("forget")
+
+    running = asyncio.create_task(platform.run(advise, plan, forget=forget))
+    try:
+        platform.heard("user", "one")
+        await shelf.holds("one")
+        platform.heard("user", "two")
+        await shelf.holds("one", "two")
+        busy.set()
+        await asyncio.sleep(0.01)
+    finally:
+        running.cancel()
+        await asyncio.gather(running, return_exceptions=True)
+
+    assert told == ["Old plan", "forget", "New hint"]
+
+
+async def test_an_answer_that_cannot_be_read_does_not_stop_the_reports(caplog):
+    shelf = Shelf(answers=[{"guidance": ["not what it should be"]}])
+    platform = Platform(SESSION, shelf)
+
+    async def nothing(_):
+        return None
+
+    running = asyncio.create_task(platform.run(nothing))
+    try:
+        platform.heard("user", "one")
+        await shelf.holds("one")
+        platform.heard("user", "two")
+        await shelf.holds("one", "two")
+    finally:
+        running.cancel()
+        await asyncio.gather(running, return_exceptions=True)
+    assert "platform answer not read" in caplog.text
+
+
+# Regression: #902. A batch is stored whole or not at all, so one turn the
+# platform could not store held every turn after it.
+@pytest.mark.parametrize("status", [400, 413, 422, 500, 404, None])
+async def test_a_turn_that_cannot_be_stored_does_not_hold_the_next_ones(
+    status, monkeypatch, caplog
+):
+    monkeypatch.setattr("aule_agent.platform.REPORT_RETRY_SECONDS", 0.005)
+    clock = [0.0]
+
+    def refuses(turns):
+        if any(turn["content"] == "asdfgh" for turn in turns):
+            raise Refused(status) if status else TimeoutError()
+
+    shelf = Shelf(refuses=refuses)
+    platform = Platform(SESSION, shelf, clock=lambda: clock[0])
+
+    async def nothing(_):
+        return None
+
+    running = asyncio.create_task(platform.run(nothing))
+    try:
+        for words in ("one", "asdfgh", "two", "three"):
+            platform.heard("user", words)
+        if status not in (400, 413, 422):
+            # It may pass: the batch is tried whole for a while.
+            await asyncio.sleep(0.03)
+            assert shelf.stored == {}
+            clock[0] += ALONE_AFTER_SECONDS
+        await shelf.holds("one", "two", "three")
+        platform.heard("assistant", "four")
+        await shelf.holds("one", "two", "three", "four")
+        waiting = [turn["content"] for turn in platform._pending]
+    finally:
+        running.cancel()
+        await asyncio.gather(running, return_exceptions=True)
+
+    # Each with its own number, which is the order they are read in.
+    assert shelf.stored == {0: "one", 2: "two", 3: "three", 4: "four"}
+    # One refused for good is dropped, and any other kept for another try.
+    assert waiting == ([] if status in (400, 413, 422) else ["asdfgh"])
+    assert ("turns dropped: the platform refuses them" in caplog.text) is (waiting == [])
+    assert "asdfgh" not in caplog.text
+
+
+@pytest.mark.parametrize("error", [Refused(400), Refused(503), TimeoutError()])
+async def test_a_platform_that_takes_nothing_for_a_while_loses_no_turn(error, monkeypatch):
+    monkeypatch.setattr("aule_agent.platform.ALONE_AFTER_SECONDS", 0.0)
+    down = True
+
+    def refuses(turns):
+        if down:
+            raise error
+
+    shelf = Shelf(refuses=refuses)
+    platform = Platform(SESSION, shelf)
+    said = [f"words {n}" for n in range(30)]
+    for words in said:
+        platform.heard("user", words)
+
+    await platform.report_once()
+    # The batch and a few by themselves, not one request for each turn.
+    assert shelf.requests == 1 + FAILURES_IN_A_ROW
+    down = False
+    await platform.report_once()
+
+    assert shelf.stored == dict(enumerate(said))
+    assert platform._pending == []
+
+
+async def test_a_queue_that_does_not_move_is_logged_with_counts_only(caplog):
+    clock = [0.0]
+    platform = Platform(SESSION, Shelf(), clock=lambda: clock[0])
+
+    # Nobody sends them here: it is said whatever the reason they wait.
+    for _ in range(MAX_PENDING_TURNS + 1):
+        platform.heard("user", "private words")
+        clock[0] += 5
+
+    seen = [
+        (record.message, record.turns, getattr(record, "seconds", None))
+        for record in caplog.records
+    ]
+    held = [facts for facts in seen if facts[0] == "turns waiting to be stored"]
+    # After half a minute, and then once a minute.
+    assert held == [
+        ("turns waiting to be stored", 7 + 12 * n, HELD_LOG_SECONDS + 60 * n) for n in range(4)
+    ]
+    assert [facts for facts in seen if facts not in held] == [
+        ("turns dropped: too many waiting", 1, None)
+    ]
+    assert "private words" not in caplog.text
 
 
 async def test_cancelling_an_inflight_report_keeps_its_turn_for_shutdown():

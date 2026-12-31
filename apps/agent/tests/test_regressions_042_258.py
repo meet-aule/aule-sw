@@ -137,7 +137,12 @@ async def _worker_session(
         return Gates(), ""
 
     class Voice(started(sessions)):
+        current_speech: Any = None
+
         async def interrupt(self) -> None:
+            if self.current_speech is not None and not self.current_speech.done():
+                # As livekit-agents does while a line that may not be cut plays.
+                raise RuntimeError("This generation handle does not allow interruptions")
             happened.append("interrupt")
 
         def say(self, text: str, *, allow_interruptions: bool, add_to_chat_ctx: bool) -> Any:
@@ -202,6 +207,45 @@ async def test_a_session_the_platform_ends_cuts_the_reply_before_the_goodbye(
                 break
             await asyncio.sleep(0.01)
         assert happened == ["interrupt", ("say", reply("not_working_end", "es")), "shutdown"]
+    finally:
+        for cleanup in shutdown:
+            await cleanup()
+
+
+# Regression: #902. The platform ended a session while a line that may not be cut
+# was being said (a gate's reply). Interrupting it raised: the session went on as
+# if nothing had been asked, and nothing it said was stored until it closed.
+async def test_a_session_ended_during_a_line_that_may_not_be_cut_closes_after_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    happened: list[Any] = []
+    tutor, platform, shutdown = await _worker_session(monkeypatch, {"instructions": ""}, happened)
+
+    class Uncut:
+        allow_interruptions = False
+        said = False
+
+        def done(self) -> bool:
+            return self.said
+
+        async def wait_for_playout(self) -> None:
+            await asyncio.sleep(0.02)
+            self.said = True
+            happened.append("heard to its end")
+
+    monkeypatch.setattr(worker.AgentSession, "current_speech", Uncut())
+    try:
+        platform.wake()
+        for _ in range(300):
+            if "shutdown" in happened:
+                break
+            await asyncio.sleep(0.01)
+        assert happened == [
+            "heard to its end",
+            "interrupt",
+            ("say", reply("not_working_end", "es")),
+            "shutdown",
+        ]
     finally:
         for cleanup in shutdown:
             await cleanup()
