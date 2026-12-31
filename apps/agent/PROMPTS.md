@@ -163,6 +163,13 @@ never a result they did not give, and never one they put right in the same
 turn ("son 54, no, 56"). A check that could not be made says so, and
 that it is no verdict. No sentence of the policy was added for either.
 
+A number the student reads off a chart of bars on the board
+([bars.py](src/aule_agent/bars.py)), for a bar they name or the one the tutor
+just asked about, joins the conversation as the same `check_answer` pair:
+right or wrong, and the bar's own number. It is no try at an exercise that is
+open. A reply that gives a bar a number it does not have is asked again
+(`backing`, `bar_values`). No sentence of the policy was added.
+
 An answer the student gives on the board (`board_answers`), sent with
 «Listo» or read with the board at a turn, is checked in code the same way
 and joins the conversation as the same `check_answer` pair: what they did
