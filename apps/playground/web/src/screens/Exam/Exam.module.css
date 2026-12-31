@@ -250,7 +250,7 @@ html[data-screen="exam"] .site-footer { display: none; }
 .exam-plan h3 { margin: 0 0 8px; font: 600 22px/1.2 var(--serif); }
 
 /* What the classes work on, with the marks of the week (ClassDays.module.css), on the result and on a page of its own. */
-.learning-plan { --pen: #924820; --binding: #cbb898; display: grid; justify-items: start; gap: 18px; font: 400 17px/1.45 var(--serif); }
+.learning-plan { --pen: #924820; --binding: var(--tone-orange); display: grid; justify-items: start; gap: 18px; font: 400 17px/1.45 var(--serif); }
 .learning-plan :is(.week, .week-choose) { margin: 6px 0 0; }
 .plan-topics { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
 .plan-topics li { display: grid; grid-template-columns: 32px minmax(0, 1fr); align-items: center; gap: 14px; }
