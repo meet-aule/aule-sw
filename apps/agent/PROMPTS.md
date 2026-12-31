@@ -394,6 +394,15 @@ output that names them, by the same once a turn, and the next one goes up as it 
 request for a chart is read, and nothing in doubt: a day named apart, one or another, the
 total of them all, or a week told of something else.
 
+A table does not take the place of the chart of bars that the student reads
+([chart_tables.py](src/aule_agent/chart_tables.py)). «La tabla», said over a chart, is the
+chart, and the reply is not asked again to draw one. A table with nothing but the chart's own
+numbers is refused, by the same once a turn, with a tool output that says why; it is drawn when
+the student asks for one or takes the tutor's offer, and so is one with a gap to fill or with
+anything that the chart does not have. The reply after a refusal is said with the chart up, and
+is not held for a table again. When the student brought the problem, from homework, a photo or
+their own words with a table's numbers, «la tabla» may be theirs, and none of this applies.
+
 A student ends a session by asking. A goodbye or a request to stop that is all
 of a turn is read by rule ([farewell.py](src/aule_agent/farewell.py)) and
 answered with the fixed farewell, with no model. So is one that asks whether they

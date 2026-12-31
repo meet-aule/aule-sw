@@ -60,6 +60,7 @@ from . import (
     board_choices,
     board_refresh,
     brief,
+    chart_tables,
     choices,
     claims,
     closing,
@@ -390,6 +391,11 @@ class _Turn:
     # The days or months its words ask a chart for (``groups``). A chart with only one
     # of them is refused in the same way, and by the same once.
     groups: tuple[tuple[str, ...], ...] = ()
+    # Whether the student wants a table, or has one on their page (``chart_tables``); None
+    # when it was not read. Any other, of the chart's own numbers, is refused in the same way
+    # too; and what the reply then says of it is said of the chart.
+    wants_table: bool | None = None
+    table_refused: bool = False
     # The bars of the chart up that its words misread (``granted``), which its reply
     # does not say are so.
     misread: granted.Misread | None = None
@@ -1645,6 +1651,8 @@ class Tutor(Agent):
         # the exercises of each, by the id of the message it is in the
         # conversation. They are theirs for the rest of the session.
         self._homework: dict[str, tuple[str, ...]] = {}
+        # The student's messages that a picture of theirs went to the model with.
+        self._pictured: set[str] = set()
         self._hazards_in_a_row = 0
         # Whether the turn before was one the physical-safety gate was unsure about.
         self._unsure_before = False
@@ -2563,6 +2571,25 @@ class Tutor(Agent):
             if item.type == "message" and item.role in ("user", "assistant")
         ]
 
+    def _of_their_page(self, chat_ctx: llm.ChatContext) -> bool:
+        """Whether the drawing up may be of a problem the student brought, whose page may
+        have a table: homework they accepted, for the rest of the session, a picture, or
+        a problem with one in their own words. Those two, among the last messages before
+        the drawing, and a picture since then too."""
+        if self._homework:
+            return True
+        items = chat_ctx.items
+        since = next((at + 1 for at, one in enumerate(items) if one.id == self._drawn_after), 0)
+        before = [
+            item
+            for item in items[:since]
+            if item.type == "message" and item.role in ("user", "assistant")
+        ][-WORK_AT_HAND_MESSAGES:]
+        return any(item.id in self._pictured for item in (*before, *items[since:])) or any(
+            item.role == "user" and chart_tables.brings_one(item.text_content or "", self._language)
+            for item in before
+        )
+
     def _up(self, turn: _Turn) -> tuple[str | None, Mapping[str, object] | None]:
         """The drawing up: the board's acknowledged scene, else the visual the
         tutor last put on the screen, with what it holds."""
@@ -2572,14 +2599,18 @@ class Tutor(Agent):
 
     def _not_asked(self, turn: _Turn, kind: object, drawn: Mapping[str, object]) -> str:
         """The tool's answer to a drawing that does not show what the
-        student's turn asks to see (``depiction.wanted``), or to a chart with
-        one of the days or months it asks for (``groups``): once a turn, so the
+        student's turn asks to see (``depiction.wanted``), to a chart with
+        one of the days or months it asks for (``groups``), or to a table that
+        only tells the chart up (``chart_tables``): once a turn, so the
         model's second call goes through. "" to draw it."""
         if turn is not self._turn or turn.wanted_refused or not isinstance(kind, str):
             return ""
         wanted = turn.wanted
         if wanted is None or depiction.shows(kind, drawn, wanted, self._language):
             refused = groups.refusal(turn.groups, drawn, self._language)
+            if not refused and turn.wants_table is False:
+                refused = chart_tables.refusal(drawn, self._up(turn)[1])
+                turn.table_refused = bool(refused)
         else:
             refused = depiction.refusal(
                 wanted, depiction.drawn_as(wanted, turn.example, self._up(turn)[0])
@@ -3357,6 +3388,9 @@ class Tutor(Agent):
             previous = "" if answers_a_line else self._said_since_the_student()
             turn.example = depiction.example(words, previous, self._language)
             turn.groups = groups.asked(words)
+            turn.wants_table = self._of_their_page(self.chat_ctx) or chart_tables.wanted(
+                self._said_over_it(self.chat_ctx), words
+            )
             if not answers_a_line and (self._checker is None or self._checker.exercise is None):
                 # What they ask to see, drawn before it is spoken of (AUL-52):
                 # «¿y si nos comemos dos tercios?» over a third.
@@ -6155,6 +6189,12 @@ class Tutor(Agent):
         frame = None if early is not None or turn.guidance else self._frame_for(chat_ctx)
         if frame is not None and not shown and not (await self._gates.seen(frame)).allowed:
             frame = None
+        if frame is not None:
+            # The message that takes it (``with_frame``).
+            theirs = [
+                one.id for one in chat_ctx.items if one.type == "message" and one.role == "user"
+            ]
+            self._pictured.update(theirs[-1:])
         # In free talk what a reply says is held to the session (``backing``).
         # An experiment's script may close, and has no board to point to.
         state = None
@@ -6164,6 +6204,8 @@ class Tutor(Agent):
                 and (model_settings is None or model_settings.tool_choice in (NOT_GIVEN, "auto"))
                 and not self._drawn_already(turn)
                 and not turn.board_interrupted
+                # Made to call it again, the model would only draw what was refused.
+                and not turn.table_refused
             )
             showing, drawn = self._up(turn)
             said_over_it = self._said_over_it(chat_ctx)
@@ -6192,6 +6234,8 @@ class Tutor(Agent):
                 slips=self._slips_at_hand(turn, chat_ctx),
                 misread=turn.misread,
                 words=self._words_answered(chat_ctx),
+                page=self._of_their_page(chat_ctx),
+                table_refused=turn.table_refused,
             )
         try:
             while True:
