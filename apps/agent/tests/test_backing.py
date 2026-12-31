@@ -751,6 +751,51 @@ STEPS = (
     "If the scale goes up by twos, how tall is the blue bar?",
     "So how much is each line worth?",
 )
+# Regression: over a chart with its numbers on its bars the tutor asked, before saying
+# whether the student was right, what one mark of the axis was worth.
+MARKS = (
+    "Antes de confirmarlo, dime: ¿cuánto vale una marca del eje en este gráfico?",
+    "¿Cuánto vale una rayita?",
+    "En este gráfico, ¿cuánto vale una línea?",
+    "¿Qué valor le das a cada marca?",
+    "¿Cuál es el valor de cada línea?",
+    "¿Cuánto vale cada una de las marcas?",
+    "¿Qué representa cada división del eje?",
+    "¿Cuántos libros representa cada línea?",
+    "¿Cuánto vale cada cuadradito de la cuadrícula?",
+    "Primero averigua cuánto vale cada rayita.",
+    "¿De cuánto en cuánto va?",
+    "¿De cuánto en cuánto van los números del eje?",
+    "Fíjate de cuánto en cuánto suben las marcas.",
+    "¿Cada cuánto van las marcas?",
+    "¿Cuánto hay entre una marca y la siguiente?",
+    "¿Cuántos libros hay entre dos rayitas?",
+    "Entre marca y marca hay 2 libros.",
+    "Una marca del eje vale 2 libros.",
+    "La rayita del eje vale 1.",
+    "Cada división vale 5 libros.",
+    "El eje va de 5 en 5.",
+    "El eje empieza en 0.",
+    "Las marcas del eje te ayudan a leerlo.",
+    "¿En qué marca del eje termina la azul?",
+    "Si una marca del eje vale 2, ¿cuánto lee la azul?",
+    "¿Cuál es la escala de este gráfico?",
+    "What does each line stand for?",
+    "What does one tick mark on the axis stand for?",
+    "How much is one mark on the axis worth?",
+    "What's each line worth?",
+    "What is the value of each line?",
+    "How many books does each line represent?",
+    "First, work out what each tick is worth.",
+    "What do the lines go up by?",
+    "What does it go up by?",
+    "How much is there between one tick and the next?",
+    "Each gridline is 5 books.",
+    "One square stands for 2 books.",
+    "A mark on the axis is worth 2.",
+    "The axis goes up by twos.",
+    "What is the scale on this chart?",
+)
 
 
 @pytest.mark.parametrize(
@@ -774,6 +819,7 @@ STEPS = (
         "Which line does the blue bar reach?",
         "The scale goes up by twos.",
         *STEPS,
+        *MARKS,
     ],
 )
 def test_a_scale_the_chart_does_not_have_is_asked_again_with_where_its_numbers_are(said):
@@ -823,12 +869,41 @@ def test_a_scale_the_chart_does_not_have_is_asked_again_with_where_its_numbers_a
         "En una regla, cada raya es un milímetro.",
         "Cada línea del problema es una pista.",
         "En el conteo, cada rayita vale uno.",
+        # Not there, or something else by the same word: an operation, a brand, the line
+        # the bars stand on, and what is written along it.
+        "En el eje no hay marcas: el número está sobre cada barra.",
+        "There are no marks on the axis.",
+        "¿Cuánto vale la división 12 entre 3?",
+        "La división de 12 entre 3 vale 4.",
+        "¿Cuánto vale la marca más vendida?",
+        "La barra azul marca 9 en abril.",
+        "¿Qué hay en el eje horizontal?",
+        "El eje de abajo muestra los meses.",
+        "¿Cuánto hay entre una barra y la otra?",
+        "¿Qué significa cada color?",
+        "What does each color stand for?",
+        "What does a line plot show?",
+        "Lee la primera línea del problema.",
+        # A row of numbers, said or named, and no chart.
+        "Escucha: 3, 6, 9. ¿De cuánto en cuánto va?",
+        "En esta secuencia, ¿de cuánto en cuánto vamos?",
+        "The numbers are 5, 10, 15. What do they go up by?",
     ],
 )
 def test_a_scale_that_is_not_told_of_the_chart_is_said_as_written(said):
     state = State(showing="bar_chart", drawn=SERIES, screen=True, tools=frozenset({"show"}))
 
     assert resolve(said, state, asked_again=False) is said
+
+
+def test_a_right_sum_is_still_told_when_only_the_scale_after_it_is_left_out():
+    state = State(showing="bar_chart", drawn=SERIES, screen=True, tools=frozenset({"show"}))
+    told = "Tu suma va bien: 6, 8, 5, 9 y 7 dan 35."
+
+    again = resolve(f"{told} {MARKS[0]}", state, asked_again=False)
+
+    assert isinstance(again, Again) and again.claim == "scale"
+    assert resolve(f"{told} {MARKS[0]}", state, asked_again=True) == told
 
 
 @pytest.mark.parametrize("said", STEPS)

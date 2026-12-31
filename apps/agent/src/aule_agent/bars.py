@@ -1,7 +1,7 @@
 """What is said of the bars of a chart, read against the bars.
 
 A bar is named by its label («abril», «el Salón A»), its series («las niñas»),
-its colour in a chart of two series («la barra naranja») or several of these;
+its colour in a chart of two series («la barra naranja», ``colours``) or several of these;
 «la barra» alone may be any. A number is a reading of a bar only when the
 sentence joins the two: «la barra naranja llega a 7», «el Salón A con 7
 libros», «los 7 del Salón A», "Class A read 7". Everything else is left alone:
@@ -34,7 +34,7 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 from itertools import combinations
 
-from . import answers, asking
+from . import answers, asking, colours
 from .closing import SENTENCE, plain
 
 
@@ -68,10 +68,11 @@ def of(drawn: Mapping[str, object] | None) -> tuple[Bar, ...]:
         if not isinstance(labels, list) or not isinstance(values, list):
             return ()
         rows = [(label, [value]) for label, value in zip(labels, values, strict=False)]
-        series = [""]
+        series, painted = [""], [""]
     elif drawn.get("kind") == "bar_chart" and isinstance(drawn.get("bars"), list):
         named = drawn.get("series")
         series = [str(name) for name in named] if isinstance(named, list) else [""]
+        painted = list(colours.of_series(drawn)) if isinstance(named, list) else [""]
         rows = [
             (bar.get("label"), bar.get("values") if named else [bar.get("value")])
             for bar in drawn["bars"]  # type: ignore[attr-defined]
@@ -83,8 +84,7 @@ def of(drawn: Mapping[str, object] | None) -> tuple[Bar, ...]:
     for label, values in rows:
         if not isinstance(values, list) or len(values) != len(series):
             return ()
-        colours = ("orange", "blue") if len(series) == 2 else ("",)
-        for name, value, colour in zip(series, values, colours, strict=True):
+        for name, value, colour in zip(series, values, painted, strict=True):
             if isinstance(value, bool) or not isinstance(value, int | float):
                 return ()
             found.append(Bar(str(label or ""), name, Fraction(repr(value)), colour))
@@ -119,11 +119,6 @@ def _set(words: str) -> frozenset[str]:
 
 _TOKEN = re.compile(r"\d+(?:[.,]\d+)*|[^\W\d_]+(?:['’][^\W\d_]+)*|[^\w\s]")
 _BAR = _set("barra barras columna columnas bar bars column columns")
-# The page draws the first series in orange and the second in blue.
-_COLOURS = (
-    _set("naranja naranjas anaranjada anaranjadas orange"),
-    _set("azul azules blue"),
-)
 _LETTER_AFTER = _BAR | _set(
     "el la del al the salon seccion aula grupo equipo clase class group team section room"
 )
@@ -349,13 +344,25 @@ class _Chart:
                 for day in _CALENDAR:
                     if day.startswith(word):
                         self.names.setdefault((day,), of_it)
+        # The «Equipo Rojo» is «la roja» too, unless another has the colour.
+        said = {text: colours.named(text) for text in (*texts, title)}
+        for kind, names in (("label", labels), ("series", series)):
+            for name in names:
+                for colour in said[name]:
+                    if any(colour in others for text, others in said.items() if text != name):
+                        continue
+                    of_it = frozenset(
+                        at for at, bar in enumerate(bars) if getattr(bar, kind) == name
+                    )
+                    for word in colours.WORDS[colour]:
+                        self.names.setdefault((word,), (kind, of_it))
         for name in [name for name in self.names if len(name) == 1 and name[0] in _NO_NAME]:
             del self.names[name]
         taken = {word for text in (*texts, title) for word in _words(text)}
         self.colours = {
-            word: frozenset(at for at, bar in enumerate(bars) if bar.series == name)
-            for name, words in zip(series, _COLOURS, strict=False)
-            if len(series) == 2 and taken.isdisjoint(words)
+            word: frozenset(at for at, bar in enumerate(bars) if bar.colour == colour)
+            for colour in dict.fromkeys(bar.colour for bar in bars if bar.colour)
+            if taken.isdisjoint(words := colours.WORDS.get(colour, frozenset()))
             for word in words
         }
 

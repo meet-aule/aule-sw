@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import Literal
 
-from . import answers, board, plot
+from . import answers, board, colours, plot
 from .closing import SENTENCE, plain
 
 # Both a complete visual and the scene a screen acknowledges for it.
@@ -227,11 +227,11 @@ def counted_note(other: Counted, seen: Counted, *, draws: bool) -> str:
 
 def bars(drawn: Mapping[str, object] | None) -> str:
     """How the student tells the bars of the chart up apart, for the tutor to
-    name them so: two series by the page's colours for them, one by the bars'
-    own names; and where their numbers are read. "" for any other drawing. No
-    bar has a pattern or a shade. A bar chart writes each number at its bar's
-    end, over it or beside it when it lies down, and has no scale; a plot has
-    one, and writes none on its bars."""
+    name them so: two series by the colours the page paints them in
+    (``colours``), one by the bars' own names; and where their numbers are
+    read. "" for any other drawing. No bar has a pattern or a shade. A bar
+    chart writes each number at its bar's end, over it or beside it when it
+    lies down, and has no scale; a plot has one, and writes none on its bars."""
     kind = drawn.get("kind") if drawn else None
     if drawn is None or not (kind == "bar_chart" or (kind, drawn.get("chart")) == ("plot", "bar")):
         return ""
@@ -244,8 +244,9 @@ def bars(drawn: Mapping[str, object] | None) -> str:
     else:
         numbers = "Each bar's number is written at its end; there is no scale or grid."
     if isinstance(series := drawn.get("series"), list):
+        first, second = colours.of_series(drawn)
         return (
-            f"The student sees {series[0]} in orange, {series[1]} in blue: name a bar by its "
+            f"The student sees {series[0]} in {first}, {series[1]} in {second}: name a bar by its "
             f"group and colour, never by a pattern or shade. {numbers}"
         )
     return (

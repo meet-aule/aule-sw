@@ -3,6 +3,7 @@
 // once. Sizes are units of the 800 × 480 viewBox, which is the device's e-ink
 // panel pixel for pixel; the page scales it to the room it has.
 import type { RenderOptions } from "../board-types.ts";
+import { NAMED, PAGE, type BarColour } from "./bar-colours.ts";
 
 // The device's e-ink panel is 800x480 (Good Display GDEY075T7); drawing at
 // that aspect so a layout here translates one-to-one to the device. W and H are
@@ -190,15 +191,28 @@ export const line = (x1: number, y1: number, x2: number, y2: number, width: numb
   `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${INK}" stroke-width="${width}"/>`;
 
 /**
- * Says which of the page's four tones a bar takes, by its place: 1 to 4 and
- * again from 1, so two neighbours never share one. The drawing itself stays in
- * ink; the page paints it (screens/LiveSession/Notebook.module.css).
+ * Says which tone of the page a bar takes, by its colour (bar-colours.ts): 1 to
+ * 4 for the four given in order, from 5 for those a bar is named after, and
+ * nothing for one in the drawing's own ink. The drawing itself
+ * stays in ink; the page paints it (screens/LiveSession/Notebook.module.css).
  */
-export const tone = (place: number) => ` data-tone="${place % 4 + 1}"`;
+export const tone = (colour: BarColour) => {
+  const place = [...PAGE, ...NAMED].findIndex((each) => each === colour);
+  return place < 0 ? "" : ` data-tone="${place + 1}"`;
+};
 
-/** A box; one of several bars to tell apart also gives its `place` among them. */
-export const rect = (x: number, y: number, w: number, h: number, fill = "none", place?: number) =>
-  `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}" stroke="${INK}" stroke-width="2"${place === undefined ? "" : tone(place)}/>`;
+/** What a solid bar is drawn in, whatever tone the page gives it: ink, or grey or nothing for one named grey or white. */
+export const inkOf = (colour: BarColour) => (colour === "grey" ? GREY : colour === "white" ? "none" : INK);
+/** The same for two groups: the first in ink and the second in grey, unless one's name says which. */
+export function inksOf(colours: readonly BarColour[]) {
+  const own: (string | undefined)[] = colours.map((colour) => (["black", "white", "grey"].includes(colour) ? inkOf(colour) : undefined));
+  const left: string[] = [INK, GREY].filter((ink) => !own.includes(ink));
+  return own.map((ink) => ink ?? left.shift() ?? INK);
+}
+
+/** A box; one of several bars to tell apart also gives its colour. */
+export const rect = (x: number, y: number, w: number, h: number, fill = "none", colour: BarColour = "ink") =>
+  `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}" stroke="${INK}" stroke-width="2"${tone(colour)}/>`;
 
 // Limit the precision of SVG coordinates.
 export const round2 = (n: number) => Math.round(n * 100) / 100;

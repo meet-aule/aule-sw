@@ -46,6 +46,29 @@
   --tone-pink-tint: #fcebec;
   --tone-pink-edge: #c67a8c;
   --tone-pink-outline: #ad5f72;
+  /* Only for a chart's bar named after them («Equipo Rojo», D93): no place takes them, nor anything
+     else on the page. */
+  --tone-red: #ee5552;
+  --tone-red-tint: #fad4d0;
+  --tone-red-outline: #9b1420;
+  --tone-yellow: #f7e05a;
+  --tone-yellow-tint: #fdf5c2;
+  --tone-yellow-outline: #6c5a00;
+  --tone-purple: #7a5fad;
+  --tone-purple-tint: #e5dcf2;
+  --tone-purple-outline: #452c70;
+  --tone-brown: #704d33;
+  --tone-brown-tint: #e9dccf;
+  --tone-brown-outline: #352114;
+  --tone-black: #2e2e2e;
+  --tone-black-tint: #d8d8d8;
+  --tone-black-outline: #000000;
+  --tone-white: #ffffff;
+  --tone-white-tint: #ffffff;
+  --tone-white-outline: #343434;
+  --tone-grey: #8a8a8a;
+  --tone-grey-tint: #ebebeb;
+  --tone-grey-outline: #515151;
   --radius: 10px; /* the parent's options, buttons, boxes and digits */
   --radius-card: 16px; /* a card: the session's two, and the student's screens' (D63) */
   --device-radius: 12px; /* radio/tecla VariableID:90:699 */

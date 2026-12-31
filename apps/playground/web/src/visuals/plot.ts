@@ -12,8 +12,9 @@
 // and a pictograph says what one picture stands for.
 import type { Visual } from "../board-types.ts";
 import { wordsIn } from "../i18n.ts";
+import { barColours } from "./bar-colours.ts";
 import { counterIcons } from "./counters.ts";
-import { GREY, H, INK, line, numericLabel, places, SPACE, STROKE, text, textWidth, tone, TYPE, W } from "./design.ts";
+import { GREY, H, INK, inkOf, line, numericLabel, places, SPACE, STROKE, text, textWidth, tone, TYPE, W } from "./design.ts";
 import type { Frame } from "./types.ts";
 
 type Plot = Visual<"plot">;
@@ -212,11 +213,13 @@ export function plotDrawing(v: Plot, values: readonly number[], frame: Frame) {
   }
 
   // The marks: Perseus's bars are 0.7 of their slot, a histogram's touch. Bars are
-  // things to compare, so each has its tone; every other chart's marks are one series.
+  // things to compare, so each has its colour; every other chart's marks are one series.
+  const colours = v.chart === "bar" ? barColours(v.categories) : [];
   values.forEach((value, i) => {
     if (v.chart === "bar") {
       const width = slot * 0.7;
-      out += `<rect x="${at(i) - width / 2}" y="${y(value)}" width="${width}" height="${base - y(value)}" fill="${INK}"${tone(i)}/>`;
+      const fill = inkOf(colours[i]);
+      out += `<rect x="${at(i) - width / 2}" y="${y(value)}" width="${width}" height="${base - y(value)}" fill="${fill}"${fill === "none" ? ` stroke="${INK}" stroke-width="2"` : ""}${tone(colours[i])}/>`;
     } else if (v.chart === "histogram") {
       out += `<rect x="${at(i)}" y="${y(value)}" width="${slot}" height="${base - y(value)}" fill="${INK}" stroke="#fff" stroke-width="2"/>`;
     } else if (tiled) {
