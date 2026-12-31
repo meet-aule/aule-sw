@@ -57,6 +57,14 @@ ADDED = {
         "Look at Dog. How many votes does it have in all, adding both groups?",
     ],
 }
+# What it asked next, with a number for each group and the pet named once.
+BOTH_TOLD = {
+    "es": [
+        "Perro tiene 6 del Grupo 1 y 9 del Grupo 2. ¿Cuánto suman esos dos números?",
+        "En Perro, el Grupo 1 tiene 6 y el Grupo 2 tiene 9. ¿Cuánto suman?",
+    ],
+    "en": ["Dog has 6 from Group 1 and 9 from Group 2. How much do they add up to?"],
+}
 # It adds something else, or takes only some of them.
 OTHERS = {
     "es": [
@@ -71,6 +79,8 @@ OTHERS = {
         "¿Cuántos votos tiene Perro en total, sin sumar los dos grupos?",
         "¿Cuántos votos más que Gato tiene Perro, sumando los dos grupos?",
         "¿Cuántos votos tiene cada mascota, sumando los dos grupos?",
+        # Of two pets: it does not say whose the numbers are.
+        "Gato y Perro tienen 6 del Grupo 1 y 9 del Grupo 2. ¿Cuánto suman?",
     ],
     "en": [
         "How many votes does Dog have adding 2 more?",
@@ -87,7 +97,7 @@ def each(of):
 
 
 # Regression: nothing was verified, and the model alone told the right sum «Casi».
-@pytest.mark.parametrize(("language", "line"), each(ADDED))
+@pytest.mark.parametrize(("language", "line"), each(ADDED) + each(BOTH_TOLD))
 async def test_the_sum_it_asks_for_is_told_right(language, line):
     await is_told_right(PETS[language], language, line, "15", "6 + 9 = 15")
 
@@ -108,7 +118,7 @@ async def test_nor_of_a_wrong_sum():
 @pytest.mark.parametrize(
     ("language", "line", "worth"),
     [
-        *((language, line, 15) for language, line in each(ADDED)),
+        *((language, line, 15) for language, line in each(ADDED) + each(BOTH_TOLD)),
         *((language, line, None) for language, line in each(OTHERS)),
     ],
 )
