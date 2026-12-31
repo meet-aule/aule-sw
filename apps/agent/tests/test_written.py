@@ -10,7 +10,8 @@ from unittest.mock import PropertyMock, patch
 
 import pytest
 from livekit.agents import ToolResult
-from test_backing import Model
+from test_backing import Model, conversation, step
+from test_backing import words as voiced
 from test_board import Page
 from test_checks import calls_in, spoken
 from test_end_session import end_session
@@ -934,6 +935,22 @@ async def test_an_answer_with_a_letter_goes_on_with_what_is_written(key):
     # Chosen by its place, it is the tutor that takes it.
     second = f"{RIGHT[1]} {TEACH_ME[1]} {CASES.teach.says}"
     assert await hears(tutor, "la segunda", "¡Sí, 5n + 3! ¿Cómo la pensaste?") == second
+
+
+# Regression: #954 and #957 together. The right answer, which here only the tutor takes, was
+# left out of its reply as the 6 told before it, and the question stayed open.
+async def test_the_number_with_its_sign_is_taken_after_the_one_without_it():
+    tutor, _, marked = reviewing(COLD, CAKE, board_exchange=Page().exchange)
+    wrong, sign = "4 menos 10 me sale 6", "¿6 o menos 6?"
+    assert await hears(tutor, wrong) == sign and marked == []
+
+    await spoken(tutor, Session(), "sí, con menos")
+    turns = conversation(("user", wrong), ("assistant", sign), ("user", "sí, con menos"))
+    assert [slip.said for slip in tutor._slips_at_hand(tutor._turn, turns)] == ["6"]
+    model = Model("¡Exacto, menos 6!")
+
+    assert voiced(await step(tutor, model, turns)) == FIRST
+    assert len(model.asked) == 1
 
 
 @pytest.mark.parametrize(

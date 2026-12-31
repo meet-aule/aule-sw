@@ -64,6 +64,11 @@ son 7 en cada bolsa, con 24 repartidas y 3 sobrantes» does not. It is asked
 again with the numbers that fit, and left out if they still do not. No other sum
 of the tutor's own is worked out before it is said.
 
+A result of the student's that code found wrong is not told to be right
+(``State.slips``, ``claims.approves``): «sumé 7+9+12+14 y me salió 34, y 34
+entre 2 es 17» heard «tu suma de 34 está bien, y dividir entre 2 es correcto»,
+and only the second is so. Held in that turn and while that work is at hand.
+
 The same table can take, with no new machinery, a reply that says the student
 chose something (a choice was recorded), that an answer is right (the checker
 verified it, beyond the screen's own mark, ``right_answer``) or that something
@@ -78,7 +83,7 @@ from fractions import Fraction
 from itertools import pairwise
 from math import inf
 
-from . import bars, depiction, sharing
+from . import bars, claims, depiction, sharing
 from .answers import Said, fractions_said, number_words
 from .asking import asks
 from .closing import SENTENCE, closes, plain
@@ -131,6 +136,9 @@ class State:
     # With nothing up since, the values told of the next one are drawn, as they
     # are over a drawing that shows others.
     cleared: Mapping[str, object] | None = None
+    # The results of the student's own that code worked out to be wrong, while
+    # that work is at hand (``claims.slips``).
+    slips: tuple[claims.Slip, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1102,6 +1110,36 @@ def _not_adding_up(sentences: tuple[str, ...], state: State) -> list[sharing.Sha
     return [one for one in told if one is not None and not one.right]
 
 
+def _approved(sentences: tuple[str, ...], state: State) -> list[claims.Slip]:
+    """The wrong results of the student's that a sentence tells are right.
+    None over a picture of their work: it may be of what is written there."""
+    if state.photo or not state.slips:
+        return []
+    language = state.language or "es"
+    told = (
+        claims.approves(sentence, f"{state.told}{sentence}{state.after}", state.slips, language)
+        for sentence in sentences
+    )
+    return [one for one in told if one is not None]
+
+
+def _not_right(slip: claims.Slip) -> str:
+    """What the model reads when it approves a wrong result, never what the
+    right one is; and of one that may have been heard wrong, not that it is."""
+    said = f"Your reply says that a result of the student's is right: {slip.said}. "
+    if not slip.sure:
+        return (
+            f"{said}As it was heard, {slip.expression} is not {slip.said}, and it may have been "
+            "heard wrong. Do not say that it is right, nor that it is wrong: ask them to tell you "
+            "that step again."
+        )
+    return (
+        f"{said}Worked out in code, {slip.expression} is not {slip.said}. Do not say that it is "
+        "right: have them go over that step first, without telling them its result. What they did "
+        "with it next may be well done, and only that is right."
+    )
+
+
 CLAIMS = (
     # First so a look can be reworded when this turn has already drawn.
     Claim(
@@ -1184,6 +1222,14 @@ CLAIMS = (
         says=lambda sentence: re.search(r"\w", sentence) is not None,
         backed=lambda said, state: not _not_adding_up(said, state),
         note=lambda said, state: sharing.note(_not_adding_up(said, state)[0]),
+        each=True,
+    ),
+    # A result of the student's told to be right: code did not find it wrong.
+    Claim(
+        name="their_result",
+        says=lambda sentence: re.search(r"\w", sentence) is not None,
+        backed=lambda said, state: not _approved(said, state),
+        note=lambda said, state: _not_right(_approved(said, state)[0]),
         each=True,
     ),
     # A goodbye, the day summed up or the session said to be over (``closing``):
