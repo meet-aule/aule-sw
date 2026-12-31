@@ -3,7 +3,9 @@ hints, one more like it and a mistake to correct, said by code and followed on
 the board. Every question, answer and sentence is invented.
 """
 
+import asyncio
 from dataclasses import replace
+from unittest.mock import PropertyMock, patch
 
 import pytest
 from livekit.agents import ToolResult
@@ -17,7 +19,7 @@ from test_tutor import ALLOW, HAZARD, ScriptedChecker, ScriptedGates, Session, t
 
 from aule_agent.replies import REPLIES
 from aule_agent.review import SOLVED, Question, Review, questions_from
-from aule_agent.tutor import SESSION_CLOSING, SHOWN, OpenExercise
+from aule_agent.tutor import SESSION_CLOSING, SHOWN, OpenExercise, Tutor
 from aule_agent.written import (
     CLEAR,
     DOUBT,
@@ -176,6 +178,11 @@ def test_with_nothing_written_the_turn_is_the_models_as_before():
         ("a ver", "Tienes 4 cajas y en cada una 6 lápices.", False),
         ("a ver", "¿Es 10, 24 o 46?", False),
         ("a ver", "Es la pregunta 24.", False),
+        # Nothing they said may be it, so it is no praise of theirs.
+        ("mmm", "¡Eso es, son 24!", True),
+        ("no sé", "¡Eso es, son 24!", True),
+        ("dos docenas", "¡Eso es, son 24!", False),
+        ("dos docenas", "Piensa: 24 es dos docenas.", True),
         # They have said it themselves.
         ("Que 24 no creo.", "¿Por qué no 24?", False),
     ],
@@ -384,7 +391,7 @@ async def test_near_the_end_no_mistake_is_begun():
 
 
 # Nobody leaves with the mistake as the last word.
-@pytest.mark.parametrize("said", ["Chau, Aule.", "Ya quiero terminar la clase."])
+@pytest.mark.parametrize("said", ["Chau, Aule.", "Eso no sé, ya quiero terminar la clase."])
 async def test_who_leaves_with_the_mistake_up_hears_what_is_right_first(said):
     tutor, _, _ = reviewing(CRATES, CAKE)
     session = Session()
@@ -392,9 +399,12 @@ async def test_who_leaves_with_the_mistake_up_hears_what_is_right_first(said):
     await hears(tutor, "24")
     await hears(tutor, "15")
 
-    turn_ctx, _ = await spoken(tutor, session, said)
+    # A goodbye closes it at once, and the model is asked about the rest.
+    with patch.object(Tutor, "session", new_callable=PropertyMock, return_value=session):
+        turn_ctx, _ = await spoken(tutor, session, said)
+        await asyncio.gather(*list(tutor._watches))
     if turn_ctx is not None:
-        assert tutor._turn.exam_reply == ""
+        assert tutor._turn.exam_reply == "" and session.said == []
         closing = ToolResult(SESSION_CLOSING, reply_required=False)
         assert await end_session(tutor, session) == closing
 
@@ -407,7 +417,7 @@ async def test_who_leaves_with_the_one_like_it_solved_is_told_so():
     tutor.on_goodbye = lambda: session.said.append(("the farewell",))
     await hears(tutor, "24")
 
-    await spoken(tutor, session, "15. Ya quiero terminar la clase.")
+    await spoken(tutor, session, "5 por 3 son 15. Ya quiero terminar la clase.")
     await end_session(tutor, session)
 
     assert [line for line, *_ in session.said] == [SOLVED["es"], "the farewell"]

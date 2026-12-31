@@ -163,6 +163,8 @@ class Review:
     wonders: bool = False
     # It has the right answer in it, though code did not read it as given.
     named: bool = False
+    # Or something else that may be it, in words code does not read («dos docenas»).
+    tried: bool = False
     # Numbers the student worked out from the question's own, and those of
     # another problem they spoke of.
     derived: frozenset[str] = frozenset()
@@ -250,6 +252,7 @@ class Review:
             up=False,
             wonders=False,
             named=False,
+            tried=False,
             read="",
             option="",
             fresh=False,
@@ -312,6 +315,7 @@ class Review:
             now,
             wonders=now.wonders or "?" in words,
             named=named,
+            tried=_may_answer(words, question, language),
             uttered=now.uttered or named or _means_the_key(words, question, language),
         )
         if not now.reached:
@@ -455,9 +459,12 @@ class Review:
     def gives_away(self, reply: str, language: str) -> bool:
         """Whether the model's reply has the right answer, which the student
         has not said and the question does not give. Naming every option does
-        not, nor does the number of a question. Only with something written
-        for it, which can take its place."""
+        not, nor does the number of a question, nor saying that what they
+        tried is right. Only with something written for it, which can take its
+        place."""
         if self._written is None or self.reached or self.uttered:
+            return False
+        if self.tried and not self.read and self.confirmed_by(reply, language) is not self:
             return False
         question = self.asked
         tokens, given = _tokens(reply, language), _tokens(question.text, language)
@@ -1066,6 +1073,18 @@ def _has_the_key(words: str, question: Question, language: str) -> bool:
         elif (name := _named(key)) and _within(name, said):
             return True
     return False
+
+
+_AMOUNT = re.compile(r"\b(?:docena|decena|centena|mitad|medi[oa]|doble|triple)s?\b")
+
+
+def _may_answer(words: str, question: Question, language: str) -> bool:
+    """Whether a turn that code does not read as the answer may still be one:
+    it has some number or amount, or for an answer in words, words of its own."""
+    said = _tokens(words, language)
+    if _numbers(_tokens(question.right, language)):
+        return bool(_numbers(said)) or _AMOUNT.search(_bare(words)) is not None
+    return bool(_words(said) - _WITH_AN_ANSWER)
 
 
 def _worth(number: str) -> Fraction | None:

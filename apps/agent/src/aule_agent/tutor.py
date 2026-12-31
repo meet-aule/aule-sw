@@ -1903,12 +1903,25 @@ class Tutor(Agent):
         """Whether this turn was the student's goodbye, and the session now closes."""
         if self.on_goodbye is None or not farewell.said_goodbye(text):
             return False
-        if self._review is not None and self._review.owes:
-            # Not with the mistake they were to correct as the last word.
-            self._in_background(self._says_and_closes(self._review.owes))
-        else:
-            self.on_goodbye()
+        self._closes_after(self._due_of_the_exam(self._turn))
         return True
+
+    def _due_of_the_exam(self, turn: _Turn) -> str:
+        """What a student who leaves is still to be told of their exam: that
+        what they have just answered is right, or, with only a mistake said for
+        them to correct, what is. "" when nothing is due."""
+        review = turn.review
+        if review is None:
+            return ""
+        if review.right or review.news == "reached" or turn.right_told:
+            return SOLVED[self._language]
+        return review.owes
+
+    def _closes_after(self, line: str) -> None:
+        if line:
+            self._in_background(self._says_and_closes(line))
+        elif self.on_goodbye is not None:
+            self.on_goodbye()
 
     def _end_asked(self) -> ToolResult | str:
         """The model's end_session: the session closes with the fixed farewell
@@ -1935,21 +1948,15 @@ class Tutor(Agent):
         logger.info("the model asked to end the session", extra={"backed": turn.leaving})
         # Over their exam, a right answer is said to be right before any other
         # line: what the model writes beside this call is not said.
-        review = turn.review
-        right = review is not None and (review.right or review.news == "reached" or turn.right_told)
+        due = self._due_of_the_exam(turn)
         if turn.leaving:
-            # Nor do they leave with the mistake they were to correct.
-            line = SOLVED[self._language] if right else review.owes if review is not None else ""
-            if line:
-                self._in_background(self._says_and_closes(line))
-            else:
-                self.on_goodbye()
+            self._closes_after(due)
             return ToolResult(SESSION_CLOSING, reply_required=False)
         if self._engine is not None:
             return SESSION_GOES_ON
         if self._review is not None:
             self._review = turn.review = self._review.asked_to_stop()
-        self._in_background(self._ask_whether_to_stop(right=right))
+        self._in_background(self._ask_whether_to_stop(due))
         return ToolResult(STOP_ASKED, reply_required=False)
 
     def _one_more_due(self, turn: _Turn) -> ToolResult | str | None:
@@ -1988,9 +1995,9 @@ class Tutor(Agent):
         if self.on_goodbye is not None:
             self.on_goodbye()
 
-    async def _ask_whether_to_stop(self, *, right: bool = False) -> None:
-        if right:
-            await self._says(SOLVED[self._language])
+    async def _ask_whether_to_stop(self, due: str) -> None:
+        if due:
+            await self._says(due)
         try:
             await self.session.say(
                 reply("stop_for_today", self._language),
