@@ -80,6 +80,12 @@ export class Board {
     return this.#drawn;
   }
 
+  // The drawing this page has, by the revision it went up with, for the tutor to know whether it
+  // is its last one (board-refresh.ts). "" with none.
+  get held() {
+    return this.#drawing.visual ? this.#drawn : "";
+  }
+
   reset() {
     this.#drawing = { visual: null, scene: null, point: null };
     this.#askedOn = null;
@@ -106,6 +112,8 @@ export class Board {
     this.resume(frame);
     const { visual, scene, point } = frame;
     this.#drawing = copy({ visual, scene, point });
+    // It is not the tutor's last drawing any more.
+    this.#drawn = this.#revision;
     this.changed();
   }
 
@@ -148,7 +156,11 @@ export class Board {
   adjustWidth(width: number) {
     if (!this.visible() || this.reviewed()) return;
     const scene = resizePerimeter(this.#drawing.scene, width);
-    if (scene?.kind === "perimeter" && scene !== this.#drawing.scene) this.replace(scene);
+    if (scene?.kind !== "perimeter" || scene === this.#drawing.scene) return;
+    // The student's own width on the tutor's drawing: it is still that drawing.
+    const drawn = this.#drawn;
+    this.replace(scene);
+    this.#drawn = drawn;
   }
 
   view() {

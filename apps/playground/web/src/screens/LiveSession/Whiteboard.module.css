@@ -713,12 +713,11 @@ html[data-screen="session"] body {
   inset: 100% 0 calc(-1 * var(--frame));
 }
 
-/* A temporary patch: "Actualizar pizarra" (app.ts, refreshBoard), for a board that missed the
-   tutor's new exercise. It stands on the frame's bottom edge in its left corner as the tab does in
-   its middle, in the frame's grey and as tall, so it covers nothing the board holds, nor the tab;
-   at least 44 px wide with the frame's side, which it runs into. Its words show where the board is wide
-   enough for them beside the tab; on a phone, upright or on its side, it is its icon, named by its
-   aria-label. Under the tools, the camera or the approved homework the board is not what shows,
+/* "Actualizar pizarra" (app.ts, refreshBoard), for a board that missed the tutor's new exercise.
+   It stands on the frame's bottom edge in its left corner as the tab does in its middle, in the
+   frame's grey and as tall, so it covers nothing the board holds, nor the tab; at least 44 px wide
+   with the frame's side, which it runs into. Its words show where the board is wide enough for them
+   beside the tab; on a phone, upright or on its side, it is its icon, named by its aria-label. Under the tools, the camera or the approved homework the board is not what shows,
    and neither is it. */
 .board-reload,
 .board-handle {

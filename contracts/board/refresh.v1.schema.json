@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/meet-aule/aule-sw/contracts/board/refresh.v1.schema.json",
+  "title": "refresh.v1",
+  "description": "What «Actualizar pizarra» asks the tutor with the RPC `board_refresh`, and its reply. `revision` is the one the drawing on the screen went up with, as the board's acknowledgement gave it, or \"\" with no drawing. `board` is what became of it: `sent`, the screen missed the tutor's last drawing or the board now has what the tutor asks; `asked`, the tutor's model puts it up in its next reply; `current`, the board already shows it; `unavailable`, not now.",
+  "oneOf": [{ "$ref": "#/$defs/request" }, { "$ref": "#/$defs/reply" }],
+  "examples": [
+    { "revision": "" },
+    { "revision": "bb5afa6e-ce3c-482e-8512-b7e8c79fb60f" },
+    { "board": "sent" },
+    { "board": "asked" },
+    { "board": "current" },
+    { "board": "unavailable" }
+  ],
+  "$defs": {
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["revision"],
+      "properties": {
+        "revision": {
+          "type": "string",
+          "pattern": "^([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})?$"
+        }
+      }
+    },
+    "reply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["board"],
+      "properties": { "board": { "enum": ["sent", "asked", "current", "unavailable"] } }
+    }
+  }
+}

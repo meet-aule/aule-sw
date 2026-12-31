@@ -190,9 +190,9 @@ export function LiveSession() {
               </form>
             </section>
           </div>
-          {/* Figma: web-only state of the session, a temporary patch: "Actualizar pizarra" stands on the
-               frame's bottom edge in its left corner, as the tab does in its middle (D91), for a board that missed
-               the tutor's new exercise (app.ts, refreshBoard). It goes when that bug is fixed. */}
+          {/* Figma: web-only state of the session: "Actualizar pizarra" stands on the frame's bottom edge in
+               its left corner, as the tab does in its middle (D91), for a board that missed the tutor's new
+               exercise (app.ts, refreshBoard). What came of a tap is said on the board's notice (D68). */}
           <button type="button" className="board-reload" id="board-reload" aria-label={t("session.board_reload")}
                   data-i18n-attr="aria-label:session.board_reload">
             <span className="icon" data-icon="refresh" aria-hidden="true"></span>

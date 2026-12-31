@@ -539,14 +539,21 @@ test("on a 375 px phone Aule's card, the board, the conversation and the bar to 
   expect(widths.surface).toBeLessThanOrEqual(0);
 });
 
-// A temporary patch (app.ts, refreshBoard): "Actualizar pizarra" stands in the board's left corner, as
-// the tab stands in its middle (D91), and covers nothing at any size a session is used at.
+// "Actualizar pizarra" (app.ts, refreshBoard) stands in the board's left corner, as the tab stands in
+// its middle (D91), covers nothing at any size a session is used at, and nothing covers it.
 test("Actualizar pizarra stands in the board's left corner, clear of the tab, the surface, the bar and the conversation", async ({ page }) => {
   await openSession(page);
   const coarse = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);
   const apart = (a: Box, b: Box) => right(a) <= b.x + 0.5 || right(b) <= a.x + 0.5 || bottom(a) <= b.y + 0.5 || bottom(b) <= a.y + 0.5;
-  const sizes = [[320, 568, false], [360, 584, false], [375, 553, false], [740, 360, false], [768, 1024, true], [1024, 768, true], [1280, 800, true], [1440, 900, true]] as const;
-  for (const [width, height, worded] of sizes) {
+  const sizes = [[320, 568, false], [360, 584, false], [375, 553, false], [390, 664, false], [740, 360, false], [768, 1024, true], [820, 1180, true], [1024, 768, true], [1280, 800, true], [1440, 900, true]] as const;
+  // Each tap that reaches it, as the page's own script would hear it.
+  await page.evaluate(() => {
+    document.getElementById("board-reload")!.addEventListener("click", ({ currentTarget }) => {
+      const button = currentTarget as HTMLElement;
+      button.dataset.taps = String(Number(button.dataset.taps ?? 0) + 1);
+    });
+  });
+  for (const [at, [width, height, worded]] of sizes.entries()) {
     const name = `${width} × ${height}`;
     await page.setViewportSize({ width, height });
     const [board, surface, reload, tab, talk, chat, card] = await Promise.all(
@@ -576,6 +583,13 @@ test("Actualizar pizarra stands in the board's left corner, clear of the tab, th
       return document.elementFromPoint(left + wide / 2, top + tall / 2)?.closest("button")?.id;
     });
     expect(hit, `${name}: nothing over it`).toBe("board-reload");
+    // All of what shows is the button's, a corner too, and a real tap or press reaches it.
+    const corners = await page.evaluate(([x, y, wide, tall]) => [[x + 8, y + 4], [x + wide - 4, y + 14], [x + 14, y + tall - 6], [x + wide - 4, y + tall - 4]]
+      .map(([left, top]) => document.elementFromPoint(left, top)?.closest("button")?.id), [reload.x, reload.y, reload.width, reload.height]);
+    expect(corners, `${name}: its corners`).toEqual(Array(4).fill("board-reload"));
+    if (coarse) await page.locator("#board-reload").tap();
+    else await page.locator("#board-reload").click();
+    await expect(page.locator("#board-reload"), `${name}: a tap`).toHaveAttribute("data-taps", String(at + 1));
     // Its words where the board has room for them beside the tab, its icon alone on a phone; named either way.
     await expect(page.locator("#board-reload-label"), name).toBeVisible({ visible: worded });
     await expect(page.locator("#board-reload"), name).toHaveAccessibleName(/^(Actualizar pizarra|Refresh board)$/);
