@@ -203,6 +203,9 @@ student states of their own arithmetic is verified in code the same way
 never a result they did not give, and never one they put right in the same
 turn ("son 54, no, 56"). With the exercise open, the platform's verdict is of the
 answer alone, and a wrong step of theirs is told after it, in the same output.
+Said with the exercise and its working («8 y 8 y 8, 24 fichas. es 3 x 8»), the one result
+they give goes to the platform alone, right or wrong (`claims.result_beside_its_working`);
+with two results, or a count that ends in another number, nothing is sent for them.
 That verdict counts only while the exercise open is the one the tutor asked last
 ([board_refresh.py](src/aule_agent/board_refresh.py), `left_behind`): once it has asked
 another aloud, without posing it, the model's own check reads what code verified of the turn,
