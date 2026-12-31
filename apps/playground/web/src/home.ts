@@ -126,9 +126,44 @@ function asked(objective: ReturnType<typeof objectiveFor>): SessionRequest | nul
 // Each student's latest sessions as last read, by the student's id: the facts,
 // kept to say them again in a language just picked without asking again.
 const sessionsOf = new Map<string, SessionFacts[]>();
+// The reads of them still out: a tap waits for the home's instead of asking again.
+const reading = new Map<string, Promise<SessionFacts[] | null>>();
+// Who had a session begin that the list may lack, since it holds only those that ended: one on this page, one
+// left open, or a first meeting cut short.
+const began = new Set<string>();
+// How long a start waits for one.
+const SESSIONS_WAIT_MS = 5000;
 
-/** Whether the student has had a session, as far as the home has read: they chose Aule's face then. */
-export const hasStudied = (id: string) => Boolean(sessionsOf.get(id)?.length);
+/**
+ * Whether A05 takes the student as one who comes back: they chose Aule's face then (FIGMA.md D77). Only a
+ * list that was read and is empty says they are new; one that could not be read is no reason to ask again.
+ */
+export function hasStudied(id: string) {
+  return began.has(id) || sessionsOf.get(id)?.length !== 0;
+}
+
+/**
+ * Reads a student's latest sessions, or joins the read still out, and keeps them whatever screen shows when
+ * they come; null when they cannot be read.
+ */
+function readSessions(id: string): Promise<SessionFacts[] | null> {
+  const out = reading.get(id);
+  if (out) return out;
+  const read: Promise<SessionFacts[] | null> = call("api/student/sessions", { student_id: id }).catch(() => null).then((answer) => {
+    const sessions = answer?.sessions ?? null;
+    if (reading.get(id) === read) {
+      reading.delete(id);
+      if (sessions) sessionsOf.set(id, sessions);
+    }
+    return sessions;
+  });
+  reading.set(id, read);
+  return read;
+}
+
+onShow("session", () => {
+  if (chosen) began.add(chosen.id);
+});
 
 /**
  * Each student's latest sessions under their row (D35): when, how long, what
@@ -147,10 +182,9 @@ function drawSessions() {
   const queue = (getAccount().students ?? []).values();
   const read = async () => {
     for (const student of queue) {
-      const answer = await call("api/student/sessions", { student_id: student.id }).catch(() => null);
+      const sessions = await readSessions(student.id);
       if (visit !== homeVisit || current() !== "home") return;
-      if (!answer) continue;
-      sessionsOf.set(student.id, answer.sessions ?? []);
+      if (!sessions) continue;
       familyHome.set({ sessions: new Map(sessionsOf) });
     }
   };
@@ -247,16 +281,29 @@ async function findResumable() {
 
 /**
  * A student's latest sessions: as the home read them when it has seen one,
- * else asked now; null when they cannot be read.
+ * else asked now, since «none» may have changed on another device; null when
+ * they cannot be read, or not soon enough.
  */
 async function latestOf(id: string): Promise<SessionFacts[] | null> {
   const seen = sessionsOf.get(id);
   if (seen?.length) return seen;
-  try {
-    return (await call("api/student/sessions", { student_id: id })).sessions ?? null;
-  } catch {
-    return null;
+  const read = readSessions(id);
+  sessionsOf.delete(id);
+  return Promise.race([read, new Promise<null>((resolve) => setTimeout(resolve, SESSIONS_WAIT_MS, null))]);
+}
+
+/**
+ * To A05 for the chosen student, once it is known whether they had a session: a tap can come before the
+ * home has read it, and A05 asks who had one for no face (hasStudied).
+ */
+async function toLobby(student: Student) {
+  const choice = studyChoice, from = current();
+  if (student.id === resumable || student.firstMeeting === "in_progress") began.add(student.id);
+  if (!began.has(student.id)) {
+    await latestOf(student.id);
+    if (chosen !== student || choice !== studyChoice || current() !== from) return;
   }
+  go("a05");
 }
 
 function askFamily(student: Student, proceed: () => void | Promise<void>, fresh = false) {
@@ -314,19 +361,19 @@ async function study(id: string, choice = ++studyChoice, rapport = false) {
     usingSheet = false;
     kind = "";
     request = asked(null);
-    return go("a05");
+    return toLobby(student);
   }
   const sheet = takePractice(student.language);
   offeredSheet = subjectsKept()?.includes(OWN_SUBJECT) ? sheet : null;
   usingSheet = false;
   kind = undefined;
   request = asked(null);
-  if (!subjectsKept() || id === resumable) return go("a05");
+  if (!subjectsKept() || id === resumable) return toLobby(student);
   if (student.firstMeeting === "in_progress"
     || (student.firstMeeting === "not_started" && startOf(getAccount().plan, student) === "diagnosis")) {
     offeredSheet = null;
     kind = "";
-    return go("a05");
+    return toLobby(student);
   }
   const from = current();
   const zero = !offeredSheet && sessionZero(await latestOf(id));
@@ -347,7 +394,7 @@ function straightTo(student: Student, next: SessionRequest) {
   usingSheet = false;
   kind = "";
   request = next;
-  go("a05");
+  void toLobby(student);
 }
 
 /** One of the team's experiments with a student of theirs. */
@@ -469,7 +516,7 @@ export function choose(next: string, sheet = false) {
   // «No lo sé»: Aule decides, and the session carries no objective.
   if (!next) {
     request = asked(null);
-    return go("a05");
+    return toLobby(chosen);
   }
   go("a04-details");
 }
@@ -481,7 +528,7 @@ export function submitActivity(subject: string, topic: string, due: string) {
   const objective = objectiveFor(kind, { subject, topic, due });
   request = asked(objective);
   if (request && usingSheet && offeredSheet && objective && matchesPractice(teachingContent, offeredSheet.id, chosenLanguage(), objective)) request.practice = offeredSheet.id;
-  go("a05");
+  void toLobby(chosen);
 }
 
 // --- Signing out --------------------------------------------------------------------------
@@ -509,6 +556,8 @@ onAccount((account) => {
   found = null;
   askedAbout.clear();
   sessionsOf.clear();
+  reading.clear();
+  began.clear();
   homeVisit++;
   familyHome.set(familyHome.initial);
   clearEditor();
