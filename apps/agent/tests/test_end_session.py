@@ -33,9 +33,10 @@ from test_tutor import (
 )
 
 from aule_agent.prompts import response_language
-from aule_agent.replies import MEANWHILE, REPLIES
+from aule_agent.replies import BREAKS, MEANWHILE, REPLIES, RESTS
 from aule_agent.tutor import (
     MAY_BE_LEAVING,
+    NOT_ENDED,
     SESSION_CLOSING,
     SESSION_GOES_ON,
     STOP_ASKED,
@@ -139,6 +140,124 @@ async def test_their_answer_to_whether_to_stop_lets_the_model_end_the_session(la
     assert closed == ["closed"]
 
 
+async def asked_whether_to_stop(tutor: Tutor, session: Session, language: str) -> llm.ChatContext:
+    """The conversation once the student was asked whether they want to stop."""
+    assert await hear(tutor, session, TIRED_OF_IT[language])
+    await end_session(tutor, session)
+    asked = llm.ChatContext.empty()
+    asked.add_message(role="user", content=TIRED_OF_IT[language])
+    asked.add_message(role="assistant", content=REPLIES["stop_for_today"][language])
+    await tutor.update_chat_ctx(asked)
+    session.said.clear()
+    return asked
+
+
+# Regression: #910. The session closed on a «no, sigamos»: any answer to whether to
+# stop backed the model's end. And once they said no they were asked again and
+# again, most often in place of being told that they were right.
+@pytest.mark.parametrize(
+    ("language", "no", "work", "stops"),
+    [
+        ("es", "No, sigamos.", "5 por 4 son 20.", "Ya no quiero más."),
+        ("en", "No, one more?", "5 times 4 is 20.", "I want to stop."),
+    ],
+)
+async def test_a_no_ends_nothing_and_they_are_not_asked_again(language, no, work, stops):
+    tutor, closed = closing_tutor(language, *[ALLOW] * 5)
+    session = Session()
+    talk = await asked_whether_to_stop(tutor, session, language)
+
+    # The model reads that the session goes on, and answers what they said.
+    assert await hear(tutor, session, no)
+    assert MAY_BE_LEAVING not in tutor._prompt().text
+    assert await end_session(tutor, session) == NOT_ENDED
+    talk.add_message(role="user", content=no)
+    talk.add_message(role="assistant", content=REPLY)
+    await tutor.update_chat_ctx(talk)
+    assert await hear(tutor, session, work)
+    assert [await end_session(tutor, session) for _ in range(2)] == [NOT_ENDED, NOT_ENDED]
+    assert closed == [] and session.said == []
+
+    # Their own words bring it up again: they are asked, and nothing closes.
+    assert await hear(tutor, session, stops)
+    assert await end_session(tutor, session) == ToolResult(STOP_ASKED, reply_required=False)
+    assert closed == [] and len(session.said) == 1
+
+    # And near the end of the time.
+    session.said.clear()
+    talk.add_message(role="assistant", content=REPLIES["five_minutes_left"][language])
+    await tutor.update_chat_ctx(talk)
+    assert await hear(tutor, session, work)
+    assert await end_session(tutor, session) == ToolResult(STOP_ASKED, reply_required=False)
+    assert closed == [] and len(session.said) == 1
+
+
+@pytest.mark.parametrize(("language", "said"), [("es", "Mmm."), ("es", "24"), ("en", "What?")])
+async def test_an_unclear_answer_to_whether_to_stop_closes_nothing(language, said):
+    tutor, closed = closing_tutor(language, ALLOW, ALLOW)
+    session = Session()
+    await asked_whether_to_stop(tutor, session, language)
+
+    assert await hear(tutor, session, said)
+
+    assert await end_session(tutor, session) == ToolResult(STOP_ASKED, reply_required=False)
+    assert closed == []
+
+
+# Regression: #910. A yes with something beside it was asked about again without end.
+@pytest.mark.parametrize(
+    ("language", "first", "second"),
+    [
+        ("es", "Sí, me gustó lo de hoy.", "Sí, aprendí a restar."),
+        ("en", "Yes, that was fun.", "Yes, I learned to subtract."),
+    ],
+)
+async def test_the_same_question_is_never_asked_twice_running(language, first, second):
+    tutor, closed = closing_tutor(language, *[ALLOW] * 5)
+    session = Session()
+    talk = await asked_whether_to_stop(tutor, session, language)
+
+    async def answers(said: str) -> Any:
+        assert await hear(tutor, session, said)
+        ended = await end_session(tutor, session)
+        talk.add_message(role="user", content=said)
+        talk.add_message(role="assistant", content=REPLIES["stop_for_today"][language])
+        await tutor.update_chat_ctx(talk)
+        return ended
+
+    assert await answers(first) == ToolResult(STOP_ASKED, reply_required=False)
+    # An answer that is no yes at all begins again.
+    assert await answers("Mmm.") == ToolResult(STOP_ASKED, reply_required=False)
+    assert await answers(first) == ToolResult(STOP_ASKED, reply_required=False)
+    assert closed == []
+
+    assert await answers(second) == ToolResult(SESSION_CLOSING, reply_required=False)
+    assert closed == ["closed"]
+
+
+# Regression: #910. Offered to stop in the model's own words, they took it, and the
+# fixed question was asked all the same.
+@pytest.mark.parametrize(
+    ("language", "offer", "stops", "yes"),
+    [
+        ("es", "¿Seguimos o paramos aquí?", "Bueno, paramos aquí, gracias.", "Sí."),
+        ("en", "Shall we keep going or stop here?", "Okay, we can stop here, it was fun.", "Yes."),
+    ],
+)
+async def test_who_takes_the_tutors_offer_to_stop_is_not_asked_again(language, offer, stops, yes):
+    for said, ended in ((stops, SESSION_CLOSING), (yes, STOP_ASKED)):
+        tutor, closed = closing_tutor(language, ALLOW)
+        session = Session()
+        talk = llm.ChatContext.empty()
+        talk.add_message(role="assistant", content=offer)
+        await tutor.update_chat_ctx(talk)
+
+        assert await hear(tutor, session, said)
+
+        assert await end_session(tutor, session) == ToolResult(ended, reply_required=False)
+        assert closed == (["closed"] if said == stops else [])
+
+
 @pytest.mark.parametrize("language", ["es", "en"])
 async def test_a_turn_that_may_be_leaving_tells_the_model_so_in_that_turns_notes_alone(language):
     tutor, _ = closing_tutor(language, ALLOW, ALLOW)
@@ -232,9 +351,10 @@ class Run:
         return body.get("end_reason")
 
 
-def run(*turns: tuple[str, TurnPlan]) -> Run:
+def run(*turns: tuple[str, TurnPlan], alone: bool = False, break_after: str | None = None) -> Run:
     """One session in which the child says each of ``turns`` and the model
-    answers it as planned."""
+    answers it as planned. ``alone``: and says no synthetic words with it.
+    ``break_after``: the words after which the platform offers a break."""
 
     async def session() -> Run:
         records = harness.Records()
@@ -245,9 +365,10 @@ def run(*turns: tuple[str, TurnPlan]) -> Run:
         try:
             with harness.offline():
                 world = World(seed=13, delays=FAST)
+                world.platform.break_after = break_after
                 planned = []
                 for number, (extra, plan) in enumerate(turns, start=1):
-                    words = words_of(number, extra)
+                    words = extra if alone else words_of(number, extra)
                     world.plans[words] = plan
                     planned.append(harness.Turn(number, "reply", words, 0.4, 0.1))
                 done = await harness.run_session(world, planned)
@@ -285,6 +406,23 @@ def asked_first() -> Run:
         ("no, mejor sigamos", TurnPlan(reply=REPLY)),
         ("ya no quiero más", ENDS),
         ("sí", ENDS),
+        alone=True,
+    )
+
+
+# The model that ends a session whatever it is told, and then answers.
+INSISTS = TurnPlan(reply=REPLY, tool="end_session", preamble="¡Chau! Que descanses.")
+
+
+@pytest.fixture(scope="module")
+def stayed() -> Run:
+    """A student who says no to whether to stop, with a model that ends the
+    session in that turn and in the next."""
+    return run(
+        ("estoy cansada de las fracciones", ENDS),
+        ("no, sigamos", INSISTS),
+        ("cinco por cuatro son veinte", INSISTS),
+        alone=True,
     )
 
 
@@ -318,3 +456,27 @@ def test_in_a_session_only_the_students_yes_ends_it_when_they_did_not_ask(asked_
     assert backed == [False, False, True]
     said = heard([segment for turn in asked_first.results for segment in turn.played])
     assert not [key for key in MEANWHILE if spoken(key) in said]
+
+
+# Regression: #910. The break that the platform offers for the turn in which they
+# leave was said after the farewell.
+def test_in_a_session_no_break_is_offered_to_a_student_who_has_said_goodbye():
+    said = "ya llegó mi papá y me tengo que ir, cierra la sesión"
+    left = run((said, ENDS), alone=True, break_after=said)
+
+    # Offered, and not said.
+    assert left.world.platform._break_due
+    everything = heard(left.world.played)
+    assert everything.endswith(spoken("farewell"))
+    assert not [key for key in (*BREAKS, *RESTS) if spoken(key) in everything]
+    assert left.world.session.shutdown_asked and left.end_reason() == "child_ended"
+
+
+# Regression: #910.
+def test_in_a_session_a_no_keeps_it_open_and_they_hear_a_reply(stayed):
+    asked, no, work = stayed.results
+
+    assert heard(asked.played) == spoken("stop_for_today")
+    assert heard(no.played) == heard(work.played) == " ".join(REPLY.split())
+    assert stayed.world.metrics["closed_after_goodbye"] == 0
+    assert len(stayed.logged("an end nothing backed goes on")) == 2

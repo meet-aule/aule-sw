@@ -62,6 +62,37 @@ fn with_exam(path: &str, doc: &mut Value) {
     }
 }
 
+/// The same package once somebody wrote how to go over the fourth grade's
+/// questions with options. The green ones now ask something else.
+fn with_written(path: &str, doc: &mut Value) {
+    with_exam(path, doc);
+    if path != "t2/items/p4.json" {
+        return;
+    }
+    for item in doc["items"].as_array_mut().unwrap() {
+        if item["examen"]["alternativas"].is_null() {
+            continue;
+        }
+        let green = item["competencia"] == "green";
+        let sheet = &mut item["examen"];
+        sheet["alternativas"][0]["pista"] = json!("Did you count the first box?");
+        sheet["pista"] = json!("Start with the red boxes.");
+        sheet["parecida"] = json!({
+            "texto": "There are 3 red boxes and 2 blue ones. How many boxes are there?",
+            "respuesta": "5", "acepta": ["five"], "pista": "Count on from the red ones.",
+            "en_pantalla": "3 + 2 = ?", "verificar": "3+2",
+        });
+        sheet["ensena"] = json!({
+            "dice": "I say 3 and 2 make 6.", "comprueba": "What comes two after 3?",
+            "verdad": "3 and 2 make 5: 4 is one more and 5 is two more.", "respuesta": "5",
+            "acepta": ["five"], "verificar": "3+2",
+        });
+        if green {
+            sheet["pregunta"] = json!("Another green question?");
+        }
+    }
+}
+
 async fn exam_app(pool: PgPool, who: ExamFor) -> (App, String, String) {
     aule_platform::migrate(&pool).await.unwrap();
     let mut app = app(pool);
@@ -161,6 +192,45 @@ fn a_package_whose_exam_cannot_be_put_or_marked_does_not_load() {
             }
         });
         assert!(broken.is_err(), "{key} {bad}");
+    }
+}
+
+#[test]
+fn a_package_whose_words_for_going_over_a_question_cannot_be_said_does_not_load() {
+    assert!(fixture(with_written).is_ok());
+    let answered_on = |kind: &str| json!({ "kind": kind, "respond": {} });
+    for (field, bad) in [
+        ("/alternativas/0/pista", json!(" ")),
+        ("/alternativas/0/pista", json!("Count the {things}.")),
+        // Nobody needs a hint after the right one, and no hint says it.
+        ("/alternativas/1", json!({ "texto": "8", "correcta": true, "pista": "Well done." })),
+        ("/pista", json!("They are 8, right?")),
+        ("/pista", json!("word ".repeat(26))),
+        ("/parecida/respuesta", json!("")),
+        ("/parecida/pista", json!("They are 5.")),
+        ("/parecida", json!({ "texto": "2 + 2 = ?", "respuesta": "4" })),
+        (
+            "/parecida",
+            json!({ "texto": "2 + 2 = ?", "respuesta": "4", "pista": "x", "figura": answered_on("clock") }),
+        ),
+        (
+            "/parecida",
+            json!({ "texto": "2 + 2 = ?", "respuesta": "4", "pista": "x", "figura": { "kind": "embed" } }),
+        ),
+        // The mistake comes after the one more like it.
+        ("/parecida", Value::Null),
+        ("/ensena/verdad", json!("word ".repeat(41))),
+    ] {
+        let broken = fixture(|path, doc| {
+            with_written(path, doc);
+            if path == "t2/items/p4.json" {
+                let sheet = &mut doc["items"][0]["examen"];
+                if let Some(one) = sheet.pointer_mut(field) {
+                    *one = bad.clone();
+                }
+            }
+        });
+        assert!(broken.is_err(), "{field} {bad}");
     }
 }
 
@@ -518,6 +588,7 @@ async fn a_question_of_the_exam_is_gone_over_with_the_tutor(pool: PgPool) {
                 "show": { "kind": "exercise", "lines": ["A P4 blue nucleo 0?"] },
                 "options": ["7", "8", "9"],
                 "right": "8",
+                "answered": true,
             }],
         })
     );
@@ -590,6 +661,87 @@ async fn what_was_not_known_is_gone_over_too_and_the_next_session_goes_on(pool: 
     assert_eq!(told(&session).await.0, [17, 10]);
     // With nothing left, it starts over.
     assert_eq!(after(16).await, 6);
+}
+
+/// A sheet keeps its questions as they were handed out, but what is written for
+/// going over them is the package's of the day the session starts.
+#[sqlx::test(migrations = false)]
+async fn what_is_written_for_a_question_reaches_a_sheet_finished_before(pool: PgPool) {
+    let (mut app, child, ana) = exam_app(pool, ExamFor::Everyone).await;
+    let (_, exam) = begin(&app, &ana, &child).await;
+    fill(&app, &ana, &exam, &[2, 3], &[]).await;
+    hand_in(&app, &ana, &exam).await;
+    offer(&mut app, with_written);
+    let asked = |n: usize| json!({ "exam_question": { "exam": exam["id"], "question": n } });
+    let (status, session) = open(&app, &ana, &child, asked(2)).await;
+    assert_eq!(status, StatusCode::CREATED, "{session}");
+    let token = agent_token(&app, &session);
+    let (_, opening) = app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+    let questions = &opening["exam_review"]["questions"];
+    assert_eq!(
+        questions[0]["written"],
+        json!({
+            "hints": [{ "option": "7", "says": "Did you count the first box?" }],
+            "hint": "Start with the red boxes.",
+            "alike": {
+                "text": "There are 3 red boxes and 2 blue ones. How many boxes are there?",
+                "right": "5",
+                "accepts": ["five"],
+                "show": { "kind": "exercise", "lines": ["3 + 2 = ?"] },
+                "hint": "Count on from the red ones.",
+            },
+            "teach": {
+                "says": "I say 3 and 2 make 6.",
+                "asks": "What comes two after 3?",
+                "truth": "3 and 2 make 5: 4 is one more and 5 is two more.",
+                "right": "5",
+                "accepts": ["five"],
+                "show": {
+                    "kind": "exercise",
+                    "title": "Aule lo intenta: ¿está bien?",
+                    "lines": ["I say 3 and 2 make 6."],
+                },
+                "show_truth": {
+                    "kind": "exercise", "lines": ["3 and 2 make 5: 4 is one more and 5 is two more."],
+                },
+            },
+        })
+    );
+    // Its item asks something else today: those words are not for this sheet.
+    assert_eq!((&questions[1]["question"], questions[1].get("written")), (&json!(3), None));
+    let told = opening["instructions"].as_str().unwrap();
+    assert!(told.contains("is said for you, or else give one more like it"), "{told}");
+    assert!(!told.contains("I say 3 and 2") && !told.contains("How many boxes"), "{told}");
+
+    // Whoever reads the conversation knows that the mistake was on purpose.
+    let turns = json!({ "after_guidance": 0, "turns": [
+        { "seq": 0, "role": "tutor", "content": "Now teach me. I say 3 and 2 make 6." },
+        { "seq": 1, "role": "child", "content": "I say 3 and 2 make 6." },
+    ] });
+    let (status, answer) = app.call(Method::POST, "/v1/agent/session/turns", Some(&token), Some(turns)).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    eventually("guidance settled", || async { app.state.watching.lock().unwrap().is_empty() }).await;
+    app.call(Method::POST, "/v1/agent/session/end", Some(&token), Some(json!({}))).await;
+    while jobs::work_once(&app.state).await.unwrap() {}
+    let read: Value = serde_json::from_str(app.llm.reviewed.lock().unwrap().last().unwrap()).unwrap();
+    assert_eq!(
+        read["conversation"][0]["said"],
+        "Now teach me. [wrong on purpose, for the student to correct, and no evidence: I say 3 and 2 make 6.]"
+    );
+    assert_eq!(read["conversation"][1]["said"], "I say 3 and 2 make 6.");
+
+    // A question with a mistake to correct takes three turns more: sixteen do
+    // not reach the second one, and nineteen do.
+    for (turns, next) in [(16, 3), (19, 2)] {
+        sqlx::query("update sessions set child_turns = $1")
+            .bind(turns)
+            .execute(&app.state.pool)
+            .await
+            .unwrap();
+        let path = format!("/v1/children/{child}/exam");
+        let page = app.call(Method::GET, &path, Some(&ana), None).await.1;
+        assert_eq!(page["finished"]["review"], next, "{turns}: {page}");
+    }
 }
 
 /// The plan the family is shown is what a class with nothing asked for goes on

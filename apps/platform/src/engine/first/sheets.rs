@@ -19,7 +19,7 @@ use time::Duration;
 use uuid::Uuid;
 
 use super::assessment::Form;
-use super::exam::{Answered, Answers, Exam, Question, Reply, Score, Words, attempts};
+use super::exam::{Answered, Answers, Exam, OnSheet, Question, Reply, Score, Words, attempts};
 use super::store::{self, SECOND_READING_DAYS};
 use super::{Phase, Program, visuals};
 use crate::auth::{Caller, Input};
@@ -29,6 +29,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::families::{Child, child_for};
 use crate::learning::{Skill, skill_model::SkillTrace};
 use crate::state::AppState;
+use crate::supervisor::Turn;
 use crate::{events, learning, when};
 
 /// How many questions a session goes over: with one more like each, they fit
@@ -43,6 +44,9 @@ const PLAN_TOPICS: usize = 6;
 const TOPICS_A_CLASS: usize = 2;
 /// How many times a student speaks, about, over each question gone over.
 const TURNS_A_QUESTION: usize = 8;
+/// And how many more where they then correct a mistake of the tutor's: two at
+/// most about it, and one to go on.
+const TURNS_TO_TEACH: usize = 3;
 
 /// The program and its exam, when the platform has one to offer.
 fn offered(state: &AppState) -> Option<(&Program, &Exam)> {
@@ -253,7 +257,7 @@ async fn view(state: &AppState, row: &exam::Model, rows: &[exam::Model]) -> ApiR
     // Where the next session with the tutor starts: what is left to go over,
     // or the first again when nothing is.
     let to_go = super::exam::to_go_over(&score.areas, &questions, &answers);
-    let gone = if to_go.is_empty() { BTreeSet::new() } else { gone_over(&state.db, row).await? };
+    let gone = if to_go.is_empty() { BTreeSet::new() } else { gone_over(state, program, row).await? };
     let review = to_go.iter().find(|n| !gone.contains(n)).or(to_go.first());
     let catalog = learning::catalog(&state.db).await?;
     let reinforce: Vec<&str> = score
@@ -544,13 +548,13 @@ pub(crate) async fn review_objective(
     let question = question.ok_or(ApiError::NotFound("question"))?;
     answers.get(&n).ok_or(ApiError::NotFound("answer"))?;
     let catalog = learning::catalog(&state.db).await?;
-    let (_, exam) = program(state)?;
+    let (program, exam) = program(state)?;
     let topic = question
         .taught_skill()
         .and_then(|id| catalog.iter().find(|skill| skill.id == id))
         .map(|skill| skill.name.clone())
         .or_else(|| exam.areas.get(&question.area).map(|area| area.es.clone()));
-    let gone = gone_over(&state.db, &row).await?;
+    let gone = gone_over(state, program, &row).await?;
     let rest = super::exam::to_go_over(&score.areas, &questions, &answers)
         .into_iter()
         .filter(|other| *other != n && !gone.contains(other));
@@ -562,6 +566,7 @@ pub(crate) async fn review_objective(
             let options: Vec<&str> = question.options.iter().map(|option| option.text.as_str()).collect();
             Some(json!({
                 "question": n,
+                "item": question.item,
                 "text": question.text,
                 "figure": question.figure,
                 "options": options,
@@ -583,7 +588,7 @@ pub(crate) async fn review_objective(
 /// The questions of a finished sheet the child's sessions already went over.
 /// The tutor does not say how far it got, so it is told from how much the
 /// student spoke: the first one, and another for every so many turns.
-async fn gone_over(db: &impl ConnectionTrait, row: &exam::Model) -> ApiResult<BTreeSet<usize>> {
+async fn gone_over(state: &AppState, program: &Program, row: &exam::Model) -> ApiResult<BTreeSet<usize>> {
     let sessions: Vec<(Option<Value>, Option<i32>)> = session::Entity::find()
         .select_only()
         .columns([session::Column::Objective, session::Column::ChildTurns])
@@ -591,19 +596,58 @@ async fn gone_over(db: &impl ConnectionTrait, row: &exam::Model) -> ApiResult<BT
         .filter(session::Column::ChildTurns.gte(REVIEW_BEGUN_TURNS))
         .filter(session::Column::Objective.is_not_null())
         .into_tuple()
-        .all(db)
+        .all(&state.db)
         .await?;
     let id = json!(row.id);
     Ok(sessions
         .iter()
         .filter_map(|(objective, turns)| {
             let objective = objective.as_ref()?;
-            let reached = (usize::try_from((*turns)?).ok()? / TURNS_A_QUESTION).max(1);
-            (objective["exam"]["id"] == id).then(|| reviewed(Some(objective)).iter().take(reached))
+            let spoke = usize::try_from((*turns)?).ok()?;
+            let mut needed = 0;
+            let reached = reviewed(Some(objective)).iter().enumerate().take_while(move |(at, asked)| {
+                let teaches = still_on_sheet(program, asked).is_some_and(|sheet| sheet.ensena.is_some());
+                needed += TURNS_A_QUESTION + if teaches { TURNS_TO_TEACH } else { 0 };
+                *at == 0 || needed <= spoke
+            });
+            (objective["exam"]["id"] == id).then_some(reached)
         })
         .flatten()
-        .filter_map(|asked| asked["question"].as_u64()?.try_into().ok())
+        .filter_map(|(_, asked)| asked["question"].as_u64()?.try_into().ok())
         .collect())
+}
+
+/// How today's package puts a question of a session, with what is written for
+/// going over it: a sheet keeps its questions, not these, so one handed in
+/// before they were written has them too. None once the item says something else
+/// than the sheet did.
+fn still_on_sheet<'a>(program: &'a Program, asked: &Value) -> Option<&'a OnSheet> {
+    let item = program.bank.item(asked["item"].as_str()?)?;
+    let sheet = item.examen.as_ref()?;
+    let now = Question::of(item, sheet);
+    let options: Vec<&str> = now.options.iter().map(|option| option.text.as_str()).collect();
+    let same = asked["text"] == json!(now.text)
+        && asked["options"] == json!(options)
+        && asked["right"] == json!(now.right_answer());
+    same.then_some(sheet)
+}
+
+/// Marks the mistakes the tutor said on purpose for whoever reads the
+/// conversation afterwards: they are no error of the tutor's, and agreeing
+/// with one is no wrong answer of the student.
+pub(crate) fn mark_mistakes(state: &AppState, objective: Option<&Value>, turns: &mut [Turn]) {
+    let Some((program, _)) = offered(state) else { return };
+    let teach = |asked| still_on_sheet(program, asked)?.ensena.as_ref();
+    for mistake in reviewed(objective).iter().filter_map(teach).map(|teach| teach.dice.trim()) {
+        for turn in turns.iter_mut().filter(|turn| turn.role == "tutor") {
+            if turn.content.contains(mistake) {
+                turn.content = turn.content.replace(
+                    mistake,
+                    &format!("[wrong on purpose, for the student to correct, and no evidence: {mistake}]"),
+                );
+            }
+        }
+    }
 }
 
 /// The questions a session goes over, as its objective keeps them; none for
@@ -621,8 +665,13 @@ pub(crate) fn is_review(objective: Option<&Value>) -> bool {
 /// the words to read when no drawing has them, and whether the student answered
 /// it. With it, every question of the session with its drawing and its key, for
 /// the agent alone: it follows in code which one is at hand and whether it was
-/// answered right.
-pub(crate) fn review_opening(objective: Option<&Value>) -> Option<Value> {
+/// answered right, and says what is `written` for it. Each one too says whether
+/// the student `answered` it.
+pub(crate) fn review_opening(state: &AppState, objective: Option<&Value>) -> Option<Value> {
+    opening(offered(state).map(|(program, _)| program), objective)
+}
+
+fn opening(program: Option<&Program>, objective: Option<&Value>) -> Option<Value> {
     let asked = reviewed(objective);
     let first = asked.first()?;
     let text = first["text"].as_str()?;
@@ -636,13 +685,18 @@ pub(crate) fn review_opening(objective: Option<&Value>) -> Option<Value> {
     let questions: Vec<Value> = asked
         .iter()
         .map(|question| {
-            json!({
+            let mut sent = json!({
                 "question": question["question"],
                 "text": question["text"],
                 "show": show(question),
                 "options": question["options"],
                 "right": question["right"],
-            })
+                "answered": question["answered"].is_string(),
+            });
+            if let Some(written) = program.and_then(|program| still_on_sheet(program, question)?.written()) {
+                sent["written"] = written;
+            }
+            sent
         })
         .collect();
     Some(json!({
@@ -654,11 +708,15 @@ pub(crate) fn review_opening(objective: Option<&Value>) -> Option<Value> {
 }
 
 /// What the tutor is told of the questions the session goes over.
-pub(crate) fn review_notes(objective: Option<&Value>) -> Option<String> {
+pub(crate) fn review_notes(state: &AppState, objective: Option<&Value>) -> Option<String> {
     let asked = reviewed(objective);
     if asked.is_empty() {
         return None;
     }
+    let program = offered(state).map(|(program, _)| program);
+    let alike =
+        |asked| program.and_then(|program| still_on_sheet(program, asked)?.parecida.as_ref()).is_some();
+    let (all, some) = (asked.iter().all(alike), asked.iter().any(alike));
     let mut notes = vec![
         "This session goes over the diagnosis the student took on the screen, with these questions, one at a \
          time and in this order."
@@ -684,14 +742,21 @@ pub(crate) fn review_notes(objective: Option<&Value>) -> Option<String> {
         }
         notes.push(about.join(" "));
     }
-    notes.push(
+    let then = match (all, some) {
+        (true, _) => "what comes next is said for you",
+        (_, true) => {
+            "what comes next is said for you, or else give one more like it and, that solved, go to the next \
+             question"
+        }
+        _ => "give one more like it and, that solved, go to the next question",
+    };
+    notes.push(format!(
         "Put each one on the board when its turn comes, the first at once unless it is up already, and ask how \
          they thought about it, or where they would start if they did not know it. Once they say its right \
-         answer, ask no more of it: give one more like it and, that solved, go to the next question. These \
-         are the whole session, so here you do end it: after the last, say in one short line what they can do \
-         now and call end_session, which asks them whether to stop. Go on with the plan only if they want more."
-            .into(),
-    );
+         answer, ask no more of it: {then}. These are the whole session, so here you do end it: after the \
+         last, say in one short line what they can do now and call end_session, which asks them whether to \
+         stop. Go on with the plan only if they want more."
+    ));
     Some(notes.join("\n"))
 }
 
@@ -714,7 +779,7 @@ mod tests {
                 "question": 4, "text": text, "figure": figure, "options": [], "answered": null,
                 "right": "16", "mistake": null,
             });
-            review_opening(Some(&going_over(json!([question])))).unwrap()
+            opening(None, Some(&going_over(json!([question])))).unwrap()
         };
         let opening = asked(&long, Value::Null);
         assert_eq!((&opening["show"], &opening["reads"]), (&Value::Null, &json!(long)));
@@ -732,8 +797,8 @@ mod tests {
 
     #[test]
     fn any_other_session_opens_on_no_question() {
-        assert_eq!(review_opening(None), None);
-        assert_eq!(review_opening(Some(&json!({ "kind": "homework", "topic": "sumas" }))), None);
-        assert_eq!(review_opening(Some(&going_over(json!([])))), None);
+        assert_eq!(opening(None, None), None);
+        assert_eq!(opening(None, Some(&json!({ "kind": "homework", "topic": "sumas" }))), None);
+        assert_eq!(opening(None, Some(&going_over(json!([])))), None);
     }
 }

@@ -41,6 +41,8 @@ PRACTICE_CHECK_IN_SECONDS = 25.0
 IDLE_ASK_SECONDS = 180.0
 IDLE_CLOSE_SECONDS = 60.0
 IDLE_POLL_SECONDS = 5.0
+# What closes a session: once it is closing, no other line of these is said.
+_LAST_LINES = ("goodbye", "farewell", "idle_goodbye")
 
 # What says the student is tired or sleepy, in their words without accents:
 # "estoy cansada", "ya me cansé", "tengo sueño", "I'm so tired". A dream ("tuve
@@ -172,6 +174,8 @@ class Pace:
         self.closed_for_time = False
         self.closed_for_inactivity = False
         self.closed_after_goodbye = False
+        # From when the session is known to close, before its last line is said.
+        self.closing = False
 
         @session.on("user_state_changed")
         def speech_ended(event) -> None:
@@ -217,7 +221,7 @@ class Pace:
             await self._sleep(max(0.0, self._max_seconds - (self._clock() - self._started)))
         if self.closed_after_goodbye or self.closed_for_inactivity:
             return
-        self.closed_for_time = True
+        self.closing = self.closed_for_time = True
         try:
             await self._say("goodbye", remembered=False)
         finally:
@@ -234,7 +238,7 @@ class Pace:
         """The student said goodbye: the tutor says it back and the session closes."""
         if self.closed_after_goodbye:
             return
-        self.closed_after_goodbye = True
+        self.closing = self.closed_after_goodbye = True
         logger.info("closed after a goodbye", extra={"minutes": round(self.minutes(), 1)})
         try:
             await self._say("farewell", remembered=False)
@@ -248,13 +252,14 @@ class Pace:
         turn down by carrying on; any other break wakes them up or calms them,
         in turn. The tutor says nothing more until the student talks again or
         the break is over, whichever comes first. Asked for again while a
-        break is on or just after one, it does nothing.
+        break is on or just after one, or once the session is closing, it does
+        nothing.
         """
         recent = (
             self._break_ended is not None
             and self._clock() - self._break_ended < BREAK_COOLDOWN_SECONDS
         )
-        if self._offering or self._on_break or recent:
+        if self.closing or self._offering or self._on_break or recent:
             return
         self._offering = True
         try:
@@ -304,7 +309,7 @@ class Pace:
                 await self._say("still_there", remembered=True)
                 self._heard_at = self._clock()
             elif self._asked_if_there and silent >= IDLE_CLOSE_SECONDS:
-                self.closed_for_inactivity = True
+                self.closing = self.closed_for_inactivity = True
                 logger.info("closed for inactivity", extra={"minutes": round(self.minutes(), 1)})
                 await self._say("idle_goodbye", remembered=False)
                 self._session.shutdown()
@@ -338,6 +343,10 @@ class Pace:
             self._resume.cancel()
             self._resume = None
 
+    def closes(self) -> None:
+        """The session is closing: only its last line is still to be said."""
+        self.closing = True
+
     def close(self) -> None:
         if self._resume is not None:
             self._resume.cancel()
@@ -353,6 +362,9 @@ class Pace:
 
     async def _say(self, line: str, *, remembered: bool, interruptible: bool = False) -> None:
         await self._quiet()
+        if self.closing and line not in _LAST_LINES:
+            # The student said goodbye while it waited: a break was offered after it.
+            return
         if line == "primary_wrap_up":
             if self._clock() - self._started >= self._planned_seconds:
                 return

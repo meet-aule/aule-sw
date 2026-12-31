@@ -142,11 +142,23 @@ in order, are:
    number of the question is another one's: the line says so and asks the question again in
    that reply. When a right answer is what moves it on, the line asks first for a sentence
    that says so. Words it does not read are never called wrong, and the line never has the
-   key. The tutor cannot put a later question, in words or drawn, in the turn that answers
+   key of a question of the sheet. The tutor cannot put a later question, in words or drawn, in the turn that answers
    the one at hand (`Review.skips_ahead`), nor end the session in it unless they asked to
    stop; with that one still open it is told so once in the turn. A reply that goes on about
    a question just answered is not said (`Review.goes_over`): it is asked again once with
    `Review.go_on` among its notes, and then a fixed line is said.
+   What is written for a question ([written.py](src/aule_agent/written.py)) is said by code,
+   word for word and past the output gate, without asking the model (`Review.follows`): the
+   hint for a plainly wrong answer or for "no sé", once each; after the right answer, one
+   more like it; after that one, unless the end is near, a mistake for the student to
+   correct, and what is right in two of their turns at most. The board has each step before
+   its first word. The mistake is wrong on purpose: no check reads it or their answer to it.
+   The next question is asked by code too, once they agree to it or ask which it is.
+   The line then says only that what comes next is said for the tutor, and has the hints
+   given, the one more like it with its answer, or the mistake, and the drawing code put up
+   with it, as the platform's notes have those of the sheet. A reply with a right answer
+   they have not said gives way to the hint (`Review.gives_away`), or is asked again once,
+   and then a fixed line is said.
 9. In the reply asked for by «Actualizar pizarra», one note (`board_refresh.NOTE`): put what
    was asked last on the board, or leave it if it is there, and ask the same question again.
    It is asked only when code could not put it up, at most once every 12 seconds, with no
@@ -280,11 +292,15 @@ answered with the fixed farewell, with no model. Inside a longer turn it goes
 to the model, which has `end_session` for it: a tool with no argument, since
 what backs an end is read in code from the student's turn, never told by the
 model. Their words say goodbye or ask to stop: the fixed farewell, and the
-session closes. They do not: nothing closes, and a fixed line asks once
-whether they want to stop for today; their answer backs the next call and no
-later one. Either way the call's result joins the conversation and asks for
-no reply, so the fixed line is all that is heard, with no line said while the
-tool works. A goodbye the model writes instead, or an offer to end in words
+session closes. They do not: nothing closes, and a fixed line asks
+whether they want to stop for today; a yes, read in code too, backs the next
+call and no later one. One that is not plain is asked about once more, never
+twice running. Either way the call's result joins the conversation
+and asks for no reply, so the fixed line is all that is heard, with no line
+said while the tool works, and nothing the platform sends is said after it. They are not asked while questions of their exam
+are left, nor once they said no, unless their own words bring it up or, with
+no question left, the clock said the end is near: the model reads that the
+session goes on, and what is due, and answers them. A goodbye the model writes instead, or an offer to end in words
 of its own, is an unbacked claim, asked again with a note that names the tool.
 One sentence of the policy says when to call it, the break rule no longer
 tells the tutor to answer a request to stop with understanding alone, and in
@@ -353,8 +369,8 @@ requests and the answers that are none, the first step asked with `show` chosen,
 refused once a turn, and nothing read with an exercise open, after a stop or with the engine.
 [test_end_session.py](tests/test_end_session.py) checks `end_session` alone and on whole
 sessions through the worker: words that say goodbye close the session with the farewell and
-nothing else heard, any other call asks once and closes nothing, and only the answer to that
-question backs a second call; and that the note of a turn that may be leaving joins that
+nothing else heard, any other call asks and closes nothing, only a yes to that question
+backs a second call, and after a no the model answers them; and that the note of a turn that may be leaving joins that
 turn's notes before the language rule and leaves the cached rules and student part as they are.
 
 Passing delivery tests proves which instructions were sent. Real-model synthetic

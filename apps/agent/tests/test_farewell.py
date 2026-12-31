@@ -1,6 +1,12 @@
 import pytest
 
-from aule_agent.farewell import mentions_leaving, said_goodbye
+from aule_agent.farewell import (
+    answer_to_stopping,
+    mentions_leaving,
+    said_goodbye,
+    speaks_of_stopping,
+    takes_the_offer_to_stop,
+)
 
 
 @pytest.mark.parametrize(
@@ -103,3 +109,125 @@ def test_a_goodbye_inside_a_longer_turn_is_read_as_leaving(said, leaving):
     assert mentions_leaving(said) is leaving
     # None of them is a goodbye on its own: the model answers the turn.
     assert not said_goodbye(said)
+
+
+# Regression: #910. Asked whether they wanted to stop, a student said «no, sigamos»
+# and the session closed: any answer to that question backed the model's end.
+@pytest.mark.parametrize(
+    ("answer", "said"),
+    [
+        ("no", "No."),
+        ("no", "nop"),
+        ("no", "¿No?"),
+        ("no", "Todavía no."),
+        ("no", "no porfa, sigamos"),
+        ("no", "no sigamos"),
+        ("no", "¿Sigamos?"),
+        ("no", "Quiero seguir."),
+        ("no", "Una más, ¿sí?"),
+        ("no", "No, una más y me voy."),
+        ("no", "Sí, sigamos."),
+        ("no", "No quiero parar todavía."),
+        ("no", "Todavía no me voy."),
+        ("no", "No, son 24."),
+        ("no", "Not yet."),
+        ("no", "No, let's keep going."),
+        ("no", "One more, please?"),
+        ("no", "I don't want to stop."),
+        ("yes", "Sí."),
+        ("yes", "ya"),
+        ("yes", "Ok, paremos."),
+        ("yes", "Sí, ya me voy."),
+        ("yes", "No, ya me voy."),
+        ("yes", "no ya me voy"),
+        ("yes", "No, mejor paremos."),
+        ("yes", "Sí, estoy cansada."),
+        ("yes", "Ya no quiero más."),
+        ("yes", "Sigamos mañana."),
+        ("yes", "Yes, please."),
+        ("yes", "No, I have to go."),
+        ("yes", "Okay, let's stop."),
+        ("", "mmm"),
+        ("", "24"),
+        ("", "5 por 4 son 20."),
+        ("maybe", "Sí, son 24."),
+        ("maybe", "¿Ya?"),
+        ("", "No sé."),
+        ("maybe", "Sí, pero primero dime si está bien."),
+        ("maybe", "Sí, me gustó lo de hoy."),
+        ("maybe", "Yes, that was fun."),
+        # A yes and words that ask to stop, whatever else they say.
+        ("yes", "siii ya acabé jeje. entonces paramos??"),
+        ("yes", "siii paramos!! gracias aule, ya aprendí a restar"),
+        ("yes", "ya dije que sí, paramos"),
+        ("yes", "ya jeje, paramos!! me gustó lo de hoy"),
+        ("yes", "yesss let's stop!! that was fun"),
+        ("yes", "I already said yes, let's stop. I learned to subtract"),
+        ("yes", "Te dije que sí."),
+        # But a wish to go on.
+        ("no", "sí, pero otra más"),
+        ("no", "sí quiero seguir"),
+        ("no", "paramos después de una más"),
+        ("no", "Sí, paramos después de una más."),
+        ("no", "Yes, but one more."),
+        ("no", "Let's stop after one more."),
+        ("no", "Sí, cuando termine esta paramos."),
+        ("no", "Yes, let's stop after this one."),
+        ("no", "Sí, pero no paremos."),
+        ("no", "Ya dije que no."),
+        # A lost comma may turn it round: it closes nothing.
+        ("", "no quiero seguir"),
+        ("", "I don't get it."),
+        ("", ""),
+    ],
+)
+def test_what_they_answer_to_whether_to_stop(answer, said):
+    assert answer_to_stopping(said) == answer
+
+
+# Regression: #910. The tutor asked in its own words whether to go on or stop, they
+# said to stop, and the fixed question was asked on top of it.
+@pytest.mark.parametrize(
+    ("line", "said", "stops"),
+    [
+        ("¡Muy bien! ¿Seguimos o paramos aquí?", "bueno paramos aquí, gracias", True),
+        ("¿Seguimos o paramos aquí?", "parar porfa", True),
+        ("¿Paramos aquí o hacemos una más?", "Sí, paramos.", True),
+        ("¿Quieres seguir, o lo dejamos por hoy? Tú decides.", "¿Paramos?", True),
+        ("Shall we keep going or stop here?", "Let's stop here, thanks.", True),
+        ("Do you want to stop for now, or go on?", "okay, stop", True),
+        # A yes does not say which, nor does what they say to another question.
+        ("¿Seguimos o paramos aquí?", "Sí.", False),
+        ("¿Seguimos o paramos aquí?", "No paramos.", False),
+        ("¿Seguimos o paramos aquí?", "Paramos después de una más.", False),
+        ("¿Seguimos o paramos aquí?", "no quiero seguir", False),
+        ("Shall we keep going or stop here?", "Yes.", False),
+        ("Shall we keep going or stop here?", "I don't want to stop.", False),
+        ("¿Quieres terminar este ejercicio?", "Paramos.", False),
+        ("Paramos cuando quieras. ¿Cuántas quedan?", "Paramos.", False),
+        ("Can you finish this one?", "Let's stop.", False),
+        ("", "Paramos.", False),
+    ],
+)
+def test_words_that_ask_to_stop_take_the_tutors_own_offer(line, said, stops):
+    assert takes_the_offer_to_stop(line, said) is stops
+
+
+@pytest.mark.parametrize(
+    ("said", "speaks"),
+    [
+        ("Ya no quiero más.", True),
+        ("Quiero parar.", True),
+        ("no quiero seguir", True),
+        ("Me tengo que ir.", True),
+        ("Can we stop?", True),
+        ("Estoy cansada de las fracciones.", False),
+        ("Quiero terminar esta pregunta.", False),
+        ("¿Podemos parar un rato?", False),
+        ("No, sigamos.", False),
+        ("Son 24.", False),
+        ("I'm tired of fractions.", False),
+    ],
+)
+def test_whether_they_bring_up_stopping(said, speaks):
+    assert speaks_of_stopping(said) is speaks
