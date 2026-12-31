@@ -137,11 +137,14 @@ in order, are:
    none is left. Code follows it: it reads the student's words against the sheet's key,
    takes the checker's word for the one more like it, and goes on when they ask for
    another question or say it was asked already. A reply that asks about another question
-   by itself takes it there too (`Review.taken_up`). Before any reply is said the board has
+   by itself takes it there too (`Review.taken_up`): one made of numbers has them in its own
+   operation or order, since a step of the one at hand may have the same. An answer said with
+   a doubt counts once the reply takes it and says it of what was asked. Before any reply is said the board has
    the question at hand, or no drawing when it has none to send. A sum or a problem with no
    number of the question is another one's: the line says so and asks the question again in
    that reply. When a right answer is what moves it on, the line asks first for a sentence
-   that says so. Words it does not read are never called wrong, and the line never has the
+   that says so. Words it does not read are never called wrong: an option that ends in a
+   letter is read by it («la A»), and any other «a» is the word. The line never has the
    key of a question of the sheet. The tutor cannot put a later question, in words or drawn, in the turn that answers
    the one at hand (`Review.skips_ahead`), nor end the session in it unless they asked to
    stop; with that one still open it is told so once in the turn. A reply that goes on about
@@ -255,6 +258,9 @@ by, told of or asked about («mira la escala», «¿cuánto vale una marca del e
 en cuánto va?», "each line counts one") need a chart that has them, and a `bar_chart`
 writes each number at its bar's end instead, which that result says too, unless the reply
 says they are not there, tells what a scale is or speaks of a graph of the student's own;
+a division told whole in one sentence, with what each one gets, what was shared out and what
+is left over, has to add up ([sharing.py](src/aule_agent/sharing.py)), and its note gives the
+numbers that do;
 a goodbye, the day summed
 up or the session said to be over needs the clock to have said the end is near.
 The checks stay on after the tutor's own line said while a tool works ("Let me

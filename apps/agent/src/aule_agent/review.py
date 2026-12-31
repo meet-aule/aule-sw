@@ -40,7 +40,7 @@ from fractions import Fraction
 from itertools import pairwise
 from typing import Literal
 
-from . import answers, claims, visuals
+from . import answers, bars, claims, visuals
 from . import written as texts
 from .asking import asks
 from .closing import SENTENCE, plain
@@ -76,6 +76,12 @@ class Question:
     @property
     def keys(self) -> tuple[str, ...]:
         return self.right, *self.accepts
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """What there is to choose from, as far as it says: its options, its
+        key and the bars of its chart."""
+        return (*self.options, *self.keys, *(bar.label for bar in bars.of(self.show)))
 
 
 def questions_from(value: object) -> tuple[Question, ...]:
@@ -302,7 +308,10 @@ class Review:
         question = now.asked
         # What the tutor praised as it put this question was the answer before it.
         just_put = self.coded or self.news == "next" or now.at != self.at
-        if not (now.reached or just_put) and _confirmed(since, question, language):
+        if not (now.reached or just_put) and (
+            _confirmed(since, question, language)
+            or (self.named and _takes_it(since, question, language))
+        ):
             now = replace(now, reached=True)
         if now.reached and claims.takes(since, question.right, language):
             now = replace(now, praised=True)
@@ -503,7 +512,10 @@ class Review:
         if self.tried and not self.read and self.confirmed_by(reply, language) is not self:
             return False
         question = self.asked
-        tokens, given = _tokens(reply, language), _tokens(question.text, language)
+        tokens, given = (
+            _tokens(_lettered(text, question, language), language)
+            for text in (reply, question.text)
+        )
         said = [
             token
             for at, token in enumerate(tokens)
@@ -514,7 +526,7 @@ class Review:
             key = _tokens(answer, language)
             if numbers := _numbers(key):
                 return set(numbers) <= set(_numbers(tokens))
-            name = _named(key)
+            name = _name_of(answer, question, language)
             return bool(name) and _within(name, _named(tokens))
 
         return any(has(said, key) and not has(given, key) for key in question.keys) and not (
@@ -586,8 +598,12 @@ class Review:
         if self.done or self.reached or self.news == "next":
             return self
         told = _confirmed(reply, self.asked, language) or (
-            # Told to say only that, it may not say the answer again.
-            self._goes_on_in_code and self.named and _only_praises(reply, language)
+            self.named
+            and (
+                _takes_it(reply, self.asked, language)
+                # Told to say only that, it may not say the answer again.
+                or (self._goes_on_in_code and _only_praises(reply, language))
+            )
         )
         return replace(self, reached=True, news="reached") if told else self
 
@@ -718,7 +734,7 @@ class Review:
             next_one = self.reached and at == self.at + 1
             if (
                 _goes_to(since, question, now, language, next_one=next_one, proposed=proposed)
-                or _puts(said, question, here, language)
+                or _puts(since, said, question, here, language)
                 or (_draws(drawn, question) and not _draws(drawn, now))
             ):
                 return self._at(at)
@@ -791,8 +807,11 @@ class Review:
         """What the model is told of ``drawn``, the drawing up, at a step that
         code gave: as the platform tells those of the sheet. The model did not
         draw the step's own: to a student who read the wrong bar it said that
-        there was no board. One that went up since is told in its place."""
+        there was no board. One that went up since is told in its place. Not to
+        a greeting, which only asks the same again."""
         if drawn is None or self.closed or self.done or self.step == "question":
+            return ""
+        if self.news == "greeting":
             return ""
         own = ", put up with it" if self.its_own(drawn) else ""
         return f" The board has this drawing{own}: {json.dumps(drawn, ensure_ascii=False)}."
@@ -951,6 +970,50 @@ def _digits(text: str, language: str) -> frozenset[str]:
     """The numbers of a text, said or written, and of a fraction its two:
     1/4 + 1/4 is of a cake cut in 4."""
     return frozenset(re.findall(r"\d+", " ".join(_numbers(_tokens(text, language)))))
+
+
+# «Bolsa A»: the letter of an option, written as no word is, since «a» is one too.
+_LETTER_A = "α"
+_AN_A = re.compile(r"(?<!\w)a(?!\w)", re.IGNORECASE)
+_NEXT_TO_IT = re.compile(r"\w+|[^\w\s]")
+_CALLS_A_LETTER = frozenset("el la the opcion letra alternativa option letter".split())
+
+
+def _lettered(text: str, question: Question, language: str) -> str:
+    """A text with every «a» that names an option of the question as a letter:
+    after an article or what the option is called («la A», «la bolsa a»), as a
+    capital inside a sentence («es A»), before another one («a o b»), or as
+    all that is said. Any other is the word: «va a la B», «a ver», «a...»."""
+    names = [_tokens(name, language) for name in question.names]
+    called = {tuple(name[-2:-1]) for name in names if name[-1:] == ["a"] and not _numbers(name)}
+    if not called:
+        return text
+    calls = _CALLS_A_LETTER.union(*called)
+
+    def read(found: re.Match[str]) -> str:
+        before = _NEXT_TO_IT.findall(plain(text[: found.start()]))
+        after = _NEXT_TO_IT.findall(plain(text[found.end() :]))
+        last, following = "".join(before[-1:]), "".join(after[:1])
+        inside = found.group() == "A" and (last == "," or last.isalnum())
+        names_it = (last in calls or inside) and following not in _ARTICLES | {"ver"}
+        alone = after[:2] != [".", "."] and not any(map(str.isalnum, (*before, *after)))
+        return _LETTER_A if names_it or alone or following in ("o", "y", "or", "and") else "a"
+
+    return _AN_A.sub(read, text)
+
+
+def _name_of(answer: str, question: Question, language: str) -> list[str]:
+    """The words an answer goes by: all of it but its articles, or its letter
+    alone when it ends in one that no other option has, «la B» for «Bolsa B»."""
+
+    def named(text: str) -> list[str]:
+        return _named(_tokens(_lettered(text, question, language), language))
+
+    name = named(answer)
+    if not name or _numbers(name) or len(name[-1]) > 1:
+        return name
+    others = [other for other in map(named, question.names) if other != name]
+    return name if any(other[-1:] == name[-1:] for other in others) else name[-1:]
 
 
 def _numbers(tokens: list[str]) -> list[str]:
@@ -1122,6 +1185,10 @@ _MOST = frozenset(
 )
 
 
+# How a letter is chosen: «voy a la B», «la opción A».
+_PICKS_A_LETTER = _CALLS_A_LETTER | frozenset("va voy vamos elijo marco pick choose go".split())
+
+
 def _known(words: set[str], may_say: Set[str], asked: Set[str]) -> bool:
     """Whether they are only words that go with the answer, whatever way they
     write a unit the question names: «lata» for "latas", "cm" for
@@ -1148,7 +1215,7 @@ def _says(words: str, right: str, question: Question, language: str) -> bool:
     if "-" in right or {"menos", "minus"}.intersection(key):
         # A sign, which the hearing writes in many ways or not at all.
         return False
-    said = _answering(words, _numbers(key), language)
+    said = _answering(_lettered(words, question, language), _numbers(key), language)
     asks_first = not _ASKS.isdisjoint(said)
     asked = _tokens(question.text, language)
     may_say = (_WITH_AN_ANSWER | set(key) | _words(asked)) - _DENIES
@@ -1172,13 +1239,16 @@ def _says(words: str, right: str, question: Question, language: str) -> bool:
             for span in spans
         )
 
-    name, told = _named(key), _named(said)
+    name, told = _name_of(right, question, language), _named(said)
     if asks_first or not name or set(name) <= _YES_OR_NO or not _within(name, told):
         return False
-    for other in map(_named, others):
+    for option in question.options:
+        other = _name_of(option, question, language) if option != right else []
         if other == name or (other and _within(other, told) and not _within(other, name)):
             return False
     may_say |= set(_numbers(asked))
+    if len(name[-1]) == 1:
+        may_say |= _PICKS_A_LETTER | {*name}
     if set(told) <= may_say:
         return True
     # «Creo que rojo, el 8 es el más grande»: the answer, and why beside it.
@@ -1201,12 +1271,12 @@ def _parts(said: list[str]) -> list[list[str]]:
 
 def _has_the_key(words: str, question: Question, language: str) -> bool:
     """Whether the key is anywhere in the words, as an answer or not."""
-    said = _tokens(words, language)
-    for key in (_tokens(right, language) for right in question.keys):
-        if numbers := _numbers(key):
+    said = _tokens(_lettered(words, question, language), language)
+    for right in question.keys:
+        if numbers := _numbers(_tokens(right, language)):
             if set(numbers) <= set(_numbers(said + _answering(words, numbers, language))):
                 return True
-        elif (name := _named(key)) and _within(name, said):
+        elif (name := _name_of(right, question, language)) and _within(name, said):
             return True
     return False
 
@@ -1219,7 +1289,8 @@ def _may_answer(words: str, question: Question, language: str) -> bool:
     it has an amount («dos docenas»), or numbers that make it up («veinte y
     cuatro»), and for an answer in words, words of its own. Any other number
     answers something else, as a step of it."""
-    said, key = _tokens(words, language), _numbers(_tokens(question.right, language))
+    said = _tokens(_lettered(words, question, language), language)
+    key = _numbers(_tokens(question.right, language))
     if not key:
         return bool(_words(said) - _WITH_AN_ANSWER)
     parts = [worth for number in _numbers(said) if (worth := _worth(number)) is not None]
@@ -1300,6 +1371,85 @@ def _confirmed(since: str, question: Question, language: str) -> bool:
         "?" not in sentence and says(_PRAISE.sub(" ", plain(sentence)), question, language)
         for sentence in re.split(r"(?<=[.!?])\s+", since)
     )
+
+
+# What any question about numbers may have, whichever it is.
+_OF_ANY_SUM = (
+    _WITH_AN_ANSWER
+    | _WORKS
+    | _ASKS
+    | frozenset("numero numeros number numbers missing operacion operation".split())
+)
+
+
+def _of_its_own(asked: list[str]) -> set[str]:
+    """The words of a question that tell it from another."""
+    return {word for word in _words(asked) if len(word) > 3} - _OF_ANY_SUM
+
+
+# What a name of a chart is asked by, and what the tutor may call it: «la moda» is
+# «lo más votado».
+_THE_MOST = frozenset(
+    "mas menos mayor menor moda favorito favorita preferido preferida most least fewest mode "
+    "favorite favourite biggest highest tallest longest largest greatest smallest lowest "
+    "shortest".split()
+)
+# One beside another, «más votos que el rojo», and not «más que los demás».
+_BESIDE_ANOTHER = re.compile(
+    r"\b(?:(?:mas|menos|mayor|menor)(?: \w+)? que|(?:more|less|fewer|\w+er)(?: \w+)? than)\b"
+    r"(?! (?:(?:los |las |the )?(?:demas|otros|otras|others|rest)|todos|todas|ningun\w*|nadie|any))"
+)
+_SO_MANY_MORE = re.compile(r"\d (?:mas|menos|more|less|fewer)\b")
+# Read with its accents: «mira si el azul es el más alto», and not «sí, el azul».
+_IF = re.compile(r"\b(?:si|if|whether)\b", re.IGNORECASE)
+
+
+def _takes_it(reply: str, question: Question, language: str) -> bool:
+    """Whether the tutor takes the right answer, which the student said among
+    other words, in words of its own: «¡Exacto! Lo más votado es azul, con 7».
+    A step of it is not taken for it: «¡Exacto! El azul tiene 7» does not say
+    that it is the most, when that is asked, nor is any word of the question
+    in «24 es par». Nor is it answered while the tutor still asks about it:
+    «¿y cuál es la moda?»."""
+    if claims.refuses(reply) or not claims.takes(reply, question.right, language):
+        return False
+    given, key = _tokens(question.text, language), _tokens(question.right, language)
+    name, numbers = _name_of(question.right, question, language), set(_numbers(key))
+    if set(name) <= _YES_OR_NO or not numbers.isdisjoint(given):
+        return False
+    its_words = {word for word in _words(given) if len(word) > 3} - _ASKS
+    sentences = SENTENCE.findall(reply)
+    asked = _tokens(" ".join(one for one in sentences if "?" in one), language)
+    # With other numbers it is one more like it.
+    still = _digits(reply, language) <= question.numbers
+    if still and not (its_words | question.numbers).isdisjoint(asked):
+        return False
+    text = " ".join(given)
+    the_most = not (
+        numbers
+        or _THE_MOST.isdisjoint(given)
+        or _BESIDE_ANOTHER.search(text)
+        or _SO_MANY_MORE.search(text)
+    )
+    of_it = _THE_MOST if the_most else _of_its_own(given) - _MOST
+    if numbers:
+        of_it |= set(_numbers(given))
+    besides = [_name_of(one, question, language) for one in question.names]
+    for sentence in sentences:
+        said = _tokens(_lettered(sentence, question, language), language)
+        told, line = _named(said), " ".join(said)
+        if (
+            (numbers <= set(told) if numbers else _within(name, told))
+            and not of_it.isdisjoint(told)
+            and "?" not in said
+            and _DENIES.isdisjoint(told)
+            and not _IF.search(sentence)
+            and not _BESIDE_ANOTHER.search(line)
+            and not (the_most and _SO_MANY_MORE.search(line))
+            and not any(one and _within(one, told) and not _within(one, name) for one in besides)
+        ):
+            return True
+    return False
 
 
 # --- whether a reply goes on about a question already answered -----------------------
@@ -1405,12 +1555,49 @@ def _goes_to(
     return not any("?" in sentence for sentence in before)
 
 
-def _puts(said: list[str], question: Question, here: float, language: str) -> bool:
-    """Whether the tutor has said the question itself, and more of it than of
-    the one at hand (``here``): most of it, or half with all its numbers."""
-    numbers = set(_numbers(_tokens(question.text, language)))
+def _puts(since: str, said: list[str], question: Question, here: float, language: str) -> bool:
+    """Whether the tutor has said the question itself (``said``, the words of
+    ``since``), and more of it than of the one at hand (``here``): most of it,
+    or half with all its numbers. One of more numbers than words of its own
+    has them said as it does (``_as_it_has_them``): a step of the one at hand
+    may well have the same few, and ask for a number too."""
+    asked = _tokens(question.text, language)
+    numbers = set(_numbers(asked))
     enough = 0.5 if numbers and numbers.issubset(said) else 0.7
-    return _share(said, question, language) > max(here, enough)
+    if _share(said, question, language) <= max(here, enough):
+        return False
+    return len(_of_its_own(asked)) >= len(numbers) or _as_it_has_them(since, question, language)
+
+
+_SIGNS = str.maketrans(
+    {"+": " mas ", "−": " menos ", "×": " por ", "*": " por ", "·": " por ", "÷": " entre "}
+)
+_SIGNS_SAID = {
+    **dict.fromkeys(("mas", "plus"), "+"),
+    **dict.fromkeys(("menos", "minus"), "-"),
+    **dict.fromkeys(("por", "times", "x"), "×"),
+    **dict.fromkeys(("entre", "by"), "÷"),
+}
+
+
+def _sums(text: str, language: str) -> set[tuple[str, str, str]]:
+    """The operations of a text, in order: 5 × 6, «cinco por seis»."""
+    read = _tokens(text.translate(_SIGNS), language)
+    said = [token for token in read if token not in ("dividido", "multiplicado", "divided")]
+    return {
+        (one, _SIGNS_SAID[sign], two)
+        for one, sign, two in zip(said, said[1:], said[2:], strict=False)
+        if sign in _SIGNS_SAID and one[0].isdigit() and two[0].isdigit()
+    }
+
+
+def _as_it_has_them(since: str, question: Question, language: str) -> bool:
+    """Whether the numbers of a question are said as it has them: in one of
+    its operations, or all in its order when it has none."""
+    if sums := _sums(question.text, language):
+        return not sums.isdisjoint(_sums(since, language))
+    numbers = _numbers(_tokens(question.text, language))
+    return _within(numbers, _numbers(_tokens(since, language)))
 
 
 def _share(said: list[str], question: Question, language: str) -> float:
