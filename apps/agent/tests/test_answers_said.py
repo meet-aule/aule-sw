@@ -25,7 +25,7 @@ RED_PART = asks(
 COLD = asks("Hay 15 panes para 12 niños. ¿Alcanza?", "Sí, sobran 3", "Sí, sobran 3", "No, faltan 3")
 
 
-# Regression: #NNN. Each of these was right and did not count, turn after turn.
+# Regression: #960. Each of these was right and did not count, turn after turn.
 @pytest.mark.parametrize(
     ("question", "right", "other"),
     [
@@ -145,7 +145,7 @@ SIDE = asks("El lado pasa de 3 a 15. ¿Cuántas veces más grande es el área?",
 MEMBERS = asks("Un club tiene 90 socios y entran 12 cada año. ¿Cuántos tiene en 3 años?", "126")
 
 
-# Regression: #NNN. The value that a clue asked for was read as a wrong answer to the
+# Regression: #960. The value that a clue asked for was read as a wrong answer to the
 # question, and one to the question asked again as one to a clue.
 @pytest.mark.parametrize(
     ("question", "since", "said", "wrong"),

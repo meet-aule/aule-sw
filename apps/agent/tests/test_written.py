@@ -312,7 +312,7 @@ def test_the_mistake_is_corrected_with_the_expression_and_no_other(said, read):
     assert review.heard(said, CASES.teach.says, "es").read == read
 
 
-# Regression: #954. A mistake was corrected with its own number, −5 for 5, and with the
+# Regression: #960. A mistake was corrected with its own number, −5 for 5, and with the
 # numbers of the right answer in any order.
 @pytest.mark.parametrize(
     ("says", "right", "read", "turns"),
@@ -340,7 +340,7 @@ def test_a_mistake_is_corrected_with_the_sign_and_the_order_of_what_is_right(
     assert {answers_it(said, says, right) for said in turns} == {read}
 
 
-# Regression: #NNN. «Sí, porque no alcanza» was thanked as if it corrected the mistake,
+# Regression: #960. «Sí, porque no alcanza» was thanked as if it corrected the mistake,
 # and «una» or «2 de 11», which do, were not.
 @pytest.mark.parametrize(
     ("says", "right", "accepts", "corrects", "agrees"),
