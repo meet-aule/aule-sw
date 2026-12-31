@@ -1871,15 +1871,20 @@ def without_praise(
     is said as «Sara, 32 menos 9 es 23, no 21». The reply itself when nothing tells that the
     result is wrong, when praise is all it has (``approves``), or when it praises something of
     its own, as a result of theirs that is right. ``misread``: code found that the number
-    they gave to a bar is not its own."""
-    opens = praise.opening(reply)
+    they gave to a bar is not its own.
+
+    A yes is left out in the same way, when what it goes on to say is that correction: not
+    when it may answer something else they asked."""
+    opens, agrees = praise.opening(reply), praise.agreeing(reply)
+    if agrees is not None and not _ASKS_SOMETHING.search(_IS_IT_SO.sub(" ", words)):
+        opens = agrees
     if opens is None or not opens.rest.strip():
         return reply
     turn = answers.in_digits(words, language)[0]
     given = _numbers(turn)
     wrong = [one for one in slips if one.now]
     if wrong or misread:
-        corrected = _corrects(opens.rest, wrong, turn, language)
+        corrected = _corrects(opens.rest, wrong, turn, language, sent_back=opens is not agrees)
     else:
         # With nothing found, a number they deny is not theirs: «está mal, no es 21».
         corrected = _says_which(opens.rest, turn, language, but=_they_deny(turn))
@@ -1896,11 +1901,13 @@ def without_praise(
     theirs = given.difference(*(one.numbers for one in wrong))
     if wrong and numbers and numbers <= theirs and not _goes_back(first):
         return reply
-    if opens.joined and not praise.starts_with_but(opens.rest):
+    if (opens.joined or opens is agrees) and not praise.starts_with_but(opens.rest):
         clause = next(iter(praise.clauses(opens.rest)), "")
         text = answers.in_digits(clause, language)[0]
         new = (
             _numbers(text) - given
+            # 8/12 is new to who said «2/3 es igual a 6/12», though it comes to 2/3.
+            or set(_NUMBERS.findall(text)) - set(_NUMBERS.findall(turn))
             or _denied(text) & given
             or any(not _gave(turn, operation) for operation, _ in _true_of(clause, language))
         )
@@ -1911,11 +1918,20 @@ def without_praise(
     return praise.without(opens)
 
 
-def _corrects(rest: str, wrong: Sequence[Slip], turn: str, language: str) -> bool:
+# Said without its mark too: «puedo usar fichas».
+_ASKS_SOMETHING = re.compile(
+    r"[?¿]|\b(?:puedo|podemos|me\s+ayudas|(?:can|may|should|could|do)\s+(?:i|we)|can\s+you)\b",
+    re.IGNORECASE,
+)
+
+
+def _corrects(
+    rest: str, wrong: Sequence[Slip], turn: str, language: str, *, sent_back: bool = True
+) -> bool:
     """Whether what a reply says corrects the ``wrong`` results they just gave in ``turn``,
-    in digits: it sends them back, asks how they got there, denies the number or tells the
-    right one."""
-    if _goes_back(rest) or _ASKS_HOW.search(rest):
+    in digits: it denies the number or tells the right one or, with ``sent_back``, it sends
+    them back or asks how they got there."""
+    if sent_back and (_goes_back(rest) or _ASKS_HOW.search(rest)):
         return True
     text = answers.in_digits(rest, language)[0]
     denied = _denied(text)
@@ -1951,12 +1967,29 @@ def _denied(text: str) -> set[Fraction]:
 
 def _says_which(rest: str, turn: str, language: str, *, but: Set[Fraction]) -> bool:
     """Whether a reply tells by itself that a number of ``turn``, in digits, is wrong: it
-    works an operation out to a result that they did not give, and says that it is not
-    theirs. ``but``: the numbers that they said were wrong themselves."""
-    denied = _denied(answers.in_digits(rest, language)[0])
-    return not denied.isdisjoint(_numbers(turn) - but) and any(
-        not _gave(turn, operation) for operation, _ in _true_of(rest, language)
+    says that it is not that one, and works an operation out to a result that they did not
+    give or tells beside it a number that they did not («es igual a 8/12, no 6/12»).
+    ``but``: the numbers that they said were wrong themselves."""
+    text, theirs = answers.in_digits(rest, language)[0], _numbers(turn) - but
+    if _denied(text).isdisjoint(theirs):
+        return False
+    return any(not _gave(turn, operation) for operation, _ in _true_of(rest, language)) or any(
+        _told_instead(sentence, turn, theirs) for sentence in SENTENCE.findall(text)
     )
+
+
+def _told_instead(sentence: str, turn: str, theirs: Set[Fraction]) -> bool:
+    """Whether a sentence, in digits, says that one of ``theirs`` is not the number and,
+    right beside it, another one that they did not say, as it is written."""
+    numbers = list(_NUMBERS.finditer(sentence))
+    for denied in _NOT_THAT.finditer(sentence):
+        if answers.value(denied[1]) not in theirs:
+            continue
+        before = [one.group() for one in numbers if one.end() <= denied.start()]
+        after = [one.group() for one in numbers if one.start() >= denied.end()]
+        if (told := [*before[-1:], *after[:1]]) and told[0] not in _NUMBERS.findall(turn):
+            return True
+    return False
 
 
 def _true_of(text: str, language: str) -> list[tuple[_Item, _Item]]:

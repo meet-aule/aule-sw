@@ -347,8 +347,10 @@ step and never what it comes to. «Menos 6» told after their 6 is another numbe
 plain praise said in front of its correction ([praise.py](src/aule_agent/praise.py)): «Muy
 bien, Sara: 32 menos 9 es 23, no 21» is said as «Sara, 32 menos 9 es 23, no 21», with no
 other request, when code, the platform or the reply itself tells that the number they just
-gave is wrong. Praise of something of its own stays («muy bien pensado lo de restar
-primero»), and praise with no correction after it is asked again like that yes alone;
+gave is wrong. So is a yes, «Sí, Sara, 2/3 es igual a 8/12, no 6/12» to who said 6/12,
+unless it may answer something else they asked. Praise of something of its own stays («muy
+bien pensado lo de restar primero»), and praise with no correction after it is asked again
+like that yes alone;
 a goodbye, the day summed
 up or the session said to be over needs the clock to have said the end is near.
 The checks stay on after the tutor's own line said while a tool works ("Let me
