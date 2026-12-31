@@ -1604,14 +1604,18 @@ class Tutor(Agent):
         self._a_step: int | None = None
         # The greeting said, when it asks about the student's day.
         self._asked_their_day = ""
-        # Whether the student was asked whether to stop, and said no.
+        # Whether the student was asked whether to stop, and said no; and
+        # whether the turn before said yes to it with something else beside it.
         self._stays = False
+        self._half_agreed = False
         # The holds in a row no word was made out of (``not_heard``).
         self._unheard = 0
         # What closes the session when the student says goodbye, and when the
         # model cannot answer any more; set by the worker, which owns the
         # session's pace and its platform.
         self.on_goodbye: Callable[[], None] | None = None
+        # Told before that, as soon as it is known: what is due is said first.
+        self.on_closing: Callable[[], None] | None = None
         self.accept_extension: Callable[[str], bool] | None = None
         self.on_unavailable: Callable[[], None] | None = None
         # Told the words of a turn stopped as a physical hazard.
@@ -1930,6 +1934,8 @@ class Tutor(Agent):
         return review.owes
 
     def _closes_after(self, line: str) -> None:
+        if self.on_closing is not None:
+            self.on_closing()
         if line:
             self._in_background(self._says_and_closes(line))
         elif self.on_goodbye is not None:
@@ -2054,10 +2060,15 @@ class Tutor(Agent):
         reply is asked while the gates judge the turn (``_ask_early``), so
         that request and the one after the gates carry the same notes."""
         turn.may_stop = farewell.speaks_of_stopping(text)
+        half_agreed, self._half_agreed = self._half_agreed, False
         if not self._asked_whether_to_stop():
             turn.leaving = farewell.mentions_leaving(text)
             return
         answer = farewell.answer_to_stopping(text)
+        if answer == "maybe" and half_agreed:
+            # They are asked again once, and never the same twice running.
+            answer = "yes"
+        self._half_agreed = answer == "maybe"
         lost = answers.to_check(text, "", self._language).kind == "help"
         turn.leaving, turn.may_stop = answer == "yes", turn.may_stop or answer == "maybe"
         turn.to_the_work = answer in ("", "maybe") and not lost
@@ -5022,7 +5033,10 @@ class Tutor(Agent):
         """Keeps the question the engine's answer leaves open. An answer that
         hands the turn to the model with no question of its own leaves the one
         before it open: the student asked something, and the step is still to
-        do. Any other answer with no question closes it."""
+        do. Any other answer with no question closes it. One that closes the
+        session is the last thing said in it."""
+        if reply.closed and self.on_closing is not None:
+            self.on_closing()
         asked = next(
             (q for line in reversed(reply.lines) if (q := asking.question(line.say))), None
         )

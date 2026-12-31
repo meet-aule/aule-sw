@@ -93,8 +93,9 @@ STOPS = re.compile(
     r"|(?:lets|can we|could we|we can|i want to|i wanna|id like to) (?:stop|finish|end|quit)|stop"
     r"|i (?:dont|do not) want (?:to (?:continue|keep going|go on)|any ?more|more)"
     r"|i (?:want|wanna) (?:to )?(?:go|leave)|im done|thats enough)"
-    r"(?= (?:ya|hoy|por|aqui|ahora|mas|nomas|todavia|aun|porque"
-    r"|now|here|today|for|please|yet|any ?more|because)\b|$)"
+    r"(?= (?:ya|hoy|por|aqui|ahora|mas|nomas|todavia|aun|porque|pero|pues|entonces|gracias|aule"
+    r"|profe|porfa|j[aeij]+|now|here|today|for|please|yet|any ?more|because|but|then|thanks|thank"
+    r"|haha|lol)\b|$)"
 )
 # Or they do in words that a lost comma turns round: «no, quiero seguir».
 MAY_STOP = re.compile(
@@ -106,6 +107,12 @@ GOES_ON = re.compile(
     r"|(?:un|una|uno|unos|unas|otr[oa]s?|dos|tres|cinco|diez|\d+)(?: \w+)? mas"
     r"|(?:one|two|three|five|ten|a few|a little|\d+) more|another(?: one)?"
     r"|(?:todavia|aun) no|no (?:todavia|aun)|not yet)\b(?! (?:manana|otro dia|tomorrow))"
+)
+# Or first to finish what they are at: «paramos después de esta».
+FIRST = re.compile(
+    r"\b(?:(?:despues de|al (?:terminar|acabar)|cuando (?:termine|acabe)(?:mos)?"
+    r"|primero (?:termin|acab)\w+) es[ot]?[aeo]|(?:after|finish) (?:this|that))\b"
+    r"(?! (?:clase|sesion|class|session|lesson))"
 )
 # Before such words, what makes them say the opposite. A no on its own does not:
 # «no, sigamos» may come with no comma.
@@ -123,14 +130,17 @@ NO = re.compile(
     r"|i dont(?: think so| want to)?|not (?:really|now))"
     r"(?: (?:no+|quiero|gracias|thanks|thank you))*"
 )
+# «Ya dije que sí»: their answer is what they said.
+SAID_SO = re.compile(r"^(?:(?:ya|yo|te) )*(?:dije|digo) que |^i (?:already )?(?:said|told you) ")
 YES = re.compile(
-    r"\b(?:creo que )?(?:si+|sip|aja|ya+|ok(?:ay|i)?|bueno|dale|claro|vale|esta bien|de acuerdo"
-    r"|yes|yeah|yep|yup|sure|of course|all ?right|i do|i think so)\b"
+    r"\b(?:creo que )?(?:si+|sip|aja|ya+|ok+(?:ay|i)?|bueno|dale+|claro|vale|esta bien"
+    r"|de acuerdo|yes+|yeah+|yep|yup|sure|of course|all ?right|i do|i think so)\b"
 )
 # What goes with an answer and changes nothing of it.
 BESIDE = re.compile(
     r"\b(?:aule|profe|gracias|por favor|porfa(?:vor)?|pues|quiero|que|mejor|hoy|por hoy|nomas"
-    r"|mm+|eh|ah|ay|uy|uf+|listo|thanks|thank you|please|well|um|uh|oh|now|today|for today|then)\b"
+    r"|entonces|j[aeij]+|(?:ha)+|lol|mm+|eh|ah|ay|uy|uf+|listo|thanks|thank you|please|well|um|uh"
+    r"|oh|now|today|for today|then)\b"
 )
 # Why they want to.
 TIRED = re.compile(
@@ -161,32 +171,39 @@ def answer_to_stopping(text: str) -> Literal["yes", "no", "maybe", ""]:
     a doubt or something else beside it, and "" no answer that is plain. A
     session closed on a «no, sigamos» (#910): the model called its end_session,
     and any answer to that question backed it. So a wish to go on beats any
-    other word beside it, a question mark too, and only a yes with nothing else
-    in it, or words that ask to leave, is a yes."""
-    asks = leaves = refuses = agrees = unclear = False
+    other word beside it, a question mark too. A yes is one with nothing else in
+    it, or with words that ask to stop, whatever else is beside them, or words
+    that ask to leave."""
+    asks = leaves = stays = refuses = agrees = unclear = False
     for clause, marks in SAID.findall(_plain(text)):
-        words = _words(clause)
-        if any(NOT_ON.search(words[: on.start()]) is None for on in GOES_ON.finditer(words)):
+        words = SAID_SO.sub("", _words(clause))
+        if FIRST.search(words) or any(
+            NOT_ON.search(words[: on.start()]) is None for on in GOES_ON.finditer(words)
+        ):
             return "no"
         words = LED_BY_NO.sub("", words)
+        agreed = YES.match(words) or YES.match(BESIDE.sub(" ", words).strip())
         stops = STOPS.search(words)
         if (left := LEAVING.search(words)) or stops:
             if not _stands(left or stops, words):
-                refuses = refuses or MAY_STOP.search(words) is None
+                # «No paremos», and not a «no quiero más» that lost its comma.
+                stays = stays or MAY_STOP.search(words) is None
             elif left:
                 leaves = True
             else:
-                asks = True
+                asks, agrees = True, agrees or agreed is not None
                 unclear = unclear or _more_than_an_answer(STOPS.sub(" ", words))
         elif NO.fullmatch(BESIDE.sub(" ", words).strip()) or NO.fullmatch(words):
             refuses = True
-        elif YES.match(words):
+        elif agreed:
             agrees = True
             unclear = unclear or "?" in marks or _more_than_an_answer(words)
         else:
             unclear = unclear or _more_than_an_answer(words)
-    if leaves or (asks and not unclear):
+    if leaves or (asks and (agrees or not unclear)):
         return "yes"
+    if stays:
+        return "no"
     if not (agrees or asks):
         return "no" if refuses else ""
     return "maybe" if refuses or unclear else "yes"

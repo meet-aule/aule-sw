@@ -269,9 +269,10 @@ what backs an end is read in code from the student's turn, never told by the
 model. Their words say goodbye or ask to stop: the fixed farewell, and the
 session closes. They do not: nothing closes, and a fixed line asks
 whether they want to stop for today; a yes, read in code too, backs the next
-call and no later one. Either way the call's result joins the conversation
+call and no later one. One that is not plain is asked about once more, never
+twice running. Either way the call's result joins the conversation
 and asks for no reply, so the fixed line is all that is heard, with no line
-said while the tool works. They are not asked while questions of their exam
+said while the tool works, and nothing the platform sends is said after it. They are not asked while questions of their exam
 are left, nor once they said no, unless their own words bring it up or, with
 no question left, the clock said the end is near: the model reads that the
 session goes on, and what is due, and answers them. A goodbye the model writes instead, or an offer to end in words

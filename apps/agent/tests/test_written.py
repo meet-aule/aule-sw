@@ -249,6 +249,10 @@ def test_the_right_answer_goes_to_the_one_like_it_and_that_to_the_mistake():
         # What is not plain is the model's, and still the second turn is the last.
         (["¿Cómo?", "mmm"], ["", f"{MINE} {TRUTH}"]),
         (["Hola.", "No.", "15"], ["", WHY, f"{THANKS[0]} {TRUTH}"]),
+        # Asked why, they defend it: they did not see it.
+        (["No.", "porque 5 más 3 da 8 entonces sí sale"], [WHY, f"{MINE} {TRUTH}"]),
+        (["No.", "ah, sí está bien"], [WHY, f"{MINE} {TRUTH}"]),
+        (["No.", "porque no son 8"], [WHY, f"{THANKS[0]} {TRUTH}"]),
     ],
 )
 def test_the_mistake_is_said_once_and_what_is_right_in_two_turns_at_most(turns, heard):
@@ -318,6 +322,44 @@ def test_a_right_value_that_the_mistake_gives_too_corrects_it_only_when_affirmed
     question, read, turns
 ):
     review = follow(Review((question,)), "24", "15")[0]
+    assert review.step == "teach"
+    for said in turns:
+        assert review.heard(said, "Ahora enséñame tú.", "es").read == read, said
+
+
+PENCILS = replace(
+    CRATES,
+    written=replace(
+        WORDS,
+        teach=Teach(
+            "Compré 2 lápices de 3 soles cada uno. Yo digo que pagué 5, porque 2 más 3 son 5.",
+            "¿Cuánto cuesta cada lápiz, y cuántos compré?",
+            "Pagué 6: 2 veces 3 soles.",
+            "6",
+            ("seis soles",),
+        ),
+    ),
+)
+
+
+# Regression: #910. The tutor thanked them for a correction they had not made: a
+# yes after a reason, and a doubt with a question in it, were read as a no.
+@pytest.mark.parametrize(
+    ("read", "turns"),
+    [
+        ("agrees", ["2 más 3 son 5. sí está bien?", "2 más 3 son 5 sí está bien?"]),
+        ("agrees", ["porque 2 más 3 da 5 entonces sí sale", "dos más tres son cinco, entonces sí"]),
+        ("agrees", ["Porque sí.", "No, sí está bien.", "1 más 4 son 5, sí es correcto"]),
+        ("unknown", ["ah no sé... ¿sí?", "no sé, ¿3 soles es cada uno?", "no sé, ¿5?"]),
+        ("unknown", ["no sé 3 soles es cada uno", "No lo sé, creo que sí."]),
+        ("denies", ["no", "No está bien.", "no, está mal", "Entonces no.", "7, ¿sí?"]),
+        ("corrects", ["no creo, es 6", "no sé, ¿6?", "No se suma, se multiplica."]),
+        ("corrects", ["no sé, porque son 2 lápices de 3 soles cada uno"]),
+        ("", ["dime si está bien", "sí está bien, pero son 2 lápices", "¿Cómo?"]),
+    ],
+)
+def test_a_yes_to_the_mistake_and_a_doubt_are_no_correction(read, turns):
+    review = follow(Review((PENCILS,)), "24", "15")[0]
     assert review.step == "teach"
     for said in turns:
         assert review.heard(said, "Ahora enséñame tú.", "es").read == read, said

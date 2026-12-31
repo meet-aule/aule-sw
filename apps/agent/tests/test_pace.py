@@ -473,6 +473,28 @@ async def test_a_goodbye_is_said_back_once_and_closes_the_session():
     assert session.closed_at is not None and made.closed_after_goodbye
 
 
+# Regression: #910. The student left, and after the farewell heard a break offered.
+async def test_no_break_is_offered_once_the_session_is_closing():
+    made, session, _ = pace()
+    # Offered while the tutor still talks: it waits, and they say goodbye meanwhile.
+    session.agent_state = "speaking"
+    offered = asyncio.create_task(made.take_a_break())
+    await asyncio.sleep(0)
+    made.closes()
+    session.agent_state = "listening"
+    await offered
+    await made.farewell()
+
+    assert [said[1] for said in session.said] == [line("farewell")]
+    assert session.closed_at is not None
+
+    # And one that comes later is not even begun.
+    later, session, _ = pace()
+    later.closes()
+    await later.take_a_break()
+    assert session.said == [] and later.breaks_taken == 0
+
+
 async def test_farewell_still_closes_when_the_voice_fails(monkeypatch):
     made, session, _ = pace()
 

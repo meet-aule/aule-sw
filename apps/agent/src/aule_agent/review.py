@@ -407,7 +407,8 @@ class Review:
         """What answers their answer to the mistake: at their second one, or
         once it is corrected, what is right, whatever they said."""
         if self.tries > 1 or self.read == "corrects":
-            saw_it = self.noticed or self.read in ("corrects", "denies")
+            # A reason that defends the mistake takes back their no.
+            saw_it = self.read in ("corrects", "denies") or (self.noticed and self.read != "agrees")
             lead = self._varied(texts.THANKS) if saw_it else texts.MINE
             after = self.questions[self.at + 1 :]
             then = texts.GO_ON.format(after[0].number) if after else texts.CLEAR

@@ -129,6 +129,9 @@ _UNSURE = re.compile(
     r"|\bno (?:estoy segur[oa]|me acuerdo|recuerdo|tengo idea|(?:lo |le )?(?:entiendo|entendi))\b"
     r"|\b(?:ni idea|tal vez|quizas?)\b"
 )
+# The same with more after it, which only its mark or a number tells from «no se
+# suma»: «no sé, ¿3 soles es cada uno?».
+_UNSURE_OF = re.compile(r"\bno (?:lo )?se (?:[^\w\s]|(?=\d|(?:creo|pues|eh|ah)\b))")
 # A no that is about something else: the sound, or what they want.
 _OTHER_NO = re.compile(
     r"\bno (?:(?:te|me|lo|la|le|se) )*"
@@ -143,6 +146,13 @@ _AGREES = re.compile(
     r"(?:si|sip|aja|claro|correcto|exacto|ok|okay|ya|cierto|verdad|bien|muy bien|perfecto|asi es"
     r"|eso es|de acuerdo|tienes razon|esta (?:muy )?bien|es (?:verdad|cierto|correcto|asi))\b"
 )
+# The mistake taken as right after its reason: «2 más 3 da 5, entonces sí sale».
+# Not «dime si está bien».
+_HOLDS = re.compile(
+    r"(?:^|[^\w\s] |\d |\b(?:y|pues|entonces|porque|que) )si (?:esta (?:muy )?bien|sale|da|cuadra"
+    r"|tienes razon|es (?:verdad|cierto|correcto|asi))(?= [^\w\s]|$)"
+)
+_THEN_YES = re.compile(r"\b(?:porque|entonces) si(?= [^\w\s]|$)")
 _BECAUSE = re.compile(r"\b(?:porque|ya que|es que|pues)(?: \w+){2,}")
 # What a reason about the exercise is made of, when it opens with no «porque».
 _REASONS = re.compile(
@@ -177,6 +187,7 @@ def _keys(tokens: Sequence[str]) -> frozenset[str]:
 
 
 _SMALL_KEYS = _keys(tuple(_SMALL))
+_LINKS = _keys(("porque", "entonces"))
 # And what a comparison may have besides.
 _COMPARES = _SMALL_KEYS | _keys(("hay", "tiene", "tienen", "que", "de"))
 
@@ -280,7 +291,9 @@ def answer_to(said: str, tokens: Sequence[str], mistake: Mistake) -> Answer:
     affirms = mistake.affirms(tokens)
     if affirms == "right":
         return "corrects"
-    if affirms == "wrong":
+    marked = " ".join(tokens)
+    holds = affirms != "unclear" and "pero" not in tokens and _HOLDS.search(marked)
+    if affirms == "wrong" or holds:
         return "agrees"
     if affirms == "neither":
         # «No son 15» of a 15 that nobody had said is «no, son 15».
@@ -288,18 +301,22 @@ def answer_to(said: str, tokens: Sequence[str], mistake: Mistake) -> Answer:
         return "denies" if given else "corrects"
     if _UNSURE.search(said):
         return "unknown"
+    if unsure := _UNSURE_OF.search(marked):
+        rest = marked[unsure.end() :]
+        if not (_WRONG.search(rest) or _BECAUSE.search(rest)):
+            return "unknown"
     if _OTHER_NO.search(said):
         return ""
     keys = _keys(tokens)
     numbers = _numbers_of(keys)
-    others = keys - numbers - _SMALL_KEYS - mistake.words
+    others = keys - numbers - _SMALL_KEYS - _LINKS - mistake.words
     if affirms == "unclear" and not _WRONG.search(said):
         return ""
     if _WRONG.search(said):
         if _BECAUSE.search(said) or (others and (_REASONS.search(said) or len(numbers) > 1)):
             return "corrects"
         return "" if others else "denies"
-    if _AGREES.match(said):
+    if _AGREES.match(said) or _THEN_YES.search(marked):
         return "" if "pero" in tokens else "agrees"
     if others or not (numbers or keys & mistake.value):
         return ""

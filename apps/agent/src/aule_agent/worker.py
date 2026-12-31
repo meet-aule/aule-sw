@@ -872,6 +872,7 @@ async def entrypoint(ctx: JobContext) -> None:
         aside(pace.farewell())
 
     tutor.on_goodbye = goodbye
+    tutor.on_closing = pace.closes
     tutor.accept_extension = pace.accept_extension
     # Every turn the student finishes says they are there: one the engine
     # answers or a gate stops is never added to the conversation, where
@@ -884,6 +885,7 @@ async def entrypoint(ctx: JobContext) -> None:
         # a service that failed, which the page's end screen explains.
         if platform and not platform.end_reason:
             platform.end_reason = "provider_error"
+        pace.closes()
         try:
             await session.say(
                 reply("tutor_unavailable", language),
@@ -933,13 +935,18 @@ async def entrypoint(ctx: JobContext) -> None:
                 )
                 return
             platform.end_reason = "not_working"
+            pace.closes()
             # The reply to the turn that ended it is not said first: the
             # session closes now, not after one more friendly sentence.
-            await cut_short(session, wait=UNCUT_WAIT_SECONDS)
-            await session.say(
-                reply("not_working_end", language), allow_interruptions=False, add_to_chat_ctx=False
-            )
-            session.shutdown()
+            try:
+                await cut_short(session, wait=UNCUT_WAIT_SECONDS)
+                await session.say(
+                    reply("not_working_end", language),
+                    allow_interruptions=False,
+                    add_to_chat_ctx=False,
+                )
+            finally:
+                session.shutdown()
 
         async def gone() -> None:
             # The platform ended the session, or stopped knowing it: the tutor
@@ -965,6 +972,7 @@ async def entrypoint(ctx: JobContext) -> None:
                     pause=pause,
                     written=written,
                     forget=tutor.forget_plan,
+                    closing=lambda: pace.closing,
                 )
             )
         )

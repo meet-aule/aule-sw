@@ -847,12 +847,14 @@ async def test_a_student_who_answers_right_and_asks_to_stop_hears_both():
     tutor, _, _ = reviewing(BOXES, checker=ScriptedChecker())
     session = Session()
     tutor.on_goodbye = lambda: session.said.append(("the farewell",))
+    # From before what is due, so that nothing else is said between the two.
+    tutor.on_closing = lambda: session.said.append(("closing",))
     await spoken(tutor, Session(), "4 por 6 son 24. Ya quiero terminar la clase.")
     assert REACHED.format(3) in await reads(tutor)
 
     assert await end_session(tutor, session) == ToolResult(SESSION_CLOSING, reply_required=False)
 
-    assert [line for line, *_ in session.said] == [SOLVED["es"], "the farewell"]
+    assert [line for line, *_ in session.said] == ["closing", SOLVED["es"], "the farewell"]
 
 
 # Code did not read it as the answer, though it has it: the model judges it.
