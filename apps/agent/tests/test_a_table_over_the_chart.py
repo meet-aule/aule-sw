@@ -106,7 +106,7 @@ async def test_a_table_of_the_same_numbers_does_not_take_the_charts_place(langua
     assert page.up == same(language)
 
 
-# Regression: #993. Refused, the table left the reply that spoke of it to be held again and
+# Regression: #1002. Refused, the table left the reply that spoke of it to be held again and
 # the table to be drawn after all, or with nothing said of it but the line that offers help
 # with their homework. It is refused once, and what the tutor has to say is said.
 @pytest.mark.parametrize("sent_first", [False, True])
@@ -300,7 +300,7 @@ async def bring(tutor, how):
     await answered(tutor, said, "Muy bien. ¿Empezamos?")
 
 
-# Regression: #993. «La tabla» may be the one on the page the chart was drawn from: the
+# Regression: #1002. «La tabla» may be the one on the page the chart was drawn from: the
 # reply and the drawing go on as they did.
 @pytest.mark.parametrize(
     ("how", "ago", "theirs"),
@@ -367,7 +367,7 @@ def test_a_reply_that_holds_with_the_chart_up_is_said(said, drawn):
     assert not held(said, drawn)
 
 
-# Regression: #993. What a chart counts was held for a drawing of it, and one of them still
+# Regression: #1002. What a chart counts was held for a drawing of it, and one of them still
 # was: «la pizza del lunes».
 @pytest.mark.parametrize(
     ("language", "title", "said"),
@@ -384,7 +384,7 @@ def test_what_the_chart_counts_is_no_drawing_to_look_for(language, title, said):
     assert not held(said, chart(language, title), language)
 
 
-# Regression: #993. And with that, one said to be drawn, or cut in parts, went unseen.
+# Regression: #1002. And with that, one said to be drawn, or cut in parts, went unseen.
 @pytest.mark.parametrize(
     ("language", "title", "said"),
     [
