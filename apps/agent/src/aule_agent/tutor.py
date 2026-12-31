@@ -1530,7 +1530,11 @@ class Tutor(Agent):
         # Set in every session over the student's exam; where it is among its
         # questions, when the platform sent them.
         self._reviewed = reviewed
-        self._review = Review(reviewed.questions) if reviewed and reviewed.questions else None
+        self._review = (
+            Review(reviewed.questions, rest=reviewed.rest)
+            if reviewed and reviewed.questions
+            else None
+        )
         # The question of the exam the board was last set for: the greeting puts the first up.
         self._board_at: tuple[int, str] = (0, "question")
         # The drawing of a step already over that the tutor is still going through.
@@ -2365,7 +2369,7 @@ class Tutor(Agent):
             or turn.leaving
             or (turn.may_stop and not turn.to_the_work)
             or turn.board_reply
-            or (turn.request_display and not review.put)
+            or (turn.request_display and not (review.put or review.none_left))
             or turn.homework_proposal
             or (turn.check is not None and turn.check.kind == "unclear_amount")
         ):
@@ -2553,11 +2557,17 @@ class Tutor(Agent):
         """The tool's answer to a drawing that is a question of the exam already
         behind (``Review.put_again``), or that stands for the one still open with
         other numbers (``Review.other_numbers``): refused as any drawing not asked
-        for is (``_not_asked``), and by the same once. "" to draw it."""
+        for is (``_not_asked``), and by the same once. One that says it is of the
+        exam and is none of its questions is refused every time. "" to draw it."""
         review = turn.review or self._review
-        if turn is not self._turn or turn.wanted_refused or review is None:
+        if turn is not self._turn or review is None:
             return ""
         try:
+            if made_up := review.made_up(drawn, self._language):
+                logger.info("drawing of a made-up exam question refused")
+                return made_up
+            if turn.wanted_refused:
+                return ""
             over = review.put_again(drawn, turn.heard, self._language)
             refused = over or review.other_numbers(drawn, turn.heard, self._language)
         except Exception as error:
@@ -3384,9 +3394,12 @@ class Tutor(Agent):
                 for message in self.chat_ctx.items
                 if message.type == "message" and message.role == "user" and not turn.after_a_stop
             ][-4:]
+            exercise = self._exercise_asked()
             proposed = homework_math.proposal(words, previous, self._language)
             if proposed is None:
-                proposed = await self._result_said(words, previous)
+                proposed = await self._result_said(words, previous, exercise)
+            elif self._is_a_doubt(proposed.problem, words, exercise):
+                proposed = None
             if proposed is not None:
                 turn.homework_proposal = proposed
                 if not proposed.confirm_only:
@@ -3398,6 +3411,12 @@ class Tutor(Agent):
                 self._drop_early_reply()
                 found = self._homework_verdict
                 unresolved = homework_math.feedback(None, "", self._language)
+                brought_now = homework_math.is_said_in(proposed.problem, words)
+                if turn.homework_reply == unresolved and exercise and not brought_now:
+                    # They answer the tutor's exercise, not the problem they brought before
+                    # it: with nothing known, that is for the tutor to answer.
+                    turn.homework_reply = ""
+            if turn.homework_reply:
                 if found is not None and turn.homework_reply != unresolved:
                     turn.reported = tuple(claims.reported([claims.Fact(*found)]))
                     if found[2]:
@@ -3654,8 +3673,9 @@ class Tutor(Agent):
         opened = self._checker is not None and self._checker.exercise is not None
         if not read or (opened and any(len(one.bars) > 1 for one in read)):
             return ""
+        asked_it = bars.asks_for(asked, read, drawn, self._language, earlier=earlier)
         turn.misread = granted.misread(
-            words, read, drawn, self._language, asked, asked=that is not None
+            words, read, drawn, self._language, asked, asked=that is not None or asked_it
         )
         if all(one.right for one in read):
             turn.to_tell = read[-1].said
@@ -3788,7 +3808,32 @@ class Tutor(Agent):
             )
         return unresolved
 
-    async def _result_said(self, words: str, previous: list[str]) -> homework_math.Proposal | None:
+    def _exercise_asked(self) -> str:
+        """The tutor's last lines when one of them asks an exercise, with the one it has
+        open; "" when it asked none. What the student asks then may be about it."""
+        lines = [
+            item.text_content or ""
+            for item in self.chat_ctx.items
+            if item.type == "message" and item.role == "assistant"
+        ][-3:]
+        opened = self._checker.exercise if self._checker is not None else None
+        if opened is not None and not opened.brought:
+            return " ".join((opened.expression, *lines))
+        asked = any(homework_math.is_an_exercise(line, self._language) for line in lines)
+        return " ".join(lines) if asked else ""
+
+    def _is_a_doubt(self, problem: str, words: str, exercise: str) -> bool:
+        """Whether ``problem``, found in their ``words`` or in what they said before, only
+        asks about the ``exercise`` of the tutor's (``homework_math.is_a_doubt``). The steps
+        that the tutor asks of a problem brought before have its numbers, and do not tell."""
+        said_now = homework_math.is_said_in(problem, words)
+        return bool(exercise) and homework_math.is_a_doubt(
+            problem, exercise if said_now else "", self._language
+        )
+
+    async def _result_said(
+        self, words: str, previous: list[str], exercise: str
+    ) -> homework_math.Proposal | None:
         """The result of the student's problem said in words ``proposal`` does
         not read ("me salen 165 libros", "creo que es 165", "165"), read by
         the platform as it reads any of their answers. A number said in a
@@ -3798,7 +3843,7 @@ class Tutor(Agent):
         when it is the result (``Proposal.confirm_only``). Never raises."""
         said = homework_math.result_said(words, previous, self._language)
         checker = self._checker
-        if said is None or checker is None:
+        if said is None or checker is None or self._is_a_doubt(said.problem, words, exercise):
             return None
         if said.later and (
             checker.exercise is not None

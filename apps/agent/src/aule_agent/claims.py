@@ -1134,8 +1134,12 @@ def _in_steps(read: _Read) -> dict[int, bool]:
     for whole, step in read.given:
         if not step.operation or step.start not in worked or whole.value == step.value:
             continue
+        # Not where they go on from it: "5 x 12 = ... = 60, 60 + 12 = 72".
         ends = any(
             item.start > step.start and not item.operation and item.value == whole.value
+            for item in read.items
+        ) and not any(
+            item.start > step.start and item.operation and answers.value(item.first) == whole.value
             for item in read.items
         )
         if _starts_it(whole, step) or (ends and _starts_near(whole, step)):
@@ -1165,8 +1169,12 @@ def _terms(operation: _Item, sign: str) -> list[Fraction]:
 def _starts_it(whole: _Item, step: _Item) -> bool:
     """Whether ``step`` is a part of ``whole``: one of its numbers split (6 × 10
     for 6 × 13, 52 − 10 for 52 − 17), some of them left for later (15 + 8 for
-    15 + 8 + 7), or, in a sum, each one split (30 + 20 for 38 + 25)."""
+    15 + 8 + 7), or, in a sum, each one split (30 + 20 for 38 + 25). Of a
+    product, so is one of its numbers added up: 12 + 12 for 5 × 12."""
     sign = _kind(whole.shown)
+    if sign == "*" and _kind(step.shown) == "+":
+        added = set(_terms(step, "+"))
+        return len(added) == 1 and added <= set(_terms(whole, "*")) and step.value < whole.value
     if not sign or _kind(step.shown) != sign:
         return False
     all_of_it, part = _terms(whole, sign), _terms(step, sign)
@@ -1292,17 +1300,25 @@ def held(
     return replace(checked, direct=False, awaited=(), aside=aside)
 
 
-# All that a turn may say besides its sums for its last result to be the answer it gives, and
-# not another problem of theirs: «y si pongo una fila más, 60+12=72».
+# All that they may say among their sums for the last result to be the answer they give.
 _ONLY_ADDS_UP = frozenset(
-    "y e mas por son es seria serian igual a da dan me sale salen entonces luego despues en total "
-    "hay la respuesta eso asi pues eh verdad cierto and plus times is are would be equal equals "
-    "makes make gives get got i so then that s it the answer there in all altogether right".split()
+    "x y e mas por son es seria serian igual a da dan me sale salen entonces luego despues en "
+    "total hay la respuesta eso asi pues eh ah uy ya mmm jaja verdad cierto and plus times is are "
+    "would be equal equals makes make gives get got i so then that s it the answer there in all "
+    "altogether right oh ok um haha".split()
 )
-_ASKS_IF_SO = re.compile(r"[,.;]?\s*¿?\s*(?:no|verdad|cierto|right)\s*\?\s*$")
-_TELLS_THEM_ALL = re.compile(
-    r"\b(?:total|respuesta|hay|answer|in all|altogether|there are|that's)\b"
-)
+_TELLS_THEM_ALL = r"(?:total|respuesta|hay|answer|in all|altogether|there are|that's)"
+
+
+@dataclass(frozen=True)
+class _Sums:
+    """The right sums of a turn that take only the numbers of a product and what the
+    ones before came to: how many, what the last one came to as they said it, and
+    whether they say that these are all."""
+
+    count: int
+    last: str
+    all_of_them: bool
 
 
 def of_a_product(
@@ -1315,53 +1331,104 @@ def of_a_product(
     (``_another_result``). When it is what the product comes to it answers."""
     if product is None or not checked.facts or not all(fact.right for fact in checked.facts):
         return checked
+    worth = product[0] * product[1]
     if another := _another_result(checked, words, asked, product, language):
         shown = f"{product[0]} × {product[1]}"
         aside = f"each sum is right, and their last result, {another}, is not what {shown} is"
         return replace(checked, direct=False, awaited=(), aside=aside)
+    answer = replace(checked, direct=True, awaited=checked.facts[-1:], aside="")
+    sums = _sums_of(checked, words, asked, product, language)
+    if sums is not None and answers.value(sums.last) == worth:
+        # The question said again before them is no number left to verify.
+        return replace(answer, whole=True)
     results = [answers.value(fact.said) for fact in checked.facts]
     taken = {number for fact in checked.facts for number in _numbers(fact.expression)}
-    if results[-1] == product[0] * product[1] and (
-        taken - set(results[:-1]) <= set(product)
-        # The product itself, worked out in parts.
-        or says_again(words, f"{product[0]} × {product[1]}", language)
+    if (
+        results[-1] == worth
+        and _ends_in(words, worth, language)
+        and (
+            taken - set(results[:-1]) <= set(product)
+            # The product itself, worked out in parts.
+            or says_again(words, f"{product[0]} × {product[1]}", language)
+        )
     ):
-        return replace(checked, direct=True, awaited=checked.facts[-1:], aside="")
+        return answer
     return checked
 
 
 def _another_result(
     checked: Checked, words: str, asked: str, product: tuple[int, int], language: str
 ) -> str:
-    """The last result of right sums that take only the numbers of ``product``
-    and what the ones before came to, when it is surely given for the answer
-    and is not: it is past it, the two numbers were added, or they say that
-    these are all. "" on any doubt, as with what may be a sum half done."""
-    worth, facts = product[0] * product[1], checked.facts
-    said = _ASKS_IF_SO.sub("", " ".join(answers.in_digits(plain(words), language)[0].split()))
+    """The last result of right sums (``_sums_of``) when it is surely given for the
+    answer to ``product`` and is not: it is past it, the two numbers were added, or
+    they say that these are all. "" on any doubt, as with what may be half done."""
+    sums = _sums_of(checked, words, asked, product, language)
+    last = answers.value(sums.last) if sums is not None else None
+    worth = product[0] * product[1]
+    if sums is None or last is None or last == worth:
+        return ""
+    added = sums.count == 1 and product[0] != product[1] and last == sum(product)
+    return sums.last if last > worth or added or sums.all_of_them else ""
+
+
+def _sums_of(
+    checked: Checked, words: str, asked: str, product: tuple[int, int], language: str
+) -> _Sums | None:
+    """The sums of a turn that surely answers ``product``, None on any doubt. Before
+    them they may say the question again, and after them anything that is not about how
+    many there are («y por qué se hace así??»): see ``equal_groups.may_change``. Among
+    them, only the words known here."""
+    read = _read(words, language)
+    loose = _in_steps(read)
+    steps = [pair for pair in read.given if pair[0].start not in loose]
+    if checked.unsure or not steps or steps[-1][1].operation:
+        return None
+    begins, ends = min(pair[0].start for pair in read.given), steps[-1][1].end
+    said = {item.start for pair in read.given for item in pair}
+    if any(begins <= item.start < ends and item.start not in said for item in read.items):
+        return None
     known = {stem(word) for word in re.findall(r"[a-z]+", plain(asked))}
-    spoken = re.findall(r"[a-z]+", said)
-    if not checked.whole or not all(
-        word in _ONLY_ADDS_UP or stem(word) in known for word in spoken
+    among = read.text[begins:ends]
+    if equal_groups.of_others(among) or not all(
+        word in _ONLY_ADDS_UP or stem(word) in known for word in re.findall(r"[a-z]+", plain(among))
     ):
-        return ""
-    reached: set[Fraction] = set()
-    for fact in facts:
-        signs = {sign for sign, shown in _SHOWN.items() if f" {shown} " in fact.expression}
-        result = answers.value(fact.said)
-        if result is None or not signs <= {"+", "*"}:
-            return ""
-        if not _numbers(fact.expression) <= {*map(Fraction, product), *reached}:
-            return ""
-        reached.add(result)
-    last = answers.value(facts[-1].said)
-    if last is None or last == worth:
-        return ""
-    added = len(facts) == 1 and product[0] != product[1] and last == sum(product)
-    ends = re.split(r"[,;]", said)[-1]
-    if last > worth or added or (last in _numbers(ends) and _TELLS_THEM_ALL.search(ends)):
-        return facts[-1].said
-    return ""
+        return None
+    reached = set(map(Fraction, product))
+    for operation, result in steps:
+        came_to = answers.value(result.first) if result.operation else result.value
+        if (
+            operation.value is None
+            or came_to != operation.value
+            or not set(re.findall(r"[-+*:/]", operation.key)) <= {"+", "*"}
+            or not _numbers(operation.key) <= reached
+        ):
+            return None
+        reached.add(operation.value)
+    last = steps[-1][1].shown
+    before, after = read.text[:begins], read.text[ends:]
+    if equal_groups.may_change(before, product, language) or equal_groups.may_change(
+        after, product, language, last=last
+    ):
+        return None
+    ending = plain(read.text[steps[-1][0].start :])
+    number = rf"\b{re.escape(last)}\b(?![.,/]\d)"
+    all_of_them = re.search(
+        rf"\b{_TELLS_THEM_ALL}\W+(?:[a-z]+\W+){{0,2}}{number}"
+        rf"|{number}(?: [a-z]+)? (?:en total|in all|in total|altogether)\b",
+        ending,
+    )
+    return _Sums(len(steps), last, all_of_them is not None)
+
+
+def _ends_in(words: str, worth: int, language: str) -> bool:
+    """Whether the last sum of a turn comes to ``worth`` and no other number follows,
+    as in "60 + 12 = 72 con otra fila", nor do they take it back."""
+    read = _read(words, language)
+    results = [result for _, result in read.given if not result.operation]
+    if not results or results[-1].value != worth:
+        return bool(read.alone) and read.alone[-1].value == worth
+    after = read.text[results[-1].end :]
+    return _numbers(after) <= {Fraction(worth)} and not equal_groups.takes_back(after)
 
 
 def _strays(

@@ -108,6 +108,13 @@ async def test_a_slip_at_the_end_is_the_step_to_go_over():
         ("15 + 8 + 7 = 15 + 8 = 23 + 7 = 30", ["15 + 8", "23 + 7"], "es"),
         ("38 + 25 = 40 + 25 = 65 - 2 = 63", ["40 + 25", "65 − 2"], "es"),
         ("52 - 17 = 52 - 10 = 42 - 7 = 35", ["52 − 10", "42 − 7"], "es"),
+        # A product added up.
+        ("4 x 15 = 15 + 15 = 30 + 15 = 45 + 15 = 60", ["15 + 15", "30 + 15", "45 + 15"], "es"),
+        (
+            "3 times 15 is 15 plus 15 is 30, 30 plus 15 is 45",
+            ["15 + 15", "30 + 15"],
+            "en",
+        ),
         ("96 ÷ 4 = 80 ÷ 4 = 20 y 16 ÷ 4 = 4, 20 + 4 = 24", ["80 ÷ 4", "16 ÷ 4", "20 + 4"], "es"),
     ],
 )
@@ -133,6 +140,12 @@ def test_steps_that_stop_before_it_are_not_the_answer(said):
     assert not checked.right and not checked.direct and checked.awaited == ()
     assert all(fact.right for fact in checked.facts) and "may still be to do" in checked.aside
     assert wrong(said) == []
+
+
+def test_going_on_past_it_is_not_the_answer_either():
+    said = "3 x 15 = 15 + 15 = 30 + 15 = 45, 45 + 15 = 60"
+    checked = claims.check(said, [], [], "es")
+    assert not checked.right and "60 is not what 3 × 15 comes to" in checked.aside
 
 
 def test_only_the_wrong_step_is_wrong():

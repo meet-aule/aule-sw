@@ -177,7 +177,11 @@ in order, are:
    (`Review.beside`), as the platform's notes have those of the sheet. A tap on «Actualizar
    pizarra» leaves the drawing of the step. A reply with a right answer
    they have not said gives way to the hint (`Review.gives_away`), or is asked again once,
-   and then a fixed line is said.
+   and then a fixed line is said. When they name a question that the session has not got
+   («me falta la 9»), and only in that turn, the line says whether they had it right in the
+   exam (`review.NOT_IN_IT`). Asked for those they missed with none left, in this session or
+   for another, code says so with their numbers (`review.NONE_LEFT`). A card that says it is a
+   question of the exam, and is none of the session's, is not drawn (`Review.made_up`).
 9. In the reply asked for by «Actualizar pizarra», one note (`board_refresh.NOTE`): put what
    was asked last on the board, or leave it if it is there, and ask the same question again.
    It is asked only when code could not put it up, at most once every 12 seconds, with no
@@ -221,8 +225,12 @@ open. A reply that gives a bar a number it does not have is asked again
 (`backing`, `bar_values`). Neither is done once the talk leaves the chart as
 drawn (`bars.as_drawn`): after an amount the bars do not explain, or a question
 that asks for anything else than a bar's value, until a question names the bar
-again. Nor while the screen has yet to take a drawing or to clear one: the question
-may be about the next chart. No sentence of the policy was added.
+again. The number they answer with is read however they say it («ah, 7», «llega al 7
+jaja»), and it is of the bar asked for: a name after it, in a sentence or a question of
+its own, opens the next one («7. ¿y el miércoles?»). «El miércoles 7» and «7 el
+miércoles» are Wednesday's. Neither is done while the screen has yet to take a drawing
+or to clear one: the question may be about the next chart. No sentence of the policy was
+added.
 
 Nor is a bar they misread granted ([granted.py](src/aule_agent/granted.py),
 `backing`'s `granted`): told that the 9 is Wednesday's, they say «no, el 9 es del
@@ -236,9 +244,9 @@ Their turn is read sentence by sentence, so the sums that follow do not hide it.
 number told as one of the chart's own («el 9 es del martes») is held to the chart
 though the talk has left it (`bars.of_the_chart`), unless other bars were imagined or
 that bar was given another amount since. In their next turn, and only in that one, when
-the tutor asked what that bar reaches (`bars.asks_again`), the number they answer with is
-read against it however they say it («ah, 7», «llega al 7 jaja»), and what comes after it
-does not silence it. Not with the name of another bar, nor when they had misread two.
+the tutor asked what that bar reaches (`bars.asks_again`), «esa barra» is the one they
+misread, and what comes after their number does not silence it. Not when they had misread
+two.
 
 When the tutor asks what a bar would come to with some more or less («si el
 Salón A leyera 2 libros más, ¿cuántos leería en total?»), one of the numbers is
