@@ -4,6 +4,7 @@ line the model reads of it. Every question, answer and sentence is invented.
 """
 
 import asyncio
+from dataclasses import replace
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -11,7 +12,7 @@ from livekit.agents import Agent, ModelSettings, ToolResult, llm
 from test_backing import Model, conversation, step
 from test_backing import words as voiced
 from test_board import Page, Screen
-from test_checks import calls_in, spoken
+from test_checks import calls_in, spoken, the_tutor_said
 from test_end_session import end_session
 from test_tutor import (
     ALLOW,
@@ -41,6 +42,7 @@ from aule_agent.review import (
 )
 from aule_agent.script import Reviewed
 from aule_agent.tutor import SESSION_CLOSING, SHOWN, STOP_ASKED, OpenExercise, Tutor
+from aule_agent.written import Written
 
 
 def written(*lines):
@@ -109,6 +111,32 @@ COLORS = Question(
         "bars": [{"label": "rojo", "value": 8}, {"label": "azul", "value": 5}],
     },
 )
+# A step of the first asks for a number, as the next ones do, and may have theirs.
+DOUBLES = Question(
+    20,
+    "Cada caja tiene el doble de canicas que la anterior: 3, 6, 12 y 24. "
+    "¿Cuántas tendrá la siguiente?",
+    "48",
+)
+GAP = Question(21, "5 × 6 = 3 × □. ¿Qué número falta?", "10", show=written("5 × 6 = 3 × □"))
+GAP_EN = Question(21, "5 × 6 = 3 × □. What number is missing?", "10")
+SPLIT = Question(22, "48 ÷ 6 = □. ¿Qué número falta?", "8")
+SERIES = Question(23, "¿Qué número sigue? 4, 8, 12", "16")
+A_STEP = "Sí, 5 más 1 es 6. Revisa: ¿qué número por 3 da 6?"
+
+
+def votes(*bars):
+    return {
+        "kind": "bar_chart",
+        "title": "Votos",
+        "bars": [{"label": label, "value": value} for label, value in bars],
+    }
+
+
+MODE = Question(24, "¿Cuál es la moda?", "azul", show=votes(("rojo", 4), ("azul", 7), ("verde", 5)))
+MOST = Question(25, "Which colour got the most votes?", "blue", show=votes(("red", 4), ("blue", 7)))
+TWO_MORE = Question(26, "¿Qué color tuvo 2 votos más que el verde?", "azul", show=MODE.show)
+IN_DOUBT = "mmm no sé bien... ¿la moda es el que tiene más? el azul tiene 7"
 
 AT_HAND = (
     "The one at hand is exam question {}: if they speak of another problem, it does not answer "
@@ -399,6 +427,90 @@ def test_the_question_a_reply_goes_on_to_is_read_of_the_reply_itself(language, r
     assert Review((BOXES, CAKE, SHAPE), reached=True).taken_up(reply, language).at == at
 
 
+# Regression: #949. A step of the question at hand asked for a number, with those of
+# the next one, and the session went on to it with this one unsolved.
+@pytest.mark.parametrize(
+    ("question", "language", "reply", "goes"),
+    [
+        (GAP, "es", A_STEP, False),
+        (GAP, "es", "Sí, 5 más 1 es 6. ¿Qué número le falta a 3 para llegar a 6?", False),
+        (GAP_EN, "en", "Yes, 5 plus 1 is 6. Which number times 3 makes 6?", False),
+        (SPLIT, "es", "De 6 en 6 llegas a 48. ¿Qué número va antes de 48?", False),
+        (SERIES, "es", "De 12 a 24 hay 12. ¿Qué número le sumas a 4 para tener 8?", False),
+        # It puts the next one, as it is or in its own words.
+        (GAP, "es", "Cinco por seis es lo mismo que tres por algo. ¿Qué número es?", True),
+        (GAP, "es", "¿Qué número por 3 da lo mismo que 5 por 6?", True),
+        (GAP, "es", "5 × 6 = 3 × □", True),
+        (GAP_EN, "en", "Five times six is three times what number?", True),
+        (SPLIT, "es", "¿Qué número sale si divides 48 entre 6?", True),
+        (SPLIT, "es", "48 dividido entre 6, ¿qué número da?", True),
+        (SERIES, "es", "Mira estos: 4, 8, 12. ¿Qué número sigue?", True),
+        (CANS, "es", "Te traen 5 latas y ya hay 7. ¿Cuántas latas hay?", True),
+        (GAP, "es", "Vamos a la pregunta 21.", True),
+    ],
+)
+def test_a_step_with_the_numbers_of_the_next_question_does_not_put_it(
+    question, language, reply, goes
+):
+    review = Review((DOUBLES, question))
+
+    assert review.skips_ahead(reply, language) is goes
+    assert review.heard("a ver", reply, language).at == int(goes)
+
+
+# Regression: #949. Code left to the tutor an answer said with a doubt, did not read
+# that it took it, and two turns later the same question was asked again.
+@pytest.mark.parametrize(
+    ("question", "language", "said", "reply"),
+    [
+        (MODE, "es", IN_DOUBT, "¡Exacto! Lo más votado es azul, con 7. ¿Quieres practicar otra?"),
+        (MODE, "es", IN_DOUBT, "¡Exacto! La moda es el azul, con 7 votos. ¿Seguimos?"),
+        (MODE, "es", IN_DOUBT, "¡Eso es! El azul tiene 7, el más alto."),
+        (MODE, "es", IN_DOUBT, "¡Sí! El azul tiene más votos que los demás."),
+        # One more like it asks the same, with other numbers.
+        (MODE, "es", IN_DOUBT, "¡Exacto! Lo más votado es azul. Rojo 9, azul 2: ¿cuál es la moda?"),
+        (MOST, "en", "not sure, is it blue? it has 7", "Exactly! The most voted is blue, with 7."),
+        (BOXES, "es", "no sé, ¿multiplico? 24", "¡Exacto! Hay 24 lápices en las 4 cajas. ¿Otra?"),
+        (NEEDED, "en", "not sure, maybe 18 or so", "Yes! With 18 stickers she reaches 45."),
+    ],
+)
+def test_an_answer_said_with_a_doubt_counts_once_the_tutor_takes_it(
+    question, language, said, reply
+):
+    review = Review((question, CAKE)).heard(said, "", language)
+
+    assert not review.reached
+    assert review.confirmed_by(reply, language).reached
+    assert review.heard("ya", reply, language).reached
+
+
+@pytest.mark.parametrize(
+    ("question", "said", "reply"),
+    [
+        # A step of it, or one bar beside another.
+        (MODE, IN_DOUBT, "¡Exacto! El azul tiene 7."),
+        (MODE, IN_DOUBT, "¡Exacto! El azul tiene 2 más."),
+        (MODE, IN_DOUBT, "¡Exacto! El azul tiene más votos que el rojo. Mira las otras."),
+        (TWO_MORE, "no sé, el azul tiene más", "¡Exacto! El azul es el más alto."),
+        (SHAPE, "¿el triángulo tiene 3 puntas?", "¡Exacto! El triángulo tiene tres puntas."),
+        (BOXES, "no sé, ¿24 es par?", "¡Exacto! 24 es par. Ahora mira las cajas."),
+        # It still asks, supposes or refuses it, or says another one with it.
+        (MODE, IN_DOUBT, "¡Exacto! El azul es el más alto. ¿Y qué es la moda?"),
+        (MODE, IN_DOUBT, "¡Muy bien! Mira si el azul es el más alto."),
+        (MODE, IN_DOUBT, "Casi. Lo más votado es azul."),
+        (MODE, "¿azul o rojo?", "¡Bien! El azul y el rojo son los más altos."),
+        (BOXES, "¿es 24 o 10?", "¡Bien! Las 4 cajas tienen 24 o 10."),
+        # They never said it.
+        (MODE, "no sé", "¡Muy bien! Lo más votado es azul."),
+    ],
+)
+def test_a_step_the_tutor_takes_is_not_the_answer(question, said, reply):
+    review = Review((question, CAKE)).heard(said, "", "es")
+
+    assert review.confirmed_by(reply, "es") is review
+    assert not review.heard("ya", reply, "es").reached
+
+
 def right(expression, said):
     return claims.Fact(expression, said, True)
 
@@ -683,6 +795,106 @@ async def test_the_board_goes_with_the_question_the_tutor_goes_on_to_by_itself(
     assert page.drawn == [second.show] and page.cleared == 0 and sent == []
 
 
+# Regression: #949. «a» is an article in English, so «Bolsa A» was read as «bolsa»: any
+# bag was that option, right when it was the key, and neither «la A» nor «la B» was one.
+BAGS = Question(
+    27,
+    "¿Qué bolsa tiene más probabilidad de dar una canica roja?",
+    "Bolsa A",
+    ("Bolsa A", "Bolsa B", "Las dos igual"),
+    written=Written({"Bolsa A": "Cuenta la A.", "Bolsa B": "Cuenta la B."}, "Cuenta las rojas."),
+)
+BAGS_EN = Question(27, "Which bag has more red ones?", "Bag A", ("Bag A", "Bag B"))
+LETTERS = Question(28, "¿Cuál es la figura más grande?", "A", ("A", "B", "C"))
+JOINED = Question(29, "¿Cuáles tienen canicas?", "Bolsa A", ("Bolsa A", "Bolsa B", "Bolsas A y B"))
+BAGS_AND_BOXES = Question(30, "¿Cuál pesa más?", "Bolsa A", ("Bolsa A", "Caja A", "Caja B"))
+
+
+@pytest.mark.parametrize(
+    ("question", "language", "said", "option"),
+    [
+        *(
+            (BAGS, "es", said, "Bolsa A")
+            for said in (
+                *("la A", "la bolsa a", "es la A", "A", "Creo que la a.", "la opción A", "¿la A?"),
+                *("la A, ¿no?", "es A", "la bolsa A, porque hay más rojas"),
+            )
+        ),
+        *(
+            (BAGS, "es", said, "Bolsa B")
+            for said in ("la B", "la bolsa b", "es la B", "va a la B", "voy a la bolsa B")
+        ),
+        (BAGS, "es", "las dos igual", "Las dos igual"),
+        # Any other «a» is the word, and a bag is not one of them.
+        *(
+            (BAGS, "es", said, "")
+            for said in (
+                *("la bolsa", "¿qué bolsa?", "una bolsa", "a ver", "a...", "va a la bolsa"),
+                *("la bolsa a la derecha", "la A o la B", "a o b", "no es la A"),
+                "la bolsa B le gana a la A",
+            )
+        ),
+        (BAGS_EN, "en", "It's A", "Bag A"),
+        (BAGS_EN, "en", "bag a", "Bag A"),
+        (BAGS_EN, "en", "I pick bag B", "Bag B"),
+        (BAGS_EN, "en", "a bag", ""),
+        (LETTERS, "es", "la a", "A"),
+        (LETTERS, "es", "VOY A LA B", "B"),
+        # A letter that two of them have is not enough to tell which.
+        (JOINED, "es", "las bolsas A y B", "Bolsas A y B"),
+        (JOINED, "es", "la bolsa A", "Bolsa A"),
+        (BAGS_AND_BOXES, "es", "la A", ""),
+        (BAGS_AND_BOXES, "es", "la caja a", "Caja A"),
+        (BAGS_AND_BOXES, "es", "la B", "Caja B"),
+    ],
+)
+def test_an_option_that_is_a_letter_is_read_by_it(question, language, said, option):
+    for key in question.options:
+        asked = replace(question, right=key, written=BAGS.written)
+        now = Review((asked, CAKE)).heard(said, "", language)
+
+        assert now.reached is (option == key)
+        assert now.option == ("" if option == key else option)
+
+
+def test_the_letter_of_an_option_is_neither_said_for_another_nor_given_away():
+    review = Review((BAGS, CAKE))
+    praise = "¡Muy bien!"
+    # Told that they do well, the other bag was taken for the right one.
+    other = review.heard("mmm no sé, la bolsa b tiene más", "", "es")
+    assert not other.named and other.confirmed_by(praise, "es") is other
+    assert review.heard("mmm no sé, la A tiene más", "", "es").named
+
+    assert review.gives_away("Es la bolsa A.", "es") and review.gives_away("Es la A.", "es")
+    for reply in ("¿Y en la bolsa B?", "Vamos a la bolsa.", "¿La A, la B o las dos igual?"):
+        assert not review.gives_away(reply, "es")
+    hint = review.heard("la B", "", "es").follows(hurry=False)[1]
+    assert hint == "Cuenta la B."
+
+
+# Regression: #949, with what the tutor says and the student's next turn.
+async def test_a_step_of_the_question_at_hand_leaves_it_there_with_its_board():
+    page = Page()
+    tutor, sent, _ = reviewing(DOUBLES, GAP, board_exchange=page.exchange)
+    await spoken(tutor, Session(), "no sé")
+    await the_tutor_said(tutor, A_STEP)
+
+    await spoken(tutor, Session(), "¿cómo?")
+
+    assert AT_HAND.format(20) in await reads(tutor)
+    assert page.drawn == [] and sent == []
+
+
+async def test_a_doubtful_answer_the_tutor_took_is_not_asked_for_again():
+    tutor, _, _ = reviewing(MODE, CAKE)
+    await spoken(tutor, Session(), IN_DOUBT)
+    await the_tutor_said(tutor, "¡Exacto! Lo más votado es azul, con 7. ¿Quieres practicar otra?")
+
+    await spoken(tutor, Session(), "sí")
+
+    assert "The right answer of exam question 24 has been said" in await reads(tutor)
+
+
 # Regression: #896. Nothing took the drawing of the question before off.
 @pytest.mark.parametrize("by_itself", [True, False])
 async def test_a_question_that_cannot_be_shown_takes_the_one_before_off_the_board(
@@ -736,7 +948,7 @@ async def test_what_was_drawn_for_the_question_at_hand_is_left_on_the_board(monk
 # Regression: #901. One more like the question answered, said to come before the
 # next one and with only numbers of it, took the board to that next one.
 @pytest.mark.parametrize("second", [CAKE, SHAPE])
-async def test_the_next_question_waits_while_one_more_like_it_is_due(monkeypatch, second):
+async def test_the_board_stays_while_one_more_like_the_question_is_due(monkeypatch, second):
     monkeypatch.setattr("aule_agent.tutor.NO_REPLY_SECONDS", 0)
     page = Page()
     tutor, sent, _ = reviewing(BOXES, second, board_exchange=page.exchange)
@@ -751,8 +963,7 @@ async def test_the_next_question_waits_while_one_more_like_it_is_due(monkeypatch
         "¿Cuántos hay?"
     )
     assert await replying(tutor, Model(goes_on, one_more), "24") == one_more
-    # The boxes of 6 pencils go: they are not of the one asked now (#952).
-    assert page.drawn == [] and page.cleared == 1
+    assert page.drawn == [] and page.cleared == 0
 
     # Nor in the turns after, until it is solved.
     await spoken(tutor, Session(), "a ver")
@@ -761,7 +972,7 @@ async def test_the_next_question_waits_while_one_more_like_it_is_due(monkeypatch
     )
     assert await replying(tutor, Model(one_more), "a ver") == one_more
     await spoken(tutor, Session(), "no sé")
-    assert page.drawn == [] and page.cleared == 1 and sent == []
+    assert page.drawn == [] and page.cleared == 0 and sent == []
 
 
 # Asked only whether to go on, the student still has the question before in sight.

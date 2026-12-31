@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 from test_backing import Model, conversation, step, words
 from test_board import Page, written
-from test_review import BOXES, reviewing
+from test_review import BOXES, CAKE, reviewing
 from test_tutor import ALLOW, ScriptedChecker, ScriptedGates, Session, hear, tool
 from test_written import CRATES, FIRST, SECOND, TEACH, hears, no_wait  # noqa: F401
 
@@ -148,6 +148,18 @@ async def test_the_card_of_the_last_exam_question_goes_with_it():
     assert await goes_on(tutor, "24", f"¡Eso es! {NINE_BY_FOUR}")
     assert tutor._review.reached and not tutor._review.done
     assert page.up == rectangle(9, 4, "m")
+
+
+async def test_one_more_like_the_question_takes_its_card_off_and_not_the_exam_on():
+    page = Page()
+    tutor, sent, _ = reviewing(BOXES, CAKE, board_exchange=page.exchange)
+    page.up = BOXES.show
+    tutor._showing, tutor._drawn = "exercise", dict(BOXES.show)
+
+    one_more = "¡Eso es! Una más antes de la pregunta 5: 4 cajas con 2 lápices. ¿Cuántos hay?"
+    assert await goes_on(tutor, "24", one_more) == one_more
+    # Its boxes had 6 pencils, and the next question waits for this one.
+    assert page.up is None and page.drawn == [] and sent == []
 
 
 async def test_the_card_of_what_is_right_goes_once_the_exam_is_over():
