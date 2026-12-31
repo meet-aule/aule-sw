@@ -162,6 +162,12 @@ _WITH_ANSWER = {
         "s so teacher that the then think total uh um well would yes".split()
     ),
 }
+# What may follow an answer in digits and is no unit, besides those.
+_AFTER_DIGITS = _WITH_ANSWER["es"].union(
+    _WITH_ANSWER["en"],
+    "y o no con por como mas sin fue exacto gracias verdad entero enteros and or like my was "
+    "please thanks miss whole wholes esta".split(),
+)
 # "No, son cuarenta y seis": a no to what was said before.
 _NO_FIRST = re.compile(r"^no\s*[,.;]\s*(?=\S)")
 # The word after a number, which may name the bottom of a fraction.
@@ -174,7 +180,7 @@ _NUMBER = re.compile(r"[0-9]+\s*/\s*[0-9]+|[0-9]+[.,][0-9]+|[0-9]+")
 _LONGER = re.compile(
     r"(?P<whole>[0-9]+)(?:\s+(?:enteros?|wholes?))?(?:\s+(?:y|and))?"
     r"\s+(?P<part>[0-9]+\s*/\s*[0-9]+)"
-    r"|(?P<halved>[0-9]+)(?:\s+[^\W\d_]+)?\s+(?:y\s+medi[oa]|and\s+a\s+half)\b"
+    r"|(?P<halved>[0-9]+)(?:\s+(?P<thing>[^\W\d_]+))?\s+(?:y\s+medi[oa]|and\s+a\s+half)\b"
     r"|(?P<top>[0-9]+)\s+(?:sobre|over)\s+(?P<bottom>[0-9]+)(?![0-9]|[.,/][0-9])"
     r"|(?P<grouped>[1-9][0-9]{0,2}(?:\s[0-9]{3})+)(?![0-9]|\s*/|[.,][0-9])"
 )
@@ -189,8 +195,23 @@ _NEGATIVE = re.compile(r"(?:-|\bmenos|\bminus)\s*$")
 # and "al menos 5" is -5.
 _BELOW_ZERO = re.compile(r"(?:(?<![^\s=])-|(?<!\bal )(?<!\bo )\b(?:menos|minus)\s+)$")
 _CALLED_NEGATIVE = re.compile(r"\bnegativ(?:o|a|e)\b")
-# "A las 5", "vamos a la 5": an hour, or a place on the page.
-_AT = re.compile(r"\ba\s+las?\s+$")
+# What a number is of, when it is no answer (``_of_something_else``): the hour or
+# a place on the page ("son las 7", "vamos a la 5"), a floor or a grade, an age.
+_THE_BEFORE = re.compile(r"\blas?\s+$")
+_AT_BEFORE = re.compile(r"\bat\s+$")
+_HOUR_AFTER = re.compile(r"\s*(?:[ap]\.?\s?m\b|o\W?\s?clock\b|de\s+la\s+(?:mañana|tarde|noche)\b)")
+_ON_THE_PAGE = re.compile(
+    r"\b(?:ejercicio|pregunta|problema|pagina|paso|exercise|question|problem|page|step)\s+$"
+)
+_WHICH_BEFORE = re.compile(
+    r"\b(piso|casa|grado|nivel|numero|floor|house|room|grade|level|number)\s+$"
+)
+_ORDINAL = re.compile(r"(?:[ºª]|er|r[oa]|d[oa]|t[oa]|m[oa]|v[oa]|st|nd|rd|th)\b")
+_I_AM = re.compile(r"\bi(?:\W?m|\s+am)\s+$")
+_MINE = re.compile(
+    r"\b(?:tengo|tenemos|(?:me|nos)\s+faltan?|(?:i|we)\s+have|(?:i|we)\W?ve\s+got)\s+(?:solo\s+)?$"
+)
+_UNIT = re.compile(r"\s*([a-zñ]+)")
 # The largest whole number and the most decimals the platform reads in an
 # exercise: no answer to one goes beyond them.
 _LARGEST = 2**63 - 1
@@ -295,9 +316,11 @@ def _amount_kind(text: str) -> Kind | None:
     return None
 
 
-def to_check(words: str, expression: str, language: str) -> Reading:
+def to_check(words: str, expression: str, language: str, asked: str | None = None) -> Reading:
     """What of ``words``, a turn that passed every input gate, goes to the
-    checker while ``expression`` is the exercise open."""
+    checker while ``expression`` is the exercise open. ``asked`` is what the
+    tutor said since the turn before, None when it is not at hand: a number
+    with a unit that is not in it stays with the model."""
     exercise = _exercise(expression)
     rest, restated = words, False
     if exercise is not None and (found := exercise.search(words)) is not None:
@@ -340,7 +363,7 @@ def to_check(words: str, expression: str, language: str) -> Reading:
         or given in own
         or (thousands is not None and int(thousands[1] + thousands[2]) in own)
         or _DENIED.search(before)
-        or _AT.search(before)
+        or _of_something_else(numbers[0], end, asked, restated)
         or not _is_the_answer(before, core[end:])
     ):
         return Reading(None, "left", restated)
@@ -662,6 +685,53 @@ def _is_the_answer(before: str, after: str) -> bool:
     return _ARTICLES.isdisjoint(said[: max(at_digits - 1, 0)]) and (
         sum(map(is_number, range(len(said) - 1))) == 1
     )
+
+
+def stem(word: str) -> str:
+    """What "canica" and "canicas", or "niños" and "niñas", have in common."""
+    return re.sub(r"(?:[aeo]?s|[aeo])$", "", word.lower())
+
+
+_AGE = frozenset(map(stem, ("años", "years")))
+_TIME = frozenset(map(stem, ("horas", "hours", "times")))
+# Units that a child says of something else far more often than in an answer.
+_SELDOM_AN_ANSWER = _AGE.union(
+    _TIME,
+    map(
+        stem,
+        "meses semanas dias minutos segundos veces grado piso tareas months weeks days minutes "
+        "seconds grade floor homework".split(),
+    ),
+)
+
+
+def _of_something_else(number: re.Match[str], end: int, asked: str | None, restated: bool) -> bool:
+    """Whether a ``number`` in a turn, up to ``end``, is of something other than
+    the exercise: "tengo 8 años", "espera 5 minutos", "vivo en el piso 3", "me
+    faltan 3 tareas", "son las 7". Not when ``asked`` names that same unit: "8
+    años" answers "¿cuántos años tiene Ana?". Without ``asked`` only what is
+    seldom an answer counts, so "son 46 manzanas" is one."""
+    before, written = number.string[: number.start()], number.group()
+    after = (number["thing"] or "") + number.string[end:]
+    named = {stem(word) for word in _WORD.findall(_plain(asked or ""))}
+    if _ON_THE_PAGE.search(before) or _I_AM.search(before) or _ORDINAL.match(after):
+        return True
+    # "The point is at 3/4" is no hour.
+    at_an_hour = _AT_BEFORE.search(before) and written.isdecimal() and int(written) <= 24
+    if at_an_hour or _THE_BEFORE.search(before) or _HOUR_AFTER.match(after):
+        return named.isdisjoint(_TIME)
+    which = _WHICH_BEFORE.search(before)
+    if which is not None and stem(which[1]) not in named:
+        return True
+    found = _UNIT.match(after)
+    if found is None or found[1] in _AFTER_DIGITS:
+        return False
+    unit, mine = stem(found[1]), _MINE.search(before) is not None
+    if unit in named:
+        # The tutor may ask of Ana's age, and the child tell their own.
+        return mine and unit in _AGE
+    # The exercise said again tells what the number is of.
+    return mine or unit in _SELDOM_AN_ANSWER or (asked is not None and not restated)
 
 
 # What the tutor said last -----------------------------------------------------

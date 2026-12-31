@@ -37,6 +37,7 @@ from fractions import Fraction
 from itertools import islice, pairwise, takewhile
 
 from . import answers
+from .answers import stem
 
 # How many facts one turn tells the model, and how many operations at hand a
 # lone number is shown to be the result of.
@@ -541,11 +542,6 @@ def _change_of_mind(text: str, start: int) -> int | None:
     return None
 
 
-def _stem(word: str) -> str:
-    """What "canica" and "canicas", or "niños" and "niñas", have in common."""
-    return re.sub(r"(?:[aeo]?s|[aeo])$", "", word.lower())
-
-
 def _words_in(text: str) -> list[str]:
     return [word.lower() for word in _WORDS.findall(text)]
 
@@ -601,7 +597,7 @@ def _only_the_two(text: str, asks: re.Match[str], two: re.Match[str]) -> bool:
     counted = list(takewhile(lambda word: word not in ends, rest[:2]))
     tail = rest[len(counted) :]
     if (
-        (first and counted and [*map(_stem, first)] != [*map(_stem, counted)])
+        (first and counted and [*map(stem, first)] != [*map(stem, counted)])
         or not _NOT_JUST_TWO.isdisjoint((*first, *counted))
         or not ends.issuperset(tail)
         or (asks["plural"] and not tail)
@@ -627,8 +623,8 @@ def _just_told(text: str, asks: re.Match[str], before: Sequence[_Item]) -> bool:
     told, joined = _words_in(text[lead : one.start]), _words_in(between)
     last, rest = _words_in(after), _words_in(asks["rest"])
     things = [_COUNTED.match(part) for part in (between, after)]
-    nouns = {_stem(thing[1]) for thing in things if thing and thing[1].lower() not in _OTHER}
-    known = {_stem(word) for word in (*told, *joined, *last)}
+    nouns = {stem(thing[1]) for thing in things if thing and thing[1].lower() not in _OTHER}
+    known = {stem(word) for word in (*told, *joined, *last)}
     breaks = len(_SENTENCE.findall(between))
     return (
         not (len(before) > 2 and before[-3].end > lead)
@@ -639,7 +635,7 @@ def _just_told(text: str, asks: re.Match[str], before: Sequence[_Item]) -> bool:
         and len(joined) <= 8
         and len(last) <= 4
         and len(nouns) <= 1
-        and all(word in _OF_BOTH or _stem(word) in known for word in rest)
+        and all(word in _OF_BOTH or stem(word) in known for word in rest)
     )
 
 
@@ -788,7 +784,7 @@ def _may_answer(text: str, number: _Item, counted: set[str]) -> bool:
     word = after.group().lower()
     if word in _AFTER_AN_ANSWER:
         return True
-    return word not in _COUNTS_NOTHING and len(_stem(word)) > 2 and _stem(word) in counted
+    return word not in _COUNTS_NOTHING and len(stem(word)) > 2 and stem(word) in counted
 
 
 def _last_question(text: str) -> str:
@@ -890,7 +886,7 @@ def check(
     due = {item.value for item in asked_last} | waiting.intersection(results)
     lone: list[bool] = []
     at_hand = [*before, *(item for item in read.items if item.operation)]
-    counted = {_stem(word) for line in (*theirs, *tutors, last) for word in _words_in(line)}
+    counted = {stem(word) for line in (*theirs, *tutors, last) for word in _words_in(line)}
     for number in read.alone:
         if (
             number.start in read.spelled
