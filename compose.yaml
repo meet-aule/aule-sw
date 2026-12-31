@@ -156,6 +156,10 @@ services:
     image: ollama/ollama:0.40.25@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d
     ports:
       - "127.0.0.1:${AULE_EMBEDDINGS_PORT:-11435}:11434"
+    environment:
+      # Stays loaded (about 1.2 GB). Ollama unloads it after 5 idle minutes and
+      # takes 7 s to load it; a live lookup waits 2.
+      OLLAMA_KEEP_ALIVE: "-1"
     volumes:
       - aule-models:/root/.ollama
     restart: unless-stopped

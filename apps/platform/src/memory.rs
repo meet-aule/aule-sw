@@ -10,6 +10,8 @@
 //! memories from leaving your server. Without one, memories are still stored
 //! and recalled by words and date.
 
+use std::time::Duration;
+
 use async_trait::async_trait;
 use sea_orm::ActiveValue::Set;
 use sea_orm::prelude::PgVector;
@@ -31,6 +33,7 @@ use crate::families::current_consent;
 pub const DIMENSIONS: usize = 1024;
 pub const KINDS: [&str; 5] = ["fact", "preference", "struggle", "success", "summary"];
 pub const MAX_CONTENT_CHARS: usize = 600;
+const WARM_UP_TRIES: usize = 8;
 
 #[derive(Debug, thiserror::Error)]
 pub enum MemoryError {
@@ -117,18 +120,45 @@ impl Embedder for HttpEmbedder {
         let mut request = self
             .client
             .post(format!("{}/embeddings", self.settings.url))
-            .timeout(std::time::Duration::from_secs(20))
+            .timeout(Duration::from_secs(20))
             .json(&json!({ "model": self.settings.model, "input": texts }));
         if let Some(api_key) = &self.settings.api_key {
             request = request.bearer_auth(api_key);
         }
-        let response =
-            request.send().await.map_err(|error| MemoryError::Transport(error.without_url().to_string()))?;
-        if !response.status().is_success() {
-            return Err(MemoryError::Status(response.status().as_u16()));
+        let expected = texts.len();
+        // In a task of its own, so a caller that stops waiting leaves it
+        // running. Ollama gives up loading a model when the request that asked
+        // for it hangs up, and every lookup after it would find it as cold.
+        let asked = tokio::spawn(async move {
+            let response = request
+                .send()
+                .await
+                .map_err(|error| MemoryError::Transport(error.without_url().to_string()))?;
+            if !response.status().is_success() {
+                return Err(MemoryError::Status(response.status().as_u16()));
+            }
+            let body: Value =
+                response.json().await.map_err(|error| MemoryError::Transport(error.to_string()))?;
+            parse_embeddings(&body, expected)
+        });
+        asked.await.map_err(|error| MemoryError::Transport(error.to_string()))?
+    }
+}
+
+/// Has the model loaded before the first lesson asks it for anything. Its
+/// server may start later than the platform, so it is asked `WARM_UP_TRIES`
+/// times, `wait` apart.
+pub async fn warm_up(embedder: &dyn Embedder, wait: Duration) {
+    let texts = ["Aule".to_string()];
+    for _ in 0..WARM_UP_TRIES {
+        match embed_batch(embedder, &texts).await {
+            Ok(_) => {
+                tracing::info!("the embedding model is ready");
+                return;
+            }
+            Err(error) => tracing::warn!(%error, "the embedding model is not ready"),
         }
-        let body: Value = response.json().await.map_err(|error| MemoryError::Transport(error.to_string()))?;
-        parse_embeddings(&body, texts.len())
+        tokio::time::sleep(wait).await;
     }
 }
 
@@ -443,8 +473,9 @@ pub async fn recall(
 
 async fn query_vector(embedder: &dyn Embedder, query: &str) -> Option<PgVector> {
     // A cold model must not hold the live supervisor for the 20 s batch timeout.
+    // It goes on loading for the next lookup (`HttpEmbedder`).
     let texts = [query.to_string()];
-    match tokio::time::timeout(std::time::Duration::from_secs(2), embed_batch(embedder, &texts)).await {
+    match tokio::time::timeout(Duration::from_secs(2), embed_batch(embedder, &texts)).await {
         Ok(Ok(vectors)) => vectors.into_iter().next().map(PgVector::from),
         Ok(Err(error)) => {
             tracing::warn!(%error, "embedding lookup failed, using word matches");
@@ -649,7 +680,56 @@ pub async fn forget(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use tokio::sync::Notify;
+
     use super::*;
+
+    #[tokio::test]
+    async fn a_lookup_that_gives_up_leaves_the_model_loading() {
+        let (loaded, answered) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+        let (load, answer) = (loaded.clone(), answered.clone());
+        // As the real one: a caller that hangs up ends what it asked for.
+        let model = axum::routing::post(move || async move {
+            load.notified().await;
+            answer.notify_one();
+            axum::Json(json!({ "data": [{ "embedding": vec![0.1_f32; DIMENSIONS] }] }))
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = axum::serve(listener, axum::Router::new().route("/embeddings", model));
+        tokio::spawn(async move { server.await.unwrap() });
+        let embedder = HttpEmbedder::new(Embeddings { url, model: "test".into(), api_key: None });
+
+        assert!(query_vector(&embedder, "chess").await.is_none());
+        // Long enough for a connection that was closed to be noticed.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        loaded.notify_one();
+        tokio::time::timeout(Duration::from_secs(5), answered.notified()).await.unwrap();
+        loaded.notify_one();
+        assert!(query_vector(&embedder, "chess").await.is_some());
+    }
+
+    #[tokio::test]
+    async fn warming_up_waits_for_a_model_that_starts_late_and_not_forever() {
+        struct Late(AtomicUsize, usize);
+        #[async_trait]
+        impl Embedder for Late {
+            async fn embed(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, MemoryError> {
+                if self.0.fetch_add(1, Ordering::Relaxed) < self.1 {
+                    return Err(MemoryError::Status(503));
+                }
+                Ok(vec![vec![0.1; DIMENSIONS]; texts.len()])
+            }
+        }
+        for (failures, asked) in [(0, 1), (2, 3), (usize::MAX, WARM_UP_TRIES)] {
+            let model = Late(AtomicUsize::new(0), failures);
+            warm_up(&model, Duration::ZERO).await;
+            assert_eq!(model.0.load(Ordering::Relaxed), asked);
+        }
+    }
 
     #[test]
     fn embeddings_of_the_wrong_shape_are_refused() {

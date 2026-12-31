@@ -672,7 +672,10 @@ A search ranks by cosine distance. When either vector is missing it uses
 Spanish and English word matches, then recency. During partial recovery
 the two lists alternate, starting with the stronger word match. Items
 without a vector or matching words come last. A blank search returns
-the latest groups. A live lookup waits at most two seconds for the model.
+the latest groups. A live lookup waits at most two seconds for the model;
+the supervisor's advice comes that much later, the tutor's answer does not. The
+request goes on after that, so a model still loading is ready for the next
+lookup. `serve` has it loaded when it starts and `compose.yaml` keeps it loaded.
 
 If a batch fails validation or the embedding model is unavailable, the worker
 saves the text. With embeddings configured, each minute it can queue a repair
