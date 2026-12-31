@@ -56,6 +56,36 @@ test("bars to tell apart are marked by place, never two neighbours alike, and ar
   }
 });
 
+test("two series stand side by side in the same two colours in every group, with a legend and both named in words", () => {
+  const boxes = (svg: string) => [...svg.matchAll(/<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)" fill="([^"]+)" [^>]*data-tone="(\d)"\/>/g)]
+    .map(([, x, y, width, height, fill, place]) => ({ x: +x, y: +y, width: +width, height: +height, mark: `${fill} ${place}` }));
+  const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-6, `${a} and ${b}`);
+  const values: [number, number][] = [[12, 9], [7, 10], [0, 14], [5, 5], [8, 3]];
+  // A short name leaves the bars upright; a long one lays them down.
+  for (const [name, least, along, across] of [["Mes", 1, "height", "width"], ["m".repeat(16), 2, "width", "height"]] as const) {
+    for (let n: number = least; n <= 5; n++) {
+      const chart: Visual<"bar_chart"> = { kind: "bar_chart", series: ["Niñas", "Niños"], bars: values.slice(0, n).map((pair) => ({ label: name, values: pair })) };
+      const svg = renderVisual(chart), [first, second, ...bars] = boxes(svg);
+      // Ink and grey on the device, orange and blue on the page: the legend's as the bars'.
+      assert.deepEqual([first.mark, second.mark], ["#111 1", "#8a8a8a 2"]);
+      assert.deepEqual(bars.map((bar) => bar.mark), chart.bars.flatMap(() => [first.mark, second.mark]));
+      const start = across === "width" ? "x" : "y";
+      const scale = Math.max(...bars.map((bar) => bar[along])) / Math.max(...values.slice(0, n).flat());
+      values.slice(0, n).flat().forEach((value, i) => near(bars[i][along], value * scale));
+      for (let i = 0; i < bars.length; i += 2) near(bars[i][start] + bars[i][across], bars[i + 1][start]);
+      for (let i = 2; i < bars.length; i += 2) assert.ok(bars[i][start] > bars[i - 1][start] + bars[i - 1][across], "a gap between two groups");
+      const written = textNodes(svg).map((node) => node.value);
+      for (const said of ["Niñas", "Niños", name, ...values.slice(0, n).flat().map(String)]) assert.ok(written.includes(said), said);
+    }
+  }
+  const chart = example("bar_chart.series");
+  assert.match(renderVisual(chart, undefined, "es"), /aria-label="Libros leídos\. Dos barras por grupo: Niñas, Niños\. Abril: Niñas 12, Niños 9\. /);
+  assert.match(renderVisual(chart, undefined, "en"), /aria-label="Libros leídos\. Two bars in each group: Niñas, Niños\. Abril: Niñas 12, /);
+  // What came without a value for each series is not drawn wrong.
+  const broken = { kind: "bar_chart", series: ["A", "B"], bars: [{ label: "a", values: [1] }] };
+  assert.throws(() => renderVisual(broken as unknown as Visual), /two values/);
+});
+
 test("a fraction bar has one part per denominator and shades the numerator", () => {
   const svg = renderVisual({ kind: "fraction_bars", fractions: [{ numerator: 3, denominator: 8 }] });
 

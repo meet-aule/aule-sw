@@ -262,7 +262,9 @@ test("every name of a short plot is at the smallest readable size or larger, sta
 test("a bar plot and today's bar_chart show the same values for the same bars", () => {
   const r = random(805);
   for (let i = 0; i < 2000; i++) {
-    const chart = drawings.bar_chart(r);
+    const chart: Visual<"bar_chart"> = drawings.bar_chart(r);
+    // A plot has one series.
+    if (chart.series) continue;
     delete chart.title;
     const language = r.pick(LANGUAGES);
     const plot: Visual<"plot"> = { kind: "plot", chart: "bar", categories: chart.bars.map((b) => b.label), values: chart.bars.map((b) => b.value) };

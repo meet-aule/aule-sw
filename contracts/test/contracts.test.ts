@@ -173,6 +173,20 @@ test('method drawings reject ambiguous fields, excessive steps and invalid geome
   ]) assert.equal(validateVisual(visual), false, JSON.stringify(visual));
 });
 
+test('a bar chart of two series has a value of each for every bar, and one of a single series as before', () => {
+  const chart = { kind: 'bar_chart', series: ['A', 'B'], bars: [{ label: 'x', values: [1, 2] }] };
+  assert.ok(validateVisual(chart));
+  assert.ok(validateVisual({ kind: 'bar_chart', bars: [{ label: 'x', value: 1 }] }));
+  for (const visual of [
+    { ...chart, series: ['A'] }, { ...chart, series: ['A', 'B', 'C'] }, { ...chart, series: ['A', 'A'] },
+    { ...chart, bars: [{ label: 'x', value: 1 }] }, { ...chart, bars: [{ label: 'x', value: 1, values: [1, 2] }] },
+    { ...chart, bars: [{ label: 'x', values: [1] }] }, { ...chart, bars: [{ label: 'x', values: [1, 2, 3] }] },
+    { ...chart, bars: Array(6).fill(chart.bars[0]) },
+    { kind: 'bar_chart', bars: chart.bars }, { kind: 'bar_chart', bars: [{ label: 'x' }] },
+    { kind: 'table', headers: ['x'], cells: [['2']], series: ['A', 'B'] },
+  ]) assert.equal(validateVisual(visual), false, JSON.stringify(visual));
+});
+
 test('a fraction can be drawn with nothing written next to it', () => {
   const fraction = { numerator: 3, denominator: 8 };
   assert.ok(validateVisual({ kind: 'fraction_circle', fractions: [{ ...fraction, labelled: false }] }));

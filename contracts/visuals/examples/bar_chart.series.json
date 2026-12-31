@@ -1,0 +1,10 @@
+{
+  "kind": "bar_chart",
+  "title": "Libros leídos",
+  "series": ["Niñas", "Niños"],
+  "bars": [
+    { "label": "Abril", "values": [12, 9] },
+    { "label": "Mayo", "values": [7, 10] },
+    { "label": "Junio", "values": [14, 14] }
+  ]
+}

@@ -529,6 +529,91 @@ async def test_bars_told_of_over_a_number_line_are_drawn_before_they_are_said():
     assert again.notes.endswith(response_language("es"))
 
 
+# --- how a chart's bars look ---------------------------------------------------
+
+SERIES = {
+    "kind": "bar_chart",
+    "series": ["Niñas", "Niños"],
+    "bars": [{"label": "Abril", "values": [12, 9]}, {"label": "Mayo", "values": [7, 10]}],
+}
+SEEN = (
+    "The student sees Niñas in orange, Niños in blue: name a bar by its group and colour, "
+    "never by a pattern or shade."
+)
+SHIRTS = [{"label": "Blancas", "value": 6}, {"label": "Rayadas", "value": 4}]
+
+
+async def test_after_a_chart_is_drawn_the_model_reads_how_its_bars_are_told_apart():
+    async def told(visual):
+        gates = ScriptedGates(ALLOW, ALLOW)
+        tutor = Tutor(language="es", gates=gates, show=AsyncMock(return_value=None))
+        assert await hear(tutor, Session(), "¿Quiénes leyeron más?")
+        return await tool(tutor, "show")(visual)
+
+    assert await told(SERIES) == f"{SHOWN} {SEEN}"
+    by_name = (
+        f"{SHOWN} The student sees each bar in one solid colour with its name by it: call it by "
+        "its name, never by a pattern or shade."
+    )
+    assert await told({"kind": "bar_chart", "bars": SHIRTS}) == by_name
+    plot = {"kind": "plot", "chart": "bar", "categories": ["Lun", "Mar"], "values": [2, 3]}
+    assert await told(plot) == by_name
+    # A line has no bars, and neither has a clock.
+    assert await told({**plot, "chart": "line"}) == SHOWN
+    assert await told(CLOCK) == SHOWN
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "¿Cuánto mide la barra blanca de abril?",
+        "Ahora mira las sombreadas. ¿Cuál es la más alta?",
+        "Las que tienen rayas son de los niños.",
+        "Compara las barras punteadas de mayo.",
+        "How tall is the white bar in April?",
+        "Now look at the shaded ones.",
+        "The bars with stripes are the boys'.",
+    ],
+)
+def test_bars_named_by_a_look_they_do_not_have_are_asked_again_by_series_and_colour(said):
+    state = State(showing="bar_chart", drawn=SERIES, screen=True, tools=frozenset({"show"}))
+
+    again = resolve(said, state, asked_again=False)
+
+    # Nothing to draw: the same drawing, told as it is seen.
+    assert again == Again(
+        "bars", f"Your reply names bars by a look they do not have on the screen. {SEEN}", None
+    )
+
+
+@pytest.mark.parametrize(
+    ("said", "drawn"),
+    [
+        ("¿Cuánto mide la barra naranja de abril?", SERIES),
+        ("How tall is the blue bar in May?", SERIES),
+        ("No hay barras blancas: son naranjas y azules.", SERIES),
+        ("The bars are not striped.", SERIES),
+        ("¿Cómo son las barras sombreadas de tu cuaderno?", SERIES),
+        # The chart's own words: shirts by their look.
+        (
+            "¿Cuánto mide la barra de las blancas? ¿Y la de rayas?",
+            {"kind": "bar_chart", "bars": SHIRTS},
+        ),
+        # A bar of fractions does have shaded parts.
+        (
+            "La barra sombreada muestra un medio.",
+            {"kind": "fraction_bars", "fractions": [{"numerator": 1, "denominator": 2}]},
+        ),
+    ],
+)
+def test_a_look_the_drawing_has_or_nobody_claims_is_said_as_written(said, drawn):
+    state = State(
+        showing=drawn["kind"], drawn=drawn, screen=True, tools=frozenset({"show"}), language=None
+    )
+
+    assert resolve(said, state, asked_again=False) is said
+
+
 def test_a_value_the_drawing_does_not_show_is_named_as_said():
     drawn = {"kind": "circles", "rows": [[1, 2]]}
     state = State(showing="circles", drawn=drawn, screen=True, tools=frozenset({"show"}))

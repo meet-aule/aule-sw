@@ -1784,6 +1784,8 @@ class Tutor(Agent):
                     # The screen confirmed it at this revision; its answer is read against it.
                     if view is not None:
                         self._open_answer = board_answers.Open(dict(raw_arguments), view.revision)
+                if shown and (seen := depiction.bars(raw_arguments)):
+                    return f"{told} {seen}"
                 return told
 
             tools.append(show_tool)

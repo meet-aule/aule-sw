@@ -1,66 +1,119 @@
-// A bar chart with every value written by its bar.
+// A bar chart with every value written by its bar: one bar for each name, or
+// two side by side for two groups compared (`series`), with a legend over them.
 import type { Visual } from "../board-types.ts";
-import { fitLines, H, INK, line, numericLabel, rect, SPACE, STROKE, text, textWidth, TYPE, W } from "./design.ts";
+import { wordsIn } from "../i18n.ts";
+import { fitLines, fitted, GREY, H, INK, line, numericLabel, rect, SPACE, STROKE, text, textWidth, TYPE, W } from "./design.ts";
 import type { Frame } from "./types.ts";
 
 const LABEL = TYPE.label;
+
+/** A bar: its value, as written, its fill in ink and its place among those told apart by colour. */
+type Bar = { value: number; written: string; fill: string; place: number };
+/** A name with its bars, one or two. */
+type Group = { label: string; bars: Bar[] };
 
 // Upright bars when every label and value fits its bar's slot at the smallest
 // size (a label on up to two lines); otherwise the bars lie down, one per row,
 // with the labels in a column before them, as a long or crowded chart reads best.
 export function barChart(v: Visual<"bar_chart">, frame: Frame) {
-  const bars = v.bars.map((bar) => ({ ...bar, label: numericLabel(bar.label, frame.language), written: numericLabel(bar.value, frame.language) }));
-  const slot = (W - 2 * SPACE.edge - 8) / bars.length;
-  const upright = bars.every((bar) =>
-    textWidth(bar.written, LABEL) <= slot - 6 && fitLines(bar.label, { size: LABEL, room: slot - 6, most: 2, least: LABEL }).lines
-      .every((words) => textWidth(words, LABEL) <= slot - 6));
-  return upright ? columns(bars, slot, frame) : rows(bars, frame);
+  const written = (value: string | number) => numericLabel(value, frame.language);
+  if (!v.series) {
+    // One series: each bar takes the next of the page's colours.
+    return bars(v.bars.map(({ label, value }, i) => ({ label: written(label), bars: [{ value, written: written(value), fill: INK, place: i }] })), frame);
+  }
+  const { series } = v;
+  if (series.length !== 2 || v.bars.some(({ values }) => values?.length !== 2)) throw new Error("a bar chart of two series needs two values for each bar");
+  // Two series: the first is always the first colour, and ink on the device; the second the second, and grey.
+  const groups = v.bars.map(({ label, values }) => ({
+    label: written(label), bars: values.map((value, k) => ({ value, written: written(value), fill: k ? GREY : INK, place: k })),
+  }));
+  return {
+    body: legend(series, frame.top) + bars(groups, { ...frame, top: frame.top + LEGEND }),
+    description: [
+      wordsIn(frame.language, "session.board_bar_series", { series: series.join(", ") }),
+      ...groups.map((group) => `${group.label}: ${group.bars.map((bar, k) => `${series[k]} ${bar.written}`).join(", ")}`),
+    ].join(". "),
+  };
 }
 
-type Bar = { label: string; value: number; written: string };
+// The legend's row: a swatch of each series as its bars are, and its name.
+const LEGEND = 42, SWATCH = 28;
 
-function columns(bars: Bar[], slot: number, { top }: Frame) {
-  const labels = bars.map((bar) => fitLines(bar.label, { size: LABEL, room: slot - 6, most: 2, least: LABEL }).lines);
+function legend(series: readonly string[], top: number) {
+  const lead = SWATCH + 10, apart = 40;
+  const room = W - 2 * SPACE.edge - 2 * lead - apart;
+  const size = fitted(series.join(""), LABEL, room);
+  const widths = series.map((name) => textWidth(name, size));
+  let x = (W - widths[0] - widths[1] - 2 * lead - apart) / 2;
+  return series.map((name, k) => {
+    const entry = rect(x, top + 4, SWATCH, SWATCH, k ? GREY : INK, k) + text(x + lead, top + 4 + SWATCH / 2 + 0.35 * size, name, { size, anchor: "start", room });
+    x += lead + widths[k] + apart;
+    return entry;
+  }).join("");
+}
+
+function bars(groups: Group[], frame: Frame) {
+  const slot = (W - 2 * SPACE.edge - 8) / groups.length;
+  const upright = groups.every(({ label, bars }) =>
+    bars.every((bar) => textWidth(bar.written, LABEL) <= valueRoom(slot, bars.length)) &&
+    fitLines(label, { size: LABEL, room: slot - 6, most: 2, least: LABEL }).lines.every((words) => textWidth(words, LABEL) <= slot - 6));
+  return upright ? columns(groups, slot, frame) : rows(groups, frame);
+}
+
+// How much of its slot a name's bars take: two touch, so they need more of it.
+const share = (count: number) => (count > 1 ? 0.84 : 0.6);
+// A value has its slot, or the width of its own bar when another stands by it.
+const valueRoom = (slot: number, count: number) => (count > 1 ? slot * share(count) / count : slot) - 6;
+
+function columns(groups: Group[], slot: number, { top }: Frame) {
+  const labels = groups.map((group) => fitLines(group.label, { size: LABEL, room: slot - 6, most: 2, least: LABEL }).lines);
   const lines = Math.max(...labels.map((l) => l.length));
   const base = H - SPACE.edge - lines * LABEL * SPACE.leading - 4;
   const left = SPACE.edge + 8;
-  const tallest = Math.max(...bars.map((bar) => bar.value), 1);
+  const tallest = Math.max(...groups.flatMap(({ bars }) => bars.map((bar) => bar.value)), 1);
   // The tallest bar leaves room above it for its value.
   const scale = (base - top - LABEL - 12) / tallest;
   return (
     line(left - 8, base, W - SPACE.edge, base, STROKE.regular) +
-    bars.map((bar, i) => {
-      const height = bar.value * scale;
-      const x = left + i * slot + slot * 0.2;
-      const middle = x + slot * 0.3;
-      return (
-        rect(x, base - height, slot * 0.6, height, INK, i) +
-        text(middle, base - height - 10, bar.written, { size: LABEL, weight: 600, room: slot - 6 }) +
-        labels[i].map((words, k) => text(middle, Math.round((base + 6 + 0.75 * LABEL + k * LABEL * SPACE.leading) * 10) / 10, words,
-          { size: LABEL, room: slot - 6 })).join("")
-      );
+    groups.map(({ bars }, i) => {
+      const thickness = slot * share(bars.length) / bars.length;
+      const start = left + i * slot + slot * (1 - share(bars.length)) / 2;
+      return bars.map((bar, k) => {
+        const height = bar.value * scale;
+        const x = start + k * thickness;
+        return rect(x, base - height, thickness, height, bar.fill, bar.place) +
+          text(x + thickness / 2, base - height - 10, bar.written, { size: LABEL, weight: 600, room: valueRoom(slot, bars.length) });
+      }).join("") +
+        labels[i].map((words, k) => text(left + (i + 0.5) * slot, Math.round((base + 6 + 0.75 * LABEL + k * LABEL * SPACE.leading) * 10) / 10, words,
+          { size: LABEL, room: slot - 6 })).join("");
     }).join("")
   );
 }
 
-function rows(bars: Bar[], { top }: Frame) {
-  const pitch = (H - top - SPACE.edge) / bars.length;
-  // A label is never taller than its row, so two never meet.
-  const size = Math.min(LABEL, pitch / 1.15);
-  const labelRoom = Math.min(W * 0.36, Math.max(...bars.map((bar) => textWidth(bar.label, size))));
-  const valueRoom = Math.min(W * 0.3, Math.max(...bars.map((bar) => textWidth(bar.written, size))));
+function rows(groups: Group[], { top }: Frame) {
+  const pitch = (H - top - SPACE.edge) / groups.length;
+  const count = groups[0].bars.length;
+  // A text is never taller than its row, so two never meet: a name has the
+  // whole row, and a value the share of it that its bar has.
+  const size = Math.min(LABEL, count > 1 ? pitch / count / 0.93 : pitch / 1.15);
+  const written = groups.flatMap(({ bars }) => bars.map((bar) => bar.written));
+  const labelRoom = Math.min(W * 0.36, Math.max(...groups.map((group) => textWidth(group.label, size))));
+  const valueRoom = Math.min(W * 0.3, Math.max(...written.map((value) => textWidth(value, size))));
   const axis = SPACE.edge + labelRoom + 12;
   const longest = W - SPACE.edge - valueRoom - 12 - axis;
-  const largest = Math.max(...bars.map((bar) => bar.value), 1);
-  const thickness = Math.min(pitch * 0.62, 56);
+  const largest = Math.max(...groups.flatMap(({ bars }) => bars.map((bar) => bar.value)), 1);
+  const thickness = Math.min(count > 1 ? pitch * share(count) / count : pitch * 0.62, 56);
+  const baseline = (middle: number) => Math.round((middle + 0.35 * size) * 10) / 10;
   let out = line(axis, top, axis, H - SPACE.edge, STROKE.regular);
-  bars.forEach((bar, i) => {
+  groups.forEach(({ label, bars }, i) => {
     const middle = top + pitch * (i + 0.5);
-    const length = (bar.value / largest) * longest;
-    const baseline = Math.round((middle + 0.35 * size) * 10) / 10;
-    out += rect(axis, middle - thickness / 2, length, thickness, INK, i) +
-      text(axis - 12, baseline, bar.label, { size, anchor: "end", room: labelRoom }) +
-      text(axis + length + 10, baseline, bar.written, { size, anchor: "start", weight: 600, room: valueRoom });
+    bars.forEach((bar, k) => {
+      const place = k - (count - 1) / 2;
+      const length = (bar.value / largest) * longest;
+      out += rect(axis, middle + (place - 0.5) * thickness, length, thickness, bar.fill, bar.place) +
+        text(axis + length + 10, baseline(middle + place * Math.max(thickness, 0.93 * size)), bar.written, { size, anchor: "start", weight: 600, room: valueRoom });
+    });
+    out += text(axis - 12, baseline(middle), label, { size, anchor: "end", room: labelRoom });
   });
   return out;
 }

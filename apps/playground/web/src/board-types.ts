@@ -59,7 +59,9 @@ type VisualData = {
   expression: Typed & { labelText?: string; buttonSets?: string[]; extraKeys?: string[]; times?: boolean };
   matrix: Typed & { matrixBoardSize: [number, number] };
   numeric_input: Typed & { labelText?: string; size?: "normal" | "small"; coefficient?: boolean; textAlign?: "left" | "right" | "center" };
-  bar_chart: { bars: { label: string; value: number }[] };
+  // With `series`, two groups compared: each bar's `values` are one for each, in place of `value`.
+  bar_chart: { bars: { label: string; value: number }[]; series?: never }
+    | { bars: { label: string; values: [number, number] }[]; series: [string, string] };
   bar_model: { model: "part_whole" | "comparison"; bars: { label: string; value: number }[]; relationLabel: string };
   column_operation: { operator: "+" | "-"; operands: [string, string]; worked?: number };
   long_division: { dividend: number; divisor: number; worked?: number };

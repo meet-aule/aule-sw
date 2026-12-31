@@ -997,6 +997,7 @@ export default {
     board_plot_picture: "Each picture stands for {step}",
     board_plot_range: "{from} to {to}",
     board_plot_scale: "Scale from 0 to {top}, with a line every {step}",
+    board_bar_series: "Two bars in each group: {series}",
     board_number_labels: "Number line labelled {labels}",
     board_clock_focus: "Clock. {hand} highlighted.",
     board_clock_hour: "Short hour hand",
