@@ -687,13 +687,22 @@ grade and form ([`engine/first/exam.rs`](src/engine/first/exam.rs)).
   the one it keeps on the board, and whether it was answered right. No exercise
   there is one to find the level: the student is always told whether they are
   right.
+- **The plan it leaves.** `plan` in a finished sheet: up to six topics, by the
+  catalog's names, each `{name, learned}`. They are the skills of the questions
+  not right, those answered "No lo sé" among them, the weakest area first and each after those
+  it builds on. `learned` once the child came to master it, and it stays when
+  the skill fades. A class with nothing asked for goes on with it
+  (`sheets::next_topics`): the next two topics take the place of what the
+  learner model would go on with or start, beside what is to be refreshed, and
+  guided practice opens only on the next one. Homework, an evaluation or a
+  topic of the family's comes before the plan.
 - **Again.** The other form, 21 days after the first was handed in.
 - **Telling the family.** Handing a sheet in writes `exam.finished.v1` with it,
   ids alone. From it the worker mails each guardian who takes notices by email,
   in their language ([`notices/exam.rs`](src/notices/exam.rs)): how many were
   right, the level by the package's name for it, that it is Aule's estimate and
-  not an official result, and a button to the family's home, where the result
-  is. Nothing of what was asked or answered. A sheet is told of once, however
+  not an official result, and a button to the student's plan on the page
+  (`?page=plan&student=`), which leads to the result. Nothing of what was asked or answered. A sheet is told of once, however
   often it is handed in or its event delivered: `exams.told_at` is set before
   the mail goes, and a mail that could not be sent is not sent again. That
   column comes from [schema sync](#changing-the-schema). It is a mail alone: no

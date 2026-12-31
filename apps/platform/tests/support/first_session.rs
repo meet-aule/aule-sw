@@ -112,7 +112,7 @@ pub(super) fn fixture(mut change: impl FnMut(&str, &mut Value)) -> Result<Progra
         }),
     );
     write("t2/examen.json", Value::Null);
-    let result = Program::load(&dir, "interview", &HashSet::from(["mock.item"]));
+    let result = Program::load(&dir, "interview", &HashSet::from(["mock.item", "mock.second", "mock.third"]));
     fs::remove_dir_all(dir).unwrap();
     result
 }

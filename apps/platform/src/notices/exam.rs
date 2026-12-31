@@ -38,10 +38,15 @@ fn text(language: &str, nickname: &str, right: usize, total: usize, level: &str)
     }
 }
 
-/// The button's words. It opens the family's home, where the student's row
-/// has the result (the page's `exam.see_of`): the result has no address.
+/// The button's words. It opens the student's learning plan, which the sheet
+/// leaves and which leads to its result.
 fn see(language: &str) -> &'static str {
-    if language == "en" { "See the check-in" } else { "Ver el diagnóstico" }
+    if language == "en" { "See the learning plan" } else { "Ver el plan de aprendizaje" }
+}
+
+/// Where a student's plan is on the page (its `plan` in `screens.ts`).
+fn plan_url(public_url: &str, child_id: Uuid) -> String {
+    format!("{public_url}/?page=plan&student={child_id}")
 }
 
 /// Tells the family of the sheet an `exam.finished.v1` names. Safe to run
@@ -78,6 +83,7 @@ pub(super) async fn tell(state: &AppState, data: &Value) -> Result<(), DbErr> {
         let body = greeted(language, given_name(&recipient.name, &recipient.email), &body);
         let result = if let Some(settings) = &state.config.mail {
             let mut links = links(state, &recipient, settings);
+            links.app = plan_url(&settings.public_url, outcome.child_id);
             links.label = Some(see(language).into());
             mailer.send_notice(&recipient.email, &title, &body, &links).await
         } else {
@@ -109,6 +115,6 @@ mod tests {
             body,
             "Mateo finished the math check-in. 16 of 20 questions right. Level: Satisfactory.\n\nWe use the levels of ENLA, the test of Peru's Ministry of Education. This is Aule's estimate, not an official result."
         );
-        assert_eq!((see("es"), see("en")), ("Ver el diagnóstico", "See the check-in"));
+        assert_eq!((see("es"), see("en")), ("Ver el plan de aprendizaje", "See the learning plan"));
     }
 }

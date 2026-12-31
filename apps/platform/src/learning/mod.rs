@@ -149,8 +149,18 @@ pub async fn trace_for_planning(
     now: OffsetDateTime,
 ) -> ApiResult<(TraceResponse, BTreeMap<String, Uuid>)> {
     let txn = db.begin().await?;
-    let History { attempts, corrections, latest_checked } = history(&txn, child_id, now).await?;
+    let traced = trace_within(&txn, child_id, now).await?;
     txn.commit().await?;
+    Ok(traced)
+}
+
+/// The same, read in a transaction of the caller's.
+pub async fn trace_within(
+    db: &impl ConnectionTrait,
+    child_id: Uuid,
+    now: OffsetDateTime,
+) -> ApiResult<(TraceResponse, BTreeMap<String, Uuid>)> {
+    let History { attempts, corrections, latest_checked } = history(db, child_id, now).await?;
     let trace = skill_model::trace(&TraceRequest {
         now: Some(now),
         attempts,
@@ -312,7 +322,7 @@ pub struct Skill {
     pub prerequisites: Vec<String>,
 }
 
-pub async fn catalog(db: &DatabaseConnection) -> ApiResult<Vec<Skill>> {
+pub async fn catalog(db: &impl ConnectionTrait) -> ApiResult<Vec<Skill>> {
     Ok(skill::Entity::find().order_by_asc(skill::Column::Id).into_partial_model().all(db).await?)
 }
 
@@ -478,6 +488,22 @@ pub fn asked(trace: &[SkillTrace], catalog: &[Skill], grade: Option<&str>, topic
         .collect()
 }
 
+/// The next topics of the child's plan, as candidates for a session: one they
+/// have answered on is in progress, and any other is ready to start.
+pub fn of_plan(trace: &[SkillTrace], topics: &[&Skill]) -> Vec<Candidate> {
+    let candidate = |skill: &&Skill| {
+        let known = trace.iter().find(|known| known.skill_id == skill.id);
+        Candidate {
+            skill_id: skill.id.clone(),
+            name: Some(skill.name.clone()),
+            reason: if known.is_some() { Reason::InProgress } else { Reason::Ready },
+            p_now: known.map(|skill| skill.p_now),
+            target_difficulty: known.map(|skill| skill.target_difficulty),
+        }
+    };
+    topics.iter().map(candidate).collect()
+}
+
 /// The skills worth offering to whoever plans the session, most useful first
 /// within each reason. It narrows the choice; it does not make it.
 pub fn candidates(
@@ -553,6 +579,20 @@ pub fn candidates(
             target_difficulty: None,
         }))
         .collect()
+}
+
+/// These skills, each after those of them it builds on, and otherwise in the
+/// order they came.
+pub fn after_prerequisites(mut skills: Vec<&Skill>) -> Vec<&Skill> {
+    let mut ordered = Vec::with_capacity(skills.len());
+    while !skills.is_empty() {
+        let builds_on_another =
+            |skill: &Skill| skills.iter().any(|other| skill.prerequisites.contains(&other.id));
+        // Two that ask for each other go as they came.
+        let next = skills.iter().position(|skill| !builds_on_another(skill)).unwrap_or(0);
+        ordered.push(skills.remove(next));
+    }
+    ordered
 }
 
 /// How many skills a guardian is told to reinforce at a time.
@@ -678,6 +718,18 @@ mod tests {
     }
 
     #[test]
+    fn a_skill_goes_after_those_it_builds_on_and_the_rest_keep_their_order() {
+        let ordered = |skills: &[Skill]| -> Vec<String> {
+            after_prerequisites(skills.iter().collect()).iter().map(|skill| skill.id.clone()).collect()
+        };
+        let skills =
+            [skill("divide", "P4", &["times"]), skill("angles", "P4", &[]), skill("times", "P3", &["add"])];
+        assert_eq!(ordered(&skills), ["angles", "times", "divide"]);
+        let around = [skill("a", "P4", &["b"]), skill("b", "P4", &["a"]), skill("c", "P4", &[])];
+        assert_eq!(ordered(&around), ["c", "a", "b"]);
+    }
+
+    #[test]
     fn ids_are_slugs() {
         for id in ["fractions.add", "mult-2", "a", "3_digits"] {
             assert!(is_slug(id), "{id}");
@@ -720,6 +772,7 @@ mod tests {
             half_life_days: 1.0,
             review_at: None,
             mastered,
+            learned: mastered,
             target_difficulty: 0.0,
             corrected: false,
         }

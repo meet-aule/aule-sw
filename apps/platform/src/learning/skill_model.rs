@@ -433,6 +433,10 @@ pub struct SkillTrace {
     pub review_at: Option<OffsetDateTime>,
     /// `p_now` reaches `mastery_p` with enough evidence.
     pub mastered: bool,
+    /// Whether they came to master it, however long ago: `mastered` leaves a
+    /// skill as it fades, and `review_at` says when to refresh it.
+    #[serde(skip)]
+    pub learned: bool,
     /// Difficulty (logit) at which the success rate now would be `target_success`.
     pub target_difficulty: f64,
     /// The skill has a teacher or parent correction.
@@ -537,6 +541,8 @@ pub fn trace(request: &TraceRequest) -> Result<TraceResponse, String> {
                 half_life_days: round4(state.half_life),
                 review_at,
                 mastered: state.evidence >= MIN_EVIDENCE && p_now >= params.mastery_p,
+                learned: state.evidence >= MIN_EVIDENCE
+                    && sigmoid(model.known_logit(state)) >= params.mastery_p,
                 target_difficulty: round4(logit_now - logit(params.target_success)),
                 corrected: state.corrected,
             }
@@ -743,6 +749,13 @@ mod tests {
         let state = skill(&response, "a");
         assert_eq!(state.p_known, 0.95);
         assert!(state.corrected && state.mastered && state.attempts == 3);
+        assert!(state.learned);
+
+        // Months later it has faded, and it is still one they learned.
+        corrected.now = Some(at(2, 1) + Duration::days(200));
+        let response = trace(&corrected).unwrap();
+        let faded = skill(&response, "a");
+        assert!(!faded.mastered && faded.learned);
 
         // A correction on a skill with no attempts is valid too.
         corrected.corrections.push(Correction { skill_id: "b".to_string(), at: at(2, 0), level: 0.0 });
