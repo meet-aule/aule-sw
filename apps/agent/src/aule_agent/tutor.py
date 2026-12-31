@@ -2990,15 +2990,17 @@ class Tutor(Agent):
         board, and says so (``empty``): the last drawing goes up again as soon as
         the page can take it. After a cut in the connection it still has its own.
         In a session the engine runs, the page puts up the platform's step by
-        itself. No turn of the student's, and nothing is said. Never raises."""
+        itself. No turn of the student's, and nothing is said but what a talk
+        button still down had stopped: a page loaded again never says that it
+        was let go. Never raises."""
         self._returns += 1
         this = self._returns
+        if self._floor_taken:
+            self.hold_ended(heard=False)
         try:
             for _ in range(BOARD_OWED_TRIES):
                 # A reply being made may draw, on the board as it read it: that goes first.
-                # The page may have gone with the talk button held, which cut any reply and
-                # is never let go: it takes no drawing while the student does speak.
-                settled = await self._words_are_in() or self._floor_taken
+                settled = await self._words_are_in()
                 last, owed, review, turn = self._sent, self._owed, self._review, self._turn
                 if (
                     this != self._returns
