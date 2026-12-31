@@ -46,7 +46,12 @@ test("a completed session brings in the painting, the chosen mascot and one way 
   expect(art).toHaveLength(1);
   await expect(home).toHaveAccessibleName("Back");
   await expect(home).toHaveCSS("background-color", "rgb(154, 91, 46)");
-  expect(await card.evaluate(element => getComputedStyle(element, "::before").animationName)).toBe("none");
+  // Drawn in pixels, as the mascot in front of it, with an edge of its own: nothing fades into the paper.
+  expect(await card.evaluate(element => {
+    const { imageRendering, maskImage, backgroundImage } = getComputedStyle(element, "::before");
+    return [imageRendering, maskImage, backgroundImage.includes("gradient")];
+  })).toEqual(["pixelated", "none", false]);
+  expect(await card.locator("svg").evaluate(element => getComputedStyle(element).animationName)).toBe("none");
   await page.evaluate(() => document.fonts.ready);
   for (const width of [375, 768, 1024, 1280, 1440]) {
     await page.setViewportSize({ width, height: width === 375 ? 812 : 860 });
