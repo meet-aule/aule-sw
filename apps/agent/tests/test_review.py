@@ -672,6 +672,69 @@ def test_words_that_ask_for_no_other_question_do_not(said):
     assert not asks_to_go_on(said)
 
 
+# Regression: #959. «¿Me muestras otra vez esa pregunta?» was read as «ya me la preguntaste»,
+# and the student lost the question they asked to see.
+SEE_IT_AGAIN = [
+    ("es", "¿Me muestras otra vez esa pregunta?"),
+    ("es", "me muestras otra vez esa pregunta"),
+    ("es", "¿Me muestras otra vez la misma?"),
+    ("es", "¿Me la pones otra vez? La misma, por favor."),
+    ("es", "Muéstrame de nuevo esa pregunta, porfa."),
+    ("es", "¿Puedes ponerme otra vez esa misma?"),
+    ("es", "¿Me puedes leer de nuevo esa pregunta?"),
+    ("es", "Quiero ver otra vez esa pregunta."),
+    ("es", "No puedo leerla. ¿Me muestras otra vez esa pregunta?"),
+    ("es", "¿Me explicas de nuevo esa pregunta?"),
+    ("es", "¿Me repites lo que me acabas de preguntar?"),
+    ("es", "¿Me muestras la pregunta que me acabas de preguntar?"),
+    ("en", "Can you show me the same question again?"),
+    ("en", "Can I see the same question again, please?"),
+    ("en", "Show me that same question again."),
+    ("en", "I want to see the same question again."),
+    ("en", "Can you repeat the question you just asked?"),
+    ("en", "Could you read me what you just asked?"),
+]
+
+
+@pytest.mark.parametrize(("language", "said"), SEE_IT_AGAIN)
+def test_asking_to_see_the_question_again_stays_on_it(language, said):
+    review = Review((BOXES, CAKE)).heard(said, "", language)
+    assert review.asked == BOXES and not review.reached
+    assert review.line == AT_HAND.format(3)
+
+
+@pytest.mark.parametrize(
+    ("language", "said"),
+    [
+        ("es", "Esa ya me la preguntaste."),
+        ("es", "¿Otra vez esa pregunta?"),
+        ("es", "Otra vez la misma pregunta."),
+        ("es", "Me muestras otra vez la misma."),
+        ("es", "¿Por qué me muestras otra vez esa pregunta?"),
+        ("es", "No quiero ver otra vez esa pregunta."),
+        ("es", "No me muestres otra vez esa pregunta."),
+        ("es", "Ya me la preguntaste. ¿Me muestras la que sigue?"),
+        ("es", "Muéstrame otra, me acabas de preguntar lo mismo."),
+        ("en", "You already asked me that."),
+        ("en", "It's the same question again."),
+        ("en", "You are showing me the same question again."),
+        ("en", "Why do you show me the same question again?"),
+        ("en", "I don't want to see the same question again."),
+        ("en", "You just asked me that. Can you show me the next one?"),
+    ],
+)
+def test_saying_the_question_was_asked_already_still_goes_on(language, said):
+    assert Review((BOXES, CAKE)).heard(said, "", language).asked == CAKE
+
+
+async def test_the_question_they_ask_to_see_again_is_the_one_they_answer():
+    tutor, _, marked = reviewing(BOXES, CAKE)
+    await spoken(tutor, Session(), "¿Me muestras otra vez esa pregunta?")
+    assert AT_HAND.format(3) in await reads(tutor)
+    await spoken(tutor, Session(), "Son 24.")
+    assert REACHED.format(3) in await reads(tutor) and len(marked) == 1
+
+
 def test_a_session_goes_question_by_question_and_each_turn_reads_one_line():
     review = Review((BOXES, CAKE))
     assert review.line == AT_HAND.format(3)
