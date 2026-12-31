@@ -1516,7 +1516,11 @@ class Tutor(Agent):
         # Set in every session over the student's exam; where it is among its
         # questions, when the platform sent them.
         self._reviewed = reviewed
-        self._review = Review(reviewed.questions) if reviewed and reviewed.questions else None
+        self._review = (
+            Review(reviewed.questions, had_right=reviewed.solved)
+            if reviewed and reviewed.questions
+            else None
+        )
         # The question of the exam the board was last set for: the greeting puts the first up.
         self._board_at: tuple[int, str] = (0, "question")
         self._board = board_exchange

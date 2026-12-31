@@ -159,6 +159,11 @@ OVER = (
     "one: never ask which it was, nor ask these again. Unless they want something else, say in "
     "one short line what they can do now and call end_session."
 )
+# They name a question that the session does not have.
+NOT_IN_IT = (
+    " They name question {}, which {}: tell them so and {}. You do not have it: never guess what "
+    "it says, nor ask them for it."
+)
 PUT_AGAIN = (
     "Not drawn: this is exam question {}, which is over. Do not ask it again: go on with what "
     "comes now, and an exercise of your own has other numbers. Only if they asked to see that "
@@ -223,6 +228,8 @@ class Review:
     # The turn at hand asks for a reason or for help: a question that only asks
     # whether they are right is answered by saying it.
     doubts: bool = False
+    # The question it names, when it is none of these.
+    elsewhere: int = 0
     # The hints said, and whether they have said the right answer, in any words.
     given: tuple[str, ...] = ()
     uttered: bool = False
@@ -233,6 +240,8 @@ class Review:
     noticed: bool = False
     # What is right, for the tutor to say before anything else.
     owed: str = ""
+    # The numbers of the questions they had right in the exam, which are not here.
+    had_right: frozenset[int] = frozenset()
     # The tutor's last words were code's, and how the session was before them.
     coded: bool = False
     before: "Review | None" = field(default=None, compare=False, repr=False)
@@ -311,12 +320,36 @@ class Review:
             unsigned="",
             fresh=False,
             doubts=False,
+            elsewhere=0,
             owed="",
             coded=False,
             before=None,
         )
 
     def heard(
+        self,
+        words: str,
+        since: str,
+        language: str,
+        *,
+        drawn: Mapping[str, object] | None = None,
+        to_a_line: bool = False,
+        problem: str = "",
+    ) -> "Review":
+        """After a turn of the student (``_heard``), with the question it names
+        when the session has not got it."""
+        now = self._heard(words, since, language, drawn=drawn, to_a_line=to_a_line, problem=problem)
+        return replace(now, elsewhere=now._names_another(words, language))
+
+    def _names_another(self, words: str, language: str) -> int:
+        named = _NAMES_ONE.finditer(" ".join(_tokens(words, language)))
+        own = {question.number for question in self.questions}
+        # «La 9» may be what they answer.
+        answers_it = frozenset[str]() if self.done else _digits(" ; ".join(self.asked.names), "es")
+        others = (one[1] or one[2] for one in named)
+        return next((int(n) for n in others if int(n) not in own and n not in answers_it), 0)
+
+    def _heard(
         self,
         words: str,
         since: str,
@@ -334,7 +367,7 @@ class Review:
         ``problem``: one the turn tells whole."""
         if self.before is not None and not since.strip():
             # They spoke before any of what code had to say: it is still to say.
-            return self.before.heard(
+            return self.before._heard(
                 words, since, language, drawn=drawn, to_a_line=to_a_line, problem=problem
             )
         said = _bare(words)
@@ -428,6 +461,7 @@ class Review:
             # Whatever they say to «¿vamos con la pregunta 5?», but a no or a doubt.
             goes = agreed and not now.wonders
             goes = goes or (not after.done and _asks_which(words, after.asked.number, language))
+            goes = goes and (after.done or not self._names_another(words, language))
             return after if goes and not to_a_line else now
         if to_a_line:
             return now
@@ -897,7 +931,7 @@ class Review:
 
     def _at(self, at: int) -> "Review":
         """At a question as it begins."""
-        return Review(self.questions, at, closed=self.closed)
+        return Review(self.questions, at, closed=self.closed, had_right=self.had_right)
 
     def taken_up(
         self,
@@ -929,6 +963,15 @@ class Review:
     @property
     def line(self) -> str:
         """What the model is told of it now, and only that. "" when nothing."""
+        if not self.elsewhere:
+            return self._line
+        had_it = self.elsewhere in self.had_right
+        why = "they had right in the exam" if had_it else "is not one of this session's"
+        then = "offer something else" if self.done else "come back to the one at hand"
+        return (self._line + NOT_IN_IT.format(self.elsewhere, why, then)).strip()
+
+    @property
+    def _line(self) -> str:
         if self.closed or not self.questions:
             return ""
         first = JUST_SOLVED if self.right else ""
@@ -2620,6 +2663,14 @@ _OF_IT = re.compile(
 
 def _refuses(said: str) -> bool:
     return said in ("no", "no gracias", "no thanks") or _NOT_ANOTHER.search(said) is not None
+
+
+# «Me falta la 9», «¿y la pregunta 9?», "question 9". Not «la 9 parte».
+_NAMES_ONE = re.compile(
+    r"\b(?:(?:pregunta|question|number)(?: (?:numero|number))? (\d+)(?![/\d])"
+    r"|la (?:numero )?(\d+)(?= (?:[.,;:!?]|y|o|no|me|se|es|esta|que|cual|tambien|por|porfa|falta"
+    r"|falto|del|aule|profe)(?: |$)|$))"
+)
 
 
 def _asks_which(words: str, number: int, language: str) -> bool:

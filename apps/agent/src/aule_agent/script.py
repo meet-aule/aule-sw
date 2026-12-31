@@ -99,12 +99,13 @@ class Reviewed:
     when it has one, the words to read with it when the drawing does not have
     them, and whether the student answered it or said they did not know it.
     With it, every question the session goes over (``review``), from a platform
-    that sends them."""
+    that sends them, and the numbers of those they had right in the exam."""
 
     show: dict[str, Any] | None
     reads: str = ""
     answered: bool = True
     questions: tuple[Question, ...] = ()
+    solved: frozenset[int] = frozenset()
 
 
 def reviewed_from(value: object) -> Reviewed | None:
@@ -116,11 +117,15 @@ def reviewed_from(value: object) -> Reviewed | None:
     show, reads = value.get("show"), value.get("reads")
     drawable = isinstance(show, dict) and not visuals.problems(show)
     readable = isinstance(reads, str) and len(reads) <= MAX_LINE_CHARS
+    solved = value.get("solved")
     return Reviewed(
         show=show if drawable else None,
         reads=reads.strip() if readable else "",
         answered=value.get("answered") is not False,
         questions=questions_from(value.get("questions")),
+        solved=frozenset(n for n in solved if type(n) is int)
+        if isinstance(solved, list)
+        else frozenset(),
     )
 
 

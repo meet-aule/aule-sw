@@ -781,6 +781,41 @@ def test_a_session_goes_question_by_question_and_each_turn_reads_one_line():
     assert review.heard("ya", "", "es").line == OVER
 
 
+# Asked for one they had right, the tutor made it up or asked them to read it.
+@pytest.mark.parametrize(
+    ("said", "number"),
+    [
+        ("me falta la 9", 9),
+        ("¿y la nueve?", 9),
+        ("quiero ver la pregunta 9 porfa", 9),
+        ("me falta la 12", 12),
+        # One of these, an answer, or no question at all.
+        ("me falta la 5", 0),
+        ("son 9", 0),
+        ("la 9 parte", 0),
+        ("no, nada", 0),
+    ],
+)
+@pytest.mark.parametrize("at", [0, 2])
+@pytest.mark.parametrize("closed", [False, True])
+def test_a_question_that_is_not_here_is_told_of_in_the_turn_that_names_it(said, number, at, closed):
+    review = Review((BOXES, CAKE), at, closed=closed, had_right=frozenset({1, 9}))
+    now = review.heard(said, "¿Seguimos?", "es")
+    assert now.elsewhere == number
+    assert (f"question {number}, which they had right in the exam" in now.line) is (number == 9)
+    assert ("which is not one of this session's" in now.line) is (number == 12)
+    then = "come back to the one at hand" if at == 0 and not closed else "offer something else"
+    assert (then in now.line and "never guess what it says" in now.line) is (number > 0)
+    assert "They name" not in now.heard("ya", "¿Seguimos?", "es").line
+
+
+def test_what_may_answer_the_question_names_no_other():
+    ages = Question(4, "¿Qué edad es mayor, 9 u 11?", "11", ("9", "11"))
+    review = Review((ages,), had_right=frozenset({9}))
+    assert review.heard("la 9", "¿Cómo la pensaste?", "es").elsewhere == 0
+    assert review.heard("la pregunta 8", "¿Cómo la pensaste?", "es").elsewhere == 8
+
+
 def test_a_step_solved_is_not_the_one_more_like_it():
     reached = Review((BOXES, CAKE), reached=True)
     assert reached.solved("5 + 2", whole=False) == reached

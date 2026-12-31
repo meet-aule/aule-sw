@@ -1057,13 +1057,15 @@ async def test_the_questions_a_session_goes_over_are_read_from_a_platform_that_s
     }
     opening = {"show": show, "reads": None, "answered": True}
     sends = Platform(SESSION, Recorder({"exam_review": {**opening, "questions": [question]}}))
-    before = Platform(SESSION, Recorder({"exam_review": opening}))
+    solved = Platform(SESSION, Recorder({"exam_review": {**opening, "solved": [1, 9, "2", True]}}))
+    before = Platform(SESSION, Recorder({"exam_review": {**opening, "solved": None}}))
 
-    for platform in (sends, before):
+    for platform in (sends, solved, before):
         await platform.start()
 
     asked = Question(4, "¿Cuánto es 2 por 3?", "6", ("5", "6"), show)
     assert sends.reviewed == Reviewed(show=show, questions=(asked,))
+    assert solved.reviewed == Reviewed(show=show, solved=frozenset({1, 9}))
     assert before.reviewed == Reviewed(show=show)
 
 

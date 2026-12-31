@@ -590,6 +590,7 @@ async fn a_question_of_the_exam_is_gone_over_with_the_tutor(pool: PgPool) {
                 "right": "8",
                 "answered": true,
             }],
+            "solved": (1..=20).filter(|n| *n != 2).collect::<Vec<usize>>(),
         })
     );
     for part in

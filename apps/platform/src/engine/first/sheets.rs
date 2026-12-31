@@ -576,12 +576,15 @@ pub(crate) async fn review_objective(
             }))
         })
         .collect();
+    let solved: Vec<usize> = (1..=questions.len())
+        .filter(|n| answers.get(n).is_some_and(|answer| answer.right == Some(true)))
+        .collect();
     Ok(json!({
         "kind": "exam_review",
         "subject": super::super::BANK_SUBJECT,
         "topic": topic,
         "due": null,
-        "exam": { "id": exam_id, "questions": asked },
+        "exam": { "id": exam_id, "questions": asked, "solved": solved },
     }))
 }
 
@@ -666,7 +669,8 @@ pub(crate) fn is_review(objective: Option<&Value>) -> bool {
 /// it. With it, every question of the session with its drawing and its key, for
 /// the agent alone: it follows in code which one is at hand and whether it was
 /// answered right, and says what is `written` for it. Each one too says whether
-/// the student `answered` it.
+/// the student `answered` it. And the numbers of those `solved` in the exam, in
+/// case they ask for one: null in a session opened before they were kept.
 pub(crate) fn review_opening(state: &AppState, objective: Option<&Value>) -> Option<Value> {
     opening(offered(state).map(|(program, _)| program), objective)
 }
@@ -704,6 +708,7 @@ fn opening(program: Option<&Program>, objective: Option<&Value>) -> Option<Value
         "reads": (!written).then_some(text),
         "answered": first["answered"].is_string(),
         "questions": questions,
+        "solved": objective.map(|objective| &objective["exam"]["solved"]),
     }))
 }
 
