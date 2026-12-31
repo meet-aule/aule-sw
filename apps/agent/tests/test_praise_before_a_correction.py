@@ -77,7 +77,16 @@ async def test_code_found_it_wrong(language):
     assert words(await asked(tutor, Session(), model, WRONG[language])) == GOES_OVER[language]
 
 
-@pytest.mark.parametrize(("said", "language"), [("32 menos 9, 21", "es"), ("I got 21", "en")])
+@pytest.mark.parametrize(
+    ("said", "language"),
+    [
+        ("32 menos 9, 21", "es"),
+        ("21, ¿no?", "es"),
+        ("no sé, 21", "es"),
+        ("I got 21", "en"),
+        ("I don't know, 21", "en"),
+    ],
+)
 async def test_the_reply_itself_tells_that_it_is_wrong(said, language):
     # No exercise is open, and nothing else read that number.
     tutor = await tutor_with(ASKED[language], language=language)
@@ -89,8 +98,8 @@ async def test_the_reply_itself_tells_that_it_is_wrong(said, language):
     [
         ("23", "¡Muy bien, Sara! 32 menos 9 es 23.", "es"),
         ("32 menos 9 es 21, no, 23", "¡Muy bien, Sara! 32 menos 9 es 23, no 21.", "es"),
-        ("23", "Very good, Sara! 32 minus 9 is 23.", "en"),
-        ("32 minus 9 is 21, no, 23", "Very good, Sara! 32 minus 9 is 23, not 21.", "en"),
+        ("23", "Exactly, Sara! 32 minus 9 is 23.", "en"),
+        ("32 minus 9 is 21, no, 23", "Exactly, Sara! 32 minus 9 is 23, not 21.", "en"),
     ],
 )
 async def test_a_right_answer_is_praised_as_the_model_wrote_it(said, reply, language):
@@ -186,7 +195,7 @@ def test_so_does_the_praise_of_a_right_result_beside_the_wrong_one():
     assert reads("Muy bien: 40 × 36 es 1440, no 1400.", both) == "40 × 36 es 1440, no 1400."
 
 
-@pytest.mark.parametrize("said", ["está mal, no es 21", "eso no es 21"])
+@pytest.mark.parametrize("said", ["está mal, no es 21", "eso no es 21", "21 está mal"])
 def test_so_does_the_praise_of_who_caught_the_mistake(said):
     reply = "¡Muy bien, Sara! 32 menos 9 es 23, no 21."
     assert reads(reply, said) == reply
