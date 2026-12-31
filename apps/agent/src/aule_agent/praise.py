@@ -17,18 +17,20 @@ from collections.abc import Sequence
 from typing import NamedTuple
 
 # What says that they did it well, and what may also cheer some news of theirs.
-_JUDGES = (
+JUDGES = (
     r"(?:(?:muy|s[uú]per) bien(?: hecho)?|bien hecho|correct[ií]simo|(?:es |eso es )?correcto|"
     r"exacto|exactamente|perfecto|excelente|buen trabajo|as[ií] es|eso es|acertaste|lo lograste|"
     r"very good|(?:good|great|nice|excellent|amazing) (?:job|work)|well done|"
     r"(?:that['’]s |you['’]re |that is |you are )?(?:correct|exactly right)|"
     r"(?:that['’]s|you['’]re|that is|you are) right|exactly|perfect|excellent|you got it)"
 )
+# «Very good question» is not about the answer.
+OF_A_TRY = r"(?:try|attempt|idea|question|thinking|start|point|guess)\b"
 _CHEERS = (
     r"(?:qu[eé] bien|genial|fant[aá]stico|estupendo|incre[ií]ble|buen[ií]simo|bravo|so good|great|"
     r"awesome|amazing|fantastic|wonderful|brilliant|way to go)"
 )
-_PLAIN = rf"(?:{_JUDGES}|{_CHEERS})"
+_PLAIN = rf"(?:{JUDGES}|{_CHEERS})"
 # Of these only an exclamation praises: «Bien, sigamos» goes on.
 _CHEERED = r"(?:bien|eso|good|nice)(?=(?:,? +[^\W\d_]+)? *!)"
 _YES = r"(?:(?:s[ií]|yes|yep|ok|okay)[\s,.!¡]+)"
@@ -71,7 +73,7 @@ def is_all(sentence: str) -> bool:
     """Whether a sentence says that they did it well and nothing else: «¡Muy bien, Sara!».
     Not «¡Genial!», which may be about something they told."""
     opens = opening(sentence)
-    judges = re.search(rf"\b{_JUDGES}", sentence, re.IGNORECASE)
+    judges = re.search(rf"\b{JUDGES}", sentence, re.IGNORECASE)
     return opens is not None and judges is not None and not opens.rest.strip()
 
 

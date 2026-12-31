@@ -40,7 +40,7 @@ from fractions import Fraction
 from itertools import chain, pairwise
 from typing import Literal
 
-from . import answers, bars, claims, expressions, greater, visuals
+from . import answers, bars, claims, expressions, greater, praise, visuals
 from . import written as texts
 from .asking import asks
 from .closing import SENTENCE, plain
@@ -489,7 +489,13 @@ class Review:
         just_put = self.coded or self.news == "next" or now.at != self.at
         if not (now.reached or just_put) and (
             _confirmed(since, question, language)
-            or (self.named and _takes_it(since, question, language))
+            or (
+                self.named
+                and (
+                    _takes_it(since, question, language)
+                    or _says_yes_to_it(since, question, language)
+                )
+            )
         ):
             now = replace(now, reached=True)
         if now.reached and claims.takes(since, question.right, language):
@@ -500,10 +506,8 @@ class Review:
             return replace(now, news="greeting")
         doubts = _WONDERS.search(said) is not None
         now = replace(now, wonders=doubts, doubts=doubts)
-        given = any(says(one, question, language) for one in (words, _signs_said(words)))
-        if not now.reached and (reasoned := _reasoned(words, question, language)):
-            given = reasoned.option in question.keys or (given and reasoned.leaves(question))
-        if not now.reached and given and (not to_a_line or _works_on(words, question, language)):
+        given = not now.reached and _gives_it(words, question, language)
+        if given and (not to_a_line or _works_on(words, question, language)):
             return replace(now, reached=True, news="reached")
         named = not now.reached and _has_the_key(words, question, language)
         # «Ya te dije que 5 × 6 es 30, entonces…»: they tell it again to go on with it.
@@ -854,6 +858,7 @@ class Review:
             (self.named or chosen)
             and (
                 _takes_it(reply, self.asked, language)
+                or (self.named and _says_yes_to_it(reply, self.asked, language))
                 # Told to say only that, it may not say the answer again.
                 or (
                     self.named
@@ -1099,7 +1104,11 @@ class Review:
         if self._past or not self._comes_to_the_answer(expression):
             return False
         given = _digits(self.asked.text, "es")
-        return not given or not (given | self.derived).isdisjoint(_digits(expression, "es"))
+        # The mean of 7, 9, 8 and 12 is 36 ÷ 4.
+        worths = [worth for number in given if (worth := _worth(number)) is not None]
+        total = {_written(str(sum(worths)))} if len(worths) > 2 else set[str]()
+        its_own = given | self.derived | total
+        return not given or not its_own.isdisjoint(_digits(expression, "es"))
 
     def _comes_to_the_answer(self, expression: str) -> bool:
         numbers = _numbers(_tokens(self.asked.right, "es"))
@@ -1596,6 +1605,32 @@ _RULED_OUT = re.compile(
 )
 
 
+# A question for the one there is most of, and not for how many times it is there.
+_MOST_OFTEN = re.compile(
+    r"^(?!.*\b(?:cuant[oa]s veces|how (?:many times|often))\b)"
+    r".*\b(?:moda|mode|se repite|mas veces|mas frecuente|most (?:often|frequent|common))\b"
+)
+# «14, sale 3 veces», «14, se repite más»: why it is that one, with no «porque».
+_SO_OFTEN = re.compile(
+    r"(?<=\S)(?: [.,;:])+(?: (?:y|es|el|la|que|se|it|they|and|that|one))*"
+    r" (?:sale|salio|aparece|esta|repite|repitio|hay|comes up|came up|appears|repeats|there are)"
+    r"(?: (?:\d+|el|la|que|mas|muchas|the|most|more|often))*(?: (?:veces|times|of them))?"
+    r"(?= [.,;:!]|$)"
+)
+
+
+# «14 es el que más se repite», «el que más se repite es 14», "14 comes up the most".
+_MOST_OF_IT = (
+    r"(?:es|is|el|la|lo|the|numero|number|1|que|that|which|se|mas|most|veces|repite|repetido"
+    r"|repetida|aparece|sale|salio|esta|comes|came|up|appears|repeats|often|frecuente|frequent"
+    r"|common)"
+)
+_THE_ONE_THERE_IS_MOST_OF = re.compile(
+    rf"(?<=\w)(?<! no)(?<! not)(?= [^.,;:?!]*\b(?:mas|most)\b)(?: {_MOST_OF_IT})+(?= [.,;:!?]|$)"
+    rf"|(?:^|(?<=[.,;:!?] ))(?=[^.,;:?!]*\b(?:mas|most)\b)(?:{_MOST_OF_IT} )+(?=\S+(?: [.,;:!?]|$))"
+)
+
+
 def _answering(words: str, key: list[str], question: Question, language: str) -> list[str]:
     """What a turn says of the answer, whose numbers are ``key``: up to its
     reason, less the numbers it rules out after it, and with the pieces of a
@@ -1606,6 +1641,8 @@ def _answering(words: str, key: list[str], question: Question, language: str) ->
     out = _RULED_OUT.search(line)
     if out and {*key}.isdisjoint(token.replace("_", " ") for token in out[0].split()):
         line = line[: out.start()]
+    if _MOST_OFTEN.search(_bare(question.text)):
+        line = _THE_ONE_THERE_IS_MOST_OF.sub("", _SO_OFTEN.sub("", line))
     if wins := _wins(question):
         if wins is IS_LESS:
             line = _MORE_OF_LESS.sub("", line)
@@ -1834,7 +1871,34 @@ def _known(words: set[str], may_say: Set[str], asked: Set[str]) -> bool:
 def says(words: str, question: Question, language: str) -> bool:
     """Whether the student's words give the question's right answer, in any of
     the ways it may be said, and nothing else."""
-    return any(_says(words, key, question, language) for key in question.keys)
+    return not _with_another(words, question, language) and any(
+        _says(words, key, question, language) for key in question.keys
+    )
+
+
+def _gives_it(words: str, question: Question, language: str) -> bool:
+    """Whether a turn gives the right answer, as said or as what it reasons that
+    is the greater one."""
+    given = any(says(one, question, language) for one in (words, _signs_said(words)))
+    reasoned = _reasoned(words, question, language)
+    if reasoned is None or _with_another(words, question, language):
+        return given
+    return reasoned.option in question.keys or (given and reasoned.leaves(question))
+
+
+# «Es 14, pero 15 también»: no more one than the other.
+_AND_ANOTHER = re.compile(
+    r"\b(?:pero|but)\b(?=[^.!?]*\b(?:tambien|too|also|as well)\b)(?P<other>[^.!?]*)"
+)
+
+
+def _with_another(words: str, question: Question, language: str) -> bool:
+    found = _AND_ANOTHER.search(plain(words))
+    if found is None:
+        return False
+    others = any(_has_the_key(found["other"], one, language) for one in _others(question))
+    numbers = _digits(" ; ".join(question.keys), language)
+    return others or bool(numbers and _digits(found["other"], language) - numbers)
 
 
 # Their «sí», which is no if once its accent is gone.
@@ -2540,8 +2604,12 @@ def _asks_a_step(since: str, question: Question, language: str) -> bool | None:
 
 
 _PRAISE = re.compile(
-    r"\b(?:correcto|exacto|exactamente|perfecto|excelente|muy bien|asi es|eso es|lo lograste"
-    r"|correct|exactly|perfect|excellent|well done|that ?s (?:it|right)|you got it)\b"
+    rf"\b(?:{praise.JUDGES}|that ?s (?:it|right)|you ?re right)\b(?! {praise.OF_A_TRY})"
+)
+# «Sí, la moda es 14», said by the tutor, and not «si la moda es 14».
+_A_YES_FIRST = re.compile(
+    r"\W*(?:(?:[Aa]h|[Oo]h|[Cc]laro(?: que)?)\W+)?(?:[Ss][ií](?=\s*[,.:!])|[Ss]í|[Yy]es|[Yy]ep)\b"
+    r"[\s,.:!¡]*(?:[A-ZÁÉÍÓÚÑ][^\W\d_]+\s*[,.:!][\s¡]*)?"
 )
 
 
@@ -2580,6 +2648,29 @@ def _confirmed(since: str, question: Question, language: str) -> bool:
         "?" not in sentence and only_says_it(_PRAISE.sub(" ", plain(sentence)))
         for sentence in re.split(r"(?<=[.!?])\s+", since)
     )
+
+
+def _says_yes_to_it(reply: str, question: Question, language: str) -> bool:
+    """Whether the tutor says yes to the right answer, which the student had said
+    in doubt, and says it again as the answer: «Sí, Ana, 15 es mayor que 8, y por
+    eso 3/4 es la mayor». Not «sí, 3/4 es 15/20», which is a step of it."""
+    name = _name_of(question.right, question.names, language)
+    # A name of a chart is said with its number in a step too (``_takes_it``).
+    by_name = not _numbers(_tokens(question.right, language))
+    after_a_yes = False
+    for sentence in SENTENCE.findall(reply):
+        yes, opens = _A_YES_FIRST.match(sentence), praise.opening(sentence)
+        told = opens.rest if opens else sentence[yes.end() :] if yes else sentence
+        if (yes or opens or after_a_yes) and "?" not in told and _bare(told):
+            if by_name:
+                if _named(_tokens(told, language)) == name:
+                    return True
+                continue
+            concluded = [cut.end() for cut in _CUTS.finditer(told) if cut["draws"]]
+            if any(_gives_it(told[at:], question, language) for at in (0, *concluded[-1:])):
+                return True
+        after_a_yes = not _bare(told)
+    return False
 
 
 # What any question about numbers may have, whichever it is.

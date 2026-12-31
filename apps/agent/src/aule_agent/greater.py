@@ -93,11 +93,18 @@ _BY_PLACE = re.compile(
     r"\b(?:otr[oa]|other|primer[oa]?|segund[oa]|tercer[oa]?|ultim[oa]|first|second|third|last)\b"
     r"(?: 1\b)?"
 )
+# «Pero no sé si eso sirve»: the doubt is of the reason, and not of the answer.
+_OF_THE_REASON = (
+    r"(?: (?:muy )?bien)? (?:porque|por que|como|explicar\w*"
+    r"|si (?:(?:eso|esto|asi) )?(?:sirve|vale|cuenta|ayuda|se (?:hace|dice|explica|puede)"
+    r"|(?:(?:esta|lo|me) )*(?:bien )?(?:expli[cq]|dich|hech|hice|dije)\w*))"
+)
+_NOT_KNOWN = re.compile(r"(?:(?:pero|y|but|and) )?(?:no (?:lo )?se|not sure|i don t know)\b")
 # What takes back, or doubts, what they said before it.
 TAKES_IT_BACK = re.compile(
     r"\b(?:mentira|perdon|espera\w*|(?:me|estoy) (?:equivo|confund)\w+|al reves|mejor|mas bien"
     r"|digo(?! que)|quise decir|corrijo|pensandolo|falso|(?:esta\w*|es) mal"
-    r"|eso (?:pens|cre|puse|marque)\w*|no (?:lo )?se(?! (?:bien )?(?:porque|por que|como|explicar))"
+    rf"|eso (?:pens|cre|puse|marque)\w*|no (?:lo )?se(?!{_OF_THE_REASON})"
     r"|no estoy segur[oa]|tal vez|quizas?|puede ser|creo que no|wait|sorry|oops|actually"
     r"|i mean(?:t)?|other way|wrong|mistake|instead|never ?mind|not sure"
     r"|don t (?:know(?! (?:why|how))|think)|maybe|might be)\b"
@@ -301,19 +308,30 @@ class Turn:
         if since < 0 and any(says and says.one == one and says.over for says in self._read):
             # «3/4 es mayor que 1/2» is not of the other option.
             return False
+        named = max(
+            (at for at, clause in enumerate(self._clauses) if one in clause.text), default=-1
+        )
         if last > since:
             # «2/5 es mayor… no, 3/4»
-            named = (at for at, clause in enumerate(self._clauses) if one in clause.text)
-            since = max((at for at in named if at > last), default=-1)
-            if since < 0:
+            if named <= last:
                 return False
+            since = named
+        elif since < 0 <= named and self._taken_back(named):
+            # «Si divido en partes iguales, 3/4 es mayor. Pero ya no sé»
+            return False
         return not self._goes_against(one, since=since, whole=False)
+
+    def _taken_back(self, since: int) -> bool:
+        """Whether it is, after a clause or in it: «3/4, pero no sé si es 3/4»."""
+        clause = self._clauses[since]
+        after = clause.start if _NOT_KNOWN.match(clause.text) else clause.end
+        return TAKES_IT_BACK.search(self._line[after:]) is not None
 
     def _goes_against(self, one: str, *, since: int, whole: bool) -> bool:
         """Whether a clause after ``since``, or any of the ``whole`` turn, says that
         another option wins, or that ``one`` does not."""
         clauses = self._clauses
-        if since >= 0 and TAKES_IT_BACK.search(self._line[clauses[since].end :]):
+        if since >= 0 and self._taken_back(since):
             return True
         for at, clause in enumerate(clauses):
             later = at > since >= 0
