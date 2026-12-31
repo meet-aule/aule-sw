@@ -358,6 +358,8 @@ def _drawing_problems(visual: dict[str, Any]) -> list[str]:
             if len(row) > columns:
                 # The screen cuts a row at the last header.
                 return [f"cells[{index}]: more cells than headers; give one cell per header."]
+    if kind == "bar_chart" and "series" in visual:
+        return _series_problems(visual)
     if kind == "plot":
         return plot.problems(visual)
     if kind == "polygon":
@@ -387,6 +389,25 @@ def _drawing_problems(visual: dict[str, Any]) -> list[str]:
         if visual.get("worked", 0) > columns:
             return ["worked exceeds the number of quotient digits."]
     return []
+
+
+def _series_problems(visual: dict[str, Any]) -> list[str]:
+    """A bar of a chart of two series is named by what both have, never by one
+    of them: a bar of the first over the name of the second tells nothing."""
+    names = {_as_name(name) for name in visual["series"]}
+    for index, bar in enumerate(visual["bars"]):
+        if _as_name(bar["label"]) in names:
+            return [
+                f"bars[{index}].label: {bar['label']!r} is already a series; label each bar by "
+                "what both groups have, such as a day or a month. With a single number for each "
+                "group, leave series out."
+            ]
+    return []
+
+
+def _as_name(text: str) -> str:
+    """A name as it is compared: without case, accents or spaces."""
+    return "".join(plain(text).split())
 
 
 def _not_finite(value: object, where: str) -> str | None:
