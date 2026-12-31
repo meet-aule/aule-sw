@@ -197,7 +197,11 @@ student states of their own arithmetic is verified in code the same way
 never a result they did not give, and never one they put right in the same
 turn ("son 54, no, 56"). With the exercise open, the platform's verdict is of the
 answer alone, and a wrong step of theirs is told after it, in the same output.
-A check that could not be made says so, and
+That verdict counts only while the exercise open is the one the tutor asked last
+([board_refresh.py](src/aule_agent/board_refresh.py), `left_behind`): once it has asked
+another aloud, without posing it, the model's own check reads what code verified of the turn,
+or that nothing could check it. Nor is the right result of a step it had just asked sent as
+an answer to the whole. A check that could not be made says so, and
 that it is no verdict. No sentence of the policy was added for either.
 
 A number the student reads off a chart of bars on the board

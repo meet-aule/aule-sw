@@ -1650,6 +1650,18 @@ def answer_to(expression: str, checked: Checked) -> str | None:
     return None
 
 
+def says_again(words: str, expression: str, language: str) -> bool:
+    """Whether the learner's turn gives a result, right or wrong, for this very
+    operation: «24 entre 8 es 3» is about 24 ÷ 8, whatever was asked since.
+    Another one with its numbers, or that comes to the same, is not."""
+    # "24 / 8" is a division, and in "1/2 + 1/4" none is.
+    ways = (expression.strip(), re.sub(r"\s*/\s*", " ÷ ", expression.strip()))
+    asked = [_item(way) for way in map(_ITEM.fullmatch, ways) if way is not None]
+    checked = check(words, [], [], language)
+    given = [_ITEM.fullmatch(fact.expression) for fact in (*checked.facts, *checked.unsure)]
+    return any(_same(one, _item(way)) for one in asked for way in given if way is not None)
+
+
 def reported(facts: Sequence[Fact]) -> list[dict[str, object]]:
     """The facts as the platform takes them with the learner's turn, for the
     review that writes the family's summary: an operation, the number they

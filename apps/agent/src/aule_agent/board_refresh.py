@@ -137,6 +137,7 @@ _PROBLEM = (
     r"patron|igualdad|ecuacion|problem|exercise|challenge|puzzle|story|sequence|pattern|equation)"
 )
 _FIGURE = r"(?:rectangulo|cuadrado|triangulo|terreno|jardin|rectangle|square|triangle|garden)"
+_A_FIGURE = re.compile(rf"\b{_FIGURE}s?\b")
 _AT_FIRST = {
     "es": r"(?:(?:^|[.!?¡¿:;,])\s*(?:y\s+)?|\b(?:ahora|con|va|imagina|prueba|hagamos|resuelve)\s+)",
     "en": r"(?:(?:^|[.!?:;,])\s*(?:and\s+)?|\b(?:now|with|try|imagine|do|solve)\s+)",
@@ -399,6 +400,60 @@ def asks_another(
         told = up.told(asked, language, apart=True)
     # A digit of the talk is there by chance; one of the drawing may not be.
     return not told.known and not any(len(number) > 1 for number in talked)
+
+
+# How many of the last lines are read for the exercise asked last.
+LOOKS_BACK = 24
+# «¡Eso! Ahora el tuyo», «volvamos a la de antes», and not «vuelve a sumar».
+_BACK_TO_IT = re.compile(
+    r"\b(?:(?:el|la) (?:tuy[oa]|anterior|de antes|que dejamos)|retom\w+"
+    r"|(?:volv\w+|vuelv\w+|regres\w+) (?:al|a (?:el|la|lo|tu|nuestr[oa]|es[ea])|con)"
+    r"|yours|your own|(?:go|going|get|getting) back to|back to (?:the|your|our|that)"
+    r"|the (?:one before|previous one|earlier one))\b"
+)
+
+
+def left_behind(
+    expression: str,
+    said: Sequence[tuple[bool, str]],
+    language: str,
+    *,
+    posed: str = "",
+    elsewhere: bool = False,
+) -> bool:
+    """Whether the tutor asks another exercise than ``expression``, still open: what
+    the student answers now is no answer to it. ``said`` is what was said after the
+    reply that ``posed`` it, in order, the student's lines marked.
+
+    The last line of the tutor's that tells counts: one that asks another exercise
+    (``asks_another``), or comes back to this one, by its numbers or in words.
+    «¿Cuántos lados tiene?» tells neither, and goes on with the one before it. A step,
+    a hint and any doubt are of the exercise open. ``elsewhere``: the tutor was known to
+    be off it already, and other numbers are then enough."""
+    drawing = {"kind": "exercise", "lines": [f"{expression} = ?"]}
+    up = board.numbers_up(drawing, language)
+    for at in reversed(range(max(0, len(said) - LOOKS_BACK), len(said))):
+        own, line = said[at]
+        if own:
+            continue
+        text, begins = _exercise(line, language)
+        told = _numbers(text or line, language)
+        if told and (told == up or (len(up) > 1 and up <= told)):
+            return False
+        if not told and _BACK_TO_IT.search(plain(line)):
+            return False
+        if elsewhere and told - up:
+            return True
+        since = [posed, *(words for _, words in said[:at])]
+        if at and said[at - 1][0] and not answers.names_other_numbers(line, since[-1], language):
+            # The student asked for it: its numbers are not said of the exercise.
+            since.pop()
+        if asks_another(drawing, line, language, since=since):
+            return True
+        # «Un cuadrado de lado 6» with 24 ÷ 6 open: a number of it by chance.
+        if begins == "figure" and told and not _A_FIGURE.search(plain(" ".join(since))):
+            return True
+    return False
 
 
 def comes_back_to(drawing: Mapping[str, Any], said: str, language: str) -> bool:

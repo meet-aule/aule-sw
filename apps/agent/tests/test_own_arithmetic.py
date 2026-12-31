@@ -334,9 +334,9 @@ async def test_off_its_exercise_the_learners_own_work_is_verified_and_the_exerci
 
     assert "Right: 7 × 36 = 252; 47 × 36 = 1692." in told_in(turn_ctx)
     assert checker.calls == [] and checker.exercise == OpenExercise(7, "3/4 + 1/8")
-    # The model's own check of the open exercise still reaches the platform.
-    assert await tool(tutor, "check_answer")({"said": "7/8"}) == "Correct."
-    assert checker.calls == [("answer", "7/8")]
+    # The model's own check gets that same verdict: the platform's is of 3/4 + 1/8.
+    assert await tool(tutor, "check_answer")({"said": "1692"}) == told_in(turn_ctx)
+    assert checker.calls == []
 
 
 @pytest.mark.parametrize("probe", [True, False])
