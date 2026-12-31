@@ -590,6 +590,26 @@ grade and form ([`engine/first/exam.rs`](src/engine/first/exam.rs)).
   `correcta`, the others with the `error` that leads to them) or `escribe`,
   with an optional `unidad`, `pregunta` and `figura` (a drawing of
   `contracts/visuals` with nothing to answer on it).
+- **Words for going over it.** All optional, in the same `examen`
+  ([`written.rs`](src/engine/first/written.rs)), and said word for word:
+
+  | Field | What it is | At most |
+  | --- | --- | --- |
+  | `alternativas[].pista` | the hint for who gives that wrong option | 25 words |
+  | `pista` | the hint for who does not know, or gives another wrong answer | 25 words |
+  | `parecida.texto` | one more like it | 35 words |
+  | `parecida.respuesta`, `acepta` | its answer, and up to six other ways to say it | 60 characters each |
+  | `parecida.figura` | its drawing, as `figura`; without one, its words are drawn | |
+  | `parecida.pista` | its hint | 25 words |
+  | `ensena.dice` | a mistake Aule says, for the student to correct | 25 words |
+  | `ensena.comprueba` | the question that shows it is wrong | 25 words |
+  | `ensena.verdad` | what is right | 40 words |
+  | `ensena.respuesta` | the value a student may correct it with | 60 characters |
+
+  A text also has at most eight characters for each of those words, and no
+  braces. A hint does not say the answer's number, unless the question does.
+  An answer is a number or a name, with no minus sign and not a yes or a no.
+  `ensena` needs a `parecida`: it comes once that is solved.
 - **Sheet.** Kept as it was handed out, with each answer as it is given: left
   halfway, it is taken up on any screen. It goes to the page without its key.
 - **Time.** Decided by the owner on 30 Dec 2026: how long each question was in
@@ -646,7 +666,12 @@ grade and form ([`engine/first/exam.rs`](src/engine/first/exam.rs)).
   (`exam_review.questions`), and follows in code which one is at hand, which is
   the one it keeps on the board, and whether it was answered right. No exercise
   there is one to find the level: the student is always told whether they are
-  right.
+  right. The words written for it are looked up by the item's id when the
+  session starts, and sent as `written` with the question while the item's
+  text, options and answer are still the sheet's: a sheet handed in before them
+  has them too. The agent says them in code, and the model speaks where code
+  cannot read the student. A mistake said on purpose is marked in what the
+  supervisor reads of the conversation: it is no evidence.
 - **Again.** The other form, 21 days after the first was handed in.
 - **Telling the family.** Handing a sheet in writes `exam.finished.v1` with it,
   ids alone. From it the worker mails each guardian who takes notices by email,

@@ -1124,7 +1124,7 @@ pub async fn agent_start(
     let opening = if zero {
         format!("\n\n{}", supervisor::SESSION_ZERO)
     } else {
-        engine::first::review_notes(objective.as_ref())
+        engine::first::review_notes(&state, objective.as_ref())
             .map_or_else(String::new, |notes| format!("\n\n{notes}"))
     };
     let base = format!("{profile}{opening}");
@@ -1145,7 +1145,7 @@ pub async fn agent_start(
     start["tutor"] = crate::families::tutor(Some(&child));
     start["session_number"] = json!(session_number);
     start["session_zero"] = json!(zero);
-    if let Some(opening) = engine::first::review_opening(objective.as_ref()) {
+    if let Some(opening) = engine::first::review_opening(&state, objective.as_ref()) {
         start["exam_review"] = opening;
     }
     // The engine opens its sessions itself: these are the tutor's first lines.
@@ -1481,7 +1481,11 @@ pub async fn load_turns(db: &DatabaseConnection, session_id: Uuid) -> Result<Vec
 
 async fn watch(state: &AppState, session: &Session) -> ApiResult<()> {
     let Some(llm) = &state.llm else { return Ok(()) };
-    let turns = load_turns(&state.db, session.id).await?;
+    let mut turns = load_turns(&state.db, session.id).await?;
+    if session.reviewing {
+        let objective = objective_of(&state.db, session.id).await?;
+        engine::first::mark_mistakes(state, objective.as_ref(), &mut turns);
+    }
     let Some(last) = turns.last() else { return Ok(()) };
     let brief = stored_brief(&state.db, session.id).await?.unwrap_or_default();
     let memories = match (session.child_id, session.use_memory) {
@@ -1811,7 +1815,7 @@ pub async fn review_session(state: &AppState, session_id: Uuid) -> ApiResult<()>
     // The first meeting already has structured evidence and consent-checked
     // memories. A transcript review must neither replace nor supplement them.
     // Nor is anything learned from an experiment, where the tutor may be wrong on purpose.
-    let turns = if session.first_session || session.experiment {
+    let mut turns = if session.first_session || session.experiment {
         vec![]
     } else {
         load_turns(&state.db, session.id).await?
@@ -1835,6 +1839,7 @@ pub async fn review_session(state: &AppState, session_id: Uuid) -> ApiResult<()>
         let checked = crate::practice::checked(&state.db, session.id).await?;
         // What the family asked for: its date is the only one the summary may name.
         let objective = objective_of(&state.db, session.id).await?;
+        engine::first::mark_mistakes(state, objective.as_ref(), &mut turns);
         let language = crate::families::language(&state.db, child.family_id).await?;
         let family = supervisor::ReviewFamily { language: &language, objective: objective.as_ref() };
         let reviewing = supervisor::review(llm.as_ref(), &context, &brief, &turns, &known, &checked, family);

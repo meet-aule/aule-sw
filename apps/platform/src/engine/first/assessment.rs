@@ -158,6 +158,10 @@ impl Bank {
     pub fn items(&self) -> impl Iterator<Item = &Item> {
         self.0.values()
     }
+
+    pub fn item(&self, id: &str) -> Option<&Item> {
+        self.0.get(id)
+    }
 }
 
 impl Item {

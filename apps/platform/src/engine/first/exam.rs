@@ -11,12 +11,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use time::OffsetDateTime;
 
 use super::super::{answer, visuals};
 use super::assessment::{Form, Item};
 use super::content::{Common, Map, Program};
+use super::written::{self, Alike, Teach};
 use crate::learning::{CheckedItem, NewAttempt};
 
 /// How many questions of each area a sheet has.
@@ -94,6 +95,11 @@ pub(super) struct OnSheet {
     /// The question to read, where the one written to be heard reads badly.
     pregunta: Option<String>,
     figura: Option<Value>,
+    /// The hint for a student who does not know, or whose wrong answer is none
+    /// of the options, when the question is gone over with the tutor.
+    pista: Option<String>,
+    pub parecida: Option<Alike>,
+    pub ensena: Option<Teach>,
 }
 
 #[derive(Deserialize)]
@@ -103,6 +109,13 @@ struct Alternative {
     correcta: bool,
     /// What a student does wrong to arrive at it.
     error: Option<String>,
+    /// The hint for a student who gives it when the question is gone over.
+    pista: Option<String>,
+}
+
+/// Whether a drawing is one only looked at.
+fn is_figure(figure: &Value) -> bool {
+    figure["kind"].as_str().is_some_and(|kind| FIGURES.contains(&kind)) && figure.get("respond").is_none()
 }
 
 impl OnSheet {
@@ -123,10 +136,33 @@ impl OnSheet {
                 .pregunta
                 .as_deref()
                 .is_none_or(|text| fits(text, MAX_TEXT_CHARS) && !text.contains(['{', '}']))
-            && self.figura.as_ref().is_none_or(|figure| {
-                figure["kind"].as_str().is_some_and(|kind| FIGURES.contains(&kind))
-                    && figure.get("respond").is_none()
+            && self.figura.as_ref().is_none_or(is_figure)
+            && self.alternativas.iter().all(|a| !a.correcta || a.pista.is_none())
+            && self.hints().all(written::is_hint)
+            && self.parecida.as_ref().is_none_or(|a| a.valid() && a.figure().is_none_or(is_figure))
+            // It is said once the one more like it is solved.
+            && self.ensena.as_ref().is_none_or(|teach| self.parecida.is_some() && teach.valid())
+    }
+
+    fn hints(&self) -> impl Iterator<Item = &str> {
+        self.alternativas.iter().map(|a| &a.pista).chain([&self.pista]).flatten().map(String::as_str)
+    }
+
+    /// What is written for going over it, for the agent; None when nothing is.
+    pub fn written(&self) -> Option<Value> {
+        let hints: Vec<Value> = self
+            .alternativas
+            .iter()
+            .filter_map(|a| Some(json!({ "option": a.texto, "says": a.pista.as_ref()? })))
+            .collect();
+        (self.hints().next().is_some() || self.parecida.is_some()).then(|| {
+            json!({
+                "hints": hints,
+                "hint": self.pista,
+                "alike": self.parecida.as_ref().map(Alike::told),
+                "teach": self.ensena.as_ref().map(Teach::told),
             })
+        })
     }
 }
 
@@ -263,7 +299,7 @@ pub(super) fn to_go_over(areas: &[AreaScore], questions: &[Question], answers: &
 }
 
 impl Question {
-    fn of(item: &Item, sheet: &OnSheet) -> Self {
+    pub fn of(item: &Item, sheet: &OnSheet) -> Self {
         let choice =
             |a: &Alternative| Choice { text: a.texto.clone(), right: a.correcta, mistake: a.error.clone() };
         Self {
@@ -388,6 +424,13 @@ impl Program {
                 && (!sheet.valid() || (sheet.escribe && !item.opciones.is_empty()))
             {
                 return Err(format!("invalid exam question {}", item.id));
+            }
+            if let Some(sheet) = &item.examen {
+                let question = Question::of(item, sheet);
+                let key = question.right_answer();
+                if sheet.hints().any(|hint| written::gives_away(hint, &key, &question.text)) {
+                    return Err(format!("a hint of the exam question {} says its answer", item.id));
+                }
             }
         }
         for grade in self.test.tabla_por_grado.keys() {
