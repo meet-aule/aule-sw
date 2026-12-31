@@ -1,4 +1,5 @@
 import styles from "../../Playground.module.css";
+import { WeekStrip } from "../ClassDays/WeekStrip.tsx";
 import { StudentSketch } from "../../components/StudentSketch.tsx";
 import { FamilyIcon as Icon } from "../../components/FamilyIcon.tsx";
 import { openResult, startExam } from "../../exam.ts";
@@ -28,19 +29,22 @@ export function StudentRow({ student, index, plan, planDescription, sessions }: 
   const standing = student.exam ? (paused ? t("exam.paused") : "") : firstMeetingLine(student.firstMeeting, { language });
   const free = student.firstMeeting === "in_progress" ? "home.continue_free" : "home.start_free";
   // The card's days are the whole family's, so what leads to «Pagos» is named alike in every row.
+  // With class days, the week takes the sessions' place; they stay in «Ver resúmenes».
+  const recent = student.classPlan ? [] : sessions;
   const pays = start === "trial" ? countIn(language, "home.start_trial", plan?.card_trial_days ?? 0) : start === "plans" ? t("home.see_plans") : null;
   return (
     <li className={styles.studentRow} data-student={student.id}>
       <StudentSketch index={index} interest={student.remembers ? student.sketch : undefined} />
       <h3>{student.name}</h3>
       {student.grade && <small>{gradeName(student.grade)}</small>}
-      <ul className="student-sessions" aria-label={t("summary.list", named)} hidden={!sessions.length && !standing}>
+      <ul className="student-sessions" aria-label={t("summary.list", named)} hidden={!recent.length && !standing}>
         {standing && <li><b>{standing}</b></li>}
-        {sessions.map((facts, index) => {
+        {recent.map((facts, index) => {
           const { when, what } = sessionLine(facts, { language });
           return <li key={index}><b>{when}</b>{" "}<span>{what}</span></li>;
         })}
       </ul>
+      <WeekStrip student={student} />
       <footer className="student-actions">
         <div className="student-main">
           {due ? <>

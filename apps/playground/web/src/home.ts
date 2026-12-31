@@ -177,8 +177,8 @@ onShow("home", () => {
 
 /**
  * Reads the family's account again each time the home shows: a session that
- * just ended may have used a session or started the trial. It is drawn while
- * the page still shows the home, signed in; a sign-in that expired meanwhile
+ * just ended may have used a session or started the trial. It is drawn (onAccount)
+ * while the page still shows the home, signed in; a sign-in that expired meanwhile
  * goes back to signing in. A failed read keeps what is drawn. True while the
  * home still shows, signed in.
  */
@@ -200,11 +200,7 @@ async function readAgain() {
     go(land, { replace: true, fresh: true, message: sessionClosed() });
     return false;
   }
-  const drawn = (account: Account) => JSON.stringify([account.name, account.plan, account.students]);
-  const changed = drawn(latest) !== drawn(getAccount());
   setAccount(latest);
-  // Unchanged, the rows stay as they are, and so does the focus in them.
-  if (changed) drawHome();
   return true;
 }
 
@@ -468,6 +464,8 @@ export function submitActivity(subject: string, topic: string, due: string) {
 onAccount((account) => {
   if (account.signed_in === true) {
     hadAccount = true;
+    // Read again here, or changed by what a screen before this one had sent (days.ts).
+    if (current() === "home") drawHome();
     return;
   }
   // Initial anonymous entry must keep its sheet through onboarding; signing out ends the invitation.

@@ -241,7 +241,7 @@ async function loadFaces(webgl2: boolean) {
     return elements.get(id)!;
   };
   const pets = MASCOTS.map((id) => `pet-${id}`);
-  const mascots = ["mascot", "check-face", "ended-face", "entry-face", ...pets].map($);
+  const mascots = ["mascot", "check-face", "ended-face", "entry-face", "sign-face", ...pets].map($);
   // What the start did, in order (`did`), and what each face's box is to say when it has another size (`fitted`).
   const seen = {
     asked: 0, pixelated: [] as [string, Face["spec"]][], left: [] as Face[],
@@ -253,6 +253,7 @@ async function loadFaces(webgl2: boolean) {
     $, aule, customCharacters, MASCOTS, DEFAULT_MASCOT,
     worn: "rex",
     wear: (mascot: string) => { seen.worn.push(mascot); seen.did.push("wear"); },
+    dressPromise: () => seen.did.push("promise"),
     faces: { still: (id: string) => seen.stills.push(id), draw: () => seen.did.push("draw") },
     canDrawFaces: () => { seen.asked += 1; return webgl2; },
     customElements: { whenDefined: () => Promise.resolve() },
@@ -267,13 +268,13 @@ async function loadFaces(webgl2: boolean) {
   return { ...seen, $ };
 }
 
-test("with WebGL2 the four faces are the cuy, given before their pixels, and the entry's panel shows once it can be drawn", async () => {
+test("with WebGL2 the five faces are the cuy, given before their pixels, and the entry's panel shows once it can be drawn", async () => {
   const faces = await loadFaces(true);
   assert.equal(faces.asked, 1, "asked once");
   const pets = MASCOTS.map((id) => `pet-${id}`);
-  assert.deepEqual(faces.pixelated.map(([id]) => id), ["mascot", "check-face", "ended-face", "entry-face", ...pets]);
-  for (const [id, spec] of faces.pixelated.slice(0, 4)) assert.equal(spec, aule, id);
-  for (const [id, spec] of faces.pixelated.slice(4)) {
+  assert.deepEqual(faces.pixelated.map(([id]) => id), ["mascot", "check-face", "ended-face", "entry-face", "sign-face", ...pets]);
+  for (const [id, spec] of faces.pixelated.slice(0, 5)) assert.equal(spec, aule, id);
+  for (const [id, spec] of faces.pixelated.slice(5)) {
     const mascot = MASCOTS.find((name) => id === `pet-${name}`);
     assert.ok(mascot, id);
     assert.equal(spec, customCharacters[mascot], id);
@@ -282,33 +283,34 @@ test("with WebGL2 the four faces are the cuy, given before their pixels, and the
   // A mascot chosen on A05 before the engine was ready is worn once it is.
   assert.deepEqual(faces.worn, ["rex"]);
   assert.deepEqual(faces.left, []);
-  // Each tile's box asks for that tile's still when it has another size; the four faces, drawn every frame, ask for nothing.
+  // Each tile's box asks for that tile's still when it has another size; the five faces, drawn every frame, ask for nothing.
   assert.deepEqual([...faces.fitted.keys()], pets);
   for (const id of pets) faces.fitted.get(id)!();
   assert.deepEqual(faces.stills, pets);
   // The engine builds every face moving: once all are given and worn, the page says which are drawn (faces.ts).
-  assert.deepEqual(faces.did, ["wear", "draw"]);
+  assert.deepEqual(faces.did, ["wear", "promise", "draw"]);
   assert.ok(faces.$("entry-face").parentElement!.classList.contains("ready"));
-  assert.ok(faces.$("ended-face").parentElement!.classList.contains("ready"));
+  for (const id of ["ended-face", "sign-face"]) assert.ok(faces.$(id).parentElement!.classList.contains("ready"), id);
 });
 
 test("without WebGL2 every face is left out and none is given to the engine", async () => {
   const faces = await loadFaces(false);
   assert.equal(faces.asked, 1, "asked once");
   assert.deepEqual(faces.pixelated, []);
-  assert.deepEqual(faces.left.map((face) => face.id), ["mascot", "check-face", "ended-face", "entry-face", ...MASCOTS.map((id) => `pet-${id}`)]);
+  assert.deepEqual(faces.left.map((face) => face.id), ["mascot", "check-face", "ended-face", "entry-face", "sign-face", ...MASCOTS.map((id) => `pet-${id}`)]);
   assert.ok(!faces.$("entry-face").parentElement!.classList.contains("ready"), "the entry's panel stays hidden");
   assert.ok(!faces.$("pets").classList.contains("has-mascot"), "A05's tiles keep their names alone");
   assert.deepEqual(faces.worn, []);
   assert.deepEqual(faces.did, [], "and no face is asked to be drawn");
 });
 
-test("the check, session, farewell and entry faces share the cuy and its pixel rendering", () => {
+test("the check, session, farewell, entry and promise faces share the cuy and its pixel rendering", () => {
   for (const [id, box] of [
     ["mascot", "mascot"],
     ["check-face", "check-face"],
     ["ended-face", "ended-face"],
     ["entry-face", "entry-picture"],
+    ["sign-face", "sign-face"],
   ]) {
     const tag = new RegExp(`<div class="${box} face-box">\\s*<wobnimo-mascot id="${id}" character="mochi" state="\\w+" floor="0" aria-hidden="true"></wobnimo-mascot>\\s*</div>`);
     assert.match(html, tag, id);
@@ -427,7 +429,7 @@ test("a browser with no WebGL2 is asked once, before the engine loads, and keeps
   ]);
 
   // In the page: asked once; with it the faces are drawn as before, without it every face is left out (run above).
-  assert.equal(html.match(/<wobnimo-mascot /g)?.length, 4 + MASCOTS.length, "the four faces and A05's mascots, and no other for the engine to find");
+  assert.equal(html.match(/<wobnimo-mascot /g)?.length, 5 + MASCOTS.length, "the five faces and A05's mascots, and no other for the engine to find");
   // The state of a face that was left out is still set, on what took its place: setTutorState finds it by its id (run above).
   // The engine's script runs after the session's, so the faces are gone before it looks for them: the page
   // loads neither itself, and its entry (main.tsx) loads the engine once the session's script has run.

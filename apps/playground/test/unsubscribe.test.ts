@@ -49,6 +49,20 @@ test("a POST needs no account and does not forward browser credentials", async (
   assert.deepEqual(requests.at(-1), { token, cookie: undefined, authorization: undefined });
 });
 
+test("a class reminder's link speaks of class reminders alone, and sends the platform only its token", async () => {
+  const link = `${url}?token=${token}&for=classes`;
+  const asks = await (await fetch(link)).text();
+  assert.match(asks, /<h1>Recordatorios de clase<\/h1>/);
+  assert.match(asks, /<form method="post">/);
+  assert.doesNotMatch(asks, /resúmenes/);
+  const said = await (await fetch(link, { method: "POST" })).text();
+  assert.match(said, /<h1>Recordatorios de clase desactivados<\/h1>/);
+  assert.doesNotMatch(said, /<form/);
+  assert.deepEqual(requests.at(-1), { token, cookie: undefined, authorization: undefined });
+  // Anything else there is every notice's page, as before.
+  assert.match(await (await fetch(`${url}?token=${token}&for=other`)).text(), /<h1>Avisos por correo<\/h1>/);
+});
+
 test("malformed tokens, wrong verbs and oversized requests do not reach the platform", async () => {
   const count = requests.length;
   assert.equal((await fetch(`${url}?token=%3Cscript%3E`, { method: "POST" })).status, 400);

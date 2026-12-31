@@ -16,7 +16,7 @@ import { pixelate, redraw, run } from "../web/src/pixels.ts";
 
 const [html, app, css, own] = await Promise.all(["index.html", "app.ts", "style.css", "faces.ts"].map(pageScript));
 
-const SCREENS = { "entry-face": ["p01", "p03"], "check-face": ["a05"], mascot: ["session"], "ended-face": ["session-end"] };
+const SCREENS = { "entry-face": ["p01", "p03"], "check-face": ["a05"], mascot: ["session"], "ended-face": ["session-end"], "sign-face": ["days-sign"] };
 const TILES = MASCOTS.map((id) => `pet-${id}`);
 // One frame to prepare each still and one to draw it, plus the initial screen paint.
 const DRAW_ALL = 2 * TILES.length + 2;
@@ -479,7 +479,7 @@ test("the page draws each face on the screens it is on, and A05's tiles as its m
     const open = from.split("<section").length - from.split("</section>").length;
     return open > 0 ? from.match(/^<section class="screen[^"]*" data-screen="([\w-]+)"/)?.[1] : null;
   };
-  for (const id of ["check-face", "mascot", "ended-face"] as const) assert.deepEqual(screens[id], [sectionOf(id)], id);
+  for (const id of ["check-face", "mascot", "ended-face", "sign-face"] as const) assert.deepEqual(screens[id], [sectionOf(id)], id);
   for (const id of TILES) assert.equal(sectionOf(id), "a05", id);
   // The entry's face is in no screen: a panel the style sheet shows beside the entry and its code step.
   assert.equal(sectionOf("entry-face"), null);

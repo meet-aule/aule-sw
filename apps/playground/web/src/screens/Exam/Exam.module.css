@@ -1,8 +1,7 @@
 /* ---- The diagnosis as an exam on the screen (FIGMA.md D86) ---------------------------------
    Web-only, on the parent's paper: a question at a time, and what the sheet says. Its answers are
    the coloured tiles of a session's conversation (D82), by place: orange and a circle, blue and
-   a triangle, green and a square, pink and a star. Its main button has body, in copper, over an
-   edge a press pushes down. */
+   a triangle, green and a square, pink and a star. Its main button is Paper's copper one. */
 
 html[data-screen="exam"] .site-footer { display: none; }
 
@@ -199,19 +198,6 @@ html[data-screen="exam"] .site-footer { display: none; }
 /* A question's two buttons share a row, the one that goes on wider and to the right. */
 [data-screen="exam"] .exam-foot { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px; }
 [data-screen="exam"] .exam-foot > :is(:only-child, :nth-child(3)) { grid-column: 1 / -1; }
-.exam-go {
-  min-height: 56px;
-  padding: 8px 16px;
-  border: 0;
-  border-radius: 16px;
-  background: var(--copper);
-  box-shadow: 0 4px 0 #6c3d1c, inset 0 1px 0 rgb(255 255 255 / 0.26);
-  color: var(--surface);
-  font: 600 18px/1.25 var(--serif);
-  transition: transform 80ms ease-out, box-shadow 80ms ease-out;
-}
-.exam-go:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 #6c3d1c; }
-.exam-go:disabled { background: #ddd8cb; box-shadow: 0 4px 0 #c3bcab; color: #5c584e; }
 .exam-skip {
   min-height: 56px;
   padding: 8px 10px;
@@ -292,7 +278,7 @@ html[data-screen="exam"] .site-footer { display: none; }
   .exam-listen[aria-pressed="true"] span { border-color: var(--ink); background: var(--ink); }
 }
 @media (forced-colors: active) {
-  .exam-option, .exam-go, .exam-skip { border: 2px solid ButtonText; }
+  .exam-option, .exam-skip { border: 2px solid ButtonText; }
   .exam-option::before { background: ButtonText; }
   .exam-option[aria-pressed="true"], .exam-listen[aria-pressed="true"] span { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
   .exam-option[aria-pressed="true"]::before { background: HighlightText; }
@@ -300,5 +286,5 @@ html[data-screen="exam"] .site-footer { display: none; }
   .exam-dots [data-right], .exam-levels [aria-current]::before { forced-color-adjust: none; background: CanvasText; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .exam-option, .exam-option:active, :is(.exam-go, .exam-skip), :is(.exam-go, .exam-skip):active:not(:disabled), .exam-listen span { transform: none; transition: none; }
+  .exam-option, .exam-option:active, .exam-skip, .exam-skip:active:not(:disabled), .exam-listen span { transform: none; transition: none; }
 }

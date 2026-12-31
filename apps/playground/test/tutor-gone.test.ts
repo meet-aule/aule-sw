@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
 import { GONE_POLL_MS, TutorGone } from "../web/src/tutor-gone.ts";
+import { seeYou } from "../web/src/class-days.ts";
 import { GOOD_ENDINGS, farewellLines, farewellTitle } from "../web/src/farewell-words.ts";
 import { endedMessage, languageOf, recoveryMessage } from "../web/src/session-messages.ts";
 
@@ -119,7 +120,9 @@ function sessionPage(answers: Recovery[]) {
   const state = {
     end: undefined as Farewell | undefined,
     farewell: { set: (next: Farewell) => { state.end = next; } },
-    TutorGone, endedMessage, GOOD_ENDINGS, farewellLines, farewellTitle, languageOf, Math, Date,
+    TutorGone, endedMessage, GOOD_ENDINGS, farewellLines, farewellTitle, seeYou, languageOf, Math, Date,
+    // A class every day of the week: the next one is always tomorrow's.
+    getAccount: () => ({ students: [{ id: "child-1", classPlan: { days: [1, 2, 3, 4, 5, 6, 7], time: "17:00", studied: [], signedOn: null } }] }),
     call: async () => ({ sessions: [{ day: new Date().toISOString(), minutes: 9, kind: null, subject: null, skills: ["Sumar"], tried: 4, breaks: 0, ending: "budget_reached" }] }),
     recoveryText: (key: string, language = "es") => recoveryMessage(key, language),
     sessionRequest: () => ({ student_id: "child-1", language: "es" }), sessionLanguage: () => "es",
@@ -189,6 +192,7 @@ test("the tutor killed mid-session: the page says so with «Empezar otra sesión
   assert.ok(page.state.end);
   assert.equal(page.state.end.line, "Aule se desconectó y la sesión se cortó; ya puedes empezar otra.");
   assert.equal(page.state.end.title, "La sesión terminó.");
+  assert.equal(page.state.end.next, "", "a class that was cut does not say when the next one is");
   assert.equal(page.state.end.action, "Empezar otra sesión");
   assert.equal(!page.state.end.onward, false);
   assert.equal(!page.state.end.onward, false);

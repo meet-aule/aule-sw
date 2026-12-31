@@ -1,6 +1,8 @@
 import type { ExamWords } from "../../contracts/exam.ts";
+import { openDays } from "../../days.ts";
 import { retryExam, startExam } from "../../exam.ts";
 import { gradeName, reviewExam } from "../../home.ts";
+import { useAccount } from "../../account.ts";
 import { useLanguage, useT } from "../../hooks.ts";
 import { go } from "../../screens.ts";
 import { useStore } from "../../store.ts";
@@ -11,6 +13,7 @@ export function ExamResult() {
   const language = useLanguage();
   const { student, phase, result } = useStore(exam);
   const say = (words: ExamWords) => (language === "en" ? words.en : words.es);
+  const noDays = useAccount().students?.find((one) => one.id === student?.id)?.classPlan === null;
   const again = result?.againAt && Date.parse(result.againAt) <= Date.now();
   return (
     <div className="frame exam-frame">
@@ -42,10 +45,11 @@ export function ExamResult() {
             <ol lang="es">{result.reinforce.map(skill => <li key={skill}>{skill}</li>)}</ol>
           </section>
         )}
-        {(result.review !== null || again) && (
+        {(result.review !== null || again || noDays) && (
           <div className="exam-foot">
-            {result.review !== null && <button type="button" className="exam-go" id="exam-review" onClick={reviewExam}>{t("exam.review")}</button>}
+            {result.review !== null && <button type="button" className="copper-go" id="exam-review" onClick={reviewExam}>{t("exam.review")}</button>}
             {again && student && <button type="button" className="exam-quiet" id="exam-again" onClick={() => void startExam(student)}>{t("exam.again")}</button>}
+            {noDays && student && <button type="button" className="exam-quiet" id="exam-days" onClick={() => openDays(student.id)}>{t("days.choose")}</button>}
           </div>
         )}
         <section className="exam-detail">
@@ -66,7 +70,7 @@ export function ExamResult() {
       </> : (
         <>
           <p className="exam-status" role="status" data-error={phase === "failed" || undefined}>{t(phase === "failed" ? "exam.failed" : "exam.loading")}</p>
-          {phase === "failed" && <div className="exam-foot"><button type="button" className="exam-go" onClick={retryExam}>{t("exam.retry")}</button></div>}
+          {phase === "failed" && <div className="exam-foot"><button type="button" className="copper-go" onClick={retryExam}>{t("exam.retry")}</button></div>}
         </>
       )}
     </div>

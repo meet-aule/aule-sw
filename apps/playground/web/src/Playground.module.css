@@ -12,3 +12,4 @@
 @value infoPixels from "./screens/LiveSession/TutorScene.module.css";
 @value petsTitle from "./screens/DeviceLobby/DeviceLobby.module.css";
 @value examFigure from "./screens/Exam/Exam.module.css";
+@value promiseSheet from "./screens/ClassDays/ClassDays.module.css";

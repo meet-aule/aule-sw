@@ -6,6 +6,7 @@ import { LANGUAGES, type Settings } from "./config.ts";
 import { PlatformError, platform, type Session, type SessionSpeech } from "./session.ts";
 
 import { rememberedSketch } from "./student-sketch.ts";
+import { planOf } from "./class-plan.ts";
 import { standingOf } from "./exam.ts";
 import { localeOf } from "../web/src/i18n.ts";
 import {
@@ -199,6 +200,7 @@ type Child = {
   tutor_persona?: unknown;
   tutor_persona_note?: unknown;
   tutor_mascot?: unknown;
+  class_plan?: unknown;
   subjects?: unknown;
   school_methods?: unknown;
 };
@@ -233,7 +235,14 @@ function studentOf(child: Child, consent: Consent, relationship: unknown, firstM
     // Both answers are kept: a profile that could not be read has neither, and is not one whose diagnosis is done.
     ...(typeof freeDiagnosis === "boolean" ? { freeDiagnosis } : {}),
     ...standingOf(exam),
+    ...daysOf(child.class_plan),
   };
+}
+
+/** The student's class days, from a platform that keeps them. */
+function daysOf(sent: unknown): Pick<Student, "classPlan"> {
+  const classPlan = planOf(sent);
+  return classPlan === undefined ? {} : { classPlan };
 }
 
 /** How the student's first meeting stands, from a platform that says it (`first_session.status`). */
