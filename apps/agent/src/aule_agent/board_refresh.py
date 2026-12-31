@@ -496,6 +496,68 @@ def _parts_of(up: Set[str]) -> set[str]:
     return {str(part) for part in parts - {0}}
 
 
+# Words of any comparison or fraction, and of what the tutor says of itself: with them
+# alone, a reply is not on a drawing that has them too.
+_NO_STORY = frozenset(
+    map(
+        answers.stem,
+        "fraccion fracciones mayor menor mayores menores grande pequeno decimal decimales unidad "
+        "unidades decenas centenas bien aule fraction fractions bigger smaller greater larger "
+        "less decimals tens ones hundreds right".split(),
+    )
+)
+# «¿Vamos con la 5?», «¿hacemos 3 más?», «¿por qué pusiste 3?»: with one number, no exercise.
+_NO_EXERCISE = re.compile(
+    r"\b(?:quieres|vamos|seguimos|pasamos|hacemos|probamos|intentamos|list[oa]|por que"
+    r"|want to|shall we|should we|ready|why)\b"
+)
+
+
+def heads(
+    drawing: Mapping[str, Any], said: str, language: str, *, on_it: bool = False
+) -> Literal["away", "on it", ""]:
+    """Where the reply ``said`` goes from ``drawing``, one of the exam's whose step is
+    over: "away" to something else, or still "on it". "" when it asks nothing with a
+    number or a thing of its own, as «¿quieres seguir?».
+
+    Nothing is left to find there, so what ``asks_another`` keeps in doubt goes: a
+    number in common is there by chance, and so is one of its things in a problem with
+    its own numbers. ``on_it``: the student did not get it, and is taken through it in
+    smaller steps, which may have any number that comes of its own. A problem of other
+    things, or one announced as another, is no step."""
+    text, begins = _exercise(said, language)
+    if not text:
+        text = _LABEL.sub(" ", answers.in_digits(plain(said), language)[0])
+        if not _THE_BOARD.search(text):
+            return ""
+    # «Un lápiz» and «2 lápices» are the same thing.
+    own, shown = (
+        {thing.replace("z", "c") for thing in _things(each) - _NO_STORY}
+        for each in (text, visuals.text_of(dict(drawing)))
+    )
+    its = own & shown
+    counted = not _NOT_THINGS.issuperset(_COUNTED.findall(text))
+    of_others = counted and len(_numbers(text, language)) > 1
+    if not its and (begins == "another" or of_others):
+        on_it = False
+    up = amounts.up(drawing, language)
+    told = up.told(text, language, as_written=not on_it)
+    others = told.new - _worked_out(up.digits) if on_it else told.new
+    if not others:
+        return "on it" if its or told.known or told.new else ""
+    few = bool(told.known) or len(others) == 1
+    if on_it:
+        return "on it" if few or its else "away"
+    if len(others) == 1 and not (told.known or its):
+        if _NO_EXERCISE.search(asking.question(text) or ""):
+            return ""
+    # One with no numbers is gone over with some of the tutor's: «el rojo hizo 9 puntos».
+    same_story = few or (not up.digits and len(its) > 1)
+    if (its and same_story) or (few and _STARTS_FROM_IT.search(text)):
+        return "on it"
+    return "away"
+
+
 def comes_back_to(drawing: Mapping[str, Any], said: str, language: str) -> bool:
     """Whether the reply asks again about the exercise of ``drawing``, which another
     one took off the board: by its own numbers, and in its words."""

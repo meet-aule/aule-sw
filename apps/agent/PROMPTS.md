@@ -235,7 +235,10 @@ heard wrong, one bar of the pair has it, or it is about something else.
 Their turn is read sentence by sentence, so the sums that follow do not hide it. A
 number told as one of the chart's own («el 9 es del martes») is held to the chart
 though the talk has left it (`bars.of_the_chart`), unless other bars were imagined or
-that bar was given another amount since.
+that bar was given another amount since. In their next turn, and only in that one, when
+the tutor asked what that bar reaches (`bars.asks_again`), the number they answer with is
+read against it however they say it («ah, 7», «llega al 7 jaja»), and what comes after it
+does not silence it. Not with the name of another bar, nor when they had misread two.
 
 When the tutor asks what a bar would come to with some more or less («si el
 Salón A leyera 2 libros más, ¿cuántos leería en total?»), one of the numbers is

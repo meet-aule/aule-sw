@@ -76,15 +76,19 @@ class Up:
     worked: frozenset[Fraction]
     bottoms: frozenset[int]
 
-    def told(self, text: str, language: str, *, apart: bool = False) -> Told:
+    def told(
+        self, text: str, language: str, *, apart: bool = False, as_written: bool = False
+    ) -> Told:
         """The numbers of ``text`` against these. ``apart``: it tells a problem of other
-        things, where a whole number is none of a fraction's."""
+        things, where a whole number is none of a fraction's. ``as_written``: nor is one
+        that only a step with these may have."""
         rest, amounts = _read(board.in_digits(text, language))
-        digits, known, new = self.apart if apart else self.digits, set(), set()
+        digits, known, new = self.apart if apart or as_written else self.digits, set(), set()
         for number in _WHOLE.findall(rest):
             (known if number in digits else new).add(number)
         for amount in amounts:
-            (known if self._has(amount) else new).add(f"={amount.worth}")
+            has = amount.worth in self.worth if as_written else self._has(amount)
+            (known if has else new).add(f"={amount.worth}")
         return Told(frozenset(known), frozenset(new))
 
     def draws(self, terms: str, language: str) -> bool:

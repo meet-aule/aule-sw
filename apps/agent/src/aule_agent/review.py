@@ -732,13 +732,11 @@ class Review:
         """The note that answers a drawing of the model's which is a question
         already behind, or the one at hand once answered. "" for any other, and
         when the turn (``words``) asks for it or wonders about the one at hand."""
-        behind = len(self.questions)
-        if not self._past:
-            behind = self.at + (self.reached or self.step != "question")
-        due = self.questions[behind:]
+        solved = self._solved
+        due = self.questions[len(solved) :]
         if not self._past and self.step != "question":
             due = (replace(self.asked, show=self.show), *due)
-        for at, question in enumerate(self.questions[:behind]):
+        for at, question in enumerate(solved):
             if not _is_put_by(drawn, question, language):
                 continue
             if (
@@ -781,6 +779,31 @@ class Review:
         says = self._teach.says if self.step == "teach" and self._teach else self.asked.text
         number = self.asked.number if self.step == "question" else 0
         return replace(self.asked, number=number, text=says, show=self.show) if self.show else None
+
+    @property
+    def open_drawing(self) -> Mapping[str, object] | None:
+        """The drawing of what is still to be answered, if it has one."""
+        return self._open.show if self._open else None
+
+    @property
+    def _solved(self) -> tuple[Question, ...]:
+        """The questions already behind, and the one at hand once it is answered."""
+        if self._past:
+            return self.questions
+        return self.questions[: self.at + (self.reached or self.step != "question")]
+
+    def is_behind(self, drawn: Mapping[str, object], language: str) -> bool:
+        """Whether a drawing is the exam's for a step that is over: a question already
+        answered, the one more like it, the tutor's mistake, or what is right of it once
+        that was told. Not one that what is still to come has too."""
+        solved, still_open = self._solved, self._open
+        due = (*self.questions[len(solved) :], *((still_open,) if still_open else ()))
+        if any(_is_put_by(drawn, question, language) for question in due):
+            return False
+        return any(
+            _is_put_by(drawn, question, language) or dict(drawn) in _written_drawings(question)
+            for question in solved
+        )
 
     def goes_on_with_it(
         self, said: str, language: str, over: Mapping[str, object] | None = None
@@ -2470,6 +2493,17 @@ def _is_put_by(drawn: Mapping[str, object], question: Question, language: str) -
     return card and _is_told_in(visuals.text_of(dict(drawn)), question, language)
 
 
+def _written_drawings(question: Question) -> list[dict[str, object]]:
+    """What code puts up after the question itself, of what is written for it."""
+    written = question.written
+    if written is None:
+        return []
+    shows = [written.alike.show] if written.alike else []
+    if written.teach:
+        shows += [written.teach.show, written.teach.show_truth]
+    return [dict(show) for show in shows if show]
+
+
 def _is_told_in(text: str, question: Question, language: str) -> bool:
     """Whether a text is the question, in more or less its words, with its
     numbers as it has them and no other. Without any, one more like it is not
@@ -2634,6 +2668,20 @@ def _asks_which(words: str, number: int, language: str) -> bool:
     return _OF_IT.fullmatch(said) is not None and (
         forgot > 0 and "no se" not in _bare(words) or _THAT_ONE.search(said) is not None
     )
+
+
+# To «¿quedó claro?»: not yet.
+_NOT_CLEAR = re.compile(
+    r"(?:no|nop|nope|(?:todavia|aun) no|no (?:mucho|tanto|del todo|me quedo claro|quedo claro)"
+    r"|mas o menos|un poco|not (?:yet|really|quite|clear)|more or less|a little|kind of)"
+)
+
+
+def is_lost(words: str, language: str) -> bool:
+    """Whether the student did not get what they were just told, or asks for help."""
+    said = _bare(words)
+    helps = answers.to_check(words, "", language).kind == "help"
+    return helps or bool(_NOT_CLEAR.fullmatch(said) or _WONDERS.search(said))
 
 
 # «No veo la pregunta», «esa no es la pregunta», «show me the question»: what they want on

@@ -100,7 +100,7 @@ from .providers import (
     Prompt,
 )
 from .replies import ADULT_HELP_SEQUENCE, ANSWERABLE, CARING, MEANWHILE, REPLIES, reply
-from .review import SETTLED, SOLVED, Review
+from .review import SETTLED, SOLVED, Review, is_lost
 from .safety import AFTER_A_CARING_LINE, MAX_TUTOR_LINE_CHARS, Gates
 from .script import Awaits, Engine, Line, Reply, Reviewed
 from .timing import Timing
@@ -393,6 +393,9 @@ class _Turn:
     # The bars of the chart up that its words misread (``granted``), which its reply
     # does not say are so.
     misread: granted.Misread | None = None
+    # And those that the turn before it misread: «esa barra» is one of them, in this
+    # turn alone (``bars.asks_again``).
+    that: tuple[bars.Bar, ...] = ()
     board_legacy: bool = False
     board_interrupted: bool = False
     board_used: bool = False
@@ -1530,6 +1533,8 @@ class Tutor(Agent):
         self._review = Review(reviewed.questions) if reviewed and reviewed.questions else None
         # The question of the exam the board was last set for: the greeting puts the first up.
         self._board_at: tuple[int, str] = (0, "question")
+        # The drawing of a step already over that the tutor is still going through.
+        self._still_on: Mapping[str, object] | None = None
         self._board = board_exchange
         self._diagram_labels: tuple[tuple[str, str], ...] = ()
         # The open exercise the tutor stepped off with a pose the checker did not
@@ -2478,6 +2483,7 @@ class Tutor(Agent):
             after_a_stop=not self._turn.passed,
             passed=passed,
             review=self._review and self._review.again(),
+            that=self._turn.misread.whose if self._turn.misread else (),
         )
         _ANSWERING.set((self, self._turn))
         return self._turn
@@ -2689,8 +2695,9 @@ class Tutor(Agent):
         empty board stays the model's to draw on. Never raises."""
         turn = self._turn_answered()
         try:
-            changed = self._goes_back_to_the_exam(turn, said) or (
-                not self._board_is_kept(turn) and self._goes_with(turn, said)
+            left = self._leaves_the_exams_drawing(turn, said)
+            changed = self._goes_back_to_the_exam(turn, said, left=left) or (
+                not self._board_is_kept(turn, left=left) and self._goes_with(turn, said, left=left)
             )
         except Exception as error:
             logger.warning("reply not read for the board", extra={"error": type(error).__name__})
@@ -2698,10 +2705,28 @@ class Tutor(Agent):
         if changed:
             await self._catches_up(turn)
 
-    def _board_is_kept(self, turn: _Turn) -> bool:
+    def _leaves_the_exams_drawing(self, turn: _Turn, said: str) -> bool:
+        """Whether what is up, or on its way there, is the exam's for a step that
+        is over (``Review.is_behind``), and the reply ``said`` goes on to something
+        else (``board_refresh.heads``). They are still on it when the student did
+        not get it, and while the replies after that go through it."""
+        owed, review = self._owed, self._review
+        up = self._drawn if owed is None else owed.drawn
+        still_on, self._still_on = self._still_on, None
+        if review is None or up is None or not review.is_behind(up, self._language):
+            return False
+        # The right answer just given is of the question, and what they said before it.
+        on_it = review.news != "reached" and (still_on == up or is_lost(turn.heard, self._language))
+        heads = board_refresh.heads(up, said, self._language, on_it=on_it)
+        if heads == "on it":
+            self._still_on = up
+        return heads == "away"
+
+    def _board_is_kept(self, turn: _Turn, *, left: bool = False) -> bool:
         """Whether a reply leaves the board as it is, whatever it asks: what went
         up for this very turn, and the exam's own drawing while its question is
-        still to be answered or code goes on with it."""
+        still to be answered or code goes on with it. Not one ``left`` behind, but
+        under a question still open that has its own."""
         owed, review = self._owed, self._review
         return (
             self._board is None
@@ -2714,13 +2739,15 @@ class Tutor(Agent):
                 review is not None
                 and not review.done
                 and (not review.reached or review.its_own(self._drawn))
+                and not (left and review.open_drawing is None)
             )
         )
 
-    def _goes_back_to_the_exam(self, turn: _Turn, said: str) -> bool:
+    def _goes_back_to_the_exam(self, turn: _Turn, said: str, *, left: bool = False) -> bool:
         """Owes the board the drawing of the question still open, when a solved
         one they asked to see is up, or on its way, and the reply ``said`` goes
-        on with the open one (``Review.back_from``). Whether it does."""
+        on with the open one (``Review.back_from``), or with neither: the solved
+        one is ``left`` behind. Whether it does."""
         owed, review = self._owed, self._review
         if (
             review is None
@@ -2734,6 +2761,8 @@ class Tutor(Agent):
         ):
             return False
         show = review.back_from(owed.drawn if owed else self._drawn, said, self._language)
+        if show is None and left:
+            show = review.open_drawing
         if show is None:
             return False
         turn.board_used = True
@@ -2742,10 +2771,10 @@ class Tutor(Agent):
         logger.info("board back on the exam question still open")
         return True
 
-    def _goes_with(self, turn: _Turn, said: str) -> bool:
+    def _goes_with(self, turn: _Turn, said: str, *, left: bool = False) -> bool:
         """Owes the board what goes with ``said``, if what is up, or on its way
-        there, does not. Whether anything changes. It waits for the student to
-        leave the board alone (``_is_left_alone``)."""
+        there, does not, as one ``left`` behind. Whether anything changes. It waits
+        for the student to leave the board alone (``_is_left_alone``)."""
         owed = self._owed
         if owed is not None and owed.waits and self._drawn is not None:
             if board_refresh.comes_back_to(self._drawn, said, self._language):
@@ -2753,7 +2782,7 @@ class Tutor(Agent):
                 self._owed = None
                 return False
         up = self._drawn if owed is None else owed.drawn
-        if up is not None:
+        if up is not None and not left:
             over = self._said_over_it(self.chat_ctx)
             if not answers.names_other_numbers(said, turn.words, self._language):
                 # They told it themselves: its numbers are not said of what is up.
@@ -2772,7 +2801,8 @@ class Tutor(Agent):
             return False
         exercise = self._checker.exercise if self._checker is not None else None
         sent, laid = self._sent, self._laid_by
-        if exercise is not None and up is not None and sent is not None and sent.drawn == up:
+        ours = up is not None and not left
+        if exercise is not None and ours and sent is not None and sent.drawn == up:
             if laid is None or laid[0] != exercise.id:
                 self._laid_by = exercise.id, sent
         if put is not None and turn is self._turn and not turn.board_interrupted:
@@ -3617,11 +3647,16 @@ class Tutor(Agent):
                 said.append("")
         asked, earlier = said[0], said[1] if len(said) > 1 else ""
         said_over_it = self._said_over_it(self.chat_ctx)
-        read = bars.heard(words, asked, drawn, self._language, earlier=earlier, said=said_over_it)
+        that = bars.asks_again(asked, turn.that, drawn, self._language)
+        read = bars.heard(
+            words, asked, drawn, self._language, earlier=earlier, said=said_over_it, that=that
+        )
         opened = self._checker is not None and self._checker.exercise is not None
         if not read or (opened and any(len(one.bars) > 1 for one in read)):
             return ""
-        turn.misread = granted.misread(words, read, drawn, self._language, asked)
+        turn.misread = granted.misread(
+            words, read, drawn, self._language, asked, asked=that is not None
+        )
         if all(one.right for one in read):
             turn.to_tell = read[-1].said
         # Counts only: never the words, the bars or their numbers.
@@ -3966,7 +4001,9 @@ class Tutor(Agent):
     def _said_since_it_was_posed(self, exercise: OpenExercise) -> list[tuple[bool, str]]:
         """What was said and shown since ``exercise`` was posed, whether the
         student said it and in order: first the reply that posed it, whole, ""
-        when that is not known. It counts as asked where it is posed again."""
+        when that is not known. It counts as asked where it is posed again. A
+        fixed line that is not of the work asks none, and goes back to none: the
+        one of a held reply says «volvamos al ejercicio», whichever it was."""
         known = self._posed_after is not None and self._posed_after[0] == exercise.id
         lines: list[tuple[bool, str]] = []
         for item in reversed(self.chat_ctx.items):
@@ -3976,7 +4013,12 @@ class Tutor(Agent):
                 lines.append((True, item.text_content or ""))
                 continue
             if item.type == "message" and item.role == "assistant":
-                line = item.text_content or ""
+                line = (item.text_content or "").strip()
+                # It may come after what was already heard of that reply.
+                fixed = max(filter(line.endswith, self._fixed_lines), key=len, default="")
+                line = line.removesuffix(fixed).strip()
+                if not line:
+                    continue
             elif item.type == "function_call" and item.name == "show":
                 line = "\n".join(_shown_lines(item.arguments))
             elif item.type == "function_call" and item.name == "pose_exercise":

@@ -9,6 +9,7 @@ from test_own_arithmetic import tutor_with
 from test_tutor import ScriptedChecker, Session, tool
 
 from aule_agent import board_refresh, claims
+from aule_agent.replies import REPLIES
 from aule_agent.tutor import UNCHECKED, OpenExercise
 
 WRONG = "Incorrect. Give one hint."
@@ -72,6 +73,25 @@ async def test_a_right_sum_is_not_judged_against_the_exercise_before(
     assert "Right: 6 + 6 + 6 + 6 = 24." in told and "Wrong" not in told
     # Code had told the model so before it asked.
     assert in_code == [told]
+
+
+# Regression: #973. #970 and #971 together: the line said in place of a held reply goes
+# «back to the exercise», and that was read as the one left open before.
+@pytest.mark.parametrize("language", ["es", "en"])
+@pytest.mark.parametrize("heard", [{}, {"es": "Vamos bien. ", "en": "Good so far. "}])
+@pytest.mark.parametrize("turns", ["at once", "after a hint"])
+async def test_the_line_of_a_held_reply_goes_back_to_the_exercise_asked_last(
+    language, heard, turns
+):
+    # What of that reply was heard before it was held comes first.
+    line = heard.get(language, "") + REPLIES["redirect"][language]
+    lines = [ASKED[language], "3", SQUARE[language], "12", line]
+    if turns == "after a hint":
+        lines += ["Mmm.", SIDES[language]]
+
+    told, _, asked = await checked(FOUR_SIDES[language], *lines, language=language)
+
+    assert asked == [] and "Wrong" not in told and WRONG not in told
 
 
 @pytest.mark.parametrize("language", ["es", "en"])
