@@ -2704,8 +2704,7 @@ class Tutor(Agent):
                 lines.pop()
         drawn, asked = self._up(turn)[1], bars.last_line(said)
         of_bars, values = None, {bar.value for bar in bars.of(drawn)}
-        # What was asked may be of the drawing the screen has yet to take.
-        if self._owed is None and (of_it := bars.sought(over, drawn, self._language)):
+        if of_it := bars.sought(over, drawn, self._language):
             of_bars = claims.Asked(
                 parts=tuple(bar.value for bar in of_it.bars),
                 told=bars.told(of_it.bars),
