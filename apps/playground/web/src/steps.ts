@@ -62,13 +62,16 @@ export const SCREENS: Readonly<Record<string, Screen>> = {
   p14: { code: "L04", name: "Revisa tu correo", nodes: ["160:1688", "160:1948"], surface: "paper", auth: "out", progress: null, back: "p03", needs: "email" },
   p15: { code: "", name: "Escríbenos", nodes: ["161:2101", "160:1392"], surface: "paper", auth: "out", progress: null, back: "p14" },
   home: { code: "", name: "Tus alumnos", nodes: ["161:2101", "161:2110", "161:2104", "161:2096"], surface: "paper", auth: "in", progress: null, back: null },
-  // The family's pages beside its students, each a link of the sidebar with an address of its own (screens.js familyPage).
-  billing: { code: "", name: "Pagos", nodes: ["161:2101", "160:1392"], surface: "paper", auth: "in", progress: null, back: "home" },
+  // Account and billing each have a shareable address (screens.ts familyPage).
+  billing: { code: "", name: "Pagos", nodes: ["161:2101", "160:1392"], surface: "paper", auth: "in", progress: null, back: "account" },
   account: { code: "", name: "Cuenta", nodes: ["161:2101", "160:1392"], surface: "paper", auth: "in", progress: null, back: "home" },
   summaries: { code: "", name: "Resúmenes", nodes: ["161:2101", "161:2096"], surface: "paper", auth: "in", progress: null, back: "home", needs: "summaries" },
   // The diagnosis as an exam on the screen, and what it says (D86).
   exam: { code: "", name: "Diagnóstico", nodes: ["161:2101", "190:806", "160:1392"], surface: "paper", auth: "in", progress: null, back: "home", needs: "exam" },
   "exam-result": { code: "", name: "Resultado", nodes: ["161:2101", "160:1392", "161:2096"], surface: "paper", auth: "in", progress: null, back: "home", needs: "exam-result" },
+  // The days a student has class, and the promise they sign (D95).
+  days: { code: "", name: "Días de clase", nodes: ["161:2101", "161:2104", "160:1392"], surface: "paper", auth: "in", progress: null, back: "home", needs: "days" },
+  "days-sign": { code: "", name: "Mi compromiso", nodes: ["161:2101", "160:1392", "161:2096"], surface: "paper", auth: "in", progress: null, back: "home", needs: "days-sign" },
   editor: { code: "", name: "Configurar", nodes: ["161:2101", "160:1355", "160:1374", "160:1397", "160:1392", "161:2104"], surface: "paper", auth: "in", progress: null, back: "home", needs: "editing" },
   a04: { code: "SE00", name: "¿Qué hacemos hoy?", nodes: ["974:818", "1183:1825"], surface: "ink", auth: "in", progress: null, back: "home", needs: "student" },
   "a04-details": { code: "", name: "Detalles", nodes: ["974:818", "410:1394", "160:1392"], surface: "ink", auth: "in", progress: null, back: "a04", needs: "objective" },

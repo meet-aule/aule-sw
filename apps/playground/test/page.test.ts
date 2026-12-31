@@ -179,12 +179,12 @@ test("the page's own modules import each other without a cycle, and only i18n.js
   for (const name of Object.keys(graph)) walk(name, []);
 });
 
-test("storage is limited to sign-in, language, a public activity and a signed-out registration in this tab", () => {
+test("storage is limited to sign-in, language, a public activity, a signed-out registration in this tab and the signature a student drew", () => {
   // The only draft allowed in storage is a registration before sign-in (FIGMA.md D34).
   // Storage can be reached from any script and
   // any branch, so where it is reached, and how many writes there are, is bounded here.
   for (const [name, text] of Object.entries(scripts)) {
-    if (!["signin-page.ts", "language.ts", "practice-intent.ts", "child-draft.ts"].includes(name)) assert.doesNotMatch(text, /localStorage|sessionStorage/, name);
+    if (!["signin-page.ts", "language.ts", "practice-intent.ts", "child-draft.ts", "signature.ts"].includes(name)) assert.doesNotMatch(text, /localStorage|sessionStorage/, name);
   }
   // A public activity, for this tab only (practice-intent.test.ts runs what it keeps).
   const practice = scripts["practice-intent.ts"];
@@ -196,6 +196,12 @@ test("storage is limited to sign-in, language, a public activity and a signed-ou
   assert.doesNotMatch(draft, /localStorage|document\.cookie|fetch\(|sendBeacon/);
   for (const use of [/\.getItem\(/g, /\.setItem\(/g, /\.removeItem\(/g]) assert.equal(draft.match(use)?.length, 1, String(use));
   for (const use of [".getItem(KEY)", ".setItem(KEY, ", ".removeItem(KEY)"]) assert.ok(draft.includes(use), use);
+  // A student's signature (D95): this browser's alone, one key read, written and erased in one place each, and
+  // sent nowhere (signature.test.ts runs what it keeps and when it goes).
+  const signature = scripts["signature.ts"];
+  assert.doesNotMatch(signature, /sessionStorage|document\.cookie|fetch\(|sendBeacon|call\(/);
+  for (const use of [/\.getItem\(/g, /\.setItem\(/g, /\.removeItem\(/g]) assert.equal(signature.match(use)?.length, 1, String(use));
+  for (const use of [".getItem(KEY)", ".setItem(KEY, ", ".removeItem(KEY)"]) assert.ok(signature.includes(use), use);
   // The language a person chose is the one other thing kept, under a key of its own, and never removed
   // or sent. Nothing about who they are goes with it.
   const picker = scripts["language.ts"];
@@ -425,7 +431,7 @@ test("the guide sends to the pricing page for the plan, and says the child's nee
     "El plan Aule",
     "El precio y lo que incluye el plan están en meetaule.com/pricing",
     "Puede haber un máximo de sesiones al día por familia",
-    "abre «Pagos» para ver tus opciones",
+    "En «Cuenta», abre «Pagos» para ver tus opciones",
     "Si aparece «Continuar a Mercado Pago»",
     "un lugar tranquilo",
     "Los audífonos son opcionales",
@@ -437,7 +443,7 @@ test("the guide sends to the pricing page for the plan, and says the child's nee
     "The Aule plan",
     "The price and what the plan includes are at meetaule.com/en/pricing",
     "There may be a daily limit on the number of sessions your family can start",
-    "open “Billing” to see your options",
+    "Under “Account”, open “Billing” to see your options",
     "If you see “Continue to Mercado Pago”",
     "a quiet place",
     "Headphones are optional",
@@ -504,8 +510,11 @@ test("Aule's free minutes of the day used up is said as the plan's limits are: w
 
 test("the page's words for an ended trial and a used week are the plan's, and the cookie notice names the link's cookie", () => {
   for (const words of [es, en]) {
-    // They send the family to the sidebar's link by the name it shows.
-    for (const line of [words.plan.over, words.plan.limit_trial_used, words.plan.limit_trial_over]) assert.ok(line.includes(words.nav.billing), line);
+    // Name both steps so a family can find billing after the payment link leaves the sidebar.
+    const plan = words.plan;
+    for (const line of [plan.over, plan.over_diagnosis, plan.charge_waiting, plan.limit_trial_used, plan.limit_trial_over, plan.limit_card_needed]) {
+      assert.ok(line.includes(words.nav.account) && line.includes(words.nav.billing), line);
+    }
     assert.ok(words.billing.unavailable.includes(words.docs.families));
     assert.ok(words.billing.unavailable.includes(words.home.docs));
   }
@@ -749,9 +758,10 @@ test("the family's pages share one sidebar of links, written once outside the sc
   assert.ok(html.indexOf(aside) < html.indexOf("<main>"), "before the screens, so it comes first for a keyboard");
   assert.match(nav, /<nav id="family-links" aria-label="Familia" data-i18n-attr="aria-label:nav.label">/);
   // Each page is a link with an address of its own: it opens in a new tab, and works as a link before any script runs.
-  for (const [page, href, words] of [["home", "./", es.nav.home], ["billing", "?page=billing", es.nav.billing], ["account", "?page=account", es.nav.account]]) {
+  for (const [page, href, words] of [["home", "./", es.nav.home], ["account", "?page=account", es.nav.account]]) {
     assert.match(nav, new RegExp(`<a data-family-page="${page}" href="${href.replace("?", "\\?")}">\\s*<svg[^>]+aria-hidden="true"[^>]*>[\\s\\S]*?</svg>\\s*<span class="sr-only" data-i18n="nav.${page}">${words}</span>\\s*</a>`), page);
   }
+  assert.doesNotMatch(nav, /data-family-page="billing"/);
   assert.deepEqual([es.nav.home, es.nav.billing, es.nav.account], ["Inicio", "Pagos", "Cuenta"]);
   assert.deepEqual([en.nav.home, en.nav.billing, en.nav.account], ["Home", "Billing", "Account"]);
   assert.doesNotMatch(nav, /href="resources["?#]/);
@@ -762,7 +772,7 @@ test("the family's pages share one sidebar of links, written once outside the sc
   assert.match(nav, /<button [^>]*id="sign-out"/);
   assert.equal(html.split('id="sign-out"').length - 1, 1);
   const screen = (id: string) => html.match(new RegExp(`<section [^>]*data-screen="${id}"[^>]*>[\\s\\S]*?</section>`))?.[0] ?? "";
-  for (const [id, items] of [["billing", ['id="billing-panel"', 'id="billing-cancel"']], ["account", ['id="account"', 'id="erase"', "data-language"]]] as const) {
+  for (const [id, items] of [["billing", ['id="billing-panel"', 'id="billing-cancel"']], ["account", ['id="account"', 'data-family-page="billing" href="?page=billing"', 'id="erase"', "data-language"]]] as const) {
     for (const item of items) {
       assert.ok(screen(id).includes(item), `${id}: ${item}`);
       assert.equal(html.split(item).length - 1, item === "data-language" ? 2 : 1, `${item}: the entry's picker apart, once`);
@@ -825,14 +835,14 @@ test("the wordmark is Aule's logo: one image named «Aule» at the head of every
     assert.deepEqual(page.match(/<img\b[^>]*>/g), wordmarks(page).map(() => LOGO), name);
     assert.doesNotMatch(page, /wordmark-mark|<img[^>]*src="icon\.svg"/, name);
   }
-  // The paper screens and the purpose picker carry a wordmark. The family's five screens leave it to
+  // The paper screens and the purpose picker carry a wordmark. The family's screens leave it to
   // the sidebar beside them, which has it at its head (D56); an exam's question is alone, as on a sheet (D86).
   assert.match(html, /<aside [^>]*id="family-sidebar"[^>]*>\s*<header class="family-bar">\s*<p class="wordmark">/);
   const starts = [...html.matchAll(/<section class="[^"]*" data-screen="([\w-]+)" data-surface="(\w+)"/g)];
   assert.deepEqual(starts.map(([, id]) => id), Object.keys(SCREENS));
   starts.forEach(({ 1: id, 2: surface, index }, at) => {
     const screen = html.slice(index, starts[at + 1]?.index ?? html.indexOf("</main>"));
-    if (["home", "billing", "account", "editor", "summaries", "exam"].includes(id)) return assert.equal(wordmarks(screen).length, 0, id);
+    if (["home", "billing", "account", "editor", "summaries", "exam", "days", "days-sign"].includes(id)) return assert.equal(wordmarks(screen).length, 0, id);
     assert.equal(wordmarks(screen).length, surface === "paper" || ["a04", "a04-details", "a05"].includes(id) ? 1 : 0, id);
     if (surface === "paper") assert.match(screen, /<header class="screen-head">\s*<div class="head-row">\s*<p class="wordmark">/, `${id}: first in its header's row`);
   });
@@ -1046,8 +1056,9 @@ test("the student's screens before and after the session are the session's flat 
   assert.match(page, /--device-ink: var\(--ink\);\s*--device-paper: var\(--surface\);[\s\S]*background: var\(--bg\);/);
   // The canvas behind them is the same paper: a white one was a band around the page in Safari.
   assert.match(css, /html\[data-surface="ink"\],\s*html\[data-surface="ink"\] body \{\s*background: var\(--bg\);/);
-  // No page is ruled: the family's fibres are the only pattern left on a paper.
-  assert.deepEqual([...css.matchAll(/repeating-linear-gradient\([^;]*;/g)].map(([found]) => found).filter((found) => !found.includes("--fibre")), []);
+  // No page is ruled: the family's fibres are the only pattern left on a paper. The sheet a student signs is (D95).
+  assert.equal([...css.matchAll(/repeating-linear-gradient\([^;]*;/g)].filter(([found]) => !found.includes("--fibre")).length, 1);
+  assert.match(body(/promiseSheet[\w-]*$/), /repeating-linear-gradient\(/);
   // One card, the session's: no band over it and no relief under it.
   for (const card of [/purposeSheet[\w-]*$/, /^\.screen\[data-screen="a05"\] \.ink-frame$/, /^\.screen \.farewell$/]) {
     assert.match(body(card), /border: 1px solid var\(--line\);\s*border-radius: var\(--radius-card\);/, String(card));

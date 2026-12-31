@@ -18,7 +18,7 @@ function Unsubscribe({ language, page }: { language: "es" | "en"; page: NoticePa
           <p>Aule</p>
           <h1>{title}</h1>
           <p>{detail}</p>
-          {page === "confirm" && (
+          {(page === "confirm" || page === "confirm_classes") && (
             <form method="post">
               <input type="hidden" name="List-Unsubscribe" value="One-Click" />
               <button>{wordsIn(language, "footer.unsubscribe")}</button>

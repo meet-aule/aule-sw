@@ -882,6 +882,8 @@ test("a student who is not the family's, or is nobody's, is a plain 404 on every
     ["student/exam/start", {}],
     ["student/save", PROFILE],
     ["student/mascot", { mascot: "rex" }],
+    ["student/days", { days: [] }],
+    ["student/days/sign", {}],
     ["student/forget", { memory_id: MEMORY }],
     ["student/remove", {}],
   ];

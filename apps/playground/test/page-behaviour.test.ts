@@ -1048,7 +1048,6 @@ test("the home reads the family's account again each time it shows: a closed sig
       landing: () => "p01",
       go: (to: string, options: { message: string }) => events.push(`go ${to} ${options.message}`),
       sessionClosed: () => "closed",
-      drawHome: () => events.push("draw"),
     };
     const { readAgain }: { readAgain(): Promise<boolean> } = runInNewContext(`${functionSource(home, "readAgain")}\n({ readAgain })`, state);
     return readAgain().then((stays) => [stays, events]);
@@ -1056,8 +1055,7 @@ test("the home reads the family's account again each time it shows: a closed sig
   assert.deepEqual(await run(new Error("offline")), [true, []]);
   assert.deepEqual(await run(new Error("offline"), { screen: "a04" }), [false, []]);
   assert.deepEqual(await run({ signed_in: false }), [false, ["set", "go p01 closed"]]);
-  assert.deepEqual(await run({ signed_in: true, name: "Ana", students: [] }), [true, ["set"]]);
-  assert.deepEqual(await run({ signed_in: true, name: "Ana", students: [{ id: "s", name: "Example A" }] }), [true, ["set", "draw"]]);
+  assert.deepEqual(await run({ signed_in: true, name: "Ana", students: [{ id: "s", name: "Example A" }] }), [true, ["set"]]);
   assert.deepEqual(await run({ signed_in: true }, { screen: "a05" }), [false, []]);
 });
 
@@ -1076,8 +1074,7 @@ test("late account, sign-out and recovery responses cannot change a newer visit 
         if (old instanceof Error) throw old;
         return old;
       },
-      landing: () => "p01", sessionClosed: () => "closed",
-      drawHome: () => events.push("draw"), setAccount: () => events.push("set"),
+      landing: () => "p01", sessionClosed: () => "closed", setAccount: () => events.push("set"),
       study: () => events.push("study"), readdress: () => events.push("address"), go: () => events.push("go"),
     };
     const actions: { readAgain(): Promise<boolean>; findResumable(): Promise<void> } = runInNewContext(

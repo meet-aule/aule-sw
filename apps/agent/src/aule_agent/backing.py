@@ -21,7 +21,8 @@ and of a new time on a clock still drawn at the old one. A sentence that says
 what the screen shows, or a clock's time while a clock is up, must name what is
 drawn, with its values (the time, the fractions); otherwise it is drawn first.
 
-A fraction it tells of is drawn when its value is; when it is the whole
+When a bar's parts and shaded parts are counted, one row must show those
+exact counts. A fraction it names is drawn when its value is; when it is the whole
 («tres tercios forman toda la torta»); or when it is one part of a row cut in
 as many in a clause that speaks of a part as such («cada parte es un quinto»
 over three fifths). Each clause tells of its own fractions. The one a clause
@@ -340,13 +341,13 @@ _NOT_SO = re.compile(
     + r"|^\W*(?:si|correcto|exacto|muy bien|bien|eso es|tienes razon|yes|right|correct|exactly"
     r"|that'?s right|well done)\b"
 )
-_HOURS = {
-    word: hour
+_ONE_TO_TWELVE = {
+    word: number
     for words in (
         "una dos tres cuatro cinco seis siete ocho nueve diez once doce",
         "one two three four five six seven eight nine ten eleven twelve",
     )
-    for hour, word in enumerate(words.split(), start=1)
+    for number, word in enumerate(words.split(), start=1)
 }
 _MINUTES = {
     **dict.fromkeys(("media", "half"), 30),
@@ -356,7 +357,7 @@ _MINUTES = {
     **dict.fromkeys(("veinte", "twenty"), 20),
     **dict.fromkeys(("veinticinco", "twenty five"), 25),
 }
-_H = "(?P<h>" + "|".join(["[0-9]{1,2}", *_HOURS]) + ")"
+_H = "(?P<h>" + "|".join(["[0-9]{1,2}", *_ONE_TO_TWELVE]) + ")"
 _M = "(?P<m>" + "|".join(["[0-9]{1,2}", *_MINUTES]) + ")"
 # A clock's time said: «las tres y media», «la una menos cuarto», «son las
 # cuatro», «las 4:30», "half past four", "quarter to five", "four o'clock".
@@ -386,7 +387,7 @@ def _times(sentence: str) -> set[tuple[int, int]]:
             if _NOT_SO.search(read[: said.start()]):
                 continue
             groups = said.groupdict()
-            hour = int(groups["h"]) if groups["h"].isdigit() else _HOURS[groups["h"]]
+            hour = int(groups["h"]) if groups["h"].isdigit() else _ONE_TO_TWELVE[groups["h"]]
             minute = groups.get("c") or groups.get("m")
             minutes = 0 if minute is None else int(minute) if minute.isdigit() else _MINUTES[minute]
             if not 0 < hour <= 12 or minutes > 59:
@@ -413,6 +414,19 @@ def _drawn_time(drawn: Mapping[str, object]) -> tuple[int, int] | None:
 _PIECES = (
     r"(?:partes?|pedazos?|pedacitos?|trozos?|porcion(?:es)?|tajadas?|rebanadas?|parts?|pieces?"
     r"|slices?)"
+)
+# A new exercise can introduce "a bar" without pointing at the board or
+# naming a fraction. Keep the total and the shaded count together.
+_PART_COUNTS = {**_ONE_TO_TWELVE, "cero": 0, "zero": 0, **{str(n): n for n in range(13)}}
+_PART_COUNT = "(?:" + "|".join(_PART_COUNTS) + ")"
+_COUNTED_BAR = re.compile(
+    r"\b(?:bar|strip|barra|tira) "
+    r"(?:(?:is )?(?:split|cut|divided) (?:into|in)|(?:esta )?(?:dividida|partida|cortada) en"
+    r"|has|with|tiene|con) "
+    rf"(?P<total>{_PART_COUNT}) (?:equal )?{_PIECES}(?: iguales)?[,;:]? "
+    rf"(?:and |y |with |con |of which |de las cuales )?(?P<shaded>{_PART_COUNT}) "
+    rf"(?:(?:of them|de ellas|{_PIECES}) )?(?:(?:is|are|esta|estan) )?"
+    r"(?:shaded|painted|colou?red|(?:sombread|pintad|coloread)[oa]s?)\b"
 )
 _EVERY_PART = re.compile(rf"\b(?:cada|each|every)(?: \w+){{0,4}} {_PIECES}\b")
 _ONE_PART = re.compile(
@@ -537,12 +551,27 @@ def _shown(said: Said, told: str, rows: tuple[tuple[int, int], ...]) -> bool:
     return value == 1 or (a_part and told == "part")
 
 
+def _counted_bars(sentence: str) -> list[tuple[int, int]]:
+    """The bar partitions stated as facts, excluding earlier or supposed ones."""
+    read = plain(sentence)
+    found = []
+    for match in _COUNTED_BAR.finditer(read):
+        if _CONDITION.search(sentence[: match.start()].lower()) or re.search(
+            _DENIED, read[: match.start()]
+        ):
+            continue
+        shaded, total = _PART_COUNTS[match["shaded"]], _PART_COUNTS[match["total"]]
+        if total and shaded <= total:
+            found.append((shaded, total))
+    return found
+
+
 def _tells(sentence: str) -> bool:
     """Whether the sentence tells what the screen shows, or a clock's time."""
     read = plain(sentence)
     if _ELSEWHERE.search(read) is not None:
         return False
-    return _TELLS.search(read) is not None or bool(_times(sentence))
+    return bool(_TELLS.search(read) or _COUNTED_BAR.search(read) or _times(sentence))
 
 
 def _disagrees(sentences: tuple[str, ...], state: State) -> tuple[str, str] | None:
@@ -570,6 +599,14 @@ def _disagrees(sentences: tuple[str, ...], state: State) -> tuple[str, str] | No
                 f"{at[0] or 12}:{at[1]:02d}"
             )
     rows = depiction.rows(drawn)
+    if state.showing in ("bars", "fraction_bars"):
+        for sentence in sentences:
+            for shaded, total in _counted_bars(sentence):
+                if (shaded, total) not in rows:
+                    return (
+                        "fraction_bars",
+                        f"a bar with {shaded}/{total} shaded in {total} equal parts",
+                    )
     unshown = [
         f"{said.top}/{said.bottom}" + (" left unshaded" if how in ("left", "unshaded") else "")
         for each in told

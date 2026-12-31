@@ -60,6 +60,44 @@ async fn the_entities_only_add_to_what_the_migrations_made(pool: PgPool) {
     );
 }
 
+/// Who had turned off the notices by email starts without the reminders of a
+/// class, and who turns them on since is left alone by every later start.
+#[sqlx::test(migrator = "aule_platform::MIGRATOR")]
+async fn a_guardian_who_took_no_mail_starts_without_class_reminders_once(pool: PgPool) {
+    sqlx::raw_sql(
+        "insert into families (id, name) values (gen_random_uuid(), 'Example');
+         insert into guardians (id, family_id, email, name, notices_by_email)
+         select gen_random_uuid(), id, 'on@example.org', 'On', true from families;
+         insert into guardians (id, family_id, email, name, notices_by_email)
+         select gen_random_uuid(), id, 'off@example.org', 'Off', false from families;",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(!has_column(&pool, "guardians", "class_reminders").await);
+    let reminded = async || {
+        sqlx::query_scalar::<_, String>("select name from guardians where class_reminders order by name")
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+    };
+
+    migrate(&pool).await.unwrap();
+    assert_eq!(reminded().await, ["On"]);
+
+    // With the notices still off, they turn the reminders on; and another
+    // guardian turns off the notices alone.
+    sqlx::raw_sql(
+        "update guardians set class_reminders = true where name = 'Off';
+         update guardians set notices_by_email = false where name = 'On';",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    migrate(&pool).await.unwrap();
+    assert_eq!(reminded().await, ["Off", "On"]);
+}
+
 /// What SeaORM's sync warns about column types as it runs on `pool`: a line
 /// for each column whose type in the database is not its entity's.
 async fn type_warnings(pool: &PgPool) -> Vec<String> {

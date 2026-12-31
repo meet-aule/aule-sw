@@ -9,6 +9,8 @@
 // and `recovery` (session-messages.js). One short sentence each, warm, and
 // without an exclamation mark (FIGMA.md D33).
 
+const billingLink = "«Pagos» en «Cuenta»";
+
 export default {
   docs: {
     search: "Buscar en la documentación",
@@ -194,6 +196,8 @@ export default {
     summaries: "Resúmenes",
     exam: "Diagnóstico",
     "exam-result": "Resultado",
+    days: "Días de clase",
+    "days-sign": "Mi compromiso",
     editor: "Configurar",
     a04: "¿Qué hacemos hoy?",
     "a04-details": "Detalles",
@@ -516,6 +520,60 @@ export default {
     note: "Usamos los niveles de la ENLA, la prueba del Minedu. Es una estimación de Aule, no un resultado oficial.",
   },
 
+  // The days a student has class with Aule, and the promise they sign (screens/ClassDays, FIGMA.md D95).
+  days: {
+    // On the student's card. A name of its own says what the week's marks show, for who does not see them.
+    choose: "Elegir días de clase",
+    choose_for: "Elegir días de clase para {name}",
+    today: "Hoy, {time}",
+    on: "{day}, {time}",
+    of: "Días de clase de {name}.",
+    studied: "Ya estudió: {days}.",
+    coming: "Por venir: {days}.",
+    // Choosing them.
+    title: "¿Qué días estudia {name} con Aule?",
+    hour: "Hora",
+    hours: "Elige una hora entre las {from} y las {to}",
+    remind: "Avisarme por correo",
+    // The promise, on the student's sheet.
+    mine: "Mi compromiso",
+    promise: "Voy a estudiar con Aule los {days}.",
+    clear: "Borrar",
+    sign: "Firmar",
+    type: "Escribir mi nombre",
+    not_now: "Ahora no",
+    deal: "¡Trato hecho!",
+    done: "Listo",
+    // As a class ends.
+    see_on: "Nos vemos el {day} {at}",
+    see_tomorrow: "Nos vemos mañana {at}",
+    at: "a las {time}",
+    at_1: "a la {time}",
+    am: "a. m.",
+    pm: "p. m.",
+    day_1: "lunes",
+    day_2: "martes",
+    day_3: "miércoles",
+    day_4: "jueves",
+    day_5: "viernes",
+    day_6: "sábado",
+    day_7: "domingo",
+    short_1: "L",
+    short_2: "M",
+    short_3: "M",
+    short_4: "J",
+    short_5: "V",
+    short_6: "S",
+    short_7: "D",
+    every_1: "lunes",
+    every_2: "martes",
+    every_3: "miércoles",
+    every_4: "jueves",
+    every_5: "viernes",
+    every_6: "sábados",
+    every_7: "domingos",
+  },
+
   // The team's experiments, under the students on the home (FIGMA.md D75).
   experiments: {
     title: "Experimentos",
@@ -578,14 +636,14 @@ export default {
     left_other: "{n} de {allowed} sesiones disponibles\nPlan vigente hasta el {date}.",
     used_one: "Usaste {n} sesión. La recuperas a los 7 días.\nPlan vigente hasta el {date}.",
     used_other: "Usaste tus {n} sesiones. Recuperas cada una 7 días después de usarla.\nPlan vigente hasta el {date}.",
-    over: "Tu prueba gratis terminó. El plan Aule cuesta S/{price} al mes e incluye {includes}. Abre «Pagos» para ver tus opciones.",
+    over: `Tu prueba gratis terminó. El plan Aule cuesta S/{price} al mes e incluye {includes}. Abre ${billingLink}.`,
     over_app: "Tu prueba gratis terminó.",
-    over_diagnosis: "Tu prueba gratis terminó. El diagnóstico de cada hijo sigue siendo gratis. Para las demás sesiones, mira los planes en Pagos.",
+    over_diagnosis: `Tu prueba gratis terminó. El diagnóstico de cada hijo sigue siendo gratis. Para las demás sesiones, abre ${billingLink}.`,
     over_diagnosis_app: "Tu prueba gratis terminó. El diagnóstico de cada hijo sigue siendo gratis.",
     // The card's days or month are over and its charge has not gone through yet: nothing ended, and nothing is on offer.
-    charge_waiting: "Todavía no pudimos cobrar tu tarjeta. Las sesiones esperan hasta que se haga el cobro. Míralo en Pagos.",
+    charge_waiting: `Todavía no pudimos cobrar tu tarjeta. Las sesiones esperan hasta que se haga el cobro. Revisa ${billingLink}.`,
     charge_waiting_app: "Tu plan mensual todavía no está al día. Las sesiones esperan hasta que lo esté.",
-    limit_trial_used: "Usaste tus sesiones gratis. Mira «Pagos».",
+    limit_trial_used: `Usaste tus sesiones gratis. Abre ${billingLink}.`,
     limit_trial_used_app: "Usaste tus sesiones gratis.",
     // The family's day, whatever its plan: what happened and when to come back.
     limit_day_used: "Hoy tu familia ya usó todas sus sesiones. Aule los espera mañana.",
@@ -593,9 +651,9 @@ export default {
     // (the platform's AULE_UNPAID_MINUTES_PER_DAY): what happened and when to come back.
     limit_free_today_full: "Por hoy ya no quedan sesiones gratis. Aule los espera mañana.",
     limit_week_used: "Ya usaste las sesiones del plan Aule de estos 7 días. Cada una vuelve a los 7 días de usarla.",
-    limit_trial_over: "Tu prueba venció. Mira «Pagos».",
+    limit_trial_over: `Tu prueba venció. Abre ${billingLink}.`,
     limit_trial_over_app: "Tu prueba venció.",
-    limit_card_needed: "El diagnóstico gratis ya terminó. Para seguir, empieza tus días gratis en Pagos.",
+    limit_card_needed: `El diagnóstico gratis ya terminó. Para empezar tus días gratis, abre ${billingLink}.`,
     limit_card_needed_app: "El diagnóstico gratis ya terminó.",
     // A plan whose tier caps the minutes in 30 days, or none at all.
     minutes_left_one: "El plan Aule hasta el {date}: te queda {n} minuto de {allowed} en estos 30 días.",

@@ -24,6 +24,12 @@ export function FamilyAccount() {
               </summary>
               <p data-i18n="account.kept">{t("account.kept")}</p>
             </details>
+            <div>
+              <a data-family-page="billing" href="?page=billing">
+                <Icon><rect x="2.5" y="5" width="19" height="14" rx="2.5" /><path d="M3 10h18m-14 5h4" /></Icon>
+                <span data-i18n="nav.billing">{t("nav.billing")}</span>
+              </a>
+            </div>
             <details id="account-erase">
               <summary>
                 <Icon><path d="M3 6h18m-13 0V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M5 6l1 13a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-13M10 10v7m4-7v7" /></Icon>

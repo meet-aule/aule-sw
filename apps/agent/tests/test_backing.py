@@ -529,6 +529,97 @@ async def test_bars_told_of_over_a_number_line_are_drawn_before_they_are_said():
     assert again.notes.endswith(response_language("es"))
 
 
+# Regression: #530 and #606 checked named fractions but missed a bar described
+# by counting its parts. A stated partition must match even at equivalent values.
+@pytest.mark.parametrize(
+    "language,description",
+    [
+        ("en", "In a strip split into 6 equal parts, 2 are shaded."),
+        ("en", "The bar is divided into six equal pieces and two are shaded."),
+        ("en", "A strip has six equal parts, with two shaded."),
+        ("es", "En una barra dividida en seis partes iguales, dos están pintadas."),
+        ("es", "La tira tiene 6 partes iguales y 2 están sombreadas."),
+        ("es", "Sí, la barra tiene seis partes, dos de ellas coloreadas."),
+    ],
+)
+def test_the_numbers_of_parts_and_shaded_parts_belong_to_the_same_bar(language, description):
+    state = State(
+        screen=True,
+        showing="bars",
+        language=language,
+        tools=frozenset({"show"}),
+        drawn={"kind": "bars", "rows": [[1, 3], [3, 6], [2, 5]]},
+    )
+    again = resolve(description, state, asked_again=False)
+    assert isinstance(again, Again) and (again.claim, again.tool) == ("drawing", "show")
+    assert "2/6" in again.note and "show(kind=fraction_bars)" in again.note
+    assert resolve(description, state, asked_again=True) == ""
+    right = replace(state, drawn={"kind": "bars", "rows": [[1, 3], [2, 6]]})
+    assert resolve(description, right, asked_again=False) == description
+    assert resolve(description, replace(state, screen=False), asked_again=False) == description
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "If the bar is split into six parts and two are shaded, how much is left?",
+        "Imagine a bar split into 6 equal parts, 2 are shaded.",
+        "In your notebook a bar has 6 equal parts and 2 are shaded.",
+        "¿Y si una barra tiene 6 partes iguales y 2 están pintadas?",
+        "En tu cuaderno hay una barra dividida en 6 partes iguales, 2 están pintadas.",
+        "What if two of the three parts were shaded instead?",
+        "You said the bar has 6 parts and 2 are shaded.",
+        "The bar has 3 equal parts. How many are shaded?",
+        "The bar has 3 parts and 2 are not shaded.",
+    ],
+)
+def test_an_imagined_or_personal_bar_does_not_replace_the_drawing(words):
+    state = State(
+        screen=True,
+        showing="bars",
+        drawn={"kind": "bars", "rows": [[1, 3]]},
+        tools=frozenset({"show"}),
+    )
+    assert resolve(words, state, asked_again=False) == words
+
+
+@pytest.mark.parametrize("progressive", [True, False])
+async def test_a_new_partition_is_drawn_before_the_question_reaches_the_student(progressive):
+    screen, send = Screen(), AsyncMock(return_value=None)
+    tutor = Tutor(
+        language="en",
+        gates=ScriptedGates(*[ALLOW] * 8),
+        show=send,
+        board_exchange=screen.exchange if progressive else None,
+    )
+    assert await hear(tutor, Session(), "Can we practise fractions?")
+    previous = {"kind": "fraction_bars", "fractions": [{"numerator": 2, "denominator": 3}]}
+    await tool(tutor, "show")(previous)
+    if progressive:
+        assert screen.scene["rows"] == [[2, 3]]
+    else:
+        send.assert_awaited_once_with(previous)
+    asked = "Can I try a different one?"
+    assert await hear(tutor, Session(), asked)
+    question = "In a bar cut into 8 equal parts, 3 are shaded. What fraction is that?"
+    next_bar = {
+        "kind": "fraction_bars",
+        "fractions": [{"numerator": 3, "denominator": 8, "labelled": False}],
+    }
+    model = Model(question, next_bar)
+    first = await step(tutor, model, conversation(("user", asked)))
+    assert calls(first) == ["show"] and "8 equal parts" not in words(first)
+    (_, auto), (again, chosen) = model.asked
+    assert (auto, chosen) == (NOT_GIVEN, CHOSEN_SHOW)
+    assert "3/8" in again.notes and again.notes.endswith(response_language("en"))
+    await tool(tutor, "show")(next_bar)
+    if progressive:
+        assert screen.scene["rows"][-1] == [3, 8]
+    else:
+        send.assert_awaited_with(next_bar)
+    assert words(await step(tutor, Model(question), conversation(("user", asked)))) == question
+
+
 # --- how a chart's bars look ---------------------------------------------------
 
 SERIES = {

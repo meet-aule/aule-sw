@@ -11,6 +11,14 @@ async function tick(box: Locator) {
   await expect(box).toBeChecked();
 }
 
+async function openBillingFromAccount(page: Page) {
+  await page.goto("./");
+  if (page.viewportSize()!.width < 720) await page.locator("#family-toggle").click();
+  await page.getByRole("link", { name: "Cuenta", exact: true }).click();
+  await page.getByRole("link", { name: "Pagos", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Mi plan y mis pagos" })).toBeFocused();
+}
+
 test("the plan a family selects is the one it authorizes and sends to checkout", async ({ page }) => {
   await page.route("**/api/account", (route) => route.fulfill({
     json: { signed_in: true, students: [{ id: "synthetic", name: "Prueba", language: "es" }] },
@@ -23,10 +31,7 @@ test("the plan a family selects is the one it authorizes and sends to checkout",
     ],
   } }));
   await page.route("**/api/billing/subscribe", (route) => route.fulfill({ json: {} }));
-  await page.goto("./");
-  if (page.viewportSize()!.width < 720) await page.locator("#family-toggle").click();
-  await page.getByRole("link", { name: "Pagos", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Mi plan y mis pagos" })).toBeFocused();
+  await openBillingFromAccount(page);
   const plans = page.getByRole("group", { name: "Planes disponibles" });
   const testPlan = plans.getByRole("radio", { name: /Prueba de pago.*S\/5/ });
   const monthly = plans.getByRole("radio", { name: /Plan mensual.*S\/59/ });
@@ -63,10 +68,7 @@ test("a month paid at once is chosen, shown as paid once and sent to its checkou
     tiers: [{ id: "paid", name: "Plan mensual", price_cents: 5900, sessions_per_week: 3 }],
   } }));
   await page.route("**/api/billing/month", (route) => route.fulfill({ json: {} }));
-  await page.goto("./");
-  if (page.viewportSize()!.width < 720) await page.locator("#family-toggle").click();
-  await page.getByRole("link", { name: "Pagos", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Mi plan y mis pagos" })).toBeFocused();
+  await openBillingFromAccount(page);
   const ways = page.getByRole("group", { name: "¿Cómo quieres pagar?" });
   await expect(ways.getByRole("radio", { name: /Suscripción mensual/ })).toBeChecked();
   await ways.getByRole("radio", { name: /Pagar un mes/ }).check();

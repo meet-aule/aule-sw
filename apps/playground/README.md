@@ -27,10 +27,11 @@ address so opening Aule still respects the family's saved choice.
 
 ### The family's pages
 
-A signed-in family moves between its students, billing (`?page=billing`) and
-its account (`?page=account`) in a sidebar headed by Aule's logo
-(`web/src/components/FamilySidebar`, `web/src/family-navigation.ts`; FIGMA.md
-D56). The links are addresses: a reload stays on the page, and a link opened
+The sidebar links to the family's students and account (`?page=account`).
+In «Mi cuenta», «Pagos» opens billing (`?page=billing`). Both pages share
+the «Cuenta» icon in the sidebar (`web/src/components/FamilySidebar`,
+`web/src/family-navigation.ts`, FIGMA.md D56).
+A reload stays on the current page, and a link opened
 signed out leads there after the sign-in. `?billing=return`, where a payment
 comes back, opens billing, which asks the provider each time it opens. «Ayuda» opens the
 guides' index in the page's language. Each card has a handwritten name and actions for starting,
@@ -78,9 +79,9 @@ again if they changed meanwhile. A month paid at once can be given back until
 
 The site and legal links stay in the page footer. Among the family pages,
 only the account shows the build details there.
-The account page groups language, stored
-data and account erasure in three expandable rows. Erasure still requires
-the account email and a separate confirmation.
+The account page groups language, stored data and account erasure in three
+expandable rows. A right arrow marks «Pagos» between the last two rows.
+Erasure still requires the account email and a separate confirmation.
 
 ### Student grades
 
@@ -621,3 +622,15 @@ notice-only capability to the platform; it never forwards cookies or the
 operator credential. The page is Spanish/English, works without JavaScript,
 and never caches or includes third-party assets. Deploy this route before the
 platform/worker release that puts it in notice emails.
+
+With `&for=classes` the page speaks of class reminders alone. What a link turns
+off is in the token's signature, which only the platform can check.
+
+### Class days
+
+A student's `class_plan` comes with their profile, so the home asks for nothing
+more. `POST /api/student/days` saves the days, the hour and the browser's offset
+from UTC, or removes them with no days; `reminders` changes the guardian's
+`class_reminders`. `POST /api/student/days/sign` records that the student signed.
+The drawing of the signature is in no request: it stays in this browser's
+`localStorage` (`aule.signatures`), and `web/src/signature.ts` says when it goes.

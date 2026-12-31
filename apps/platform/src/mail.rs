@@ -43,6 +43,25 @@ impl SmtpMailer {
     }
 }
 
+/// The colors of a mail's one button.
+#[derive(Clone, Copy)]
+pub struct Button {
+    background: &'static str,
+    text: &'static str,
+}
+
+impl Button {
+    pub const INK: Self = Self { background: "#242521", text: "#f5f4ed" };
+    /// The copper of the page's own buttons.
+    pub const COPPER: Self = Self { background: "#9d5f33", text: "#fffefa" };
+}
+
+/// A small link under the button.
+pub struct Link {
+    pub label: String,
+    pub url: String,
+}
+
 /// Links are built by the platform, never taken from a child's words.
 pub struct NoticeLinks {
     pub language: String,
@@ -50,7 +69,13 @@ pub struct NoticeLinks {
     pub app: String,
     /// The button's words, when it does not just open Aule.
     pub label: Option<String>,
+    pub button: Button,
+    /// What else the family can do about it, before the way out.
+    pub also: Option<Link>,
+    /// The way out of these mails, in the mail and in its headers.
     pub unsubscribe: String,
+    /// Its words, when it is not the way out of every notice.
+    pub unsubscribe_label: Option<String>,
 }
 
 impl NoticeLinks {
@@ -62,18 +87,22 @@ impl NoticeLinks {
         }
     }
 
-    fn unsubscribe_label(&self) -> &str {
-        if self.language == "en" {
-            "Unsubscribe from email notices"
-        } else {
-            "Dejar de recibir avisos por correo"
-        }
+    /// The small links, each one's words and where it goes: the way out last.
+    fn small(&self) -> Vec<(&str, &str)> {
+        let way_out: &str = match (&self.unsubscribe_label, self.language.as_str()) {
+            (Some(label), _) => label,
+            (None, "en") => "Unsubscribe from email notices",
+            (None, _) => "Dejar de recibir avisos por correo",
+        };
+        let also = self.also.iter().map(|link| (link.label.as_str(), link.url.as_str()));
+        also.chain([(way_out, self.unsubscribe.as_str())]).collect()
     }
 
     /// The plain text of a notice: its body, then the links.
     fn under(&self, body: &str) -> String {
         let action = self.label.as_deref().unwrap_or("Aule");
-        format!("{body}\n\n{action}: {}\n{}: {}", self.app, self.unsubscribe_label(), self.unsubscribe)
+        let small: String = self.small().iter().map(|(label, url)| format!("\n{label}: {url}")).collect();
+        format!("{body}\n\n{action}: {}{small}", self.app)
     }
 }
 
@@ -98,8 +127,26 @@ pub fn html(subject: &str, body: &str, links: Option<&NoticeLinks>) -> String {
         })
         .collect::<String>();
     let (language, actions) = links.map_or(("und", String::new()), |links| {
-        let label = escape(links.label());
-        (if links.language == "en" { "en" } else { "es" }, format!(r#"<p style="margin:28px 0"><a href="{}" style="display:inline-block;background:#242521;color:#f5f4ed;padding:15px 24px;border-radius:10px;text-decoration:none;font:16px Arial,sans-serif">{label}</a></p><hr style="border:0;border-top:1px solid #deddd5;margin:32px 0"><p style="margin:0"><a href="{}" style="color:#5d6058;font:13px/1.6 Arial,sans-serif;text-decoration:underline">{}</a></p>"#, escape(&links.app), escape(&links.unsubscribe), links.unsubscribe_label()))
+        let language = if links.language == "en" { "en" } else { "es" };
+        let Button { background, text } = links.button;
+        let small: Vec<String> = links
+            .small()
+            .iter()
+            .map(|(label, url)| {
+                format!(
+                    r#"<a href="{}" style="color:#5d6058;font:13px/1.6 Arial,sans-serif;text-decoration:underline">{}</a>"#,
+                    escape(url),
+                    escape(label)
+                )
+            })
+            .collect();
+        let actions = format!(
+            r#"<p style="margin:28px 0"><a href="{}" style="display:inline-block;background:{background};color:{text};padding:15px 24px;border-radius:10px;text-decoration:none;font:16px Arial,sans-serif">{}</a></p><hr style="border:0;border-top:1px solid #deddd5;margin:32px 0"><p style="margin:0">{}</p>"#,
+            escape(&links.app),
+            escape(links.label()),
+            small.join(r#"</p><p style="margin:6px 0 0">"#)
+        );
+        (language, actions)
     });
     format!(
         r#"<!doctype html><html lang="{language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{subject}</title></head><body style="margin:0;background:#f5f4ed"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f5f4ed"><tr><td align="center" style="padding:24px 12px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px"><tr><td style="padding:24px 20px;font:bold 34px Georgia,serif;color:#242521">Aule</td></tr><tr><td style="background:#fffef9;border-radius:16px;padding:32px 24px"><h1 style="margin:0 0 24px;font:30px/1.2 Georgia,serif;color:#242521">{subject}</h1>{paragraphs}{actions}</td></tr></table></td></tr></table></body></html>"#
@@ -192,7 +239,10 @@ mod tests {
             language: "en".into(),
             app: "https://example.org/session/".into(),
             label: None,
+            button: Button::INK,
+            also: None,
             unsubscribe: "https://example.org/session/unsubscribe?token=test".into(),
+            unsubscribe_label: None,
         };
         let notice = message(&from, "family@example.org", "Session", text, Some(&links)).unwrap();
         let raw = String::from_utf8(notice.formatted()).unwrap();
@@ -214,5 +264,50 @@ mod tests {
         assert!(page.contains(r#"<a href="https://example.org/session/?billing=return" "#), "{page}");
         assert!(page.contains(">View plan</a>") && !page.contains("Open Aule"));
         assert!(links.under(text).contains("\n\nView plan: https://example.org/session/?billing=return\n"));
+    }
+
+    #[test]
+    fn a_notice_may_have_a_button_of_its_own_color_and_two_small_links() {
+        let mut links = NoticeLinks {
+            language: "es".into(),
+            app: "https://example.org/session/".into(),
+            label: None,
+            button: Button::INK,
+            also: None,
+            unsubscribe: "https://example.org/session/unsubscribe?token=test".into(),
+            unsubscribe_label: None,
+        };
+        let page = html("Aviso", "Texto.", Some(&links));
+        assert!(page.contains("background:#242521;color:#f5f4ed;"), "{page}");
+        assert_eq!(page.matches("text-decoration:underline").count(), 1, "{page}");
+
+        links.button = Button::COPPER;
+        links.also = Some(Link {
+            label: "Cambiar los días".into(),
+            url: "https://example.org/session/?page=days&student=1".into(),
+        });
+        links.unsubscribe.push_str("&for=classes");
+        links.unsubscribe_label = Some("No recordarme las clases".into());
+        let page = html("Aviso", "Texto.", Some(&links));
+        assert!(
+            page.contains("background:#9d5f33;color:#fffefa;") && !page.contains("#242521;color"),
+            "{page}"
+        );
+        let small: Vec<&str> = page.split("text-decoration:underline\">").skip(1).collect();
+        assert_eq!(small.len(), 2, "{page}");
+        assert!(small[0].starts_with("Cambiar los días</a>"), "{page}");
+        assert!(small[1].starts_with("No recordarme las clases</a>"), "{page}");
+        assert!(page.contains("?page=days&amp;student=1\"") && page.contains("&amp;for=classes\""), "{page}");
+        assert_eq!(
+            links.under("Texto."),
+            "Texto.\n\nAule: https://example.org/session/\n\
+             Cambiar los días: https://example.org/session/?page=days&student=1\n\
+             No recordarme las clases: https://example.org/session/unsubscribe?token=test&for=classes"
+        );
+        // A mail program's own button takes the same way out.
+        let from: Mailbox = "Aule <admin@example.org>".parse().unwrap();
+        let sent = message(&from, "family@example.org", "Aviso", "Texto.", Some(&links)).unwrap();
+        let header = sent.headers().get_raw("List-Unsubscribe").unwrap();
+        assert_eq!(header, "<https://example.org/session/unsubscribe?token=test&for=classes>");
     }
 }

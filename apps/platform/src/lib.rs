@@ -7,6 +7,7 @@ pub mod algebra;
 pub mod auth;
 pub mod billing;
 pub mod board;
+pub mod class_days;
 pub mod complaints;
 pub mod config;
 pub mod devices;
@@ -181,8 +182,20 @@ pub async fn migrate(pool: &sqlx::PgPool) -> Result<(), MigrateError> {
     result
 }
 
+/// What the rows there are take in a column the sync has just added, where its
+/// default is not true of them all: the table, the column and the statement. It
+/// runs in the transaction that adds the column, so once in the life of a
+/// database, and never on what somebody chose since.
+const FILLS: [(&str, &str, &str); 1] = [(
+    "guardians",
+    "class_reminders",
+    // Who had turned off the notices by email did not ask for these.
+    "update guardians set class_reminders = false where not notices_by_email",
+)];
+
 /// Adds to the database what the entities have and it does not, and returns
-/// the statements that did it. It only ever adds.
+/// the statements that did it. It only ever adds; a column just added is then
+/// filled where `FILLS` says how.
 ///
 /// SeaORM's sync (2.0.4, `SchemaBuilder::sync` in `src/schema/builder.rs`)
 /// creates missing tables, columns, foreign keys, unique keys and indexes, and
@@ -194,7 +207,7 @@ pub async fn migrate(pool: &sqlx::PgPool) -> Result<(), MigrateError> {
 /// one that is not a create or an add rolls everything back and stops the start
 /// (`MigrateError::NotAdditive`). Removing, renaming or retyping is done by hand.
 pub async fn sync_entities(pool: &sqlx::PgPool) -> Result<Vec<String>, MigrateError> {
-    use sea_orm::TransactionTrait;
+    use sea_orm::{ConnectionTrait, TransactionTrait};
     use std::sync::{Arc, Mutex};
 
     let ran = Arc::new(Mutex::new(Vec::new()));
@@ -216,6 +229,12 @@ pub async fn sync_entities(pool: &sqlx::PgPool) -> Result<Vec<String>, MigrateEr
     if !taking.is_empty() {
         tx.rollback().await?;
         return Err(MigrateError::NotAdditive(taking));
+    }
+    for (table, column, fill) in FILLS {
+        let added = format!(r#"ALTER TABLE "{table}" ADD COLUMN "{column}" "#);
+        if statements.iter().any(|sql| sql.starts_with(&added)) {
+            tx.execute_unprepared(fill).await?;
+        }
     }
     tx.commit().await?;
     for statement in &statements {

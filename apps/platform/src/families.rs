@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::auth::{Caller, Input, Operator};
+use crate::auth::{Caller, Guardian, Input, Operator};
 use crate::entity::{child, consent_record, family, guardian, guardian_child, memory, session};
 use crate::error::{ApiError, ApiResult};
 use crate::learning::methods::Methods;
@@ -272,6 +272,12 @@ pub async fn find_child(db: &DatabaseConnection, child_id: Uuid) -> ApiResult<Ch
 pub async fn child_for(db: &DatabaseConnection, caller: &Caller, child_id: Uuid) -> ApiResult<Child> {
     let child = find_child(db, child_id).await?;
     if caller.may_access(child.family_id) { Ok(child) } else { Err(ApiError::NotFound("child")) }
+}
+
+/// The child, only if of this guardian's own family: to lock or read before
+/// something of theirs is written.
+pub(crate) fn own_child(guardian: &Guardian, id: Uuid) -> sea_orm::Select<child::Entity> {
+    child::Entity::find_by_id(id).filter(child::Column::FamilyId.eq(guardian.family_id))
 }
 
 #[derive(Deserialize)]
@@ -581,7 +587,7 @@ pub async fn create_child(
     if let Some(consents) = consents {
         if consents.statistics.is_some() || consents.improvement.is_some() {
             let caller = match caller {
-                Caller::Guardian { id, family_id } => crate::auth::Guardian { id, family_id },
+                Caller::Guardian { id, family_id } => Guardian { id, family_id },
                 Caller::Operator => return Err(ApiError::Forbidden("a guardian must answer")),
             };
             if let Some(choice) = consents.statistics {
@@ -799,6 +805,9 @@ pub async fn get_child(
     let first_session = meeting.map(|status| json!({ "status": status }));
     // Whether the family told Aule anything, never what.
     let family_told = family_words(&state.db, child_id).await?.told();
+    let class_plan = crate::class_days::plans(&state.db, &[child_id], crate::when::now()).await?;
+    let mut child = json!(child);
+    child["class_plan"] = json!(class_plan.get(&child_id));
     Ok(Json(json!({
         "child": child, "consent": consent, "relationship": relationship, "first_session": first_session,
         "free_diagnosis": free_diagnosis, "exam": exam, "family_told": family_told,

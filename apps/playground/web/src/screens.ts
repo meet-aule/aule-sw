@@ -81,7 +81,8 @@ export function sessionNamed(path: string) {
 }
 
 // The family's pages that an address names with ?page=; its students' is the session page's own.
-const FAMILY_PAGES = ["billing", "account"];
+// The days of class are one student's, whom the address names too (?page=days&student=).
+const FAMILY_PAGES = ["billing", "account", "days"];
 
 /**
  * The family page the address names, or null. A payment that comes back from the provider and
@@ -94,11 +95,18 @@ export function familyPage() {
   return page !== null && FAMILY_PAGES.includes(page) ? page : null;
 }
 
+/** The student whose days of class the address names, by id, or null. */
+export function addressedStudent() {
+  const id = familyPage() === "days" ? new URL(location.href).searchParams.get("student") : null;
+  return id !== null && SESSION_ID.test(id) ? id : null;
+}
+
 /**
  * The address of the session `id`, or the session page's own for anything that is no id; the query and the hash stay.
- * With `screen`, the query names it when it is a family page, and names none for any other screen.
+ * With `screen`, the query names it when it is a family page, and names none for any other screen; `student`
+ * is whose page it is, for one that is a student's.
  */
-export function sessionAddress(id: string | null | undefined, screen?: string | null) {
+export function sessionAddress(id: string | null | undefined, screen?: string | null, student: string | null = null) {
   const path = `${PAGE}${SESSION_ID.test(id ?? "") ? id : ""}`;
   if (!screen) return `${path}${location.search}${location.hash}`;
   const url = new URL(location.href);
@@ -108,6 +116,10 @@ export function sessionAddress(id: string | null | undefined, screen?: string | 
   if (query.get("page") !== named) {
     query.delete("page");
     if (named) query.set("page", named);
+  }
+  if (query.get("student") !== student) {
+    query.delete("student");
+    if (student) query.set("student", student);
   }
   if (query.get("billing") === "return") query.delete("billing");
   return `${path}${url.search}${url.hash}`;

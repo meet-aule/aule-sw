@@ -136,12 +136,12 @@ export function Exam() {
       <div className="exam-foot">
         {question && <>
           <button type="button" className="exam-skip" id="exam-unknown" disabled={busy} onClick={unknown}>{t("exam.unknown")}</button>
-          <button type="button" className="exam-go" id="exam-next" disabled={!ready || busy} onClick={next}>
+          <button type="button" className="copper-go" id="exam-next" disabled={!ready || busy} onClick={next}>
             {t(at + 1 < total ? "exam.next" : "exam.finish")}
           </button>
         </>}
-        {handover && <button type="button" className="exam-go" id="exam-begin" onClick={begin}>{t("exam.begin")}</button>}
-        {phase === "failed" && <button type="button" className="exam-go" onClick={retryExam}>{t("exam.retry")}</button>}
+        {handover && <button type="button" className="copper-go" id="exam-begin" onClick={begin}>{t("exam.begin")}</button>}
+        {phase === "failed" && <button type="button" className="copper-go" onClick={retryExam}>{t("exam.retry")}</button>}
       </div>
     </div>
   );

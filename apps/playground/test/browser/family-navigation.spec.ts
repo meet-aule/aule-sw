@@ -3,6 +3,7 @@
 // signed out leads to its page after the sign-in, and a 360 px phone keeps the page's width.
 // Every account, plan and student here is made up.
 import { expect, test, type Page } from "@playwright/test";
+import { capture } from "./captures.ts";
 
 const family = { signed_in: true, name: "Familia de prueba", students: [{ id: "synthetic", name: "Alex", language: "es" }] };
 const plans = { available: true, tiers: [
@@ -10,6 +11,9 @@ const plans = { available: true, tiers: [
   { id: "hours", name: "Diez horas", price_cents: 2900, minutes_per_month: 600 },
 ] };
 test.use({ locale: "es-PE" });
+
+// WebKit on macOS includes links in the tab order with Option held down.
+const tab = (browser: string) => browser === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
 
 async function openLinks(page: Page) {
   if (page.viewportSize()!.width < 720) await page.locator("#family-toggle").click();
@@ -29,41 +33,60 @@ async function signedIn(page: Page, { team = false, notice = false, students = f
   if (!notice) await page.addInitScript(() => localStorage.setItem("aule.cookies", "read"));
 }
 
-test("the sidebar keeps each page's address, the keyboard's focus and the browser's history in step", async ({ page }) => {
+test("billing opens from the account and keeps the keyboard's focus and browser history in step", async ({ page, browserName }) => {
   await signedIn(page);
   await page.route("**/api/billing", (route) => route.fulfill({ json: { available: false } }));
   await page.goto("./?lang=es&page=account");
   const nav = page.getByRole("navigation", { name: "Familia" });
-  const billing = page.locator('#family-links [data-family-page="billing"]');
+  const billing = page.locator("#account").getByRole("link", { name: "Pagos", exact: true });
   const account = page.locator('[data-family-page="account"]');
   await expect(account).toHaveAttribute("aria-current", "page");
   await expect(page.locator("#account-title")).toBeFocused();
   await expect(page).toHaveTitle("Aule · Cuenta");
   await expect(page.locator("#team-panel")).toBeHidden();
   await expect(page.locator("#home-docs")).toHaveAttribute("href", /docs\?lang=es$/);
+  await expect(page.locator('#family-sidebar [data-family-page="billing"]')).toHaveCount(0);
   await expect(billing).toHaveAttribute("href", /\?lang=es&page=billing$/);
-  await openLinks(page);
-  await expect(nav).toBeVisible();
-  await billing.focus();
+  await page.locator("#account-data summary").focus();
+  await page.keyboard.press(tab(browserName));
+  await expect(billing).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.locator("#billing-title")).toBeFocused();
-  await expect(billing).toHaveAttribute("aria-current", "page");
-  await expect(account).not.toHaveAttribute("aria-current");
+  await expect(account).toHaveAttribute("aria-current", "location");
   await expect(page).toHaveURL(/\?lang=es&page=billing$/);
   await page.goBack();
   await expect(account).toHaveAttribute("aria-current", "page");
   await expect(page).toHaveURL(/\?lang=es&page=account$/);
   await page.goForward();
-  await expect(billing).toHaveAttribute("aria-current", "page");
+  await expect(account).toHaveAttribute("aria-current", "location");
   // A reload stays on the page, and Back from it still finds the one before.
   await page.reload();
-  await expect(billing).toHaveAttribute("aria-current", "page");
+  await expect(account).toHaveAttribute("aria-current", "location");
   await page.goBack();
   await expect(account).toHaveAttribute("aria-current", "page");
   await openLinks(page);
   await nav.getByRole("link", { name: "Inicio", exact: true }).click();
   await expect(page.locator("#home-title")).toBeFocused();
   await expect(page).toHaveURL(/\?lang=es$/);
+});
+
+test("the billing link fits the account rows at every review width", async ({ page, browserName, isMobile }, info) => {
+  test.skip(browserName !== "chromium" || isMobile, "capture each width once");
+  await signedIn(page);
+  await page.goto("./?lang=es&page=account");
+  const billing = page.locator("#account").getByRole("link", { name: "Pagos", exact: true });
+  await expect(billing).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [375, 768, 1024, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    const data = (await page.locator("#account-data summary").boundingBox())!;
+    const row = (await billing.boundingBox())!;
+    expect([row.x, row.width, row.height]).toEqual([data.x, data.width, data.height]);
+    expect(row.height).toBeGreaterThanOrEqual(44);
+    expect(await billing.evaluate(link => link.scrollWidth <= link.clientWidth)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await capture(page, info, `family-account-${width}`);
+  }
 });
 
 test("the home reads every student's sessions, a few at a time", async ({ page }) => {
@@ -120,7 +143,8 @@ test("a payment's return opens billing, which asks the provider each time it ope
   await page.goto("./?billing=return&lang=en");
   await openLinks(page);
   const nav = page.getByRole("navigation", { name: "Family" });
-  await expect(nav.getByRole("link", { name: "Billing", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(nav.getByRole("link", { name: "Account", exact: true })).toHaveAttribute("aria-current", "location");
+  await expect(nav.getByRole("link", { name: "Billing", exact: true })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "My plan and payments" })).toBeVisible();
   await expect(page.locator("#team-panel")).toBeVisible();
   await expect(page.locator("#billing-state")).not.toBeEmpty();
@@ -164,9 +188,6 @@ test("signing out from the sidebar takes the account page off the address, so th
   await expect(page).toHaveURL(/\?lang=es$/);
 });
 
-// WebKit on macOS includes links in the tab order with Option held down.
-const tab = (browser: string) => browser === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
-
 test("the sidebar changes language with the account and signs out from home by keyboard", async ({ page, browserName }) => {
   await signedIn(page);
   await page.goto("./?page=account&lang=es");
@@ -178,6 +199,10 @@ test("the sidebar changes language with the account and signs out from home by k
   await page.locator("#account [data-language] summary").click();
   await page.locator('#account [data-code="en"]').click();
   await expect(page.locator("#account-title")).toHaveText("My account");
+  // A manual language change clears the old link's language from the address.
+  const billing = page.locator("#account").getByRole("link", { name: "Billing" });
+  await expect(billing).toBeVisible();
+  await expect(billing).toHaveAttribute("href", /\?page=billing$/);
   await expect(page.locator("#account-data summary")).toHaveText("My data");
   if (page.viewportSize()!.width < 720) {
     const toggle = sidebar.getByRole("button", { name: "Family menu" });
@@ -208,12 +233,12 @@ test("the sidebar names each icon on hover or keyboard focus and Escape dismisse
   const rail = page.locator("#family-sidebar");
   const hint = rail.locator("#family-hint");
   const items = rail.locator("nav a, #sign-out");
-  const labels = ["Inicio", "Pagos", "Ayuda", "Panel del equipo", "Cuenta", "Salir de la cuenta"];
+  const labels = ["Inicio", "Ayuda", "Panel del equipo", "Cuenta", "Salir de la cuenta"];
   await expect(items).toHaveCount(labels.length);
   await expect(hint).toBeHidden();
   for (const [index, name] of labels.entries()) {
     const item = items.nth(index);
-    await expect(item).toHaveAccessibleName(index === 2 ? name + " (se abre en otra pestaña)" : name);
+    await expect(item).toHaveAccessibleName(name === "Ayuda" ? name + " (se abre en otra pestaña)" : name);
     expect(await item.locator("span.sr-only").first().evaluate((span) => span.getBoundingClientRect().width)).toBe(1);
   }
   if (hasTouch) {
@@ -242,14 +267,14 @@ test("the sidebar names each icon on hover or keyboard focus and Escape dismisse
   await page.keyboard.press(tab(browserName));
   await expect(items.nth(1)).toBeFocused();
   await expect(hint).toBeVisible();
-  await expect(hint).toHaveText("Pagos");
+  await expect(hint).toHaveText("Ayuda");
   await page.keyboard.press("Escape");
   await expect(hint).toBeHidden();
   await expect(items.nth(1)).toBeFocused();
   await items.first().hover();
   await expect(hint).toHaveText("Inicio");
   await page.keyboard.press(tab(browserName));
-  await expect(hint).toHaveText("Ayuda");
+  await expect(hint).toHaveText("Panel del equipo");
   await expect(hint).toBeVisible();
 });
 
@@ -446,7 +471,7 @@ test("the phone menu gives the page its full width and keeps every control withi
     expect(sizes.bar, address).toEqual([360, 60]);
     expect(sizes.screen, address).toEqual([0, 360]);
     expect(sizes.reach, `${address}: nothing reaches past the screen's edge`).toBeLessThanOrEqual(360);
-    expect(sizes.controls, address).toHaveLength(7);
+    expect(sizes.controls, address).toHaveLength(6);
     for (const [width, height] of sizes.controls) {
       expect(width, address).toBeGreaterThanOrEqual(44);
       expect(height, address).toBeGreaterThanOrEqual(44);
@@ -577,17 +602,18 @@ test("a visible warning above the student cards explains the disabled actions", 
   await start.click({ force: true });
   await expect(page.locator("#home-title")).toBeVisible();
   await openLinks(page);
-  await page.locator('nav [data-family-page="billing"]').press("Enter");
+  await page.getByRole("link", { name: "Account", exact: true }).press("Enter");
+  await page.getByRole("link", { name: "Billing", exact: true }).press("Enter");
   await expect(page).toHaveURL(/\?lang=en&page=billing$/);
   await expect(page.locator("#billing-title")).toBeFocused();
   await expect(page.locator("#billing-balance")).toContainText("Plan valid until 3 January.");
   await expect(page.locator("#billing-balance")).toContainText("7 days");
   await expect(page.locator("#billing-offer")).toBeHidden();
   await page.goBack();
-  await expect(start).toBeDisabled();
-  await openLinks(page);
-  await page.locator('[data-family-page="account"]').click();
+  await expect(page.locator("#account-title")).toBeVisible();
   await expect(page.locator("body > .site-footer #builds")).toBeVisible();
+  await page.goBack();
+  await expect(start).toBeDisabled();
 
   await page.goto("./?lang=es");
   await expect(notice).toBeVisible();
@@ -628,7 +654,8 @@ test("session warnings carry the free tier balance and keep the greeting clear",
   await expect(start).toBeDisabled();
   await expect(start).toHaveAccessibleDescription(/ya usaste las 3 sesiones.*se recupera a los 7 días/);
   await openLinks(page);
-  await page.locator('nav [data-family-page="billing"]').click();
+  await page.getByRole("link", { name: "Cuenta", exact: true }).click();
+  await page.getByRole("link", { name: "Pagos", exact: true }).click();
   const billing = page.locator("#billing-panel");
   await expect(billing).toContainText("Cada sesión se recupera a los 7 días");
   expect((await billing.innerText()).match(/Plan gratuito/g)).toHaveLength(1);
@@ -682,7 +709,7 @@ test("while only diagnoses are free, each student's button is their own", async 
   // The days had: the plans are what is left to see, and the diagnosis is still free.
   Object.assign(plan, { plan: "none", card_trial_days: null });
   await page.goto("./?lang=en");
-  await expect(notice).toHaveText("Your free trial has ended. Each child's first check-in is still free. For other sessions, see the plans in Billing.");
+  await expect(notice).toHaveText("Your free trial has ended. Each child's first check-in is still free. For other sessions, open “Billing” in “Account”.");
   await expect(page.getByRole("button", { name: "Start free: Alex's first check-in" })).toBeEnabled();
   await page.getByRole("button", { name: "See plans" }).click();
   await expect(page.locator("#billing-title")).toBeFocused();
@@ -690,7 +717,7 @@ test("while only diagnoses are free, each student's button is their own", async 
   // A card left and not charged yet: the sessions wait, with nothing to buy, and the diagnosis is still free.
   Object.assign(plan, { renews: true });
   await page.goto("./?lang=es");
-  await expect(notice).toHaveText("Todavía no pudimos cobrar tu tarjeta. Las sesiones esperan hasta que se haga el cobro. Míralo en Pagos.");
+  await expect(notice).toHaveText("Todavía no pudimos cobrar tu tarjeta. Las sesiones esperan hasta que se haga el cobro. Revisa «Pagos» en «Cuenta».");
   await expect(start).toBeEnabled();
   await expect(page.locator('[data-student="done"] .student-go')).toBeDisabled();
   await expect(page.locator('[data-student="done"] .student-go')).toHaveAccessibleDescription(/no pudimos cobrar/);

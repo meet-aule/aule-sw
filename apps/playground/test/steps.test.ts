@@ -245,20 +245,20 @@ test("in the card's free days the plan line says until when, what is charged tha
 test("a family with no free days left is told the diagnosis is still free, and where the plans are", () => {
   const plan = { plan: "none", left: 0, allowed: 0, tier: TIER, free_diagnosis: true, card_trial_days: null };
   assert.deepEqual(planLine(plan, "es"), {
-    text: "Tu prueba gratis terminó. El diagnóstico de cada hijo sigue siendo gratis. Para las demás sesiones, mira los planes en Pagos.", open: false,
+    text: "Tu prueba gratis terminó. El diagnóstico de cada hijo sigue siendo gratis. Para las demás sesiones, abre «Pagos» en «Cuenta».", open: false,
   });
   assert.deepEqual(planLine(plan, "en"), {
-    text: "Your free trial has ended. Each child's first check-in is still free. For other sessions, see the plans in Billing.", open: false,
+    text: "Your free trial has ended. Each child's first check-in is still free. For other sessions, open “Billing” in “Account”.", open: false,
   });
 });
 
 test("a card whose charge has not gone through yet is not a trial that ended, and leaves nothing to buy", () => {
   const plan = { plan: "none", left: 0, allowed: 0, tier: TIER, free_diagnosis: true, card_trial_days: null, renews: true };
   assert.deepEqual(planLine(plan, "es"), {
-    text: "Todavía no pudimos cobrar tu tarjeta. Las sesiones esperan hasta que se haga el cobro. Míralo en Pagos.", open: false,
+    text: "Todavía no pudimos cobrar tu tarjeta. Las sesiones esperan hasta que se haga el cobro. Revisa «Pagos» en «Cuenta».", open: false,
   });
   assert.deepEqual(planLine(plan, "en"), {
-    text: "We could not charge your card yet. Sessions wait until the charge goes through. See it in Billing.", open: false,
+    text: "We could not charge your card yet. Sessions wait until the charge goes through. Check “Billing” in “Account”.", open: false,
   });
   assert.equal(startOf(plan, { freeDiagnosis: false }, null), "closed");
   assert.equal(startOf(plan, { freeDiagnosis: true }, null), "diagnosis", "a sibling's free diagnosis does not wait for it");
@@ -350,7 +350,7 @@ test("billing distinguishes the plan end date from session recovery, and an expi
   assert.equal(used.text, "Usaste tus 3 sesiones. Recuperas cada una 7 días después de usarla.\nPlan vigente hasta el 20 de diciembre.");
   const tier = { price_cents: 5900, sessions_per_week: 3, minutes_per_month: null };
   assert.deepEqual(planLine({ plan: "none", left: 0, allowed: 0, price, tier }, "es", now), {
-    text: "Tu prueba gratis terminó. El plan Aule cuesta S/59 al mes e incluye 3 sesiones cada 7 días. Abre «Pagos» para ver tus opciones.",
+    text: "Tu prueba gratis terminó. El plan Aule cuesta S/59 al mes e incluye 3 sesiones cada 7 días. Abre «Pagos» en «Cuenta».",
     open: false,
   });
   // With no plan on sale there is no price to say.
@@ -412,7 +412,7 @@ test("tier labels and renewal consent use the quoted terms in both languages", (
   const now = Date.parse("2026-11-23T12:00:00Z");
   const price = { amount_cents: 6900, currency: "PEN", sessions_per_week: null };
   const over = planLine({ plan: "none", left: 0, allowed: 0, price, tier: hours }, "es", now);
-  assert.equal(over.text, "Tu prueba gratis terminó. El plan Aule cuesta S/69 al mes e incluye 600 minutos cada 30 días. Abre «Pagos» para ver tus opciones.");
+  assert.equal(over.text, "Tu prueba gratis terminó. El plan Aule cuesta S/69 al mes e incluye 600 minutos cada 30 días. Abre «Pagos» en «Cuenta».");
 });
 
 test("a family on the beta's waitlist is told so in both languages, and cannot start", () => {

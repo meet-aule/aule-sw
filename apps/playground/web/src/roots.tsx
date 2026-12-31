@@ -8,6 +8,8 @@ import { ActivityChoices } from "./screens/ActivityChoices/ActivityChoices.tsx";
 import { ActivityDetails } from "./screens/ActivityDetails/ActivityDetails.tsx";
 import { CheckMail } from "./screens/CheckMail/CheckMail.tsx";
 import { ChildName } from "./screens/ChildName/ChildName.tsx";
+import { ClassDays } from "./screens/ClassDays/ClassDays.tsx";
+import { SignDays } from "./screens/ClassDays/SignDays.tsx";
 import { Code } from "./screens/Code/Code.tsx";
 import { Consent } from "./screens/Consent/Consent.tsx";
 import { ConsentKeep } from "./screens/Consent/ConsentKeep.tsx";
@@ -40,6 +42,8 @@ export const ROOTS: Readonly<Record<string, ComponentType>> = {
   "summaries": FamilySummaries,
   "exam": Exam,
   "exam-result": ExamResult,
+  "days": ClassDays,
+  "days-sign": SignDays,
   "editor": StudentEditor,
   "a04": ActivityChoices,
   "a04-details": ActivityDetails,

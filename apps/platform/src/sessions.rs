@@ -277,7 +277,9 @@ pub async fn create_session(
     let start_at = body.engine_start.map(|start| start.kept(state.bank.as_deref())).transpose()?;
     // A family's sessions are what its plan allows; the team's are not counted.
     let admission = match (&caller, &child) {
-        (Caller::Guardian { .. }, Some(child)) => crate::plans::admit(&state, child).await?,
+        (Caller::Guardian { .. }, Some(child)) => {
+            crate::plans::admit(&state, child, crate::when::now()).await?
+        }
         _ => Admission::Any,
     };
     let session = open_session(
