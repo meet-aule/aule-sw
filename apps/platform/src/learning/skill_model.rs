@@ -751,11 +751,12 @@ mod tests {
         assert!(state.corrected && state.mastered && state.attempts == 3);
         assert!(state.learned);
 
-        // Months later it has faded, and it is still one they learned.
-        corrected.now = Some(at(2, 1) + Duration::days(200));
-        let response = trace(&corrected).unwrap();
+        // One just mastered fades with the months, and is still one they learned.
+        let mut later = request(attempts.clone(), at(2, 1) + Duration::days(200));
+        later.corrections = vec![Correction { skill_id: "a".to_string(), at: at(2, 0), level: 0.9 }];
+        let response = trace(&later).unwrap();
         let faded = skill(&response, "a");
-        assert!(!faded.mastered && faded.learned);
+        assert!(!faded.mastered && faded.learned, "{faded:?}");
 
         // A correction on a skill with no attempts is valid too.
         corrected.corrections.push(Correction { skill_id: "b".to_string(), at: at(2, 0), level: 0.0 });
