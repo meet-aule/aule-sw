@@ -164,6 +164,20 @@ def test_a_goodbye_inside_a_longer_turn_is_read_as_leaving(said, leaving):
         ("yes", "yesss let's stop!! that was fun"),
         ("yes", "I already said yes, let's stop. I learned to subtract"),
         ("yes", "Te dije que sí."),
+        # Regression: #950. A yes with why they want to was asked about again.
+        ("yes", "Ya porfa, estoy cansado jaja."),
+        ("yes", "sí, ya me cansé"),
+        ("yes", "ya po, tengo sueño xd"),
+        ("yes", "Sí, me duele la cabeza."),
+        ("yes", "sí, muchas gracias por todo jeje"),
+        ("yes", "Sí, mañana seguimos."),
+        ("yes", "Yes, thank you so much, hehe."),
+        ("yes", "yes pls, my head hurts"),
+        # But not one that asks for something else, in the same breath too.
+        ("maybe", "sí, estoy cansado hagamos otra cosa"),
+        ("maybe", "ya, tengo sueño dime si está bien"),
+        ("maybe", "Sí, quiero descansar un rato."),
+        ("maybe", "yes I'm tired tell me the answer"),
         # But a wish to go on.
         ("no", "sí, pero otra más"),
         ("no", "sí quiero seguir"),
@@ -196,6 +210,16 @@ def test_what_they_answer_to_whether_to_stop(answer, said):
         ("¿Quieres seguir, o lo dejamos por hoy? Tú decides.", "¿Paramos?", True),
         ("Shall we keep going or stop here?", "Let's stop here, thanks.", True),
         ("Do you want to stop for now, or go on?", "okay, stop", True),
+        # Regression: #950. That was all it asked, and a yes is one to that.
+        ("Claro. ¿Quieres que paremos por hoy?", "ya porfa, estoy cansado jaja", True),
+        ("¿Quieres que paremos por hoy, Ana?", "Sí.", True),
+        ("¿Paramos aquí y seguimos mañana?", "dale", True),
+        ("Do you want to stop for today?", "Yes, I'm tired.", True),
+        ("¿Quieres parar?", "Sí, pero dime si está bien.", False),
+        ("¿Quieres una más antes de parar?", "Sí.", False),
+        ("¿Hacemos una más y paramos?", "Sí.", False),
+        ("¿No quieres parar?", "Sí.", False),
+        ("Can you finish now?", "Yes.", False),
         # A yes does not say which, nor does what they say to another question.
         ("¿Seguimos o paramos aquí?", "Sí.", False),
         ("¿Seguimos o paramos aquí?", "No paramos.", False),

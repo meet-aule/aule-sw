@@ -139,7 +139,9 @@ in order, are:
    another question or say it was asked already. A reply that asks about another question
    by itself takes it there too (`Review.taken_up`): one made of numbers has them in its own
    operation or order, since a step of the one at hand may have the same. An answer said with
-   a doubt counts once the reply takes it and says it of what was asked. Before any reply is said the board has
+   a doubt counts once the reply takes it and says it of what was asked, or says that they are
+   right and puts a later question, which then gives way to what comes next. Worked out aloud,
+   it is the last value they try and confirm, after a fixed line too. Before any reply is said the board has
    the question at hand, or no drawing when it has none to send. A sum or a problem with no
    number of the question is another one's: the line says so and asks the question again in
    that reply. When a right answer is what moves it on, the line asks first for a sentence
@@ -161,7 +163,8 @@ in order, are:
    The next question is asked by code too, once they agree to it or ask which it is.
    The line then says only that what comes next is said for the tutor, and has the hints
    given, the one more like it with its answer, or the mistake, and the drawing that is up
-   (`Review.beside`), as the platform's notes have those of the sheet. A reply with a right answer
+   (`Review.beside`), as the platform's notes have those of the sheet. A tap on «Actualizar
+   pizarra» leaves the drawing of the step. A reply with a right answer
    they have not said gives way to the hint (`Review.gives_away`), or is asked again once,
    and then a fixed line is said.
 9. In the reply asked for by «Actualizar pizarra», one note (`board_refresh.NOTE`): put what
@@ -297,6 +300,13 @@ the amount its own way. A reply that speaks of it while the turn can still draw
 is asked again once, with a note before the language rule, and is never cut for
 it. No sentence of the policy was added.
 
+A chart is held to the days or months its request names in the same way
+([groups.py](src/aule_agent/groups.py)): asked for «de lunes a viernes», "from January to
+April" or «lunes, martes y jueves», one with a single name under it is refused with a tool
+output that names them, by the same once a turn, and the next one goes up as it is. Only a
+request for a chart is read, and nothing in doubt: a day named apart, one or another, the
+total of them all, or a week told of something else.
+
 A student ends a session by asking. A goodbye or a request to stop that is all
 of a turn is read by rule ([farewell.py](src/aule_agent/farewell.py)) and
 answered with the fixed farewell, with no model. Inside a longer turn it goes
@@ -305,8 +315,9 @@ what backs an end is read in code from the student's turn, never told by the
 model. Their words say goodbye or ask to stop: the fixed farewell, and the
 session closes. They do not: nothing closes, and a fixed line asks
 whether they want to stop for today; a yes, read in code too, backs the next
-call and no later one. One that is not plain is asked about once more, never
-twice running. Either way the call's result joins the conversation
+call and no later one. One with why they want to is plain, and so is one to the
+model's own question when it asked only that. One that is not is asked about
+once more, never twice running, and no break is offered until they answer. Either way the call's result joins the conversation
 and asks for no reply, so the fixed line is all that is heard, with no line
 said while the tool works, and nothing the platform sends is said after it. They are not asked while questions of their exam
 are left, nor once they said no, unless their own words bring it up or, with
@@ -378,6 +389,8 @@ the student's goodbye and of the clock still play.
 [test_depiction.py](tests/test_depiction.py) checks what the student asks to see: the
 requests and the answers that are none, the first step asked with `show` chosen, a drawing
 refused once a turn, and nothing read with an exercise open, after a stop or with the engine.
+[test_groups_asked_for.py](tests/test_groups_asked_for.py) checks the days and months read in
+a request, the words that ask for none, and a chart with one of them refused once a turn.
 [test_end_session.py](tests/test_end_session.py) checks `end_session` alone and on whole
 sessions through the worker: words that say goodbye close the session with the farewell and
 nothing else heard, any other call asks and closes nothing, only a yes to that question

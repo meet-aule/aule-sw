@@ -36,6 +36,7 @@ async function session(page: Page, capture: Capture, resumed = false) {
     Object.defineProperty(MediaDevices.prototype, "getUserMedia", { value: async () => new AudioContext().createMediaStreamDestination().stream });
   });
   await page.route("**/api/**", (route) => route.fulfill({ json: { available: false } }));
+  await page.route("**/api/student/sessions", (route) => route.fulfill({ json: { sessions: [] } }));
   await page.route("**/api/step", (route) => route.fulfill({ status: 409, json: { error: "not_engine" } }));
   await page.route("**/api/session", (route) => route.fulfill({ json: SESSION }));
   if (resumed) {

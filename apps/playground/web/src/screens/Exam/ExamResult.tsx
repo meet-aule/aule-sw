@@ -23,7 +23,7 @@ export function ExamResult() {
           <button type="button" className="link" id="exam-home" onClick={() => go("home", { replace: true, fresh: true, direction: "back" })}>{t("exam.home")}</button>
         </div>
       </header>
-      <div className="exam-says">
+      <div className="exam-says" data-message="">
         {result && <p className="exam-course">{t("exam.course", { grade: gradeName(result.grade) })}</p>}
         <h2 className="question-title" id="exam-result-title" tabIndex={-1}>
           {result && student ? t(`exam.level_${result.level}`, { name: student.name }) : t("screen.exam-result")}

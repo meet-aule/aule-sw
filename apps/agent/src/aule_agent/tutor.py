@@ -67,6 +67,7 @@ from . import (
     depiction,
     drill,
     farewell,
+    groups,
     homework_math,
     homework_sheet,
     interview,
@@ -384,6 +385,9 @@ class _Turn:
     # refused: once a turn, so the model's second call goes through.
     wanted: depiction.Wanted | None = None
     wanted_refused: bool = False
+    # The days or months its words ask a chart for (``groups``). A chart with only one
+    # of them is refused in the same way, and by the same once.
+    groups: tuple[tuple[str, ...], ...] = ()
     board_legacy: bool = False
     board_interrupted: bool = False
     board_used: bool = False
@@ -414,6 +418,8 @@ class _Turn:
     to_the_work: bool = False
     # Whether the model's end_session was answered in it: once a turn.
     end_asked: bool = False
+    # And whether it ends with the fixed question whether they want to stop.
+    asked_to_stop: bool = False
     # Its reply before it was said short (``Tutor._short``): what is left out
     # may be what names the exam's question it asks about.
     wrote: str = ""
@@ -2059,6 +2065,7 @@ class Tutor(Agent):
             return SESSION_GOES_ON
         if self._review is not None:
             self._review = turn.review = self._review.asked_to_stop()
+        turn.asked_to_stop = True
         self._in_background(self._ask_whether_to_stop(due))
         return ToolResult(STOP_ASKED, reply_required=False)
 
@@ -2128,6 +2135,11 @@ class Tutor(Agent):
                 "the question whether to stop was not said", extra={"error": type(error).__name__}
             )
 
+    @property
+    def asked_to_stop(self) -> bool:
+        """Whether the student is still to answer whether they want to stop."""
+        return self._turn.asked_to_stop
+
     def _asked_whether_to_stop(self) -> bool:
         """Whether the tutor's last line asked the student whether to stop."""
         asked = reply("stop_for_today", self._language)
@@ -2169,6 +2181,8 @@ class Tutor(Agent):
         )
         if self._review is None:
             return
+        # The clue offered to who is quiet for a while: they answer the question.
+        a_clue = last == reply("practice_check_in", self._language)
         try:
             told = homework_math.proposal(text, [], self._language)
             turn.review = self._review.heard(
@@ -2177,7 +2191,7 @@ class Tutor(Agent):
                 self._language,
                 drawn=self._drawn,
                 to_a_line=turn.after_a_stop
-                or (self._after_a_fixed_line() and not turn.to_the_work),
+                or (self._after_a_fixed_line() and not (turn.to_the_work or a_clue)),
                 problem=told.problem if told is not None else "",
             )
         except Exception as error:
@@ -2442,23 +2456,23 @@ class Tutor(Agent):
 
     def _not_asked(self, turn: _Turn, kind: object, drawn: Mapping[str, object]) -> str:
         """The tool's answer to a drawing that does not show what the
-        student's turn asks to see (``depiction.wanted``): once a turn, so the
+        student's turn asks to see (``depiction.wanted``), or to a chart with
+        one of the days or months it asks for (``groups``): once a turn, so the
         model's second call goes through. "" to draw it."""
-        wanted = turn.wanted
-        if (
-            turn is not self._turn
-            or wanted is None
-            or turn.wanted_refused
-            or not isinstance(kind, str)
-            or depiction.shows(kind, drawn, wanted, self._language)
-        ):
+        if turn is not self._turn or turn.wanted_refused or not isinstance(kind, str):
             return ""
-        turn.wanted_refused = True
-        # The kind of drawing only: never what was asked or drawn.
-        logger.info("drawing refused for the request", extra={"kind": _logged_kind(kind)})
-        return depiction.refusal(
-            wanted, depiction.drawn_as(wanted, turn.example, self._up(turn)[0])
-        )
+        wanted = turn.wanted
+        if wanted is None or depiction.shows(kind, drawn, wanted, self._language):
+            refused = groups.refusal(turn.groups, drawn, self._language)
+        else:
+            refused = depiction.refusal(
+                wanted, depiction.drawn_as(wanted, turn.example, self._up(turn)[0])
+            )
+        if refused:
+            turn.wanted_refused = True
+            # The kind of drawing only: never what was asked or drawn.
+            logger.info("drawing refused for the request", extra={"kind": _logged_kind(kind)})
+        return refused
 
     async def _read_board(self, turn: _Turn) -> None:
         if self._board and turn is self._turn and not turn.board_interrupted:
@@ -2946,6 +2960,10 @@ class Tutor(Agent):
                 exercise=exercise.expression if exercise is not None and not exercise.aside else "",
                 fresh=sent is not None and sent.turn is turn,
             )
+        if sent is not None and self._review is not None and self._review.its_own(sent.up):
+            # Written for the step of the exam at hand: a smaller sum the tutor
+            # asks, or the next question it offers, leaves it up.
+            shows = "yes"
         if sent is not None and sent.revision != held and shows != "no":
             return ("sent" if await self._sends_again(sent) else "unavailable"), "last"
         if not settled or self._given_up:
@@ -3131,6 +3149,7 @@ class Tutor(Agent):
             answers_a_line = turn.after_a_stop or self._after_a_fixed_line()
             previous = "" if answers_a_line else self._said_since_the_student()
             turn.example = depiction.example(words, previous, self._language)
+            turn.groups = groups.asked(words)
             if not answers_a_line and (self._checker is None or self._checker.exercise is None):
                 # What they ask to see, drawn before it is spoken of (AUL-52):
                 # «¿y si nos comemos dos tercios?» over a third.
