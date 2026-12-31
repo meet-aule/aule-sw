@@ -3523,13 +3523,7 @@ class Tutor(Agent):
                     reading = (
                         answers.Reading(None, "left", False)
                         if answers_a_line or off_it
-                        else answers.to_check(
-                            words,
-                            exercise.expression,
-                            self._language,
-                            self._said_of_the_exercise(exercise),
-                            self._said_since_the_student(),
-                        )
+                        else self._answer_in(words, exercise)
                     )
                     check = TurnCheck(kind=reading.kind, exercise=exercise.id)
                     turn.check = check
@@ -4220,6 +4214,21 @@ class Tutor(Agent):
         )
         self._posed_after = exercise.id, next(theirs, None)
 
+    def _answer_in(self, words: str, exercise: OpenExercise) -> answers.Reading:
+        """What of a turn goes to the platform as its answer to ``exercise``: what is
+        only an answer (``answers.to_check``) or, said with the exercise and its working
+        («8 y 8 y 8, 24 fichas. es 3 x 8»), the result alone. The platform finds none in all
+        of that, and the student was asked to say it again. A problem of their own is
+        verified with its steps."""
+        of_it, last = self._said_of_the_exercise(exercise), self._said_since_the_student()
+        reading = answers.to_check(words, exercise.expression, self._language, of_it, last)
+        if reading.kind != "left" or exercise.brought:
+            return reading
+        result = claims.result_beside_its_working(
+            words, exercise.expression, f"{of_it or ''} {last}", self._language
+        )
+        return reading if result is None else answers.Reading(result, "answer", True)
+
     def _said_of_the_exercise(self, exercise: OpenExercise) -> str | None:
         """What the tutor said and showed of ``exercise`` since it was posed,
         for the units it named (``answers.to_check``): all of the reply that
@@ -4459,6 +4468,11 @@ class Tutor(Agent):
         kind, said = reading.kind, reading.said if reading.restated else None
         if said is None:
             kind, said = "answer", claims.answer_to(posed.expression, turn.verified)
+        if said is None:
+            asked = " ".join(self._work_at_hand()[1])
+            said = claims.result_beside_its_working(
+                turn.words, posed.expression, asked, self._language
+            )
         if said is None:
             return told
         answer = await self._told(checker, said, turn)
