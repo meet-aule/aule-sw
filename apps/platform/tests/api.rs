@@ -58,6 +58,7 @@ use aule_platform::mail::{MailError, Mailer};
 use aule_platform::memory::{DIMENSIONS, Embedder, MemoryError, NewMemory};
 use aule_platform::names::{NameCheck, Unavailable, Verdict};
 use aule_platform::oauth::CodeProvider;
+use aule_platform::push::browsers::Browsers;
 use aule_platform::push::{Delivery, Push, PushError, Pusher};
 use aule_platform::state::AppState;
 use aule_platform::unsubscribe::Purpose::EmailNotices;
@@ -224,6 +225,22 @@ impl Pusher for Phones {
     }
 }
 
+/// A browser woken is kept beside the phones, with how long the push lasts.
+#[async_trait]
+impl Browsers for Phones {
+    fn public_key(&self) -> &str {
+        "synthetic-public-key"
+    }
+
+    async fn wake(&self, address: &str, lifetime: std::time::Duration) -> Result<Delivery, PushError> {
+        self.send(
+            address,
+            &Push { title: "browser", body: "woken", data: json!({ "seconds": lifetime.as_secs() }) },
+        )
+        .await
+    }
+}
+
 /// Stands in for LiveKit's server API: keeps each room it is asked to open
 /// with the dispatch the agent's job would get, has the tutor in every room
 /// but those it `left`, and can play an outage.
@@ -355,6 +372,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         mail: None,
         events_webhook,
         fcm_service_account: None,
+        web_push_key: None,
         google_client_id: Some(GOOGLE_CLIENT.into()),
         developer_emails: Vec::new(),
         admin_emails: vec!["team@example.org".into()],
@@ -394,6 +412,7 @@ fn app_with(pool: PgPool, events_webhook: Option<EventsWebhook>) -> App {
         names: Some(Arc::new(PretendNames)),
         mailer: Some(mail.clone()),
         pusher: Some(phones.clone()),
+        browsers: Some(phones.clone()),
         google: Some(Arc::new(PretendGoogle)),
         github: Some(Arc::new(PretendGithub)),
         meta: None,

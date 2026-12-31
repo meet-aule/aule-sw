@@ -837,6 +837,8 @@ pub async fn me(guardian: Guardian, State(state): State<AppState>) -> ApiResult<
         "family_id": guardian.family_id,
         "children": children.into_iter().map(|(id, nickname)| json!({ "id": id, "nickname": nickname, "class_plan": class_plans.get(&id) })).collect::<Vec<_>>(),
         "unread_notices": unread,
+        // What a browser subscribes with to be reminded of a class; null where none is.
+        "web_push_key": state.browsers.as_ref().map(|browsers| browsers.public_key()),
         // What a family can ask to reinforce: the page offers exactly these.
         "subjects": crate::families::SUBJECTS,
         // The methods a guardian can say a child's school teaches with, by subject.

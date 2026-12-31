@@ -13,6 +13,7 @@ use crate::llm::{Anthropic, Llm};
 use crate::mail::{Mailer, SmtpMailer};
 use crate::memory::{Embedder, HttpEmbedder};
 use crate::oauth::{Apple, CodeProvider, Github, Meta};
+use crate::push::browsers::{Browsers, WebPush};
 use crate::push::{Fcm, Pusher, ServiceAccount};
 
 #[derive(Clone)]
@@ -34,6 +35,8 @@ pub struct AppState {
     pub mailer: Option<Arc<dyn Mailer>>,
     /// Without one, notices reach a guardian in the app and by email only.
     pub pusher: Option<Arc<dyn Pusher>>,
+    /// Without one, no browser is reminded of a class.
+    pub browsers: Option<Arc<dyn Browsers>>,
     /// Without one, guardians sign in with an emailed code only.
     pub google: Option<Arc<dyn IdentityProvider>>,
     pub github: Option<Arc<dyn CodeProvider>>,
@@ -117,6 +120,15 @@ impl AppState {
                 }
             }
         });
+        // The reminders are the mail's too, whose page is also the contact the push services are given.
+        let browsers = config.web_push_key.as_deref().zip(config.mail.as_ref()).and_then(|(key, mail)| {
+            WebPush::new(key, &mail.public_url)
+                .inspect_err(|error| {
+                    tracing::error!(%error, "browsers are not reminded: AULE_WEB_PUSH_KEY could not be used")
+                })
+                .ok()
+                .map(|push| Arc::new(push) as Arc<dyn Browsers>)
+        });
         let google =
             config.google_client_id.clone().map(|id| Arc::new(Google::new(id)) as Arc<dyn IdentityProvider>);
         let github = config
@@ -153,6 +165,7 @@ impl AppState {
             names,
             mailer,
             pusher,
+            browsers,
             google,
             github,
             meta,

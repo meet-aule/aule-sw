@@ -29,6 +29,9 @@ export type ExamSheet = { id: string; questions: ExamQuestion[]; answers: Record
 /** The package's words for a family, in the two languages of the page. */
 export type ExamWords = { es: string; en: string };
 
+/** A topic of the plan a diagnosis leaves, by the catalog's name, and whether the student has learned it since. */
+export type PlanTopic = { name: string; learned: boolean };
+
 export type ExamResult = {
   id: string;
   grade: string;
@@ -38,8 +41,8 @@ export type ExamResult = {
   level: number;
   levels: ExamWords[];
   areas: { name: ExamWords; right: number; total: number }[];
-  /** The skills to work on, by the catalog's names. */
-  reinforce: string[];
+  /** What the student's classes work on next, in order. */
+  plan: PlanTopic[];
   /** The question to go over with Aule; null when all went right. */
   review: number | null;
   /** From when the other form can be taken. */

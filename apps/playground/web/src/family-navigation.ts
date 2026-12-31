@@ -11,7 +11,7 @@ import { $ } from "./students.ts";
 const sidebar = $("family-sidebar");
 const links = document.querySelectorAll<HTMLAnchorElement>("a[data-family-page]");
 // On these screens the sidebar highlights the same section the Back action returns to.
-const subpages = ["editor", "summaries", "days", "days-sign", "billing"];
+const subpages = ["editor", "summaries", "plan", "days", "days-sign", "billing"];
 
 const phone = window.matchMedia("(max-width: 719px)");
 const toggle = $("family-toggle");

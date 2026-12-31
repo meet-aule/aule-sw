@@ -46,6 +46,8 @@ export type Account = {
   school_methods?: MethodChoices[];
   /** Whether the guardian is written to on a day of class. Absent from a platform that keeps no class days. */
   class_reminders?: boolean;
+  /** What a browser subscribes with to be told of a class (class-notices.ts). Absent where the platform tells none. */
+  web_push_key?: string;
   plan?: Plan | null;
   team?: boolean;
 };

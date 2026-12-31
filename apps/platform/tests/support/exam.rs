@@ -229,6 +229,7 @@ async fn a_sheet_is_answered_left_taken_up_and_handed_in_once(pool: PgPool) {
     assert_eq!(result["areas"][1]["right"], 2);
     // What was not known teaches less about how they think than what was missed.
     assert_eq!((&result["reinforce"], &result["review"]), (&json!(["Mock skill"]), &json!(6)));
+    assert_eq!(result["plan"], json!([{ "name": "Mock skill", "learned": false }]));
     assert_eq!(result["before"], Value::Null);
     // The questions not known are no evidence, and handing it in again adds none.
     assert_eq!(hand_in(&app, &ana, &exam).await, (StatusCode::OK, result.clone()));
@@ -260,6 +261,7 @@ async fn a_sheet_is_answered_left_taken_up_and_handed_in_once(pool: PgPool) {
     fill(&app, &ana, &second, &[], &[]).await;
     let (_, better) = hand_in(&app, &ana, &second).await;
     assert_eq!((&better["right"], &better["review"]), (&json!(20), &Value::Null));
+    assert_eq!(better["plan"], json!([]));
     assert_eq!(better["before"], json!({ "right": 16, "total": 20, "level": named("satisfactorio") }));
 
     // What was learned of the child goes with its exams.
@@ -590,6 +592,97 @@ async fn what_was_not_known_is_gone_over_too_and_the_next_session_goes_on(pool: 
     assert_eq!(after(16).await, 6);
 }
 
+/// The plan the family is shown is what a class with nothing asked for goes on
+/// with, topic by topic, in the tutor's plan and in the guided practice alike.
+#[sqlx::test(migrations = false)]
+async fn a_class_goes_on_with_the_plan_the_exam_leaves(pool: PgPool) {
+    let (mut app, child, ana) = exam_app(pool, ExamFor::Everyone).await;
+    // Blue's core questions are each about a skill of their own, and the first builds on the second.
+    offer(&mut app, |path, doc| {
+        with_exam(path, doc);
+        if path.starts_with("t2/items/") {
+            for item in doc["items"].as_array_mut().unwrap() {
+                let id = item["id"].as_str().unwrap().to_string();
+                let parts: Vec<&str> = id.split('-').collect();
+                match (parts[2], parts[3]) {
+                    ("blue", "1") => item["habilidad"] = json!("mock.second"),
+                    ("blue", "2") => item["habilidad"] = json!("mock.third"),
+                    _ => {}
+                }
+            }
+        }
+    });
+    super::skill_practice::enable(&mut app, true);
+    // The first meeting is over: these are classes.
+    Arc::make_mut(&mut app.state.config).first_session = false;
+    app.router = http::router(app.state.clone());
+    let skill = |id: &str, name: &str, prerequisites: Value| json!({ "id": id, "subject": "math", "name": name, "grade": "P4", "prerequisites": prerequisites });
+    let skills = json!({ "skills": [
+        skill("mock.item", "First", json!(["mock.second"])),
+        skill("mock.second", "Second", json!([])),
+        skill("mock.third", "Third", json!([])),
+        // What the learner model alone would have a class start.
+        skill("mock.ready", "Ready", json!([])),
+    ] });
+    assert_eq!(app.admin(Method::PUT, "/v1/skills", Some(skills)).await.0, StatusCode::OK);
+
+    let (_, exam) = begin(&app, &ana, &child).await;
+    fill(&app, &ana, &exam, &[2, 6], &[10]).await;
+    let (_, result) = hand_in(&app, &ana, &exam).await;
+    let topic = |name: &str, learned: bool| json!({ "name": name, "learned": learned });
+    assert_eq!(result["reinforce"], json!(["First", "Second", "Third"]));
+    assert_eq!(result["plan"], json!([topic("Second", false), topic("First", false), topic("Third", false)]));
+
+    // A class asked for nothing: whether it is guided practice, and what the tutor's plan chooses from.
+    let class = async || {
+        let (status, session) = open(&app, &ana, &child, json!({})).await;
+        assert_eq!(status, StatusCode::CREATED, "{session}");
+        let id = session["session_id"].as_str().unwrap().to_string();
+        eventually("the class has its plan", || async {
+            sqlx::query_scalar::<_, i64>("select count(*) from session_briefs where session_id = $1::uuid")
+                .bind(&id)
+                .fetch_one(&app.state.pool)
+                .await
+                .unwrap()
+                == 1
+        })
+        .await;
+        let read = app.llm.planned.lock().unwrap().last().cloned().unwrap().1;
+        let read: Value = serde_json::from_str(&read).unwrap();
+        let chosen_from: Vec<(String, String)> = read["candidates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|one| (one["skill_id"].as_str().unwrap().into(), one["reason"].as_str().unwrap().into()))
+            .collect();
+        sqlx::query("update sessions set status = 'ended', started_at = now(), ended_at = now()")
+            .execute(&app.state.pool)
+            .await
+            .unwrap();
+        (session["engine"] == true, chosen_from)
+    };
+    let of = |skills: &[(&str, &str)]| -> Vec<(String, String)> {
+        skills.iter().map(|(id, reason)| (id.to_string(), reason.to_string())).collect()
+    };
+    let first = class().await;
+    assert_eq!(first, (false, of(&[("mock.second", "in_progress"), ("mock.item", "in_progress")])));
+    // The latest wrong answer is of a skill with guided practice, but the plan has another before it.
+    assert!(!class().await.0);
+
+    // Learned, a topic stays in the plan as such and the classes go on with the next ones.
+    let correction = json!({ "skill_id": "mock.second", "level": 0.95 });
+    let path = format!("/v1/children/{child}/corrections");
+    assert_eq!(app.admin(Method::POST, &path, Some(correction)).await.0, StatusCode::CREATED);
+    let page = app.call(Method::GET, &format!("/v1/children/{child}/exam"), Some(&ana), None).await.1;
+    assert_eq!(
+        page["finished"]["plan"],
+        json!([topic("Second", true), topic("First", false), topic("Third", false)])
+    );
+    let next = class().await;
+    // The third was not known, which leaves no evidence of it: it is one to start.
+    assert_eq!(next, (true, of(&[("mock.item", "in_progress"), ("mock.third", "ready")])));
+}
+
 /// While only the diagnosis is free, that is the exam and the session that
 /// goes over it: no lesson before, beside or after them.
 #[sqlx::test(migrations = false)]
@@ -684,18 +777,18 @@ async fn each_sheet_handed_in_is_mailed_to_each_guardian_once_in_their_language(
     let text = "Hola, Ana:\n\n\
         Mateo terminó el diagnóstico de matemática. Respondió bien 16 de 20 preguntas. Nivel: Logrado.\n\n\
         Usamos los niveles de la ENLA, la prueba del Minedu. Es una estimación de Aule, no un resultado oficial.\n\n\
-        Ver el diagnóstico: https://example.org/session/\n\
+        Ver el plan de aprendizaje: https://example.org/session/?page=plan&student=CHILD\n\
         Dejar de recibir avisos por correo: https://example.org/session/unsubscribe?token=";
-    assert!(spanish[0].1.starts_with(text), "{}", spanish[0].1);
+    assert!(spanish[0].1.starts_with(&text.replace("CHILD", &child)), "{}", spanish[0].1);
     let english = mailed_to(&app, "alex@example.org");
     assert_eq!(english.len(), 1, "{english:?}");
     assert_eq!(english[0].0, "Mateo's check-in");
     let text = "Hi Alex,\n\n\
         Mateo finished the math check-in. 16 of 20 questions right. Level: Achieved.\n\n\
         We use the levels of ENLA, the test of Peru's Ministry of Education. This is Aule's estimate, not an official result.\n\n\
-        See the check-in: https://example.org/session/\n\
+        See the learning plan: https://example.org/session/?page=plan&student=CHILD\n\
         Unsubscribe from email notices: https://example.org/session/unsubscribe?token=";
-    assert!(english[0].1.starts_with(text), "{}", english[0].1);
+    assert!(english[0].1.starts_with(&text.replace("CHILD", &child)), "{}", english[0].1);
     // Those are the whole mails: nothing of what was asked or answered. And
     // none went to who turned them off.
     assert_eq!(app.mail.sent.lock().unwrap().len(), 2);

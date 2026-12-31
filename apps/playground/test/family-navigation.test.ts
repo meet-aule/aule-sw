@@ -70,9 +70,9 @@ function family({ team = false, language = "es" } = {}) {
   };
 }
 
-test("the sidebar shows beside the family's students, its two pages, a student's settings, summaries and days, and nowhere else", () => {
+test("the sidebar shows beside the family's students, its two pages, a student's settings, summaries, plan and days, and nowhere else", () => {
   const page = family();
-  const beside = ["account", "billing", "days", "days-sign", "editor", "home", "schedule", "summaries"];
+  const beside = ["account", "billing", "days", "days-sign", "editor", "home", "plan", "schedule", "summaries"];
   assert.deepEqual(page.screens(), [beside, beside]);
   assert.equal(page.sidebar.hidden, true, "hidden as written");
   for (const screen of beside) {
@@ -86,7 +86,7 @@ test("the sidebar shows beside the family's students, its two pages, a student's
   assert.equal(page.root.hasAttribute("data-family"), false);
 });
 
-test("the sidebar highlights «Cuenta» for billing and «Inicio» for student settings, summaries and days", () => {
+test("the sidebar highlights «Cuenta» for billing and «Inicio» for student settings, summaries, plan and days", () => {
   const page = family();
   page.show("home");
   assert.deepEqual(page.current(), { home: "page", billing: null, account: null });
@@ -94,7 +94,7 @@ test("the sidebar highlights «Cuenta» for billing and «Inicio» for student s
   assert.deepEqual(page.current(), { home: null, billing: "page", account: "location" });
   page.show("account");
   assert.deepEqual(page.current(), { home: null, billing: null, account: "page" });
-  for (const under of ["editor", "summaries", "days", "days-sign"]) {
+  for (const under of ["editor", "summaries", "plan", "days", "days-sign"]) {
     page.show(under);
     assert.deepEqual(page.current(), { home: "location", billing: null, account: null }, under);
   }

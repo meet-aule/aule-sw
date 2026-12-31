@@ -48,6 +48,8 @@ uuid = { version = "1", features = ["v4", "v7", "serde"] }
 lettre = { version = "0.11", default-features = false, features = ["tokio1-rustls-tls", "smtp-transport", "builder"] }
 semver = "1"
 jsonwebtoken = { version = "12", features = ["aws_lc_rs"] }
+# The public half of the key that signs pushes to browsers. jsonwebtoken and rustls bring it.
+aws-lc-rs = "1.19"
 # The schema grows from the entities. `migrate` runs the
 # frozen SQL migrations, then `schema-sync` adds the tables, columns and indexes
 # the entities have, and refuses to start rather than drop, rename or retype
@@ -59,7 +61,5 @@ webauthn-rs = { version = "=0.6.3", default-features = false, features = ["condi
 [dev-dependencies]
 jsonschema = "0.67.0"
 tower = { version = "0.5", features = ["util"] }
-# The passkey tests' software authenticator: its P-256 keys and its CBOR, from
-# crates the platform already builds (rustls and webauthn-rs bring them).
-aws-lc-rs = "1.19"
+# The passkey tests' software authenticator writes CBOR with the crate webauthn-rs brings.
 serde_cbor_2 = "0.13"

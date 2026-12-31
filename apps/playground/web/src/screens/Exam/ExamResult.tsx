@@ -1,11 +1,11 @@
 import type { ExamWords } from "../../contracts/exam.ts";
-import { openDays } from "../../days.ts";
 import { retryExam, startExam } from "../../exam.ts";
 import { gradeName, reviewExam } from "../../home.ts";
 import { useAccount } from "../../account.ts";
 import { useLanguage, useT } from "../../hooks.ts";
 import { go } from "../../screens.ts";
 import { useStore } from "../../store.ts";
+import { LearningPlan } from "./LearningPlan.tsx";
 import { exam } from "./state.ts";
 
 export function ExamResult() {
@@ -13,7 +13,7 @@ export function ExamResult() {
   const language = useLanguage();
   const { student, phase, result } = useStore(exam);
   const say = (words: ExamWords) => (language === "en" ? words.en : words.es);
-  const noDays = useAccount().students?.find((one) => one.id === student?.id)?.classPlan === null;
+  const known = useAccount().students?.find((one) => one.id === student?.id);
   const again = result?.againAt && Date.parse(result.againAt) <= Date.now();
   return (
     <div className="frame exam-frame">
@@ -39,19 +39,16 @@ export function ExamResult() {
             </li>
           ))}
         </ol>
-        {result.reinforce.length > 0 && (
-          <section className="exam-reinforce">
-            <h3>{t("exam.reinforce")}</h3>
-            <ol lang="es">{result.reinforce.map(skill => <li key={skill}>{skill}</li>)}</ol>
-          </section>
-        )}
-        {(result.review !== null || again || noDays) && (
+        {(result.review !== null || again) && (
           <div className="exam-foot">
             {result.review !== null && <button type="button" className="copper-go" id="exam-review" onClick={reviewExam}>{t("exam.review")}</button>}
             {again && student && <button type="button" className="exam-quiet" id="exam-again" onClick={() => void startExam(student)}>{t("exam.again")}</button>}
-            {noDays && student && <button type="button" className="exam-quiet" id="exam-days" onClick={() => openDays(student.id)}>{t("days.choose")}</button>}
           </div>
         )}
+        <section className="exam-plan">
+          <h3>{t("learning.title")}</h3>
+          <LearningPlan topics={result.plan} student={known} />
+        </section>
         <section className="exam-detail">
           <h3>{t("exam.areas")}</h3>
           <ul className="exam-areas">

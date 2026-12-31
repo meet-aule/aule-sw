@@ -14,10 +14,14 @@ const MATEO = "00000000-0000-4000-8000-00000000000b";
 const PLAN: ClassPlan = { days: [1, 3, 5], time: "17:00", studied: ["2026-12-28"], signedOn: null };
 const RESULT = {
   id: "00000000-0000-4000-8000-0000000000e1", grade: "P4", right: 12, total: 20, level: 0, levels: [{ es: "En inicio", en: "En inicio" }],
-  areas: [], reinforce: [], review: null, againAt: null, before: null,
+  areas: [], review: null, againAt: null, before: null,
+  plan: [
+    { name: "Dividir en partes iguales", learned: true }, { name: "Comparar fracciones con el mismo denominador", learned: false },
+    { name: "Medir con regla", learned: false }, { name: "Leer un gráfico de barras", learned: false },
+  ],
 };
 
-type Plans = { lucia?: ClassPlan | null; mateo?: ClassPlan | null; reminders?: boolean };
+type Plans = { lucia?: ClassPlan | null; mateo?: ClassPlan | null; reminders?: boolean; pushKey?: string };
 /** A family with two students and the platform's side of their days, kept in memory. */
 async function family(page: Page, plans: Plans = {}, address = "./?lang=es") {
   const kept = { reminders: true, ...plans, out: false, fail: false, sent: [] as { path: string; body: unknown }[], bodies: [] as string[] };
@@ -31,11 +35,17 @@ async function family(page: Page, plans: Plans = {}, address = "./?lang=es") {
   await page.route("**/api/account", (route) => route.fulfill({ json: kept.out ? { signed_in: false, google_client_id: null, providers: ["email"] } : {
     signed_in: true, name: "Rosa", plan: { plan: "trial", used: 1, left: null, allowed: null },
     ...(plans.lucia === undefined ? {} : { class_reminders: kept.reminders }),
+    ...(plans.pushKey ? { web_push_key: plans.pushKey } : {}),
     students: [student(LUCIA, "Lucía", kept.lucia), student(MATEO, "Mateo", kept.mateo)],
   } }));
   await page.route("**/api/signout", (route) => {
     kept.out = true;
     return route.fulfill({ json: {} });
+  });
+  await page.route("**/api/account/browser", (route) => {
+    const body = route.request().postDataJSON();
+    kept.sent.push({ path: "account/browser", body });
+    return kept.fail ? route.fulfill({ status: 502, json: { error: "platform_failed" } }) : route.fulfill({ json: { on: body.on } });
   });
   await page.route("**/api/student/sessions", (route) => route.fulfill({ json: { sessions: [
     { day: "2026-12-28T22:10:00Z", minutes: 12, kind: null, subject: null, skills: ["Sumar"], tried: 4, breaks: 0, ending: "child_ended" },
@@ -212,6 +222,79 @@ test("nobody has to sign: «Ahora no» goes home with the days kept", async ({ p
   await expect(page.getByRole("switch", { name: "Avisarme por correo" })).not.toBeChecked();
 });
 
+/** The browser's side of its notices, which no test browser has whole: `answer` is what the guardian says when asked. */
+const notices = (page: Page, answer: "granted" | "denied") => page.addInitScript((says) => {
+  const address = "https://web.push.apple.com/synthetic";
+  const made = () => (localStorage.getItem("test.subscribed") ? { endpoint: address, unsubscribe: async () => (localStorage.removeItem("test.subscribed"), true) } : null);
+  const registration = { pushManager: {
+    getSubscription: async () => made(),
+    subscribe: async (options: PushSubscriptionOptionsInit) => {
+      localStorage.setItem("test.subscribed", String(options.applicationServerKey));
+      return made();
+    },
+  } };
+  const workers = { ready: Promise.resolve(registration), getRegistration: async () => registration, register: async (url: string) => {
+    localStorage.setItem("test.worker", url);
+    return registration;
+  } };
+  const permission = () => localStorage.getItem("test.permission") ?? "default";
+  const Notification = { get permission() { return permission(); }, requestPermission: async () => (localStorage.setItem("test.permission", says), says) };
+  Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: workers });
+  Object.defineProperty(window, "PushManager", { configurable: true, value: class {} });
+  Object.defineProperty(window, "Notification", { configurable: true, value: Notification });
+}, answer);
+const HERE = "https://web.push.apple.com/synthetic";
+const here = (page: Page) => page.getByRole("switch", { name: "Avisarme en este navegador" });
+const item = (page: Page, key: string) => page.evaluate((name) => localStorage.getItem(name), key);
+
+test("a browser is told of the classes from its own switch, until the guardian signs out", async ({ page }, info) => {
+  await notices(page, "granted");
+  const kept = await family(page, { lucia: { ...PLAN, signedOn: "2026-12-29" }, mateo: null, pushKey: "synthetic-public-key" });
+  await card(page).locator(".week").click();
+  await expect(here(page)).not.toBeChecked();
+  await here(page).click();
+  await expect(here(page)).toBeChecked();
+  await expect.poll(() => kept.sent).toEqual([{ path: "account/browser", body: { endpoint: HERE, on: true } }]);
+  expect([await item(page, "test.worker"), await item(page, "test.subscribed")]).toEqual(["push.js?lang=es", "synthetic-public-key"]);
+  await capture(page, info, "class-notices");
+  expect(await fits(page)).toBe(true);
+  // It is this browser's, for every student, and its address is given again.
+  await page.goto("./?lang=es");
+  await card(page, MATEO).locator(".week-choose").click();
+  await expect(here(page)).toBeChecked();
+  await expect.poll(() => kept.sent.length).toBe(2);
+  // Off and on again, and gone with the guardian.
+  await here(page).click();
+  await expect.poll(() => kept.sent.at(-1)).toEqual({ path: "account/browser", body: { endpoint: HERE, on: false } });
+  expect(await item(page, "test.subscribed")).toBeNull();
+  await here(page).click();
+  await expect.poll(() => kept.sent.at(-1)).toEqual({ path: "account/browser", body: { endpoint: HERE, on: true } });
+  await page.goto("./?lang=es&page=account");
+  if (page.viewportSize()!.width < 720) await page.locator("#family-toggle").click();
+  await page.locator("#sign-out").click();
+  await expect.poll(() => kept.out).toBe(true);
+  expect(kept.sent.at(-1)).toEqual({ path: "account/browser", body: { endpoint: HERE, on: false } });
+  expect(await item(page, "test.subscribed")).toBeNull();
+});
+
+test("a browser that says no is left off, and says where to change it", async ({ page }) => {
+  await notices(page, "denied");
+  const kept = await family(page, { lucia: PLAN, mateo: null, pushKey: "synthetic-public-key" });
+  await card(page).locator(".week").click();
+  await here(page).click();
+  await expect(page.locator("#message")).toHaveText("Tu navegador no deja que Aule te avise. Puedes permitirlo en sus ajustes.");
+  await expect(here(page)).not.toBeChecked();
+  expect(kept.sent).toEqual([]);
+});
+
+test("a platform with no key offers no notice in the browser", async ({ page }) => {
+  await notices(page, "granted");
+  await family(page, { lucia: PLAN, mateo: null });
+  await card(page).locator(".week").click();
+  await expect(page.getByRole("switch", { name: "Avisarme por correo" })).toBeVisible();
+  await expect(here(page)).toHaveCount(0);
+});
+
 test("with no day marked the days are removed, and the drawing goes with them", async ({ page }) => {
   const kept = await family(page, { lucia: { ...PLAN, days: [3], signedOn: "2026-12-29" }, mateo: { ...PLAN, signedOn: "2026-12-29" } });
   const drawn = { on: "2026-12-29", strokes: [[[10, 40], [60, 42]]] };
@@ -292,19 +375,53 @@ test("an email's link opens the student's days, and one for nobody of the family
   await expect(page).toHaveURL(/\?lang=es$/);
 });
 
-test("the exam's result offers the days to a student with none", async ({ page }) => {
-  await family(page, { lucia: null, mateo: PLAN });
-  const result = (id: string) => card(page, id).locator(".student-exam").click();
-  await result(MATEO);
+test("the exam's email opens the student's plan: its topics, their week, and a class that follows it (D97)", async ({ page }, info) => {
+  await family(page, { lucia: null, mateo: PLAN }, `./?lang=es&page=plan&student=${MATEO}`);
+  await expect(page.getByRole("heading", { name: "Plan de aprendizaje de Mateo" })).toBeVisible();
+  const plan = page.locator('section[data-screen="plan"]');
+  await expect(plan.locator(".plan-topics li")).toHaveText([/^Dividir en partes iguales: ya lo aprendió$/, ...RESULT.plan.slice(1).map(({ name }) => name)]);
+  // The next one alone is marked as such.
+  await expect(plan.locator('[aria-current="step"]')).toHaveText("Comparar fracciones con el mismo denominador");
+  expect(await plan.locator(".plan-topics li").evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset.mark))).toEqual(["done", "plan", "rest", "rest"]);
+  await expect(plan.locator(".week-next")).toHaveText("Hoy, 5:00 p. m.");
+  await expect(page.locator('a[data-family-page="home"]').first()).toHaveAttribute("aria-current", "location");
+  expect(await fits(page)).toBe(true);
+  await picture(page, info, "plan");
+
+  // Its result has the plan too, and Back comes from it to the plan.
+  await plan.getByRole("button", { name: "Ver el diagnóstico" }).click();
   await expect(page.locator("#exam-result-title")).toBeFocused();
-  await expect(page.locator(".exam-note")).toBeVisible();
-  await expect(page.locator("#exam-days")).toHaveCount(0);
-  await page.locator("#exam-home").click();
-  await result(LUCIA);
-  await page.getByRole("button", { name: "Elegir días de clase" }).click();
-  await expect(page.getByRole("heading", { name: "¿Qué días estudia Lucía con Aule?" })).toBeFocused();
+  const result = page.locator('section[data-screen="exam-result"]');
+  await expect(result.locator(".plan-topics li")).toHaveCount(4);
+  await expect(result.locator(".week-next")).toHaveText("Hoy, 5:00 p. m.");
+  expect(await fits(page)).toBe(true);
+  await result.locator(".exam-plan").scrollIntoViewIfNeeded();
+  await picture(page, info, "plan-on-result");
   await page.goBack();
-  await expect(page.locator("#exam-days")).toBeVisible();
+  // The class is asked nothing: what comes next is the plan's to say.
+  await plan.getByRole("button", { name: "Empezar" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-screen", "a05");
+});
+
+test("a student with no class days chooses them from their plan, and goes back to it", async ({ page }) => {
+  await family(page, { lucia: null, mateo: PLAN });
+  await card(page).getByRole("button", { name: "Plan de aprendizaje de Lucía" }).click();
+  await expect(page.locator("#plan-title")).toBeFocused();
+  await expect(page).toHaveURL(new RegExp(`\\?lang=es&page=plan&student=${LUCIA}$`));
+  const plan = page.locator('section[data-screen="plan"]');
+  await plan.getByRole("button", { name: "Elegir días de clase para Lucía" }).click();
+  await day(page, "jueves").click();
+  await page.getByRole("button", { name: "Guardar" }).click();
+  await page.getByRole("button", { name: "Ahora no" }).click();
+  await expect(plan.locator(".week-next")).toHaveText("Jueves, 5:00 p. m.");
+  await page.getByRole("button", { name: "Volver" }).first().click();
+  await expect(card(page)).toBeVisible();
+});
+
+test("an address of a plan for nobody of the family opens the home", async ({ page }) => {
+  await family(page, { lucia: PLAN, mateo: PLAN }, "./?lang=es&page=plan&student=00000000-0000-4000-8000-0000000000ff");
+  await expect(card(page)).toBeVisible();
+  await expect(page).toHaveURL(/\?lang=es$/);
 });
 
 const schedule = (page: Page) => page.locator("#family-schedule");
@@ -380,8 +497,8 @@ test("a platform that keeps no class days shows the home as it was", async ({ pa
   await expect(page.locator(".week, .week-choose")).toHaveCount(0);
   await expect(schedule(page)).toBeHidden();
   await card(page).locator(".student-exam").click();
-  await expect(page.locator(".exam-note")).toBeVisible();
-  await expect(page.locator("#exam-days")).toHaveCount(0);
+  await expect(page.locator('section[data-screen="plan"] .plan-topics')).toBeVisible();
+  await expect(page.locator(".week, .week-choose")).toHaveCount(0);
 });
 
 const FINISHED = { signed_in: true, students: [{ id: "synthetic", name: "Lucía", language: "es", mascot: "rex", classPlan: { ...PLAN, studied: ["2026-12-28", "2026-12-30"] } }] };

@@ -196,6 +196,7 @@ export default {
     summaries: "Resúmenes",
     exam: "Diagnóstico",
     "exam-result": "Resultado",
+    plan: "Plan de aprendizaje",
     schedule: "Horario",
     days: "Días de clase",
     "days-sign": "Mi compromiso",
@@ -479,7 +480,6 @@ export default {
     exam: "Diagnóstico",
     start_of: "Diagnóstico de {name}: empezar",
     continue_of: "Diagnóstico de {name}: seguir",
-    see_of: "Diagnóstico de {name}: ver el resultado",
     resume: "Seguir",
     resume_of: "Seguir el diagnóstico de {name}",
     paused: "Diagnóstico en pausa",
@@ -516,10 +516,21 @@ export default {
     areas: "Por tema",
     right: "Respondió bien {right} de {total} preguntas.",
     before: "La vez anterior, {right} de {total}.",
-    reinforce: "Para reforzar",
     review: "Repasar con Aule",
     again: "Hacer otro diagnóstico",
     note: "Usamos los niveles de la ENLA, la prueba del Minedu. Es una estimación de Aule, no un resultado oficial.",
+  },
+
+  // What a student's classes work on after the diagnosis (screens/Exam, FIGMA.md D97).
+  learning: {
+    // The home's row of a student, whose button has the page's title for its name.
+    short: "Plan",
+    of: "Plan de aprendizaje de {name}",
+    title: "Plan de aprendizaje",
+    order: "Los temas salen del diagnóstico. Aule los trabaja en este orden.",
+    open: "Aule elige en cada clase un tema de su grado.",
+    learned: ": ya lo aprendió",
+    result: "Ver el diagnóstico",
   },
 
   // The days a student has class with Aule, and the promise they sign (screens/ClassDays, FIGMA.md D95).
@@ -543,6 +554,8 @@ export default {
     hour: "Hora",
     hours: "Elige una hora entre las {from} y las {to}",
     remind: "Avisarme por correo",
+    notify: "Avisarme en este navegador",
+    blocked: "Tu navegador no deja que Aule te avise. Puedes permitirlo en sus ajustes.",
     // The promise, on the student's sheet.
     mine: "Mi compromiso",
     promise: "Voy a estudiar con Aule los {days}.",

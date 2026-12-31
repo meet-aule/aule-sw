@@ -182,6 +182,7 @@ export default {
     summaries: "Summaries",
     exam: "Check-in",
     "exam-result": "Result",
+    plan: "Learning plan",
     schedule: "Schedule",
     days: "Class days",
     "days-sign": "My promise",
@@ -444,7 +445,6 @@ export default {
     exam: "Check-in",
     start_of: "Check-in for {name}: start",
     continue_of: "Check-in for {name}: continue",
-    see_of: "Check-in for {name}: see the result",
     resume: "Continue",
     resume_of: "Continue the check-in for {name}",
     paused: "Check-in paused",
@@ -481,10 +481,20 @@ export default {
     areas: "By topic",
     right: "{right} of {total} questions right.",
     before: "Last time, {right} of {total}.",
-    reinforce: "To work on",
     review: "Go over it with Aule",
     again: "Take another check-in",
     note: "We use the levels of ENLA, the test of Peru’s Ministry of Education. This is Aule’s estimate, not an official result.",
+  },
+
+  learning: {
+    // The home's row of a student, whose button has the page's title for its name.
+    short: "Plan",
+    of: "Learning plan for {name}",
+    title: "Learning plan",
+    order: "The topics come from the check-in. Aule works on them in this order.",
+    open: "Aule chooses a topic of their grade for each class.",
+    learned: ": learned",
+    result: "See the check-in",
   },
 
   days: {
@@ -504,6 +514,8 @@ export default {
     hour: "Time",
     hours: "Choose a time between {from} and {to}",
     remind: "Remind me by email",
+    notify: "Remind me in this browser",
+    blocked: "Your browser does not let Aule remind you. You can allow it in its settings.",
     mine: "My promise",
     promise: "I will study with Aule on {days}.",
     clear: "Clear",

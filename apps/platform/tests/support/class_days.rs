@@ -4,7 +4,7 @@
 //! behind UTC, so a class at 17:00 is at 22:00, and 30 November 2026 is a Monday.
 
 use super::*;
-use aule_platform::{class_days, notices, when};
+use aule_platform::{class_days, notices, push, when};
 
 /// An app that writes mail with links, and a family with one student, Mateo:
 /// the app, their guardian's token and the student's id.
@@ -315,6 +315,51 @@ async fn a_family_is_reminded_once_half_an_hour_before_the_class(pool: PgPool) {
     three_days_at(&app, &ana, &child, "19:00").await;
     tell(&app, "2026-12-04T23:40:00Z").await;
     assert_eq!(mails(&app), 4);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_browser_is_woken_for_the_class_by_a_switch_of_its_own(pool: PgPool) {
+    let (app, ana, child) = setup(pool).await;
+    three_days_at(&app, &ana, &child, "17:00").await;
+    let (_, me) = app.call(Method::GET, "/v1/me", Some(&ana), None).await;
+    assert_eq!(me["web_push_key"], "synthetic-public-key");
+    let laptop = "https://web.push.apple.com/synthetic-laptop";
+    let tablet = "https://fcm.googleapis.com/fcm/send/synthetic-tablet";
+    for address in [laptop, tablet] {
+        assert_eq!(register(&app, address, &ana, "web").await, StatusCode::NO_CONTENT);
+    }
+    assert_eq!(
+        register(&app, "synthetic-phone-token-0123456789", &ana, "android").await,
+        StatusCode::NO_CONTENT
+    );
+    // Only a browser's push service is called.
+    assert_eq!(register(&app, "https://example.org/synthetic", &ana, "web").await, StatusCode::BAD_REQUEST);
+    // The mail's switch is the mail's.
+    app.call(Method::PUT, "/v1/me", Some(&ana), Some(json!({ "class_reminders": false }))).await;
+    // The tablet took the permission back.
+    app.phones.gone.lock().unwrap().insert(tablet.into());
+
+    both_tell(&app, "2026-11-30T21:40:00Z").await;
+    tell(&app, "2026-11-30T21:41:00Z").await;
+    assert_eq!(mails(&app), 0);
+    let woken = app.phones.pushed.lock().unwrap().clone();
+    // Once, and for no longer than until the class.
+    assert_eq!(woken, [(laptop.to_string(), "browser: woken".to_string(), json!({ "seconds": 1200 }))]);
+    assert_eq!(app.count("select count(*) from push_tokens where platform = 'web'").await, 1);
+
+    // What is announced on the phones is not sent to a browser.
+    assert_eq!(forget(&app, "synthetic-phone-token-0123456789", &ana).await, StatusCode::NO_CONTENT);
+    let family = me["family_id"].as_str().unwrap().parse().unwrap();
+    let phones = app.phones.as_ref();
+    let reached =
+        push::announce(&app.state.db, phones, family, uuid::Uuid::now_v7(), "session_summary").await;
+    assert!(!reached.unwrap());
+    assert_eq!(app.count("select count(*) from push_tokens").await, 1);
+
+    // Turned off, the browser is let be.
+    assert_eq!(forget(&app, laptop, &ana).await, StatusCode::NO_CONTENT);
+    tell(&app, "2026-12-02T21:30:00Z").await;
+    assert_eq!(app.phones.pushed.lock().unwrap().len(), 1);
 }
 
 #[sqlx::test(migrations = false)]

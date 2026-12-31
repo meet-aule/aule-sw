@@ -9,12 +9,13 @@ import { hushMusic } from "./exam-music.ts";
 import { owe, timeShown } from "./exam-time.ts";
 import { playRecording, stopClip } from "./question-voice.ts";
 import { exam } from "./screens/Exam/state.ts";
-import { current, go, need, onAccount, onHide } from "./screens.ts";
+import { addressedStudent, current, go, need, onAccount, onHide } from "./screens.ts";
 
 type Who = { id: string; name: string };
 
 need("exam", () => exam.get().student !== null);
 need("exam-result", () => exam.get().student !== null);
+need("plan", () => exam.get().student !== null);
 
 // Each opening of a screen is one visit: an answer that arrives after another began is not drawn.
 let visit = 0;
@@ -54,13 +55,28 @@ export function begin() {
 }
 
 /** What the student's latest exam says. */
-export async function openResult(student: Who, replace = false) {
+export function openResult(student: Who, replace = false) {
+  const read = readResult(student);
+  if (current() !== "exam-result") go("exam-result", { replace });
+  return read;
+}
+
+/** The plan it leaves (FIGMA.md D97). */
+export function openPlan(student: Who) {
+  const read = readResult(student);
+  if (current() !== "plan") go("plan");
+  return read;
+}
+
+async function readResult(student: Who) {
   const mine = ++visit;
   exam.set({ ...exam.initial, student: { id: student.id, name: student.name } });
-  if (current() !== "exam-result") go("exam-result", { replace });
   try {
     const { finished } = await call("api/student/exam", { student_id: student.id });
-    if (mine === visit) exam.set(finished ? { phase: "ready", result: finished } : { phase: "failed" });
+    if (mine !== visit) return;
+    // An old email's link, once what was learned of the student was erased.
+    if (!finished && current() === "plan") return go("home", { replace: true, fresh: true });
+    exam.set(finished ? { phase: "ready", result: finished } : { phase: "failed" });
   } catch {
     if (mine === visit) exam.set({ phase: "failed" });
   }
@@ -68,7 +84,7 @@ export async function openResult(student: Who, replace = false) {
 
 export function retryExam() {
   const { student } = exam.get();
-  if (student) void (current() === "exam-result" ? openResult(student) : startExam(student));
+  if (student) void (current() === "exam" ? startExam(student) : readResult(student));
 }
 
 export function mark(choice: number) {
@@ -175,8 +191,15 @@ export function pause() {
   go("home", { replace: true, fresh: true, direction: "back" });
 }
 
+// The student whose plan the address the page was opened at names, as the exam's email does (?page=plan&student=).
+let addressed = addressedStudent("plan");
 onAccount((account) => {
-  if (account.signed_in === true) return;
-  visit++;
-  exam.set(exam.initial);
+  if (account.signed_in !== true) {
+    visit++;
+    return exam.set(exam.initial);
+  }
+  if (!account.students) return;
+  const student = addressed && account.students.find((one) => one.id === addressed);
+  addressed = null;
+  if (student) void readResult(student);
 });

@@ -31,6 +31,8 @@ The sidebar links to the family's students and account (`?page=account`).
 In «Mi cuenta», «Pagos» opens billing (`?page=billing`). Both pages share
 the «Cuenta» icon in the sidebar (`web/src/components/FamilySidebar`,
 `web/src/family-navigation.ts`, FIGMA.md D56).
+A student's days of class (`?page=days&student=`) and learning plan
+(`?page=plan&student=`) have an address too, which Aule's emails open.
 A reload stays on the current page, and a link opened
 signed out leads there after the sign-in. `?billing=return`, where a payment
 comes back, opens billing, which asks the provider each time it opens. «Ayuda» opens the
@@ -632,6 +634,11 @@ A student's `class_plan` comes with their profile, so the home asks for nothing
 more. `POST /api/student/days` saves the days, the hour and the browser's offset
 from UTC, or removes them with no days; `reminders` changes the guardian's
 `class_reminders`. `POST /api/student/days/sign` records that the student signed.
+Where the account carries a `web_push_key`, the days have a switch for this
+browser: `web/src/class-notices.ts` subscribes it, `POST /api/account/browser`
+gives the platform its address or takes it back, and `web/public/push.js`, the
+page's service worker, says that a class is near. Signing out turns it off.
+Safari on an iPhone or an iPad has it only for a page added to the home screen.
 The drawing of the signature is in no request: it stays in this browser's
 `localStorage` (`aule.signatures`), and `web/src/signature.ts` says when it goes.
 

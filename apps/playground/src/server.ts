@@ -53,7 +53,7 @@ import {
   statisticsFrom,
   startSession,
 } from "./students.ts";
-import { choiceFrom, savePlan, signPlan } from "./class-plan.ts";
+import { choiceFrom, savePlan, signPlan, tellBrowser } from "./class-plan.ts";
 import { RECORDING_TYPE, answerExam, examRecording, finishExam, questionFrom, readExam, replyFrom, startExam } from "./exam.ts";
 import {
   appleName,
@@ -159,6 +159,8 @@ const STATIC: Record<string, AssetSource> = {
   "/fonts/OFL-caveat.txt": { file: new URL("fonts/OFL-caveat.txt", publicDir), type: "text/plain; charset=utf-8" },
   // The digits of the session's clock on one column, drawn for this page (scripts/pixel-font.py).
   "/fonts/aule-pixel.woff2": { file: new URL("fonts/aule-pixel.woff2", publicDir), type: "font/woff2" },
+  // The page's service worker: beside the page, whose folder is as far as it reaches.
+  "/push.js": { file: new URL("push.js", publicDir), type: "text/javascript; charset=utf-8" },
   "/session-client.js": { file: new URL("session-client.js", publicDir), type: "text/javascript; charset=utf-8" },
   "/session-client-licenses.txt": { file: new URL("session-client-licenses.txt", publicDir), type: "text/plain; charset=utf-8" },
   "/livekit-client.js": { file: livekitClient, type: "text/javascript; charset=utf-8" },
@@ -568,6 +570,7 @@ export function createPlayground(
         ...(who.schoolMethods.length ? { school_methods: who.schoolMethods } : {}),
         // Whether they are written to on a day of class, where the platform keeps class days.
         ...(who.classReminders === undefined ? {} : { class_reminders: who.classReminders }),
+        ...(who.webPushKey === undefined ? {} : { web_push_key: who.webPushKey }),
         plan: plan.standing,
         team: plan.team,
       });
@@ -697,6 +700,11 @@ export function createPlayground(
         "Content-Type": "application/json; charset=utf-8",
       });
       return response.end(JSON.stringify({ signed_in: false, erased: true }));
+    }
+    if (path === "/api/account/browser") {
+      const { endpoint, on } = body;
+      if (typeof endpoint !== "string" || !endpoint || typeof on !== "boolean") return json(response, 400, { error: "bad_request" });
+      return json(response, 200, await tellBrowser(settings, token, endpoint, on));
     }
     // Everything below is about one student of the guardian's family.
     const id = body.student_id;
@@ -1226,6 +1234,7 @@ export function createPlayground(
         path === "/api/student/forget" ||
         path === "/api/student/remove" ||
         path === "/api/student/rapport" ||
+        path === "/api/account/browser" ||
         path === "/api/account/erase"
       ) {
         if (request.method !== "POST") return json(response, 405, { error: "method_not_allowed" });
