@@ -82,7 +82,7 @@ MODEL = (
     or "claude-sonnet-5-5"
 )
 CONTEXT = """Synthetic replay, not a real student. Student: fourth grade (P4), age 9.
-Plan for this session, from the supervisor:
+Plan for this session:
 Goal: Finish today's school homework: two-digit multiplication and word problems.
 - Approach: Let them bring their own exercise and work it out step by step.
 Follow the plan only while the student wants that topic. When they choose different \

@@ -58,7 +58,7 @@ WRONG_REMAINDER = WORD_PROBLEM.replace("5/8", "2/8")
 # What the platform would know of a session with nothing brought: the tutor
 # chooses the exercises, so the first ones find the level.
 PRACTICE = """Synthetic check, not a real student. Student: fourth grade (P4), age 9.
-Plan for this session, from the supervisor:
+Plan for this session:
 Goal: Practise multiplying a two-digit number by a one-digit number.
 - Approach: One exercise at a time; register each one before asking it."""
 ASKS_FOR_ONE = (

@@ -39,12 +39,13 @@ async def test_a_wrong_sum_is_told_except_where_the_tutor_errs_on_purpose(name):
 
     assert await hear(tutor, session, "7 por 4 son 28 y 3 por 2 son 7")
     told = model_reads(await request_for_a_reply(tutor, session))
-    assert ("Verified in code, exactly. Wrong: 3 × 2 = 7." in told) is (name != "teach")
+    assert ("Checked in code, exactly. Wrong: 3 × 2 = 7." in told) is (name != "teach")
     # A right sum may be one step of the homework: it is not told, and no reply is replaced for it.
     assert "Right: 7" not in told and tutor._turn_answered().verified.facts == ()
     # Told for that reply alone, and nothing of it is kept.
     assert await hear(tutor, session, "ya, sigamos")
-    assert "Verified in code" not in model_reads(await request_for_a_reply(tutor, session))
+    reads = model_reads(await request_for_a_reply(tutor, session))
+    assert "Checked in code" not in reads
     assert [item.type for item in tutor.chat_ctx.items if item.type != "message"] == []
 
 

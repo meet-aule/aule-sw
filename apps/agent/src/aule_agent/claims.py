@@ -1461,7 +1461,7 @@ def told(facts: Sequence[Fact], *, direct: bool = True, aside: str = "") -> str:
     sum, and so is one known not to be (``aside``)."""
     right = "; ".join(f"{fact.expression} = {fact.said}" for fact in facts if fact.right)
     wrong = "; ".join(f"{fact.expression} = {fact.said}" for fact in facts if not fact.right)
-    parts = ["Verified in code, exactly."]
+    parts = ["Checked in code, exactly."]
     if right:
         parts.append(f"Right: {right}.")
     if wrong:

@@ -24,10 +24,10 @@ from aule_agent.moderation import Action, Decision
 from aule_agent.tutor import CHECKED_IN_CODE, UNCHECKED
 
 WRONG_VERDICT = (
-    "Verified in code, exactly. Right: 10 × 36 = 360; 40 × 36 = 1440. "
+    "Checked in code, exactly. Right: 10 × 36 = 360; 40 × 36 = 1440. "
     "Wrong: 7 × 36 = 152; 47 × 36 = 1592."
 )
-RIGHT_VERDICT = "Verified in code, exactly. Right: 1440 + 252 = 1692; 47 × 36 = 1692."
+RIGHT_VERDICT = "Checked in code, exactly. Right: 1440 + 252 = 1692; 47 × 36 = 1692."
 # What production said that day, and what a tutor that follows the checks says.
 REFUSED = (
     "Tu idea de partir el 47 en 40 y 7 es correcta. Ahora revisa la suma: 1440 más 152, "
