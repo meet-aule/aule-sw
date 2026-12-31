@@ -137,6 +137,7 @@ _PROBLEM = (
     r"patron|igualdad|ecuacion|problem|exercise|challenge|puzzle|story|sequence|pattern|equation)"
 )
 _FIGURE = r"(?:rectangulo|cuadrado|triangulo|terreno|jardin|rectangle|square|triangle|garden)"
+_A_FIGURE = re.compile(rf"\b{_FIGURE}s?\b")
 _AT_FIRST = {
     "es": r"(?:(?:^|[.!?¡¿:;,])\s*(?:y\s+)?|\b(?:ahora|con|va|imagina|prueba|hagamos|resuelve)\s+)",
     "en": r"(?:(?:^|[.!?:;,])\s*(?:and\s+)?|\b(?:now|with|try|imagine|do|solve)\s+)",
@@ -399,6 +400,162 @@ def asks_another(
         told = up.told(asked, language, apart=True)
     # A digit of the talk is there by chance; one of the drawing may not be.
     return not told.known and not any(len(number) > 1 for number in talked)
+
+
+# How many of the last lines are read for the exercise asked last.
+LOOKS_BACK = 24
+# «¡Eso! Ahora el tuyo», «volvamos a la de antes», and not «vuelve a sumar».
+_BACK_TO_IT = re.compile(
+    r"\b(?:(?:el|la) (?:tuy[oa]|anterior|de antes|que dejamos)|retom\w+"
+    r"|(?:volv\w+|vuelv\w+|regres\w+) (?:al|a (?:el|la|lo|tu|nuestr[oa]|es[ea])|con)"
+    r"|yours|your own|(?:go|going|get|getting) back to|back to (?:the|your|our|that)"
+    r"|the (?:one before|previous one|earlier one))\b"
+)
+
+
+def left_behind(
+    expression: str,
+    said: Sequence[tuple[bool, str]],
+    language: str,
+    *,
+    posed: str = "",
+    elsewhere: bool = False,
+) -> bool:
+    """Whether the tutor asks another exercise than ``expression``, still open: what
+    the student answers now is no answer to it. ``said`` is what was said after the
+    reply that ``posed`` it, in order, the student's lines marked.
+
+    The last line of the tutor's that tells counts: one that asks another exercise
+    (``asks_another``), or comes back to this one, by its numbers or in words.
+    «¿Cuántos lados tiene?» tells neither, and goes on with the one before it. A step,
+    a hint and any doubt are of the exercise open. ``elsewhere``: the tutor was known to
+    be off it already, and other numbers are then enough.
+
+    As in ``said_of``, what is said of the other one is not said of this one; but it is
+    back too when the tutor only says so («volvamos a la de antes»)."""
+    drawing = {"kind": "exercise", "lines": [f"{expression} = ?"]}
+    up, worth = board.numbers_up(drawing, language), answers.value(expression)
+    start, away = max(0, len(said) - LOOKS_BACK), False
+    of_it = [posed, *(words for _, words in said[:start])]
+    for at, (own, line) in enumerate(said[start:], start):
+        if own:
+            if not away:
+                of_it.append(line)
+            continue
+        text, begins = _exercise(line, language)
+        told = _numbers(text or line, language)
+        if told and (told == up or (len(up) > 1 and up <= told)):
+            away = False
+        elif not told and _BACK_TO_IT.search(plain(line)):
+            away = False
+        elif elsewhere and told - up:
+            away = True
+        elif not away:
+            since = of_it
+            if at > start and said[at - 1][0] and _asked_for(said[at - 1][1], line, up, language):
+                since = of_it[:-1]
+            computation = answers.asked_computation(line, language)
+            if computation and answers.value(computation) == worth:
+                # The step that finishes it: 1440 + 252, for 47 × 36.
+                pass
+            elif asks_another(drawing, line, language, since=since) or (
+                # «Un cuadrado de lado 6» with 24 ÷ 6 open: a number of it by chance.
+                begins == "figure" and told and not _A_FIGURE.search(plain(" ".join(since)))
+            ):
+                away, of_it = True, since
+        if not away:
+            of_it.append(line)
+    return away
+
+
+# An operation as a student says it, and no fraction: «47 x 36», «7 por 6».
+_SAID_OPERATION = re.compile(
+    r"\d\s*(?:[x×*+÷−-]|\s/\s|\b(?:por|mas|menos|entre|times|plus|minus|divided by)\b)\s*\d"
+)
+
+
+def _asked_for(theirs: str, line: str, up: Set[str], language: str) -> bool:
+    """Whether the tutor's ``line`` takes up an operation that the student brought and is
+    not worked out from the numbers of the exercise ``up``: «mi tarea es 47 x 36» with
+    3/4 + 1/8 open, and not «40 por 36 es 1440» with 47 × 36."""
+    brought = _numbers(theirs, language)
+    return (
+        _SAID_OPERATION.search(board.in_digits(plain(theirs), language)) is not None
+        and brought.isdisjoint(up | _parts_of(up))
+        and not answers.names_other_numbers(line, theirs, language)
+    )
+
+
+def _parts_of(up: Set[str]) -> set[str]:
+    """The tens and the ones of each number, and what it is rounded to."""
+    parts: set[int] = set()
+    for number in (int(each) for each in up if each.isdigit() and 1 < len(each) <= 6):
+        digits = str(number)
+        parts |= {int(d) * 10**at for at, d in enumerate(reversed(digits))}
+        parts |= {round(number, -at) for at in range(1, len(digits) + 1)}
+    return {str(part) for part in parts - {0}}
+
+
+# Words of any comparison or fraction, and of what the tutor says of itself: with them
+# alone, a reply is not on a drawing that has them too.
+_NO_STORY = frozenset(
+    map(
+        answers.stem,
+        "fraccion fracciones mayor menor mayores menores grande pequeno decimal decimales unidad "
+        "unidades decenas centenas bien aule fraction fractions bigger smaller greater larger "
+        "less decimals tens ones hundreds right".split(),
+    )
+)
+# «¿Vamos con la 5?», «¿hacemos 3 más?», «¿por qué pusiste 3?»: with one number, no exercise.
+_NO_EXERCISE = re.compile(
+    r"\b(?:quieres|vamos|seguimos|pasamos|hacemos|probamos|intentamos|list[oa]|por que"
+    r"|want to|shall we|should we|ready|why)\b"
+)
+
+
+def heads(
+    drawing: Mapping[str, Any], said: str, language: str, *, on_it: bool = False
+) -> Literal["away", "on it", ""]:
+    """Where the reply ``said`` goes from ``drawing``, one of the exam's whose step is
+    over: "away" to something else, or still "on it". "" when it asks nothing with a
+    number or a thing of its own, as «¿quieres seguir?».
+
+    Nothing is left to find there, so what ``asks_another`` keeps in doubt goes: a
+    number in common is there by chance, and so is one of its things in a problem with
+    its own numbers. ``on_it``: the student did not get it, and is taken through it in
+    smaller steps, which may have any number that comes of its own. A problem of other
+    things, or one announced as another, is no step."""
+    text, begins = _exercise(said, language)
+    if not text:
+        text = _LABEL.sub(" ", answers.in_digits(plain(said), language)[0])
+        if not _THE_BOARD.search(text):
+            return ""
+    # «Un lápiz» and «2 lápices» are the same thing.
+    own, shown = (
+        {thing.replace("z", "c") for thing in _things(each) - _NO_STORY}
+        for each in (text, visuals.text_of(dict(drawing)))
+    )
+    its = own & shown
+    counted = not _NOT_THINGS.issuperset(_COUNTED.findall(text))
+    of_others = counted and len(_numbers(text, language)) > 1
+    if not its and (begins == "another" or of_others):
+        on_it = False
+    up = amounts.up(drawing, language)
+    told = up.told(text, language, as_written=not on_it)
+    others = told.new - _worked_out(up.digits) if on_it else told.new
+    if not others:
+        return "on it" if its or told.known or told.new else ""
+    few = bool(told.known) or len(others) == 1
+    if on_it:
+        return "on it" if few or its else "away"
+    if len(others) == 1 and not (told.known or its):
+        if _NO_EXERCISE.search(asking.question(text) or ""):
+            return ""
+    # One with no numbers is gone over with some of the tutor's: «el rojo hizo 9 puntos».
+    same_story = few or (not up.digits and len(its) > 1)
+    if (its and same_story) or (few and _STARTS_FROM_IT.search(text)):
+        return "on it"
+    return "away"
 
 
 def comes_back_to(drawing: Mapping[str, Any], said: str, language: str) -> bool:

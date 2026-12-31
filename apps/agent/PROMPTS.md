@@ -197,8 +197,21 @@ student states of their own arithmetic is verified in code the same way
 never a result they did not give, and never one they put right in the same
 turn ("son 54, no, 56"). With the exercise open, the platform's verdict is of the
 answer alone, and a wrong step of theirs is told after it, in the same output.
-A check that could not be made says so, and
+That verdict counts only while the exercise open is the one the tutor asked last
+([board_refresh.py](src/aule_agent/board_refresh.py), `left_behind`): once it has asked
+another aloud, without posing it, the model's own check reads what code verified of the turn,
+or that nothing could check it. Nor is the right result of a step it had just asked sent as
+an answer to the whole. A check that could not be made says so, and
 that it is no verdict. No sentence of the policy was added for either.
+
+Right sums can still end in a wrong answer: 12 added six times, for 5 rows of 12. When the
+tutor asked a plain product or equal groups that code can read
+([equal_groups.py](src/aule_agent/equal_groups.py)), the same pair says that the last result
+is not what that comes to, without the right one, and no reply may approve it.
+
+Steps joined with one equals sign after another ("6 x 13 = 6 x 10 = 60 y 6 x 3 = 18, 60 + 18
+= 78") are read as steps: the first link is never told as a false sum. When they stop before
+the result of the whole, the pair says that the last one is not it yet.
 
 A number the student reads off a chart of bars on the board
 ([bars.py](src/aule_agent/bars.py)), for a bar they name or the one the tutor

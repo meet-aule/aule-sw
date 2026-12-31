@@ -402,7 +402,7 @@ async def test_the_turn_after_the_tutors_own_line_is_checked(line):
 
 
 # A turn that answers something else the tutor asked while the exercise stays
-# open: left to the model, whose own check still works.
+# open: left to the model, and no answer to that exercise for its own check either.
 
 EXERCISES = "/v1/agent/session/exercises"
 ANSWERS = "/v1/agent/session/answers"
@@ -456,9 +456,10 @@ async def test_a_turn_after_the_tutor_asked_about_other_numbers_is_left_to_the_m
     told = [item.output for item in calls_in(turn_ctx) if item.type == "function_call_output"]
     assert told == [] if verified is None else verified in told[0]
     assert tutor.turn_check == TurnCheck("left", 7)
-    # The model's own check still reaches the checker.
-    assert await tool(tutor, "check_answer")({"said": "31"}) == "Incorrect."
-    assert checker.calls == [("answer", "31")]
+    # Nor does the model's own check: the verdict would be of 25 + 3 × 2.
+    own = await tool(tutor, "check_answer")({"said": words})
+    assert own == (told[0] if verified else UNCHECKED)
+    assert checker.calls == []
 
 
 async def test_what_the_tutor_showed_since_the_childs_last_message_counts_as_asked():
