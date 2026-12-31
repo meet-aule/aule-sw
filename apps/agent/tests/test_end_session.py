@@ -241,7 +241,7 @@ async def test_the_same_question_is_never_asked_twice_running(language, first, s
     ("language", "offer", "stops", "yes"),
     [
         ("es", "¿Seguimos o paramos aquí?", "Bueno, paramos aquí, gracias.", "Sí."),
-        ("en", "Shall we keep going or stop here?", "Okay, we can stop here, that was fun.", "Yes."),
+        ("en", "Shall we keep going or stop here?", "Okay, we can stop here, it was fun.", "Yes."),
     ],
 )
 async def test_who_takes_the_tutors_offer_to_stop_is_not_asked_again(language, offer, stops, yes):
