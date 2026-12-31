@@ -178,9 +178,10 @@ _DONE_TO_IT = (
     r"dentro|adentro|encima|takes?|adds?|removes?|puts?|inside)\b"
 )
 _ON_IT = re.compile(_DONE_TO_IT)
-# The first number told is one of those, or an amount more: there was one before.
+# The first number told is one of those, or of «esas cajas», or an amount more: there was
+# one before.
 _STARTS_FROM_IT = re.compile(
-    rf"^[^\d]*(?:{_DONE_TO_IT}[^\d]*\d|\d+\s+(?:[a-z]+\s+)?(?:mas|menos|more|fewer|less)\b(?!\s*\d))"
+    rf"^[^\d]*(?:(?:{_DONE_TO_IT}|\b(?:es[ae]|es[ao]s|those)\s+[a-z]{{3,}})[^\d]*\d|\d+\s+(?:[a-z]+\s+)?(?:mas|menos|more|fewer|less)\b(?!\s*\d))"
 )
 # Tells whether they were right, and with which number: no given of what comes next.
 _TELLS_IT = re.compile(r"^\W*(?:no|si|casi|son|es|da|dan|yes|it is|that is)\b")
@@ -261,8 +262,9 @@ def _exercise(said: str, language: str) -> tuple[str, Begins]:
         *((found.start(), "figure") for found in _NEW_FIGURE[language].finditer(text)),
     ]
     for start, begins in sorted(begun, reverse=True):
-        # «Le quitas un cuadrado de 2 por 2» is not another one.
-        if not _ON_IT.search(re.split(r"[.!?]", text[:start])[-1]):
+        # «Le quitas un cuadrado de 2 por 2», «en la misma figura, otro»: not another one.
+        lead = re.split(r"[.!?]", text[:start])[-1]
+        if not (_ON_IT.search(lead) or _THE_BOARD.search(lead)):
             return text[start:], begins
     first = asking_at[-1]
     while first and first - 1 in asking_at:
@@ -297,7 +299,8 @@ def asks_another(
     what was said over the drawing.
 
     Only an exercise whole in itself is: a computation, or a problem told with its
-    own numbers that names none of the drawing's things. A smaller step, a story that
+    own numbers that names none of the drawing's things, unless it is announced as
+    another one and has no number of the drawing. A smaller step, a story that
     starts from the drawing and any doubt leave it up: a board that goes blank under a
     question it did help with is worse than an old drawing left for a turn."""
     text, begins = _exercise(said, language)
@@ -308,9 +311,10 @@ def asks_another(
         return False
     but = _OF_A_FIGURE if begins == "figure" else frozenset()
     shown = _things(visuals.text_of(dict(drawing)), but=but)
-    if not shown.isdisjoint(_things(text, but=but)) or _THE_BOARD.search(text):
+    if _THE_BOARD.search(text) or _STARTS_FROM_IT.search(text):
         return False
-    if _STARTS_FROM_IT.search(text):
+    announced = begins == "another" and len(told) > 1 and told.isdisjoint(up)
+    if not (announced or shown.isdisjoint(_things(text, but=but))):
         return False
     if begins:
         return begins == "figure" or computation is not None or len(told) > 1

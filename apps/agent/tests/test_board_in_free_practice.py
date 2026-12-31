@@ -29,6 +29,7 @@ GRID = {
     ],
 }
 PENCILS = written("Ana tiene 47 cajas con 36 lápices cada una.", "¿Cuántos lápices tiene?")
+DOZENS = written("Ana tiene 47 cajas con 12 lápices cada una.", "¿Cuántos lápices tiene?")
 EN_PENCILS = written("Ana has 47 boxes with 36 pencils each.", "How many pencils does she have?")
 TIMES = written("47 × 36 = ?")
 PATTERN = written("3, 7, 11, ?")
@@ -186,16 +187,20 @@ async def test_the_exam_goes_on_with_something_of_it_to_come(questions):
     assert not tutor._review.done
 
 
-# Its things are those of the card, which stays, as it does in any doubt.
-async def test_one_more_like_the_question_leaves_the_card_and_the_exam_there():
+# Announced with its own numbers it takes the card off, and with one of the card it does
+# not, as in any doubt. Either way the next question waits for it.
+@pytest.mark.parametrize(
+    ("told", "up"), [("3 cajas con 7 lápices", None), ("4 cajas con 2 lápices", BOXES.show)]
+)
+async def test_one_more_like_the_question_leaves_the_exam_there(told, up):
     page = Page()
     tutor, sent, _ = reviewing(BOXES, CAKE, board_exchange=page.exchange)
     page.up = BOXES.show
     tutor._showing, tutor._drawn = "exercise", dict(BOXES.show)
 
-    one_more = "¡Eso es! Una más antes de la pregunta 5: 4 cajas con 2 lápices. ¿Cuántos hay?"
+    one_more = f"¡Eso es! Una más antes de la pregunta 5: {told}. ¿Cuántos hay?"
     assert await goes_on(tutor, "24", one_more) == one_more
-    assert page.up == BOXES.show and page.drawn == [] and sent == []
+    assert page.up == up and page.drawn == [] and sent == []
 
 
 async def test_the_card_of_what_is_right_goes_once_the_exam_is_over():
@@ -242,7 +247,7 @@ STAYS = [
     # A story that starts from the drawing, with numbers it does not have.
     ("es", TEAMS, "El Equipo Sol junta 5 latas más después del martes. ¿Cuántas tiene ahora?"),
     ("es", TEAMS, "El Equipo Sol junta 5 latas el martes y 3 el jueves. ¿Cuántas tiene ahora?"),
-    ("es", TEAMS, "Otro problema: Sol gana 5 puntos y pierde 3. ¿Con cuántos queda?"),
+    ("es", TEAMS, "Otro problema: Sol gana 5 puntos más y pierde 3. ¿Con cuántos queda?"),
     ("en", TEAMS, "Equipo Luna gets 5 more on Tuesday and 3 on Friday. How many is that?"),
     ("es", KITES, "Imagina que le quitas 2. ¿Cuántas quedan?"),
     ("es", KITES, "Imagina que le quitas 2 y después 1. ¿Cuántas quedan?"),
@@ -253,8 +258,18 @@ STAYS = [
     ("es", FIELD, "Otro problema: ya quedan 7. ¿Cuántos había?"),
     ("es", FIELD, "Tienes 5 caramelos y te dan 9. ¿Cuántos tienes?"),
     ("es", CLOCK, "Compras 3 panes de 2 soles. ¿Cuánto pagas?"),
+    # Announced, with a number in common, or only one of its own, or from what is up.
     ("es", PENCILS, "Una más, parecida: 8 cajas con 36 lápices. ¿Cuántos lápices hay?"),
-    ("en", EN_PENCILS, "One more like it: 8 boxes with 25 pencils. How many pencils are there?"),
+    ("en", EN_PENCILS, "One more like it: 8 boxes with 36 pencils. How many pencils are there?"),
+    ("es", DOZENS, "Otro problema: ahora son 8 cajas de lápices. ¿Cuántos lápices hay?"),
+    ("en", EN_PENCILS, "Another one: now she has 8 boxes. How many pencils does she have?"),
+    ("es", DOZENS, "Otra pregunta: si a esas cajas les pones 3 lápices más, ¿cuántos hay?"),
+    ("es", DOZENS, "Otro reto: a esas cajas les pones 3 lápices y luego 5. ¿Cuántos hay?"),
+    ("es", DOZENS, "Otro problema: de esas cajas se venden 9 y se rompen 5. ¿Cuántas quedan?"),
+    ("en", EN_PENCILS, "Another problem: put 3 pencils in each box, then 5. How many are there?"),
+    ("en", EN_PENCILS, "Another problem: from those boxes Ana sells 9 and then 5. How many now?"),
+    ("es", FIELD, "En la misma figura, ahora otro: 6 de largo y 4 de ancho. ¿Cuál es su área?"),
+    ("en", FIELD, "In the same figure, now another one: 6 long and 4 wide. What is its area?"),
     # Nothing is asked, or only whether to go on, how they did it, or their day.
     ("es", SOLVED, "¡Muy bien, son 18 metros!"),
     ("es", SOLVED, "¿Quieres otro problema?"),
@@ -275,6 +290,12 @@ GOES = [
     ("es", PENCILS, "¡Eso es! Ahora, 5 bolsas con 7 caramelos. ¿Cuántos caramelos hay?"),
     ("es", FIELD, "Pasemos a otra cosa: ¿cuánto es 56 entre 8?"),
     ("es", PATTERN, "Muy bien, es 15. Ahora esta: 5, 10, 20. ¿Qué sigue?"),
+    # Announced, and with its own numbers, though it is about the same things.
+    ("es", DOZENS, "Una más, parecida: 8 cajas con 36 lápices. ¿Cuántos lápices hay?"),
+    ("es", PENCILS, "¡Muy bien! Otro: 9 cajas con 25 lápices. ¿Cuántos lápices hay?"),
+    ("es", PENCILS, "Vamos con otro problema: Ana compra 9 cajas con 25 lápices. ¿Cuántos son?"),
+    ("en", EN_PENCILS, "One more like it: 8 boxes with 25 pencils. How many pencils are there?"),
+    ("en", EN_PENCILS, "Great! Another: 9 boxes with 25 pencils. How many pencils are there?"),
     # Its numbers could be worked out of the drawing's, and are there by chance.
     ("es", EIGHTHS, "Tienes 24 canicas y regalas 9. ¿Cuántas quedan?"),
     ("en", FIELD, "Great! Now a rectangle 9 cm long and 4 cm wide. What is its area?"),
