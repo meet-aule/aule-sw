@@ -12,7 +12,7 @@ import pytest
 from test_backing import Model
 from test_bars_after_a_story import turn_of
 from test_checks import the_tutor_said
-from test_tutor import ALLOW, ScriptedGates, tool
+from test_tutor import ALLOW, ScriptedChecker, ScriptedGates, tool
 
 from aule_agent import bars
 from aule_agent.tutor import SHOWN, Tutor
@@ -85,6 +85,8 @@ async def with_the_chart(language, *lines):
     tutor = Tutor(
         language=language,
         gates=ScriptedGates(*[ALLOW] * 6),
+        # As every session has: with none, no turn is read at all.
+        checker=ScriptedChecker(judged="Correct."),
         show=AsyncMock(return_value=None),
     )
     assert (await tool(tutor, "show")(CAPS[language])).startswith(SHOWN)
@@ -101,18 +103,30 @@ def heard(turn, *lines, language="es", drawn=None):
     return [(one.said, one.right, len(one.bars)) for one in read]
 
 
+AGAIN = {
+    "es": "Miremos otra vez esa barra, con calma. ¿Hasta dónde llega?",
+    "en": "Let's look at that bar again, slowly. How far does it go?",
+}
+
+
+async def told_of_the_chart(language, asked, said):
+    """What the model reads of the bars, checked by code, when the student answers."""
+    tutor = await with_the_chart(language, asked)
+    replies = [AGAIN[language]] * 4
+    _, checks = await turn_of(tutor, Model(*replies), said)
+    return [one for one in checks if one.startswith("Checked against the chart")]
+
+
 @pytest.mark.parametrize(("language", "asked", "said"), TOLD)
 async def test_the_model_reads_whether_it_is_right(language, asked, said):
     right, wrong = NUMBERS[language]
+    bar = THURSDAY[language]
 
-    tutor = await with_the_chart(language, asked)
-    _, checks = await turn_of(tutor, Model("¡Exacto!", "¡Exacto!"), said.format(right))
-    assert len(checks) == 1 and f"Right: {THURSDAY[language]}." in checks[0]
+    checks = await told_of_the_chart(language, asked, said.format(right))
+    assert len(checks) == 1 and f"Right: {bar}." in checks[0]
 
-    tutor = await with_the_chart(language, asked)
-    _, checks = await turn_of(tutor, Model("Mira otra vez.", "Mira otra vez."), said.format(wrong))
-    assert len(checks) == 1
-    assert f"Wrong: they read 7, and it is {THURSDAY[language]}." in checks[0]
+    checks = await told_of_the_chart(language, asked, said.format(wrong))
+    assert len(checks) == 1 and f"Wrong: they read 7, and it is {bar}." in checks[0]
 
 
 @pytest.mark.parametrize(
@@ -128,9 +142,7 @@ async def test_the_model_reads_whether_it_is_right(language, asked, said):
 async def test_a_story_that_uses_the_chart_is_not_read_from_it(language, asked):
     for said in (WHOLE[language][0], ITS_DAY[language][1]):
         for number in NUMBERS[language]:
-            tutor = await with_the_chart(language, asked)
-            _, checks = await turn_of(tutor, Model("Cuéntame.", "Cuéntame."), said.format(number))
-            assert checks == []
+            assert await told_of_the_chart(language, asked, said.format(number)) == []
 
 
 @pytest.mark.parametrize("language", ["es", "en"])
