@@ -9,7 +9,7 @@ import { runInNewContext } from "node:vm";
 import { noTeacher, functionSource, functionsSource, numberConstant, pageScript, statementSource } from "./support/page-code.ts";
 import type { Account, Plan } from "../web/src/account.ts";
 import type { Visual } from "../web/src/board-types.ts";
-import type { farewell } from "../web/src/screens/Farewell/state.ts";
+import { farewell } from "../web/src/screens/Farewell/state.ts";
 import { BAR_MOVES, VOICE, WINDOW_MS, heard, words } from "../web/src/first-steps.ts";
 import { endedMessage, languageOf, recoveryMessage } from "../web/src/session-messages.ts";
 import { t, wordsIn } from "../web/src/i18n.ts";
@@ -867,7 +867,7 @@ test("words of session-messages.js and first-steps.js are marked with the langua
   };
   const state = {
     end: null as End | null,
-    farewell: { set: (next: End) => { state.end = next; } },
+    farewell: { initial: farewell.initial, set: (next: End) => { state.end = next; } },
     $, message, manualTurns: false, ended: null, sessionLanguage: () => "es", languageOf, words,
     recoveryText: recoveryMessage,
     document: { createElement: (tag: string) => ({ tag, textContent: "", lang: "" }) },

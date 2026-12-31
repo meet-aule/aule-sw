@@ -10,13 +10,14 @@ import { runInNewContext } from "node:vm";
 import { GONE_POLL_MS, TutorGone } from "../web/src/tutor-gone.ts";
 import { seeYou } from "../web/src/class-days.ts";
 import { GOOD_ENDINGS, farewellLines, farewellTitle } from "../web/src/farewell-words.ts";
+import { farewell } from "../web/src/screens/Farewell/state.ts";
 import { endedMessage, languageOf, recoveryMessage } from "../web/src/session-messages.ts";
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 type Recovery = { available: boolean; session_id: string; end_reason?: string | null; language?: string };
 type Participant = { kind: number; identity: string; attributes?: { state: string } };
-type Farewell = Parameters<typeof import("../web/src/screens/Farewell/state.ts").farewell.set>[0];
+type Farewell = Parameters<typeof farewell.set>[0];
 
 /** The platform's answers, one per question, and how many were asked. */
 function platform(...answers: (Recovery | null | Error)[]) {
@@ -119,7 +120,7 @@ function sessionPage(answers: Recovery[], classDays = false) {
   const room = { remoteParticipants: new Map([["agent-1", tutor("agent-1")]]), disconnected: 0 };
   const state = {
     end: undefined as Farewell | undefined,
-    farewell: { set: (next: Farewell) => { state.end = next; } },
+    farewell: { initial: farewell.initial, set: (next: Farewell) => { state.end = next; } },
     TutorGone, endedMessage, GOOD_ENDINGS, farewellLines, farewellTitle, seeYou, languageOf, Math, Date,
     // A class every day of the week: the next one is always tomorrow's.
     getAccount: () => ({ students: [{ id: "child-1", classPlan: classDays ? { days: [1, 2, 3, 4, 5, 6, 7], time: "17:00", studied: [], signedOn: null } : null }] }),
@@ -192,6 +193,8 @@ test("the tutor killed mid-session: the page says so with «Empezar otra sesión
   assert.ok(page.state.end);
   assert.equal(page.state.end.line, "Aule se desconectó y la sesión se cortó; ya puedes empezar otra.");
   assert.equal(page.state.end.title, "La sesión terminó.");
+  assert.equal(page.state.end.done, false);
+  assert.equal(page.state.end.practised, "");
   assert.equal(page.state.end.action, "Empezar otra sesión");
   assert.equal(!page.state.end.onward, false);
   assert.equal(!page.state.end.onward, false);

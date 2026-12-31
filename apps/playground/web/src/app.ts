@@ -482,11 +482,11 @@ function finishSession(line?: string) {
  */
 async function sayGoodbye(language: string, closing: Promise<unknown> = Promise.resolve()) {
   const student = sessionRequest()?.student_id;
-  const pick = Math.floor(Math.random() * 3);
+  const title = farewellTitle(language);
   const next = seeYou(getAccount().students?.find(({ id }) => id === student)?.classPlan, new Date(), language);
   const say = (line: string, practised = "") => {
     ended = { resumable: false, restart: false };
-    farewell.set({ title: farewellTitle(language, pick), line: next || line, practised, done: true, language, onward: false, action: "" });
+    farewell.set({ title, line: next || line, practised, done: true, language, onward: false, action: "" });
     return ended;
   };
   const mine = say("");
@@ -498,7 +498,7 @@ async function sayGoodbye(language: string, closing: Promise<unknown> = Promise.
     // Without the facts, the plain line.
   }
   if (room || ended !== mine) return;
-  const { line, practised } = farewellLines(sessions, language, pick, Date.now());
+  const { line, practised } = farewellLines(sessions, language, Date.now());
   say(line, practised);
 }
 
@@ -3877,7 +3877,7 @@ need("ended", () => ended !== null);
  */
 function tellEnded(title: string, line: string, { resumable = false, restart = false, language = sessionLanguage() }: EndOptions = {}) {
   ended = { resumable, restart };
-  farewell.set({ title, line, language, onward: resumable || restart, action: recoveryText(resumable ? "resume" : "restart", language) });
+  farewell.set({ ...farewell.initial, title, line, language, onward: resumable || restart, action: recoveryText(resumable ? "resume" : "restart", language) });
 }
 
 // Reasons whose words say another session can start at once: the end screen

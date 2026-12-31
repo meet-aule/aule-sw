@@ -79,10 +79,13 @@ async function draw(page: Page) {
     await page.mouse.up();
   }
 }
-/** A picture once what moves has stopped. */
-async function picture(page: Page, info: TestInfo, name: string) {
+async function waitForMotion(page: Page) {
   await page.evaluate(() => Promise.allSettled(document.getAnimations()
     .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity).map((animation) => animation.finished)));
+}
+/** A picture once what moves has stopped. */
+async function picture(page: Page, info: TestInfo, name: string) {
+  await waitForMotion(page);
   await capture(page, info, name);
 }
 
@@ -441,10 +444,12 @@ test("seven days fit in a row that a finger can use, from 320 px wide", async ({
     await expect(card(page).locator(".week")).toBeVisible();
     expect(await fits(page), `the card at ${width}`).toBe(true);
     await card(page).locator(".week").click();
+    // As in #704, a moving 44 px target measured 43.99998 px on WebKit (#931).
+    await waitForMotion(page);
     const boxes = await page.locator(".days-week button").evaluateAll((all) => all.map((one) => one.getBoundingClientRect()).map(({ top, width, height }) => ({ top, width, height })));
-    // While the screen moves in, WebKit gives the tops of a row a fraction apart, and a size of 44 as 43.99998.
+    // Compare row positions in whole pixels, and keep the full 44 px minimum for every target.
     expect(new Set(boxes.map(({ top }) => Math.round(top))).size, String(width)).toBe(1);
-    for (const box of boxes) expect(Math.round(Math.min(box.width, box.height) * 100) / 100, String(width)).toBeGreaterThanOrEqual(44);
+    for (const box of boxes) expect(Math.min(box.width, box.height), String(width)).toBeGreaterThanOrEqual(44);
     expect(await fits(page), String(width)).toBe(true);
     await page.locator("#days-unsigned").click();
     await expect(page.locator("#sign-pad")).toBeVisible();
