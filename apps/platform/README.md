@@ -640,6 +640,28 @@ grade and form ([`engine/first/exam.rs`](src/engine/first/exam.rs)).
   `correcta`, the others with the `error` that leads to them) or `escribe`,
   with an optional `unidad`, `pregunta` and `figura` (a drawing of
   `contracts/visuals` with nothing to answer on it).
+- **Words for going over it.** All optional, in the same `examen`
+  ([`written.rs`](src/engine/first/written.rs)), and said word for word:
+
+  | Field | What it is | At most |
+  | --- | --- | --- |
+  | `alternativas[].pista` | the hint for who gives that wrong option | 25 words |
+  | `pista` | the hint for who does not know, or gives another wrong answer | 25 words |
+  | `parecida.texto` | one more like it | 35 words |
+  | `parecida.respuesta`, `acepta` | its answer, and up to six other ways to say it | 60 characters each |
+  | `parecida.figura` | its drawing, as `figura`; without one, its words are drawn | |
+  | `parecida.en_pantalla` | how those words are written on the board, where the spoken ones read badly | 60 characters |
+  | `parecida.pista` | its hint | 25 words |
+  | `ensena.dice` | a mistake Aule says, for the student to correct | 32 words |
+  | `ensena.comprueba` | the question that shows it is wrong | 25 words |
+  | `ensena.verdad` | what is right | 40 words |
+  | `ensena.respuesta`, `acepta` | the value a student may correct it with, which `dice` may give too as data, and up to six other ways to say it | 60 characters each |
+
+  A text also has at most eight characters for each of those words, and no
+  braces. A hint does not say the answer's number, unless the question does.
+  An answer is a number or a name, with no minus sign and not a yes or a no.
+  `ensena` needs a `parecida`: it comes once that is solved. In either,
+  `verificar` is for the content's own checks: it is not read here or sent.
 - **Sheet.** Kept as it was handed out, with each answer as it is given: left
   halfway, it is taken up on any screen. It goes to the page without its key.
 - **Time.** Decided by the owner on 30 Dec 2026: how long each question was in
@@ -693,10 +715,15 @@ grade and form ([`engine/first/exam.rs`](src/engine/first/exam.rs)).
   opens a session on one question of a sheet handed in, and the next two to go
   over. The tutor is told each question, what was answered, the key and the
   usual mistake behind it. The agent gets them too, with their drawings
-  (`exam_review.questions`), and follows in code which one is at hand, which is
+  and whether each was answered (`exam_review.questions`), and follows in code which one is at hand, which is
   the one it keeps on the board, and whether it was answered right. No exercise
   there is one to find the level: the student is always told whether they are
-  right.
+  right. The words written for it are looked up by the item's id when the
+  session starts, and sent as `written` with the question while the item's
+  text, options and answer are still the sheet's: a sheet handed in before them
+  has them too. The agent says them in code, and the model speaks where code
+  cannot read the student. A mistake said on purpose is marked in what the
+  supervisor reads of the conversation: it is no evidence.
 - **The plan it leaves.** `plan` in a finished sheet: up to six topics, by the
   catalog's names, each `{name, learned}`. They are the skills of the questions
   not right, those answered "No lo sé" among them, the weakest area first and each after those
