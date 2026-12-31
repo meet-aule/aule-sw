@@ -186,17 +186,21 @@ def test_the_line_says_what_comes_next(language, replies, heard, at):
 # They are not offered to stop after every exercise, nor told the same twice running.
 @pytest.mark.parametrize("language", ["es", "en"])
 def test_the_same_words_never_end_two_replies_running(language):
-    stop, another = LINES[language]["over"]
+    stop, another, more = LINES[language]["over"]
 
     def after(before, **options):
         return line("Muy bien.", "24", "over", language, before=f"Bien. {before}", **options)
 
     assert after("") == stop and after(stop) == another
-    assert after("", may_stop=False) == another and after(another, may_stop=False) == ""
+    assert after("", may_stop=False) == another and after(another, may_stop=False) == more
     assert next_step.offers_to_stop(f"Muy bien. {stop}", language)
     assert not next_step.offers_to_stop(another, language)
-    once = LINES[language]["open"][0]
-    assert line("Muy bien.", "24", "open", language, before=f"Bien. {once}") == ""
+    for at in ("open", "unsure"):
+        once, again = LINES[language][at]
+        assert line("Muy bien.", "24", at, language, before=f"Bien. {once}") == again
+    # Of the exam's own there is one: it is not said twice either.
+    once = LINES[language]["alike"][0]
+    assert line("Muy bien.", "24", "alike", language, before=f"Bien. {once}") == ""
 
 
 # With nothing that code knows of, it is asked only of who speaks of the work.

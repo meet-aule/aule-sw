@@ -292,6 +292,12 @@ A long reply said short (`brief`) keeps the sentence that says whether they were
 right, wherever it stands and whoever judged the answer. No sentence of the
 policy was added.
 
+A reply that asks nothing gets one short line after it, in code and with no second call
+([next_step.py](src/aule_agent/next_step.py)): the next step of where the session is,
+never the same twice running, and whether to stop five turns after it was last offered.
+Not after a goodbye or comfort, nor to who asks for time, only says thanks or tells
+something of their own.
+
 An answer the student gives on the board (`board_answers`), sent with
 «Listo» or read with the board at a turn, is checked in code the same way
 and joins the conversation as the same `check_answer` pair: what they did

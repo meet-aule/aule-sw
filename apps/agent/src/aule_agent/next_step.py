@@ -36,19 +36,27 @@ At = Literal["open", "alike", "next", "over", "unsure"]
 # question a number, but for the exam's own line: it was read as another exercise.
 LINES: dict[str, dict[At, tuple[str, ...]]] = {
     "es": {
-        "open": ("¿Cómo seguirías?",),
+        "open": ("¿Cómo seguirías?", "¿Qué harías ahora?"),
         "alike": ("¿Vamos con una parecida?",),
         "next": (GO_ON,),
-        "over": ("¿Seguimos con otro, o paramos aquí?", "¿Hacemos otro, o cambiamos de tema?"),
-        "unsure": ("¿Seguimos con esto, o vamos con otro?",),
+        "over": (
+            "¿Seguimos con otro, o paramos aquí?",
+            "¿Hacemos otro, o cambiamos de tema?",
+            "¿Vamos con otro?",
+        ),
+        "unsure": ("¿Seguimos con esto, o vamos con otro?", "¿Qué quieres hacer ahora?"),
     },
     "en": {
         # Not «What would you do next?»: after «it is 6 × 7» it asks how much that is.
-        "open": ("Where would you go from here?",),
+        "open": ("Where would you go from here?", "Can you go on from there?"),
         "alike": ("Shall we do one more like it?",),
         "next": ("Shall we go to question {}?",),
-        "over": ("Shall we do another, or stop here?", "Another one, or a new topic?"),
-        "unsure": ("Shall we go on with this, or try another?",),
+        "over": (
+            "Shall we do another, or stop here?",
+            "Another one, or a new topic?",
+            "Ready for another?",
+        ),
+        "unsure": ("Shall we go on with this, or try another?", "Shall we try something else?"),
     },
 }
 

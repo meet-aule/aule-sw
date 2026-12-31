@@ -53,7 +53,11 @@ FEW_WORDS = 3
 
 
 def short(
-    reply: str, *, opening: bool = False, tells: Callable[[str], bool] = lambda sentence: False
+    reply: str,
+    *,
+    opening: bool = False,
+    tells: Callable[[str], bool] = lambda sentence: False,
+    requests: bool = True,
 ) -> str:
     """What is said of a reply the model wrote: itself, when it has at most
     two sentences or at most twenty-five words. Of a longer one, its last
@@ -64,7 +68,8 @@ def short(
     ``opening``, how the reply begins is said whether it fits or not: its
     first sentence, and the second after one of very few words. So is
     the first sentence that ``tells`` them whether they were right, unless it
-    comes after the request.
+    comes after the request. Without ``requests``, only a question asks: one of
+    the engine's comes after it.
 
     Said whole too: a reply that closes the session (``closing.closes``),
     which is the tutor's goodbye where one is allowed, and one with a point
@@ -76,7 +81,7 @@ def short(
     if _POINT_IN_A_NUMBER.search(reply) or any(map(closes, sentences)):
         return reply
     last = _last(sentences, asks)
-    if last is None:
+    if last is None and requests:
         last = _last(sentences, asks_for_something)
     if last is None:
         said = {*range(MAX_SENTENCES), *_verdict(sentences, tells)}

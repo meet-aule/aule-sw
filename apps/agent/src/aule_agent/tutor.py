@@ -74,6 +74,7 @@ from . import (
     homework_sheet,
     interview,
     mascot_voice,
+    next_step,
     not_yet,
     notice,
     right_answer,
@@ -433,6 +434,8 @@ class _Turn:
     end_asked: bool = False
     # And whether it ends with the fixed question whether they want to stop.
     asked_to_stop: bool = False
+    # The line said after its reply, which left them nothing to do (``next_step``).
+    then: str = ""
     # Its reply before it was said short (``Tutor._short``): what is left out
     # may be what names the exam's question it asks about.
     wrote: str = ""
@@ -473,6 +476,9 @@ class _Owed:
     step: bool = False
     waits: bool = False
 
+
+# How many turns go by, at least, before they are offered to stop, again or at all.
+TURNS_BEFORE_THE_OFFER = 5
 
 # The student's turn that the reply running now answers, with the tutor it
 # belongs to. Set as each turn begins (``Tutor._starts_a_turn``): LiveKit asks
@@ -1709,6 +1715,8 @@ class Tutor(Agent):
         # whether the turn before said yes to it with something else beside it.
         self._stays = False
         self._half_agreed = False
+        # Their turns since they were last offered to stop.
+        self._since_the_offer = 0
         # The holds in a row no word was made out of (``not_heard``).
         self._unheard = 0
         # What closes the session when the student says goodbye, and when the
@@ -2258,9 +2266,9 @@ class Tutor(Agent):
         turn.tells_their_day = (
             bool(last) and self._asked_their_day.startswith(last) and len(text.split()) > 2
         )
+        turn.heard = text
         if self._review is None:
             return
-        turn.heard = text
         if farewell.asks_to_leave(text):
             text = farewell.besides_leaving(text)
         # The clue offered to who is quiet for a while: they answer the question.
@@ -2508,6 +2516,10 @@ class Tutor(Agent):
     def _starts_a_turn(self, *, passed: bool = False) -> _Turn:
         """A new turn of the student. Nothing of the turn before is checked with
         it; whether that turn was stopped is kept with it."""
+        offered = self._turn.asked_to_stop or next_step.offers_to_stop(
+            self._turn.then, self._language
+        )
+        self._since_the_offer = 1 if offered else self._since_the_offer + 1
         self._turn = _Turn(
             after_a_stop=not self._turn.passed,
             passed=passed,
@@ -6361,6 +6373,7 @@ class Tutor(Agent):
             said,
             opening=turn.tells_their_day or turn.review is not None,
             tells=lambda one: claims.tells(one, turn.to_tell or "", self._language),
+            requests=self._engine is None or self._script_over,
         )
         turn.wrote = said
         if short != said:
@@ -6432,7 +6445,7 @@ class Tutor(Agent):
         does not back may be the very numbers that prove it, or the words that
         take it."""
         # A reply that was not said, as one the gate refused, moves nothing.
-        turn.wrote = ""
+        turn.wrote = turn.then = ""
         leaving = turn.leaving or turn.may_stop
         if farewell.keeps_them(written, leaving=leaving) and (
             asks := self._asks_to_stop_instead(turn)
@@ -6443,7 +6456,7 @@ class Tutor(Agent):
         if turn.verified.offered:
             stood = self._stands_by_the_check(written)
             if stood is not written:
-                return stood
+                return self._with_what_comes_next(turn, stood)
         if turn.review is not None:
             question = turn.review.on_its_card(written, self._language, state.drawn)
             state = replace(state, question=question)
@@ -6487,8 +6500,63 @@ class Tutor(Agent):
         stood = self._stands_by_the_check(said, whole=False)
         if stood is not said:
             turn.to_tell = None
-            return stood
-        return self._says_it_is_right(turn, self._short(without_our_checks(said)))
+            return self._with_what_comes_next(turn, stood)
+        said = self._says_it_is_right(turn, self._short(without_our_checks(said)))
+        return self._with_what_comes_next(turn, said)
+
+    def _with_what_comes_next(self, turn: _Turn, said: str) -> str:
+        """The reply, with one short line of ours after it when it leaves the
+        student nothing to do (``next_step``): the model is not asked again."""
+        where = self._where_it_is(turn)
+        if where is None:
+            return said
+        at, number = where
+        line = next_step.line(
+            said,
+            turn.heard,
+            at,
+            self._language,
+            before=self._last_line(),
+            number=number,
+            may_stop=self._since_the_offer >= TURNS_BEFORE_THE_OFFER,
+        )
+        if not line:
+            return said
+        turn.then = line
+        # Where the session is only: never what was said.
+        logger.info("a reply with nothing to do was followed by a line", extra={"at": at})
+        if turn.review is not None and next_step.offers_to_stop(line, self._language):
+            self._moves_the_review(turn, turn.review.asked_to_stop())
+        return f"{said.rstrip()} {line}"
+
+    def _where_it_is(self, turn: _Turn) -> tuple[next_step.At, int] | None:
+        """Where the session is, for the line after a reply that asks nothing,
+        with the number of the exam's question that comes next. None where no
+        such line is said: they are leaving or the end is near, a fixed line
+        about something else came before, there are answers to tap, or the turn
+        is about their day, the board or a script of its own."""
+        after_a_line = self._after_a_fixed_line() and not self._asked_whether_to_stop()
+        if (
+            not turn.heard
+            or turn.leaving
+            or turn.may_stop
+            or turn.after_a_stop
+            or after_a_line
+            or turn.tells_their_day
+            or turn.to_show
+            or turn.guidance is not None
+            or self._asked is not None
+            or self._first_session
+            or (self._drill is not None and self._drill.open)
+            or self._closing(self.chat_ctx)
+        ):
+            return None
+        review = turn.review if turn.review is not None and not turn.review.closed else None
+        if review is not None and not review.done:
+            return review.comes_next
+        if self._checker is not None and (exercise := self._checker.exercise) is not None:
+            return ("unsure" if self._asked_something_else(exercise) else "open"), 0
+        return ("over" if review is not None or turn.right_told else "unsure"), 0
 
     def _says_it_is_right(self, turn: _Turn, said: str) -> str:
         """The reply to a turn whose answer code found right, which has to say
@@ -6645,7 +6713,9 @@ class Tutor(Agent):
         if tools and chars and self._checker is not None and "pose_exercise" not in called:
             # Beside the voice, which it never holds back: the student's
             # answer comes later, and its check waits for the checker's lock.
-            self._in_background(self._pose_what_was_asked("".join(said)))
+            # Of the model's words: the line after them asks no computation.
+            asked = "".join(said).removesuffix(self._turn_answered().then)
+            self._in_background(self._pose_what_was_asked(asked))
         if not chars and not called and self._drew:
             # The model put its words in the steps that drew, which are not
             # said, and had nothing left for the last one: the student would
