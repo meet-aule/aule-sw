@@ -52,7 +52,7 @@ test("a completed session brings in the painting, the chosen mascot and one way 
     return [imageRendering, maskImage, backgroundImage.includes("gradient")];
   })).toEqual(["pixelated", "none", false]);
   await expect(card).toHaveCSS("background-color", "rgb(197, 221, 226)");
-  expect(await card.locator("svg").evaluate(element => getComputedStyle(element).animationName)).toBe("none");
+  expect(await card.locator("svg:has(#farewell-sprig)").evaluate(element => getComputedStyle(element).animationName)).toBe("none");
   await page.evaluate(() => document.fonts.ready);
   for (const width of [375, 768, 1024, 1280, 1440]) {
     await page.setViewportSize({ width, height: width === 375 ? 812 : 860 });
