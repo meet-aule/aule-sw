@@ -251,7 +251,7 @@ test("with class days the goodbye says when the next one is, and a class that wa
   const page = sessionPage([{ ...AWAY, end_reason: "budget_reached" }], true);
   page.leaves("agent-1");
   await flush();
-  assert.equal(page.state.end?.line.replaceAll("\u00a0", " "), "Nos vemos mañana a las 5:00 p. m.");
+  assert.equal((page.state.end?.line ?? "").replaceAll("\u00a0", " "), "Nos vemos mañana a las 5:00 p. m.");
   assert.equal(page.state.end?.practised, "Practicamos: Sumar.");
   const cut = sessionPage([LOST], true);
   cut.leaves("agent-1");
