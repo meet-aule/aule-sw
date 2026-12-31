@@ -25,12 +25,14 @@ function family({ team = false, language = "es" } = {}) {
   const shown = new Map<string, () => void>();
   const hidden = new Map<string, () => void>();
   const went: string[] = [];
+  // Where a student's days were opened from.
+  let from = "home";
   let showing: string | null = null;
   let account: Account = { signed_in: true, team };
   let accountChanged: (account: Account) => void = () => assert.fail("the sidebar does not watch the account");
   let languageChanged: () => void = () => assert.fail("the sidebar does not watch the language");
   runInNewContext(script, {
-    SCREENS, hasClassDays, document, window: document.defaultView,
+    SCREENS, hasClassDays, classDays: { get: () => ({ from }) }, document, window: document.defaultView,
     $: (id: string) => document.getElementById(id),
     current: () => showing,
     getAccount: () => account,
@@ -62,6 +64,7 @@ function family({ team = false, language = "es" } = {}) {
     docs: () => document.getElementById("home-docs")!.getAttribute("href"),
     team: () => document.getElementById("team-panel")!,
     schedule: () => link("schedule"),
+    openedFrom(screen: string) { from = screen; },
     sign(next: Account) { account = next; accountChanged(next); },
     speak(next: string) { language = next; languageChanged(); },
   };
@@ -109,6 +112,11 @@ test("the schedule's link shows while the platform keeps class days, and marks i
   page.show("schedule");
   assert.equal(page.schedule().getAttribute("aria-current"), "page");
   assert.equal(page.schedule().getAttribute("href"), "/session/?page=schedule");
+  assert.deepEqual(page.current(), { home: null, billing: null, account: null });
+  // The days opened from it are a part of it.
+  page.openedFrom("schedule");
+  page.show("days");
+  assert.equal(page.schedule().getAttribute("aria-current"), "location");
   assert.deepEqual(page.current(), { home: null, billing: null, account: null });
 });
 

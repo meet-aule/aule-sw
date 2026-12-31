@@ -367,7 +367,7 @@ test("with no days chosen the schedule is where to choose them, and the page fit
     await page.setViewportSize({ width, height: 800 });
     expect(await fits(page), `${width} px`).toBe(true);
     // The hour is always whole.
-    expect(await page.locator(".note > span:not(.sr-only)").evaluateAll((hours) => hours.every((hour) => hour.scrollWidth <= hour.clientWidth + 1 && hour.getClientRects().length > 0)), `${width} px`).toBe(true);
+    expect(await page.locator(".note-says > span").evaluateAll((hours) => hours.every((hour) => hour.scrollWidth <= hour.clientWidth + 1 && hour.getClientRects().length > 0)), `${width} px`).toBe(true);
   }
 });
 

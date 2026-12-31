@@ -74,7 +74,8 @@ export function nextInFamily<S extends { classPlan?: ClassPlan | null }>(student
     const next = student.classPlan && nextClass(student.classPlan, now);
     return next ? [{ student, plan: student.classPlan!, ...next }] : [];
   });
-  return coming.sort((one, other) => one.away - other.away || one.plan.time.localeCompare(other.plan.time)).at(0) ?? null;
+  const [first = null] = coming.sort((one, other) => one.away - other.away || one.plan.time.localeCompare(other.plan.time));
+  return first;
 }
 
 /** `17:00` as a person reads it, «5:00 p. m.», with no line break inside. */

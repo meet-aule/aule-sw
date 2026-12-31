@@ -930,7 +930,7 @@ test("the tiles are the conversation's and the exam's: the board's answers and t
   const elsewhere = rulesIn(plain)
     .filter(({ body }) => /var\(--(?:tile|tone)-[a-z-]+\)/.test(body))
     .flatMap(({ selectors }) => selectors)
-    .filter((selector) => !/^#transcript(?:\[data-plain\])? /.test(selector) && !selector.includes(".exam-option") && !selector.includes("studentRow") && !/^\[data-tone="[1-4]"\]$/.test(selector));
+    .filter((selector) => !/^#transcript(?:\[data-plain\])? /.test(selector) && !selector.includes(".exam-option") && !selector.includes("studentRow") && !/^\[data-(?:tone="[1-4]"|place(?:="[1-3]")?)\]$/.test(selector));
   assert.deepEqual(elsewhere, []);
   // What the board's own rules say is as it was (D44), and nothing of the tiles reaches them.
   for (const selector of [".board-question .choices-options", ".board-question .choice-option"]) {

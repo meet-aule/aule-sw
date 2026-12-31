@@ -23,8 +23,10 @@ function Note({ student, place, time, had }: Class<Student>) {
     <li>
       <button type="button" className="note" data-place={place % 4} onClick={() => openDays(student.id)}>
         <Sketch student={student} place={place} />
-        <b>{student.name}</b>
-        {time && <span>{clock(time, language)}</span>}
+        <span className="note-says">
+          <b>{student.name}</b>
+          {time && <span>{clock(time, language)}</span>}
+        </span>
         {had && <i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l5 5L19 7" /></svg><span className="sr-only">{t("days.had")}</span></i>}
       </button>
     </li>

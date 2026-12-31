@@ -1058,9 +1058,10 @@ test("the student's screens before and after the session are the session's flat 
   assert.match(page, /--device-ink: var\(--ink\);\s*--device-paper: var\(--surface\);[\s\S]*background: var\(--bg\);/);
   // The canvas behind them is the same paper: a white one was a band around the page in Safari.
   assert.match(css, /html\[data-surface="ink"\],\s*html\[data-surface="ink"\] body \{\s*background: var\(--bg\);/);
-  // No page is ruled: the family's fibres are the only pattern left on a paper. The sheet a student signs is (D95).
-  assert.equal([...css.matchAll(/repeating-linear-gradient\([^;]*;/g)].filter(([found]) => !found.includes("--fibre")).length, 1);
-  assert.match(body(/promiseSheet[\w-]*$/), /repeating-linear-gradient\(/);
+  // No page is ruled: the family's fibres are the only pattern left on a paper. The sheet a student signs is, and
+  // the rings of the family's planner are drawn as one (D95).
+  assert.equal([...css.matchAll(/repeating-linear-gradient\([^;]*;/g)].filter(([found]) => !found.includes("--fibre")).length, 2);
+  for (const ruled of [/promiseSheet[\w-]*$/, /planner[\w-]*:{1,2}before$/]) assert.match(body(ruled), /repeating-linear-gradient\(/);
   // One card, the session's: no band over it and no relief under it.
   for (const card of [/purposeSheet[\w-]*$/, /^\.screen\[data-screen="a05"\] \.ink-frame$/, /^\.screen \.farewell$/]) {
     assert.match(body(card), /border: 1px solid var\(--line\);\s*border-radius: var\(--radius-card\);/, String(card));

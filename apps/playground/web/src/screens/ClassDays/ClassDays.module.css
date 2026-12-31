@@ -25,8 +25,7 @@ h3 + .student-sessions + :is(.week, .week-choose) { margin-top: 40px; }
 }
 
 /* The family's week (FIGMA.md D95): a planner's page with a column for each day, and a note for each
-   class in its student's colours (Account.module.css has the other three). */
-[data-place] { --pen: #924820; --wash: #ffb24c; --cover: var(--tone-orange-tint); --binding: var(--tone-orange); }
+   class in its student's colours (Account.module.css). */
 html[data-screen="schedule"] .frame { width: min(100%, 1120px); }
 .schedule-next { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px 32px; }
 .schedule-next > div { min-width: 0; }
@@ -62,7 +61,7 @@ html[data-screen="schedule"] .frame { width: min(100%, 1120px); }
 .note {
   position: relative;
   display: grid;
-  grid-template-columns: 42px minmax(0, 1fr) auto;
+  grid-template-columns: 42px minmax(0, 1fr);
   align-items: center;
   gap: 12px;
   width: 100%;
@@ -77,8 +76,11 @@ html[data-screen="schedule"] .frame { width: min(100%, 1120px); }
   text-align: start;
 }
 [data-place] .student-sketch { width: 42px; height: auto; color: var(--pen); }
-.note b { overflow: hidden; font: 700 31px/1.15 var(--hand); text-overflow: ellipsis; white-space: nowrap; }
-.note i { position: absolute; top: -8px; right: -7px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: #2f7d57; box-shadow: 0 0 0 3px var(--surface); color: var(--surface); }
+/* The hour goes under a name that leaves it no room. */
+.note-says { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: 12px; min-width: 0; }
+/* Two lines of a name at most; the hand leans past its last letter, which the room at its end keeps whole. */
+.note b { display: -webkit-box; overflow: hidden; max-width: 100%; padding-inline: 1px 5px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font: 700 31px/1.05 var(--hand); overflow-wrap: anywhere; }
+.note i { position: absolute; top: -11px; right: -10px; display: grid; place-items: center; width: 34px; height: 34px; border: 3px solid var(--surface); border-radius: 50%; background: #2f7d57; color: var(--surface); }
 .note svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
 [aria-current] .note { box-shadow: 0 0 0 2px var(--pen); }
 .schedule-without { display: grid; justify-items: start; gap: 8px; margin-top: 30px; }
@@ -109,8 +111,8 @@ html[data-screen="schedule"] .frame { width: min(100%, 1120px); }
   /* The tape that holds it. */
   .note::before { content: ""; position: absolute; top: -8px; left: calc(50% - 22px); width: 44px; height: 15px; background: rgb(217 200 165 / 0.75); rotate: -2deg; }
   .note .student-sketch { width: 54px; }
-  .note b { max-width: 100%; }
-  .note i { inset: auto -5px -7px auto; }
+  .note-says { display: grid; justify-items: center; gap: 2px; max-width: 100%; }
+  .note i { inset: auto -8px -10px auto; }
   [aria-current] .note { box-shadow: 0 0 0 2px var(--pen), 0 9px 16px -4px rgb(71 51 27 / 0.32); }
 }
 @media (hover: hover) {
