@@ -1015,11 +1015,21 @@ _AND_THEN = _set("ahora luego despues ya mas tambien ademas now then more also t
 # «Suma las barras naranjas», and what the tutor does with them itself.
 _ADDS = re.compile(r"\b(?:suma|sumas|sumar|sumemos|sumamos|junta|juntas|juntar|juntemos|add)\b")
 _SAYS_ALL = _set("son es da dan hay is are")
+_A_GROUP = _set("grupo group equipo team")
 _ALL_OF_THEM = _SAYS_ALL | _set(
     "se suma suman sumas sumar total todo toda todos todas junta juntan juntas juntos juntar dos "
-    "semana dia dias grupo grupos equipos do did does was were add up sum all altogether together "
-    "combined two week day days groups teams they that what it me dime dices crees llevan llevaron"
+    "semana dia dias grupos equipos do did does was were add up sum all altogether together "
+    "combined two both ambos ambas week day days groups teams they that what it me dime dices "
+    "crees llevan llevaron"
 )
+# What adds the groups up, in the question itself: «sumando los dos grupos».
+_ADDING = _set(
+    "suma sumas sumar sumamos sumando junta juntas juntar juntamos juntando cuentas contar "
+    "contamos contando unes unir unimos uniendo add adding count counting put putting join "
+    "joining combine combining"
+)
+_IF_THEY = _set("if you we")
+_BOTH_ADDED = re.compile(rf"\b((?:{'|'.join(sorted(_ADDING))}) (?:a |up )?)(?:ambos|ambas|both)\b")
 _THE = _set("el la los las the")
 _THOSE = _set("los las estos estas esos esas sus the these those its their all")
 _AMONG, _FROM = _set("entre between"), _set("de del desde from")
@@ -1081,7 +1091,7 @@ def sought(
         # «Las cinco» is left as said, as it may be the hour.
         if at not in inside and words[at - 1] in _THOSE and words[at] not in ("one", "una"):
             words[at] = answers.in_digits(words[at], chart.language)[0]
-    question = " ".join(words)
+    question = _BOTH_ADDED.sub(r"\1los 2", " ".join(words))
     span = _from_end_to_end(chart, words, names)
     if (
         not any(
@@ -1102,11 +1112,15 @@ def sought(
             counts.append((int(word), _counted(chart, words[at + 1 :])))
         else:
             numbers.add(Fraction(word.replace(",", ".")))
+    if both := _BOTH_ADDED.search(" ".join(words)):
+        counts.append((2, _counted(chart, _words(both.string[both.end() :]))))
+    # «Sumando los dos grupos» leaves none of them out.
+    in_each = any(_every_group(chart, *count) for count in counts)
     labels, groups = (_said_of(chart, asks, kind) for kind in ("label", "series"))
     if goes_on_from:
         # «¿Y cuántas juntó el Equipo Luna?» may be of the day asked before.
         whole = labels or _IN_ALL.search(question)
-        if not whole or not (groups or len({bar.series for bar in bars}) == 1):
+        if not whole or not (groups or in_each or len({bar.series for bar in bars}) == 1):
             return None
     compared = _compared(chart, before, words, names, labels, groups)
     if compared is not None and not numbers and {"o", "or"}.isdisjoint(words):
@@ -1121,7 +1135,7 @@ def sought(
         if near and not labels and (len(near) > 1 or not _IN_ALL.search(question)):
             # «Mira el lunes y el martes. ¿Cuántas juntó el Equipo Sol?»
             sums = []
-    elif any(noun in _BAR for _, noun in counts):
+    elif any(noun in _BAR for _, noun in counts) or (in_each and len(near) == 1):
         # «Mira el jueves. ¿Cuánto suman las dos barras?»
         about = _those(chart, near, _said_of(chart, before, "series"))
         if not all(_so_many(about, *count) for count in counts):
@@ -1129,11 +1143,18 @@ def sought(
         sums = [about]
     else:
         read = readings(before, drawn, language)
+        if len(near_it := _said_of(chart, before, "label")) == 1:
+            # «Perro tiene 6 del Grupo 1 y 9 del Grupo 2»: both are of Perro.
+            read = [
+                replace(one, bars=tuple(bar for bar in one.bars if bar.label in near_it))
+                for one in read
+            ]
         about = tuple(bar for bar in bars if any((bar,) == one.bars for one in read))
         if len(about) < 2 or len(about) != len(read):
             return None
         # «… ¿Cuánto le sacó?» names none, and may ask anything of them.
-        sums = [about] if _TOGETHER.search(question) or not _SAYS_ALL.isdisjoint(words) else []
+        all_of_them = _TOGETHER.search(question) or _ADDS.search(question)
+        sums = [about] if all_of_them or not _SAYS_ALL.isdisjoint(words) else []
     sums = [way for way in sums if all(_so_many(way, *count) for count in counts)]
     worth, worked = None, ()
     if not numbers and {"o", "or"}.isdisjoint(words):
@@ -1328,6 +1349,13 @@ def _so_many(about: Sequence[Bar], count: int, noun: str) -> bool:
     )
 
 
+def _every_group(chart: _Chart, count: int, noun: str) -> bool:
+    """Whether a question counts all the groups of the chart: «los dos equipos»."""
+    groups = list(dict.fromkeys(bar.series for bar in chart.bars))
+    shared = set.intersection(*(set(_words(group)) for group in groups))
+    return count == len(groups) > 1 and (_one(noun) in _A_GROUP or _one(noun) in shared)
+
+
 def _counted(chart: _Chart, after: Sequence[str]) -> str:
     """What a number counts, by the words after it: the bars, in «5 barras
     naranjas» and in "5 orange bars"."""
@@ -1354,8 +1382,10 @@ def _of_every_group(chart: _Chart, words: list[str], names: list[_Name]) -> bool
     inside = {at for name in names for at in range(name.start, name.end)}
     one = set.intersection(*(set(_words(bar.series)) for bar in chart.bars))
     return all(
-        word in _ASKING | _TO | _FROM | _AMONG | _THOSE | _ALL_OF_THEM
+        word in _ASKING | _TO | _FROM | _AMONG | _THOSE | _ALL_OF_THEM | _ADDING
         or word[0].isdigit()
+        # "If you add both groups", and not "if you vote".
+        or (word in _IF_THEY and not _ADDING.isdisjoint(words[at + 1 : at + 3]))
         or _one(word) in chart.title
         or (word not in one and _one(word) in one)
         or (word not in one and _counts(chart, word))

@@ -266,7 +266,8 @@ such total is left to the model, and so is a question that asks how much they ro
 about some of the bars without saying which. One that names two sides («¿por cuánto ganó
 el Equipo A al Equipo B?») compares them and is worth no total, whatever its verb. When
 no group is named, every word has to be known: «¿cuántas juntó el ganador el jueves?» is
-of one of them.
+of one of them. «Sumando los dos grupos» and "if you add both groups" are known, and add
+them all.
 
 And so does the right difference between two bars («¿cuántas latas más juntó el Equipo A
 que el Equipo B el jueves?», «siete latas más»), when the question says «más», «menos» or

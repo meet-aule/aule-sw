@@ -75,6 +75,9 @@ OTHERS = {
         "¿Cuántos votos tiene Perro en total, sumando otro grupo?",
         "¿Cuántos votos tiene Perro en total, sumando los tres grupos?",
         "¿Cuántos votos tiene Perro contando los nuevos?",
+        "¿Cuántos votos tiene Perro en total, contando un grupo?",
+        "¿Cuántos votos tiene Perro en total, contando solo el primer grupo?",
+        "¿Cuántos votos tiene Perro en total, sumando los dos grupos y quitando los nulos?",
         "¿Cuántos votos tiene Perro en total, sumando los dos últimos?",
         "¿Cuántos votos tiene Perro en total, sin sumar los dos grupos?",
         "¿Cuántos votos más que Gato tiene Perro, sumando los dos grupos?",
@@ -87,6 +90,7 @@ OTHERS = {
         "How many votes does Dog have in all, adding the ones for Cat?",
         "How many votes does Dog have if you add 2 votes?",
         "How many votes does Dog have if you add another group?",
+        "How many votes does Dog have if you count only one group?",
         "How many votes does Dog have without adding both groups?",
     ],
 }
