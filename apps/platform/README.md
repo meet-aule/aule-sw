@@ -414,8 +414,9 @@ or
   refused.
 
 On the day of a class the worker emails each guardian who has `class_reminders`
-(`/v1/me`, on by default), whatever `notices_by_email` says, from half an hour
-before the class until it starts ([`notices/class_day.rs`](src/notices/class_day.rs)).
+(`/v1/me`), whatever `notices_by_email` says, from half an hour before the class
+until it starts ([`notices/class_day.rs`](src/notices/class_day.rs)). It is on by
+default; guardians who had their notices off when it was added started without it.
 It looks once a minute, and does not make up for a class whose time has passed.
 A family that saves the plan within that half hour has just seen the hour, and
 is reminded from the next class on.
@@ -1282,8 +1283,11 @@ databases are built by the same `migrate`.
 
 A column added to a table that has rows must be nullable or have a
 `default_value`; otherwise adding it fails, nothing is committed and the
-platform does not start. What an entity cannot say (a check, a partial or
-expression index, a function, a backfill) and anything that removes or changes
+platform does not start. When that default is not true of every row there is,
+its statement goes in `FILLS` (`src/lib.rs`): it runs in the transaction that
+adds the column, so once, and no later start undoes what somebody chose. What an
+entity cannot say (a check, a partial or expression index, a function, any other
+backfill) and anything that removes or changes
 (dropping or renaming a column or a table, changing a type, removing a unique
 key) is done by hand on the server: take a backup first (`/etc/aule/aule-backup.sh`
 as `aule-admin`; it also runs every six hours, `infra/server/README.md`), stop
