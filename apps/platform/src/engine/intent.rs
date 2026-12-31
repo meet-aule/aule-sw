@@ -8,7 +8,9 @@
 //! and this reader 260 of 270 readings. So Jev reads such a turn first, and
 //! the list reads it whenever Jev does not settle it: no answer in
 //! `TIMEOUT`, an error, an answer that is not this question's, or one whose
-//! most likely intent is under `SETTLED_MIN`. Without the key, or with
+//! most likely intent is under `SETTLED_MIN`. That last one still says that
+//! the turn is likelier not an answer than one (`Read::Unsettled`), which is
+//! what a question with a number in it is read for. Without the key, or with
 //! `AULE_JEV_INTENT=0`, the list reads every turn, as before.
 //!
 //! Jev is sent the student's words and the exercise or question they answer,
@@ -38,7 +40,8 @@ pub const MODEL: &str = "jev-1.14.0";
 pub const TIMEOUT: Duration = Duration::from_millis(200);
 /// What the most likely intent needs to be taken: to be more likely than all
 /// the others together. Under it the turn is not settled, and the list reads
-/// it; 3 of the 270 readings of 2026-12-08 were.
+/// it; 3 of the 270 readings of 2026-12-08 were. An answer is an intent like
+/// the others: in a turn that is not settled it is under this too.
 pub const SETTLED_MIN: f64 = 0.5;
 
 const INSTRUCTIONS: &str = "A student is solving the exercise in `history` with a voice tutor. What does the student want with `utterance`?";
@@ -117,6 +120,22 @@ pub fn request<'a>(said: &'a str, line: &'a str) -> impl Serialize + 'a {
         questions: Questions {
             intent: Choice { r#type: "choice", instructions: INSTRUCTIONS, criteria: Criteria },
         },
+    }
+}
+
+/// What Jev made of a turn it read in time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Read {
+    /// The student wants this.
+    Settled(Intencion),
+    /// No intent reached `SETTLED_MIN`, an answer no more than the others.
+    Unsettled,
+}
+
+impl Read {
+    /// Whether Jev takes the turn for an answer to the exercise.
+    pub fn is_answer(self) -> bool {
+        self == Read::Settled(Intencion::RespuestaAlEjercicio)
     }
 }
 
@@ -202,10 +221,10 @@ impl Intents {
         self.jev.is_some()
     }
 
-    /// What the student wants with `said`, answering the engine's `line`,
-    /// when Jev settles it in time; None for the engine's own list to read
-    /// the turn. Never fails.
-    pub async fn read(&self, said: &str, line: &str) -> Option<Intencion> {
+    /// What Jev makes of `said`, answering the engine's `line`, when it reads
+    /// it in time; None for the engine's own list to read the turn alone.
+    /// Never fails.
+    pub async fn read(&self, said: &str, line: &str) -> Option<Read> {
         let started = Instant::now();
         let read = self.jev_reading(said, line).await;
         let ms = started.elapsed().as_millis() as u64;
@@ -215,7 +234,11 @@ impl Intents {
             Err(Fallback::Off) => {}
             Err(why) => tracing::info!(by = "list", why = why.name(), ms, "student's intent read"),
         }
-        read.ok()
+        match read {
+            Ok(intent) => Some(Read::Settled(intent)),
+            Err(Fallback::Unsettled) => Some(Read::Unsettled),
+            Err(_) => None,
+        }
     }
 
     /// Jev's reading of a turn, or why there is none.
@@ -336,6 +359,23 @@ mod tests {
     async fn jev_reads_a_turn_it_answers_in_time() {
         let read = read_by(200, answer("asks_for_help_solving", 0.93), Duration::ZERO).await;
         assert_eq!(read, Ok(Intencion::PedirAyuda));
+    }
+
+    #[tokio::test]
+    async fn an_unsettled_answer_is_told_from_no_answer_at_all() {
+        let read = async |body: Value, wait| {
+            let jev = Jev::at(server(200, body, wait).await, "key".into(), TIMEOUT);
+            Intents::with(jev).read("¿me pones otro, con dos quintos?", "Simplifica 6/8.").await
+        };
+        assert_eq!(read(answer("chats", 0.9), Duration::ZERO).await, Some(Read::Settled(Intencion::Charla)));
+        for likeliest in ["chats", "gives_an_answer"] {
+            assert_eq!(read(answer(likeliest, 0.46), Duration::ZERO).await, Some(Read::Unsettled));
+        }
+        let late = TIMEOUT + Duration::from_millis(150);
+        assert_eq!(read(answer("chats", 0.46), late).await, None);
+        assert_eq!(read(json!({}), Duration::ZERO).await, None);
+        assert!(Read::Settled(Intencion::RespuestaAlEjercicio).is_answer());
+        assert!(!Read::Settled(Intencion::Charla).is_answer() && !Read::Unsettled.is_answer());
     }
 
     #[tokio::test]

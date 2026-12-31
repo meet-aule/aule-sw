@@ -1525,6 +1525,8 @@ class Tutor(Agent):
         # What the board is owed goes up by one hand at a time: the tutor's own, in the
         # background or at a turn, or the button's.
         self._delivering = asyncio.Lock()
+        # How many times the student's page came back to the room (``page_returned``).
+        self._returns = 0
         self._putting_up: SpeechHandle | None = None
         self._asked_to_put_up = float("-inf")
         if show is not None:
@@ -2249,8 +2251,10 @@ class Tutor(Agent):
 
     def _facts_told(self, turn: _Turn) -> str:
         """What the model reads of the sums code verified in the turn."""
-        told = claims.told(turn.verified.facts)
-        return told if turn.review is None else turn.review.told(told)
+        verified = turn.verified
+        if turn.review is not None:
+            return turn.review.told(claims.told(verified.facts))
+        return claims.told(verified.facts, direct=verified.direct, aside=verified.aside)
 
     def _solved_in_the_exam(self, turn: _Turn, expression: str, *, whole: bool) -> None:
         """What an answer code found right changes of the session over the
@@ -2848,6 +2852,47 @@ class Tutor(Agent):
             await asyncio.sleep(0.1)
         return not self._floor_taken
 
+    async def page_returned(self) -> None:
+        """The student's page is back in the room. Loaded again it has an empty
+        board, and says so (``empty``): the last drawing goes up again as soon as
+        the page can take it. After a cut in the connection it still has its own.
+        In a session the engine runs, the page puts up the platform's step by
+        itself. No turn of the student's, and nothing is said. Never raises."""
+        self._returns += 1
+        this = self._returns
+        try:
+            for _ in range(BOARD_OWED_TRIES):
+                # A reply being made may draw, on the board as it read it: that goes first.
+                # The page may have gone with the talk button held, which cut any reply and
+                # is never let go: it takes no drawing while the student does speak.
+                settled = await self._words_are_in() or self._floor_taken
+                last, owed, review, turn = self._sent, self._owed, self._review, self._turn
+                if (
+                    this != self._returns
+                    or self._board is None
+                    or self._engine is not None
+                    or last is None
+                    # It was to be taken off the board, and it is.
+                    or (owed is not None and owed.drawn is None)
+                    # The exam's next card goes up with the next turn (``_puts_up_the_next``).
+                    or (review is not None and not review.done and review.at != self._board_at)
+                ):
+                    return
+                # With the board taken in this turn, one newer than the last is on its way.
+                if settled and (last.turn is turn or not turn.board_used):
+                    result = await board.exchange(self._board, {"read": True})
+                    if this != self._returns or result.get("unsupported") is True:
+                        return
+                    if board.View.acknowledged(result, labels=self._diagram_labels) is not None:
+                        if result.get("empty") is not True:
+                            return
+                        if self._sent is last and await self._sends_again(last):
+                            logger.info("board put back on a page loaded again")
+                            return
+                await asyncio.sleep(BOARD_OWED_SECONDS)
+        except Exception as error:
+            logger.warning("board not put back", extra={"error": type(error).__name__})
+
     async def _sends_again(self, sent: board_refresh.Sent) -> bool:
         """Puts the last drawing up again, on whatever the screen has now, with
         the answer it takes: one already found right stays closed."""
@@ -2856,7 +2901,12 @@ class Tutor(Agent):
 
     async def _goes_up_again(self, sent: board_refresh.Sent) -> bool:
         assert self._board
-        view = board.View.acknowledged(await board.exchange(self._board, {"read": True}))
+        result = await board.exchange(self._board, {"read": True})
+        view = board.View.acknowledged(result)
+        there = view is not None and view.revision == sent.revision
+        if there and result.get("empty") is False and self._sent is sent:
+            # A tap and a page loaded again crossed: the other one has just put it there.
+            return True
         for _ in range(board.TRIES):
             if view is None or self._sent is not sent:
                 # What the board was owed may have gone up meanwhile: this very drawing.
@@ -3142,6 +3192,8 @@ class Tutor(Agent):
                         # What was asked is not at hand either: a right sum
                         # may be a wrong answer to it.
                         verified = replace(verified, direct=False, awaited=())
+                    else:
+                        verified = self._held_to_the_question(turn, verified)
                     turn.verified = verified
                     if not verified.facts:
                         return []
@@ -3162,6 +3214,13 @@ class Tutor(Agent):
                         await self._found_right(turn, "own_work")
                     if brought:
                         told = await self._result_told(exercise, verified.facts, check, turn, told)
+                elif exercise is not None and not answers_a_line:
+                    # No answer to it, and maybe a right sum of other numbers:
+                    # told so, and the exercise stays the platform's to judge.
+                    said = words[: answers.MAX_SAID_CHARS]
+                    told = self._beside_the_exercise(turn, words, exercise)
+                    if not told:
+                        return []
                 else:
                     return []
             # Saved even when a newer turn has begun since: the checker heard it.
@@ -3173,6 +3232,61 @@ class Tutor(Agent):
                 "answer not checked after the gates", extra={"error": type(error).__name__}
             )
             return []
+
+    def _held_to_the_question(self, turn: _Turn, verified: claims.Checked) -> claims.Checked:
+        """``verified`` against what the tutor asked last (``claims.held``): by
+        the bars its question names in the chart up, and by the numbers it told
+        before it. "10 más 6 son 16" is right and answers nothing when the
+        question is about 8 and 6. As it was with an operation asked, which
+        already says what answers it, and in the exam, which reads its own."""
+        if not verified.facts or verified.direct or turn.review is not None:
+            return verified
+        said = [
+            (item.role == "user", item.text_content or "")
+            for item in self.chat_ctx.items
+            if item.type == "message" and item.role in ("user", "assistant")
+        ]
+        over = self._said_over_it(self.chat_ctx)
+        for lines in (said, over):
+            # The student's turn may be in the conversation already.
+            while lines and lines[-1][0]:
+                lines.pop()
+        drawn, asked = self._up(turn)[1], bars.last_line(said)
+        of_bars, values = None, {bar.value for bar in bars.of(drawn)}
+        # What was asked may be of the drawing the screen has yet to take.
+        if self._owed is None and (of_it := bars.sought(over, drawn, self._language)):
+            of_bars = claims.Asked(
+                parts=tuple(bar.value for bar in of_it.bars),
+                told=bars.told(of_it.bars),
+                worth=of_it.worth,
+                also=of_it.numbers,
+                others=frozenset(values),
+            )
+        before = [words for _, words in said[: len(said) - len(asked)]]
+        known = claims.numbers_said(before[-WORK_AT_HAND_MESSAGES:], self._language)
+        in_all = claims.asked_in_all(" ".join(words for _, words in asked), self._language)
+        return claims.held(
+            verified,
+            of_bars,
+            in_all and replace(in_all, others=frozenset(values)),
+            # One that a bar has may be that of the bar they took by mistake.
+            known=known - values,
+        )
+
+    def _beside_the_exercise(self, turn: _Turn, words: str, exercise: OpenExercise) -> str:
+        """What the model reads of right sums that take other numbers than
+        those of the exercise open (``claims.beside``), "" for any other turn.
+        Nothing says right or wrong of a question that finds the level."""
+        if (
+            exercise.probe
+            or self._engine is not None
+            or turn.board_reply
+            or turn.review is not None
+        ):
+            return ""
+        said = f"{self._said_of_the_exercise(exercise) or ''} {self._said_since_the_student()}"
+        checked = claims.beside(words, exercise.expression, said, self._language)
+        return claims.told(checked.facts, aside=checked.aside) if checked.facts else ""
 
     async def _kept_check(self, said: str, told: str) -> list[llm.ChatItem]:
         """A check made in code, saved in the conversation."""
@@ -3595,9 +3709,11 @@ class Tutor(Agent):
         screen, over the last messages: where the operations at hand are
         named (``claims``). In memory only, like the conversation itself."""
         theirs: list[str] = []
-        tutors: list[str] = []
+        # The numbers of the drawing up may be asked about too, though nobody
+        # said them: with them at hand, not every right sum is an answer.
+        tutors = [claims.numbers_in(self._up(self._turn)[1])]
         for item in reversed(self.chat_ctx.items):
-            if len(theirs) + len(tutors) >= WORK_AT_HAND_MESSAGES:
+            if len(theirs) + len(tutors) > WORK_AT_HAND_MESSAGES:
                 break
             if item.type == "message" and item.role == "user":
                 theirs.append(item.text_content or "")
@@ -3643,7 +3759,7 @@ class Tutor(Agent):
                 with contextlib.suppress(Exception):
                     verified = claims.check(said, *self._work_at_hand(), self._language)
                     if verified.facts:
-                        turn.verified = verified
+                        turn.verified = self._held_to_the_question(turn, verified)
                         await self._verified_in_the_exam(turn)
                         told = self._facts_told(turn)
             kind = done.kind if done is not None else None

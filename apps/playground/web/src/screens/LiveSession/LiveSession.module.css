@@ -125,6 +125,7 @@
   padding: 0 16px;
   border: 2px solid var(--device-ink);
   border-radius: var(--device-radius);
+  corner-shape: var(--corner-shape);
   background: var(--device-paper);
   color: var(--device-ink);
   font: 600 16px/1.2 var(--serif);
@@ -182,14 +183,16 @@
 
 #transcript li[data-who] {
   padding: var(--space-2) var(--space-3);
-  border-radius: 16px 16px 16px 6px;
+  border-radius: calc(16px * var(--corner)) calc(16px * var(--corner)) calc(16px * var(--corner)) calc(6px * var(--corner));
+  corner-shape: var(--corner-shape);
   background: var(--bg);
 }
 
 #transcript li[data-who="you"] {
   justify-self: end;
   max-width: min(88%, 46ch);
-  border-radius: 16px 16px 6px 16px;
+  border-radius: calc(16px * var(--corner)) calc(16px * var(--corner)) calc(6px * var(--corner)) calc(16px * var(--corner));
+  corner-shape: var(--corner-shape);
   background: var(--ink);
   color: var(--bg);
 }
@@ -239,6 +242,7 @@
   padding: 10px 20px;
   border: 2px solid var(--device-ink);
   border-radius: var(--device-radius);
+  corner-shape: var(--corner-shape);
   background: var(--device-paper);
   color: var(--device-ink);
   font: 600 20px/1.25 var(--serif);
@@ -318,7 +322,8 @@
   min-height: 54px;
   padding: 10px var(--tile-pad);
   border: 0;
-  border-radius: 14px;
+  border-radius: calc(14px * var(--corner));
+  corner-shape: var(--corner-shape);
   background: var(--tile-fill);
   /* Its body: an edge 4 px deep under it, and a light line inside its top. */
   box-shadow: 0 4px 0 var(--tile-rim), var(--tile-light);
@@ -644,6 +649,7 @@
   padding: 4px 10px;
   border: 2px solid var(--device-ink);
   border-radius: var(--device-radius);
+  corner-shape: var(--corner-shape);
   background: var(--device-paper);
   color: var(--device-ink);
   font: 600 1rem/1.25 var(--serif);
@@ -716,7 +722,8 @@
   max-width: 800px;
   aspect-ratio: 800 / 480;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: calc(10px * var(--corner));
+  corner-shape: var(--corner-shape);
 }
 
 .board.device svg {
@@ -769,6 +776,7 @@
   width: 10px;
   height: 10px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--device-ink);
 }
 
@@ -777,6 +785,7 @@
   padding: 16px 18px;
   border: 2px solid var(--device-ink);
   border-radius: var(--device-radius);
+  corner-shape: var(--corner-shape);
   background: var(--device-paper);
 }
 
@@ -811,6 +820,7 @@
   padding: 10px 12px;
   border: 2px solid var(--device-ink);
   border-radius: var(--device-radius);
+  corner-shape: var(--corner-shape);
   background: var(--device-paper);
   color: var(--device-ink);
   font: 400 16px/1.4 var(--serif);
@@ -839,6 +849,7 @@
   height: 4px;
   overflow: hidden;
   border-radius: 2px;
+  corner-shape: round;
 }
 
 .talk[aria-pressed="true"] .talk-level {

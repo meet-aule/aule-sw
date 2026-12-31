@@ -12,6 +12,7 @@ import { createRequire } from "node:module";
 import { expect, test, type Page } from "@playwright/test";
 
 import { capture } from "./captures.ts";
+import { radius } from "./corners.ts";
 
 const { words } = createRequire(import.meta.url)("../../web/src/first-steps.ts") as typeof import("../../web/src/first-steps.ts");
 const { layoutOf } = createRequire(import.meta.url)("../../web/src/choices.ts") as typeof import("../../web/src/choices.ts");
@@ -409,6 +410,65 @@ test("on a wide screen the (i) is after the card's title, on its row, and its wo
   expect(await box(page, "#clock")).toEqual(clock);
 });
 
+// The owner, 30 Dec: the laptop kept a white pill with an icon, and "19:08" read as "1 9:08" at every size.
+test("the clock's digits are as wide as each other, with the 1 in the middle of its own room (D100)", async ({ page }) => {
+  await openSession(page);
+  // What each digit inks, column by column, at 10 px a square: a browser draws a glyph from its left bearing, not from where it was drawn.
+  const digits = await page.evaluate(async () => {
+    await document.fonts.load('80px "Aule Pixel"', "0123456789");
+    const pen = Object.assign(document.createElement("canvas"), { width: 60, height: 80 }).getContext("2d")!;
+    pen.font = '80px "Aule Pixel"';
+    return [..."0123456789"].map((digit) => {
+      pen.clearRect(0, 0, 60, 80);
+      pen.fillText(digit, 0, 70);
+      const { data } = pen.getImageData(0, 0, 60, 80);
+      const inked = [...Array(60).keys()].filter((x) => [...Array(80).keys()].some((y) => data[(y * 60 + x) * 4 + 3] > 127));
+      return [Math.round(pen.measureText(digit).width), inked[0], inked.at(-1)! + 1];
+    });
+  });
+  expect(digits).toEqual([..."0123456789"].map((digit) => (digit === "1" ? [60, 10, 40] : [60, 0, 50])));
+});
+
+test("on a wide screen the clock is the scene's own, straight on the sky by day and by night, clear of the title and the (i); a docent's card keeps its own (D100)", async ({ page, isMobile }, info) => {
+  test.skip(isMobile === true, "on a phone the card is a scene, measured above");
+  await openSession(page);
+  const card = page.locator("#avatar-card"), clock = page.locator("#clock");
+  const drawn = () => clock.evaluate((one) => {
+    const { fontSize, fontFamily, color, backgroundColor, textShadow } = getComputedStyle(one);
+    return { fontSize, pixel: fontFamily.includes("Aule Pixel"), color, backgroundColor, halo: textShadow.match(/rgb\([^)]*\)/)?.[0], icon: getComputedStyle(one, "::before").display !== "none" };
+  });
+  const sky = { fontSize: "24px", pixel: true, backgroundColor: NOTHING, icon: false };
+  for (const [width, height] of [[901, 700], [1024, 768], [1366, 768], [1440, 900]] as const) {
+    await page.setViewportSize({ width, height });
+    // The longest there is: a first run's title, on two lines on the narrowest cards, with the (i) and the optional minutes' "+".
+    for (const [title, left, words_] of [["La sesión empezó.", "19:08", []], [words("intro_title", "es"), "+14:59", FIRST_VISIT]] as const) {
+      const name = `${width} × ${height}: ${title} ${left}`;
+      await page.evaluate(([said, time]) => {
+        document.getElementById("session-title")!.textContent = said;
+        document.getElementById("clock")!.textContent = time;
+      }, [title, left]);
+      await showInfo(page, words_);
+      const [whole, said, time] = await Promise.all(["#avatar-card", "#session-title", "#clock"].map((id) => box(page, id)));
+      // One row of digits, 24 px tall: a square is 3 px, and so is the outline, which touches nothing.
+      expect(Math.round(time.height), name).toBe(24);
+      expect(right(time) + 3, name).toBeLessThanOrEqual(right(whole));
+      const before = words_.length ? await box(page, "#card-info") : said;
+      expect(right(before) + 3, name).toBeLessThanOrEqual(time.x);
+      expect(Math.abs(said.y + said.height / 2 - (time.y + time.height / 2)), name).toBeLessThan(1.5);
+      expect(await drawn(), name).toEqual({ ...sky, color: "rgb(23, 58, 68)", halo: "rgb(255, 255, 255)" });
+      await capture(card, info, `clock-${width}-${words_.length ? "first-run" : "day"}`);
+    }
+    await card.evaluate((one) => one.setAttribute("data-landscape", "night"));
+    expect(await drawn(), `${width}: night`).toEqual({ ...sky, color: "rgb(255, 255, 255)", halo: "rgb(43, 47, 90)" });
+    await capture(card, info, `clock-${width}-night`);
+    await card.evaluate((one) => one.removeAttribute("data-landscape"));
+  }
+  await capture(page, info, "clock-and-frame-1440");
+  // With a docent in, the card is theirs and as it was: a small pill with its icon.
+  await card.evaluate((one) => one.setAttribute("data-teacher", "active"));
+  expect(await drawn()).toEqual({ fontSize: "14px", pixel: false, color: "rgb(41, 70, 91)", backgroundColor: "rgba(255, 255, 255, 0.72)", halo: undefined, icon: true });
+});
+
 test("one landscape at a time fills the same space behind Aule", async ({ page }) => {
   await openSession(page);
   const card = page.locator("#avatar-card");
@@ -452,8 +512,8 @@ test("on a wide screen the whiteboard takes most of it, the bar to talk is under
   expect(right(board)).toBeLessThanOrEqual(chat.x);
   expect(board.width).toBeGreaterThan(chat.width * 1.5);
   expect(board.height).toBeGreaterThan(400);
-  // The board's frame is 8 px round its surface, and under it the foot where its tabs stand (D91).
-  expect([surface.x - board.x, surface.y - board.y, right(board) - right(surface), bottom(board) - bottom(surface)].map(Math.round)).toEqual([8, 8, 8, 30]);
+  // The board's frame is 5 px round its surface (D100), and under it the foot where its tabs stand (D91).
+  expect([surface.x - board.x, surface.y - board.y, right(board) - right(surface), bottom(board) - bottom(surface)].map(Math.round)).toEqual([5, 5, 5, 30]);
   // One bar, as wide as the board and under it. The tab stands on the frame's bottom edge, inside the
   // board and under what it holds, in its middle.
   expect(talk.y).toBeGreaterThanOrEqual(bottom(board));
@@ -507,8 +567,8 @@ test("on a 375 px phone Aule's card, the board, the conversation and the bar to 
   expect(bottom(board)).toBeLessThanOrEqual(chat.y);
   expect(bottom(chat)).toBeLessThanOrEqual(talk.y);
   // The board has the screen's width, less the page's edge, the frame and its fillet, at 800 × 480's shape.
-  expect(stage.width).toBeGreaterThanOrEqual(375 - 34 - 1);
-  expect(stage.height).toBeGreaterThanOrEqual(Math.floor((375 - 34) * 0.6));
+  expect(stage.width).toBeGreaterThanOrEqual(375 - 30 - 1);
+  expect(stage.height).toBeGreaterThanOrEqual(Math.floor((375 - 30) * 0.6));
   // The box to type in is at the foot of the conversation, over the bar; the bar is 64 px, on the
   // first screen; and the tab is taller where a finger is the pointer.
   expect(bottom(typed)).toBeLessThanOrEqual(bottom(chat));
@@ -779,6 +839,7 @@ test("the conversation's answers are tiles in two equal columns, each its place'
     expect([near(tiles[0].y, tiles[1].y), near(tiles[2].y, tiles[3].y), near(tiles[0].x, tiles[2].x), near(tiles[1].x, tiles[3].x)], `${name}: two by two`).toEqual([true, true, true, true]);
     // Under 320 px, a laptop's side column, a tile is a point tighter.
     const narrow = column.width < 320;
+    const corner = await radius(page, 14);
     for (const [place, tile] of tiles.entries()) {
       const what = `${name}: answer ${place + 1}`;
       // Every answer the same size, a finger's height and more, with its words whole inside it.
@@ -787,7 +848,7 @@ test("the conversation's answers are tiles in two equal columns, each its place'
       expect(tile.width, what).toBeGreaterThanOrEqual(44);
       expect([tile.lines, tile.spills], what).toEqual([1, false]);
       // Its place's fill, no border, the edge under it and the light line inside its top.
-      expect([tile.fill, tile.line, tile.radius, tile.moved], what).toEqual([PLACES[place].fill, 0, "14px", "none"]);
+      expect([tile.fill, tile.line, tile.radius, tile.moved], what).toEqual([PLACES[place].fill, 0, corner, "none"]);
       expect(tile.shadow, what).toContain(`${PLACES[place].edge} 0px 4px 0px 0px`);
       expect(tile.shadow, what).toMatch(/rgba\(255, 255, 255, 0\.45\) 0px 1px 0px 0px inset/);
       // Its words in the page's ink, 17 px or 16, never under 14; and its place's shape before them, in the same ink.

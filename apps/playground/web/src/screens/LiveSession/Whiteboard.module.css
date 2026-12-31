@@ -26,7 +26,7 @@ html[data-screen="session"] body {
 
 .screen[data-screen="session"] {
   /* The frame's thickness, the page's own edge, and the least the conversation keeps. */
-  --frame: 6px;
+  --frame: 4px;
   --edge: 10px;
   --row-gap: 10px;
   --mini-height: 68px;
@@ -95,6 +95,7 @@ html[data-screen="session"] body {
   padding: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   color: var(--ink);
 }
@@ -120,6 +121,8 @@ html[data-screen="session"] body {
   pointer-events: none;
 }
 
+/* The clock, at the end of the title's row. A small pill is how a docent's card has it; on Aule's
+   it is drawn on the sky, in squares (TutorScene.module.css). */
 .avatar-card > .clock {
   grid-column: 2;
   justify-self: end;
@@ -129,6 +132,7 @@ html[data-screen="session"] body {
   padding: 3px 8px;
   background: rgb(255 255 255 / 0.72);
   border-radius: 12px;
+  corner-shape: round;
   color: #29465b;
   font: 600 var(--text-small)/1.3 var(--serif);
   font-variant-numeric: tabular-nums;
@@ -164,6 +168,7 @@ html[data-screen="session"] body {
   padding: 0;
   border: 0;
   border-radius: 50%;
+  corner-shape: round;
   background: transparent;
   color: var(--ink);
   cursor: help;
@@ -241,7 +246,8 @@ html[data-screen="session"] body {
   gap: 8px;
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: calc(12px * var(--corner));
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   color: var(--ink);
   font: 400 var(--text-small)/1.45 var(--serif);
@@ -310,9 +316,8 @@ html[data-screen="session"] body {
     color: #fff;
   }
 
-  /* A session that is no first run shows no title: there the (i) is at the row's start, as far
-     from the card's side as the clock's own glyph is from the other, where its panel's arrow
-     is clear of the panel's round corner. */
+  /* A session that is no first run shows no title: there the (i) is at the row's start, where its
+     panel's arrow is clear of the panel's round corner. */
   .avatar-card[data-brief][data-info] > .card-info {
     grid-column: 1;
     margin-left: 5px;
@@ -348,6 +353,7 @@ html[data-screen="session"] body {
   max-width: 100%;
   padding: 7px 14px;
   border-radius: 14px;
+  corner-shape: round;
   background: #fff;
   color: #163a42;
   font: 650 15px/1.3 var(--serif);
@@ -447,6 +453,7 @@ html[data-screen="session"] body {
   margin-block: -1px;
   padding: 0 0 0 8.5px;
   border-radius: 50%;
+  corner-shape: round;
   white-space: nowrap;
 }
 
@@ -491,12 +498,13 @@ html[data-screen="session"] body {
   flex: 0 1 auto;
   min-height: 0;
   padding: var(--frame) var(--frame) var(--tab);
-  border-radius: calc(var(--frame) + 8px);
+  border-radius: calc((var(--frame) + 8px) * var(--corner));
+  corner-shape: var(--corner-shape);
   background: var(--board-frame);
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
 }
 
-/* A finger needs a taller tab than a mouse: what it can press goes on under the frame, to 44 px. */
+/* A finger needs a taller tab than a mouse: what it can press goes on under the board, to 44 px. */
 @media (pointer: coarse) {
   .whiteboard {
     --tab: 38px;
@@ -513,7 +521,8 @@ html[data-screen="session"] body {
   height: calc(var(--tab) - var(--frame) + 1px);
   border: 1px solid var(--board-fillet);
   border-top: 0;
-  border-radius: 0 0 9px 9px;
+  border-radius: 0 0 calc(9px * var(--corner)) calc(9px * var(--corner));
+  corner-shape: var(--corner-shape);
   background: var(--board-white);
   pointer-events: none;
 }
@@ -536,7 +545,8 @@ html[data-screen="session"] body {
   scrollbar-color: var(--line) transparent;
   border: 1px solid var(--board-fillet);
   border-bottom: 0;
-  border-radius: 9px 9px 0 0;
+  border-radius: calc(9px * var(--corner)) calc(9px * var(--corner)) 0 0;
+  corner-shape: var(--corner-shape);
   background: var(--board-white);
 }
 
@@ -630,7 +640,8 @@ html[data-screen="session"] body {
 :is(.whiteboard, .homework-review) .session-notice .session-help {
   padding: 8px 14px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: calc(12px * var(--corner));
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   color: var(--ink);
   font: 500 14px/1.4 var(--serif);
@@ -692,7 +703,8 @@ html[data-screen="session"] body {
   height: var(--tab);
   padding: 0 14px;
   border: 0;
-  border-radius: 12px 12px 0 0;
+  border-radius: calc(12px * var(--corner)) calc(12px * var(--corner)) 0 0;
+  corner-shape: var(--corner-shape);
   background: var(--board-frame);
   color: var(--ink);
   font: 600 var(--text-small)/1 var(--serif);
@@ -706,11 +718,12 @@ html[data-screen="session"] body {
 }
 
 /* Smaller than a finger to the eye, not to the press: a tab takes the taps that land just under it,
-   between the board and what comes next, where there is nothing else to press. */
+   between the board and what comes next, where there is nothing else to press. The 6 px are what 38
+   lack of a finger's 44, and the least there is between the two (--row-gap on a short phone). */
 :is(.board-tab, .board-reload, .board-handle, .board-swap)::after {
   content: "";
   position: absolute;
-  inset: 100% 0 calc(-1 * var(--frame));
+  inset: 100% 0 -6px;
 }
 
 /* "Actualizar pizarra" (app.ts, refreshBoard), for a board that missed the tutor's new exercise.
@@ -741,7 +754,8 @@ html[data-screen="session"] body {
 .board-reload {
   left: 0;
   padding-left: calc(var(--frame) + 12px);
-  border-radius: 0 12px 0 calc(var(--frame) + 8px);
+  border-radius: 0 calc(12px * var(--corner)) 0 calc((var(--frame) + 8px) * var(--corner));
+  corner-shape: var(--corner-shape);
 }
 
 .board-reload .icon {
@@ -773,7 +787,8 @@ html[data-screen="session"] body {
   right: 0;
   gap: 0;
   padding: 0 var(--frame) 0 0;
-  border-radius: 12px 0 calc(var(--frame) + 8px) 0;
+  border-radius: calc(12px * var(--corner)) 0 calc((var(--frame) + 8px) * var(--corner)) 0;
+  corner-shape: var(--corner-shape);
   cursor: grab;
   touch-action: none;
   -webkit-user-select: none;
@@ -826,7 +841,8 @@ html[data-screen="session"] body {
   height: 100%;
   gap: 12px;
   padding: 0 10px;
-  border-radius: 13px;
+  border-radius: calc(13px * var(--corner));
+  corner-shape: var(--corner-shape);
   background: transparent;
   font-size: var(--text-body);
 }
@@ -839,7 +855,8 @@ html[data-screen="session"] body {
   min-width: 0;
   height: 100%;
   padding: 0;
-  border-radius: 0 13px 13px 0;
+  border-radius: 0 calc(13px * var(--corner)) calc(13px * var(--corner)) 0;
+  corner-shape: var(--corner-shape);
   background: transparent;
   transform: none;
 }
@@ -892,7 +909,8 @@ html[data-screen="session"] body {
   overflow: auto;
   border: 1px solid var(--board-fillet);
   border-bottom: 0;
-  border-radius: 9px 9px 0 0;
+  border-radius: calc(9px * var(--corner)) calc(9px * var(--corner)) 0 0;
+  corner-shape: var(--corner-shape);
   background: var(--board-white);
   color: var(--ink);
 }
@@ -911,7 +929,8 @@ html[data-screen="session"] body {
   aspect-ratio: 1;
   padding: 6px;
   border: 1.5px solid var(--ink);
-  border-radius: 18px;
+  border-radius: calc(18px * var(--corner));
+  corner-shape: var(--corner-shape);
   background: var(--board-white);
   color: var(--ink);
   font: 600 var(--text-small)/1.2 var(--serif);
@@ -986,7 +1005,8 @@ html[data-screen="session"] body {
   z-index: 1;
   padding: 6px 10px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: calc(12px * var(--corner));
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   font: 500 var(--text-small)/1.4 var(--serif);
   text-align: center;
@@ -1029,7 +1049,8 @@ html[data-screen="session"] body {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border-radius: 14px;
+  border-radius: calc(14px * var(--corner));
+  corner-shape: var(--corner-shape);
   background: var(--picked);
 }
 
@@ -1040,7 +1061,8 @@ html[data-screen="session"] body {
   margin: 0;
   padding: 0 24px;
   border: 0;
-  border-radius: 14px;
+  border-radius: calc(14px * var(--corner));
+  corner-shape: var(--corner-shape);
   background: var(--ink);
   color: var(--bg);
   font: 600 16px/1.2 var(--serif);
@@ -1109,7 +1131,8 @@ html[data-screen="session"] body {
   width: min(100%, var(--side));
   aspect-ratio: 1;
   border: 1.5px solid var(--ink);
-  border-radius: 18px;
+  border-radius: calc(18px * var(--corner));
+  corner-shape: var(--corner-shape);
   background: var(--board-white);
 }
 
@@ -1177,7 +1200,8 @@ html[data-screen="session"] body {
   min-width: 0;
   min-height: 0;
   padding: var(--frame) var(--frame) var(--tab);
-  border-radius: calc(var(--frame) + 8px);
+  border-radius: calc((var(--frame) + 8px) * var(--corner));
+  corner-shape: var(--corner-shape);
   background: var(--board-frame);
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
 }
@@ -1199,7 +1223,8 @@ html[data-screen="session"] body {
   padding: 20px;
   border: 1px solid var(--board-fillet);
   border-bottom: 0;
-  border-radius: 9px 9px 0 0;
+  border-radius: calc(9px * var(--corner)) calc(9px * var(--corner)) 0 0;
+  corner-shape: var(--corner-shape);
   background: var(--board-white);
   color: var(--ink);
 }
@@ -1221,6 +1246,7 @@ html[data-screen="session"] body {
   padding: 5px;
   border: 0;
   border-radius: inherit;
+  corner-shape: inherit;
   background: transparent;
   color: var(--ink);
   cursor: zoom-in;
@@ -1235,6 +1261,7 @@ html[data-screen="session"] body {
   font-size: 20px;
   border: 1px solid var(--line);
   border-radius: 50%;
+  corner-shape: round;
   background: var(--board-white);
 }
 
@@ -1254,7 +1281,8 @@ html[data-screen="session"] body {
   display: block;
   max-width: 100%;
   max-height: 100%;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner));
+  corner-shape: var(--corner-shape);
   object-fit: contain;
 }
 
@@ -1344,7 +1372,8 @@ html[data-screen="session"] body {
   height: 30px;
   margin-left: auto;
   border: 1.5px dashed var(--muted);
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner));
+  corner-shape: var(--corner-shape);
 }
 
 /* Read, perhaps not right: the question under it, in copper. (A dotted line under the words
@@ -1378,7 +1407,8 @@ html[data-screen="session"] body {
   padding: 24px 24px 96px;
   border: 1px solid var(--board-fillet);
   border-bottom: 0;
-  border-radius: 9px 9px 0 0;
+  border-radius: calc(9px * var(--corner)) calc(9px * var(--corner)) 0 0;
+  corner-shape: var(--corner-shape);
   background: var(--board-white);
 }
 
@@ -1398,7 +1428,8 @@ html[data-screen="session"] body {
   width: 92px;
   height: 72px;
   border: 1.5px solid var(--ink);
-  border-radius: 12px;
+  border-radius: calc(12px * var(--corner));
+  corner-shape: var(--corner-shape);
   background: var(--board-white);
   color: var(--ink);
   font: 600 var(--text-small)/1.2 var(--serif);
@@ -1449,7 +1480,8 @@ html[data-screen="session"] body {
     height: var(--tab);
     padding: 0 calc(var(--frame) + 8px) 0 8px;
     border: 0;
-    border-radius: 12px 0 calc(var(--frame) + 8px) 0;
+    border-radius: calc(12px * var(--corner)) 0 calc((var(--frame) + 8px) * var(--corner)) 0;
+    corner-shape: var(--corner-shape);
     background: var(--board-frame);
   }
 
@@ -1567,7 +1599,8 @@ html[data-screen="session"] body {
   overflow: hidden;
   padding: 6px 16px;
   border: 0;
-  border-radius: 14px;
+  border-radius: calc(14px * var(--corner));
+  corner-shape: var(--corner-shape);
   background: var(--ink);
   color: var(--bg);
   font: 600 17px/1.2 var(--serif);
@@ -1602,7 +1635,8 @@ html[data-screen="session"] body {
 /* The open microphone's switch stands where the bar would, at its height. */
 .session-actions > #mic {
   min-height: var(--bar);
-  border-radius: 14px;
+  border-radius: calc(14px * var(--corner));
+  corner-shape: var(--corner-shape);
 }
 
 /* ---- The conversation --------------------------------------------------------------- */
@@ -1623,6 +1657,7 @@ html[data-screen="session"] body {
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   color: var(--ink);
   /* Its height is its row's, never its lines': the rules below can ask how tall it is. */
@@ -1665,6 +1700,7 @@ html[data-screen="session"] body {
   border: 1px solid var(--line);
   border-width: 0 0 1px 1px;
   border-radius: 0 0 0 var(--radius-card);
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   color: var(--ink);
   font: 500 var(--text-small)/1.25 var(--serif);
@@ -1723,6 +1759,7 @@ html[data-screen="session"] body {
   padding: 2px 8px;
   border-color: var(--muted);
   border-radius: var(--radius-card);
+  corner-shape: var(--corner-shape);
 }
 
 /* The box to type to Aule: one box, the words and in it, at its right, the arrow that sends
@@ -1734,6 +1771,7 @@ html[data-screen="session"] body {
   padding: 0 6px 0 4px;
   border: 1.5px solid var(--line);
   border-radius: 28px;
+  corner-shape: round;
   background: var(--surface);
 }
 
@@ -1768,6 +1806,7 @@ html[data-screen="session"] body {
   overflow: hidden;
   border: 0;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--ink);
   color: var(--bg);
   text-align: left;
@@ -1878,11 +1917,11 @@ html[data-screen="session"] body {
   }
 }
 
-/* From 901 px the board is most of the screen (AUL-9), in a frame 8 px thick, with 14 px
+/* From 901 px the board is most of the screen (AUL-9), in a frame 5 px thick, with 14 px
    between the parts and the page's margin around them. */
 @media (min-width: 901px) {
   .screen[data-screen="session"] {
-    --frame: 8px;
+    --frame: 5px;
     gap: 14px;
     padding: 16px;
   }

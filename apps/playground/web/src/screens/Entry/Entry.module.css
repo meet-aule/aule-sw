@@ -157,6 +157,7 @@ html[data-screen="p03"] main {
   padding: 12px 16px;
   border: 1.5px solid var(--line);
   border-radius: var(--radius);
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   color: var(--ink);
   font: 500 15px/1.45 var(--serif);
@@ -192,6 +193,7 @@ html[data-screen="p03"] main {
   padding: 0;
   border: 0;
   border-radius: 50%;
+  corner-shape: round;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
@@ -217,7 +219,8 @@ html[data-screen="p03"] main {
   margin: 0;
   padding: 12px 16px;
   border: 1px solid var(--entry-edge);
-  border-radius: 12px;
+  border-radius: calc(12px * var(--corner));
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   color: var(--ink);
   font: 400 14px/1.5 var(--serif);
@@ -231,7 +234,8 @@ html[data-screen="p03"] main {
   margin-top: 24px;
   padding: 20px;
   border: 1px solid var(--entry-edge);
-  border-radius: 24px;
+  border-radius: calc(24px * var(--corner));
+  corner-shape: var(--corner-shape);
   background: var(--surface);
 }
 
@@ -247,7 +251,8 @@ html[data-screen="p03"] main {
   width: 100%;
   min-height: 54px;
   padding: 0 12px;
-  border-radius: 12px;
+  border-radius: calc(12px * var(--corner));
+  corner-shape: var(--corner-shape);
   background: var(--entry-way);
   color: var(--ink);
   /* The brand site's button: Source Serif 4 600, 16 px, no tracking; Botón/Principal's too. */
@@ -327,7 +332,8 @@ html[data-screen="p03"] main {
   min-height: 0;
   padding: 0 16px;
   border: 1px solid transparent;
-  border-radius: 12px;
+  border-radius: calc(12px * var(--corner));
+  corner-shape: var(--corner-shape);
   background: var(--entry-field);
   font: 400 16px/1.2 var(--serif);
 }
@@ -368,6 +374,7 @@ html[data-screen="p03"] main {
   height: 18px;
   border: 1.5px solid currentColor;
   border-radius: 50%;
+  corner-shape: round;
   font: 700 11px/1 var(--serif);
   content: "!";
   /* Drawn, not read: the words after it say it. */
@@ -377,7 +384,8 @@ html[data-screen="p03"] main {
 /* Botón/Principal 160:1392 at the card's 54 px: ink on paper, off-white on the near-dark. */
 .entry-card .primary {
   min-height: 54px;
-  border-radius: 12px;
+  border-radius: calc(12px * var(--corner));
+  corner-shape: var(--corner-shape);
 }
 
 /* The message line shows inside the card, where its slot is. */
@@ -411,7 +419,8 @@ html[data-screen="p03"] main {
 .entry-card .digit-boxes span {
   height: 64px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: calc(12px * var(--corner));
+  corner-shape: var(--corner-shape);
   background: var(--entry-field);
 }
 
@@ -436,6 +445,7 @@ html[data-screen="p03"] main {
   padding: 0 20px;
   border: 0;
   border-radius: 22px;
+  corner-shape: round;
   background: var(--entry-way);
   color: var(--ink);
   font: 500 15px/1.2 var(--serif);
@@ -459,7 +469,8 @@ html[data-screen="p03"] .entry-picture.ready {
   margin: 0 auto 32px;
   overflow: hidden;
   border: 1px solid var(--entry-edge);
-  border-radius: 24px;
+  border-radius: calc(24px * var(--corner));
+  corner-shape: var(--corner-shape);
   background: var(--entry-sheet);
 }
 
@@ -528,7 +539,8 @@ html[data-screen="p03"] .entry-picture.ready {
   .entry-card {
     margin-top: 60px;
     padding: 38px;
-    border-radius: 28px;
+    border-radius: calc(28px * var(--corner));
+    corner-shape: var(--corner-shape);
   }
 
   /* The email's error moves down only what is under its field: the room its line

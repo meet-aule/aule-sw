@@ -2,13 +2,14 @@
 // two side by side for two groups compared (`series`), with a legend over them.
 import type { Visual } from "../board-types.ts";
 import { wordsIn } from "../i18n.ts";
-import { fitLines, fitted, GREY, H, INK, line, numericLabel, rect, SPACE, STROKE, text, textWidth, TYPE, W } from "./design.ts";
+import { barColours, type BarColour } from "./bar-colours.ts";
+import { fitLines, fitted, GREY, H, INK, inkOf, line, numericLabel, rect, SPACE, STROKE, text, textWidth, TYPE, W } from "./design.ts";
 import type { Frame } from "./types.ts";
 
 const LABEL = TYPE.label;
 
-/** A bar: its value, as written, its fill in ink and its place among those told apart by colour. */
-type Bar = { value: number; written: string; fill: string; place: number };
+/** A bar: its value, as written, its fill in ink and the colour the page tells it apart by. */
+type Bar = { value: number; written: string; fill: string; colour: BarColour };
 /** A name with its bars, one or two. */
 type Group = { label: string; bars: Bar[] };
 
@@ -18,17 +19,21 @@ type Group = { label: string; bars: Bar[] };
 export function barChart(v: Visual<"bar_chart">, frame: Frame) {
   const written = (value: string | number) => numericLabel(value, frame.language);
   if (!v.series) {
-    // One series: each bar takes the next of the page's colours.
-    return bars(v.bars.map(({ label, value }, i) => ({ label: written(label), bars: [{ value, written: written(value), fill: INK, place: i }] })), frame);
+    // One series: a colour for each bar.
+    const colours = barColours(v.bars.map(({ label }) => label));
+    return bars(v.bars.map(({ label, value }, i) => ({
+      label: written(label), bars: [{ value, written: written(value), fill: inkOf(colours[i]), colour: colours[i] }],
+    })), frame);
   }
   const { series } = v;
   if (series.length !== 2 || v.bars.some(({ values }) => values?.length !== 2)) throw new Error("a bar chart of two series needs two values for each bar");
-  // Two series: the first is always the first colour, and ink on the device; the second the second, and grey.
+  // Two series: a colour for each, the same over every name; on the device ink for the first and grey for the second.
+  const colours = barColours(series, v.bars.map(({ label }) => label));
   const groups = v.bars.map(({ label, values }) => ({
-    label: written(label), bars: values.map((value, k) => ({ value, written: written(value), fill: k ? GREY : INK, place: k })),
+    label: written(label), bars: values.map((value, k) => ({ value, written: written(value), fill: k ? GREY : INK, colour: colours[k] })),
   }));
   return {
-    body: legend(series, frame.top) + bars(groups, { ...frame, top: frame.top + LEGEND }),
+    body: legend(series, colours, frame.top) + bars(groups, { ...frame, top: frame.top + LEGEND }),
     description: [
       wordsIn(frame.language, "session.board_bar_series", { series: series.join(", ") }),
       ...groups.map((group) => `${group.label}: ${group.bars.map((bar, k) => `${series[k]} ${bar.written}`).join(", ")}`),
@@ -39,14 +44,14 @@ export function barChart(v: Visual<"bar_chart">, frame: Frame) {
 // The legend's row: a swatch of each series as its bars are, and its name.
 const LEGEND = 42, SWATCH = 28;
 
-function legend(series: readonly string[], top: number) {
+function legend(series: readonly string[], colours: readonly BarColour[], top: number) {
   const lead = SWATCH + 10, apart = 40;
   const room = W - 2 * SPACE.edge - 2 * lead - apart;
   const size = fitted(series.join(""), LABEL, room);
   const widths = series.map((name) => textWidth(name, size));
   let x = (W - widths[0] - widths[1] - 2 * lead - apart) / 2;
   return series.map((name, k) => {
-    const entry = rect(x, top + 4, SWATCH, SWATCH, k ? GREY : INK, k) + text(x + lead, top + 4 + SWATCH / 2 + 0.35 * size, name, { size, anchor: "start", room });
+    const entry = rect(x, top + 4, SWATCH, SWATCH, k ? GREY : INK, colours[k]) + text(x + lead, top + 4 + SWATCH / 2 + 0.35 * size, name, { size, anchor: "start", room });
     x += lead + widths[k] + apart;
     return entry;
   }).join("");
@@ -81,7 +86,7 @@ function columns(groups: Group[], slot: number, { top }: Frame) {
       return bars.map((bar, k) => {
         const height = bar.value * scale;
         const x = start + k * thickness;
-        return rect(x, base - height, thickness, height, bar.fill, bar.place) +
+        return rect(x, base - height, thickness, height, bar.fill, bar.colour) +
           text(x + thickness / 2, base - height - 10, bar.written, { size: LABEL, weight: 600, room: valueRoom(slot, bars.length) });
       }).join("") +
         labels[i].map((words, k) => text(left + (i + 0.5) * slot, Math.round((base + 6 + 0.75 * LABEL + k * LABEL * SPACE.leading) * 10) / 10, words,
@@ -110,7 +115,7 @@ function rows(groups: Group[], { top }: Frame) {
     bars.forEach((bar, k) => {
       const place = k - (count - 1) / 2;
       const length = (bar.value / largest) * longest;
-      out += rect(axis, middle + (place - 0.5) * thickness, length, thickness, bar.fill, bar.place) +
+      out += rect(axis, middle + (place - 0.5) * thickness, length, thickness, bar.fill, bar.colour) +
         text(axis + length + 10, baseline(middle + place * Math.max(thickness, 0.93 * size)), bar.written, { size, anchor: "start", weight: 600, room: valueRoom });
     });
     out += text(axis - 12, baseline(middle), label, { size, anchor: "end", room: labelRoom });

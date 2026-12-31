@@ -44,9 +44,9 @@ const TYPES: Record<string, string> = { html: 'text/html; charset=utf-8', css: '
 
 const STATEMENT = 'Mira el círculo. ¿Qué fracción del círculo está pintada? Luego explica qué significa cada número de tu fracción.';
 const STEP = {
-  route: [{ name: 'Tamizaje', detail: '5 preguntas', state: 'current' }],
+  route: [{ name: 'Calentamiento', detail: '5 preguntas', state: 'current' }],
   card: {
-    title: 'Tamizaje · Pregunta 1 de 5',
+    title: 'Calentamiento · Pregunta 1 de 5',
     statement: STATEMENT,
     asks_answer: true,
     asks_explanation: true,

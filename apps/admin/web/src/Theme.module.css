@@ -28,10 +28,20 @@
   --space-8: 32px;
   --space-12: 48px;
 
-  /* Radii */
-  --radius: 10px;
+  /* Radii, of continuous curvature as the playground's (its Theme.module.css says how). A rule
+     that sets a radius takes `corner-shape: var(--corner-shape)` with it. */
+  --corner: 1;
+  --corner-shape: round;
+  --radius: calc(10px * var(--corner));
 
   color-scheme: light;
+}
+
+@supports (corner-shape: superellipse(1.78)) {
+  :root {
+    --corner: 1.6;
+    --corner-shape: superellipse(1.78);
+  }
 }
 
 /* What every page of the console has before its screen: the two typefaces,

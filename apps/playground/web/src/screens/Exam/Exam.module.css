@@ -48,11 +48,12 @@ html[data-screen="exam"] .site-footer { display: none; }
   overflow: hidden;
   border: 0;
   border-radius: 5px;
+  corner-shape: round;
   background: #d9d3c4;
 }
 .exam-progress::-webkit-progress-bar { background: #d9d3c4; }
-.exam-progress::-webkit-progress-value { border-radius: 5px; background: var(--copper); }
-.exam-progress::-moz-progress-bar { border-radius: 5px; background: var(--copper); }
+.exam-progress::-webkit-progress-value { border-radius: 5px; corner-shape: round; background: var(--copper); }
+.exam-progress::-moz-progress-bar { border-radius: 5px; corner-shape: round; background: var(--copper); }
 
 .exam-title {
   margin: 0;
@@ -84,6 +85,7 @@ html[data-screen="exam"] .site-footer { display: none; }
   padding: 0;
   border: 0;
   border-radius: 50%;
+  corner-shape: round;
   background: none;
   color: var(--ink);
   -webkit-tap-highlight-color: transparent;
@@ -96,13 +98,14 @@ html[data-screen="exam"] .site-footer { display: none; }
   height: 40px;
   border: 1px solid var(--line);
   border-radius: 50%;
+  corner-shape: round;
   background: var(--surface);
   transition: background-color 80ms ease-out, border-color 80ms ease-out, color 80ms ease-out;
 }
 .exam-listen:active span { background: var(--picked); }
 .exam-listen[aria-pressed="true"] span { border-color: var(--copper); background: var(--copper); color: var(--surface); }
 
-:local(.examFigure) { overflow: hidden; border-radius: var(--radius-card); background: #fff; }
+:local(.examFigure) { overflow: hidden; border-radius: var(--radius-card); corner-shape: var(--corner-shape); background: #fff; }
 /* Its drawing is painted as the board's is, by the same rules (Notebook.module.css). */
 :local(.examFigure) svg { display: block; width: 100%; height: auto; font-family: var(--serif); fill: var(--ink); }
 
@@ -125,7 +128,8 @@ html[data-screen="exam"] .site-footer { display: none; }
   min-height: 64px;
   padding: 10px 16px;
   border: 0;
-  border-radius: 14px;
+  border-radius: calc(14px * var(--corner));
+  corner-shape: var(--corner-shape);
   background: var(--tile-fill);
   box-shadow: 0 4px 0 var(--tile-rim), var(--tile-light);
   color: var(--device-ink);
@@ -183,7 +187,8 @@ html[data-screen="exam"] .site-footer { display: none; }
   height: 64px;
   padding: 0 16px;
   border: 2px solid var(--ink);
-  border-radius: 14px;
+  border-radius: calc(14px * var(--corner));
+  corner-shape: var(--corner-shape);
   background: #fff;
   color: var(--ink);
   font: 600 26px/1 var(--serif);
@@ -202,7 +207,8 @@ html[data-screen="exam"] .site-footer { display: none; }
   min-height: 56px;
   padding: 8px 10px;
   border: 0;
-  border-radius: 16px;
+  border-radius: calc(16px * var(--corner));
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   box-shadow: 0 4px 0 #d9d3c4, inset 0 0 0 1px #d9d3c4;
   color: var(--ink);
@@ -230,8 +236,8 @@ html[data-screen="exam"] .site-footer { display: none; }
 .exam-note { font: 400 14px/1.45 var(--serif); text-wrap: pretty; }
 .exam-levels { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; margin: 0; padding: 0; list-style: none; color: #5f5b52; font: 400 14px/1.25 var(--serif); }
 .exam-levels li::before { content: ""; display: block; height: 12px; margin-bottom: 8px; background: #ddd8cb; }
-.exam-levels li:first-child::before { border-radius: 6px 0 0 6px; }
-.exam-levels li:last-child::before { border-radius: 0 6px 6px 0; }
+.exam-levels li:first-child::before { border-radius: 6px 0 0 6px; corner-shape: round; }
+.exam-levels li:last-child::before { border-radius: 0 6px 6px 0; corner-shape: round; }
 /* The scale's two ends are written, each past its own column if it needs to; the title says the level. */
 .exam-levels li { white-space: nowrap; }
 .exam-levels li:last-child { display: grid; justify-items: end; }
@@ -245,7 +251,7 @@ html[data-screen="exam"] .site-footer { display: none; }
 .exam-areas { margin: 0; padding: 0; list-style: none; }
 .exam-areas li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; padding: 9px 0; font: 400 17px/1.3 var(--serif); }
 .exam-dots { display: flex; gap: 4px; }
-.exam-dots i { width: 12px; height: 12px; border: 1.5px solid var(--copper); border-radius: 50%; }
+.exam-dots i { width: 12px; height: 12px; border: 1.5px solid var(--copper); border-radius: 50%; corner-shape: round; }
 .exam-dots [data-right] { background: var(--copper); }
 .exam-plan h3 { margin: 0 0 8px; font: 600 22px/1.2 var(--serif); }
 

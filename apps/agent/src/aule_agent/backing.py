@@ -854,8 +854,9 @@ def _bars_look_so(sentences: tuple[str, ...], state: State) -> bool:
 
 
 # A scale, its marks or grid lines to read a chart by. A bar chart on the board
-# has none, and a plot does (``depiction.bars``). Read in four ways: said to be on
-# the left, looked at, used or told what each line counts, and the scale's step.
+# has none, and a plot does (``depiction.bars``). Read in these ways: said to be on
+# the left, looked at, used or told what each line counts, the scale's step, the
+# marks of its axis, and what one of them is worth or how far the next one is.
 _LINES = r"(?:(?:ray(?:it)?|line(?:it)?|marc(?:it)?)as|divisiones)"
 _ONE_LINE = r"(?:ray(?:it)?a|line(?:it)?a|marc(?:it)?a|division|cuadr(?:it|adit)o)"
 _NUMBER = r"(?:\d|(?:una?|" + "|".join(number_words("es", 99) + number_words("en", 99)) + r")\b)"
@@ -866,8 +867,8 @@ _ON_THE_LEFT = re.compile(
     r" (?:on|at|to|along|down|up) (?:the|its) (?:left|side)\b(?! (?:is not|isn)\b)"
 )
 _SCALE = (
-    rf"(?:\b(?:(?:la|esta) (?:escala|cuadricula)|(?:las|estas) {_LINES} (?:del eje|del fondo"
-    r"|horizontales|de la (?:escala|cuadricula))|eje (?:vertical|y)"
+    rf"(?:\b(?:(?:la|esta) (?:escala|cuadricula)|(?:las|estas) {_LINES}"
+    r" (?:del (?:eje|fondo|grafico)|horizontales|de la (?:escala|cuadricula))|eje (?:vertical|y)"
     r"|(?:the|this) (?:scale|grid(?: ?lines?)?|tick marks|horizontal lines|vertical axis"
     r"|y[- ]axis)|the (?:marks|lines|numbers) (?:on the (?:scale|axis|grid)|behind))\b)"
 )
@@ -896,6 +897,88 @@ _ITS_STEP = re.compile(
     r"|\b(?:va|cuenta|sube|salta|avanza|empieza) (?:la|esta) escala\b"
     r"|\b(?:steps?|jumps?) (?:of|on|in) (?:the|this) scale\b"
     r"|\b(?:the|this) scale(?: \w+){0,3}? (?:go(?:es)?|counts?|starts?|jumps?)\b"
+)
+# The marks or numbers of an axis: not the line of one («desde la raya del eje»),
+# which the chart has, nor what stands along the bottom.
+_OF_THE_AXIS = (
+    r"(?:de los ejes|(?:del|en el|sobre el) eje|(?:de|en) la (?:escala|cuadricula))"
+    r"(?! (?:horizontal|x|de abajo)\b)"
+)
+_ITS_MARKS = re.compile(
+    rf"\b(?:(?:una|cada|esa|esta|otra|que|alguna|primera|siguiente) {_ONE_LINE}|{_LINES}"
+    rf"|marc(?:it)?a|rayita|division|numeros)(?: \w+)? {_OF_THE_AXIS}"
+    r"|\beje(?: (?:vertical|y|de la izquierda))? (?:(?:va|sube|avanza|salta|cuenta|empieza|llega)n?"
+    rf"(?: \w+)? (?:de|en|desde|hasta|a) {_NUMBER})"
+    r"|\b(?:marks?|ticks?|tick marks?|lines|notch(?:es)?|numbers) (?:\w+ )?(?:on|of|along)"
+    r" (?:the|this|its) (?:vertical |y[- ])?(?:axis|scale|grid)\b"
+    r"|\baxis (?:\w+ )?(?:counts?|goes up|go up|jumps?|starts?) (?:by|in|from|at)\b"
+)
+# One line of a scale, or a square of its grid. «La división» may be a sum to
+# work out, «la marca» a brand and «la línea» any: none of these is one.
+_A_LINE = (
+    r"(?:(?:(?:cada|una|esa|esta|cualquier) (?:ray|line|marc)(?:it)?a|la rayita|cada division"
+    r"|(?:cada|un|ese|este) cuadr(?:it|adit)o|cada cuadr(?:ad)?o"
+    rf"|cada una de (?:las|esas|estas) {_LINES})"
+    r"\b(?! (?:del|de la) (?!eje|escala|cuadr|grafico)))"
+)
+_LINE_EN = (
+    r"(?:(?:(?:each|every|one|an?|any|a single)(?: (?:little|small|horizontal))?"
+    r" (?:grid ?line|line|tick(?: ?mark)?|mark|notch)"
+    r"|(?:each|every|one)(?: (?:little|small))? square)"
+    r"\b(?! (?:plot|graph|chart|segment)s?\b)"
+    r"(?! (?:of|in) the (?!scale|grid|graph|chart|axis)))"
+)
+_IS_WORTH = (
+    r"(?:val(?:e|en|dra|or tiene)|cuentan?|representan?|significan?|indican?|equivalen?|sum(?:a|an)"
+    r"|sub(?:e|en)|son|es|hay en|marcan?)"
+)
+_NEXT_ONE = r"(?:(?:la|el|una?) )?(?:otr[oa]|siguiente|proxim[oa])"
+# What it is worth asked, or to be found out: never «la escala dice cuánto vale…».
+_FINDS_OUT = (
+    r"(?:¿(?:\w+,? ){0,5}|\b(?:dime|dinos|averigu\w+|descubr\w+|fija(?:te|nse|ndote)(?: en)?|mir\w+"
+    r"|revis\w+|piens\w+(?: en)?|pens\w+(?: en)?|sab\w+|recuerd\w+|calcul\w+|encuentr\w+"
+    r"|veamos|ver|vemos),? (?:bien |primero )?)"
+)
+_WORTH_OF_ONE = re.compile(
+    rf"{_FINDS_OUT}(?:cuant[oa]s?|que)(?: \w+){{0,2}}? {_IS_WORTH}(?: \w+)? {_A_LINE}"
+    rf"|\bvalor (?:de|(?:\w+ ){{1,3}}a) {_A_LINE}"
+    rf"|\b(?:(?:una|esa|esta) (?:ray|line|marc)(?:it)?a|la rayita)(?: \w+){{0,2}}?"
+    rf" (?:vale|cuenta|representa|equivale)(?: \w+)? {_NUMBER}"
+    rf"|\bentre (?:cada |una? |la )?{_ONE_LINE} (?:y|a) (?:{_NEXT_ONE}|(?:una? |la )?{_ONE_LINE})\b"
+    rf"|\bde (?:una? )?{_ONE_LINE} a (?:{_NEXT_ONE}|(?:una? )?{_ONE_LINE})\b"
+    rf"|\b(?:cuant[oa]s?|hay|espacio)(?: \w+){{0,3}} entre (?:dos|las) {_LINES}\b"
+    r"|(?<!tells you )(?<!tells us )(?<!says )(?<!shows )(?<!is )\b(?:what(?:['’]s)?|how much"
+    rf"|how many)(?: \w+){{0,3}}? {_LINE_EN}(?: \w+){{0,4}}?"
+    r" (?:stands?|worth|means?|represents?|counts?|shows?|equals?|adds?)\b"
+    rf"|\bhow (?:much|many \w+) is {_LINE_EN}|\bvalue of {_LINE_EN}"
+    rf"|\b{_LINE_EN}(?: \w+){{0,4}}? (?:stands? for|counts?|equals?|is worth|represents?)"
+    rf"(?: \w+){{0,2}}? {_NUMBER}"
+    r"|\bbetween (?:one|each|two|every) (?:grid ?lines?|lines?|tick(?: ?mark)?s?|marks?)\b"
+    r"|\bwhat (?:do|does|are) the (?:grid ?lines?|lines|ticks?|tick marks|marks)(?: \w+){0,4}?"
+    r" (?:go|stand|count|represent|mean|increase|jump|worth)\b"
+)
+# «¿Cuál es la escala?»: the one of this chart, not what a scale is.
+_WHICH_SCALE = re.compile(
+    r"\bcual es (?:la|su) escala\b|\bque escala (?:usa|tiene|lleva|hay)\b"
+    r"|\bescala (?:del|de este|de nuestro) grafico\b"
+    r"|\bwhat(?:['’]s| is) (?:the|its) scale\b|\bwhat scale\b"
+    r"|\bscale (?:of|on|in) (?:the|this|our) (?:bar )?(?:chart|graph)\b"
+)
+# «¿De cuánto en cuánto va?»: the scale's, unless a row of numbers is spoken of.
+_BY_HOW_MUCH = re.compile(
+    r"\bde cuant[oa]s? en cuant[oa]s?\b|\bcada cuant[oa]s?(?: \w+){0,3}? "
+    rf"(?:{_LINES}|ejes?|numeros)\b"
+    r"|\bwhat (?:do|does) (?:it|they|the \w+) (?:go up|count(?: up)?|increase|skip|jump) by\b"
+    r"|\bhow much (?:do|does) (?:it|they|the \w+) go up (?:by|each)\b"
+)
+_OF_A_CHART = re.compile(
+    r"\b(?:ejes?|escala|grafic[oa]|cuadricula|axis|scale|grid|chart|graph|"
+    rf"{_LINES}|lines|marks|ticks)\b"
+)
+_A_ROW_OF_NUMBERS = re.compile(
+    r"\b(?:series? (?:de|numeric)|secuencias?|sucesion(?:es)?|patron(?:es)?|sequences?|patterns?"
+    r"|skip[- ]count\w*|cont(?:ar|emos|amos|ando)|cuent(?:a|as|o))\b"
+    r"|\d+(?:, ?| y | and )\d+(?:, ?| y | and )\d+"
 )
 # Said not to be there, in the same clause; or only supposed. «Si la escala
 # salta de 2 en 2» still gives the chart one, and «cuando…» tells of any chart.
@@ -930,10 +1013,11 @@ _THEIR_GRAPH = re.compile(
 )
 
 
-def _reads_a_scale(sentence: str) -> bool:
+def _reads_a_scale(sentence: str, but: re.Pattern[str] | None = None) -> bool:
     """Whether the sentence sends the student to a scale, its marks or grid
-    lines on the screen, or says what each counts there: not one said not to
-    be there, nor what a scale is on any chart."""
+    lines on the screen, or says or asks what each counts there: not one said
+    not to be there, nor what a scale is on any chart. ``but`` leaves out one
+    of the ways it is read."""
     read = plain(sentence)
     if _NOT_THE_CHART.search(read) is not None:
         return False
@@ -946,7 +1030,12 @@ def _reads_a_scale(sentence: str) -> bool:
             *(((_LOOKED_AT, None),) if looks else ()),
             (_USED, _SUPPOSED),
             (_ITS_STEP, _WHENEVER),
+            (_ITS_MARKS, None),
+            (_WORTH_OF_ONE, _SUPPOSED),
+            (_WHICH_SCALE, None),
+            (_BY_HOW_MUCH, None),
         )
+        if pattern is not but
         for found in pattern.finditer(read)
     )
 
@@ -962,6 +1051,19 @@ def _has_a_scale(drawn: Mapping[str, object] | None) -> bool:
     return _OWN_LINES.search(plain(json.dumps(drawn, ensure_ascii=False))) is not None
 
 
+def _scale_is_there(sentences: tuple[str, ...], state: State) -> bool:
+    """Whether the scale told of is on the screen, or is no chart's: «2, 4, 6,
+    8. ¿De cuánto en cuánto va?» asks of the numbers just said."""
+    if not state.screen or _has_a_scale(state.drawn):
+        return True
+    said = plain(" ".join(sentences))
+    return (
+        _OF_A_CHART.search(said) is None
+        and _A_ROW_OF_NUMBERS.search(plain(f"{state.told} {said}")) is not None
+        and not any(_reads_a_scale(sentence, but=_BY_HOW_MUCH) for sentence in sentences)
+    )
+
+
 def _bars_have_it(sentences: tuple[str, ...], state: State) -> bool:
     """Whether each number a sentence gives to a bar is one the bar up has, or
     is of other bars, supposed or told just before."""
@@ -971,7 +1073,7 @@ def _bars_have_it(sentences: tuple[str, ...], state: State) -> bool:
         all(
             reading.right
             for sentence in sentences
-            for reading in bars.readings(sentence, state.drawn, state.language)
+            for reading in bars.readings(sentence, state.drawn, state.language, told=state.told)
         )
         or bars.supposes(state.before, state.language)
         or bars.goes_on(f"{state.told} {' '.join(sentences)}", state.drawn, state.language)
@@ -1032,7 +1134,7 @@ CLAIMS = (
     Claim(
         name="scale",
         says=_reads_a_scale,
-        backed=lambda said, state: not state.screen or _has_a_scale(state.drawn),
+        backed=_scale_is_there,
         note=lambda said, state: (
             "Your reply sends the student to a scale or grid lines, which the chart on their "
             f"screen does not have. {depiction.bars(state.drawn)} If you mean a graph of their "

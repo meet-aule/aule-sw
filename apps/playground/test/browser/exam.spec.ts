@@ -212,6 +212,29 @@ test("each bar of a chart has its colour, on the sheet as on the session's board
   expect(looks.device).toEqual({ bars: Array(5).fill([ink, ink]), words: [ink], axis: ink });
 });
 
+test("a group named after a colour is seen in it, whichever comes first (D93)", async ({ page }, info) => {
+  const chart = (series: string[]) => ({ kind: "bar_chart", title: "Puntos por día", series, bars: [["Lunes", 6, 8], ["Martes", 5, 9], ["Jueves", 7, 4]].map(([label, ...values]) => ({ label, values })) });
+  const orders = [["Equipo Azul", "Equipo Verde"], ["Equipo Verde", "Equipo Azul"]];
+  const questions = orders.map((series, i) => question(i + 1, "¿Qué equipo hizo más puntos el lunes?", ["Azul", "Verde"], { figure: chart(series) }));
+  await family(page, { status: "not_started", due: true, result: false }, { questions });
+  await page.getByRole("button", { name: "Entendido" }).click();
+  await begin(page);
+  const seen = { "Equipo Azul": ["rgb(148, 189, 225)", "rgb(77, 126, 171)"], "Equipo Verde": ["rgb(153, 190, 142)", "rgb(85, 127, 74)"] };
+  for (const [i, series] of orders.entries()) {
+    if (i) {
+      await page.locator(".exam-option").first().click();
+      await page.locator("#exam-next").click();
+      await expect(page.locator("#exam-place")).toHaveText("2 de 2");
+    }
+    const drawing = page.locator('section[data-screen="exam"] svg[data-tones]');
+    await expect(drawing.locator("text").filter({ hasText: "Equipo" }).first()).toHaveText(series[0]);
+    // The legend's two squares, then a pair for each day.
+    const looks = await drawing.locator("rect[data-tone]").evaluateAll((all) => all.map((one) => [getComputedStyle(one).fill, getComputedStyle(one).stroke]));
+    expect(looks).toEqual(Array(4).fill(series.map((name) => seen[name as keyof typeof seen])).flat());
+    await picture(page, info, `exam-teams-${i + 1}`);
+  }
+});
+
 test("beside a chart's coloured bars the answers are white, all alike but their shapes, and coloured again without one (D93)", async ({ page }, info) => {
   const days = ["Día 1", "Día 2", "Día 3", "Día 4"];
   const figure = { kind: "bar_chart", title: "Libros prestados", bars: days.map((label, i) => ({ label, value: [12, 9, 15, 6][i] })) };
