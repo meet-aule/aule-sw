@@ -69,6 +69,12 @@ _ANOTHER = re.compile(
     r"\b(?:va|vamos con|ahora|y|prueba|probemos|intenta|hagamos|now|try|here is|here's|let's do|"
     r"let's try) (?:otr[oa]|another)\b"
 )
+# The same alone before what it announces, with one word at most for what it is: «Otro: 5
+# filas de 12», «Otro rectángulo: …», "One more: …". Not «Otra fila más: …», which is one more.
+_ANNOUNCES = re.compile(
+    r"(?:^|[.!?:;] *)(?:otr[oa]|another|one more)(?: (?P<what>(?!mas\b|one\b)[a-z]+)| mas| one)?"
+    r" *(?=[.:])"
+)
 # With one of these, what is asked may not be all of them.
 _CHANGES = re.compile(
     r"\b(?:mas(?! \d)|menos|extra|agreg\w+|anad\w+|nuev[oa]s?|otr[oa]s?|ademas|excepto|salvo|casi|"
@@ -170,7 +176,72 @@ def says(text: str, product: str, result: str) -> bool:
 
 def changes(said: str) -> bool:
     """Whether what the tutor said, in ``plain`` letters, may change how many there are."""
-    return _CHANGES.search(_ANOTHER.sub(" ", said)) is not None
+
+    def announced(found: re.Match[str]) -> str:
+        what = found["what"] or ""
+        rest = said[found.end() :]
+        of_them = re.fullmatch(f"{_GROUP['es']}|{_GROUP['en']}", what) or (
+            what and answers.stem(what) in map(answers.stem, re.findall(r"[a-z]+", rest))
+        )
+        return found[0] if of_them else " "
+
+    return _CHANGES.search(_ANNOUNCES.sub(announced, _ANOTHER.sub(" ", said))) is not None
+
+
+# What the student may say beside their sums that makes them of another number of things:
+# «si pongo una fila más», «me sobra una», "one is left over".
+_OF_OTHERS = re.compile(
+    r"\b(?:(?<!se )si|sin|menos|extra|doble|mitad|repet\w+|fuer\w+|hubier\w+|inclu\w+|contando|"
+    r"quit\w+|agreg\w+|anad\w+|aument\w+|nuev[oa]s?|falt(?:a|an|o|aba\w*|aron)|"
+    r"sobr(?:a|an|o|aba\w*|aron)|qued(?:a|an|o|aba\w*|aron)|un[oa]? (?:[a-z]+ )?mas|de mas|"
+    r"mas (?:filas|columnas|cajas|bolsas|grupos)|"
+    r"(?<!dame )(?<!ahora )(?<!quiero )otr[oa]s?(?! (?:cosa|pregunta|duda|vez))|"
+    r"if|without|minus|less|half|double|twice|repeat\w+|including|counting|added|adding|took|"
+    r"left|missing|new|one (?:[a-z]+ )?more|more (?:rows|columns|boxes|bags|groups)|"
+    r"(?<!me )(?<!now )(?:an)?other(?! (?:thing|question|time)))\b"
+)
+# That the last result is not their answer: «me pasé», «ah no», "wait".
+_TAKES_BACK = re.compile(
+    r"\b(?:(?:pero|aunque)(?! (?:por que|como|que)\b)|espera|mentira|perdon|digo|ups|oops|mal|"
+    r"(?:me|nos) pas\w+|equivo\w+|o (?:es|son|era|eran|sera|seran|sea)|creo que no|"
+    r"but(?! (?:why|how|what)\b)|though|wait|sorry|i mean|actually|wrong|mistakes?|past|too many|"
+    r"nope|or (?:is|are|was|were|maybe)|"
+    r"no(?= *(?:[,.;:!?…]|$|(?:es|son|era|eran|espera|mentira|creo|it|that|i)\b)))"
+)
+_ASKS_IF_SO = re.compile(r"¿? *\b(?:no|verdad|cierto|right|si) *\?")
+
+
+def takes_back(said: str) -> bool:
+    """Whether the student says that what they told is not so, after telling it."""
+    return _TAKES_BACK.search(_ASKS_IF_SO.sub(" ", _aloud(said))) is not None
+
+
+def of_others(said: str) -> bool:
+    """Whether what a student says makes their sums of another number of things."""
+    return _OF_OTHERS.search(_aloud(said)) is not None
+
+
+def may_change(said: str, product: tuple[int, int], language: str, *, last: str = "") -> bool:
+    """Whether what a student says beside their sums, with its numbers in digits, may be of
+    another number of things than ``product``, or takes back the ``last`` result they told.
+    The question said again is neither («5 filas de 12: …»), nor is anything that is not about
+    how many there are: a laugh, «¿y por qué se hace así?», something else that they ask."""
+    many, size = product
+    rest = _ASKS_IF_SO.sub(" ", _aloud(said))
+    of = rf"(?:{_GROUP['es']}|{_GROUP['en']}) (?:de|con|of|with)|[x×*]|por|times"
+    rest = re.sub(rf"\b{many} (?:{of}) {size}\b", " ", rest)
+    if last:
+        rest = re.sub(rf"\b{re.escape(last)}\b(?![.,/]\d)", " ", rest)
+    return (
+        answers.mentions_quantity(rest, language)
+        or of_others(rest)
+        or (bool(last) and _TAKES_BACK.search(rest) is not None)
+    )
+
+
+def _aloud(said: str) -> str:
+    """``said`` in ``plain`` letters, where «sí» would be «si»."""
+    return " ".join(plain(re.sub(r"\bsí\b", " ", said, flags=re.IGNORECASE)).split())
 
 
 def _asks_for_all(rest: str, told: str, found: re.Match[str], language: str) -> bool:
