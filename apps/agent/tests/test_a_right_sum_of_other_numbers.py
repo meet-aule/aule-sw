@@ -240,15 +240,21 @@ async def test_a_right_sum_beside_the_open_exercise_is_told_and_is_no_try():
     [
         # A question that finds the level says nothing of right or wrong.
         ("¿Cuánto es 9 más 5?", OTHERS, OpenExercise(4, "9 + 5", probe=True)),
-        # Its own numbers, or those the tutor split it in.
+        # A step of it, with its own numbers.
         ("¿Cuánto es 25 + 3 × 2?", "3 x 2 = 6", OpenExercise(4, "25 + 3 * 2")),
-        ("Parte el 47 en 40 y 7. ¿Cuánto da?", "40 x 36 = 1440", OpenExercise(4, "47 * 36")),
     ],
 )
 async def test_nothing_is_told_of_a_step_nor_of_a_question_that_finds_the_level(
     line, turn, exercise
 ):
     assert await checked(turn, line, drawn=None, exercise=exercise) == ("", 0)
+
+
+async def test_a_step_with_the_numbers_the_tutor_split_it_in_is_not_beside_it():
+    line, exercise = "Parte el 47 en 40 y 7. ¿Cuánto da?", OpenExercise(4, "47 * 36")
+    told, _ = await checked("40 x 36 = 1440", line, drawn=None, exercise=exercise)
+
+    assert "Right: 40 × 36 = 1440." in told and RIGHT_NOW in told and BESIDE not in told
 
 
 # --- what is read ------------------------------------------------------------------
