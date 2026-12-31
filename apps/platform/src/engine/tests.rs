@@ -2284,6 +2284,11 @@ fn the_shared_cases_give_what_is_known_of_the_engines_grading() {
 
 /// What is said a moment after the tutor's line, read by Jev as wanting `read`.
 fn read_by_jev(student: &mut Student, said: &str, read: Intencion) -> Turn {
+    made_by_jev(student, said, Read::Settled(read))
+}
+
+/// The same, whether Jev settled it or not.
+fn made_by_jev(student: &mut Student, said: &str, read: Read) -> Turn {
     student.now += 3_000;
     let turn = student.engine.said_reading(student.now, said, None, false, Some(read));
     student.keep(turn)
@@ -2324,6 +2329,52 @@ fn whatever_jev_reads_an_answer_to_want_it_is_graded() {
             assert_eq!(marks(&student), [marked, vec![true]].concat(), "«{said}» read as {read:?}");
         }
     }
+}
+
+// Regression: 2026-12-30. In the screening this request was held as the answer «2/5»,
+// and the student was asked how they had worked it out.
+#[test]
+fn a_request_that_names_a_number_is_not_the_answer() {
+    const ASKED: &str = "¿Me pones otro dibujo, con dos quintos?";
+    let mut student = in_screening();
+    let question = student.engine.card().unwrap().enunciado;
+    let marked = marks(&student);
+    let waits = |student: &Student, turn: &Turn| {
+        assert_eq!((student.at().as_str(), &turn.converse), ("tamizaje:1", &None), "{turn:?}");
+        assert_eq!(marks(student), marked);
+        assert!(!student.records.iter().any(|record| matches!(record.input, Input::Hold { .. })));
+    };
+    // Jev is not sure what this one wants (talk, 0.46), only that it is no answer.
+    for read in [Read::Unsettled, Read::Settled(Intencion::Charla)] {
+        let turn = made_by_jev(&mut student, ASKED, read);
+        waits(&student, &turn);
+        assert_eq!(said_by_tutor(&turn), format!("{STAY} | {question}"));
+        let kept = Input::Chat { text: ASKED.into(), intent: Intencion::Charla };
+        assert_eq!(student.records.last().unwrap().input, kept);
+    }
+    // The third time running the engine says its question again by itself: once, not twice.
+    let turn = read_by_jev(&mut student, ASKED, Intencion::Charla);
+    waits(&student, &turn);
+    assert_eq!(said_by_tutor(&turn), question);
+    // Read as asking for help, the engine's line for the screening comes first.
+    let turn = read_by_jev(&mut student, ASKED, Intencion::PedirAyuda);
+    waits(&student, &turn);
+    let said = said_by_tutor(&turn);
+    assert!(said.contains("no te puedo dar pistas") && said.ends_with(&question), "{said}");
+    // The answer is still waited for, and taken.
+    assert_eq!(said_by_tutor(&student.says("tres octavos")), ASK_HOW);
+
+    // Where there is help it goes where any request goes: the model, or a hint.
+    let mut student = at_an_answer_of_two();
+    let marked = marks(&student);
+    for read in [Read::Unsettled, Read::Settled(Intencion::Charla)] {
+        let turn = made_by_jev(&mut student, ASKED, read);
+        assert!(turn.lines.is_empty() && turn.converse.is_some(), "{turn:?}");
+    }
+    let stored = student.records.len();
+    read_by_jev(&mut student, ASKED, Intencion::PedirAyuda);
+    assert!(student.records[stored..].iter().any(|record| record.input == Input::Help));
+    assert_eq!(marks(&student), marked);
 }
 
 #[test]

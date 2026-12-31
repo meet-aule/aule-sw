@@ -51,29 +51,30 @@ fn awaited(bank: &Banco) -> Vec<(String, Clave<'_>)> {
 /// What a session makes of a first answer to `key`, as `Engine::hear` and
 /// `Engine::answer` take it when no answer was held before: None when it is
 /// not read as an answer (a break, talk for the tutor, or asked again), else
-/// its grade. `read` is what Jev read the student to want, when it read the
-/// turn (`intent`); the engine's own list reads it otherwise.
-fn session_grade(key: &Clave, said: &str, typed: bool, read: Option<Intencion>) -> Option<Veredicto> {
+/// its grade. `read` is what Jev made of the turn, when it read it (`intent`);
+/// the engine's own list reads it otherwise.
+fn session_grade(key: &Clave, said: &str, typed: bool, read: Option<Read>) -> Option<Veredicto> {
     let intent = wanted(key, said, read);
     if (!typed && intent == Intencion::EstoyCansado) || texto::problema_de_audio_o_imagen(said) {
         return None;
     }
-    match first_answer(key, said, typed, intent) {
+    match first_answer(key, said, typed, intent, read) {
         First::Answer(answer) => Some(grade(key, answer, typed).veredicto),
         First::Asks | First::NoAnswer => None,
     }
 }
 
-/// Every intent Jev may read a turn to want, as a fake Jev gives them.
-const READINGS: [Intencion; 8] = [
-    Intencion::AclararPalabra,
-    Intencion::RepetirEnunciado,
-    Intencion::Charla,
-    Intencion::EstoyCansado,
-    Intencion::NoEntiendoNada,
-    Intencion::RespuestaAlEjercicio,
-    Intencion::PedirAyuda,
-    Intencion::PedirRespuesta,
+/// Everything Jev may make of a turn, as a fake Jev gives it.
+const READINGS: [Read; 9] = [
+    Read::Settled(Intencion::AclararPalabra),
+    Read::Settled(Intencion::RepetirEnunciado),
+    Read::Settled(Intencion::Charla),
+    Read::Settled(Intencion::EstoyCansado),
+    Read::Settled(Intencion::NoEntiendoNada),
+    Read::Settled(Intencion::RespuestaAlEjercicio),
+    Read::Settled(Intencion::PedirAyuda),
+    Read::Settled(Intencion::PedirRespuesta),
+    Read::Unsettled,
 ];
 
 /// As the hearing writes what was said: a capital and a full stop.
@@ -316,7 +317,7 @@ fn every_answer_of_the_bank_is_graded_as_a_session_grades_it() {
     let keys = awaited(&bank);
     let mut tally: BTreeMap<String, Tally> = BTreeMap::new();
     // Each way is read by the engine's own list and by a fake Jev that reads
-    // it as each intent there is: an answer is graded whatever it is read to want.
+    // it as each intent there is, or settles none: an answer is graded whatever it is read to want.
     let mut check = |place: &str, key: &Clave, kind: &str, (how, said, typed): Way, expected: Veredicto| {
         let row = tally.entry(format!("{kind}, {how}")).or_default();
         row.given += 1;
@@ -430,17 +431,64 @@ fn no_reading_takes_an_answer_away() {
     }
     // A question with a number in it is still read as it asks: by Jev, when it read it.
     let asked = "¿Qué significa tres cuartos?";
-    assert_eq!(session_grade(&three_quarters, asked, false, Some(Intencion::AclararPalabra)), None);
+    assert_eq!(
+        session_grade(&three_quarters, asked, false, Some(Read::Settled(Intencion::AclararPalabra))),
+        None
+    );
     assert_eq!(session_grade(&three_quarters, asked, false, None), None);
     // A turn with no answer in it is what Jev reads it to want.
     let tired = "Me pesan los ojos.";
-    assert_eq!(wanted(&three_quarters, tired, Some(Intencion::EstoyCansado)), Intencion::EstoyCansado);
-    assert_eq!(wanted(&three_quarters, tired, None), conversacion::clasificar(tired));
-    assert_eq!(session_grade(&three_quarters, tired, false, Some(Intencion::EstoyCansado)), None);
+    let read = Some(Read::Settled(Intencion::EstoyCansado));
+    assert_eq!(wanted(&three_quarters, tired, read), Intencion::EstoyCansado);
+    assert_eq!(session_grade(&three_quarters, tired, false, read), None);
+    for read in [None, Some(Read::Unsettled)] {
+        assert_eq!(wanted(&three_quarters, tired, read), conversacion::clasificar(tired));
+    }
     // «No sé» is the engine's own rule to read: giving up, where no hints are given.
     let gives_up = "No sé.";
-    let read = Some(Intencion::PedirAyuda);
+    let read = Some(Read::Settled(Intencion::PedirAyuda));
     assert_eq!(wanted(&three_quarters, gives_up, read), conversacion::clasificar(gives_up));
+}
+
+// A question with a number in it is a request when Jev reads one or cannot settle it, and an
+// answer when Jev reads that, when it says the amount alone, and when only the list read it.
+#[test]
+fn a_question_with_a_number_in_it_is_an_answer_unless_jev_reads_a_request() {
+    let three_quarters = Clave { respuesta: "3/4", opciones: &[], forma: Forma::Cualquiera };
+    let requests = [
+        Read::Settled(Intencion::Charla),
+        Read::Settled(Intencion::NoEntiendoNada),
+        Read::Settled(Intencion::PedirAyuda),
+        Read::Settled(Intencion::PedirRespuesta),
+        Read::Unsettled,
+    ];
+    let answer = Some(Read::Settled(Intencion::RespuestaAlEjercicio));
+    for said in ["¿Me pones otro dibujo, con dos quintos?", "¿Y si los dos quintos fueran de otra pizza?"] {
+        for read in requests {
+            assert_eq!(session_grade(&three_quarters, said, false, Some(read)), None, "«{said}» as {read:?}");
+        }
+    }
+    for said in ["Tres cuartos, ¿está bien?", "¿Puede ser que sean tres cuartos?"] {
+        for read in [answer, None] {
+            assert_eq!(
+                session_grade(&three_quarters, said, false, read),
+                Some(Veredicto::Correcta),
+                "{said}"
+            );
+        }
+    }
+    for said in ["¿Tres cuartos?", "¿Es tres cuartos?"] {
+        for read in requests.map(Some).into_iter().chain([answer, None]) {
+            assert_eq!(
+                session_grade(&three_quarters, said, false, read),
+                Some(Veredicto::Correcta),
+                "«{said}» read as {read:?}"
+            );
+        }
+    }
+    // What is typed in the answer box is an answer.
+    let typed = session_grade(&three_quarters, "¿serán 3/4, no?", true, Some(Read::Unsettled));
+    assert_eq!(typed, Some(Veredicto::Correcta));
 }
 
 /// The pieces the test builds its answers from.
