@@ -104,6 +104,8 @@ def _drawing(value: object) -> Drawing:
 # --- what code says around them ----------------------------------------------------
 
 RIGHT = ("¡Eso es, está bien!", "¡Correcto!", "¡Sí, esa es la respuesta!")
+# Before the one more like it, which would sound like a change of subject.
+ANOTHER = ("Ahora una parecida.", "Vamos con una parecida.", "Probemos con otra parecida.")
 TEACH_ME = ("Ahora enséñame tú.", "Ahora te toca enseñarme a mí.", "Ahora tú me enseñas.")
 WHY = "¿Por qué?"
 DOUBT = "Ahora lo dudo."

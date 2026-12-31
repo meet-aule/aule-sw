@@ -21,6 +21,8 @@ const MAX_ALIKE_WORDS: usize = 35;
 const MAX_TRUTH_WORDS: usize = 40;
 /// The most characters for each of those words, on average.
 const MAX_WORD_CHARS: usize = 8;
+/// The most characters of its short writing for the board: one line of it.
+const MAX_SHOWN_CHARS: usize = 60;
 const MAX_KEY_CHARS: usize = 60;
 const MAX_ACCEPTED: usize = 6;
 /// Over the mistake on the board: it is a try of the tutor's, not a fact.
@@ -74,6 +76,10 @@ fn is_said(text: &str, most: usize) -> bool {
         && !text.contains(['{', '}'])
 }
 
+fn is_shown(text: &str) -> bool {
+    !text.trim().is_empty() && text.chars().count() <= MAX_SHOWN_CHARS && !text.contains(['{', '}'])
+}
+
 /// Whether the agent can read an answer against this key: it holds a number or
 /// a name, and neither a sign, which is heard in many ways, nor a yes or a no.
 fn is_key(text: &str) -> bool {
@@ -107,7 +113,7 @@ impl Alike {
     pub fn valid(&self) -> bool {
         is_said(&self.texto, MAX_ALIKE_WORDS)
             && self.show().is_some()
-            && self.en_pantalla.as_ref().is_none_or(|shown| is_said(shown, MAX_ALIKE_WORDS))
+            && self.en_pantalla.as_ref().is_none_or(|shown| is_shown(shown))
             && are_keys(&self.respuesta, &self.acepta)
             && is_hint(&self.pista)
             && !gives_away(&self.pista, &self.respuesta, &self.texto)
@@ -237,7 +243,11 @@ mod tests {
             a["figura"] = json!({ "kind": "circles", "rows": [[3, 9]] });
         });
         assert_eq!(drawn["show"]["kind"], "circles");
-        assert!(!alike(|a| a["en_pantalla"] = json!(" ")) && teach(|t| t["verificar"] = json!("6*4")));
+        assert!(alike(|a| a["en_pantalla"] = json!("9 ".repeat(30))));
+        for bad in [" ".into(), "9 ".repeat(31), "{n} + 2".into()] {
+            assert!(!alike(|a| a["en_pantalla"] = json!(bad)), "{bad}");
+        }
+        assert!(teach(|t| t["verificar"] = json!("6*4")));
         for told in [short, drawn] {
             assert!(!told.to_string().contains("verificar") && !told.to_string().contains("2*9"));
         }

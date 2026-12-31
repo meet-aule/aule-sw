@@ -21,6 +21,7 @@ from aule_agent.replies import REPLIES
 from aule_agent.review import SOLVED, Question, Review, questions_from
 from aule_agent.tutor import SESSION_CLOSING, SHOWN, OpenExercise, Tutor
 from aule_agent.written import (
+    ANOTHER,
     CLEAR,
     DOUBT,
     GO_ON,
@@ -59,7 +60,7 @@ CRATES = replace(BOXES, written=WORDS)
 HINTED = replace(BOXES, written=Written({"10": ADDED}, GENERAL))
 PUT = "Mira esta pregunta de tu examen. ¿Cómo la pensaste?"
 
-FIRST = f"{RIGHT[0]} {ALIKE.text}"
+FIRST = f"{RIGHT[0]} {ANOTHER[0]} {ALIKE.text}"
 SECOND = f"{RIGHT[1]} {TEACH_ME[1]} {TEACH.says}"
 TRUTH = f"{TEACH.truth} {GO_ON.format(5)}"
 
@@ -184,7 +185,10 @@ def test_with_nothing_written_the_turn_is_the_models_as_before():
         ("mmm", "¡Eso es, son 24!", True),
         ("no sé", "¡Eso es, son 24!", True),
         ("dos docenas", "¡Eso es, son 24!", False),
+        ("veinte y cuatro", "¡Eso es, son 24!", False),
         ("dos docenas", "Piensa: 24 es dos docenas.", True),
+        # A step of it said right is not the answer.
+        ("12", "¡Muy bien! Entonces son 24.", True),
         # They have said it themselves.
         ("Que 24 no creo.", "¿Por qué no 24?", False),
     ],
@@ -192,6 +196,17 @@ def test_with_nothing_written_the_turn_is_the_models_as_before():
 def test_a_reply_that_has_the_answer_before_they_say_it(said, reply, given):
     review = Review((CRATES,)).heard(said, PUT, "es")
     assert review.gives_away(reply, "es") is given
+
+
+def test_nor_does_it_have_the_answer_of_the_one_like_it():
+    # Wrong twice, with its hint already said: the model goes on.
+    review, heard = follow(Review((CRATES, CAKE)), "24", "20", "18")
+    assert heard == [FIRST, ALIKE.hint, ""]
+    for reply in ("Casi: son 15.", "¡Muy bien! Entonces son 15.", "Son quince lápices, ¿ves?"):
+        assert review.gives_away(reply, "es"), reply
+    assert review.hinted() == (review, "") and "15" not in review.keep_it
+    for reply in ("Son 5 cajas de 3. ¿Cuánto hay en dos?", "Ya casi. ¿Y en 3 cajas?"):
+        assert not review.gives_away(reply, "es"), reply
 
 
 def test_a_value_the_question_gives_is_not_given_away():
@@ -286,6 +301,7 @@ SLICES = replace(
         # The right value, in any of its ways.
         (REDS, "corrects", ["Rojo.", "Es el rojo.", "Los rojos.", "El rojo es el más común."]),
         (REDS, "corrects", ["El rojo tiene más.", "El rojo es más común que el azul."]),
+        (REDS, "corrects", ["No, es rojo, porque hay más.", "Es rojo, porque hay más."]),
         (SLICES, "corrects", ["Cinco séptimos.", "Cinco de siete.", "5/7 es más grande que 3/7."]),
         # Both: what they affirm, however the hearing cuts it.
         (REDS, "corrects", ["No es azul, es rojo.", "no es azul es rojo", "Rojo, no azul."]),
@@ -294,6 +310,8 @@ SLICES = replace(
         (REDS, "", ["Hay 5 rojos y 2 azules.", "Sí, hay 5 rojos.", "Hay menos rojos que azules."]),
         (SLICES, "", ["5/7 es más chico que 3/7."]),
         (REDS, "denies", ["No.", "No es azul.", "No, hay 5 rojos y 2 azules."]),
+        # Heard with no comma it may be either, and they are asked why.
+        (REDS, "denies", ["no es rojo", "no es rojo porque hay más"]),
     ],
 )
 def test_a_right_value_that_the_mistake_gives_too_corrects_it_only_when_affirmed(
@@ -447,6 +465,18 @@ async def test_a_reply_with_the_answer_gives_way_to_the_hint_and_then_is_asked_a
     assert await hears(tutor, "a ver", gives, gives) == IN_PARTS
     # Once they have said it, the tutor may.
     await hears(tutor, "Que 24 no creo.", "¿Por qué no 24?")
+
+
+async def test_nor_is_the_answer_of_the_one_like_it_said_for_them():
+    tutor, _, _ = reviewing(CRATES, CAKE)
+    gives, fine = "Casi: son 15 lápices.", "¿Y cuántos hay en 3 cajas?"
+    assert await hears(tutor, "24") == FIRST
+    assert await hears(tutor, "20") == ALIKE.hint
+    # Wrong again, and its hint is spent: the reply is asked again, once.
+    assert await hears(tutor, "18", gives, fine) == fine
+    assert await hears(tutor, "20", gives, gives) == IN_PARTS
+    # It is still theirs to solve.
+    assert await hears(tutor, "Ah, 15.") == SECOND
 
 
 async def test_a_right_answer_that_only_the_model_saw_goes_to_the_one_like_it():

@@ -600,7 +600,7 @@ grade and form ([`engine/first/exam.rs`](src/engine/first/exam.rs)).
   | `parecida.texto` | one more like it | 35 words |
   | `parecida.respuesta`, `acepta` | its answer, and up to six other ways to say it | 60 characters each |
   | `parecida.figura` | its drawing, as `figura`; without one, its words are drawn | |
-  | `parecida.en_pantalla` | how those words are written on the board, where the spoken ones read badly | 35 words |
+  | `parecida.en_pantalla` | how those words are written on the board, where the spoken ones read badly | 60 characters |
   | `parecida.pista` | its hint | 25 words |
   | `ensena.dice` | a mistake Aule says, for the student to correct | 32 words |
   | `ensena.comprueba` | the question that shows it is wrong | 25 words |

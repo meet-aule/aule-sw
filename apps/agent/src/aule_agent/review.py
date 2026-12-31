@@ -383,7 +383,8 @@ class Review:
                 return self, ""
             right = self._varied(texts.RIGHT)
             if self.step == "question":
-                return self._goes_to_step("alike"), f"{right} {alike.text}"
+                another = self._varied(texts.ANOTHER)
+                return self._goes_to_step("alike"), f"{right} {another} {alike.text}"
             if teach is None or hurry:
                 return replace(self._next(), right=True), ""
             teach_me = self._varied(texts.TEACH_ME)
@@ -1095,11 +1096,16 @@ _AMOUNT = re.compile(r"\b(?:docena|decena|centena|mitad|medi[oa]|doble|triple)s?
 
 def _may_answer(words: str, question: Question, language: str) -> bool:
     """Whether a turn that code does not read as the answer may still be one:
-    it has some number or amount, or for an answer in words, words of its own."""
-    said = _tokens(words, language)
-    if _numbers(_tokens(question.right, language)):
-        return bool(_numbers(said)) or _AMOUNT.search(_bare(words)) is not None
-    return bool(_words(said) - _WITH_AN_ANSWER)
+    it has an amount («dos docenas»), or numbers that make it up («veinte y
+    cuatro»), and for an answer in words, words of its own. Any other number
+    answers something else, as a step of it."""
+    said, key = _tokens(words, language), _numbers(_tokens(question.right, language))
+    if not key:
+        return bool(_words(said) - _WITH_AN_ANSWER)
+    parts = [worth for number in _numbers(said) if (worth := _worth(number)) is not None]
+    return _AMOUNT.search(_bare(words)) is not None or (
+        len(parts) > 1 and len(key) == 1 and sum(parts) == _worth(key[0])
+    )
 
 
 def _worth(number: str) -> Fraction | None:
