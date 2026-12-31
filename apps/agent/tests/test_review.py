@@ -302,6 +302,8 @@ def test_what_the_tutor_did_by_itself_is_taken_up():
         ("es", "Pregunta 9: ¿qué figura tiene tres lados?", 2),
         ("en", "Yes! Now question 5. How did you work it out?", 1),
         # It says that it comes later, or asks whether to go to it.
+        ("es", "Una más antes de la pregunta 5: 4 cajas con 2 lápices. ¿Cuántos hay?", 0),
+        ("en", "Before we go to the next question: 4 bags with 2 pens. How many pens?", 0),
         ("es", "Una más antes de la pregunta 5: 5 cajas con 7 lápices. ¿Cuántos hay?", 0),
         ("es", "Siguiente pregunta: 8 bolsas con 3 caramelos. ¿Cuántos caramelos son?", 0),
         ("es", "5 cajas con 7 lápices. ¿Cuántos hay? Luego vamos a la pregunta 5.", 0),
@@ -646,6 +648,36 @@ async def test_what_was_drawn_for_the_question_at_hand_is_left_on_the_board(monk
     await replying(tutor, Model("¿Cuántas tajadas se comen?"), "no sé")
     await spoken(tutor, Session(), "dos")
     assert page.drawn == [slices, eaten] and page.cleared == 0 and sent == []
+
+
+# Regression: #901. One more like the question answered, said to come before the
+# next one and with only numbers of it, took the board to that next one.
+@pytest.mark.parametrize("second", [CAKE, SHAPE])
+async def test_the_board_stays_while_one_more_like_the_question_is_due(monkeypatch, second):
+    monkeypatch.setattr("aule_agent.tutor.NO_REPLY_SECONDS", 0)
+    page = Page()
+    tutor, sent, _ = reviewing(BOXES, second, board_exchange=page.exchange)
+    tutor.on_goodbye = lambda: None
+    await spoken(tutor, Session(), "24")
+
+    # Neither the end nor the next question is taken before it.
+    assert "give one more like it" in await end_session(tutor, Session())
+    goes_on = f"¡Eso es! Ahora la pregunta {second.number}. ¿Cómo la pensaste?"
+    one_more = (
+        f"¡Eso es! Una más antes de la pregunta {second.number}: 4 cajas con 2 lápices. "
+        "¿Cuántos hay?"
+    )
+    assert await replying(tutor, Model(goes_on, one_more), "24") == one_more
+    assert page.drawn == [] and page.cleared == 0
+
+    # Nor in the turns after, until it is solved.
+    await spoken(tutor, Session(), "a ver")
+    assert SAID.format(3, f"go to question {second.number}, if you have not yet") in await reads(
+        tutor
+    )
+    assert await replying(tutor, Model(one_more), "a ver") == one_more
+    await spoken(tutor, Session(), "no sé")
+    assert page.drawn == [] and page.cleared == 0 and sent == []
 
 
 # Asked only whether to go on, the student still has the question before in sight.

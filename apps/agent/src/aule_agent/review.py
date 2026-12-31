@@ -714,6 +714,8 @@ _ASKS_ABOUT = re.compile(
     r"¿ ?(?:y )?(?:por )?que\b"
     r"|\b(?:cuant[oa]s?|cual(?:es)?|como|donde|what|how|why|which|where)\b"
 )
+# «una más antes de pasar a la pregunta cinco»
+_COMES_LATER = re.compile(r"\b(?:antes de|before)(?: \w+){0,5} (?:pregunta|question)\b")
 
 
 def _names(said: list[str], number: int, *, next_one: bool) -> bool:
@@ -737,8 +739,9 @@ def _goes_to(
     proposed: bool,
 ) -> bool:
     """Whether the tutor goes to the question it names, and does not only say
-    that it comes later: what it asks then has other numbers («una más antes
-    de la pregunta cinco: 5 cajas con 7 lápices»), is of the one at hand
+    that it comes later: it says what goes before it («una más antes de la
+    pregunta cinco»), or what it asks then has other numbers («una más y vamos
+    a la pregunta cinco: 5 cajas con 7 lápices»), is of the one at hand
     (``now``), was asked before the name, or, unless ``proposed`` counts, is
     just whether to go («¿pasamos a la pregunta cinco?»)."""
     sentences = SENTENCE.findall(since)
@@ -750,6 +753,8 @@ def _goes_to(
     if not named:
         return False
     before, name = sentences[: named[-1]], sentences[named[-1]]
+    if _COMES_LATER.search(plain(name)):
+        return False
     after = sentences[named[-1] + 1 :]
     others = _digits("".join((name, *after)), language) - question.numbers
     if others - {str(question.number), "1"}:
