@@ -34,6 +34,11 @@ class Misread:
     alone: bool
     corrects: bool
 
+    @property
+    def whose(self) -> tuple[bars.Bar, ...]:
+        """The bars they gave those numbers to."""
+        return tuple(bar for one in self.readings for bar in one.bars)
+
 
 # Read without accents: they do not see the chart, or not all of it.
 _UNSEEN = re.compile(
@@ -63,11 +68,15 @@ def misread(
     drawn: Mapping[str, object] | None,
     language: str | None,
     told: str = "",
+    *,
+    asked: bool = False,
 ) -> Misread | None:
     """What the student's ``words`` misread of the chart up, by their readings
     of it (``bars.heard``). None on any doubt that it is a misreading, and when
     what the tutor had just ``told`` misread the chart in another way: it was
-    wrong too, and may say so."""
+    wrong too, and may say so. With ``asked``, the tutor had asked for that
+    number and nothing else (``bars.asks_again``): a bare «¡Exacto!» is of it,
+    whatever else they say with no other number."""
     if not read or any(one.right for one in read) or _UNSEEN.search(plain(words)):
         return None
     if any(_heard_wrong(one, drawn, language) for one in read):
@@ -81,7 +90,9 @@ def misread(
     said = re.sub(r"^\W*(?:no\b\W*)+", "", words, flags=re.IGNORECASE)
     parts = re.split(r"[.,;:!?¿¡]+|\s(?:y|and)\s", said)
     others = [one for one in parts if bars.about(one, drawn, language, beside=_WITH_IT) is None]
-    return Misread(tuple(read), not others, not any(map(_CORRECTS.search, others)))
+    numbers = _values(answers.in_digits(words, language or "es")[0])
+    alone = not others or (asked and numbers <= {answers.value(one.said) for one in read})
+    return Misread(tuple(read), alone, not any(map(_CORRECTS.search, others)))
 
 
 def _heard_wrong(
@@ -194,7 +205,7 @@ def grants(
         # only of what they correct.
         mine = any(_ITS_OWN.fullmatch(one[0]) for one in found)
         return theirs.alone or (mine and theirs.corrects)
-    about = {bar for one in theirs.readings for bar in one.bars}
+    about = set(theirs.whose)
     given = {answers.value(one.said) for one in theirs.readings}
     return bool((not named or about & set(named)) and (not numbers or numbers & given))
 
@@ -204,7 +215,7 @@ def _says_what_it_has(
 ) -> bool:
     """Whether the reply reads right a bar they misread, says whose the number
     they gave is, or that it is not of that bar."""
-    about = {bar for one in theirs.readings for bar in one.bars}
+    about = set(theirs.whose)
     given = {one.said for one in theirs.readings}
     for sentence in SENTENCE.findall(reply):
         read = bars.readings(sentence, drawn, language)

@@ -596,13 +596,16 @@ def heard(
     *,
     earlier: str = "",
     said: Sequence[tuple[bool, str]] | None = None,
+    that: Bar | None = None,
 ) -> list[Reading]:
     """The numbers the student's ``words`` give to bars of the chart up, each
     right or wrong: to a bar they name, or alone («siete», «son 7 libros») to
     the one whose value the tutor just ``asked`` for. ``earlier`` is what the
     tutor said before that, which «¿y la azul?» goes on from, and ``said`` all
     that was said since the chart was drawn (``as_drawn``). A number that may
-    be of several bars is only told when it is of none."""
+    be of several bars is only told when it is of none. ``that`` is the bar the
+    tutor asks for again (``asks_again``): their answer is read however they say
+    it, «ah, 7» or «llega al 7 jaja»."""
     chart = _chart_of(drawn, language)
     if chart is None:
         return []
@@ -620,6 +623,22 @@ def heard(
     numbers = [at for at, word in enumerate(marks) if word[0].isdigit() and at not in inside]
     if not numbers and words != objection:
         return _of_another(chart, asked, marks, names) if still else []
+    if (
+        that in bars
+        and _asks_plainly(chart, asked)[0]
+        and not _goes_on(
+            chart, asked, set(_NOT_THAT_HIGH.findall(answers.in_digits(asked, chart.language)[0]))
+        )
+    ):
+        at = bars.index(that)
+        others = [name.start for name in names if at not in name.bars]
+        alone = _answer(chart, words, at)
+        if alone is not None and not others:
+            so = _so(chart, frozenset({at}), alone, together=False)
+            return [Reading((that,), alone, so)] if so or alone != "0" else []
+        if alone is not None and numbers and numbers[0] < min(others):
+            # «9. ¿y el miércoles?» does not say that the 9 is Wednesday's.
+            return []
     # Each sentence by itself: what they misread is not lost in the sums, the
     # divisor or the count that come after it.
     told, before = [], ""
@@ -652,6 +671,101 @@ def heard(
             found.append(Reading(tuple(bars[at] for at in sorted(about)), said, so))
     # With a number nothing is known of, the turn is not told to be right.
     return found if len(found) == len(numbers) else [one for one in found if not one.right]
+
+
+# «Esa barra», of which the tutor asks with no name.
+_THAT_BAR = re.compile(
+    r"\b(?:es[ae]|est[ae]|la|el|that|this|the) (?:misma |same )?(?:barra|columna|bar|column)\b"
+)
+
+
+# «Esa barra no llega a 9», of the number they misread: no amount of a story.
+_NOT_THAT_HIGH = re.compile(
+    r"\b(?:no (?:es|son|llega|mide|alcanza|tiene|marca)|(?:is|does|do|has)(?: not|n['’]t)(?: reach"
+    r"| have| go)?)(?: (?:a|al|el|hasta|las|los|to|the|up))* (\d+)\b",
+    re.IGNORECASE,
+)
+
+
+def asks_again(
+    asked: str, that: Sequence[Bar], drawn: Mapping[str, object] | None, language: str | None
+) -> Bar | None:
+    """The bar of ``that``, those they misread the turn before, when it is the
+    only one and the tutor's last question asks what it reaches: by its name, or
+    as «esa barra» with no name at all. None for any other question."""
+    chart = _chart_of(drawn, language)
+    if chart is None or len(set(that)) != 1 or that[0] not in chart.bars:
+        return None
+    if supposes(asked, language):
+        return None
+    at = chart.bars.index(that[0])
+    return that[0] if _asked_for(chart, asked, that=frozenset({at}))[0] == {at} else None
+
+
+# What parts the number they answer with from what they say after it, with its
+# marks or as it may be heard, with none: «7 oye y los caracoles duermen».
+_WHAT_FOLLOWS = re.compile(
+    r"((?:[;:!?¿¡…]|[.,](?!\d))+|\s(?=(?:oye|mira|profe\w*|aule|teacher|miss|hey|pero|porque|entonces|but"
+    r"|because|so|(?:y|e|and)(?!\s+\d))\b))",
+    re.IGNORECASE,
+)
+_AROUND = _set(
+    "ah aah ay oh uy eh ehh mmmm hm hmm hmmm bueno ok okay ya te dije es que entonces sigue siendo "
+    "todavia barra bar columna column esa ese eso esta that this one oye mira aule profe verdad "
+    "profesor profesora teacher miss hey well so still again said says it's that's lol xd"
+)
+_AGAIN = re.compile(r"\b(?:otra vez|de nuevo)\b", re.IGNORECASE)
+_IS_IT_NOT = re.compile(r"\bno\s*$", re.IGNORECASE)
+_LAUGHS = re.compile(r"(?:j+[aeiou]+)+j*|(?:h+[aeiou]+){2,}h*")
+# What takes the number back, or makes it no exact one: «9, no, espera», «7 y medio».
+_TAKES_BACK = re.compile(
+    r"no(?=\s+\d|$)|(?:digo|mentira|espera|perdon|sorry|wait|oops|ups|i mean|o|u|or)\b"
+    r"|(?:y|and) (?:a )?(?:medi[oa]|pico|algo|half|something|bit)\b"
+)
+
+
+def _answer(chart: _Chart, words: str, of_it: int) -> str | None:
+    """The number a turn answers with, to a question that asks for that of one
+    bar: said with nothing else but how it is said («ah, 7», «llega al 7 jaja»),
+    whatever comes after it. None when it is told in doubt, taken back or of
+    another bar, and when there are two."""
+    pieces = _WHAT_FOLLOWS.split(answers.in_digits(words, chart.language)[0])
+    found: set[str] = set()
+    before = ""
+    for piece, mark in zip(pieces[::2], [*pieces[1::2], ""], strict=True):
+        # «9, ¿no?» and «¿9 no?» ask whether it is, and take nothing back.
+        piece = _AGAIN.sub(" ", _IS_IT_NOT.sub(" ", piece) if "?" in mark else piece)
+        written = _TOKEN.findall(piece)
+        marks = _words(" ".join(written))
+        # «La 2» is «Página 2».
+        names = chart.find(marks, written)
+        inside = {at for name in names for at in range(name.start, name.end)}
+        marks = [word for at, word in enumerate(marks) if at not in inside]
+        numbers = [word for word in marks if word[0].isdigit()]
+        text = " ".join(marks)
+        before = f"{before} {piece}"
+        if found and _TAKES_BACK.match(text):
+            return None
+        if any(of_it not in name.bars for name in names):
+            continue
+        if len(numbers) == 1 and all(_only_around(chart, word) for word in marks):
+            if supposes(before, chart.language) or f" las {numbers[0]}" in f" {text}":
+                # «A las 7» is a time.
+                return None
+            found.add(numbers[0])
+        elif numbers and _DENIED.search(text):
+            return None
+    return found.pop() if len(found) == 1 else None
+
+
+def _only_around(chart: _Chart, word: str) -> bool:
+    return (
+        word[0].isdigit()
+        or word in _SAYS_NOTHING | _AROUND
+        or _one(word) in chart.title
+        or _LAUGHS.fullmatch(word) is not None
+        or any(_one(word) == _one(part) for name in chart.names for part in name)
+    )
 
 
 def says_more(
@@ -885,10 +999,12 @@ def _said_of(chart: _Chart, text: str, kind: str) -> set[str]:
     return found
 
 
-def _asked_for(chart: _Chart, asked: str, earlier: str = "") -> tuple[frozenset[int], str]:
+def _asked_for(
+    chart: _Chart, asked: str, earlier: str = "", *, that: frozenset[int] = frozenset()
+) -> tuple[frozenset[int], str]:
     """The bars whose value the tutor's last question asks for, and the noun
     it counts, if any. No bar when it asks something else: which is taller,
-    how many more, how many in all."""
+    how many more, how many in all. ``that`` are those of «esa barra»."""
     nothing: tuple[frozenset[int], str] = frozenset(), ""
     sentences = SENTENCE.findall(asked)
     last = next((n for n in range(len(sentences) - 1, -1, -1) if asking.asks(sentences[n])), None)
@@ -919,7 +1035,13 @@ def _asked_for(chart: _Chart, asked: str, earlier: str = "") -> tuple[frozenset[
     ):
         return nothing
     # «Mira la barra naranja. ¿Hasta qué número llega?»
-    named = named or _named(chart, " ".join(sentences[max(0, last - 1) : last + 1]))[0]
+    near = " ".join(sentences[max(0, last - 1) : last + 1])
+    named = named or _named(chart, near)[0]
+    if that and _THAT_BAR.search(" ".join(_words(near))):
+        written = _TOKEN.findall(answers.in_digits(near, chart.language)[0])
+        # «Barra» alone is any of them.
+        if not any(one.kinds for one in chart.find(_words(" ".join(written)), written)):
+            named = that
     return named, noun
 
 

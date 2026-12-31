@@ -18,6 +18,7 @@ from test_bars_after_a_story import after
 from test_checks import asked, calls_in
 from test_tutor import Session
 
+from aule_agent import bars, granted
 from aule_agent.replies import REPLIES
 
 THAT_BAR = REPLIES["look_at_that_bar"]
@@ -167,3 +168,112 @@ async def test_after_two_misread_bars_a_number_alone_is_of_neither(case):
     await after(tutor, f">{theirs}", said)
 
     assert await answered(tutor, Model(GOES_ON[language]), "7") == (GOES_ON[language], "")
+
+
+# --- how they say it --------------------------------------------------------------
+
+
+def read(turn, line=THAT_BAR["es"], *, case="days-es"):
+    """What is read of the turn after the tutor's ``line``, which follows the misreading
+    of the second bar: the bars by name, the number and whether it is right."""
+    drawn, told, theirs = CHARTS[case]
+    language = case[-2:]
+    said = [(False, told), (True, theirs)]
+    before = granted.misread(
+        theirs, bars.heard(theirs, told, drawn, language, said=said[:1]), drawn, language, told
+    )
+    assert before is not None
+    that = bars.asks_again(line, before.whose, drawn, language)
+    said.append((False, line))
+    found = bars.heard(turn, line, drawn, language, earlier=told, said=said, that=that)
+    return [(one.bars[0].label, one.said, one.right) for one in found]
+
+
+RIGHT, WRONG = [("Martes", "7", True)], [("Martes", "9", False)]
+
+
+@pytest.mark.parametrize(
+    ("turn", "found"),
+    [
+        ("siete", RIGHT),
+        ("7!!", RIGHT),
+        ("mmm siete creo", RIGHT),
+        ("a ver... 7", RIGHT),
+        ("esa barra llega a 7", RIGHT),
+        ("la del martes es 7 jaja", RIGHT),
+        ("7, ¿no?", RIGHT),
+        ("7 profe, ya terminé", RIGHT),
+        ("7. tengo 3 gatos", RIGHT),
+        ("9 no?", WRONG),
+        ("no, 9", WRONG),
+        ("9! 9!", WRONG),
+        ("ya te dije que 9", WRONG),
+        ("otra vez 9", WRONG),
+        ("9 porque la barra llega hasta ahí", WRONG),
+        ("20", [("Martes", "20", False)]),
+        # Told in doubt, taken back, denied, or of something else.
+        ("7 y 9", []),
+        ("entre 7 y 8", []),
+        ("7, o 8", []),
+        ("casi 7", []),
+        ("7 y medio", []),
+        ("9, no, 7", []),
+        ("9, no, espera", []),
+        ("9... digo, 7", []),
+        ("no llega a 9", []),
+        ("si leyera 2 más, 9", []),
+        ("a las 7", []),
+        ("tengo 7 años", []),
+        ("4+7+9", []),
+        ("no sé", []),
+        # Of the bar they name; and a question about another says nothing of the 9.
+        ("el lunes, 4", [("Lunes", "4", True)]),
+        ("9 es del miércoles", [("Miércoles", "9", True)]),
+        ("la otra 9", []),
+        ("9. ¿y el miércoles?", []),
+    ],
+)
+def test_the_number_they_answer_with(turn, found):
+    assert read(turn) == found
+
+
+@pytest.mark.parametrize(
+    ("turn", "found"),
+    [
+        ("ah, 9", [("Página 2", "9", False)]),
+        ("la 2 llega al 7 jaja", [("Página 2", "7", True)]),
+        ("la 3 es 9", [("Página 3", "9", True)]),
+        # Which bar, and no number.
+        ("la 2", []),
+    ],
+)
+def test_so_it_is_with_bars_named_by_a_number(turn, found):
+    assert read(turn, case="pages-es") == found
+
+
+@pytest.mark.parametrize(
+    ("line", "found"),
+    [
+        ("Miremos juntos la barra del martes. ¿Hasta qué número llega?", RIGHT),
+        ("Esa barra no llega a 9. ¿Hasta qué número llega?", RIGHT),
+        ("Mira la barra del martes con cuidado. ¿Hasta dónde llega?", RIGHT),
+        # Another question, another bar, or bars that are not those up.
+        ("¿Seguimos?", []),
+        ("Miremos esa barra. ¿Cuánto suman todas?", []),
+        ("Mira la barra del lunes. ¿Hasta qué número llega?", []),
+        ("El 9 es del miércoles. Miremos esa barra: ¿hasta qué número llega?", []),
+        ("Imagina que esa barra sube 2. ¿Hasta qué número llega?", []),
+        ("Le quitaron 2. ¿Hasta qué número llega esa barra?", []),
+    ],
+)
+def test_only_after_the_question_of_that_bar(line, found):
+    assert read("ah, 7", line) == found
+
+
+def test_a_chart_drawn_since_with_another_value_is_not_that_bar():
+    drawn = pages("es")
+    (that,) = (bar for bar in bars.of(drawn) if bar.label == "Martes")
+    changed = {**drawn, "bars": [{**bar, "value": bar["value"] + 1} for bar in drawn["bars"]]}
+
+    assert bars.asks_again(THAT_BAR["es"], (that,), drawn, "es") == that
+    assert bars.asks_again(THAT_BAR["es"], (that,), changed, "es") is None

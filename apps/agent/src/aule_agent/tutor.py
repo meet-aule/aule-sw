@@ -392,6 +392,9 @@ class _Turn:
     # The bars of the chart up that its words misread (``granted``), which its reply
     # does not say are so.
     misread: granted.Misread | None = None
+    # And those that the turn before it misread: «esa barra» is one of them, in this
+    # turn alone (``bars.asks_again``).
+    that: tuple[bars.Bar, ...] = ()
     board_legacy: bool = False
     board_interrupted: bool = False
     board_used: bool = False
@@ -2467,6 +2470,7 @@ class Tutor(Agent):
             after_a_stop=not self._turn.passed,
             passed=passed,
             review=self._review and self._review.again(),
+            that=self._turn.misread.whose if self._turn.misread else (),
         )
         _ANSWERING.set((self, self._turn))
         return self._turn
@@ -3578,11 +3582,16 @@ class Tutor(Agent):
                 said.append("")
         asked, earlier = said[0], said[1] if len(said) > 1 else ""
         said_over_it = self._said_over_it(self.chat_ctx)
-        read = bars.heard(words, asked, drawn, self._language, earlier=earlier, said=said_over_it)
+        that = bars.asks_again(asked, turn.that, drawn, self._language)
+        read = bars.heard(
+            words, asked, drawn, self._language, earlier=earlier, said=said_over_it, that=that
+        )
         opened = self._checker is not None and self._checker.exercise is not None
         if not read or (opened and any(len(one.bars) > 1 for one in read)):
             return ""
-        turn.misread = granted.misread(words, read, drawn, self._language, asked)
+        turn.misread = granted.misread(
+            words, read, drawn, self._language, asked, asked=that is not None
+        )
         if all(one.right for one in read):
             turn.to_tell = read[-1].said
         # Counts only: never the words, the bars or their numbers.
