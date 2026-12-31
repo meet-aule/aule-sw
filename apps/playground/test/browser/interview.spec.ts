@@ -1,5 +1,5 @@
 // A synthetic family, and a recorder that records nothing. The interface language deliberately differs from the student's.
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./playwright.ts";
 
 const screen = (page: Page) => page.locator('section[data-screen^="family-"]:visible');
 const primary = (page: Page) => screen(page).locator("button.primary");

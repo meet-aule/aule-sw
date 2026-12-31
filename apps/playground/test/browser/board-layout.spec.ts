@@ -8,7 +8,7 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./playwright.ts";
 
 import { drawings, mustPart, random, readable } from "../support/board-cases.ts";
 import { MAPS } from "../support/maps.ts";

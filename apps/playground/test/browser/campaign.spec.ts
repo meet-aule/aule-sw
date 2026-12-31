@@ -3,7 +3,7 @@
 // Google's script is never asked for and the introduction does not mention Google; with the beta closed nothing says
 // the session is free. Each frame the entry is visible in is looked at, so the plain entry never shows before the
 // campaign's.
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./playwright.ts";
 
 // The browser's own languages would pick English; the page starts in Spanish, as most families see it.
 test.use({ locale: "es-PE" });

@@ -9,7 +9,7 @@
 // at three more widths, and of the scene it is on a phone while Aule talks, thinks and waits for the
 // student (D90), for whoever reviews the change (captures.ts): CI keeps them a week in the artifact
 // `playwright-captures-chromium`, named `chromium-card-….png`.
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./playwright.ts";
 import { capture } from "./captures.ts";
 import { session } from "./live-session.ts";
 

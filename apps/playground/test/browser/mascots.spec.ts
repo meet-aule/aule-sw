@@ -6,7 +6,7 @@
 // names alone do the job where it does not. Of the faces only the chosen one moves, the others
 // being stills, and no face of a screen that does not show is drawn (public/faces.js). In Spanish and
 // in English, as the student reads them. The platform is stood in for by routes, as a signed-in family sees it.
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./playwright.ts";
 import { toTheStart } from "./lobby.ts";
 
 const MASCOTS = ["cuy", "rex", "miso", "hop", "bao", "axolotl", "spinosaurus", "velociraptor", "hummingbird", "platypus"];

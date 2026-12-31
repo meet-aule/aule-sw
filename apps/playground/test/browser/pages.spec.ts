@@ -1,7 +1,7 @@
 // The documents beside the session's page, in each browser of playwright.config.ts: the documentation,
 // the family guide and the fraction activities each end with the page's footer, the way to the Libro de
 // Reclamaciones, and under a finger each of their links on a line of its own is a target of 44 px (D21).
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./playwright.ts";
 
 test.use({ locale: "es-PE" });
 
