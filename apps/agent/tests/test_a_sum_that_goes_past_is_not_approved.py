@@ -14,6 +14,10 @@ from aule_agent import claims, equal_groups
 
 ROWS = {"es": "5 filas de 12, ¿cuántos hay?", "en": "5 rows of 12. How many are there?"}
 PRODUCT = {"es": "¿Cuánto es 5 × 12?", "en": "What is 5 times 12?"}
+ANOTHER = {
+    "es": "Otro: 5 filas de 12 sillas. ¿Cuántas son en total?",
+    "en": "Another one: 5 rows of 12 chairs. How many are there in all?",
+}
 ONE_TOO_MANY = {
     "es": "12+12=24, 24+12=36, 36+12=48, 48+12=60 y 60+12=72",
     "en": "12+12=24, 24+12=36, 36+12=48, 48+12=60 and 60+12=72",
@@ -81,6 +85,30 @@ async def test_the_right_one_is_approved_at_the_first_go(language):
     assert len(model.asked) == 1
 
 
+# As children say it: the question again, a laugh, or something else after it.
+@pytest.mark.parametrize(
+    ("question", "said", "language"),
+    [
+        (ANOTHER["es"], "5 filas de 12: {}", "es"),
+        (ANOTHER["es"], "{} y por qué se hace así??", "es"),
+        (ANOTHER["en"], "now the board says 5 rows of 12, so {} chairs", "en"),
+        (ANOTHER["en"], "{} chairs. hey do snails sleep??", "en"),
+    ],
+)
+async def test_nor_in_the_words_children_use(question, said, language):
+    tutor = await tutor_with(question, language=language)
+    model = Model(APPROVED[language], GOES_OVER[language])
+    past = said.format(ONE_TOO_MANY[language])
+    assert words(await asked(tutor, Session(), model, past)) == GOES_OVER[language]
+
+    # The right one said the same way is approved, and marked.
+    tutor = await tutor_with(question, language=language)
+    right = said.format(WELL[language])
+    told = told_in((await spoken(tutor, Session(), right))[0])
+    assert "tell them now that it is right" in told
+    assert tutor._turn.verified.right and tutor._turn.verified.direct
+
+
 async def test_nor_is_it_approved_in_the_turn_after():
     lines = (ROWS["es"], ONE_TOO_MANY["es"], "¿Cómo lo contaste?")
     tutor = await tutor_with(*lines)
@@ -138,6 +166,80 @@ def test_a_last_result_that_is_not_the_product_is_a_wrong_answer(said, result, l
 )
 def test_nothing_else_is(said):
     assert wrong(ROWS["es"], said) == []
+
+
+@pytest.mark.parametrize(
+    ("said", "language"),
+    [
+        ("5 filas de 12: {}", "es"),
+        ("ahora sale en la pizarra 5 filas de 12, entonces {} sillas", "es"),
+        ("{} y por qué se hace así??", "es"),
+        ("{} pero por qué se hace así", "es"),
+        ("{} sillas. oye y los caracoles duermen??", "es"),
+        ("uy ya, {} jaja", "es"),
+        ("{} sillas, ¿está bien?", "es"),
+        ("{} sillas, ahora otro", "es"),
+        ("5 x 12 = {}", "es"),
+        ("5 rows of 12: {}", "en"),
+        ("now the board says 5 rows of 12, so {} chairs", "en"),
+        ("{} and why do we do it like that??", "en"),
+        ("{} chairs. hey do snails sleep??", "en"),
+        ("oh ok, {} haha", "en"),
+        ("{} chairs, now another one", "en"),
+    ],
+)
+def test_what_they_say_beside_their_sums_is_left_out(said, language):
+    question = ANOTHER[language]
+    past, right = (said.format(sums[language]) for sums in (ONE_TOO_MANY, WELL))
+    assert wrong(question, past, language=language) == [("5 × 12", "72")]
+
+    assert wrong(question, right, language=language) == []
+    checked = claims.check(right, [], [question], language, last=question)
+    held = claims.of_a_product(checked, right, question, (5, 12), language)
+    assert held.right and held.direct
+
+
+@pytest.mark.parametrize(
+    ("said", "language"),
+    [
+        ("{} pero me sobra una", "es"),
+        ("{}, me pasé", "es"),
+        ("{} ¿o son 60?", "es"),
+        ("{}. no, son 60", "es"),
+        ("{}, ah no", "es"),
+        ("{} con otra fila", "es"),
+        ("{}, conté una fila de más", "es"),
+        ("{} y 12 de mi casa", "es"),
+        ("{} si contamos la de atrás", "es"),
+        ("le agregué una fila: {}", "es"),
+        ("si fueran 6 filas, {}", "es"),
+        ("{} but one is left over", "en"),
+        ("{} or is it 60?", "en"),
+        ("{}, oh no wait", "en"),
+        ("{} because I added a row", "en"),
+        ("if there were 6 rows, {}", "en"),
+    ],
+)
+def test_unless_it_changes_how_many_there_are(said, language):
+    question = ANOTHER[language]
+    past = said.format(ONE_TOO_MANY[language])
+    assert wrong(question, past, language=language) == []
+    checked = claims.check(past, [], [question], language, last=question)
+    held = claims.of_a_product(checked, past, question, (5, 12), language)
+    # Nor is 60 the answer they gave.
+    assert held.aside == "" and not held.direct
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        WELL["es"] + ", si pongo una fila más 60+12=72",
+        WELL["es"] + ", y otra fila, 60+12=72",
+        "12+12=24, 24+12=36, 36+12=48 y hay un gato",
+    ],
+)
+def test_nor_what_they_change_among_their_sums(said):
+    assert wrong(ANOTHER["es"], said) == []
 
 
 def test_it_is_of_the_question_asked_last():
@@ -201,6 +303,13 @@ def test_its_sums_may_be_told_to_be_right(reply):
         ("Luis tiene 5 cajas con 12 lápices cada una. ¿Cuántos lápices tiene en total?", "es"),
         ("Luis tiene 5 cajas y cada una tiene 12 lápices. ¿Cuántos lápices tiene?", "es"),
         ("¡Muy bien! Ahora otra: 5 bolsas de 12 canicas. ¿Cuántas canicas son en total?", "es"),
+        ("Otro: 5 filas de 12 sillas. ¿Cuántas son en total?", "es"),
+        ("Otra: 5 filas de 12 sillas. ¿Cuántas son en total?", "es"),
+        ("¡Muy bien! Otro más: 5 filas de 12 sillas. ¿Cuántas son?", "es"),
+        ("Otro rectángulo: 5 filas de 12 cuadraditos. ¿Cuántos hay en total?", "es"),
+        ("Another one: 5 rows of 12 chairs. How many are there in all?", "en"),
+        ("One more: 5 rows of 12 chairs. How many are there?", "en"),
+        ("Another rectangle: 5 rows of 12 squares. How many squares are there?", "en"),
         ("Sam has 5 boxes with 12 pencils each. How many pencils does he have?", "en"),
         ("Each bag has 12 marbles. There are 5 bags. How many marbles are there?", "en"),
     ],
@@ -223,6 +332,9 @@ def test_a_product_and_equal_groups_are_read(question, language):
         ("5 cajas de 12 lápices. ¿Cuántos faltan para 100?", "es"),
         ("5 cajas de 12 lápices y otra de 12. ¿Cuántos lápices hay?", "es"),
         ("5 filas de 12 sillas. ¿Cuántas sillas están ocupadas?", "es"),
+        ("Otra fila más: 5 filas de 12 sillas. ¿Cuántas son en total?", "es"),
+        ("Otra silla: 5 filas de 12 sillas. ¿Cuántas sillas hay?", "es"),
+        ("Another row comes: 5 rows of 12 chairs. How many are there?", "en"),
         ("5 boxes of 12 pencils. He lost a box. How many are left?", "en"),
         # 12 may be in the 5 boxes together.
         ("5 cajas con 12 lápices. ¿Cuántos lápices hay?", "es"),
