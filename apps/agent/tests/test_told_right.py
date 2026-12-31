@@ -154,6 +154,9 @@ async def test_a_long_reply_said_short_keeps_that_the_answer_is_right():
 # some more, the student worked it out aloud and right, and the reply went on
 # to something else. The question had one number, the other was on the board.
 MORE = "Si el Salón A leyera 2 libros más, ¿cuántos leería en total?"
+# Nothing in these is of the chart, which is held by other rules (``backing``).
+TO_A_BOOK = "Ahora pensemos en la biblioteca. ¿Qué libro te gusta más?"
+AND_SAYS_IT = f"¡Muy bien, es correcto! {TO_A_BOOK}"
 FOUND_RIGHT = claims.told([claims.Fact("4 + 2", "6", True)])
 
 
@@ -165,9 +168,9 @@ async def test_the_right_answer_to_a_sum_asked_from_a_bar_is_told_right(turn):
     checker = ScriptedChecker(judged="Correct.")
     tutor = await over_the_chart(checker, MORE)
     before = len(calls_in(tutor.chat_ctx))
-    model = Model(GOES_ON, SAYS_IT)
+    model = Model(TO_A_BOOK, AND_SAYS_IT)
 
-    assert await heard(tutor, model, turn) == SAYS_IT
+    assert await heard(tutor, model, turn) == AND_SAYS_IT
     assert [item.type for item in calls_in(tutor.chat_ctx)[before:]] == [
         "function_call",
         "function_call_output",
@@ -180,7 +183,7 @@ async def test_the_right_answer_to_a_sum_asked_from_a_bar_is_told_right(turn):
 
 async def test_a_wrong_answer_to_it_is_told_wrong_and_nothing_has_to_be_said():
     tutor = await over_the_chart(ScriptedChecker(judged="Correct."), MORE)
-    model = Model("Cuenta otra vez. ¿Cuántos había al inicio?")
+    model = Model(TO_A_BOOK)
 
     await heard(tutor, model, "Siete")
 
@@ -202,17 +205,17 @@ async def test_a_wrong_answer_to_it_is_told_wrong_and_nothing_has_to_be_said():
 async def test_what_does_not_plainly_answer_it_is_left_to_the_model(line, turn):
     tutor = await over_the_chart(ScriptedChecker(judged="Correct."), line)
     before = len(calls_in(tutor.chat_ctx))
-    model = Model(GOES_ON)
+    model = Model(TO_A_BOOK)
 
-    assert await heard(tutor, model, turn) == GOES_ON
+    assert await heard(tutor, model, turn) == TO_A_BOOK
     assert calls_in(tutor.chat_ctx)[before:] == []
 
 
 async def test_a_bar_read_right_is_told_right():
     tutor = await over_the_chart(ScriptedChecker(judged="Correct."), "¿A cuánto llega la naranja?")
-    model = Model(GOES_ON, SAYS_IT)
+    model = Model(TO_A_BOOK, AND_SAYS_IT)
 
-    assert await heard(tutor, model, "Cuatro") == SAYS_IT
+    assert await heard(tutor, model, "Cuatro") == AND_SAYS_IT
 
 
 async def test_a_sum_asked_after_a_story_does_not_start_from_the_bar():
