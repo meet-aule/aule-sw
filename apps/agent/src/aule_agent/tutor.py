@@ -1318,6 +1318,20 @@ async def _replayed(frames: list[rtc.AudioFrame]) -> AsyncIterable[rtc.AudioFram
         )
 
 
+def _said_exactly(found: claims.Checked, words: str, language: str) -> claims.Checked:
+    """``found`` without the numbers that ``words`` do not say as they are: 32,
+    of «32 y algo» or «casi 32», is neither right nor wrong."""
+    if not (found.facts or found.offered):
+        return found
+    loose = answers.not_exactly(words, language)
+    offered = "" if answers.value(found.offered) in loose else found.offered
+    facts = tuple(fact for fact in found.facts if answers.value(fact.said) not in loose)
+    if facts == found.facts:
+        return replace(found, offered=offered)
+    awaited = tuple(fact for fact in found.awaited if fact in facts)
+    return replace(found, facts=facts, whole=False, direct=False, awaited=awaited, offered=offered)
+
+
 def _shown_lines(arguments: str) -> list[str]:
     """The texts of a visual the tutor put on the screen, from its show call."""
     with contextlib.suppress(ValueError):
@@ -3459,7 +3473,9 @@ class Tutor(Agent):
                     turn.left_behind = exercise.id
                 step = claims.Checked()
                 if exercise is not None and not answers_a_line:
-                    step = self._answers_a_step(words, exercise)
+                    step = _said_exactly(
+                        self._answers_a_step(words, exercise), words, self._language
+                    )
                 off_it = (
                     exercise is not None
                     and not answers_a_line
@@ -3538,6 +3554,7 @@ class Tutor(Agent):
                             last="" if answers_a_line else self._said_since_the_student("\n"),
                             asked=self._said_since_the_student(shown=False) if alone else None,
                         )
+                    verified = _said_exactly(verified, words, self._language)
                     if answers_a_line:
                         # What was asked is not at hand either: a right sum
                         # may be a wrong answer to it.
@@ -4345,6 +4362,11 @@ class Tutor(Agent):
             if not of_it and turn.verified.facts:
                 return self._facts_told(turn)
             told = UNCHECKED
+            if of_it and answers.value(exercise.expression) in answers.not_exactly(
+                turn.words, self._language
+            ):
+                # Of «32 y algo» the model may pass the 32 alone.
+                return told
             if of_it or exercise is None:
                 told = await self._told(checker, said, turn)
             if of_it and not turn.after_a_stop:
@@ -4352,6 +4374,7 @@ class Tutor(Agent):
             if told == UNCHECKED and not of_it and not turn.after_a_stop:
                 with contextlib.suppress(Exception):
                     verified = claims.check(said, *self._work_at_hand(), self._language)
+                    verified = _said_exactly(verified, f"{turn.words}\n{said}", self._language)
                     if verified.facts:
                         turn.verified = self._held_to_the_question(turn, verified, said)
                         await self._verified_in_the_exam(turn)
