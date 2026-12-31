@@ -1519,6 +1519,9 @@ class Tutor(Agent):
         # What the screen could not take when it was sent, until it does or a
         # newer drawing goes up.
         self._owed: _Owed | None = None
+        # The drawing of the exercise open, by its id, while the tutor asks another one
+        # over it (``_brings_the_board``): it goes up again when it is asked again.
+        self._laid_by: tuple[int, board_refresh.Sent] | None = None
         # The drawing put up last, though the screen may not have taken it, and the
         # reply last asked of the model to put one up (``refresh_board``).
         self._sent: board_refresh.Sent | None = None
@@ -2508,16 +2511,15 @@ class Tutor(Agent):
             )
         return applied
 
-    def _of_another(self, posed: str, *, by_code: bool = False) -> Callable[..., bool]:
+    def _of_another(self, posed: str) -> Callable[..., bool]:
         """Whether a drawing is of another exercise than ``posed``, with what
-        was said lately (``board.gives_way``). ``by_code`` says that the model
-        did not pose it, so it may be a step of what is up. Over an exam code
-        puts each question up (``_puts_up_the_next``): only an exercise with
-        numbers of its own is told apart from it."""
+        was said lately (``board.gives_way``). Over an exam code puts each
+        question up (``_puts_up_the_next``): only an exercise with numbers of
+        its own is told apart from it."""
         exam = self._review is not None and not self._review.done
         said = " ".join(itertools.chain(*self._work_at_hand()))
         words = self._turn_answered().words
-        if not by_code and not answers.names_other_numbers(posed, words, self._language):
+        if not answers.names_other_numbers(posed, words, self._language):
             # The student dictated it: its numbers are not said of what is up.
             said = ""
 
@@ -2525,13 +2527,12 @@ class Tutor(Agent):
             if drawn is None:
                 return False
             if exam and (
-                by_code
-                or self._review.its_own(drawn)
+                self._review.its_own(drawn)
                 or drawn["kind"] != "exercise"
                 or not re.search(r"\d", visuals.text_of(dict(drawn)))
             ):
                 return False
-            return board.gives_way(drawn, posed, self._language, at_hand=said, a_step=by_code)
+            return board.gives_way(drawn, posed, self._language, at_hand=said)
 
         return another
 
@@ -2549,8 +2550,8 @@ class Tutor(Agent):
             logger.warning("drawing not read", extra={"error": type(error).__name__})
             return True
 
-    def _makes_way(self, posed: str, *, by_code: bool = False) -> None:
-        """When the exercise just asked is another than the one on the board,
+    def _makes_way(self, posed: str) -> None:
+        """When the exercise just posed is another than the one on the board,
         that drawing is owed to be taken off, so the student does not read one
         question and hear the next. What went up in this very turn stays: it may
         be an example for the exercise. Never raises."""
@@ -2563,7 +2564,7 @@ class Tutor(Agent):
         if self._turn.board_used:
             return
         try:
-            another = self._of_another(posed, by_code=by_code)
+            another = self._of_another(posed)
             if owed is not None and owed.drawn is not None:
                 if owed.turn is turn or not another(owed.drawn):
                     # On its way for this very exercise, as far as code can tell.
@@ -2571,6 +2572,85 @@ class Tutor(Agent):
             self._owed = _Owed(turn, {"clear": True}) if another(self._drawn) else None
         except Exception as error:
             logger.warning("drawing not read", extra={"error": type(error).__name__})
+
+    async def _brings_the_board(self, said: str) -> None:
+        """Holds the board to what the reply ``said`` asks, posed or not, with
+        an exercise open or none. A drawing of another exercise is taken off
+        (``board_refresh.asks_another``), and what code can draw of the one
+        asked goes up in its place, or in that of one its pose took off. An
+        empty board stays the model's to draw on. Never raises."""
+        turn = self._turn_answered()
+        try:
+            changed = not self._board_is_kept(turn) and self._goes_with(turn, said)
+        except Exception as error:
+            logger.warning("reply not read for the board", extra={"error": type(error).__name__})
+            return
+        if changed:
+            await self._catches_up(turn)
+
+    def _board_is_kept(self, turn: _Turn) -> bool:
+        """Whether a reply leaves the board as it is, whatever it asks: what went
+        up for this very turn, and the exam's own drawing while its question is
+        still to be answered or code goes on with it."""
+        owed, review = self._owed, self._review
+        return (
+            self._board is None
+            or self._engine is not None
+            or turn.board_legacy
+            or turn.board_used
+            or self._turn.board_used
+            or (owed is not None and (owed.step or (owed.drawn is not None and owed.turn is turn)))
+            or (
+                review is not None
+                and not review.done
+                and (not review.reached or review.its_own(self._drawn))
+            )
+        )
+
+    def _goes_with(self, turn: _Turn, said: str) -> bool:
+        """Owes the board what goes with ``said``, if what is up, or on its way
+        there, does not. Whether anything changes."""
+        owed = self._owed
+        up = self._drawn if owed is None else owed.drawn
+        if up is not None:
+            since = [words for _, words in self._said_over_it(self.chat_ctx)]
+            if not answers.names_other_numbers(said, turn.words, self._language):
+                # They told it themselves: its numbers are not said of what is up.
+                since = [words for words in since if words != turn.words]
+            if not board_refresh.asks_another(up, said, self._language, since=since):
+                return False
+        put, kind = self._laid_by_for(said), "the one before"
+        if put is None and (up is not None or owed is not None or turn.cleared is not None):
+            # Only digits and signs of the reply, which passed the output gate.
+            before = up or self._drawn or turn.cleared
+            card = board_refresh.card(said, self._language, over=before)
+            if card is not None:
+                put, kind = board_refresh.Sent({"replace": card}, card, turn), card["kind"]
+        if up is None and put is None:
+            return False
+        exercise = self._checker.exercise if self._checker is not None else None
+        sent, laid = self._sent, self._laid_by
+        if exercise is not None and up is not None and sent is not None and sent.drawn == up:
+            if laid is None or laid[0] != exercise.id:
+                self._laid_by = exercise.id, sent
+        if put is not None and turn is self._turn and not turn.board_interrupted:
+            turn.board_used = True
+            self._owes_the_board(turn, put.change, put.drawn)
+        else:
+            kind = "none"
+            self._owed = _Owed(turn, {"clear": True}) if self._drawn is not None else None
+        # The kind only: never what was asked or drawn.
+        logger.info("board brought to the question", extra={"kind": kind})
+        return True
+
+    def _laid_by_for(self, said: str) -> board_refresh.Sent | None:
+        """The drawing of the exercise open that another one took off, when
+        ``said`` asks that exercise again."""
+        exercise = self._checker.exercise if self._checker is not None else None
+        if self._laid_by is None or exercise is None or exercise.id != self._laid_by[0]:
+            return None
+        sent = self._laid_by[1]
+        return sent if board_refresh.comes_back_to(sent.drawn, said, self._language) else None
 
     def _owes_the_board(
         self, turn: _Turn, change: dict[str, Any], drawn: dict[str, object]
@@ -3557,7 +3637,6 @@ class Tutor(Agent):
                 opened = checker.exercise
                 self._a_step = opened.id if opened is not None else None
                 self._note_the_pose(opened)
-            self._makes_way(expression, by_code=True)
             posed = _pose_pair(expression, told or UNCHECKED)
             context = self.chat_ctx.copy()
             context.insert(posed)
@@ -3569,7 +3648,6 @@ class Tutor(Agent):
             return
         # Whether the checker took it: never the computation.
         logger.info("exercise posed in code", extra={"taken": told is not None})
-        await self._catches_up(turn)
 
     def _stated(self, message: llm.ChatMessage) -> str:
         """A message of the student's as the homework verifier reads it, for
@@ -5956,6 +6034,9 @@ class Tutor(Agent):
                 chars += len(said[-1])
                 called += [call.name for call in _calls_of(chunk)]
                 yield chunk
+        if tools and chars and not called:
+            # First, while the exercise open is still the one before.
+            self._in_background(self._brings_the_board("".join(said)))
         if tools and chars and self._checker is not None and "pose_exercise" not in called:
             # Beside the voice, which it never holds back: the student's
             # answer comes later, and its check waits for the checker's lock.

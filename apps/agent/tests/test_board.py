@@ -1413,6 +1413,8 @@ JUMP = {"kind": "number_line", "from": 0, "to": 20, "step": 2, "marks": [8]}
         (written("Ana tiene 64 fichas y da veintiocho."), "64 - 28", {}, False),
         (written("2 + 3 × 4 = ?"), "3 × 4", {}, False),
         (written("? + 3 = 5"), "5 - 3", {}, False),
+        # Regression: #952, a thousand written apart was two numbers, and its own card went.
+        (written("1 250 + 375 = ?"), "1250 + 375", {}, False),
         (written("Una docena de huevos, y se rompe la mitad."), "12 ÷ 2", {}, False),
         # Regression: #922, an exercise with no number stayed under any computation, and so did
         # one with the same numbers in another operation.

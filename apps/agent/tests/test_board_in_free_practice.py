@@ -27,6 +27,10 @@ GRID = {
 }
 PENCILS = written("Ana tiene 47 cajas con 36 lápices cada una.", "¿Cuántos lápices tiene?")
 TIMES = written("47 × 36 = ?")
+PATTERN = written("3, 7, 11, ?")
+EIGHTHS = written("3/4 + 1/8 = ?")
+LINE = {"kind": "number_line", "from": 0, "to": 20, "step": 2, "marks": [8]}
+CLOCK = {"kind": "clock", "title": "¿Qué hora es?", "hour": 3}
 FRUIT = {"kind": "bar_chart", "categories": ["Peras", "Uvas"], "values": [8, 12]}
 
 NINE_BY_FOUR = "Ahora un rectángulo de 9 metros de largo y 4 de ancho. ¿Cuál es su área?"
@@ -169,6 +173,12 @@ STAYS = [
     ("es", FIELD, "Suma 5 más 3. ¿Cuánto es?"),
     ("es", FIELD, "Eso, 8. ¿Y cuánto es 8 por 2?"),
     ("es", FIELD, "Si quitas una fila de 5, ¿cuántos cuadraditos quedan?"),
+    ("es", FIELD, "Bien. ¿Cuánto es 10 más 6?"),
+    ("es", PATTERN, "Si sumas 4 cada vez, ¿qué número sigue después de 15?"),
+    ("es", EIGHTHS, "Pasa 3/4 a octavos. ¿Cuántos octavos son?"),
+    ("es", LINE, "Desde el 8, avanza 6. ¿A qué número llegas?"),
+    ("en", FIELD, "Count by 5, 3 times. Where do you get?"),
+    ("es", written("1 250 + 375 = ?"), "Primero 1000 más 300. ¿Cuánto es?"),
     # It is asked about with no number, or with those worked out of it.
     ("es", FIELD, "¿Cuánto mide el borde?"),
     ("es", FIELD, "No, son 15. ¿Cuántos cuadraditos hay en cada fila?"),
@@ -180,6 +190,7 @@ STAYS = [
     ("es", PENCILS, "Ahora este problema: 47 cajas con 36 lápices. ¿Qué operación harías?"),
     ("es", FIELD, "Ahora un rectángulo de 5 cm de largo y 3 de ancho. ¿Cuál es su área?"),
     ("es", GRID, "El largo tiene 7 cuadraditos y el ancho 4. ¿Cuántos hay en total?"),
+    ("es", GRID, "El largo mide 7 y el ancho 4. ¿Cuál es el área?"),
     # Nothing is asked, or only whether to go on, how they did it, or their day.
     ("es", SOLVED, "¡Muy bien, son 18 metros!"),
     ("es", SOLVED, "¿Quieres otro problema?"),
@@ -199,8 +210,15 @@ GOES = [
     ("es", GRID, WEIGHTS),
     ("es", PENCILS, "¡Eso es! Ahora, 5 bolsas con 7 caramelos. ¿Cuántos caramelos hay?"),
     ("es", PENCILS, "Una más, parecida: 8 cajas con 36 lápices. ¿Cuántos lápices hay?"),
+    ("es", FIELD, "Pasemos a otra cosa: ¿cuánto es 56 entre 8?"),
+    ("es", PATTERN, "Muy bien, es 15. Ahora esta: 5, 10, 20. ¿Qué sigue?"),
+    # A number in common, or one that could be worked out of it, is there by chance.
+    ("es", FIELD, "Tienes 5 caramelos y te dan 9. ¿Cuántos tienes?"),
+    ("es", CLOCK, "Compras 3 panes de 2 soles. ¿Cuánto pagas?"),
+    ("es", EIGHTHS, "Tienes 24 canicas y regalas 9. ¿Cuántas quedan?"),
     ("en", FIELD, "Great! Now a rectangle 9 cm long and 4 cm wide. What is its area?"),
     ("en", FIELD, "You share 48 marbles among 6 friends. How many does each one get?"),
+    ("en", GRID, "A square has a side of 9 cm. What is its perimeter?"),
     ("en", SOLVED, "Listen to this sequence: 3, 7, 11. What number comes next?"),
     ("en", PENCILS, "One more like it: 8 boxes with 36 pencils. How many pencils are there?"),
 ]
@@ -310,9 +328,14 @@ def test_code_draws_only_what_the_question_tells(language, said, drawn):
         ("es", "Un rectángulo mide 8 por 2. ¿Cuál es su perímetro?", None),
         ("es", "Un rectángulo de 8 por 2. ¿Cuánto mide el borde?", None),
         ("en", "A rectangle is 8 times 2. What is its perimeter?", None),
+        # Nor is one side of an equality with a gap in the other.
+        ("es", "¿Qué número va en 15 + ? = 20 + 4?", None),
+        ("es", "¿Qué número falta: 20 + 4 = 15 + ?", None),
+        ("en", "What number goes in 15 + ? = 20 + 4?", None),
+        ("es", "Si 5 × 3 = 15, ¿cuánto es 15 + 2 = ?", "15 + 2"),
         ("es", "Un rectángulo mide 8 por 2. ¿Cuál es su área?", "8 × 2"),
         ("es", "Para el perímetro: ¿cuánto es 8 más 2?", "8 + 2"),
     ],
 )
-def test_the_sides_of_a_perimeter_are_no_computation(language, said, asked):
+def test_only_the_computation_asked_is_read(language, said, asked):
     assert answers.asked_computation(said, language) == asked
