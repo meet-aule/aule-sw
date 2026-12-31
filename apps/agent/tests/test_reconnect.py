@@ -38,6 +38,19 @@ async def test_reload_cancels_partial_input_and_preserves_the_session_until_retu
     assert room.off.call_count == 3
 
 
+async def test_only_the_person_who_left_and_came_back_in_time_is_told_of():
+    back = Mock()
+    grace = ReconnectGrace(Mock(), Mock(), back=back)
+    # The first time they come in is no return.
+    grace.returned(participant())
+    grace.left(participant())
+    grace.returned(participant("another-identity"))
+    back.assert_not_called()
+    grace.returned(participant())
+    back.assert_called_once_with()
+    grace.close()
+
+
 async def test_leaving_during_a_line_that_may_not_be_cut_or_after_the_end_raises_nothing():
     room, session = Mock(), Mock()
     session.interrupt.side_effect = RuntimeError(

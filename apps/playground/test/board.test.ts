@@ -16,6 +16,7 @@ type Reply = {
   methodVisuals?: boolean;
   maps?: boolean;
   exerciseOptions?: boolean;
+  empty?: boolean;
 };
 const examples: Record<string, Step[]> = JSON.parse(
   readFileSync(new URL("../../../contracts/board/lesson.v1.example.json", import.meta.url), "utf8"),
@@ -92,6 +93,16 @@ test("the tutor is told when an earlier step is in front of the student", async 
   assert.equal((await rpc()).reviewing, false);
   reviewed = { visual: { kind: "exercise", lines: ["7 + 5"] }, scene: null, point: null, options: undefined, editable: false } as unknown as BoardFrame;
   assert.equal((await rpc()).reviewing, true);
+});
+
+// The board lives in the page: one loaded again has none, and the tutor puts its last drawing back (#936).
+test("the tutor is told when the page has no drawing", async () => {
+  const page = tab();
+  assert.equal((await page.rpc({ read: true })).empty, true);
+  assert.equal((await page.apply(examples.fraction[0])).empty, false);
+  assert.equal((await page.rpc({ read: true })).empty, false);
+  page.board.reset();
+  assert.equal((await page.rpc({ read: true })).empty, true);
 });
 
 test("an actual cell and side are selectable and labelled in either session language", async () => {

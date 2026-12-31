@@ -96,6 +96,15 @@ something else, or answers that the board is right. A tap is no turn of the stud
 tutor from before this call does not know the method, and the screen then only draws
 again what it has.
 
+The board lives in the page: loaded again in the middle of a session, it comes back to the
+same tutor with none. `empty` in every response says that the page has no drawing. When the
+student's page comes back to the room, the tutor reads it every two seconds for a minute at
+most, until it answers, and sends its last drawing again if it is empty. A page that kept
+its board, as after a cut in the connection, is sent nothing, nor is one that does not say
+`empty`. A reply being made then draws first, and what was to leave the board, or was for
+an exam question already left behind, is not put back. In a session the engine runs, the
+page puts up the platform's step by itself.
+
 [Steps](board/step.v1.schema.json) and [acknowledged views](board/view.v1.schema.json)
 bound the data on this path. A bar can have up to twelve cells and a board
 holds up to four bars. Rectangles use whole centimetres. The

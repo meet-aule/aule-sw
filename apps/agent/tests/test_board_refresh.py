@@ -2,6 +2,7 @@
 board shows what the tutor asks, read in code, and what the tutor does about it.
 Every question and drawing is invented."""
 
+import asyncio
 import json
 import logging
 from dataclasses import replace
@@ -11,7 +12,7 @@ from unittest.mock import AsyncMock, PropertyMock, patch
 import pytest
 from test_backing import Model, conversation, step
 from test_backing import words as voiced
-from test_board import Page, Screen
+from test_board import Page, Screen, returned
 from test_board_answers import LINE, AnswerScreen
 from test_review import BOXES, CAKE, reviewing
 from test_tutor import (
@@ -466,3 +467,81 @@ async def test_a_board_that_does_not_answer_and_a_bad_request_change_nothing(cap
 async def test_a_tutor_without_a_board_that_answers_says_so():
     tutor = Tutor(language="es", gates=ScriptedGates(), show=AsyncMock())
     assert await tap(tutor, Room()) == "unavailable"
+
+
+# --- a page loaded again (#936) ----------------------------------------------
+
+
+@pytest.fixture
+def often(monkeypatch):
+    monkeypatch.setattr("aule_agent.tutor.BOARD_OWED_SECONDS", 0.01)
+
+
+async def test_a_drawing_put_back_on_a_page_keeps_the_answer_it_had(often):
+    page = Page()
+    tutor = await asking(
+        page, "Place 3/4 on the line.", drawn=LINE, language="en", checker=ScriptedChecker()
+    )
+    first = tutor._open_answer
+    first.closed = True
+    page.load_again()
+
+    await returned(tutor)
+    assert page.drawn[1] == page.drawn[0] == page.up and "answer" not in page.up
+    assert tutor._open_answer is first and first.closed
+    assert first.revision == page.revision
+
+
+@pytest.mark.parametrize("draws", [True, False])
+async def test_a_reply_being_made_when_the_page_returns_draws_first(often, draws):
+    page, session = Page(), Room()
+    tutor = await asking(page, "¿Cuánto es 7 por 6?", drawn=TIMES)
+    page.load_again()
+    session.current_speech = Speaking(session, allow_interruptions=True)
+    session.agent_state = "thinking"
+    back = asyncio.create_task(returned(tutor, session))
+    await asyncio.sleep(0.1)
+    assert page.drawn == [TIMES]
+    if draws:
+        assert (await tool(tutor, "show")(dict(FRUIT))).startswith(SHOWN)
+    session.current_speech = None
+    await back
+    assert page.drawn == [TIMES, FRUIT if draws else TIMES]
+
+
+async def test_a_step_on_its_way_is_not_overtaken_by_the_drawing_before_it(often):
+    page = Page()
+    tutor = await asking(page, "¿Cuánto es 7 por 6?", drawn=TIMES)
+    page.load_again()
+    # Reserved, and at the gate (``_board_step``).
+    tutor._turn.board_used = True
+    back = asyncio.create_task(returned(tutor))
+    await asyncio.sleep(0.05)
+    assert page.drawn == [TIMES]
+    # It is up.
+    page.up = FRUIT
+    tutor._sent = board_refresh.Sent({"replace": FRUIT}, dict(FRUIT), tutor._turn)
+    await back
+    assert page.drawn == [TIMES]
+
+
+async def test_a_page_loaded_again_with_the_talk_button_held_gets_its_drawing(often):
+    page = Page()
+    tutor = await asking(page, "¿Cuánto es 7 por 6?", drawn=TIMES)
+    # The page went with the button down, and never said that it was let go.
+    tutor.hold_started()
+    page.load_again()
+    await returned(tutor)
+    assert page.drawn == [TIMES, TIMES]
+
+
+@pytest.mark.parametrize(("at", "expected"), [(0, [BOXES.show]), (1, [])])
+async def test_the_card_of_an_exam_question_left_behind_is_not_put_back(often, at, expected):
+    page = Page()
+    tutor, _, _ = reviewing(BOXES, CAKE, board_exchange=page.exchange)
+    await hear(tutor, Session(), "Hola.")
+    tutor._sent = board_refresh.Sent({"replace": BOXES.show}, dict(BOXES.show), tutor._turn)
+    # The next question's own goes up with the next turn (``_puts_up_the_next``).
+    tutor._review = replace(tutor._review, at=at)
+    await returned(tutor)
+    assert page.drawn == expected
