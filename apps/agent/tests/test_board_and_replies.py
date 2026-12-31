@@ -1,0 +1,386 @@
+"""Where what the board is owed, «Actualizar pizarra» and an answer that has to
+be told right meet: each was made on its own. Every case here is invented."""
+
+import asyncio
+import json
+from unittest.mock import AsyncMock, PropertyMock, patch
+
+import pytest
+from test_backing import Model, conversation, step, words
+from test_board import Page, Screen
+from test_board_refresh import TIMES, Room, quick, tap  # noqa: F401
+from test_checks import CHART, ORANGE, asked, calls_in, the_tutor_said
+from test_told_right import notes_of
+from test_tutor import ALLOW, ScriptedChecker, ScriptedGates, Session, hear, tool
+
+from aule_agent.review import SOLVED
+from aule_agent.tutor import _ANSWERING, SHOWN, OpenExercise, Tutor, _Owed
+
+SUM = {"kind": "exercise", "lines": ["48 + 13 = ?"]}
+NEXT = {"kind": "exercise", "lines": ["8 × 9 = ?"]}
+
+
+async def at_the_board(page, **options):
+    """A tutor in the student's first turn, before anything is drawn."""
+    tutor = Tutor(
+        language="es",
+        gates=ScriptedGates(*[ALLOW] * 16),
+        show=AsyncMock(),
+        board_exchange=page.exchange,
+        **options,
+    )
+    assert await hear(tutor, Session(), "Dame uno.")
+    return tutor
+
+
+async def asks(tutor, said):
+    await tutor.update_chat_ctx(conversation(("user", "Dame uno."), ("assistant", said)))
+
+
+# --- a tap while the board is owed something -------------------------------------
+
+
+async def test_a_drawing_that_caught_up_is_not_sent_again():
+    page = Page(reading=True)
+    tutor = await at_the_board(page)
+    assert await tool(tutor, "show")(dict(TIMES)) != SHOWN
+    page.reading = False
+    await tutor._read_board(tutor._turn)
+    await tutor._settle_the_board(tutor._turn)
+    assert page.drawn == [TIMES] and tutor._owed is None
+    await asks(tutor, "¿Cuánto es 7 por 6?")
+
+    assert await tap(tutor, Room(), page.revision) == "current"
+    assert page.drawn == [TIMES]
+
+
+# The screen that does not answer the read is sent nothing: the drawing is only owed.
+@pytest.mark.parametrize("why", ["reading", "hidden", "away"])
+async def test_a_tap_sends_the_drawing_owed_and_not_the_one_before(why):
+    page = Page()
+    tutor = await at_the_board(page)
+    assert await tool(tutor, "show")(dict(SUM)) == SHOWN
+    setattr(page, why, True)
+    assert await hear(tutor, Session(), "Otro.")
+    assert await tool(tutor, "show")(dict(TIMES)) != SHOWN
+    assert tutor._owed is not None and page.drawn == [SUM]
+    await asks(tutor, "¿Cuántos puntos hay en total?")
+    setattr(page, why, False)
+
+    assert await tap(tutor, Room(), page.revision) == "sent"
+    assert page.drawn == [SUM, TIMES]
+    # Nor is it sent once more by what was waiting for the screen.
+    assert tutor._owed is None
+    assert await tap(tutor, Room(), page.revision) == "current"
+
+
+@pytest.mark.parametrize(
+    ("posed", "said", "then"),
+    [
+        ("Exercise open.", "¿Cuánto es 8 por 9?", ("sent", [TIMES, NEXT], 0)),
+        # Not taken by the platform, and asked with no number: code does not know what
+        # it is about, and the model looks.
+        (None, "¿Cómo lo harías?", ("asked", [TIMES], 1)),
+    ],
+)
+async def test_a_drawing_on_its_way_off_the_board_is_not_sent_again(posed, said, then):
+    page, room = Page(), Room()
+    tutor = await at_the_board(page, checker=ScriptedChecker(posed=posed))
+    assert await tool(tutor, "show")(dict(TIMES)) == SHOWN
+    assert await hear(tutor, Session(), "Otro.")
+    page.reading = True
+    with patch.object(Tutor, "session", new_callable=PropertyMock, return_value=Session()):
+        await tool(tutor, "pose_exercise")(
+            {"expression": "8 * 9", "skill_id": "x", "form": "number"}
+        )
+    assert tutor._owed is not None and tutor._owed.drawn is None
+    page.reading = False
+    await asks(tutor, said)
+
+    # The page came back without it: what goes up is what is asked now.
+    state, drawn, replies = then
+    assert await tap(tutor, room, "") == state
+    assert page.drawn == drawn and room.asked == replies
+    # The card took the place of the old drawing. The model may draw nothing, and the
+    # old one is taken off before it is asked.
+    assert tutor._owed is None and page.cleared == replies
+
+
+class Far:
+    """A page some way off: what it is asked arrives after ``there`` turns of the loop,
+    and its answer to a change after ``back`` more. A look is answered at once."""
+
+    def __init__(self, page, there, back):
+        self.page, self.there, self.back = page, there, back
+
+    async def exchange(self, request):
+        await turns_of_the_loop(self.there)
+        answer = await self.page.exchange(request)
+        await turns_of_the_loop(1 if request.get("read") else self.back)
+        return answer
+
+
+async def turns_of_the_loop(some):
+    for _ in range(some):
+        await asyncio.sleep(0)
+
+
+# The tutor looks at the screen in the background until it takes what it is owed. The tap
+# may come at any point of that: before the look, with the drawing on its way, or with it
+# up and the page's answer still to come.
+@pytest.mark.parametrize("clear", [False, True])
+@pytest.mark.parametrize(("there", "back"), [(1, 1), (4, 1), (1, 9)])
+async def test_a_tap_at_any_point_of_the_tutors_own_delivery_sends_one(
+    monkeypatch, there, back, clear
+):
+    ended = set()
+    for before in range(24):
+        page = Page()
+        tutor = await at_the_board(page, checker=ScriptedChecker(posed="Exercise open."))
+        if clear:
+            assert await tool(tutor, "show")(dict(TIMES)) == SHOWN
+            assert await hear(tutor, Session(), "Otro.")
+        page.reading = True
+        monkeypatch.setattr("aule_agent.tutor.BOARD_OWED_SECONDS", 0)
+        with patch.object(Tutor, "session", new_callable=PropertyMock, return_value=Session()):
+            if clear:
+                await tool(tutor, "pose_exercise")(
+                    {"expression": "8 * 9", "skill_id": "x", "form": "number"}
+                )
+            else:
+                assert await tool(tutor, "show")(dict(TIMES)) != SHOWN
+        assert tutor._owed is not None
+        await asks(tutor, "¿Cuánto es 8 por 9?" if clear else "¿Cuánto es 7 por 6?")
+        page.reading = False
+        with patch.object(tutor, "_board", Far(page, there, back).exchange):
+            await turns_of_the_loop(before)
+            answer = await tap(tutor, Room(), page.revision)
+            await turns_of_the_loop(40)
+        assert answer in ("sent", "current"), before
+        assert page.drawn == ([TIMES, NEXT] if clear else [TIMES]), before
+        assert page.up == (NEXT if clear else TIMES) and tutor._owed is None, before
+        ended.add((answer, page.cleared))
+    # Both ends were reached: the tap put it up, and it was up before the tap.
+    assert len(ended) > 1
+
+
+async def test_bars_that_go_up_as_a_step_settle_what_was_owed():
+    page = Screen()
+    tutor = await at_the_board(page)
+    assert tutor._turn.view is not None
+    # The board was still to be cleared of the exercise before.
+    tutor._owed = _Owed(tutor._turn, {"clear": True})
+    await tool(tutor, "show")(
+        {"kind": "fraction_bars", "fractions": [{"numerator": 3, "denominator": 8}]}
+    )
+    assert page.scene["rows"] == [[3, 8]] and tutor._owed is None
+    await asks(tutor, "¿Cuántas partes de 3/8 están pintadas?")
+
+    # With the revision it went up with, it is not sent again.
+    sent = page.revision
+    assert await tap(tutor, Room(), page.revision) == "current"
+    assert page.revision == sent
+
+
+# --- a chart owed, and a sum asked from one of its bars ----------------------------
+
+MORE = "Si el Salón A leyera 2 libros más, ¿cuántos leería en total?"
+
+
+@pytest.mark.parametrize(("line", "turn"), [(MORE, "Nueve"), (ORANGE, "Siete")])
+async def test_what_is_asked_of_a_chart_that_is_not_up_is_left_to_the_model(line, turn):
+    page = Page()
+    checker = ScriptedChecker(judged="Correct.")
+    tutor = await at_the_board(page, checker=checker)
+    assert (await tool(tutor, "show")(CHART)).startswith(SHOWN)
+    assert await hear(tutor, Session(), "Otro.")
+    page.reading = True
+    taller = {
+        **CHART,
+        "bars": [{"label": "Libros", "values": [7, 2]}],
+    }
+    assert not (await tool(tutor, "show")(taller)).startswith(SHOWN)
+    await the_tutor_said(tutor, line)
+    before = len(calls_in(tutor.chat_ctx))
+
+    # Right over the chart owed, wrong over the one the board still has.
+    await asked(tutor, Session(), Model("Cuéntame cómo lo pensaste."), turn)
+    assert calls_in(tutor.chat_ctx)[before:] == []
+
+
+# --- what has to be told, and the reply the button asks for ------------------------
+
+EXERCISE = OpenExercise(3, "48 + 13")
+STORY = "Había 15 globos y se reventaron 4. ¿Cuántos de los 15 globos quedan?"
+BALLOONS = {"kind": "exercise", "lines": ["15 / 4"]}
+
+
+async def test_the_reply_the_button_asks_for_has_no_answer_to_tell():
+    page, room = Page(), Room()
+    checker = ScriptedChecker(judged="Correct. Say so.", exercise=EXERCISE, right=True)
+    tutor = await at_the_board(page, checker=checker)
+    assert await tool(tutor, "show")(dict(SUM)) == SHOWN
+    await the_tutor_said(tutor, "¿Cuánto es 48 más 13?")
+    told = f"¡Exacto! {STORY}"
+    assert words(await asked(tutor, Session(), Model(told), "Sesenta y uno")) == told
+    await the_tutor_said(tutor, told)
+
+    assert await tap(tutor, room, page.revision) == "asked"
+    _ANSWERING.set((tutor, tutor._turn))
+    model = Model(BALLOONS, STORY)
+    await step(tutor, model, tutor.chat_ctx.copy())
+    assert await tool(tutor, "show")(BALLOONS) == SHOWN
+    # Said as written: nothing before it, and not asked again.
+    assert words(await step(tutor, model, tutor.chat_ctx.copy())) == STORY
+    assert notes_of(model) == [False, False]
+
+
+async def test_a_tap_leaves_the_answer_to_be_told_by_its_own_reply():
+    page, room = Page(), Room()
+    checker = ScriptedChecker(judged="Correct. Say so.", exercise=EXERCISE, right=True)
+    tutor = await at_the_board(page, checker=checker)
+    await the_tutor_said(tutor, "¿Cuánto es 48 más 13?")
+    model = Model(STORY, STORY)
+    tapped = []
+
+    async def taps_meanwhile(*args, **options):
+        if not tapped:
+            tapped.append(await tap(tutor, room, page.revision))
+        async for chunk in Model.__call__(model, *args, **options):
+            yield chunk
+
+    said = words(await asked(tutor, Session(), taps_meanwhile, "Sesenta y uno"))
+    assert tapped and said == f"{SOLVED['es']} {STORY}"
+
+
+# --- a long reply with the verdict, the look at the board and the question -----------
+
+VERDICT = "¡Muy bien, sesenta y uno es el resultado correcto!"
+MIDDLE = (
+    " Juntaste primero las unidades y después las decenas, paso a paso y sin saltarte "
+    "ninguna de las que había."
+)
+LOOK = " Ahora mira la pizarra."
+QUESTION = " ¿Cuánto es 8 por 9?"
+LONG = VERDICT + MIDDLE + LOOK + QUESTION
+
+
+async def answered_right(page):
+    checker = ScriptedChecker(judged="Correct. Say so.", exercise=EXERCISE, right=True)
+    tutor = await at_the_board(page, checker=checker)
+    assert await tool(tutor, "show")(dict(SUM)) == SHOWN
+    await the_tutor_said(tutor, "¿Cuánto es 48 más 13?")
+    return tutor
+
+
+async def test_a_long_reply_keeps_the_verdict_the_look_and_the_question():
+    page = Page()
+    tutor = await answered_right(page)
+    model = Model(NEXT)
+    await asked(tutor, Session(), model, "Sesenta y uno")
+    _ANSWERING.set((tutor, tutor._turn))
+    assert await tool(tutor, "show")(dict(NEXT)) == SHOWN
+    model = Model(LONG)
+    said = words(await step(tutor, model, tutor.chat_ctx.copy()))
+
+    assert said == VERDICT + LOOK + QUESTION
+    assert notes_of(model) == [False]
+    # What was said and what is up are the same question for the button too.
+    await the_tutor_said(tutor, said)
+    assert await tap(tutor, Room(), page.revision) == "current"
+    assert page.drawn == [SUM, NEXT]
+
+
+async def test_a_drawing_still_owed_takes_the_look_and_never_the_verdict(monkeypatch):
+    # The tutor's own looks at the screen are over at once.
+    monkeypatch.setattr("aule_agent.tutor.BOARD_OWED_SECONDS", 0)
+    page = Page()
+    tutor = await answered_right(page)
+    await asked(tutor, Session(), Model(NEXT), "Sesenta y uno")
+    _ANSWERING.set((tutor, tutor._turn))
+    page.reading = True
+    assert await tool(tutor, "show")(dict(NEXT)) != SHOWN
+    said = words(await step(tutor, Model(LONG, LONG), tutor.chat_ctx.copy()))
+    assert said.startswith(VERDICT) and said.endswith(QUESTION)
+
+    # Said with the sum already answered: the button reads what is asked now.
+    await the_tutor_said(tutor, "¡Muy bien, 48 más 13 son 61!" + QUESTION)
+    page.reading = False
+    assert await tap(tutor, Room(), page.revision) == "sent"
+    assert page.up == NEXT and tutor._owed is None
+
+
+# --- a reply asked again to say that the answer is right -----------------------------
+
+
+async def goes_on(tutor, room, *steps):
+    """The reply to «Sesenta y uno», as LiveKit runs it: each step of the model, and the
+    tools it calls, until one calls none. What that one said."""
+    model = Model(*steps)
+    chunks = await asked(tutor, room, model, "Sesenta y uno")
+    _ANSWERING.set((tutor, tutor._turn))
+    with patch.object(Tutor, "session", new_callable=PropertyMock, return_value=room):
+        while calls := [
+            call
+            for chunk in chunks
+            for call in getattr(getattr(chunk, "delta", None), "tool_calls", None) or ()
+        ]:
+            for call in calls:
+                await tool(tutor, call.name)(json.loads(call.arguments))
+            chunks = await step(tutor, model, tutor.chat_ctx.copy())
+    assert model.steps == []
+    return words(chunks), notes_of(model)
+
+
+WITHOUT_IT = "Vamos con otro. ¿Cuánto es 8 por 9?"
+WITH_IT = "¡Exacto! ¿Cuánto es 8 por 9?"
+
+
+@pytest.mark.parametrize("up", [True, False])
+@pytest.mark.parametrize(
+    ("steps", "said"),
+    [
+        ((dict(NEXT), WITHOUT_IT, WITH_IT), WITH_IT),
+        # Asked again, it calls for the same drawing once more, and still does not say it.
+        ((dict(NEXT), WITHOUT_IT, dict(NEXT), WITHOUT_IT), f"{SOLVED['es']} {WITHOUT_IT}"),
+    ],
+)
+async def test_a_reply_asked_again_to_tell_it_draws_once(monkeypatch, steps, said, up):
+    monkeypatch.setattr("aule_agent.tutor.BOARD_OWED_SECONDS", 0)
+    page = Page()
+    tutor = await answered_right(page)
+    page.reading = not up
+    heard, asked_again = await goes_on(tutor, Room(), *steps)
+
+    assert heard == said and asked_again.count(True) == 1
+    assert page.drawn == ([SUM, NEXT] if up else [SUM]) and page.cleared == 0
+    # What the screen could not take is owed once, and goes up once.
+    page.reading = False
+    for _ in range(2):
+        await tutor._read_board(tutor._turn)
+        await tutor._settle_the_board(tutor._turn)
+    assert page.drawn == [SUM, NEXT] and page.cleared == 0
+
+
+@pytest.mark.parametrize("up", [True, False])
+async def test_a_reply_asked_again_to_tell_it_clears_once(up):
+    page, room = Page(), Room()
+    tutor = await answered_right(page)
+    page.reading = not up
+    pose = {"expression": "8 * 9", "skill_id": "x", "form": "number"}
+    model = Model(WITHOUT_IT, WITH_IT)
+    # Posed in the reply, and again in the one asked in its place.
+    model.before = [pose, pose]
+
+    async def poses(*args, **options):
+        await tool(tutor, "pose_exercise")(model.before.pop(0))
+        async for chunk in Model.__call__(model, *args, **options):
+            yield chunk
+
+    assert words(await asked(tutor, room, poses, "Sesenta y uno")) == WITH_IT
+    assert notes_of(model) == [False, True] and model.before == []
+    page.reading = False
+    for _ in range(2):
+        await tutor._read_board(tutor._turn)
+        await tutor._settle_the_board(tutor._turn)
+    assert page.drawn == [SUM] and page.cleared == 1 and page.up is None

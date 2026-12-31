@@ -175,7 +175,8 @@ open. A reply that gives a bar a number it does not have is asked again
 (`backing`, `bar_values`). Neither is done once the talk leaves the chart as
 drawn (`bars.as_drawn`): after an amount the bars do not explain, or a question
 that asks for anything else than a bar's value, until a question names the bar
-again. No sentence of the policy was added.
+again. Nor while the screen has yet to take a drawing or to clear one: the question
+may be about the next chart. No sentence of the policy was added.
 
 When the tutor asks what a bar would come to with some more or less («si el
 Salón A leyera 2 libros más, ¿cuántos leería en total?»), one of the numbers is

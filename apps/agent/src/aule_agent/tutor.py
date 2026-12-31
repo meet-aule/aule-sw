@@ -1501,6 +1501,9 @@ class Tutor(Agent):
         # The drawing put up last, though the screen may not have taken it, and the
         # reply last asked of the model to put one up (``refresh_board``).
         self._sent: board_refresh.Sent | None = None
+        # What the board is owed goes up by one hand at a time: the tutor's own, in the
+        # background or at a turn, or the button's.
+        self._delivering = asyncio.Lock()
         self._putting_up: SpeechHandle | None = None
         self._asked_to_put_up = float("-inf")
         if show is not None:
@@ -2451,6 +2454,9 @@ class Tutor(Agent):
         student did not hear what goes with it."""
         if turn is self._turn and not turn.board_interrupted:
             self._owed = _Owed(turn, change, dict(drawn))
+            if self._sent is None or self._sent.drawn != drawn:
+                # The screen did not even answer the read, so it was sent nothing yet.
+                self._sent = board_refresh.Sent(change, dict(drawn), turn)
             self._watch_the_board(turn)
 
     async def _catches_up(self, turn: _Turn) -> None:
@@ -2463,6 +2469,10 @@ class Tutor(Agent):
         when only the revision moved, as any whole drawing (``_replace_board``).
         What an earlier turn left waits while the student has an old step in
         front of them: they may be asking about it."""
+        async with self._delivering:
+            await self._settles(turn)
+
+    async def _settles(self, turn: _Turn) -> None:
         owed = self._owed
         for _ in range(board.TRIES):
             if (
@@ -2719,11 +2729,17 @@ class Tutor(Agent):
     async def _sends_again(self, sent: board_refresh.Sent) -> bool:
         """Puts the last drawing up again, on whatever the screen has now, with
         the answer it takes: one already found right stays closed."""
+        async with self._delivering:
+            return await self._goes_up_again(sent)
+
+    async def _goes_up_again(self, sent: board_refresh.Sent) -> bool:
         assert self._board
         view = board.View.acknowledged(await board.exchange(self._board, {"read": True}))
         for _ in range(board.TRIES):
             if view is None or self._sent is not sent:
-                return False
+                # What the board was owed may have gone up meanwhile: this very drawing.
+                last = self._sent
+                return last is not None and last.drawn == sent.drawn and last.revision is not None
             before = view.revision
             result = await board.exchange(self._board, {"expect": before, **sent.change})
             view = board.View.acknowledged(result, labels=self._diagram_labels)
@@ -2776,6 +2792,9 @@ class Tutor(Agent):
         if time.monotonic() - self._asked_to_put_up < board_refresh.MODEL_EVERY_SECONDS:
             # The model has just looked: what code cannot tell stays as it left it.
             return ("unavailable" if sure else "current"), "none"
+        if self._owed is not None and self._owed.drawn is None:
+            # Nobody waits for the screen in the turn before this one any more.
+            await self._catches_up(turn)
         new_turn()
         self._meanwhile_due = self._hold_on_due = True
         self._drew = False
@@ -3050,6 +3069,9 @@ class Tutor(Agent):
         drawn = self._up(turn)[1]
         if turn.after_a_stop or not bars.of(drawn) or self._after_a_fixed_line():
             return ""
+        if self._owed is not None:
+            # What was asked may be of the drawing the screen has yet to take.
+            return ""
         context = self.chat_ctx.copy()
         context.add_message(role="user", content=[words])
         if self._peek_frame(context) is not None:
@@ -3086,6 +3108,9 @@ class Tutor(Agent):
         no answer plainly, and for a number that is right if the question
         meant more bars than that one."""
         if turn.after_a_stop or self._after_a_fixed_line() or turn.review is not None:
+            return claims.Checked()
+        if self._owed is not None:
+            # What was asked may be of the drawing the screen has yet to take.
             return claims.Checked()
         drawn, over = self._up(turn)[1], self._said_over_it(self.chat_ctx)
         while over and not over[-1][0]:
