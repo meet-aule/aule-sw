@@ -1,3 +1,37 @@
+/* ---- The clock on Aule's card (FIGMA.md D90, D100) ------------------------------------ */
+
+/* Its digits are drawn on the sky, in squares, with an outline one square wide that keeps them clear of
+   the landscape: --pixel is a square, 3 px on two columns and 2 on one, and an em is eight of them, so
+   the type is never at a size between two. With a docent in, the card is theirs and keeps its own
+   clock (Whiteboard.module.css). */
+.avatar-card:not([data-teacher]) {
+  --pixel: 3px;
+  --pixel-ink: #173a44;
+  --pixel-halo: #fff;
+}
+
+.avatar-card[data-landscape="night"] {
+  --pixel-ink: #fff;
+  --pixel-halo: #2b2f5a;
+}
+
+.avatar-card:not([data-teacher]) > .clock {
+  display: block;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--pixel-ink);
+  font: 400 calc(8 * var(--pixel))/1 "Aule Pixel", var(--serif);
+  text-shadow: var(--pixel) 0 var(--pixel-halo), calc(-1 * var(--pixel)) 0 var(--pixel-halo),
+    0 var(--pixel) var(--pixel-halo), 0 calc(-1 * var(--pixel)) var(--pixel-halo),
+    var(--pixel) var(--pixel) var(--pixel-halo), calc(-1 * var(--pixel)) var(--pixel) var(--pixel-halo),
+    var(--pixel) calc(-1 * var(--pixel)) var(--pixel-halo), calc(-1 * var(--pixel)) calc(-1 * var(--pixel)) var(--pixel-halo);
+}
+
+.avatar-card:not([data-teacher]) > .clock::before {
+  display: none;
+}
+
 /* ---- Aule's card on one column: a scene (FIGMA.md D90) ------------------------------- */
 
 /* Where room is short (one column, and a phone on its side) the card is a small landscape, as a
@@ -24,16 +58,10 @@
     --face: 90px;
     --drop: 44px;
     --rise: 17px;
-    --pixel-ink: #173a44;
-    --pixel-halo: #fff;
+    --pixel: 2px;
     display: block;
     justify-items: normal;
     padding: var(--scene) 0 0;
-  }
-
-  .avatar-card[data-landscape="night"] {
-    --pixel-ink: #fff;
-    --pixel-halo: #2b2f5a;
   }
 
   .avatar-card[data-teacher] {
@@ -170,24 +198,11 @@
   }
 
   /* The clock and the (i): one row at the scene's end, their middles on one line. A digit is five
-     squares by seven, 10 × 14 px, and an outline one square wide keeps it clear of the landscape. */
+     squares by seven, 10 × 14 px. */
   .avatar-card:not([data-teacher]) > .clock {
     position: absolute;
     top: 16px;
     right: 44px;
-    display: block;
-    height: 16px;
-    padding: 0;
-    border-radius: 0;
-    background: none;
-    color: var(--pixel-ink);
-    font: 400 16px/16px "Aule Pixel", var(--serif);
-    text-shadow: 2px 0 var(--pixel-halo), -2px 0 var(--pixel-halo), 0 2px var(--pixel-halo), 0 -2px var(--pixel-halo),
-      2px 2px var(--pixel-halo), -2px 2px var(--pixel-halo), 2px -2px var(--pixel-halo), -2px -2px var(--pixel-halo);
-  }
-
-  .avatar-card:not([data-teacher]) > .clock::before {
-    display: none;
   }
 
   .avatar-card:not([data-info]) > .clock {

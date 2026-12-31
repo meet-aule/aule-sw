@@ -26,7 +26,7 @@ html[data-screen="session"] body {
 
 .screen[data-screen="session"] {
   /* The frame's thickness, the page's own edge, and the least the conversation keeps. */
-  --frame: 6px;
+  --frame: 4px;
   --edge: 10px;
   --row-gap: 10px;
   --mini-height: 68px;
@@ -120,6 +120,8 @@ html[data-screen="session"] body {
   pointer-events: none;
 }
 
+/* The clock, at the end of the title's row. A small pill is how a docent's card has it; on Aule's
+   it is drawn on the sky, in squares (TutorScene.module.css). */
 .avatar-card > .clock {
   grid-column: 2;
   justify-self: end;
@@ -310,9 +312,8 @@ html[data-screen="session"] body {
     color: #fff;
   }
 
-  /* A session that is no first run shows no title: there the (i) is at the row's start, as far
-     from the card's side as the clock's own glyph is from the other, where its panel's arrow
-     is clear of the panel's round corner. */
+  /* A session that is no first run shows no title: there the (i) is at the row's start, where its
+     panel's arrow is clear of the panel's round corner. */
   .avatar-card[data-brief][data-info] > .card-info {
     grid-column: 1;
     margin-left: 5px;
@@ -496,7 +497,7 @@ html[data-screen="session"] body {
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
 }
 
-/* A finger needs a taller tab than a mouse: what it can press goes on under the frame, to 44 px. */
+/* A finger needs a taller tab than a mouse: what it can press goes on under the board, to 44 px. */
 @media (pointer: coarse) {
   .whiteboard {
     --tab: 38px;
@@ -706,11 +707,12 @@ html[data-screen="session"] body {
 }
 
 /* Smaller than a finger to the eye, not to the press: a tab takes the taps that land just under it,
-   between the board and what comes next, where there is nothing else to press. */
+   between the board and what comes next, where there is nothing else to press. The 6 px are what 38
+   lack of a finger's 44, and the least there is between the two (--row-gap on a short phone). */
 :is(.board-tab, .board-reload, .board-handle, .board-swap)::after {
   content: "";
   position: absolute;
-  inset: 100% 0 calc(-1 * var(--frame));
+  inset: 100% 0 -6px;
 }
 
 /* "Actualizar pizarra" (app.ts, refreshBoard), for a board that missed the tutor's new exercise.
@@ -1878,11 +1880,11 @@ html[data-screen="session"] body {
   }
 }
 
-/* From 901 px the board is most of the screen (AUL-9), in a frame 8 px thick, with 14 px
+/* From 901 px the board is most of the screen (AUL-9), in a frame 5 px thick, with 14 px
    between the parts and the page's margin around them. */
 @media (min-width: 901px) {
   .screen[data-screen="session"] {
-    --frame: 8px;
+    --frame: 5px;
     gap: 14px;
     padding: 16px;
   }
