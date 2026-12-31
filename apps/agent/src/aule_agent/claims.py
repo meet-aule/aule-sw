@@ -2006,11 +2006,15 @@ def answered(said: str, expression: str) -> Checked:
     return Checked((fact,), whole=True, direct=True, awaited=(fact,) if fact.right else ())
 
 
-def slip_of(said: str, expression: str) -> Slip | None:
-    """The wrong result that ``said`` gives to the exercise ``expression``, None when it is
-    not one number, or the exercise is no operation. ``known``, as nobody looked whether
-    that number is one of the problem's too."""
-    facts = answered(said, expression).facts
+def slip_of(said: str, expression: str, language: str) -> Slip | None:
+    """The wrong result that ``said`` gives to the exercise ``expression``, which they may
+    say first («32 menos 9, 21»); None when it is not one number, or the exercise is no
+    operation. ``known``, as nobody looked whether that number is one of the problem's too."""
+    numbers = _NUMBERS.findall(answers.in_digits(said, language)[0])
+    asked = _NUMBERS.findall(expression)
+    if len(numbers) > 1 and [*map(answers.value, numbers[:-1])] == [*map(answers.value, asked)]:
+        numbers = numbers[-1:]
+    facts = answered(numbers[0], expression).facts if len(numbers) == 1 else ()
     if not facts or facts[0].right:
         return None
     return Slip(facts[0].expression, facts[0].said, known=True)

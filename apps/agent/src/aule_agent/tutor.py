@@ -4383,7 +4383,7 @@ class Tutor(Agent):
         elif getattr(checker, "wrong", False) is True:
             if exercise is not None:
                 with contextlib.suppress(Exception):
-                    turn.judged_wrong = claims.slip_of(said, exercise.expression)
+                    turn.judged_wrong = claims.slip_of(said, exercise.expression, self._language)
             await self._found_not_yet(turn, "checker")
         return told
 

@@ -38,7 +38,7 @@ def reads(reply, said, language="es", *, judged=None, asked_again=False, **state
     ``judged``: the answer that the platform found wrong for 32 - 9."""
     found = claims.slips([(False, ASKED[language]), (True, said)], language)
     if judged is not None:
-        found = (*found, claims.slip_of(judged, SUBTRACTION.expression))
+        found = (*found, claims.slip_of(judged, SUBTRACTION.expression, language))
     held = backing.State(slips=found, words=said, language=language, **state)
     got = backing.resolve(reply, held, asked_again=asked_again)
     return None if isinstance(got, backing.Again) else got
@@ -222,14 +222,19 @@ def test_a_misread_bar_is_corrected_with_no_praise_either():
     ("said", "expression", "slip"),
     [
         ("21", "32 - 9", ("32 − 9", "21")),
+        ("32 menos 9, 21", "32 - 9", ("32 − 9", "21")),
+        ("treinta y dos menos nueve, veintiuno", "32 - 9", ("32 − 9", "21")),
         ("23", "32 - 9", None),
+        ("32 menos 9, 23", "32 - 9", None),
+        ("32 menos 9", "32 - 9", None),
+        ("9 menos 32, 21", "32 - 9", None),
         ("21 o 23", "32 - 9", None),
         ("no sé", "32 - 9", None),
         ("5", "x + 3 = 7", None),
     ],
 )
 def test_the_result_that_the_platform_found_wrong(said, expression, slip):
-    found = claims.slip_of(said, expression)
+    found = claims.slip_of(said, expression, "es")
     assert (found and (found.expression, found.said)) == slip
 
 
