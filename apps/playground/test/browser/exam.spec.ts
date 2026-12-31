@@ -210,6 +210,36 @@ test("each bar of a chart has its colour, on the sheet as on the session's board
   expect(looks.device).toEqual({ bars: Array(5).fill([ink, ink]), words: [ink], axis: ink });
 });
 
+test("beside a chart's coloured bars the answers are white, all alike but their shapes, and coloured again without one (D93)", async ({ page }, info) => {
+  const days = ["Día 1", "Día 2", "Día 3", "Día 4"];
+  const figure = { kind: "bar_chart", title: "Libros prestados", bars: days.map((label, i) => ({ label, value: [12, 9, 15, 6][i] })) };
+  const questions = [question(1, "¿Qué día se prestaron más libros?", days, { figure }), QUESTIONS[2], question(3, "¿Cuánto es 3 + 4?", ["7", "8", "9", "10"])];
+  await family(page, { status: "not_started", due: true, result: false }, { questions });
+  await page.getByRole("button", { name: "Entendido" }).click();
+  await begin(page);
+  const options = page.locator(".exam-option");
+  const fills = () => options.evaluateAll((all) => all.map((one) => getComputedStyle(one).backgroundColor));
+  const [white, paper, edge, copper] = ["rgb(251, 250, 246)", "rgb(245, 242, 234)", "rgb(217, 211, 196)", "rgb(154, 91, 46)"];
+  await expect(options).toHaveCount(4);
+  expect(await fills()).toEqual(Array(4).fill(white));
+  for (const one of await options.all()) await expect(one).toHaveCSS("box-shadow", `${edge} 0px 4px 0px 0px, ${edge} 0px 0px 0px 1px inset`);
+  expect(new Set(await options.evaluateAll((all) => all.map((one) => getComputedStyle(one, "::before").getPropertyValue("-webkit-mask-image")))).size).toBe(4);
+  await picture(page, info, "exam-bars-answers");
+
+  // Marked, it is ringed in copper with its check, and the others fade.
+  await options.nth(2).click();
+  await expect(options.nth(2)).toHaveCSS("box-shadow", `${copper} 0px 4px 0px 0px, ${copper} 0px 0px 0px 3px inset`);
+  await expect.poll(fills).toEqual([paper, paper, white, paper]);
+  await picture(page, info, "exam-bars-marked");
+
+  // The next questions have no bars, one with a drawing and one with none: their answers have the page's colours.
+  await page.locator("#exam-next").click();
+  await expect(page.locator("#exam-place")).toHaveText("2 de 3");
+  await page.locator("#exam-unknown").click();
+  await expect(page.locator("#exam-place")).toHaveText("3 de 3");
+  await expect.poll(fills).toEqual(["rgb(233, 173, 109)", "rgb(148, 189, 225)", "rgb(153, 190, 142)", "rgb(228, 161, 176)"]);
+});
+
 test("on a phone «No lo sé» and «Siguiente» stay under the thumb, whatever the question and with the keyboard up", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 });
   await family(page, { status: "not_started", due: true, result: false });

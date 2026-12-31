@@ -117,6 +117,7 @@ html[data-screen="exam"] .site-footer { display: none; }
   --tile-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3C/svg%3E");
   /* The edge's colour, paler on what was not marked. */
   --tile-rim: var(--tile-edge);
+  --tile-light: inset 0 1px 0 rgb(255 255 255 / 0.45);
   position: relative;
   display: flex;
   align-items: center;
@@ -127,7 +128,7 @@ html[data-screen="exam"] .site-footer { display: none; }
   border: 0;
   border-radius: 14px;
   background: var(--tile-fill);
-  box-shadow: 0 4px 0 var(--tile-rim), inset 0 1px 0 rgb(255 255 255 / 0.45);
+  box-shadow: 0 4px 0 var(--tile-rim), var(--tile-light);
   color: var(--device-ink);
   font: 600 20px/1.25 var(--serif);
   text-align: start;
@@ -163,8 +164,9 @@ html[data-screen="exam"] .site-footer { display: none; }
   mask: var(--tile-shape) center / contain no-repeat;
   forced-color-adjust: none;
 }
+/* Under a drawing with coloured bars the tiles are white (`data-plain`, LiveSession.module.css). */
 /* Once one is marked the others fade, edge and all, and can still be marked instead. */
-.exam-options[data-marked] .exam-option:not([aria-pressed="true"]) { --tile-rim: var(--tile-fill); background: var(--tile-tint); }
+.exam-options[data-marked] .exam-option:not([aria-pressed="true"]) { --tile-rim: var(--tile-faded, var(--tile-fill)); background: var(--tile-tint); }
 /* Marked: let go, it comes back up and keeps its body, with a line of its edge's tone inside it and
    a round with a check where its shape was, as in the conversation (D82). */
 .exam-option[aria-pressed="true"] {
