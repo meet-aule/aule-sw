@@ -2,9 +2,13 @@
 tutor's yes to it. Every case is invented."""
 
 import pytest
+from test_checks import spoken
+from test_review import CAKE, reviewing
+from test_tutor import Session
+from test_written import hears, no_wait  # noqa: F401
 
 from aule_agent import claims
-from aule_agent.review import Question, Review
+from aule_agent.review import Question, Rest, Review
 
 MODE = Question(4, "Las edades son: 12, 14, 13, 14, 15, 14. ¿Cuál es la moda?", "14", ("12", "14"))
 THREES = Question(4, "Las edades son: 3, 5, 3, 14, 3. ¿Cuál es la moda?", "3", ("3", "5", "14"))
@@ -212,3 +216,85 @@ def test_so_does_a_yes_that_says_it_as_the_answer(said, question, language, repl
 def test_a_yes_says_nothing_of_an_answer_they_did_not_name():
     now = heard("no sé cuál es la moda", MODE)
     assert not now.confirmed_by("Sí, la moda es 14.", "es").reached
+
+
+# --- two answers, and those they missed -----------------------------------------------
+
+GEESE = Question(
+    4, "Hay 14 patos y el doble de gansos. ¿Cuántos gansos hay?", "28", ("7", "16", "28")
+)
+WHICH_ONE = "Me diste dos respuestas. ¿Con cuál te quedas?"
+
+
+# Regression: #992. The first of their two sums was right, and the question was closed.
+@pytest.mark.parametrize(
+    "said",
+    [
+        "14 por 2 es 28 creo?? o son 16 sumando 14+2",
+        "son 16 sumando 14 más 2, o 28 si es 14 por 2",
+        "14 + 2 = 16 o 14 x 2 = 28",
+        "14 por 2 da 28 ¿o es 16?",
+    ],
+)
+def test_of_two_sums_with_neither_chosen_code_asks_which(said):
+    now = heard(said, GEESE)
+    facts = claims.check(said, [], [], "es").facts
+    assert now.verified(facts, "¿Cómo la pensaste?", "es") is now and not now.reached
+    assert now.passed("28", said, "es") == "either"
+    asked, words = now.follows(hurry=False)
+    assert words == WHICH_ONE and not asked.reached
+    # What they choose then is their answer.
+    assert asked.heard("28", words, "es").reached
+    assert not asked.heard("16", words, "es").reached
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "son 16, no, 28",
+        "¿16 o 28? 14 por 2 es 28",
+        "14 por 2 es 28 o 14 más 14 es 28",
+        "14 más 14 es 28, o sea 28",
+    ],
+)
+def test_one_that_they_settle_on_counts(said):
+    now = heard(said, GEESE)
+    assert now.reached and not now.torn
+
+
+def test_two_that_are_both_wrong_are_the_tutors_to_answer():
+    for said in ("14 + 2 es 16 o 14 + 3 es 17", "28 o 16", "no sé si 14 por 2 o 14 más 2"):
+        now = heard(said, GEESE)
+        assert not (now.torn or now.reached), said
+
+
+# Regression: #992. «¿Quieres que paremos por hoy?» was what answered it.
+@pytest.mark.parametrize(
+    ("said", "language", "says_so"),
+    [
+        ("sí creo. y las que fallé?? no me acuerdo cuáles eran", "es", "Ya vimos la que fallaste"),
+        ("sí. ¿y las otras que fallé? no sé cuáles eran", "es", "Ya vimos la que fallaste"),
+        ("yes. what about the ones I missed? I don't remember", "en", "We went over the one"),
+        ("ya entendí las que fallé. ¿seguimos?", "es", ""),
+        ("no quiero ver las que fallé. ¿jugamos?", "es", ""),
+    ],
+)
+def test_those_they_missed_may_be_asked_for_beside_something_else(said, language, says_so):
+    seen = Review((GEESE,), 1, rest=Rest(later=frozenset()))
+    _, words = seen.heard(said, "¿Quedó claro?", language).follows(hurry=False)
+    assert words.startswith(says_so) if says_so else not words
+
+
+async def test_in_a_session_code_asks_which_and_marks_neither():
+    tutor, _, marked = reviewing(GEESE, CAKE)
+    assert await hears(tutor, "14 por 2 es 28 creo?? o son 16 sumando 14+2") == WHICH_ONE
+    assert marked == [] and not tutor._review.reached
+    await hears(tutor, "28", "¡Eso es, son 28 gansos!")
+    assert len(marked) == 1 and tutor._review.reached
+
+
+async def test_in_a_session_none_left_is_said_and_not_whether_to_stop():
+    tutor, _, _ = reviewing(GEESE, rest=Rest(later=frozenset()))
+    await spoken(tutor, Session(), "28")
+    said = "Ya vimos la que fallaste: la 4. ¿Qué quieres practicar ahora?"
+    assert await hears(tutor, "sí creo. y las que fallé?? no me acuerdo cuáles eran") == said

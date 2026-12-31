@@ -201,6 +201,11 @@ NONE_LEFT = {
     "es": ("Ya vimos la que fallaste: la {}.", "Ya vimos todas las que fallaste: {}."),
     "en": ("We went over the one you missed: question {}.", "We went over all you missed: {}."),
 }
+# Two sums of theirs, and neither chosen: «14 por 2 es 28?? o son 16 sumando».
+WHICH_OF_THEM = {
+    "es": "Me diste dos respuestas. ¿Con cuál te quedas?",
+    "en": "You gave me two answers. Which one do you choose?",
+}
 WHAT_NOW = {"es": "¿Qué quieres practicar ahora?", "en": "What do you want to practice now?"}
 # They name a question that the session does not have.
 NOT_IN_IT = (
@@ -275,6 +280,8 @@ class Review:
     elsewhere: int = 0
     # What it is told when it asks for those they missed, and none is left.
     none_left: str = ""
+    # What it is asked when it works out two answers and chooses neither.
+    torn: str = ""
     # The hints said, and whether they have said the right answer, in any words.
     given: tuple[str, ...] = ()
     uttered: bool = False
@@ -372,6 +379,7 @@ class Review:
             doubts=False,
             elsewhere=0,
             none_left="",
+            torn="",
             owed="",
             coded=False,
             before=None,
@@ -399,6 +407,10 @@ class Review:
             now = replace(now, own=False)
         if number := now._names_another(words, language):
             return replace(now, elsewhere=number)
+        still_open = not (now.done or now.reached or now.news == "next" or to_a_line)
+        if still_open and now.step in ("question", "alike"):
+            if _torn_between_sums(words, now.asked, language):
+                return replace(now, torn=WHICH_OF_THEM[language])
         # Not over the last one, while it is not answered: that one is left.
         seen = self.done or self.reached or self.step != "question"
         if seen and now._no_other and asks_for_missed(words):
@@ -635,6 +647,8 @@ class Review:
         alike, teach = self._alike, self._teach
         if self.none_left and not self.right:
             return self._after_code(self), f"{self.owed} {self.none_left}".strip()
+        if self.torn:
+            return self._after_code(self), self.torn
         if self.put and not self.done:
             # Worded by the model it came late, in other words, or not that day.
             return replace(self._after_code(self), before=self.before), self._puts_it
@@ -776,7 +790,7 @@ class Review:
         """After code verified sums the student said: the question's own gives
         its right answer, a step of it leaves a number they may go on with,
         and when none has a number of it they speak of another problem."""
-        if self.done or self.reached or self.news or not facts:
+        if self.done or self.reached or self.news or self.torn or not facts:
             return self
         now, of_it = self, False
         for fact in facts:
@@ -820,6 +834,8 @@ class Review:
             return None
         if not says(said, self.asked, language):
             return None
+        if self.torn:
+            return "either"
         return _as_passed(words, self.asked, language)
 
     def _stray(self, other: str, since: str, language: str) -> bool:
@@ -1903,6 +1919,8 @@ def _corrected(words: str, question: Question, language: str) -> str:
 def _gives_it(words: str, question: Question, language: str) -> bool:
     """Whether a turn gives the right answer, as said or as what it reasons that
     is the greater one."""
+    if _torn_between_sums(words, question, language):
+        return False
     given = any(says(one, question, language) for one in (words, _signs_said(words)))
     reasoned = _reasoned(words, question, language)
     if reasoned is None or _with_another(words, question, language):
@@ -2398,6 +2416,42 @@ def _as_passed(words: str, question: Question, language: str) -> Passed:
         return "either"
     last = [part for part in _OFFERED.split(words) if _bare(part)][-1]
     return "right" if _lands_on(last, question, language) else "unsure"
+
+
+_EITHER = re.compile(r"(?:^|[\s.,;:?!…¿¡]+)(?:o|u|or)\s+(?!sea\b)", re.IGNORECASE)
+
+
+def _torn_between_sums(words: str, question: Question, language: str) -> bool:
+    """Whether they come to two answers and settle on neither, one of them the
+    right one: «14 por 2 es 28 creo?? o son 16 sumando 14 + 2»."""
+    if len(_digits(words, language)) < 3:
+        return False
+    keys = [_numbers(_tokens(key, language)) for key in question.keys]
+    sides = [_results(side, language) for side in _EITHER.split(_typed(words))]
+    # «¿16 o 28? 14 por 2 es 28» settles it: the last one comes to two.
+    return any(
+        before and len(after) == 1 and before[-1] != after[0] and [one] in keys
+        for before, after in pairwise(sides)
+        for one in (*before[-1:], *after)
+    )
+
+
+def _results(text: str, language: str) -> list[str]:
+    """The numbers that a text says something comes to, with the one it begins
+    by («28 si es 14 por 2»), or the only one it has."""
+    said = _tokens(text.replace("=", " es "), language)
+    said = [token for token in said if token not in _ARTICLES]
+    numbers = _numbers(said)
+    if len(numbers) == 1 and _words(said) <= _WITH_AN_ANSWER:
+        return numbers
+    begins = said[:1] == numbers[:1] and said[1:2] in (["si"], ["if"], ["creo"], ["sumando"], ["?"])
+    # Not «es 14 por 2».
+    goes_on = {*numbers, *"mas menos por entre plus minus times by over".split()}
+    return numbers[: 1 if begins else 0] + [
+        number
+        for word, number, after in zip(said, said[1:], [*said[2:], ""], strict=False)
+        if number in numbers and word in _GIVES and after not in goes_on
+    ]
 
 
 def _others(question: Question) -> list[Question]:
@@ -3355,7 +3409,13 @@ _WANTS_THEM = re.compile(
 
 def asks_for_missed(words: str) -> bool:
     """Whether the student asks for the questions of the exam that they
-    missed, or whether one is left. Not «ya entendí las que fallé»."""
+    missed, or whether one is left, in the turn or in one question of it. Not
+    «ya entendí las que fallé»."""
+    asked = [sentence for sentence in SENTENCE.findall(words) if "?" in sentence]
+    return any(_asks_for_them(text) for text in (words, *asked))
+
+
+def _asks_for_them(words: str) -> bool:
     said = _bare(words)
     asked = "?" in words or _SEES.search(said) or _WANTS_THEM.search(said)
     return bool(

@@ -2316,7 +2316,7 @@ class Tutor(Agent):
             return
         since = self._said_since_the_student()
         now = turn.review.verified(turn.verified.facts, since, self._language)
-        if now.news == "aside":
+        if now.news == "aside" or now.torn:
             turn.verified = replace(turn.verified, direct=False, awaited=())
         elif now.news == "reached" and turn.review.news != "reached":
             await self._found_right(turn, "exam")
