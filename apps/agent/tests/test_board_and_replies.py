@@ -406,7 +406,8 @@ OTHER = {"kind": "exercise", "lines": ["12 + 12 = ?"]}
 
 @pytest.fixture
 def looks_only_when_told(monkeypatch):
-    monkeypatch.setattr("aule_agent.tutor.BOARD_OWED_SECONDS", 60)
+    # The tutor's own looks at the screen are over at once.
+    monkeypatch.setattr("aule_agent.tutor.BOARD_OWED_TRIES", 0)
 
 
 async def the_screen_is_back(page, tutor):
