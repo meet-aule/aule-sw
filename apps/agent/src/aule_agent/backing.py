@@ -130,6 +130,10 @@ class State:
     # begins is still the chart as drawn (``bars.as_drawn``).
     told: str = ""
     as_drawn: bool = True
+    # What was said since the drawing up was put there: whether the student said
+    # it, and the words. A number told as the chart's own is held to it
+    # (``bars.of_the_chart``).
+    over: tuple[tuple[bool, str], ...] = ()
     # The reply after the sentence judged.
     after: str = ""
     # Whether this turn has drawn: the drawing up is then the tutor's answer to
@@ -1090,16 +1094,27 @@ def _scale_is_there(sentences: tuple[str, ...], state: State) -> bool:
 def _bars_have_it(sentences: tuple[str, ...], state: State) -> bool:
     """Whether each number a sentence gives to a bar is one the bar up has, or
     is of other bars, supposed or told just before."""
-    if state.photo or not state.as_drawn or not bars.of(state.drawn):
+    if state.photo or not bars.of(state.drawn):
         return True
-    return (
-        all(
-            reading.right
-            for sentence in sentences
-            for reading in bars.readings(sentence, state.drawn, state.language, told=state.told)
-        )
-        or bars.supposes(state.before, state.language)
-        or bars.goes_on(f"{state.told} {' '.join(sentences)}", state.drawn, state.language)
+    wrong = [
+        reading
+        for sentence in sentences
+        for reading in bars.readings(sentence, state.drawn, state.language, told=state.told)
+        if not reading.right
+    ]
+    if not wrong:
+        return True
+    told = f"{state.told} {' '.join(sentences)}"
+    if (
+        state.as_drawn
+        and not bars.supposes(state.before, state.language)
+        and not bars.goes_on(told, state.drawn, state.language)
+    ):
+        return False
+    # «El 9 es del martes» is of the chart, though the talk went on to others.
+    over = (*state.over, (False, state.told))
+    return bars.supposes(told, state.language) or not any(
+        bars.of_the_chart(one, over, state.drawn, state.language) for one in wrong
     )
 
 
@@ -1110,12 +1125,14 @@ def _nothing_granted(sentences: tuple[str, ...], state: State) -> bool:
     if theirs is None or state.photo or state.drew:
         return True
     given = {one.said for one in theirs.readings}
+    # What they misread is of the chart, though the talk had left it before.
+    of_it = replace(state, as_drawn=True)
     return not any(
         granted.grants(
             sentence, f"{state.told}{sentence}{state.after}", theirs, state.drawn, state.language
         )
         or (
-            not _bars_have_it((sentence,), state)
+            not _bars_have_it((sentence,), of_it)
             and any(
                 one.said in given and not one.right
                 for one in bars.readings(sentence, state.drawn, state.language, told=state.told)

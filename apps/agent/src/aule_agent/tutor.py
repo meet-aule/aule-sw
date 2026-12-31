@@ -3541,7 +3541,7 @@ class Tutor(Agent):
         opened = self._checker is not None and self._checker.exercise is not None
         if not read or (opened and any(len(one.bars) > 1 for one in read)):
             return ""
-        turn.misread = granted.misread(words, read, drawn, self._language)
+        turn.misread = granted.misread(words, read, drawn, self._language, asked)
         if all(one.right for one in read):
             turn.to_tell = read[-1].said
         # Counts only: never the words, the bars or their numbers.
@@ -3549,7 +3549,7 @@ class Tutor(Agent):
             "bars read by the student",
             extra={"bars": len(read), "right": sum(one.right for one in read)},
         )
-        return bars.verdict(read)
+        return bars.verdict(read, more=bars.says_more(words, read, drawn, self._language))
 
     def _asked_of_a_bar(self, turn: _Turn, words: str) -> claims.Checked:
         """The student's answer to a sum the tutor asked over a bar of the
@@ -5812,6 +5812,7 @@ class Tutor(Agent):
                 and not turn.board_interrupted
             )
             showing, drawn = self._up(turn)
+            said_over_it = self._said_over_it(chat_ctx)
             state = backing.State(
                 showing=showing,
                 drawn=drawn,
@@ -5830,7 +5831,8 @@ class Tutor(Agent):
                 pictures=bool(turn.view and turn.view.counter_icons),
                 wanted=turn.wanted,
                 before=_last_exchange(chat_ctx),
-                as_drawn=bars.as_drawn(self._said_over_it(chat_ctx), drawn, self._language),
+                as_drawn=bars.as_drawn(said_over_it, drawn, self._language),
+                over=tuple(said_over_it),
                 drew=self._drew,
                 cleared=turn.cleared,
                 slips=self._slips_at_hand(turn, chat_ctx),

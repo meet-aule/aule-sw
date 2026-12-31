@@ -217,6 +217,10 @@ a plain no. Given again, only that sentence is left out, and when nothing is lef
 line (`look_at_that_bar`) asks what number that bar reaches. In doubt it is said: they
 were right, they do not see all of the chart, the name or the number may have been
 heard wrong, one bar of the pair has it, or it is about something else.
+Their turn is read sentence by sentence, so the sums that follow do not hide it. A
+number told as one of the chart's own («el 9 es del martes») is held to the chart
+though the talk has left it (`bars.of_the_chart`), unless other bars were imagined or
+that bar was given another amount since.
 
 When the tutor asks what a bar would come to with some more or less («si el
 Salón A leyera 2 libros más, ¿cuántos leería en total?»), one of the numbers is

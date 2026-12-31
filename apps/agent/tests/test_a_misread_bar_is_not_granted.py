@@ -217,13 +217,14 @@ async def test_a_misreading_of_the_tutors_own_is_held_after_talk_of_other_number
     chart, told, _, granted_it, _ = AT_LENGTH[case]
     turn = {"es": "primero sumaría todo y después lo divido", "en": "first I'd add it all"}
     misread = granted_it.partition(": ")[2]
-    reply = f"{misread[0].upper()}{misread[1:]} {THE_WORK[language]}"
+    # Short, so that nothing of it is left out for its length (``brief``).
+    reply = f"{misread[0].upper()}{misread[1:]} {GOES_ON[language]}"
     tutor = await over(chart, told, language=language)
     model = Model(reply, reply)
 
     said = await asked(tutor, Session(), model, turn[language])
 
-    assert words(said) == THE_WORK[language] and len(model.asked) == 2
+    assert words(said) == GOES_ON[language] and len(model.asked) == 2
 
 
 # --- what the student and the reply say ------------------------------------------
@@ -262,14 +263,16 @@ def held(told, turn, reply, drawn=DAYS):
     language = "en" if drawn is IN_ENGLISH else "es"
     over = [(False, told)]
     theirs = bars.heard(turn, told, drawn, language, said=over)
+    over.append((True, turn))
     state = backing.State(
         showing="bar_chart",
         drawn=drawn,
         screen=True,
         language=language,
         before=f"{told} {turn}",
-        as_drawn=bars.as_drawn([*over, (True, turn)], drawn, language),
-        misread=granted.misread(turn, theirs, drawn, language),
+        as_drawn=bars.as_drawn(over, drawn, language),
+        over=tuple(over),
+        misread=granted.misread(turn, theirs, drawn, language, told),
     )
     return [claim.name for claim, _ in backing.unbacked(reply, state)]
 
@@ -438,4 +441,134 @@ def test_the_note_has_the_bars_of_that_name_and_no_plain_no(turn, there):
         f"and it is {there} Do not say that they are right, nor that you were wrong. Do not "
         "answer with a plain no either: kindly, look at that bar together, and have them tell "
         "you what it reaches."
+    )
+
+
+# --- what is said before and after it -------------------------------------------------
+
+
+def talk(turn, reply, *lines, drawn=DAYS):
+    """What of the ``reply`` to a turn is said when it is not asked again, after
+    the ``lines`` said since the chart was drawn, those of the student with «>»."""
+    language = "en" if drawn is IN_ENGLISH else "es"
+    over = [(line.startswith(">"), line.lstrip(">")) for line in lines]
+    told = over[-1][1]
+    theirs = bars.heard(turn, told, drawn, language, said=over)
+    over.append((True, turn))
+    state = backing.State(
+        showing="bar_chart",
+        drawn=drawn,
+        language=language,
+        before=f"{told} {turn}",
+        as_drawn=bars.as_drawn(over, drawn, language),
+        over=tuple(over),
+        misread=granted.misread(turn, theirs, drawn, language, told),
+    )
+    return backing.resolve(reply, state, asked_again=True)
+
+
+STEPS = "Tus dos pasos son correctos."
+
+
+@pytest.mark.parametrize(
+    ("line", "turn"),
+    [
+        ("¿Cuánto da 4 + 7 + 9?", "no, el 9 es del martes"),
+        ("En total son 20 páginas. ¿Cuánto es 20 entre 3?", "el 9 es del martes"),
+        ("El promedio es 6. ¿Seguimos?", "no, el 9 es del martes. ¿y si divido entre 3?"),
+        ("El 9 es del miércoles, no del martes. ¿Cuánto da 4 + 7 + 9?", "el 9 es del martes"),
+        # As it may be heard, with no marks.
+        (TOLD["es"], "no aule el nueve es del martes mira la pizarra primero sumo todo 4 más 7"),
+    ],
+)
+def test_other_numbers_before_or_after_do_not_hide_it(line, turn):
+    assert talk(turn, f"Tienes razón, me equivoqué: el 9 es del martes. {STEPS}", line) == STEPS
+
+
+@pytest.mark.parametrize(
+    ("lines", "turn", "reply"),
+    [
+        # Bars imagined or changed, and another problem of the same days.
+        (("Imagina que el 9 es del martes. ¿Y el 7?",), "del miércoles", "Sí, el 9 es del martes."),
+        (("El martes leyó 2 más. ¿Cuánto da?",), "el 9 es del martes", "Sí, el 9 es del martes."),
+        (
+            ("Cambiamos las barras: el martes sube a 9.",),
+            "el 9 es del martes",
+            "¡Exacto! El 9 es del martes.",
+        ),
+        (
+            ("En otra tienda vendieron 5 el lunes y 9 el martes. ¿De qué día es el 9?",),
+            "el 9 es del martes",
+            "¡Exacto! El 9 es del martes.",
+        ),
+        # What only says how much a bar has now.
+        (("El martes leyó 2 más. ¿Cuántas son?",), "el martes tiene 9", "Sí, el martes tiene 9."),
+    ],
+)
+def test_a_number_of_other_bars_is_not_the_charts_own(lines, turn, reply):
+    assert talk(turn, reply, *lines) == reply
+
+
+def test_after_an_imagined_bar_a_question_of_the_chart_starts_anew():
+    lines = (
+        "Imagina que el martes leyó 2 más. ¿Cuántas serían?",
+        ">9",
+        "¡Eso! Mira el gráfico: ¿hasta qué número llega la barra del martes?",
+    )
+
+    assert talk("el 9 es del martes", "Sí, el 9 es del martes. ¿Seguimos?", *lines) == "¿Seguimos?"
+
+
+@pytest.mark.parametrize(
+    ("reply", "said"),
+    [
+        (f"Tienes razón, me equivoqué. {STEPS}", STEPS),
+        # It may be of their steps.
+        (f"Tienes razón. {STEPS}", f"Tienes razón. {STEPS}"),
+        ("Me equivoqué. ¿Cuánto da 4 + 7 + 9?", "¿Cuánto da 4 + 7 + 9?"),
+    ],
+)
+def test_what_it_grants_of_a_turn_with_their_work_in_it(reply, said):
+    assert talk(AT_LENGTH["days-es"][2], reply, TOLD["es"]) == said
+
+
+@pytest.mark.parametrize(
+    ("asked_for", "turn", "found"),
+    [
+        ("El 9 es de la página 3.", "no, la 2 es el 9", [("Página 2", "9", False)]),
+        ("El 9 es de la página 3.", "no, el 9 es de la 1", [("Página 1", "9", False)]),
+        # A number at the end of what they say is no name of a bar.
+        (
+            "¿Hasta qué número llega la barra de la página 2?",
+            "llega a 3",
+            [("Página 2", "3", False)],
+        ),
+        (
+            "¿Hasta qué número llega la barra de la página 2?",
+            "llega a 7",
+            [("Página 2", "7", True)],
+        ),
+        ("El 9 es de la página 3.", "nos vemos a la 1", []),
+        ("Son 3 páginas. ¿Qué harías primero?", "dividir entre 3", []),
+    ],
+)
+def test_bars_named_with_a_number(asked_for, turn, found):
+    drawn = WORDS["es"]
+    theirs = bars.heard(turn, asked_for, drawn, "es", said=[(False, asked_for)])
+    assert [(one.bars[0].label, one.said, one.right) for one in theirs] == found
+
+
+def test_the_check_and_the_note_leave_the_rest_of_the_turn_open():
+    chart, told, turn, *_ = AT_LENGTH["days-es"]
+    theirs = bars.heard(turn, told, chart, "es", said=[(False, told)])
+    more = bars.says_more(turn, theirs, chart, "es")
+
+    assert bars.verdict(theirs, more=more) == (
+        "Checked against the chart on the screen. Wrong: they read 9, and it is Martes 7. Wrong: "
+        "they read 7, and it is Miércoles 9. Do not confirm the wrong one: have them look at that "
+        "bar again. The other numbers of their turn are not checked here."
+    )
+    misread = granted.misread(turn, theirs, chart, "es", told)
+    assert misread is not None and granted.note(misread).endswith(
+        "The rest of what they said may be right: say so only of that."
     )

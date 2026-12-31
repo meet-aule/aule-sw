@@ -25,11 +25,14 @@ from .closing import SENTENCE, plain
 
 @dataclass(frozen=True)
 class Misread:
-    """The bars a turn of the student gave a number they do not have, and
-    whether the turn said nothing else that a «tienes razón» may be about."""
+    """The bars a turn of the student gave a number they do not have; whether
+    the turn said nothing else that a «tienes razón» may be about, as the steps
+    of their work; and whether it is all that the turn corrects, so that «me
+    equivoqué» is of nothing else."""
 
     readings: tuple[bars.Reading, ...]
     alone: bool
+    corrects: bool
 
 
 # Read without accents: they do not see the chart, or not all of it.
@@ -46,7 +49,11 @@ _WITH_IT = frozenset(
     "miss aule creo digo dije pienso me parece seguro segura think sure yo veo vi lei estoy i see "
     "saw read ahi alli aqui there here mal bien wrong equivocaste equivocas equivocado equivocada "
     "te you not it lo la le oye eh mmm este pues bueno well um uh pantalla screen "
-    "verdad right".split()
+    "pizarra board grafico chart graph verdad right".split()
+)
+# What corrects the tutor.
+_CORRECTS = re.compile(
+    r"\b(?:no|not|equivoc\w*|confund\w*|mal|wrong|mistake)\b|n['’]t\b", re.IGNORECASE
 )
 
 
@@ -55,17 +62,26 @@ def misread(
     read: Sequence[bars.Reading],
     drawn: Mapping[str, object] | None,
     language: str | None,
+    told: str = "",
 ) -> Misread | None:
     """What the student's ``words`` misread of the chart up, by their readings
-    of it (``bars.heard``). None on any doubt that it is a misreading."""
+    of it (``bars.heard``). None on any doubt that it is a misreading, and when
+    what the tutor had just ``told`` misread the chart in another way: it was
+    wrong too, and may say so."""
     if not read or any(one.right for one in read) or _UNSEEN.search(plain(words)):
         return None
     if any(_heard_wrong(one, drawn, language) for one in read):
         return None
+    theirs = {(one.said, one.bars) for one in read}
+    for sentence in SENTENCE.findall(told):
+        for one in bars.readings(sentence, drawn, language):
+            if not one.right and (one.said, one.bars) not in theirs:
+                return None
     # «No, el 9 es del martes, y ya es tarde»: two things to be right about.
-    parts = re.split(r"[.,;:!?¿¡]+|\s(?:y|and)\s", words)
-    alone = all(bars.about(one, drawn, language, beside=_WITH_IT) is not None for one in parts)
-    return Misread(tuple(read), alone)
+    said = re.sub(r"^\W*(?:no\b\W*)+", "", words, flags=re.IGNORECASE)
+    parts = re.split(r"[.,;:!?¿¡]+|\s(?:y|and)\s", said)
+    others = [one for one in parts if bars.about(one, drawn, language, beside=_WITH_IT) is None]
+    return Misread(tuple(read), not others, not any(map(_CORRECTS.search, others)))
 
 
 def _heard_wrong(
@@ -120,6 +136,7 @@ _MINE = (
     r"|i\s+(?:misread|got\s+(?:it|that)\s+wrong|mixed\s+(?:it|them|that)\s+up)"
 )
 _GRANTS = re.compile(rf"\b(?:{_RIGHT}|{_MINE})\b", re.IGNORECASE)
+_ITS_OWN = re.compile(_MINE, re.IGNORECASE)
 # Before it, what makes it no grant; «sí tienes razón» is one.
 _NOT_SO = re.compile(
     r"\b(?:no|not|nunca|never|casi|almost|si|if|cuando|when|aunque|quiz[aá]s?|maybe|perhaps|partly"
@@ -173,7 +190,10 @@ def grants(
         return False
     numbers = _values(answers.in_digits(rest, language or "es")[0])
     if not named and not numbers:
-        return theirs.alone
+        # «Tienes razón» may be of the rest of what they said, and «me equivoqué»
+        # only of what they correct.
+        mine = any(_ITS_OWN.fullmatch(one[0]) for one in found)
+        return theirs.alone or (mine and theirs.corrects)
     about = {bar for one in theirs.readings for bar in one.bars}
     given = {answers.value(one.said) for one in theirs.readings}
     return bool((not named or about & set(named)) and (not numbers or numbers & given))
@@ -192,9 +212,11 @@ def _says_what_it_has(
             return True
         for part in _PARTS.split(answers.in_digits(sentence, language or "es")[0]):
             denied = _DENIED.search(part) is not None
-            # «¡Tienes razón! Son 7.», and not «son 9, no 7».
-            if not read and not denied and _values(part) & {bar.value for bar in about}:
-                return True
+            # «¡Tienes razón! Son 7.», and not «son 9, no 7» nor «4 + 7 + 9».
+            worth = _values(part)
+            if not read and not denied and len(worth) == 1 and worth & {one.value for one in about}:
+                if bars.about(part, drawn, language, beside=_BESIDE) is not None:
+                    return True
             named = bars.about(part, drawn, language, beside=_BESIDE) if denied else None
             if named and about.issuperset(named):
                 return True
@@ -221,4 +243,5 @@ def note(theirs: Misread) -> str:
         f"Your reply grants the student what the chart on the screen does not have: {read}. Do not "
         "say that they are right, nor that you were wrong. Do not answer with a plain no either: "
         "kindly, look at that bar together, and have them tell you what it reaches."
+        + ("" if theirs.alone else " The rest of what they said may be right: say so only of that.")
     )
