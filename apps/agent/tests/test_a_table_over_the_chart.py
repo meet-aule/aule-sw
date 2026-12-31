@@ -19,7 +19,8 @@ DAY = {"es": "Día", "en": "Day"}
 VALUES = ((3, 5), (6, 2), (7, 4), (4, 9), (8, 6))
 
 
-def chart(language="es", title="Tapas juntadas"):
+def chart(language="es", title=None):
+    title = title or {"es": "Tapas juntadas", "en": "Caps collected"}[language]
     bars = [
         {"label": day, "values": list(values)}
         for day, values in zip(DAYS[language], VALUES, strict=True)
@@ -62,7 +63,7 @@ def same(language="es"):
         (
             "en",
             "On Wednesday the Sun group got seven.",
-            "Exactly! That is what the table says. How many did the Sun group get on Thursday?",
+            "Exactly! That is what the table says. How many caps did the Sun group collect on Thursday?",
             "Four.",
         ),
     ],
