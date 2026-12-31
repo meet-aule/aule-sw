@@ -166,17 +166,34 @@ _WITH_ANSWER = {
 _NO_FIRST = re.compile(r"^no\s*[,.;]\s*(?=\S)")
 # The word after a number, which may name the bottom of a fraction.
 _WORD_AFTER = re.compile(r"\s+([^\W\d_]+)")
-# The numbers the platform reads in digits: a fraction of whole numbers, a
-# decimal with a point or a comma, a whole number.
+# A number in digits: a fraction of whole numbers, a decimal with a point or a
+# comma, a whole number.
 _NUMBER = re.compile(r"[0-9]+\s*/\s*[0-9]+|[0-9]+[.,][0-9]+|[0-9]+")
-_TOKEN = re.compile(r"[0-9]+\s*/\s*[0-9]+|[0-9]+[.,][0-9]+|[0-9]+|[^\W\d_]+|=")
+# One number that takes more than one of those, or a word: "2 y 1/4", "2
+# enteros y 1/4", "2 y medio", "7 sobre 8", "12 500".
+_LONGER = re.compile(
+    r"(?P<whole>[0-9]+)(?:\s+(?:enteros?|wholes?))?(?:\s+(?:y|and))?"
+    r"\s+(?P<part>[0-9]+\s*/\s*[0-9]+)"
+    r"|(?P<halved>[0-9]+)(?:\s+[^\W\d_]+)?\s+(?:y\s+medi[oa]|and\s+a\s+half)\b"
+    r"|(?P<top>[0-9]+)\s+(?:sobre|over)\s+(?P<bottom>[0-9]+)(?![0-9]|[.,/][0-9])"
+    r"|(?P<grouped>[1-9][0-9]{0,2}(?:\s[0-9]{3})+)(?![0-9]|\s*/|[.,][0-9])"
+)
+_ANSWER = re.compile(rf"(?<![0-9])(?<![0-9][.,/])(?:{_LONGER.pattern})|{_NUMBER.pattern}")
+_THOUSANDS = re.compile(r"([1-9][0-9]{0,2})[.,]([0-9]{3})")
+_SAID_OR_SIGN = re.compile(r"[^\W\d_]+|[^\w\s]")
 # A word, or a mark that ends what is said or a part of it.
 _SAID = re.compile(r"[^\W\d_]+|[.,;:!?¡¿…\n]")
 _MARKS = frozenset(".,;:!?¡¿…\n")
 _NEGATIVE = re.compile(r"(?:-|\bmenos|\bminus)\s*$")
-# The largest whole number the platform reads; a longer one is a word to it.
+# A number below zero as the judge reads it. "- 5" and "5 negativo" are 5 to it,
+# and "al menos 5" is -5.
+_BELOW_ZERO = re.compile(r"(?:(?<![^\s=])-|(?<!\bal )(?<!\bo )\b(?:menos|minus)\s+)$")
+_CALLED_NEGATIVE = re.compile(r"\bnegativ(?:o|a|e)\b")
+# "A las 5", "vamos a la 5": an hour, or a place on the page.
+_AT = re.compile(r"\ba\s+las?\s+$")
+# The largest whole number and the most decimals the platform reads in an
+# exercise: no answer to one goes beyond them.
 _LARGEST = 2**63 - 1
-# A decimal with more figures than this is a word to the platform.
 _DECIMALS = 6
 
 # What the platform's ``plain`` makes of a text before reading it.
@@ -194,9 +211,8 @@ _PLAIN = str.maketrans(
     }
 )
 
-# The words the platform's reader takes for a number (``cardinal`` and
-# ``parts`` in exercise.rs), articles included, and the words after which it
-# looks for the answer (``Marker``).
+# The words that say a number or a part of one. An article is one only when
+# nothing goes with it: "es una".
 _ARTICLES = frozenset({"un", "una", "a", "an"})
 _SMALL = (
     "cero uno dos tres cuatro cinco seis siete ocho nueve diez zero one two three four five six "
@@ -207,7 +223,8 @@ _LARGE = (
     "veintidos veintitres veinticuatro veinticinco veintiseis veintisiete veintiocho veintinueve "
     "treinta cuarenta cincuenta sesenta setenta ochenta noventa cien eleven twelve thirteen "
     "fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy "
-    "eighty ninety hundred"
+    "eighty ninety hundred thousand mil doscientos trescientos cuatrocientos quinientos "
+    "seiscientos setecientos ochocientos novecientos"
 ).split()
 _CARDINALS = frozenset(_SMALL + _LARGE)
 _PARTS = frozenset(
@@ -219,8 +236,15 @@ _PARTS = frozenset(
 )
 # "onceavos", "veinteavos": a number above ten with "avo".
 _AVO_STEMS = frozenset(_LARGE)
+# The words that point at the answer, and those that may stand between, as the
+# platform's judge has them (``MARKERS`` and ``FILLERS`` in math-check's read.rs).
 _MARKERS = frozenset(
-    {"es", "da", "sale", "igual", "resultado", "queda", "son", "is", "equals", "makes", "="}
+    "= es son da dan dio dieron sale salen salio salieron queda quedan quedo quedaron igual "
+    "resultado respuesta obtuve obtengo entonces creo is its equals makes got gives".split()
+)
+_FILLERS = frozenset(
+    "a al un una el la los las que como de del me te le nos eh mmm um uh pues este it that the "
+    "about like just , : ;".split()
 )
 
 # How the signs of an exercise may be written again: "3 x 4", "3×4", "3 * 4".
@@ -297,17 +321,27 @@ def to_check(words: str, expression: str, language: str) -> Reading:
     core = _TAG.sub("", _REASON.sub(" ", _TAG.sub("", _plain(said))))
     if "?" in core or "¿" in core:
         return Reading(None, "left", restated)
-    numbers = list(_NUMBER.finditer(core))
-    if len(numbers) != 1:
+    numbers = list(_ANSWER.finditer(core))
+    if len(numbers) != 1 or _CALLED_NEGATIVE.search(core):
         return Reading(None, "left", restated)
-    number = numbers[0]
-    value = _said_value(number, language)
+    before, (given, end) = core[: numbers[0].start()], _said_value(numbers[0])
+    if _NEGATIVE.search(before):
+        # Only where the answer is below zero: elsewhere it is a sign of the
+        # working, or "más o menos".
+        exact = value(expression)
+        if given is None or exact is None or exact >= 0 or not _BELOW_ZERO.search(before):
+            return Reading(None, "left", restated)
+        given = -given
+    # "1.000" may be a thousand to the judge.
+    thousands = _THOUSANDS.fullmatch(numbers[0].group())
+    own = _own_numbers(expression)
     if (
-        value is None
-        or value in _own_numbers(expression)
-        or _NEGATIVE.search(core[: number.start()])
-        or _DENIED.search(core[: number.start()])
-        or _read_first(core) != "digits"
+        given is None
+        or given in own
+        or (thousands is not None and int(thousands[1] + thousands[2]) in own)
+        or _DENIED.search(before)
+        or _AT.search(before)
+        or not _is_the_answer(before, core[end:])
     ):
         return Reading(None, "left", restated)
     return Reading(said, "answer", restated)
@@ -449,15 +483,22 @@ def _value(written: str) -> Fraction | None:
     return Fraction(f"{whole}.{decimals}" if decimals else whole)
 
 
-def _said_value(number: re.Match[str], language: str) -> Fraction | None:
-    """The value of a number found in a text, with the word after it when that
-    names its bottom: "7 décimos", as the recognizer writes a fraction said
-    aloud, is 7/10 and not 7."""
-    value = _value(number.group())
-    after = _WORD_AFTER.match(number.string, number.end())
+def _said_value(number: re.Match[str]) -> tuple[Fraction | None, int]:
+    """The value of a number that ``_ANSWER`` found in a text and where it ends,
+    with the word after it when that names its bottom, in either language: "7
+    décimos", as the recognizer writes a fraction said aloud, is 7/10 and not 7."""
+    end = number.end()
+    if whole := number["whole"] or number["halved"]:
+        part = _value(number["part"] or "1/2")
+        return (None if part is None else int(whole) + part), end
+    if number["top"]:
+        return _value(f"{number['top']}/{number['bottom']}"), end
+    value = _value(re.sub(r"\s", "", number.group()))
+    after = _WORD_AFTER.match(number.string, end)
     if value is None or after is None or not number.group().isdecimal():
-        return value
-    return value / (_part(after[1], language) or 1)
+        return value, end
+    bottom = _part(after[1], "es") or _part(after[1], "en")
+    return (value / bottom, after.end()) if bottom else (value, end)
 
 
 def _own_numbers(expression: str) -> set[Fraction]:
@@ -592,22 +633,35 @@ def _division_steps(left: tuple[int, int] | None, right: tuple[int, int] | None)
     return steps
 
 
-def _read_first(said: str) -> str | None:
-    """Which number the platform's reader takes from ``said``: the first one
-    after its last "es", "da" or "=", otherwise the first one. "digits" when it
-    is one written in digits, "word" when a word is taken for a number."""
-    kinds = []
-    for token in _TOKEN.findall(_plain(said)):
-        if token in _MARKERS:
-            kinds.append("marker")
-        elif _is_digits(token):
-            kinds.append("digits")
-        elif _is_number_word(token):
-            kinds.append("word")
-    last = max((at for at, kind in enumerate(kinds) if kind == "marker"), default=-1)
-    after = [kind for kind in kinds[last + 1 :] if kind != "marker"]
-    numbers = after or [kind for kind in kinds if kind != "marker"]
-    return numbers[0] if numbers else None
+def _is_the_answer(before: str, after: str) -> bool:
+    """Whether the platform's judge takes for the answer the number in digits
+    that stands between ``before`` and ``after``, and not one said in words: the
+    last one that a word points at ("me salió 46"), or the only one there is.
+    In "46 y me dio uno" it is the 1. A number nothing points at is left out
+    when an article comes earlier: "tengo una hermana de 9"."""
+    words = [_SAID_OR_SIGN.findall(re.sub("['\u2019]", "", part)) for part in (before, after)]
+    at_digits = len(words[0])
+    said = [*words[0], "0", *words[1], "."]
+
+    def is_number(at: int) -> bool:
+        if said[at] in _ARTICLES:
+            then = said[at + 1]
+            return _is_number_word(then) or (said[at] in ("un", "una") and not then.isalnum())
+        return at == at_digits or _is_number_word(said[at])
+
+    pointed = None
+    for at, word in enumerate(said):
+        if word not in _MARKERS:
+            continue
+        while said[at] in _MARKERS or (said[at] in _FILLERS and not is_number(at)):
+            at += 1
+        if is_number(at):
+            pointed = at
+    if pointed is not None:
+        return pointed == at_digits
+    return _ARTICLES.isdisjoint(said[: max(at_digits - 1, 0)]) and (
+        sum(map(is_number, range(len(said) - 1))) == 1
+    )
 
 
 # What the tutor said last -----------------------------------------------------
@@ -805,7 +859,9 @@ _ONES = frozenset({"uno", "one"})
 _SCALES = frozenset({"mil", "hundred", "thousand"})
 _OPERATES = frozenset("mas menos por entre plus minus times + - * x".split())
 # What stands before a "uno" that is an answer and no pronoun: "es uno", "it's one".
-_BEFORE_ONE = _MARKERS | frozenset("s dan dio salio gives".split())
+_BEFORE_ONE = frozenset(
+    "= es son da dan dio sale salio queda igual resultado is s equals makes gives".split()
+)
 # "Los dos" are both, "las tres" an hour, and "un veinte" a mark at school.
 _BEFORE_NO_NUMBER = frozenset("los las un una".split())
 _HALF_ALONE = frozenset({("la", "mitad"), ("es", "la", "mitad"), ("half",)})
