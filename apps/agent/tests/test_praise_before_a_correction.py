@@ -399,7 +399,8 @@ CORRECTED = {
 async def test_a_yes_is_not_said_before_the_correction_of_their_number(said, language):
     tutor = await tutor_with(TWELFTHS[language], language=language)
     model = Model(AGREED[language])
-    assert words(await asked(tutor, Session(), model, said)) == CORRECTED[language]
+    heard = words(await asked(tutor, Session(), model, said))
+    assert heard == f"{CORRECTED[language]} {LINES[language]['unsure'][0]}"
     assert len(model.asked) == 1
 
 
@@ -414,7 +415,8 @@ async def test_a_yes_is_not_said_before_the_correction_of_their_number(said, lan
 )
 async def test_it_is_said_to_who_was_right(said, language):
     tutor = await tutor_with(TWELFTHS[language], language=language)
-    assert words(await asked(tutor, Session(), Model(AGREED[language]), said)) == AGREED[language]
+    heard = words(await asked(tutor, Session(), Model(AGREED[language]), said))
+    assert heard == f"{AGREED[language]} {LINES[language]['unsure'][0]}"
 
 
 @pytest.mark.parametrize(
