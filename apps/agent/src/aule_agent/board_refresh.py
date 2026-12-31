@@ -429,31 +429,71 @@ def left_behind(
     (``asks_another``), or comes back to this one, by its numbers or in words.
     «¿Cuántos lados tiene?» tells neither, and goes on with the one before it. A step,
     a hint and any doubt are of the exercise open. ``elsewhere``: the tutor was known to
-    be off it already, and other numbers are then enough."""
+    be off it already, and other numbers are then enough.
+
+    As in ``said_of``, what is said of the other one is not said of this one; but it is
+    back too when the tutor only says so («volvamos a la de antes»)."""
     drawing = {"kind": "exercise", "lines": [f"{expression} = ?"]}
-    up = board.numbers_up(drawing, language)
-    for at in reversed(range(max(0, len(said) - LOOKS_BACK), len(said))):
-        own, line = said[at]
+    up, worth = board.numbers_up(drawing, language), answers.value(expression)
+    start, away = max(0, len(said) - LOOKS_BACK), False
+    of_it = [posed, *(words for _, words in said[:start])]
+    for at, (own, line) in enumerate(said[start:], start):
         if own:
+            if not away:
+                of_it.append(line)
             continue
         text, begins = _exercise(line, language)
         told = _numbers(text or line, language)
         if told and (told == up or (len(up) > 1 and up <= told)):
-            return False
-        if not told and _BACK_TO_IT.search(plain(line)):
-            return False
-        if elsewhere and told - up:
-            return True
-        since = [posed, *(words for _, words in said[:at])]
-        if at and said[at - 1][0] and not answers.names_other_numbers(line, since[-1], language):
-            # The student asked for it: its numbers are not said of the exercise.
-            since.pop()
-        if asks_another(drawing, line, language, since=since):
-            return True
-        # «Un cuadrado de lado 6» with 24 ÷ 6 open: a number of it by chance.
-        if begins == "figure" and told and not _A_FIGURE.search(plain(" ".join(since))):
-            return True
-    return False
+            away = False
+        elif not told and _BACK_TO_IT.search(plain(line)):
+            away = False
+        elif elsewhere and told - up:
+            away = True
+        elif not away:
+            since = of_it
+            if at > start and said[at - 1][0] and _asked_for(said[at - 1][1], line, up, language):
+                since = of_it[:-1]
+            computation = answers.asked_computation(line, language)
+            if computation and answers.value(computation) == worth:
+                # The step that finishes it: 1440 + 252, for 47 × 36.
+                pass
+            elif asks_another(drawing, line, language, since=since) or (
+                # «Un cuadrado de lado 6» with 24 ÷ 6 open: a number of it by chance.
+                begins == "figure" and told and not _A_FIGURE.search(plain(" ".join(since)))
+            ):
+                away, of_it = True, since
+        if not away:
+            of_it.append(line)
+    return away
+
+
+# An operation as a student says it, and no fraction: «47 x 36», «7 por 6».
+_SAID_OPERATION = re.compile(
+    r"\d\s*(?:[x×*+÷−-]|\s/\s|\b(?:por|mas|menos|entre|times|plus|minus|divided by)\b)\s*\d"
+)
+
+
+def _asked_for(theirs: str, line: str, up: Set[str], language: str) -> bool:
+    """Whether the tutor's ``line`` takes up an operation that the student brought and is
+    not worked out from the numbers of the exercise ``up``: «mi tarea es 47 x 36» with
+    3/4 + 1/8 open, and not «40 por 36 es 1440» with 47 × 36."""
+    brought = _numbers(theirs, language)
+    return (
+        _SAID_OPERATION.search(board.in_digits(plain(theirs), language)) is not None
+        and brought.isdisjoint(up | _parts_of(up))
+        and not answers.names_other_numbers(line, theirs, language)
+    )
+
+
+def _parts_of(up: Set[str]) -> set[str]:
+    """The tens and the ones of each number, and what it is rounded to."""
+    parts: set[int] = set()
+    for number in (int(each) for each in up if each.isdigit() and 1 < len(each) <= 6):
+        digits = str(number)
+        parts |= {int(d) * 10**at for at, d in enumerate(reversed(digits))}
+        parts |= {round(number, -at) for at in range(1, len(digits) + 1)}
+    return {str(part) for part in parts - {0}}
 
 
 def comes_back_to(drawing: Mapping[str, Any], said: str, language: str) -> bool:
