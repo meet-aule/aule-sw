@@ -396,6 +396,34 @@ def test_a_mistake_is_corrected_by_what_they_say_of_it(says, right, accepts, cor
     assert answers_it("no", says, right, accepts) == "denies"
 
 
+# «El promedio es eso, ¿no?» after a no was thanked as a correction of it.
+@pytest.mark.parametrize(
+    ("says", "right", "accepts", "agrees", "other"),
+    [
+        (
+            "Yo digo que el promedio de 1, 2 y 9 es 2, el del medio.",
+            "4",
+            ("sumar y repartir",),
+            ["el promedio es eso no?", "entonces el promedio es el del medio?",
+             "el promedio es el del medio, ¿no?", "o sea que es el del medio"],
+            ["el promedio no es eso", "no es el del medio, ¿no?", "¿qué es el promedio?",
+             "¿cuál es el promedio?", "el del medio es otra cosa", "el promedio es 4, ¿no?",
+             "se debe sumar y repartir, ¿no?"],
+        ),
+        (
+            "Yo digo que la moda es el número más grande.",
+            "el que más se repite",
+            ("se repite",),
+            ["la moda es eso no?", "entonces la moda es el más grande?"],
+            ["la moda es el que se repite, ¿no?", "no es el más grande, ¿no?"],
+        ),
+    ],
+)  # fmt: skip
+def test_a_mistake_said_back_as_so_corrects_nothing(says, right, accepts, agrees, other):
+    assert {answers_it(said, says, right, accepts) for said in agrees} == {"agrees"}
+    assert "agrees" not in {answers_it(said, says, right, accepts) for said in other}
+
+
 def answers_it(said, says, right, accepts=()):
     """How a turn answers a mistake that ``says`` this, whose right value is ``right``."""
     teach = replace(CASES.teach, says=says, right=right, accepts=accepts, truth=f"Es {right}.")
@@ -496,6 +524,7 @@ def test_the_right_answer_goes_to_the_one_like_it_and_that_to_the_mistake():
         # Asked why, they defend it: they did not see it.
         (["No.", "porque 5 más 3 da 8 entonces sí sale"], [WHY, f"{MINE} {TRUTH}"]),
         (["No.", "ah, sí está bien"], [WHY, f"{MINE} {TRUTH}"]),
+        (["No.", "ah, entonces son 8, ¿no?"], [WHY, f"{MINE} {TRUTH}"]),
         (["No.", "porque no son 8"], [WHY, f"{THANKS[0]} {TRUTH}"]),
     ],
 )
@@ -835,6 +864,7 @@ def test_the_next_question_is_asked_by_code(said):
         "¿Puedo tomar agua antes de la 5?",
         "¿De dónde sale el 5?",
         "¿Y la 3?",
+        "Me falta la 9.",
     ],
 )
 def test_any_other_question_of_theirs_is_the_models_and_the_next_one_waits(said):
