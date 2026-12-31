@@ -1,5 +1,5 @@
 // The synthetic family's profile form, including the native input, keyboard and two submit buttons.
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./playwright.ts";
 
 async function openName(page: Page, plan: string | object = "free", onSave?: (attempt: number) => Promise<string | void>) {
   const writes: { name: string; grade: string | null }[] = [];

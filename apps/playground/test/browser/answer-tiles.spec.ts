@@ -5,7 +5,7 @@
 // eval's stand-in (evals/board/stand-in-room.ts), moved by hand, and the account, the session and
 // the words are invented. Once, in Chromium: the tiles' layout in every browser is
 // session-layout.spec.ts.
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./playwright.ts";
 
 import { capture } from "./captures.ts";
 import { session } from "./live-session.ts";

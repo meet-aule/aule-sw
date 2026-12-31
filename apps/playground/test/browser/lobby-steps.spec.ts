@@ -4,7 +4,7 @@
 // The platform is stood in for by routes, and the microphone by a silent stream, a tone or
 // by a refusal. That a repeat tap is not taken by the next step is test/session-address.test.ts's:
 // here it hangs on how long the test browsers take to draw the check's face.
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./playwright.ts";
 import { radius } from "./corners.ts";
 
 async function openLobby(page: Page, microphone: "granted" | "refused" | "voice", open = false, sessions: object[] = []) {

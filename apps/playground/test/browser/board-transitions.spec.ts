@@ -4,7 +4,7 @@
 // contract's examples or invented. Once, in Chromium.
 import { readdirSync, readFileSync } from "node:fs";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./playwright.ts";
 import type { Visual } from "../../web/src/board-types.ts";
 import { session } from "./live-session.ts";
 
