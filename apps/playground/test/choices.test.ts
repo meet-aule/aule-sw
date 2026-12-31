@@ -44,6 +44,15 @@ function draw(choices: Choices, { goes = () => true, language = "es" }: {
   return { view, group, options: buttonsOf(view.item), done, note, sent };
 }
 
+/** The contrast of two colours written #rrggbb, as WCAG 2 works it out. */
+function contrast(...colours: [string, string]) {
+  const [light, dark] = colours.map((colour) => [0.2126, 0.7152, 0.0722].reduce((sum, weight, i) => {
+    const part = parseInt(colour.slice(1 + 2 * i, 3 + 2 * i), 16) / 255;
+    return sum + weight * (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4);
+  }, 0)).sort((a, b) => b - a);
+  return (light + 0.05) / (dark + 0.05);
+}
+
 const pressed = (buttons: HTMLButtonElement[]) => buttons.map((button) => button.getAttribute("aria-pressed"));
 
 test("what the tutor sends is drawn only when it follows the contract", () => {
@@ -823,7 +832,12 @@ test("by its place a tile takes one of the page's four colours and a shape of it
     ["--tone-orange", "#e9ad6d"], ["--tone-blue", "#94bde1"], ["--tone-green", "#99be8e"], ["--tone-pink", "#e4a1b0"],
     ["--tone-orange-tint", "#fff0da"], ["--tone-blue-tint", "#e8f2fc"], ["--tone-green-tint", "#eaf3e3"], ["--tone-pink-tint", "#fcebec"],
     ["--tone-orange-edge", "#c4873f"], ["--tone-blue-edge", "#6394c2"], ["--tone-green-edge", "#6f9a63"], ["--tone-pink-edge", "#c67a8c"],
-  ]) assert.ok(root.includes(`${token}: ${value};`), token);
+    ["--tone-orange-outline", "#a9702c"], ["--tone-blue-outline", "#4d7eab"], ["--tone-green-outline", "#557f4a"], ["--tone-pink-outline", "#ad5f72"],
+  ]) {
+    assert.ok(root.includes(`${token}: ${value};`), token);
+    // The line around a chart's bar (D93) is told from the board's white and from the enlarged board's paper.
+    if (token.endsWith("-outline")) for (const ground of ["#ffffff", "#fbfaf6"]) assert.ok(contrast(value, ground) >= 3, `${token} on ${ground}`);
+  }
   for (const tone of ["orange", "blue", "green", "pink"]) {
     assert.match(plain, new RegExp(`--cover: var\\(--tone-${tone}-tint\\);\\s*--binding: var\\(--tone-${tone}\\);`), `a notebook in ${tone}`);
   }

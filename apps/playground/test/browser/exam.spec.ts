@@ -172,6 +172,44 @@ test("a sheet is marked, typed and handed in, and says its result to the family"
   await expect(page.getByRole("heading", { name: "Prueba está en proceso" })).toBeVisible();
 });
 
+test("each bar of a chart has its colour, on the sheet as on the session's board, and the device's stay in ink (D93)", async ({ page }, info) => {
+  const figure = { kind: "bar_chart", title: "Libros prestados", bars: [12, 9, 15, 6, 11].map((value, i) => ({ label: `Día ${i + 1}`, value })) };
+  const questions = [question(1, "¿Qué día se prestaron más libros?", ["Día 1", "Día 3"], { figure })];
+  await family(page, { status: "not_started", due: true, result: false }, { questions });
+  await page.getByRole("button", { name: "Entendido" }).click();
+  await begin(page);
+  const drawing = page.locator('section[data-screen="exam"] svg[data-tones]');
+  await expect(drawing).toBeVisible();
+  await picture(page, info, "exam-bars");
+  // The same drawing on the board and on the device's panel, under the page's own style sheet.
+  const looks = await drawing.evaluate((svg) => {
+    const look = (shown: Element) => ({
+      bars: [...shown.querySelectorAll("rect[data-tone]")].map((bar) => [getComputedStyle(bar).fill, getComputedStyle(bar).stroke]),
+      words: [...new Set([...shown.querySelectorAll("text")].map((words) => getComputedStyle(words).fill))],
+      axis: getComputedStyle(shown.querySelector("line")!).stroke,
+    });
+    const on = (name: string) => {
+      const figure = document.createElement("figure");
+      figure.className = name;
+      figure.append(svg.cloneNode(true));
+      document.body.append(figure);
+      const seen = look(figure);
+      figure.remove();
+      return seen;
+    };
+    return { sheet: look(svg), board: on("board"), device: on("board device") };
+  });
+  const tones = [
+    ["rgb(233, 173, 109)", "rgb(169, 112, 44)"], ["rgb(148, 189, 225)", "rgb(77, 126, 171)"],
+    ["rgb(153, 190, 142)", "rgb(85, 127, 74)"], ["rgb(228, 161, 176)", "rgb(173, 95, 114)"],
+  ];
+  const painted = { bars: [...tones, tones[0]], words: ["rgb(20, 20, 20)"], axis: "rgb(112, 64, 46)" };
+  expect(looks.sheet).toEqual(painted);
+  expect(looks.board).toEqual(painted);
+  const ink = "rgb(17, 17, 17)";
+  expect(looks.device).toEqual({ bars: Array(5).fill([ink, ink]), words: [ink], axis: ink });
+});
+
 test("on a phone «No lo sé» and «Siguiente» stay under the thumb, whatever the question and with the keyboard up", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 });
   await family(page, { status: "not_started", due: true, result: false });

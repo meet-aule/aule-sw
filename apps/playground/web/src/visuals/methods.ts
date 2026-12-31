@@ -29,14 +29,14 @@ export function barModel(v: Visual<"bar_model">, { top, language }: Frame) {
     bars.forEach((_, i) => {
       const y = middle - 110 + i * 108;
       body += text(left, y - 12, labels[i], { size: 36, anchor: "start", room: width });
-      body += rect(left, y, lengths[i], 42);
+      body += rect(left, y, lengths[i], 42, "none", i);
     });
     bracketStart += Math.min(...lengths);
   } else {
     let x = left;
     lengths.forEach((length, i) => {
       const labelX = left + (i + 0.5) * width / bars.length;
-      body += rect(x, middle - 15, length, 54);
+      body += rect(x, middle - 15, length, 54, "none", i);
       body += line(x + length / 2, middle - 16, labelX, middle - 55);
       // A label longer than its part's share of the width takes two lines, the
       // second where one would stand, and the first above it.

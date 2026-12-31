@@ -1,7 +1,8 @@
 // Draws a visual (contracts/visuals/visual.v1.schema.json) as SVG. It is a
 // plain function from the description to a string, with no network, no image
 // model and no state, so a drawing appears the moment the tutor asks for it.
-// Black on white only: the same descriptions go to an e-ink screen.
+// Black on white only: the same descriptions go to an e-ink screen. The page
+// paints the ink in its own colours (screens/LiveSession/Notebook.module.css).
 //
 // Each kind is drawn by its own module, listed in ./kinds.ts; what they share
 // (sizes, inks, text, tap targets) is in ./design.ts.
@@ -66,15 +67,16 @@ export function renderVisual(visual: Visual, board?: RenderOptions, language = b
   const { title, top } = titled(heading);
   const boardTitle = board && wordsIn(board.language, "first.board_title");
   const content = measured(visual, { top, board, language }, draw(visual, { top, board, language }));
+  const body = typeof content === "string" ? content : content.body;
   // With no title, a drawing is named by what it is, in the session's language.
   const description = typeof content === "string" ? heading ?? boardTitle ?? wordsIn(language, `session.board_kind_${visual.kind}`)
     : [heading, content.description].filter(Boolean).join(". ");
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="${board && typeof content === "string" ? "group" : "img"}" aria-label="${escape(description)}" lang="${language === "en" ? "en" : "es"}" font-family="${FONT}" fill="${INK}">` +
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="${board && typeof content === "string" ? "group" : "img"}" aria-label="${escape(description)}" lang="${language === "en" ? "en" : "es"}" font-family="${FONT}" fill="${INK}"${body.includes(' data-tone="') ? ' data-tones="true"' : ""}>` +
     `<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="${INK}"/></marker></defs>` +
     `<rect class="board-paper" width="${W}" height="${H}" fill="#fff"/>` +
     title +
-    (typeof content === "string" ? content : content.body) +
+    body +
     "</svg>"
   );
 }
