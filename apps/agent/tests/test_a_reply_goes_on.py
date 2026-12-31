@@ -4,9 +4,10 @@ whether to stop is asked only where it is in place. Every case is invented."""
 import itertools
 
 import pytest
-from livekit.agents import llm
+from livekit.agents import ToolResult, llm
 from test_backing import Model
 from test_checks import spoken
+from test_end_session import closing_tutor, end_session
 from test_review import BOXES, CAKE, replying, reviewing
 from test_tutor import ALLOW, ScriptedChecker, ScriptedGates, Session
 from test_written import CRATES, hears, no_wait  # noqa: F401
@@ -14,8 +15,16 @@ from test_written import CRATES, hears, no_wait  # noqa: F401
 from aule_agent.brief import short
 from aule_agent.next_step import LINES
 from aule_agent.replies import REPLIES
-from aule_agent.review import Review
-from aule_agent.tutor import TURNS_BEFORE_THE_OFFER, OpenExercise, Tutor
+from aule_agent.review import SOLVED, Review
+from aule_agent.tutor import (
+    NOT_ENDED,
+    SESSION_CLOSING,
+    SESSION_GOES_ON,
+    STOP_ASKED,
+    TURNS_BEFORE_THE_OFFER,
+    OpenExercise,
+    Tutor,
+)
 
 ES, EN = LINES["es"], LINES["en"]
 STOP, ANOTHER, _ = ES["over"]
@@ -139,6 +148,89 @@ def test_what_the_tutor_said_wrong_on_purpose_is_still_theirs_to_answer():
     assert review.step == "teach" and review.comes_next is None
     assert review.owes_and_goes_on == f"{review.owes} {ES['next'][0].format(5)}"
     assert review.ended_too_soon().comes_next == ("next", 5)
+
+
+# --- whether to stop ------------------------------------------------------------------
+
+
+# Regression: #976. «7 por 4 es 28» was right, and all they heard was whether they
+# wanted to stop.
+@pytest.mark.parametrize(
+    ("language", "said", "solved", "goes_on"),
+    [
+        ("es", "28 creo", SOLVED["es"], ANOTHER),
+        ("en", "28 I think", SOLVED["en"], EN["over"][1]),
+    ],
+)
+async def test_a_right_answer_is_told_so_and_not_asked_whether_to_stop(
+    language, said, solved, goes_on
+):
+    checker = ScriptedChecker(judged="Correct. Say so.", closes=True, right=True)
+    checker.exercise = OpenExercise(8, "7 × 4")
+    tutor, marked = talking(language, checker=checker)
+    session = Session()
+    await spoken(tutor, session, said)
+    assert len(marked) == 1
+
+    assert await end_session(tutor, session) == NOT_ENDED
+    assert session.said == []
+    # The model insists: a fixed line goes on in its place.
+    assert await end_session(tutor, session) == ToolResult(SESSION_GOES_ON, reply_required=False)
+    assert [line for line, *_ in session.said] == [f"{solved} {goes_on}"]
+
+
+# Code did not read it as right: the model is to say how it went.
+async def test_an_answer_that_code_did_not_check_is_not_asked_whether_to_stop():
+    tutor, _ = talking()
+    session = Session()
+    await spoken(tutor, session, "3 lados de 5: 5, 10, 15. son 15 cm")
+
+    assert await end_session(tutor, session) == NOT_ENDED
+    assert await end_session(tutor, session) == ToolResult(SESSION_GOES_ON, reply_required=False)
+    assert [line for line, *_ in session.said] == [ES["unsure"][0]]
+
+
+@pytest.mark.parametrize(
+    ("language", "offer", "said"),
+    [
+        ("es", STOP, "sí, sigamos"),
+        ("en", EN["over"][0], "yes, let's keep going"),
+    ],
+)
+async def test_who_goes_on_after_our_offer_is_not_asked_whether_to_stop(language, offer, said):
+    tutor, closed = closing_tutor(language, *[ALLOW] * 3)
+    session = Session()
+    await after(tutor, f"Bien. {offer}")
+    await spoken(tutor, session, said)
+
+    assert await end_session(tutor, session) == NOT_ENDED
+    assert closed == [] and session.said == []
+
+
+async def test_who_takes_our_offer_to_stop_is_let_go():
+    tutor, closed = closing_tutor("es", ALLOW)
+    session = Session()
+    await after(tutor, f"Bien. {STOP}")
+    await spoken(tutor, session, "mejor paramos aquí")
+
+    assert await end_session(tutor, session) == ToolResult(SESSION_CLOSING, reply_required=False)
+    assert closed == ["closed"]
+
+
+# One more first, and then they may be asked.
+@pytest.mark.parametrize("asked", [False, True])
+async def test_one_more_and_then_stop_goes_on_in_that_turn_alone(asked):
+    tutor, closed = closing_tutor("es", *[ALLOW] * 3)
+    session = Session()
+    if asked:
+        await after(tutor, REPLIES["stop_for_today"]["es"])
+    await spoken(tutor, session, "otro y paramos")
+    assert await end_session(tutor, session) == NOT_ENDED
+
+    await after(tutor, "Muy bien.")
+    await spoken(tutor, session, "listo")
+    assert await end_session(tutor, session) == ToolResult(STOP_ASKED, reply_required=False)
+    assert closed == []
 
 
 # --- a reply said short ---------------------------------------------------------------

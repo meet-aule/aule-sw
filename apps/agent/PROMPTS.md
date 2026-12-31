@@ -417,7 +417,8 @@ model's own question when it asked only that. One that is not is asked about
 once more, never twice running, and no break is offered until they answer. Either way the call's result joins the conversation
 and asks for no reply, so the fixed line is all that is heard, with no line
 said while the tool works, and nothing the platform sends is said after it. They are not asked while questions of their exam
-are left, nor once they said no, unless their own words bring it up or, with
+are left, in answer to their work, in the turn that asks for one more first («otro y
+paramos»), nor once they said no, unless their own words bring it up or, with
 no question left, the clock said the end is near: the model reads what is
 due, and answers them. To a student who brings up leaving, a reply that says that
 they cannot, or none, gives way to that question. A goodbye the model writes instead, or an offer to end in words

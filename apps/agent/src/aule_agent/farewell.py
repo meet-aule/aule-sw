@@ -165,6 +165,11 @@ def _besides_one_more(text: str) -> str:
     return text if rest == plain else rest
 
 
+def one_more_first(text: str) -> bool:
+    """Whether they ask for one more before they stop: «otro y paramos»."""
+    return _besides_one_more(text) is not text
+
+
 def mentions_leaving(text: str) -> bool:
     """Whether a goodbye or a request to end the session is anywhere in what
     the student said, and not only all of it: the tutor's model may then end
