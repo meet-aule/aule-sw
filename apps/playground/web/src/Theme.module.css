@@ -150,10 +150,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* A student's screen is the device's: a white page. */
+/* A student's screen is plain paper in the device's ink, and so is the canvas behind it: Safari
+   shows the canvas past the page's ends, beside it on a phone held sideways, and in its own bars. */
 html[data-surface="ink"],
 html[data-surface="ink"] body {
-  background: var(--device-paper);
+  background: var(--bg);
   color: var(--device-ink);
 }
 

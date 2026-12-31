@@ -1044,6 +1044,8 @@ test("the student's screens before and after the session are the session's flat 
   const body = (selector: RegExp) => rules(css).filter(([found]) => selector.test(last(found))).map(([, rule]) => rule).join("\n");
   const page = body(/^html:is\(\[data-screen="a04"\], \[data-screen="a04-details"\], \[data-screen="a05"\], \[data-screen="session-end"\]\) body$/);
   assert.match(page, /--device-ink: var\(--ink\);\s*--device-paper: var\(--surface\);[\s\S]*background: var\(--bg\);/);
+  // The canvas behind them is the same paper: a white one was a band around the page in Safari.
+  assert.match(css, /html\[data-surface="ink"\],\s*html\[data-surface="ink"\] body \{\s*background: var\(--bg\);/);
   // No page is ruled: the family's fibres are the only pattern left on a paper.
   assert.deepEqual([...css.matchAll(/repeating-linear-gradient\([^;]*;/g)].map(([found]) => found).filter((found) => !found.includes("--fibre")), []);
   // One card, the session's: no band over it and no relief under it.
