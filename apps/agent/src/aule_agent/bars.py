@@ -8,7 +8,8 @@ libros», «los 7 del Salón A», "Class A read 7". Everything else is left alon
 a number denied, asked, supposed or told as somebody else's («no llega a 7»,
 «¿llega a 7?», «si llegara a 7», «dijiste 7»), one compared or worked with («2
 más que», «quita 2», «casi 7»), and one that counts what the chart does not
-(«el Salón A tiene 25 alumnos»).
+(«el Salón A tiene 25 alumnos»). So is what each one in a group did, or one of
+them («cada niño leyó 2 libros», «un niño leyó 2»): the bar is of them all.
 
 A false alarm costs the student seconds, so a doubt is no reading: a name that
 may be several bars is wrong only with a number none of them has, nor all of
@@ -139,7 +140,7 @@ _HEIGHT = _set(
 )
 _SMALL = _HEIGHT | _set(
     "a al hasta el en de to at up the : = ( → con with que that which se solo solamente only just "
-    "tambien also ya numero number vale valen marca marcan muestra muestran tiene tienen tuvo "
+    "tambien also ya one numero number vale valen marca marcan muestra muestran tiene tienen tuvo "
     "tuvieron hay es son fue fueron esta estan shows show has have had is are was"
 )
 # Between a bar's number and the next one: «4 el lunes y 6 el martes».
@@ -154,6 +155,16 @@ _COUNTS = _set(
 )
 # After a number that is no reading: compared, worked with, or a count of the
 # drawing's own parts.
+# One of a group, or some: «un niño», «algunas niñas», «uno de los niños».
+_SOME_OF = _set(
+    "un una uno otro otra algun alguno alguna algunos algunas varios varias muchos muchas pocos "
+    "pocas mitad mayoria a an one another some several many few half most"
+)
+_PEOPLE = _set(
+    "nino nina chico chica alumno alumna estudiante hermano hermana hombre mujer boy girl student "
+    "kid child man woman"
+)
+_FOR_EACH = _set("cada each every apiece promedio average")
 # «Se comieron 3 uvas» tells a story, and of fewer than the chart counts.
 _EATS = _set("comio comieron ate")
 _SIGNS_AFTER = _set(
@@ -557,6 +568,11 @@ def _read(chart: _Chart, written: list[str]) -> Iterator[Reading]:
         before = next((name for name in reversed(names) if name.end <= at), None)
         after = next((name for name in names if name.start > at), None)
         found = []
+        if not _FOR_EACH.isdisjoint(_in_its_clause(words, at)):
+            last = None
+            continue
+        if before is not None and _is_some(chart, words, before):
+            before = None
         if before is not None and (how := _leads_to(chart, words, before, at)):
             if not _unsaid(raw, words, before.start, at, at, relative=how == "with"):
                 found.append(before)
@@ -595,6 +611,27 @@ def _read(chart: _Chart, written: list[str]) -> Iterator[Reading]:
             for bars in (named, *(name.bars for name in found[1:]))
         )
         yield Reading(tuple(chart.bars[one] for one in sorted(named)), words[at], right)
+
+
+def _in_its_clause(words: list[str], at: int) -> list[str]:
+    """The words of the clause that ``at`` is in, up to the next one."""
+    end = next((n for n in range(at, len(words)) if words[n] in _BREAKS), len(words))
+    return words[_clause(words, at) : end]
+
+
+def _is_some(chart: _Chart, words: list[str], name: _Name) -> bool:
+    """Whether a group is named for one or some of it: «un niño», «2 niñas»,
+    «uno de los niños», or «el niño» where the bar is of «Niños»."""
+    if name.drawn:
+        return False
+    said = words[name.start]
+    before = words[max(0, name.start - 3) : name.start]
+    if before[-1:] and (before[-1] in _SOME_OF or before[-1][0].isdigit()):
+        return True
+    if before[-2:-1] and before[-2] in ("de", "of") and len(before) == 3:
+        if before[0] in _SOME_OF or before[0][0].isdigit():
+            return True
+    return said in _PEOPLE and (said,) not in chart.names
 
 
 def _spans(words: list[str], names: list[_Name]) -> bool:
