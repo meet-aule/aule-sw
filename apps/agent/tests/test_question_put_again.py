@@ -12,6 +12,7 @@ from test_review import BOXES, CAKE, HALF, SHARED, reviewing, written
 from test_tutor import Session, tool
 from test_written import no_wait  # noqa: F401
 
+from aule_agent import backing
 from aule_agent.review import Question, Review
 from aule_agent.tutor import SHOWN
 
@@ -234,7 +235,10 @@ OPEN = {
 SEEN = {"es": "Ah, ya.", "en": "Oh, okay."}
 # What goes on with the open question, and what does not yet.
 GOES_BACK = [
+    # «La torta» is on its card: no pizza has to be drawn for it.
     ("es", "Ahora sí, la pregunta de la torta."),
+    ("es", "Mira: la pregunta de la torta está en la pantalla."),
+    ("es", "Aquí está la pregunta de la torta."),
     ("es", "La pregunta 5 está en la pantalla."),
     ("es", "La pregunta ya está en tu pantalla. Léela con calma."),
     ("es", "Eran 24 lápices. Ahora sí, la de la torta: ¿qué parte se comió?"),
@@ -254,7 +258,7 @@ STAYS_ON_IT = [
     ("es", "Claro."),
     ("en", "How many stickers does each friend get?"),
     ("en", "Question 13 is on the screen."),
-    ("en", "When you are ready, we go on with question 14."),
+    ("en", "Look at it slowly, and then we go on with question 14."),
     ("en", "Shall we go back to question 14?"),
 ]
 
@@ -383,3 +387,29 @@ async def test_a_drawing_that_stands_for_the_open_question_has_its_numbers(
 def test_only_what_stands_for_the_open_question_needs_its_numbers(drawn, said, refused):
     note = Review((BOXES, CAKE), 1).other_numbers(drawn, said, "es")
     assert note == (OTHER_NUMBERS.format(5) if refused else "")
+
+
+# Regression: #963. «La torta» of the question was taken for a pizza that the screen did not
+# show, and the model was told to draw one: it made up its numbers.
+@pytest.mark.parametrize(
+    ("drawn", "said", "asked"),
+    [
+        (CAKE.show, "La pregunta de la torta está en la pantalla.", False),
+        (CAKE.show, "¿Qué parte de la torta se comió?", False),
+        # Said to be drawn, or with another drawing up, it has to be.
+        (CAKE.show, "Aquí tienes la torta. ¿Qué parte de la torta se comió?", True),
+        ({"kind": "exercise", "lines": ["7 × 6 = ?"]}, "Ahora sí, la pregunta de la torta.", True),
+    ],
+)
+def test_what_the_open_question_names_is_on_its_card(drawn, said, asked):
+    question = Review((BOXES, CAKE), 1).on_its_card(said, "es", drawn)
+    state = backing.State(
+        showing="exercise",
+        drawn=drawn,
+        screen=True,
+        tools=frozenset({"show"}),
+        language="es",
+        question=question,
+    )
+    told = backing.resolve(said, state, asked_again=False)
+    assert isinstance(told, backing.Again) if asked else told == said

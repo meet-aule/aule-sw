@@ -84,7 +84,7 @@ from itertools import pairwise
 from math import inf
 
 from . import bars, claims, depiction, sharing
-from .answers import Said, fractions_said, number_words
+from .answers import Said, fractions_said, number_words, stem
 from .asking import asks
 from .closing import SENTENCE, closes, plain
 
@@ -139,6 +139,9 @@ class State:
     # The results of the student's own that code worked out to be wrong, while
     # that work is at hand (``claims.slips``).
     slips: tuple[claims.Slip, ...] = ()
+    # The words of the exam's question still open, when the reply goes on with it
+    # (``Review.on_its_card``): its card, up or about to be, says them.
+    question: str = ""
 
 
 @dataclass(frozen=True)
@@ -296,14 +299,32 @@ def _asks_to_look(sentence: str) -> bool:
     return _LOOKS.search(read) is not None and _ELSEWHERE.search(read) is None
 
 
-def _unseen(sentences: tuple[str, ...], showing: str | None) -> tuple[str, str] | None:
+# Before a thing: it is said to be drawn, and not only to be in a question.
+_JUST_DRAWN = re.compile(
+    r"\b(?:(?:aqui|aca|ahi) (?:tienes|hay|ves|esta|estan|va|van|te dejo)|muestro|mostre|dibuje"
+    r"|dibujo|puse|here (?:is|are)|here'?s|drawn|drew|put up)"
+    r"(?: (?:el|la|los|las|un|una|unos|unas|tu|the|a|an|your|this))? $"
+)
+
+
+def _unseen(sentences: tuple[str, ...], state: State) -> tuple[str, str] | None:
     """What the looks ask for that the screen does not show: the kind of drawing
     and its name ("" and "something" when they name none), or None when it
-    shows it. A diagram drawn by parts may show anything."""
+    shows it. A diagram drawn by parts may show anything, and what the exam's
+    question names is on its card: «volvamos a la pregunta de la torta»."""
+    showing = state.showing
     if showing == "diagram":
         return None
     read = [plain(sentence) for sentence in sentences]
+    on_its_card = {stem(word) for word in re.findall(r"\w+", plain(state.question))}
+
+    def of_the_question(found: re.Match[str]) -> str:
+        there = {stem(word) for word in found[0].split()} <= on_its_card
+        return "" if there and not _JUST_DRAWN.search(found.string[: found.start()]) else found[0]
+
     for kind, words, name, shown_by in _SUBJECTS:
+        if on_its_card:
+            read = [words.sub(of_the_question, sentence) for sentence in read]
         if any(words.search(sentence) for sentence in read):
             return None if showing in shown_by else (kind, name)
     return None if showing else ("", "something")
@@ -321,7 +342,7 @@ def _stands_for(sentences: tuple[str, ...], state: State) -> bool:
 
 
 def _draw_first(sentences: tuple[str, ...], state: State) -> str:
-    kind, name = _unseen(sentences, state.showing) or ("", "something")
+    kind, name = _unseen(sentences, state) or ("", "something")
     call = f"show(kind={kind})" if kind else "show"
     return (
         f"Your reply asked the student to look at {name}, which their screen does not show. "
@@ -610,7 +631,7 @@ def _disagrees(sentences: tuple[str, ...], state: State) -> tuple[str, str] | No
         and not depiction.compares_shapes(sentence, state.language, state.showing)
     )
     held = bool(described) and not _stands_for(described, state)
-    unseen = _unseen(described, state.showing) if held else None
+    unseen = _unseen(described, state) if held else None
     if unseen is not None:
         return unseen
     showing, drawn = state.showing, state.drawn or {}
@@ -1165,7 +1186,7 @@ CLAIMS = (
         name="look",
         says=_asks_to_look,
         backed=lambda said, state: (
-            not state.screen or _stands_for(said, state) or _unseen(said, state.showing) is None
+            not state.screen or _stands_for(said, state) or _unseen(said, state) is None
         ),
         note=_draw_first,
         tool="show",

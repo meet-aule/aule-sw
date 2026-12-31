@@ -810,6 +810,15 @@ class Review:
             return None
         return self.show if self.goes_on_with_it(said, language, drawn) else None
 
+    def on_its_card(self, said: str, language: str, drawn: Mapping[str, object] | None) -> str:
+        """The words of what is still open, when the reply ``said`` is on it and its card
+        is the drawing up, or comes back with the reply (``back_from``). "" otherwise."""
+        question = self._open
+        if question is None or drawn is None:
+            return ""
+        up = _is_put_by(drawn, question, language) and self.goes_on_with_it(said, language)
+        return question.text if up or self.back_from(drawn, said, language) else ""
+
     @property
     def go_on(self) -> str:
         """The note with which a reply that ``goes_over`` it, what

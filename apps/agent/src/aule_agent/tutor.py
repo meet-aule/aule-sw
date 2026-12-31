@@ -6099,6 +6099,9 @@ class Tutor(Agent):
             stood = self._stands_by_the_check(written)
             if stood is not written:
                 return stood
+        if turn.review is not None:
+            question = turn.review.on_its_card(written, self._language, state.drawn)
+            state = replace(state, question=question)
         said = backing.resolve(written, state, asked_again=turn.asked_again)
         if isinstance(said, backing.Again):
             turn.asked_again = True
