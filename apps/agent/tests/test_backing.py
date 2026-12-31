@@ -730,6 +730,102 @@ def test_lines_that_are_the_charts_own_words_are_said_as_written():
     assert resolve(said, state, asked_again=False) is said
 
 
+# Regression: in a test session the student read a bar of 4 as 7, twice, and the
+# tutor said that yes, it reached 7, and went on from there.
+READ = {
+    "kind": "bar_chart",
+    "title": "Libros leídos",
+    "series": ["Salón A", "Salón B"],
+    "bars": [{"label": "Libros", "values": [4, 2]}],
+}
+TRUE_VALUES = (
+    "Your reply gives a bar a number it does not have. The bars on the screen: "
+    "Libros: Salón A (orange) 4, Salón B (blue) 2. If the student read another number, do not "
+    "confirm it: have them look at that bar again."
+)
+MISREAD = "Sí, la barra naranja del Salón A llega a 7. ¿Y la azul?"
+READING = State(
+    showing="bar_chart", drawn=READ, screen=True, tools=frozenset({"show"}), language="es"
+)
+
+
+def test_a_bar_given_a_value_it_does_not_have_is_asked_again_with_the_bars_true_ones():
+    assert resolve(MISREAD, READING, asked_again=False) == Again("bar_values", TRUE_VALUES, None)
+    # Written again, it is not said, and the rest of the reply is.
+    assert resolve(MISREAD, READING, asked_again=True) == "¿Y la azul?"
+
+
+@pytest.mark.parametrize(
+    ("said", "state"),
+    [
+        ("Sí, la barra naranja del Salón A llega a 4. ¿Y la azul?", READING),
+        ("Dijiste 7, pero mira otra vez la barra naranja.", READING),
+        ("Juntos suman 6: el Salón A leyó 2 más que el Salón B.", READING),
+        # What the reply, the tutor or the student supposed first.
+        ("Imagina que leen 3 libros más. Ahora el Salón A llega a 7.", READING),
+        ("Exacto, el Salón A llega a 7.", replace(READING, before="¿Y si el Salón A lee más?")),
+        # The student shows a chart of their own.
+        (MISREAD, replace(READING, screen=False, photo=True)),
+    ],
+)
+def test_a_bar_given_its_value_or_supposed_another_is_said_as_written(said, state):
+    assert resolve(said, state, asked_again=False) is said
+
+
+def test_what_is_supposed_after_a_wrong_value_does_not_excuse_it():
+    said = "El Salón A llega a 7. Ahora imagina que leen 3 libros más."
+
+    again = resolve(said, READING, asked_again=False)
+
+    assert isinstance(again, Again) and again.claim == "bar_values"
+
+
+@pytest.mark.parametrize(
+    ("language", "asked", "heard", "told", "kept"),
+    [
+        (
+            "es",
+            "¿Hasta qué número llega la barra naranja?",
+            "Siete.",
+            "Sí, la barra naranja llega a siete. ¿Y la azul?",
+            "Mira otra vez el número sobre la barra naranja. ¿Cuál es?",
+        ),
+        (
+            # Said with no camera on: it is the board they look at.
+            "es",
+            "¿Hasta qué número llega la barra naranja?",
+            "Mira, llega a siete.",
+            "Exacto, el Salón A leyó 7 libros. ¿Y el Salón B?",
+            "Casi. ¿Qué número está escrito sobre la barra naranja?",
+        ),
+        (
+            "en",
+            "What number does the orange bar reach?",
+            "Seven.",
+            "Yes, the orange bar reaches seven. And the blue one?",
+            "Look again at the number on top of the orange bar. What is it?",
+        ),
+    ],
+)
+async def test_a_wrong_reading_the_model_confirms_is_not_said_and_it_is_asked_again(
+    language, asked, heard, told, kept
+):
+    gates = ScriptedGates(*[ALLOW] * 6)
+    tutor = Tutor(language=language, gates=gates, show=AsyncMock(return_value=None))
+    assert await hear(tutor, Session(), "¿Quién leyó más?")
+    assert (await tool(tutor, "show")(READ)).startswith(SHOWN)
+    assert await hear(tutor, Session(), heard)
+    model = Model(told, kept)
+
+    said = await step(tutor, model, conversation(("assistant", asked), ("user", heard)))
+
+    assert words(said) == kept and told not in gates.spoken_texts
+    (before, _), (again, chosen) = model.asked
+    # The same drawing: only the words change.
+    assert chosen is NOT_GIVEN
+    assert TRUE_VALUES not in before.notes and TRUE_VALUES in again.notes
+
+
 def test_a_value_the_drawing_does_not_show_is_named_as_said():
     drawn = {"kind": "circles", "rows": [[1, 2]]}
     state = State(showing="circles", drawn=drawn, screen=True, tools=frozenset({"show"}))
