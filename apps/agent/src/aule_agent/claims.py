@@ -1748,6 +1748,8 @@ def slips(said: Sequence[tuple[bool, str]], language: str) -> tuple[Slip, ...]:
             product = equal_groups.asked_still(asked, product, language)
         held = [replace(one, now=False) for one in held]
         checked = check(words, theirs, tutors, language) if numbers else Checked()
+        if not (checked.facts or checked.unsure):
+            checked = replace(checked, facts=_beside_its_result(words, language))
         right = [fact for fact in checked.facts if fact.right]
         results = {answers.value(fact.said) for fact in right}
         kinds = {_kind(fact.expression) for fact in right}
@@ -1778,6 +1780,19 @@ def slips(said: Sequence[tuple[bool, str]], language: str) -> tuple[Slip, ...]:
                 held.append(Slip(shown, another, known=answers.value(another) in known))
         theirs.append(words)
     return tuple(held)
+
+
+_BESIDE_IT = re.compile(
+    rf"\W*(?P<operation>{_OPERATION})\s*[,:;.…]+\s+(?P<number>{_NUMBER})\W*", re.IGNORECASE
+)
+
+
+def _beside_its_result(words: str, language: str) -> tuple[Fact, ...]:
+    """The operation and the number that are all of a turn: «32 menos 9, 21»."""
+    text = answers.in_digits(words, language)[0].strip()
+    both = _BESIDE_IT.fullmatch(text)
+    asked = both and _ITEM.fullmatch(both["operation"])
+    return answered(both["number"], both["operation"]).facts if both and asked else ()
 
 
 def _kind(expression: str) -> str:
@@ -2007,14 +2022,10 @@ def answered(said: str, expression: str) -> Checked:
 
 
 def slip_of(said: str, expression: str, language: str) -> Slip | None:
-    """The wrong result that ``said`` gives to the exercise ``expression``, which they may
-    say first («32 menos 9, 21»); None when it is not one number, or the exercise is no
-    operation. ``known``, as nobody looked whether that number is one of the problem's too."""
-    numbers = _NUMBERS.findall(answers.in_digits(said, language)[0])
-    asked = _NUMBERS.findall(expression)
-    if len(numbers) > 1 and [*map(answers.value, numbers[:-1])] == [*map(answers.value, asked)]:
-        numbers = numbers[-1:]
-    facts = answered(numbers[0], expression).facts if len(numbers) == 1 else ()
+    """The wrong result that ``said`` gives to the exercise ``expression``, None when it is
+    not one number, or the exercise is no operation. ``known``, as nobody looked whether
+    that number is one of the problem's too."""
+    facts = answered(answers.in_digits(said, language)[0], expression).facts
     if not facts or facts[0].right:
         return None
     return Slip(facts[0].expression, facts[0].said, known=True)

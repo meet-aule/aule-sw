@@ -88,9 +88,16 @@ async def test_code_found_it_wrong(language):
     ],
 )
 async def test_the_reply_itself_tells_that_it_is_wrong(said, language):
-    # No exercise is open, and nothing else read that number.
+    # No exercise is open.
     tutor = await tutor_with(ASKED[language], language=language)
     assert words(await asked(tutor, Session(), Model(PRAISED[language]), said)) == SAID[language]
+
+
+@pytest.mark.parametrize(("said", "language"), [("32 menos 9, 21", "es"), ("32 minus 9, 21", "en")])
+async def test_with_no_exercise_open_praise_alone_is_asked_again_too(said, language):
+    tutor = await tutor_with(ASKED[language], language=language)
+    model = Model(ONLY_PRAISE[language], GOES_OVER[language])
+    assert words(await asked(tutor, Session(), model, said)) == GOES_OVER[language]
 
 
 @pytest.mark.parametrize(
@@ -222,12 +229,8 @@ def test_a_misread_bar_is_corrected_with_no_praise_either():
     ("said", "expression", "slip"),
     [
         ("21", "32 - 9", ("32 − 9", "21")),
-        ("32 menos 9, 21", "32 - 9", ("32 − 9", "21")),
-        ("treinta y dos menos nueve, veintiuno", "32 - 9", ("32 − 9", "21")),
+        ("veintiuno", "32 - 9", ("32 − 9", "21")),
         ("23", "32 - 9", None),
-        ("32 menos 9, 23", "32 - 9", None),
-        ("32 menos 9", "32 - 9", None),
-        ("9 menos 32, 21", "32 - 9", None),
         ("21 o 23", "32 - 9", None),
         ("no sé", "32 - 9", None),
         ("5", "x + 3 = 7", None),
@@ -236,6 +239,27 @@ def test_a_misread_bar_is_corrected_with_no_praise_either():
 def test_the_result_that_the_platform_found_wrong(said, expression, slip):
     found = claims.slip_of(said, expression, "es")
     assert (found and (found.expression, found.said)) == slip
+
+
+@pytest.mark.parametrize(
+    ("said", "language", "wrong"),
+    [
+        ("32 menos 9, 21", "es", ["21"]),
+        ("treinta y dos menos nueve, veintiuno.", "es", ["21"]),
+        ("32 minus 9, 21", "en", ["21"]),
+        ("32 menos 9, 23", "es", []),
+        # A number written with a comma, and an operation and nothing given for it.
+        ("32 menos 9,21", "es", []),
+        ("32 menos 9", "es", []),
+        ("300 más 1 000", "es", []),
+        # More than that is not all of the turn.
+        ("32 menos 9, 21, no, 23", "es", []),
+        ("32 menos 9, 21 menos 8", "es", []),
+    ],
+)
+def test_an_operation_and_a_number_and_nothing_else_is_its_result(said, language, wrong):
+    found = claims.slips([(False, ASKED[language]), (True, said)], language)
+    assert [one.said for one in found] == wrong
 
 
 def test_what_is_plain_praise():
