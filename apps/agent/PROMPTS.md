@@ -258,6 +258,9 @@ by, told of or asked about («mira la escala», «¿cuánto vale una marca del e
 en cuánto va?», "each line counts one") need a chart that has them, and a `bar_chart`
 writes each number at its bar's end instead, which that result says too, unless the reply
 says they are not there, tells what a scale is or speaks of a graph of the student's own;
+a division told whole in one sentence, with what each one gets, what was shared out and what
+is left over, has to add up ([sharing.py](src/aule_agent/sharing.py)), and its note gives the
+numbers that do;
 a goodbye, the day summed
 up or the session said to be over needs the clock to have said the end is near.
 The checks stay on after the tutor's own line said while a tool works ("Let me
