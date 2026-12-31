@@ -60,6 +60,7 @@ from . import (
     board_choices,
     board_refresh,
     brief,
+    chart_tables,
     choices,
     claims,
     closing,
@@ -393,6 +394,9 @@ class _Turn:
     # The days or months its words ask a chart for (``groups``). A chart with only one
     # of them is refused in the same way, and by the same once.
     groups: tuple[tuple[str, ...], ...] = ()
+    # Whether the student wants a table (``chart_tables``); None when it was not read. One
+    # they do not want, of the chart's own numbers, is refused in the same way too.
+    wants_table: bool | None = None
     # The bars of the chart up that its words misread (``granted``), which its reply
     # does not say are so.
     misread: granted.Misread | None = None
@@ -1319,6 +1323,20 @@ async def _replayed(frames: list[rtc.AudioFrame]) -> AsyncIterable[rtc.AudioFram
             frame.samples_per_channel,
             userdata=userdata,
         )
+
+
+def _said_exactly(found: claims.Checked, words: str, language: str) -> claims.Checked:
+    """``found`` without the numbers that ``words`` do not say as they are: 32,
+    of «32 y algo» or «casi 32», is neither right nor wrong."""
+    if not (found.facts or found.offered):
+        return found
+    loose = answers.not_exactly(words, language)
+    offered = "" if answers.value(found.offered) in loose else found.offered
+    facts = tuple(fact for fact in found.facts if answers.value(fact.said) not in loose)
+    if facts == found.facts:
+        return replace(found, offered=offered)
+    awaited = tuple(fact for fact in found.awaited if fact in facts)
+    return replace(found, facts=facts, whole=False, direct=False, awaited=awaited, offered=offered)
 
 
 def _shown_lines(arguments: str) -> list[str]:
@@ -2560,14 +2578,17 @@ class Tutor(Agent):
 
     def _not_asked(self, turn: _Turn, kind: object, drawn: Mapping[str, object]) -> str:
         """The tool's answer to a drawing that does not show what the
-        student's turn asks to see (``depiction.wanted``), or to a chart with
-        one of the days or months it asks for (``groups``): once a turn, so the
+        student's turn asks to see (``depiction.wanted``), to a chart with
+        one of the days or months it asks for (``groups``), or to a table that
+        only tells the chart up (``chart_tables``): once a turn, so the
         model's second call goes through. "" to draw it."""
         if turn is not self._turn or turn.wanted_refused or not isinstance(kind, str):
             return ""
         wanted = turn.wanted
         if wanted is None or depiction.shows(kind, drawn, wanted, self._language):
             refused = groups.refusal(turn.groups, drawn, self._language)
+            if not refused and turn.wants_table is False:
+                refused = chart_tables.refusal(drawn, self._up(turn)[1])
         else:
             refused = depiction.refusal(
                 wanted, depiction.drawn_as(wanted, turn.example, self._up(turn)[0])
@@ -3345,6 +3366,7 @@ class Tutor(Agent):
             previous = "" if answers_a_line else self._said_since_the_student()
             turn.example = depiction.example(words, previous, self._language)
             turn.groups = groups.asked(words)
+            turn.wants_table = chart_tables.wanted(self._said_over_it(self.chat_ctx), words)
             if not answers_a_line and (self._checker is None or self._checker.exercise is None):
                 # What they ask to see, drawn before it is spoken of (AUL-52):
                 # «¿y si nos comemos dos tercios?» over a third.
@@ -3461,7 +3483,9 @@ class Tutor(Agent):
                     turn.left_behind = exercise.id
                 step = claims.Checked()
                 if exercise is not None and not answers_a_line:
-                    step = self._answers_a_step(words, exercise)
+                    step = _said_exactly(
+                        self._answers_a_step(words, exercise), words, self._language
+                    )
                 off_it = (
                     exercise is not None
                     and not answers_a_line
@@ -3475,13 +3499,7 @@ class Tutor(Agent):
                     reading = (
                         answers.Reading(None, "left", False)
                         if answers_a_line or off_it
-                        else answers.to_check(
-                            words,
-                            exercise.expression,
-                            self._language,
-                            self._said_of_the_exercise(exercise),
-                            self._said_since_the_student(),
-                        )
+                        else self._answer_in(words, exercise)
                     )
                     check = TurnCheck(kind=reading.kind, exercise=exercise.id)
                     turn.check = check
@@ -3542,6 +3560,7 @@ class Tutor(Agent):
                             last="" if answers_a_line else self._said_since_the_student("\n"),
                             asked=self._said_since_the_student(shown=False) if alone else None,
                         )
+                    verified = _said_exactly(verified, words, self._language)
                     if answers_a_line:
                         # What was asked is not at hand either: a right sum
                         # may be a wrong answer to it.
@@ -4184,6 +4203,21 @@ class Tutor(Agent):
             self._their_last_message(),
         )
 
+    def _answer_in(self, words: str, exercise: OpenExercise) -> answers.Reading:
+        """What of a turn goes to the platform as its answer to ``exercise``: what is
+        only an answer (``answers.to_check``) or, said with the exercise and its working
+        («8 y 8 y 8, 24 fichas. es 3 x 8»), the result alone. The platform finds none in all
+        of that, and the student was asked to say it again. A problem of their own is
+        verified with its steps."""
+        of_it, last = self._said_of_the_exercise(exercise), self._said_since_the_student()
+        reading = answers.to_check(words, exercise.expression, self._language, of_it, last)
+        if reading.kind != "left" or exercise.brought:
+            return reading
+        result = claims.result_beside_its_working(
+            words, exercise.expression, f"{of_it or ''} {last}", self._language
+        )
+        return reading if result is None else answers.Reading(result, "answer", True)
+
     def _said_of_the_exercise(self, exercise: OpenExercise) -> str | None:
         """What the tutor said and showed of ``exercise`` since it was posed,
         for the units it named (``answers.to_check``): all of the reply that
@@ -4363,6 +4397,11 @@ class Tutor(Agent):
             if not of_it and turn.verified.facts:
                 return self._facts_told(turn)
             told = UNCHECKED
+            if of_it and answers.value(exercise.expression) in answers.not_exactly(
+                turn.words, self._language
+            ):
+                # Of «32 y algo» the model may pass the 32 alone.
+                return told
             if of_it or exercise is None:
                 told = await self._told(checker, said, turn)
             if of_it and not turn.after_a_stop:
@@ -4370,6 +4409,7 @@ class Tutor(Agent):
             if told == UNCHECKED and not of_it and not turn.after_a_stop:
                 with contextlib.suppress(Exception):
                     verified = claims.check(said, *self._work_at_hand(), self._language)
+                    verified = _said_exactly(verified, f"{turn.words}\n{said}", self._language)
                     if verified.facts:
                         turn.verified = self._held_to_the_question(turn, verified, said)
                         await self._verified_in_the_exam(turn)
@@ -4443,6 +4483,11 @@ class Tutor(Agent):
         kind, said = reading.kind, reading.said if reading.restated else None
         if said is None:
             kind, said = "answer", claims.answer_to(posed.expression, turn.verified)
+        if said is None:
+            asked = " ".join(self._work_at_hand()[1])
+            said = claims.result_beside_its_working(
+                turn.words, posed.expression, asked, self._language
+            )
         if said is None:
             return told
         answer = await self._told(checker, said, turn)

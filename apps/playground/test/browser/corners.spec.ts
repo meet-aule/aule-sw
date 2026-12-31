@@ -2,7 +2,7 @@
 // a circle and a capsule stay what they are, and the board's sheet follows its frame. What a rule may
 // write is page.test.ts's; whether its radius makes a capsule depends on the box, so it is seen here.
 // Once, in Chromium, which draws them. The room, the account and the words are invented.
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./playwright.ts";
 
 import { capture } from "./captures.ts";
 import { drawsCorners, radius } from "./corners.ts";

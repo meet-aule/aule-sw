@@ -17,7 +17,7 @@
 import { readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 
-import { expect, test, type Browser, type CDPSession, type Page } from "@playwright/test";
+import { expect, newContext, test, type Browser, type CDPSession, type Page } from "./playwright.ts";
 import { toTheStart } from "./lobby.ts";
 
 // The stand-in for session-client.js, its types stripped as the eval strips them.
@@ -134,7 +134,7 @@ async function session(page: Page) {
 
 /** Chrome on Android: a finger for a pointer, and the page at three device pixels a CSS pixel. */
 async function phone(browser: Browser, baseURL: string | undefined, viewport = ANDROID) {
-  const context = await browser.newContext({ baseURL, viewport, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
+  const context = await newContext(browser, { baseURL, viewport, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
   const page = await context.newPage();
   await session(page);
   return { context, page, cdp: await context.newCDPSession(page) };
@@ -489,7 +489,7 @@ test("on a short phone a finger on the drawing's box takes the field and brings 
   await tablet.context.close();
 
   // A laptop's short window: the field and the first row of keys show under the drawing as it comes.
-  const desk = await browser.newContext({ baseURL: info.project.use.baseURL, viewport: { width: 1366, height: 625 } });
+  const desk = await newContext(browser, { baseURL: info.project.use.baseURL, viewport: { width: 1366, height: 625 } });
   const wide = await desk.newPage();
   await session(wide);
   await shows(wide, typed);

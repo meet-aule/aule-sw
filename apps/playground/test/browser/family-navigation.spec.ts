@@ -2,7 +2,7 @@
 // addresses that Back, Forward and a reload keep, a payment's return opens billing, a link opened
 // signed out leads to its page after the sign-in, and a 360 px phone keeps the page's width.
 // Every account, plan and student here is made up.
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./playwright.ts";
 import { capture } from "./captures.ts";
 
 const family = { signed_in: true, name: "Familia de prueba", students: [{ id: "synthetic", name: "Alex", language: "es" }] };

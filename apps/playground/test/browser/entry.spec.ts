@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
-import { expect, test, type ConsoleMessage, type Page } from "@playwright/test";
+import { expect, test, type ConsoleMessage, type Page } from "./playwright.ts";
 
 // Load the same language module as the other specs in Playwright's shared process.
 const { LANGUAGES } = createRequire(import.meta.url)("../../web/src/i18n.ts") as typeof import("../../web/src/i18n.ts");

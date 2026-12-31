@@ -1,6 +1,6 @@
 // A synthetic family adds a child: the consent, then what is kept on a screen of its own (D61).
 // Only the name screen may send the answers.
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./playwright.ts";
 
 async function openConsent(page: Page, language: "es" | "en") {
   const saved: { consent: boolean; consent_locale?: string; remembers: boolean; keeps_transcripts: boolean }[] = [];

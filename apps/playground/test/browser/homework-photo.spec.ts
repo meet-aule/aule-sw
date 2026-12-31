@@ -4,7 +4,7 @@
 import { readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./playwright.ts";
 import { toTheStart } from "./lobby.ts";
 
 // How long a control that just showed takes no press (web/src/ai-report.ts SETTLE_MS, D20), and a little more.
