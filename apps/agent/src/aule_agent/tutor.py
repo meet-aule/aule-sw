@@ -2447,8 +2447,11 @@ class Tutor(Agent):
             return
         if follows is not None:
             # Code's own words: where they leave it is known.
+            none_left, self._still_on = bool(review.none_left), None
             self._moves_the_review(turn, follows)
             await self._puts_up_the_next(turn, ours=True)
+            if none_left:
+                self._in_background(self._takes_the_solved_one_off(turn))
             return
         drawn = self._drawn if self._drew else None
         shown = visuals.lines_of(dict(drawn)) if drawn else []
@@ -2462,6 +2465,24 @@ class Tutor(Agent):
             if self._drew:
                 self._board_at = now.shown
         await self._puts_up_the_next(turn)
+
+    async def _takes_the_solved_one_off(self, turn: _Turn) -> None:
+        """Takes the drawing of a question already solved off the board when code
+        says that none is left: only what the model says is read for the board
+        (``_brings_the_board``). Any other drawing stays. Never raises."""
+        owed, review = self._owed, self._review
+        up = self._drawn if owed is None else owed.drawn
+        try:
+            behind = review is not None and up is not None and review.is_behind(up, self._language)
+        except Exception as error:
+            logger.warning("drawing not read", extra={"error": type(error).__name__})
+            return
+        if behind and self._board is not None and not turn.board_legacy and turn is self._turn:
+            gone = _Owed(turn, {"clear": True}, waits=True)
+            self._owed = gone if self._drawn is not None else None
+            # That it happened only: never the question.
+            logger.info("solved question off the board, with none left")
+            await self._catches_up(turn)
 
     async def _session_choice(self, text: str) -> bool:
         if self._goodbye(text):
@@ -3673,6 +3694,9 @@ class Tutor(Agent):
         opened = self._checker is not None and self._checker.exercise is not None
         if not read or (opened and any(len(one.bars) > 1 for one in read)):
             return ""
+        if not all(one.right for one in read) and self._total_of_bars(turn, words).facts:
+            # «El Equipo Sol juntó 20», of the days asked for and not of them all.
+            return ""
         asked_it = bars.asks_for(asked, read, drawn, self._language, earlier=earlier)
         turn.misread = granted.misread(
             words, read, drawn, self._language, asked, asked=that is not None or asked_it
@@ -3687,12 +3711,12 @@ class Tutor(Agent):
         return bars.verdict(read, more=bars.says_more(words, read, drawn, self._language))
 
     def _asked_of_a_bar(self, turn: _Turn, words: str) -> claims.Checked:
-        """The student's answer to a sum the tutor asked over a bar of the
-        chart up without saying both numbers (``bars.asked_computation``): no
-        exercise is registered of it, and the words alone do not say what
-        their number answers. Nothing for any other turn, for one that gives
-        no answer plainly, and for a number that is right if the question
-        meant more bars than that one."""
+        """The student's answer to a sum the tutor asked over the chart up
+        without saying its numbers: of one bar (``bars.asked_computation``), or
+        what several come to (``_total_of_bars``). No exercise is registered of
+        it, and the words alone do not say what their number answers. Nothing
+        for any other turn, for one that gives no answer plainly, and for a
+        number that is right if the question meant more bars than that one."""
         if turn.after_a_stop or self._after_a_fixed_line() or turn.review is not None:
             return claims.Checked()
         if self._owed is not None:
@@ -3703,8 +3727,15 @@ class Tutor(Agent):
             over.pop()
         asked = self._said_since_the_student(shown=False)
         sought = bars.asked_computation(asked, drawn, self._language)
-        if sought is None or not bars.as_drawn(over, drawn, self._language):
-            # Or a story before the question had already changed the bar.
+        if sought is None:
+            # A sum they state is held to the question by its own numbers
+            # (``claims.held``): it may be wrong and come to the right total.
+            stated = claims.check(words, [], [], self._language)
+            if stated.facts or stated.unsure:
+                return claims.Checked()
+            return self._total_of_bars(turn, words)
+        if not bars.as_drawn(over, drawn, self._language):
+            # A story before the question had already changed the bar.
             return claims.Checked()
         reading = answers.to_check(words, sought.expression, self._language, asked, asked)
         if reading.kind != "answer" or reading.said is None:
@@ -3713,6 +3744,32 @@ class Tutor(Agent):
         if any(answers.value(fact.said) in sought.alike for fact in found.facts):
             return claims.Checked()
         return found
+
+    def _total_of_bars(self, turn: _Turn, words: str) -> claims.Checked:
+        """A right total, «son 32», of the bars the tutor's last question names
+        (``bars.sought``). With a range that has more readings than one, it is
+        told as a right sum that may not answer (``direct``). Nothing is said
+        of a number that none of them comes to."""
+        drawn, over = self._up(turn)[1], self._said_over_it(self.chat_ctx)
+        while over and over[-1][0]:
+            # The student's turn may be in the conversation already.
+            over.pop()
+        of_it = bars.sought(over, drawn, self._language)
+        said = of_it and bars.said_of_them(words, of_it.bars, drawn, self._language)
+        if of_it is None or drawn is None or not said:
+            return claims.Checked()
+        asked = self._said_since_the_student(shown=False)
+        # «32 latas» is of what the chart counts, though the question does not say it.
+        counted = f"{asked} {drawn.get('title') or ''}"
+        for total in of_it.totals:
+            reading = answers.to_check(said, total, self._language, counted, asked)
+            if reading.kind != "answer" or reading.said is None:
+                continue
+            found = claims.answered(reading.said, total)
+            if found.right:
+                plain = of_it.worth is not None
+                return found if plain else replace(found, direct=False, awaited=())
+        return claims.Checked()
 
     async def _reads_the_bars(self, turn: _Turn, words: str) -> list[llm.ChatItem]:
         """The check of a number the student read off the chart up, as the model
