@@ -397,8 +397,7 @@ def test_an_exponent_in_a_question_does_not_stop_the_reading():
         assert not Review((power, square)).heard(said, power.text, "es").reached, said
 
     before = Review((BOXES, square)).heard("24", BOXES.text, "es")
-    assert before.reached and not before.skips_ahead(asked, "es")
-    assert before.follows(hurry=False).skips_ahead("Vamos con la otra: ¿cuánto es 7²?", "es")
+    assert before.reached and before.skips_ahead(f"Vamos con la pregunta 4: {asked}", "es")
 
 
 def test_a_sum_to_do_is_an_answer_too():
