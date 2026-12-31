@@ -38,6 +38,7 @@ FRUIT = {
     "title": "Frutas vendidas",
     "bars": [{"label": "Peras", "value": 12}, {"label": "Uvas", "value": 8}],
 }
+BAR = {"kind": "bars", "rows": [[3, 8]], "mark": None}
 
 
 # --- what is read in code ----------------------------------------------------
@@ -98,6 +99,19 @@ def test_only_a_computation_asked_plainly_is_written_in_code(language, said, wri
         ("es", TIMES, "¿Cuánto es 8 por 9?", "no"),
         ("en", TIMES, "What is eight times nine?", "no"),
         ("es", FRUIT, "¿Cuánto es 12 más 5?", "no"),
+        # The same numbers in another operation, or the other way round.
+        ("es", TIMES, "¿Cuánto es 7 más 6?", "no"),
+        ("en", TIMES, "What is 7 plus 6?", "no"),
+        ("es", TIMES, "¿Cuánto es 6 por 7?", "yes"),
+        # A picture that writes no operation serves the one asked of its numbers.
+        ("es", FRUIT, "¿Cuánto es 12 menos 8?", "yes"),
+        # A bar told by its parts is the one up, or it is not (#923).
+        ("es", BAR, "La barra tiene 8 partes iguales y 3 pintadas. ¿Qué fracción ves?", "yes"),
+        ("en", BAR, "The bar has 8 equal parts and 3 are shaded. What fraction is it?", "yes"),
+        ("es", BAR, "La barra tiene 6 partes iguales y 5 pintadas. ¿Qué fracción ves?", "no"),
+        ("en", BAR, "The bar has 6 equal parts and 5 are shaded. What fraction is it?", "no"),
+        # The tutor points at a board with nothing on it.
+        ("es", None, "Mira la barra de la pizarra. ¿Qué parte está pintada?", "no"),
         # Other numbers altogether, though it is no computation.
         ("es", TIMES, "Hay 15 globos y se revientan 4. ¿Cuántos globos de los 15 quedan?", "no"),
         # Nothing up, with numbers to see.

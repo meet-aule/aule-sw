@@ -19,7 +19,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from . import answers, asking, board, visuals
+from . import answers, asking, backing, board, visuals
 from .closing import plain
 
 # The page's call when the student taps the button (worker.py).
@@ -95,6 +95,8 @@ def shows(
     in ``said``. ``exercise`` is the one open, for a question that names no
     number of its own («¿Cuánto te sale?»), and ``fresh`` that the drawing went
     up with that same reply. "yes" too when nothing is asked."""
+    if _tells_of_another(drawn, said, language):
+        return "no"
     computation = answers.asked_computation(said, language)
     question = computation or asking.question(said) or said
     named = _numbers(question, language)
@@ -107,8 +109,13 @@ def shows(
         return "yes"
     text = visuals.text_of(dict(drawn))
     up = _numbers(f"{json.dumps(drawn)} ; {text}", language)
+    if not named and len(told := _numbers(said, language)) > 1 and told <= up:
+        # What leads to the question gives the drawing's own numbers.
+        return "yes"
     if not numbers <= up:
         return "no" if computation or (up and numbers.isdisjoint(up)) else "unsure"
+    if computation and _writes_another(drawn, computation):
+        return "no"
     if numbers and (computation or not named):
         return "yes"
     # The numbers of another problem may all be in a chart: its words are not.
@@ -116,6 +123,32 @@ def shows(
     if words & _words(question) or (numbers and not words):
         return "yes"
     return "unsure"
+
+
+def _tells_of_another(drawn: Mapping[str, Any] | None, said: str, language: str) -> bool:
+    """Whether the tutor told of a drawing that is not the one up: a bar with
+    other parts, another time on the clock, or a look at an empty board. Read as
+    every reply is before it is said (``backing``)."""
+    state = backing.State(
+        showing=None if drawn is None else str(drawn["kind"]),
+        drawn=drawn,
+        screen=True,
+        language=language,
+        drew=True,
+    )
+    return any(claim.name in ("look", "drawing") for claim, _ in backing.unbacked(said, state))
+
+
+def _writes_another(drawn: Mapping[str, Any], computation: str) -> bool:
+    """Whether the drawing has computations written and none is the one asked,
+    though they have its numbers: 7 × 6 is not 7 + 6."""
+    written = [line for line in visuals.lines_of(dict(drawn)) if _OPERATION.search(line)]
+    asked = answers.value(computation)
+    return bool(written) and all(answers.value(line) not in (None, asked) for line in written)
+
+
+# An operation as a drawing writes it. A fraction is none: "3/4".
+_OPERATION = re.compile(r"\d\s*[-−+×x*·÷:]\s*\d|\d\s+/\s+\d")
 
 
 def _numbers(text: str, language: str) -> frozenset[str]:
