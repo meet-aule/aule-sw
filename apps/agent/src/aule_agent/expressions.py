@@ -32,7 +32,7 @@ Worth = tuple[Fraction, ...]
 # --- the text, with its signs as signs ---------------------------------------------
 
 # How the letters are said. Only one that the question uses is read.
-_NAMES = {
+NAMES = {
     **{"ene": "n", "enes": "n", "equis": "x", "ex": "x", "ye": "y", "zeta": "z"},
     **{"ka": "k", "eme": "m", "pe": "p", "be": "b", "ce": "c", "pi": "π"},
 }
@@ -120,7 +120,7 @@ def with_letters(text: str, letters: Set[str]) -> str:
     "4 n"."""
 
     def letter(word: re.Match[str]) -> str:
-        named = _NAMES.get(word.group(), "")
+        named = NAMES.get(word.group(), "")
         return named if named in letters else word.group()
 
     return _WORD.sub(letter, text) if letters else text
@@ -454,7 +454,7 @@ def key(text: str, asked: str = "", *, signed: bool = False) -> Expression | Non
     else: a number, a name, a measure («5 m») or what a letter is worth ("x = 5").
     ``asked``, the question, tells a letter from a unit: «hay m bolsas». A
     number is one with a sign, or when it is ``signed`` beside others."""
-    line = _NAMED.sub(lambda name: _NAMES[name.group()], plain(text))
+    line = _NAMED.sub(lambda name: NAMES[name.group()], plain(text))
     letters = {
         letter
         for word in _WORD.findall(line)
