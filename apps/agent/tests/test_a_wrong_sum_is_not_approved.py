@@ -250,6 +250,39 @@ def test_it_is_over_once_put_right_or_gone_from(later):
     assert not approved("Tu 34 está bien.", PROBLEM, THEIRS, *later)
 
 
+DROPS = ("Hace 2 grados y baja 8. ¿Cuánto hace ahora?", "2 menos 8 me sale 6", "¿6 o menos 6?")
+DROPS_IN_ENGLISH = ("It is 2 degrees and drops 8. What is it now?", "2 minus 8 is 6", "6 or -6?")
+
+
+# Regression: #954 asks for the sign that the hearing may have lost, and the right answer,
+# told to be so, was read as the number without it.
+@pytest.mark.parametrize(
+    ("said", "answer", "reply", "language"),
+    [
+        (DROPS, "menos 6", "¡Muy bien, es menos 6!", "es"),
+        (DROPS, "menos seis", "Sí, es menos seis.", "es"),
+        (DROPS, "6 bajo cero", "Correcto, son 6 grados bajo cero.", "es"),
+        (DROPS_IN_ENGLISH, "minus 6", "Well done, it is minus 6!", "en"),
+        (DROPS_IN_ENGLISH, "6 below zero", "Correct, 6 degrees below zero.", "en"),
+    ],
+)
+def test_the_right_number_with_its_sign_is_not_the_wrong_one(said, answer, reply, language):
+    assert approved(reply, *said, answer, language=language) == []
+
+
+@pytest.mark.parametrize(
+    ("said", "reply"),
+    [
+        # They told it without the sign, and that is what the praise is for.
+        (DROPS[:2], "¡Muy bien, es menos 6!"),
+        ((*DROPS, "6"), "¡Muy bien, es 6!"),
+        ((*DROPS, "6"), "Correcto, es más o menos 6."),
+    ],
+)
+def test_the_one_without_its_sign_still_is(said, reply):
+    assert approved(reply, *said) == [reply]
+
+
 def test_a_number_of_the_problem_may_be_right():
     said = ("Hay 34 tapas en la caja: 7, 9, 12 y otras.", "sumé 7+9+12 y me salió 34")
     assert not approved("El 34 está bien.", *said)

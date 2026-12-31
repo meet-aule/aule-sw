@@ -275,7 +275,7 @@ numbers that do;
 a result of the student's that code found wrong (`claims.slips`), as the first step of «sumé
 7+9+12+14 y me salió 34, y 34 entre 2 es 17», is not told to be right in that turn nor while
 that work is at hand, by its number, as their sum or with a yes alone, and its note names the
-step and never what it comes to;
+step and never what it comes to. «Menos 6» told after their 6 is another number;
 a goodbye, the day summed
 up or the session said to be over needs the clock to have said the end is near.
 The checks stay on after the tutor's own line said while a tool works ("Let me

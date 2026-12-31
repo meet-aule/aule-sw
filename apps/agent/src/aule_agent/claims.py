@@ -1555,6 +1555,18 @@ def _parts(told: str) -> list[str]:
     return [*parts, told[start:]]
 
 
+# A number told with its sign, in words: «es menos 6», «6 grados bajo cero».
+_A_MINUS = re.compile(r"(?<!\bal )(?<!\bo )\b(?:menos|minus|negativ[oae])\s+$", re.IGNORECASE)
+_BELOW_ZERO = re.compile(
+    r"\s*(?:(?:grados?|degrees?)\s+)?(?:(?:bajo|below)\s+(?:0|cero|zero)|negativ[oae])\b",
+    re.IGNORECASE,
+)
+
+
+def _below_zero(text: str, number: _Item) -> bool:
+    return bool(_A_MINUS.search(text[: number.start]) or _BELOW_ZERO.match(text, number.end))
+
+
 def _approved_in(part: str, slip: Slip, language: str) -> bool:
     if _NOT_SAID_SO.search(part) or _ALMOST.search(part) or _DENIES.search(part):
         return False
@@ -1577,7 +1589,9 @@ def _approved_in(part: str, slip: Slip, language: str) -> bool:
         return False
     named = bool(kind) and _ITS_NAME[kind].search(part) is not None
     if read.items:
-        return wrong in {item.value for item in read.alone} and (named or not slip.known)
+        # Asked «¿6 o menos 6?» they said the sign (``review``): that one is not the 6.
+        alone = [item.value for item in read.alone if slip.now or not _below_zero(read.text, item)]
+        return wrong in alone and (named or not slip.known)
     return (named and slip.only) or _ALL_OF_IT.search(part) is not None
 
 
