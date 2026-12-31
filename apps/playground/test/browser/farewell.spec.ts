@@ -116,3 +116,18 @@ test("a close that failed leaves a quiet explanation and the way home", async ({
   await expect(page.locator("#ended-home")).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test("a first session that was cut short is a session: the next start asks for no face again", async ({ page }) => {
+  await session(page, { language: "es", typing: true });
+  await page.route("**/api/session/end", route => route.fulfill({ status: 503, json: { error: "failed" } }));
+  await finish(page);
+  // A screen of the student's takes no press for a moment after it shows (D20).
+  await page.waitForTimeout(1000);
+  await page.locator("#ended-home").press("Enter");
+  await expect(page.locator("#home-title")).toBeVisible();
+  // It has not ended for the platform, whose list holds only those that did.
+  await page.locator(".student-go").first().click();
+  await expect(page.locator('section[data-screen="a05"]')).toBeVisible();
+  await expect(page.locator("#a05-title")).toHaveText("¿Hablamos?");
+  await expect(page.locator("#pets")).toBeHidden();
+});
