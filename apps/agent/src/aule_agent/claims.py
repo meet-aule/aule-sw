@@ -23,6 +23,9 @@ something else ("47 x 36 son 2 multiplicaciones"), but for one so near the
 result that it can only be a slip ("40 menos 28 son 14 patas"), and one in
 words that may be another or no result at all ("cuarenta... y seis", "dos
 cuartos" for two rooms, "tengo ocho años").
+A right sum of other numbers than the ones asked is told as just that
+(``held``): asked for 8 and 6 in all, "10 más 6 son 16" is a true sum and a
+wrong answer, and a model told only that the sum is right says so of both.
 A fact holds only the numbers the child said, never a result they did not
 give. A wrong one they change for the right one before the turn is over ("son
 54, no, 56") is no mistake, and a right one they change is not told as right.
@@ -31,10 +34,10 @@ Pure: no IO, and nothing here logs.
 """
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from fractions import Fraction
-from itertools import islice, pairwise, takewhile
+from itertools import combinations, islice, pairwise, takewhile
 
 from . import answers
 from .answers import stem
@@ -76,19 +79,37 @@ class Checked:
 
     ``offered`` is the one number of a turn that answers a question which named
     none ("¿Cuántas fichas usó la torre?", read off a drawing): nothing
-    at hand verifies it, and the reply that refuses it may (``_proved``)."""
+    at hand verifies it, and the reply that refuses it may (``_proved``).
+
+    ``aside`` says, for the model, why its sums do not answer the question,
+    when code is sure of it (``held``); "" when it is not."""
 
     facts: tuple[Fact, ...] = ()
     whole: bool = False
     direct: bool = False
     awaited: tuple[Fact, ...] = ()
     offered: str = ""
+    aside: str = ""
 
     @property
     def right(self) -> bool:
         """Whether every number of the turn was verified, and all were right:
         nothing in it is left for anyone to call wrong."""
         return bool(self.facts) and self.whole and all(fact.right for fact in self.facts)
+
+
+@dataclass(frozen=True)
+class Asked:
+    """The numbers a question of the tutor's is worked out from, and ``told``,
+    the same for the model. ``worth`` is what it comes to, None when that is
+    not plain, and ``also`` what they may take for it too: a total of some.
+    ``others`` are numbers right beside them, of the other bars of the chart."""
+
+    parts: tuple[Fraction, ...]
+    told: str
+    worth: Fraction | None = None
+    also: frozenset[Fraction] = frozenset()
+    others: frozenset[Fraction] = frozenset()
 
 
 _NUMBER = r"(?:\d+\s*/\s*\d+|\d+(?:[.,]\d+)?)"
@@ -286,6 +307,32 @@ _ASKS_A_NUMBER = re.compile(
     r"sum|result|what\s+number)\b",
     re.IGNORECASE,
 )
+# One of their own result, which they may give for any sum: «¿Cuánto te salió?».
+_THEIR_RESULT = re.compile(
+    r"\b(?:(?:te|les?)\s+(?:da|dio|sale|sali[oó]|qued[oó])|resultado|did\s+you\s+get|result|answer)\b",
+    re.IGNORECASE,
+)
+# A question of a total that says nothing else, after what it is the total of
+# (``asked_in_all``): «¿Cuántas latas tiene en total?», "How many is that in all?".
+_HOW_MANY = re.compile(r"\b(?:cu[aá]nt[oa]s?|how\s+(?:many|much))\b", re.IGNORECASE)
+_A_TOTAL = re.compile(
+    r"\b(?:total|junt[oa]s|suman|sumad[oa]s|in\s+all|altogether|together)\b", re.IGNORECASE
+)
+_SAYS_NO_MORE = frozenset(
+    "en total juntos juntas entre los las dos ambos ambas todos todas y ahora entonces hay son es "
+    "tiene tienen tenía tenían tuvo tuvieron suman hacen sumados sumadas in all altogether "
+    "together the total both of is that are there does do did it they he she have has now then "
+    "had so get got make makes".split()
+)
+# With one of these a number that nobody said may be the right one: «2 docenas»,
+# «cada caja», the sides of a figure.
+_WORKED_OUT_FIRST = frozenset(
+    "cada por veces doble triple cuádruple mitad tercio cuarto docena docenas decena decenas "
+    "centena centenas par pares ciento cuadrado rectángulo triángulo lado lados perímetro área "
+    "each every times double twice triple half third quarter dozen dozens tens hundreds pair "
+    "pairs percent square rectangle triangle side sides perimeter area per".split()
+)
+_MEASURES = re.compile(rf"\d\s+({_UNIT})\b", re.IGNORECASE)
 _ABOUT_THEM = re.compile(
     r"\b(?:a[ñn]os?|tienes|herman[oa]s?|cumples?|years?|do\s+you\s+have|are\s+you|brothers?|sisters?|"
     r"siblings|birthday)\b",
@@ -873,11 +920,16 @@ def check(
     seen = {(fact.expression, fact.said) for _, fact in found}
     waiting = _waiting(left_open, said_before, read)
     results = [value for _, value in worked]
+    ends = _last_question(last)
     # A problem worked out in parts, 40 × 36 and 7 × 36 for 47 × 36: together
-    # they are its result. And with no other number said, nothing else was asked.
+    # they are its result. And with no other number said, nothing else was
+    # asked, but for a question of how many there are in what they look at.
     if results and (
         sum(results) in waiting
-        or not any(answers.mentions_quantity(line, language) for line in (*theirs, *tutors, last))
+        or not (
+            (_ASKS_A_NUMBER.search(ends) and not _THEIR_RESULT.search(ends))
+            or any(answers.mentions_quantity(line, language) for line in (*theirs, *tutors, last))
+        )
     ):
         waiting.update(results)
     awaited = [fact for fact, value in worked if value in waiting]
@@ -943,9 +995,114 @@ def check(
     return Checked(tuple(facts[-MAX_FACTS:]), whole, direct, tuple(awaited), offered)
 
 
-def told(facts: Sequence[Fact]) -> str:
+def asked_in_all(asked: str, language: str) -> Asked | None:
+    """The numbers of the total the tutor has just asked for, when it told them
+    right before and asks nothing else: "Juntó 8 latas el lunes y 6 el martes.
+    ¿Cuántas tiene en total?" is about 8 and 6. None on any doubt: another
+    number may then be the right one."""
+    text = answers.in_digits(asked, language)[0]
+    text = text[: text.rfind("?") + 1]
+    how_many = list(_HOW_MANY.finditer(text))
+    if not how_many:
+        return None
+    question, before = text[how_many[-1].end() :], text[: how_many[-1].start()]
+    # What is told goes back to a question or an exclamation, and starts after
+    # the words that announce it: «Ahora una de dos pasos: ...».
+    lead = re.split(r"[?!\n]", before)[-1]
+    lead = next((part for part in reversed(lead.split(":")) if re.search(r"\d", part)), "")
+    read = _read(lead, language)
+    known = {stem(word) for word in _words_in(lead)}
+    # The first word after it is what it counts: «cuántas frutas».
+    rest = _words_in(question)
+    measures = {stem(unit) for unit in _MEASURES.findall(read.text)}
+    if (
+        not _A_TOTAL.search(question)
+        or re.search(r"\d", question)
+        or not all(word in _SAYS_NO_MORE or stem(word) in known for word in rest[1:])
+        or not 1 < len(read.items) < 5
+        or read.alone != read.items
+        or answers.mentions_quantity(re.sub(r"\d+", " ", read.text), language)
+        or not _WORKED_OUT_FIRST.isdisjoint(_words_in(lead))
+        or len(measures) > 1
+    ):
+        return None
+    parts = tuple(item.value for item in read.items if item.value is not None)
+    return Asked(parts, _listed([item.shown for item in read.items]))
+
+
+def beside(words: str, expression: str, said: str, language: str) -> Checked:
+    """The right sums of a turn that gives no answer to the exercise open,
+    ``expression``, when they take other numbers in the place of its own
+    (``held``). Nothing for any other turn, nor when the tutor ``said`` one of
+    those numbers of it: "parte el 47 en 40 y 7" asks for 40 × 36."""
+    numbers = list(dict.fromkeys("".join(one.split()) for one in _NUMBERS.findall(expression)))
+    worth = answers.value(expression)
+    if worth is None or not numbers:
+        return Checked()
+    asked = Asked(tuple(_numbers(expression)), _listed(numbers), worth)
+    known = numbers_said([said], language)
+    checked = held(check(words, [], [], language, leave=expression), asked, known=known)
+    return checked if checked.aside else Checked()
+
+
+def _listed(numbers: Sequence[str]) -> str:
+    *first, last = numbers
+    return f"{', '.join(first)} and {last}" if first else last
+
+
+def held(
+    checked: Checked, *questions: Asked | None, known: frozenset[Fraction] = frozenset()
+) -> Checked:
+    """``checked`` against what the tutor asked, as each way to read it tells:
+    by its words, by the bars it names. A right sum answers when it comes to
+    what one of them is worth. It does not when, by every one, it takes a
+    number that is no part of the question in the place of one that is.
+    Anything else is left for the model to tell, as it was. ``known`` are the
+    numbers said before the question, which a sum may go on from."""
+    asked = [one for one in questions if one is not None]
+    if not asked or not checked.facts or not all(fact.right for fact in checked.facts):
+        return checked
+    results = [value for fact in checked.facts if (value := answers.value(fact.said)) is not None]
+    taken = {number for fact in checked.facts for number in _numbers(fact.expression)}
+    # What one sum came to, the next may start from: "8 + 6 = 14, 14 + 5 = 19".
+    first = taken - set(results[:-1])
+    for one in asked:
+        if one.worth == results[-1] and first <= {*one.parts, *one.also}:
+            return replace(checked, direct=True, awaited=checked.facts[-1:])
+    strays = [_strays(one, taken, first - known, results) for one in asked]
+    if not all(strays):
+        return checked
+    stray = _listed([str(number) for number in sorted(strays[0])])
+    aside = f"your question is about {asked[0].told}, not about {stray}"
+    return replace(checked, direct=False, awaited=(), aside=aside)
+
+
+def _strays(
+    asked: Asked, taken: set[Fraction], first: set[Fraction], results: Sequence[Fraction]
+) -> set[Fraction]:
+    """The numbers of right sums that are no part of what was asked, none when
+    the sums leave out no part of it, or may answer it all the same: they come
+    to what it does by another way ("8 + 2 = 10, 10 + 4 = 14" for 8 + 6), or
+    find it as what is missing ("5 + 7 = 12" for 12 − 5)."""
+    comes_to = {asked.worth, sum(asked.parts, Fraction(0))}
+    if asked.worth is None:
+        for one, other in combinations(asked.parts, 2):
+            comes_to |= {one + other, abs(one - other), one * other}
+            comes_to |= {a / b for a, b in ((one, other), (other, one)) if b}
+    if not comes_to.isdisjoint({*results, sum(results, Fraction(0))}) or asked.worth in taken:
+        return set()
+    strays = first - {*asked.parts, *asked.also}
+    # With no number of it at all they may be on something else, unless they
+    # took them all from the bars beside.
+    theirs = not taken.isdisjoint(asked.parts) or strays <= asked.others
+    return strays if theirs and not taken.issuperset(asked.parts) else set()
+
+
+def told(facts: Sequence[Fact], *, direct: bool = True, aside: str = "") -> str:
     """What the model reads about the turn: which of the learner's results
-    are right and which are wrong, said plainly, and what to do with that."""
+    are right and which are wrong, said plainly, and what to do with that. A
+    right sum that is not known to be the answer (``direct``) is told as a
+    sum, and so is one known not to be (``aside``)."""
     right = "; ".join(f"{fact.expression} = {fact.said}" for fact in facts if fact.right)
     wrong = "; ".join(f"{fact.expression} = {fact.said}" for fact in facts if not fact.right)
     parts = ["Verified in code, exactly."]
@@ -956,6 +1113,19 @@ def told(facts: Sequence[Fact]) -> str:
         parts.append(
             "Point them at the first wrong one without saying its result; "
             "do not question the right ones."
+        )
+    elif aside:
+        parts.append(
+            f"But it does not answer you: {aside}. It is a right sum of other numbers. Tell "
+            "them that the sum is right and that it is not what you asked, never that the answer "
+            "is right. Have them look at the numbers again, or go on if it is a step."
+        )
+    elif not direct:
+        parts.append(
+            "Only the sum was checked, not whether it answers you. If those are the numbers and "
+            "the operation you asked for, or a sum of their own, tell them now that it is right; "
+            "do not ask them to work it out again. If not, say that the sum is right, never that "
+            "the answer is."
         )
     else:
         parts.append(
@@ -1082,6 +1252,26 @@ def reported(facts: Sequence[Fact]) -> list[dict[str, object]]:
         and len(fact.said) <= MAX_REPORTED_SAID_CHARS
         and 0 < len(fact.expression) <= MAX_REPORTED_EXPRESSION_CHARS
     ][:MAX_REPORTED]
+
+
+def numbers_in(drawn: object) -> str:
+    """The numbers a drawing has beside its texts: "8 ; 6", the values of bars."""
+    if isinstance(drawn, bool) or drawn is None:
+        return ""
+    if isinstance(drawn, (int, float)):
+        return str(drawn)
+    if isinstance(drawn, Mapping):
+        drawn = list(drawn.values())
+    if not isinstance(drawn, (list, tuple)):
+        return ""
+    return " ; ".join(filter(None, map(numbers_in, drawn)))
+
+
+def numbers_said(lines: Sequence[str], language: str) -> frozenset[Fraction]:
+    """The numbers that ``lines`` say, in digits or in words."""
+    return frozenset(
+        number for line in lines for number in _numbers(answers.in_digits(line, language)[0])
+    )
 
 
 def _numbers(text: str) -> set[Fraction]:

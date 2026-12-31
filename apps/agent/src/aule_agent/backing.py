@@ -968,7 +968,7 @@ def _bars_have_it(sentences: tuple[str, ...], state: State) -> bool:
         all(
             reading.right
             for sentence in sentences
-            for reading in bars.readings(sentence, state.drawn, state.language)
+            for reading in bars.readings(sentence, state.drawn, state.language, told=state.told)
         )
         or bars.supposes(state.before, state.language)
         or bars.goes_on(f"{state.told} {' '.join(sentences)}", state.drawn, state.language)
