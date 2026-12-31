@@ -1456,7 +1456,7 @@ impl Motor {
             Actividad::Practica(_) => return v,
             _ => {
                 if self.nivel_de(&tema).is_none() && o.tipo != TipoObjetivo::Extracurricular {
-                    v.push(("Tamizaje".into(), "5 preguntas".into()));
+                    v.push(("Calentamiento".into(), "5 preguntas".into()));
                 }
                 self.nivel_de(&tema)
             }
@@ -1474,7 +1474,7 @@ impl Motor {
         match nivel_tras {
             None => v.push((
                 "Descubrimiento y Refuerzo".into(),
-                "según el Tamizaje".into(),
+                "según el calentamiento".into(),
             )),
             Some(n) => {
                 for &l in &self.remediacion {
@@ -1534,7 +1534,7 @@ impl Motor {
     }
 
     fn iniciar_tamizaje(&mut self, tema: &str, out: &mut Vec<Mensaje>) {
-        self.marcar_ruta("tamizaje".into(), "Tamizaje", "5 preguntas".into());
+        self.marcar_ruta("tamizaje".into(), "Calentamiento", "5 preguntas".into());
         let parcial = self.perfil.tamizaje_parcial.remove(tema);
         let (respuestas, nivel, usadas) = match parcial {
             Some(p) => {
@@ -1551,7 +1551,7 @@ impl Motor {
                     ),
                 );
                 out.push(msg(format!(
-                    "La vez pasada empezamos el Tamizaje y nos quedamos en la pregunta {}. Hoy la retomamos con una pregunta nueva. Vamos con calma.",
+                    "La vez pasada empezamos el calentamiento y nos quedamos en la pregunta {}. Hoy la retomamos con una pregunta nueva. Vamos con calma.",
                     p.retomar_en
                 )).clase(Clase::Calma));
                 (r, p.retomar_en, p.usadas)
@@ -1630,7 +1630,9 @@ impl Motor {
         tam.respuestas.push((tam.nivel, ok));
         let calma = self.rota(&CALMA).to_string();
         if tam.nivel >= self.cfg.niveles_por_tema {
-            out.push(msg("¡Gracias! Esa era la última pregunta del Tamizaje."));
+            out.push(msg(
+                "¡Gracias! Esa era la última pregunta del calentamiento.",
+            ));
             return self.terminar_tamizaje(*tam, true, out);
         }
         out.push(msg(format!("¡Gracias! Lo anoto. {calma}")).clase(Clase::Calma));
@@ -1669,10 +1671,10 @@ impl Motor {
         // ningún nivel, con el 5 o con el objetivo ya alcanzado, el de siempre.
         if nivel == 0 || !self.decir_plan(nivel, out) {
             let texto = match nivel {
-                0 => "¡Terminamos el Tamizaje! Ya sé por dónde empezar: vamos a construir las fracciones desde el principio, paso a paso.".to_string(),
-                n if n >= self.cfg.niveles_por_tema => "¡Terminamos el Tamizaje! Resolviste todo muy bien.".to_string(),
+                0 => "¡Terminamos el calentamiento! Ya sé por dónde empezar: vamos a construir las fracciones desde el principio, paso a paso.".to_string(),
+                n if n >= self.cfg.niveles_por_tema => "¡Terminamos el calentamiento! Resolviste todo muy bien.".to_string(),
                 n => format!(
-                    "¡Terminamos el Tamizaje! Ya sé por dónde empezar: lo del nivel {n} ya lo manejas, así que seguimos desde ahí."
+                    "¡Terminamos el calentamiento! Ya sé por dónde empezar: lo del nivel {n} ya lo manejas, así que seguimos desde ahí."
                 ),
             };
             out.push(msg(texto).ia());
@@ -1788,7 +1790,7 @@ impl Motor {
         // TAM-06: queda en el último nivel consecutivo correcto; se retoma después.
         let hubo_fallo = tam.respuestas.iter().any(|(_, ok)| !ok);
         out.push(
-            msg("Está perfecto, gracias por decirme. Dejamos el Tamizaje aquí y lo retomamos otro día con calma.")
+            msg("Está perfecto, gracias por decirme. Dejamos el calentamiento aquí y lo retomamos otro día con calma.")
                 .clase(Clase::Calma),
         );
         if hubo_fallo {
@@ -3233,7 +3235,7 @@ impl Motor {
                 // A10 / PIS-04: sin pistas en el Tamizaje.
                 self.aplicar("PIS-04", "No hay pistas en el Tamizaje");
                 out.push(msg(
-                    "En el Tamizaje no te puedo dar pistas, porque quiero ver cómo lo piensas tú. Hazlo con calma; si no sabes, cuéntame hasta dónde llegaste. ¡No pasa nada si fallamos!",
+                    "En estas primeras preguntas no te puedo dar pistas, porque quiero ver cómo lo piensas tú. Hazlo con calma; si no sabes, cuéntame hasta dónde llegaste. ¡No pasa nada si fallamos!",
                 ).clase(Clase::Calma));
             }
             Actividad::Practica(p) if p.modo == ModoPractica::Simulacion => {
@@ -3913,7 +3915,7 @@ impl Motor {
         match self.act.clone() {
             Actividad::Tamizaje(t) => {
                 if !nuevo {
-                    out.push(msg("Seguimos con el Tamizaje."));
+                    out.push(msg("Seguimos con el calentamiento."));
                 }
                 out.push(msg(format!(
                     "Pregunta {} de {}.",
@@ -4344,7 +4346,7 @@ impl Motor {
             Actividad::Tamizaje(t) => Some(ej_tarjeta(
                 Modo::Tamizaje,
                 format!(
-                    "Tamizaje · Pregunta {} de {}",
+                    "Calentamiento · Pregunta {} de {}",
                     t.nivel, self.cfg.niveles_por_tema
                 ),
                 &t.actual,
@@ -4475,7 +4477,7 @@ impl Motor {
             Actividad::ElegirTema { .. } => ("Aprendizaje extracurricular".into(), String::new()),
             Actividad::PedirTarea { .. } => ("Tarea".into(), String::new()),
             Actividad::Tamizaje(t) => (
-                "Tamizaje".into(),
+                "Calentamiento".into(),
                 format!("Pregunta {} de {}", t.nivel, self.cfg.niveles_por_tema),
             ),
             Actividad::Etapa1(e) => (

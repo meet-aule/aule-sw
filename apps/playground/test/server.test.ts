@@ -414,10 +414,10 @@ test("with a platform, the session and the supervisor's view come from it", asyn
       return response.end(JSON.stringify({ session_id: "s-1", serverUrl: "wss://x", token: "jwt", room: "r" }));
     }
     if (request.url === `/v1/sessions/${ENGINE_SESSION}/step`) {
-      return response.end(JSON.stringify({ stage: "Tamizaje", route: [], card: null, closed: false }));
+      return response.end(JSON.stringify({ stage: "Calentamiento", route: [], card: null, closed: false }));
     }
     if (request.url === `/v1/sessions/${ENGINE_SESSION}/answers`) {
-      return response.end(JSON.stringify({ stage: "Tamizaje", route: [], card: null, closed: false }));
+      return response.end(JSON.stringify({ stage: "Calentamiento", route: [], card: null, closed: false }));
     }
     if (request.url === `/v1/sessions/${OTHER_SESSION}/step`) {
       response.statusCode = 409;
@@ -460,7 +460,7 @@ test("with a platform, the session and the supervisor's view come from it", asyn
 
     // A session the engine runs: where it stands, and an answer written on the page.
     const step = await post("step", { code, session_id: ENGINE_SESSION });
-    assert.deepEqual(await step.json(), { stage: "Tamizaje", route: [], card: null, closed: false });
+    assert.deepEqual(await step.json(), { stage: "Calentamiento", route: [], card: null, closed: false });
     assert.equal((await post("step", { code: "wrong", session_id: ENGINE_SESSION })).status, 401);
     assert.equal((await post("step", { code, session_id: "not-an-id" })).status, 400);
     const none = await post("step", { code, session_id: OTHER_SESSION });

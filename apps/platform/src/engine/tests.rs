@@ -881,7 +881,7 @@ fn what_is_not_an_answer_goes_where_the_engine_expects_it() {
     // In the screening there are no hints: asking for one gets the engine's fixed line.
     let mut student = in_screening();
     let turn = student.says("¿me ayudas?");
-    assert!(said_by_tutor(&turn).contains("En el Tamizaje no te puedo dar pistas"), "{turn:?}");
+    assert!(said_by_tutor(&turn).contains("En estas primeras preguntas no te puedo dar pistas"), "{turn:?}");
     assert_eq!((student.at().as_str(), &turn.converse), ("tamizaje:1", &None));
 
     // A question about a word is conversation: the model answers, under rules
@@ -920,7 +920,7 @@ fn what_is_not_an_answer_goes_where_the_engine_expects_it() {
 
     // The student may leave the screening, as the engine told them.
     let turn = student.says("me siento abrumado, quiero salir");
-    assert!(said_by_tutor(&turn).contains("Dejamos el Tamizaje aquí"), "{turn:?}");
+    assert!(said_by_tutor(&turn).contains("Dejamos el calentamiento aquí"), "{turn:?}");
     assert!(!student.at().starts_with("tamizaje"));
 
     // In practice there are hints: "no sé" and "ayúdame" both get the next one.
@@ -1225,7 +1225,7 @@ fn a_student_who_was_screened_is_not_screened_again() {
     let started = second.says("sí");
     assert_eq!(second.at(), "etapa1:3:teoria", "{}", said_by_tutor(&started));
     assert!(!said_by_tutor(&started).contains("Pregunta 1 de 5"));
-    assert!(!said_by_tutor(&started).contains("Tamizaje"));
+    assert!(!said_by_tutor(&started).contains("calentamiento"));
     assert_eq!(second.engine.kept().sessions, 2);
 
     // A session rebuilt from its inputs starts from the same profile.
@@ -1253,7 +1253,7 @@ fn a_screening_left_half_way_is_taken_up_where_it_stopped() {
     let mut second = next_session(Goal::Homework, kept);
     let started = second.says("sí");
     let said = said_by_tutor(&started);
-    assert!(said.contains("La vez pasada empezamos el Tamizaje"), "{said}");
+    assert!(said.contains("La vez pasada empezamos el calentamiento"), "{said}");
     assert!(said.contains("Pregunta 1 de 5") && !said.contains("son 5 preguntas, de la más fácil"), "{said}");
     assert_ne!(second.engine.card().unwrap().id, Some("n1-t1".to_string()), "another question of that level");
 
@@ -1885,7 +1885,8 @@ fn a_photo_shown_before_it_is_asked_for_waits_and_what_was_pending_is_asked_agai
     // In the screening: thanked for, and the open question asked again.
     let question = student.says("sí").lines.last().unwrap().clone();
     let shown = student.shows(Reading::Read, Some(3), Some(82));
-    let thanks = "¡Gracias! Ya la vi. La usamos en un ratito. | Seguimos con el Tamizaje. | Pregunta 1 de 5.";
+    let thanks =
+        "¡Gracias! Ya la vi. La usamos en un ratito. | Seguimos con el calentamiento. | Pregunta 1 de 5.";
     assert_eq!(said_by_tutor(&shown), format!("{thanks} | {}", question.say));
     assert_eq!(shown.lines.last(), Some(&question));
     assert_eq!((student.at().as_str(), shown.converse.clone()), ("tamizaje:1", None));

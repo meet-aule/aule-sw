@@ -94,7 +94,20 @@ impl Prueba {
     fn e(&mut self, e: Entrada) -> Vec<Mensaje> {
         let r = self.m.entrada(e);
         self.log.extend(r.clone());
+        self.sin_nuestras_palabras(&r);
         r
+    }
+
+    /// «Tamizaje» es el nombre nuestro: el Alumno oye y lee «calentamiento».
+    fn sin_nuestras_palabras(&self, dicho: &[Mensaje]) {
+        let v = self.m.vista();
+        let ruta = v.ruta.iter().flat_map(|p| [&p.nombre, &p.detalle]);
+        let pantalla = ruta
+            .chain([&v.etapa])
+            .chain(v.tarjeta.iter().map(|t| &t.titulo));
+        for texto in dicho.iter().map(|m| &m.texto).chain(pantalla) {
+            assert!(!texto.to_lowercase().contains("tamizaje"), "{texto}");
+        }
     }
 
     fn iniciar(&mut self) {
@@ -281,13 +294,13 @@ fn tam08_el_plan_se_le_cuenta_al_alumno() {
     assert_eq!(
         textos(&r)[..3],
         [
-            "¡Gracias! Esa era la última pregunta del Tamizaje.",
+            "¡Gracias! Esa era la última pregunta del calentamiento.",
             "He analizado cómo te fue en los ejercicios, y antes de que hagamos la tarea, te voy a ayudar a reforzar las fracciones equivalentes y las sumas y restas con el mismo denominador. Esto es importante para que aprendas a hacer la tarea por tu cuenta.",
             "Etapa 1: Descubrimiento. Empecemos por las fracciones equivalentes.",
         ]
     );
     assert!(
-        !texto(&r).contains("¡Terminamos el Tamizaje!"),
+        !texto(&r).contains("¡Terminamos el calentamiento!"),
         "{}",
         texto(&r)
     );
@@ -350,7 +363,7 @@ fn tam08_el_plan_segun_el_objetivo_y_solo_si_hay_que_reforzar() {
     assert_eq!(
         textos(&r)[1..3],
         [
-            "¡Terminamos el Tamizaje! Ya sé por dónde empezar: vamos a construir las fracciones desde el principio, paso a paso.",
+            "¡Terminamos el calentamiento! Ya sé por dónde empezar: vamos a construir las fracciones desde el principio, paso a paso.",
             "Etapa 1: Descubrimiento. Vamos a aprender algo nuevo: leer, escribir y representar fracciones.",
         ]
     );
@@ -1526,7 +1539,7 @@ fn tar05_tras_el_calentamiento_se_ve_la_tarea_y_luego_se_cuenta_el_plan() {
     assert_eq!(
         textos(&r),
         [
-            "¡Gracias! Esa era la última pregunta del Tamizaje.",
+            "¡Gracias! Esa era la última pregunta del calentamiento.",
             "¡Terminamos el calentamiento! Gracias por pensar conmigo.",
             PIDE_FOTO,
         ]
@@ -1766,7 +1779,11 @@ fn tar05_una_foto_que_llega_antes_de_pedirla_espera_su_momento() {
         let r = p.e(lectura);
         assert_eq!(
             textos(&r),
-            [YA_LA_VI, "Seguimos con el Tamizaje.", "Pregunta 1 de 5."]
+            [
+                YA_LA_VI,
+                "Seguimos con el calentamiento.",
+                "Pregunta 1 de 5."
+            ]
         );
         assert_eq!(p.act(), "tamizaje:1");
         assert_eq!(p.m.objetivos[0].nivel_objetivo, None);

@@ -9501,7 +9501,7 @@ async fn what_a_student_said_to_the_engine_is_kept_and_deleted_like_the_transcri
         pupil.answers(true).await;
         pupil.answers(false).await;
         let left = pupil.says(json!({ "said": "ya no quiero seguir, quiero salir" })).await;
-        assert!(said_in(&left).contains("Dejamos el Tamizaje aquí"), "{left}");
+        assert!(said_in(&left).contains("Dejamos el calentamiento aquí"), "{left}");
         app.call(Method::POST, "/v1/agent/session/end", Some(&token), Some(json!({}))).await;
         session["session_id"].as_str().unwrap().to_string()
     };
@@ -9868,13 +9868,13 @@ async fn an_engine_session_leaves_the_level_and_its_evidence_and_the_next_one_st
     app.call(Method::GET, "/v1/agent/session", agent, None).await;
     let started = second.says(json!({ "said": "sí" })).await;
     let said = said_in(&started);
-    assert!(!said.contains("Pregunta 1 de 5") && !said.contains("Tamizaje"), "{said}");
+    assert!(!said.contains("Pregunta 1 de 5") && !said.contains("calentamiento"), "{said}");
     let step = second.step().await;
     assert_eq!(
         (step["stage"].as_str(), step["progress"].as_str()),
         (Some("Etapa 1: Descubrimiento"), Some("Nivel 3"))
     );
-    assert!(step["route"].as_array().unwrap().iter().all(|part| part["name"] != "Tamizaje"), "{step}");
+    assert!(step["route"].as_array().unwrap().iter().all(|part| part["name"] != "Calentamiento"), "{step}");
 
     // It started from the profile as it was: a later change does not reach a session under way.
     sqlx::query("update children set engine_profile = null, engine_profile_at = null")
@@ -10024,7 +10024,7 @@ async fn an_operators_session_can_start_the_engine_at_a_level_and_a_childs_canno
     app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
     let started = pupil.says(json!({ "said": "sí" })).await;
     let said = said_in(&started);
-    assert!(!said.contains("Pregunta 1 de 5") && !said.contains("Tamizaje"), "{said}");
+    assert!(!said.contains("Pregunta 1 de 5") && !said.contains("calentamiento"), "{said}");
     let step = pupil.step().await;
     assert_eq!(
         (step["stage"].as_str(), step["progress"].as_str()),
