@@ -422,7 +422,7 @@ async def waits_for_something_cancelled():
     await other
 
 
-# Regression: #902, turns stored only when the session closed. What the tutor
+# Regression: #905, turns stored only when the session closed. What the tutor
 # did with a word of the platform ran in the task that sends the turns: one that
 # failed or never ended stopped the reports for the rest of the session, and
 # nothing in the log said so.
@@ -536,7 +536,7 @@ async def test_an_answer_that_cannot_be_read_does_not_stop_the_reports(caplog):
     assert "platform answer not read" in caplog.text
 
 
-# Regression: #902. A batch is stored whole or not at all, so one turn the
+# Regression: #905. A batch is stored whole or not at all, so one turn the
 # platform could not store held every turn after it.
 @pytest.mark.parametrize("status", [400, 413, 422, 500, 404, None])
 async def test_a_turn_that_cannot_be_stored_does_not_hold_the_next_ones(

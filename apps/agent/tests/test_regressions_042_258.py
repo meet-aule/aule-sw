@@ -212,7 +212,7 @@ async def test_a_session_the_platform_ends_cuts_the_reply_before_the_goodbye(
             await cleanup()
 
 
-# Regression: #902. The platform ended a session while a line that may not be cut
+# Regression: #905. The platform ended a session while a line that may not be cut
 # was being said (a gate's reply). Interrupting it raised: the session went on as
 # if nothing had been asked, and nothing it said was stored until it closed.
 async def test_a_session_ended_during_a_line_that_may_not_be_cut_closes_after_it(
