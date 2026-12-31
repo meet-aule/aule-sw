@@ -736,7 +736,7 @@ async def test_what_was_drawn_for_the_question_at_hand_is_left_on_the_board(monk
 # Regression: #901. One more like the question answered, said to come before the
 # next one and with only numbers of it, took the board to that next one.
 @pytest.mark.parametrize("second", [CAKE, SHAPE])
-async def test_the_board_stays_while_one_more_like_the_question_is_due(monkeypatch, second):
+async def test_the_next_question_waits_while_one_more_like_it_is_due(monkeypatch, second):
     monkeypatch.setattr("aule_agent.tutor.NO_REPLY_SECONDS", 0)
     page = Page()
     tutor, sent, _ = reviewing(BOXES, second, board_exchange=page.exchange)
@@ -751,7 +751,8 @@ async def test_the_board_stays_while_one_more_like_the_question_is_due(monkeypat
         "¿Cuántos hay?"
     )
     assert await replying(tutor, Model(goes_on, one_more), "24") == one_more
-    assert page.drawn == [] and page.cleared == 0
+    # The boxes of 6 pencils go: they are not of the one asked now (#952).
+    assert page.drawn == [] and page.cleared == 1
 
     # Nor in the turns after, until it is solved.
     await spoken(tutor, Session(), "a ver")
@@ -760,7 +761,7 @@ async def test_the_board_stays_while_one_more_like_the_question_is_due(monkeypat
     )
     assert await replying(tutor, Model(one_more), "a ver") == one_more
     await spoken(tutor, Session(), "no sé")
-    assert page.drawn == [] and page.cleared == 0 and sent == []
+    assert page.drawn == [] and page.cleared == 1 and sent == []
 
 
 # Asked only whether to go on, the student still has the question before in sight.
