@@ -342,6 +342,7 @@ STAYS = [
     ("es", written("25 × 4", "20 × 4 = 80"), "¿Cuánto es 5 por 4?"),
     ("es", written("6 × 4 = 24", "24 + 6 = ?"), "¿Cuánto es 4 más 6?"),
     ("es", written("6 × 4 = 20"), "¿Cuánto es 6 por 2?"),
+    ("es", written("¿Cuántos quedan si comes 5?", "6 × 4 = 24"), "¿Cuánto es 4 más 6?"),
 ]
 GOES = [
     ("es", SOLVED, NINE_BY_FOUR),
@@ -401,6 +402,13 @@ GOES = [
     ("es", written("6 × 4 = 24", "24 + 6 = 30"), LAST),
     ("es", written("1/3 + 1/6 = 1/2"), "¿Cuánto es 1/3 más 1/4?"),
     ("es", CHANGED, "¿Cuánto es 10 menos 4?"),
+    ("es", written("¿Cuánto es 6 × 4?", "6 × 4 = 24"), LAST),
+    # Announced, about the same things as the one solved.
+    (
+        "es",
+        written("6 × 4 = 24 lápices"),
+        "Otro problema: 5 cajas con 7 lápices. ¿Cuánto es 5 por 7?",
+    ),
 ]
 
 

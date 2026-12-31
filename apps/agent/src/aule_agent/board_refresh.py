@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from itertools import combinations
 from typing import Any, Literal
 
-from . import answers, asking, backing, board, claims, visuals
+from . import amounts, answers, asking, backing, board, claims, visuals
 from .closing import SENTENCE, plain
 
 # The page's call when the student taps the button (worker.py).
@@ -201,6 +201,19 @@ _ITS_PARTS = re.compile(
 )
 # «48 canicas», «3 kilos»: what a problem counts, and not «6 veces» or «3 octavos».
 _COUNTED = re.compile(r"\d\s+(?:de\s+|of\s+)?([a-z]{4,})")
+# So does a price, but in a step told in signs or words: «S/ 6,00 más S/ 0,60».
+_A_PRICE = re.compile(r"(?:\bs/|\$)\s*\d")
+_WORKS_IT = re.compile(
+    r"\d\s*(?:[-−+×x*·÷]|mas|menos|por|entre|plus|minus|times|divided by)\s*(?:s/|\$)?\s*\d"
+)
+# What is cut into parts may be cut in those of a fraction: «una torta en 6 tajadas».
+_IN_PARTS = re.compile(
+    r"\b(?:partes?|part[eio]\w*|pedazos?|trozos?|tajadas?|porci\w+|rebanadas?|tortas?|pizzas?|"
+    r"pastel\w*|queques?|barras?|chocolates?|cort\w+|divid\w+|fracci\w+|mitad\w*|medi[oa]s?|"
+    r"tercios?|cuart[oa]s?|sextos?|octavos?|denominador\w*|numerador\w*|multiplos?|"
+    r"pieces?|slices?|cakes?|pies?|bars?|cuts?|split|fractions?|hal(?:f|ves)|thirds?|quarters?|"
+    r"sixths?|eighths?|denominators?|numerators?|multiples?)\b"
+)
 _NOT_THINGS = frozenset(
     "cada entre menos mas veces vez partes lugares pasos unidades decenas centenas iguales igual "
     "cuando desde hasta para como sobre medios tercios cuartos quintos sextos septimos octavos "
@@ -274,9 +287,9 @@ def _exercise(said: str, language: str) -> tuple[str, Begins]:
         if _TELLS_IT.search(before) or claims.tells(before, "", language):
             # «Muy bien, son 15, ahora 5 cajas con 7 lápices.»
             _, *rest = _NOW.split(before, maxsplit=1)
-            return "".join((*rest, *sentences[first:])), ""
+            return "".join((*rest, *sentences[first:])).strip(), ""
         first -= 1
-    return "".join(sentences[first:]), ""
+    return "".join(sentences[first:]).strip(), ""
 
 
 def _worked_out(up: Set[str]) -> set[str]:
@@ -302,35 +315,48 @@ def asks_another(
     own numbers that names none of the drawing's things, unless it is announced as
     another one and has no number of the drawing. A smaller step, a story that
     starts from the drawing and any doubt leave it up: a board that goes blank under a
-    question it did help with is worse than an old drawing left for a turn."""
+    question it did help with is worse than an old drawing left for a turn. Over a card
+    already solved, with nothing left to find, any computation is another exercise but
+    one that goes on from its result or checks it."""
     text, begins = _exercise(said, language)
     computation = answers.asked_computation(said, language)
-    told = _numbers(f"{text} ; {computation or ''}", language)
-    up = board.numbers_up(drawing, language)
-    if not told or told <= up or (len(up) > 1 and up <= told):
+    asked = f"{text} ; {computation or ''}"
+    numbers, up = _numbers(asked, language), amounts.up(drawing, language)
+    told = up.told(asked, language)
+    if not numbers or _THE_BOARD.search(text) or _STARTS_FROM_IT.search(text):
         return False
     but = _OF_A_FIGURE if begins == "figure" else frozenset()
     shown = _things(visuals.text_of(dict(drawing)), but=but)
-    if _THE_BOARD.search(text) or _STARTS_FROM_IT.search(text):
-        return False
-    announced = begins == "another" and len(told) > 1 and told.isdisjoint(up)
-    if not (announced or shown.isdisjoint(_things(text, but=but))):
+    announced = begins == "another" and len(numbers) > 1 and not told.known
+    others = announced or shown.isdisjoint(_things(text, but=but))
+    if computation and (results := amounts.results(drawing, language)):
+        again = answers.value(computation) in results and (
+            told.known or told.new <= _worked_out(up.digits)
+        )
+        asking_it = "".join(filter(asking.asks, SENTENCE.findall(text)))
+        return others and not (
+            again or amounts.has_any(f"{asking_it} ; {computation}", results, language)
+        )
+    if not told.new or (len(up.digits) > 1 and up.digits <= numbers) or not others:
         return False
     if begins:
-        return begins == "figure" or computation is not None or len(told) > 1
+        return begins == "figure" or computation is not None or len(numbers) > 1
     figure = drawing.get("kind") not in board.WRITTEN
     if figure and _ITS_PARTS.search(text):
         return False
-    of_it = up | _numbers(" ; ".join(since), language)
+    talked = told.new & up.told(" ; ".join(since), language).new
     if computation:
-        if not told.isdisjoint(of_it) or told <= _worked_out(up):
+        if told.known or talked or told.new <= _worked_out(up.digits):
             return False
-        return (figure and not up) or board.gives_way(drawing, computation, language, a_step=True)
+        return (figure and not up.digits) or board.gives_way(drawing, computation, language)
     counted = not _NOT_THINGS.issuperset(_COUNTED.findall(text))
-    if len(told) < 2 or not (counted or _ITS_OWN.search(text)):
+    priced = _A_PRICE.search(text) and not _WORKS_IT.search(text)
+    if len(numbers) < 2 or not (counted or priced or _ITS_OWN.search(text)):
         return False
+    if (counted or priced) and not (figure or _IN_PARTS.search(text)):
+        told = up.told(asked, language, apart=True)
     # A digit of the talk is there by chance; one of the drawing may not be.
-    return told.isdisjoint(up) and not any(len(number) > 1 for number in told & of_it)
+    return not told.known and not any(len(number) > 1 for number in talked)
 
 
 def comes_back_to(drawing: Mapping[str, Any], said: str, language: str) -> bool:
