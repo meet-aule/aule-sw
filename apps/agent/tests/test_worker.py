@@ -718,6 +718,50 @@ async def test_an_admitted_session_starts_with_no_way_around_the_gates(
             await cleanup()
 
 
+async def test_a_board_that_can_be_asked_for_answers_its_refresh_button(monkeypatch):
+    sessions, shutdown, asked = [], [], []
+    for name, value in {**ENV, "AULE_PROGRESSIVE_BOARD": "1"}.items():
+        monkeypatch.setenv(name, value)
+
+    async def admit(ctx, settings, who, language, platform, observer=None):
+        return Gates(), ""
+
+    async def refresh_board(self, payload):
+        asked.append(payload)
+        return '{"board": "current"}'
+
+    there = []
+    provider = SimpleNamespace(on=lambda event, callback: None)
+    monkeypatch.setattr(worker, "admit", admit)
+    monkeypatch.setattr(worker, "AgentSession", started(sessions))
+    monkeypatch.setattr(worker, "build_llm", lambda settings: provider)
+    monkeypatch.setattr(worker, "build_tts", lambda settings, language: provider)
+    monkeypatch.setattr(worker.Tutor, "refresh_board", refresh_board)
+    monkeypatch.setattr(worker.Pace, "student_is_there", lambda self: there.append("there"))
+    monkeypatch.setattr(worker.Pace, "student_spoke", lambda self: there.append("spoke"))
+    room = Room()
+    ctx = SimpleNamespace(
+        job=SimpleNamespace(metadata='{"language": "es"}', room=SimpleNamespace(name=room.name)),
+        room=room,
+        proc=SimpleNamespace(userdata={"vad": "vad"}),
+        add_shutdown_callback=shutdown.append,
+    )
+
+    await worker.entrypoint(ctx)
+    try:
+        rpcs = room.local_participant.rpcs
+        assert {"board_answer", "board_refresh"} <= set(rpcs)
+        payload = '{"revision": ""}'
+        assert await rpcs["board_refresh"](SimpleNamespace(payload=payload)) == (
+            '{"board": "current"}'
+        )
+        # The student is there, and has said nothing: no turn of theirs is counted.
+        assert asked == [payload] and there == ["there"]
+    finally:
+        for cleanup in shutdown:
+            await cleanup()
+
+
 @pytest.mark.parametrize(
     ("stt", "key", "only_when_asked"),
     [("assemblyai", "ASSEMBLYAI_API_KEY", True), ("deepgram", "DEEPGRAM_API_KEY", False)],

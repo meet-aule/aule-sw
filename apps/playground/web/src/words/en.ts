@@ -1121,6 +1121,10 @@ export default {
     board_notes: "Board notes",
     board_reload: "Refresh board",
     board_reloading: "Refreshing…",
+    board_refresh_sent: "Done, it is on your board.",
+    board_refresh_asked: "Aule is checking the board.",
+    board_refresh_current: "The board is already up to date.",
+    board_refresh_unavailable: "It could not be refreshed. Tap again in a moment.",
     // What the board's drawing is, as its accessible name says when it has no title (visuals/index.ts).
     board_kind_bar_chart: "Bar chart",
     board_kind_bar_model: "Bar model",

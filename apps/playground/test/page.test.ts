@@ -1414,7 +1414,7 @@ test("the session puts Aule's face in its card and what it draws on a whiteboard
   // (board-focus.ts moves the first two into the third), and the exercise's card.
   const board = document.querySelector("#whiteboard.whiteboard");
   assert.ok(board);
-  // Before the tab, "Actualizar pizarra", a temporary patch (app.ts, refreshBoard), which hangs at the
+  // Before the tab, "Actualizar pizarra" (app.ts, refreshBoard), which hangs at the
   // frame's left as the tab hangs in its middle. After them, the homework the student approved and
   // the tile that swaps it with the board (D59).
   assert.deepEqual(Array.from(board.children, child => child.id || child.className), ["session-notice", "work", "board-reload", "tools-tab", "board-handle", "board-gesture", "tools", "homework-big", "board-swap"]);

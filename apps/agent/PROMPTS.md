@@ -147,7 +147,11 @@ in order, are:
    stop; with that one still open it is told so once in the turn. A reply that goes on about
    a question just answered is not said (`Review.goes_over`): it is asked again once with
    `Review.go_on` among its notes, and then a fixed line is said.
-9. One final output-language rule, on creation and after every update.
+9. In the reply asked for by «Actualizar pizarra», one note (`board_refresh.NOTE`): put what
+   was asked last on the board, or leave it if it is there, and ask the same question again.
+   It is asked only when code could not put it up, at most once every 12 seconds, with no
+   message of the student's, and in it `check_answer` and `pose_exercise` do nothing.
+10. One final output-language rule, on creation and after every update.
 
 An answer the student gives to an open exercise is checked in code once their
 turn has passed every input gate. The check is not a block of the prompt: it

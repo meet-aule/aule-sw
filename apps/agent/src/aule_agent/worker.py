@@ -33,6 +33,7 @@ from livekit.plugins import silero
 from . import (
     board,
     board_answers,
+    board_refresh,
     choices,
     faces,
     homework_states,
@@ -1175,7 +1176,16 @@ async def entrypoint(ctx: JobContext) -> None:
             pace.student_spoke()
             return await tutor.board_answer(data.payload)
 
+        async def refresh_board(data: rtc.RpcInvocationData) -> str:
+            if teacher_leads():
+                return board_refresh.reply("unavailable")
+            # «Actualizar pizarra» (contracts/board/refresh.v1): the student is
+            # there, and has said nothing.
+            pace.student_is_there()
+            return await tutor.refresh_board(data.payload)
+
         ctx.room.local_participant.register_rpc_method(board_answers.RPC, board_answer)
+        ctx.room.local_participant.register_rpc_method(board_refresh.RPC, refresh_board)
         await ctx.room.local_participant.set_attributes({board.RPC: "1"})
     if push_to_talk:
         await enable_push_to_talk(

@@ -88,6 +88,13 @@ posed with no drawing of its own takes off the board one that is another exercis
 (`board.gives_way`), and that is owed in the same way. A step the tutor wrote on what was
 up never is. All board state lives in the room and tab for the session's lifetime.
 
+When the student taps «Actualizar pizarra», the screen asks the tutor with the RPC
+`board_refresh` ([refresh](board/refresh.v1.schema.json)), sending the revision its
+drawing went up with. The tutor sends its last drawing again if that is another one,
+puts up what it is asking if the drawing is about something else, or answers that the
+board is right. A tap is no turn of the student's. A tutor from before this call does
+not know the method, and the screen then only draws again what it has.
+
 [Steps](board/step.v1.schema.json) and [acknowledged views](board/view.v1.schema.json)
 bound the data on this path. A bar can have up to twelve cells and a board
 holds up to four bars. Rectangles use whole centimetres. The

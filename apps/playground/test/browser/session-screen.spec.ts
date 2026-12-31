@@ -7,6 +7,7 @@
 // session and the drawings are invented. Once, in Chromium: the layout in every browser is
 // session-layout.spec.ts.
 import { expect, test, type Page } from "@playwright/test";
+import { capture } from "./captures.ts";
 import { session } from "./live-session.ts";
 
 const CIRCLE = { kind: "fraction_circle", title: "Tres octavos", fractions: [{ numerator: 3, denominator: 8, labelled: false }] };
@@ -325,10 +326,14 @@ test("a session on a script keeps its card on the board, offers no camera, and i
   await expect(tool(page, "exit")).toBeEnabled();
 });
 
-// A temporary patch (app.ts, refreshBoard): sometimes the board does not follow the tutor to a new
-// exercise by itself. "Actualizar pizarra", under the board's left corner, brings it up to date.
+// Sometimes the board does not follow the tutor to a new exercise by itself (app.ts, refreshBoard).
+// "Actualizar pizarra", under the board's left corner, brings it up to date.
 test("Actualizar pizarra brings the board to the newest drawing, by a tap or the keyboard, says so while it works and goes with the board", async ({ page }) => {
   await session(page);
+  // A tutor from before the call: what the page can do alone, and nothing said of it.
+  await page.evaluate(() => window.standIn.answers("board_refresh", async () => {
+    throw Object.assign(new Error("Method not supported at destination"), { code: 1400 });
+  }));
   // Each tap is a line of plain words for the server's log, as the page's reports are.
   const reported: string[] = [];
   await page.route("**/api/session/report", async (route) => {
@@ -371,6 +376,7 @@ test("Actualizar pizarra brings the board to the newest drawing, by a tap or the
   await expect(reload).toHaveAttribute("aria-disabled", "false");
   await expect.poll(reloads).toEqual([expect.stringMatching(/^board reload; tutor; reviewing yes; /), expect.stringMatching(/^board reload; tutor; reviewing no; /)]);
   await page.locator(".board-answer-done").waitFor();
+  await expect(page.locator("#message")).toBeHidden();
   // The tools and the camera take the board, and it goes with it.
   await tab(page).click();
   await expect(reload).toBeHidden();
@@ -381,6 +387,73 @@ test("Actualizar pizarra brings the board to the newest drawing, by a tap or the
   await expect(page.locator("#stage")).toHaveAttribute("data-shows", "drawing");
   await expect(reload).toBeVisible();
 });
+
+// Regression: the button drew again what the page already had and asked the tutor nothing, so a board
+// that had missed the exercise stayed the same after every tap, and nobody told the child.
+for (const { name, width, height, language } of [
+  { name: "desktop", width: 1280, height: 800, language: "es" }, { name: "phone", width: 390, height: 844, language: "es" }, { name: "english", width: 390, height: 844, language: "en" },
+]) {
+  test(`Actualizar pizarra asks the tutor for the board and tells the child what came of it: ${name}`, async ({ page }, info) => {
+    const es = language === "es";
+    await session(page, { width, height, language });
+    const reload = page.locator("#board-reload"), message = page.locator("#message"), drawing = page.locator("#board-drawing");
+    const exercise = (line: string) => ({ kind: "exercise", lines: [line] });
+    await page.evaluate(async (visual) => {
+      const { view } = await window.standIn.board({ read: true });
+      await window.standIn.board({ expect: view!.revision, replace: visual });
+    }, exercise("7 × 6 = ?"));
+    await expect(drawing).toContainText("7 × 6");
+    const asked = () => page.evaluate(() => window.standIn.asked.filter(({ method }) => method === "board_refresh").map(({ payload }) => JSON.parse(payload)));
+    const heard = () => page.locator('#transcript li:not([data-who="tutor"])').count();
+    const before = await heard();
+
+    // The tutor puts up the exercise it is asking, which the board had missed, and only then answers.
+    await page.evaluate((visual) => window.standIn.answers("board_refresh", async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      const { view } = await window.standIn.board({ read: true });
+      const { applied } = await window.standIn.board({ expect: view!.revision, replace: visual });
+      return JSON.stringify({ board: applied ? "sent" : "unavailable" });
+    }), exercise("8 × 9 = ?"));
+    const up = await page.evaluate(async () => (await window.standIn.board({ read: true })).view!.revision);
+    await reload.click();
+    const working = es ? "Actualizando…" : "Refreshing…";
+    await expect(reload).toHaveAccessibleName(working);
+    if (name === "desktop") {
+      // Its own words say it, and a second tap asks nothing. Forced: Playwright would wait for the
+      // button to be one that can be pressed.
+      await expect(page.locator("#board-reload-label")).toHaveText(working);
+      await reload.click({ force: true });
+    } else await expect(message).toHaveText(working);
+    if (es) await capture(page, info, `board-refresh-working-${name}`);
+    // It works until the answer comes, longer than the least it shows.
+    await page.waitForTimeout(400);
+    await expect(reload).toHaveAttribute("aria-disabled", "true");
+    await expect(message).toHaveText(es ? "Listo, ya está en tu pizarra." : "Done, it is on your board.");
+    await expect(message).toHaveAttribute("data-tone", "info");
+    await expect(drawing).toContainText("8 × 9");
+    await expect(reload).toHaveAttribute("aria-disabled", "false");
+    if (es) await capture(page, info, `board-refresh-sent-${name}`);
+    // The page said which drawing it had, by the revision it went up with.
+    expect(await asked()).toEqual([{ revision: up }]);
+
+    for (const [board, words] of es
+      ? [["current", "La pizarra ya está al día."], ["asked", "Aule está revisando la pizarra."], ["unavailable", "No se pudo actualizar. Toca otra vez en un momento."]]
+      : [["current", "The board is already up to date."], ["asked", "Aule is checking the board."], ["unavailable", "It could not be refreshed. Tap again in a moment."]]) {
+      await page.evaluate((state) => window.standIn.answers("board_refresh", () => JSON.stringify({ board: state })), board);
+      await reload.click();
+      await expect(message).toHaveText(words);
+      await expect(drawing).toContainText("8 × 9");
+      await expect(reload).toHaveAttribute("aria-disabled", "false");
+      if (board === "current" && es) await capture(page, info, `board-refresh-current-${name}`);
+      // The notice covers neither the button nor the tab.
+      expect(await reached(page, "#board-reload")).toBe(true);
+      expect(await reached(page, "#tools-tab")).toBe(true);
+    }
+    // It goes by itself, and the conversation has nothing of the child's for any of the taps.
+    await expect(message).toBeHidden({ timeout: 8000 });
+    expect(await heard()).toBe(before);
+  });
+}
 
 test("one wide bar under the board talks, held by a pointer or the space bar, the box to type in is on its row, and a session is left through the tools", async ({ page }) => {
   await session(page);
