@@ -2777,7 +2777,12 @@ class Tutor(Agent):
 
     async def _goes_up_again(self, sent: board_refresh.Sent) -> bool:
         assert self._board
-        view = board.View.acknowledged(await board.exchange(self._board, {"read": True}))
+        result = await board.exchange(self._board, {"read": True})
+        view = board.View.acknowledged(result)
+        there = view is not None and view.revision == sent.revision
+        if there and result.get("empty") is False and self._sent is sent:
+            # A tap and a page loaded again crossed: the other one has just put it there.
+            return True
         for _ in range(board.TRIES):
             if view is None or self._sent is not sent:
                 # What the board was owed may have gone up meanwhile: this very drawing.

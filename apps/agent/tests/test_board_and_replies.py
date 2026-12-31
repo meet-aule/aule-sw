@@ -120,6 +120,10 @@ class Far:
         return answer
 
 
+# Two that wait for each other would wait for ever: seconds, for what takes none.
+LIMIT = 10
+
+
 async def turns_of_the_loop(some):
     for _ in range(some):
         await asyncio.sleep(0)
@@ -153,15 +157,51 @@ async def test_a_tap_at_any_point_of_the_tutors_own_delivery_sends_one(
         await asks(tutor, "¿Cuánto es 8 por 9?" if clear else "¿Cuánto es 7 por 6?")
         page.reading = False
         with patch.object(tutor, "_board", Far(page, there, back).exchange):
-            await turns_of_the_loop(before)
-            answer = await tap(tutor, Room(), page.revision)
-            await turns_of_the_loop(40)
+            async with asyncio.timeout(LIMIT):
+                await turns_of_the_loop(before)
+                answer = await tap(tutor, Room(), page.revision)
+                await turns_of_the_loop(40)
         assert answer in ("sent", "current"), before
         assert page.drawn == ([TIMES, NEXT] if clear else [TIMES]), before
         assert page.up == (NEXT if clear else TIMES) and tutor._owed is None, before
         ended.add((answer, page.cleared))
     # Both ends were reached: the tap put it up, and it was up before the tap.
     assert len(ended) > 1
+
+
+# Loaded again, the page gets the last drawing back by itself, and the student may tap at
+# any point of that. Both send the same one.
+@pytest.mark.parametrize(("there", "back"), [(1, 1), (4, 1), (1, 9)])
+@pytest.mark.parametrize("first", ["the page", "the tap"])
+async def test_a_tap_at_any_point_of_a_page_loaded_again_sends_one(monkeypatch, there, back, first):
+    monkeypatch.setattr("aule_agent.tutor.BOARD_OWED_SECONDS", 0)
+    for after in range(24):
+        page, room = Page(), Room()
+        tutor = await at_the_board(page)
+        assert await tool(tutor, "show")(dict(TIMES)) == SHOWN
+        await asks(tutor, "¿Cuánto es 7 por 6?")
+        page.load_again()
+
+        async def taps(page=page, tutor=tutor, room=room):
+            return await tap(tutor, room, page.revision if page.up else "")
+
+        with (
+            patch.object(tutor, "_board", Far(page, there, back).exchange),
+            patch.object(Tutor, "session", new_callable=PropertyMock, return_value=room),
+        ):
+            async with asyncio.timeout(LIMIT):
+                if first == "the page":
+                    returned = asyncio.create_task(tutor.page_returned())
+                    await turns_of_the_loop(after)
+                    answer = await taps()
+                    await returned
+                else:
+                    tapped = asyncio.create_task(taps())
+                    await turns_of_the_loop(after)
+                    await tutor.page_returned()
+                    answer = await tapped
+        assert answer in ("sent", "current"), after
+        assert page.drawn == [TIMES, TIMES] and page.up == TIMES, after
 
 
 async def test_bars_that_go_up_as_a_step_settle_what_was_owed():

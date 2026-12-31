@@ -220,7 +220,9 @@ async def test_a_page_without_the_last_drawing_gets_it_again():
     tutor = await asking(page, "¿Cuánto es 7 por 6?", drawn=TIMES)
 
     # The page came back with an empty board, or with the drawing before.
+    page.load_again()
     assert await tap(tutor, session, "") == "sent"
+    page.revision, page.up = ID, FRUIT
     assert await tap(tutor, session, ID) == "sent"
     assert page.drawn == [TIMES] * 3 and session.asked == 0
     # Once it has it, there is nothing to send.
