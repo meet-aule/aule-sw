@@ -1509,6 +1509,17 @@ async def test_a_new_exercise_clears_the_one_before_it(drawn, posed, cleared):
     assert page.cleared == int(cleared), "a drawing of this very turn stays"
 
 
+# Regression: #922, a second `_read` in the board's module broke every turn said with words.
+@pytest.mark.parametrize("said", ["Creo que falta sumar las decenas.", "¿Me lo explicas otra vez?"])
+async def test_an_ordinary_turn_leaves_the_open_exercise_on_the_board(said):
+    page = Page()
+    tutor = await with_the_exercise_before(page)
+    up = page.up
+    assert await hear(tutor, Session(), said)
+    assert (page.cleared, len(page.drawn)) == (0, 1)
+    assert page.up is up is not None
+
+
 # Regression: #922, a clear was sent once, and never again. A tap under it, a page that was
 # hidden or reconnecting, or an earlier step in front of the student left the exercise
 # before on the board while the tutor asked the next.
