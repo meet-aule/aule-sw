@@ -31,6 +31,8 @@ The sidebar links to the family's students and account (`?page=account`).
 In «Mi cuenta», «Pagos» opens billing (`?page=billing`). Both pages share
 the «Cuenta» icon in the sidebar (`web/src/components/FamilySidebar`,
 `web/src/family-navigation.ts`, FIGMA.md D56).
+A student's days of class (`?page=days&student=`) and learning plan
+(`?page=plan&student=`) have an address too, which Aule's emails open.
 A reload stays on the current page, and a link opened
 signed out leads there after the sign-in. `?billing=return`, where a payment
 comes back, opens billing, which asks the provider each time it opens. «Ayuda» opens the

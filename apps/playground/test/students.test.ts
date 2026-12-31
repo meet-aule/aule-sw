@@ -470,13 +470,13 @@ test("what an exam says is read with its level's place, its areas and the questi
   const result = {
     id: EXAM, grade: "P4", form: 1, total: 20, status: "finished", finished_at: "2026-12-30T15:00:00Z", again_at: "2027-01-29T15:00:00Z", right: 12,
     level: { id: "tres", position: 2, says: names("Algo") }, levels, areas: [{ id: "a", name: names("Números"), right: 3, total: 5 }],
-    reinforce: ["Comparar fracciones"], review: 7, before: null, answers: MARK,
+    plan: [{ name: "Comparar fracciones", learned: true, skill: MARK }, { name: " ", learned: false }, { name: "Medir con regla" }], review: 7, before: null, answers: MARK,
   };
   examAnswer = { status: 200, value: result };
   const finished = await post("student/exam/finish", { student_id: LIAM, exam_id: EXAM });
   assert.deepEqual(await finished.json(), {
     id: EXAM, grade: "P4", right: 12, total: 20, level: 2, levels, areas: [{ name: names("Números"), right: 3, total: 5 }],
-    reinforce: ["Comparar fracciones"], review: 7, againAt: "2027-01-29T15:00:00Z", before: null,
+    plan: [{ name: "Comparar fracciones", learned: true }, { name: "Medir con regla", learned: false }], review: 7, againAt: "2027-01-29T15:00:00Z", before: null,
   });
   assert.deepEqual(seen.at(-1), { method: "POST", path: `/v1/exams/${EXAM}/finish`, auth: `Bearer ${TOKEN}`, body: {} });
   examAnswer = { status: 200, value: { ...result, level: { position: 4 } } };

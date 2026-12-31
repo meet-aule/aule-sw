@@ -89,7 +89,8 @@ function resultOf(value: unknown): ExamResult | null {
     level,
     levels: levels as ExamWords[],
     areas,
-    reinforce: list(value.reinforce).filter((name): name is string => typeof name === "string" && name.trim() !== ""),
+    plan: list(value.plan).flatMap((topic) =>
+      record(topic) && typeof topic.name === "string" && topic.name.trim() ? [{ name: topic.name, learned: topic.learned === true }] : []),
     review: questionFrom(value.review),
     againAt: typeof value.again_at === "string" ? value.again_at : null,
     before,

@@ -108,9 +108,25 @@ pub(crate) async fn pick(
         .limit(256)
         .all(db)
         .await?;
-    let Some(skill) = requested.or_else(|| bank.suggested(grade, &history, declined)) else {
-        return Ok(None);
+    // With nothing asked for, the plan the family is shown says what comes next.
+    // A topic of it with no guided practice is the tutor's to teach.
+    let catalog = learning::catalog(db).await?;
+    let planned = if requested.is_none() {
+        let (trace, _) = learning::trace_within(db, child.id, when::now()).await?;
+        let next = super::super::first::next_topics(state, db, child.id, &trace.skills, &catalog).await?;
+        next.first().map(|skill| skill.id.as_str())
+    } else {
+        None
     };
+    let guided = |skill: &&str| {
+        declined != Some(*skill) && bank.routes.get(*skill).is_some_and(|route| route.grade.as_str() <= grade)
+    };
+    let chosen = match (requested, planned) {
+        (Some(skill), _) => Some(skill),
+        (None, Some(skill)) => Some(skill).filter(guided),
+        (None, None) => bank.suggested(grade, &history, declined),
+    };
+    let Some(skill) = chosen else { return Ok(None) };
     let latest = history
         .iter()
         .filter(|row| row.skill_id == skill)

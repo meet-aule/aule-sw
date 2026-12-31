@@ -6,6 +6,7 @@
 // shows (D30, D31).
 
 import { classDays } from "./screens/ClassDays/state.ts";
+import { exam } from "./screens/Exam/state.ts";
 import { farewell } from "./screens/Farewell/state.ts";
 import { mountConversation } from "./screens/LiveSession/hydrate.tsx";
 import { mountMascotChoices } from "./screens/DeviceLobby/hydrate.tsx";
@@ -428,6 +429,7 @@ function screenAddress(screen: string | null) {
   // The family's students and its pages beside them: the address names the page (?page=billing), or none.
   if (screen === "home" || screen === "billing" || screen === "account" || screen === "schedule") return sessionAddress(null, screen);
   if (screen === "days") return sessionAddress(null, screen, classDays.get().student?.id);
+  if (screen === "plan") return sessionAddress(null, screen, exam.get().student?.id);
   return sessionAddress(null);
 }
 addressFor(screenAddress);

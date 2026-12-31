@@ -50,11 +50,12 @@ export function switchNotices(on: boolean) {
   });
 }
 
-/** «Elegir días de clase», the student's week on their card, or one of their classes on the schedule. */
+/** «Elegir días de clase», the student's week on their card or with their plan, or one of their classes on the schedule. */
 export function openDays(id: string) {
   const student = getAccount().students?.find((one) => one.id === id);
   if (!student || !choose(student)) return;
-  classDays.set({ from: current() === "schedule" ? "schedule" : "home" });
+  const from = current();
+  classDays.set({ from: from === "schedule" || from === "plan" || from === "exam-result" ? from : "home" });
   go("days");
 }
 
@@ -141,7 +142,7 @@ export async function sign() {
 export const leavePromise = leave;
 
 // The student named by the address the page was opened at, as an email's «Cambiar los días» does (?page=days&student=).
-let addressed = addressedStudent();
+let addressed = addressedStudent("days");
 let hadAccount = false;
 onAccount((account) => {
   if (account.signed_in !== true) {

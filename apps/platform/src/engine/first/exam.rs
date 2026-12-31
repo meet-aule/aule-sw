@@ -247,6 +247,23 @@ fn missed<'a>(
     missed
 }
 
+/// The catalog's skills to learn after a sheet, each once: those of the
+/// questions not right, the ones not known among them, in the order of `missed`.
+pub(super) fn to_learn<'a>(
+    areas: &[AreaScore],
+    questions: &'a [Question],
+    answers: &Answers,
+) -> Vec<&'a str> {
+    let mut skills = Vec::new();
+    for skill in missed(areas, questions, answers).iter().filter_map(|(_, question)| question.taught_skill())
+    {
+        if !skills.contains(&skill) {
+            skills.push(skill);
+        }
+    }
+    skills
+}
+
 /// The questions to go over with the tutor, in order: one missed, one the
 /// student did not know, and so on in turns. An answer shows how they thought,
 /// so it goes first, but one left unknown is not left out.

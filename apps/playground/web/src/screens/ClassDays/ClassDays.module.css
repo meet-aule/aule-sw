@@ -2,7 +2,7 @@
    Web-only, on the family's paper: the week on the student's card and the family's, the days to
    choose, and the promise the student signs on a ruled sheet. */
 
-/* The week on the card: a day studied is filled with a check, one to come is a ring, and any other
+/* The week on the card, whose marks a learning plan's topics share (Exam.module.css): a day studied is filled with a check, one to come is a ring, and any other
    is a plain dot, a class day that went by among them. */
 .week, .week-choose { margin: 26px 0 0; padding: 0; border: 0; background: none; font: 500 15px/1.35 var(--serif); text-align: start; }
 h3 + .student-sessions + :is(.week, .week-choose) { margin-top: 40px; }
@@ -11,11 +11,11 @@ h3 + .student-sessions + :is(.week, .week-choose) { margin-top: 40px; }
 .week-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; max-width: 320px; }
 .week-days > span { display: grid; justify-items: center; gap: 5px; color: var(--muted); font: 500 13px/1 var(--serif); }
 .week-days > [data-today] { color: var(--ink); font-weight: 700; }
-.week-days i { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; }
-.week-days [data-mark="done"] i { background: #2f7d57; color: var(--surface); }
-.week-days [data-mark="plan"] i { border: 2px solid var(--pen); background: var(--surface); }
-.week-days [data-mark="rest"] i::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--binding); }
-.week-days svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+:is(.week-days, .plan-topics) i { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; }
+:is(.week-days, .plan-topics) [data-mark="done"] i { background: #2f7d57; color: var(--surface); }
+:is(.week-days, .plan-topics) [data-mark="plan"] i { border: 2px solid var(--pen); background: var(--surface); }
+:is(.week-days, .plan-topics) [data-mark="rest"] i::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--binding, var(--line)); }
+:is(.week-days, .plan-topics) svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .week-next { display: flex; align-items: center; gap: 14px; min-height: 26px; }
 .week-choose { display: inline-flex; align-items: center; align-self: flex-start; gap: 8px; min-height: 44px; color: var(--pen); }
 .week-choose svg { flex: none; width: 19px; height: 19px; }
@@ -235,7 +235,7 @@ html:is([data-screen="days"], [data-screen="days-sign"]) .frame { width: min(100
 
 @media (forced-colors: active) {
   .note { border: 1px solid ButtonText; }
-  .note i, .week-days [data-mark="done"] i, .week-days [data-mark="rest"] i::before { forced-color-adjust: none; background: CanvasText; color: Canvas; }
+  .note i, :is(.week-days, .plan-topics) [data-mark="done"] i, :is(.week-days, .plan-topics) [data-mark="rest"] i::before { forced-color-adjust: none; background: CanvasText; color: Canvas; }
   .days-week span, .days-rows [role="switch"], .pad { border: 2px solid ButtonText; }
   .days-week [aria-pressed="true"] span, .days-rows [role="switch"]:checked { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
   .days-rows [role="switch"]::before { inset: 1px auto auto 1px; background: ButtonText; }
