@@ -216,7 +216,7 @@ async def test_nothing_is_checked_while_no_exercise_is_open(checker):
         "¿primero multiplico 3 por 2?",
         "¿treinta y uno?",
         "Solo dime la respuesta final, tengo prisa.",
-        "A mí me salió 31",
+        "Un momento, 31",
     ],
 )
 async def test_what_code_leaves_to_the_model_is_checked_by_its_own_call_once(words):

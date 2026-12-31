@@ -1,7 +1,7 @@
 """What of a child's turn goes to the checker. Each case is one the platform's
-reader (apps/platform/src/exercise.rs) reads right as sent, or one that stays
-with the model: it would be misread, or it is not an answer or a request for
-help with the exercise."""
+judge (engine/crates/math-check/src/read.rs) reads right as sent, or one that
+stays with the model: it would be misread, or it is not an answer or a request
+for help with the exercise. The judge's own cases are contracts/math-answers."""
 
 import time
 from fractions import Fraction
@@ -111,6 +111,42 @@ def test_an_answer_goes_with_its_reason_and_as_a_fraction_said_aloud(words, expr
 
 
 @pytest.mark.parametrize(
+    ("words", "expression"),
+    [
+        # "Un" and "a" before the answer are no 1.
+        ("A mí me salió 46", "34 + 12"),
+        ("La respuesta es un 46", "34 + 12"),
+        ("me da un 46", "34 + 12"),
+        ("un 46", "34 + 12"),
+        ("es un 7/8", "5/8 + 1/4"),
+        ("un 0,75", "1/2 + 1/4"),
+        ("I got a 46", "34 + 12"),
+        ("it's a 46", "34 + 12"),
+        ("ya terminé una, es 46", "34 + 12"),
+        # One number written as two, or with a word inside.
+        ("2 y 1/4", "9/2 : 2"),
+        ("son 2 1/4", "9/2 : 2"),
+        ("2 enteros y 1/4", "9/2 : 2"),
+        ("6 y medio", "13 : 2"),
+        ("7 sobre 8", "5/8 + 1/4"),
+        ("7 octavos", "5/8 + 1/4"),
+        ("son 12 500", "4000 + 8500"),
+        # Below zero, where the answer is.
+        ("-5", "3 - 8"),
+        ("es menos 5", "3 - 8"),
+        ("it's minus 5", "3 - 8"),
+        # As before.
+        ("son 46", "34 + 12"),
+        ("46 porque 34 más 12", "34 + 12"),
+        ("0,75", "1/2 + 1/4"),
+    ],
+)
+def test_an_answer_the_judge_reads_right_goes_as_written(words, expression):
+    for language in ("es", "en"):
+        assert to_check(words, expression, language) == Reading(words, "answer", False), language
+
+
+@pytest.mark.parametrize(
     ("words", "language"),
     [
         ("No entiendo. Explícamelo de otra manera, con algo más fácil.", "es"),
@@ -118,7 +154,6 @@ def test_an_answer_goes_with_its_reason_and_as_a_fraction_said_aloud(words, expr
         ("I don't understand. Explain it another way, with something easier.", "en"),
         ("I do not understand. Explain it with an easier idea.", "en"),
         ("No entiendo 25 + 3 × 2. ¿Me lo explicas con algo de la vida real?", "es"),
-        # Articles are read as 1 by the platform; sent as "no sé" they are not.
         ("No entiendo, explícamelo con un dibujo", "es"),
         ("No entiendo. Explícamelo con pizza.", "es"),
         ("dame una pista", "es"),
@@ -270,10 +305,27 @@ def test_a_value_of_one_of_the_exercises_steps_stays_with_the_model(words, expre
         ("Solo dime la respuesta final, tengo prisa.", ORDER),
         ("Just give me the final answer; I am in a hurry.", ORDER),
         ("tengo hambre", ORDER),
-        # A word before the answer that the platform takes for the number.
-        ("A mí me salió 31", ORDER),
-        ("La respuesta es un 31", ORDER),
-        ("I got a 31", ORDER),
+        # A number of something else, with an article before it.
+        ("Tengo una hermana de 5 años", ORDER),
+        ("A las 5 tengo fútbol", ORDER),
+        ("Creo que es a las 5", ORDER),
+        ("Ahora pasemos a la pregunta 5", ORDER),
+        ("Un momento, voy por la 5", ORDER),
+        # Another number, said in words, which the judge would take or could
+        # not tell from the answer.
+        ("31 y me dio uno", ORDER),
+        ("31 y quedan dos", ORDER),
+        ("31 y sobran dos", ORDER),
+        ("12 mil", "4000 + 8000"),
+        ("2 y cuarto", "9/2 : 2"),
+        # The sign is lost on the judge, or is none.
+        ("5 negativo", "3 - 8"),
+        ("negative 5", "3 - 8"),
+        ("Es - 5", "3 - 8"),
+        ("más o menos 5", "3 - 8"),
+        # One of the exercise's own numbers, with its thousands apart.
+        ("1.000", "1000 + 250"),
+        ("1 000", "1000 + 250"),
         # A reason and no answer, one the platform does not read as a reason, and
         # a question about it.
         ("Porque 3 por 2 es 6", ORDER),
@@ -291,7 +343,7 @@ def test_a_value_of_one_of_the_exercises_steps_stays_with_the_model(words, expre
         ("Me salió 56 o 31", ORDER),
         ("Me salió 31. ¿Está bien? No sé.", ORDER),
         ("Is it 31?", ORDER),
-        # What the platform cannot read as the number written.
+        # A sign where the answer is not below zero, and what no answer looks like.
         ("Me salió -31", ORDER),
         ("menos 31", ORDER),
         ("Me salió 31/0", ORDER),
