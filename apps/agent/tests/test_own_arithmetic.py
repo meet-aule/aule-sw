@@ -305,13 +305,24 @@ async def test_an_answer_to_an_open_exercise_goes_to_the_platform_as_before():
 async def test_while_the_tutor_is_on_its_exercise_nothing_else_is_verified_here():
     # Reasoning with the exercise's own numbers is the model's to check with
     # the platform, as before: a verdict here could keep it from doing so.
+    checker = ScriptedChecker(judged="Incorrect.", exercise=OpenExercise(7, "25 + 3 * 2"))
+    tutor = await tutor_with("¿Cuánto es 25 + 3 × 2?", checker=checker)
+
+    turn_ctx, _ = await spoken(tutor, Session(), "3 x 2 = 6 y 25 + 6 = 32")
+
+    assert calls_in(turn_ctx) == [] and checker.calls == []
+    assert await tool(tutor, "check_answer")({"said": "32"}) == "Incorrect."
+
+
+async def test_a_reasoning_that_ends_on_the_exercises_result_goes_to_the_platform():
+    # It is the platform that says it is right, and not the check made here.
     checker = ScriptedChecker(judged="Correct.", exercise=OpenExercise(7, "25 + 3 * 2"))
     tutor = await tutor_with("¿Cuánto es 25 + 3 × 2?", checker=checker)
 
     turn_ctx, _ = await spoken(tutor, Session(), "3 x 2 = 6 y 25 + 6 = 31")
 
-    assert calls_in(turn_ctx) == [] and checker.calls == []
-    assert await tool(tutor, "check_answer")({"said": "31"}) == "Correct."
+    assert checker.calls == [("answer", "31")]
+    assert told_in(turn_ctx) == "Correct."
 
 
 async def test_off_its_exercise_the_learners_own_work_is_verified_and_the_exercise_stays_open():

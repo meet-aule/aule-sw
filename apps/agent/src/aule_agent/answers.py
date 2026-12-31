@@ -3,7 +3,10 @@
 The platform's exercise checker owns numeric interpretation. Send a request
 for help, a standalone amount in soles, or a number offered as an answer: in
 digits as it was written, in words only when it is plainly the answer, as the
-number alone in digits (``_said_alone``).
+number alone in digits (``_said_alone``). A child who works it out aloud and
+ends on the exercise's own result ("300 más 48 es 348") has answered it, and
+the result goes alone (``_worked_out``); one who ends on any other number is
+left to the tutor, so that a doubtful turn never costs a try.
 Pass amounts intact so a second count (the céntimos) stays with its unit.
 A standalone amount with conflicting units needs clarification before any
 attempt is counted. Leave questions, explanations and other uncertain turns
@@ -317,11 +320,24 @@ def _amount_kind(text: str) -> Kind | None:
     return None
 
 
-def to_check(words: str, expression: str, language: str, asked: str | None = None) -> Reading:
+def to_check(
+    words: str, expression: str, language: str, asked: str | None = None, last: str = ""
+) -> Reading:
     """What of ``words``, a turn that passed every input gate, goes to the
     checker while ``expression`` is the exercise open. ``asked`` is what the
     tutor said of that exercise, None when it is not at hand: a number with a
-    unit that is not in it stays with the model."""
+    unit that is not in it stays with the model. ``last`` is what the tutor
+    said just before: a result it said itself is only repeated."""
+    reading = _offered(words, expression, language, asked)
+    if reading.kind == "left":
+        told = f"{asked or ''} {last}"
+        if (said := _worked_out(words, expression, language, asked, told)) is not None:
+            return replace(reading, said=said, kind="answer")
+    return reading
+
+
+def _offered(words: str, expression: str, language: str, asked: str | None) -> Reading:
+    """What ``to_check`` sends of a turn that offers one number."""
     exercise = _exercise(expression)
     rest, restated = words, False
     if exercise is not None and (found := exercise.search(words)) is not None:
@@ -333,7 +349,7 @@ def to_check(words: str, expression: str, language: str, asked: str | None = Non
     if not _NUMBER.search(rest):
         if _asks_for_help(rest):
             return Reading(HELP_SENT[language], "help", restated)
-        alone = _said_alone(rest, expression, language) if exercise is not None else None
+        alone = _said_alone(rest, expression, language, asked) if exercise is not None else None
         return Reading(alone, "answer" if alone else "left", restated)
     if exercise is None:
         # Algebra, or anything else that is not plain arithmetic: its answers
@@ -371,15 +387,84 @@ def to_check(words: str, expression: str, language: str, asked: str | None = Non
     return Reading(said, "answer", restated)
 
 
-def _said_alone(text: str, expression: str, language: str) -> str | None:
+# What gives a result, right before it, with what may come between: "son 348",
+# "eso me da un total de 348", "that makes 348".
+_GIVES = re.compile(
+    r"(?:\b(?:es|son|seria|serian|sera|seran|dan?|dio|dieron|salen?|salio|salieron|quedan?|quedo"
+    r"|quedaron|hacen?|igual|obtuve|obtengo|tengo|resultado|respuesta|entonces|total|is|are|be"
+    r"|makes?|made|equals?|gives?|gave|gets?|got|have|answer|it.?s|that.?s)|=)"
+    r"(?:[\s,:]+(?:a|al|de|en|igual|total|un|entonces|to|in|all|of|now|ahora))*[\s,:]*$"
+)
+# Somebody else's result, or one only supposed.
+_NOT_THEIRS = re.compile(
+    r"\b(?:dicen?|dices|dijo|dijeron|dijiste|decia|pone|says?|said|told|casi|almost|if)\b"
+    r"|\bsi\s+(?:me\s+)?(?:es|son|da|dan|sale|salen|fuera)\b[^,.;]*$"
+)
+# After it, that it is taken back, worked on or doubted.
+_TAKEN_BACK = re.compile(
+    r"[+*/:=-]|\b(?:no|ni|o|or|not|mas|menos|por|entre|plus|minus|times|over|less|more|pero|but"
+    r"|espera|mentira|wait)\b"
+)
+_SIGN_BETWEEN = re.compile(
+    r"[0-9]\s*(?:[+*/:-]|\b(?:mas|menos|por|entre|y|con|plus|minus|times|and)\b)"
+    r"\s*(?:los |las |the )?[0-9]"
+)
+
+
+def _worked_out(
+    words: str, expression: str, language: str, asked: str | None, told: str
+) -> str | None:
+    """The exercise's own result, in digits, when it is the last number the
+    child says and their words give it as one: "3 metros son 300 y con los 48
+    son 348", "treinta y cuatro más doce son cuarenta y seis". Being right, it
+    costs no try, and a turn that ends on any other number is None. So is one
+    denied, asked, somebody else's or of something else, one the exercise or
+    the tutor (``told``) had said, and one with other numbers that have nothing
+    to do with the exercise."""
+    exact = value(expression)
+    if exact is None or exact in _own_numbers(expression):
+        return None
+    core = _TAG.sub("", _REASON.sub(" ", _TAG.sub("", _plain(_last_chars(words)))))
+    if "?" in core or "¿" in core:
+        return None
+    said = in_digits(core, language)[0]
+    numbers = list(_ANSWER.finditer(said))
+    if not numbers:
+        return None
+    number = numbers[-1]
+    before, (given, end) = said[: number.start()], _said_value(number)
+    if (
+        given != exact
+        or _GIVES.search(before) is None
+        or _DENIED.search(before)
+        or _NOT_THEIRS.search(before)
+        or _TAKEN_BACK.search(said[end:])
+        or _of_something_else(number, end, asked, False)
+        or exact in _values(told, language)
+    ):
+        return None
+    others = {_said_value(other)[0] for other in numbers[:-1]}
+    if others and others.isdisjoint(_own_numbers(expression)) and not _SIGN_BETWEEN.search(before):
+        return None
+    return said[number.start() : end]
+
+
+def _values(text: str, language: str) -> set[Fraction | None]:
+    """The numbers a text says, in digits or in words."""
+    return {
+        _said_value(number)[0] for number in _ANSWER.finditer(in_digits(_plain(text), language)[0])
+    }
+
+
+def _said_alone(text: str, expression: str, language: str, asked: str | None) -> str | None:
     """The answer that ``text``, which holds no digit, says in words, in
     digits: "Creo que son cuarenta y seis" is 46. The platform reads the words
     too; the number goes alone so that it judges the one read here. A wrong
     answer counts as a try, so only a number with nothing beside it but what
-    goes with an answer (``_WITH_ANSWER``). None for a question, a number
-    denied, two of them or one of the exercise's own; and for one that may be
-    the beginning of the right one, cut by a pause that ended the turn:
-    "cuarenta" and then "y seis", "siete" and "octavos"."""
+    goes with an answer (``_WITH_ANSWER``) and the unit ``asked`` for. None
+    for a question, a number denied, two of them or one of the exercise's own;
+    and for one that may be the beginning of the right one, cut by a pause that
+    ended the turn: "cuarenta" and then "y seis", "siete" and "octavos"."""
     core = _TAG.sub("", _REASON.sub(" ", _TAG.sub("", _plain(text)))).strip()
     said = _NO_FIRST.sub("", in_digits(core, language)[0])
     numbers = list(_NUMBER.finditer(said))
@@ -387,6 +472,17 @@ def _said_alone(text: str, expression: str, language: str) -> str | None:
         return None
     before, after = said[: numbers[0].start()], said[numbers[0].end() :]
     given, exact = _value(numbers[0].group()), value(expression)
+    unit, whole = _UNIT.match(after), _ANSWER.match(said, numbers[0].start())
+    complete = (
+        unit is not None
+        and _unit(unit[1]) in _units(asked)
+        and whole is not None
+        and whole.end() == numbers[0].end()
+        and not _of_something_else(whole, whole.end(), asked, False)
+    )
+    if complete and unit is not None:
+        # "Son trescientos cuarenta y ocho centímetros": nothing more to come.
+        after = after[unit.end() :]
     if (
         given is None
         or exact is None
@@ -398,7 +494,7 @@ def _said_alone(text: str, expression: str, language: str) -> str | None:
     begins = given in (exact.numerator, *(exact // scale for scale in (1, 100, 1000))) or any(
         given % scale == 0 and given < exact < given + scale for scale in (10, 100, 1000)
     )
-    return None if given and given != exact and begins else numbers[0].group()
+    return None if given and given != exact and begins and not complete else numbers[0].group()
 
 
 def _plain(text: str) -> str:
@@ -719,6 +815,11 @@ def _unit(word: str) -> str:
     return next((short for start, short in _MEASURES.items() if unit.startswith(start)), unit)
 
 
+def _units(asked: str | None) -> set[str]:
+    """What the tutor's words name, as units."""
+    return {_unit(word) for word in _WORD.findall(_TIMES_A_SIGN.sub(" ", _plain(asked or "")))}
+
+
 def _of_something_else(number: re.Match[str], end: int, asked: str | None, restated: bool) -> bool:
     """Whether a ``number`` in a turn, up to ``end``, is of something other than
     the exercise: "tengo 8 años", "espera 5 minutos", "vivo en el piso 3", "me
@@ -727,7 +828,7 @@ def _of_something_else(number: re.Match[str], end: int, asked: str | None, resta
     seldom an answer counts, so "son 46 manzanas" is one."""
     before, written = number.string[: number.start()], number.group()
     after = (number["thing"] or "") + number.string[end:]
-    named = {_unit(word) for word in _WORD.findall(_TIMES_A_SIGN.sub(" ", _plain(asked or "")))}
+    named = _units(asked)
     if _ON_THE_PAGE.search(before) or _I_AM.search(before) or _ORDINAL.match(after):
         return True
     # "The point is at 3/4" is no hour.
@@ -751,6 +852,39 @@ def _of_something_else(number: re.Match[str], end: int, asked: str | None, resta
 # What the tutor said last -----------------------------------------------------
 
 
+# How many of a smaller unit one of these is: 3 metros are 300 centímetros.
+_HOLDS = {
+    **dict.fromkeys(("m", "km", "kg", "g", "l", "cm"), (10, 100, 1000)),
+    **{
+        stem(word): (many,)
+        for words, many in (
+            ("horas hours hour minutos minutes minute", 60),
+            ("dias days", 24),
+            ("semanas weeks", 7),
+            ("años docenas years dozens dozen feet foot", 12),
+            ("decenas tens ten", 10),
+            ("centenas soles sol hundreds dolares dollars", 100),
+        )
+        for word in words.split()
+    },
+}
+
+
+def _in_another_unit(text: str, own: set[Fraction], language: str) -> set[Fraction]:
+    """The numbers ``text`` says of a unit that are the exercise's own in
+    another: the 3 of "3 metros y 48 centímetros", posed as 300 + 48."""
+    found = set()
+    said = in_digits(text, language)[0]
+    for number in _NUMBER.finditer(said):
+        unit, value = _UNIT.match(said, number.end()), _value(number.group())
+        # The stem of "más" is no metre.
+        known = unit is not None and (unit[1] in _HOLDS or len(stem(unit[1])) > 1)
+        for many in _HOLDS.get(_unit(unit[1]), ()) if unit is not None and known else ():
+            if value is not None and not own.isdisjoint({value * many, value / many}):
+                found.add(value)
+    return found
+
+
 def names_other_numbers(said: str, expression: str, language: str) -> bool:
     """Whether ``said``, what the tutor said and showed since the child's
     last turn, names a number that is neither one of ``expression``'s own
@@ -764,9 +898,11 @@ def names_other_numbers(said: str, expression: str, language: str) -> bool:
     "un cuarto"), a fraction by its bottom number. "Un", "una", "uno" and
     "one" alone do not, nor "los dos" or "las dos": in a tutor's line they
     are an article, "cada uno", "uno parecido" or "both" far more often than
-    a number."""
+    a number. Nor does one of the exercise's own in another unit: "3 metros y
+    48 centímetros" asks for 300 + 48."""
     own = _own_numbers(expression)
     plain = _plain(said)
+    own |= _in_another_unit(plain, own, language)
     for written in _NUMBER.findall(plain):
         value = _value(written)
         if value is None or value not in own:
