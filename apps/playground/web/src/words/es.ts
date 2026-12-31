@@ -872,6 +872,8 @@ export default {
   // student's language. «pulsado» is the live button's word. What only an
   // adult can fix has a line of its own, for them (*_help).
   first: {
+    pause_scenery: "Pausar la animación del fondo",
+    resume_scenery: "Reanudar la animación del fondo",
     // The way back of the student's screens. The web hands nothing over: «Pásale el
     // dispositivo» and «¿Eres …?» are the device's own (FIGMA.md D72).
     back: "Volver",

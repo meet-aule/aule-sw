@@ -25,6 +25,8 @@ import {
 // The spec's words (§7), in its order: the way back, the bar's line and A16. The web hands nothing over:
 // «Pásale el dispositivo» and «¿Eres …?» are the device's alone (the owner, 16 and 22 Dec, AUL-65; FIGMA.md D72).
 const SPEC_KEYS = [
+  "pause_scenery",
+  "resume_scenery",
   "back",
   // The design pass's (24 Nov): A04 and its details in the student's language, as A05 is.
   "a04_hello",

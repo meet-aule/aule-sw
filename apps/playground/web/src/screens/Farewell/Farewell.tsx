@@ -1,4 +1,5 @@
 import styles from "../../Playground.module.css";
+import { Birds, Scenery } from "../../components/Scenery/Scenery.tsx";
 import { FamilyIcon } from "../../components/FamilyIcon.tsx";
 import { useT } from "../../hooks.ts";
 import { go } from "../../screens.ts";
@@ -9,20 +10,14 @@ import { farewell } from "./state.ts";
 /** One sprig reflected around the student's chosen companion. */
 function Laurels() {
   return (
-    <svg viewBox="0 0 240 128" fill="none" focusable="false">
+    <svg viewBox="0 0 120 64" fill="none" focusable="false" shapeRendering="crispEdges">
       <g id="farewell-sprig">
-        <path d="M102 119C57 109 35 77 43 36" stroke="#b47a37" stroke-width="1.6" stroke-linecap="round" />
-        <g fill="#be853d">
-          <path d="M42 49Q38 31 53 18Q55 35 42 49M42 66Q26 57 29 39Q41 48 42 66M48 83Q32 80 23 64Q39 66 48 83M61 99Q43 100 33 88Q47 86 61 99M80 112Q63 119 49 109Q65 104 80 112" />
-        </g>
-        <g fill="#dca853">
-          <path d="M42 64Q40 48 57 39Q55 56 42 64M48 82Q44 66 57 54Q60 71 48 82M61 99Q52 84 62 70Q68 88 61 99M79 112Q66 105 71 88Q82 98 79 112" />
-          <path d="M74 12Q75 21 84 22Q75 23 74 32Q73 23 64 22Q73 21 74 12M14 40Q15 46 21 47Q15 48 14 54Q13 48 7 47Q13 46 14 40" />
-          <circle cx="33" cy="28" r="2.2" />
-          <circle cx="19" cy="87" r="1.8" />
-        </g>
+        <path fill="#965123" d="M19 20h2v14h2v5h2v4h3v4h4v3h4v3h6v2h5v2h6v2h-7v-2h-6v-2h-5v-3h-5v-3h-4v-4h-3v-4h-2v-5h-2z" />
+        <path fill="#bd7529" d="M19 23v-7h2v-4h3V9h3v7h-2v4h-3v3zM19 33h-3v-3h-3v-4h-2v-7h3v3h3v5h2zM22 42h-5v-2h-4v-3h-3v-4h5v2h4v3h3zM29 50h-7v-2h-5v-4h7v2h5zM40 56h-2v2H28v-2h-4v-2h5v-2h7v2h4z" />
+        <path fill="#e4a434" d="M21 31v-5h2v-3h3v-2h3v5h-2v3h-3v2zM23 40v-7h2v-2h3v-2h2v6h-2v3h-2v2zM29 47v-5h1v-4h3v-3h2v8h-2v4zM38 53v-2h-2v-7h3v2h3v4h2v5h-3v-2z" />
+        <path fill="#f0b438" d="M35 5h2v4h2v1h3v2h-3v1h-2v4h-2v-4h-2v-1h-3v-2h3V9h2zM6 21h2v3h3v2H8v3H6v-3H3v-2h3zM14 12h2v2h-2zM9 46h2v2H9z" />
       </g>
-      <use href="#farewell-sprig" transform="translate(240 0) scale(-1 1)" />
+      <use href="#farewell-sprig" transform="translate(120 0) scale(-1 1)" />
     </svg>
   );
 }
@@ -32,6 +27,17 @@ export function Farewell() {
   const end = useStore(farewell);
   return (
     <div className="ink-frame farewell" data-done={end.done || undefined}>
+      {end.done && (
+        <Scenery className="farewell-painting" viewBox="0 0 280 224" language={end.language}>
+          <g transform="translate(76 71) scale(.68)" fill="#785143"><Birds /></g>
+          <g className="falling-leaf">
+            <path fill="#a8661a" d="M0 0h4v2H2v2h-4V2h2z" />
+            <path fill="#dca135" d="M-2 2h3v1h-3z" />
+          </g>
+          <path className="scenery-current" fill="#fff6c7" d="M6 153h10v1H6zM13 158h6v1h-6zM228 149h7v1h-7zM272 155h8v1h-8z" />
+          <path className="scenery-sparks" fill="#fff8b2" d="M248 195h2v2h-2zM159 209h2v1h-2zM96 199h1v1h-1z" />
+        </Scenery>
+      )}
       <div className={styles.farewellArt} aria-hidden="true">
         {end.done && <Laurels />}
         <div className="ended-face face-box">

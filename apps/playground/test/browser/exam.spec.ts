@@ -1,9 +1,9 @@
 // The diagnosis as an exam on the screen (FIGMA.md D86), with an invented student and invented questions.
 import { readFile } from "node:fs/promises";
 
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
-import { capture } from "./captures.ts";
+import { picture } from "./captures.ts";
 import type { ExamReply, ExamResult, ExamSheet } from "../../web/src/contracts/exam.ts";
 
 test.use({ locale: "es-PE" });
@@ -63,12 +63,7 @@ async function family(page: Page, exam: Standing, { plan, answers = {}, question
   await page.goto("./?lang=es");
   return kept;
 }
-/** A picture once what moves has stopped: a screen coming in, or a tile going down. */
-async function picture(page: Page, info: TestInfo, name: string) {
-  await page.evaluate(() => Promise.allSettled(document.getAnimations()
-    .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity).map((animation) => animation.finished)));
-  await capture(page, info, name);
-}
+
 /** Opens a sheet not begun and passes whose turn it is (D92), to its first question. */
 async function begin(page: Page) {
   await page.getByRole("button", { name: "Diagnóstico de Prueba: empezar" }).click();
