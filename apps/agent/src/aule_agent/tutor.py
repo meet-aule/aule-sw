@@ -2120,7 +2120,7 @@ class Tutor(Agent):
         logger.info("an end asked with one more due", extra={"again": turn.held_to_it})
         if turn.held_to_it:
             turn.end_asked = True
-            self._in_background(self._says(review.owes or SETTLED[self._language]))
+            self._in_background(self._says(review.owes_and_goes_on or SETTLED[self._language]))
             self._moves_the_review(turn, review.ended_too_soon())
             return ToolResult(review.go_on, reply_required=False)
         turn.held_to_it = True

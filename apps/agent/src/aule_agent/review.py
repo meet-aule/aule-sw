@@ -691,9 +691,7 @@ class Review:
             # A reason that defends the mistake takes back their no.
             saw_it = self.read in ("corrects", "denies") or (self.noticed and self.read != "agrees")
             lead = self._varied(texts.THANKS) if saw_it else texts.MINE
-            after = self.questions[self.at + 1 :]
-            then = texts.GO_ON.format(after[0].number) if after else texts.CLEAR
-            return self._goes_to_step("truth"), f"{lead} {teach.truth} {then}"
+            return self._goes_to_step("truth"), f"{lead} {self.owes_and_goes_on}"
         if self.read == "denies":
             return self._after_code(replace(self, noticed=True)), texts.WHY
         if self.read in ("agrees", "unknown"):
@@ -728,6 +726,13 @@ class Review:
         """What is right, while only the mistake was said. "" when nothing is due."""
         teach = self._teach
         return teach.truth if teach is not None and self.step == "teach" else ""
+
+    @property
+    def owes_and_goes_on(self) -> str:
+        """The same, with the question that code asks after it. "" when nothing is due."""
+        after = self.questions[self.at + 1 :]
+        then = texts.GO_ON.format(after[0].number) if after else texts.CLEAR
+        return f"{self.owes} {then}" if self.owes else ""
 
     def without_mistakes(self, said: str) -> str:
         """A line of the tutor's, less the mistakes it said on purpose."""
