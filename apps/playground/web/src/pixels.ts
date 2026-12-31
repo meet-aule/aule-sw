@@ -32,16 +32,81 @@ export function pixelsFor(box: number, ratio = 1) {
   return { side: Math.floor(box / times), times, line: 1 / fine };
 }
 
+/** What the engine draws every face with: one canvas for all of them, which it keeps to itself (wobnimo 0.2.0). */
+interface Engine {
+  canvas: HTMLCanvasElement;
+  gl: WebGL2RenderingContext;
+  parallel: unknown;
+  programs: Map<unknown, unknown>;
+}
+
+const engineOf = (mascot: object) => (mascot as { renderer?: { gpu?: Engine } }).renderer?.gpu;
+
+/** How long a browser that took the engine's context away has to give it back: twice as long each time after. */
+export const RESTORE_WAIT_MS = 2_000;
+const losses = new WeakMap<Engine, { since: number | null; wait: number }>();
+
+/**
+ * Whether the engine can draw `mascot` now. A browser may take its context away
+ * at any time (a phone short of memory, a page that was in the background),
+ * and the engine then copies an empty canvas over each face: Aule was gone from
+ * the middle of a session, with its shadow left on the ground. Not drawn
+ * meanwhile, a face keeps its last picture. Not every browser gives the context
+ * back, so after a while the engine is given another.
+ */
+function canDraw(mascot: object, now: number) {
+  const engine = engineOf(mascot);
+  if (!engine) return true;
+  const loss = losses.get(engine) ?? { since: null, wait: RESTORE_WAIT_MS };
+  if (!engine.gl.isContextLost()) {
+    loss.since = null;
+    return true;
+  }
+  losses.set(engine, loss);
+  loss.since ??= now;
+  if (now - loss.since < loss.wait) return false;
+  loss.wait *= 2;
+  const renewed = renew(engine);
+  loss.since = renewed ? null : now;
+  return renewed;
+}
+
+/** Gives the engine a canvas and a context as those it makes for itself. False where the browser has none to give. */
+function renew(engine: Engine) {
+  const canvas = engine.canvas.ownerDocument.createElement("canvas");
+  const gl = canvas.getContext("webgl2", {
+    alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: "high-performance",
+  });
+  if (!gl || gl.isContextLost()) return false;
+  gl.enable(gl.SCISSOR_TEST);
+  gl.clearColor(0, 0, 0, 0);
+  engine.canvas = canvas;
+  engine.gl = gl;
+  engine.parallel = gl.getExtension("KHR_parallel_shader_compile");
+  // The shaders were the lost context's: each is made ready again when its face is drawn.
+  engine.programs.clear();
+  return true;
+}
+
+/** Before a face is built again: the engine throws when it has no context to build it on. */
+function revive(face: FaceElement) {
+  const engine = face.mascot && engineOf(face.mascot);
+  if (engine?.gl.isContextLost()) renew(engine);
+}
+
 /**
  * Has `mascot` drawn with all its pixels while `inPixels()` says it is shown in
- * them. The engine draws a mascot with fewer pixels when frames come slowly,
- * to keep up, and it takes a browser held at thirty frames a second (a laptop
- * or a tablet saving its battery) for a slow one. A face of SPRITE pixels has
+ * them, and not at all while the engine has nothing to draw it with (canDraw).
+ * The engine draws a mascot with fewer pixels when frames come slowly, to keep
+ * up, and it takes a browser held at thirty frames a second (a laptop or a
+ * tablet saving its battery) for a slow one. A face of SPRITE pixels has
  * nothing to save that way, and with half of them its mouth is gone.
  */
-export function drawWhole(mascot: Pick<Mascot, "tick">, inPixels: () => boolean) {
+export function drawWhole(mascot: Pick<Mascot, "tick">, inPixels: () => boolean, now = () => performance.now()) {
   const tick = mascot.tick.bind(mascot);
-  mascot.tick = (dt, time, quality) => tick(dt, time, inPixels() ? 1 : quality);
+  mascot.tick = (dt, time, quality) => {
+    if (canDraw(mascot, now())) tick(dt, time, inPixels() ? 1 : quality);
+  };
 }
 
 /**
@@ -81,6 +146,7 @@ export function leaveOut(faces: Iterable<Element>, doc = document) {
  */
 export function dress(face: WobnimoMascotElement, spec: CharacterSpec | null | undefined) {
   if (!spec || face.spec === spec) return;
+  revive(face);
   face.spec = spec;
   const box = face.parentElement;
   if (box && face.mascot) drawWhole(face.mascot, () => box.classList.contains("pixels"));
@@ -108,6 +174,7 @@ export function run(face: FaceElement | null, on: boolean) {
 export function redraw(face: FaceElement | null) {
   const spec = face?.mascot ? face.spec : null;
   if (!face || !spec) return;
+  revive(face);
   face.spec = spec;
   const box = face.parentElement;
   if (box && face.mascot) drawWhole(face.mascot, () => box.classList.contains("pixels"));
