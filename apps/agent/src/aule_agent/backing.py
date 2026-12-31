@@ -51,6 +51,12 @@ own, and none is left out for it. The drawing the request was read over shows
 an amount only as a drawing of fractions does; one drawn since, in this turn,
 may show it its own way (``State.drew``).
 
+A number given to a bar of a chart is the bar's own (``bars``): in a test the
+student read a bar of 4 as 7, and the reply said that yes, it reached 7. Such a
+reply is asked again with the bars' values, and what still gives the wrong one
+is left out. What was supposed before it («imagina que lee 3 más») is about
+other bars (``State.before``).
+
 The same table can take, with no new machinery, a reply that says the student
 chose something (a choice was recorded), that an answer is right (the checker
 verified it, beyond the screen's own mark, ``right_answer``) or that something
@@ -60,12 +66,12 @@ is being shown (``show`` was called this turn).
 import json
 import re
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from itertools import pairwise
 from math import inf
 
-from . import depiction
+from . import bars, depiction
 from .answers import Said, fractions_said, number_words
 from .asking import asks
 from .closing import SENTENCE, closes, plain
@@ -98,6 +104,9 @@ class State:
     # What the student's turn asks to see that the drawing up does not show
     # (``depiction.wanted``), read from their words after the input gates.
     wanted: depiction.Wanted | None = None
+    # What was said just before the reply: the tutor's last words and the
+    # student's. A sentence judged on its own has the reply up to it here too.
+    before: str = ""
     # Whether this turn has drawn: the drawing up is then the tutor's answer to
     # the turn, and may show what is wanted its own way. Otherwise it is the one
     # the request was read over, which shows an amount only by its value.
@@ -890,6 +899,18 @@ def _has_a_scale(drawn: Mapping[str, object] | None) -> bool:
     return _OWN_LINES.search(plain(json.dumps(drawn, ensure_ascii=False))) is not None
 
 
+def _bars_have_it(sentences: tuple[str, ...], state: State) -> bool:
+    """Whether each number a sentence gives to a bar is one the bar up has, or
+    is of other bars, supposed or told just before."""
+    if not state.screen or not bars.of(state.drawn):
+        return True
+    return all(
+        reading.right
+        for sentence in sentences
+        for reading in bars.readings(sentence, state.drawn, state.language)
+    ) or bars.supposes(state.before, state.language)
+
+
 CLAIMS = (
     # First so a look can be reworded when this turn has already drawn.
     Claim(
@@ -953,6 +974,19 @@ CLAIMS = (
         each=True,
         leaves=lambda sentence: _THEIR_GRAPH.search(plain(sentence)) is not None,
     ),
+    # A number given to a bar: the bar has it (``bars``).
+    Claim(
+        name="bar_values",
+        says=lambda sentence: re.search(r"\w", sentence) is not None,
+        backed=_bars_have_it,
+        note=lambda said, state: (
+            "Your reply gives a bar a number it does not have. The bars on the screen: "
+            f"{bars.told(bars.of(state.drawn))}. If the student read another number, do not "
+            "confirm it: have them look at that bar again."
+        ),
+        each=True,
+        leaves=lambda sentence: _THEIR_GRAPH.search(plain(sentence)) is not None,
+    ),
     # A goodbye, the day summed up or the session said to be over (``closing``):
     # the session is closing.
     Claim(
@@ -974,7 +1008,14 @@ def unbacked(reply: str, state: State) -> list[tuple[Claim, tuple[str, ...]]]:
         off = next((at for at, sentence in enumerate(sentences) if claim.leaves(sentence)), None)
         said = tuple(sentence for sentence in sentences[:off] if claim.says(sentence))
         if claim.each:
-            said = tuple(sentence for sentence in said if not claim.backed((sentence,), state))
+            said = tuple(
+                sentence
+                for at, sentence in enumerate(sentences[:off])
+                if claim.says(sentence)
+                and not claim.backed(
+                    (sentence,), replace(state, before=" ".join((state.before, *sentences[:at])))
+                )
+            )
             if said:
                 found.append((claim, said))
         elif said and not claim.backed(said, state):

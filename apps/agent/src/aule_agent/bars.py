@@ -1,0 +1,616 @@
+"""What is said of the bars of a chart, read against the bars.
+
+A bar is named by its label («abril», «el Salón A»), its series («las niñas»),
+its colour in a chart of two series («la barra naranja») or several of these;
+«la barra» alone may be any. A number is a reading of a bar only when the
+sentence joins the two: «la barra naranja llega a 7», «el Salón A con 7
+libros», «los 7 del Salón A», "Class A read 7". Everything else is left alone:
+a number denied, asked, supposed or told as somebody else's («no llega a 7»,
+«¿llega a 7?», «si llegara a 7», «dijiste 7»), one compared or worked with («2
+más que», «quita 2», «casi 7»), and one that counts what the chart does not
+(«el Salón A tiene 25 alumnos»).
+
+A false alarm costs the student seconds, so a doubt is no reading: a name that
+may be several bars is wrong only with a number none of them has, nor two of
+them together, nor all.
+"""
+
+import re
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, replace
+from fractions import Fraction
+from itertools import combinations
+
+from . import answers
+from .closing import plain
+
+
+@dataclass(frozen=True)
+class Bar:
+    """One bar of the chart up. ``series`` is "" in a chart of one."""
+
+    label: str
+    series: str
+    value: Fraction
+
+
+@dataclass(frozen=True)
+class Reading:
+    """A number given to a bar, or to several it may be, and whether it is so."""
+
+    bars: tuple[Bar, ...]
+    said: str
+    right: bool
+
+
+def of(drawn: Mapping[str, object] | None) -> tuple[Bar, ...]:
+    """The bars of a chart of bars as it was drawn; none for any other drawing
+    nor for bars the student moves, whose values are not these for long."""
+    if drawn is None or "respond" in drawn:
+        return ()
+    if (drawn.get("kind"), drawn.get("chart")) == ("plot", "bar"):
+        labels, values = drawn.get("categories"), drawn.get("values")
+        if not isinstance(labels, list) or not isinstance(values, list):
+            return ()
+        rows = [(label, [value]) for label, value in zip(labels, values, strict=False)]
+        series = [""]
+    elif drawn.get("kind") == "bar_chart" and isinstance(drawn.get("bars"), list):
+        named = drawn.get("series")
+        series = [str(name) for name in named] if isinstance(named, list) else [""]
+        rows = [
+            (bar.get("label"), bar.get("values") if named else [bar.get("value")])
+            for bar in drawn["bars"]  # type: ignore[attr-defined]
+            if isinstance(bar, Mapping)
+        ]
+    else:
+        return ()
+    found = []
+    for label, values in rows:
+        if not isinstance(values, list) or len(values) != len(series):
+            return ()
+        for name, value in zip(series, values, strict=True):
+            if isinstance(value, bool) or not isinstance(value, int | float):
+                return ()
+            found.append(Bar(str(label or ""), name, Fraction(repr(value))))
+    return tuple(found)
+
+
+def told(bars: tuple[Bar, ...]) -> str:
+    """The bars with their values, for the model: "Abril: Niñas (orange) 12,
+    Niños (blue) 9", or "Lun 2, Mar 3" in a chart of one series."""
+    if not all(bar.series for bar in bars):
+        return ", ".join(f"{bar.label} {_written(bar.value)}" for bar in bars)
+    rows: dict[str, list[Bar]] = {}
+    for bar in bars:
+        rows.setdefault(bar.label, []).append(bar)
+    return "; ".join(
+        f"{label}: "
+        + ", ".join(
+            f"{bar.series} ({colour}) {_written(bar.value)}"
+            for bar, colour in zip(row, ("orange", "blue"), strict=False)
+        )
+        for label, row in rows.items()
+    )
+
+
+def _written(value: Fraction) -> str:
+    return str(value.numerator) if value.denominator == 1 else str(float(value))
+
+
+# --- the words -----------------------------------------------------------------
+
+
+def _set(words: str) -> frozenset[str]:
+    return frozenset(words.split())
+
+
+_TOKEN = re.compile(r"\d+(?:[.,]\d+)*|[^\W\d_]+(?:['’][^\W\d_]+)*|[^\w\s]")
+_BAR = _set("barra barras columna columnas bar bars column columns")
+# The page draws the first series in orange and the second in blue.
+_COLOURS = (
+    _set("naranja naranjas anaranjada anaranjadas orange"),
+    _set("azul azules blue"),
+)
+_LETTER_AFTER = _BAR | _set(
+    "el la del al the salon seccion aula grupo equipo clase class group team section room"
+)
+_NO_NAME = _set("si no yes otro otra otros otras other others todos todas all total mas menos")
+_CALENDAR = _set(
+    "enero febrero marzo abril mayo junio julio agosto septiembre setiembre octubre noviembre "
+    "diciembre january february march april may june july august september october november "
+    "december lunes martes miercoles jueves viernes sabado domingo monday tuesday wednesday "
+    "thursday friday saturday sunday lun mar mie jue vie sab dom mon tue wed thu fri sat sun"
+)
+# Between two names of one bar («la barra naranja del Salón A»), and of two.
+_OF = _set("de del la el las los en of for in the color colour s")
+_AND = _set("y e and o or , &")
+_WHICH_IS = _set(", que es that which is")
+# Between a name and its number: these as many times as they come, and one verb
+# of what the chart counts («leyó», "sold", or one of its title's own words).
+_HEIGHT = _set(
+    "llega llegan llego llegaron alcanza alcanzan alcanzo mide miden midio reaches reach reached "
+    "measures measure measured goes go went comes come came gets get"
+)
+_SMALL = _HEIGHT | _set(
+    "a al hasta el en de to at up the : = ( → con with que that which se solo solamente only just "
+    "tambien also ya numero number vale valen marca marcan muestra muestran tiene tienen tuvo "
+    "tuvieron hay es son fue fueron esta estan shows show has have had is are was"
+)
+_COUNTS = _set(
+    "lee leen leyo leyeron read reads vende venden vendio vendieron sold sells sell voto votaron "
+    "votan voted vote eligio eligieron eligen chose choose chosen prefieren prefirieron prefer "
+    "junto juntaron recogio recogieron recolecto recolectaron collected collect gathered anoto "
+    "anotaron metio metieron marco marcaron scored score planto plantaron planted saco sacaron "
+    "obtuvo obtuvieron consiguio consiguieron logro lograron hizo hicieron made comio comieron ate "
+    "conto contaron counted picked got representa representan represents stands"
+)
+# After a number that is no reading: compared, worked with, or a count of the
+# drawing's own parts.
+_SIGNS_AFTER = _set(
+    "mas menos more less fewer veces times por entre between o or a to + - − – × x * / ÷ % °"
+)
+_NOT_THAT = _SIGNS_AFTER | _set(
+    "barra barras columna columnas color colores grupo grupos serie series bar bars column "
+    "columns colors colours group groups letra letras letters cuadrito cuadritos cuadros "
+    "cuadrados squares raya rayas rayitas linea lineas line lines marca marcas mark marks saltos "
+    "jumps espacios spaces parte partes parts pasos steps mes meses months dias days salones "
+    "classes anos years minutos minutes horas hours mil thousand million millones"
+)
+# In the words after it, that it is what one has over another («3 libros más»).
+_OVER = _set("mas menos more less fewer extra ventaja diferencia ahead behind")
+# After one that is, when they count nothing.
+_GOES_ON = _set(
+    "y e en de del pero porque asi entonces como que cuando mientras para con and in of but so "
+    "then because while when for with on at that which aqui alli here there exactamente exactly "
+    "justo tambien too also ya si no segun verdad right ok esta es is libre"
+)
+# A chart of what each one likes best counts these, and its title does not say so.
+_VOTES = _set("voto votos vote votes")
+_BEFORE_A_COUNT = _set(
+    "pregunta paso ejercicio parte grado problema pagina question step exercise part grade problem "
+    "page cada each every casi almost nearly about around unos unas mas menos than + - − – × x * / "
+    "÷ = entre between"
+)
+_EQUALS = _set("son es is are = da")
+_SIGNS = _set("mas menos plus minus and por times + - − – × x * ÷ /")
+_JOINS = _set("de del en para of in for from")
+_TOGETHER = re.compile(
+    r"\b(?:total|junt[oa]s|suman?|sumar|sumamos|diferencia|ambos|ambas|together|altogether|sum"
+    r"|difference|both|in all)\b"
+)
+
+# --- how it is said --------------------------------------------------------------
+
+_BREAKS = _set(". ; : ! ¡ ? ¿ … , pero but aunque although sino")
+_DENIED = re.compile(r"\b(?:no|ni|nunca|tampoco|sin|not|never|nor|without|cannot)\b|n['’]t\b")
+# What the student said, thinks or wrote; not «como dijiste», which takes it.
+_TAKEN = re.compile(
+    r"\bcomo (?:bien |ya )?(?:dijiste|dices|leiste|viste|contaste)\b"
+    r"|\b(?:as|like) you (?:said|say|read|saw|counted)\b"
+    r"|\b(?:leiste|viste|dijiste|contaste|respondiste) (?:muy )?bien\b"
+)
+_REPORTED = re.compile(
+    r"\b(?:dijiste|dijo|dices|leiste|lees|crees|creiste|piensas|pensaste|escribiste|pusiste"
+    r"|respondiste|contestaste|contaste|marcaste|sacaste|viste(?! que)|confund\w*|parece"
+    r"|tu (?:respuesta|lectura|numero|\d+)|para ti"
+    r"|you (?:just )?(?:said|say|read|think|thought|wrote|put|answered|counted|saw|got|told"
+    r"|marked)|your (?:answer|reading|number|\d+)|did you|mistake|looks like|seems"
+    r"|escuch\w*|oigo|oi|hear|heard)\b"
+)
+_SUPPOSED = re.compile(
+    r"\b(?:imagin\w*|supon\w*|digamos|pongamos|finge|suppos\w*|pretend|let['’]?s say|what if"
+    r"|y si|que pasa si|would|could|might|were"
+    r"|(?:fuer|hubier|tuvier|llegar|midier|leyer|valier|subier|marcar)an?"
+    r"|(?:fues|tuvies|llegas|hubies)en?|(?:llegue|tenga|mida|sea|suba)n?"
+    r"|(?:ser|tendr|llegar|medir|leer|habr|valdr|subir|podr|deber)ian?)\b"
+)
+# Work on the drawing, and with a number of it («quita 2 del Salón A»).
+_DRAWS = re.compile(
+    r"\b(?:dibuj\w*|pint\w*|mueve\w*|arrastra\w*|estira\w*|completa\w*|haz|draw\w*|drag\w*"
+    r"|move\w*|make|colou?r (?:in|the))\b"
+)
+_WORKS = re.compile(
+    r"\b(?:sum\w*|rest\w*|quit\w*|agreg\w*|anad\w*|pon\w*|sub[ei]\w*|baj\w*|cuent\w*|falt\w*"
+    r"|sobr\w*|multiplic\w*|divid\w*|add\w*|subtract\w*|take\w*|remov\w*|plus|minus|missing"
+    r"|need\w*|count\w*|start\w*|empie\w*|cada|each|every)\b"
+)
+_CONDITION = _set("si if whether")
+_OPENS_ONE = _set("¿ , : entonces ahora pues bueno so then now")
+_WAS = _set("reached went was were had measured")
+_ASKS = _set(
+    "do does did is are was were can could what which who where when why how sure will would "
+    "should have has"
+)
+# «¿Ves que la barra naranja llega a 7?» takes it for so.
+_SHOWN_SO = re.compile(
+    r"^(?:ya |entonces |y )*(?:ves|notas|viste|te fijas) (?:que|como)\b"
+    r"|^(?:so |and )?(?:(?:do|can) you )?(?:see|notice)(?: that| how)\b"
+)
+# What is supposed, or told anew, and gone on from. Read with its accents: «sí,
+# leyó 3 más» supposes nothing, and neither does «dime si leyó más».
+_SUPPOSES = re.compile(
+    r"\b(?:imag[ií]n\w*|sup[oó]n\w*|supuesto|digamos|pongamos|finge|suppos\w*|pretend"
+    r"|let['’]?s say|what if|y si|qu[eé] pasa(?:r[ií]a)? si"
+    r"|(?:si|if) (?=\w)[^.?!]*\b(?:\d+|un|una|one) (?:\w+ )?(?:m[aá]s|menos|more|less|fewer|extra)"
+    r"|(?:otr[oa]|nuev[oa]|another|a new) (?:ejemplo|problema|gr[aá]fic[oa]|caso|example"
+    r"|problem|chart|graph|case))\b"
+)
+# What stands before «llega a 7» when no bar is named: «sí, y llega a 7».
+_YES = _set("si exacto exactamente correcto claro bien perfecto yes right correct exactly")
+_AGREES = _YES | _set(
+    "muy eso es asi y entonces esa ese esta este ella good great so and then it that this one"
+)
+
+
+@dataclass(frozen=True)
+class _Name:
+    """Where a sentence names bars, and which they may be."""
+
+    start: int
+    end: int
+    bars: frozenset[int]
+    # Of the chart's drawing («barra», a colour) and not only of what it counts.
+    drawn: bool
+    kinds: frozenset[str]
+    calendar: bool
+
+
+class _Chart:
+    """The names of a chart's bars, to find them in a sentence."""
+
+    def __init__(self, bars: tuple[Bar, ...], title: str, language: str) -> None:
+        self.bars, self.language = bars, language
+        self.names: dict[tuple[str, ...], tuple[str, frozenset[int]]] = {}
+        labels = {bar.label for bar in bars}
+        series = list(dict.fromkeys(bar.series for bar in bars if bar.series))
+        texts = [*labels, *series]
+        # Bars named by a number («0, 1 y 2 hermanos») are not told from values,
+        # and a sentence is cut at the point of «4.º grado».
+        self.readable = bool(bars) and all(
+            re.search(r"[^\W\d_]", text)
+            and not re.search(r"\d(?:[.º°ª]|[^\W\d_])", text)
+            and answers.in_digits(text, language)[0] == text
+            for text in texts
+        )
+        self.title = {_one(word) for word in _words(title)}
+        for kind, names in (("label", labels), ("series", series)):
+            split = {name: tuple(_words(name)) for name in names}
+            for name, words in split.items():
+                of_it = frozenset(at for at, bar in enumerate(bars) if getattr(bar, kind) == name)
+                shared = {word for other in split.values() if other != words for word in other}
+                own = [word for word in words if word not in shared]
+                self.names[words] = kind, of_it
+                # «El B» for «Salón B», «Ana» for «Libros de Ana».
+                if len(words) > 1 and len(own) == 1 and own[0] not in self.title:
+                    self.names[(own[0],)] = kind, of_it
+        # «Lun» is said «el lunes».
+        for (word, *rest), of_it in list(self.names.items()):
+            if not rest and len(word) == 3 and word in _CALENDAR:
+                for day in _CALENDAR:
+                    if day.startswith(word):
+                        self.names.setdefault((day,), of_it)
+        for name in [name for name in self.names if len(name) == 1 and name[0] in _NO_NAME]:
+            del self.names[name]
+        taken = {word for text in (*texts, title) for word in _words(text)}
+        self.colours = {
+            word: frozenset(at for at, bar in enumerate(bars) if bar.series == name)
+            for name, words in zip(series, _COLOURS, strict=False)
+            if len(series) == 2 and taken.isdisjoint(words)
+            for word in words
+        }
+
+    def find(self, words: list[str], written: list[str]) -> list[_Name]:
+        """The names in a sentence, those of one bar joined in one."""
+        found: list[_Name] = []
+        at = 0
+        while at < len(words):
+            one = self._one_at(words, written, at)
+            if one is None:
+                at += 1
+                continue
+            at = one.end
+            if found:
+                last, between = found[-1], words[found[-1].end : one.start]
+                joined = set(between) - _OF
+                both = last.bars & one.bars
+                # «En abril, la naranja» is one bar; «abril y mayo» are two.
+                same = bool(both) and joined <= {","} and last.kinds.isdisjoint(one.kinds)
+                # «La barra naranja, que es la del Salón A».
+                same = same or (bool(both) and last.bars == one.bars and joined <= _WHICH_IS)
+                if same or (joined <= _AND and (joined or not last.kinds or not one.kinds)):
+                    found[-1] = _Name(
+                        last.start,
+                        one.end,
+                        both if same or not joined else last.bars | one.bars,
+                        last.drawn or one.drawn,
+                        last.kinds | one.kinds,
+                        one.calendar,
+                    )
+                    continue
+            found.append(one)
+        # «Abril: niñas 12, niños 9»: all of April, up to another label.
+        under: frozenset[int] | None = None
+        for n, one in enumerate(found):
+            if "label" in one.kinds:
+                under = one.bars if words[one.end : one.end + 1] == [":"] else None
+            elif under and one.kinds and under & one.bars:
+                found[n] = replace(one, bars=under & one.bars)
+        return found
+
+    def _one_at(self, words: list[str], written: list[str], at: int) -> _Name | None:
+        word = words[at]
+        for length in range(max(map(len, self.names)), 0, -1):
+            name = tuple(_one(each) for each in words[at : at + length])
+            known = next((n for n in self.names if tuple(map(_one, n)) == name), None)
+            if known is None:
+                continue
+            if length == 1 and len(word) < 3:
+                before = words[at - 1] if at else ""
+                if not written[at][0].isupper() or before not in _LETTER_AFTER:
+                    continue
+            # "You may have read 7" is not of May.
+            if name[0] in ("may", "march") and not written[at][0].isupper():
+                continue
+            kind, bars = self.names[known]
+            calendar = _CALENDAR.issuperset(known)
+            return _Name(at, at + length, bars, False, frozenset({kind}), calendar)
+        if word in self.colours:
+            return _Name(at, at + 1, self.colours[word], True, frozenset({"series"}), False)
+        if word in _BAR:
+            return _Name(at, at + 1, frozenset(range(len(self.bars))), True, frozenset(), False)
+        return None
+
+
+def _words(text: str) -> list[str]:
+    """The words, numbers and marks of a text, without accents nor a final 's."""
+    return [re.sub(r"['’]s$", "", plain(word)) for word in _TOKEN.findall(text)]
+
+
+def _one(word: str) -> str:
+    """The word without its plural: «niñas» is «niña», and never «niños»."""
+    return word.removesuffix("s") if len(word) > 3 else word
+
+
+def supposes(before: str, language: str | None) -> bool:
+    """Whether what was said before leaves the bars for others it imagines:
+    «imagina que el Salón A lee 3 más», "here is another example"."""
+    return _SUPPOSES.search(answers.in_digits(before, language or "es")[0].lower()) is not None
+
+
+def readings(
+    sentence: str, drawn: Mapping[str, object] | None, language: str | None
+) -> list[Reading]:
+    """The numbers a sentence gives to bars of the chart up."""
+    bars = of(drawn)
+    if not bars or drawn is None:
+        return []
+    chart = _Chart(bars, str(drawn.get("title") or ""), language or "es")
+    if not chart.readable:
+        return []
+    written = _TOKEN.findall(answers.in_digits(sentence, language or "es")[0])
+    return list(_read(chart, written))
+
+
+def _read(chart: _Chart, written: list[str]) -> Iterator[Reading]:
+    # «Sí» and «si» are told apart by the accent, before it is taken off.
+    raw = [word.lower() for word in written]
+    words = [re.sub(r"['’]s$", "", plain(word)) for word in written]
+    names = chart.find(words, written)
+    inside = {at for name in names for at in range(name.start, name.end)}
+    for at, word in enumerate(words):
+        if not word[0].isdigit() or at in inside:
+            continue
+        before = next((name for name in reversed(names) if name.end <= at), None)
+        after = next((name for name in names if name.start > at), None)
+        found = []
+        if before is not None and (how := _leads_to(chart, words, before, at)):
+            if not _unsaid(raw, words, before.start, at, at, relative=how == "with"):
+                found.append(before)
+        if after is not None and (how := _belongs_to(chart, words, at, after)):
+            if not _unsaid(raw, words, at, at, after.start, relative=how == "the"):
+                found.append(after)
+        if not found and _agreed(words, at) and not _unsaid(raw, words, at, at, at):
+            found.append(_Name(at, at, frozenset(range(len(chart.bars))), True, frozenset(), False))
+        if len(found) == 2 and found[0].kinds.isdisjoint(found[1].kinds):
+            # «La naranja llega a 12 en mayo»: the orange one of May.
+            both = found[0].bars & found[1].bars
+            if both:
+                found = [_Name(at, at, both, True, frozenset(), False)]
+        if found:
+            together = _TOGETHER.search(" ".join(words)) is not None
+            right = any(_so(chart, name, word, together) for name in found)
+            bars = tuple(chart.bars[one] for one in sorted(found[0].bars))
+            yield Reading(bars, word, right)
+
+
+def _so(chart: _Chart, name: _Name, number: str, together: bool) -> bool:
+    """Whether a bar the name may be has that number, or several of them give it."""
+    values = [chart.bars[at].value for at in name.bars]
+    allowed = set(values)
+    if together:
+        # «Juntos», «en total», «la diferencia»: whatever the chart gives.
+        values = [bar.value for bar in chart.bars]
+        allowed |= {abs(one - other) for one, other in combinations(values, 2)}
+    if together or len(values) > 1:
+        allowed |= {one + other for one, other in combinations(values, 2)} | {sum(values)}
+    # A sentence is cut at the point of its number: «llega a 2.» of 2.5 or 2.000.
+    allowed |= {Fraction(value // 1) for value in allowed} | {
+        Fraction(value // 1000) for value in allowed if value >= 1000
+    }
+    said = {Fraction(number.replace(",", "."))} if number.count(".") + number.count(",") < 2 else ()
+    whole = Fraction(re.sub(r"\D", "", number))
+    return not allowed.isdisjoint({*said, whole})
+
+
+def _counts_it(chart: _Chart, words: list[str], at: int, drawn: bool) -> bool:
+    """Whether the number at ``at`` counts what the chart does: with the word
+    after it, which may be of something else («25 alumnos»)."""
+    after = words[at + 1] if at + 1 < len(words) else ""
+    if after in _NOT_THAT or after[:1].isdigit():
+        return False
+    for word in words[at + 1 : at + 6]:
+        if word in _OVER:
+            return False
+        if word in _BREAKS or word in _AND or word in ("que", "that"):
+            break
+    if after in ("y", "and") and words[at + 2 : at + 3] in (["medio"], ["media"], ["1"]):
+        return False
+    if after[:1].isalpha() and (_one(after) in chart.title or after in _VOTES):
+        return True
+    if after == "de" and not (_NOT_THAT | {"cada"}).isdisjoint(words[at + 2 : at + 3]):
+        return False
+    if after[:1].isalpha() and after not in _GOES_ON:
+        return drawn or not chart.title
+    # «El Salón A tiene 25 alumnos y el B, 22»: of what the one before counts.
+    return drawn or not any(
+        words[n][0].isdigit() and _of_something_else(chart, words[n + 1]) for n in range(at)
+    )
+
+
+def _of_something_else(chart: _Chart, word: str) -> bool:
+    known = _GOES_ON | _SIGNS_AFTER | _AND | _VOTES | _COUNTS | _SMALL | _JOINS
+    return (
+        bool(chart.title)
+        and word[0].isalpha()
+        and word not in known
+        and _one(word) not in chart.title
+        and not any(_one(word) == _one(part) for name in chart.names for part in name)
+    )
+
+
+def _counts(chart: _Chart, word: str) -> bool:
+    """Whether a verb is of what the chart counts: «leyó», or «compró» under
+    «Panes comprados»."""
+    return word in _COUNTS or (
+        len(word) > 3 and any(word[:4] == of_it[:4] for of_it in chart.title if len(of_it) > 3)
+    )
+
+
+def _leads_to(chart: _Chart, words: list[str], name: _Name, at: int) -> str:
+    """How a name leads to the number after it: "with" when it only tells the
+    bar apart («el Salón A con 7»), "is" when it says it, "" when it does not."""
+    gap = words[name.end : at]
+    # «La manzana, con 8», «la del Salón A, la naranja, llega a 4».
+    apart = gap[1:2] and (gap[1] in ("con", "with") or "," in words[name.start : name.end])
+    if gap[:1] == [","] and apart:
+        gap = gap[1:]
+    # «4 del A más 2 del B son 6».
+    if _EQUALS.issuperset(gap) and gap and not _SIGNS.isdisjoint(words[: name.start]):
+        return ""
+    if name.drawn and gap[:1] == ["mas"] and len(gap) > 1:
+        # «La barra más alta»: any of them.
+        gap = gap[2:]
+    if len(gap) > 7 or (not gap and name.calendar):
+        return ""
+    others = [word for word in gap if word not in _SMALL]
+    if len(others) > 1 or not all(_counts(chart, word) for word in others):
+        return ""
+    # «La barra 2» is the second one.
+    if words[name.end - 1] in _BAR and _set("numero number").issuperset(gap):
+        return ""
+    if not _counts_it(chart, words, at, name.drawn or not _HEIGHT.isdisjoint(gap)):
+        return ""
+    # «El Salón A leyó el 7 de abril» is a date.
+    if words[at - 1] == "el" and words[at + 1 : at + 2] == ["de"]:
+        return ""
+    return "with" if gap[:1] and gap[0] in ("con", "with", "que", "that", "which") else "is"
+
+
+def _belongs_to(chart: _Chart, words: list[str], at: int, name: _Name) -> str:
+    """How a number belongs to the name after it: "the" when it is told as the
+    bar's own («los 7 del Salón A»), "some" when it may be a part, "" when it does not."""
+    before, gap = words[max(0, at - 1) : at], words[at + 1 : name.start]
+    if not gap and name.kinds == {"label", "series"}:
+        # «12 niñas en abril».
+        return "" if not _BEFORE_A_COUNT.isdisjoint(before) else "some"
+    if not _BEFORE_A_COUNT.isdisjoint(before) or words[max(0, at - 2) : at] in (
+        ["a", "las"],
+        ["mas", "de"],
+        ["menos", "de"],
+        ["more", "than"],
+        ["less", "than"],
+    ):
+        return ""
+    counted = bool(gap) and gap[0] not in _JOINS | _HEIGHT | _set("que that which es tiene")
+    if not _counts_it(chart, words, at, name.drawn if counted else True):
+        return ""
+    rest = gap[1:] if counted else gap
+    while rest and rest[-1] in _OF - _JOINS:
+        rest = rest[:-1]
+    the = before in (["los"], ["las"], ["the"], ["esos"], ["esas"], ["those"])
+    if len(rest) == 1 and rest[0] in _JOINS:
+        if not counted and rest[0] == "de" and name.calendar:
+            return ""
+        # «2 libros del Salón A son de cuentos»: some of them.
+        if words[name.end : name.end + 1] and words[name.end] in _set("son eran are were se"):
+            return ""
+        return "the" if the else "some"
+    if len(rest) == 1 and rest[0] in _HEIGHT | {"tiene"}:
+        # «A 7 llega la barra naranja».
+        return "the"
+    if len(rest) == 2 and rest[0] in ("que", "that", "which") and _counts(chart, rest[1]):
+        # «Los 7 que leyó el Salón A».
+        return "the"
+    return ""
+
+
+def _agreed(words: list[str], at: int) -> bool:
+    """Whether the number is how high something goes, with nothing named but a
+    yes before it: «Sí, llega a 7», "Right, it goes up to 7"."""
+    said = [word for word in words[:at] if word not in _BREAKS]
+    height = next((n for n, word in enumerate(said) if word in _HEIGHT), None)
+    if height is None or not _AGREES.issuperset(said[:height]) or _YES.isdisjoint(said[:height]):
+        return False
+    rest = said[height + 1 :]
+    return bool(rest) and rest[-1] in _set("a hasta to el") and _SMALL.issuperset(rest)
+
+
+def _clause(words: list[str], at: int) -> int:
+    """Where the clause that ``at`` is in begins."""
+    return next((n + 1 for n in range(at - 1, -1, -1) if words[n] in _BREAKS), 0)
+
+
+def _unsaid(
+    raw: list[str], words: list[str], start: int, number: int, end: int, *, relative: bool = False
+) -> bool:
+    """Whether what joins the name and the number, from ``start`` to ``end``,
+    does not say it is so. ``relative`` when it takes it for so even in a
+    question: «¿cuántos más que el Salón A, con 7?»."""
+    first = _clause(words, start)
+    until = max(number, end)
+    clause = " ".join(words[first:until])
+    if _DENIED.search(" ".join(raw[first:until])):
+        return True
+    if _REPORTED.search(_TAKEN.sub(" ", clause)) or _SUPPOSED.search(" ".join(words[:until])):
+        return True
+    if _DRAWS.search(clause) or (end > number and not relative and _WORKS.search(clause)):
+        return True
+    premise = False
+    for at in range(first, until):
+        if raw[at] in _CONDITION:
+            opens = at == 0 or words[at - 1] in _OPENS_ONE
+            if not opens or (raw[at] == "if" and not _WAS.isdisjoint(words[at:until])):
+                return True
+            premise = True
+    asked = _question(words, number)
+    if asked is None or premise or relative:
+        return False
+    return _SHOWN_SO.search(" ".join(words[asked:number])) is None
+
+
+def _question(words: list[str], at: int) -> int | None:
+    """Where the question that ``at`` is asked in begins, None when it is told:
+    in «el Salón A leyó 7, ¿cuántos más leyó?» and "Class A read 7, right?"."""
+    for n in range(at - 1, -1, -1):
+        if words[n] == "?":
+            break
+        if words[n] == "¿":
+            return n + 1
+    if "¿" in words or "?" not in words[at:]:
+        return None
+    end = words.index("?", at)
+    comma = max((n for n in range(end) if words[n] == ","), default=-1)
+    first = next((n for n in range(end) if words[n][:1].isalpha()), 0)
+    if at > comma:
+        return comma + 1
+    return first if words[first] in _ASKS else None

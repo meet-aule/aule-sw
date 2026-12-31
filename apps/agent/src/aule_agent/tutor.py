@@ -608,6 +608,17 @@ def shows_something(chat_ctx: llm.ChatContext) -> bool:
     return False
 
 
+def _last_exchange(chat_ctx: llm.ChatContext) -> str:
+    """The tutor's last words and what the student said after them."""
+    words: list[str] = []
+    for item in reversed(chat_ctx.items):
+        if item.type == "message" and item.role in ("user", "assistant"):
+            words.append(item.text_content or "")
+            if item.role == "assistant":
+                break
+    return " ".join(reversed(words))
+
+
 def with_frame(chat_ctx: llm.ChatContext, frame: rtc.VideoFrame | None) -> llm.ChatContext:
     """A copy of the context whose last user message also carries the camera frame.
 
@@ -4744,6 +4755,7 @@ class Tutor(Agent):
                 language=self._language,
                 pictures=bool(turn.view and turn.view.counter_icons),
                 wanted=turn.wanted,
+                before=_last_exchange(chat_ctx),
                 drew=self._drew,
             )
         try:
