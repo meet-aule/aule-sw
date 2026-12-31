@@ -1229,22 +1229,30 @@ def test_the_boards_help_has_no_fraction_to_copy():
 
 class Page:
     """A screen that takes whole drawings and clears. ``moves`` are the student's
-    taps before the next changes arrive: each moves the revision under them."""
+    taps before the next changes arrive: each moves the revision under them.
+    ``reading`` an earlier step it takes none until they have ``asked`` about it;
+    ``hidden`` it shows nothing, and ``away``, reconnecting, it does not answer.
+    ``up`` is what the student sees."""
 
-    def __init__(self, *, moves=0, reading=False, hidden=False):
+    def __init__(self, *, moves=0, reading=False, hidden=False, away=False):
         self.revision = str(uuid4())
         self.moves, self.reading, self.hidden = moves, reading, hidden
-        self.drawn, self.cleared = [], 0
+        self.away, self.asked = away, False
+        self.drawn, self.cleared, self.up = [], 0, None
 
     async def exchange(self, request):
+        if self.away:
+            raise TimeoutError
         applied = False
         if not request.get("read"):
             if self.moves:
                 self.moves -= 1
                 self.revision = str(uuid4())
-            if request["expect"] == self.revision and not self.reading and not self.hidden:
-                applied = True
+            reading = self.reading and not self.asked
+            if request["expect"] == self.revision and not reading and not self.hidden:
+                applied, self.reading = True, False
                 self.revision = str(uuid4())
+                self.up = request.get("replace")
                 if request.get("clear"):
                     self.cleared += 1
                 else:
@@ -1254,6 +1262,7 @@ class Page:
             {
                 "applied": applied,
                 "view": None if self.hidden else view,
+                "reviewing": self.reading,
                 "exerciseOptions": True,
                 "answers": ["number_line.point"],
             }
@@ -1381,33 +1390,392 @@ async def test_the_turn_that_leaves_practice_can_draw_again():
     assert screen.scene == {"kind": "bars", "rows": [[1, 2]]}
 
 
+def written(*lines, **more):
+    return {"kind": "exercise", "lines": list(lines), **more}
+
+
+RECTANGLE = {"kind": "rectangle", "width": 8.5, "height": 3, "unit": "m"}
+JUMP = {"kind": "number_line", "from": 0, "to": 20, "step": 2, "marks": [8]}
+
+
+@pytest.mark.parametrize(
+    "drawn,posed,more,another",
+    [
+        (written("25 + 17 = ?"), "64 - 28", {}, True),
+        # The board already shows what is posed, and the numbers may be only part of it.
+        (written("64 - 28 = ?"), "64 - 28", {}, False),
+        (written("Ana tiene 64 fichas y da veintiocho."), "64 - 28", {}, False),
+        (written("2 + 3 × 4 = ?"), "3 × 4", {}, False),
+        (written("? + 3 = 5"), "5 - 3", {}, False),
+        (written("Una docena de huevos, y se rompe la mitad."), "12 ÷ 2", {}, False),
+        # Regression: #922, an exercise with no number stayed under any computation, and so did
+        # one with the same numbers in another operation.
+        (written("¿Cuál es mayor?"), "64 - 28", {}, True),
+        (written("2 + 3 = ?"), "2 × 3", {}, True),
+        (written("2 + 3 = ?"), "3 + 2", {}, False),
+        (written("Ana tiene 2 bolsas de 3 canicas."), "2 × 3", {}, False),
+        (written("3/4 + 1/4 = ?", options=["1", "1/2", "3/8"]), "3/4 - 1/4", {}, True),
+        # A figure can serve the next question, and only one about its numbers.
+        (RECTANGLE, "64 - 28", {}, True),
+        (RECTANGLE, "2 × (8,5 + 3)", {}, False),
+        (RECTANGLE, "25,5 ÷ 3", {"at_hand": "El área es 25,5."}, False),
+        ({"kind": "bars", "rows": [[1, 2]]}, "1/2 + 1/4", {}, False),
+        ({"kind": "bars", "rows": [[1, 2]], "mark": "r1c2"}, "2/3 + 1/3", {}, True),
+        ({"kind": "dot_array", "rows": 3, "columns": 4}, "5 × 6", {}, True),
+        (JUMP, "8 + 3", {}, False),
+        (JUMP, "35 - 7", {}, True),
+        # Points say where a figure is drawn, not what it measures.
+        ({"kind": "polygon", "points": [[0, 0], [6, 0], [2, 4]]}, "180 - 90 - 35", {}, False),
+        # What the reply asked with no pose may be a step of what is up.
+        (written("14 × 3 = ?"), "30 + 12", {}, True),
+        (written("14 × 3 = ?"), "30 + 12", {"at_hand": "me sale 30", "a_step": True}, False),
+        (written("14 × 3 = ?"), "64 - 28", {"at_hand": "me sale 30", "a_step": True}, True),
+        (written("¿Qué palabra es un verbo?"), "sinónimo de alegre", {}, False),
+    ],
+)
+def test_a_drawing_gives_way_only_to_another_exercise(drawn, posed, more, another):
+    assert board.gives_way(drawn, posed, "es", **more) is another
+
+
+@pytest.mark.parametrize(
+    "example",
+    sorted((contracts_dir() / "visuals" / "examples").glob("*.json")),
+    ids=lambda p: p.stem,
+)
+def test_every_drawing_can_be_compared_with_the_exercise_posed(example):
+    drawn = json.loads(example.read_text())
+    for posed in ("64 - 28", "1/2 + 1/4", "2x + 3 = 11", "0/0", ""):
+        for language in ("es", "en"):
+            assert board.gives_way(drawn, posed, language, at_hand="doce, 3") in (True, False)
+
+
+def teaching(page, *, posed="Exercise open.", **more):
+    return Tutor(
+        language="es",
+        gates=ScriptedGates(*[ALLOW] * 12),
+        show=AsyncMock(),
+        board_exchange=page.exchange,
+        checker=ScriptedChecker(posed=posed),
+        **more,
+    )
+
+
+async def until(condition):
+    async with asyncio.timeout(2):
+        while not condition():
+            await asyncio.sleep(0.005)
+
+
+@pytest.fixture
+def asks_the_screen_often(monkeypatch):
+    monkeypatch.setattr("aule_agent.tutor.BOARD_OWED_SECONDS", 0.01, raising=False)
+
+
+BEFORE = written("25 + 17 = ?")
+
+
+async def with_the_exercise_before(page, **more):
+    """A lesson whose board has ``BEFORE``, and the student's next turn begun."""
+    tutor = teaching(page, **more)
+    assert await hear(tutor, Session(), "Empecemos.")
+    assert await tool(tutor, "show")(dict(BEFORE)) == SHOWN
+    return tutor
+
+
 @pytest.mark.parametrize(
     "drawn,posed,cleared",
     [
-        ({"kind": "exercise", "lines": ["25 + 17 = ?"]}, "64 - 28", True),
-        # The board already shows what is posed, and the numbers may be only part of it.
-        ({"kind": "exercise", "lines": ["64 - 28 = ?"]}, "64 - 28", False),
-        ({"kind": "exercise", "lines": ["Ana tiene 64 fichas y da veintiocho."]}, "64 - 28", False),
-        ({"kind": "exercise", "lines": ["¿Cuál es mayor?"]}, "64 - 28", False),
+        (BEFORE, "64 - 28", True),
+        (NEXT_EXERCISE, "64 - 28", False),
+        # Regression: #922, these three stayed under the exercise asked next.
+        (written("¿Cuál es mayor?"), "64 - 28", True),
+        (written("2 + 3 = ?"), "2 × 3", True),
+        (RECTANGLE, "64 - 28", True),
         # A picture can serve the next question too.
-        ({"kind": "rectangle", "width": 8.5, "height": 3, "unit": "m"}, "64 - 28", False),
+        (RECTANGLE, "8.5 × 3", False),
     ],
 )
-async def test_a_new_exercise_clears_the_written_one_before_it(drawn, posed, cleared):
+async def test_a_new_exercise_clears_the_one_before_it(drawn, posed, cleared):
     page = Page()
-    tutor = Tutor(
-        language="es",
-        gates=ScriptedGates(*[ALLOW] * 6),
-        show=AsyncMock(),
-        board_exchange=page.exchange,
-        checker=ScriptedChecker(posed="Exercise open."),
-    )
+    tutor = teaching(page)
     assert await hear(tutor, Session(), "Empecemos.")
     assert await tool(tutor, "show")(dict(drawn)) == SHOWN
     assert await hear(tutor, Session(), "Ya entendí, otro.")
     await tool(tutor, "pose_exercise")({"expression": posed})
     assert page.cleared == int(cleared)
     # The board is still the tutor's to draw on in this turn.
-    assert await tool(tutor, "show")({"kind": "exercise", "lines": ["64 - 28 = ?"]}) == SHOWN
+    assert await tool(tutor, "show")(dict(NEXT_EXERCISE)) == SHOWN
     await tool(tutor, "pose_exercise")({"expression": "9 + 5"})
     assert page.cleared == int(cleared), "a drawing of this very turn stays"
+
+
+# Regression: #922, a second `_read` in the board's module broke every turn said with words.
+@pytest.mark.parametrize("said", ["Creo que falta sumar las decenas.", "¿Me lo explicas otra vez?"])
+async def test_an_ordinary_turn_leaves_the_open_exercise_on_the_board(said):
+    page = Page()
+    tutor = await with_the_exercise_before(page)
+    up = page.up
+    assert await hear(tutor, Session(), said)
+    assert (page.cleared, len(page.drawn)) == (0, 1)
+    assert page.up is up is not None
+
+
+# Regression: #922, a clear was sent once, and never again. A tap under it, a page that was
+# hidden or reconnecting, or an earlier step in front of the student left the exercise
+# before on the board while the tutor asked the next.
+@pytest.mark.parametrize("then", ["same turn", "next turn"])
+@pytest.mark.parametrize("why", ["hidden", "away", "reading"])
+async def test_the_exercise_before_goes_when_the_screen_can_take_it(
+    why, then, asks_the_screen_often, monkeypatch
+):
+    if then == "next turn":
+        monkeypatch.setattr("aule_agent.tutor.BOARD_OWED_SECONDS", 60, raising=False)
+    page = Page()
+    tutor = await with_the_exercise_before(page)
+    setattr(page, why, True)
+    assert await hear(tutor, Session(), "Ya entendí, otro.")
+    await tool(tutor, "pose_exercise")({"expression": "64 - 28"})
+    assert page.up == BEFORE
+    setattr(page, why, False)
+    if then == "next turn":
+        assert await hear(tutor, Session(), "¿Cuál era?")
+    await until(lambda: page.up is None)
+    assert page.cleared == 1
+
+
+async def test_the_exercise_before_goes_though_the_student_touched_the_board():
+    page = Page()
+    tutor = await with_the_exercise_before(page)
+    assert await hear(tutor, Session(), "Ya entendí, otro.")
+    page.moves = 2
+    await tool(tutor, "pose_exercise")({"expression": "64 - 28"})
+    assert page.up is None
+
+
+# Regression: #922, cut between the pose and the board, the exercise open was the new one and
+# the board kept the one before for the rest of the exercise.
+async def test_the_exercise_before_goes_at_the_next_turn_when_the_student_cut_in():
+    page = Page()
+    tutor = await with_the_exercise_before(page)
+    assert await hear(tutor, Session(), "Ya entendí, otro.")
+    pose = tutor._checker.pose
+
+    async def cut(*args, **more):
+        told = await pose(*args, **more)
+        tutor.board_interrupted()
+        return told
+
+    tutor._checker.pose = cut
+    await tool(tutor, "pose_exercise")({"expression": "64 - 28"})
+    assert page.up == BEFORE, "not while they speak"
+    assert await hear(tutor, Session(), "Espera, ¿cuál?")
+    assert page.up is None
+
+
+# Regression: #922, an exercise the reply asked without pose_exercise is posed in code, and
+# that cleared nothing.
+@pytest.mark.parametrize(
+    "said,left",
+    [
+        ("¡Muy bien! ¿Cuánto es sesenta y cuatro menos veintiocho?", None),
+        # A step of what is on the board, which has to stay in sight.
+        ("Vamos por partes. ¿Cuánto es veinte más diecisiete?", BEFORE),
+    ],
+)
+async def test_an_exercise_only_asked_aloud_clears_the_one_before_it(said, left):
+    page = Page()
+    tutor = await with_the_exercise_before(page)
+    assert await hear(tutor, Session(), "Ya entendí.")
+    await tutor._pose_what_was_asked(said)
+    assert tutor._checker.exercise is not None
+    assert page.up == left
+
+
+# Regression: #922, a drawing the screen could not take when it was sent was lost for good, and
+# the student went on with the one before it.
+@pytest.mark.parametrize("then", ["same turn", "next turn"])
+@pytest.mark.parametrize("why", ["hidden", "away", "reading"])
+async def test_a_drawing_the_screen_could_not_take_goes_up_when_it_can(
+    why, then, asks_the_screen_often, monkeypatch
+):
+    if then == "next turn":
+        monkeypatch.setattr("aule_agent.tutor.BOARD_OWED_SECONDS", 60, raising=False)
+    page = Page()
+    tutor = await with_the_exercise_before(page)
+    setattr(page, why, True)
+    assert await hear(tutor, Session(), "Dame otro.")
+    assert await tool(tutor, "show")(dict(NEXT_EXERCISE)) != SHOWN
+    assert page.up == BEFORE
+    # Posed after it, the exercise is the one on its way: nothing else is taken off.
+    await tool(tutor, "pose_exercise")({"expression": "64 - 28"})
+    setattr(page, why, False)
+    if then == "next turn":
+        assert await hear(tutor, Session(), "Ya volví.")
+    await until(lambda: page.up == NEXT_EXERCISE)
+    assert (page.cleared, len(page.drawn)) == (0, 2)
+    assert tutor._drawn == NEXT_EXERCISE
+
+
+async def test_only_the_newest_drawing_is_sent_again(asks_the_screen_often):
+    page = Page()
+    tutor = await with_the_exercise_before(page)
+    page.away = True
+    assert await hear(tutor, Session(), "Dame otro.")
+    for lines in (["9 + 5 = ?"], NEXT_EXERCISE["lines"]):
+        assert await tool(tutor, "show")(written(*lines)) != SHOWN
+    page.away = False
+    await until(lambda: page.up == NEXT_EXERCISE)
+    await asyncio.sleep(0.05)
+    assert page.drawn == [BEFORE, NEXT_EXERCISE], "once, and nothing after it"
+
+
+async def test_a_drawing_whose_turn_was_cut_is_never_sent_again(asks_the_screen_often):
+    page = Page()
+    tutor = await with_the_exercise_before(page)
+    page.hidden = True
+    assert await hear(tutor, Session(), "Dame otro.")
+    tutor.board_interrupted()
+    assert await tool(tutor, "show")(dict(NEXT_EXERCISE)) != SHOWN
+    page.hidden = False
+    assert await hear(tutor, Session(), "Espera.")
+    await asyncio.sleep(0.05)
+    assert page.up == BEFORE
+
+
+async def test_what_the_board_is_owed_waits_while_they_ask_about_an_earlier_step(
+    asks_the_screen_often,
+):
+    page = Page()
+    tutor = await with_the_exercise_before(page)
+    page.reading = True
+    assert await hear(tutor, Session(), "Dame otro.")
+    assert await tool(tutor, "show")(dict(NEXT_EXERCISE)) != SHOWN
+    # Their turn is about the step they are reading: a change would take it from them.
+    page.asked = True
+    assert await hear(tutor, Session(), "¿Por qué aquí se suma?")
+    await asyncio.sleep(0.05)
+    assert page.reading and page.up == BEFORE
+    page.reading = False
+    await until(lambda: page.up == NEXT_EXERCISE)
+
+
+async def test_a_drawing_sent_again_takes_its_answer_on_the_board(asks_the_screen_often):
+    line = {
+        **{"kind": "number_line", "from": 0, "to": 2, "step": 0.5},
+        **{"respond": {"mode": "point", "snapDivisions": 2}, "answer": {"value": 0.75}},
+    }
+    page = Page()
+    tutor = await with_the_exercise_before(page)
+    page.reading = True
+    assert await hear(tutor, Session(), "Dame uno para la pizarra.")
+    assert await tool(tutor, "show")(dict(line)) != SHOWN
+    page.reading = False
+    await until(lambda: len(page.drawn) == 2 and tutor._open_answer is not None)
+    assert "answer" not in page.up and page.up["respond"] == line["respond"]
+    assert tutor._open_answer.revision == page.revision
+
+
+# Regression: #922, bars asked for whole go up as a step, and were lost in the same way.
+async def test_bars_the_screen_could_not_take_go_up_when_it_can(asks_the_screen_often):
+    screen, busy = Screen(), True
+
+    async def exchange(request):
+        if busy and "scene" in request:
+            return await screen.exchange({**request, "expect": None})
+        return await screen.exchange(request)
+
+    tutor = Tutor(
+        language="en", gates=ScriptedGates(*[ALLOW] * 4), show=AsyncMock(), board_exchange=exchange
+    )
+    assert await hear(tutor, Session(), "Now draw bars showing 5/6")
+    await tool(tutor, "show")(
+        {"kind": "fraction_bars", "fractions": [{"numerator": 5, "denominator": 6}]}
+    )
+    assert screen.scene is None
+    busy = False
+    await until(lambda: screen.scene is not None)
+    assert screen.scene["rows"] == [[5, 6]]
+    # A step the tutor wrote on what was up is not: it gives way to what they did meanwhile.
+    busy = True
+    assert await hear(tutor, Session(), "Mark the first one")
+    mark = {"kind": "board_step", "change": {"action": "mark", "part": "r1c1"}}
+    await tool(tutor, "show")(mark)
+    busy = False
+    await asyncio.sleep(0.05)
+    assert "mark" not in screen.scene
+
+
+# Regression: #922, with the board used in a turn for the exercise before, the drawing of the
+# one posed next was refused, and the board stayed behind.
+@pytest.mark.parametrize("beside", [False, True])
+async def test_an_exercise_posed_after_the_drawing_of_a_turn_may_have_its_own(beside):
+    page = Page()
+    tutor = teaching(page)
+    assert await hear(tutor, Session(), "Me sale 42.")
+    solved = written("25 + 17 = 42")
+    assert await tool(tutor, "show")(dict(solved)) == SHOWN
+    other = written("9 + 5 = ?")
+    assert await tool(tutor, "show")(dict(other)) != SHOWN, "one drawing a turn"
+    posed = tutor._checker.pose
+
+    async def slowly(*args, **more):
+        await asyncio.sleep(0.01)
+        return await posed(*args, **more)
+
+    tutor._checker.pose = slowly
+    pose = tool(tutor, "pose_exercise")({"expression": "64 - 28"})
+    if beside:
+        _, told = await asyncio.gather(pose, tool(tutor, "show")(dict(NEXT_EXERCISE)))
+    else:
+        await pose
+        told = await tool(tutor, "show")(dict(NEXT_EXERCISE))
+    assert told == SHOWN
+    assert page.up == NEXT_EXERCISE
+    # It has its drawing now, and posing it again gives no other.
+    await tool(tutor, "pose_exercise")({"expression": "64 - 28"})
+    assert await tool(tutor, "show")(dict(other)) != SHOWN
+
+
+@pytest.mark.parametrize("first", ["pose_exercise", "show"])
+async def test_the_drawing_of_an_exercise_and_the_clear_before_it_never_cross(first):
+    page = Page()
+
+    async def slowly(request):
+        await asyncio.sleep(0)
+        answer = await page.exchange(request)
+        await asyncio.sleep(0)
+        return answer
+
+    tutor = await with_the_exercise_before(page)
+    tutor._board = slowly
+    assert await hear(tutor, Session(), "Ya entendí, otro.")
+    calls = {
+        "pose_exercise": lambda: tool(tutor, "pose_exercise")({"expression": "64 - 28"}),
+        "show": lambda: tool(tutor, "show")(dict(NEXT_EXERCISE)),
+    }
+    await asyncio.gather(*(calls[name]() for name in sorted(calls, key=lambda name: name != first)))
+    assert page.up == NEXT_EXERCISE == tutor._drawn
+
+
+async def test_a_screen_with_no_board_of_steps_is_left_alone(asks_the_screen_often):
+    asked = []
+
+    async def older(request):
+        asked.append(request)
+        return '{"unsupported":true}'
+
+    show = AsyncMock()
+    tutor = Tutor(
+        language="es",
+        gates=ScriptedGates(*[ALLOW] * 6),
+        show=show,
+        board_exchange=older,
+        checker=ScriptedChecker(posed="Exercise open."),
+    )
+    assert await hear(tutor, Session(), "Empecemos.")
+    assert await tool(tutor, "show")(dict(BEFORE)) == SHOWN
+    assert await hear(tutor, Session(), "Otro.")
+    await tool(tutor, "pose_exercise")({"expression": "64 - 28"})
+    await asyncio.sleep(0.05)
+    assert asked == [{"read": True}] * 2
+    show.assert_awaited_once_with(BEFORE)

@@ -119,6 +119,10 @@ class State:
     # the turn, and may show what is wanted its own way. Otherwise it is the one
     # the request was read over, which shows an amount only by its value.
     drew: bool = False
+    # The drawing this turn took off the board, as another exercise was asked.
+    # With nothing up since, the values told of the next one are drawn, as they
+    # are over a drawing that shows others.
+    cleared: Mapping[str, object] | None = None
 
 
 @dataclass(frozen=True)
@@ -593,8 +597,11 @@ def _disagrees(sentences: tuple[str, ...], state: State) -> tuple[str, str] | No
     unseen = _unseen(described, state.showing) if held else None
     if unseen is not None:
         return unseen
-    drawn = state.drawn or {}
-    at = _drawn_time(drawn) if state.showing == "clock" else None
+    showing, drawn = state.showing, state.drawn or {}
+    cleared = state.cleared if showing is None else None
+    if cleared is not None:
+        showing, drawn = str(cleared["kind"]), cleared
+    at = _drawn_time(drawn) if showing == "clock" else None
     if at is not None:
         other = next((time for each in sentences for time in _times(each) if time != at), None)
         if other is not None:
@@ -603,7 +610,7 @@ def _disagrees(sentences: tuple[str, ...], state: State) -> tuple[str, str] | No
                 f"{at[0] or 12}:{at[1]:02d}"
             )
     rows = depiction.rows(drawn)
-    if state.showing in ("bars", "fraction_bars"):
+    if showing in ("bars", "fraction_bars") or cleared is not None:
         for sentence in sentences:
             for shaded, total in _counted_bars(sentence):
                 if (shaded, total) not in rows:
@@ -618,11 +625,7 @@ def _disagrees(sentences: tuple[str, ...], state: State) -> tuple[str, str] | No
         if not _shown(said, how, rows)
     ]
     if rows and unshown:
-        kind = (
-            "fraction_circle"
-            if state.showing in ("fraction_circle", "circles")
-            else "fraction_bars"
-        )
+        kind = "fraction_circle" if showing in ("fraction_circle", "circles") else "fraction_bars"
         # Named as said: «dos cuartos» over a third is 2/4, not 1/2.
         return kind, f"{', '.join(dict.fromkeys(unshown))}, which the drawing does not show"
     return None

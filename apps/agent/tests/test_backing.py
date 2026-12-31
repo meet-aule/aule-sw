@@ -11,9 +11,9 @@ from uuid import uuid4
 import pytest
 from livekit.agents import Agent, ModelSettings, llm
 from livekit.agents.types import NOT_GIVEN
-from test_board import Screen, counter_view
+from test_board import Page, Screen, counter_view
 from test_pace import pace
-from test_tutor import ALLOW, ScriptedGates, Session, hear, tool
+from test_tutor import ALLOW, ScriptedChecker, ScriptedGates, Session, hear, tool
 
 from aule_agent import backing, depiction
 from aule_agent.backing import STILL_OPEN, Again, State, resolve
@@ -618,6 +618,50 @@ async def test_a_new_partition_is_drawn_before_the_question_reaches_the_student(
     else:
         send.assert_awaited_with(next_bar)
     assert words(await step(tutor, Model(question), conversation(("user", asked)))) == question
+
+
+# Regression: #922, once the exercise posed takes the bars before it off the board (#923
+# compares a bar told of with the bars up), the next bar is drawn all the same.
+@pytest.mark.parametrize(
+    "before",
+    [
+        # Improper, so that it goes up whole and not as a step.
+        {"kind": "fraction_bars", "fractions": [{"numerator": 7, "denominator": 5}]},
+        {"kind": "fraction_circle", "fractions": [{"numerator": 7, "denominator": 5}]},
+        {"kind": "exercise", "lines": ["9 + 5 = ?"]},
+    ],
+)
+async def test_a_bar_told_of_is_drawn_on_the_board_its_exercise_cleared(before):
+    page = Page()
+    tutor = Tutor(
+        language="en",
+        gates=ScriptedGates(*[ALLOW] * 8),
+        show=AsyncMock(),
+        board_exchange=page.exchange,
+        checker=ScriptedChecker(posed="Exercise open."),
+    )
+    assert await hear(tutor, Session(), "Can we practise fractions?")
+    assert (await tool(tutor, "show")(before)).startswith(SHOWN)
+    asked = "Can I try a different one?"
+    assert await hear(tutor, Session(), asked)
+    await tool(tutor, "pose_exercise")({"expression": "3/8 + 4/8"})
+    assert page.up is None and tutor._showing is None
+    question = "In a bar cut into 8 equal parts, 3 are shaded. What fraction is that?"
+    fractions = [{"numerator": 3, "denominator": 8, "labelled": False}]
+    model = Model(question, {"kind": "fraction_bars", "fractions": fractions})
+    first = await step(tutor, model, conversation(("user", asked)))
+    assert calls(first) == ["show"] and "8 equal parts" not in words(first)
+    assert "3/8" in model.asked[1][0].notes
+
+
+def test_what_a_cleared_board_showed_is_compared_only_until_something_is_up():
+    old, new = ({"kind": "bars", "rows": [row]} for row in ([2, 3], [3, 8]))
+    told = "In a bar cut into 8 equal parts, 3 are shaded."
+    state = State(screen=True, tools=frozenset({"show"}), language="en")
+    assert resolve(told, state, asked_again=False) == told
+    assert isinstance(resolve(told, replace(state, cleared=old), asked_again=False), Again)
+    up = replace(state, cleared=old, showing="bars", drawn=new)
+    assert resolve(told, up, asked_again=False) == told
 
 
 # --- how a chart's bars look ---------------------------------------------------

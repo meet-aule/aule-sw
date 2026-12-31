@@ -74,11 +74,19 @@ under them has not changed. A step the tutor wrote itself is not sent again: it 
 way to the part the student pointed at. A bar added by a step has its fraction written
 only with `labelled: true`, which the tutor sends unless the fraction is what it asks.
 `clear` takes the live drawing off the board and keeps it among the steps; it is sent
-again as a whole drawing is when it makes room for another question of the exam. While the
-student goes back over a step, changes are refused until they take a turn on it: the
-tutor's answer then returns the board to the live drawing. An interrupted turn keeps the
-drawing on the screen. Each new learner turn reads the screen again. All board state
-lives in the room and tab for the session's lifetime.
+again as a whole drawing is. While the student goes back over a step, changes are refused
+until they take a turn on it: the tutor's answer then returns the board to the live
+drawing. `reviewing` in every response says that such a step is in front of them. An
+interrupted turn keeps the drawing on the screen. Each new learner turn reads the screen
+again.
+
+A whole drawing the screen could not take, being hidden, reconnecting or on an earlier
+step, is owed: the tutor reads the screen every two seconds for a minute, and at the next
+turns, until it goes up or a newer drawing does. What an earlier turn left waits while
+`reviewing` is true. A drawing whose turn the student interrupted is not owed. An exercise
+posed with no drawing of its own takes off the board one that is another exercise's
+(`board.gives_way`), and that is owed in the same way. A step the tutor wrote on what was
+up never is. All board state lives in the room and tab for the session's lifetime.
 
 [Steps](board/step.v1.schema.json) and [acknowledged views](board/view.v1.schema.json)
 bound the data on this path. A bar can have up to twelve cells and a board
