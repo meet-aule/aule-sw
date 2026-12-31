@@ -54,6 +54,7 @@ from . import (
     arrange,
     asking,
     backing,
+    bars,
     board,
     board_answers,
     board_choices,
@@ -2565,6 +2566,8 @@ class Tutor(Agent):
         # nothing else, and the question on the board would be left behind.
         exam = turn.review is not None and not turn.review.done
         if self._engine is None and not probe and not turn.board_reply and not exam:
+            if checked := await self._reads_the_bars(turn, words):
+                return checked
             # After a turn the gates stopped, what the student says may answer
             # the gate's line. A problem whole in this turn does not: it is
             # still a proposal. One that leans on what was said before is not.
@@ -2693,11 +2696,7 @@ class Tutor(Agent):
                 else:
                     return []
             # Saved even when a newer turn has begun since: the checker heard it.
-            checked = _check_pair(said, told)
-            context = self.chat_ctx.copy()
-            context.insert(checked)
-            await self.update_chat_ctx(context)
-            return checked
+            return await self._kept_check(said, told)
         except asyncio.CancelledError:
             raise
         except Exception as error:
@@ -2705,6 +2704,70 @@ class Tutor(Agent):
                 "answer not checked after the gates", extra={"error": type(error).__name__}
             )
             return []
+
+    async def _kept_check(self, said: str, told: str) -> list[llm.ChatItem]:
+        """A check made in code, saved in the conversation."""
+        checked = _check_pair(said, told)
+        context = self.chat_ctx.copy()
+        context.insert(checked)
+        await self.update_chat_ctx(context)
+        return checked
+
+    def _bars_told(self, turn: _Turn, words: str) -> str:
+        """What the model reads of a number the student gave to a bar of the
+        chart up (``bars``): right or wrong, and the bar's own. "" for any
+        other turn: one that answers a fixed line, one with a picture of the
+        student's own work and, with an exercise open, a number that may be of
+        more than one bar, which may be its answer."""
+        drawn = self._up(turn)[1]
+        if turn.after_a_stop or not bars.of(drawn) or self._after_a_fixed_line():
+            return ""
+        context = self.chat_ctx.copy()
+        context.add_message(role="user", content=[words])
+        if self._peek_frame(context) is not None:
+            return ""
+        # What the tutor said since the student's last message, and before it.
+        said = [""]
+        for item in reversed(self.chat_ctx.items):
+            if item.type == "message" and item.role == "assistant":
+                said[-1] = f"{item.text_content or ''} {said[-1]}"
+            elif item.type == "message" and item.role == "user" and said[-1]:
+                if len(said) == 2:
+                    break
+                said.append("")
+        asked, earlier = said[0], said[1] if len(said) > 1 else ""
+        read = bars.heard(words, asked, drawn, self._language, earlier=earlier)
+        opened = self._checker is not None and self._checker.exercise is not None
+        if not read or (opened and any(len(one.bars) > 1 for one in read)):
+            return ""
+        # Counts only: never the words, the bars or their numbers.
+        logger.info(
+            "bars read by the student",
+            extra={"bars": len(read), "right": sum(one.right for one in read)},
+        )
+        return bars.verdict(read)
+
+    async def _reads_the_bars(self, turn: _Turn, words: str) -> list[llm.ChatItem]:
+        """The check of a number the student read off the chart up, as the model
+        reads it; empty for any other turn. It is no try at the exercise open,
+        and the platform is not asked. Never raises."""
+        try:
+            told = self._bars_told(turn, words)
+            if not told:
+                return []
+            checked = await self._kept_check(words[: answers.MAX_SAID_CHARS], told)
+        except Exception as error:
+            logger.warning("bars not read", extra={"error": type(error).__name__})
+            return []
+        opened = self._checker.exercise if self._checker is not None else None
+        turn.words = words
+        turn.check = TurnCheck(
+            kind="left" if opened else None,
+            exercise=opened.id if opened else None,
+            told=told,
+            by=("code",),
+        )
+        return checked
 
     async def _homework_feedback(self, proposed: homework_math.Proposal) -> str:
         # Solve without the student's number. Only the platform compares the two,

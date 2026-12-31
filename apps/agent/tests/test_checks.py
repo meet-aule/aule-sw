@@ -5,7 +5,7 @@ import asyncio
 import json
 import logging
 from dataclasses import replace
-from unittest.mock import ANY, PropertyMock, patch
+from unittest.mock import ANY, AsyncMock, PropertyMock, patch
 
 import pytest
 from livekit.agents import Agent, AgentSession, ModelSettings, StopResponse, llm
@@ -28,7 +28,14 @@ from aule_agent.moderation import Action, Decision
 from aule_agent.physical_safety import PhysicalSafetyGuard
 from aule_agent.platform import Platform, Refused
 from aule_agent.replies import MEANWHILE, reply
-from aule_agent.tutor import CHECKED_IN_CODE, UNCHECKED, OpenExercise, TurnCheck, Tutor
+from aule_agent.tutor import (
+    CHECKED_IN_CODE,
+    SHOWN,
+    UNCHECKED,
+    OpenExercise,
+    TurnCheck,
+    Tutor,
+)
 
 ORDER = OpenExercise(7, "25 + 3 * 2")
 # Every way the gates stop a turn (as test_tutor's stopped turns).
@@ -1388,3 +1395,94 @@ async def test_a_pose_in_code_that_fails_leaves_the_conversation_as_it_was(caplo
 
     assert calls_in(tutor.chat_ctx) == []
     assert [record.getMessage() for record in caplog.records] == ["exercise not posed in code"]
+
+
+# --- a number read off the chart on the screen --------------------------------
+
+# Regression: in a test session the student read a bar of 4 as 7, twice, and the
+# tutor confirmed it: nothing told the model what the board says (test_backing.py
+# holds the reply; this tells the model with the turn).
+CHART = {
+    "kind": "bar_chart",
+    "title": "Libros leídos",
+    "series": ["Salón A", "Salón B"],
+    "bars": [{"label": "Libros", "values": [4, 2]}],
+}
+ORANGE = "¿Hasta qué número llega la barra naranja?"
+MISREAD = (
+    "Checked against the chart on the screen. Wrong: they read 7, and it is Libros: "
+    "Salón A (orange) 4. Do not confirm the wrong one: have them look at that bar again."
+)
+READ_WELL = (
+    "Checked against the chart on the screen. Right: Libros: Salón A (orange) 4. "
+    "Tell them it is right."
+)
+
+
+async def over_the_chart(checker, *lines):
+    """A tutor with the chart up, that then said ``lines``."""
+    tutor = Tutor(
+        language="es",
+        gates=ScriptedGates(*[ALLOW] * 6),
+        checker=checker,
+        show=AsyncMock(return_value=None),
+    )
+    assert (await tool(tutor, "show")(CHART)).startswith(SHOWN)
+    await the_tutor_said(tutor, *lines)
+    return tutor
+
+
+@pytest.mark.parametrize("route", [spoken, typed])
+@pytest.mark.parametrize(
+    ("words", "told"),
+    [
+        ("Siete.", MISREAD),
+        ("Creo que llega a 7", MISREAD),
+        # No picture goes with it: it is the board they look at.
+        ("Mira, la naranja llega a 7", MISREAD),
+        ("Cuatro.", READ_WELL),
+    ],
+)
+async def test_a_bar_read_by_the_student_comes_to_the_model_right_or_wrong(route, words, told):
+    checker = ScriptedChecker(judged="Correct.")
+    tutor = await over_the_chart(checker, ORANGE)
+    before = len(calls_in(tutor.chat_ctx))
+
+    await route(tutor, Session(), words)
+
+    call, output = calls_in(tutor.chat_ctx)[before:]
+    assert (call.name, json.loads(call.arguments)) == ("check_answer", {"said": words})
+    assert output.output == told
+    assert checker.calls == []
+    assert tutor.turn_check == TurnCheck(None, None, told, ("code",))
+
+
+async def test_a_bar_read_while_an_exercise_is_open_is_no_try_at_it():
+    exercise = OpenExercise(9, "4 + 2")
+    checker = ScriptedChecker(judged="Incorrect.", exercise=exercise)
+    tutor = await over_the_chart(checker, ORANGE)
+
+    await spoken(tutor, Session(), "Siete.")
+
+    assert checker.calls == []
+    assert tutor.turn_check == TurnCheck("left", 9, MISREAD, ("code",))
+
+
+@pytest.mark.parametrize("asked", ["¿Cuántos libros leyeron en total?", "¿Cuánto es 4 más 2?"])
+async def test_the_answer_to_the_exercise_goes_to_the_platform_with_a_chart_up(asked):
+    checker = ScriptedChecker(judged="Incorrect.", exercise=OpenExercise(9, "4 + 2"))
+    tutor = await over_the_chart(checker, asked)
+
+    await spoken(tutor, Session(), "Siete.")
+
+    assert checker.calls == [("answer", "7")]
+
+
+async def test_a_number_that_is_of_no_bar_is_left_as_before():
+    checker = ScriptedChecker(judged="Correct.")
+    tutor = await over_the_chart(checker, "¿Cuántos años tienes?")
+    before = len(calls_in(tutor.chat_ctx))
+
+    await spoken(tutor, Session(), "Siete.")
+
+    assert calls_in(tutor.chat_ctx)[before:] == [] and tutor.turn_check is None
