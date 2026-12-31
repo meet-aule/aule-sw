@@ -288,6 +288,8 @@ def test_the_right_answer_is_read_in_digits_in_words_and_by_its_text(question, l
         (CANS, "es", "7 más 5, no 12"),
         (CANS, "es", "7 más 5, 12 perros"),
         (CANS, "es", "cuánto es 7 más 5, 12?"),
+        (CANS, "es", "7 menos 5 es 12??"),
+        (BOXES, "es", "¿4 más 6 es 24?"),
         (BOXES, "es", "12 más 12 son 24"),
         (MISSING, "es", "27 más 18 son 45"),
         (FACTOR, "es", "10 por 3 es 30, entonces no es el 3"),

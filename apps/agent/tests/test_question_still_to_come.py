@@ -473,7 +473,7 @@ async def test_the_solved_card_is_no_longer_gone_through_though_it_waits():
 
 @pytest.mark.parametrize("language", ["es", "en"])
 @pytest.mark.parametrize(
-    "drawing", [written("9 × 7 = ?"), {"kind": "rectangle", "width": 5, "height": 3, "unit": "cm"}]
+    "drawing", [written("9 × 7 = ?"), written("8 m de cinta en 4 partes iguales.")]
 )
 async def test_what_is_not_of_the_exam_stays_when_none_is_left(language, drawing):
     tutor, page, _ = await all_gone_over(language)
