@@ -104,6 +104,7 @@ from .review import SETTLED, SOLVED, Passed, Review, is_lost
 from .safety import AFTER_A_CARING_LINE, MAX_TUTOR_LINE_CHARS, Gates
 from .script import Awaits, Engine, Line, Reply, Reviewed
 from .timing import Timing
+from .unsaid import without_our_checks
 from .written import IN_PARTS
 
 logger = logging.getLogger("aule.agent.tutor")
@@ -6487,7 +6488,7 @@ class Tutor(Agent):
         if stood is not said:
             turn.to_tell = None
             return stood
-        return self._says_it_is_right(turn, self._short(said))
+        return self._says_it_is_right(turn, self._short(without_our_checks(said)))
 
     def _says_it_is_right(self, turn: _Turn, said: str) -> str:
         """The reply to a turn whose answer code found right, which has to say
