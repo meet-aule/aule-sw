@@ -264,9 +264,17 @@ alone): a number that is one of those totals is told with the numbers it adds up
 right sum that may not answer, and the model knows which it meant. A number that is no
 such total is left to the model, and so is a question that asks how much they rose, or
 about some of the bars without saying which. One that names two sides («¿por cuánto ganó
-el Equipo A al Equipo B?», "how much taller is the orange bar than the blue one?")
-compares them and is worth no total, whatever its verb. When no group is named, every
-word has to be known: «¿cuántas juntó el ganador el jueves?» is of one of them.
+el Equipo A al Equipo B?») compares them and is worth no total, whatever its verb. When
+no group is named, every word has to be known: «¿cuántas juntó el ganador el jueves?» is
+of one of them. «Sumando los dos grupos» and "if you add both groups" are known, and add
+them all.
+
+And so does the right difference between two bars («¿cuántas latas más juntó el Equipo A
+que el Equipo B el jueves?», «siete latas más»), when the question says «más», «menos» or
+«la diferencia» and it is plain which two they are. What they say has to agree with it:
+«el Equipo B juntó 7 más» is left to the model, and so is a question that says that the
+lower bar has more. Around a total or a difference they may say what they may around the
+number of one bar (`bars.comes_to`): «32 jaja», «32. ¿y el otro equipo?».
 
 An answer that code found right has to be told right. Outside a session over
 the exam, which has its own rule, a reply that does not say so
