@@ -15,6 +15,7 @@ use crate::plans::{self, Plan};
 use crate::practice::recheck;
 use crate::signin::given_name;
 use crate::state::AppState;
+use crate::unsubscribe::Purpose;
 use crate::{billing, learning, when};
 
 /// What a session's answers show to reinforce, when they show nothing.
@@ -294,7 +295,7 @@ pub async fn tell_trials_over(state: &AppState) -> ApiResult<()> {
             if !ended.is_some_and(|at| at <= now && now - at < Duration::DAY) {
                 continue;
             }
-            for recipient in recipients(state, family_id).await? {
+            for recipient in recipients(state, Purpose::EmailNotices, family_id).await? {
                 let (title, body, label) = trial_end(&recipient.language, &tier);
                 let name = given_name(&recipient.name, &recipient.email);
                 let text = greeted(&recipient.language, name, &body);

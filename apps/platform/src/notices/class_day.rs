@@ -53,8 +53,7 @@ async fn remind(
     due: Vec<(Reminder, Child)>,
     now: OffsetDateTime,
 ) -> ApiResult<()> {
-    let mut recipients = recipients(state, family_id).await?;
-    recipients.retain(|recipient| recipient.class_reminders);
+    let recipients = recipients(state, Purpose::ClassReminders, family_id).await?;
     if recipients.is_empty() {
         return Ok(());
     }

@@ -1,5 +1,5 @@
-//! A signed capability that can only turn off one guardian's email notices, or
-//! only the reminders of a class: whichever it was signed for (`Purpose`). It
+//! A signed capability that can only turn off one guardian's emails: all of
+//! them, or the reminders of a class alone, as it was signed for (`Purpose`). It
 //! cannot sign in, read family data, or change anyone else's preferences.
 
 use axum::{Json, extract::State, http::StatusCode};
@@ -36,11 +36,20 @@ impl Purpose {
         format!("{purpose}{payload}")
     }
 
-    /// The guardian's setting it turns off.
-    fn setting(self) -> guardian::Column {
+    /// The guardian's setting that lets these mails be sent.
+    pub(crate) fn setting(self) -> guardian::Column {
         match self {
             Self::EmailNotices => guardian::Column::NoticesByEmail,
             Self::ClassReminders => guardian::Column::ClassReminders,
+        }
+    }
+
+    /// The settings its way out turns off. The one of every notice says no
+    /// more notices by email, so it takes the reminders with it.
+    fn turns_off(self) -> &'static [guardian::Column] {
+        match self {
+            Self::EmailNotices => &[guardian::Column::NoticesByEmail, guardian::Column::ClassReminders],
+            Self::ClassReminders => &[guardian::Column::ClassReminders],
         }
     }
 
@@ -91,11 +100,11 @@ pub async fn unsubscribe(State(state): State<AppState>, Json(body): Json<Input>)
     let (purpose, id) =
         recipient(&state.config.admin_token, &body.token, crate::when::now().unix_timestamp())
             .ok_or_else(|| ApiError::bad_request("the unsubscribe link is invalid or expired"))?;
-    guardian::Entity::update_many()
-        .col_expr(purpose.setting(), Expr::value(false))
-        .filter(guardian::Column::Id.eq(id))
-        .exec(&state.db)
-        .await?;
+    let mut opt_out = guardian::Entity::update_many().filter(guardian::Column::Id.eq(id));
+    for setting in purpose.turns_off() {
+        opt_out = opt_out.col_expr(*setting, Expr::value(false));
+    }
+    opt_out.exec(&state.db).await?;
     // Already opted out or erased: no account information is revealed.
     Ok(StatusCode::NO_CONTENT)
 }
@@ -123,6 +132,7 @@ mod tests {
 
     #[test]
     fn a_token_turns_off_only_what_it_was_signed_for() {
+        use guardian::Column::{ClassReminders, NoticesByEmail};
         let (id, now) = (Uuid::new_v4(), 1_800_000_000);
         let [notices, classes] = Purpose::ALL.map(|purpose| token("test-key", purpose, id, "es", now));
         assert_eq!(recipient("test-key", &notices, now), Some((Purpose::EmailNotices, id)));
@@ -131,7 +141,7 @@ mod tests {
         let payload = |token: &str| token.rsplit_once('.').unwrap().0.to_string();
         assert_eq!(payload(&notices), payload(&classes));
         assert_ne!(notices, classes);
-        assert!(matches!(Purpose::EmailNotices.setting(), guardian::Column::NoticesByEmail));
-        assert!(matches!(Purpose::ClassReminders.setting(), guardian::Column::ClassReminders));
+        assert!(matches!(Purpose::EmailNotices.turns_off(), [NoticesByEmail, ClassReminders]));
+        assert!(matches!(Purpose::ClassReminders.turns_off(), [ClassReminders]));
     }
 }

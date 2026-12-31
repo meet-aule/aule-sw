@@ -145,10 +145,15 @@ fn summary_title(language: &str, nickname: &str) -> String {
     }
 }
 
-async fn recipients(state: &AppState, family_id: Uuid) -> Result<Vec<guardian::Model>, DbErr> {
+/// The family's guardians who take the mails of `purpose`.
+async fn recipients(
+    state: &AppState,
+    purpose: Purpose,
+    family_id: Uuid,
+) -> Result<Vec<guardian::Model>, DbErr> {
     guardian::Entity::find()
         .filter(guardian::Column::FamilyId.eq(family_id))
-        .filter(guardian::Column::NoticesByEmail.eq(true))
+        .filter(purpose.setting().eq(true))
         .all(&state.db)
         .await
 }
@@ -264,7 +269,7 @@ pub async fn on_event(state: &AppState, event: &Value) -> Result<(), DbErr> {
             .await?;
     }
     if let (Some(notice_id), Some(mailer)) = (created, &state.mailer) {
-        let recipients = recipients(state, family_id).await?;
+        let recipients = recipients(state, Purpose::EmailNotices, family_id).await?;
         // A summary's extras are email only. A failure to fetch them
         // must not suppress a summary that is already in the app.
         let extras = if kind == "session_summary" && !recipients.is_empty() {

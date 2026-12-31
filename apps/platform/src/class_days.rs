@@ -144,13 +144,15 @@ fn studied(classes: &[OffsetDateTime], now: OffsetDateTime, offset_minutes: i32)
 
 /// The date of the class the family is to be reminded of now: from `AHEAD`
 /// before it until it starts, and once. A worker that was down then does not
-/// make up for it.
+/// make up for it. Whoever saved the plan within that time has just seen the
+/// hour, and is reminded from the next class on.
 fn due(plan: &Plan, now: OffsetDateTime) -> Option<Date> {
     let now = local(now, plan.utc_offset_minutes);
-    let left = plan.time - now.time();
+    let starts = now.replace_time(plan.time);
+    let opens = starts - AHEAD;
     let today = plan.days.contains(&i16::from(now.weekday().number_from_monday()));
-    (today && left > Duration::ZERO && left <= AHEAD && plan.reminded_on != Some(now.date()))
-        .then_some(now.date())
+    let known = plan.reminded_on == Some(now.date()) || plan.saved_at > opens;
+    (today && opens <= now && now < starts && !known).then_some(now.date())
 }
 
 /// How many reminders in a row have no class since the first of them, with
@@ -410,6 +412,22 @@ mod tests {
         let reminded = Plan { reminded_on: monday, ..plan() };
         assert_eq!(due(&reminded, at("2026-11-30T21:45:00Z")), None);
         assert!(due(&reminded, at("2026-12-02T21:45:00Z")).is_some());
+    }
+
+    #[test]
+    fn a_plan_saved_within_the_half_hour_is_reminded_from_the_next_class_on() {
+        let monday = aule_core::fecha::ymd(2026, 11, 30);
+        for (saved_at, day) in [
+            ("2026-11-30T21:29:00Z", monday),
+            ("2026-11-30T21:30:00Z", monday),
+            ("2026-11-30T21:30:01Z", None),
+            ("2026-11-30T21:44:00Z", None),
+        ] {
+            let saved = Plan { saved_at: at(saved_at), ..plan() };
+            assert_eq!(due(&saved, at("2026-11-30T21:45:00Z")), day, "{saved_at}");
+            let wednesday = aule_core::fecha::ymd(2026, 12, 2);
+            assert_eq!(due(&saved, at("2026-12-02T21:30:00Z")), wednesday, "{saved_at}");
+        }
     }
 
     #[test]

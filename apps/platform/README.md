@@ -413,10 +413,12 @@ or
   the drawing stays in the family's browser, and a body with any field is
   refused.
 
-On the day of a class the worker emails each guardian who has both
-`class_reminders` (`/v1/me`, on by default) and `notices_by_email`, from half an
-hour before the class until it starts ([`notices/class_day.rs`](src/notices/class_day.rs)).
+On the day of a class the worker emails each guardian who has `class_reminders`
+(`/v1/me`, on by default), whatever `notices_by_email` says, from half an hour
+before the class until it starts ([`notices/class_day.rs`](src/notices/class_day.rs)).
 It looks once a minute, and does not make up for a class whose time has passed.
+A family that saves the plan within that half hour has just seen the hour, and
+is reminded from the next class on.
 Students of one family with class at the same hour go in one mail. Nothing is
 sent when the student already had a class that day, when the family could not
 start one (`plans::admit`), or after three reminders in a row with no class since
@@ -1491,13 +1493,14 @@ Family notices include an action and an unsubscribe button. The latter
 reaches `AULE_MAIL_PUBLIC_URL/unsubscribe` (default: the public session
 page). Deploy the playground route **before** the platform and worker start
 sending these links. A GET only shows confirmation; a POST validates a signed
-capability and turns off that guardian's existing `notices_by_email` preference.
-The reminder of a [class day](#class-days) has a button in copper and two links:
-one to change the days (`?page=days&student={id}`) and a way out of its own,
-`/unsubscribe?token=…&for=classes`, which turns off `class_reminders` alone. The
-two tokens look the same and are signed for one purpose each
-(`unsubscribe::Purpose`): neither works for the other, and `for` only tells the
-page what to say.
+capability and turns off that guardian's `notices_by_email` and
+`class_reminders`: it says no more notices by email. In `PUT /v1/me` each of the
+two changes alone. The reminder of a [class day](#class-days) has a button in
+copper and two links: one to change the days (`?page=days&student={id}`) and a
+way out of its own, `/unsubscribe?token=…&for=classes`, which turns off
+`class_reminders` alone. The two tokens look the same and are signed for one
+purpose each (`unsubscribe::Purpose`): neither works for the other, and `for`
+only tells the page what to say.
 Summaries and attention notices remain in the app, push preferences stay as
 configured, and sign-in/security codes keep working. Re-enabling is the existing
 authenticated `PUT /v1/me` setting, not an action available to the email token.

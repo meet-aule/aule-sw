@@ -36,11 +36,17 @@ async fn choose(app: &App, guardian: &str, child: &str, body: Value) -> (StatusC
     app.call(Method::PUT, &format!("/v1/children/{child}/class_plan"), Some(guardian), Some(body)).await
 }
 
-/// Monday, Wednesday and Friday in Lima, at `time`.
+/// Monday, Wednesday and Friday in Lima, at `time`, saved the Sunday before:
+/// the route takes the hour of the test, which is after the classes in it.
 async fn three_days_at(app: &App, guardian: &str, child: &str, time: &str) {
     let body = json!({ "days": [1, 3, 5], "time": time, "utc_offset_minutes": -300 });
     let (status, plan) = choose(app, guardian, child, body).await;
     assert_eq!(status, StatusCode::OK, "{plan}");
+    sqlx::query("update class_plans set saved_at = '2026-11-29T12:00:00Z' where child_id = $1::uuid")
+        .bind(child)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
 }
 
 /// The student's plan as the family's list and the student's profile both say it.
@@ -259,13 +265,11 @@ async fn the_week_shows_the_days_the_student_took_part_in_a_class(pool: PgPool) 
 #[sqlx::test(migrations = false)]
 async fn a_family_is_reminded_once_half_an_hour_before_the_class(pool: PgPool) {
     let (app, ana, child) = setup(pool).await;
-    // Alex reads English, Sam takes no notices by email, and Kim no reminders.
+    // Alex reads English and takes only the reminders. Kim takes the notices and no reminders.
     run(
         &app,
-        "insert into guardians (id, family_id, email, name, language)
-         select gen_random_uuid(), id, 'alex@example.org', 'Alex Smith', 'en' from families;
-         insert into guardians (id, family_id, email, name, notices_by_email)
-         select gen_random_uuid(), id, 'sam@example.org', 'Sam', false from families;
+        "insert into guardians (id, family_id, email, name, language, notices_by_email)
+         select gen_random_uuid(), id, 'alex@example.org', 'Alex Smith', 'en', false from families;
          insert into guardians (id, family_id, email, name, class_reminders)
          select gen_random_uuid(), id, 'kim@example.org', 'Kim', false from families;",
     )
@@ -403,7 +407,7 @@ async fn reminders_stop_after_three_without_a_class_until_there_is_one_or_the_pl
 }
 
 #[sqlx::test(migrations = false)]
-async fn each_way_out_turns_off_its_own_mails_and_nothing_else(pool: PgPool) {
+async fn the_way_out_of_the_reminders_is_theirs_and_that_of_every_notice_takes_them_too(pool: PgPool) {
     let (app, ana, child) = setup(pool).await;
     three_days_at(&app, &ana, &child, "17:00").await;
     let settings = async || {
@@ -426,19 +430,26 @@ async fn each_way_out_turns_off_its_own_mails_and_nothing_else(pool: PgPool) {
     tell(&app, "2026-12-02T21:30:00Z").await;
     assert_eq!(mails(&app), 1, "no more of them");
 
-    // The token of the other mails turns off those, and leaves this as it was.
+    // In their account each has its own switch, and no other moves with it.
     assert_eq!(set(json!({ "class_reminders": true })).await.0, StatusCode::NO_CONTENT);
     assert_eq!(settings().await, (json!(true), json!(true)));
+    assert_eq!(set(json!({ "notices_by_email": false })).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(settings().await, (json!(false), json!(true)));
+    tell(&app, "2026-12-04T21:30:00Z").await;
+    assert_eq!(mails(&app), 2, "the reminder does not need the notices");
+
+    // The way out of every notice says no more of them by email: no reminders either.
     let me = app.call(Method::GET, "/v1/me", Some(&ana), None).await.1;
     let id = me["guardian"]["id"].as_str().unwrap().parse().unwrap();
     let now = when::now().unix_timestamp();
     let notices = aule_platform::unsubscribe::token(ADMIN, EmailNotices, id, "es", now);
     assert_eq!(way_out(notices).await.0, StatusCode::NO_CONTENT);
-    assert_eq!(settings().await, (json!(false), json!(true)));
-    // A guardian who takes no notices by email takes no reminder either.
-    tell(&app, "2026-12-04T21:30:00Z").await;
-    assert_eq!(mails(&app), 1);
-    assert_eq!(set(json!({ "notices_by_email": true })).await.0, StatusCode::NO_CONTENT);
-    tell(&app, "2026-12-04T21:31:00Z").await;
+    assert_eq!(settings().await, (json!(false), json!(false)));
+    tell(&app, "2026-12-07T21:30:00Z").await;
     assert_eq!(mails(&app), 2);
+    // Who wants them back turns them on, and it is not too late for that day's.
+    assert_eq!(set(json!({ "class_reminders": true })).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(settings().await, (json!(false), json!(true)));
+    tell(&app, "2026-12-07T21:31:00Z").await;
+    assert_eq!(mails(&app), 3);
 }
