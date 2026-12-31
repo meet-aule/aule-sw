@@ -419,9 +419,10 @@ for (const { name, width, height, language } of [
     const working = es ? "Actualizando…" : "Refreshing…";
     await expect(reload).toHaveAccessibleName(working);
     if (name === "desktop") {
-      // Its own words say it, and a second tap asks nothing.
+      // Its own words say it, and a second tap asks nothing. Forced: Playwright would wait for the
+      // button to be one that can be pressed.
       await expect(page.locator("#board-reload-label")).toHaveText(working);
-      await reload.click();
+      await reload.click({ force: true });
     } else await expect(message).toHaveText(working);
     if (es) await capture(page, info, `board-refresh-working-${name}`);
     // It works until the answer comes, longer than the least it shows.
