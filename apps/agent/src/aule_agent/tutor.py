@@ -1514,6 +1514,11 @@ class Tutor(Agent):
         # that posed it, None when they had said nothing.
         self._posed_after: tuple[int, str | None] | None = None
         self._fixed_lines = frozenset(reply(key, language) for key in _NOT_THE_WORK)
+        # What the drawing last put on the screen holds (``_drawn``).
+        self._drawing: dict[str, object] | None = None
+        # What the screen could not take when it was sent, until it does or a
+        # newer drawing goes up.
+        self._owed: _Owed | None = None
         # The drawing put up last, though the screen may not have taken it, and the
         # reply last asked of the model to put one up (``refresh_board``).
         self._sent: board_refresh.Sent | None = None
@@ -1570,17 +1575,13 @@ class Tutor(Agent):
         self._failures = 0
         self._given_up = False
         # Whether this turn of the student put something on the screen, and the
-        # kind of drawing the tutor last put there with what it holds (``backing``).
+        # kind of drawing the tutor last put there (``backing``).
         self._drew = False
         self._showing: str | None = None
-        self._drawing: dict[str, object] | None = None
         # The last message before it was drawn: what follows is said over it.
         self._drawn_after: str | None = None
         # The drawing up that takes an answer on the board, with its answer.
         self._open_answer: board_answers.Open | None = None
-        # What the screen could not take when it was sent, until it does or a
-        # newer drawing goes up.
-        self._owed: _Owed | None = None
         self._end_near = frozenset(reply(key, language) for key in _END_NEAR)
         # The frame taken when the student pressed the button, until it is used.
         self._shown: rtc.VideoFrame | None = None
