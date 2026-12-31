@@ -67,6 +67,7 @@ from . import (
     depiction,
     drill,
     farewell,
+    granted,
     groups,
     homework_math,
     homework_sheet,
@@ -388,6 +389,9 @@ class _Turn:
     # The days or months its words ask a chart for (``groups``). A chart with only one
     # of them is refused in the same way, and by the same once.
     groups: tuple[tuple[str, ...], ...] = ()
+    # The bars of the chart up that its words misread (``granted``), which its reply
+    # does not say are so.
+    misread: granted.Misread | None = None
     board_legacy: bool = False
     board_interrupted: bool = False
     board_used: bool = False
@@ -471,7 +475,8 @@ _ANSWERING: contextvars.ContextVar[tuple[object, _Turn] | None] = contextvars.Co
 
 # The fixed lines that are not part of the work: a gate's reply, the clock, a
 # break, the pace of the session. "No sé" after one of them answers that line.
-_NOT_THE_WORK = tuple(key for key in REPLIES if key not in (*MEANWHILE, "look_at_screen"))
+_OF_THE_WORK = (*MEANWHILE, "look_at_screen", "look_at_that_bar")
+_NOT_THE_WORK = tuple(key for key in REPLIES if key not in _OF_THE_WORK)
 # The clock's lines that say the end is near (``pace``). Once one was said, the
 # tutor may sum up the work and say goodbye.
 _END_NEAR = ("primary_wrap_up", "primary_finish_exercise", "five_minutes_left", "two_minutes_left")
@@ -3577,6 +3582,7 @@ class Tutor(Agent):
         opened = self._checker is not None and self._checker.exercise is not None
         if not read or (opened and any(len(one.bars) > 1 for one in read)):
             return ""
+        turn.misread = granted.misread(words, read, drawn, self._language, asked)
         if all(one.right for one in read):
             turn.to_tell = read[-1].said
         # Counts only: never the words, the bars or their numbers.
@@ -3584,7 +3590,7 @@ class Tutor(Agent):
             "bars read by the student",
             extra={"bars": len(read), "right": sum(one.right for one in read)},
         )
-        return bars.verdict(read)
+        return bars.verdict(read, more=bars.says_more(words, read, drawn, self._language))
 
     def _asked_of_a_bar(self, turn: _Turn, words: str) -> claims.Checked:
         """The student's answer to a sum the tutor asked over a bar of the
@@ -5847,6 +5853,7 @@ class Tutor(Agent):
                 and not turn.board_interrupted
             )
             showing, drawn = self._up(turn)
+            said_over_it = self._said_over_it(chat_ctx)
             state = backing.State(
                 showing=showing,
                 drawn=drawn,
@@ -5865,10 +5872,12 @@ class Tutor(Agent):
                 pictures=bool(turn.view and turn.view.counter_icons),
                 wanted=turn.wanted,
                 before=_last_exchange(chat_ctx),
-                as_drawn=bars.as_drawn(self._said_over_it(chat_ctx), drawn, self._language),
+                as_drawn=bars.as_drawn(said_over_it, drawn, self._language),
+                over=tuple(said_over_it),
                 drew=self._drew,
                 cleared=turn.cleared,
                 slips=self._slips_at_hand(turn, chat_ctx),
+                misread=turn.misread,
             )
         try:
             while True:
@@ -6077,7 +6086,8 @@ class Tutor(Agent):
         (``backing``), said short when it is long (``_short``). Raises
         ``AskAgain`` for a reply to ask again, once a turn; one that was
         nothing but unbacked sentences gives way to the line that takes the
-        work back up, or after a drawing to the line that points to it.
+        work back up, after a drawing to the line that points to it, or, when it
+        only granted a bar they misread, to the one that looks at that bar.
 
         What code verified of the turn still stands (``_stands_by_the_check``),
         and is read in all the session backs, before any of it is left out:
@@ -6133,6 +6143,9 @@ class Tutor(Agent):
                 raise AskAgain(held)
         if not said and leaving and (asks := self._asks_to_stop_instead(turn)):
             return asks
+        if not said and backing.only_grants(written, state):
+            # The chart they misread is still up: the talk stays on that bar.
+            return reply("look_at_that_bar", self._language)
         if not said:
             # After a drawing, the line that points to it, as for an empty step.
             return reply("look_at_screen" if self._drew else "declined", self._language)

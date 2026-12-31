@@ -58,6 +58,10 @@ reply is asked again with the bars' values, and what still gives the wrong one
 is left out. What was supposed before it («imagina que lee 3 más») is about
 other bars (``State.before``).
 
+Nor is one the student misread granted (``State.misread``, ``granted``): told
+that the 9 was Wednesday's, they said «no, el 9 es del martes» and heard «tienes
+razón, me equivoqué». Asked again, the reply looks at that bar with them.
+
 A division the reply tells whole in one sentence, with what each one gets, what
 was shared out and what is left over, has to add up (``sharing``): «31 entre 4
 son 7 en cada bolsa, con 24 repartidas y 3 sobrantes» does not. It is asked
@@ -83,7 +87,7 @@ from fractions import Fraction
 from itertools import pairwise
 from math import inf
 
-from . import bars, claims, depiction, sharing
+from . import bars, claims, depiction, granted, sharing
 from .answers import Said, fractions_said, number_words, stem
 from .asking import asks
 from .closing import SENTENCE, closes, plain
@@ -126,6 +130,10 @@ class State:
     # begins is still the chart as drawn (``bars.as_drawn``).
     told: str = ""
     as_drawn: bool = True
+    # What was said since the drawing up was put there: whether the student said
+    # it, and the words. A number told as the chart's own is held to it
+    # (``bars.of_the_chart``).
+    over: tuple[tuple[bool, str], ...] = ()
     # The reply after the sentence judged.
     after: str = ""
     # Whether this turn has drawn: the drawing up is then the tutor's answer to
@@ -142,6 +150,9 @@ class State:
     # The words of the exam's question still open, when the reply goes on with it
     # (``Review.on_its_card``): its card, up or about to be, says them.
     question: str = ""
+    # The bars of the chart up that the student's turn gave a number they do not
+    # have (``granted.misread``), None when it did not or on any doubt.
+    misread: granted.Misread | None = None
 
 
 @dataclass(frozen=True)
@@ -1104,16 +1115,51 @@ def _scale_is_there(sentences: tuple[str, ...], state: State) -> bool:
 def _bars_have_it(sentences: tuple[str, ...], state: State) -> bool:
     """Whether each number a sentence gives to a bar is one the bar up has, or
     is of other bars, supposed or told just before."""
-    if state.photo or not state.as_drawn or not bars.of(state.drawn):
+    if state.photo or not bars.of(state.drawn):
         return True
-    return (
-        all(
-            reading.right
-            for sentence in sentences
-            for reading in bars.readings(sentence, state.drawn, state.language, told=state.told)
+    wrong = [
+        reading
+        for sentence in sentences
+        for reading in bars.readings(sentence, state.drawn, state.language, told=state.told)
+        if not reading.right
+    ]
+    if not wrong:
+        return True
+    told = f"{state.told} {' '.join(sentences)}"
+    if (
+        state.as_drawn
+        and not bars.supposes(state.before, state.language)
+        and not bars.goes_on(told, state.drawn, state.language)
+    ):
+        return False
+    # «El 9 es del martes» is of the chart, though the talk went on to others.
+    over = (*state.over, (False, state.told))
+    return bars.supposes(told, state.language) or not any(
+        bars.of_the_chart(one, over, state.drawn, state.language) for one in wrong
+    )
+
+
+def _nothing_granted(sentences: tuple[str, ...], state: State) -> bool:
+    """Whether no sentence tells the student that the bar they misread is as
+    they said (``granted``): in words («tienes razón»), or read back as theirs."""
+    theirs = state.misread
+    if theirs is None or state.photo or state.drew:
+        return True
+    given = {one.said for one in theirs.readings}
+    # What they misread is of the chart, though the talk had left it before.
+    of_it = replace(state, as_drawn=True)
+    return not any(
+        granted.grants(
+            sentence, f"{state.told}{sentence}{state.after}", theirs, state.drawn, state.language
         )
-        or bars.supposes(state.before, state.language)
-        or bars.goes_on(f"{state.told} {' '.join(sentences)}", state.drawn, state.language)
+        or (
+            not _bars_have_it((sentence,), of_it)
+            and any(
+                one.said in given and not one.right
+                for one in bars.readings(sentence, state.drawn, state.language, told=state.told)
+            )
+        )
+        for sentence in sentences
     )
 
 
@@ -1224,6 +1270,14 @@ CLAIMS = (
         each=True,
         leaves=lambda sentence: _THEIR_GRAPH.search(plain(sentence)) is not None,
     ),
+    # What the student misread of a bar: it is not told to be so (``granted``).
+    Claim(
+        name="granted",
+        says=lambda sentence: re.search(r"\w", sentence) is not None,
+        backed=_nothing_granted,
+        note=lambda said, state: granted.note(state.misread) if state.misread else "",
+        each=True,
+    ),
     # A number given to a bar: the bar has it (``bars``).
     Claim(
         name="bar_values",
@@ -1293,6 +1347,14 @@ def unbacked(reply: str, state: State) -> list[tuple[Claim, tuple[str, ...]]]:
         elif said and not claim.backed(said, state):
             found.append((claim, said))
     return found
+
+
+def only_grants(reply: str, state: State) -> bool:
+    """Whether a reply is nothing but sentences that grant the student the bar
+    they misread (``granted``)."""
+    said = {sentence for sentence in SENTENCE.findall(reply) if re.search(r"\w", sentence)}
+    held = (given for claim, given in unbacked(reply, state) if claim.name == "granted")
+    return bool(said) and said.issubset(next(held, ()))
 
 
 def resolve(reply: str, state: State, *, asked_again: bool) -> str | Again:

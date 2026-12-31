@@ -209,6 +209,19 @@ that asks for anything else than a bar's value, until a question names the bar
 again. Nor while the screen has yet to take a drawing or to clear one: the question
 may be about the next chart. No sentence of the policy was added.
 
+Nor is a bar they misread granted ([granted.py](src/aule_agent/granted.py),
+`backing`'s `granted`): told that the 9 is Wednesday's, they say «no, el 9 es del
+martes», and a reply with «tienes razón, me equivoqué» is asked again once, with
+what the chart has under that name, to look at that bar together and not to answer
+a plain no. Given again, only that sentence is left out, and when nothing is left a fixed
+line (`look_at_that_bar`) asks what number that bar reaches. In doubt it is said: they
+were right, they do not see all of the chart, the name or the number may have been
+heard wrong, one bar of the pair has it, or it is about something else.
+Their turn is read sentence by sentence, so the sums that follow do not hide it. A
+number told as one of the chart's own («el 9 es del martes») is held to the chart
+though the talk has left it (`bars.of_the_chart`), unless other bars were imagined or
+that bar was given another amount since.
+
 When the tutor asks what a bar would come to with some more or less («si el
 Salón A leyera 2 libros más, ¿cuántos leería en total?»), one of the numbers is
 only on the board, so no exercise is registered. Code works the sum out from
@@ -410,6 +423,9 @@ requests and the answers that are none, the first step asked with `show` chosen,
 refused once a turn, and nothing read with an exercise open, after a stop or with the engine.
 [test_groups_asked_for.py](tests/test_groups_asked_for.py) checks the days and months read in
 a request, the words that ask for none, and a chart with one of them refused once a turn.
+[test_a_misread_bar_is_not_granted.py](tests/test_a_misread_bar_is_not_granted.py) checks
+which replies grant a bar the student misread, the doubts in which none is held, and that
+the tutor asks such a reply again once and then leaves that sentence out.
 [test_end_session.py](tests/test_end_session.py) checks `end_session` alone and on whole
 sessions through the worker: words that say goodbye close the session with the farewell and
 nothing else heard, any other call asks and closes nothing, only a yes to that question
