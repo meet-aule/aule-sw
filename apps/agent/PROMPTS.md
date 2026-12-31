@@ -399,10 +399,11 @@ it. No sentence of the policy was added.
 
 A chart is held to the days or months its request names in the same way
 ([groups.py](src/aule_agent/groups.py)): asked for «de lunes a viernes», "from January to
-April" or «lunes, martes y jueves», one with a single name under it is refused with a tool
-output that names them, by the same once a turn, and the next one goes up as it is. Only a
-request for a chart is read, and nothing in doubt: a day named apart, one or another, the
-total of them all, or a week told of something else.
+April" or «lunes, martes y jueves», one with a single name under it, or with some of them and
+not the rest, is refused with a tool output that names them and what is missing, by the same
+once a turn, and the next one goes up as it is. Only a request for a chart is read, and nothing
+in doubt: a day named apart or taken out, one or another, the total of them all, a week told of
+something else, or more of them than a chart holds.
 
 A table does not take the place of the chart of bars that the student reads
 ([chart_tables.py](src/aule_agent/chart_tables.py)). «La tabla», said over a chart, is the
