@@ -7,6 +7,7 @@ import { runInNewContext } from "node:vm";
 
 import { testWindow } from "./support/dom.ts";
 import { pageScript, pageSource, withoutImports } from "./support/page-code.ts";
+import { hasClassDays } from "../web/src/class-days.ts";
 import { SCREENS } from "../web/src/steps.ts";
 import type { Account } from "../web/src/account.ts";
 
@@ -24,12 +25,14 @@ function family({ team = false, language = "es" } = {}) {
   const shown = new Map<string, () => void>();
   const hidden = new Map<string, () => void>();
   const went: string[] = [];
+  // Where a student's days were opened from.
+  let from = "home";
   let showing: string | null = null;
   let account: Account = { signed_in: true, team };
   let accountChanged: (account: Account) => void = () => assert.fail("the sidebar does not watch the account");
   let languageChanged: () => void = () => assert.fail("the sidebar does not watch the language");
   runInNewContext(script, {
-    SCREENS, document, window: document.defaultView,
+    SCREENS, hasClassDays, classDays: { get: () => ({ from }) }, document, window: document.defaultView,
     $: (id: string) => document.getElementById(id),
     current: () => showing,
     getAccount: () => account,
@@ -42,7 +45,7 @@ function family({ team = false, language = "es" } = {}) {
     // The router's addresses, in short: the home's is the page's own.
     sessionAddress: (_id: null, screen: string) => (screen === "home" ? "/session/" : `/session/?page=${screen}`),
   });
-  const link = (page: string) => document.querySelector(`a[data-family-page="${page}"]`)!;
+  const link = (page: string) => document.querySelector<HTMLAnchorElement>(`a[data-family-page="${page}"]`)!;
   return {
     sidebar, went, root: document.documentElement,
     screens: () => [[...shown.keys()].sort(), [...hidden.keys()].sort()],
@@ -60,6 +63,8 @@ function family({ team = false, language = "es" } = {}) {
     },
     docs: () => document.getElementById("home-docs")!.getAttribute("href"),
     team: () => document.getElementById("team-panel")!,
+    schedule: () => link("schedule"),
+    openedFrom(screen: string) { from = screen; },
     sign(next: Account) { account = next; accountChanged(next); },
     speak(next: string) { language = next; languageChanged(); },
   };
@@ -67,7 +72,7 @@ function family({ team = false, language = "es" } = {}) {
 
 test("the sidebar shows beside the family's students, its two pages, a student's settings, summaries and days, and nowhere else", () => {
   const page = family();
-  const beside = ["account", "billing", "days", "days-sign", "editor", "home", "summaries"];
+  const beside = ["account", "billing", "days", "days-sign", "editor", "home", "schedule", "summaries"];
   assert.deepEqual(page.screens(), [beside, beside]);
   assert.equal(page.sidebar.hidden, true, "hidden as written");
   for (const screen of beside) {
@@ -93,6 +98,26 @@ test("the sidebar highlights «Cuenta» for billing and «Inicio» for student s
     page.show(under);
     assert.deepEqual(page.current(), { home: "location", billing: null, account: null }, under);
   }
+});
+
+test("the schedule's link shows while the platform keeps class days, and marks its own page", () => {
+  const page = family();
+  page.show("home");
+  assert.equal(page.schedule().hidden, true, "a platform that says nothing of them");
+  const plan = { days: [1], time: "17:00", studied: [], signedOn: null };
+  for (const [classPlan, hidden] of [[null, false], [undefined, true], [plan, false]] as const) {
+    page.sign({ signed_in: true, students: [{ id: "a", name: "Lucía", ...(classPlan === undefined ? {} : { classPlan }) }] });
+    assert.equal(page.schedule().hidden, hidden, JSON.stringify(classPlan));
+  }
+  page.show("schedule");
+  assert.equal(page.schedule().getAttribute("aria-current"), "page");
+  assert.equal(page.schedule().getAttribute("href"), "/session/?page=schedule");
+  assert.deepEqual(page.current(), { home: null, billing: null, account: null });
+  // The days opened from it are a part of it.
+  page.openedFrom("schedule");
+  page.show("days");
+  assert.equal(page.schedule().getAttribute("aria-current"), "location");
+  assert.deepEqual(page.current(), { home: null, billing: null, account: null });
 });
 
 test("each link holds the address the router gives its page, and a plain click changes the screen in place", () => {

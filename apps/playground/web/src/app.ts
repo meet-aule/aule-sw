@@ -426,7 +426,7 @@ function screenAddress(screen: string | null) {
   if (screen === "a05") return recoverable === undefined ? undefined : sessionAddress(recoverable?.session_id);
   if (screen === "home" && openedSession()) return undefined;
   // The family's students and its pages beside them: the address names the page (?page=billing), or none.
-  if (screen === "home" || screen === "billing" || screen === "account") return sessionAddress(null, screen);
+  if (screen === "home" || screen === "billing" || screen === "account" || screen === "schedule") return sessionAddress(null, screen);
   if (screen === "days") return sessionAddress(null, screen, classDays.get().student?.id);
   return sessionAddress(null);
 }
@@ -484,7 +484,7 @@ async function sayGoodbye(language: string, closing: Promise<unknown> = Promise.
   const next = seeYou(getAccount().students?.find(({ id }) => id === student)?.classPlan, new Date(), language);
   const say = (line: string, practised = "") => {
     ended = { resumable: false, restart: false };
-    farewell.set({ title: farewellTitle(language, pick), next, line, practised, done: true, language, onward: false, action: "" });
+    farewell.set({ title: farewellTitle(language, pick), line: next || line, practised, done: true, language, onward: false, action: "" });
     return ended;
   };
   const mine = say("");
@@ -3875,7 +3875,7 @@ need("ended", () => ended !== null);
  */
 function tellEnded(title: string, line: string, { resumable = false, restart = false, language = sessionLanguage() }: EndOptions = {}) {
   ended = { resumable, restart };
-  farewell.set({ title, next: "", line, language, onward: resumable || restart, action: recoveryText(resumable ? "resume" : "restart", language) });
+  farewell.set({ title, line, language, onward: resumable || restart, action: recoveryText(resumable ? "resume" : "restart", language) });
 }
 
 // Reasons whose words say another session can start at once: the end screen

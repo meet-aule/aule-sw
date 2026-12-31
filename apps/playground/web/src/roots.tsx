@@ -9,6 +9,7 @@ import { ActivityDetails } from "./screens/ActivityDetails/ActivityDetails.tsx";
 import { CheckMail } from "./screens/CheckMail/CheckMail.tsx";
 import { ChildName } from "./screens/ChildName/ChildName.tsx";
 import { ClassDays } from "./screens/ClassDays/ClassDays.tsx";
+import { Schedule } from "./screens/ClassDays/Schedule.tsx";
 import { SignDays } from "./screens/ClassDays/SignDays.tsx";
 import { Code } from "./screens/Code/Code.tsx";
 import { Consent } from "./screens/Consent/Consent.tsx";
@@ -42,6 +43,7 @@ export const ROOTS: Readonly<Record<string, ComponentType>> = {
   "summaries": FamilySummaries,
   "exam": Exam,
   "exam-result": ExamResult,
+  "schedule": Schedule,
   "days": ClassDays,
   "days-sign": SignDays,
   "editor": StudentEditor,
