@@ -3,6 +3,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { capture } from "./captures.ts";
 import { session } from "./live-session.ts";
 
+// How long a session screen that just showed takes no press (web/src/screens.ts INK_SETTLE_MS), and a little more.
+const SETTLE_MS = 350;
+
 test.describe.configure({ timeout: 90_000 });
 
 async function finish(page: Page) {
@@ -61,6 +64,7 @@ test("a completed session brings in the painting, the chosen mascot and one way 
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     if (browserName === "chromium") await capture(page, info, `farewell-${width}`);
   }
+  await page.waitForTimeout(SETTLE_MS);
   await home.press("Enter");
   await expect(page.locator("#home-title")).toBeVisible();
 });
