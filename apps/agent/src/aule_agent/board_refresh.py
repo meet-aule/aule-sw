@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from itertools import combinations
 from typing import Any, Literal
 
-from . import answers, asking, backing, board, claims, visuals
+from . import amounts, answers, asking, backing, board, claims, visuals
 from .closing import SENTENCE, plain
 
 # The page's call when the student taps the button (worker.py).
@@ -201,6 +201,19 @@ _ITS_PARTS = re.compile(
 )
 # «48 canicas», «3 kilos»: what a problem counts, and not «6 veces» or «3 octavos».
 _COUNTED = re.compile(r"\d\s+(?:de\s+|of\s+)?([a-z]{4,})")
+# So does a price, but in a step told in signs or words: «S/ 6,00 más S/ 0,60».
+_A_PRICE = re.compile(r"(?:\bs/|\$)\s*\d")
+_WORKS_IT = re.compile(
+    r"\d\s*(?:[-−+×x*·÷]|mas|menos|por|entre|plus|minus|times|divided by)\s*(?:s/|\$)?\s*\d"
+)
+# What is cut into parts may be cut in those of a fraction: «una torta en 6 tajadas».
+_IN_PARTS = re.compile(
+    r"\b(?:partes?|part[eio]\w*|pedazos?|trozos?|tajadas?|porci\w+|rebanadas?|tortas?|pizzas?|"
+    r"pastel\w*|queques?|barras?|chocolates?|cort\w+|divid\w+|fracci\w+|mitad\w*|medi[oa]s?|"
+    r"tercios?|cuart[oa]s?|sextos?|octavos?|denominador\w*|numerador\w*|multiplos?|"
+    r"pieces?|slices?|cakes?|pies?|bars?|cuts?|split|fractions?|hal(?:f|ves)|thirds?|quarters?|"
+    r"sixths?|eighths?|denominators?|numerators?|multiples?)\b"
+)
 _NOT_THINGS = frozenset(
     "cada entre menos mas veces vez partes lugares pasos unidades decenas centenas iguales igual "
     "cuando desde hasta para como sobre medios tercios cuartos quintos sextos septimos octavos "
@@ -230,6 +243,20 @@ _NAMES_NOTHING = frozenset(
     "another cost costs weigh weighs pay pays buy buys share shares perimeter long wide meter "
     "meters metre metres centimeters kilometers grams liters hour hours minute minutes day "
     "days week weeks month months year years time times part parts one two".split()
+)
+# Three numbers or more in a row, asked for the next one or for a term, and the words that
+# any of them has.
+_SEQUENCE = re.compile(
+    r"(?<![\d.,/])\d+(?:/\d+)?"
+    r"(?:(?:\s*,\s*(?:(?:y|and)\s+)?|\s+(?:y|and)\s+)\d+(?:/\d+)?){2,}"
+)
+_ASKS_A_TERM = re.compile(
+    r"\b(?:siguen?|siguientes?|terminos?|viene|faltan?|posicion|lugar|next|terms?|missing|comes|"
+    r"follows|position|place)\b"
+)
+_OF_A_SEQUENCE = frozenset(
+    "termino terminos posicion posiciones lugar lugares valor valores sucesion sucesiones serie "
+    "term terms position positions place places value values sequences".split()
 )
 _OF_A_FIGURE = frozenset(
     "rectangulo rectangulos cuadrado cuadrados triangulo triangulos lado lados alto altura base "
@@ -274,9 +301,9 @@ def _exercise(said: str, language: str) -> tuple[str, Begins]:
         if _TELLS_IT.search(before) or claims.tells(before, "", language):
             # «Muy bien, son 15, ahora 5 cajas con 7 lápices.»
             _, *rest = _NOW.split(before, maxsplit=1)
-            return "".join((*rest, *sentences[first:])), ""
+            return "".join((*rest, *sentences[first:])).strip(), ""
         first -= 1
-    return "".join(sentences[first:]), ""
+    return "".join(sentences[first:]).strip(), ""
 
 
 def _worked_out(up: Set[str]) -> set[str]:
@@ -291,46 +318,87 @@ def _worked_out(up: Set[str]) -> set[str]:
     return {str(number) for number in parts}
 
 
+def said_of(
+    drawing: Mapping[str, Any], over: Sequence[tuple[bool, str]], language: str
+) -> list[str]:
+    """What was said of a drawing, in what was said over it (whether the student did, and
+    the words): from another exercise the tutor asked on, it is of that one, until the
+    tutor comes back to the drawing's. The reply it went up with is its own, whatever
+    numbers it has."""
+    own: list[str] = []
+    away, first = False, True
+    for theirs, words in over:
+        if away:
+            away = theirs or not comes_back_to(drawing, words, language)
+        elif not theirs:
+            away = not first and asks_another(drawing, words, language, since=own)
+            first = False
+        if not away:
+            own.append(words)
+    return own
+
+
 def asks_another(
     drawing: Mapping[str, Any], said: str, language: str, *, since: Sequence[str] = ()
 ) -> bool:
     """Whether the reply ``said`` asks another exercise than the one of ``drawing``,
     so that left there the student would look at one and hear the other. ``since`` is
-    what was said over the drawing.
+    what was said of the drawing (``said_of``).
 
-    Only an exercise whole in itself is: a computation, or a problem told with its
-    own numbers that names none of the drawing's things, unless it is announced as
-    another one and has no number of the drawing. A smaller step, a story that
-    starts from the drawing and any doubt leave it up: a board that goes blank under a
-    question it did help with is worse than an old drawing left for a turn."""
+    Only an exercise whole in itself is: a computation, a sequence that is not drawn, or
+    a problem told with its own numbers that names none of the drawing's things, unless
+    it is announced as another one and has no number of the drawing. A smaller step, a
+    story that starts from the drawing and any doubt leave it up: a board that goes blank
+    under a question it did help with is worse than an old drawing left for a turn. Over
+    a card already solved, with nothing left to find, any of them is another exercise but
+    one that goes on from its result or checks it."""
     text, begins = _exercise(said, language)
     computation = answers.asked_computation(said, language)
-    told = _numbers(f"{text} ; {computation or ''}", language)
-    up = board.numbers_up(drawing, language)
-    if not told or told <= up or (len(up) > 1 and up <= told):
+    asked = f"{text} ; {computation or ''}"
+    numbers, up = _numbers(asked, language), amounts.up(drawing, language)
+    told = up.told(asked, language)
+    if not numbers or _THE_BOARD.search(text) or _STARTS_FROM_IT.search(text):
         return False
-    but = _OF_A_FIGURE if begins == "figure" else frozenset()
+    terms = _SEQUENCE.search(text) if _ASKS_A_TERM.search(text) else None
+    but = _OF_A_FIGURE if begins == "figure" else _OF_A_SEQUENCE if terms else frozenset()
     shown = _things(visuals.text_of(dict(drawing)), but=but)
-    if _THE_BOARD.search(text) or _STARTS_FROM_IT.search(text):
-        return False
-    announced = begins == "another" and len(told) > 1 and told.isdisjoint(up)
-    if not (announced or shown.isdisjoint(_things(text, but=but))):
+    announced = begins == "another" and len(numbers) > 1 and not told.known
+    others = announced or shown.isdisjoint(_things(text, but=but))
+    results = amounts.results(drawing, language)
+    if computation and results:
+        again = answers.value(computation) in results and (
+            told.known or told.new <= _worked_out(up.digits)
+        )
+        asking_it = "".join(filter(asking.asks, SENTENCE.findall(text)))
+        return others and not (
+            again or amounts.has_any(f"{asking_it} ; {computation}", results, language)
+        )
+    on_a_line = drawing.get("kind") == "number_line"
+    if terms and others and not on_a_line and not up.draws(terms[0], language):
+        return True
+    if not told.new or (len(up.digits) > 1 and up.digits <= numbers) or not others:
         return False
     if begins:
-        return begins == "figure" or computation is not None or len(told) > 1
+        return begins == "figure" or computation is not None or len(numbers) > 1
     figure = drawing.get("kind") not in board.WRITTEN
     if figure and _ITS_PARTS.search(text):
         return False
-    of_it = up | _numbers(" ; ".join(since), language)
+    talked = told.new & up.told(" ; ".join(since), language).new
     if computation:
-        if not told.isdisjoint(of_it) or told <= _worked_out(up):
+        if told.known or talked or told.new <= _worked_out(up.digits):
             return False
-        return (figure and not up) or board.gives_way(drawing, computation, language, a_step=True)
+        return (figure and not up.digits) or board.gives_way(drawing, computation, language)
     counted = not _NOT_THINGS.issuperset(_COUNTED.findall(text))
-    if len(told) < 2 or not (counted or _ITS_OWN.search(text)):
+    priced = _A_PRICE.search(text) and not _WORKS_IT.search(text)
+    if len(numbers) < 2 or not (counted or priced or _ITS_OWN.search(text)):
         return False
+    if results:
+        # One number in common with what is solved is there by chance.
+        return len(told.known) < 2 and not amounts.has_any(text, results, language)
+    if (counted or priced) and not (figure or _IN_PARTS.search(text)):
+        told = up.told(asked, language, apart=True)
     # A digit of the talk is there by chance; one of the drawing may not be.
-    return told.isdisjoint(up) and not any(len(number) > 1 for number in told & of_it)
+    return not told.known and not any(len(number) > 1 for number in talked)
 
 
 def comes_back_to(drawing: Mapping[str, Any], said: str, language: str) -> bool:

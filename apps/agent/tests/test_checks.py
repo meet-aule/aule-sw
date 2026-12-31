@@ -382,7 +382,12 @@ async def test_the_turn_after_a_fixed_line_is_left_to_the_model(key):
 
 @pytest.mark.parametrize(
     "line",
-    ["¿Qué operación harías primero?", reply(MEANWHILE[0], "es"), reply("look_at_screen", "es")],
+    [
+        "¿Qué operación harías primero?",
+        reply(MEANWHILE[0], "es"),
+        reply("look_at_screen", "es"),
+        reply("look_at_that_bar", "es"),
+    ],
 )
 async def test_the_turn_after_the_tutors_own_line_is_checked(line):
     checker = ScriptedChecker(judged="Give the first hint.", exercise=ORDER)

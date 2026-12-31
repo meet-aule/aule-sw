@@ -79,10 +79,19 @@ def _plain(text: str) -> str:
     return re.sub(r"(?<=\w)['’](?=\w)", "", text.casefold())
 
 
+# «Paremos acá» and «paremos ahí» are «paremos aquí». An «ahí» is, only beside a word
+# that stops: «la barra llega hasta ahí» is about a drawing.
+_STOPS_THERE = re.compile(
+    r"\b((?:paremos|paramos|parar|terminemos|terminamos|terminar|acabemos|acabamos|acabar"
+    r"|dejemoslo|dejarlo|lo dejamos) )ahi\b|\b(hasta )ahi(?= nomas\b)"
+)
+
+
 def _words(text: str) -> str:
     decomposed = unicodedata.normalize("NFKD", text)
     plain = "".join(c for c in decomposed if not unicodedata.combining(c))
-    return " ".join(re.findall(r"[^\W_]+", plain))
+    words = re.sub(r"\baca\b", "aqui", " ".join(re.findall(r"[^\W_]+", plain)))
+    return _STOPS_THERE.sub(r"\1\2aqui", words)
 
 
 def _clauses(text: str) -> list[tuple[str, str, bool]]:
