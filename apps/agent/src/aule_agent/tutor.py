@@ -1444,6 +1444,9 @@ class Tutor(Agent):
         # take (not arithmetic it can check, or a call that failed): the tutor
         # asks something else, and the exercise stays open behind it.
         self._posed_elsewhere: int | None = None
+        # The exercise opened last, and the student's message before the reply
+        # that posed it, None when they had said nothing.
+        self._posed_after: tuple[int, str | None] | None = None
         self._fixed_lines = frozenset(reply(key, language) for key in _NOT_THE_WORK)
 
         @function_tool(raw_schema=END_SESSION)
@@ -1845,6 +1848,7 @@ class Tutor(Agent):
                     self._posed_elsewhere = (
                         before.id if told is None and before is not None else None
                     )
+                    self._note_the_pose(checker.exercise)
                     answer = await self._checked_after_a_pose(checker, before, told or UNCHECKED)
                 await self._clear_the_exercise_before(expression)
                 return answer
@@ -2537,7 +2541,12 @@ class Tutor(Agent):
                     reading = (
                         answers.Reading(None, "left", False)
                         if answers_a_line or off_it
-                        else answers.to_check(words, exercise.expression, self._language)
+                        else answers.to_check(
+                            words,
+                            exercise.expression,
+                            self._language,
+                            self._said_of_the_exercise(exercise),
+                        )
                     )
                     check = TurnCheck(kind=reading.kind, exercise=exercise.id)
                     turn.check = check
@@ -2796,6 +2805,7 @@ class Tutor(Agent):
                 )
                 opened = checker.exercise
                 self._a_step = opened.id if opened is not None else None
+                self._note_the_pose(opened)
             posed = _pose_pair(expression, told or UNCHECKED)
             context = self.chat_ctx.copy()
             context.insert(posed)
@@ -2886,6 +2896,47 @@ class Tutor(Agent):
                 self._said_since_the_student(), exercise.expression, self._language
             )
         )
+
+    def _note_the_pose(self, exercise: OpenExercise | None) -> None:
+        """Keeps where ``exercise`` was posed. Posed again it is the same one,
+        and its question is still the one it was first posed with."""
+        if exercise is None or (self._posed_after and self._posed_after[0] == exercise.id):
+            return
+        theirs = (
+            item.id
+            for item in reversed(self.chat_ctx.items)
+            if item.type == "message" and item.role == "user"
+        )
+        self._posed_after = exercise.id, next(theirs, None)
+
+    def _said_of_the_exercise(self, exercise: OpenExercise) -> str | None:
+        """What the tutor said and showed of ``exercise`` since it was posed,
+        for the units it named (``answers.to_check``): all of the reply that
+        posed it, whose question may come before the pose, and of the later
+        ones those that say numbers of it and no other. "Imagina 34 caramelos y
+        te dan 12" is the same exercise told with sweets; "¿cuántos años
+        tienes?" is a question of its own, and "8 años" no try. None when it is
+        not known here: a problem the student brought is in their own words."""
+        if exercise.brought or not self._posed_after or self._posed_after[0] != exercise.id:
+            return None
+        replies: list[list[str]] = [[]]
+        for item in reversed(self.chat_ctx.items):
+            if item.type == "message" and item.role == "user":
+                if item.id == self._posed_after[1]:
+                    break
+                replies.append([])
+            elif item.type == "message" and item.role == "assistant":
+                replies[-1].append(item.text_content or "")
+            elif item.type == "function_call" and item.name == "show":
+                replies[-1] += _shown_lines(item.arguments)
+        *later, posed = (" ".join(lines) for lines in replies)
+        of_it = (
+            said
+            for said in later
+            if answers.mentions_quantity(said, self._language)
+            and not answers.names_other_numbers(said, exercise.expression, self._language)
+        )
+        return " ".join((posed, *of_it))
 
     def _said_since_the_student(self, between: str = " ", *, shown: bool = True) -> str:
         """What the tutor said since the student's last message, and the text

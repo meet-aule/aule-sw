@@ -430,6 +430,14 @@ def test_a_number_with_no_unit_is_an_answer_whatever_was_asked(words):
         ("46 manzanas", "¿Cuántas manzanas hay?", True),
         ("tengo 46 manzanas", "Tienes 34 manzanas y te dan 12. ¿Cuántas tienes?", True),
         ("46 apples", "How many apples are there?", True),
+        # The same measure, written short.
+        ("46 cm", "¿Cuántos centímetros mide?", True),
+        ("46cm", "¿Cuántos centímetros mide?", True),
+        ("46 centímetros", "¿Cuántos cm mide?", True),
+        ("46 metros", "¿Cuántos centímetros mide?", False),
+        # "Times" is a sign there, and no time.
+        ("it's 7 o'clock", "What is 34 times 12?", False),
+        ("7 times", "How many times does it fit?", True),
         # The child's own age, when the tutor asks for another's.
         ("Tengo 8 años", "¿Cuántos años tiene Ana?", False),
         # Any other unit, once what was asked is at hand.
