@@ -469,6 +469,50 @@ _SENTENCE_END = re.compile(r"[?!]+|\.+(?!\d)|\n")
 _MOST_RESULT_WORDS = 6
 
 
+# A question for an amount, and none for how or why it is so: «¿cuántos tiene?», «¿qué le
+# queda?», "what is the total?", and not «¿qué hago con el 5?» nor «¿por qué se queda el 5?».
+_ASKS_AN_AMOUNT = re.compile(
+    r"\bcu[áa]nt[oa]s?\b|\bcu[áa]l(?:es)?\s+(?:es|ser[íi]a|son)\s+(?:el|la|los|las|su)\b|"
+    r"\bqu[ée]\s+(?:(?:me|te|le|les|nos)\s+)?(?:queda|quedan|sobra|sobran|falta|faltan)\b|"
+    r"\bqu[ée]\s+(?:cantidad|n[úu]mero|fracci[óo]n|parte|total|porcentaje|distancia|precio|"
+    r"[áa]rea|per[íi]metro|hora|edad|peso|altura|velocidad|medida|promedio|valor)\b|"
+    r"\bhow\s+(?:many|much|far|long|old|tall|heavy)\b|"
+    r"\bwhat(?:\s+(?:is|are)|['’]s)\s+(?:the|his|her|their|my|its|left)\b|"
+    r"\bwhat\s+(?:amount|number|fraction|part|percent|percentage|distance|price|area|perimeter|"
+    r"time|age|weight|height|speed|average|value)\b",
+    re.I,
+)
+
+
+def is_an_exercise(line: str, language: str) -> bool:
+    """Whether a line of the tutor's asks an exercise with numbers of its own."""
+    return "?" in line and (
+        answers.asked_computation(line, language) is not None
+        or answers.quantities(line, language) > 1
+    )
+
+
+def is_said_in(problem: str, words: str) -> bool:
+    """Whether a problem that ``proposal`` found was stated in ``words``, and not before:
+    it starts as the student said it, and may end with a question they left out."""
+    return " ".join(problem.split()[:3]) in " ".join(words.split())
+
+
+def is_a_doubt(problem: str, exercise: str, language: str) -> bool:
+    """Whether what was taken for a problem of the student's only asks about the ``exercise``
+    of the tutor's: «los pedazos son de 5 y tengo 4 pedazos?». Any question with a quantity is
+    read as a problem, and that doubt was solved as one. A problem that they bring asks for an
+    amount, over two quantities at least and one that ``exercise`` does not say."""
+    asks = _ASKS_AN_AMOUNT.search(problem) or _ASKS.search(problem)
+    if not asks or answers.quantities(problem, language) < 2:
+        return True
+    theirs, tutors = (
+        set(re.findall(r"\d+", answers.in_digits(text, language)[0]))
+        for text in (problem, exercise)
+    )
+    return bool(theirs) and theirs <= tutors
+
+
 def _problem(
     source: str, previous: list[str], language: str, *, past_tries: bool = False
 ) -> str | None:
