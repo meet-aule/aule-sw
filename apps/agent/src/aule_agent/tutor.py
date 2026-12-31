@@ -4001,7 +4001,9 @@ class Tutor(Agent):
     def _said_since_it_was_posed(self, exercise: OpenExercise) -> list[tuple[bool, str]]:
         """What was said and shown since ``exercise`` was posed, whether the
         student said it and in order: first the reply that posed it, whole, ""
-        when that is not known. It counts as asked where it is posed again."""
+        when that is not known. It counts as asked where it is posed again. A
+        fixed line that is not of the work asks none, and goes back to none: the
+        one of a held reply says «volvamos al ejercicio», whichever it was."""
         known = self._posed_after is not None and self._posed_after[0] == exercise.id
         lines: list[tuple[bool, str]] = []
         for item in reversed(self.chat_ctx.items):
@@ -4011,7 +4013,12 @@ class Tutor(Agent):
                 lines.append((True, item.text_content or ""))
                 continue
             if item.type == "message" and item.role == "assistant":
-                line = item.text_content or ""
+                line = (item.text_content or "").strip()
+                # It may come after what was already heard of that reply.
+                fixed = max(filter(line.endswith, self._fixed_lines), key=len, default="")
+                line = line.removesuffix(fixed).strip()
+                if not line:
+                    continue
             elif item.type == "function_call" and item.name == "show":
                 line = "\n".join(_shown_lines(item.arguments))
             elif item.type == "function_call" and item.name == "pose_exercise":
