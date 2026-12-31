@@ -1,5 +1,5 @@
 import styles from "../../Playground.module.css";
-import type { JSX } from "preact";
+import type { TargetedPointerEvent } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 
 import { promise } from "../../class-days.ts";
@@ -24,7 +24,7 @@ function Pad({ name }: { name: string }) {
   const { signature, busy } = useStore(classDays);
   const pen = useRef<number | null>(null);
   const place = (event: PointerEvent, target: Element) => pointIn(target.getBoundingClientRect(), event.clientX, event.clientY);
-  const down = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
+  const down = (event: TargetedPointerEvent<HTMLDivElement>) => {
     // A second finger, or the palm, does not draw.
     if (pen.current !== null || !event.isPrimary || event.button !== 0 || busy) return;
     pen.current = event.pointerId;
@@ -32,14 +32,14 @@ function Pad({ name }: { name: string }) {
     const start: Stroke = [place(event, event.currentTarget)];
     draw({ strokes: [...strokesNow(), start] });
   };
-  const move = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
+  const move = (event: TargetedPointerEvent<HTMLDivElement>) => {
     if (event.pointerId !== pen.current) return;
     // A fast finger moves more often than the page draws: every place it went is part of the line.
     const passed = event.getCoalescedEvents?.() ?? [];
     const target = event.currentTarget;
     draw({ strokes: (passed.length ? passed : [event]).reduce<readonly Stroke[]>((strokes, one) => extended(strokes, place(one, target)), strokesNow()) });
   };
-  const up = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
+  const up = (event: TargetedPointerEvent<HTMLDivElement>) => {
     if (event.pointerId === pen.current) pen.current = null;
   };
   const typed = "typed" in signature;

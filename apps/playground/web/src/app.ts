@@ -176,7 +176,7 @@ function startError(body: SessionError) {
 }
 
 // These controls are mounted by the session and lobby page components.
-function $(id: "mascot" | "entry-face" | "ended-face" | "check-face" | `pet-${string}`): WobnimoMascotElement;
+function $(id: "mascot" | "entry-face" | "ended-face" | "check-face" | "sign-face" | `pet-${string}`): WobnimoMascotElement;
 function $(id: "answer-send" | "board-live" | "board-next" | "board-prev" | "board-toggle" | "cam" | "cam-cancel" | "cam-send" | "join" | "lobby-next" | "lobby-talk" | "mic-activate" | "mic-retry" | "mic" | "restart" | "resume" | "talk" | "type-send" | "upload"): HTMLButtonElement;
 function $(id: "answer-text" | "board-width" | "typed" | "upload-file"): HTMLInputElement;
 function $(id: "explanation-text"): HTMLTextAreaElement;
