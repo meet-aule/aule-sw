@@ -8,7 +8,7 @@ from aule_agent import answers, board_refresh, farewell, next_step
 from aule_agent.next_step import LINES, asks_for_something, leaves_something, line, not_now
 from aule_agent.review import SETTLED
 
-# Said well, and nothing to do after them: the shapes that were counted.
+# Regression: #976. Said well, and nothing to do after them: «¿y ahora qué sigue?».
 NOTHING_ES = (
     "Muy bien, Ana, 5/7.",
     "Por eso 4/5 es mayor.",

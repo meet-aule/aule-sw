@@ -72,8 +72,8 @@ def test_a_long_reply_ends_on_its_last_request_with_what_leads_to_it(written, he
     assert len(heard.split()) <= brief.MAX_WORDS
 
 
-# Regression: a request with no question mark was the sentence left out, and the
-# student was told what they did well and left with nothing to do.
+# Regression: #976. A request with no question mark was the sentence left out, and
+# the student was told what they did well and left with nothing to do.
 @pytest.mark.parametrize(
     ("written", "heard"),
     [
