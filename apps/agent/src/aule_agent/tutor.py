@@ -1517,7 +1517,7 @@ class Tutor(Agent):
         # questions, when the platform sent them.
         self._reviewed = reviewed
         self._review = (
-            Review(reviewed.questions, had_right=reviewed.solved)
+            Review(reviewed.questions, rest=reviewed.rest)
             if reviewed and reviewed.questions
             else None
         )
@@ -2353,7 +2353,7 @@ class Tutor(Agent):
             or turn.leaving
             or (turn.may_stop and not turn.to_the_work)
             or turn.board_reply
-            or (turn.request_display and not review.put)
+            or (turn.request_display and not (review.put or review.none_left))
             or turn.homework_proposal
             or (turn.check is not None and turn.check.kind == "unclear_amount")
         ):
@@ -2540,11 +2540,17 @@ class Tutor(Agent):
         """The tool's answer to a drawing that is a question of the exam already
         behind (``Review.put_again``), or that stands for the one still open with
         other numbers (``Review.other_numbers``): refused as any drawing not asked
-        for is (``_not_asked``), and by the same once. "" to draw it."""
+        for is (``_not_asked``), and by the same once. One that says it is of the
+        exam and is none of its questions is refused every time. "" to draw it."""
         review = turn.review or self._review
-        if turn is not self._turn or turn.wanted_refused or review is None:
+        if turn is not self._turn or review is None:
             return ""
         try:
+            if made_up := review.made_up(drawn, self._language):
+                logger.info("drawing of a made-up exam question refused")
+                return made_up
+            if turn.wanted_refused:
+                return ""
             over = review.put_again(drawn, turn.heard, self._language)
             refused = over or review.other_numbers(drawn, turn.heard, self._language)
         except Exception as error:

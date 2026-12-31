@@ -35,7 +35,9 @@ from aule_agent.review import (
     SETTLED,
     SOLVED,
     Question,
+    Rest,
     Review,
+    asks_for_missed,
     asks_to_go_on,
     questions_from,
     says,
@@ -800,7 +802,7 @@ def test_a_session_goes_question_by_question_and_each_turn_reads_one_line():
 @pytest.mark.parametrize("at", [0, 2])
 @pytest.mark.parametrize("closed", [False, True])
 def test_a_question_that_is_not_here_is_told_of_in_the_turn_that_names_it(said, number, at, closed):
-    review = Review((BOXES, CAKE), at, closed=closed, had_right=frozenset({1, 9}))
+    review = Review((BOXES, CAKE), at, closed=closed, rest=Rest(frozenset({1, 9})))
     now = review.heard(said, "¿Seguimos?", "es")
     assert now.elsewhere == number
     assert (f"question {number}, which they had right in the exam" in now.line) is (number == 9)
@@ -812,9 +814,96 @@ def test_a_question_that_is_not_here_is_told_of_in_the_turn_that_names_it(said, 
 
 def test_what_may_answer_the_question_names_no_other():
     ages = Question(4, "¿Qué edad es mayor, 9 u 11?", "11", ("9", "11"))
-    review = Review((ages,), had_right=frozenset({9}))
+    review = Review((ages,), rest=Rest(frozenset({9})))
     assert review.heard("la 9", "¿Cómo la pensaste?", "es").elsewhere == 0
     assert review.heard("la pregunta 8", "¿Cómo la pensaste?", "es").elsewhere == 8
+
+
+# Regression: #969. With every question over, the ones they missed were asked for: the
+# tutor said yes, put up a card of the exam with no question and worked on made-up numbers.
+@pytest.mark.parametrize(
+    ("language", "said"),
+    [
+        ("es", "¿y ahora vemos las otras que fallé en el examen?"),
+        ("es", "¿y la otra que hice mal?"),
+        ("es", "¿falta alguna del examen?"),
+        ("es", "quiero ver las que me salieron mal"),
+        ("es", "¿cuáles fallé?"),
+        ("en", "can we see the other ones I missed?"),
+        ("en", "is there any left from the exam?"),
+        ("en", "show me the ones I got wrong on the test"),
+    ],
+)
+def test_with_none_left_code_says_so_to_who_asks_for_those_they_missed(language, said):
+    ends = {
+        "es": "Ya vimos todas las que fallaste: la 3, la 5 y la 9. ¿Qué quieres practicar ahora?",
+        "en": "We went over all you missed: 3, 5 and 9. What do you want to practice now?",
+    }
+    none = Rest(frozenset({1, 2}), before=frozenset({9}), later=frozenset())
+    for at, reached in ((2, False), (1, True)):
+        review = Review((BOXES, CAKE), at, reached=reached, rest=none)
+        now = review.heard(said, "Listo.", language)
+        follows, words = now.follows(hurry=False)
+        assert words == ends[language] and follows.done
+        assert follows.heard("ya", words, language).follows(hurry=False)[1] == ""
+
+    # As before with some left, when the platform does not say, or with one to answer.
+    for rest in (replace(none, later=frozenset({12})), Rest()):
+        now = Review((BOXES, CAKE), 2, rest=rest).heard(said, "Listo.", language)
+        assert now.follows(hurry=False)[1] == "" and now.line == OVER
+    for at in (0, 1):
+        now = Review((BOXES, CAKE), at, rest=none).heard(said, "¿Cómo la pensaste?", language)
+        assert now.none_left == ""
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "ya entendí las que fallé",
+        "no quiero ver las que fallé",
+        "¿por qué fallé esa?",
+        "otra vez me equivoqué",
+        "la que fallé era fácil",
+        "quiero otra",
+        "tengo otra pregunta",
+        "¿quedan 3 manzanas?",
+        "why did I miss it?",
+        "another one please",
+    ],
+)
+def test_other_words_do_not_ask_for_those_they_missed(said):
+    assert not asks_for_missed(said)
+
+
+def test_only_one_missed_is_told_as_one():
+    review = Review((BOXES,), 1, rest=Rest(later=frozenset()))
+    for language, said, told in (
+        ("es", "¿falta alguna?", "Ya vimos la que fallaste: la 3."),
+        ("en", "did I miss any?", "We went over the one you missed: question 3."),
+    ):
+        assert review.heard(said, "", language).follows(hurry=False)[1].startswith(told)
+
+
+# Regression: #969. The card said it was of the exam, and had no question of it.
+@pytest.mark.parametrize(
+    ("card", "refused"),
+    [
+        (written("Pregunta del examen que fallaste.", "Dime cómo lo pensarías."), True),
+        ({**written("Dime cómo lo pensarías."), "title": "Pregunta 9 del examen"}, True),
+        (written("Exam question", "Look at it and tell me."), True),
+        # One of these, and what is no question of the exam.
+        ({**BOXES.show, "title": "Pregunta del examen"}, False),
+        ({**written("4 cajas, 6 lápices en cada una"), "title": "Pregunta 3 del examen"}, False),
+        (written("12 + 9 = ?"), False),
+        (written("Luis acertó 8 preguntas del examen.", "¿Cuántas falló de 20?"), False),
+    ],
+)
+@pytest.mark.parametrize("at", [0, 2])
+def test_no_card_says_it_is_a_question_of_the_exam_that_is_not_here(card, refused, at):
+    told = Review((BOXES, CAKE), at).made_up(card, "es")
+    assert bool(told) is refused
+    if refused:
+        assert ("Go on with exam question 3" if at == 0 else "an exercise of your own") in told
 
 
 def test_a_step_solved_is_not_the_one_more_like_it():
@@ -1115,7 +1204,9 @@ def test_questions_that_cannot_be_read_are_none_at_all():
 # --- in the tutor ------------------------------------------------------------------
 
 
-def reviewing(*questions, checker=None, gates=None, session=None, language="es", **options):
+def reviewing(
+    *questions, checker=None, gates=None, session=None, language="es", rest=None, **options
+):
     """A tutor going over these questions, as a platform that sends them opens
     it, with what it drew and what it marked on the screen."""
     drawn, marked = [], []
@@ -1133,7 +1224,7 @@ def reviewing(*questions, checker=None, gates=None, session=None, language="es",
         checker=checker,
         show=show,
         right=right,
-        reviewed=Reviewed(show=first.show, questions=questions),
+        reviewed=Reviewed(show=first.show, questions=questions, rest=rest or Rest()),
         **options,
     )
     return tutor, drawn, marked
@@ -1842,6 +1933,19 @@ async def test_an_answer_only_the_tutor_judged_right_is_settled_too(monkeypatch)
     assert REACHED.format(3) in model.asked[1][0].notes
     await spoken(tutor, Session(), "a ver")
     assert SAID.format(3, "go to question 5, if you have not yet") in await reads(tutor)
+
+
+# Regression: #969. Refused every time: a second try drew it.
+async def test_a_card_of_a_made_up_exam_question_is_never_drawn():
+    tutor, drawn, _ = reviewing(BOXES)
+    await spoken(tutor, Session(), "24")
+    await spoken(tutor, Session(), "sí, muéstramela")
+
+    card = written("Pregunta del examen que fallaste.", "Mira la pantalla y dime.")
+    for _ in range(3):
+        assert "none that you have" in await tool(tutor, "show")(card)
+    assert drawn == []
+    assert await tool(tutor, "show")(written("12 + 9 = ?")) == SHOWN
 
 
 # What is asked after a drawing is about the drawing, in the same words or not.

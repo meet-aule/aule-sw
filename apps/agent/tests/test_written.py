@@ -32,7 +32,7 @@ from test_review import written as shows
 from test_tutor import ALLOW, HAZARD, ScriptedChecker, ScriptedGates, Session, tool
 
 from aule_agent.replies import REPLIES
-from aule_agent.review import SETTLED, SOLVED, Question, Review, questions_from
+from aule_agent.review import SETTLED, SOLVED, Question, Rest, Review, questions_from
 from aule_agent.tutor import SESSION_CLOSING, SHOWN, OpenExercise, Tutor
 from aule_agent.written import (
     ANOTHER,
@@ -1026,6 +1026,18 @@ async def after_a_line(tutor, key):
     context = tutor.chat_ctx.copy()
     context.add_message(role="assistant", content=REPLIES[key]["es"])
     await tutor.update_chat_ctx(context)
+
+
+# Regression: #969. The tutor said that it had another one, and made it up.
+async def test_those_they_missed_are_told_by_code_when_none_is_left():
+    rest = Rest(frozenset({1}), before=frozenset({9}), later=frozenset())
+    tutor, drawn, _ = reviewing(CAKE, rest=rest)
+    await spoken(tutor, Session(), "2/4")
+
+    said = "Ya vimos todas las que fallaste: la 5 y la 9. ¿Qué quieres practicar ahora?"
+    assert await hears(tutor, "¿y ahora vemos las otras que fallé en el examen?") == said
+    assert await hears(tutor, "muéstrame la otra que hice mal") == said
+    assert drawn == []
 
 
 # Regression: #950. The right answer, worked out aloud, was praised and the next question
