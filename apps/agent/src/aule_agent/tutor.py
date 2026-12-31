@@ -4895,6 +4895,8 @@ class Tutor(Agent):
         prove is read before that, in all the model wrote: what the session
         does not back may be the very numbers that prove it, or the words that
         take it."""
+        # A reply that was not said, as one the gate refused, moves nothing.
+        turn.wrote = ""
         if turn.verified.offered:
             stood = self._stands_by_the_check(written)
             if stood is not written:
@@ -4984,6 +4986,8 @@ class Tutor(Agent):
         elif unclosed is None and (verified.right or verified.offered):
             # What code verified of this turn is not for the model to refuse.
             unclosed = self._stands_by_the_check
+        # The step's reply once it passed the gate: one at most, as ``checked``
+        # tells it once, and a reply asked again is another step.
         passed: list[str] = []
 
         def approved(reply: str) -> None:
