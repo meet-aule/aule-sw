@@ -141,12 +141,30 @@ async def test_a_count_that_goes_past_what_was_asked_is_not(language, asks, word
     assert calls_in(turn_ctx) == [] and tutor._turn.reported == ()
 
 
-async def test_answers_that_go_up_in_steps_are_an_answer_each():
-    tutor = await tutor_with("Dime cuánto es 3 x 8, 3 x 9 y 3 x 10.")
+@pytest.mark.parametrize(
+    ("language", "asks", "words", "right"),
+    [
+        # An answer each, with every operation known or not.
+        (
+            "es",
+            "Dime cuánto es 3 x 8, 3 x 9 y 3 x 10.",
+            "24, 27, 30",
+            "3 × 8 = 24; 3 × 9 = 27; 3 × 10 = 30",
+        ),
+        ("es", "¿Cuánto es 3 x 8?", "la primera 24, la segunda 27 y la tercera 30", "3 × 8 = 24"),
+        ("en", "What is 3 x 8?", "the first is 24, the second 27, the third 30", "3 × 8 = 24"),
+        ("es", "¿Cuánto es 3 x 9?", "9, 18, 27. es 3 x 9 y 4 x 9 es 36", "3 × 9 = 27; 4 × 9 = 36"),
+        # What they say after it is of something else.
+        ("es", "¿Cuánto es 10 + 5?", "10 y 5, son 15, y para 20 me faltan 5", "10 + 5 = 15"),
+        ("es", "¿Cuánto es 3 x 5?", "5, 10, 15. son 3 filas de 5", "3 × 5 = 15"),
+    ],
+)
+async def test_numbers_that_go_up_in_steps_may_be_no_count(language, asks, words, right):
+    tutor = await tutor_with(asks, language=language)
 
-    turn_ctx, _ = await spoken(tutor, Session(), "24, 27, 30")
+    turn_ctx, _ = await spoken(tutor, Session(), words)
 
-    assert "Right: 3 × 8 = 24; 3 × 9 = 27; 3 × 10 = 30." in told_in(turn_ctx)
+    assert f"Right: {right}." in told_in(turn_ctx)
 
 
 @pytest.mark.parametrize(
