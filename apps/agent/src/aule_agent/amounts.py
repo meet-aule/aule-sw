@@ -87,6 +87,11 @@ class Up:
             (known if self._has(amount) else new).add(f"={amount.worth}")
         return Told(frozenset(known), frozenset(new))
 
+    def draws(self, terms: str, language: str) -> bool:
+        """Whether most of these numbers are on the drawing, by what they are worth."""
+        worth = list(_values(terms, language))
+        return 2 * sum(each in self.worth for each in worth) > len(worth)
+
     def _has(self, amount: _Amount) -> bool:
         if amount.worth in self.worth:
             return True

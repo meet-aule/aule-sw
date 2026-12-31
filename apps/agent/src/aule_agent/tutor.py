@@ -2635,10 +2635,11 @@ class Tutor(Agent):
                 return False
         up = self._drawn if owed is None else owed.drawn
         if up is not None:
-            since = [words for _, words in self._said_over_it(self.chat_ctx)]
+            over = self._said_over_it(self.chat_ctx)
             if not answers.names_other_numbers(said, turn.words, self._language):
                 # They told it themselves: its numbers are not said of what is up.
-                since = [words for words in since if words != turn.words]
+                over = [one for one in over if one[1] != turn.words]
+            since = board_refresh.said_of(up, over, self._language)
             if not board_refresh.asks_another(up, said, self._language, since=since):
                 return False
         put, kind = self._laid_by_for(said), "the one before"

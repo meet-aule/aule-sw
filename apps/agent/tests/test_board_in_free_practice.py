@@ -212,21 +212,39 @@ async def was_said(tutor, *lines):
     [
         (
             "es",
-            ("¿Cuánto es 2/5 + 1/5?", "3/5", "¡Eso es! ¿Cuánto es 1/2 + 1/6?", "Sale 4/6."),
+            (
+                "¿Qué parte de la barra está pintada?",
+                "1/4",
+                "¿Cuánto es 2/5 + 1/5?",
+                "3/5",
+                "¡Eso es! ¿Cuánto es 1/2 + 1/6?",
+                "Sale 4/6.",
+            ),
             "¿Cuánto es 1/2 + 1/3?",
             written("1/2 + 1/3 = ?"),
         ),
         (
             "en",
-            ("What is 1/2 + 1/6?", "It is 4/6.", "Great! What is 1/5 + 3/5?", "4/5"),
+            (
+                "What part of the bar is shaded?",
+                "1/4",
+                "What is 1/2 + 1/6?",
+                "It is 4/6.",
+                "Great! What is 1/5 + 3/5?",
+                "4/5",
+            ),
             "What is 2/5 + 1/5?",
             written("2/5 + 1/5 = ?"),
         ),
         # Said of its own exercise, it still counts.
         ("es", ("¿Cuánto es 1/4 + 1/4?", "Sale 1/2."), "¿Y cuánto es 1/2 + 1/8?", ONE_FOURTH),
+        # So does what it went up with, whatever its numbers.
+        ("es", ("¿Cuánto es 3/5 + 1/5?", "No sé."), "Mira los quintos. ¿3/5 + 1/5?", ONE_FOURTH),
         (
             "es",
             (
+                "¿Qué parte de la barra está pintada?",
+                "1/4",
                 "¿Cuánto es 2/5 + 1/5?",
                 "3/5",
                 "Volvamos a 1/4. ¿Cuánto es 1/4 + 1/4?",
@@ -429,6 +447,7 @@ STAYS = [
     ("es", written("¿Cuántos quedan si comes 5?", "6 × 4 = 24"), "¿Cuánto es 4 más 6?"),
     # A problem in words that tells what is solved, or starts from its result.
     ("es", SIX_FOURS, "Ana tiene 6 cajas con 4 lápices. ¿Cuántos lápices tiene?"),
+    ("es", SIX_FOURS, "Imagina 6 platos con 4 galletas y te comes 5. ¿Cuántas quedan?"),
     ("es", SIX_FOURS, "Tienes 24 lápices para 3 amigos. ¿Cuántos le tocan a cada uno?"),
     ("en", SIX_FOURS, "You share 24 pencils among 3 friends. How many does each one get?"),
     # A fraction of the drawing, or the sequence drawn.
