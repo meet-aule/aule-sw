@@ -799,6 +799,8 @@ export default {
   },
 
   first: {
+    pause_scenery: "Pause background animation",
+    resume_scenery: "Resume background animation",
     back: "Back",
     a04_hello: "Hi, {name}.",
     a04_title: "What shall we do today?",

@@ -10,6 +10,7 @@ import { exam } from "./screens/Exam/state.ts";
 import { farewell } from "./screens/Farewell/state.ts";
 import { mountConversation } from "./screens/LiveSession/hydrate.tsx";
 import { mountMascotChoices } from "./screens/DeviceLobby/hydrate.tsx";
+import { mountSceneryControls } from "./components/Scenery/Scenery.tsx";
 import { LobbyEntry, connectFromLobby } from "./lobby-entry.ts";
 import { firstRun, hasStudied, openedSession, purposeAsked, sessionRequest } from "./home.ts";
 import { addressFor, back, current, getAccount, go, goStep, leaveScreen, need, onAccount, onHide, onShow, onStep, readdress, sessionAddress } from "./screens.ts";
@@ -283,6 +284,7 @@ const lobbyEntry = new LobbyEntry();
 // The language a session's words are in: the student's, when the page has
 // words in it, else Spanish, the page's own.
 const sessionLanguage = () => languageOf(sessionRequest()?.language);
+mountSceneryControls(sessionLanguage);
 // The (i) of Aule's card, and the words about Aule behind it (card-info.ts, D84).
 const cardInfo = setupCardInfo($, sessionLanguage);
 // The tutor left the room while the session shows: the page asks the platform
