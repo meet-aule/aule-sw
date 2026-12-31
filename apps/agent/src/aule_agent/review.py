@@ -37,7 +37,7 @@ import re
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from itertools import pairwise
+from itertools import chain, pairwise
 from typing import Literal
 
 from . import answers, bars, claims, expressions, visuals
@@ -433,15 +433,25 @@ class Review:
             _tokens(_lettered(text, names, language), language)
             for text in (teach.says, teach.truth, words)
         )
-        mistake = texts.Mistake.of(
-            says, truth, [_name_of(right, rights, language) for right in rights]
-        )
+        about = Question(0, "", teach.right, (teach.says,), accepts=teach.accepts)
+        # «Una», alone, is how many.
+        named = [_name_of(right, rights, language) or ["1"] for right in rights]
+        for number in dict.fromkeys(_numbers([*chain(*named), *says])):
+            # «2 de 11», «cuatro y medio»
+            line = " ".join(token.replace(" ", "_") for token in tokens)
+            tokens = _in_one(line, [number], about)
+        mistake = texts.Mistake.of(says, truth, named)
         if (tag := _TAG.search(" ".join(tokens))) and re.search(r"\bno\b", tag["tag"]):
             # «Sí, está bien, ¿no?» denies nothing.
             tokens = _untagged(tokens)
             said = " ".join(token for token in tokens if token not in _MARKS)
-        read = texts.answer_to(said, tokens, mistake)
-        about = Question(0, "", teach.right, (teach.says,), accepts=teach.accepts)
+        orders = [texts.by_its_order(tokens, says, right) for right in named]
+        orders = [order for order in orders if order is not None]
+        read = orders[0] if orders else texts.answer_to(said, tokens, mistake)
+        if read == "corrects" and (below := _only_below_zero(words, about, language)):
+            # «Menos 5» is no 5.
+            wrong = below <= _worths(teach.says, about, language)
+            read = "agrees" if wrong else "denies"
         if given := _expression_given(words, about, language):
             # Two of them may have the same numbers and letters: 4n + 2, 4(n + 2).
             if given[0].form in {one.form for one in map(about.as_expression, rights) if one}:
@@ -997,7 +1007,15 @@ def _whole(raw: list[str], at: int, language: str) -> tuple[str, int] | None:
     if at >= len(raw):
         return None
     if raw[at][0].isdecimal():
-        return None if "/" in raw[at] else (_written(raw[at]), 1)
+        if "/" in raw[at]:
+            return None
+        number = _written(raw[at])
+        if raw[at + 1 : at + 2] not in (["mil"], ["thousand"]) or not number.isdecimal():
+            return number, 1
+        # «10 mil 500»
+        rest = _whole(raw, at + 2, language)
+        more, used = rest if rest and rest[0].isdecimal() and len(rest[0]) <= 3 else ("0", 0)
+        return str(int(number) * 1000 + int(more)), 2 + used
     if raw[at] in _ARTICLES and raw[at + 1 : at + 2] not in (["mil"], ["thousand"], ["hundred"]):
         return None
     for end in range(min(len(raw), at + _MOST_WORDS), at, -1):
@@ -1016,6 +1034,10 @@ def _fraction(raw: list[str], at: int, language: str) -> tuple[str, int] | None:
         return _written(raw[at]), 1
     whole = _whole(raw, at, language)
     top, used = whole or (None, 1)
+    if top and raw[at + used : at + used + 1] in (["sobre"], ["over"]):
+        under = _whole(raw, at + used + 1, language)
+        if under and top.isdecimal() and under[0].isdecimal():
+            return f"{top}/{under[0]}", used + 1 + under[1]
     part = raw[at + used] if at + used < len(raw) else ""
     if not part.isalpha():
         return None
@@ -1047,12 +1069,15 @@ def _number(raw: list[str], at: int, language: str) -> tuple[str, int] | None:
         if rest and rest[0].isdecimal():
             return _written(f"{number}.{rest[0]}"), used + 1 + rest[1]
     coins = end + (raw[end : end + 1] in (["sol"], ["soles"]))
-    if raw[coins : coins + 1] == ["con"]:
+    joins = raw[coins : coins + 1]
+    if joins == ["con"] or (joins == ["y"] and coins > end):
         cents = _whole(raw, coins + 1, language)
         if cents and cents[0].isdecimal() and len(cents[0]) <= 2:
             last = coins + 1 + cents[1]
-            last += raw[last : last + 1] in (["centimo"], ["centimos"])
-            return _written(f"{number}.{cents[0]:0>2}"), last - at
+            named = raw[last : last + 1] in (["centimo"], ["centimos"])
+            # «45 con 6» is of soles only where it is about money (``_in_one``).
+            if named or (joins == ["con"] and (coins > end or len(cents[0]) == 2)):
+                return _written(f"{number}.{cents[0]:0>2}"), last + named - at
     return whole
 
 
@@ -1064,7 +1089,19 @@ def _tokens(text: str, language: str) -> list[str]:
         token, used = number or (raw[at], 1)
         read.append(token)
         at += used
+        at += _percent(raw, at, language) if number else 0
     return read
+
+
+def _percent(raw: list[str], at: int, language: str) -> int:
+    """How many pieces a «por ciento» after a number takes, which is no more
+    read than its sign is. «3 por ciento veinte» has none."""
+    if raw[at : at + 1] == ["percent"]:
+        return 1
+    if raw[at : at + 2] == ["por", "ciento"]:
+        hundred = _whole(raw, at + 1, language)
+        return 2 if hundred is None or hundred[1] == 1 else 0
+    return 2 if raw[at : at + 2] == ["per", "cent"] else 0
 
 
 def _digits(text: str, language: str) -> frozenset[str]:
@@ -1102,7 +1139,9 @@ def _lettered(text: str, names: Sequence[str], language: str) -> str:
         last, following = "".join(before[-1:]), "".join(after[:1])
         inside = found.group() == "A" and (last == "," or last.isalnum())
         names_it = (last in calls or inside) and following not in _ARTICLES | {"ver"}
-        alone = after[:2] != [".", "."] and not any(map(str.isalnum, (*before, *after)))
+        tag = _TAG.fullmatch(" ".join(["", *(mark for mark in after if mark != "¿")]))
+        alone = after[:2] != [".", "."] and not any(map(str.isalnum, before))
+        alone = alone and (tag is not None or not any(map(str.isalnum, after)))
         return _LETTER_A if names_it or alone or following in ("o", "y", "or", "and") else "a"
 
     return _AN_A.sub(read, text)
@@ -1216,8 +1255,25 @@ def _untagged(said: list[str]) -> list[str]:
 # «3 de 7», «3 pedazos de los 7», "3 out of 7": a fraction said as its pieces.
 _PIECE = r"(?: (?:partes?|pedazos?|trozos?|tajadas?|porcion(?:es)?|parts?|pieces?|slices?))?"
 _IN_PIECES = re.compile(
-    rf"(?<![/\d])(\d+){_PIECE} (?:de(?: (?:los|las|cada|un total de))?"
-    rf"|(?:out )?of(?: (?:the|every|a total of))?) (\d+)(?![/\d]){_PIECE}"
+    rf"(?<![/\d])(\d+|una?){_PIECE} (?:de(?: (?:los|las|cada|un total de))?"
+    rf"|(?:(?:out )?of|in)(?: (?:the|every|a total of))?) (\d+)(?![/\d]){_PIECE}"
+)
+# «4 a 5», a ratio, and «la quinta parte», but not «más de la quinta parte».
+_AS_A_RATIO = re.compile(r"(?<!\S)(?<!de )(\d+)(?: es)? (?:a|to) (\d+)(?!\S)")
+_NTH = {
+    **{"tercera": 3, "cuarta": 4, "quinta": 5, "sexta": 6, "septima": 7, "octava": 8},
+    **{"novena": 9, "decima": 10},
+}
+_ONE_PART = re.compile(
+    rf"(?<!\S)(?<!de )(?<!de la )(?<!de una )(?:(?:la|una) )?({'|'.join(_NTH)}) parte(?!\S)"
+)
+# «4 1/2» and «4 metros y medio», for a decimal.
+_AND_A_HALF = re.compile(r"(?<!\S)(\d+)(?:_1/2| (\w+) y medi[oa])(?!\S)")
+_WITH_A_DIGIT = re.compile(r"(?<!\S)(\d+) con (\d)(?!\S)")
+_ONE_OF_THEM = re.compile(r"(?<!\S)una?(?= [.,;:!?]| sol[oa]\b|$)")
+_BY = re.compile(r"^(?:es |seria )?(?:por|by) (?=\S+$)")
+_MONEY = re.compile(
+    r"\bs/|\$|\b(?:sol(?:es)?|centimos?|monedas?|dollars?|cents?|cuestan?|costs?)\b"
 )
 # «Es el 3 y no el 2 ni el 4»: at the end, the numbers that it is not.
 _IT_IS = r"(?: (?:es|son|is|are|el|la|los|las|the|un|una))*"
@@ -1227,14 +1283,71 @@ _RULED_OUT = re.compile(
 )
 
 
-def _answering(words: str, key: list[str], language: str) -> list[str]:
+def _answering(words: str, key: list[str], question: Question, language: str) -> list[str]:
     """What a turn says of the answer, whose numbers are ``key``: up to its
     reason, less the numbers it rules out after it, and with the pieces of a
     fraction as one, when the answer is one."""
-    said = _answer_part(_tokens(_typed(words), language))
+    said = _answer_part(_held_now(_tokens(_typed(words), language), key))
     # A number may have a space of its own: 1 1/2.
     line = _RULED_OUT.sub("", " ".join(token.replace(" ", "_") for token in said))
-    return _in_one(line, key)
+    if wins := _wins(question):
+        if wins is _IS_LESS:
+            line = _MORE_OF_LESS.sub("", line)
+        than = _THAN.search(line)
+        if than and not wins.isdisjoint(than[1].split()):
+            # «3/5 es más grande que 4/9»
+            line = line[: than.end(1)]
+    return _in_one(line, key, question)
+
+
+# What the one that wins a comparison is, by what the question asks for: «¿cuál es
+# mayor?», «3/5 es más grande».
+_IS_MORE = frozenset(
+    "mas mayor mayores grande grandes alto alta largo larga ancho ancha pesado pesada caro cara "
+    "gana gano more most bigger biggest larger largest greater greatest higher highest longer "
+    "longest taller tallest heavier heaviest wins won".split()
+)
+_IS_LESS = frozenset(
+    "menos menor menores chico chica chicos chicas pequeno pequena bajo baja corto corta liviano "
+    "liviana ligero ligera barato barata less least fewer fewest smaller smallest lower lowest "
+    "shorter shortest lighter lightest cheaper cheapest".split()
+)
+# And what either may have beside it.
+_COMPARED = frozenset("pesa pesan mide miden hay tiene tienen cabe vale weighs has there".split())
+_MORE_OF_LESS = re.compile(rf"(?<!\S)mas (?=(?:{'|'.join(_IS_LESS)})(?!\S))")
+_THAN = re.compile(r"(?<!\S)((?:(?:mas|menos|more|less|fewer) )?[^\W\d]+) (?:que|than)(?!\S)")
+# «Más de 24» is no 24.
+_NOT_QUITE = re.compile(
+    r"(?<!\S)(?:casi|almost|(?:mas|menos|mayor|menor|more|less|fewer|greater) (?:de|que|than))"
+    r"(?: (?:el|la|los|las|the))? (\d\S*)"
+)
+
+
+def _wins(question: Question) -> frozenset[str]:
+    """How the answer may be said of a question that asks which one is more, or
+    which is less. Nothing when it asks neither, both, how much, or of one
+    beside another."""
+    asked = _tokens(question.text, "es")
+    line = " ".join(asked)
+    beside = _BESIDE_ANOTHER.search(line) or _SO_MANY_MORE.search(line)
+    if beside or not _HOW_MANY.isdisjoint(asked):
+        return frozenset()
+    alone = _MORE_OF_LESS.sub("", line).split()
+    more, less = (not wins.isdisjoint(alone) for wins in (_IS_MORE, _IS_LESS))
+    return frozenset() if more == less else _IS_MORE if more else _IS_LESS
+
+
+_BELIEVED = frozenset("pense crei creia pensaba parecia thought".split())
+
+
+def _held_now(said: list[str], key: list[str]) -> list[str]:
+    """What they hold now, when they say what they believed before: «pensé que
+    era 23, pero es 24»."""
+    for at in range(len(said) - 1, 0, -1):
+        if said[at] in ("pero", "but") and not _BELIEVED.isdisjoint(said[:at]):
+            now = said[at + 1 :]
+            return now if _numbers(now) or not key else said
+    return said
 
 
 _LAUGHS = re.compile(r"\b(?:a?(?:j[aei]+){2,}j?|j[aei]|(?:ha){2,}h?|x+d+|lol)\b", re.IGNORECASE)
@@ -1248,9 +1361,23 @@ def _typed(words: str) -> str:
     return _THAT_TYPED.sub("que", _BECAUSE_TYPED.sub("porque", _LAUGHS.sub(" ", words)))
 
 
-def _in_one(line: str, key: list[str]) -> list[str]:
-    if len(key) == 1 and re.fullmatch(r"\d+/\d+", key[0]):
-        line = _IN_PIECES.sub(r"\1/\2", line)
+def _in_one(line: str, key: list[str], question: Question) -> list[str]:
+    """The tokens of a line, with what stands for one number as the key has it."""
+    if len(key) == 1:
+        line = _BY.sub("", line)
+        if re.fullmatch(r"\d+/\d+", key[0]):
+            line = _IN_PIECES.sub(
+                lambda of: f"{of[1].replace('una', '1').replace('un', '1')}/{of[2]}", line
+            )
+            line = _AS_A_RATIO.sub(r"\1/\2", line)
+            line = _ONE_PART.sub(lambda part: f"1/{_NTH[part[1]]}", line)
+        elif "." in key[0]:
+            line = _AND_A_HALF.sub(lambda half: f"{half[1]}.5 {half[2] or ''}", line)
+        elif key[0] == "1":
+            line = _ONE_OF_THEM.sub("1", line)
+    if " con " in line:
+        cents = "0" if _MONEY.search(plain(" ".join((question.text, *question.keys)))) else ""
+        line = _WITH_A_DIGIT.sub(lambda n: _written(f"{n[1]}.{cents}{n[2]}"), line)
     return [token.replace("_", " ") for token in line.split()]
 
 
@@ -1261,14 +1388,14 @@ _AT_LAST = re.compile(
 )
 
 
-def _concludes(words: str, key: list[str], language: str) -> list[str]:
+def _concludes(words: str, key: list[str], question: Question, language: str) -> list[str]:
     """What a student who works aloud says after the last word that draws it
     from the rest, whatever they tried before and with any doubt: «osea 4 de
     5?? pero hay más. así que 4 de 9??». None of it when another number comes
     after, as in «o sea 24, pero creo que 23»."""
     line = " ".join(token.replace(" ", "_") for token in _tokens(_typed(words), language))
     ends = [found.end() for found in _AT_LAST.finditer(line)]
-    said = _in_one(line[ends[-1] :], key) if ends else []
+    said = _in_one(line[ends[-1] :], key, question) if ends else []
     if {*_numbers(said)} != {*key} or not _ASKS.isdisjoint(said):
         return []
     # Said twice, it is one answer.
@@ -1303,7 +1430,17 @@ def _within(name: list[str], said: list[str]) -> bool:
 
 
 def _named(tokens: list[str]) -> list[str]:
-    return [token for token in tokens if token not in _ARTICLES | _MARKS]
+    """The words of a name, less what any may have: «sí, y sobran 3» is «sí,
+    quedan 3»."""
+    named = [_LEFT.get(token, token) for token in tokens if token not in _ARTICLES | _MARKS]
+    return [
+        token
+        for at, token in enumerate(named)
+        if not (at and token in ("y", "and") and named[at - 1] in _YES_OR_NO)
+    ]
+
+
+_LEFT = {"sobra": "queda", "sobran": "quedan"}
 
 
 # What a sum said aloud has, and what joins two of its numbers.
@@ -1399,11 +1536,28 @@ def _expression_given(
     return given and (given, f"{said.text[: given.start]} {said.text[given.end :]}")
 
 
+def _worths(text: str, question: Question, language: str) -> set[Fraction]:
+    """The numbers of a text, with their signs."""
+    found = question.expressions_in(text, language).found
+    sides = (side for one in found for side in one.sides or (one,))
+    return {side.worth[0] for side in sides if side.kind == "number"}
+
+
+def _only_below_zero(words: str, question: Question, language: str) -> set[Fraction]:
+    """The key's own number when they only say it with a minus that it has not."""
+    if any(map(question.as_expression, question.keys)):
+        return set()
+    keys = [_numbers(_tokens(key, language)) for key in question.keys]
+    values = {_worth(numbers[0]) for numbers in keys if len(numbers) == 1}
+    given = _worths(words, question, language)
+    return {-value for value in values if value and -value in given and value not in given}
+
+
 def _only_with(beside: str, question: Question, language: str) -> bool:
     """Whether the words beside a number only go with an answer."""
     words = _words(_tokens(_typed(beside), language))
     asked = _words(_tokens(question.text, language))
-    return _known(words, _WITH_AN_ANSWER | _WITH_A_SIGN | asked, asked)
+    return _known(words, _may_say("", question) | _WITH_A_SIGN, asked)
 
 
 def _without_its_sign(words: str, question: Question, language: str) -> str:
@@ -1451,10 +1605,10 @@ def _says(words: str, right: str, question: Question, language: str) -> bool:
     if not _MINUS.isdisjoint(right) or {"menos", "minus"}.intersection(key):
         # A sign, which the hearing writes in many ways or not at all.
         return False
-    said = _answering(_lettered(words, question.names, language), _numbers(key), language)
+    said = _answering(_lettered(words, question.names, language), _numbers(key), question, language)
     asks_first = not _ASKS.isdisjoint(said)
     asked = _tokens(question.text, language)
-    may_say = (_WITH_AN_ANSWER | set(key) | _words(asked)) - _DENIES
+    may_say = _may_say(right, question) - _DENIES
     others = [_tokens(option, language) for option in question.options if option != right]
     numbers = _numbers(key)
     if any(_written(below[1]) in numbers for below in _BELOW_ZERO.finditer(words)):
@@ -1467,6 +1621,9 @@ def _says(words: str, right: str, question: Question, language: str) -> bool:
         its_own, others_own = question.numbers - of_it, _digits(" ; ".join(rest), language) - of_it
         if len(rest) > 1 and its_own and others_own and its_own.isdisjoint(others_own):
             return False
+        near = _NOT_QUITE.search(" ".join(said))
+        if near and near[1] in numbers and _IS_MORE.isdisjoint(key) and _IS_LESS.isdisjoint(key):
+            return False
         # «Faltan 5 para llegar a 12»: what comes after says what it is for.
         aim = next((i for i, t in enumerate(said) if t in _FOR and _numbers(said[:i])), len(said))
         spans = [] if asks_first else [said, said[:aim]]
@@ -1474,9 +1631,9 @@ def _says(words: str, right: str, question: Question, language: str) -> bool:
             # Not of a number the question gives, nor of one they ask about.
             given = _given(said)
             spans += [given] if "?" not in given else []
-            spans += [_ends_on(said, numbers), _concludes(words, numbers, language)]
+            spans += [_ends_on(said, numbers), _concludes(words, numbers, question, language)]
         return any(
-            _numbers(span) == numbers and _known(_words(span), may_say, _words(asked))
+            _numbers(span) == numbers and _known(_words(span), may_say, _words(asked + key))
             for span in spans
         )
 
@@ -1494,10 +1651,11 @@ def _says(words: str, right: str, question: Question, language: str) -> bool:
         other = _name_of(option, question.names, language) if option != right else []
         if other == name or (other and _within(other, told) and not _within(other, name)):
             return False
-    if told == name and len(name) > 1:
-        # An option word for word may be a no: «no es posible».
-        return True
     may_say |= set(_numbers(asked))
+    if len(name) > 1 and not _DENIES.isdisjoint(name):
+        # An option, or another way to say it, may be a no: «no es posible».
+        at = next(at for at in range(len(told)) if told[at : at + len(name)] == name)
+        return set(told[:at] + told[at + len(name) :]) <= may_say
     if len(name[-1]) == 1:
         may_say |= _PICKS_A_LETTER | {*name}
     if set(told) <= may_say:
@@ -1507,6 +1665,17 @@ def _says(words: str, right: str, question: Question, language: str) -> bool:
     parts = [_named(part) for part in _parts(said)]
     names = [part for part in parts if _within(name, part)]
     return bool(names) and all(set(part) <= (may_say if part in names else why) for part in parts)
+
+
+def _may_say(right: str, question: Question) -> frozenset[str]:
+    """The words that go with an answer: those of any, its own, the question's
+    and, where it asks which one wins, those that say so."""
+    asked, wins = _words(_tokens(question.text, "es")), _wins(question)
+    words = _WITH_AN_ANSWER | asked | wins | (_COMPARED if wins else frozenset())
+    words |= {name for name, letter in expressions.NAMES.items() if letter in asked}
+    if _MONEY.search(plain(right)):
+        words |= {"sol", "soles"}
+    return (words - {"mas", "more"} if wins is _IS_LESS else words) | set(_tokens(right, "es"))
 
 
 def _with_its_but(
@@ -1554,7 +1723,7 @@ def _has_the_key(words: str, question: Question, language: str) -> bool:
             if expressions.has(question.expressions_in(words, language), whole):
                 return True
         elif numbers := _numbers(_tokens(right, language)):
-            if set(numbers) <= set(_numbers(said + _answering(words, numbers, language))):
+            if set(numbers) <= set(_numbers(said + _answering(words, numbers, question, language))):
                 return True
         elif (name := _name_of(right, question.names, language)) and (
             _within(name, said) or _within(_none(name), _none(said))
@@ -1601,7 +1770,7 @@ def _means_the_key(words: str, question: Question, language: str) -> bool:
         return expressions.comes_to(question.expressions_in(words, language), whole)
     key = _numbers(_tokens(question.right, language))
     worth = _worth(key[0]) if len(key) == 1 else None
-    said = _tokens(words, language) + _answering(words, key, language)
+    said = _tokens(words, language) + _answering(words, key, question, language)
     return worth is not None and any(_worth(number) == worth for number in _numbers(said))
 
 
@@ -1620,7 +1789,8 @@ def _another_value(words: str, question: Question, language: str) -> str:
         return words if known else ""
     if not _numbers(_tokens(question.right, language)):
         return ""
-    said = _numbers(_answering(words, _numbers(_tokens(question.right, language)), language))
+    key = _numbers(_tokens(question.right, language))
+    said = _numbers(_answering(words, key, question, language))
     given = _numbers(_tokens(question.text, language))
     if not said or said[-1] in given or _means_the_key(words, question, language):
         return ""
@@ -1629,6 +1799,16 @@ def _another_value(words: str, question: Question, language: str) -> str:
 
 
 _HOW_MANY = frozenset("cuanto cuanta cuantos cuantas many much".split())
+_WHAT_VALUE = re.compile(
+    r"\b(?:que|cual es(?: el| la)?|what(?: is)?(?: the)?) (?:fraccion|parte|porcentaje|numero"
+    r"|cantidad|valor|resultado|suma|diferencia|fraction|part|percent(?:age)?|number|amount|value"
+    r"|sum|difference|result)\b"
+)
+# What a question asked again may have, and is of no other one.
+_ASKED_AGAIN = frozenset(
+    "total entonces crees piensas dirias parece seria respuesta resultado think then would "
+    "answer result".split()
+)
 
 
 def _asks_a_step(since: str, question: Question, language: str) -> bool | None:
@@ -1646,14 +1826,16 @@ def _asks_a_step(since: str, question: Question, language: str) -> bool | None:
         if len(key) != 1:
             return True
         return answers.value(sum_of_it) != _worth(key[0])
-    if _HOW_MANY.isdisjoint(tokens):
+    if _HOW_MANY.isdisjoint(tokens) and not _WHAT_VALUE.search(" ".join(tokens)):
         return None
     own, numbers = _digits(question.text, language), _digits(asked[-1], language)
+    last = " ".join(one for one in SENTENCE.findall(question.text) if asks(one))
+    words = {word for word in _words(tokens) if len(word) > 3} - _ASKED_AGAIN - _wins(question)
+    same = words <= _words(_tokens(last, language))
     if numbers:
-        return not (own and own <= numbers)
-    last = [sentence for sentence in SENTENCE.findall(question.text) if asks(sentence)]
-    words = {word for word in _words(tokens) if len(word) > 3} - {"total", "entonces"}
-    return not words <= _words(_tokens(" ".join(last), language))
+        # With another number beside its own it asks for something else.
+        return numbers != own and not (same and numbers <= _digits(last, language))
+    return not same
 
 
 _PRAISE = re.compile(

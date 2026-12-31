@@ -152,6 +152,9 @@ in order, are:
    option chosen by its place («la B»), is left to the tutor. The number of the key without its
    sign is asked about once («¿6 o menos 6?»). «Nunca», «ninguno» and «nada» are answers when
    they are the key or an option. Of a turn that tries several values, the last one counts.
+   So are other words for the same: «3/5 es más grande» where the question asks which is
+   greater, «cuatro y medio», «10 mil 500», or «una de cada 5» and «4 a 5» for a fraction. A
+   value that the clue before it asked for is no wrong answer to the question.
    The line never has the
    key of a question of the sheet. The tutor cannot put a later question, in words or drawn, in the turn that answers
    the one at hand (`Review.skips_ahead`), nor end the session in it unless they asked to
