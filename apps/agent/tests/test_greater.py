@@ -58,6 +58,8 @@ def test_the_one_that_a_long_reason_says_wins_is_the_answer(said):
         f"3/4 es mayor. {WHY}, así que 2/5 es mayor",
         f"2/5 es mayor. {WHY}, así que 3/4 es mayor",
         f"3/4 es mayor y 2/5 es mayor. {WHY}",
+        f"3/4 es mayor que 2/5. {WHY}, por eso 2/5 es mayor que 3/4",
+        f"la mayor es 3/4. {WHY}, o sea que 2/5 > 3/4",
         f"3/4 es mayor. {WHY}. ninguna es mayor",
         "3/4 es mayor que 1/2 pero 2/5 es más grande, no sé",
         # Taken back, or in doubt.
@@ -83,6 +85,16 @@ def test_the_one_that_a_long_reason_says_wins_is_the_answer(said):
 def test_no_answer_is_read_where_none_is_plain(said):
     assert read(said, GREATER) != "right"
     assert read(said.replace("3/4 es mayor", "3/4 es el mayor"), GREATER) != "right"
+
+
+def test_a_doubt_at_the_end_holds_back_all_of_a_supposed_turn():
+    whole = f"si divido en partes iguales, {WHY}, así que 3/4 es la mayor"
+    for doubt in ("pero ya no sé", "tengo dudas", "ni idea", "no entiendo", "me equivoqué"):
+        assert read(f"{whole}. {doubt}", GREATER) != "right", doubt
+        assert read(f"3/4 es mayor. {WHY}. {doubt}", GREATER) != "right", doubt
+    # Not to know how to say why is no doubt of the answer.
+    for why in ("no sé por qué", "no sé cómo explicarlo", "no entiendo por qué"):
+        assert read(f"3/4 es mayor. {WHY}. {why}", GREATER) == "right", why
 
 
 def test_the_one_it_is_greater_than_is_not_the_answer():
