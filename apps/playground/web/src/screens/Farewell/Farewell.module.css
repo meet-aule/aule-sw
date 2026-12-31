@@ -1,0 +1,178 @@
+/* SE12 has a quiet exit and a celebration. The same mascot stays mounted for both. */
+html[data-screen="session-end"] body {
+  display: flex;
+  flex-direction: column;
+}
+html[data-screen="session-end"] main { flex: 1; display: grid; }
+html[data-screen="session-end"] .screen[data-screen="session-end"]:not([hidden]) {
+  display: grid;
+  place-items: center;
+  min-height: auto;
+  padding: clamp(14px, 3vw, 38px);
+}
+.screen .farewell {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  grid-template: "copy art" auto "actions art" auto / minmax(0, 1.25fr) minmax(0, 1fr);
+  align-items: end;
+  width: min(100%, 980px);
+  min-height: 0;
+  gap: 28px clamp(24px, 5vw, 64px);
+  padding: clamp(20px, 4vw, 32px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+.farewell .ink-body { grid-area: copy; gap: 12px; }
+.farewell .ink-title { color: #38271c; }
+.farewell .ink-text {
+  margin: 0;
+  color: #605247;
+  font: 400 1.125rem/1.5 var(--serif);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.farewell .ink-foot {
+  grid-area: actions;
+  align-items: center;
+  justify-content: start;
+  flex-flow: row wrap;
+  gap: 16px;
+}
+.farewell .ink-foot .primary {
+  min-width: 160px;
+  max-width: 100%;
+  width: auto;
+  gap: 10px;
+  background: var(--copper);
+  color: #fff;
+  font-size: 1.0625rem;
+  padding: 12px 28px;
+}
+.farewell .ink-foot .primary:hover { background: #854b24; }
+.farewell .ink-foot .primary:active { background: #6f3b1d; }
+.farewell .ink-link { min-height: 44px; font: 500 1rem/1.4 var(--serif); }
+
+:local(.farewellArt) {
+  grid-area: art;
+  position: relative;
+  align-self: stretch;
+  min-height: 240px;
+  border-radius: var(--radius);
+  background: var(--picked) url("open-book.svg") center / auto 85% no-repeat;
+}
+.ended-face {
+  display: none;
+  position: absolute;
+  width: 54px;
+  height: 54px;
+  right: 12px;
+  bottom: 6px;
+}
+.ended-face.ready { display: grid; }
+
+/* The painting is decorative. Fetch it only on a happy ending, and keep all
+   text on the paper even at large type sizes or if the image cannot load. */
+.screen .farewell[data-done] {
+  width: min(100%, 1100px);
+  min-height: clamp(410px, 41vw, 480px);
+  grid-template: "art" auto "copy" auto "actions" auto / minmax(0, 46%);
+  align-content: center;
+  justify-items: center;
+  gap: 20px;
+  padding: clamp(24px, 4vw, 52px) 0;
+  text-align: center;
+}
+.farewell[data-done]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 40%;
+  background: url("goya-gallina-ciega.webp") 55% 62% / cover no-repeat, linear-gradient(#c8dbde, #f6dfbb 58%, #968552);
+  --wash: linear-gradient(to right, transparent 0%, #0003 8%, #000d 24%, black 34%);
+  -webkit-mask-image: var(--wash);
+  mask-image: var(--wash);
+}
+.farewell[data-done] :local(.farewellArt) {
+  width: 222px;
+  min-height: 0;
+  aspect-ratio: 240 / 128;
+  background: none;
+}
+.farewell[data-done] :local(.farewellArt) svg { display: block; width: 100%; }
+.farewell[data-done] .ended-face { width: 50%; height: auto; aspect-ratio: 1; right: 25%; bottom: 5%; }
+/* Without WebGL the laurels frame the same cuy as the app icon. */
+.farewell[data-done] .ended-face:not(.ready) {
+  display: block;
+  background: url("icon.svg") center / 80% no-repeat;
+}
+.farewell[data-done] .ink-body { align-items: center; padding-inline: 20px; min-width: 0; gap: 10px; }
+.farewell[data-done] .ink-text { font-size: clamp(1.125rem, 1.65vw, 1.25rem); text-wrap: balance; }
+.farewell #ended-next { color: #7c4422; font-weight: 600; }
+.farewell #ended-practised { font-size: 1rem; }
+.farewell[data-done] .ink-foot { justify-content: center; margin-top: 8px; }
+@media (max-width: 720px) {
+  .screen .farewell {
+    grid-template: "art" auto "copy" auto "actions" auto / minmax(0, 1fr);
+    gap: 20px;
+  }
+  :local(.farewellArt) { min-height: 146px; }
+  .farewell .ink-text { font-size: 1rem; }
+  .farewell .ink-foot { flex-flow: column; gap: 8px; width: 100%; }
+  .farewell .ink-foot .primary { width: 100%; }
+  .screen .farewell[data-done] {
+    --scene: clamp(170px, 53vw, 300px);
+    grid-template-columns: minmax(0, 1fr);
+    padding: calc(var(--scene) - 30px) 20px 24px;
+    gap: 14px;
+  }
+  .farewell[data-done]::before {
+    inset: 0 0 auto;
+    height: var(--scene);
+    background-position: center 65%;
+    --wash: linear-gradient(to bottom, black 58%, #000d 72%, transparent 100%);
+  }
+  .farewell[data-done] :local(.farewellArt) { width: 192px; }
+  .farewell[data-done] .ink-body { padding: 0; }
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  .farewell[data-done]::before { animation: farewell-view 4.8s ease-out; }
+  .farewell[data-done] :local(.farewellArt) svg { animation: farewell-bloom .85s ease-out; }
+  @keyframes farewell-view { from { transform: scale(1.045); } }
+  @keyframes farewell-bloom { from { opacity: 0; transform: scale(.84); } }
+}
+@media (forced-colors: active), (prefers-contrast: more), print {
+  .farewell[data-done]::before, .farewell[data-done] :local(.farewellArt) svg { display: none; }
+  .screen .farewell[data-done] { grid-template-columns: minmax(0, 1fr); width: min(100%, 40rem); padding: 24px; }
+  .farewell .ink-foot .primary { border: 2px solid ButtonText; }
+}
+
+html[data-screen="session-end"] .site-footer {
+  align-items: center; gap: 6px 24px;
+  /* As far from the screen's edges as the card over it. */
+  width: min(100% - 2 * clamp(14px, 3vw, 38px), 1100px); margin: 0 auto;
+  border-top: 1px solid var(--line); padding: 14px 0;
+}
+html[data-screen="session-end"] .site-footer a {
+  display: inline-flex; align-items: center;
+  min-height: 44px; text-underline-offset: 3px;
+}
+html[data-screen="session-end"] .site-footer a:first-child {
+  width: 85px; margin-right: auto;
+  background: url("aule-logo.svg") left center / contain no-repeat;
+  font-size: 0;
+}
+@media (max-width: 640px) {
+  html[data-screen="session-end"] .site-footer { gap: 0 clamp(8px, 3vw, 16px); }
+  html[data-screen="session-end"] .site-footer a:first-child {
+    flex-basis: 100%;
+    justify-content: center;
+    background-position: center;
+    background-size: 76px auto;
+  }
+}
+@media (forced-colors: active), (prefers-contrast: more), print {
+  html[data-screen="session-end"] .site-footer a:first-child { background: none; font-size: 1rem; }
+}
