@@ -22,7 +22,7 @@ LESSER = asks("Compara 3/4 y 2/5. ¿Cuál es menor?", "2/5", "3/4", "2/5")
 WHY = "a 3/4 le falta 1/4 y a 2/5 le falta 3/5"
 
 
-# Regression: #985. A long reason names both options, so none of these was read, and
+# Regression: #986. A long reason names both options, so none of these was read, and
 # the question stayed open turn after turn.
 @pytest.mark.parametrize(
     "said",
@@ -151,7 +151,7 @@ def test_a_number_that_wins_in_the_reason_is_no_wrong_answer():
     assert read("15", GREATER) == "wrong"
 
 
-# Regression: #985. Two that were wrong and counted, long or short.
+# Regression: #986. Two that were wrong and counted, long or short.
 def test_what_lacks_more_is_not_the_greater_one_and_a_no_may_have_lost_its_comma():
     assert read("a 3/4 le falta más", GREATER) != "right"
     assert read("a 2/5 le falta menos", LESSER) != "right"
