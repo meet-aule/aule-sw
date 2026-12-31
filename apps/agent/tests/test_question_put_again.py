@@ -191,3 +191,22 @@ def test_a_request_for_a_solved_question_is_told_from_a_complaint(language, word
     question = EXAMS[language][0][0]
     refused = Review((question,), 1).put_again(question.show, words, language)
     assert (refused == "") is asked
+
+
+# #955 and #961 together: the open question they ask to see again is still the one at hand,
+# and its drawing is not refused.
+@pytest.mark.parametrize(
+    ("language", "asks"),
+    [
+        ("es", "¿Me muestras otra vez esa pregunta?"),
+        ("en", "Can you show me the same question again?"),
+    ],
+)
+async def test_the_open_question_is_drawn_when_they_ask_to_see_it_again(language, asks):
+    questions, _ = EXAMS[language]
+    tutor, _, _ = reviewing(*questions, language=language)
+    await spoken(tutor, Session(), asks)
+    assert tutor._review.asked == questions[0] and not tutor._review.reached
+    assert tutor._review.put_again(questions[0].show, asks, language) == ""
+    told = await tool(tutor, "show")(dict(questions[0].show))
+    assert told != PUT_AGAIN.format(questions[0].number)
