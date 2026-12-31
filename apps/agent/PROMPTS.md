@@ -221,8 +221,12 @@ open. A reply that gives a bar a number it does not have is asked again
 (`backing`, `bar_values`). Neither is done once the talk leaves the chart as
 drawn (`bars.as_drawn`): after an amount the bars do not explain, or a question
 that asks for anything else than a bar's value, until a question names the bar
-again. Nor while the screen has yet to take a drawing or to clear one: the question
-may be about the next chart. No sentence of the policy was added.
+again. The number they answer with is read however they say it («ah, 7», «llega al 7
+jaja»), and it is of the bar asked for: a name after it, in a sentence or a question of
+its own, opens the next one («7. ¿y el miércoles?»). «El miércoles 7» and «7 el
+miércoles» are Wednesday's. Neither is done while the screen has yet to take a drawing
+or to clear one: the question may be about the next chart. No sentence of the policy was
+added.
 
 Nor is a bar they misread granted ([granted.py](src/aule_agent/granted.py),
 `backing`'s `granted`): told that the 9 is Wednesday's, they say «no, el 9 es del
@@ -236,9 +240,9 @@ Their turn is read sentence by sentence, so the sums that follow do not hide it.
 number told as one of the chart's own («el 9 es del martes») is held to the chart
 though the talk has left it (`bars.of_the_chart`), unless other bars were imagined or
 that bar was given another amount since. In their next turn, and only in that one, when
-the tutor asked what that bar reaches (`bars.asks_again`), the number they answer with is
-read against it however they say it («ah, 7», «llega al 7 jaja»), and what comes after it
-does not silence it. Not with the name of another bar, nor when they had misread two.
+the tutor asked what that bar reaches (`bars.asks_again`), «esa barra» is the one they
+misread, and what comes after their number does not silence it. Not when they had misread
+two.
 
 When the tutor asks what a bar would come to with some more or less («si el
 Salón A leyera 2 libros más, ¿cuántos leería en total?»), one of the numbers is

@@ -675,7 +675,12 @@ def verdicts(drawn, asked, words, earlier=""):
             [("7", False), ("2", True)],
         ),
         (ROOMS, "¿Hasta qué número llega la barra naranja?", "la naranja, 7", [("7", False)]),
-        (ROOMS, "¿Hasta qué número llega la barra naranja?", "7, y la azul 2", []),
+        (
+            ROOMS,
+            "¿Hasta qué número llega la barra naranja?",
+            "7, y la azul 2",
+            [("7", False), ("2", True)],
+        ),
         (ROOMS, "¿Hasta qué número llega la barra naranja?", "no sé", []),
         (ROOMS, "¿Hasta qué número llega la barra naranja?", "no llega a 7", []),
         (ROOMS, "¿Hasta qué número llega la barra naranja?", "4 o 7", []),

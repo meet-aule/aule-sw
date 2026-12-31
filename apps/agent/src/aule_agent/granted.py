@@ -75,7 +75,7 @@ def misread(
     of it (``bars.heard``). None on any doubt that it is a misreading, and when
     what the tutor had just ``told`` misread the chart in another way: it was
     wrong too, and may say so. With ``asked``, the tutor had asked for that
-    number and nothing else (``bars.asks_again``): a bare «¡Exacto!» is of it,
+    number and nothing else (``bars.asks_for``): a bare «¡Exacto!» is of it,
     whatever else they say with no other number."""
     if not read or any(one.right for one in read) or _UNSEEN.search(plain(words)):
         return None
