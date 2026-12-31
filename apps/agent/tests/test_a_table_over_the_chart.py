@@ -269,7 +269,8 @@ async def answered(tutor, said, *steps):
 
 
 async def bring(tutor, how):
-    """The student brings a problem: a sheet they accept, a photo, or its words."""
+    """The student brings a problem: a sheet they accept, a photo, or its words. Or only
+    says what to practise."""
     said = None
     if how == "sheet":
         assert (await accept(tutor, Session(), SHEET, None)).allowed
@@ -279,7 +280,7 @@ async def bring(tutor, how):
         with patch.object(Tutor, "session", new_callable=PropertyMock, return_value=Session()):
             assert await tutor.show_work(PAGE)
     else:
-        said = TYPED
+        said = TYPED if how == "words" else "Quiero practicar tablas y gráficos de barras."
         assert await hear(tutor, Session(), said)
     await answered(tutor, said, "Muy bien. ¿Empezamos?")
 
@@ -296,6 +297,8 @@ async def bring(tutor, how):
         ("sheet", WORK_AT_HAND_MESSAGES, True),
         ("photo", WORK_AT_HAND_MESSAGES, False),
         ("words", WORK_AT_HAND_MESSAGES, False),
+        # A table named is no table of theirs.
+        ("topic", 0, False),
     ],
 )
 async def test_over_a_chart_of_a_page_of_theirs_a_table_is_what_it_was(how, ago, theirs):
@@ -376,6 +379,9 @@ def test_what_the_chart_counts_is_no_drawing_to_look_for(language, title, said):
         ("es", "Pizzas vendidas", "La pizza está partida en ocho partes."),
         ("es", "Pizzas vendidas", "Mira la pizza: tiene ocho porciones."),
         ("es", "Pizzas vendidas", "¿Qué parte de la pizza está pintada?"),
+        ("es", "Pizzas vendidas", "Queda un cuarto de la pizza. ¿Cuánto nos comimos?"),
+        ("es", "Pizzas vendidas", "Dividamos la pizza en cuartos."),
+        ("en", "Pizzas sold", "Look at the pizza: one fourth is shaded."),
         ("en", "Pizzas sold", "I drew some pizzas. How many can you see?"),
         ("en", "Pizzas sold", "I drew a pizza. How many can you see?"),
         ("en", "Pizzas sold", "Look at the pizzas I drew. How many can you see?"),

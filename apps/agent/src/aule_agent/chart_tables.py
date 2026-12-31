@@ -44,16 +44,21 @@ def words_of(drawn: Mapping[str, object] | None) -> frozenset[str]:
     return frozenset(answers.stem(word) for word in _words(" ".join(told)))
 
 
-def is_the_chart(sentence: str, drawn: Mapping[str, object] | None, language: str) -> bool:
+def is_the_chart(
+    sentence: str, drawn: Mapping[str, object] | None, language: str, *, refused: bool = False
+) -> bool:
     """Whether the table a sentence of the tutor's speaks of is the chart up: it is «la
-    tabla» and no other, with no number nor subject that the chart does not have."""
+    tabla» and no other, with no number nor subject that the chart does not have. Once
+    a table of the chart's own numbers is ``refused``, so is any that it speaks of."""
     text = plain(sentence)
     named, own = list(_TABLE.finditer(text)), words_of(drawn)
-    if drawn is None or not own or not named or _A_REAL_ONE.search(text):
+    if drawn is None or not own or not named or (not refused and _A_REAL_ONE.search(text)):
         return False
     for table in named:
         what = _OF_WHAT.search(text[table.end() :])
-        if not _THE.search(text[: table.start()]) or (what and answers.stem(what[1]) not in own):
+        if what and answers.stem(what[1]) not in own:
+            return False
+        if not refused and not _THE.search(text[: table.start()]):
             return False
     return not amounts.up(drawn, language).told(text, language, as_written=True).new
 
@@ -92,6 +97,14 @@ def wanted(said: Sequence[tuple[bool, str]], words: str) -> bool:
     while lines and not lines[-1][0]:
         offered = offered or _offers_one(lines.pop()[1])
     return offered and not _NO.match(plain(words))
+
+
+def brings_one(line: str, language: str) -> bool:
+    """Whether the student's words are of a problem that has a table: they name it and give
+    its numbers, three at least. Not «quiero practicar tablas y gráficos»."""
+    text = plain(line)
+    given = set(_NUMBER.findall(answers.in_digits(text, language)[0]))
+    return _TABLE.search(text) is not None and len(given) > 2
 
 
 def _asks_for_one(line: str) -> bool:
