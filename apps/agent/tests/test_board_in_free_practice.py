@@ -57,6 +57,18 @@ TEAMS = {
 KITES = {"kind": "counters", "title": "Cometas", "groups": [{"count": 6, "label": "azules"}]}
 DOTS = {"kind": "dot_array", "rows": 4, "columns": 5}
 FRUIT = {"kind": "bar_chart", "categories": ["Peras", "Uvas"], "values": [8, 12]}
+BY_GROUP = {
+    "kind": "bar_chart",
+    "title": "Fruta favorita",
+    "series": ["Niñas", "Niños"],
+    "bars": [{"label": "Mango", "values": [6, 8]}, {"label": "Uva", "values": [11, 5]}],
+}
+EN_BY_GROUP = {
+    "kind": "bar_chart",
+    "title": "Favorite fruit",
+    "series": ["Girls", "Boys"],
+    "bars": [{"label": "Mango", "values": [6, 8]}, {"label": "Grape", "values": [11, 5]}],
+}
 
 NINE_BY_FOUR = "Ahora un rectángulo de 9 metros de largo y 4 de ancho. ¿Cuál es su área?"
 SEQUENCE = "Escucha esta secuencia: 3, 7, 11. ¿Qué número sigue?"
@@ -73,6 +85,14 @@ EN_PRICES = (
     "What do you count first, the dollars or the cents?"
 )
 TENTH_TERM = "Mira esta sucesión: 5, 9, 13, 17. ¿Cuál es el término 10?"
+NEW_CHART = (
+    "Muy bien. Ahora un gráfico nuevo: el equipo Rayos anotó 19 puntos y el equipo Brisas 13. "
+    "¿Por cuántos puntos ganó Rayos?"
+)
+EN_NEW_CHART = (
+    "Very good. Now a new chart: the Rays team scored 19 points and the Breeze team 13. "
+    "By how many points did the Rays win?"
+)
 EN_TENTH_TERM = "Look at this sequence: 5, 9, 13, 17. What is the 10th term?"
 LAST = "Una última: 4 × 9, ¿cuánto da?"
 EN_LAST = "One last one: 4 × 9, what is it?"
@@ -460,6 +480,27 @@ STAYS = [
     ("es", TERMS, "Sigue: 6, 9, 12, 15. ¿Qué número viene después?"),
     ("es", PATTERN, "Escucha: 3, 7, 11, 15. ¿Qué número sigue?"),
     ("es", LINE, "Escucha: 2, 4, 6, 8. ¿Qué número sigue?"),
+    # Regression: #987. A chart still talked about, one only offered, the one that has just
+    # been put up, and one told with what is up.
+    ("es", BY_GROUP, "¿Qué es la moda?"),
+    ("en", EN_BY_GROUP, "What is the mode?"),
+    ("es", BY_GROUP, "En este gráfico, ¿cuántos niños eligieron mango?"),
+    ("es", BY_GROUP, "Muy bien, son 5. ¿Hacemos un gráfico nuevo?"),
+    ("en", EN_BY_GROUP, "Yes, it's 5. Do you want another chart?"),
+    ("es", BY_GROUP, "Si llegan 3 niñas más a mango y 2 a uva, ¿cómo cambia el gráfico?"),
+    ("es", BY_GROUP, "En el gráfico nuevo, si una barra sube 3 y otra 2, ¿cuál es más alta?"),
+    ("en", EN_BY_GROUP, "In this new chart each line is 2 and a bar gets to line 3. What is it?"),
+    ("es", BY_GROUP, "Un gráfico nuevo: mango tiene 6 y uva 11. ¿Cuál ganó?"),
+    ("en", EN_BY_GROUP, "Another chart: mango has 6 and grape 11. Which one won?"),
+    ("es", TEAMS, "Compara este gráfico con otro gráfico: Rayos 19 y Brisas 13. ¿Cuál gana?"),
+    ("es", FIELD, "Dentro hay otra figura de 2 por 1. ¿Cuántos cuadraditos quedan?"),
+    # Another one with no problem yet, only what they want it to be.
+    ("es", BY_GROUP, "Vamos con otro gráfico. ¿De qué lo quieres?"),
+    ("es", BY_GROUP, "Muy bien, ganó por 6. Vamos con otro gráfico. ¿De qué lo quieres?"),
+    ("es", BY_GROUP, "Vamos con otro gráfico. ¿Lo quieres de 3 barras o de 4?"),
+    ("es", FIELD, "Hagamos una figura nueva. ¿La hacemos de 4 lados o de 6?"),
+    ("en", EN_BY_GROUP, "Let's do another chart. What would you like it to be about?"),
+    ("en", EN_BY_GROUP, "Let's do another chart. Do you want 3 bars or 4?"),
 ]
 GOES = [
     ("es", SOLVED, NINE_BY_FOUR),
@@ -535,6 +576,21 @@ GOES = [
     ("es", TERMS, "2, 5, 8, 11, ¿qué número sigue?"),
     ("es", TERMS, "Observa: 1/2, 1/4, 1/8. ¿Cuál es el siguiente término?"),
     ("es", PATTERN, "Escucha: 5, 7, 9, 11. ¿Qué número sigue?"),
+    # Regression: #987. Said to be a new drawing, which was what kept the one before.
+    ("es", BY_GROUP, NEW_CHART),
+    ("en", EN_BY_GROUP, EN_NEW_CHART),
+    ("es", BY_GROUP, "¡Claro! Otro gráfico: Rayos hizo 19 puntos y Brisas 13. ¿Por cuánto ganó?"),
+    ("es", BY_GROUP, "Un gráfico de barras nuevo. Rayos, 19 puntos; Brisas, 13. ¿Quién ganó?"),
+    ("es", BY_GROUP, "Mira el siguiente gráfico: Rayos, 19; Brisas, 13. ¿Por cuánto ganó Rayos?"),
+    ("es", BY_GROUP, "Otra tabla: el lunes 19 panes y el martes 13. ¿Cuántos más el lunes?"),
+    ("es", TEAMS, "Otro gráfico: el Equipo Sol juntó 19 latas y Luna 7. ¿Cuántas más juntó Sol?"),
+    ("en", EN_BY_GROUP, "Sure! Another bar chart: Rays 19, Breeze 13. By how many did Rays win?"),
+    ("en", EN_BY_GROUP, "A different graph: 30 storybooks and 14 magazines. How many more books?"),
+    ("es", TERMS, "Ahora otra tabla: Rayos hizo 19 puntos y Brisas 13. ¿Por cuánto ganó Rayos?"),
+    ("es", DOTS, "Ahora otro dibujo: 3 filas de 7 puntos. ¿Cuántos puntos hay?"),
+    ("es", FIELD, "Vamos con una figura nueva: 9 cm de largo y 4 de ancho. ¿Cuál es su área?"),
+    ("en", DOTS, "Now another drawing: 3 rows of 7 dots. How many dots are there?"),
+    ("en", FIELD, "Let's try a new figure: 9 cm long and 4 cm wide. What is its area?"),
 ]
 
 
@@ -544,6 +600,95 @@ GOES = [
 )
 def test_only_another_exercise_takes_the_drawing_off(language, drawn, said, another):
     assert board_refresh.asks_another(drawn, said, language) is another
+
+
+# Regression: #987. «Ahora un gráfico nuevo», told and never drawn, was taken for a step on the
+# chart that was up: it stayed there under two teams that it does not have.
+@pytest.mark.parametrize(
+    ("language", "drawn", "wonders", "general", "wants", "asked"),
+    [
+        (
+            "es",
+            BY_GROUP,
+            "¿Qué es la moda?",
+            "La moda es lo que más se repite. ¿Qué fruta es la moda de las niñas?",
+            "Otro gráfico, pregúntame por cuánto ganó uno.",
+            NEW_CHART,
+        ),
+        (
+            "en",
+            EN_BY_GROUP,
+            "What is the mode?",
+            "The mode is what comes up the most. Which fruit is the mode for the girls?",
+            "Another chart, ask me by how much one won.",
+            EN_NEW_CHART,
+        ),
+    ],
+)
+async def test_a_new_chart_only_told_is_not_asked_over_the_one_before(
+    language, drawn, wonders, general, wants, asked
+):
+    page = Page()
+    tutor = await practising(page, drawn, language=language)
+    # Still talked about, it stays, whatever is asked of it.
+    assert await goes_on(tutor, wonders, general) == general
+    assert page.up == drawn and page.cleared == 0
+
+    assert await goes_on(tutor, wants, asked) == asked
+    assert page.up is None and tutor._drawn is None and page.drawn == []
+
+
+# The new chart drawn for that same reply is the one asked about, whatever is told of it.
+@pytest.mark.parametrize(
+    ("language", "before", "after", "wants", "asked"),
+    [
+        (
+            "es",
+            BY_GROUP,
+            TEAMS,
+            "Otro gráfico.",
+            "Ahora otro gráfico: mira las barras de los equipos. Cada raya vale 2 y hay 7 rayas. "
+            "¿Quién va ganando?",
+        ),
+        (
+            "en",
+            EN_BY_GROUP,
+            TEAMS,
+            "Another chart.",
+            "Now another chart: look at the bars of the teams. Each line is worth 2 and there "
+            "are 7 lines. Who is winning?",
+        ),
+    ],
+)
+async def test_a_new_chart_drawn_for_that_reply_stays(language, before, after, wants, asked):
+    # By its words alone, it would be another one than what is up.
+    assert board_refresh.asks_another(after, asked, language)
+    page = Page()
+    tutor = await practising(page, before, language=language)
+    assert await hear(tutor, Session(), wants)
+    assert (await tool(tutor, "show")(dict(after))).startswith(SHOWN)
+    await step(tutor, Model(asked), conversation(("user", wants)))
+    assert page.up == after and page.cleared == 0
+
+
+# Regression: #987. The same once the exam is over, over a chart the tutor drew after it.
+async def test_after_the_exam_a_new_chart_only_told_takes_the_one_before_off():
+    page = Page()
+    tutor, _, _ = reviewing(BOXES, board_exchange=page.exchange)
+    page.up = BOXES.show
+    tutor._showing, tutor._drawn = "exercise", dict(BOXES.show)
+    await goes_on(tutor, "24", "¡Eso es! ¿Quieres practicar algo más?")
+
+    assert await hear(tutor, Session(), "Un gráfico de dos grupos.")
+    assert (await tool(tutor, "show")(dict(BY_GROUP))).startswith(SHOWN)
+    reads_it = "Mira las barras. ¿Qué fruta eligieron más las niñas?"
+    await step(tutor, Model(reads_it), conversation(("user", "Un gráfico de dos grupos.")))
+    assert page.up == BY_GROUP
+
+    assert await goes_on(tutor, "Uva.", "Sí, uva. ¿Por cuánto le gana a mango?")
+    assert page.up == BY_GROUP
+    assert await goes_on(tutor, "5. Otro gráfico.", NEW_CHART) == NEW_CHART
+    assert page.up is None
 
 
 @pytest.mark.parametrize("said", [said for language, _, said in STAYS if language == "es"][:8])

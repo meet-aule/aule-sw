@@ -150,16 +150,33 @@ _ONE_MORE = {
     r"one more\b(?=\s*(?:[:.,!]|before|like|with))|the next one\b)",
 }
 _ANOTHER_OF_IT = re.compile("|".join(_ONE_MORE.values()))
+# «Ahora un gráfico nuevo: …», told with numbers and not drawn: neither the one up nor a part
+# of it. «El gráfico nuevo» may be the one just put there, and nothing is told of it yet in
+# «¿armas otra figura?» or «otro gráfico. ¿Lo quieres de 3 barras?».
+_DRAWING = r"(?:grafic[oa]|pictograma|dibujo|figura|tabla|imagen)"
+_EN_DRAWING = r"(?:chart|graph|pictograph|drawing|figure|picture)"
+_AS_THEY_WANT = {
+    "es": r"\b(?:(?<!si )quieres|prefieres|te gustaria|l[oa] (?:hago|hacemos|pongo|ponemos))\b",
+    "en": r"\b(?:do you (?:want|prefer)|would you (?:like|prefer)|(?:shall|should) (?:i|we))\b",
+}
+_ANOTHER_DRAWING = {
+    "es": rf"(?<!\best[ae] )\b(?:(?:otr[oa]|un[oa]?\s+nuev[oa])\s+{_DRAWING}\b"
+    rf"|un[oa]?\s+{_DRAWING}\s+(?:de\s+\w+\s+)?(?:nuev[oa]|distint[oa]|diferente)\b"
+    rf"|(?:el|la)\s+siguiente\s+{_DRAWING}\s*:)(?=(?:(?!{_AS_THEY_WANT['es']})[^?])*\d)",
+    "en": rf"\b(?:(?:another|a\s+(?:new|different))\s+(?:\w+\s+)?{_EN_DRAWING}\b"
+    rf"|the\s+next\s+(?:\w+\s+)?{_EN_DRAWING}\s*:)(?=(?:(?!{_AS_THEY_WANT['en']})[^?])*\d)",
+}
 # The words that begin another exercise, and those that tell of another figure.
 _BEGINS = {
     "es": re.compile(
         rf"\b(?:otr[oa]|un[oa]?|nuev[oa]|siguiente|proxim[oa])\s+(?:\w+\s+)?{_PROBLEM}\b"
         rf"|\best[ae]\s+{_PROBLEM}\s*:|\bahora\s+est[ae]\s*:|\botra cosa\b|{_ONE_MORE['es']}"
+        rf"|{_ANOTHER_DRAWING['es']}"
     ),
     "en": re.compile(
         rf"\b(?:another|an?|the next|one more)\s+(?:\w+\s+)?{_PROBLEM}\b"
         rf"|\bthis\s+{_PROBLEM}\s*:|\bnow\s+this(?:\s+one)?\s*:|\bsomething else\b"
-        rf"|{_ONE_MORE['en']}"
+        rf"|{_ONE_MORE['en']}|{_ANOTHER_DRAWING['en']}"
     ),
 }
 _NEW_FIGURE = {
